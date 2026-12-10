@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MinecraftJS 26.3 — Play Minecraft in your browser</title>
+<meta name="description" content="Minecraft 26.3 in your browser: singleplayer worlds, WebGPU first with WebGL 2 fallback, one shareable HTML file. Built in Rust and WebAssembly." />
+<script>
+  // The theme lives here, before first paint. Rust only toggles it.
+  try {
+    var t = localStorage.getItem("mc-theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch (e) {}
+  // Static hosts serve 404.html for deep links. Keep the URL in history.
+</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link data-trunk rel="css" href="style.css" />
+<link data-trunk rel="copy-file" href="favicon.svg" />
+<link data-trunk rel="copy-dir" href="media" />
+</head>
+<body>
+<div id="boot">Loading the Rust app…</div>
+</body>
+</html>
