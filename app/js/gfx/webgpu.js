@@ -540,10 +540,9 @@ export class WebGPUDevice {
 
   setTerrainAnimation(animation, frame) { this.terrainAnimation = animation; if (animation) animation.frame = frame; }
 
-  // Pack GLSL vertex waving compiled to WGSL (naga). Falls back to length 0
-  // (no wave) for packs whose waving code does not translate, so the game
-  // still renders. Wires the same inputs WebGL 2 uses: packed state id,
-  // camera position, eye offset, frame time.
+  // No vertex waving on WebGPU yet: the GLSL waving code is not translated
+  // to WGSL. This stub keeps the packed state-id texture and the animation
+  // handle alive so pack loading does not break; plants do not wave.
   createTerrainAnimation(source, lookup, lighting = '', reflections = false) {
     const ids = this.createTexture({ ...(lookup || { width: 1, height: 1, data: new Uint8Array(4) }), filter: 'nearest' });
     this._terrainWave = null;

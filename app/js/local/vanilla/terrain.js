@@ -5,18 +5,19 @@
 // top/filler (replaceBlocksForBiome per-biome part), carvers, ores,
 // decorators and structures are G4.
 //
-// Sources (all read verbatim):
-//   external/mcp/1.8.8/gen/ChunkProviderGenerate.java  (density + trilinear +
+// Sources (1.8.8 MCP decompiles, read verbatim; the MCP trees are not in
+// this repo):
+//   ChunkProviderGenerate.java  (density + trilinear +
 //     per-chunk rand seed + sea level; init order + octave counts)
-//   external/mcp/1.8.8/gen/NoiseGeneratorImproved.java (Perlin lattice, verbatim)
-//   external/mcp/1.8.8/gen/NoiseGeneratorOctaves.java   (octave loop, verbatim,
+//   NoiseGeneratorImproved.java (Perlin lattice, verbatim)
+//   NoiseGeneratorOctaves.java   (octave loop, verbatim,
 //     including the 2D bouncer DROPPING the depth exponent arg)
-//   external/mcp/1.8.8/util/MathHelper.java            (floor_double_long,
+//   MathHelper.java            (floor_double_long,
 //     denormalizeClamp)
-//   external/mcp/1.8.8/world/gen/ChunkProviderSettings.java (all defaults)
-//   external/mcp/1.8.8/biome/BiomeGenBase.java          (height tables +
+//   ChunkProviderSettings.java (all defaults)
+//   BiomeGenBase.java          (height tables +
 //     bedrock loop in generateBiomeTerrain:449-532)
-//   external/mcp/1.8.8/world/biome/BiomeGenMutated.java (mutants: +0.1/+0.2)
+//   BiomeGenMutated.java (mutants: +0.1/+0.2)
 //
 // Float discipline (load-bearing for exactness): every Java `float`
 // intermediate is rounded per-op with Math.fround (helper f()). Java
@@ -32,7 +33,7 @@
 // Fixed alongside: jrandom.nextInt bound path is now vanilla-exact.
 
 // G2 gates (biome input): bits6 = 0x2ee07b66, bits10 = 0x70f9ac07
-// (external/remote vanilla-gen notes (gates-F3.json)). Biome 161 slot IS filled in 1.8
+// (see the old gates-F3 check notes). Biome 161 slot IS filled in 1.8
 // (BiomeGenBase.java:615 megaTaiga.createMutatedBiome(161)); its heights
 // are base megaTaiga (0.2,0.2) + mutation offset = (0.3,0.4).
 
@@ -455,7 +456,7 @@ function denormalizeClamp(v0, v1, t) {
 
 // ---------------------------------------------------------------------------
 // G4a surface (replaceBlocksForBiome + per-biome genTerrainBlocks) — exact
-// ports of 1.8 MCP (sources in external/mcp-nms/):
+// ports of 1.8 MCP decompiles (not in this repo):
 //   BiomeGenBase.generateBiomeTerrain (base top-down loop, ice-underwater,
 //     underwater-gravel, sand->sandstone rules)
 //   BiomeGenHills/BiomeGenTaiga genTerrainBlocks, BiomeGenSavanna.Mutated

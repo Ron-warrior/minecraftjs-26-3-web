@@ -1,6 +1,6 @@
 // Vanilla 1.8 block material/opacity model for populate-stage block reads.
 //
-// Sources (external/mcp-nms/):
+// Sources (1.8 MCP decompiles, not in this repo):
 //   Material.java — isSolid()/blocksMovement()/isLiquid() defaults (true/
 //     true/false); MaterialTransparent (air: all false); MaterialLiquid
 //     (liquid, no movement); MaterialLogic (plants/snow: no movement — solid

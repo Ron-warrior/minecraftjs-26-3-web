@@ -1,6 +1,6 @@
 // config-modern.js — 26.3 (protocol 777) CONFIGURATION-state codecs.
 // Field layouts ported from horizon-protocol (GPL-3.0, see
-// external/ horizon-web-ex tree (configuration.rs + buf.rs): packet! macro shapes,
+// a horizon-protocol Rust tree (configuration.rs + buf.rs, not in this repo):
 // Opt<T> = bool+value, OptVarInt (0=None else -1), List = varint+items,
 // Ident = varint-string, BytesN/BitSet = varint-byte-array, Pos/SectionPos/
 // ChunkPos/GlobalPos packing, ClientInformation defaults.

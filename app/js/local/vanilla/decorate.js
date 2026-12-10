@@ -6,7 +6,7 @@
 // monument) draw FIRST via vanilla/structures.js (S1: framework + canSpawn
 // wired stream-neutral; starts land per-rung).
 //
-// Sources (external/mcp-nms/): ChunkProviderGenerate.java:391-484 (order +
+// Sources (1.8 MCP decompiles): ChunkProviderGenerate.java:391-484 (order +
 //   gates), WorldGenLakes.java (basin scan + rim/crust rules), World.java
 //   (getHeight/getTopSolidOrLiquidBlock/getPrecipitationHeight/canBlockFreeze
 //   bodies), Chunk.java (heightMap = first lightOpacity!=0 block + 1),

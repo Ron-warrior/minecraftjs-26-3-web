@@ -8,12 +8,12 @@
 //
 // Verification plan: hand-computed vectors below live in the G1 harness
 // (page_eval). G2 gates (fully vanilla-fixed 1.8 stack, proven by compiling
-// external/remote vanilla-gen notes (b10.c) on Compiler Explorer, mc=11): getRef bits6 =
+// the old b10.c check notes on Compiler Explorer, mc=11): getRef bits6 =
 // 0x2ee07b66, bits10 = 0x70f9ac07 (with biome 161: vanilla 1.8 slot 161 is
 // filled by megaTaiga.createMutatedBiome(161); see genlayer.js note).
 // History: stale-salt stack gated 0xbc75e996/0xb3363967 (VOID — hills salts
 // were 0,0 not 1000,1001); no-161 stack gated 0x33ff6ff2/0x44e25bac
-// (VOID — BiomeGenBase.java:615 missed). See external/remote vanilla-gen notes (gates-F3.json).
+// (VOID — BiomeGenBase.java:615 missed). See the old gates-F3 check notes.
 
 import { mcrsSync } from '../../../mcrs/loader.js';
 

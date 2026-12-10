@@ -1,8 +1,8 @@
 // Vanilla 1.8.9 ChunkProviderSettings port (W3a) — the "Customized" world
 // type's JSON settings string (WorldSettings chunkProviderSettingsJson).
 //
-// Sources: external/ vanilla-src mirror (ChunkProviderSettings.java) (MCP decompile
-// mirror; structures unchanged 1.8->1.8.9):
+// Sources: ChunkProviderSettings.java (MCP decompile mirror;
+// structures unchanged 1.8->1.8.9):
 //   - Factory defaults (func_177863_a) verbatim, incl. seaLevel 63,
 //     useLavaOceans false, fixedBiome -1, biomeSize/riverSize 4, ore
 //     tables (dirt 33x10 ... lapis center-16 spread-16).

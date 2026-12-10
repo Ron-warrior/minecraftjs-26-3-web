@@ -1,7 +1,7 @@
 // Vanilla 1.8 overworld structures — exact port (G4d-U7, S1: framework).
 //
-// Sources (external/ decompile mirror (struct/*.java), 1.8 decompile mirror; structures unchanged
-// 1.8 -> 1.8.9; cross-checked vs external/mcp-nms/ChunkProviderGenerate.java
+// Sources (1.8 decompile mirror, struct/*.java; structures unchanged
+// 1.8 -> 1.8.9; cross-checked vs ChunkProviderGenerate.java
 // populate order 405-428 + World.java:3679 setRandomSeed + MapGenBase.java):
 //   MapGenBase.generate: range 8, world-seeded j/k longs, per-candidate
 //     setSeed(l*j ^ i1*k ^ seed), then recursiveGenerate.

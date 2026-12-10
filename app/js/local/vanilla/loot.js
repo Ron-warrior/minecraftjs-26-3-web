@@ -1,6 +1,6 @@
 // Vanilla 1.8 dungeon-chest loot (exact port).
 //
-// Sources (external/mcp-nms/):
+// Sources (1.8 MCP decompiles, not in this repo):
 //   WorldGenDungeons.java:23 (CHESTCONTENT table: item/min/max/weight) +
 //     generate:126 + pickMobSpawner:163 (SPAWNERTYPES Skeleton/Zombie/
 //     Zombie/Spider — used by genDungeon in decorate.js, not here)

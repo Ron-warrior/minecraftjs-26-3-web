@@ -5,7 +5,7 @@
 // Hills-branch zoom salts are
 // 1000/1001 (GenLayerZoom.magnify(1000L, genlayerriverinit, 2) etc. in BOTH
 // MCP trees + upstream cubiomes fix 2020-09-21). G2 gates (proven vs real
-// C on Compiler Explorer, external/remote vanilla-gen notes (b10.c) mc=11): bits6 =
+// C on Compiler Explorer (the old b10.c check notes): bits6 =
 // 0x2ee07b66, bits10 = 0x70f9ac07 (with biome 161: vanilla 1.8 slot 161 is
 // filled by megaTaiga.createMutatedBiome(161), "Redwood Taiga Hills M").
 // History: stale-salt values 0xbc75e996 / 0xb3363967 are VOID (hills salts
