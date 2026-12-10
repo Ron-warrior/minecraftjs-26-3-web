@@ -1,4 +1,4 @@
-// Generate our native decorated chunk (0,0) for scratch diagnostics.
+// Helper for tests/test-multichunk263.mjs: build our native decorated chunk (0,0).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGenerator263 } from '../app/js/local/vanilla26/generator263.js';

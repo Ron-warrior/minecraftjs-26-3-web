@@ -54,6 +54,7 @@ async function boot() {
     try { await game.shaderLibrary.load(); } catch(e) { game.shaderPack.error=e.message; console.warn('Shader pack unavailable',e.message); }
     splash.stop();game.lastFrame=P.now();P.requestFrame(t=>game.frame(t));
     globalThis.game = game; // debugging handle
+    globalThis.__mcPlatform = P; // test handle, same reason as above
     const params = P.launchParams ? P.launchParams() : {};
     if (params.connect) {
       const a = parseAddress(params.connect);

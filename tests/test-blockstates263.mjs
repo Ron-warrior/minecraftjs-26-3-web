@@ -1,5 +1,5 @@
 // Native 26.3 blockstate resolver tests against the real 26.3 assets.
-// The blockstate JSON is read from B's scratch assets only; none of it ships.
+// The blockstate JSON is read from tests/fixtures/assets263 (test data only; it does not ship in the game).
 // Run: node tests/test-blockstates263.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { resolveState263, matchingParts263, matchWhen263, hasBlockstate263 } fro
 
 const root = new URL('../', import.meta.url).pathname;
 const states = JSON.parse(fs.readFileSync(root + 'app/data/mc263-states.json', 'utf8'));
-const dir = root + 'external/remote/MINECRAFT/client/assets/minecraft/blockstates';
+const dir = root + 'tests/fixtures/assets263/blockstates';
 const blockstates = {};
 for (const f of fs.readdirSync(dir)) {
   if (!f.endsWith('.json')) continue;

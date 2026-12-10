@@ -1,6 +1,6 @@
 // Visual asset coverage: every resolved blockstate model must exist, its parent
 // chain must terminate, and every inherited texture file must exist.
-// Reads B's scratch 26.3 assets only; none of it ships.
+// Reads tests/fixtures/assets263 only; that test data does not ship in the game.
 // Run: node tests/test-visual263.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { decode } from '../app/js/net/mc-states.js';
 import { resolveState263, matchingParts263 } from '../app/js/world/blockstates263.js';
 
 const root = new URL('../', import.meta.url).pathname;
-const assets = root + 'external/remote/MINECRAFT/client/assets/minecraft/';
+const assets = root + 'tests/fixtures/assets263/';
 const states = JSON.parse(fs.readFileSync(root + 'app/data/mc263-states.json', 'utf8'));
 
 const blockstates = {};

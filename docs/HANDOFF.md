@@ -2,7 +2,7 @@
 
 Read `docs/CURRENT_TASK.md` first (detailed task record), then this note.
 User cleared browser storage; worlds/kv/settings are GONE from the browser
-but everything needed to resume is in this zip + the notes below.
+but everything needed to resume is in this repo + the notes below.
 
 ## Goal
 Run Iris/OptiFine shader packs on the WebGPU backend, using
@@ -10,7 +10,7 @@ MakeUp-UltraFast as the example pack. Translator milestone DONE; phase-1
 runtime (translated-WGSL single-target post chain: composite1 + final over
 the vanilla scene) DONE and VERIFIED in-page 2026-12-05 (day + night shots).
 
-## What works (all in this zip, live-verified before handoff)
+## What works (all in this repo, live-verified before handoff)
 - `app/js/render/iris-translate.js` — full-program GLSL→WGSL translator
   (unchanged this session; 74/74 MakeUp programs x world0/-1/1 translate).
 - `app/js/render/iris-webgpu.js` — runtime: `translatePostChain`
@@ -26,7 +26,7 @@ the vanilla scene) DONE and VERIFIED in-page 2026-12-05 (day + night shots).
 - Verified result: composite1 -> colortex1 + final -> screen, zero console
   errors, zero GPU validation errors; day shot = tone-mapped detail +
   subtle bloom; night shot = stars + moonlit snow. Reference screenshots in
-  `external/iris/work/` (day-pack3.png, night-pack.png, day-vanilla.png,
+  `external/iris/work/` (gitignored; day-pack3.png, night-pack.png, day-vanilla.png,
   final-day.png).
 
 ## Session's two root-cause fixes (do NOT regress these)
@@ -38,11 +38,10 @@ the vanilla scene) DONE and VERIFIED in-page 2026-12-05 (day + night shots).
    washed all detail out. Threshold blit replicates the pack formula.
 
 ## To resume after clearing storage
-1. Unzip; workspace = main.pjs + app/index.html + app/ (see README.md layout; docs/ holds notes).
+1. Clone the repo; workspace = main.pjs + app/index.html + app/ (see README.md layout; docs/ holds notes).
    `imports/` copies are read-only references, regenerable — included anyway.
-2. Pack zip (permanent URL, no expiry):
-   https://user.uploads.dev/file/706a97adec43e6d96674718c4ec50518.zip
-   (also at `external/iris/work/makeup.zip`). In-game: shader library -> add.
+2. Pack zip: MakeUp-UltraFast. A copy may sit in `external/iris/work/makeup.zip`
+   (gitignored; re-download the pack if missing). In-game: shader library -> add.
 3. Test world: key `iris-test`, seed 42 (recreate via
    `app/js/local/screens.js` `playWorld`), set
    `world.timeOfDay` (2000 = day, 18000 = night) right before capture.

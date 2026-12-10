@@ -12,7 +12,7 @@ const root = new URL('../', import.meta.url).pathname;
 const statesData = JSON.parse(fs.readFileSync(root + 'app/data/mc263-states.json', 'utf8'));
 const blocksData = JSON.parse(fs.readFileSync(root + 'app/data/mc263-blocks.json', 'utf8'));
 const renderData = JSON.parse(fs.readFileSync(root + 'app/data/mc263-render.json', 'utf8'));
-const raw = JSON.parse(fs.readFileSync(root + 'external/remote/MINECRAFT/client/data/blockCollisionShapes.json', 'utf8')).render;
+const raw = JSON.parse(fs.readFileSync(root + 'tests/fixtures/blockCollisionShapes-render.json', 'utf8')).render;
 
 let passed = 0, failed = 0;
 const failures = [];

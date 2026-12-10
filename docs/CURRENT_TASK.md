@@ -12,10 +12,8 @@ composite1 + final over the vanilla scene) is DONE and VERIFIED in-page
   zero GPU validation errors, zero gpuWarnings.
 - Day shot (timeOfDay 2000): tone-mapped snow/forest/ocean detail, subtle
   bloom. Night shot (18000): stars, moonlit snow, dark tree silhouette.
-  Files: external/iris/work/day-pack3.png, night-pack.png, day-vanilla.png
-  (passthrough comparison).
-- Pack URL: https://user.uploads.dev/file/706a97adec43e6d96674718c4ec50518.zip
-  (external/iris/work/makeup.zip, MakeUpUltraFast-master).
+  Files were in `external/iris/work/` (gitignored; re-download the pack if
+  missing). The pack is MakeUp-UltraFast (MakeUpUltraFast-master).
 
 ## Key fixes this session (all in workspace, all live-verified)
 1. Per-pass scene seeding (iris-webgpu.js run()): any colortex input with no
@@ -63,8 +61,7 @@ composite1 + final over the vanilla scene) is DONE and VERIFIED in-page
 - app/js/render/iris-translate.js — unified translator (unchanged this
   session; extractDrawBuffers reused for bloom detection).
 - docs/operator-notes.md Iris section current (verified 2026-12-05).
-- external/iris/work/ — makeup.zip, day-pack3.png, night-pack.png,
-  day-vanilla.png, gaux3refs.txt, drawbuffers.txt, common_*.txt sources.
+- Pack and screenshots lived in `external/iris/work/` (gitignored).
 
 ## Next (phase 2, NOT started)
 Geometry routing (gbuffers), shadow pass, depthtex via texture_depth_2d

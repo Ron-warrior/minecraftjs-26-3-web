@@ -201,8 +201,9 @@ Authoritative task log: `docs/CURRENT_TASK.md`.
 - Live 1.8 relay/server joins (Hypixel ping, MineBerry/BoholMC/SoulCraft/AppleMC
   INGAME, `mc-live*.png`) proved the old netcode; the modern path re-verifies
   rung by rung (777 loopback green so far).
-- Preloaded server list + `tools/proxy/` kit are 1.8.9-era and unused
-  in single-mode; do not build on them.
+- The old `tools/proxy/` kit is deleted. It was 1.8.9-era and unused in
+  single-mode. The preloaded 1.8 server list in `app/index.html` is kept
+  only as sample addresses; it is not a 26.3 join list.
 
 ## Known infra flakiness (handled, not hidden)
 - `resources.download.minecraft.net` blocked full GETs from the preview browser

@@ -15,7 +15,7 @@ import { World263 } from '../app/js/world/world263.js';
 import { Mesher263, buildSlice263, SliceWorld263 } from '../app/js/render/mesher263.js';
 
 const root = new URL('../', import.meta.url).pathname;
-const assets = root + 'external/remote/MINECRAFT/client/assets/minecraft/';
+const assets = root + 'tests/fixtures/assets263/';
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 
 let passed = 0, failed = 0;

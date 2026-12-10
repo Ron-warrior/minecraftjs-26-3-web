@@ -20,7 +20,7 @@ function eq(a, b, name) {
 }
 
 const root = new URL('../', import.meta.url).pathname;
-const fixture = JSON.parse(fs.readFileSync(root + 'external/remote/MINECRAFT/tools/port-26.3/fixtures/chunk-26.3.json', 'utf8'));
+const fixture = JSON.parse(fs.readFileSync(root + 'tests/fixtures/chunk-26.3.json', 'utf8'));
 // 26.3 nonEmptyBlockCount excludes every air state (air, cave_air, void_air).
 const statesData = JSON.parse(fs.readFileSync(root + 'app/data/mc263-states.json', 'utf8'));
 const air = new Set();

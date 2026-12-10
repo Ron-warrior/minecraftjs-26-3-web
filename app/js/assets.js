@@ -257,7 +257,7 @@ export class Assets {
     const step = (msg, pct) => progress && progress(msg, pct);
     step('Checking assets...', 2);
     const meta = await this.source.bytes('pack.mcmeta');
-    if (!meta) throw new Error('Game assets not found: put the assets/ folder (built with `npm run assets`) next to index.html');
+    if (!meta) throw new Error('Game assets not found (pack.mcmeta missing from the Mojang CDN download)');
     try { this.defaultPackMeta = JSON.parse(decodeUtf8(meta)); } catch (e) { this.defaultPackMeta = {}; }
     step('Loading game data...', 5);
     const names = ['blocks', 'items', 'entities', 'blockCollisionShapes', 'biomes', 'foods', 'effects', 'enchantments', 'windows', 'particles', 'materials', 'recipes', 'creative'];
@@ -265,7 +265,7 @@ export class Assets {
     names.forEach((n, i) => { this.data[n] = datas[i]; });
     // Entity and block entity models, extracted from the jar when the assets were built
     const em = await this.source.entityModels();
-    if (!em) throw new Error('The assets have no entity models (bundles/entity-models.json): rebuild them with `npm run assets` / `npm run build`');
+    if (!em) throw new Error('The assets have no entity models (bundles/entity-models.json in the Mojang CDN download)');
     setJarModels(em);
     this.itemsById = new Map();
     this.itemsByName = new Map();

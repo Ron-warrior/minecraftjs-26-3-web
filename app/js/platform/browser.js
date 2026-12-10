@@ -271,6 +271,9 @@ export class BrowserPlatform extends Emitter {
     window.addEventListener('keyup', (e) => this.emit('keyup', { code: e.code, key: e.key }));
     window.addEventListener('blur', () => this.emit('blur'));
     window.addEventListener('beforeunload', (e) => {
+      // Skip the prompt when a graphics fallback already queued a reload:
+      // the prompt would block the switch back to WebGL 2.
+      if (this._graphicsReloadPending) return;
       e.preventDefault();
       e.returnValue = '';
     });
@@ -469,6 +472,7 @@ export class BrowserPlatform extends Emitter {
       if (!globalThis.game) { try { this.device.failBoot?.(); } catch {} }
       try { this._markWebgpuFallback(); } catch {}
       try { this.setLoading('Graphics device lost — switching to WebGL 2…', 1); } catch {}
+      this._graphicsReloadPending = true;
       setTimeout(() => { try { location.reload(); } catch {} }, 1500);
     };
   }

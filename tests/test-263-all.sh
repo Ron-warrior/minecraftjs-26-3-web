@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # All Node-side 26.3 native gates. The Java oracle captures must already exist
 # (tests/fixtures/263-oracle-seed42.* and tests/fixtures/263-oracle-seed0.*).
-# Start the oracle with external/server263/start.sh <seed> <level> if needed.
+# The oracle captures are checked in; no Java server is needed to run this.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -59,3 +59,33 @@ node tests/test-generator263.mjs
 
 echo '== 26.3 native decoration (ores/disks/magma, seed 42) =='
 GATE=1 node tests/test-features263.mjs
+
+echo '== 26.3 biomes =='
+node tests/test-biomes263.mjs
+
+echo '== worldgen worker bundle =='
+node tests/test-bundle-worldgen.mjs
+
+echo '== singleplayer generation =='
+node tests/test-gen-sp.mjs
+
+echo '== java.util.Random limbs =='
+node tests/test-jrandom-limbs.mjs
+
+echo '== noise (seed 42) =='
+node tests/test-noise263.mjs
+
+echo '== terrain (no-features oracle) =='
+node tests/test-terrain263.mjs
+
+echo '== multi-chunk generation =='
+node tests/test-multichunk263.mjs
+
+echo '== batch cache =='
+node tests/test-batch-cache.mjs
+
+echo '== draw skip =='
+node tests/test-drawskip.mjs
+
+echo '== WebGPU loss fallback (unit) =='
+node tests/test-webgpu-fallback.mjs

@@ -16,7 +16,7 @@ export function hasJarModel(name) { return !!(JAR && JAR[name]); }
 // field holding an array gives an array); null skips a field. Children come along as in the game.
 export function J(name, names) {
   const m = JAR && JAR[name];
-  if (!m) throw new Error(`Entity model "${name}" is missing from the assets: rebuild them (npm run assets)`);
+  if (!m) throw new Error(`Entity model "${name}" is missing from the assets: the asset download is incomplete`);
   const made = new Map();
   const mk = (i) => {
     if (i === null || i === undefined) return null;

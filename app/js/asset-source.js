@@ -1,5 +1,7 @@
-// Where the base game assets come from: an assets/ folder next to the page (built by `npm run assets`),
-// or a zip embedded in the page (the single-file build). Both use the layout written by tools/build.js:
+// Where the base game assets come from: a Mojang asset source set by the boot
+// code (`globalThis.__mcjsAssetSource`, see app/adapter/mojang-source.js), a
+// zip embedded in the page (the single-file build), or an assets/ folder next
+// to the page. Folder and zip sources use this layout:
 //   pack.mcmeta, pack.png, minecraft/<textures|models|blockstates|lang|sounds|...>, data/*.json (zip only),
 //   bundles/models.json + bundles/textures.bin (folder only), bundles/entity-models.json.
 import { platform } from './platform/platform.js';

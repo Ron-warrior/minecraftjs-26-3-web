@@ -3,6 +3,12 @@
 Date: 2026-12-05. This is the handoff for the 26.3 singleplayer parity work.
 It is deliberately not a parity claim: it records what became *measurable*
 today and the order the rest should follow.
+> Note (2026-12-10 cleanup): one-off probe scripts named in this log
+> (`tests/treecmp263.mjs`, `tests/treebatch263.sh`, and similar `*263.mjs`
+> scratch comparisons) were deleted. They were history, not gates. The
+> gates that remain are in `tests/test-263-all.sh`. Results quoted below
+> stand as recorded.
+
 
 ## TL;DR
 

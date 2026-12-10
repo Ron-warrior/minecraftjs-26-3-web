@@ -184,8 +184,9 @@ frame the check, measure, then change.
     6 blk/s flight, crystal blast, slain + egg, eyed ring lit,
     step-through verified, server/client deep-equal.
 - Known issues (measured, not fixed): a dead GPU context renders black forever
-  upstream-wide — now fails loud instead (`Graphics context lost — reloading…`
-  + auto-reload, force-verified). No `preserveDrawingBuffer`: verification
+  upstream-wide — WebGL 2 now fails loud instead of rendering black.
+  WebGPU device loss saves WebGL 2 and reloads once onto it (force-verified;
+  see `tests/test-webgpu-fallback.mjs`). No `preserveDrawingBuffer`: verification
   captures use a per-load `game.device.endFrame` frame-grab hook into a 2D
   buffer, then `__capBuf.toDataURL()` with `resultPath` (never direct
   `canvas.toDataURL`, never snapshot.js). One world-edit OR one capture per
@@ -215,7 +216,7 @@ frame the check, measure, then change.
   `/time /weather /tp /summon /gamemode` end-to-end (server-authoritative).
 - Water blue in daylight (grayscale 26.3 textures + biome waterColor);
   lava lakes textured. Item scan over 385 ids: 0 real items missing.
-  Sounds remapped to modern events; oggs stream (proxy fallback) and play.
+  Sounds remapped to modern events; oggs stream from the Mojang CDN and play.
 - Mobs: pig + zombie with 26.3 skins; zombies burn in daylight.
 - Dimensions: OW→Nether round trip (portal dwell), Nether terrain/fog/lava;
   →End (island, pillars, dragon + boss bar, exit fountain); End→OW spawn.
@@ -232,8 +233,8 @@ frame the check, measure, then change.
   transfer lifecycle, 13/13), chunk validation hardening (`chunk-modern.js`
   + `parseChunkColumnValidated`, error context + trailing checks),
   `item-slot-777.js` (component Slot scaffold, 6/6), `play-codec-777.js`
-  schema engine + `tools/777-corpus` coverage runner (seed 2/90 play, 1/21
-  config, 0 errors), `entity-metadata-777.js` wire engine (3/3),
+  schema engine + `app/js/debug/capture-777.js` coverage runner (seed 2/90 play,
+  1/21 config, 0 errors), `entity-metadata-777.js` wire engine (3/3),
   `session-modern.js` config gaps closed (cookie/resource/transfer/custom/
   disconnect; fixed registry-key store bug); audit A10-A13 cover all of it.
   Per-packet field tables + real captures still need a live 26.3 server.
