@@ -44,8 +44,17 @@ fn current_path() -> String {
         .unwrap_or_else(|| "/".into())
 }
 
+/// The app may run under a subpath (GitHub Pages serves /<repo>/).
+/// Everything below that prefix is routing; the prefix is not.
+fn base_path() -> String {
+    // Set by the build as BASE_PATH; empty for root deploys.
+    option_env!("BASE_PATH").unwrap_or("").to_string()
+}
+
 fn segments() -> Vec<String> {
     let clean = current_path();
+    let base = base_path();
+    let clean = clean.strip_prefix(&base).unwrap_or(&clean);
     let clean = clean.trim_matches('/');
     if clean.is_empty() {
         return Vec::new();
@@ -53,17 +62,29 @@ fn segments() -> Vec<String> {
     clean.split('/').map(|s| s.to_string()).collect()
 }
 
+/// Prefix a route path with the deploy base path, for hrefs and pushState.
+/// Idempotent: a path that already carries the prefix is returned as is.
+/// (Click handlers read full hrefs back from the DOM.)
+fn bp(path: &str) -> String {
+    let base = base_path();
+    if !base.is_empty() && (path == base || path.starts_with(&format!("{}/", base))) {
+        return path.to_string();
+    }
+    format!("{}{}", base, path)
+}
+
 /// Push a new path without a page reload. Falls back to a hard navigation.
 fn push_state(path: &str) {
+    let full = bp(path);
     let nav = (|| -> Result<(), JsValue> {
         let window = web_sys::window().ok_or_else(|| JsValue::NULL)?;
         let history = window.history().map_err(|_| JsValue::NULL)?;
-        history.push_state_with_url(&JsValue::NULL, "", Some(path))?;
+        history.push_state_with_url(&JsValue::NULL, "", Some(&full))?;
         Ok(())
     })();
     if nav.is_err() {
         if let Some(window) = web_sys::window() {
-            let _ = window.location().set_href(path);
+            let _ = window.location().set_href(&full);
         }
     }
 }
@@ -111,7 +132,7 @@ fn app() -> Html {
                         current = el.parent_element();
                     }
                     let Some(href) = href else { return };
-                    if !href.starts_with('/') || href.starts_with("//") {
+                    if href.starts_with("//") || !(href.starts_with('/') || href.starts_with("./")) {
                         return;
                     }
                     event.prevent_default();
@@ -213,7 +234,7 @@ fn layout(props: &LayoutProps) -> Html {
         <>
             <a class="skip-link" href="#main">{ "Skip to content" }</a>
             <header class="site-head shell">
-                <a class="brand" href="/" onclick={go("/".to_string())}>
+                <a class="brand" href={bp("/")} onclick={go("/".to_string())}>
                     <span class="brand-mark">{ "MC" }</span>
                     <span class="brand-text">
                         <span class="brand-name">{ "MinecraftJS 26.3" }</span>
@@ -221,7 +242,7 @@ fn layout(props: &LayoutProps) -> Html {
                     </span>
                 </a>
                 <nav class="head-actions">
-                    <a class="icon-link" href="/play/" onclick={go("/play/".to_string())} aria-label="How to play">{ "\u{1f3ae}" }</a>
+                    <a class="icon-link" href={bp("/play/")} onclick={go("/play/".to_string())} aria-label="How to play">{ "\u{1f3ae}" }</a>
                     <button class="icon-btn" onclick={toggle_theme} aria-label="Toggle theme">{ if *theme == "dark" { "\u{2600}" } else { "\u{263e}" } }</button>
                 </nav>
             </header>
@@ -232,15 +253,15 @@ fn layout(props: &LayoutProps) -> Html {
                         <button class="icon-btn side-close" onclick={on_close.clone()} aria-label="Close menu">{ "\u{2715}" }</button>
                     </div>
                     <nav class="side-nav">
-                        <a class="side-link" href="/" onclick={go("/".to_string())}>{ "Overview" }</a>
-                        <a class="side-link" href="/play/" onclick={go("/play/".to_string())}>{ "How to play" }</a>
-                        <a class="side-link" href="/graphics/" onclick={go("/graphics/".to_string())}>{ "Graphics" }</a>
-                        <a class="side-link" href="/build/" onclick={go("/build/".to_string())}>{ "Build and tests" }</a>
+                                                <a class="side-link" href={bp("/")} onclick={go("/".to_string())}>{"Overview"}</a>
+                                                <a class="side-link" href={bp("/play/")} onclick={go("/play/".to_string())}>{"How to play"}</a>
+                                                <a class="side-link" href={bp("/graphics/")} onclick={go("/graphics/".to_string())}>{"Graphics"}</a>
+                                                <a class="side-link" href={bp("/build/")} onclick={go("/build/".to_string())}>{"Build and tests"}</a>
                         <p class="side-label">{ "Project docs" }</p>
                         { for DOCS.iter().map(|d| {
-                            let href = format!("/docs/{}/", d.slug);
+                            let raw = format!("/docs/{}/", d.slug);
                             html! {
-                                <a class="side-link sub" href={href.clone()} onclick={go(href)}>{ d.title }</a>
+                                <a class="side-link sub" href={bp(&raw)} onclick={go(raw)}>{ d.title }</a>
                             }
                         }) }
                     </nav>
@@ -285,11 +306,11 @@ fn overview() -> Html {
                        No install. No Mojang files are bundled: official assets download at first launch, check clean, then cache in your browser." }
                 </p>
                 <div class="hero-actions">
-                    <a class="cta" href="/play/">{ "How to play" }</a>
-                    <a class="cta ghost" href="/graphics/">{ "See the graphics" }</a>
+                                        <a class="cta" href={bp("/play/")}>{"How to play"}</a>
+                                        <a class="cta ghost" href={bp("/graphics/")}>{"See the graphics"}</a>
                 </div>
             </section>
-            <img class="banner-img" src="media/banner.jpg" alt="Blocky voxel landscape with grass hills, a river and snow-capped mountains" />
+            <img class="banner-img" src={bp("/media/banner.jpg")} alt="Blocky voxel landscape with grass hills, a river and snow-capped mountains" />
             <div class="card-grid">
                 <article class="info-card">
                     <h3>{ "Play" }</h3>
@@ -591,7 +612,7 @@ fn docs_index() -> Html {
             <p class="lede">{ "The five project notes, rendered from the markdown in " }<code>{ "docs/" }</code>{ ". Start with the spec, then operator notes." }</p>
             <div class="note-grid">
                 { for DOCS.iter().map(|d| html! {
-                    <a class="note-tile" href={format!("/docs/{}/", d.slug)}>
+                    <a class="note-tile" href={bp(&format!("/docs/{}/", d.slug))}>
                         <span class="note-tile-title">{ d.title }</span>
                         <span class="note-tile-meta">{ d.blurb }</span>
                     </a>
@@ -621,11 +642,11 @@ fn doc_page(props: &DocProps) -> Html {
             </article>
             <nav class="note-pager">
                 if let Some(p) = prev {
-                    <a href={format!("/docs/{}/", p.slug)}>{ format!("\u{2190} {}", p.title) }</a>
+                    <a href={bp(&format!("/docs/{}/", p.slug))}>{ format!("\u{2190} {}", p.title) }</a>
                 }
-                <a href="/docs/">{ "All docs" }</a>
+                                <a href={bp("/docs/")}>{"All docs"}</a>
                 if let Some(n) = next {
-                    <a href={format!("/docs/{}/", n.slug)}>{ format!("{} \u{2192}", n.title) }</a>
+                    <a href={bp(&format!("/docs/{}/", n.slug))}>{ format!("{} \u{2192}", n.title) }</a>
                 }
             </nav>
         </>
@@ -638,7 +659,7 @@ fn not_found() -> Html {
         <>
             <h1>{ "Page not found" }</h1>
             <p class="lede">{ "That page does not exist. Go home or open the docs." }</p>
-            <p><a class="cta" href="/">{ "Home" }</a></p>
+                        <p><a class="cta" href={bp("/")}>{"Home"}</a></p>
         </>
     }
 }
