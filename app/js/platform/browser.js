@@ -6,6 +6,7 @@ import { WebGPUDevice } from '../gfx/webgpu.js';
 import { SoftwareDevice } from '../gfx/software.js';
 
 const POTATO_PIXELS = 854 * 480; // Super Potato Mode: internal resolution cap
+const WEBGPU_FALLBACK_KEY = 'minecraftjs.webgpuDeviceLost'; // session flag: WebGPU died, use WebGL 2 in this tab
 
 class Emitter {
   constructor() { this.handlers = {}; }
@@ -423,8 +424,60 @@ export class BrowserPlatform extends Emitter {
 
   // preference: 'webgpu' (default), 'webgl2' or 'software'; every failure falls through to the next API, and the CPU
   // software rasteriser is the last resort
+  _webgpuFallbackActive() { try { return sessionStorage.getItem(WEBGPU_FALLBACK_KEY) === '1'; } catch { return false; } }
+  clearWebgpuFallback() { try { sessionStorage.removeItem(WEBGPU_FALLBACK_KEY); } catch {} }
+
+  // Remember that WebGPU failed here: flag this tab and switch the saved
+  // graphics choice to WebGL 2, so the reload after a lost device boots
+  // WebGL 2 first instead of trying the dead WebGPU device again.
+  _markWebgpuFallback() {
+    try { sessionStorage.setItem(WEBGPU_FALLBACK_KEY, '1'); } catch {}
+    try {
+      const g = globalThis.game;
+      if (g?.settings) { g.settings.graphicsApi = 'webgl2'; g.settings.save(); return; }
+    } catch {}
+    try {
+      let raw = null;
+      try { raw = localStorage.getItem('minecraftjs.settings') || localStorage.getItem('minekampf.settings'); } catch {}
+      const saved = raw ? JSON.parse(raw) : {};
+      saved.graphicsApi = 'webgl2';
+      try { localStorage.setItem('minecraftjs.settings', JSON.stringify(saved)); } catch {}
+    } catch {}
+  }
+
+  // WebGPU lost handler, in one place so every case is covered:
+  //
+  //   WebGL 2 already failed (index > 0): show an error, never reload.
+  //   No live game (loss during boot): fail the boot task so it stops on
+  //     the dead device, save webgl2, reload once on WebGL 2.
+  //   Live game (loss during play): save webgl2, reload once on WebGL 2;
+  //     beforeunload persists the world.
+  //
+  // The saved-settings write is synchronous (localStorage), so it survives
+  // the reload. The session flag alone is not enough: the boot task reads
+  // the saved choice, and a bare `webgpu` there would loop.
+  _armWebgpuLoss(api, k) {
+    if (api !== 'webgpu' || !this.device) return;
+    this.device.onlost = (info) => {
+      if (this._webgpuLostHandled) return;
+      this._webgpuLostHandled = true;
+      console.warn('WebGPU device lost; falling back to WebGL 2', info || '');
+      if (k > 0) {
+        try { this.setLoadingError('Graphics device lost — WebGL 2 is unavailable on this device.'); } catch {}
+        return;
+      }
+      if (!globalThis.game) { try { this.device.failBoot?.(); } catch {} }
+      try { this._markWebgpuFallback(); } catch {}
+      try { this.setLoading('Graphics device lost — switching to WebGL 2…', 1); } catch {}
+      setTimeout(() => { try { location.reload(); } catch {} }, 1500);
+    };
+  }
+
   async createGraphicsDevice(preference = 'auto') {
-    const order = preference === 'webgl2' ? ['webgl2', 'webgpu', 'software'] : preference === 'software' ? ['software'] : ['webgpu', 'webgl2', 'software'];
+    this._graphicsPreference = preference;
+    this._webgpuLostHandled = false;
+    const webglFirst = preference === 'webgl2' || ((preference === 'webgpu' || preference === 'auto') && this._webgpuFallbackActive());
+    const order = preference === 'software' ? ['software'] : webglFirst ? ['webgl2', 'webgpu', 'software'] : ['webgpu', 'webgl2', 'software'];
     const errors = [];
     for (const [k, api] of order.entries()) {
       if (k > 0) this.replaceSurface();
@@ -435,14 +488,7 @@ export class BrowserPlatform extends Emitter {
         this.device.graphicsSelection={requested:preference,active:api,errors:[...errors]};
         this._resize();
         this.armContextLoss();
-        // WebGPU device loss (GPU process crash, driver reset, background tab
-        // resource reclaim): same policy as GL context loss — nothing GPU-side
-        // survives, so save (beforeunload persists the world) and reload
-        // instead of rendering a dead loop forever.
-        if (api === 'webgpu' && this.device) this.device.onlost = () => {
-          try { this.setLoading('Graphics device lost — reloading…', 1); } catch {}
-          setTimeout(() => { try { location.reload(); } catch {} }, 1500);
-        };
+        this._armWebgpuLoss(api, k);
         return this.device;
       } catch (e) {
         console.warn(api + ' unavailable:', e.message);

@@ -326,15 +326,34 @@ export class WebGPUDevice {
     this.white = this.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
     this.lightmap = this.white;
     // A lost device never recovers in place (all GPU objects are dead) — the
-    // platform treats it like a WebGL context loss (save + reload) via onlost.
+    // platform falls back to WebGL 2 and reloads once via onlost.
     this.lostInfo = null;
     this.onlost = null;
-    if (device.lost) device.lost.then((info) => { this.lostInfo = info || true; try { this.onlost && this.onlost(this.lostInfo); } catch {} });
+    this._bootLostResolvers = [];
+    if (device.lost) device.lost.then((info) => {
+      this.lostInfo = info || true;
+      for (const resolve of this._bootLostResolvers.splice(0)) resolve(this.lostInfo);
+      try { this.onlost && this.onlost(this.lostInfo); } catch {}
+    });
     this.globalsData = new Float32Array(GLOBAL_STRIDE / 4);
     this.globalsData[35] = 0;
     this.deferredDestroy = [];
     this.captureWaiters = [];
     this._makeDepth();
+  }
+
+  // Resolves when the device is lost. main.js races this against the boot
+  // asset load so a loss during startup fails the boot at once, instead of
+  // letting the dead device be handed to new Game(...).
+  awaitLost() {
+    if (this.lostInfo) return Promise.resolve(this.lostInfo);
+    return new Promise((resolve) => { this._bootLostResolvers.push(resolve); });
+  }
+
+  // Lets the platform fail a boot that is already waiting in main.js.
+  failBoot() {
+    if (!this.lostInfo) this.lostInfo = true;
+    for (const resolve of this._bootLostResolvers.splice(0)) resolve(this.lostInfo);
   }
 
   _allocUniforms() {
@@ -800,7 +819,7 @@ export class WebGPUDevice {
     const dead = this.deferredDestroy.splice(0);
     // A lost device rejects this (and every later submit is a no-op) — never
     // let it surface as an unhandled rejection; the onlost handler above
-    // owns recovery (save + reload, like a WebGL context loss).
+    // owns recovery (fall back to WebGL 2, then reload once).
     q.onSubmittedWorkDone().then(() => { this.inflight--; for (const b of dead) b.destroy(); }, () => { this.inflight--; });
     if (readback) this._finishReadback(readback);
     // Grow uniform rings for the next frame if this frame overflowed

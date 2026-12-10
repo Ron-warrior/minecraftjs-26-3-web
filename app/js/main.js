@@ -33,10 +33,16 @@ async function boot() {
     try { await assets.activatePacks(settings.resourcePacks || []); } catch (e) { console.warn('Resource packs unavailable', e); }
     // Vanilla startup splash (Mojang logo on white) while everything loads
     const splash = new Splash(device, settings);
+    // A lost WebGPU device fails the boot promptly instead of letting the
+    // splash or asset load run on a dead device (see browser.js).
+    const bootLost = device.awaitLost?.() ?? null;
     await splash.load(await assets.readBytes('textures/gui/title/mojang.png').catch(() => null));
+    if (bootLost) await Promise.race([bootLost, Promise.resolve()]);
+    if (device.lostInfo) throw new Error('WebGPU device lost during startup');
     splash.start();
     P.hideLoading();
     await assets.load((msg, pct) => { splash.setProgress(pct); console.log('[loading]', msg); });
+    if (device.lostInfo) throw new Error('WebGPU device lost during startup');
     if (assets.data.recipes) initRecipes(assets.data.recipes);
     const game = new Game(assets, settings, device,{deferStart:true});
     game.proxies = proxies;
