@@ -1,0 +1,10 @@
+# Keep binary assets and generated test data out of language statistics.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.wasm linguist-generated
+*.bin linguist-generated
+app/js/local/gen-bundle.js linguist-generated
+tests/fixtures/** linguist-vendored
+docs/*.md linguist-documentation

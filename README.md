@@ -1,103 +1,118 @@
-# MinecraftJS 26.3 (web client)
+<p align="center">
+  <img src="docs/media/banner.jpg" alt="Blocky voxel landscape banner" width="100%">
+</p>
 
-A browser client for Minecraft: Java Edition 26.3 (protocol 777), built on the
-vendored MinecraftJS 1.8.9 base (`app/LICENSE-MinecraftJS`, GPL-3.0). Single
-modern mode only — no legacy protocol support, no version switch. Official
-Mojang assets (textures, models, sounds) load at first launch from Mojang's
-CDNs, are sha1-verified, and are cached in the browser (IndexedDB). No Mojang
-bytes are shipped in this repo.
+<h1 align="center">MinecraftJS 26.3</h1>
 
-Singleplayer is the working path: an integrated local server with seeded
-worldgen, survival and creative play, mobs, redstone, containers, and kv
-persistence. Multiplayer (protocol 777) exists in code but is not verified
-against a live 26.3 server — it needs a real server and sign-in to test.
+<p align="center">
+  <strong>A modern Minecraft: Java Edition 26.3 client that runs in your browser.</strong><br>
+  Singleplayer first. WebGPU by default. One shareable HTML file when you want it.
+</p>
 
-Graphics: WebGPU is the default. If the WebGPU device is lost, the client
-saves WebGL 2 as the choice and reloads once onto WebGL 2. WebGL 2 shader
-packs and the WebGPU Iris path both stay available in Options.
+<p align="center">
+  <img src="https://img.shields.io/badge/Minecraft-26.3-2f855a?style=for-the-badge" alt="Minecraft 26.3">
+  <img src="https://img.shields.io/badge/Protocol-777-2563eb?style=for-the-badge" alt="Protocol 777">
+  <img src="https://img.shields.io/badge/WebGPU-Default-7c3aed?style=for-the-badge" alt="WebGPU default">
+  <img src="https://img.shields.io/badge/WebGL2-Fallback-0f766e?style=for-the-badge" alt="WebGL 2 fallback">
+  <img src="https://img.shields.io/badge/JavaScript-Browser_Game-f59e0b?style=for-the-badge" alt="JavaScript">
+</p>
 
-## Run it
+> **No Mojang files are bundled.** Official assets are downloaded from Mojang at first launch, checked with SHA-1, then cached in your browser.
+
+## ✨ Highlights
+
+| Area | What you get |
+|---|---|
+| **Play** | Singleplayer worldgen, survival and creative play, mobs, redstone, containers, and browser persistence. |
+| **Graphics** | WebGPU is the default renderer. If the GPU device is lost, the client saves WebGL 2 and reloads once. |
+| **Share** | `npm run build:share` creates one self-contained `dist/play.html` file. |
+| **Modern only** | Minecraft 26.3 / protocol 777 only. No legacy protocol switch. |
+| **Tested data path** | Node checks compare worldgen, rendering, shapes, packets, and registry data against real Java captures. |
+
+## 🚀 Quick start
+
+### Easiest: one shareable file
 
 ```sh
 npm install
-npm run dev          # dev server on http://127.0.0.1:3000 (serves app/)
-npm run build:share  # writes dist/play.html — one self-contained file to share
-npm test             # Node-side 26.3 checks (needs tests/fixtures oracle data)
+npm run build:share
 ```
 
-`npm run dev` serves `app/index.html` through `tools/dev-server.mjs`. That
-server injects the storage and fetch stand-ins the boot code expects, the same
-ones the host page (`main.pjs`, `imports/`) provides in production. A plain
-static server is not enough for the dev page.
+Open `dist/play.html` in a modern browser, or send that one file to someone else. The first launch downloads and caches the official assets.
 
-`dist/play.html` from `npm run build:share` needs no server at all. Open it
-directly or send it to someone; it downloads Mojang assets on first launch
-exactly like the dev page.
+### Development server
 
-## Folder layout
+```sh
+npm install
+npm run dev
+```
 
-| Folder | What lives there |
-| --- | --- |
-| `app/` | The game itself. `index.html` is the dev entry page; `mc-boot.js` is the boot sequence (ownership gate → assets → game). `adapter/` loads Mojang assets and converts models. `js/` is the engine (world, render, gfx, net, gui, game, local singleplayer server, audio, platform, util, debug). `data/` holds the vendored 26.3 data tables (JSON, fetched at runtime) plus the 1.8.9 base tables the engine still loads. `mcrs/` is the Rust/WASM core plus its JS loader and the built `mcrs_core.wasm`. |
-| `tools/` | Build and dev scripts. `build-share.mjs` packs the game into one shareable file. `dev-server.mjs` serves `app/` locally with the storage/fetch stand-ins the page needs. `build-wasm.mjs` and `build-gen-bundle.mjs` rebuild the WASM core and the worldgen worker bundle. |
-| `tests/` | Node-side checks against the real Java server captures. `fixtures/` holds the test data those checks need (oracle captures, extracted 26.3 data, Java probe sources). Browser smoke, bench, and verify scripts also live here (`share-smoke.mjs`, `boot-check.mjs`, `bench/`, `verify-*.mjs`, `test-webgpu-fallback.mjs`). |
-| `docs/` | Project notes. Read `docs/operator-notes.md` first. `docs/SPEC.md` is the spec, `docs/CURRENT_TASK.md` the latest task log, `docs/HANDOFF.md` the Iris/WebGPU handoff, `docs/263-MIGRATION.md` the migration history. |
-| `imports/` | Host plugins declared by `main.pjs` (`kv-plugin`, `super-fetch-plugin`). These are provided by the hosting page, not by this server. |
+Open `http://127.0.0.1:3000`.
 
-Root files: `package.json` (scripts + esbuild), `package-lock.json`,
-`main.pjs` (host metadata and plugin imports), `.gitignore`.
+`npm run dev` uses `tools/dev-server.mjs`. That server adds the storage and fetch stand-ins required by the page. A plain static file server is not enough for the development page.
 
-Not in git (see `.gitignore`): `dist/` and `artifacts/` (generated output —
-rebuild or delete at any time), `external/` (large downloaded reference trees:
-Java tooling, server captures, decompiles, shader-pack work — the game and
-`npm test` do not need this folder. Only the by-hand regeneration scripts
-`tests/gen-*.mjs`, `tests/oracle-263-chunks.mjs`, and `tests/mcrs-agree.mjs`
-read from it), and
-`node_modules/` (reinstall from the lockfile).
+## 🎮 Status
 
-## Tests
+**Works today**
 
-`npm test` runs `tests/test-263-all.sh`: the 26.3 native gates (states, blocks,
-registries, item defaults and stacks, block-entity/entity-data, shapes,
-blockstates, visual, render, mesher, world, chunk, oracle seed 42 and seed 0,
-generator, features) plus the chunk/config packet self-tests. It needs the
-oracle captures in `tests/fixtures/263-oracle-seed42.*` and
-`tests/fixtures/263-oracle-seed0.*`, which are checked in. The visual,
-blockstate, mesher, and render gates read checked-in test data in
-`tests/fixtures/assets263/` and `tests/fixtures/blockCollisionShapes-render.json`;
-that data is for tests only and does not ship in the game.
+- Singleplayer with an integrated local server.
+- Seeded world generation.
+- Survival and creative play.
+- Mobs, redstone, containers, and kv persistence.
+- WebGPU rendering with automatic WebGL 2 fallback after device loss.
+- WebGL 2 shader packs and the WebGPU Iris path in Options.
 
-Other kept checks, run by hand:
+**Not verified yet**
 
-- `tests/test-biomes263.mjs`, `tests/test-bundle-worldgen.mjs`,
-  `tests/test-gen-sp.mjs`, `tests/test-jrandom-limbs.mjs`,
-  `tests/test-noise263.mjs`, `tests/test-terrain263.mjs`,
-  `tests/test-multichunk263.mjs` (uses the `tests/ourchunk263.mjs` helper),
-  `tests/test-batch-cache.mjs`,
-  `tests/test-drawskip.mjs`, `tests/test-webgpu-fallback.mjs` — extra Node checks.
-- `tests/verify-webgpu-fallback.mjs` and `tests/verify-live-loss-reload.mjs` —
-  browser checks for the WebGPU-loss fallback. They need the dev server and a
-  browser with Playwright; see the headers in those files.
-- `tests/share-smoke.mjs`, `tests/boot-check.mjs`, `tests/bench-gpu.mjs`,
-  `tests/bench/*.js` — browser smoke and bench scripts, run by hand.
-- `tests/gen-*.mjs` — regenerate the `app/data/mc263-*.json` tables from the
-  reference tree in `external/`; `tests/oracle-263-chunks.mjs` recaptures the
-  oracle fixtures from a Java server; `tests/mcrs-agree.mjs` is an in-worker
-  agreement sweep, not a plain Node script.
+- Multiplayer exists in code for protocol 777, but it has not been verified against a live 26.3 server. That test needs a real server and sign-in.
 
-## Rules for new files
+## 🗂️ Repository map
 
-- Game code goes in `app/`. New engine modules go in the matching `app/js/`
-  subfolder (world, render, gfx, net, gui, game, local, audio, platform,
-  util, debug).
-- Runtime files the page fetches (data tables, the WASM core) are referenced
-  relative to the page in `app/`, so keep that in mind when you add one.
-- Build and dev scripts go in `tools/`. Checks go in `tests/`; their data
-  goes in `tests/fixtures/`.
-- Never edit generated files by hand: `app/js/local/gen-bundle.js`,
-  `app/mcrs/pkg/mcrs_core.wasm`, and everything in `dist/` and `artifacts/`.
-  Rebuild them with the scripts in `tools/`.
-- Large downloads and reference material go in `external/`, never in `app/`.
-- One-off probes and scratch comparisons do not stay in `tests/`. If a check
-  matters, name it `test-*.mjs` and wire it into `tests/test-263-all.sh` or
-  list it above.
+| Path | Purpose |
+|---|---|
+| [`app/`](app/) | The game. Entry page, boot flow, engine, data tables, and Rust/WASM core. |
+| [`app/js/`](app/js/) | Engine modules: world, render, gfx, net, GUI, game, local server, audio, platform, util, and debug. |
+| [`app/data/`](app/data/) | 26.3 data tables plus the 1.8.9 base tables still used by the engine. |
+| [`app/mcrs/`](app/mcrs/) | Rust/WASM core, JavaScript loader, and built WASM file. |
+| [`tools/`](tools/) | Build and development scripts. See `build-share.mjs`, `dev-server.mjs`, `build-wasm.mjs`, and `build-gen-bundle.mjs`. |
+| [`tests/`](tests/) | Node checks, browser smoke tests, benchmarks, and checked-in test fixtures. |
+| [`docs/`](docs/) | Project notes, spec, task log, handoff notes, and migration history. |
+| [`imports/`](imports/) | Host plugins declared by `main.pjs`. |
+
+Generated or local-only folders are ignored by Git: `dist/`, `artifacts/`, `external/`, and `node_modules/`.
+
+## 🧪 Tests
+
+Run the main 26.3 checks:
+
+```sh
+npm test
+```
+
+This runs `tests/test-263-all.sh`, including states, blocks, registries, items, entities, shapes, blockstates, visual and render checks, mesher, world, chunk, generator, features, and packet self-tests.
+
+Additional checks that are run by hand are listed in the [Tests](tests/) folder and described in the project notes.
+
+## 📚 Documentation
+
+Start here:
+
+- [`docs/operator-notes.md`](docs/operator-notes.md) — first read for operators and new contributors.
+- [`docs/SPEC.md`](docs/SPEC.md) — project specification.
+- [`docs/CURRENT_TASK.md`](docs/CURRENT_TASK.md) — latest task log.
+- [`docs/HANDOFF.md`](docs/HANDOFF.md) — Iris and WebGPU handoff notes.
+- [`docs/263-MIGRATION.md`](docs/263-MIGRATION.md) — migration history.
+
+## 📏 Project rules
+
+- Put game code in `app/` and build tools in `tools/`.
+- Put checks in `tests/`; keep their data in `tests/fixtures/`.
+- Do not hand-edit generated files: `app/js/local/gen-bundle.js`, `app/mcrs/pkg/mcrs_core.wasm`, or anything in `dist/` and `artifacts/`.
+- Keep large downloads and reference trees in `external/`, which is not committed.
+- Keep one-off probes out of `tests/`. Name lasting checks `test-*.mjs`.
+
+## ⚖️ License and affiliation
+
+This project is built on the vendored MinecraftJS 1.8.9 base under GPL-3.0. See [`app/LICENSE-MinecraftJS`](app/LICENSE-MinecraftJS).
+
+This is a fan-made browser client. It is not affiliated with Mojang or Microsoft.
