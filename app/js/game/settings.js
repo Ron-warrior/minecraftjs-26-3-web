@@ -1,0 +1,167 @@
+// Game options (vanilla defaults), persisted through the platform settings store.
+import { platform } from '../platform/platform.js';
+import { parseAddress } from '../net/address.js';
+
+export const DEFAULT_KEYS = {
+  forward: 'KeyW', left: 'KeyA', back: 'KeyS', right: 'KeyD', jump: 'Space', sneak: 'ShiftLeft', sprint: 'ControlLeft',
+  inventory: 'KeyE', drop: 'KeyQ', chat: 'KeyT', command: 'Slash', playerlist: 'Tab', pickItem: 'mouse1',
+  attack: 'mouse0', use: 'mouse2', perspective: 'F5', zoom: 'KeyC', smoothCamera: '', screenshot: 'F2', hideGui: 'F1',
+  hotbar1: 'Digit1', hotbar2: 'Digit2', hotbar3: 'Digit3', hotbar4: 'Digit4', hotbar5: 'Digit5',
+  hotbar6: 'Digit6', hotbar7: 'Digit7', hotbar8: 'Digit8', hotbar9: 'Digit9', fullscreen: 'F11', spectatorOutlines: '',
+  streamStartStop: 'F6', streamPauseUnpause: 'F7', streamCommercial: '', streamToggleMic: '',
+};
+
+// Bumped when the max-quality preset is (re)applied to existing saves.
+const GRAPHICS_PRESET_VERSION = 1;
+
+// Defaults are the maximum-quality preset: every visual feature on and every
+// quality slider at its highest value.
+const DEFAULTS = {
+  preloadTextures:true,functionKeyChords:true,zoomEnabled:true,dynamicLights:true,dynamicLightsOthers:true,fullBright:true,
+  fov: 70,
+  sensitivity: 0.5,
+  invertMouse: false,
+  renderDistance: 32,
+  guiScale: 0,
+  gamma: 1,
+  viewBobbing: true,
+  clouds: 2, // 0 off, 1 fast, 2 fancy
+  fancyGraphics: true,
+  smoothLighting: 2, // ambient occlusion: 0 off, 1 minimum, 2 maximum
+  enableVsync: true,
+  mipmapLevels: 4,
+  blockAlternatives: true,
+  useVbo: true,
+  touchscreen: false,
+  snooperEnabled: true,
+  pauseOnLostFocus: true,
+  chatHeightFocused: 1,
+  chatHeightUnfocused: 0.44366196,
+  particles: 0, // 0 all, 1 decreased, 2 minimal
+  chatOpacity: 1,
+  chatScale: 1,
+  chatWidth: 1,
+  chatVisibility: 0, // 0 shown, 1 commands only, 2 hidden
+  chatColors: true,
+  chatLinks: true,
+  chatLinksPrompt: true,
+  masterVolume: 1,
+  soundVolumes: { music: 0, record: 1, weather: 1, block: 1, hostile: 1, neutral: 1, player: 1, ambient: 1 },
+  showDebugInfo: false,
+  reducedDebugInfo: false,
+  advancedItemTooltips: false,
+  skinParts: 0x7f,
+  mainHand: 'right',
+  maxFps: 0,
+  graphicsApi: 'webgpu', // 'webgl2' | 'webgpu' | 'software'
+  superPotato: false, // lower internal resolution, single-pass menu panorama (always on with the CPU rasteriser)
+  skinProxy: '', // Optional HTTP/CORS proxy template for public skin/profile URLs.
+  resourcePacks: [], // active pack ids, highest priority first
+  entityShadows: true,
+  lodFastLeaves: false, // Opt-in opaque foliage in distant simplified terrain.
+  reduceDistantAnimations: false,
+  animateDistantTextures: true,
+  lodDistance: 0, // World blocks from the camera; 0 disables terrain and entity LOD (full detail).
+  graphicsPresetVersion: GRAPHICS_PRESET_VERSION,
+  language: 'en_US',
+  forceUnicodeFont: false,
+  keys: { ...DEFAULT_KEYS },
+  lastServer: { host: 'localhost', port: 25565 },
+  username: 'WebPlayer',
+  servers: [{ name: 'Local Server', host: 'localhost', port: 25565 }],
+  proxies: null, // [{ name, url }]; null until first use, then filled from config.json (net/proxies.js)
+  proxy: 0,      // selected proxy
+};
+
+// config.json "servers": [{ name, address }] (or { name, host, port }) -> settings entries
+function configServers(list) {
+  const out = [];
+  for (const s of list) {
+    if (!s) continue;
+    const text = s.address || (s.host ? (s.port ? `${s.host}:${s.port}` : s.host) : '');
+    const a = parseAddress(text);
+    if (!a) { console.warn('config.json: bad server address', text); continue; }
+    out.push(a.kind === 'eagler' ? { name: String(s.name || text), host: String(text).trim(), port: 0 } : { name: String(s.name || text), host: a.host, port: a.port });
+  }
+  return out;
+}
+
+export class Settings {
+  // config: site configuration (config.json); its servers and proxies are the defaults for new players
+  constructor(config = {}) {
+    this.config = config;
+    let saved = {};
+    try { saved = JSON.parse((platform().loadSetting('minecraftjs.settings') || platform().loadSetting('minekampf.settings')) || '{}'); } catch (e) { saved = {}; }
+    const defaults = JSON.parse(JSON.stringify(DEFAULTS));
+    // Java 1.8.9 has no touch overlay at all: enable the web touch controls by
+    // default only when the primary input is touch (phones/tablets). Touch
+    // laptops report (any-pointer: coarse) too but drive with a mouse, so they
+    // must not default on.
+    let coarsePrimary = false;
+    try {
+      coarsePrimary = !!globalThis.matchMedia?.('(pointer: coarse)').matches
+        && !globalThis.matchMedia?.('(pointer: fine)').matches;
+    } catch { /* non-browser */ }
+    defaults.touchscreen = coarsePrimary;
+    if (Array.isArray(config.servers)) defaults.servers = configServers(config.servers);
+    if (typeof config.skinProxy === 'string') defaults.skinProxy = config.skinProxy.trim();
+    Object.assign(this, defaults, saved);
+    this.skinProxy = typeof this.skinProxy === 'string' ? this.skinProxy.trim() : '';
+    if (!Object.prototype.hasOwnProperty.call(saved, 'lodDistance') && Number.isFinite(saved.lodChunks)) this.lodDistance = Math.max(0, saved.lodChunks * 16);
+    if (!Number.isFinite(this.lodDistance) || this.lodDistance < 0) this.lodDistance = 128;
+    delete this.lodChunks;
+    this.keys = { ...DEFAULT_KEYS, ...(saved.keys || {}) };
+    this.soundVolumes = { ...DEFAULTS.soundVolumes, ...(saved.soundVolumes || {}) };
+    if (Array.isArray(this.servers)) {
+      for (const s of this.servers) delete s._icon;
+    }
+    // older saves stored these as booleans
+    if (typeof this.clouds === 'boolean') this.clouds = this.clouds ? 2 : 0;
+    if (typeof this.smoothLighting === 'boolean') this.smoothLighting = this.smoothLighting ? 2 : 0;
+    // One-time max-quality migration so existing saves get the new preset;
+    // later changes made in the options screen are kept.
+    if ((saved.graphicsPresetVersion | 0) < GRAPHICS_PRESET_VERSION) {
+      Object.assign(this, {
+        renderDistance: 32, gamma: 1, fancyGraphics: true, clouds: 2, smoothLighting: 2,
+        particles: 0, mipmapLevels: 4, entityShadows: true, viewBobbing: true,
+        maxFps: 0, enableVsync: true, blockAlternatives: true, useVbo: true,
+        dynamicLights: true, dynamicLightsOthers: true, fullBright: true,
+        preloadTextures: true, reduceDistantAnimations: false,
+        animateDistantTextures: true, lodFastLeaves: false, lodDistance: 0,
+        superPotato: false, graphicsPresetVersion: GRAPHICS_PRESET_VERSION,
+      });
+    }
+    // render distance is 2..32 (older saves may hold other values, clamp
+    // on load so the setting always equals what the integrated server
+    // streams).
+    if (!Number.isFinite(this.renderDistance)) this.renderDistance = 8;
+    this.renderDistance = Math.max(2, Math.min(32, Math.round(this.renderDistance)));
+  }
+
+  save() {
+    const out = {};
+    for (const k of Object.keys(DEFAULTS)) out[k] = this[k];
+    if (Array.isArray(this.servers)) {
+      out.servers = this.servers.map((s) => ({ name: s.name, host: s.host, port: s.port, ...(s._iconSrc ? { _iconSrc: s._iconSrc } : {}) }));
+    }
+    if (platform().saveSetting('minecraftjs.settings', JSON.stringify(out)) === false) {
+      // Quota: server icons are the only large field. Drop them and retry so a
+      // full storage does not silently lose every setting.
+      try {
+        for (const s of (out.servers || [])) delete s._iconSrc;
+        platform().saveSetting('minecraftjs.settings', JSON.stringify(out));
+      } catch {}
+    }
+  }
+
+  keyName(code) {
+    if (!code) return 'NONE';
+    if (code === 'mouse0') return 'Button 1';
+    if (code === 'mouse1') return 'Button 3';
+    if (code === 'mouse2') return 'Button 2';
+    if (code.startsWith('mouse')) return 'Button ' + (parseInt(code.slice(5), 10) + 1);
+    return code.replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'LSHIFT').replace('ControlLeft', 'LCONTROL')
+      .replace('ShiftRight', 'RSHIFT').replace('ControlRight', 'RCONTROL').replace('AltLeft', 'LMENU').replace('Space', 'SPACE')
+      .replace('Slash', '/').replace('Tab', 'TAB');
+  }
+}

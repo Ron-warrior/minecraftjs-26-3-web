@@ -1,0 +1,11021 @@
+// Integrated singleplayer server: authoritative local world for the client.
+// Feeds the client decoded clientbound packet OBJECTS (same shapes as
+// net/packets.js) and reads client packets via FakeConn (transport.js).
+// World data comes from local/worldgen.js; containers reuse the client's own
+// Inventory/ContainerWindow classes with a stub game so predictions agree.
+import { createGenerator } from './worldgen.js';
+import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
+import { createNetherGenerator } from './nethergen.js';
+import { createEndGenerator } from './endergen.js';
+import { serializeChunk } from './chunkio.js';
+import { FakeConn } from './transport.js';
+import { Inventory, ContainerWindow, copy } from '../game/container.js';
+import { getPotionEffects } from '../game/potionhelper.js';
+import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../game/crafting.js';
+import { chunkRandom } from './random.js';
+import { decodeBase64 } from '../util/base64.js';
+import { blocks as regBlocks } from '../world/blocks.js';
+import { Mobs } from './mobs.js';
+import { Reader, Writer } from '../net/buffer.js';
+import { TAG, nbt, simplify } from '../net/nbt.js';
+import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName } from './pistons.js';
+import { pairs as SLAB_PAIRS } from '../game/slab-placement.js';
+
+const SEA = 63;
+const SAVE_INTERVAL = 20 * 10; // ticks
+
+// Block ids (vanilla 1.8; asserted against data/blocks.json at boot).
+const B = {
+  AIR: 0, STONE: 1, GRASS: 2, DIRT: 3, COBBLE: 4, BEDROCK: 7,
+  WATER: 8, WATER_S: 9, LAVA_S: 11, SAND: 12, GRAVEL: 13,
+  LOG: 17, LOG2: 162, LEAVES: 18, LEAVES2: 19,
+  TALLGRASS: 31, DEADBUSH: 32, FLOWER_Y: 37, FLOWER_R: 38,
+   TORCH: 50, CHEST: 54, CRAFTING: 58, FURNACE: 61, FURNACE_LIT: 62,
+   ENDER: 130,
+   SIGN_STAND: 63, SIGN_WALL: 68, BED: 26, DOOR_WOOD: 64, DOOR_IRON: 71,
+   DOOR_SPRUCE: 193, DOOR_BIRCH: 194, DOOR_JUNGLE: 195, DOOR_ACACIA: 196, DOOR_DARK: 197,
+  LADDER: 65, RAILS: 66, SLAB: 44, SLAB2: 126, SLAB_FULL: 43,
+  STAIRS_WOOD: 53, STAIRS_COBBLE: 67, STAIRS_BRICK: 108,
+  LEVER: 69, BUTTON_STONE: 77, BUTTON_WOOD: 143,
+  PLATE_STONE: 70, PLATE_WOOD: 72, PLATE_GOLD: 148, PLATE_IRON: 147,
+  SENSOR: 151, SENSOR_INV: 178,
+  WIRE: 55, TORCH_RS: 76, TORCH_RS_OFF: 75,
+  LAMP: 123, LAMP_LIT: 124, RS_BLOCK: 152,
+  REPEATER: 93, REPEATER_ON: 94, COMPARATOR: 149, COMPARATOR_ON: 150,
+  PISTON: 33, PISTON_STICKY: 29, PISTON_HEAD: 34, PISTON_EXT: 36,
+  HOPPER: 154, DISPENSER: 23, DROPPER: 158, TNT: 46,
+  TRAPPED: 146, NOTEBLOCK: 25,
+  RAIL: 66, RAIL_POWER: 27, RAIL_DETECT: 28, RAIL_ACTIV: 157,
+  HOOK: 131, STRING: 132,
+  OBSIDIAN: 49, COBBLE: 4, FIRE: 51, NETHERRACK: 87,
+  BEDROCK: 7, GLOWSTONE: 89, QUARTZ_ORE: 153, PORTAL: 90,
+  NETHER_BRICK: 112, FENCE_NETHER: 113, STAIRS_NETHER: 114, SPAWNER: 52,
+  ENDSTONE: 121, FRAME: 120, PORTAL_END: 119,
+  BOOKSHELF: 47, VINE: 106, HAY: 170, CARPET: 171, COAL_BLOCK: 173,
+  MUSH_BROWN: 39, MUSH_RED: 40,
+  ORE_RS: 73, ORE_RS_LIT: 74,
+  IRON_BLOCK: 42,
+  FARMLAND: 60, WHEAT: 59, REEDS: 83, CACTUS: 81, SNOW: 78, ICE: 79,
+  CARROT: 141, POTATO: 142, STEM_P: 104, STEM_M: 105, MELON: 103,
+  COCOA: 127, NETHERWART: 115, SOULSAND: 88, SAPLING: 6,
+  SANDSTONE: 24, WOOL: 35, PUMPKIN: 86, SNOW_BLOCK: 80,
+  BREWING: 117, CAULDRON: 118, BEACON: 138, ANVIL: 145, ENCHANT: 116,
+  SKULL: 144, MONSTER_EGG: 97, CMDB: 137, CAKE: 92, POT: 140, JUKEBOX: 84,
+  BAN_STAND: 176, BAN_WALL: 177,
+  TRAPDOOR: 96, TRAPDOOR_IRON: 167,
+  FENCE_GATE: 107, FENCE_GATE_SPRUCE: 183, FENCE_GATE_BIRCH: 184,
+  FENCE_GATE_JUNGLE: 185, FENCE_GATE_DARK: 186, FENCE_GATE_ACACIA: 187,
+  // Post-1.8 registry extension (B1): ids must stay < 4096 (12-bit fall data,
+  // u16 states) and free in the item namespace too.
+  CONCRETE: 198, POWDER: 199,
+  // B1-2: the End update (1.9) + small 1.10 batch
+  CHORUS_PLANT: 200, CHORUS_FLOWER: 201, PURPUR: 202, PILLAR: 203,
+  STAIRS_PURPUR: 204, SLAB_PURPUR: 205, DSLAB_PURPUR: 206, END_BRICKS: 207,
+  GRASSPATH: 208, GATEWAY: 209, FROST: 210, ENDROD: 211, BEETROOTS: 212,
+  MAGMA: 213, WARTBLOCK: 214, RNBRICK: 215, BONE: 216,
+  // B2: 1.10 technical + 1.11 (observer input faces the player-look dir —
+  // Pumpkin observer.rs: facing = player facing, NOT opposite like piston)
+  STRUCTURE: 217, OBSERVER: 218, SHULKER: 219,
+  // B3a: 1.12 glazed terracotta (one id per color, meta 2-5 = facing)
+  GLAZED0: 220, GLAZED1: 235,
+  // B3b: 1.12 colored beds (one id per color, 1.8-style head/foot meta)
+  BED2_0: 236, BED2_1: 251,
+  SEEDS_BEET: 7000, BEET: 7001, SOUP_BEET: 7002,
+  // B4c: aquatics 1 (ids asserted positional against data/blocks.json)
+  CONDUIT: 278, BUBBLE: 279,
+  STAIRS_PRISM: 280, SLAB_PRISM: 281, DSLAB_PRISM: 282,
+  SMOOTH0: 283, SMOOTH1: 286,
+  STRIP0: 287, STRIP1: 292,
+  // B4d1: kelp tip 252 + kelp plant 253 + dried kelp block 308
+  KELP: 252, KELP_PLANT: 253, DRIED: 308,
+  // B-mobs-1: turtle egg 257 (crack stage rides a server map; meta is count)
+  TURTLE_EGG: 257,
+  // B4e: coral wall fans (309-313 live, 314-318 dead; face 2-5 = meta) +
+  // coral blocks (319-323 live, 324-328 dead cubes)
+  WALLFAN0: 309, WALLFAN1: 318, CORALB0: 319, CORALB1: 328,
+};
+const st = (id, meta = 0) => (id << 4) | meta;
+const idOf = (s) => s >> 4;
+const metaOf = (s) => s & 15;
+// B3b: red bed 26 plus the 16 colored beds
+const isBedId = (id) => id === B.BED || (id >= B.BED2_0 && id <= B.BED2_1);
+// 1.8 doors (D6): 7 variants share one meta shape (lower: facing + open<<2;
+// upper: 8 | hinge | powered<<1). Block ids <-> door items:
+const DOOR_IDS = new Set([64, 71, 193, 194, 195, 196, 197]);
+const DOOR_BLOCK = { 324: 64, 330: 71, 427: 193, 428: 194, 429: 195, 430: 196, 431: 197 };
+const DOOR_ITEM = { 64: 324, 71: 330, 193: 427, 194: 428, 195: 429, 196: 430, 197: 431 };
+const DOOR_WOOD = new Set([64, 193, 194, 195, 196, 197]); // iron (71) never toggles/batters
+// 1.8 trapdoors (D8): 96 oak + 167 iron share meta (facing 0-3 + open<<2 + top<<3).
+// B4c4: 1.13 wood trapdoors (293-297) share the layout; wood toggles by hand.
+const TRAP_IDS = new Set([96, 167, 293, 294, 295, 296, 297]);
+// B4c4: 1.13 wood pressure plates (298-302, wood-like: items trigger) and
+// buttons (303-307, wood-like: 30t press)
+const PLATE2_0 = 298, PLATE2_1 = 302, BUTTON2_0 = 303, BUTTON2_1 = 307;
+const isPlateId = (id) => id === B.PLATE_STONE || id === B.PLATE_WOOD || (id >= PLATE2_0 && id <= PLATE2_1);
+const isButtonId = (id) => id === B.BUTTON_STONE || id === B.BUTTON_WOOD || (id >= BUTTON2_0 && id <= BUTTON2_1);
+// 1.8 fence gates (D8): 107 oak + 183-187 share meta (facing horiz 0-3 + open<<2 + powered<<3).
+const GATE_IDS = new Set([107, 183, 184, 185, 186, 187]);
+// 1.8 MapColor base index per block id (the renderer holds the RGB table;
+// 0 = transparent/skip). Unlisted ids fall back to stone gray (11).
+// 1.8 MapColor base index per block id (the renderer holds the RGB table;
+// 0 = transparent/skip). Unlisted ids fall back to stone gray (11).
+// P4b: table reconciled entry-by-entry against vanilla 1.8.9 (client-189.jar
+// registerBlocks call-site materials, per-class ctor materials, getMapColor
+// overrides incl. meta-0 variant defaults, EnumDyeColor table; stairs via
+// model default). Id-level only: meta variants (wool/log/sand colors etc.)
+// use the default-state color.
+const MAPCOLOR = {
+  1: 11, 2: 1, 3: 10, 4: 11, 5: 13, 6: 7, 7: 11, 8: 12, 9: 12, 10: 4, 11: 4,
+  12: 2, 13: 11, 14: 11, 15: 11, 16: 11, 17: 13, 18: 7, 19: 18, 20: 0, 21: 11, 22: 32,
+  23: 11, 24: 2, 25: 13, 26: 3, 27: 0, 28: 0, 29: 11, 30: 3, 31: 7, 32: 13, 33: 11,
+  34: 11, 35: 8, 36: 11, 37: 7, 38: 7, 39: 7, 40: 7, 41: 30, 42: 6, 43: 11, 44: 11,
+  45: 28, 46: 4, 47: 13, 48: 11, 49: 29, 50: 0, 51: 4, 52: 11, 53: 13, 54: 13, 55: 0,
+  56: 11, 57: 31, 58: 13, 59: 7, 60: 10, 61: 11, 62: 11, 63: 13, 64: 13, 65: 0, 66: 0,
+  67: 11, 68: 13, 69: 0, 70: 11, 71: 6, 72: 13, 73: 11, 74: 11, 75: 0, 76: 0, 77: 0,
+  78: 8, 79: 5, 80: 8, 81: 7, 82: 9, 83: 7, 84: 10, 85: 13, 86: 15, 87: 35, 88: 26,
+  89: 2, 90: 0, 91: 15, 92: 0, 93: 0, 94: 0, 95: 8, 96: 13, 97: 9, 98: 11, 99: 10,
+  100: 28, 101: 6, 102: 0, 103: 19, 104: 7, 105: 7, 106: 7, 107: 13, 108: 28, 109: 11, 110: 24,
+  111: 7, 112: 35, 113: 35, 114: 35, 115: 28, 116: 28, 117: 6, 118: 11, 119: 29, 120: 27, 121: 2,
+  122: 29, 123: 0, 124: 0, 125: 13, 126: 13, 127: 7, 128: 2, 129: 11, 130: 11, 131: 0, 132: 0,
+  133: 33, 134: 34, 135: 2, 136: 10, 137: 15, 138: 31, 139: 11, 140: 0, 141: 7, 142: 7, 143: 0,
+  144: 0, 145: 6, 146: 13, 147: 30, 148: 6, 149: 0, 150: 0, 151: 13, 152: 4, 153: 35, 154: 11,
+  155: 14, 156: 14, 157: 0, 158: 11, 159: 8, 160: 8, 161: 7, 162: 15, 163: 15, 164: 26, 165: 1,
+  166: 0, 167: 6, 168: 23, 169: 14, 170: 18, 171: 8, 172: 15, 173: 29, 174: 5, 175: 7, 176: 13,
+  177: 13, 178: 13, 179: 11, 180: 11, 181: 11, 182: 11, 183: 13, 184: 13, 185: 13, 186: 13, 187: 13,
+  188: 13, 189: 13, 190: 13, 191: 13, 192: 13, 193: 13, 194: 13, 195: 13, 196: 13, 197: 13,
+  // B3a: glazed terracotta reads as wool-white on maps (terracotta family)
+  220: 8, 221: 8, 222: 8, 223: 8, 224: 8, 225: 8, 226: 8, 227: 8,
+  228: 8, 229: 8, 230: 8, 231: 8, 232: 8, 233: 8, 234: 8, 235: 8,
+  // B3b: colored beds read as sand-tinted (matches red bed 26)
+  236: 3, 237: 3, 238: 3, 239: 3, 240: 3, 241: 3, 242: 3, 243: 3,
+  244: 3, 245: 3, 246: 3, 247: 3, 248: 3, 249: 3, 250: 3, 251: 3,
+  // B4a: plants read as foliage/water; eggs as sand
+  252: 0, 253: 0, 254: 7, 255: 7, 256: 10, 257: 2,
+  // B4b: live corals approximate their dye color; dead coral reads gray
+  258: 12, 259: 19, 260: 19, 261: 4, 262: 30,
+  263: 11, 264: 11, 265: 11, 266: 11, 267: 11,
+  268: 12, 269: 19, 270: 19, 271: 4, 272: 30,
+  273: 11, 274: 11, 275: 11, 276: 11, 277: 11,
+  // B4c1: conduit cyan (prismarine family), bubble column water-blue,
+  // prismarine stairs/slab/double read cyan (matches prismarine 168)
+  278: 23, 279: 12,
+  280: 23, 281: 23, 282: 23,
+  // B4c2: smooth variants read like their families (stone/sand/quartz/redsand)
+  283: 11, 284: 2, 285: 14, 286: 11,
+  // B4c3: stripped logs read wood-brown (matches log 17)
+  287: 13, 288: 13, 289: 13, 290: 13, 291: 13, 292: 13,
+  // B4c4: wood trapdoors/plates read wood-brown, buttons read clear
+  293: 13, 294: 13, 295: 13, 296: 13, 297: 13,
+  298: 13, 299: 13, 300: 13, 301: 13, 302: 13,
+  303: 0, 304: 0, 305: 0, 306: 0, 307: 0,
+  // B4d1: dried kelp block reads sand-yellow
+  308: 2,
+  // B4e: wall fans read like floor fans; coral blocks read like corals
+  309: 12, 310: 19, 311: 19, 312: 4, 313: 30,
+  314: 11, 315: 11, 316: 11, 317: 11, 318: 11,
+  319: 12, 320: 19, 321: 19, 322: 4, 323: 30,
+  324: 11, 325: 11, 326: 11, 327: 11, 328: 11,
+};
+
+const _B64A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function mapB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 3) {
+    const a = u8[i], b = i + 1 < u8.length ? u8[i + 1] : 0, c = i + 2 < u8.length ? u8[i + 2] : 0;
+    s += _B64A[a >> 2] + _B64A[((a & 3) << 4) | (b >> 4)] + (i + 1 < u8.length ? _B64A[((b & 15) << 2) | (c >> 6)] : '=') + (i + 2 < u8.length ? _B64A[c & 63] : '=');
+  }
+  return s;
+}
+// Face offsets (DIR_OFFSETS order: DOWN UP NORTH SOUTH WEST EAST).
+const FACE = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+// Orthogonal neighbour wake order (WEST/EAST/UP/DOWN/SOUTH/NORTH). Hoisted so
+// the per-write wake scans stop allocating a fresh array of arrays; the order
+// is the historical one because per-queue insertion order depends on it.
+const NB6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+// Fluid sideways spread, flat (dx,dz) pairs in vanilla's order: +x, -x, +z,
+// -z. Hoisted because updateFluid runs for every queued cell.
+const FLUID_DIRS = new Int8Array([1, 0, -1, 0, 0, 1, 0, -1]);
+
+// 1.8 adventure: these item uses bypass CanPlaceOn (mirrors game/adventure.js)
+const ADVENTURE_FREE_USE = new Set([328, 342, 343, 407, 408, 422, 383, 401]);
+
+// blocks flowing water/lava wash away (vanilla): torches, wire, plates,
+// rails, string, switches, diodes, plants, snow, reeds, fire. Levers etc.
+// drop themselves; doors/chests/sensors are solid enough to stand in flow.
+const FRAGILE = new Set([50, 75, 76, 55, 70, 72, 147, 148, 66, 27, 28, 157,
+  132, 69, 77, 143, 93, 94, 149, 150, 31, 32, 37, 38, 78, 83, 51, 140, 176, 177]);
+
+// items that can go into a flower pot (client tile-renderer FLOWER_POT_IDS)
+const POT_PLANT = new Set([37, 38, 6, 39, 40, 32, 31, 81]);
+
+// 1.8 biomes where still water freezes (frozen ocean/river, ice
+// plains + spikes, ice mountains, cold taiga + hills, cold beach)
+const COLD_BIOME = new Set([10, 11, 12, 13, 26, 30, 31, 140]);
+
+// vanilla 1.8 BlockFire tables: id -> [encouragement, flammability]
+const FLAMMABLE = {
+  5: [5, 20], 17: [5, 5], 162: [5, 5], 18: [30, 60], 19: [30, 60],
+  35: [30, 60], 31: [60, 100], 32: [60, 100], 37: [60, 100], 38: [60, 100],
+  39: [60, 100], 40: [60, 100], 106: [15, 100], 47: [30, 20], 46: [15, 100],
+  170: [60, 20], 171: [60, 20], 173: [5, 5],
+};
+
+function chatJson(text) { return JSON.stringify({ text }); }
+function sysFmt(s) { return chatJson('§7' + s); }
+
+export class LocalServer {
+  constructor(game, opts) {
+    this.game = game;
+    this.root = opts.root || {};
+    this.kv = opts.kv || null;
+    this.worldKey = opts.worldKey;
+    this.meta = opts.meta; // {name, folder, seed, gameMode, difficulty, hardcore, allowCheats, generateStructures}
+    this.seed = opts.meta.seed | 0;
+    this.gameMode = opts.meta.gameMode === 'creative' ? 1 : 0;
+    // Allow Cheats is per-world level.dat data (vanilla WorldSettings.enableCommands);
+    // creative defaults ON, LAN-open can still grant it transiently (see openLan).
+    this.allowCheats = opts.meta.allowCheats !== undefined ? !!opts.meta.allowCheats : this.gameMode === 1;
+    // Generate Structures is per-world level.dat data (vanilla mapFeatures);
+    // Open-to-LAN never changes it.
+    this.generateStructures = opts.meta.generateStructures !== false;
+    this.bonusChest = !!opts.meta.bonusChest; // fresh worlds only; consumed at first gen
+    // World type mirrors WorldSettings terrainType (WorldType ids as names:
+    // 'default' | 'flat' | 'largeBiomes' | 'amplified' | 'customized').
+    // generatorOptions is the flat/customize settings string.
+    this.worldType = typeof opts.meta.worldType === 'string' ? opts.meta.worldType : 'default';
+    if (this.worldType !== 'default' && this.worldType !== 'flat' && this.worldType !== 'largeBiomes' && this.worldType !== 'amplified' && this.worldType !== 'customized') this.worldType = 'default';
+    this.generatorOptions = typeof opts.meta.generatorOptions === 'string' ? opts.meta.generatorOptions : '';
+    this.lanOpen = false; // transient: LAN closes on quit (vanilla)
+    this.lanMode = 'survival';
+    this.difficulty = opts.meta.difficulty ?? 1;
+    this.hardcore = !!opts.meta.hardcore; // world-create locked; death => permanent spectator
+    this.deadHardcore = false;
+    this.gen = createGenerator(this.seed, { structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions });
+    this.dim = 0; // 0 overworld, -1 nether (1 end, later rung)
+    this.dimState = {}; // per-dimension sim state, see swapDimState
+    this.netherGen = null; // lazy: createNetherGenerator on first travel
+    this.endGen = null; // lazy: createEndGenerator on first travel
+    this.returnPos = null; // overworld portal exit for the trip back
+    this.chunks = new Map(); // "cx,cz" -> {secs, biomes, lastUse}
+    this.chunkVer = 0; // bumped on every chunk add/remove/replace; validates the getBlock cache
+    this._gc = null; this._gcx = 0; this._gcz = 0; this._gcd = 0; this._gcv = -1;
+    this._bcBatch = null; // tick-scoped block-change batch (flushed as multi_block_change)
+    this.edits = new Map();  // "cx,cz" -> Map "x,y,z" -> state
+    this._editsCache = new Map(); // chunkKey -> serialized [[x,y,z,s]] (persist fast-path; invalidated on edit)
+    this.signs = new Map();  // "x,y,z" -> [l1..l4]
+    this.pots = new Map(); // "x,y,z" -> {item, data} flower-pot contents (tile action 5)
+    this.banners = new Map(); // "x,y,z" -> {base, patterns:[{Color,Pattern}]} banner contents (tile action 6)
+    this.jukes = new Map(); // "x,y,z" -> record item id 2256-2267 (playing disc)
+   this.chestLoot = new Map(); // "x,y,z" -> items array (generated on first open)
+   this.enderInv = new Array(27).fill(null); // per-player ender chest contents (vanilla InventoryEnderChest: global across dims, survives death)
+   this.blocks = game.assets.data.blocks;
+    this.itemsData = game.assets.data.items;
+    this.stackSize = new Map();
+    for (const b of this.blocks) if (b && b.id !== undefined) this.stackSize.set(b.id, b.stackSize || 64);
+    for (const it of this.itemsData) if (it && it.id !== undefined) this.stackSize.set(it.id, it.stackSize || 64);
+    this.maxDura = new Map();
+    for (const it of this.itemsData) if (it && it.id !== undefined) {
+      const d = it.maxDurability || it.durability || 0;
+      if (d > 0) this.maxDura.set(it.id, d);
+    }
+    this.assertIds();
+    // server-side copy of the player inventory (drives predictions)
+    const stub = { player: { creative: this.gameMode === 1 }, items: { maxStack: (id) => this.stackSize.get(id) || 64 }, inventory: null };
+    this.sinv = new Inventory(stub);
+    stub.inventory = this.sinv;
+    this.sinv.game = stub;
+    this.openWin = null; // {win: ContainerWindow, id, chestKey?}
+    this.winAction = 0;
+    this.pos = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0, onGround: true };
+    this.health = 20; this.food = 20; this.sat = 5;
+    this.xpBar = 0; this.xpLevel = 0; this.xpTotal = 0;
+    this.time = 1000; this.age = 0;
+    this.spawn = { x: 8.5, y: 80, z: 8.5 };
+    // Vanilla 1.8.9 gamerules (GameRules.java order + defaults). randomTickSpeed
+    // is the only integer rule; enforce the ones this server simulates:
+    // keepInventory/doFireTick/doDaylightCycle/mobGriefing/naturalRegeneration.
+    this.rules = {
+      commandBlockOutput: true, doDaylightCycle: true, doEntityDrops: true,
+      doFireTick: true, doMobLoot: true, doMobSpawning: true, doTileDrops: true,
+      keepInventory: false, logAdminCommands: true, mobGriefing: true,
+      naturalRegeneration: true, randomTickSpeed: 3, reducedDebugInfo: false,
+      sendCommandFeedback: true, showDeathMessages: true,
+    };
+    // Java WorldBorder defaults (diameters; worldSize caps the bounds).
+    this.wb = { x: 0, z: 0, size: 6e7, oldSize: 6e7, targetSize: 6e7, startTick: 0, durTicks: 0, damage: 0.2, buffer: 5, warnTime: 15, warnBlocks: 5 };
+    this.sleeping = false; this.sleepT = 0;
+    // fresh-world weather dice (vanilla WorldInfo: first rain 12k-180k out)
+    this.raining = false; this.thundering = false;
+    this.rainT = 12000 + ((Math.random() * 168000) | 0);
+    this.thunderT = -12000 - ((Math.random() * 168000) | 0);
+    this.air = 300; this.hurtCd = 0; this.starveT = 0; this.regenT = 0;
+    this.blockT = 0; // sword-blocking timer (refreshed by each sword use, cleared on attack/release)
+    this.fx = new Map(); // effectId -> {t (ticks left), amp} (1.8 potion/beacon ids)
+    this.fallStart = null;
+    this.drops = new Map(); // entityId -> {x,y,z,motion,item,age}
+    this.potions = new Map(); // entityId -> thrown splash potion {x,y,z,vx,vy,vz,age,dmg}
+    this.pearls = new Map(); // entityId -> thrown ender pearl {x,y,z,vx,vy,vz,age}
+    this.eyes = new Map(); // entityId -> eye of ender {x,y,z,vx,vy,vz,tx,tz,age} (transient, never persisted)
+    this.rockets = new Map(); // entityId -> firework rocket {x,y,z,vx,vy,vz,age,life,item} (transient, never persisted)
+    this.fish = null; // active bobber {id,x,y,z,vx,vy,vz,age,state,waitT,biteT} (transient, never persisted)
+    this.snows = new Map(); // entityId -> snowball/egg {x,y,z,vx,vy,vz,age,kind}
+    this.shots = new Map(); // entityId -> player arrow {x,y,z,vx,vy,vz,age,power,punch,flame,crit} (transient, never persisted)
+    this.falls = new Map(); // entityId -> falling block {x,y,z,vy,state,age,fell} (transient, never persisted)
+   this.boats = new Map(); // entityId -> boat {x,y,z,yaw,vx,vy,vz,speed,age} (transient, never persisted)
+   this.ridingBoat = -1; // boat entityId we sit in (-1 = on foot)
+   this.boatInput = { fwd: 0, side: 0 }; // latest steer_vehicle while riding
+    this.carts = new Map(); // entityId -> cart {x,y,z,vx,vy,vz,yaw,type,fuel,slots,hp,age} (persisted, see packDimState)
+    // P10: paintings [{x,y,z (min-corner hang cell),w,h (blocks),sx,sy,sz (primary support),facing,title,eid}] (eids transient, persisted below)
+    this.paintings = [];
+    this.frames = []; // item frames [{x,y,z (hang cell),sx,sy,sz (support),facing,item|null,rotation,eid}] (eids transient, persisted below)
+    this.stands = []; // armor stands [{x,y,z (feet),yaw,vy,gear[5],name,eid}] (eids transient, persisted below)
+    this.ridingCart = -1; // cart entityId we sit in (-1 = on foot)
+    this.ridingHorse = -1; // horse mob id we sit on (-1 = on foot)
+    this.horseInput = { fwd: 0, side: 0 }; // latest steer_vehicle while riding (H1b drives)
+    this.ridingPig = -1; // pig mob id we sit on (-1 = on foot)
+    this.pigInput = { fwd: 0, side: 0 }; // latest steer_vehicle while riding (P1 drives)
+    this.nextEid = 1000;
+    this.mobs = null; // set by mobs.js attach
+    this.tickN = 0;
+    this.conn = null;
+    this.running = false;
+    this.runId = 0; // invalidates a suspended start()/travelTo() after stop()
+    this.tripId = 0; // newest travelTo wins if two trips overlap
+    this.saveT = 0;
+    this.streamQueue = [];
+    this.clientChunks = new Set(); // dim:cx,cz keys the client has been sent (mirrors map_chunk/unload traffic)
+    this.streamR = 7;
+    this.exactR = 16; // exact vanilla-populate radius; chunks beyond stream
+    // as fast base terrain and upgrade to exact as the player approaches
+    this.fastKeys = new Set(); // dim:cx,cz keys of non-exact (fast) chunks
+    this.genWorkers = []; // off-main-thread worldgen pool (see startGenWorker); empty = sync fallback
+    this._genSeq = 0; // pair-striping cursor for postGen (see below)
+    this.genPending = new Map(); // token -> {k, done?, wi, cx, cz, dim} in-flight worker gens
+    this.genKeys = new Set(); // chunk keys with a worker gen in flight
+    this.genToken = 0;
+    this._genReadyRes = null;
+  }
+
+  assertIds() {
+    const byId = (id) => (this.blocks[id] || {}).name;
+    const expect = [[1, 'stone'], [2, 'grass'], [7, 'bedrock'], [9, 'water'], [12, 'sand'], [17, 'log'], [50, 'torch'], [54, 'chest'], [63, 'standing_sign'], [130, 'ender_chest']];
+    for (const [id, nm] of expect) {
+      if (byId(id) !== nm) throw new Error('blocks.json id mismatch: ' + id + ' is ' + byId(id) + ', want ' + nm);
+    }
+  }
+
+  // ---- chunk store -----------------------------------------------------------
+  key(cx, cz) { return this.dim + ':' + cx + ',' + cz; }
+
+  // Integrated-server view distance follows the client's render-distance
+  // setting (vanilla SP behavior), clamped to the 2..32 range. Chunks
+  // beyond the exact-generation radius use the fast base-terrain path and
+  // upgrade to exact populate as the player approaches; below 2 the client
+  // culls everything anyway.
+  syncStreamR() {
+    const g = this.game;
+    const rd = (g && g.settings && g.settings.renderDistance) || 8;
+    this.streamR = Math.max(2, Math.min(rd, 32));
+  }
+
+  genFor(dim) {
+    if (dim === -1) {
+      if (!this.netherGen) this.netherGen = createNetherGenerator(this.seed, { structures: this.generateStructures });
+      return this.netherGen;
+    }
+    if (dim === 1) {
+      if (!this.endGen) this.endGen = createEndGenerator(this.seed);
+      return this.endGen;
+    }
+    return this.gen;
+  }
+
+  swapDimState(dim) {
+    // Block-keyed sim maps must not leak across dimensions (the nether
+    // has its own hoppers/furnaces/registries/queues). Edits need no
+    // swap: chunk keys already carry the dimension.
+    this.dimState[this.dim] = {
+      hoppers: this.hoppers, furnaces: this.furnaces, disp: this.disp,
+      brews: this.brews, beacons: this.beacons, anvils: this.anvils, enchants: this.enchants,
+      signs: this.signs, chestLoot: this.chestLoot, noteTune: this.noteTune, cmdb: this.cmdb,
+      rsWeighted: this.rsWeighted, rsSens: this.rsSens, rsRails: this.rsRails,
+      rsHooks: this.rsHooks, rsNote: this.rsNote, rsAnalog: this.rsAnalog,
+      rsPow: this.rsPow, rsCompLvl: this.rsCompLvl, rsTorchOut: this.rsTorchOut,
+      rsFluid: this.rsFluid, rsFire: this.rsFire, rsGrow: this.rsGrow,
+     shulkers: this.shulkers,
+      conduits: this.conduits,
+      crystals: (this.crystals || []).map(({ x, y, z, alive }) => ({ x, y, z, alive })),
+      dragonKilled: !!this.dragonKilled,
+    };
+    this.dimState[this.dim].carts = this.carts;
+    this.dimState[this.dim].rsDetect = this.rsDetect;
+    this.dimState[this.dim].skulls = this.skulls;
+    this.dimState[this.dim].pots = this.pots;
+    this.dimState[this.dim].banners = this.banners;
+    this.dimState[this.dim].jukes = this.jukes;
+    this.dimState[this.dim].eggHatch = this.eggHatch;
+    this.dimState[this.dim].paintings = (this.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, w: pt.w || 1, h: pt.h || 1, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title }));
+    this.dimState[this.dim].frames = (this.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item, rotation: fr.rotation }));
+    this.dimState[this.dim].stands = (this.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, gear: (st.gear || []).map((g) => (g ? { ...g } : null)), name: st.name || null }));
+    // stuck arrows persist per-dimension (vanilla EntityArrow inGround saves
+    // with the chunk); flying arrows are transient and die on swap
+    this.dimState[this.dim].arrows = [...(this.shots || [])].filter(([, a]) => a && a.stuck).map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, creative: !!a.creative }));
+    for (const [id, a] of [...(this.shots || [])]) if (a && a.stuck) this.shots.delete(id);
+    this.carts = this.carts || new Map();
+    this.skulls = this.skulls || null;
+    const st8 = this.dimState[dim] || {};
+    this.hoppers = st8.hoppers || new Map(); this.furnaces = st8.furnaces || new Map();
+    this.disp = st8.disp || new Map(); this.signs = st8.signs || new Map();
+    this.brews = st8.brews || new Map(); this.beacons = st8.beacons || new Map(); this.anvils = st8.anvils || new Map(); this.enchants = st8.enchants || new Map();
+    this.chestLoot = st8.chestLoot || new Map(); this.noteTune = st8.noteTune || new Map();
+    this.cmdb = st8.cmdb || null;
+    this.rsWeighted = st8.rsWeighted || null; this.rsSens = st8.rsSens || null;
+    this.rsRails = st8.rsRails || null; this.rsHooks = st8.rsHooks || null;
+    this.rsNote = st8.rsNote || null; this.rsAnalog = st8.rsAnalog || new Map();
+    this.rsPow = st8.rsPow || new Map(); this.rsCompLvl = st8.rsCompLvl || new Map();
+    this.rsTorchOut = st8.rsTorchOut || null;
+    this.rsFluid = st8.rsFluid || null; this.rsFire = st8.rsFire || null;
+    this.rsGrow = st8.rsGrow || null;
+    if (!st8.carts) st8.carts = new Map();
+    this.carts = st8.carts;
+    this.rsDetect = st8.rsDetect || null;
+    this.skulls = st8.skulls || null;
+    this.pots = st8.pots || new Map();
+    this.banners = st8.banners || new Map();
+    this.jukes = st8.jukes || new Map();
+    this.eggHatch = st8.eggHatch || null; // turtle-egg crack stages "x,y,z" -> 1
+    this.shulkers = st8.shulkers || null;
+    this.conduits = st8.conduits || null;
+    this.paintings = st8.paintings || [];
+    this.frames = st8.frames || [];
+    this.stands = st8.stands || [];
+    this.arrows = st8.arrows || [];
+    this.shots = new Map();
+    for (const o of this.arrows) this.shots.set(o.id, { x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0, age: 0, power: 0, punch: 0, flame: 0, crit: false, creative: !!o.creative, stuck: true, stuckAge: 0 });
+    this.crystals = (st8.crystals && st8.crystals.length) ? st8.crystals : null; // end crystals [{x,y,z,alive}] (eids transient)
+    this.dragonKilled = !!st8.dragonKilled;
+    this.dim = dim;
+  }
+
+  crystalAt(eid) {
+    if (!this.crystals) return null;
+    return this.crystals.find((c) => c.eid === eid && c.alive) || null;
+  }
+
+  ensureCrystals() {
+    // one crystal per pillar top; (re)spawns object entities for live ones
+    const gen = this.genFor(1);
+    if (!gen.pillars) return;
+    if (!this.crystals || !this.crystals.length) {
+      this.crystals = gen.pillars.map((p) => ({ x: p.x + 0.5, y: 62 + p.h + 1, z: p.z + 0.5, alive: true, eid: null }));
+    }
+    for (const c of this.crystals) {
+      if (!c.alive || c.eid) continue;
+      c.eid = this.nextEid++;
+      this.send({ name: 'spawn_entity', entityId: c.eid, type: 51, x: c.x, y: c.y, z: c.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    }
+  }
+
+  clearCrystals() {
+    if (!this.crystals) return;
+    for (const c of this.crystals) {
+      if (c.eid) { this.send({ name: 'entity_destroy', entityIds: [c.eid] }); c.eid = null; }
+    }
+  }
+
+  breakCrystal(eid) {
+    const c = this.crystalAt(eid);
+    if (!c) return;
+    c.alive = false;
+    this.send({ name: 'entity_destroy', entityIds: [eid] });
+    c.eid = null;
+    this.explode(c.x, c.y, c.z, 6); // vanilla crystal blast (hurts the dragon too)
+  }
+
+  paintingAt(eid) {
+    return (this.paintings || []).find((pt) => pt.eid === eid) || null;
+  }
+
+  spawnPaintings() {
+    // (re)emit every painting of the current dimension (boot + dimension travel)
+    if (!this.paintings) return;
+    for (const pt of this.paintings) {
+      if (pt.eid) continue;
+      pt.eid = this.nextEid++;
+      this.send({ name: 'spawn_entity_painting', entityId: pt.eid, title: pt.title, location: this.paintingLoc(pt), direction: pt.facing });
+    }
+  }
+
+  // protocol hanging position: center-ish cell so the renderer's even-size
+  // +0.5 offset lands the motive on its footprint center (vanilla EntityHanging)
+  paintingLoc(pt) {
+    const w = pt.w || 1, h = pt.h || 1, alongX = (pt.facing === 0 || pt.facing === 2);
+    const ox = Math.floor((w - 1) / 2), oy = Math.floor((h - 1) / 2);
+    return alongX ? { x: pt.x + ox, y: pt.y + oy, z: pt.z } : { x: pt.x, y: pt.y + oy, z: pt.z + ox };
+  }
+
+  // P10: vanilla 1.8 EnumArt motives (title -> [w,h] blocks; renderer holds pixel rects)
+  paintingMotives() {
+    return [
+      ['Kebab', 1, 1], ['Aztec', 1, 1], ['Alban', 1, 1], ['Aztec2', 1, 1], ['Bomb', 1, 1], ['Plant', 1, 1], ['Wasteland', 1, 1],
+      ['Pool', 2, 1], ['Courbet', 2, 1], ['Sea', 2, 1], ['Sunset', 2, 1], ['Creebet', 2, 1],
+      ['Wanderer', 1, 2], ['Graham', 1, 2],
+      ['Match', 2, 2], ['Bust', 2, 2], ['Stage', 2, 2], ['Void', 2, 2], ['SkullAndRoses', 2, 2], ['Wither', 2, 2],
+      ['Fighters', 4, 2], ['Skeleton', 4, 3], ['DonkeyKong', 4, 3],
+      ['Pointer', 4, 4], ['Pigscene', 4, 4], ['BurningSkull', 4, 4],
+    ];
+  }
+  // hang-cell footprint for a w x h painting at min-corner (ax,ay,az), facing dir 0-3
+  // (dir: 0 south +z wall, 1 west -x wall, 2 north -z wall, 3 east +x wall; width runs along the wall)
+  paintingFoot(ax, ay, az, w, h, dir) {
+    const cells = [];
+    const alongX = (dir === 0 || dir === 2); // wall runs along X (south/north)
+    for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) {
+      cells.push(alongX ? [ax + u, ay + v, az] : [ax, ay + v, az + u]);
+    }
+    return cells;
+  }
+  paintingFits(ax, ay, az, w, h, dir) {
+    // every hang cell air + unclaimed; every support cell behind solid; y in bounds
+    const back = [[0, -1], [1, 0], [0, 1], [-1, 0]][dir] || [0, -1];
+    for (const [cx, cy, cz] of this.paintingFoot(ax, ay, az, w, h, dir)) {
+      if (cy < 1 || cy > 254) return false;
+      if (idOf(this.getBlock(cx, cy, cz)) !== 0) return false;
+      if (idOf(this.getBlock(cx + back[0], cy, cz + back[1])) === 0) return false;
+      if ((this.frames || []).some((fr) => fr.x === cx && fr.y === cy && fr.z === cz)) return false;
+      for (const q of (this.paintings || [])) {
+        const qw = q.w || 1, qh = q.h || 1;
+        for (const [qx, qy, qz] of this.paintingFoot(q.x, q.y, q.z, qw, qh, q.facing)) {
+          if (qx === cx && qy === cy && qz === cz) return false;
+        }
+      }
+    }
+    return true;
+  }
+  placePainting(x, y, z, face, held) {
+    // vanilla ItemPainting: side faces only; random motive among all that fit
+    // (footprint air + wall behind each cell + no overlap); min-corner anchored
+    if (face < 2 || face > 5) return false;
+    if (idOf(this.getBlock(x, y, z)) === 0) return false;
+    const o = FACE[face];
+    const tx = x + o[0], ty = y + o[1], tz = z + o[2];
+    const dir = face === 3 ? 0 : face === 4 ? 1 : face === 2 ? 2 : 3;
+    const cands = [];
+    for (const [title, w, h] of this.paintingMotives()) {
+      // anchor offsets so the clicked hang cell falls anywhere inside the footprint
+      const alongX = (dir === 0 || dir === 2);
+      for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) {
+        const ax = alongX ? tx - u : tx, ay = ty - v, az = alongX ? tz : tz - u;
+        if (this.paintingFits(ax, ay, az, w, h, dir)) cands.push([title, w, h, ax, ay, az]);
+      }
+    }
+    if (!cands.length) return false;
+    const [title, w, h, ax, ay, az] = cands[(Math.random() * cands.length) | 0];
+    const eid = this.nextEid++;
+    (this.paintings = this.paintings || []).push({ x: ax, y: ay, z: az, w, h, sx: x, sy: y, sz: z, facing: dir, title, eid });
+    this.send({ name: 'spawn_entity_painting', entityId: eid, title, location: this.paintingLoc({ x: ax, y: ay, z: az, w, h, facing: dir }), direction: dir });
+    if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+    this.markDirty();
+    return true;
+  }
+
+  breakPainting(eid, drop = true) {
+    const pt = this.paintingAt(eid);
+    if (!pt) return;
+    this.paintings = this.paintings.filter((q) => q.eid !== eid);
+    this.send({ name: 'entity_destroy', entityIds: [eid] });
+    // drop at footprint center (vanilla pops the whole motive as one item)
+    const w = pt.w || 1, h = pt.h || 1;
+    const alongX = (pt.facing === 0 || pt.facing === 2);
+    const cx = alongX ? pt.x + w / 2 : pt.x + 0.5, cz = alongX ? pt.z + 0.5 : pt.z + w / 2;
+    if (drop && !this.isCreative() && this.rules.doEntityDrops !== false) this.spawnDrop(cx, pt.y + h / 2, cz, { id: 321, count: 1, damage: 0, nbt: null });
+    this.markDirty();
+  }
+
+  popPaintings(sx, sy, sz) {
+    // support dug away: hung paintings pop (vanilla onNeighborBlockChange shape)
+    // P10: any support cell in the footprint triggers the pop (multi-size)
+    if (!this.paintings) return;
+    for (const pt of [...this.paintings]) {
+      const w = pt.w || 1, h = pt.h || 1;
+      let hit = (pt.sx === sx && pt.sy === sy && pt.sz === sz);
+      if (!hit) {
+        const back = [[0, -1], [1, 0], [0, 1], [-1, 0]][pt.facing] || [0, -1];
+        for (const [cx, cy, cz] of this.paintingFoot(pt.x, pt.y, pt.z, w, h, pt.facing)) {
+          if (cx + back[0] === sx && cy === sy && cz + back[1] === sz) { hit = true; break; }
+        }
+      }
+      if (hit) this.breakPainting(pt.eid);
+    }
+  }
+
+  frameAt(eid) {
+    return (this.frames || []).find((fr) => fr.eid === eid) || null;
+  }
+
+  frameMeta(fr) {
+    this.send({ name: 'entity_metadata', entityId: fr.eid, metadata: { 8: fr.item, 9: fr.rotation || 0 } });
+  }
+
+  spawnFrames() {
+    // (re)emit every item frame of the current dimension (boot + dimension travel)
+    if (!this.frames) return;
+    for (const fr of this.frames) {
+      if (fr.eid) continue;
+      fr.eid = this.nextEid++;
+      this.send({ name: 'spawn_entity', entityId: fr.eid, type: 71, x: fr.x + 0.5, y: fr.y + 0.5, z: fr.z + 0.5, pitch: 0, yaw: 0, objectData: fr.facing, velocity: { x: 0, y: 0, z: 0 } });
+      if (fr.item || (fr.rotation | 0) > 0) this.frameMeta(fr);
+    }
+  }
+
+  placeFrame(x, y, z, face, held) {
+    // vanilla ItemFrame: side faces only (client hangingBox is horizontal),
+    // needs a wall + air + no overlap
+    if (face < 2 || face > 5) return false;
+    if (idOf(this.getBlock(x, y, z)) === 0) return false;
+    const o = FACE[face];
+    const tx = x + o[0], ty = y + o[1], tz = z + o[2];
+    if (idOf(this.getBlock(tx, ty, tz)) !== 0) return false;
+    if ((this.frames || []).some((q) => q.x === tx && q.y === ty && q.z === tz)) return false;
+    // P10: frames cannot share a cell with any multi-size painting footprint
+    for (const q of (this.paintings || [])) {
+      for (const [qx, qy, qz] of this.paintingFoot(q.x, q.y, q.z, q.w || 1, q.h || 1, q.facing)) {
+        if (qx === tx && qy === ty && qz === tz) return false;
+      }
+    }
+    const dir = face === 3 ? 0 : face === 4 ? 1 : face === 2 ? 2 : 3;
+    const eid = this.nextEid++;
+    (this.frames = this.frames || []).push({ x: tx, y: ty, z: tz, sx: x, sy: y, sz: z, facing: dir, item: null, rotation: 0, eid });
+    this.send({ name: 'spawn_entity', entityId: eid, type: 71, x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, pitch: 0, yaw: 0, objectData: dir, velocity: { x: 0, y: 0, z: 0 } });
+    if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+    this.markDirty();
+    return true;
+  }
+
+  frameUse(fr, held) {
+    // right-click: item in hand -> display one (vanilla consumes 1);
+    // empty hand -> rotate the shown item (8 steps, vanilla)
+    if (held && held.id) {
+      if (fr.item) return false;
+      fr.item = { id: held.id, count: 1, damage: held.damage || 0, nbt: held.nbt || null };
+      fr.rotation = 0;
+      if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+      this.frameMeta(fr);
+      this.markDirty();
+      return true;
+    }
+    if (fr.item) {
+      fr.rotation = ((fr.rotation | 0) + 1) % 8;
+      this.send({ name: 'named_sound_effect', soundName: 'random.click', x: fr.x + 0.5, y: fr.y + 0.5, z: fr.z + 0.5, volume: 0.6, pitch: 1 });
+      this.frameMeta(fr);
+      this.markDirty();
+      return true;
+    }
+    return false;
+  }
+
+  frameHit(eid) {
+    // left-click: first drops the shown item (frame survives), next breaks
+    // the frame itself (vanilla); both drop as items
+    const fr = this.frameAt(eid);
+    if (!fr) return;
+    if (fr.item) {
+      // EntityItemFrame.dropItemOrSelf: creative players remove without drops
+      if (!this.isCreative() && this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, fr.item);
+      fr.item = null; fr.rotation = 0;
+      this.frameMeta(fr);
+      this.markDirty();
+      return;
+    }
+    this.frames = this.frames.filter((q) => q.eid !== eid);
+    this.send({ name: 'entity_destroy', entityIds: [eid] });
+    if (!this.isCreative() && this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, { id: 389, count: 1, damage: 0, nbt: null });
+    this.markDirty();
+  }
+
+  popFrames(sx, sy, sz) {
+    // support dug away: hung frames pop with contents (vanilla)
+    if (!this.frames) return;
+    for (const fr of [...this.frames]) {
+      if (fr.sx === sx && fr.sy === sy && fr.sz === sz) {
+        this.frames = this.frames.filter((q) => q.eid !== fr.eid);
+        this.send({ name: 'entity_destroy', entityIds: [fr.eid] });
+        if (fr.item && this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, fr.item);
+        if (this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, { id: 389, count: 1, damage: 0, nbt: null });
+        this.markDirty();
+      }
+    }
+  }
+
+  standAt(eid) {
+    return (this.stands || []).find((st) => st.eid === eid) || null;
+  }
+
+  standSolidAt(x, y, z) {
+    // fallen-stand rest: any collision surface (vanilla EntityArmorStand
+    // falls with gravity and rests on whatever it lands on, fences included)
+    const id = idOf(this.getBlock(x, y, z));
+    return id !== 0 && id !== B.WATER && id !== B.WATER_S && id !== 10 && id !== B.LAVA_S && id !== B.FIRE;
+  }
+
+  solidTopAt(x, y, z) {
+    // vanilla World.doesBlockHaveSolidTopSurface (World.java:2419): opaque
+    // material + full cube, or stairs-top, single-slab-top, hopper, or
+    // 7-layer snow. Slabs/fences/glowstone/TNT do NOT count (fences and
+    // bottom slabs never did; glowstone/TNT materials are translucent).
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    if (this.isOpaqueCube(x, y, z) && id !== 46 && id !== 89 && id !== 169) return true;
+    if (this.isStairs(id) && (m & 4)) return true;
+    if ((id === 44 || id === 126) && (m & 8)) return true;
+    if (id === 154) return true;
+    if (id === 78 && (m & 7) === 6) return true;
+    return false;
+  }
+
+  spawnStands() {
+    // (re)emit every armor stand of the current dimension (boot + dimension travel)
+    if (!this.stands) return;
+    for (const st of this.stands) {
+      if (st.eid) continue;
+      st.eid = this.nextEid++;
+      st.vy = 0;
+      this.send({ name: 'spawn_entity', entityId: st.eid, type: 78, x: st.x, y: st.y, z: st.z, pitch: 0, yaw: st.yaw || 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+      this.standMeta(st);
+    }
+  }
+
+  standMeta(st) {
+    const md = { 10: 0 }; // armor-stand flags: survival stands are full-size, armed, unmarked
+    if (st.name) { md[2] = st.name; md[3] = 1; } // named: floating tag (client render kind)
+    this.send({ name: 'entity_metadata', entityId: st.eid, metadata: md });
+    for (let i = 0; i < 5; i++) {
+      if (st.gear[i]) this.send({ name: 'entity_equipment', entityId: st.eid, slot: i, item: st.gear[i] });
+    }
+  }
+
+  placeStand(x, y, z, face, held) {
+    // vanilla ItemArmorStand: top face of a solid block only, two air cells
+    // above (the stand is ~2 blocks tall), yaw snapped to 45 degrees
+    if (face !== 1) return false;
+    if (!this.solidTopAt(x, y, z)) return false;
+    if (y + 2 > 255) return false;
+    if (idOf(this.getBlock(x, y + 1, z)) !== 0) return false;
+    if (idOf(this.getBlock(x, y + 2, z)) !== 0) return false;
+    if ((this.stands || []).some((q) => Math.abs(q.x - (x + 0.5)) < 1 && Math.abs(q.z - (z + 0.5)) < 1 && Math.abs(q.y - (y + 1)) < 2)) return false;
+    const wrap = ((this.pos.yaw - 180 + 540) % 360) - 180;
+    const yaw = Math.round((wrap + 22.5) / 45) * 45;
+    const eid = this.nextEid++;
+    const st = { x: x + 0.5, y: y + 1, z: z + 0.5, yaw, vy: 0, gear: [null, null, null, null, null], name: null, eid };
+    (this.stands = this.stands || []).push(st);
+    this.send({ name: 'spawn_entity', entityId: eid, type: 78, x: st.x, y: st.y, z: st.z, pitch: 0, yaw, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    this.standMeta(st);
+    if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+    this.markDirty();
+    return true;
+  }
+
+  standSlotFor(id) {
+    // EntityLiving.getArmorPosition: 1 boots, 2 legs, 3 chest, 4 helm
+    if (id === 301 || id === 305 || id === 309 || id === 313 || id === 317) return 1;
+    if (id === 300 || id === 304 || id === 308 || id === 312 || id === 316) return 2;
+    if (id === 299 || id === 303 || id === 307 || id === 311 || id === 315) return 3;
+    if (id === 298 || id === 302 || id === 306 || id === 310 || id === 314 || id === 86 || id === 397) return 4;
+    return 0; // anything else goes in the hand (held, not worn — vanilla 1.8 stands are armless; ShowArms is 1.9+)
+  }
+
+  standUse(st, held) {
+    // right-click: named name-tag names it; armor swaps into its slot;
+    // other items go to the hand (1 at a time); empty hand takes the hand
+    // item (vanilla: worn armor only comes off via swap or breaking the stand)
+    if (held && held.id === 421) {
+      const nm = this.anvilCustomName(held);
+      if (!nm) return false;
+      st.name = nm;
+      if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+      this.standMeta(st);
+      this.markDirty();
+      return true;
+    }
+    if (!held || !held.id) {
+      if (st.gear[0]) {
+        this.addToPlayer(st.gear[0]);
+        st.gear[0] = null;
+        this.send({ name: 'entity_equipment', entityId: st.eid, slot: 0, item: null });
+        this.markDirty();
+        return true;
+      }
+      return false;
+    }
+    const slot = this.standSlotFor(held.id);
+    if (slot === 0) {
+      if (st.gear[0]) this.addToPlayer(st.gear[0]);
+      st.gear[0] = { id: held.id, count: 1, damage: held.damage || 0, nbt: held.nbt || null };
+      if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+    } else {
+      const cur = st.gear[slot];
+      st.gear[slot] = { id: held.id, count: 1, damage: held.damage || 0, nbt: held.nbt || null };
+      if (!this.isCreative()) {
+        if (cur) { held.id = cur.id; held.count = cur.count || 1; held.damage = cur.damage || 0; held.nbt = cur.nbt || null; }
+        else { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; }
+        this.syncInventory();
+      }
+    }
+    this.send({ name: 'entity_equipment', entityId: st.eid, slot, item: st.gear[slot] });
+    this.markDirty();
+    return true;
+  }
+
+  standHit(eid) {
+    // any punch breaks the stand (vanilla): drops the stand plus all gear
+    const st = this.standAt(eid);
+    if (!st) return;
+    this.stands = this.stands.filter((q) => q.eid !== eid);
+    this.send({ name: 'entity_destroy', entityIds: [eid] });
+    // EntityArmorStand: creative punches remove it and its gear without drops
+    if (!this.isCreative()) {
+      this.spawnDrop(st.x, st.y + 1, st.z, { id: 416, count: 1, damage: 0, nbt: null });
+      for (const g of st.gear) if (g) this.spawnDrop(st.x, st.y + 1, st.z, g);
+    }
+    this.markDirty();
+  }
+
+  standsTick() {
+    // EntityArmorStand gravity: falls when unsupported, rests without breaking
+    if (!this.stands || !this.stands.length) return;
+    for (const st of [...this.stands]) {
+      const fx = Math.floor(st.x), fz = Math.floor(st.z);
+      if (!this.chunkLoaded(fx, fz)) continue; // unstreamed chunks read as air — never fall there
+      if (this.standSolidAt(fx, Math.floor(st.y - 1e-4), fz)) {
+        if (st.vy) { st.vy = 0; this.send({ name: 'entity_teleport', entityId: st.eid, x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, pitch: 0, onGround: true }); this.markDirty(); }
+        continue;
+      }
+      st.vy = Math.max((st.vy || 0) - 0.08, -3.92);
+      const ny = st.y + st.vy;
+      if (this.standSolidAt(fx, Math.floor(ny - 1e-4), fz)) { st.y = Math.floor(ny - 1e-4) + 1; st.vy = 0; }
+      else st.y = ny;
+      if ((this.tickN + (st.eid | 0)) % 3 === 0) this.send({ name: 'entity_teleport', entityId: st.eid, x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, pitch: 0, onGround: false });
+      this.markDirty();
+    }
+  }
+
+  ensureDragon() {
+    if (this.dragonKilled || !this.mobs) return;
+    for (const m of this.mobs.list.values()) if (m.type === 63) return; // already up
+    this.ensureCrystals();
+    this.mobs.spawn(63, 0.5, 85, 20.5);
+    this.chat('§5The Ender Dragon descends!');
+  }
+
+  onDragonKilled(m) {
+    this.dragonKilled = true;
+    this.clearCrystals();
+    // dragon egg atop the exit fountain (vanilla)
+    this.setBlock(2, 65, 2, st(122, 0));
+    this.chat('§6The Ender Dragon has been slain!');
+    // The End... again (vanilla: free the End)
+    try { this.achUnlock('theEnd2'); } catch {}
+    this.persist();
+  }
+
+  chunkLoaded(x, z) {
+    // registry sweeps must skip entries in unstreamed chunks: getBlock
+    // returns 0 there, which is indistinguishable from "dug away"
+    return this.chunks.has(this.key(Math.floor(x / 16), Math.floor(z / 16)));
+  }
+
+  getChunk(cx, cz) {
+    const k = this.key(cx, cz);
+    let c = this.chunks.get(k);
+    if (!c) {
+      const g = this.genFor(this.dim).genChunk(cx, cz);
+      c = this.storeChunk(cx, cz, this.dim, g);
+    }
+    c.lastUse = this.tickN;
+    return c;
+  }
+
+  // Seed a freshly generated chunk: store sections + overlay persisted edits
+  // + seed loot/spawn tables. Shared by the sync path and worker completions
+  // (identical results — same code, same seed; only the thread differs).
+  // Keyed by explicit dim so late worker completions file correctly.
+  storeChunk(cx, cz, dim, g) {
+    const k = dim + ':' + cx + ',' + cz;
+    let c = this.chunks.get(k);
+    if (c) return c;
+    c = { secs: g.sections, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast };
+    if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
+      this.chunks.set(k, c);
+      this.chunkVer++;
+      // overlay persisted edits
+      const e = this.edits.get(k);
+      if (e) for (const [kk, state] of e) {
+        const [x, y, z] = kk.split(',').map(Number);
+        this.rawSet(c, x, y, z, state);
+        if ((state >> 4) === B.BUBBLE) {
+          if (!this.bubbleCols) this.bubbleCols = new Set();
+          this.bubbleCols.add(x + ',' + z);
+        }
+      }
+      // seed vanilla dungeon-chest loot (rolled on the populate stream at gen;
+      // first-open wins — never overwrite player-touched contents)
+      if (g.chestLoot) for (const [lx, ly, lz, loot] of g.chestLoot) {
+        const ck = lx + ',' + ly + ',' + lz;
+        if (!this.chestLoot.has(ck)) this.chestLoot.set(ck, loot);
+      }
+      // seed temple dispenser loot (rolled on the populate stream at gen;
+      // first-open wins — never overwrite player-touched contents)
+      if (g.tileLoot) for (const [lx, ly, lz, loot] of g.tileLoot) {
+        const ck = lx + ',' + ly + ',' + lz;
+        if (this.disp && !this.disp.has(ck)) this.disp.set(ck, { slots: loot.slice() });
+      }
+      // structure entity spawns (mineshaft chest-minecarts, hut witches,
+      // rolled on the populate stream at gen): spawn once per position
+      // (proximity dedup — carts/mobs persist, so this survives reboots; a
+      // player pushing the cart >2 blocks before a reload is an owned dup gap)
+      if (g.spawns) for (const sp of g.spawns) {
+        if (sp.t === 'chestcart') {
+          let dup = false;
+          if (this.carts) for (const [, cc] of this.carts) {
+            if (Math.abs(cc.x - sp.x) < 2 && Math.abs(cc.y - sp.y) < 2 && Math.abs(cc.z - sp.z) < 2) { dup = true; break; }
+          }
+          if (dup) continue;
+          const id = this.nextEid++;
+          const cart = { x: sp.x, y: sp.y, z: sp.z, vx: 0, vy: 0, vz: 0, yaw: 0, type: 1, fuel: 0, slots: sp.loot.slice(), hp: 2, age: 0 };
+          this.carts.set(id, cart);
+          this.send({ name: 'spawn_entity', entityId: id, type: 10, x: cart.x, y: cart.y, z: cart.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+          this.markDirty();
+        } else if (sp.t === 'witch' && this.mobs) {
+          let dup = false;
+          for (const [, m] of this.mobs.list) {
+            if (m.type === 66 && Math.abs(m.x - sp.x) < 2 && Math.abs(m.z - sp.z) < 3 && Math.abs(m.y - sp.y) < 3) { dup = true; break; }
+          }
+          if (dup) continue;
+          this.mobs.spawn(66, sp.x, sp.y, sp.z);
+          this.markDirty();
+        } else if (sp.t === 'villager' && this.mobs) {
+          let dup = false;
+          for (const [, m] of this.mobs.list) {
+            if (m.type === 120 && Math.abs(m.x - sp.x) < 2 && Math.abs(m.z - sp.z) < 3 && Math.abs(m.y - sp.y) < 3) { dup = true; break; }
+          }
+          if (dup) continue;
+          const m = this.mobs.spawnVillager(sp.x, sp.y, sp.z);
+          m.prof = sp.prof || 0;
+          this.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.prof } });
+          this.markDirty();
+        } else if (sp.t === 'elder' && this.mobs) {
+          // exact monument elder guardians (S6: penthouse + 2 wings).
+          // Same proximity-dedup shape as witches/villagers (mobs persist,
+          // so re-streams and reboots never double-spawn).
+          let dup = false;
+          for (const [, m] of this.mobs.list) {
+            if (m.type === 68 && m.elder && Math.abs(m.x - sp.x) < 2 && Math.abs(m.z - sp.z) < 3 && Math.abs(m.y - sp.y) < 3) { dup = true; break; }
+          }
+          if (dup) continue;
+          this.mobs.spawnElder(sp.x, sp.y, sp.z);
+          this.markDirty();
+        }
+        }
+      // exact stronghold portal-room silverfish spawners (S5: typed 60
+      // directly — no scanChunk heuristic). First stream wins (never
+      // overwrite / reset cooldowns on re-stream); a fully-eyed frame ring
+      // nearby comes alive (vanilla pre-lit portals, moved from scanChunk).
+      if (g.spawners && this.mobs) for (const [sx, sy, sz] of g.spawners) {
+        const skey = dim + ':' + sx + ',' + sy + ',' + sz;
+        if (this.mobs.spawners.has(skey)) continue;
+        this.mobs.spawners.set(skey, { type: 60, cd: 100 });
+        for (let ox = -16; ox <= 16; ox++) for (let oy = -4; oy <= 4; oy++) for (let oz = -16; oz <= 16; oz++) {
+          const fs = this.getBlock(sx + ox, sy + oy, sz + oz);
+          if ((fs >> 4) === 120 && (fs & 4)) {
+            if (this.detectEndPortal(sx + ox, sy + oy, sz + oz)) { ox = 17; break; }
+          }
+        }
+        this.markDirty();
+      }
+    c.lastUse = this.tickN;
+    // Fresh-populate flowing liquids self-schedule (vanilla
+    // World.setBlockState requiresUpdates on the decorate path): springs and
+    // seeps spread a few ticks after streaming instead of hanging static
+    // forever. Stills (9/11) are already settled and need no ticks — only
+    // flowing water/lava (8/10) ride the queue. PERF-rung drive-by: fixes the
+    // floating-water walls on freshly streamed customized/sea70 terrain.
+    if (!this.rsFluid) this.rsFluid = new Map();
+    for (let sIdx = 0; sIdx < 16; ++sIdx) {
+      const sec = c.secs[sIdx];
+      if (!sec) continue;
+      for (let i = 0; i < 4096; ++i) {
+        const id = sec[i] >> 4;
+        if (id === 8 || id === 10) {
+          const wx = cx * 16 + (i & 15), wy = (sIdx << 4) | (i >> 8), wz = cz * 16 + ((i >> 4) & 15);
+          const fk = wx + ',' + wy + ',' + wz;
+          if (!this.rsFluid.has(fk)) this.rsFluid.set(fk, { x: wx, y: wy, z: wz, until: this.tickN + (id === 10 ? 30 : 5) });
+        }
+      }
+    }
+    return c;
+  }
+
+  rawSet(c, x, y, z, state) {
+    let s = c.secs[y >> 4];
+    if (!s) {
+      if ((state >> 4) === 0) return;
+      s = c.secs[y >> 4] = new Uint16Array(4096);
+    }
+    s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] = state;
+  }
+
+  rawGet(c, x, y, z) {
+    const s = c.secs[y >> 4];
+    return s ? s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+  }
+
+  // Cached chunk lookup for the hot block accessors. The fluid/fire/redstone
+  // wake scans walk a 3-cube one getBlock at a time, so building and hashing
+  // the "dim:cx,cz" string dominated them. chunkVer invalidates the cache on
+  // every chunk add/remove/replace; a miss caches null too, which is why the
+  // coordinates are stored before the (possibly null) chunk.
+  chunkAt(cx, cz) {
+    const c = this._gc;
+    if (c !== null && this._gcx === cx && this._gcz === cz && this._gcd === this.dim && this._gcv === this.chunkVer) return c;
+    const n = this.chunks.get(this.dim + ':' + cx + ',' + cz);
+    this._gc = n || null; this._gcx = cx; this._gcz = cz; this._gcd = this.dim; this._gcv = this.chunkVer;
+    return n;
+  }
+
+  getBlock(x, y, z) {
+    if (y < 0 || y > 255) return 0;
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    const c = this.chunkAt(cx, cz);
+    if (!c) return 0;
+    const s = c.secs[y >> 4];
+    return s ? s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+  }
+
+  // Authoritative set: server store + client packet (+ edit record).
+  // Simulation writes (fluid/fire/grow/redstone ticks) pass noGen: they must
+  // never synchronously generate a neighbour chunk — at the streaming edge
+  // that turns one water spread into a full ~40ms worldgen on the tick
+  // thread. The chunk schedules its own fluids when it streams (storeChunk),
+  // so the spread resumes a tick later with identical results.
+  setBlock(x, y, z, state, opts = {}) {
+    if (y < 0 || y > 255) return false;
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    const k = this.dim + ':' + cx + ',' + cz;
+    const c = opts.noGen ? this.chunkAt(cx, cz) : this.getChunk(cx, cz);
+    if (!c) return false;
+    const prev = this.rawGet(c, x, y, z);
+    if (prev === state) return true; // no-op: avoids packet spam
+    const prevId = idOf(prev), nextId = idOf(state);
+    this.rawSet(c, x, y, z, state);
+    let e = this.edits.get(k);
+    if (!e) { e = new Map(); this.edits.set(k, e); }
+    // compare against freshly generated value to keep the edit set minimal
+    e.set(x + ',' + y + ',' + z, state);
+    if (this._editsCache) this._editsCache.delete(k);
+    if (!opts.silent) this.send({ name: 'block_change', location: { x, y, z }, state });
+    if (!opts.noGravity) this.checkGravity(x, y, z);
+    if (!opts.noPersist) this.markDirty();
+    if (!opts.noRS) this.observerTrip(x, y, z);
+    if (!opts.noRS) this.notifyRS(x, y, z);
+    // fluid neighbor changed (or a fluid placed): wake the flow updates
+    if (!opts.noFluid) this.adjFluid(x, y, z);
+    // fire/lava + grower neighborhoods changed: one shared 3-cube scan
+    if (!opts.noFire || !opts.noGrow) this.adjFireGrow(x, y, z, !opts.noFire, !opts.noGrow);
+    // log placed/dug: leaves in the 4-cube must re-check support (vanilla)
+    if (!opts.noGrow && (prevId === B.LOG || prevId === B.LOG2 || nextId === B.LOG || nextId === B.LOG2))
+      for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) for (let dz = -4; dz <= 4; dz++)
+        this.schedGrow(x + dx, y + dy, z + dz);
+    // sponge (vanilla BlockSponge): dry sponge absorbs on place and when a
+    // water neighbor changes (water placed/flown in next to it)
+    const nextWater = nextId === B.WATER || nextId === B.WATER_S;
+    const prevWater = prevId === B.WATER || prevId === B.WATER_S;
+    if (nextId === 19 && metaOf(state) === 0) this.trySpongeAbsorb(x, y, z);
+    // concrete powder hardens into concrete on water contact (vanilla
+    // BlockConcretePowder): powder placed against water, or water placed /
+    // flown in next to powder. Meta (color) carries over.
+    if (nextId === B.POWDER) this.tryPowderHarden(x, y, z);
+    if (nextWater && !prevWater) {
+      // Water placed: one read of the six neighbours serves both the sponge
+      // and the powder pass (before: two scans, twelve getBlocks per write).
+      // The sponge pass still runs first, exactly like the two independent
+      // passes this replaces; soaking only removes water, so the collected
+      // ids stay valid for the powder pass.
+      const nb = this._nb6 || (this._nb6 = new Uint16Array(6));
+      for (let i = 0; i < 6; i++) { const f = FACE[i]; nb[i] = this.getBlock(x + f[0], y + f[1], z + f[2]); }
+      for (let i = 0; i < 6; i++) {
+        if (idOf(nb[i]) === 19 && metaOf(nb[i]) === 0) { const f = FACE[i]; this.trySpongeAbsorb(x + f[0], y + f[1], z + f[2]); }
+      }
+      for (let i = 0; i < 6; i++) {
+        if (idOf(nb[i]) === B.POWDER) { const f = FACE[i]; this.tryPowderHarden(x + f[0], y + f[1], z + f[2]); }
+      }
+    }
+    // hopper registry follows the block (transfer needs the entry even unopened)
+    if (idOf(state) === B.HOPPER && idOf(prev) !== B.HOPPER) {
+      if (!this.hoppers) this.hoppers = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.hoppers.has(k)) this.hoppers.set(k, { slots: [null, null, null, null, null], cd: 0 });
+    } else if (idOf(state) !== B.HOPPER && idOf(prev) === B.HOPPER) {
+      // dug away: spill contents like vanilla, drop the entry
+      const h = this.hoppers && this.hoppers.get(x + ',' + y + ',' + z);
+      if (h) for (const s of h.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
+      if (this.hoppers) this.hoppers.delete(x + ',' + y + ',' + z);
+    }
+    // dispenser/dropper registry follows the block (9-slot inventory, like hoppers)
+    if ((idOf(state) === B.DISPENSER || idOf(state) === B.DROPPER) &&
+        !(idOf(prev) === B.DISPENSER || idOf(prev) === B.DROPPER)) {
+      if (!this.disp) this.disp = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.disp.has(k)) this.disp.set(k, { slots: new Array(9).fill(null) });
+    } else if (!(idOf(state) === B.DISPENSER || idOf(state) === B.DROPPER) &&
+               (idOf(prev) === B.DISPENSER || idOf(prev) === B.DROPPER)) {
+      const d = this.disp && this.disp.get(x + ',' + y + ',' + z);
+      if (d) for (const s of d.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
+      if (this.disp) this.disp.delete(x + ',' + y + ',' + z);
+    }
+    // brewing-stand registry follows the block (4 slots: 0-2 bottles, 3 ingredient)
+    if (idOf(state) === B.BREWING && idOf(prev) !== B.BREWING) {
+      if (!this.brews) this.brews = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.brews.has(k)) this.brews.set(k, { slots: [null, null, null, null], time: 0, ing: null });
+    } else if (idOf(state) !== B.BREWING && idOf(prev) === B.BREWING) {
+      const b = this.brews && this.brews.get(x + ',' + y + ',' + z);
+      if (b) for (const s of b.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
+      if (this.brews) this.brews.delete(x + ',' + y + ',' + z);
+    }
+    // beacon registry follows the block (1 payment slot + primary/secondary)
+    if (idOf(state) === B.BEACON && idOf(prev) !== B.BEACON) {
+      if (!this.beacons) this.beacons = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.beacons.has(k)) this.beacons.set(k, { slots: [null], primary: 0, secondary: 0 });
+    } else if (idOf(state) !== B.BEACON && idOf(prev) === B.BEACON) {
+      const bc = this.beacons && this.beacons.get(x + ',' + y + ',' + z);
+      if (bc) for (const s of bc.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
+      if (this.beacons) this.beacons.delete(x + ',' + y + ',' + z);
+    }
+    // B4d2: conduit registry follows the block (active-state cache; no drops)
+    if (idOf(state) === B.CONDUIT && idOf(prev) !== B.CONDUIT) {
+      if (!this.conduits) this.conduits = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.conduits.has(k)) this.conduits.set(k, { active: false });
+    } else if (idOf(state) !== B.CONDUIT && idOf(prev) === B.CONDUIT) {
+      if (this.conduits) this.conduits.delete(x + ',' + y + ',' + z);
+    }
+    // B4d3: bubble columns re-form around any nearby edit (a source, water,
+    // or a block inserted into / removed from a live column). Terrain gen
+    // writes bulk sections, never setBlock, so this costs nothing at gen.
+    // Bubbles are tracked per column: a plain water write only needs the
+    // column scan above a soul-sand/magma source or in a column that has
+    // bubbles. (Before, every flowing-water write scanned its column to
+    // y=256, 35% of fluidTick during a big cascade.)
+    {
+      const waterEdit = nextId === B.WATER || nextId === B.WATER_S || prevId === B.WATER || prevId === B.WATER_S;
+      let bubble = nextId === B.BUBBLE || prevId === B.BUBBLE ||
+        nextId === B.SOULSAND || prevId === B.SOULSAND ||
+        nextId === B.MAGMA || prevId === B.MAGMA;
+      if (nextId === B.BUBBLE || prevId === B.BUBBLE) {
+        if (!this.bubbleCols) this.bubbleCols = new Set();
+        this.bubbleCols.add(x + ',' + z);
+      } else if (waterEdit) {
+        const below = idOf(this.getBlock(x, y - 1, z));
+        bubble = below === B.SOULSAND || below === B.MAGMA ||
+          !!(this.bubbleCols && this.bubbleCols.has(x + ',' + z));
+      }
+      if (!bubble && !waterEdit) {
+        bubble = idOf(this.getBlock(x + 1, y, z)) === B.BUBBLE || idOf(this.getBlock(x - 1, y, z)) === B.BUBBLE ||
+          idOf(this.getBlock(x, y + 1, z)) === B.BUBBLE || idOf(this.getBlock(x, y - 1, z)) === B.BUBBLE ||
+          idOf(this.getBlock(x, y, z + 1)) === B.BUBBLE || idOf(this.getBlock(x, y, z - 1)) === B.BUBBLE;
+      }
+      if (bubble) this.bubbleFix(x, y, z);
+    }
+    // command-block registry follows the block (command text + last output;
+    // no drops on dig — vanilla; tile data is re-sent on chunk stream)
+    if (idOf(state) === B.CMDB && idOf(prev) !== B.CMDB) {
+      if (!this.cmdb) this.cmdb = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.cmdb.has(k)) this.cmdb.set(k, { cmd: '', track: true, out: '', ok: 0, pow: false, cd: 0 });
+      else if (this.cmdb.get(k).ok === undefined) this.cmdb.get(k).ok = 0;
+    } else if (idOf(state) !== B.CMDB && idOf(prev) === B.CMDB) {
+      if (this.cmdb) this.cmdb.delete(x + ',' + y + ',' + z);
+    }
+    // anvil is not a container in vanilla (inputs return on close); the
+    // registry only holds open-window state: slots + pending rename + cost
+    if (idOf(state) === B.ANVIL && idOf(prev) !== B.ANVIL) {
+      if (!this.anvils) this.anvils = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.anvils.has(k)) this.anvils.set(k, { slots: [null, null, null], name: '', cost: 0 });
+    } else if (idOf(state) !== B.ANVIL && idOf(prev) === B.ANVIL) {
+      const av = this.anvils && this.anvils.get(x + ',' + y + ',' + z);
+      if (av) for (const s of av.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
+      if (this.anvils) this.anvils.delete(x + ',' + y + ',' + z);
+    }
+    // enchanting table: item + lapis stay while open (salvaged on close)
+    if (idOf(state) === B.ENCHANT && idOf(prev) !== B.ENCHANT) {
+      if (!this.enchants) this.enchants = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.enchants.has(k)) this.enchants.set(k, { slots: [null, null], seed: (Math.random() * 2147483647) | 0 });
+    } else if (idOf(state) !== B.ENCHANT && idOf(prev) === B.ENCHANT) {
+      const en = this.enchants && this.enchants.get(x + ',' + y + ',' + z);
+      if (en) for (const s of en.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
+      if (this.enchants) this.enchants.delete(x + ',' + y + ',' + z);
+    }
+    // shulker registry follows the block (27 slots; contents ride the item
+    // NBT on break and never spill). NOTE: no delete-on-remove here — dig
+    // setBlock(air)s BEFORE dropForBlock reads the slots, so the entry is
+    // consumed there (banner-style); removals without drops leak a small
+    // entry that the next placement at that cell overwrites.
+    if (idOf(state) === B.SHULKER && idOf(prev) !== B.SHULKER) {
+      if (!this.shulkers) this.shulkers = new Map();
+      const k = x + ',' + y + ',' + z;
+      if (!this.shulkers.has(k)) this.shulkers.set(k, { slots: new Array(27).fill(null) });
+    }
+    // weighted plates + daylight sensors register for the analog sweep
+    if (idOf(state) === B.PLATE_GOLD || idOf(state) === B.PLATE_IRON) {
+      if (!this.rsWeighted) this.rsWeighted = new Set();
+      this.rsWeighted.add(x + ',' + y + ',' + z);
+    } else if (this.rsWeighted) this.rsWeighted.delete(x + ',' + y + ',' + z);
+    if (idOf(state) === B.SENSOR || idOf(state) === B.SENSOR_INV) {
+      if (!this.rsSens) this.rsSens = new Set();
+      this.rsSens.add(x + ',' + y + ',' + z);
+    } else if (this.rsSens) this.rsSens.delete(x + ',' + y + ',' + z);
+    // powered/activator rails join the power-propagation set
+    if (idOf(state) === B.RAIL_POWER || idOf(state) === B.RAIL_ACTIV) {
+      if (!this.rsRails) this.rsRails = new Set();
+      this.rsRails.add(x + ',' + y + ',' + z);
+    } else if (this.rsRails) this.rsRails.delete(x + ',' + y + ',' + z);
+    // detector rails join the cart-occupancy set (cartsTick owns their ON bit)
+    if (idOf(state) === B.RAIL_DETECT) {
+      if (!this.rsDetect) this.rsDetect = new Set();
+      this.rsDetect.add(x + ',' + y + ',' + z);
+    } else if (this.rsDetect) this.rsDetect.delete(x + ',' + y + ',' + z);
+    // tripwire hooks join the line scan
+    if (idOf(state) === B.HOOK) {
+      if (!this.rsHooks) this.rsHooks = new Set();
+      this.rsHooks.add(x + ',' + y + ',' + z);
+    } else if (this.rsHooks) this.rsHooks.delete(x + ',' + y + ',' + z);
+    // skulls: dug skulls leave the kind registry (kind lives only there)
+    if (idOf(state) !== B.SKULL && idOf(prev) === B.SKULL) {
+      if (this.skulls) this.skulls.delete(x + ',' + y + ',' + z);
+    }
+    // wither ritual fires on any placement path (hand, /fill, /setblock)
+    if ((idOf(state) === 88 || idOf(state) === B.SKULL) && idOf(state) !== idOf(prev))
+      this.witherRitual(x, y, z);
+    // golem ritual likewise (iron T + pumpkin, either orientation)
+    if ((idOf(state) === B.IRON_BLOCK || idOf(state) === B.PUMPKIN) && idOf(state) !== idOf(prev))
+      this.golemRitual(x, y, z);
+    // snowman ritual likewise (2 snow + pumpkin head)
+    if ((idOf(state) === B.SNOW_BLOCK || idOf(state) === B.PUMPKIN) && idOf(state) !== idOf(prev))
+      this.snowRitual(x, y, z);
+  }
+
+  // ---- redstone power core (RS-1: wire/lever/rs-block/torch/lamp/buttons) --
+  // 1.8-style, direct-adjacency only. Powered-block relay (a source powering
+  // the opaque block it sits on, feeding wire on that block), repeaters,
+  // comparators, pistons, hoppers, dispensers, TNT and plates are RS-2+.
+  notifyRS(x, y, z) {
+    if (!this.rsDirty) this.rsDirty = new Set();
+    this.rsDirty.add(x + ',' + y + ',' + z);
+    for (const [dx, dy, dz] of NB6)
+      this.rsDirty.add((x+dx) + ',' + (y+dy) + ',' + (z+dz));
+    // RS-6: burnt-out torches stay dead until their 8-toggles/60t window ages
+    // out (vanilla isBurnedOut). A nearby change only WAKES the torch for a
+    // re-eval (vanilla BUD) — the age check in rsUpdate/torchTick decides.
+    // (The torch's own flips must not wake it, or burnout can never stick.)
+    if (this.rsTorchOut && this.rsTorchOut.size) {
+      for (const tk of Array.from(this.rsTorchOut)) {
+        try {
+          const c = tk.split(',');
+          if ((c[0] | 0) === x && (c[1] | 0) === y && (c[2] | 0) === z) continue;
+          if (Math.abs((c[0] | 0) - x) <= 2 && Math.abs((c[1] | 0) - y) <= 2 && Math.abs((c[2] | 0) - z) <= 2) {
+            if (!this.rsDirty) this.rsDirty = new Set();
+            this.rsDirty.add(tk);
+          }
+        } catch {}
+      }
+    }
+  }
+
+  torchAged(k) {
+    // RS-6: trim the toggle window; true = still burned out (vanilla:
+    // 8+ toggles within the last 60 game ticks). An aged-out flag clears.
+    const t = this.rsTorchTog && this.rsTorchTog.get(k);
+    if (t) {
+      while (t.length && t[0] <= this.tickN - 60) t.shift();
+      if (!t.length && this.rsTorchTog) this.rsTorchTog.delete(k);
+      if (t.length > 8) {
+        if (!this.rsTorchOut) this.rsTorchOut = new Set();
+        this.rsTorchOut.add(k);
+        return true;
+      }
+    }
+    if (this.rsTorchOut && this.rsTorchOut.has(k)) {
+      this.rsTorchOut.delete(k);
+      if (!this.rsTorchOut.size) this.rsTorchOut = null;
+    }
+    return false;
+  }
+
+  strongSrc(x, y, z) {
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    if (id === B.LEVER && (m & 8)) return 15;
+    if (id === B.RS_BLOCK) return 15;
+    if (isButtonId(id) && (m & 8)) return 15;
+    if (isPlateId(id) && (m & 1)) return 15;
+   // trapped chest emits while a viewer has it open (single local viewer)
+   if (id === B.TRAPPED && this.openWin && this.openWin.trappedKey === (x + ',' + y + ',' + z)) return 15;
+    if (id === B.TRAPPED && this.openWin && this.openWin.trappedKey2 === (x + ',' + y + ',' + z)) return 15;
+    if (id === B.HOOK && (m & 4)) return 15; // tripped tripwire hook
+    return 0;
+  }
+
+  wirePow(x, y, z) {
+    const s = this.getBlock(x, y, z);
+    return idOf(s) === B.WIRE ? metaOf(s) : 0;
+  }
+
+  torchLit(x, y, z) {
+    return idOf(this.getBlock(x, y, z)) === B.TORCH_RS;
+  }
+
+  isOpaqueCube(x, y, z) {
+    const id = idOf(this.getBlock(x, y, z));
+    if (!id) return false;
+    // Authoritative table: world/blocks.js registry (boundingBox block minus
+    // NOT_OPAQUE). The raw data table has no .opaque — blockDef(id).opaque is
+    // always undefined, so never use it here.
+    const r = regBlocks[id];
+    if (r) return !!r.opaque;
+    return !!this.blockDef(id).opaque;
+  }
+
+  attachOf(x, y, z, m) {
+    // shared lever/button/rs-torch mount table: 5 = block below, 0 = block
+    // above (hanging), 1-4 = side walls (same layout as BlockTorch 1=E..5=up)
+    if (m === 5) return [x, y-1, z];
+    if (m === 0) return [x, y+1, z];
+    if (m === 1) return [x-1, y, z];
+    if (m === 2) return [x+1, y, z];
+    if (m === 3) return [x, y, z-1];
+    if (m === 4) return [x, y, z+1];
+    return [x, y-1, z];
+  }
+
+  sourceAimedAt(x, y, z) {
+    // a switch source (lever/button ON) whose mount block is exactly (x,y,z)
+    for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+      const s = this.getBlock(x+dx, y+dy, z+dz), id = idOf(s), m = metaOf(s);
+      if ((id === B.LEVER || isButtonId(id)) && (m & 8)) {
+        const [ax, ay, az] = this.attachOf(x+dx, y+dy, z+dz, m & 7);
+        if (ax === x && ay === y && az === z) return true;
+      }
+      if (id === B.HOOK && (m & 4)) {
+        // tripped hook strongly powers the wall block it hangs on (vanilla)
+        const [ax, ay, az] = this.hookMount(x+dx, y+dy, z+dz, m);
+        if (ax === x && ay === y && az === z) return true;
+      }
+    }
+    return false;
+  }
+
+  strongBlock(x, y, z) {
+    // opaque block strongly powered: aimed-at by a switch, touching rs_block,
+    // or (RS-2b hook) fed by a facing repeater/comparator output
+    if (!this.isOpaqueCube(x, y, z)) return false;
+    for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]])
+      if (idOf(this.getBlock(x+dx, y+dy, z+dz)) === B.RS_BLOCK) return true;
+    if (this.sourceAimedAt(x, y, z)) return true;
+    if (this.diodeOutputInto(x, y, z)) return true; // facing diode output
+    if (this.observerOutPower(x, y, z) > 0) return true; // powered observer output
+    // pressed plate standing on this block powers it (vanilla)
+    { const s = this.getBlock(x, y+1, z), id = idOf(s);
+      if (isPlateId(id) && (metaOf(s) & 1)) return true; }
+    return false;
+  }
+
+  weakBlock(x, y, z) {
+    // opaque block weakly powered: wire running on top of it, or strongly powered
+    if (!this.isOpaqueCube(x, y, z)) return false;
+    if (this.strongBlock(x, y, z)) return true;
+    return this.wirePow(x, y+1, z) > 0;
+  }
+
+  weakPow(x, y, z) {
+    // power a mechanism adjacent to (x,y,z) would feel
+    let p = this.strongSrc(x, y, z);
+    if (p >= 15) return 15;
+    p = Math.max(p, this.wirePow(x, y, z));
+    p = Math.max(p, this.analogSrc(x, y, z)); // sensors + weighted plates
+    if (this.torchLit(x, y, z)) p = Math.max(p, 15);
+    p = Math.max(p, this.repeaterOutPower(x, y, z));
+    p = Math.max(p, this.observerOutPower(x, y, z));
+    if (this.strongBlock(x, y, z) || this.weakBlock(x, y, z)) p = Math.max(p, 15);
+    return p;
+  }
+
+  poweredAt(x, y, z) {
+    // any of the 6 neighbors weakly powered?
+    for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]])
+      if (this.weakPow(x+dx, y+dy, z+dz) > 0) return true;
+    return false;
+  }
+
+  wireLevel(x, y, z) {
+    // max feed into a wire at (x,y,z): adjacent sources at 15, adjacent
+    // wire one below/at/above minus 1 (vanilla step rule, simplified)
+    let best = 0;
+    for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,-1,0],[0,1,0]]) {
+      const nx = x+dx, ny = y+dy, nz = z+dz;
+      const s = this.strongSrc(nx, ny, nz);
+      if (s > best) best = s;
+      if (this.torchLit(nx, ny, nz) && best < 15) best = 15;
+      if (this.strongBlock(nx, ny, nz)) best = 15; // relay: powered blocks feed wire
+      const al = this.analogSrc(nx, ny, nz); // sensors + weighted plates
+      if (al > best) best = al;
+      if (this.repeaterOutPower(nx, ny, nz) && this.diodeAimsAt(nx, ny, nz, x, y, z))
+        best = Math.max(best, this.repeaterOutPower(nx, ny, nz));
+      if (this.observerAimsAt(nx, ny, nz, x, y, z))
+        best = Math.max(best, 15);
+    }
+    // wire-to-wire: same level, one down (nx,ny-1,nz around), one up
+    for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const p = this.wirePow(x+dx, y, z+dz) - 1;
+      if (p > best) best = p;
+      const pd = this.wirePow(x+dx, y-1, z+dz) - 1;
+      if (pd > best) best = pd;
+      const pu = this.wirePow(x+dx, y+1, z+dz) - 1;
+      if (pu > best) best = pu;
+    }
+    const dn = this.wirePow(x, y-1, z) - 1;
+    if (dn > best) best = dn;
+    const up = this.wirePow(x, y+1, z) - 1;
+    if (up > best) best = up;
+    return Math.max(0, Math.min(15, best));
+  }
+
+  torchAttach(x, y, z, m) {    // block the torch hangs on: meta 5 = below, 1-4 = side wall
+    if (m === 5) return [x, y-1, z];
+    if (m === 1) return [x-1, y, z];
+    if (m === 2) return [x+1, y, z];
+    if (m === 3) return [x, y, z-1];
+    if (m === 4) return [x, y, z+1];
+    return [x, y-1, z];
+  }
+
+  // ---- diodes (RS-2b: repeaters; comparators reuse the queue in C2) ----
+  diodeOut(m) {
+    // vanilla EnumFacing.getHorizontal: 0=south(+z) 1=west(-x) 2=north(-z) 3=east(+x)
+    return [[0,0,1],[-1,0,0],[0,0,-1],[1,0,0]][m & 3];
+  }
+
+  diodeDelay(m) { return (((m >> 2) & 3) + 1) * 2; } // 1-4 redstone ticks = 2/4/6/8 game ticks
+
+  repeaterOutPower(x, y, z) {
+    // emitted level of the diode AT (x,y,z): repeater 15, comparator analog
+    const s = this.getBlock(x, y, z), id = idOf(s);
+    if (id === B.REPEATER_ON) return 15;
+    if (id === B.COMPARATOR_ON) return (this.rsCompLvl && this.rsCompLvl.get(x + ',' + y + ',' + z)) ?? 15;
+    return 0;
+  }
+
+  diodeAimsAt(dx, dy, dz, tx, ty, tz) {
+    const m = metaOf(this.getBlock(dx, dy, dz));
+    const [qx, qy, qz] = this.diodeOut(m);
+    return dx+qx === tx && dy+qy === ty && dz+qz === tz;
+  }
+
+  diodeOutputInto(ox, oy, oz) {
+    // does a powered diode aim its output into (ox,oy,oz)?
+    for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]) {
+      const s = this.getBlock(ox+dx, oy, oz+dz), id = idOf(s);
+      if (id !== B.REPEATER_ON && id !== B.COMPARATOR_ON) continue;
+      const [qx, , qz] = this.diodeOut(metaOf(s));
+      if (ox+dx+qx === ox && oz+dz+qz === oz) return true;
+    }
+    return false;
+  }
+
+  repeaterFed(x, y, z, m) {
+    // diode property: ONLY the back cell matters (same level)
+    const [qx, , qz] = this.diodeOut(m);
+    return this.weakPow(x-qx, y, z-qz) > 0;
+  }
+
+  platesTick() {
+    // entity-driven pressure plates: press while occupied, release 20t after.
+    // stone = players+mobs+carts; wood = +dropped items (vanilla: all
+    // entities, minecarts included, trip both).
+    const cells = new Map(); // key -> woodOk
+    const add = (x, y, z, woodOk) => {
+      const k = Math.floor(x) + ',' + Math.floor(y) + ',' + Math.floor(z);
+      cells.set(k, (cells.get(k) || false) || woodOk);
+    };
+    add(this.pos.x, this.pos.y, this.pos.z, false);
+    if (this.mobs) for (const m of this.mobs.list.values()) add(m.x, m.y, m.z, false);
+    if (this.carts) for (const c of this.carts.values()) add(c.x, c.y, c.z, true);
+    for (const d of this.drops.values()) add(d.x, d.y, d.z, true);
+    // press: stone needs a player/mob, wood takes items too
+    for (const [k] of cells) {
+      const [x, y, z] = k.split(',').map(Number);
+      const s = this.getBlock(x, y, z), id = idOf(s);
+      if (isPlateId(id) && !(metaOf(s) & 1)) {
+        if (id === B.PLATE_STONE && !this.entityOn(k)) continue;
+        this.setBlock(x, y, z, st(id, 1), { noGravity: true, noRS: true });
+        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.3, z: z + 0.5, volume: 0.6, pitch: 0.7 });
+        this.notifyRS(x, y, z);
+      }
+    }
+    // release scheduling
+    if (!this.rsPlatesOn) this.rsPlatesOn = new Map();
+    for (const [k] of cells) {
+      const [x, y, z] = k.split(',').map(Number);
+      const s = this.getBlock(x, y, z), id = idOf(s);
+      if (isPlateId(id) && (metaOf(s) & 1))
+        this.rsPlatesOn.set(k, { id, until: this.tickN + 20 });
+    }
+    for (const [k, e] of this.rsPlatesOn) {
+      if (this.tickN < e.until) continue;
+      const [x, y, z] = k.split(',').map(Number);
+      if (cells.has(k)) { e.until = this.tickN + 20; continue; } // still occupied
+      const s = this.getBlock(x, y, z);
+      if (idOf(s) === e.id && (metaOf(s) & 1)) {
+        this.setBlock(x, y, z, st(e.id, 0), { noGravity: true, noRS: true });
+        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.3, z: z + 0.5, volume: 0.6, pitch: 0.5 });
+        this.notifyRS(x, y, z);
+      }
+      this.rsPlatesOn.delete(k);
+    }
+    if (!this.rsPlatesOn.size) this.rsPlatesOn = null;
+  }
+
+  entityOn(k) {
+    // true if a non-item entity (player/mob/cart) currently occupies cell k
+    const [x, y, z] = k.split(',').map(Number);
+    if (Math.floor(this.pos.x) === x && Math.floor(this.pos.y) === y && Math.floor(this.pos.z) === z) return true;
+    if (this.mobs) for (const m of this.mobs.list.values())
+      if (Math.floor(m.x) === x && Math.floor(m.y) === y && Math.floor(m.z) === z) return true;
+    if (this.carts) for (const c of this.carts.values())
+      if (Math.floor(c.x) === x && Math.floor(c.y) === y && Math.floor(c.z) === z) return true;
+    return false;
+  }
+
+  analogSrc(x, y, z) {
+    // settled analog level of a sensor / weighted plate (sweeps keep it fresh)
+    if (!this.rsAnalog) return 0;
+    return this.rsAnalog.get(x + ',' + y + ',' + z) || 0;
+  }
+
+  sensorLvl(x, y, z) {
+    // daylight level 0-15 from time of day; 0 with no sky above (vanilla)
+    for (let y2 = y + 1; y2 < 256; y2++) if (this.isOpaqueCube(x, y2, z)) return 0;
+    const t = ((Math.floor(this.time) % 24000) + 24000) % 24000;
+    const l = Math.max(0, Math.round(15 * Math.cos(((t - 6000) / 12000) * Math.PI)));
+    return idOf(this.getBlock(x, y, z)) === B.SENSOR_INV ? 15 - l : l;
+  }
+
+  entityCount(x, y, z) {
+    // every entity in the cell: player + mobs + dropped items (vanilla)
+    let n = 0;
+    if (Math.floor(this.pos.x) === x && Math.floor(this.pos.y) === y && Math.floor(this.pos.z) === z) n++;
+    if (this.mobs) for (const m of this.mobs.list.values())
+      if (Math.floor(m.x) === x && Math.floor(m.y) === y && Math.floor(m.z) === z) n++;
+    if (this.carts) for (const c of this.carts.values())
+      if (Math.floor(c.x) === x && Math.floor(c.y) === y && Math.floor(c.z) === z) n++;
+    for (const d of this.drops.values())
+      if (Math.floor(d.x) === x && Math.floor(d.y) === y && Math.floor(d.z) === z) n++;
+    return n;
+  }
+
+  sensorsTick() {
+    if (!this.rsSens) return;
+    if (!this.rsAnalog) this.rsAnalog = new Map();
+    for (const k of this.rsSens) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
+      const id = idOf(this.getBlock(x, y, z));
+      if (id !== B.SENSOR && id !== B.SENSOR_INV) { this.rsSens.delete(k); this.rsAnalog.delete(k); continue; }
+      const lvl = this.sensorLvl(x, y, z);
+      const had = this.rsAnalog.has(k);
+      if ((had ? this.rsAnalog.get(k) : -1) !== lvl) {
+        if (lvl) this.rsAnalog.set(k, lvl); else this.rsAnalog.delete(k);
+        if (had || lvl) this.notifyRS(x, y, z);
+      }
+    }
+  }
+
+  weightedTick() {
+    if (!this.rsWeighted) return;
+    if (!this.rsAnalog) this.rsAnalog = new Map();
+    for (const k of this.rsWeighted) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
+      const s = this.getBlock(x, y, z), id = idOf(s);
+      if (id !== B.PLATE_GOLD && id !== B.PLATE_IRON) { this.rsWeighted.delete(k); this.rsAnalog.delete(k); continue; }
+      if (!this.isOpaqueCube(x, y - 1, z)) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.2, z + 0.5, { id, count: 1, damage: 0, nbt: null });
+        this.rsWeighted.delete(k); this.rsAnalog.delete(k);
+        continue;
+      }
+      const n = this.entityCount(x, y, z);
+      // vanilla: gold +1/entity, iron +1/10 entities (min 1 while pressed)
+      const lvl = n ? (id === B.PLATE_GOLD ? Math.min(15, n) : Math.min(15, Math.max(1, Math.floor(n / 10)))) : 0;
+      const had = this.rsAnalog.has(k);
+      if ((had ? this.rsAnalog.get(k) : -1) !== lvl) {
+        if (lvl) this.rsAnalog.set(k, lvl); else this.rsAnalog.delete(k);
+        if (had || lvl) this.notifyRS(x, y, z);
+      }
+      if ((n > 0) !== ((metaOf(s) & 1) !== 0)) {
+        this.setBlock(x, y, z, st(id, n > 0 ? 1 : 0), { noGravity: true, noRS: true });
+        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.3, z: z + 0.5, volume: 0.6, pitch: n > 0 ? 0.7 : 0.5 });
+        this.notifyRS(x, y, z);
+      }
+    }
+  }
+
+  isRailAt(x, y, z) {
+    const id = idOf(this.getBlock(x, y, z));
+    return id === B.RAIL || id === B.RAIL_POWER || id === B.RAIL_DETECT || id === B.RAIL_ACTIV;
+  }
+
+  railShape(x, y, z, curved) {
+    // vanilla BlockRail shape from neighbors: ascents first, then
+    // straight/curve. Slopes: a rail one block higher next door pulls us up.
+    const up = [[0,-1],[0,1],[-1,0],[1,0]]; // N S W E (dx,dz)
+    const asc = [4, 5, 3, 2]; // ascending toward N S W E (vanilla metas)
+    for (let i = 0; i < 4; i++) {
+      if (this.isRailAt(x + up[i][0], y + 1, z + up[i][1])) return asc[i];
+    }
+    const ns = (this.isRailAt(x, y, z - 1) ? 1 : 0) + (this.isRailAt(x, y, z + 1) ? 1 : 0);
+    const ew = (this.isRailAt(x - 1, y, z) ? 1 : 0) + (this.isRailAt(x + 1, y, z) ? 1 : 0);
+    if (ns && !ew) return 0; // N-S straight
+    if (ew && !ns) return 1; // E-W straight
+    if (ns && ew) {
+      if (!curved) return 0; // powered/detector/activator can't curve (vanilla)
+      // curve by quadrant: 6=SE 7=SW 8=NW 9=NE
+      const s = this.isRailAt(x, y, z + 1), e = this.isRailAt(x + 1, y, z);
+      const n = this.isRailAt(x, y, z - 1);
+      if (s && e) return 6;
+      if (s) return 7;
+      if (!n) return 7;
+      return e ? 9 : 8;
+    }
+    // upper end of a slope: a lower rail on exactly one axis -> run with it
+    const dns = (this.isRailAt(x, y - 1, z - 1) ? 1 : 0) + (this.isRailAt(x, y - 1, z + 1) ? 1 : 0);
+    const dew = (this.isRailAt(x - 1, y - 1, z) ? 1 : 0) + (this.isRailAt(x + 1, y - 1, z) ? 1 : 0);
+    if ((dns && !dew) || (!dns && dew)) return dns ? 0 : 1;
+    return 0; // isolated: N-S default
+  }
+
+  railsTick() {
+    // powered/activator rails: ON from redstone, conducted along the line up
+    // to 8 (vanilla range). Re-derived from real power every tick (never
+    // neighbor-latched). Detector rails only answer carts (none yet: off).
+    if (!this.rsRails) return;
+    for (const k of this.rsRails) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
+      const s = this.getBlock(x, y, z), id = idOf(s);
+      if (id !== B.RAIL_POWER && id !== B.RAIL_ACTIV) { this.rsRails.delete(k); continue; }
+      const want = this.railFed(x, y, z);
+      if (want !== ((metaOf(s) & 8) !== 0)) {
+        this.setBlock(x, y, z, st(id, (metaOf(s) & 7) | (want ? 8 : 0)), { noGravity: true, noRS: true });
+        this.notifyRS(x, y, z);
+      }
+    }
+  }
+
+  railFed(x, y, z) {
+    // true if within 8 connected powered-rails of real redstone power
+    const seen = new Set([x + ',' + y + ',' + z]);
+    let frontier = [[x, y, z]];
+    for (let d = 0; d < 8; d++) {
+      const next = [];
+      for (const [cx, cy, cz] of frontier) {
+        if (this.poweredAt(cx, cy, cz)) return true;
+        for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+          const nx = cx + dx, ny = cy + dy, nz = cz + dz, k = nx + ',' + ny + ',' + nz;
+          if (seen.has(k)) continue;
+          const nid = idOf(this.getBlock(nx, ny, nz));
+          if (nid !== B.RAIL_POWER && nid !== B.RAIL_ACTIV) continue;
+          seen.add(k); next.push([nx, ny, nz]);
+        }
+      }
+      frontier = next;
+      if (!frontier.length) return false;
+    }
+    return frontier.some(([cx, cy, cz]) => this.poweredAt(cx, cy, cz));
+  }
+
+  hookDir(h) { return [[0,0,1],[-1,0,0],[0,0,-1],[1,0,0]][h & 3]; } // S W N E
+
+  hookMount(x, y, z, m) {
+    const [dx, , dz] = this.hookDir(m);
+    return [x - dx, y, z - dz]; // the wall block behind the hook
+  }
+
+  tripSweep() {
+    // tripwire lines: hook + string* + opposite hook (<=42). Entities in any
+    // string cell trip the line: hooks emit, strings show tripped.
+    if (!this.rsHooks) return;
+    for (const k of this.rsHooks) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
+      let s = this.getBlock(x, y, z);
+      if (idOf(s) !== B.HOOK) { this.rsHooks.delete(k); continue; }
+      const m = metaOf(s), h = m & 3;
+      const [mx, my, mz] = this.hookMount(x, y, z, m);
+      if (!this.isOpaqueCube(mx, my, mz)) {
+        // mount gone: pop off (vanilla)
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: B.HOOK, count: 1, damage: 0, nbt: null });
+        this.rsHooks.delete(k);
+        continue;
+      }
+      const [dx, , dz] = this.hookDir(h);
+      const cells = [];
+      let other = null;
+      for (let i = 1; i <= 42; i++) {
+        const cx = x + dx * i, cz = z + dz * i;
+        const cs = this.getBlock(cx, y, cz), cid = idOf(cs);
+        if (cid === B.STRING) { cells.push([cx, y, cz]); continue; }
+        if (cid === B.HOOK && (metaOf(cs) & 3) === ((h + 2) % 4)) other = [cx, y, cz];
+        break;
+      }
+      const attached = other !== null;
+      const am = (m & 3) | (attached ? 8 : 0);
+      // tripped if any string cell holds player/mobs/drops
+      let tripped = false;
+      if (attached) {
+        for (const [cx, cy, cz] of cells) {
+          if (this.entityCount(cx, cy, cz) > 0) { tripped = true; break; }
+        }
+      }
+      const nm = am | (tripped ? 4 : 0);
+      if (nm !== m) {
+        this.setBlock(x, y, z, st(B.HOOK, nm), { noGravity: true, noRS: true });
+        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: tripped ? 0.7 : 0.5 });
+        this.notifyRS(x, y, z);
+        s = this.getBlock(x, y, z);
+      }
+      void s;
+      // string cells mirror attached/tripped (meta: 1 attached, 3 tripped)
+      for (const [cx, cy, cz] of cells) {
+        const want = attached ? (tripped ? 3 : 1) : 0;
+        if (metaOf(this.getBlock(cx, cy, cz)) !== want) {
+          this.setBlock(cx, cy, cz, st(B.STRING, want), { noGravity: true, noRS: true });
+          this.notifyRS(cx, cy, cz);
+        }
+      }
+    }
+  }
+
+  queueDiode(x, y, z, on, delay) {
+    if (!this.rsQueue) this.rsQueue = new Map();
+    const k = x + ',' + y + ',' + z;
+    if (this.rsQueue.has(k)) return; // one pending edge per diode (vanilla re-arms after firing)
+    this.rsQueue.set(k, { x, y, z, until: this.tickN + delay, on });
+  }
+
+  measureContainer(x, y, z) {
+    // vanilla Container.calcRedstoneFromInventory: fraction of slots filled,
+    // weighted by stack size; min 1 if anything inside.
+    let slots = null;
+    const id = idOf(this.getBlock(x, y, z));
+    // P10: double chests measure the COMBINED 54-slot inventory (vanilla 1.8
+    // measures the whole large chest from either half)
+    if (id === B.CHEST || id === B.TRAPPED) {
+      const key = x + ',' + y + ',' + z;
+      slots = this.chestLoot.get(key);
+      try {
+        const key2 = this.chestPair(x, y, z, id);
+        if (key2) {
+          // pad each half to its 27 slots (an unopened half counts as empty
+          // here — never generate loot from a comparator read)
+          const a = (slots || []).slice(); while (a.length < 27) a.push(null);
+          const b = (this.chestLoot.get(key2) || []).slice(); while (b.length < 27) b.push(null);
+          slots = a.concat(b);
+        }
+      } catch {}
+    }
+    else if (id === B.HOPPER) {
+      const h = this.hoppers && this.hoppers.get(x + ',' + y + ',' + z);
+      if (h) slots = h.slots;
+    }
+    else if (id === B.DISPENSER || id === B.DROPPER) {
+      const d = this.disp && this.disp.get(x + ',' + y + ',' + z);
+      if (d) slots = d.slots;
+    }
+    else if (id === B.FURNACE || id === B.FURNACE_LIT) {
+      const f = this.furnaces && this.furnaces.get(x + ',' + y + ',' + z);
+      if (f) slots = f.slots;
+    }
+    else if (id === B.BREWING) {
+      const b = this.brews && this.brews.get(x + ',' + y + ',' + z);
+      if (b) slots = b.slots;
+    }
+    else if (id === B.CAULDRON) {
+      // vanilla 1.8: comparator reads cauldron water level 0-3
+      return metaOf(this.getBlock(x, y, z));
+    }
+    if (!slots) return -1; // RS-6: no container here (lets comparatorFed try cmdb SuccessCount / wire)
+    let fill = 0, any = false;
+    for (const it of slots) {
+      if (it && it.count > 0) {
+        any = true;
+        fill += Math.min(1, it.count / (this.stackSize.get(it.id) || 64));
+      }
+    }
+    if (!any) return 0;
+    return Math.max(1, Math.floor((fill / slots.length) * 15));
+  }
+
+  comparatorFed(x, y, z, m) {
+    // returns 0-15 signal level (not boolean)
+    const [qx, , qz] = this.diodeOut(m);
+    const bx = x-qx, bz = z-qz; // back cell
+    let back = this.measureContainer(bx, y, bz);
+    if (back < 0) {
+      // RS-6: command blocks feed SuccessCount (vanilla min(15,count), 0 on fail)
+      if (idOf(this.getBlock(bx, y, bz)) === B.CMDB) {
+        const t = this.cmdb && this.cmdb.get(bx + ',' + y + ',' + bz);
+        back = Math.max(0, Math.min(15, (t && t.ok) | 0));
+      } else back = this.weakPow(bx, y, bz);
+    } else back = Math.max(back, this.weakPow(bx, y, bz));
+    // sides perpendicular to output
+    const sx1 = this.weakPow(x+qz, y, z-qx), sx2 = this.weakPow(x-qz, y, z+qx);
+    const side = Math.max(sx1, sx2);
+    if (m & 4) return Math.max(0, back - side); // subtract
+    return back >= side ? back : 0; // compare
+  }
+
+  fireDiode(q) {
+    const s = this.getBlock(q.x, q.y, q.z), id = idOf(s), m = metaOf(s);
+    const isRep = id === B.REPEATER || id === B.REPEATER_ON;
+    const isComp = id === B.COMPARATOR || id === B.COMPARATOR_ON;
+    if (!isRep && !isComp) return;
+    // re-check input at fire time (vanilla: pulses shorter than delay are lost)
+    const lvl = isRep ? (this.repeaterFed(q.x, q.y, q.z, m) ? 15 : 0)
+      : this.comparatorFed(q.x, q.y, q.z, m);
+    const want = lvl > 0;
+    const isOn = id === B.REPEATER_ON || id === B.COMPARATOR_ON;
+    if (want === isOn) return; // input reverted mid-delay: swallow
+    if ((q.on ? 1 : 0) !== (want ? 1 : 0)) return; // stale entry
+    if (isComp) {
+      if (!this.rsCompLvl) this.rsCompLvl = new Map();
+      const k = q.x + ',' + q.y + ',' + q.z;
+      if (want) this.rsCompLvl.set(k, lvl); else this.rsCompLvl.delete(k);
+    }
+    const next = isRep ? (want ? B.REPEATER_ON : B.REPEATER) : (want ? B.COMPARATOR_ON : B.COMPARATOR);
+    const nm = isComp ? (want ? (m | 8) : (m & ~8)) : m;
+    this.setBlock(q.x, q.y, q.z, st(next, nm), { noGravity: true, noRS: true });
+    this.notifyRS(q.x, q.y, q.z);
+  }
+
+  // ---- observer (B2: 1.11; behavior ported from Pumpkin observer.rs) ----
+  observerTrip(x, y, z) {
+    // vanilla BUD: an observer fires when the block directly in front of its
+    // input face changes. setBlock calls this with the changed cell; wake any
+    // adjacent observer whose facing points AT the change.
+    for (const [dx, dy, dz] of FACE) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      const s = this.getBlock(nx, ny, nz);
+      if (idOf(s) !== B.OBSERVER || (metaOf(s) & 8)) continue; // powered: blind until reset
+      const o = FACE[metaOf(s) & 7] || [0, 0, 0];
+      if (nx + o[0] === x && ny + o[1] === y && nz + o[2] === z) this.queueObserver(nx, ny, nz);
+    }
+  }
+
+  queueObserver(x, y, z) {
+    // 2-game-tick delay like diodes (Pumpkin: schedule_block_tick 2 Normal)
+    if (!this.rsObsQ) this.rsObsQ = new Map();
+    const k = x + ',' + y + ',' + z;
+    if (this.rsObsQ.has(k)) return; // one pending edge (Pumpkin: is_block_tick_scheduled)
+    this.rsObsQ.set(k, { x, y, z, until: this.tickN + 2, on: true });
+  }
+
+  fireObserver(q) {
+    // Pumpkin on_scheduled_tick: unconditional toggle per phase; the ON edge
+    // re-arms the OFF edge 2 ticks later, and both edges fan out to neighbours.
+    const s = this.getBlock(q.x, q.y, q.z);
+    if (idOf(s) !== B.OBSERVER) return;
+    const m = metaOf(s) & 7;
+    if (q.on) {
+      this.setBlock(q.x, q.y, q.z, st(B.OBSERVER, m | 8), { noGravity: true, noRS: true });
+      this.notifyRS(q.x, q.y, q.z);
+      this.observerTrip(q.x, q.y, q.z); // own edge is a change neighbours observe (Pumpkin: NOTIFY_LISTENERS)
+      if (!this.rsObsQ) this.rsObsQ = new Map();
+      this.rsObsQ.set(q.x + ',' + q.y + ',' + q.z, { x: q.x, y: q.y, z: q.z, until: this.tickN + 2, on: false });
+    } else {
+      this.setBlock(q.x, q.y, q.z, st(B.OBSERVER, m), { noGravity: true, noRS: true });
+      this.notifyRS(q.x, q.y, q.z);
+      this.observerTrip(q.x, q.y, q.z); // OFF edge fans out too (clock re-arms)
+    }
+  }
+
+  observerOutPower(x, y, z) {
+    // 15-level output felt AT (x,y,z) from a powered observer behind it
+    // (Pumpkin: weak + strong both 15 toward the output side)
+    for (const [dx, dy, dz] of FACE) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      const s = this.getBlock(nx, ny, nz);
+      if (idOf(s) !== B.OBSERVER || !(metaOf(s) & 8)) continue;
+      const o = FACE[metaOf(s) & 7] || [0, 0, 0];
+      if (nx - o[0] === x && ny - o[1] === y && nz - o[2] === z) return 15;
+    }
+    return 0;
+  }
+
+  observerAimsAt(dx, dy, dz, tx, ty, tz) {
+    // observer AT (dx,dy,dz) emitting into (tx,ty,tz): its back cell matches
+    const s = this.getBlock(dx, dy, dz);
+    if (idOf(s) !== B.OBSERVER || !(metaOf(s) & 8)) return false;
+    const o = FACE[metaOf(s) & 7] || [0, 0, 0];
+    return dx - o[0] === tx && dy - o[1] === ty && dz - o[2] === tz;
+  }
+
+  rsUpdate(x, y, z) {
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    if (id === B.WIRE) {
+      const lv = this.wireLevel(x, y, z);
+      if (lv !== m) this.setBlock(x, y, z, st(B.WIRE, lv), { noGravity: true, noRS: true });
+      return;
+    }
+    if (id === B.REPEATER || id === B.REPEATER_ON) {
+      const fed = this.repeaterFed(x, y, z, m);
+      const isOn = id === B.REPEATER_ON;
+      // repeater needs a solid floor; without one it pops off (vanilla)
+      if (!this.isOpaqueCube(x, y-1, z)) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: 356, count: 1, damage: 0, nbt: null });
+        return;
+      }
+      if (fed !== isOn) this.queueDiode(x, y, z, fed, this.diodeDelay(m));
+      return;
+    }
+    if (id === B.COMPARATOR || id === B.COMPARATOR_ON) {
+      const lvl = this.comparatorFed(x, y, z, m);
+      const isOn = id === B.COMPARATOR_ON;
+      if (!this.isOpaqueCube(x, y-1, z)) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: 404, count: 1, damage: 0, nbt: null });
+        return;
+      }
+      if ((lvl > 0) !== isOn) this.queueDiode(x, y, z, lvl > 0, 2); // 1 redstone tick
+      else if (isOn) {
+        // stays on but level may have changed: track + fan out
+        if (!this.rsCompLvl) this.rsCompLvl = new Map();
+        const k = x + ',' + y + ',' + z;
+        if ((this.rsCompLvl.get(k) ?? -1) !== lvl) {
+          this.rsCompLvl.set(k, lvl);
+          this.notifyRS(x, y, z);
+        }
+      }
+      return;
+    }
+    if (id === B.LAMP || id === B.LAMP_LIT) {
+      const on = this.poweredAt(x, y, z);
+      const lit = id === B.LAMP_LIT;
+      if (on && !lit) {
+        // RS-6: lamp ON takes 4 game ticks (2 redstone), OFF is instant (vanilla)
+        if (!this.rsLampQ) this.rsLampQ = new Map();
+        const k = x + ',' + y + ',' + z;
+        if (!this.rsLampQ.has(k)) this.rsLampQ.set(k, { x, y, z, until: this.tickN + 4 });
+      } else if (!on && lit) {
+        this.setBlock(x, y, z, st(B.LAMP, m), { noGravity: true, noRS: true });
+      }
+      return;
+    }
+    if (isPlateId(id)) {
+      // floor removed: pop off (vanilla). Press/release lives in platesTick.
+      if (!this.isOpaqueCube(x, y-1, z)) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.2, z + 0.5, { id: id >= 200 ? id + 2100 : id, count: 1, damage: 0, nbt: null });
+      }
+      return;
+    }
+    if (id === B.KELP || id === B.KELP_PLANT) {
+      // B4d1: support pulled: pop (vanilla). The cell stays water.
+      // Growth lives in updateGrow.
+      const g = idOf(this.getBlock(x, y - 1, z));
+      if (!(g === B.KELP || g === B.KELP_PLANT || this.isOpaqueCube(x, y - 1, z))) {
+        this.setBlock(x, y, z, st(B.WATER_S, 0), { noGravity: true, noRS: true });
+        this.dropForBlock(id, m, x, y, z);
+      }
+      return;
+    }
+    if (id === B.PLATE_GOLD || id === B.PLATE_IRON || id === B.SENSOR || id === B.SENSOR_INV) {
+      // floor removed: pop off (vanilla). Power lives in the analog sweep.
+      if (!this.isOpaqueCube(x, y-1, z)) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.2, z + 0.5, { id, count: 1, damage: 0, nbt: null });
+        if (this.rsWeighted) this.rsWeighted.delete(x + ',' + y + ',' + z);
+        if (this.rsSens) this.rsSens.delete(x + ',' + y + ',' + z);
+        if (this.rsAnalog) this.rsAnalog.delete(x + ',' + y + ',' + z);
+      }
+      return;
+    }
+    if (id === B.BAN_STAND || id === B.BAN_WALL) {
+      // mount removed: standing needs a floor, wall needs its wall (vanilla);
+      // the drop carries the banner item + patterns via dropForBlock
+      const mnt = id === B.BAN_STAND ? [x, y - 1, z]
+        : m === 2 ? [x, y, z + 1] : m === 3 ? [x, y, z - 1]
+        : m === 4 ? [x + 1, y, z] : [x - 1, y, z];
+      if (!this.isOpaqueCube(mnt[0], mnt[1], mnt[2])) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.dropForBlock(id, m, x, y, z);
+      }
+      return;
+    }
+    if (id >= B.WALLFAN0 && id <= B.WALLFAN1) {
+      // mount removed: wall fan needs its wall (vanilla BlockCoralWallFan);
+      // same mount table as wall banners; the drop is the dead floor-fan
+      // item via dropForBlock (blocks.json drops)
+      const mnt = m === 2 ? [x, y, z + 1] : m === 3 ? [x, y, z - 1]
+        : m === 4 ? [x + 1, y, z] : [x - 1, y, z];
+      if (!this.isOpaqueCube(mnt[0], mnt[1], mnt[2])) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.dropForBlock(id, m, x, y, z);
+      }
+      return;
+    }
+    if (id === B.RAIL || id === B.RAIL_POWER || id === B.RAIL_DETECT || id === B.RAIL_ACTIV) {
+      // support + auto-shape (vanilla re-shapes rails on neighbor updates)
+      if (!this.isOpaqueCube(x, y-1, z)) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id, count: 1, damage: 0, nbt: null });
+        if (this.rsRails) this.rsRails.delete(x + ',' + y + ',' + z);
+        return;
+      }
+      const sh = this.railShape(x, y, z, id === B.RAIL);
+      const nm = sh | (m & 8);
+      if (nm !== m) this.setBlock(x, y, z, st(id, nm), { noGravity: true, noRS: true });
+      return;
+    }
+    if (id === B.HOOK) {
+      // mount removed: pop off (vanilla). Attach/power lives in tripSweep.
+      const [mx, my, mz] = this.hookMount(x, y, z, m);
+      if (!this.isOpaqueCube(mx, my, mz)) {
+        this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
+        this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: B.HOOK, count: 1, damage: 0, nbt: null });
+        if (this.rsHooks) this.rsHooks.delete(x + ',' + y + ',' + z);
+      }
+      return;
+    }
+    if (id === B.STRING) return; // sweep-driven (tripSweep sets attached/tripped)
+    if (id === B.PISTON || id === B.PISTON_STICKY) {
+      // powered from any side, or quasi-connected from directly above (1.8 QC)
+      const powered = this.poweredAt(x, y, z) || this.poweredAt(x, y + 1, z);
+      const extended = (m & 8) !== 0;
+      if (powered && !extended) this.pistonExtend(x, y, z, id, m & 7);
+      else if (!powered && extended) this.pistonRetract(x, y, z, id, m & 7);
+      return;
+    }
+    if (id === B.DISPENSER || id === B.DROPPER) {
+      // edge-triggered: power sets the triggered bit + schedules a dispense
+      // 8 game ticks later (vanilla 4 redstone ticks); power loss clears it
+      const powered = this.poweredAt(x, y, z);
+      const trig = (m & 8) !== 0;
+      if (powered && !trig) {
+        this.setBlock(x, y, z, st(id, (m & 7) | 8), { noGravity: true, noRS: true });
+        if (!this.rsDisp) this.rsDisp = new Map();
+        this.rsDisp.set(x + ',' + y + ',' + z, { x, y, z, until: this.tickN + 8 });
+      } else if (!powered && trig) {
+        this.setBlock(x, y, z, st(id, m & 7), { noGravity: true, noRS: true });
+      }
+      return;
+    }
+    if (id === B.TNT) {
+      if (this.poweredAt(x, y, z)) this.igniteTNT(x, y, z);
+      return;
+    }
+    if (id === B.NOTEBLOCK) {
+      // edge-triggered instrument (vanilla plays once per rising edge)
+      const k = x + ',' + y + ',' + z;
+      const powered = this.poweredAt(x, y, z);
+      const was = this.rsNote ? this.rsNote.has(k) : false;
+      if (powered && !was) this.playNote(x, y, z);
+      if (!this.rsNote) this.rsNote = new Set();
+      if (powered) this.rsNote.add(k); else this.rsNote.delete(k);
+      return;
+    }
+    if (isBedId(id)) {
+      // vanilla BlockBed support: a half whose partner (same id, same
+      // facing, opposite head bit) is gone pops silently (no drop — the
+      // drop rides only the directly-dug half via the bedPairClear path)
+      const o = (m & 3) === 2 ? [0, -1] : (m & 3) === 0 ? [0, 1] : (m & 3) === 1 ? [-1, 0] : [1, 0];
+      const dx = (m & 8) ? -o[0] : o[0], dz = (m & 8) ? -o[1] : o[1];
+      const ps = this.getBlock(x + dx, y, z + dz);
+      if (!(idOf(ps) === id && (metaOf(ps) & 3) === (m & 3) && ((metaOf(ps) & 8) !== 0) === ((m & 8) === 0))) {
+        this.setBlock(x, y, z, 0, { noGravity: true });
+      }
+      return;
+    }
+    if (DOOR_IDS.has(id)) {
+      // vanilla BlockDoor.onNeighborBlockChange support first, edge memory second:
+      // upper with no lower vanishes silently; lower with no upper or no floor
+      // pops with a drop (floor loss also clears a present upper silently).
+      let lx = x, ly = y, lz = z, m = metaOf(s);
+      if (m & 8) {
+        const ls = this.getBlock(x, y - 1, z);
+        if (idOf(ls) !== id || (metaOf(ls) & 8)) {
+          this.setBlock(x, y, z, 0, { noGravity: true });
+          return;
+        }
+        lx = x; ly = y - 1; lz = z; m = metaOf(ls);
+      }
+      const us = this.getBlock(lx, ly + 1, lz);
+      const upperIsDoor = idOf(us) === id && (metaOf(us) & 8);
+      if (!upperIsDoor) {
+        this.setBlock(lx, ly, lz, 0, { noGravity: true });
+        this.dropForBlock(id, m, lx, ly, lz);
+        return;
+      }
+      if (!this.isOpaqueCube(lx, ly - 1, lz)) {
+        this.setBlock(lx, ly, lz, 0, { noGravity: true });
+        this.dropForBlock(id, m, lx, ly, lz);
+        this.setBlock(lx, ly + 1, lz, 0, { noGravity: true });
+        return;
+      }
+      // 1.8 doors track power with edge memory (vanilla): the upper
+      const want = this.poweredAt(lx, ly, lz) ? 1 : 0;
+      const um = upperIsDoor ? metaOf(us) : null;
+      const remembered = (um !== null && (um & 8)) ? ((um & 2) ? 1 : 0) : ((m & 4) ? 1 : 0);
+      if (want !== remembered) {
+        this.setBlock(lx, ly, lz, st(id, (m & 3) | (want ? 4 : 0)));
+        if (um !== null && (um & 8)) this.setBlock(lx, ly + 1, lz, st(id, 8 | (um & 1) | (want ? 2 : 0)));
+        // the client never predicts redstone toggles, so the server voices
+        // them (hand toggles ride the client's own click prediction)
+        this.send({ name: 'world_event', effectId: want ? 1003 : 1006, location: { x: lx, y: ly, z: lz }, data: 0, global: false });
+      }
+      return;
+    }
+    if (TRAP_IDS.has(id)) {
+      // vanilla BlockTrapDoor.onNeighborBlockChange: support first, then power.
+      // support = block opposite the facing (N0/S1/W2/E3 -> +z/-z/+x/-x).
+      const f = m & 3;
+      const sx = f === 0 ? x : f === 1 ? x : f === 2 ? x + 1 : x - 1;
+      const sz = f === 0 ? z + 1 : f === 1 ? z - 1 : z;
+      if (!this.trapSupport(sx, y, sz)) {
+        this.setBlock(x, y, z, 0, { noGravity: true });
+        this.dropForBlock(id, m, x, y, z);
+        return;
+      }
+      const powered = this.poweredAt(x, y, z);
+      const open = (m & 4) !== 0;
+      if (powered !== open) {
+        this.setBlock(x, y, z, st(id, (m & 3) | (m & 8) | (powered ? 4 : 0)), { noGravity: true });
+        this.send({ name: 'world_event', effectId: powered ? 1003 : 1006, location: { x, y, z }, data: 0, global: false });
+      }
+      return;
+    }
+    if (GATE_IDS.has(id)) {
+      // vanilla BlockFenceGate.onNeighborBlockChange: power edge with memory
+      // (open + powered stick together; power loss closes). No support-pop.
+      const powered = this.poweredAt(x, y, z);
+      const open = (m & 4) !== 0, mem = (m & 8) !== 0;
+      if (powered && !open && !mem) {
+        this.setBlock(x, y, z, st(id, (m & 3) | 4 | 8), { noGravity: true });
+        this.send({ name: 'world_event', effectId: 1003, location: { x, y, z }, data: 0, global: false });
+      } else if (!powered && open && mem) {
+        this.setBlock(x, y, z, st(id, m & 3), { noGravity: true });
+        this.send({ name: 'world_event', effectId: 1006, location: { x, y, z }, data: 0, global: false });
+      } else if (powered !== mem) {
+        this.setBlock(x, y, z, st(id, (m & 3) | (open ? 4 : 0) | (powered ? 8 : 0)), { noGravity: true });
+      }
+      return;
+    }
+    if (id === B.TORCH_RS || id === B.TORCH_RS_OFF) {
+      const [ax, ay, az] = this.torchAttach(x, y, z, m);
+      const fed = this.strongSrc(ax, ay, az) > 0 || this.wirePow(ax, ay, az) > 0 ||
+        this.strongBlock(ax, ay, az) || this.weakBlock(ax, ay, az);
+      const k = x + ',' + y + ',' + z;
+      const lit = id === B.TORCH_RS;
+      if (this.torchAged(k)) {
+        if (lit) this.setBlock(x, y, z, st(B.TORCH_RS_OFF, m), { noGravity: true, noRS: true });
+        return;
+      }
+      const want = !fed;
+      if (want === lit) {
+        // input settled back before the delay ran: cancel the stale edge
+        if (this.rsTorchQ) this.rsTorchQ.delete(k);
+        return;
+      }
+      // RS-6: 1 redstone tick (2 game ticks) delay; burnout counted at fire time
+      if (!this.rsTorchQ) this.rsTorchQ = new Map();
+      const q = this.rsTorchQ.get(k);
+      if (!q || q.want !== want) this.rsTorchQ.set(k, { x, y, z, m, until: this.tickN + 2, want });
+      return;
+    }
+    if (this.isOpaqueCube(x, y, z)) {
+      // relay link: power flows THROUGH without changing block state, so
+      // track the conducted level and fan out when it changes.
+      const lv = this.strongBlock(x, y, z) ? 2 : (this.weakBlock(x, y, z) ? 1 : 0);
+      if (!this.rsPow) this.rsPow = new Map();
+      const k = x + ',' + y + ',' + z;
+      if ((this.rsPow.get(k) || 0) !== lv) {
+        if (lv) this.rsPow.set(k, lv); else this.rsPow.delete(k);
+        this.notifyRS(x, y, z);
+      }
+    }
+  }
+
+  torchTick() {
+    // RS-6: scheduled torch flips (1 redstone tick) + burnout counting
+    if (!this.rsTorchQ) return;
+    for (const [k, q] of this.rsTorchQ) {
+      if (this.tickN < q.until) continue;
+      this.rsTorchQ.delete(k);
+      const s = this.getBlock(q.x, q.y, q.z), id = idOf(s);
+      if (id !== B.TORCH_RS && id !== B.TORCH_RS_OFF) continue;
+      if (this.torchAged(k)) {
+        const s2 = this.getBlock(q.x, q.y, q.z);
+        if (idOf(s2) === B.TORCH_RS) this.setBlock(q.x, q.y, q.z, st(B.TORCH_RS_OFF, metaOf(s2)), { noGravity: true, noRS: true });
+        continue;
+      }
+      const [ax, ay, az] = this.torchAttach(q.x, q.y, q.z, metaOf(s));
+      const fed = this.strongSrc(ax, ay, az) > 0 || this.wirePow(ax, ay, az) > 0 ||
+        this.strongBlock(ax, ay, az) || this.weakBlock(ax, ay, az);
+      const want = !fed, lit = id === B.TORCH_RS;
+      if (want === lit) continue; // input moved on while the delay ran
+      if (!this.rsTorchTog) this.rsTorchTog = new Map();
+      let arr = this.rsTorchTog.get(k) || [];
+      arr.push(this.tickN);
+      while (arr.length && arr[0] <= this.tickN - 60) arr.shift();
+      this.rsTorchTog.set(k, arr);
+      if (arr.length > 8) { // burnout: vanilla 8 toggles / 60 game ticks
+        if (!this.rsTorchOut) this.rsTorchOut = new Set();
+        this.rsTorchOut.add(k);
+        if (lit) this.setBlock(q.x, q.y, q.z, st(B.TORCH_RS_OFF, metaOf(s)), { noGravity: true, noRS: true });
+        this.notifyRS(q.x, q.y, q.z);
+        continue;
+      }
+      this.setBlock(q.x, q.y, q.z, st(want ? B.TORCH_RS : B.TORCH_RS_OFF, metaOf(s)), { noGravity: true, noRS: true });
+      this.notifyRS(q.x, q.y, q.z);
+    }
+    if (!this.rsTorchQ.size) this.rsTorchQ = null;
+  }
+
+  lampTick() {
+    // RS-6: scheduled lamp ON edges (re-check power at fire time)
+    if (!this.rsLampQ) return;
+    for (const [k, q] of this.rsLampQ) {
+      if (this.tickN < q.until) continue;
+      this.rsLampQ.delete(k);
+      const s = this.getBlock(q.x, q.y, q.z);
+      if (idOf(s) !== B.LAMP) continue;
+      if (this.poweredAt(q.x, q.y, q.z)) this.setBlock(q.x, q.y, q.z, st(B.LAMP_LIT, metaOf(s)), { noGravity: true, noRS: true });
+    }
+    if (!this.rsLampQ.size) this.rsLampQ = null;
+  }
+
+  redstoneTick() {
+    this.sensorsTick(); // time-driven: refresh before the settle pass
+    this.weightedTick();
+    this.railsTick(); // powered-rail conduction (bounded 8-pass)
+    this.tripSweep(); // tripwire lines: attach + trip
+    this.platesTick();
+    this.torchTick(); // RS-6: torch delays + burnout
+    this.lampTick(); // RS-6: lamp ON delays
+    if (this.rsQueue) {
+      for (const [k, q] of this.rsQueue) {
+        if (this.tickN >= q.until) {
+          this.rsQueue.delete(k);
+          try { this.fireDiode(q); } catch {}
+        }
+      }
+      if (!this.rsQueue.size) this.rsQueue = null;
+    }
+    if (this.rsObsQ) {
+      for (const [k, q] of this.rsObsQ) {
+        if (this.tickN >= q.until) {
+          this.rsObsQ.delete(k);
+          try { this.fireObserver(q); } catch {}
+        }
+      }
+      if (!this.rsObsQ.size) this.rsObsQ = null;
+    }
+    if (this.rsButtons) {
+      for (const [k, b] of this.rsButtons) {
+        if (this.tickN >= b.until) {
+          const [x, y, z] = k.split(',').map(Number);
+          this.setBlock(x, y, z, st(b.id, b.meta), { noGravity: true, noRS: true });
+          this.notifyRS(x, y, z);
+          this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.5 });
+          this.rsButtons.delete(k);
+        }
+      }
+      if (!this.rsButtons.size) this.rsButtons = null;
+    }
+    if (this.rsDisp) {
+      for (const [k, q] of this.rsDisp) {
+        if (this.tickN >= q.until) {
+          this.rsDisp.delete(k);
+          try {
+            const s = this.getBlock(q.x, q.y, q.z), did = idOf(s);
+            if ((did === B.DISPENSER || did === B.DROPPER) && (metaOf(s) & 8)) {
+              this.dispense(q.x, q.y, q.z, did, metaOf(s) & 7);
+              if (!this.poweredAt(q.x, q.y, q.z))
+                this.setBlock(q.x, q.y, q.z, st(did, metaOf(s) & 7), { noGravity: true, noRS: true });
+            }
+          } catch {}
+        }
+      }
+      if (!this.rsDisp.size) this.rsDisp = null;
+    }
+    if (!this.rsDirty || !this.rsDirty.size) return;
+    // event-driven settle: repeat passes until stable or cap (vanilla ticks
+    // over several ticks; we settle fast, max 8 passes x N).
+    for (let pass = 0; pass < 8; pass++) {
+      const work = this.rsDirty;
+      this.rsDirty = new Set();
+      const before = work.size;
+      for (const k of work) {
+        const [x, y, z] = k.split(',').map(Number);
+        const s0 = this.getBlock(x, y, z);
+        this.rsUpdate(x, y, z);
+        if (this.getBlock(x, y, z) !== s0) this.notifyRS(x, y, z);
+      }
+      if (!this.rsDirty.size) break;
+      if (this.rsDirty.size > 2000) break; // runaway guard; rest next tick
+      if (pass === 7) break;
+      void before;
+    }
+  }
+
+  markDirty() { this.dirtySave = true; }
+
+  teleportEgg(x, y, z) {
+    // vanilla BlockDragonEgg: any click or punch teleports the egg to random
+    // nearby air (portal particles both ends), then it falls via gravity
+    if (idOf(this.getBlock(x, y, z)) !== 122) return false;
+    for (let t = 0; t < 64; t++) {
+      const nx = x + ((Math.random() * 31) | 0) - 15;
+      const ny = Math.max(1, Math.min(255, y + ((Math.random() * 15) | 0) - 7));
+      const nz = z + ((Math.random() * 31) | 0) - 15;
+      if (idOf(this.getBlock(nx, ny, nz)) !== 0) continue;
+      this.send({ name: 'world_particles', particleId: 24, particles: 16, x: x + 0.5, y: y + 0.5, z: z + 0.5, offsetX: 0.3, offsetY: 0.3, offsetZ: 0.3, particleData: 1, data: [] });
+      this.setBlock(x, y, z, 0, { noGravity: true });
+      this.setBlock(nx, ny, nz, st(122, 0));
+      this.send({ name: 'world_particles', particleId: 24, particles: 16, x: nx + 0.5, y: ny + 0.5, z: nz + 0.5, offsetX: 0.3, offsetY: 0.3, offsetZ: 0.3, particleData: 1, data: [] });
+      this.markDirty();
+      return true;
+    }
+    return false;
+  }
+
+  checkGravity(x, y, z) {
+    // fallable blocks (sand/gravel/anvil/dragon egg) become falling entities
+    // when their support goes (vanilla EntityFallingBlock, client type 70).
+    // checks the changed cell (freshly placed) + the cell above (support dug:
+    // the old instant-settle never ran here, so dug-under sand floated).
+    for (let i = 0; i < 2; i++) {
+      const gx = x, gy = y + i, gz = z;
+      if (gy < 0 || gy > 255) continue;
+      const s = this.getBlock(gx, gy, gz);
+      const id = idOf(s);
+      if (id !== B.SAND && id !== B.GRAVEL && id !== B.ANVIL && id !== 122 && id !== B.POWDER) continue;
+      const below = idOf(this.getBlock(gx, gy - 1, gz));
+      if (below === 0 || below === B.WATER || below === B.WATER_S || below === 10 || below === B.LAVA_S) this.startFall(gx, gy, gz, s);
+    }
+  }
+
+  startFall(x, y, z, s) {
+    this.setBlock(x, y, z, 0, { noGravity: true }); // removal re-checks above (stacks chain correctly)
+    const eid = this.nextEid++;
+    (this.falls = this.falls || new Map()).set(eid, { x: x + 0.5, y, z: z + 0.5, vy: 0, state: s, age: 0, fell: 0 });
+    const id = idOf(s);
+    this.send({ name: 'spawn_entity', entityId: eid, type: 70, x: x + 0.5, y, z: z + 0.5, pitch: 0, yaw: 0, objectData: id | (metaOf(s) << 12), velocity: { x: 0, y: 0, z: 0 } });
+    this.markDirty();
+  }
+
+  fallsTick() {
+    if (!this.falls || !this.falls.size) return;
+    for (const [eid, f] of [...this.falls]) {
+      f.age++;
+      f.vy = Math.max(-3.92, f.vy - 0.04);
+      const ny = f.y + f.vy;
+      const bx = Math.floor(f.x), bz = Math.floor(f.z);
+      const cy = Math.floor(ny);
+      const id = idOf(f.state), meta = metaOf(f.state);
+      if (id === B.POWDER) {
+        // falling powder touching water hardens in place (vanilla)
+        const ec = idOf(this.getBlock(bx, Math.floor(f.y), bz));
+        if (ec === B.WATER || ec === B.WATER_S) {
+          this.falls.delete(eid);
+          this.send({ name: 'entity_destroy', entityIds: [eid] });
+          this.setBlock(bx, Math.floor(f.y), bz, st(B.CONCRETE, meta));
+          this.markDirty();
+          continue;
+        }
+      }
+      if (cy < 1) { // fell out of the world: drop the item at the void edge
+        this.falls.delete(eid);
+        this.send({ name: 'entity_destroy', entityIds: [eid] });
+        this.spawnDrop(f.x, 1.5, f.z, { id, count: 1, damage: id === B.ANVIL ? (meta >> 2) : meta, nbt: null });
+        continue;
+      }
+      const at = idOf(this.getBlock(bx, cy, bz));
+      if (at === 0 || at === B.WATER || at === B.WATER_S || at === 10 || at === B.LAVA_S) {
+        f.fell += Math.max(0, Math.floor(f.y) - cy);
+        f.y = ny;
+        this.send({ name: 'entity_teleport', entityId: eid, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
+        continue;
+      }
+      // landed: the entity's cell is blocked
+      this.falls.delete(eid);
+      this.send({ name: 'entity_destroy', entityIds: [eid] });
+      if (!this.isOpaqueCube(bx, cy, bz)) {
+        // partial block (torch/wire/plants): classic pop — the falling block
+        // becomes an item and the blocker pops too (vanilla)
+        this.spawnDrop(f.x, cy + 1.5, f.z, { id, count: 1, damage: id === B.ANVIL ? (meta >> 2) : meta, nbt: null });
+        this.dropForBlock(at, metaOf(this.getBlock(bx, cy, bz)), bx, cy, bz);
+        this.setBlock(bx, cy, bz, 0);
+        this.markDirty();
+        continue;
+      }
+      // full block: rest on top of it, or drop if the rest cell is taken
+      const ry = cy + 1;
+      const rs = idOf(this.getBlock(bx, ry, bz));
+      if (ry > 255 || !(rs === 0 || rs === B.WATER || rs === B.WATER_S || rs === 10 || rs === B.LAVA_S)) {
+        this.spawnDrop(f.x, cy + 1.5, f.z, { id, count: 1, damage: id === B.ANVIL ? (meta >> 2) : meta, nbt: null });
+      } else {
+        // powder settling into a water cell hardens on contact (vanilla)
+        const landing = (id === B.POWDER && (rs === B.WATER || rs === B.WATER_S)) ? st(B.CONCRETE, meta) : f.state;
+        this.setBlock(bx, ry, bz, landing);
+        if (id === B.ANVIL && f.fell > 0 && Math.random() < 0.05 * f.fell) {
+          // vanilla: 5% per fallen block to advance damage; max damage breaks with no drop
+          const dmg = (meta >> 2) & 3;
+          if (dmg >= 2) this.setBlock(bx, ry, bz, 0, { noGravity: true });
+          else this.setBlock(bx, ry, bz, st(B.ANVIL, (meta & 3) | ((dmg + 1) << 2)), { noGravity: true });
+        }
+        if (id === B.ANVIL && f.fell > 1) { // heavy landing hurts (vanilla 2/block, max 40, anvil cause)
+          const dmg = Math.min(40, 2 * Math.round(f.fell));
+          if (Math.abs(this.pos.x - f.x) < 2.5 && Math.abs(this.pos.z - f.z) < 2.5 && Math.abs(this.pos.y - f.y) < 4 && !this.noHarm()) { this.hurtCd = 0; this.damage(dmg, 'anvil'); }
+          if (this.mobs) for (const m of this.mobs.list.values()) {
+            if (Math.hypot(m.x - f.x, m.z - f.z) < 2.5 && Math.abs((m.y || f.y) - f.y) < 4) this.mobs.hurt(m.id, dmg, f.x, f.z);
+          }
+        }
+      }
+      this.markDirty();
+    }
+  }
+
+  // ---- lifecycle ---------------------------------------------------------------
+  send(p) {
+    if (!this.conn) return;
+    // Tick-scoped block-change batching: vanilla sends MultiBlockChange at the
+    // end of the tick, so the client relights each touched chunk once instead
+    // of once per block. Outside tick() (player actions) changes go straight
+    // out, preserving packet order with the action that caused them.
+    if (this._bcBatch && p.name === 'block_change') {
+      const x = p.location.x, y = p.location.y, z = p.location.z;
+      const k = (x >> 4) + ',' + (z >> 4);
+      let a = this._bcBatch.get(k);
+      if (!a) { a = []; this._bcBatch.set(k, a); }
+      a.push(x & 15, y, z & 15, p.state);
+      return;
+    }
+    this.conn.toClient(p);
+  }
+
+  flushBlockChanges() {
+    const b = this._bcBatch;
+    this._bcBatch = null;
+    if (!b || !b.size || !this.conn) return;
+    for (const [k, a] of b) {
+      const i = k.indexOf(',');
+      const cx = +k.slice(0, i), cz = +k.slice(i + 1);
+      const records = new Array(a.length >> 2);
+      for (let j = 0, r = 0; j < a.length; j += 4, r++) {
+        records[r] = { x: a[j], y: a[j + 1], z: a[j + 2], state: a[j + 3] };
+      }
+      this.conn.toClient({ name: 'multi_block_change', chunkX: cx, chunkZ: cz, records });
+    }
+  }
+
+  async start(saved) {
+    const g = this.game;
+    const run = ++this.runId; // a later stop()/start() cancels this run
+    g.disconnect(true);
+    g.reset();
+    g.connectAttempt = (g.connectAttempt || 0) + 1;
+    g.serverAddress = { host: 'local', port: 0 };
+    g.username = g.settings.username || 'Player';
+    const conn = this.conn = new FakeConn();
+    conn.on('control', (m) => { if (g.conn === conn) g.onControl(m); });
+    conn.on('packet', (p) => { if (g.conn === conn) g.handlePacket(p); });
+    conn.on('serverbound', (p) => this.onClientPacket(p));
+    conn.on('close', () => { if (g.conn === conn) g.onConnectionClosed(); });
+    g.conn = conn; // installed directly (no network)
+    this.mobs = new Mobs(this);
+    this.loadSaved(saved);
+    // Start off-main-thread worldgen before streaming (best-effort: the
+    // sync genChunk path remains when workers are unavailable).
+    await this.startGenWorker();
+    if (run !== this.runId) return; // stopped while workers booted
+    // login flow (mirrors vanilla S01/S07 order enough for the client)
+    conn.control({ type: 'login_success', uuid: 'local-player', username: g.username });
+    g.handlePacket({ name: 'login', entityId: 1, gameMode: this.gameMode | (this.hardcore ? 8 : 0), dimension: this.dim, difficulty: this.difficulty, maxPlayers: 8, levelType: this.worldType, reducedDebugInfo: !!this.rules.reducedDebugInfo });
+    this.borderInit();
+    g.handlePacket({ name: 'spawn_position', location: { x: Math.floor(this.spawn.x), y: Math.floor(this.spawn.y), z: Math.floor(this.spawn.z) } });
+    g.handlePacket({ name: 'update_time', age: this.age, time: this.time });
+    if (this.raining) {
+      g.handlePacket({ name: 'game_state_change', reason: 1, value: 0 });
+      g.handlePacket({ name: 'game_state_change', reason: 7, value: 1 });
+      if (this.thundering) g.handlePacket({ name: 'game_state_change', reason: 8, value: 1 });
+    }
+    g.handlePacket({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+    g.handlePacket({ name: 'abilities', flags: this.gameMode === 1 ? 15 : 0, flyingSpeed: 0.05, walkingSpeed: 0.1 });
+   g.handlePacket({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal });
+   this.syncInventory();
+    this.scoreSendAll(); // reboot: client reset() wiped the sidebar, replay it
+    this.statSendAll(); // same for the stats/achievement screens
+    const { DownloadingTerrainScreen } = await import('../gui/screens/menus.js');
+    g.screens.open(new DownloadingTerrainScreen(g));
+    // stream spawn chunks, then place the player
+    await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), 4);
+    if (run !== this.runId) return; // stopped mid-stream: do not resume as a live server
+    if (!saved) this.resolveSpawn();
+    this.faceOpen();
+    if (saved) {
+      // reboot: resume at the saved spot + chunks (any dimension); the
+      // spawn stream above is reused when the spot is nearby (no-op hits)
+      const pcx = Math.floor(this.pos.x / 16), pcz = Math.floor(this.pos.z / 16);
+      await this.streamAround(pcx, pcz, 4);
+      if (run !== this.runId) return;
+    } else {
+      this.pos = { x: this.spawn.x, y: this.spawn.y + 0.2, z: this.spawn.z, yaw: this.spawnYaw || 0, pitch: 0, onGround: false };
+    }
+    g.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: 0, flags: 0 });
+    this.chat('§eWorld ready. Press E for inventory' + (this.gameMode === 0 ? ', punch trees, survive!' : ', fly with double-space!'));
+    this.syncStreamR();
+    if (this.dim === 1) this.ensureDragon(); // rebooting mid-fight restores it
+    this.running = true;
+    // Ticked by Game.tick() (the client's fixed-step loop): one server tick per
+    // client tick. A wall-clock interval here made the two simulations drift.
+    this.timer = null;
+    this.spawnCarts(); // reboot: re-emit persisted carts client-side
+    this.spawnPaintings(); // reboot: re-emit persisted paintings client-side
+    this.spawnFrames(); // reboot: re-emit persisted item frames client-side
+    this.spawnStands(); // reboot: re-emit persisted armor stands client-side
+    this.spawnArrows(); // reboot: re-emit persisted stuck arrows client-side
+    this.sendSkulls(); // reboot: replay skull tile entities (render kind)
+    this.sendBanners(); // reboot: replay banner tile entities (base + patterns)
+  }
+
+  stop(save = true) {
+    this.running = false;
+    this.runId++; // cancel any suspended start()/travelTo()
+    try { this.stat('stat.leaveGame'); } catch {}
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    this.stopGenWorker();
+    if (save) this.persist();
+    this.mobs = null;
+    if (this.conn) {
+      const c = this.conn;
+      this.conn = null;
+      // detach before closing so the client's close handler ignores it
+      // (no "connection lost" screen for a clean local quit)
+      if (this.game.conn === c) this.game.conn = null;
+      c.close();
+    }
+  }
+
+  loadSaved(saved) {
+    this.saveN = (saved && saved.saveN) || 0;
+    if (!saved) {
+      this.spawn = this.gen.findSpawn();
+      if (this.bonusChest) { try { this.placeBonusChest(); } catch {} this.bonusChest = false; }
+      return;
+    }
+    this.time = saved.time ?? 1000;
+    this.age = saved.age ?? 0;
+    if (saved.hardcore !== undefined) this.hardcore = !!saved.hardcore;
+    this.deadHardcore = !!saved.deadHardcore;
+   if (saved.rules) this.rules = { ...this.rules, ...saved.rules };
+   if (saved.wb) {
+     this.wb = { ...this.wb, ...saved.wb };
+     // tickN restarts at 0 on a new server (queues are rebased the same way),
+     // so a mid-transition border cannot resume from its old stamps: finish it.
+     if (this.wb.durTicks) { this.wb.oldSize = this.wb.targetSize; this.wb.durTicks = 0; this.wb.startTick = 0; }
+   }
+    // cheats + structures persist per world (vanilla level.dat); LAN-open never does
+    this.allowCheats = saved.allowCheats !== undefined ? !!saved.allowCheats : this.gameMode === 1;
+    if (saved.generateStructures !== undefined) this.generateStructures = saved.generateStructures !== false;
+    // world type persists per world (vanilla WorldInfo terrainType); unknown
+    // strings fall back to default, like the ctor
+    if (typeof saved.worldType === 'string' && (saved.worldType === 'default' || saved.worldType === 'flat' || saved.worldType === 'largeBiomes' || saved.worldType === 'amplified' || saved.worldType === 'customized')) this.worldType = saved.worldType;
+    if (typeof saved.generatorOptions === 'string') this.generatorOptions = saved.generatorOptions;
+    // the live generator was built in the ctor from meta — rebuild it when
+    // the save disagrees (recreate path / old saves without a type)
+    this.gen = createGenerator(this.seed, { structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions });
+    if (saved.score) {
+      // scoreboard registry (global, top-level like rules/spawn)
+      const sc = this.scoreInit();
+      for (const o of saved.score.objectives || []) sc.objectives.set(o.name, { display: o.display, criteria: o.criteria });
+      for (const [obj, player, val] of saved.score.scores || []) {
+        if (!sc.scores.has(obj)) sc.scores.set(obj, new Map());
+        sc.scores.get(obj).set(player, val);
+      }
+     sc.display = { list: null, sidebar: null, below: null, ...(saved.score.display || {}) };
+      for (const t of saved.score.teams || []) sc.teams.set(t.name, { display: t.display, prefix: t.prefix || '', suffix: t.suffix || '', ff: t.ff ?? 1, nv: t.nv || 'always', color: t.color ?? -1, players: new Set(t.players || []) });
+    }
+    if (saved.maps) {
+      // map registry (global, top-level like score)
+      this.mapInit();
+      this.mapNext = saved.maps.next | 0;
+      for (const e of saved.maps.list || []) {
+        try {
+          const raw = decodeBase64(e.data || '');
+          const full = new Uint8Array(128 * 128);
+          full.set(raw.subarray(0, 128 * 128));
+          this.mapData.set(e.id, { scale: e.scale | 0, cx: e.cx | 0, cz: e.cz | 0, dim: e.dim | 0, colors: full, h: new Int16Array(128 * 128), ver: 1 });
+        } catch {}
+      }
+    }
+    this.raining = !!saved.raining; this.thundering = !!saved.thundering;
+    this.rainT = saved.rainT | 0; this.thunderT = saved.thunderT | 0;
+    this.spawn = saved.spawn || this.gen.findSpawn();
+    this.gameMode = saved.gameMode === 1 ? 1 : 0;
+    this.difficulty = saved.difficulty ?? 1;
+    const p = saved.player || {};
+    this.pos = p.pos || { ...this.spawn, yaw: 0, pitch: 0, onGround: false };
+    this.health = p.health ?? 20; this.food = p.food ?? 20; this.sat = p.sat ?? 5;
+    this.fx = new Map(Object.entries(p.fx || {}).map(([k, v]) => [Number(k), v]));
+    this.xpBar = p.xpBar ?? 0; this.xpLevel = p.xpLevel ?? 0; this.xpTotal = p.xpTotal ?? 0;
+    if (p.inv) {
+      const v = p.inv;
+      this.sinv.main = v.main || new Array(36).fill(null);
+      this.sinv.armor = v.armor || new Array(4).fill(null);
+      this.sinv.craft = v.craft || new Array(4).fill(null);
+      this.sinv.cursor = v.cursor || null;
+      this.game.heldSlot = p.held ?? 0;
+    }
+    // ender chest contents ride the player (vanilla InventoryEnderChest in
+    // player NBT) — pad/truncate defensively for old saves
+    this.enderInv = new Array(27).fill(null);
+    if (Array.isArray(p.ender)) for (let i = 0; i < Math.min(27, p.ender.length); i++) this.enderInv[i] = p.ender[i];
+    // statistics + unlocked achievements (vanilla player stats)
+    this.stats = (p.stats && typeof p.stats === 'object') ? { ...p.stats } : {};
+    this.achs = new Set(Array.isArray(p.achs) ? p.achs : []);
+    this.visited = new Set(Array.isArray(p.visited) ? p.visited : []);
+    if (saved.edits) for (const [k, arr] of Object.entries(saved.edits)) {
+      // migrate pre-dimension keys ("cx,cz" -> "0:cx,cz"; the Nether/End
+      // did not exist before dim-keyed chunks, so all of them are dim 0)
+      const nk = k.includes(':') ? k : '0:' + k;
+      const m = this.edits.get(nk) || new Map();
+      for (const [x, y, z, s] of arr) m.set(x + ',' + y + ',' + z, s);
+      this.edits.set(nk, m);
+    }
+    if (this._editsCache) this._editsCache.clear(); // loaded edits have no cached serializations yet
+    if (saved.signs) this.signs = new Map(Object.entries(saved.signs));
+    if (saved.pots) this.pots = new Map(Object.entries(saved.pots));
+    if (saved.jukes) this.jukes = new Map(Object.entries(saved.jukes));
+    if (saved.chests) this.chestLoot = new Map(Object.entries(saved.chests));
+    if (saved.furnaces) this.furnaces = new Map(Object.entries(saved.furnaces));
+    if (saved.hoppers) this.hoppers = new Map(Object.entries(saved.hoppers));
+    if (saved.disp) this.disp = new Map(Object.entries(saved.disp));
+    if (saved.brews) this.brews = new Map(Object.entries(saved.brews));
+    if (saved.beacons) this.beacons = new Map(Object.entries(saved.beacons));
+    if (saved.anvils) this.anvils = new Map(Object.entries(saved.anvils));
+    if (saved.enchants) this.enchants = new Map(Object.entries(saved.enchants));
+    if (saved.noteTune) this.noteTune = new Map(Object.entries(saved.noteTune));
+    if (saved.cmdb) this.cmdb = new Map(Object.entries(saved.cmdb));
+    if (saved.rsWeighted) this.rsWeighted = new Set(saved.rsWeighted);
+    if (saved.rsSens) this.rsSens = new Set(saved.rsSens);
+    if (saved.rsRails) this.rsRails = new Set(saved.rsRails);
+    if (saved.rsDetect) this.rsDetect = new Set(saved.rsDetect);
+    if (saved.rsHooks) this.rsHooks = new Set(saved.rsHooks);
+    if (saved.rsNote) this.rsNote = new Set(saved.rsNote);
+    if (saved.rsAnalog) this.rsAnalog = new Map(Object.entries(saved.rsAnalog).map(([k, v]) => [k, v]));
+    if (saved.rsPow) this.rsPow = new Map(Object.entries(saved.rsPow).map(([k, v]) => [k, v]));
+    if (saved.rsCompLvl) this.rsCompLvl = new Map(Object.entries(saved.rsCompLvl).map(([k, v]) => [k, v]));
+    if (saved.rsTorchOut) this.rsTorchOut = new Set(saved.rsTorchOut);
+    // self-heal registries from the edit log: edits are the complete record
+    // of placed registry blocks (worldgen never emits them), so rebuild the
+    // sets authoritatively instead of trusting only the persisted copies
+    this.rsWeighted = new Set(); this.rsSens = new Set();
+    this.rsRails = new Set(); this.rsHooks = new Set();
+    this.rsDetect = new Set();
+    if (this.edits) for (const m of this.edits.values()) for (const [kk, s2] of m) {
+      const rid = s2 >> 4;
+      if (rid === B.RAIL_POWER || rid === B.RAIL_ACTIV) this.rsRails.add(kk);
+      else if (rid === B.RAIL_DETECT) this.rsDetect.add(kk);
+      else if (rid === B.SENSOR || rid === B.SENSOR_INV) this.rsSens.add(kk);
+      else if (rid === B.PLATE_GOLD || rid === B.PLATE_IRON) this.rsWeighted.add(kk);
+      else if (rid === B.HOOK) this.rsHooks.add(kk);
+      else if (rid === B.WHEAT || rid === B.CARROT || rid === B.POTATO ||
+        rid === B.STEM_P || rid === B.STEM_M || rid === B.NETHERWART ||
+        rid === B.COCOA || rid === B.REEDS || rid === B.CACTUS ||
+        rid === B.FARMLAND || rid === B.SAPLING ||
+        rid === B.LEAVES || rid === B.LEAVES2) {
+        const [gx, gy, gz] = kk.split(',').map(Number);
+        const speed = this.rules.randomTickSpeed | 0;
+        if (speed > 0) {
+          if (!this.rsGrow) this.rsGrow = new Map();
+          this.rsGrow.set(kk, { x: gx, y: gy, z: gz, until: this.tickN + Math.max(1, Math.round(360 / speed)) });
+        }
+      }
+    }
+    if (!this.rsWeighted.size) this.rsWeighted = null;
+    if (!this.rsSens.size) this.rsSens = null;
+    if (!this.rsRails.size) this.rsRails = null;
+    if (!this.rsDetect.size) this.rsDetect = null;
+    if (!this.rsHooks.size) this.rsHooks = null;
+    this.dim = saved.dim ?? 0;
+    this.returnPos = saved.returnPos || null;
+    // per-dimension sim states (new saves); old saves keep flat top-level
+    // maps as dimension 0's state (migration handled here, once)
+    this.dimState = {};
+    if (saved.states) {
+      for (const [d, s] of Object.entries(saved.states)) this.dimState[d] = this.unpackDimState(s);
+      Object.assign(this, this.dimState[String(this.dim)] || {});
+      // stuck arrows ride dimState (ids stable); rebuild the live shots map
+      this.shots = new Map();
+      for (const o of (this.arrows || [])) this.shots.set(o.id, { x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0, age: 0, power: 0, punch: 0, flame: 0, crit: false, creative: !!o.creative, stuck: true, stuckAge: 0 });
+    } else {
+      this.dimState['0'] = this.packDimState();
+    }
+    // persisted carts keep their entityIds (boot respawns them 1:1): the
+    // runtime allocator must start past them, or mob/drop spawns would
+    // reuse the ids and overwrite the carts client-side
+    let maxEid = 1000;
+    for (const d of Object.values(this.dimState)) {
+      if (d && d.carts instanceof Map) for (const k of d.carts.keys()) if (k > maxEid) maxEid = k;
+      if (d && Array.isArray(d.arrows)) for (const o of d.arrows) if (o && o.id > maxEid) maxEid = o.id;
+    }
+    this.nextEid = Math.max(this.nextEid, maxEid + 1);
+  }
+
+  packDimState(src = this) {
+    const m = (v) => v ? Object.fromEntries(v) : {};
+    const s = (v) => v ? [...v] : [];
+    return {
+      hoppers: m(src.hoppers), furnaces: m(src.furnaces), disp: m(src.disp), brews: m(src.brews), beacons: m(src.beacons), conduits: m(src.conduits), anvils: m(src.anvils), enchants: m(src.enchants),
+      signs: m(src.signs), chestLoot: m(src.chestLoot), noteTune: m(src.noteTune), cmdb: m(src.cmdb),
+      rsWeighted: s(src.rsWeighted), rsSens: s(src.rsSens), rsRails: s(src.rsRails),
+      rsHooks: s(src.rsHooks), rsNote: s(src.rsNote),
+      rsAnalog: m(src.rsAnalog), rsPow: m(src.rsPow), rsCompLvl: m(src.rsCompLvl),
+      rsTorchOut: s(src.rsTorchOut),
+      eggHatch: m(src.eggHatch),
+      rsFluid: m(src.rsFluid), rsFire: m(src.rsFire), rsGrow: m(src.rsGrow),
+      carts: src.carts ? [...src.carts.entries()].map(([id, c]) => ({ id, ...c, slots: c.slots ? c.slots.slice() : null })) : [],
+      rsDetect: s(src.rsDetect),
+      skulls: m(src.skulls),
+      banners: m(src.banners),
+      shulkers: m(src.shulkers),
+      crystals: (src.crystals || []).map((c) => ({ x: c.x, y: c.y, z: c.z, alive: !!c.alive, eid: null })),
+      paintings: (src.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title })),
+      frames: (src.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item, rotation: fr.rotation || 0 })),
+      stands: (src.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, gear: (st.gear || []).map((g) => (g ? { ...g } : null)), name: st.name || null })),
+      arrows: [...(src.shots || [])].filter(([, a]) => a && a.stuck).map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, creative: !!a.creative })),
+      dragonKilled: !!src.dragonKilled,
+    };
+  }
+
+  // Schedule clocks (tickN) restart at 0 every boot, so persisted `until`
+  // stamps from the saving session would freeze their queues until tickN
+  // catches up. Rebase to just after boot instead (same convention as the
+  // load-path rsGrow rebuild below).
+  rebaseQueue(o, delay) {
+    if (!o || !Object.keys(o).length) return null;
+    const map = new Map();
+    for (const [k, q] of Object.entries(o)) map.set(k, { x: q.x, y: q.y, z: q.z, until: delay });
+    return map;
+  }
+
+  unpackDimState(s) {
+    const m = (o) => new Map(Object.entries(o || {}));
+    const t = (a) => (a && a.length ? new Set(a) : null);
+    return {
+      hoppers: m(s.hoppers), furnaces: m(s.furnaces), disp: m(s.disp), brews: m(s.brews), beacons: m(s.beacons), conduits: m(s.conduits), anvils: m(s.anvils), enchants: m(s.enchants),
+      signs: m(s.signs), chestLoot: m(s.chestLoot), noteTune: m(s.noteTune), cmdb: m(s.cmdb),
+      rsWeighted: t(s.rsWeighted), rsSens: t(s.rsSens), rsRails: t(s.rsRails),
+      rsHooks: t(s.rsHooks), rsNote: t(s.rsNote),
+      rsAnalog: m(s.rsAnalog), rsPow: m(s.rsPow), rsCompLvl: m(s.rsCompLvl),
+      rsTorchOut: t(s.rsTorchOut),
+      eggHatch: m(s.eggHatch),
+      rsFluid: this.rebaseQueue(s.rsFluid, 5),
+      carts: new Map((s.carts || []).map((c) => [c.id, { ...c, slots: c.slots ? c.slots.slice() : null }])),
+      rsDetect: t(s.rsDetect),
+      skulls: (s.skulls && Object.keys(s.skulls).length) ? m(s.skulls) : null,
+      banners: m(s.banners),
+      shulkers: m(s.shulkers),
+      rsFire: this.rebaseQueue(s.rsFire, 30),
+      rsGrow: this.rebaseQueue(s.rsGrow, 120),
+      crystals: (s.crystals || []).map((c) => ({ x: c.x, y: c.y, z: c.z, alive: !!c.alive, eid: null })),
+      paintings: (s.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title, eid: null })),
+      frames: (s.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item || null, rotation: fr.rotation || 0, eid: null })),
+      stands: (s.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, vy: 0, gear: [0, 1, 2, 3, 4].map((i) => (st.gear && st.gear[i] ? { ...st.gear[i] } : null)), name: st.name || null, eid: null })),
+      arrows: (s.arrows || []).map((o) => ({ id: o.id, x: o.x, y: o.y, z: o.z, creative: !!o.creative })),
+      dragonKilled: !!s.dragonKilled,
+    };
+  }
+
+  persist() {
+    if (!this.kv) return;
+    this.saveN = (this.saveN || 0) + 1; // monotonic: detects clobbers/rollbacks
+    this.mapInit();
+    const mapList = [];
+    for (const [id, m] of this.mapData) mapList.push({ id, scale: m.scale, cx: m.cx, cz: m.cz, dim: m.dim, data: mapB64(m.colors) });
+    const edits = {};
+    for (const [k, m] of this.edits) {
+      let arr = this._editsCache ? this._editsCache.get(k) : undefined;
+      if (arr === undefined) {
+        arr = [];
+        for (const [kk, s] of m) { const [x, y, z] = kk.split(',').map(Number); arr.push([x, y, z, s]); }
+        if (this._editsCache) this._editsCache.set(k, arr);
+      }
+      if (arr.length) edits[k] = arr;
+    }
+    const data = {
+      name: this.meta.name, seed: this.seed, gameMode: this.gameMode, difficulty: this.difficulty,
+      allowCheats: !!this.allowCheats, // world data; lanOpen stays transient
+      generateStructures: this.generateStructures !== false,
+      worldType: this.worldType, generatorOptions: this.generatorOptions || '',
+      time: Math.floor(this.time), age: Math.floor(this.age), spawn: this.spawn,
+      dim: this.dim, returnPos: this.returnPos, saveN: this.saveN, savedAt: Date.now(),
+     rules: { ...this.rules }, wb: { ...this.wb },
+     score: this.score ? {
+       objectives: [...this.score.objectives.entries()].map(([name, o]) => ({ name, display: o.display, criteria: o.criteria })),
+       scores: [...this.score.scores.entries()].flatMap(([obj, m]) => [...m.entries()].map(([player, val]) => [obj, player, val])),
+       display: { ...this.score.display },
+        teams: [...this.score.teams.entries()].map(([name, t]) => ({ name, display: t.display, prefix: t.prefix, suffix: t.suffix, ff: t.ff, nv: t.nv, color: t.color, players: [...t.players] })),
+     } : null,
+      hardcore: !!this.hardcore, deadHardcore: !!this.deadHardcore,
+      raining: !!this.raining, thundering: !!this.thundering,
+      rainT: this.rainT | 0, thunderT: this.thunderT | 0,
+      states: Object.fromEntries(Object.entries({ ...this.dimState, [String(this.dim)]: this })
+        .map(([d, s]) => [d, this.packDimState(s)])),
+      player: {
+        pos: this.pos, health: this.health, food: this.food, sat: this.sat,
+        fx: Object.fromEntries(this.fx || new Map()),
+        xpBar: this.xpBar, xpLevel: this.xpLevel, xpTotal: this.xpTotal, held: this.game.heldSlot,
+        inv: { main: this.sinv.main, armor: this.sinv.armor, craft: this.sinv.craft, cursor: this.sinv.cursor },
+        ender: this.enderInv || new Array(27).fill(null),
+        stats: { ...(this.stats || {}) },
+        achs: [...(this.achs || [])],
+        visited: [...(this.visited || [])],
+      },
+      edits, signs: Object.fromEntries(this.signs), chests: Object.fromEntries(this.chestLoot),
+      pots: this.pots ? Object.fromEntries(this.pots) : {},
+      jukes: this.jukes ? Object.fromEntries(this.jukes) : {},
+      furnaces: this.furnaces ? Object.fromEntries([...this.furnaces.entries()].map(([k, f]) => [k, { slots: f.slots, burn: f.burn, burnMax: f.burnMax, cook: f.cook }])) : {},
+      hoppers: this.hoppers ? Object.fromEntries(this.hoppers) : {},
+      disp: this.disp ? Object.fromEntries(this.disp) : {},
+      brews: this.brews ? Object.fromEntries(this.brews) : {},
+      beacons: this.beacons ? Object.fromEntries(this.beacons) : {},
+      anvils: this.anvils ? Object.fromEntries(this.anvils) : {},
+      enchants: this.enchants ? Object.fromEntries(this.enchants) : {},
+      noteTune: this.noteTune ? Object.fromEntries(this.noteTune) : {},
+      cmdb: this.cmdb ? Object.fromEntries(this.cmdb) : {},
+      // redstone runtime registries (rebuilt live by setBlock; persisted so a
+      // reload keeps sensors/rails/hooks/analog levels correct)
+      rsWeighted: this.rsWeighted ? [...this.rsWeighted] : [],
+      rsSens: this.rsSens ? [...this.rsSens] : [],
+      rsRails: this.rsRails ? [...this.rsRails] : [],
+      rsHooks: this.rsHooks ? [...this.rsHooks] : [],
+      rsNote: this.rsNote ? [...this.rsNote] : [],
+      rsAnalog: this.rsAnalog ? Object.fromEntries(this.rsAnalog) : {},
+      rsPow: this.rsPow ? Object.fromEntries(this.rsPow) : {},
+      rsCompLvl: this.rsCompLvl ? Object.fromEntries(this.rsCompLvl) : {},
+      rsTorchOut: this.rsTorchOut ? [...this.rsTorchOut] : [],
+    };
+    data.maps = { next: this.mapNext, list: mapList };
+    this.kv.set(this.worldKey, data).catch(() => {});
+    this.dirtySave = false;
+  }
+
+  // ---- chunk streaming -----------------------------------------------------------
+  sendChunk(cx, cz) {
+    this.getChunk(cx, cz);
+    this.sendStoredChunk(cx, cz);
+  }
+
+  // Network half of sendChunk (assumes the chunk is already stored).
+  // Worker completions call this directly — no main-thread gen involved.
+  // `pre` carries worker-serialized wire bytes (lights computed off-thread);
+  // the sync path omits it and serializes here as before.
+  sendStoredChunk(cx, cz, pre = null) {
+    if (!this.chunks.has(this.key(cx, cz))) return;
+    const c = this.chunks.get(this.key(cx, cz));
+    // Fast far chunks carry no spawners/loot tables; the exact upgrade
+    // re-scans when it lands. Skipping the scan keeps far streaming cheap.
+    // (The stored chunk rides along so the scan hits raw sections directly.)
+    if (this.mobs && c && c.exact !== false) this.mobs.scanChunk(cx, cz, c);
+    else if (this.mobs && c && c.exact === false) { /* fast chunk: no scan */ }
+    let data, bitMap;
+    if (pre && pre.data && pre.bitMap !== undefined) { data = pre.data; bitMap = pre.bitMap; }
+    else ({ data, bitMap } = serializeChunk({ sections: c.secs, biomes: c.biomes }));
+    this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap, chunkData: data });
+    this.sendCmdbChunk(cx, cz);
+    this.sendPotsChunk(cx, cz);
+    this.sendBannersChunk(cx, cz);
+    // Mirror what the client holds: unload packets are the only removals
+    // (see unloadChunk + travelTo), so a stored-but-unsent chunk is a hole
+    // the streaming pass must heal (it never re-sends stored chunks).
+    if (this.conn) this.clientChunks.add(this.key(cx, cz));
+  }
+
+  // ---- off-main-thread worldgen (gen worker pool) -----------------------------
+  // The vanilla-exact generator costs ~1s/chunk on the main thread, which
+  // starves frames while streaming. A small pool of workers runs the SAME
+  // code + seed (byte-identical output, verified by hash), so the main
+  // thread only stores + sends. Falls back to synchronous genChunk when
+  // workers or the bundle are unavailable. Chunk output is a pure function
+  // of (seed, cx, cz), so out-of-order parallel completions are safe; each
+  // worker just warms its own origin caches (some duplicate compute).
+  stopGenWorker() {
+    for (const w of this.genWorkers) { try { w.terminate(); } catch {} }
+    this.genWorkers = [];
+    // Fail open: unblock any batch awaited in streamAround; the sync tick
+    // path picks the chunks up afterwards.
+    for (const [, p] of this.genPending) { try { p.done && p.done(); } catch {} }
+    this.genPending.clear(); this.genKeys.clear();
+    const r = this._genReadyRes; this._genReadyRes = null;
+    if (r) { try { r(false); } catch {} }
+  }
+
+  // Drop one dead worker; re-post its in-flight tokens to the survivors
+  // (same tokens — the dead worker will never answer). Last one out falls
+  // back to the full stopGenWorker path above.
+  dropGenWorker(wi) {
+    const w = this.genWorkers[wi];
+    if (!w) return;
+    try { w.terminate(); } catch {}
+    this.genWorkers[wi] = null;
+    // poke the init barrier (if armed) so a death during init re-evaluates
+    if (this._genReadyRes) { try { this._genReadyRes(false, -1); } catch {} }
+    const live = this.genWorkers.some(Boolean);
+    if (!live) { this.stopGenWorker(); return; }
+    for (const [token, p] of this.genPending) {
+      if (p.wi === wi) this.postGen(p.cx, p.cz, p.dim, token, !!p.fast);
+    }
+  }
+
+  // Pair-striped post (adjacent chunk pairs share origins/caches, so keep
+  // each pair on one worker; pairs alternate across the live set). Skips
+  // dead slots; records the owning worker index for failure requeue.
+  postGen(cx, cz, dim, token, fast = false) {
+    const live = [];
+    for (let i = 0; i < this.genWorkers.length; i++) if (this.genWorkers[i]) live.push(i);
+    if (!live.length) return false;
+    this._genSeq = (this._genSeq || 0) + 1;
+    const wi = live[Math.floor((this._genSeq - 1) / 2) % live.length];
+    const w = this.genWorkers[wi];
+    const p = this.genPending.get(token);
+    if (p) { p.wi = wi; p.cx = cx; p.cz = cz; p.dim = dim; p.fast = fast; }
+    w.postMessage({ type: 'gen', cx, cz, dim, token, fast });
+    return true;
+  }
+
+  onGenMessage(m, wi = 0) {
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'ready') {
+      const r = this._genReadyRes;
+      // ready barrier: pooled workers each echo; startGenWorker counts them
+      if (r) { try { r(true, wi); } catch {} }
+      return;
+    }
+    if (m.type !== 'chunk') return;
+    const k = m.dim + ':' + m.cx + ',' + m.cz;
+    const pend = this.genPending.get(m.token);
+    if (pend) { this.genPending.delete(m.token); this.genKeys.delete(pend.k); }
+    const ex = this.chunks.get(k);
+    if (ex) {
+      // Upgrade path: a fast base chunk replaced by its exact completion.
+      // Delete + re-store so persisted edits re-apply over exact populate
+      // and loot tables seed (first-open guards prevent clobber); proximity
+      // dedup prevents double structure spawns.
+      if (!ex.exact && !m.fast && !m.error && m.sections) {
+        this.chunks.delete(k);
+        this.chunkVer++;
+        this.fastKeys.delete(k);
+      } else { if (pend && pend.done) { try { pend.done(); } catch {} } return; }
+    }
+    if (m.error || !m.sections) {
+      // Worker failed this chunk: sync fallback (same dim only, to keep
+      // getChunk's dim assumptions intact).
+      if (m.dim === this.dim) { try { this.sendChunk(m.cx, m.cz); } catch {} }
+      if (pend && pend.done) { try { pend.done(); } catch {} }
+      return;
+    }
+    const g = { sections: m.sections, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, fast: !!m.fast };
+    this.storeChunk(m.cx, m.cz, m.dim, g);
+    // Only send chunks for the live dimension; foreign-dim completions
+    // (arrived after travel) are stored silently. Worker-serialized bytes
+    // ride along so the main thread skips the ~4-8ms serialize.
+    if (m.dim === this.dim) {
+      // Worker bytes are pristine (seed-only; no edit overlay). Chunks with
+      // persisted edits must serialize from the store (edits overlaid above),
+      // or the client would see pre-edit terrain until a block change heals it.
+      const ek = m.dim + ':' + m.cx + ',' + m.cz;
+      const ee = this.edits.get(ek);
+      if (m.data && m.bitMap !== undefined && !(ee && ee.size)) this.sendStoredChunk(m.cx, m.cz, { data: m.data, bitMap: m.bitMap });
+      else this.sendStoredChunk(m.cx, m.cz);
+    }
+    if (pend && pend.done) { try { pend.done(); } catch {} }
+  }
+
+  async startGenWorker() {
+    this.stopGenWorker();
+    // Pool width scales with cores (powerful devices stream far faster);
+    // mesh workers run off-thread too, so leave headroom: cores-1, 2..10.
+    let cores = 4;
+    try { cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4; } catch { cores = 4; }
+    const COUNT = Math.max(2, Math.min(10, (cores || 4) - 1));
+    try {
+      // Single-file builds embed a classic (IIFE) gen bundle as source text
+      // (window.__mcGenWorkerCode): data:-URL classic workers boot on file://
+      // pages, where Chrome refuses blob: workers from the opaque origin and
+      // worldgen would silently fall back to the slow synchronous path. The
+      // dev/preview path below is unchanged.
+      const emb = (typeof window !== 'undefined' && typeof window.__mcGenWorkerCode === 'string' && window.__mcGenWorkerCode.length > 10000) ? window.__mcGenWorkerCode : null;
+      let makeWorker = null;
+      if (emb) {
+        const dataUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(emb);
+        makeWorker = () => new Worker(dataUrl);
+      } else {
+        const url = new URL('./gen-bundle.js', import.meta.url);
+        const code = await (await fetch(url)).text();
+        if (!code || code.length < 10000 || typeof Worker === 'undefined') return false;
+        const blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        makeWorker = () => new Worker(blobUrl, { type: 'module' });
+      }
+      if (typeof Worker === 'undefined') return false;
+      const seen = new Set();
+      for (let i = 0; i < COUNT; i++) {
+        const w = makeWorker();
+        const wi = this.genWorkers.length;
+        this.genWorkers.push(w);
+        w.onmessage = (e) => this.onGenMessage(e.data, wi);
+        w.onerror = () => this.dropGenWorker(wi);
+        w.postMessage({ type: 'init', seed: this.seed, structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions, blocksJson: this.blocks });
+      }
+      // init is processed before any gen (each worker is FIFO); wait for
+      // the ready echoes before issuing work. Partial pool still wins.
+      const self = this;
+      const ready = await new Promise((res) => {
+        const to = setTimeout(() => { self._genReadyRes = null; res(self.genWorkers.some(Boolean)); }, 20000);
+        self._genReadyRes = (ok, wi) => {
+          if (ok) seen.add(wi);
+          const live = self.genWorkers.filter(Boolean).length;
+          if (seen.size >= live) { clearTimeout(to); self._genReadyRes = null; res(true); }
+        };
+      });
+      this._genReadyRes = null;
+      if (!ready || !this.genWorkers.some(Boolean)) { this.stopGenWorker(); return false; }
+      // prune dead slots (a worker that died during init), then rebind every
+      // survivor's handlers to its new index: the closures captured the
+      // pre-filter slot, and genPending.wi is assigned from the live list.
+      this.genWorkers = this.genWorkers.filter(Boolean);
+      this.genWorkers.forEach((w, i) => {
+        w.onmessage = (e) => this.onGenMessage(e.data, i);
+        w.onerror = () => this.dropGenWorker(i);
+      });
+      return true;
+    } catch {
+      this.stopGenWorker();
+      return false;
+    }
+  }
+
+  unloadChunk(cx, cz) {
+    this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap: 0, chunkData: new Uint8Array(0) });
+    this.chunks.delete(this.key(cx, cz));
+    this.chunkVer++;
+    this.clientChunks.delete(this.key(cx, cz));
+    this.fastKeys.delete(this.dim + ':' + cx + ',' + cz);
+  }
+
+  async streamAround(ccx, ccz, radius) {
+    const order = [];
+    for (let r = 0; r <= radius; r++) {
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const cx = ccx + dx, cz = ccz + dz;
+        if (!this.chunks.has(this.key(cx, cz))) order.push([cx, cz]);
+      }
+    }
+    if (this.genWorkers.length && order.length) {
+      // Fire the whole batch across the pool (completions arrive in any
+      // order and send themselves); the main thread stays free so the
+      // loading screen animates and frames keep flowing.
+      await new Promise((resolve) => {
+        const to = setTimeout(resolve, 120000); // fail open: tick path resumes
+        let remaining = order.length;
+        const done = () => { if (--remaining <= 0) { clearTimeout(to); resolve(); } };
+        for (const [cx, cz] of order) {
+          const k = this.dim + ':' + cx + ',' + cz;
+          const token = ++this.genToken;
+          this.genPending.set(token, { k, done });
+          this.genKeys.add(k);
+          this.postGen(cx, cz, this.dim, token);
+        }
+      });
+    } else {
+      for (const [cx, cz] of order) {
+        this.sendChunk(cx, cz);
+        await new Promise((r) => setTimeout(r, 0)); // yield: keeps loading screen alive
+      }
+    }
+    // unload far
+    for (const k of [...this.chunks.keys()]) {
+      const [cx, cz] = k.split(':')[1].split(',').map(Number);
+      if (Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz)) > radius + 1) this.unloadChunk(cx, cz);
+    }
+  }
+
+  // Nudge the worldgen-picked spawn to the true surface: genChunk output
+  // includes trees/decor, so scan for real top-solid ground with 2 air above.
+  // Two passes: first solid non-plant ground, then anything standable.
+  resolveSpawn() {
+    const gx = Math.floor(this.spawn.x), gz = Math.floor(this.spawn.z);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let r = 0; r <= 12; r++) {
+        for (let a = 0; a < 16; a++) {
+          const x = gx + (r === 0 ? 0 : Math.round(Math.cos(a / 16 * Math.PI * 2) * r));
+          const z = gz + (r === 0 ? 0 : Math.round(Math.sin(a / 16 * Math.PI * 2) * r));
+          const y = this.topSolid(x, z);
+          if (y === null || y < 1 || y > 250) continue;
+          const top = idOf(this.getBlock(x, y, z));
+          if (top === B.WATER || top === B.WATER_S || top === 10 || top === B.LAVA_S) continue;
+          if (idOf(this.getBlock(x, y + 1, z)) !== 0 || idOf(this.getBlock(x, y + 2, z)) !== 0) continue;
+          if (pass === 0) {
+            // flat open ground: neighbors near-level with air above them too
+            let flat = true;
+            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const ny = this.topSolid(x + dx, z + dz);
+              if (ny === null || Math.abs(ny - y) > 2) { flat = false; break; }
+              if (idOf(this.getBlock(x + dx, ny + 1, z + dz)) !== 0 || idOf(this.getBlock(x + dx, ny + 2, z + dz)) !== 0) { flat = false; break; }
+            }
+            if (!flat) continue;
+          }
+          if (pass < 2 && (top === B.LOG || top === B.LOG2 || top === B.LEAVES || top === B.LEAVES2)) continue;
+          this.spawn = { x: x + 0.5, y: y + 1, z: z + 0.5 };
+          return;
+        }
+      }
+    }
+    // last resort: keep worldgen spot (may be atop a tree — survivable)
+  }
+
+  topSolid(x, z) {
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    this.getChunk(cx, cz); // generate if missing (streaming sends it later)
+    for (let y = 255; y > 0; y--) {
+      if (idOf(this.getBlock(x, y, z)) !== 0) return y;
+    }
+    return null;
+  }
+
+  // Yaw facing the most open direction (lowest terrain 10 blocks out).
+  // MC yaw: 0 = +z(south), 90 = -x(west), 180 = -z(north), 270 = +x(east).
+  faceOpen() {
+    const gx = Math.floor(this.spawn.x), gz = Math.floor(this.spawn.z), gy = Math.floor(this.spawn.y);
+    const dirs = [[0, 1, 0], [1, 0, 270], [0, -1, 180], [-1, 0, 90]];
+    // Prefer facing a nearby tree (gameplay: punch it). Else the most open
+    // corridor: near walls above eye level are penalized hard, water far out
+    // is penalized softly.
+    for (let d = 4; d <= 16; d += 2) {
+      for (const [dx, dz, yaw] of dirs) {
+        const hx = gx + dx * d, hz = gz + dz * d;
+        const h = this.topSolid(hx, hz);
+        if (h === null) continue;
+        const top = idOf(this.getBlock(hx, h, hz));
+        if (top === B.LOG || top === B.LOG2 || top === B.LEAVES || top === B.LEAVES2) {
+          this.spawnYaw = yaw;
+          return;
+        }
+      }
+    }
+    let best = 0, bestScore = Infinity;
+    for (const [dx, dz, yaw] of dirs) {
+      let sum = 0, near = 0;
+      for (let d = 5; d <= 25; d += 5) {
+        const hx = gx + dx * d, hz = gz + dz * d;
+        const h = this.topSolid(hx, hz);
+        const top = h === null ? 0 : idOf(this.getBlock(hx, h, hz));
+        const water = top === B.WATER || top === B.WATER_S;
+        sum += (h === null ? gy : h) + (water ? 200 : 0);
+      }
+      for (let d = 2; d <= 6; d++) {
+        const hx = gx + dx * d, hz = gz + dz * d;
+        const h = this.topSolid(hx, hz);
+        if (h !== null) near += Math.max(0, h - gy) * 30;
+      }
+      const score = sum / 5 + near + Math.random() * 0.5;
+      if (score < bestScore) { bestScore = score; best = yaw; }
+    }
+    this.spawnYaw = best;
+  }
+
+  streamingTick() {
+    const pcx = Math.floor(this.pos.x / 16), pcz = Math.floor(this.pos.z / 16);
+    // shed far columns when the player moved on or lowered render
+    // distance (throttled: key iteration + unload packets). Runs before
+    // the load side so it also fires once streaming has settled. Uses the
+    // stored coords on each chunk (no per-key string alloc/parse).
+    if ((this.tickN & 31) === 0) {
+      const keep = this.streamR + 1, dim = this.dim;
+      for (const c of this.chunks.values()) {
+        if (c.d !== dim) continue;
+        if (Math.max(Math.abs(c.x - pcx), Math.abs(c.z - pcz)) > keep) this.unloadChunk(c.x, c.z);
+      }
+    }
+    const R = this.streamR, dim = this.dim;
+    const ER = Math.min(this.exactR || 16, R);
+    // PERF: when the previous pass found nothing missing and the player
+    // hasn't crossed a chunk border, the heal scan + ring scan (R² string
+    // allocs + Map lookups per tick) are pure overhead — re-scan every 8
+    // ticks. Any issue/unload/player-move clears the flag for an immediate
+    // scan (coords/radius/dimension are part of the match).
+    if (this._streamFull && this._streamFullD === dim && this._streamFullX === pcx && this._streamFullZ === pcz && this._streamFullR === R && (this.tickN & 7) !== 0) return;
+    this._streamFull = false;
+    const keyOf = (cx, cz) => dim + ':' + cx + ',' + cz;
+    // Heal pass (both gen paths): a stored chunk the client was never sent
+    // is a permanent hole — worker completions send once, the sync path only
+    // sends chunks missing server-side, and unloads are the only other
+    // traffic. Re-send near-first, 2/tick (sync serialize ~ms each).
+    // sendStoredChunk mirrors into clientChunks, so the second slot finds
+    // the next hole.
+    let healed = 0;
+    heal: for (let r = 0; r <= R; r++) {
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const k = dim + ':' + (pcx + dx) + ',' + (pcz + dz);
+        if (this.chunks.has(k) && !this.clientChunks.has(k)) {
+          this.sendStoredChunk(pcx + dx, pcz + dz);
+          if (++healed >= 2) break heal;
+        }
+      }
+    }
+    // Heal + ring scans gated above when settled (see PERF note).
+    if (this.genWorkers.length) {
+      // Keep many gens in flight per worker; completions store + send
+      // themselves. The main thread never blocks on gen, so FPS holds
+      // while streaming. Near-first ring order: exact vanilla populate
+      // inside the exact radius, fast base terrain beyond (upgraded to
+      // exact as the player approaches).
+      const cap = 8 * this.genWorkers.length + 32;
+      let issued = 0;
+      const tryIssue = (cx, cz, fast) => {
+        if (this.genPending.size >= cap) return false;
+        const k = keyOf(cx, cz);
+        if (this.genKeys.has(k) || this.chunks.has(k)) return true;
+        const token = ++this.genToken;
+        this.genPending.set(token, { k });
+        this.genKeys.add(k);
+        this.postGen(cx, cz, dim, token, fast);
+        issued++;
+        return true;
+      };
+      // 1. upgrades: fast chunks that entered the exact radius. Throttled
+      // per pass but prioritized ahead of all new gens: these are the
+      // visible near field, and stale fast bases show missing trees/ores.
+      if ((this.tickN & 3) === 0 && this.fastKeys.size) {
+        let n = 0;
+        for (const k of this.fastKeys) {
+          if (n >= 8 || this.genPending.size >= cap) break;
+          const c = this.chunks.get(k);
+          if (!c || c.d !== dim) { this.fastKeys.delete(k); continue; }
+          if (Math.max(Math.abs(c.x - pcx), Math.abs(c.z - pcz)) > ER) continue;
+          const kk = keyOf(c.x, c.z);
+          if (this.genKeys.has(kk)) continue;
+          const token = ++this.genToken;
+          this.genPending.set(token, { k: kk });
+          this.genKeys.add(kk);
+          this.postGen(c.x, c.z, dim, token, false);
+          n++; issued++;
+        }
+      }
+      // 2. missing exact within the exact radius (ring order, near first).
+      for (let r = 0; r <= ER; r++) {
+        for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          if (this.genPending.size >= cap) return;
+          tryIssue(pcx + dx, pcz + dz, false);
+        }
+      }
+      // 3. missing fast beyond (ring order continues outward).
+      for (let r = ER + 1; r <= R; r++) {
+        for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          if (this.genPending.size >= cap) return;
+          tryIssue(pcx + dx, pcz + dz, true);
+        }
+      }
+      // Full pass with nothing issued (and no upgrade above): the radius is
+      // complete — skip the scan until the player moves or chunks unload.
+      // (Never while gens are in flight: completions land between scans.)
+      if (!issued && !this.fastKeys.size && !this.genPending.size) { this._streamFull = true; this._streamFullD = dim; this._streamFullX = pcx; this._streamFullZ = pcz; this._streamFullR = R; }
+      return;
+    }
+    // Sync fallback (no workers): one chunk per tick, near-first.
+    for (let r = 0; r <= R; r++) {
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const cx = pcx + dx, cz = pcz + dz;
+        if (!this.chunks.has(keyOf(cx, cz))) { this.sendChunk(cx, cz); return; }
+      }
+    }
+    this._streamFull = true; this._streamFullD = dim; this._streamFullX = pcx; this._streamFullZ = pcz; this._streamFullR = R;
+  }
+
+  // ---- per-tick simulation ---------------------------------------------------------
+  tick() {
+    if (!this.running) return;
+    this.tickN++;
+    this._bcBatch = new Map();
+    try {
+    this.age++;
+    // play-time stats (vanilla ticks; timeSinceDeath resets on death).
+    // Announced at 1Hz, not per tick: each stat() is a packet + scoreboard
+    // mirror + save-flag, and 40/s of those showed up as constant packet
+    // churn in flight profiles. Values are minute-granularity anyway.
+    if ((this.tickN % 20) === 0) { try { this.stat('stat.playOneMinute', 20); this.stat('stat.timeSinceDeath', 20); } catch {} }
+    if (this.rules.doDaylightCycle) this.time += 1;
+    // autosave
+    if (this.dirtySave && this.tickN - (this.saveT || 0) > SAVE_INTERVAL) { this.saveT = this.tickN; this.persist(); }
+    this.streamingTick();
+    this.playerTick();
+    this.furnacesTick();
+    this.hoppersTick();
+    this.brewsTick();
+    this.potionsTick();
+    this.beaconsTick();
+    this.conduitsTick();
+    this.bubblesTick();
+    this.tntTick();
+    this.fluidTick();
+    this.fireTick();
+    this.growTick();
+    this.redstoneTick();
+    this.cmdbTick();
+    if (this.mobs) this.mobs.tick();
+    this.dropsTick();
+    this.sleepTick();
+    this.weatherTick();
+    this.pearlsTick();
+    this.eyesTick();
+    this.rocketsTick();
+    this.fishTick();
+    this.snowsTick();
+    this.shotsTick();
+    this.fallsTick();
+    this.boatsTick();
+    this.cartsTick();
+    this.standsTick();
+    this.mapsTick();
+    // keep-alive every 5s (vanilla cadence; client echoes)
+    if (this.tickN % 100 === 0) this.send({ name: 'keep_alive', keepAliveId: this.tickN });
+    } finally {
+      this.flushBlockChanges();
+    }
+  }
+
+  playerTick() {
+    const g = this.game;
+    // B4d3: bubble columns reset the fall height (vanilla: the ride is safe)
+    {
+      const fb = idOf(this.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z)));
+      if (fb === B.BUBBLE) this.fallStart = null;
+    }
+    // fall damage + void
+    if (this.pos.onGround) {
+      if (this.fallStart !== null) {
+        const dmg = Math.floor(this.fallStart - this.pos.y - 3);
+        this.fallStart = null;
+        if (dmg > 0 && !this.isCreative() && !g.player.invulnerable) this.damage(dmg, 'fall');
+      }
+    } else if (this.fallStart === null || this.pos.y > this.fallStart) {
+      this.fallStart = this.pos.y;
+    }
+    if (this.pos.y < -64) { this.damage(1000, 'void'); return; }
+    // environment: feet/head blocks
+    const fx = Math.floor(this.pos.x), fy = Math.floor(this.pos.y), fz = Math.floor(this.pos.z);
+    const feet = idOf(this.getBlock(fx, fy, fz));
+    const head = idOf(this.getBlock(fx, fy + 1, fz));
+    const inWater = feet === B.WATER || feet === B.WATER_S || head === B.WATER || head === B.WATER_S || feet === B.BUBBLE || head === B.BUBBLE;
+    const inLava = feet === 10 || feet === B.LAVA_S || head === 10 || head === B.LAVA_S;
+    if (inLava && !this.noHarm()) { this.damage(4, 'lava'); }
+    // burning: fire/lava set it, water puts it out, 1hp/s while burning
+    // nether portals: standing inside rides to the other dimension
+    // (vanilla 80-tick dwell)
+    const inFire = feet === B.FIRE || head === B.FIRE;
+    const inPortal = feet === B.PORTAL || head === B.PORTAL;
+    if (this.portalCd > 0) { this.portalCd--; this.portalT = 0; } // loading grace after a trip
+    else if (inPortal) {
+      this.portalT = (this.portalT || 0) + 1;
+      if (this.portalT >= 80) { this.portalT = 0; this.travelTo(this.dim === 0 ? -1 : 0).catch(() => {}); }
+    } else if (feet === B.PORTAL_END || head === B.PORTAL_END) {
+      // end portals are instant (vanilla); exit fountain -> overworld spawn
+      this.portalT = 0; this.travelTo(this.dim === 1 ? 0 : 1).catch(() => {});
+    } else this.portalT = 0;
+    if (!this.noHarm()) {
+      if (inLava) this.burnT = 300;
+      else if (inFire) this.burnT = Math.max(this.burnT || 0, 160);
+      if (inWater) this.burnT = 0;
+      // rain quenches exposed flames (vanilla; thundering counts as wet)
+      if (this.burnT > 0 && (this.raining || this.thundering) && this.mobs && this.mobs.skyOpen(this.pos.x, this.pos.y, this.pos.z)) this.burnT = 0;
+      if (this.burnT > 0) {
+        this.burnT--;
+        if (this.tickN % 20 === 0) this.damage(1, 'inFire');
+      }
+    }
+    // B4d3: bubble columns refill the breath (vanilla); water breathing
+    // (13) and conduit power (29) hold it otherwise
+    if (head === B.BUBBLE) this.air = 300;
+    else if (inWater && (head === B.WATER || head === B.WATER_S) && !this.fx.has(13) && !this.fx.has(29)) {
+      this.air -= 1;
+      if (this.air <= -20) { this.air = 0; this.damage(2, 'drown'); }
+    } else this.air = Math.min(300, this.air + 10);
+    const headOpq = this.isOpaqueCube(fx, fy + 1, fz);
+    if (headOpq && !this.noHarm()) this.damage(1, 'suffocate');
+    // food: drain slowly while moving (tracked coarsely), regen/starve
+    // P9: peaceful (difficulty 0) — vanilla: no drain/starve, fast regen 1 HP/sec
+    if (!this.noHarm() && this.difficulty === 0) {
+      if (this.health < 20 && this.health > 0) {
+        this.regenT++;
+        if (this.regenT >= 20) { this.regenT = 0; this.heal(1); }
+      } else this.regenT = 0;
+      this.starveT = 0;
+    }
+    if (!this.noHarm() && this.difficulty > 0) {
+      if (this.food <= 0) {
+        this.starveT++;
+        if (this.starveT > 80 && this.health > (this.difficulty === 1 ? 10 : this.difficulty === 2 ? 1 : 0)) {
+          this.starveT = 0; this.damage(1, 'starve');
+        }
+      } else if (this.rules.naturalRegeneration !== false && this.food >= 18 && this.health < 20 && this.health > 0) {
+        this.regenT++;
+        if (this.regenT > 80) { this.regenT = 0; this.heal(1); this.addExhaustion(3); }
+      } else this.regenT = 0;
+    }
+    // Java WorldBorder: outside the damage buffer, damageAmount per hit
+    // (damage()'s 10-tick hurt resistance paces it like vanilla hurt time)
+    if (this.wb.damage > 0 && this.borderDistance(this.pos.x, this.pos.z) < -this.wb.buffer) this.damage(this.wb.damage, 'border');
+    if (this.hurtCd > 0) this.hurtCd--;
+    // sword-blocking timer decays; dead if the sword left the hand
+    if (this.blockT > 0) {
+      this.blockT--;
+      if (this.blockT <= 0 || !this.isBlocking()) this.blockT = 0;
+    }
+    this.fxTick(); // potion/beacon status effects
+    // time resync occasionally (client ticks itself; correct drift + /time)
+    if (this.tickN % 200 === 0) this.send({ name: 'update_time', age: this.age, time: Math.floor(this.time) });
+  }
+
+  isCreative() { return this.gameMode === 1; }
+
+  noHarm() { return this.gameMode === 1 || this.gameMode === 3; } // creative + spectator: no damage/hunger/target
+
+  addFx(id, dur, amp = 0) {
+    // vanilla merge: higher amplifier wins, longer duration wins
+    if (id === 6) { this.heal(4 << amp); return; } // instant health
+    if (id === 7) { this.hurtCd = 0; this.damage(6 << amp, 'magic'); return; } // instant damage
+    const cur = this.fx.get(id);
+    const e = { t: Math.max(dur, cur ? cur.t : 0), amp: Math.max(amp, cur ? cur.amp : 0) };
+    this.fx.set(id, e);
+    this.send({ name: 'entity_effect', entityId: 1, effectId: id, amplifier: e.amp, duration: e.t, hideParticles: false });
+  }
+
+  clearFx(id) {
+    if (!this.fx.has(id)) return;
+    this.fx.delete(id);
+    this.send({ name: 'remove_entity_effect', entityId: 1, effectId: id });
+  }
+
+  fxTick() {
+    // ticked from playerTick: Hunger drains per-tick (vanilla
+    // Potion.hunger: 0.025 exhaustion per tick per amplifier level);
+    // poison/wither/regen apply per-second below.
+    if (this.fx.has(12)) this.burnT = 0; // fire resistance quenches
+    for (const [id, e] of [...this.fx]) {
+      if (id === 17 && !this.isCreative()) this.addExhaustion(0.025 * ((e.amp | 0) + 1));
+    }
+    if (this.tickN % 20 !== 0 || this.isCreative()) {
+      // still age durations every tick even off the per-second gate
+      for (const [id, e] of [...this.fx]) {
+        if (--e.t <= 0) this.clearFx(id);
+      }
+      return;
+    }
+    for (const [id, e] of [...this.fx]) {
+      if (--e.t <= 0) { this.clearFx(id); continue; }
+      if (id === 19 && this.health > 1) this.damage(1, 'poison'); // poison floors at 1 (vanilla)
+      else if (id === 20) this.damage(1, 'wither'); // wither can kill
+      else if (id === 10 && this.health < 20 && this.health > 0) this.heal(1); // regeneration
+    }
+  }
+
+  blockDef(id) { return this.blocks[id] || this.blocks[0] || {}; }
+
+  enchLvlOf(stack, id) {
+    // total level of one 1.8 numeric ench on a stack (ench/StoredEnchantments)
+    try {
+      let t = 0;
+      for (const [eid, lvl] of this.anvilEnchPairs(stack)) if (eid === id) t += lvl;
+      return t;
+    } catch { return 0; }
+  }
+  protEPF(cause) {
+    // 1.8 protection EPF, capped 25: floor((6 + lvl^2) * mod / 3) per piece
+    // (stolen shape: wk7f0dh3go survival.js protEPF, re-keyed to 1.8 numeric
+    // ids 0/1/2/3/4 + our sinv.armor). Mods: protection 0.75, fire 1.25,
+    // feather 2.5, blast 1.5, projectile 1.5.
+    let t = 0;
+    try {
+      const add = (id, mod) => {
+        let l = 0;
+        for (const s of (this.sinv.armor || [])) l += this.enchLvlOf(s, id);
+        if (l > 0) t += Math.floor((6 + l * l) * mod / 3);
+      };
+      if (cause === 'fall') add(2, 2.5);
+      else if (cause === 'explode') add(3, 1.5);
+      else if (cause === 'arrow') add(4, 1.5);
+      else if (cause === 'fire' || cause === 'inFire' || cause === 'lava' || cause === 'burn') add(1, 1.25);
+      if (cause !== 'void' && cause !== 'starve') add(0, 0.75);
+    } catch { }
+    return Math.min(25, t);
+  }
+  wearArmor() {
+    // worn armor takes 1 durability per physical-ish hit (vanilla)
+    try {
+      let worn = false;
+      for (let i = 0; i < (this.sinv.armor || []).length; i++) {
+        const s = this.sinv.armor[i];
+        if (!s || !s.id) continue;
+        const max = this.maxDura.get(s.id) || 0;
+        if (max <= 0) continue;
+        s.damage = (s.damage || 0) + 1;
+        if (s.damage >= max) this.sinv.armor[i] = null;
+        worn = true;
+      }
+      if (worn) this.syncInventory();
+    } catch { }
+  }
+  thornsHit(atkId) {
+    // vanilla EnchantmentThorns.onUserHurt, rolled per armor piece bearing
+    // thorns: 15%-per-level proc reflects 1-4 (lvl>10: lvl-10) via
+    // causeThornsDamage + 3 durability to that piece; quiet thorns pieces
+    // still take 1. Caller gates attacker-backed causes only.
+    if (atkId == null) return;
+    try {
+      const worn = this.sinv.armor || [];
+      let touched = false;
+      for (const s of worn) {
+        if (!s) continue;
+        const lv = this.enchLvlOf(s, 7);
+        if (lv <= 0) continue;
+        const max = this.maxDura.get(s.id) || 0;
+        const eat = (n) => {
+          if (max <= 0 || this.isCreative()) return;
+          s.damage = (s.damage || 0) + n;
+          if (s.damage >= max) { const i = worn.indexOf(s); if (i >= 0) worn[i] = null; }
+        };
+        if (Math.random() < 0.15 * lv) {
+          try {
+            const dmg = lv > 10 ? lv - 10 : 1 + ((Math.random() * 4) | 0);
+            if (this.mobs) this.mobs.hurt(atkId, dmg, this.pos.x, this.pos.z);
+            this.send({ name: 'named_sound_effect', soundName: 'damage.thorns', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1 });
+          } catch {}
+          eat(3);
+        } else eat(1);
+        touched = true;
+      }
+      if (touched) this.syncInventory();
+    } catch { }
+  }
+  isBlocking() {
+    // vanilla 1.8: holding RMB with a sword (timer live + sword still held)
+    if (!this.blockT || this.blockT <= 0) return false;
+    const h = this.sinv.main[this.game.heldSlot];
+    return !!h && (h.id === 267 || h.id === 268 || h.id === 272 || h.id === 276 || h.id === 283);
+  }
+  damage(n, cause, atk) {
+    if (this.noHarm() || this.health <= 0) return;
+    if (this.hurtCd > 0 && cause !== 'void') return;
+    this.hurtCd = 10;
+    // sword blocking (vanilla: (n+1)/2 on blockable sources — melee,
+    // arrows, explosions, fire; magic/fall/void/hunger/drown/poison bypass)
+    // P10: blocked hits spark block-feedback (sound + crit particles; movement
+    // slow itself is upstream-native: swords set usingItem -> 0.2x in physics.js)
+    if (this.isBlocking() && (cause === 'mob' || cause === 'arrow' || cause === 'explode' ||
+        cause === 'lava' || cause === 'fire' || cause === 'inFire' || cause === 'burn' ||
+        cause === 'lightning' || cause === 'suffocate' || cause === 'anvil')) {
+      n = (n + 1) / 2;
+      try {
+        this.send({ name: 'named_sound_effect', soundName: 'random.anvil_land', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1.2 });
+        this.send({ name: 'world_particles', particleId: 9, particles: 8, x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z, offsetX: 0.3, offsetY: 0.3, offsetZ: 0.3, particleData: 0.5, data: [] });
+      } catch {}
+    }
+    // armor reduction (vanilla EntityLivingBase.applyArmorCalculations:
+    // unblockable sources skip armor POINTS; protection + resistance below
+    // still apply). Guardian beams + harming arrive as cause 'magic'
+    // (vanilla causeIndirectMagicDamage = bypasses-armor + magic).
+    if (cause !== 'magic') {
+      let pts = 0;
+      try { pts = this.sinv.armorPoints ? this.sinv.armorPoints() : 0; } catch { pts = 0; }
+      n = n * (1 - Math.min(20, pts) / 25);
+    }
+    // 1.8 enchant protection: EPF between armor and resistance, random
+    // EPF/2..EPF pick (vanilla), so identical hits vary slightly
+    try {
+      const epf = this.protEPF(cause);
+      if (epf > 0) n *= 1 - Math.min(20, epf / 2 + Math.random() * (epf / 2)) / 25;
+    } catch { }
+    // 1.8 Resistance: 20% per level off most hits (not void/starve/drown,
+    // poison/wither ticks or rotten-flesh upset — vanilla); fx 11, level = amp+1
+    try {
+      if (cause !== 'void' && cause !== 'starve' && cause !== 'drown' &&
+          cause !== 'poison' && cause !== 'wither' && cause !== 'poison_food') {
+        const re = this.fx.get(11);
+        if (re) n *= Math.max(0, 1 - 0.2 * (re.amp + 1));
+      }
+    } catch { }
+    // worn armor takes the hit too (not from falls, hunger, magic, void...)
+    if (cause === 'mob' || cause === 'arrow' || cause === 'explode' ||
+        cause === 'lava' || cause === 'fire' || cause === 'inFire' || cause === 'burn' || cause === 'anvil') this.wearArmor();
+    // totem of undying: lethal damage with a totem in hand is cheated —
+    // consume it (unless creative), hp 1, clear fx, then Regeneration II
+    // 45s + Absorption II 5s + Fire Resistance 40s (vanilla 1.11; either
+    // hand counts — this engine has one hand, so the held slot)
+    if (this.health - n <= 0) {
+      try {
+        const held = this.sinv.main[this.game.heldSlot];
+        if (held && held.id === 2432) {
+          if (!this.isCreative()) {
+            held.count--;
+            if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+            this.syncInventory();
+          }
+          this.health = 1;
+          this.fx.clear();
+          this.addFx(10, 900, 1); // Regeneration II 45s
+          this.addFx(22, 100, 1); // Absorption II 5s
+          this.addFx(12, 800, 0); // Fire Resistance 40s
+          this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+          this.send({ name: 'named_sound_effect', soundName: 'item.totem.use', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+          this.send({ name: 'entity_status', entityId: 1, entityStatus: 35 });
+          this.hurtCd = 10;
+          return;
+        }
+      } catch {}
+    }
+   this.health = Math.max(0, this.health - n);
+   this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+    this.scoreAuto('health', this.game.username || 'Player', Math.ceil(this.health));
+    try { if (n > 0) this.stat('stat.damageTaken', Math.round(n * 10)); } catch {}
+   // 1.8 thorns (EnchantmentThorns.onUserHurt via applyThornEnchantments):
+   // attacker-backed hits only — melee, arrows, magic with a caster,
+   // explosions with an exploder. Falls/drowning/suffocation/self-
+   // potions/TNT carry no attacker (atk null) and never reflect.
+   if (atk != null && (cause === 'mob' || cause === 'arrow' || cause === 'magic' || cause === 'explode')) this.thornsHit(atk);
+   if (this.health <= 0) this.onDeath(cause);
+  }
+
+ heal(n) {
+   this.health = Math.min(20, this.health + n);
+   this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+    this.scoreAuto('health', this.game.username || 'Player', Math.ceil(this.health));
+ }
+
+  addExhaustion(n) {
+    this.sat -= n;
+    if (this.sat < 0) { this.food = Math.max(0, this.food + Math.floor(this.sat)); this.sat = 0; }
+    if (this.food < 0) this.food = 0;
+    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+  }
+
+  drink(item) {
+    // vanilla 1.8 ItemPotion.onItemRightClick -> EntityPlayer canEat (always
+    // edible: potions drink even at full hunger) -> onFoodEaten applies
+    // PotionHelper.getPotionEffects(damage) rounded the same tick
+    if (item.id !== 373 || ((item.damage || 0) & 16384)) return false;
+    for (const e of getPotionEffects(item.damage || 0)) this.addFx(e.id, e.duration, e.amplifier || 0);
+    this.send({ name: 'named_sound_effect', soundName: 'random.drink', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.6, pitch: 0.9 });
+    try { this.stat('stat.useItem.373'); } catch {}
+    return true;
+  }
+
+  throwSplash(dmg) {
+    // vanilla 1.8 EntityPotion throw: eye-height launch along look, gravity arc
+    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    const sp = 1.5;
+    const id = this.nextEid++;
+    this.potions.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * sp, vy: dy * sp + 0.15, vz: dz * sp, age: 0, dmg });
+    this.send({ name: 'spawn_entity', entityId: id, type: 73, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: dmg, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+  }
+
+  splashApply(x, y, z, dmg) {
+    // vanilla 1.8 splash: entities within ~4 blocks, duration falls off with distance
+    const effs = getPotionEffects(dmg | 0);
+    const hit = (ex, ey, ez) => Math.hypot(x - ex, y - ey, z - ez);
+    const pd = hit(this.pos.x, this.pos.y + 0.9, this.pos.z);
+    if (pd < 4 && this.health > 0 && !this.isCreative()) {
+      const f = Math.max(0.25, 1 - pd / 4 * 0.75);
+      for (const e of effs) {
+        if (e.id === 6) this.heal(Math.max(1, Math.round((4 << e.amplifier) * f)));
+        else if (e.id === 7) { this.hurtCd = 0; this.damage(Math.max(1, Math.round((6 << e.amplifier) * f)), 'magic'); }
+        else this.addFx(e.id, Math.max(1, Math.round(e.duration * f)), e.amplifier || 0);
+      }
+    }
+    if (this.mobs) for (const [mid, m] of this.mobs.list) {
+      if (hit(m.x, m.y + 0.5, m.z) >= 4 || m.health <= 0) continue;
+      for (const e of effs) {
+        if (e.id === 7) this.mobs.hurt(mid, 6 << e.amplifier, x, z);
+        else if (e.id === 6) m.health = Math.min(20, m.health + (4 << e.amplifier));
+        // lingering mob status fx deferred to mob-fx rung (mobs carry bare HP today)
+      }
+    }
+    this.send({ name: 'named_sound_effect', soundName: 'random.glass', x, y, z, volume: 1, pitch: 1 });
+  }
+
+  potionsTick() {
+    if (!this.potions || !this.potions.size) return;
+    for (const [id, a] of [...this.potions]) {
+      a.age++;
+      a.vy = Math.max(-2, a.vy - 0.05);
+      a.x += a.vx; a.y += a.vy; a.z += a.vz;
+      const solid = this.mobs ? this.mobs.solidAt(a.x, a.y, a.z)
+        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))); return d && d.boundingBox === 'block'; })();
+      const hitP = this.health > 0 && Math.hypot(a.x - this.pos.x, (a.y - 0.5) - (this.pos.y + 0.9), a.z - this.pos.z) < 1.0;
+      if (solid || hitP || a.age > 200 || a.y < -64) {
+        this.potions.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        if (solid || hitP) this.splashApply(a.x, a.y, a.z, a.dmg);
+        continue;
+      }
+      if ((this.tickN + id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      }
+    }
+  }
+
+  // ---- boats (E-7a; vanilla EntityBoat shape, single player) --------
+  boatSolidAt(x, y, z) {
+    const id = idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
+    if (id === 0 || id === B.WATER || id === B.WATER_S || id === 10 || id === B.LAVA_S) return false;
+    const d = this.blockDef(id);
+    return !!d && d.boundingBox === 'block';
+  }
+  placeBoat(tx, ty, tz) {
+    const tid = idOf(this.getBlock(tx, ty, tz)), below = idOf(this.getBlock(tx, ty - 1, tz));
+    let waterY = -1;
+    if (tid === B.WATER || tid === B.WATER_S || tid === B.BUBBLE) waterY = ty;
+    else if (below === B.WATER || below === B.WATER_S || below === B.BUBBLE) waterY = ty - 1;
+    else return false;
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!this.isCreative() && (!held || held.id !== 333)) return true;
+    const id = this.nextEid++;
+    // vanilla EntityBoat: punches accumulate 10x attack damage (decay 1/tick),
+    // break past 40 (~5 fist hits); crash shatters instead (see boatBreakHit)
+    const b = { x: tx + 0.5, y: waterY + 1, z: tz + 0.5, yaw: this.pos.yaw, vx: 0, vy: 0, vz: 0, speed: 0.07, age: 0, dmg: 0 };
+    this.boats.set(id, b);
+    this.send({ name: 'spawn_entity', entityId: id, type: 1, x: b.x, y: b.y, z: b.z, pitch: 0, yaw: b.yaw, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: b.x, y: b.y, z: b.z, volume: 0.6, pitch: 1 });
+    if (!this.isCreative() && held) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+    return true;
+  }
+  onUseEntity(p) {
+    if (p.mouse === 1) this.blockT = 0; // attacking drops the block (vanilla)
+    if (p.mouse === 0 && this.boats && this.boats.has(p.target)) { this.tryBoard(p.target); return; }
+    if (p.mouse === 1 && this.boats && this.boats.has(p.target)) { this.boatBreakHit(p.target); return; }
+    if (this.carts && this.carts.has(p.target)) { this.useCart(p.target, p.mouse); return; }
+    if (p.mouse === 1 && this.paintings && this.paintingAt(p.target)) { this.breakPainting(p.target); return; } // left-click pops the painting (vanilla)
+    if (this.frames && this.frameAt(p.target)) {
+      if (p.mouse === 1) this.frameHit(p.target); // left-click: contents first, then the frame
+      else {
+        const heldF = this.isCreative() ? (p.item || this.sinv.main[this.game.heldSlot]) : this.sinv.main[this.game.heldSlot];
+        this.frameUse(this.frameAt(p.target), heldF);
+      }
+      return;
+    }
+    if (this.stands && this.standAt(p.target)) {
+      if (p.mouse === 1) this.standHit(p.target); // left-click breaks the stand (vanilla)
+      else {
+        const heldS = this.isCreative() ? (p.item || this.sinv.main[this.game.heldSlot]) : this.sinv.main[this.game.heldSlot];
+        this.standUse(this.standAt(p.target), heldS);
+      }
+      return;
+    }
+    if (this.mobs) this.mobs.onUseEntity(p);
+  }
+  tryBoard(id) {
+    const b = this.boats.get(id);
+    if (!b || this.ridingBoat >= 0 || this.gameMode === 3 || this.health <= 0) return;
+    if (Math.hypot(b.x - this.pos.x, b.y - this.pos.y, b.z - this.pos.z) > 6) return;
+    this.ridingBoat = id;
+    this.boatInput = { fwd: 0, side: 0 };
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: id, leash: false });
+  }
+  dismountBoat() {
+    const id = this.ridingBoat;
+    if (id < 0) return;
+    const b = this.boats.get(id);
+    this.ridingBoat = -1;
+    this.boatInput = { fwd: 0, side: 0 };
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
+    if (b) {
+      const by = Math.floor(b.y);
+      let placed = false;
+      for (const [ox, oz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) {
+        const px = b.x + ox, pz = b.z + oz;
+        const bx = Math.floor(px), bz = Math.floor(pz);
+        const a1 = idOf(this.getBlock(bx, by + 1, bz)), a2 = idOf(this.getBlock(bx, by + 2, bz));
+        if (a1 === 0 && a2 === 0) { this.pos.x = px; this.pos.y = by + 1; this.pos.z = pz; placed = true; break; }
+      }
+      if (!placed) { this.pos.x = b.x; this.pos.y = b.y + 1; this.pos.z = b.z; }
+      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+      this.markDirty();
+    }
+  }
+  tryMountHorse(id) {
+    const m = this.mobs && this.mobs.list.get(id);
+    if (!m || m.type !== 100 || this.ridingHorse >= 0 || this.ridingBoat >= 0 || this.ridingCart >= 0) return;
+    if ((m.baby || 0) > 0) return; // foals can't be ridden (vanilla)
+    if (this.gameMode === 3 || this.health <= 0) return;
+    if (Math.hypot(m.x - this.pos.x, m.z - this.pos.z) > 6) return;
+    this.ridingHorse = id;
+    this.horseInput = { fwd: 0, side: 0 };
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: id, leash: false });
+  }
+  dismountHorse() {
+    const id = this.ridingHorse;
+    if (id < 0) return;
+    const m = this.mobs && this.mobs.list.get(id);
+    this.ridingHorse = -1;
+    this.horseInput = { fwd: 0, side: 0 };
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
+    if (m) {
+      // vanilla: land beside the horse
+      this.pos.x = m.x + 1.5; this.pos.y = m.y + 1; this.pos.z = m.z;
+      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+      this.markDirty();
+    }
+  }
+  tryMountPig(id) {
+    // vanilla: saddled adult pigs mount on right-click (6-block range,
+    // any gamemode but spectator; not while riding anything else)
+    const m = this.mobs && this.mobs.list.get(id);
+    if (!m || m.type !== 90 || this.ridingPig >= 0 || this.ridingHorse >= 0 || this.ridingBoat >= 0 || this.ridingCart >= 0) return;
+    if ((m.baby || 0) > 0 || !m.saddled) return;
+    if (this.gameMode === 3 || this.health <= 0) return;
+    if (Math.hypot(m.x - this.pos.x, m.z - this.pos.z) > 6) return;
+    this.ridingPig = id;
+    this.pigInput = { fwd: 0, side: 0 };
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: id, leash: false });
+  }
+  dismountPig() {
+    const id = this.ridingPig;
+    if (id < 0) return;
+    const m = this.mobs && this.mobs.list.get(id);
+    this.ridingPig = -1;
+    this.pigInput = { fwd: 0, side: 0 };
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
+    if (m) {
+      // vanilla: land beside the pig
+      this.pos.x = m.x + 1.5; this.pos.y = m.y + 1; this.pos.z = m.z;
+      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+      this.markDirty();
+    }
+  }
+  pigBoost() {
+    // carrot-on-a-stick boost (vanilla): surge + stick wear (25 uses).
+    // Only while riding; harmless otherwise.
+    const m = this.mobs && this.mobs.list.get(this.ridingPig);
+    if (!m || m.type !== 90) return;
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!held || held.id !== 398) return;
+    m.boostT = 40; // ~2s surge (vanilla boost window)
+    if (!this.isCreative()) {
+      held.damage = (held.damage || 0) + 1;
+      if (held.damage >= (this.maxDura.get(398) || 25)) this.sinv.main[this.game.heldSlot] = null;
+      this.syncInventory();
+    }
+  }
+  openHorseInv(id) {
+    // tamed horses only (vanilla); slots live on the mob, mirrored
+    // into the window like chest carts (server is authoritative)
+    const m = this.mobs && this.mobs.list.get(id);
+    if (!m || m.type !== 100 || !m.tame) return;
+    if (this.openWin) this.onCloseWindow({ windowId: this.openWin.id });
+    if (!m.slots) m.slots = [null, null];
+    const win = new ContainerWindow(this.sinv.game, 13, 'EntityHorse', 'Horse', m.slots.length, id);
+    win.container = m.slots.slice();
+    this.openWin = { win, id: 13, horseId: id };
+    this.send({ name: 'open_window', windowId: 13, inventoryType: 'EntityHorse', windowTitle: chatJson('Horse'), slotCount: m.slots.length, entityId: id });
+    const items = [];
+    for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+    this.send({ name: 'window_items', windowId: 13, items });
+  }
+  horseAfterClick() {
+    // server-side slot rules mirror the client (saddle 329 / armor
+    // 417-419 on horses only, 1-high; chest pack slots 2+ anything);
+    // rejects return to the player (never voided)
+    const o = this.openWin;
+    if (!o || o.horseId === undefined) return;
+    const m = this.mobs && this.mobs.list.get(o.horseId);
+    const donkey = m && (m.horseType || 0) !== 0;
+    const c = o.win.container;
+    if (c[0] && c[0].id !== 329) { this.addToPlayer(c[0]); c[0] = null; }
+    if (c[1] && (!(c[1].id >= 417 && c[1].id <= 419) || donkey)) { this.addToPlayer(c[1]); c[1] = null; }
+    if (c[0]) c[0].count = 1;
+    if (c[1]) c[1].count = 1;
+    if (m) { m.slots = c.map((s) => s || null); this.mobs.refreshHorseGear(m); }
+  }
+  onSteer(p) {
+    if (this.ridingCart >= 0) { if ((p.flags & 2)) this.dismountCart(); return; } // carts ignore steering; sneak dismounts
+    if (this.ridingHorse >= 0) {
+      this.horseInput = { fwd: p.forward || 0, side: p.sideways || 0 };
+      if ((p.flags & 2)) this.dismountHorse(); // sneak dismount (vanilla)
+      return; // H1b: steering drives the horse from horseInput
+    }
+    if (this.ridingPig >= 0) {
+      this.pigInput = { fwd: p.forward || 0, side: p.sideways || 0 };
+      if ((p.flags & 2)) this.dismountPig(); // sneak dismount (vanilla)
+      return; // P1: steering drives the pig from pigInput
+    }
+    if (this.ridingBoat < 0) return;
+    this.boatInput = { fwd: p.forward || 0, side: p.sideways || 0 };
+    if ((p.flags & 2)) this.dismountBoat(); // sneak dismount (vanilla)
+  }
+  boatBreakHit(id) {
+    // vanilla EntityBoat.attackEntityFrom: punches accumulate 10x attack
+    // damage on the hull and break past 40; damage decays 1 per tick
+    // (wobble). Creative breaking is engine-side (sim runs survival only).
+    const b = this.boats.get(id);
+    if (!b) return;
+    let atk = 1;
+    try {
+      const held = this.sinv.main[this.game.heldSlot];
+      atk = !held ? 1 : ({ 268: 4, 272: 5, 267: 6, 276: 7, 283: 4, 275: 5, 271: 1 }[held.id] || 1);
+    } catch {}
+    b.dmg = (b.dmg | 0) + Math.max(1, Math.round(atk * 10));
+    if ((b.dmg | 0) > 40) this.boatBreak(id, false, this.isCreative());
+  }
+  boatBreak(id, crash, noDrop = false) {
+    const b = this.boats.get(id);
+    if (!b) return;
+    const wasRiding = this.ridingBoat === id;
+    this.boats.delete(id);
+    this.send({ name: 'entity_destroy', entityIds: [id] });
+    // doEntityDrops gates boat/cart items (and crash debris) in 1.8; a
+    // creative punch removes the boat without the item (Source#isCreativePlayer)
+    if (!noDrop && this.rules.doEntityDrops !== false) {
+      if (crash) { this.spawnDrop(b.x, b.y + 0.5, b.z, { id: 5, count: 3, damage: 0, nbt: null }); this.spawnDrop(b.x, b.y + 0.5, b.z, { id: 280, count: 2, damage: 0, nbt: null }); }
+      else this.spawnDrop(b.x, b.y + 0.5, b.z, { id: 333, count: 1, damage: 0, nbt: null });
+    }
+    if (wasRiding) { this.ridingBoat = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); this.pos.x = b.x; this.pos.y = b.y + 1; this.pos.z = b.z; this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 }); this.markDirty(); }
+  }
+  boatsTick() {
+    if (!this.boats || !this.boats.size) return;
+    for (const [id, b] of [...this.boats]) {
+      b.age++;
+      if ((b.dmg | 0) > 0) b.dmg = Math.max(0, (b.dmg | 0) - 1); // hull wobble decay (vanilla 1/tick)
+      if (id !== this.ridingBoat) continue;
+      const F = Math.fround;
+      const inp = this.boatInput || { fwd: 0, side: 0 };
+      // water fraction in 5 slices (mirrors game/vehicle.js)
+      let d0 = 0;
+      for (let i = 0; i < 5; i++) {
+        const yy = b.y + 0.6 * i / 5 - 0.125;
+        const wid = idOf(this.getBlock(Math.floor(b.x), Math.floor(yy + 0.1), Math.floor(b.z)));
+        if (wid === B.WATER || wid === B.WATER_S || wid === B.BUBBLE) d0 += 0.2;
+      }
+      if (d0 < 1) b.vy = F(F(b.vy) + F(0.04 * (d0 * 2 - 1)));
+      else { if (b.vy < 0) b.vy = F(b.vy / 2); b.vy = F(F(b.vy) + F(0.007)); }
+      // B4d3: bubble columns suck down / eject boats (vanilla)
+      {
+        const cell = this.getBlock(Math.floor(b.x), Math.floor(b.y + 0.1), Math.floor(b.z));
+        if ((cell >> 4) === B.BUBBLE) {
+          if (cell & 1) b.vy = F(Math.max(-0.5, F(b.vy) - 0.1));
+          else b.vy = F(Math.min(0.7, F(b.vy) + 0.15));
+        }
+      }
+      const f = F(this.pos.yaw + F(-inp.side * 90));
+      const a = F(F(f * F(Math.PI)) / 180);
+      const d3 = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
+      b.vx = F(F(b.vx) + F(F(F(-Math.sin(a)) * b.speed) * inp.fwd * 0.05));
+      b.vz = F(F(b.vz) + F(F(Math.cos(a) * b.speed) * inp.fwd * 0.05));
+      let d4 = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
+      if (d4 > 0.35) { const k = 0.35 / d4; b.vx = F(b.vx * k); b.vz = F(b.vz * k); d4 = 0.35; }
+      if (d4 > d3 && b.speed < 0.35) { b.speed = Math.min(0.35, b.speed + (0.35 - b.speed) / 35); } else { b.speed = Math.max(0.07, b.speed - (b.speed - 0.07) / 35); }
+      // axis-separated collide (boat box 1.5 x 0.6)
+      let collH = false;
+      const hit = (nx, ny, nz) => {
+        for (const sx of [-0.75, 0.75]) for (const sz of [-0.75, 0.75]) for (const sy of [0, 0.6]) {
+          if (this.boatSolidAt(nx + sx, ny + sy, nz + sz)) return true;
+        }
+        return false;
+      };
+      const ox = b.x, oy = b.y, oz = b.z;
+      if (!hit(ox + b.vx, oy, oz)) b.x = ox + b.vx; else collH = true;
+      if (!hit(b.x, oy + b.vy, oz)) b.y = oy + b.vy; else b.vy = 0;
+      if (!hit(b.x, b.y, oz + b.vz)) b.z = oz + b.vz; else collH = true;
+      if (collH && d3 > 0.2975) { this.boatBreak(id, true); continue; } // fast crash shatters (vanilla)
+      if (!collH) { b.vx = F(b.vx * 0.99); b.vy = F(b.vy * 0.95); b.vz = F(b.vz * 0.99); }
+      // face travel direction (max 20 deg/tick, mirrors client)
+      const mdx = ox - b.x, mdz = oz - b.z;
+      if (mdx * mdx + mdz * mdz > 0.001) {
+        let want = Math.atan2(mdz, mdx) * 180 / Math.PI;
+        let d = want - b.yaw; d = ((d + 540) % 360) - 180;
+        b.yaw = (((b.yaw + Math.max(-20, Math.min(20, d))) + 540) % 360) - 180;
+        if (b.yaw < -180) b.yaw += 360;
+      }
+      // rider sits at getMountedYOffset(-0.3) + player(-0.35), 0.4 forward
+      const ra = b.yaw * Math.PI / 180;
+      this.pos.x = b.x + Math.cos(ra) * 0.4; this.pos.y = b.y - 0.65; this.pos.z = b.z + Math.sin(ra) * 0.4;
+      try {
+        const bd = Math.hypot(b.x - ox, b.z - oz);
+        if (bd > 0.0005) this.stat('stat.boatOneCm', Math.round(bd * 100));
+      } catch {}
+      if ((this.tickN + id) % 20 === 0) this.send({ name: 'entity_teleport', entityId: id, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: 0, onGround: false });
+    }
+  }
+
+  // ---- minecart spawn/respawn + tick driver (E-7b) --------
+  spawnCarts() {
+    // (re)emit every cart of the current dimension (boot + dimension travel)
+    if (!this.carts) return;
+    for (const [id, c] of this.carts) {
+      this.send({ name: 'spawn_entity', entityId: id, type: 10, x: c.x, y: c.y, z: c.z, pitch: 0, yaw: c.yaw || 0, objectData: c.type, velocity: { x: 0, y: 0, z: 0 } });
+      if (c.type === 6) this.send({ name: 'entity_metadata', entityId: id, metadata: { 23: c.cmd || '', 24: c.cmdOut || '' } });
+    }
+  }
+  spawnArrows() {
+    // (re)emit every stuck arrow of the current dimension (boot + travel);
+    // flying arrows are transient and never survive a boot or swap
+    if (!this.shots) return;
+    for (const [id, a] of this.shots) {
+      if (!a || !a.stuck) continue;
+      this.send({ name: 'spawn_entity', entityId: id, type: 60, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    }
+  }
+  cartsTick() {
+    // rail physics lives in cartMove/cartDerailed; this drives every cart in
+    // hopper range, owns detector-rail occupancy, and fuses TNT carts.
+    if (!this.carts) return;
+    const detOn = new Set();
+    for (const [id, c] of [...this.carts]) {
+      c.age++;
+      if (c.fuse !== undefined && --c.fuse <= 0) { this.explode(c.x, c.y, c.z, 4); this.cartBreak(id, true); continue; }
+      if (Math.abs(c.x - this.pos.x) > 96 || Math.abs(c.z - this.pos.z) > 96) continue; // frozen past hopper range
+      const cx0 = c.x, cz0 = c.z;
+      this.cartMove(id, c);
+      try {
+        if (id === this.ridingCart) {
+          const cd = Math.hypot(c.x - cx0, c.z - cz0);
+          if (cd > 0.0005) {
+            const v = this.stat('stat.minecartOneCm', Math.round(cd * 100));
+            if (v >= 100000) this.achUnlock('onARail');
+          }
+        }
+      } catch {}
+      if (c.railDet) detOn.add(c.railDet);
+      if (c.type === 5 && c.slots) this.suckCart(id, c); // hopper-cart collection
+    }
+    if (this.rsDetect) for (const k of [...this.rsDetect]) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
+      if (idOf(this.getBlock(x, y, z)) !== B.RAIL_DETECT) { this.rsDetect.delete(k); continue; }
+      const s = this.getBlock(x, y, z);
+      const want = detOn.has(k);
+      if (want !== ((metaOf(s) & 8) !== 0)) {
+        this.setBlock(x, y, z, st(idOf(s), (metaOf(s) & 7) | (want ? 8 : 0)), { noGravity: true, noRS: true });
+        this.notifyRS(x, y, z);
+      }
+    }
+  }
+  // ---- minecarts (E-7b; vanilla EntityMinecart shapes, single player) --------
+  cartTypeOf(itemId) { return itemId === 342 ? 1 : itemId === 343 ? 2 : itemId === 407 ? 3 : itemId === 408 ? 5 : 0; }
+  cartItemOf(type) { return type === 1 ? 342 : type === 2 ? 343 : type === 3 ? 407 : type === 5 ? 408 : 328; }
+  spawnCmdCart(x, y, z) {
+    // /summon-only (vanilla 1.8 has no cart item): command minecart with
+    // synced command/output (client editor reads metadata 23/24)
+    const id = this.nextEid++;
+    const cart = { x: x + 0.5, y, z: z + 0.5, vx: 0, vy: 0, vz: 0, yaw: 0, type: 6, fuel: 0, slots: null, hp: 2, age: 0, cmd: '', cmdOut: '' };
+    this.carts.set(id, cart);
+    this.send({ name: 'spawn_entity', entityId: id, type: 10, x: cart.x, y: cart.y, z: cart.z, pitch: 0, yaw: 0, objectData: 6, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'entity_metadata', entityId: id, metadata: { 23: '', 24: '' } });
+    this.markDirty();
+    return cart;
+  }
+  placeCart(tx, ty, tz, itemId) {
+    // vanilla ItemMinecart: onto a rail cell (or the rail just below the face cell)
+    let ry = -1;
+    if (this.isRailAt(tx, ty, tz)) ry = ty;
+    else if (this.isRailAt(tx, ty - 1, tz)) ry = ty - 1;
+    else return false;
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!this.isCreative() && (!held || held.id !== itemId)) return true;
+    const type = this.cartTypeOf(itemId);
+    const id = this.nextEid++;
+    const cart = { x: tx + 0.5, y: ry + 0.35, z: tz + 0.5, vx: 0, vy: 0, vz: 0, yaw: 0, type, fuel: 0, slots: type === 1 ? new Array(27).fill(null) : type === 5 ? new Array(5).fill(null) : null, hp: 2, age: 0 };
+    this.carts.set(id, cart);
+    this.send({ name: 'spawn_entity', entityId: id, type: 10, x: cart.x, y: cart.y, z: cart.z, pitch: 0, yaw: 0, objectData: type, velocity: { x: 0, y: 0, z: 0 } });
+    if (!this.isCreative() && held) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+    this.markDirty();
+    return true;
+  }
+  useCart(id, mouse) {
+    const c = this.carts.get(id);
+    if (!c) return;
+    if (mouse === 1) { this.cartPunch(id); return; } // attack: wobble, then break
+    if (c.type === 2) { this.fuelCart(id); return; } // coal-feed the furnace
+    if (c.type === 1) { this.openCartChest(id); return; } // chest cart GUI
+    if (c.type !== 0) return; // tnt/hopper/command carts: no GUI (vanilla; command editor is client-side)
+    this.tryBoardCart(id);
+  }
+  openCartChest(id) {
+    // vanilla Minecart with Chest: 27-slot chest window bound to the cart
+    const c = this.carts.get(id);
+    if (!c || !c.slots) return;
+    const idW = 11;
+    const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:chest', 'Minecart with Chest', 27, 0);
+    win.container = c.slots.slice();
+    this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: null, beaconKey: null, anvilKey: null, enchantKey: null, cartKey: id };
+    this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:chest', windowTitle: chatJson('Minecart with Chest'), slotCount: 27 });
+    const items = [];
+    for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+    this.send({ name: 'window_items', windowId: idW, items });
+  }
+  syncCartWindows(id) {
+    // an open chest-cart GUI re-reads after hopper/suck transfers
+    if (!this.openWin || this.openWin.cartKey !== id) return;
+    const cc = this.carts && this.carts.get(id);
+    if (!cc || !cc.slots) return;
+    this.openWin.win.container = cc.slots.slice();
+    const items = [];
+    for (let i = 0; i < this.openWin.win.slots.length; i++) items.push(this.openWin.win.get(i));
+    this.send({ name: 'window_items', windowId: this.openWin.id, items });
+  }
+  cartSlotsAt(x, y, z) {
+    // inventory carts (chest/hopper) sitting in a block cell, for hoppers
+    if (!this.carts) return null;
+    for (const c of this.carts.values()) {
+      if (!c.slots) continue;
+      if (Math.floor(c.x) === x && Math.floor(c.y) === y && Math.floor(c.z) === z) return c.slots;
+    }
+    return null;
+  }
+  suckCart(id, c) {
+    // vanilla hopper-cart collection: containers above first, then drops
+    const cx = Math.floor(c.x), cy = Math.floor(c.y), cz = Math.floor(c.z);
+    const above = this.hopperInv(cx, cy + 1, cz);
+    if (above) {
+      if (this.moveOneView(above, this.hopperPullIdx(cx, cy + 1, cz), c.slots, c.slots.map((_, i) => i))) {
+        this.syncCartWindows(id); this.markDirty(); return;
+      }
+    }
+    for (const [eid, d] of this.drops) {
+      const dx = d.x - c.x, dy = d.y - (c.y + 0.5), dz = d.z - c.z;
+      if (dx * dx + dy * dy + dz * dz > 1.44) continue; // 1.2-block radius
+      const max = this.stackSize.get(d.item.id) || 64;
+      let placed = false;
+      for (let i = 0; i < c.slots.length && !placed; i++) {
+        const t = c.slots[i];
+        if (!t) { c.slots[i] = { ...d.item }; placed = true; }
+        else if (t.id === d.item.id && (t.damage || 0) === (d.item.damage || 0) && t.count + d.item.count <= max) {
+          t.count += d.item.count; placed = true;
+        }
+      }
+      if (placed) {
+        this.drops.delete(eid);
+        this.send({ name: 'entity_destroy', entityIds: [eid] });
+        this.syncCartWindows(id); this.markDirty();
+      }
+      break; // one entity per tick (vanilla cadence)
+    }
+  }
+  fuelCart(id) {
+    // vanilla furnace-minecart stoking: 1 coal -> +1800 fuel + shove away
+    const c = this.carts.get(id);
+    if (!c) return;
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!held || held.id !== 263) return; // coal/charcoal only
+    if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+    c.fuel += 1800;
+    let dx = c.x - this.pos.x, dz = c.z - this.pos.z;
+    const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    c.vx += dx * 0.1; c.vz += dz * 0.1;
+    const s = Math.hypot(c.vx, c.vz);
+    if (s > 0.4) { c.vx *= 0.4 / s; c.vz *= 0.4 / s; }
+    this.markDirty();
+  }
+  tryBoardCart(id) {
+    const c = this.carts.get(id);
+    if (!c || this.ridingCart >= 0 || this.ridingBoat >= 0 || this.gameMode === 3 || this.health <= 0) return;
+    if (Math.hypot(c.x - this.pos.x, c.y - this.pos.y, c.z - this.pos.z) > 6) return;
+    this.ridingCart = id;
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: id, leash: false });
+  }
+  dismountCart() {
+    const id = this.ridingCart;
+    if (id < 0) return;
+    const c = this.carts.get(id);
+    this.ridingCart = -1;
+    this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
+    if (c) {
+      const by = Math.floor(c.y);
+      let placed = false;
+      for (const [ox, oz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) {
+        const px = c.x + ox, pz = c.z + oz;
+        const bx = Math.floor(px), bz = Math.floor(pz);
+        const a1 = idOf(this.getBlock(bx, by + 1, bz)), a2 = idOf(this.getBlock(bx, by + 2, bz));
+        if (a1 === 0 && a2 === 0) { this.pos.x = px; this.pos.y = by + 1; this.pos.z = pz; placed = true; break; }
+      }
+      if (!placed) { this.pos.x = c.x; this.pos.y = c.y + 1; this.pos.z = c.z; }
+      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+      this.markDirty();
+    }
+  }
+  cartPunch(id) {
+    const c = this.carts.get(id);
+    if (!c) return;
+    if (--c.hp > 0) {
+      // hurt wobble (client counts it down; rollingAmplitude/direction/damage)
+      this.send({ name: 'entity_metadata', entityId: id, metadata: { 17: 10, 18: 1, 19: c.hp >= 2 ? 0 : 10 } });
+      return;
+    }
+    this.cartBreak(id, false);
+  }
+  cartBreak(id, exploded) {
+    const c = this.carts.get(id);
+    if (!c) return;
+    const wasRiding = this.ridingCart === id;
+    this.carts.delete(id);
+    this.send({ name: 'entity_destroy', entityIds: [id] });
+    if (wasRiding) {
+      this.ridingCart = -1;
+      this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
+      this.pos.x = c.x; this.pos.y = c.y + 1; this.pos.z = c.z;
+      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+    }
+    if (exploded) { this.markDirty(); return; } // TNT blast: nothing drops (vanilla)
+    if (this.rules.doEntityDrops !== false) {
+      this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 328, count: 1, damage: 0, nbt: null });
+      if (c.type === 1) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 54, count: 1, damage: 0, nbt: null }); }
+      else if (c.type === 2) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 61, count: 1, damage: 0, nbt: null }); }
+      else if (c.type === 3) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 46, count: 1, damage: 0, nbt: null }); }
+      else if (c.type === 5) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 154, count: 1, damage: 0, nbt: null }); }
+      else if (c.type === 6) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 137, count: 1, damage: 0, nbt: null }); }
+      if (c.slots) for (const s of c.slots) if (s) this.spawnDrop(c.x, c.y + 0.35, c.z, s);
+    }
+    this.markDirty();
+  }
+  cartMove(id, c) {
+    const cx = Math.floor(c.x), cz = Math.floor(c.z);
+    let ry = -1;
+    for (const yy of [Math.floor(c.y), Math.floor(c.y) + 1, Math.floor(c.y) - 1]) {
+      if (this.isRailAt(cx, yy, cz)) { ry = yy; break; }
+    }
+    if (ry < 0) { this.cartDerailed(id, c); return; } // off the rails
+    const rs = this.getBlock(cx, ry, cz), rid = idOf(rs), meta = metaOf(rs), shape = meta & 7, powered = (meta & 8) !== 0;
+    c.railDet = rid === B.RAIL_DETECT ? (cx + ',' + ry + ',' + cz) : null;
+    // rail direction from shape + travel (vanilla BlockRailBase MATRIX exits)
+    let dx = 0, dz = 0, slope = 0; // slope: +1 = moving uphill
+    if (shape === 0) dz = c.vz >= 0 ? 1 : -1;
+    else if (shape === 1) dx = c.vx >= 0 ? 1 : -1;
+    else if (shape >= 2 && shape <= 5) {
+      if (shape === 2 || shape === 3) { dx = c.vx >= 0 ? 1 : -1; slope = dx * (shape === 2 ? 1 : -1); }
+      else { dz = c.vz >= 0 ? 1 : -1; slope = dz * (shape === 5 ? 1 : -1); }
+      if (Math.hypot(c.vx, c.vz) < 0.02) { // from rest: roll downhill
+        if (shape === 2 || shape === 3) { dx = shape === 2 ? -1 : 1; dz = 0; }
+        else { dz = shape === 5 ? -1 : 1; dx = 0; }
+        slope = -1;
+      }
+    } else {
+      const exits = { 6: [[1, 0], [0, 1]], 7: [[-1, 0], [0, 1]], 8: [[-1, 0], [0, -1]], 9: [[1, 0], [0, -1]] }[shape];
+      const sp0 = Math.hypot(c.vx, c.vz);
+      if (sp0 < 0.02) { dx = 0; dz = 0; } // still carts sit (no phantom push)
+      else {
+        const a = Math.abs(c.vx) >= Math.abs(c.vz) ? [Math.sign(c.vx), 0] : [0, Math.sign(c.vz)];
+        let best = exits[0], bd = -2;
+        for (const e of exits) { const d = e[0] * a[0] + e[1] * a[1]; if (d > bd) { bd = d; best = e; } }
+        dx = best[0]; dz = best[1];
+      }
+    }
+    // snap motion onto the rail, preserving speed
+    const spd = Math.hypot(c.vx, c.vz);
+    c.vx = dx * spd; c.vz = dz * spd;
+    if (slope < 0) { c.vx += dx * 0.0075; c.vz += dz * 0.0075; } // roll downhill
+    if (rid === B.RAIL_POWER) {
+      if (powered) {
+        const s2 = Math.hypot(c.vx, c.vz);
+        if (s2 < 0.06) { c.vx = dx * 0.06; c.vz = dz * 0.06; } // kick
+        else { c.vx += dx * 0.02; c.vz += dz * 0.02; } // accel to cap
+      } else { c.vx *= 0.5; c.vz *= 0.5; } // unpowered brake
+    } else { c.vx *= 0.96; c.vz *= 0.96; } // coasting drag
+    if (c.type === 2 && c.fuel > 0) { // furnace cart burns on or off rail
+      c.fuel--;
+      let fx = c.vx, fz = c.vz; const fs = Math.hypot(fx, fz);
+      if (fs < 0.01) { fx = dx; fz = dz; } else { fx /= fs; fz /= fs; }
+      c.vx += fx * 0.0075; c.vz += fz * 0.0075; // 3 blocks/s^2 self-propulsion
+    }
+    let cap = Math.hypot(c.vx, c.vz);
+    if (cap > 0.4) { c.vx *= 0.4 / cap; c.vz *= 0.4 / cap; } // 8 blocks/s cap
+    if (rid === B.RAIL_ACTIV && powered) {
+      if (id === this.ridingCart) this.dismountCart(); // eject
+      if (c.type === 3 && c.fuse === undefined) {
+        c.fuse = 80;
+        this.send({ name: 'named_sound_effect', soundName: 'game.tnt.primed', x: c.x, y: c.y, z: c.z, volume: 1, pitch: 1 });
+      }
+      // command minecarts run their command every 4 ticks on powered
+      // activator rail (vanilla EntityMinecartCommandBlock)
+      if (c.type === 6 && (c.cmd || '') && (c.age % 4 === 0)) this.cmdbExec(0, 0, 0, id);
+    }
+    // advance, bumping into solid blocks (vanilla cart collision)
+    const solidAt = (x, y, z) => { const d = this.blockDef(idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)))); return d && d.boundingBox === 'block'; };
+    let mx = c.x + c.vx, mz = c.z + c.vz, bump = false;
+    if (solidAt(mx, c.y + 0.1, c.z) || solidAt(mx, c.y + 0.65, c.z)) { mx = c.x; bump = true; }
+    if (solidAt(mx, c.y + 0.1, mz) || solidAt(mx, c.y + 0.65, mz)) { mz = c.z; bump = true; }
+    if (bump) { c.vx = 0; c.vz = 0; }
+    c.x = mx; c.z = mz;
+    // grade-following: rest height from the rail under the new spot
+    let ty = ry + 0.35;
+    const nx = Math.floor(c.x), nz = Math.floor(c.z);
+    for (const yy of [Math.floor(c.y), Math.floor(c.y) + 1, Math.floor(c.y) - 1]) {
+      if (this.isRailAt(nx, yy, nz)) {
+        const sh2 = metaOf(this.getBlock(nx, yy, nz)) & 7;
+        ty = yy + 0.35;
+        if (sh2 >= 2 && sh2 <= 5) {
+          const alongX = sh2 === 2 || sh2 === 3;
+          const up = sh2 === 2 ? 1 : sh2 === 3 ? -1 : sh2 === 5 ? 1 : -1;
+          const prog = alongX ? c.x - nx : c.z - nz;
+          ty = yy + 0.35 + (up > 0 ? prog : 1 - prog);
+        }
+        break;
+      }
+    }
+    c.y = ty; c.vy = 0; // exact grade snap (vanilla getPos): lerping lags into uphill supports
+    if (Math.hypot(c.vx, c.vz) > 0.02) c.yaw = Math.atan2(-c.vx, c.vz) * 180 / Math.PI;
+    if (id === this.ridingCart) { this.pos.x = c.x; this.pos.y = c.y - 0.35; this.pos.z = c.z; }
+    if ((this.tickN + id) % 3 === 0) this.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: true });
+  }
+  cartDerailed(id, c) {
+    c.railDet = null;
+    c.vy = Math.max(-0.5, c.vy - 0.04);
+    c.x += c.vx; c.z += c.vz; c.y += c.vy;
+    const solidAt = (x, y, z) => { const d = this.blockDef(idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)))); return d && d.boundingBox === 'block'; };
+    if (c.vy <= 0 && solidAt(c.x, Math.floor(c.y - 0.001), c.z)) {
+      c.y = Math.floor(c.y - 0.001) + 1; c.vy = 0; c.vx *= 0.5; c.vz *= 0.5; // ground rest
+    } else { c.vx *= 0.95; c.vz *= 0.95; }
+    if (Math.abs(c.vx) < 0.001) c.vx = 0;
+    if (Math.abs(c.vz) < 0.001) c.vz = 0;
+    if (id === this.ridingCart) { this.pos.x = c.x; this.pos.y = c.y - 0.35; this.pos.z = c.z; }
+    if ((this.tickN + id) % 3 === 0) this.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: false });
+  }
+  // ---- ender pearls (E-4a; vanilla EntityEnderPearl, single player) --------
+  throwPearl() {
+    // same launch as splash (eye height, along look, 1.5 + lift)
+    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    const id = this.nextEid++;
+    this.pearls.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0 });
+    this.send({ name: 'spawn_entity', entityId: id, type: 65, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+  }
+
+  pearlPoof(x, y, z) {
+    this.send({ name: 'world_particles', particleId: 24, particles: 24, x, y, z, offsetX: 0.5, offsetY: 0.5, offsetZ: 0.5, particleData: 1, data: [] });
+  }
+
+  pearlHit(id, a) {
+    this.pearls.delete(id);
+    this.send({ name: 'entity_destroy', entityIds: [id] });
+    if (this.health <= 0) return;
+    this.pearlPoof(this.pos.x, this.pos.y + 0.9, this.pos.z);
+    // land on top of the struck cell when possible (vanilla nudges out)
+    this.pos.x = a.x; this.pos.z = a.z;
+    this.pos.y = Math.max(a.y, Math.floor(a.y) + 0.05);
+    this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+    this.pearlPoof(a.x, a.y + 0.9, a.z);
+    if (!this.isCreative()) {
+      this.hurtCd = 0;
+      this.damage(5, 'fall'); // vanilla pearl: 5 fall damage (feather fall applies via armor in damage())
+      if (this.mobs && Math.random() < 0.05) this.mobs.spawn(67, a.x, a.y, a.z); // endermite
+    }
+    this.markDirty();
+  }
+
+  pearlsTick() {
+    if (!this.pearls || !this.pearls.size) return;
+    for (const [id, a] of [...this.pearls]) {
+      a.age++;
+      a.vy = Math.max(-2, a.vy - 0.05);
+      a.x += a.vx; a.y += a.vy; a.z += a.vz;
+      const solid = this.mobs ? this.mobs.solidAt(a.x, a.y, a.z)
+        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))); return d && d.boundingBox === 'block'; })();
+      if (solid || a.age > 200 || a.y < -64) {
+        if (solid) this.pearlHit(id, a);
+        else { this.pearls.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); }
+        continue;
+      }
+      if ((this.tickN + id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      }
+    }
+  }
+
+  // ---- eyes of ender (RS-6d; vanilla EntityEnderEye, single player) --------
+  throwEye() {
+    // launched toward the nearest stronghold ring position (vanilla targets
+    // the structure start, not the portal room); other dimensions fall back
+    // to facing. Client already predicts the throw + consume; the server is
+    // authoritative here so survival stays in sync.
+    let tx = null, tz = null;
+    try {
+      const g = this.gen;
+      const near = g && g.nearestStronghold ? g.nearestStronghold(this.pos.x, this.pos.z) : null;
+      if (near) { tx = near.x; tz = near.z; }
+    } catch {}
+    if (tx === null) {
+      const yaw = this.pos.yaw * Math.PI / 180;
+      tx = this.pos.x - Math.sin(yaw) * 64; tz = this.pos.z + Math.cos(yaw) * 64;
+    }
+    const dx = tx - this.pos.x, dz = tz - this.pos.z;
+    const d = Math.max(1, Math.hypot(dx, dz));
+    const id = this.nextEid++;
+    this.eyes.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx / d * 0.6, vy: 0.12, vz: dz / d * 0.6, tx, tz, age: 0 });
+    this.send({ name: 'spawn_entity', entityId: id, type: 72, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+  }
+
+  eyesTick() {
+    if (!this.eyes || !this.eyes.size) return;
+    for (const [id, a] of [...this.eyes]) {
+      a.age++;
+      const dx = a.tx - a.x, dz = a.tz - a.z;
+      const dh = Math.hypot(dx, dz);
+      if (dh < 12) {
+        // over the stronghold: vanilla drops the eye straight down
+        a.vx *= 0.8; a.vz *= 0.8; a.vy = Math.max(-0.6, a.vy - 0.08);
+      } else {
+        const sp = 0.6;
+        a.vx = dx / Math.max(1, dh) * sp; a.vz = dz / Math.max(1, dh) * sp;
+        a.vy += (0.02 - a.vy) * 0.1;
+      }
+      a.x += a.vx; a.y += a.vy; a.z += a.vz;
+      if (a.age > 80 || a.y < 0) {
+        this.eyes.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        if (Math.random() < 0.2) {
+          // shatter (vanilla 1/5): eye-crack particles, no drop
+          this.send({ name: 'world_particles', particleId: 36, particles: 8, x: a.x, y: a.y, z: a.z, offsetX: 0.2, offsetY: 0.2, offsetZ: 0.2, particleData: 1, data: [381, 0] });
+        } else this.spawnDrop(a.x, a.y, a.z, { id: 381, count: 1, damage: 0, nbt: null });
+        continue;
+      }
+      if ((this.tickN + id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      }
+    }
+  }
+
+  // ---- fireworks (P5; vanilla EntityFireworkRocket shape, no damage in 1.8)
+  launchRocket(x, y, z, item, motion) {
+    // item is the full rocket stack entry (id 402 + Fireworks NBT); the
+    // client renders the explosion from metadata slot 8 on status 17
+    const flight = item ? fwFlightOf(item) : 1;
+    const id = this.nextEid++;
+    const life = 10 * Math.max(0, flight) + ((Math.random() * 6) | 0) + ((Math.random() * 7) | 0);
+    const r = {
+      id, x, y, z,
+      vx: motion ? motion[0] : (Math.random() - Math.random()) * 0.001,
+      vy: motion ? motion[1] : 0.05,
+      vz: motion ? motion[2] : (Math.random() - Math.random()) * 0.001,
+      age: 0, life,
+      item: { id: 402, count: 1, damage: 0, nbt: (item && item.nbt) || null },
+    };
+    if (!this.rockets) this.rockets = new Map();
+    this.rockets.set(id, r);
+    this.send({ name: 'spawn_entity', entityId: id, type: 76, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'entity_metadata', entityId: id, metadata: { 8: r.item } });
+    this.markDirty();
+  }
+
+  rocketsTick() {
+    if (!this.rockets || !this.rockets.size) return;
+    for (const [id, r] of [...this.rockets]) {
+      r.age++;
+      // EntityFireworkRocket.onUpdate: xz *= 1.15, y += 0.04, then move
+      r.vx *= 1.15; r.vz *= 1.15; r.vy += 0.04;
+      r.x += r.vx; r.y += r.vy; r.z += r.vz;
+      if (r.age > r.life) {
+        this.rockets.delete(id);
+        this.send({ name: 'entity_status', entityId: id, entityStatus: 17 });
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        continue;
+      }
+      if ((this.tickN + id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: id, x: r.x, y: r.y, z: r.z, yaw: 0, pitch: 0, onGround: false });
+      }
+    }
+  }
+
+  // ---- fishing (E-4b; vanilla EntityFishHook shape, single player) ---------
+  useRod(held) {
+    if (this.fish) { this.reelRod(held); return; }
+    // cast: slower lob than pearls, slight lift
+    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    const id = this.nextEid++;
+    this.fish = { id, rod: held, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * 1.1, vy: dy * 1.1 + 0.1, vz: dz * 1.1, age: 0, state: 'fly', waitT: 0, biteT: 0 };
+    this.send({ name: 'spawn_entity', entityId: id, type: 90, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+    try { this.stat('stat.useItem.346'); } catch {}
+    this.syncInventory();
+  }
+
+  rodEnch(held, id) {
+    for (const [eid, lv] of this.anvilEnchPairs(held)) if (eid === id) return lv | 0;
+    return 0;
+  }
+
+  reelRod(held) {
+    const f = this.fish;
+    if (!f) return;
+    this.fish = null;
+    this.send({ name: 'entity_destroy', entityIds: [f.id] });
+    if (f.state === 'bite') {
+      const loot = this.fishLoot(f.rod);
+      this.addToPlayer(loot);
+      // catch stats by kind (vanilla: fish / junk / treasure)
+      try {
+        if (loot.id === 349) this.stat('stat.fishCaught');
+        else if (loot.id === 261 || loot.id === 403 || loot.id === 329 || loot.id === 421) this.stat('stat.treasureFished');
+        else this.stat('stat.junkFished');
+      } catch {}
+      this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: f.x, y: f.y, z: f.z, volume: 0.6, pitch: 1 });
+      this.addXp(1 + ((Math.random() * 6) | 0));
+      if (!this.isCreative() && held) {
+        held.damage = (held.damage || 0) + 1;
+        if (held.damage >= (this.maxDura.get(346) || 64)) {
+          this.sinv.main[this.game.heldSlot] = null;
+          try { this.stat('stat.breakItem.346'); } catch {}
+        }
+      }
+    }
+    this.syncInventory();
+  }
+
+  fishLoot(rod) {
+    // 1.8 weights: fish ~85 / junk ~10 / treasure ~5, luck shifts junk->treasure
+    const luck = this.rodEnch(rod, 61);
+    const r = Math.random() * 100;
+    if (r < 5 + luck * 2) {
+      // treasure: enchanted bow, enchanted book, saddle, name tag
+      const pick = (Math.random() * 4) | 0;
+      if (pick === 0) {
+        const jr = this.enchJRand((Math.random() * 2147483647) | 0);
+        const list = this.enchRollList(jr, { id: 261 }, 30);
+        const nbt = list.length ? { ench: list.map((c) => ({ id: c.e.id, lvl: c.l })) } : null;
+        return { id: 261, count: 1, damage: 0, nbt };
+      }
+      if (pick === 1) {
+        const jr = this.enchJRand((Math.random() * 2147483647) | 0);
+        const pool = [{ id: 276 }, { id: 277 }, { id: 261 }, { id: 346 }];
+        const t = pool[(Math.random() * pool.length) | 0];
+        const list = this.enchRollList(jr, t, 30);
+        return { id: 403, count: 1, damage: 0, nbt: { StoredEnchantments: list.map((c) => ({ id: c.e.id, lvl: c.l })) } };
+      }
+      return pick === 2 ? { id: 329, count: 1, damage: 0, nbt: null } : { id: 421, count: 1, damage: 0, nbt: null };
+    }
+    if (r < 15 - luck * 2) {
+      // junk: bowl, stick, leather, string, bone, ink, lily pad
+      const junk = [281, 280, 334, 287, 352, 351, 111];
+      const id = junk[(Math.random() * junk.length) | 0];
+      return { id, count: 1, damage: id === 351 ? 0 : 0, nbt: null };
+    }
+    // fish: raw fish, salmon, clownfish, pufferfish
+    const fr = Math.random() * 100;
+    const dmg = fr < 60 ? 0 : fr < 85 ? 1 : fr < 98 ? 3 : 2;
+    return { id: 349, count: 1, damage: dmg, nbt: null };
+  }
+
+  // ---- snowballs & eggs (E-4c; vanilla EntitySnowball/EntityEgg) -----------
+  throwSnow(kind) {
+    // same launch as pearls; snow = entity 61, egg = entity 62
+    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    const id = this.nextEid++;
+    this.snows.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0, kind });
+    this.send({ name: 'spawn_entity', entityId: id, type: kind === 'snow' ? 61 : 62, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+  }
+
+  snowHit(id, a) {
+    this.snows.delete(id);
+    this.send({ name: 'entity_destroy', entityIds: [id] });
+    // item-crack burst (31/32 both map to the snowball sprite client-side)
+    this.send({ name: 'world_particles', particleId: 31, particles: 8, x: a.x, y: a.y, z: a.z, offsetX: 0.2, offsetY: 0.2, offsetZ: 0.2, particleData: 0.5, data: [] });
+    if (this.mobs && a.mobId !== undefined) {
+      const m = this.mobs.list.get(a.mobId);
+      if (m && m.health > 0) {
+        if (a.kind === 'snow' && m.type === 61) this.mobs.hurt(a.mobId, 3, a.x - a.vx, a.z - a.vz);
+        else this.mobs.hurt(a.mobId, 0, a.x - a.vx, a.z - a.vz); // knockback only
+      }
+    }
+    if (a.kind === 'egg' && Math.random() < 0.125 && this.mobs) this.mobs.spawn(93, a.x, a.y, a.z);
+  }
+
+  snowsTick() {
+    if (!this.snows || !this.snows.size) return;
+    for (const [id, a] of [...this.snows]) {
+      a.age++;
+      a.vy = Math.max(-2, a.vy - 0.05);
+      a.x += a.vx; a.y += a.vy; a.z += a.vz;
+      // mob collision first (1.2-block radius, closest one)
+      if (this.mobs) {
+        let best = null, bd = 1.44;
+        for (const [mid, m] of this.mobs.list) {
+          if (m.health <= 0) continue;
+          const d2 = (a.x - m.x) ** 2 + ((a.y - 0.5) - (m.y + 0.5)) ** 2 + (a.z - m.z) ** 2;
+          if (d2 < bd) { bd = d2; best = mid; }
+        }
+        if (best !== null) { a.mobId = best; this.snowHit(id, a); continue; }
+      }
+      const solid = this.mobs ? this.mobs.solidAt(a.x, a.y, a.z)
+        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))); return d && d.boundingBox === 'block'; })();
+      if (solid || a.age > 200 || a.y < -64) {
+        if (solid) this.snowHit(id, a);
+        else { this.snows.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); }
+        continue;
+      }
+      if ((this.tickN + id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      }
+    }
+  }
+
+  // ---- player bows (RS-6l; vanilla EntityArrow, full-charge fixed) -----------
+  shootBow() {
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!held || held.id !== 261) { this.bowDrawStart = 0; return; }
+    const creative = this.isCreative();
+    let power = 0, punch = 0, flame = 0, inf = 0, bane = 0;
+    try {
+      for (const [eid, lv] of this.anvilEnchPairs(held)) {
+        if (eid === 48) power += lv | 0;
+        else if (eid === 49) punch += lv | 0;
+        else if (eid === 50) flame += lv | 0;
+        else if (eid === 51) inf += lv | 0;
+        else if (eid === 18) bane += lv | 0;
+      }
+    } catch { }
+    // vanilla ItemBow.onPlayerStoppedUsing: gate (creative/infinity/has-arrow)
+    // BEFORE charge, so a too-quick release consumes nothing
+    let arrowSlot = -1;
+    if (!creative && !(inf > 0)) {
+      for (let i = 0; i < this.sinv.main.length; i++) {
+        const it = this.sinv.main[i];
+        if (it && it.id === 262 && (it.count | 0) > 0) { arrowSlot = i; break; }
+      }
+      if (arrowSlot < 0) { this.bowDrawStart = 0; return; } // no arrows: dry-fire nothing (vanilla click, no entity)
+    }
+    // vanilla charge: f = ticks/20, f = (f*f + 2f)/3, abort < 0.1, clamp 1.
+    // No recorded press (older clients/macros) falls back to full charge.
+    let ticks = 20;
+    if ((this.bowDrawStart | 0) > 0 && this.bowDrawSlot === this.game.heldSlot) ticks = Math.max(0, this.tickN - this.bowDrawStart);
+    this.bowDrawStart = 0;
+    let f = ticks / 20;
+    f = (f * f + f * 2) / 3;
+    if (f < 0.1) return;
+    if (f > 1) f = 1;
+    if (!(inf > 0) && !creative) {
+      const ar = this.sinv.main[arrowSlot];
+      ar.count--;
+      if (ar.count <= 0) this.sinv.main[arrowSlot] = null;
+    }
+    // launch: velocity f*2.0 x 1.5 heading (vanilla) with crit iff full.
+    // Damage is computed at IMPACT as ceil(speed * damageField) + crit rand
+    // (vanilla EntityArrow.onHit) — see shotHit.
+    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    const sp = f * 3.0;
+    const crit = f === 1;
+    // vanilla damage field: 2.0 + power*0.5 + 0.5 (MCP ItemBow:53-58)
+    const dmgField = 2.0 + (power > 0 ? power * 0.5 + 0.5 : 0);
+    const id = this.nextEid++;
+    // P11: creative/infinity-shot arrows are CREATIVE_ONLY pickup (vanilla
+    // EntityArrow.canBePickedUp = 2)
+    this.shots.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * sp, vy: dy * sp + 0.15, vz: dz * sp, age: 0, dmgField, punch, flame, bane, crit, creative: creative || inf > 0 });
+    this.send({ name: 'spawn_entity', entityId: id, type: 60, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    if (crit) this.send({ name: 'entity_metadata', entityId: id, metadata: { 16: 1 } }); // crit particles (client entities.js:308)
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + f * 0.5 });
+    if (!creative) {
+      held.damage = (held.damage || 0) + 1;
+      if (held.damage >= (this.maxDura.get(261) || 384)) this.sinv.main[this.game.heldSlot] = null;
+    }
+    // bow release counts as a use (vanilla); breakage counts too
+    try {
+      this.stat('stat.useItem.261');
+      if (held && (held.damage | 0) >= (this.maxDura.get(261) || 384)) this.stat('stat.breakItem.261');
+    } catch {}
+    this.syncInventory();
+  }
+
+  shotHit(id, a) {
+    this.shots.delete(id);
+    this.send({ name: 'entity_destroy', entityIds: [id] });
+    if (this.mobs && a.mobId !== undefined) {
+      const m = this.mobs.list.get(a.mobId);
+      if (m && m.health > 0) {
+        // vanilla EntityArrow.onHit: l = ceil(impactSpeed * damageField),
+        // crit adds rand(l/2 + 2) (int division). Our arrows carry no drag
+        // so impact speed ~= launch speed (gravity included in |v|).
+        const dmgField = a.dmgField !== undefined ? a.dmgField : 2.0;
+        const spd = Math.hypot(a.vx || 0, a.vy || 0, a.vz || 0);
+        let dmg = Math.ceil(spd * dmgField);
+        if (a.crit) dmg += Math.floor(Math.random() * (Math.floor(dmg / 2) + 2));
+        if ((a.flame | 0) > 0 && m.type !== 58) { m.burnT = 100; this.mobs.sendBurnMeta(m); } // 5s burn (never endermen, vanilla)
+        if ((a.bane | 0) > 0 && [52, 59, 60, 67].includes(m.type)) {
+          // vanilla applyArthropodEnchantments on arrow hits (same as melee)
+          m.slowT = 20 + this.mobs.rnd.nextInt(10 * (a.bane | 0));
+          m.slowAmp = 3;
+        }
+        const kbMul = 1 + (a.punch | 0);
+        // tamed standing wolves avenge the owner's arrow target too (vanilla;
+        // same hostiles-only rule as the melee path)
+        if (m.type !== 95 && this.mobs.HOSTILE.has(m.type)) for (const o of this.mobs.list.values()) {
+          if (o.type === 95 && o.tame && !o.sitting && (!o.target || !this.mobs.list.get(o.target))) o.target = m.id;
+        }
+        // arrow damage stat + Sniper Duel (skeleton, 50m+, vanilla)
+        try {
+          this.stat('stat.damageDealt', Math.round(dmg * 10));
+          if (dmg >= 18) this.achUnlock('overkill');
+          if (m.type === 51) {
+            const d = Math.hypot(m.x - this.pos.x, m.y - this.pos.y, m.z - this.pos.z);
+            if (d >= 50) this.achUnlock('snipeSkeleton');
+          }
+        } catch {}
+        this.mobs.hurt(a.mobId, dmg, a.x - a.vx, a.z - a.vz, kbMul, 0, 1); // pk=1: bow kills can drop skulls
+      }
+    }
+  }
+
+  shotsTick() {
+    if (!this.shots || !this.shots.size) return;
+    for (const [id, a] of [...this.shots]) {
+      // P11: stuck arrows (vanilla EntityArrow.inGround): lie still up to 1200t,
+      // picked up on walk-over (survival-shot: anyone; creative-shot: creative only)
+      if (a.stuck) {
+        a.stuckAge = (a.stuckAge || 0) + 1;
+        if (a.stuckAge > 1200) { this.shots.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); continue; }
+        if (this.health > 0 && (!a.creative || this.isCreative())) {
+          // vanilla EntityArrow: pickup when the arrow touches the player AABB
+          // expanded by 1 in every direction (feet..feet+1.8, half-width 0.3)
+          const fy0 = this.pos.y, fy1 = this.pos.y + 1.8;
+          const ox = Math.max(0, Math.abs(a.x - this.pos.x) - 0.3);
+          const oy = a.y < fy0 ? fy0 - a.y : a.y > fy1 ? a.y - fy1 : 0;
+          const oz = Math.max(0, Math.abs(a.z - this.pos.z) - 0.3);
+          if (Math.hypot(ox, oy, oz) < 1.0) {
+            this.shots.delete(id);
+            this.send({ name: 'entity_destroy', entityIds: [id] });
+            if (!this.isCreative()) { this.addToPlayer({ id: 262, count: 1, damage: 0, nbt: null }); this.syncInventory(); }
+            this.send({ name: 'named_sound_effect', soundName: 'random.pop', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1 });
+            continue;
+          }
+        }
+        continue;
+      }
+      a.age++;
+      a.vy = Math.max(-2, a.vy - 0.05);
+      a.x += a.vx; a.y += a.vy; a.z += a.vz;
+      // mob collision first (1.2-block radius, closest one — snowsTick shape)
+      if (this.mobs) {
+        let best = null, bd = 1.44;
+        for (const [mid, m] of this.mobs.list) {
+          if (m.health <= 0) continue;
+          const d2 = (a.x - m.x) ** 2 + ((a.y - 0.5) - (m.y + 0.5)) ** 2 + (a.z - m.z) ** 2;
+          if (d2 < bd) { bd = d2; best = mid; }
+        }
+        if (best !== null) { a.mobId = best; this.shotHit(id, a); continue; }
+      }
+      const solid = this.mobs ? this.mobs.solidAt(a.x, a.y, a.z)
+        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))); return d && d.boundingBox === 'block'; })();
+      if (solid || a.age > 200 || a.y < -64) {
+        if (solid) { a.stuck = true; a.stuckAge = 0; continue; } // stick in the block (vanilla EntityArrow.inGround)
+        else { this.shots.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); }
+        continue;
+      }
+      if ((this.tickN + id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      }
+    }
+  }
+
+  fishTick() {
+    const f = this.fish;
+    if (!f) return;
+    f.age++;
+    if (f.age > 1200) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
+    const bx = Math.floor(f.x), by = Math.floor(f.y), bz = Math.floor(f.z);
+    const inWater = idOf(this.getBlock(bx, by, bz)) === B.WATER || idOf(this.getBlock(bx, by, bz)) === B.WATER_S;
+    if (f.state === 'fly') {
+      f.vy = Math.max(-2, f.vy - 0.05);
+      f.x += f.vx; f.y += f.vy; f.z += f.vz;
+      const solid = this.mobs ? this.mobs.solidAt(f.x, f.y, f.z)
+        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z)))); return d && d.boundingBox === 'block'; })();
+      const wet = idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z))) === B.WATER ||
+        idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z))) === B.WATER_S;
+      if (solid && !wet) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
+      if (wet) {
+        f.state = 'wait';
+        const lure = this.rodEnch(f.rod, 62);
+        f.waitT = Math.max(20, 100 + ((Math.random() * 500) | 0) - lure * 100);
+        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+      } else if ((this.tickN + f.id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
+      }
+      return;
+    }
+    if (f.state === 'wait') {
+      // bob on the surface; drift down if submerged
+      if (!inWater) { f.y -= 0.05; }
+      if (--f.waitT <= 0) {
+        f.state = 'bite'; f.biteT = 20;
+        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y - 0.15, z: f.z, yaw: 0, pitch: 0, onGround: false });
+        this.send({ name: 'world_particles', particleId: 5, particles: 6, x: f.x, y: f.y, z: f.z, offsetX: 0.3, offsetY: 0.1, offsetZ: 0.3, particleData: 0.5, data: [] });
+        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+      } else if ((this.tickN & 7) === 0) {
+        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
+      }
+      return;
+    }
+    // bite: 20-tick catch window, then back to waiting
+    if (--f.biteT <= 0) {
+      f.state = 'wait';
+      const lure = this.rodEnch(f.rod, 62);
+      f.waitT = Math.max(20, 100 + ((Math.random() * 500) | 0) - lure * 100);
+    }
+  }
+
+  beaconLevels(x, y, z) {
+    // vanilla TileEntityBeacon: pyramid of Fe/Au/diamond/emerald blocks,
+    // plus unobstructed sky above the beam. Returns 0-4.
+    for (let yy = y + 1; yy < 256; yy++) {
+      const id = idOf(this.getBlock(x, yy, z));
+      if (id !== 0 && id !== 20) { // glass passes, all else blocks the beam
+        const d = this.blockDef(id);
+        if (!d || d.boundingBox !== 'block' || (d.transparent && id !== 20)) { /* glass ok */ }
+        if (id !== 20) return 0;
+      }
+      if (id !== 0 && id !== 20) return 0;
+    }
+    const MIN = new Set([41, 42, 57, 133]);
+    let levels = 0;
+    for (let l = 1; l <= 4; l++) {
+      let ok = true;
+      for (let dx = -l; dx <= l && ok; dx++) for (let dz = -l; dz <= l && ok; dz++) {
+        if (!MIN.has(idOf(this.getBlock(x + dx, y - l, z + dz)))) ok = false;
+      }
+      if (!ok) break;
+      levels = l;
+    }
+    return levels;
+  }
+
+  syncBeacon(key) {
+    // window properties 0=levels 1=primary 2=secondary (BeaconScreen.field)
+    if (!this.openWin || this.openWin.beaconKey !== key) return;
+    const [x, y, z] = key.split(',').map(Number);
+    const bc = this.beacons && this.beacons.get(key);
+    if (!bc) return;
+    const lv = this.beaconLevels(x, y, z);
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 0, value: lv });
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 1, value: bc.primary | 0 });
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 2, value: bc.secondary | 0 });
+  }
+
+  // B4d2: conduit frame (1.13): 42 candidate cells = union of the three
+  // axial 5x5 outline rings through the conduit (16x3, minus the 6 shared
+  // axis endpoints). Frame blocks: prismarine (168, any meta) + sea lantern
+  // (169). Active at >=16 with adjacent water; radius 96 at >=42 else
+  // floor(16*count/7) (vanilla). Applies Conduit Power (29) every 20t to
+  // the player in water/rain inside the radius; meta bit 0 mirrors active.
+  conduitFrameCount(x, y, z) {
+    let n = 0;
+    const seen = new Set();
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+      if (Math.max(Math.abs(a), Math.abs(b)) !== 2) continue;
+      const cells = [[a, 0, b], [a, b, 0], [0, a, b]];
+      for (const [dx, dy, dz] of cells) {
+        const k = dx + ',' + dy + ',' + dz;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const id = idOf(this.getBlock(x + dx, y + dy, z + dz));
+        if (id === 168 || id === 169) n++;
+      }
+    }
+    return n;
+  }
+
+  conduitsTick() {
+    if (!this.conduits || !this.conduits.size) return;
+    if (this.tickN % 20 !== 0) return;
+    for (const [key, c] of this.conduits) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (idOf(this.getBlock(x, y, z)) !== B.CONDUIT) { this.conduits.delete(key); continue; }
+      if (Math.abs(x - this.pos.x) > 112 || Math.abs(z - this.pos.z) > 112 || Math.abs(y - this.pos.y) > 112) continue;
+      const count = this.conduitFrameCount(x, y, z);
+      const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => {
+        const id = idOf(this.getBlock(x + dx, y + dy, z + dz));
+        return id === B.WATER || id === B.WATER_S;
+      });
+      const active = count >= 16 && wet;
+      if (active !== !!c.active) {
+        c.active = active;
+        this.setBlock(x, y, z, st(B.CONDUIT, active ? 1 : 0), { noGravity: true, noRS: true });
+        this.send({ name: 'named_sound_effect', soundName: active ? 'block.conduit.activate' : 'block.conduit.deactivate', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+      }
+      if (!active) continue;
+      // B-mobs-1: active conduits zap hostile mobs in the water within 8
+      // blocks (vanilla ConduitBlockEntity attacks guardians/drowned).
+      // NOTE: before the player-radius gate — vanilla zaps with no player
+      // around; the radius below gates only the Conduit Power player effect.
+      if (this.mobs && this.tickN % 40 === 0) {
+        for (const mo of this.mobs.list.values()) {
+          if (!this.mobs.HOSTILE.has(mo.type) || (mo.health || 0) <= 0) continue;
+          if (Math.hypot(mo.x - (x + 0.5), mo.y - (y + 0.5), mo.z - (z + 0.5)) > 8) continue;
+          this.mobs.hurt(mo.id, 4, x + 0.5, z + 0.5);
+        }
+      }
+      const radius = count >= 42 ? 96 : Math.floor(16 * count / 7);
+      const d = Math.hypot(x + 0.5 - this.pos.x, y + 0.5 - (this.pos.y + 0.9), z + 0.5 - this.pos.z);
+      if (d > radius) continue;
+      const fx = Math.floor(this.pos.x), fy = Math.floor(this.pos.y), fz = Math.floor(this.pos.z);
+      const feet = idOf(this.getBlock(fx, fy, fz)), head = idOf(this.getBlock(fx, fy + 1, fz));
+      const inWater = feet === B.WATER || feet === B.WATER_S || head === B.WATER || head === B.WATER_S || feet === B.BUBBLE || head === B.BUBBLE;
+      const inRain = (this.raining || this.thundering) && this.mobs && this.mobs.skyOpen(this.pos.x, this.pos.y, this.pos.z);
+      if (inWater || inRain) this.addFx(29, 200, 0);
+      if (this.tickN % 80 === 0) this.send({ name: 'named_sound_effect', soundName: 'block.conduit.ambient', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+    }
+  }
+
+  // B4d3: bubble columns (1.13). Water directly above soul sand becomes a
+  // down-drag column (meta 1), above magma an up-drag column (meta 0); the
+  // column runs up through consecutive water until a non-water cell.
+  // Losing the source, or a gap splitting the column, reverts the
+  // disconnected bubbles to still water. Single pass from the source:
+  // cells below a gap convert, bubbles above a gap revert.
+  bubbleFix(x, y, z) {
+    // lowest connected water/bubble cell at or below the edit
+    let base = y;
+    while (base >= 0) {
+      const id = idOf(this.getBlock(x, base, z));
+      if (id === B.WATER || id === B.WATER_S || id === B.BUBBLE) base--;
+      else break;
+    }
+    base++; // first water/bubble cell (y+1 when the edit itself isn't one)
+    const src = base > 0 ? idOf(this.getBlock(x, base - 1, z)) : -1;
+    const drag = src === B.SOULSAND ? 1 : src === B.MAGMA ? 0 : -1;
+    let connected = true;
+    for (let yy = base; yy < 256; yy++) {
+      const cur = this.getBlock(x, yy, z), id = idOf(cur);
+      if ((id === B.WATER || id === B.WATER_S || id === B.BUBBLE) && connected && drag >= 0) {
+        const want = st(B.BUBBLE, drag);
+        if (cur !== want) this.setBlock(x, yy, z, want, { noGravity: true, noRS: true });
+      } else if (id === B.BUBBLE) {
+        this.setBlock(x, yy, z, st(B.WATER_S, 0), { noGravity: true, noRS: true });
+      } else if (id !== B.WATER && id !== B.WATER_S) {
+        connected = false; // gap: keep scanning to revert floaters above
+      }
+    }
+  }
+
+  // B4d3: ambient bubble-column feedback every 10t: bubble particles in
+  // nearby columns, a loop-ish ambient while the player is inside one.
+  bubblesTick() {
+    if (this.tickN % 10 !== 0) return;
+    const px = Math.floor(this.pos.x), py = Math.floor(this.pos.y), pz = Math.floor(this.pos.z);
+    let sent = 0;
+    for (let dx = -2; dx <= 2 && sent < 3; dx++) for (let dy = -2; dy <= 3 && sent < 3; dy++) for (let dz = -2; dz <= 2 && sent < 3; dz++) {
+      if (idOf(this.getBlock(px + dx, py + dy, pz + dz)) !== B.BUBBLE) continue;
+      if (Math.random() < 0.5) continue;
+      this.send({ name: 'world_particles', particleId: 4, particles: 2, x: px + dx + 0.5, y: py + dy + 0.5, z: pz + dz + 0.5, offsetX: 0.3, offsetY: 0.3, offsetZ: 0.3, particleData: 0, data: [] });
+      sent++;
+    }
+    const feet = idOf(this.getBlock(px, py, pz)), head = idOf(this.getBlock(px, py + 1, pz));
+    const inside = feet === B.BUBBLE || head === B.BUBBLE;
+    if (inside && this.tickN % 80 === 0) {
+      const down = (idOf(this.getBlock(px, py + (feet === B.BUBBLE ? 0 : 1), pz)) & 1) === 1;
+      this.send({ name: 'named_sound_effect', soundName: down ? 'block.bubble_column.whirlpool_ambient' : 'block.bubble_column.upwards_ambient', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+    }
+    if (inside && !this.wasInBubble) {
+      const down = (idOf(this.getBlock(px, py + (feet === B.BUBBLE ? 0 : 1), pz)) & 1) === 1;
+      this.send({ name: 'named_sound_effect', soundName: down ? 'block.bubble_column.whirlpool_inside' : 'block.bubble_column.upwards_inside', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+    }
+    this.wasInBubble = inside;
+  }
+
+  beaconsTick() {
+    // vanilla TileEntityBeacon.updateEntity: every 80t apply powers to
+    // players in range (10 + 10*levels); window levels refreshed too.
+    if (!this.beacons) return;
+    if ((this.tickN & 63) === 0) {
+      for (const key of this.beacons.keys()) {
+        if (this.openWin && this.openWin.beaconKey === key) this.syncBeacon(key);
+      }
+    }
+    if (this.tickN % 80 !== 0) return;
+    for (const [key, bc] of this.beacons) {
+      if (!bc.primary) continue;
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - this.pos.x) > 96 || Math.abs(z - this.pos.z) > 96) continue;
+      if (idOf(this.getBlock(x, y, z)) !== B.BEACON) continue;
+      const lv = this.beaconLevels(x, y, z);
+      if (lv <= 0) continue;
+      const d = Math.hypot(x + 0.5 - this.pos.x, y + 1 - (this.pos.y + 0.9), z + 0.5 - this.pos.z);
+      if (d > 10 + 10 * lv) continue;
+      // full 4-level pyramid beacon in range (vanilla Beaconator)
+      try { if (lv >= 4) this.achUnlock('fullBeacon'); } catch {}
+      const amp = (lv >= 4 && bc.secondary === bc.primary && bc.primary) ? 1 : 0;
+      if (!this.isCreative() && this.health > 0) this.addFx(bc.primary, 200, amp);
+      else if (this.isCreative()) this.addFx(bc.primary, 200, amp);
+      if (lv >= 4 && bc.secondary && bc.secondary !== bc.primary && this.health > 0) {
+        if (bc.secondary === 10) this.addFx(10, 200, 0);
+      }
+    }
+  }
+
+  onEnchantItem(p) {
+    // ContainerEnchantment commit: k=l+1 lapis + k levels (1.8 takes only
+    // the row count, the shown cost is the requirement), NBT apply, reseed
+    if (!this.openWin || this.openWin.id !== p.windowId || !this.openWin.enchantKey) return;
+    const key = this.openWin.enchantKey;
+    const en = this.enchants && this.enchants.get(key);
+    if (!en) return;
+    const l = p.enchantment | 0;
+    if (l < 0 || l > 2) return;
+    const w = this.openWin.win;
+    const item = w.container[0], lapis = w.container[1];
+    const cost = (en.costs && en.costs[l]) | 0;
+    const k = l + 1;
+    if (!item || !(cost > 0)) return;
+    const creative = this.isCreative();
+    if (!creative) {
+      if (!lapis || lapis.id !== 351 || (lapis.damage | 0) !== 4 || (lapis.count | 0) < k) return;
+      if (this.xpLevel < k || this.xpLevel < cost) return;
+    }
+    const isBook = item.id === 340;
+    const ability = isBook ? 1 : this.enchAbility(item.id);
+    if (!(ability > 0)) return;
+    const r = this.enchJRand((en.seed + l) | 0);
+    const list = this.enchRollList(r, item, this.enchModLevel(r, cost, ability));
+    if (!list.length) return; // vanilla: nothing happens, nothing consumed
+    if (isBook) {
+      const out = { id: 403, count: 1, nbt: { StoredEnchantments: list.map((c) => ({ id: c.e.id, lvl: c.l })) } };
+      w.container[0] = out; en.slots[0] = out;
+    } else {
+      const pairs = {};
+      for (const [id, lv] of this.anvilEnchPairs(item)) pairs[id] = lv;
+      for (const c of list) pairs[c.e.id] = c.l;
+      const nbt = item.nbt ? JSON.parse(JSON.stringify(item.nbt)) : {};
+      nbt.ench = Object.entries(pairs).map(([id, lvl]) => ({ id: +id, lvl }));
+      const out = { id: item.id, count: item.count | 0 || 1, damage: item.damage | 0, nbt };
+      if (!out.damage) delete out.damage;
+      w.container[0] = out; en.slots[0] = out;
+    }
+    if (!creative) {
+      const left = (lapis.count | 0) - k;
+      const nl = left > 0 ? { id: 351, count: left, damage: 4, nbt: lapis.nbt || null } : null;
+      w.container[1] = nl; en.slots[1] = nl;
+      this.spendLevels(k);
+    }
+    en.seed = (Math.random() * 2147483647) | 0;
+    this.enchRefresh(key); // recomputes from the new item (usually no offers)
+    this.send({ name: 'named_sound_effect', soundName: 'block.enchantment_table.use', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+    // enchanting-table take: itemEnchanted stat + the achievement
+    try { this.stat('stat.itemEnchanted'); this.achUnlock('enchantments'); } catch {}
+    this.markDirty();
+  }
+
+  onCustomPayload(p) {
+    // MC|AdvCdm: command-block / command-cart editor save (client Done button)
+    if (p.channel === 'MC|AdvCdm') {
+      try {
+        const r = new Reader(p.data);
+        const mode = r.i8();
+        if (mode === 0) {
+          const x = r.i32(), y = r.i32(), z = r.i32();
+          const cmd = r.string(), track = r.bool();
+          if (idOf(this.getBlock(x, y, z)) !== B.CMDB) return;
+          if (!this.cmdb) this.cmdb = new Map();
+          const t = this.cmdb.get(x + ',' + y + ',' + z) || { pow: false, cd: 0, out: '' };
+          t.cmd = String(cmd || '').slice(0, 4096); t.track = track !== false;
+          this.cmdb.set(x + ',' + y + ',' + z, t);
+          this.sendCmdb(x, y, z);
+          this.markDirty();
+        } else if (mode === 1) {
+          const eid = r.i32();
+          const cmd = r.string(), track = r.bool();
+          const cart = this.carts && this.carts.get(eid);
+          if (!cart || cart.type !== 6) return;
+          cart.cmd = String(cmd || '').slice(0, 4096); cart.cmdTrack = track !== false;
+          this.send({ name: 'entity_metadata', entityId: eid, metadata: { 23: cart.cmd } });
+          this.markDirty();
+        }
+      } catch {}
+      return;
+    }
+    if (p.channel === 'MC|ItemName') { this.onItemNamePayload(p); return; }
+    // MC|BEdit / MC|BSign: book & quill editing (client BookScreen sends the
+    // whole slot; server validates + applies authoritatively, typed nbt so
+    // re-open reads it back via game.items.nbt)
+    if (p.channel === 'MC|BEdit' || p.channel === 'MC|BSign') {
+      try {
+        const sign = p.channel === 'MC|BSign';
+        const got = new Reader(p.data).slot();
+        const held = this.sinv.main[this.game.heldSlot];
+        if (!got || !held || held.id !== 386) return; // must hold a book & quill
+        if (got.id !== 386 && !(sign && got.id === 387)) return;
+        const tag = simplify(got.nbt) || {};
+        let pages = Array.isArray(tag.pages) ? tag.pages : [];
+        pages = pages.slice(0, 50).map((pg) => String(pg).slice(0, 256));
+        if (!pages.length) pages = [''];
+        const root = { t: TAG.COMPOUND, name: '', v: { pages: nbt.list(TAG.STRING, pages) } };
+        if (sign) {
+          const title = String(tag.title || '').trim().slice(0, 16);
+          if (!title) return; // vanilla: no title, no signing
+          root.v.author = nbt.string(this.game.username || 'Player');
+          root.v.title = nbt.string(title);
+          held.id = 387;
+        }
+        held.nbt = root; held.nbtRaw = null; held._simple = null;
+        this.syncInventory();
+        this.markDirty();
+      } catch {}
+      return;
+    }
+    // MC|TrSel: villager trade selection (client arrows)
+    if (p.channel === 'MC|TrSel') {
+      const o = this.openWin;
+      if (!o || o.villagerId === undefined) return;
+      let idx = 0;
+      try { idx = new Reader(p.data).i32(); } catch { return; }
+      if (idx < 0 || idx >= o.trades.length) return;
+      o.sel = idx;
+      this.tradeRecompute();
+      const items = [];
+      for (let i = 0; i < o.win.slots.length; i++) items.push(o.win.get(i));
+      this.send({ name: 'window_items', windowId: o.id, items });
+      return;
+    }
+    // MC|Beacon confirm: i32 primary + i32 secondary (client closes itself)
+    if (p.channel !== 'MC|Beacon' || !this.openWin || !this.openWin.beaconKey) return;
+    const key = this.openWin.beaconKey;
+    const bc = this.beacons && this.beacons.get(key);
+    if (!bc) return;
+    let primary = 0, secondary = 0;
+    try {
+      const r = new Reader(p.data);
+      primary = r.i32(); secondary = r.i32();
+    } catch { return; }
+    const [x, y, z] = key.split(',').map(Number);
+    const lv = this.beaconLevels(x, y, z);
+    const TIERS = [[1, 3], [11, 8], [5], [10]];
+    const tierOf = (id) => { for (let t = 0; t < 4; t++) if (TIERS[t].includes(id)) return t; return -1; };
+    const tp = tierOf(primary);
+    if (primary <= 0 || tp < 0 || tp >= lv) return;
+    if (secondary) {
+      if (lv < 4) return;
+      if (secondary !== 10 && secondary !== primary) return;
+    }
+    const pay = bc.slots[0] || this.openWin.win.container[0];
+    const PAY = new Set([388, 264, 266, 265]);
+    if (!pay || !PAY.has(pay.id)) return;
+    if (!this.isCreative()) {
+      bc.slots[0] = null;
+      this.openWin.win.container[0] = null;
+      this.send({ name: 'set_slot', windowId: this.openWin.id, slot: 0, item: null });
+    }
+    bc.primary = primary; bc.secondary = secondary || 0;
+    this.syncBeacon(key);
+    this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+    this.markDirty();
+  }
+
+  onItemNamePayload(p) {
+    // MC|ItemName rename text from the anvil screen text field
+    if (!this.openWin || !this.openWin.anvilKey) return;
+    const key = this.openWin.anvilKey;
+    const av = this.anvils && this.anvils.get(key);
+    if (!av) return;
+    let text = '';
+    try {
+      const r = new Reader(p.data);
+      text = r.string();
+    } catch { return; }
+    av.name = (text || '').slice(0, 30);
+    this.updateAnvil(key);
+  }
+
+  anvilCustomName(it) {
+    if (!it || !it.nbt) return null;
+    const d = it.nbt.display || it.nbt.Display;
+    if (d && typeof d.Name === 'string') return d.Name;
+    return null;
+  }
+
+  updateAnvil(key) {
+    // vanilla ContainerRepair.updateRepairOutput (1.8), stolen shape from a
+    // 1.15 port and re-keyed: numeric 1.8 enchants, plain-NBT shape, 1.8
+    // materials. {material repair 25%/unit} + {same-type/book combine with
+    // 12% bonus, merge higher-or-plus-one, incompat refuses} + {rename 1} +
+    // prior-work doubling + 40-cap. Repair/combine consume: material units
+    // (mat) or the whole right stack; take handled in onWindowClick.
+    const av = this.anvils && this.anvils.get(key);
+    if (!av) return;
+    const w = (this.openWin && this.openWin.anvilKey === key) ? this.openWin.win : null;
+    const c0 = w ? w.container[0] : av.slots[0];
+    const c1 = w ? w.container[1] : av.slots[1];
+    av.slots[0] = c0 || null; av.slots[1] = c1 || null;
+    const R = this.anvilCompute(c0, c1, av.name, this.isCreative());
+    av.slots[2] = R.out; av.cost = R.cost; av.mat = R.mat;
+    if (w) {
+      w.container[0] = av.slots[0]; w.container[1] = av.slots[1]; w.container[2] = R.out;
+      this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 0, value: R.cost });
+      const items = [];
+      for (let i = 0; i < w.slots.length; i++) items.push(w.get(i));
+      this.send({ name: 'window_items', windowId: this.openWin.id, items });
+    }
+  }
+
+  anvilEnchPairs(st) {
+    // [[id, lvl]] from ench, or StoredEnchantments on books (1.8 numeric)
+    try {
+      const tag = st && st.nbt;
+      if (!tag) return [];
+      let list = tag.ench;
+      if ((!Array.isArray(list) || !list.length) && st.id === 403) list = tag.StoredEnchantments;
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      for (const e of list) {
+        if (!e || e.id === undefined || e.id === null) continue;
+        const id = e.id | 0, lvl = (e.lvl | 0) || 0;
+        if (id >= 0 && lvl > 0) out.push([id, lvl]);
+      }
+      return out;
+    } catch { return []; }
+  }
+
+  advCan(held, key, blockId) {
+    // adventure CanDestroy/CanPlaceOn: plain-NBT string lists, names or ids
+    try {
+      const list = held && held.nbt && held.nbt[key];
+      if (!Array.isArray(list)) return false;
+      if (!this._blockNameToId) {
+        this._blockNameToId = new Map();
+        for (const b of this.blocks) if (b && b.name) this._blockNameToId.set(b.name, b.id);
+      }
+      for (let name of list) {
+        if (typeof name !== 'string') { if (name === blockId) return true; continue; }
+        const ci = name.indexOf(':');
+        if (ci >= 0) name = name.slice(ci + 1);
+        if (/^\d+$/.test(name)) { if (parseInt(name) === blockId) return true; continue; }
+        if (this._blockNameToId.get(name) === blockId) return true;
+      }
+      return false;
+    } catch { return false; }
+  }
+
+  anvilCompute(item0, item1, newName, creative) {
+    // faithful 1.8 ContainerRepair shape; repair/combine/rename/penalty/40-cap
+    const none = { cost: 0, mat: 0, out: null };
+    if (!item0 || !item0.id) return none;
+    const MAX = { 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 3, 6: 1, 7: 3, 8: 3, 16: 5, 17: 5, 18: 5, 19: 2, 20: 2, 21: 3, 32: 5, 33: 1, 34: 3, 35: 3, 48: 5, 49: 2, 50: 1, 51: 1, 61: 3, 62: 3 };
+    const RAR = { 0: 1, 1: 2, 2: 2, 3: 4, 4: 2, 5: 4, 6: 4, 7: 8, 8: 4, 16: 1, 17: 2, 18: 2, 19: 2, 20: 4, 21: 4, 32: 1, 33: 8, 34: 2, 35: 4, 48: 1, 49: 4, 50: 4, 51: 8, 61: 4, 62: 4 };
+    const EXCL = [[16, 17, 18], [0, 1, 3, 4], [33, 35]];
+    const excl = (a, b) => EXCL.some((g) => g.includes(a) && g.includes(b));
+    const maxDmg = this.maxDura.get(item0.id) || 0;
+    const dmg0 = item0.damage | 0;
+    const damageable = maxDmg > 0;
+    const out = { id: item0.id, count: 1, damage: dmg0, nbt: item0.nbt ? JSON.parse(JSON.stringify(item0.nbt)) : null };
+    const pen = (s) => { try { const v = s && s.nbt && s.nbt.RepairCost; return (typeof v === 'number' ? v : v && v.v) | 0 || 0; } catch { return 0; } };
+    const penL = pen(item0), penR = item1 && item1.id ? pen(item1) : 0;
+    let j = penL + penR, i = 0, k = 0, mat = 0;
+    const curMap = {};
+    for (const [id, lv] of this.anvilEnchPairs(item0)) curMap[id] = lv | 0;
+    if (item1 && item1.id) {
+      const MAT = { 5: [268, 269, 270, 271, 290], 4: [272, 273, 274, 275, 291], 265: [256, 257, 258, 267, 292, 302, 303, 304, 305, 306, 307, 308, 309, 359], 266: [283, 284, 285, 286, 294, 314, 315, 316, 317], 264: [276, 277, 278, 279, 293, 310, 311, 312, 313], 334: [298, 299, 300, 301] };
+      let repMat = 0;
+      for (const [m, ids] of Object.entries(MAT)) if (ids.includes(item0.id)) repMat = +m;
+      if (damageable && repMat && item1.id === repMat) {
+        const unit = Math.max(1, Math.floor(maxDmg / 4));
+        let dmg = dmg0, used = 0, step = Math.min(dmg, unit);
+        const have = item1.count | 0 || 1;
+        while (step > 0 && used < have) { dmg -= step; i++; used++; step = Math.min(dmg, unit); }
+        if (i <= 0) return none;
+        out.damage = Math.max(0, dmg); mat = used;
+      } else {
+        const isBook = item1.id === 403 && this.anvilEnchPairs(item1).length > 0;
+        if (!isBook && (item1.id !== item0.id || !damageable)) return none;
+        if (damageable && !isBook) {
+          const max1 = this.maxDura.get(item1.id) || maxDmg;
+          let nl = maxDmg - ((maxDmg - dmg0) + (max1 - (item1.damage | 0)) + Math.floor(maxDmg * 12 / 100));
+          if (nl < 0) nl = 0;
+          if (nl < dmg0) { out.damage = nl; i += 2; }
+        }
+        let anyOk = false, allBad = false;
+        for (const [en, sl] of this.anvilEnchPairs(item1)) {
+          const has = curMap[en] | 0;
+          let nl = has === sl ? sl + 1 : Math.max(has, sl);
+          let ok = (MAX[en] || 0) > 0 && (has > 0 || this.anvilEnchFits(en, item0.id));
+          if (ok) for (const ck of Object.keys(curMap).map(Number)) {
+            if (ck !== en && curMap[ck] > 0 && excl(ck, en)) { ok = false; i++; }
+          }
+          if (!ok) { allBad = true; continue; }
+          anyOk = true;
+          if (nl > (MAX[en] || 1)) nl = MAX[en];
+          curMap[en] = nl;
+          let rar = RAR[en] || 1;
+          if (isBook) rar = Math.max(1, Math.floor(rar / 2));
+          i += rar * nl;
+          if ((item0.count | 0) > 1) i = 40;
+        }
+        if (allBad && !anyOk) return none;
+      }
+    }
+    // rename (blank clears a custom name)
+    const curN = this.anvilCustomName(item0), want = (newName || '').trim();
+    if (!want) {
+      if (curN) {
+        k = 1; i += k;
+        try { if (out.nbt && out.nbt.display) { delete out.nbt.display.Name; if (!Object.keys(out.nbt.display).length) delete out.nbt.display; } } catch {}
+      }
+    } else if (want !== curN) {
+      k = 1; i += k;
+      out.nbt = out.nbt || {}; out.nbt.display = out.nbt.display || {}; out.nbt.display.Name = want;
+    }
+    const cost = j + i;
+    if (i <= 0) return { cost: 0, mat: 0, out: null };
+    if (!creative && cost >= 40) return { cost, mat: 0, out: null };
+    let k2 = Math.max(penL, penR);
+    if (k !== i || k === 0) k2 = k2 * 2 + 1;
+    const pairs = Object.entries(curMap).map(([id, lv]) => ({ id: +id, lvl: lv }));
+    out.nbt = out.nbt || {};
+    if (!pairs.length) { delete out.nbt.ench; if (item0.id !== 403) delete out.nbt.StoredEnchantments; }
+    else if (item0.id === 403 || (item1 && item1.id === 403 && !this.anvilEnchPairs(item0).length && pairs.length)) {
+      // books keep StoredEnchantments (target book stays a book)
+      if (item0.id === 403) out.nbt.StoredEnchantments = pairs; else out.nbt.ench = pairs;
+    } else out.nbt.ench = pairs;
+    out.nbt.RepairCost = k2 | 0;
+    if (!out.damage) delete out.damage;
+    return { cost, mat, out };
+  }
+
+  anvilEnchFits(en, itemId) {
+    // 1.8 applicability by item (books accept all — checked by caller)
+    const ARM_H = [298, 302, 306, 310, 314], ARM_C = [299, 303, 307, 311, 315],
+      ARM_L = [300, 304, 308, 312, 316], ARM_B = [301, 305, 309, 313, 317];
+    const SWORD = [267, 268, 272, 276, 283], PICK = [257, 270, 274, 278, 285],
+      AXE = [258, 271, 275, 279, 286], SHOV = [256, 269, 273, 277, 284], HOE = [290, 291, 292, 293, 294];
+    const has = (a) => a.includes(itemId);
+    switch (en) {
+      case 0: case 1: case 3: case 4: case 7: return has(ARM_H) || has(ARM_C) || has(ARM_L) || has(ARM_B);
+      case 5: case 6: return has(ARM_H);
+      case 2: case 8: return has(ARM_B);
+      case 16: case 17: case 18: case 19: case 20: case 21: return has(SWORD);
+      case 32: case 33: case 35: return has(PICK) || has(AXE) || has(SHOV);
+      case 34: return (this.maxDura.get(itemId) || 0) > 0;
+      case 48: case 49: case 50: case 51: return itemId === 261;
+      case 61: case 62: return itemId === 346;
+      default: return false;
+    }
+  }
+
+  spendLevels(n) {
+    if (this.isCreative()) return true;
+    if (this.xpLevel < n) return false;
+    this.xpLevel -= n; this.xpBar = 0;
+    this.send({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal });
+    return true;
+  }
+
+  // ---- enchanting table (E-2c3; generation shape stolen from a 1.19 port,
+  // re-keyed to 1.8: numeric enchants, plain NBT, our bookshelf rule) ----
+  enchJRand(seed) {
+    // java.util.Random (1.8 EnchantmentNameParts seeding); tiny + standard
+    const MULT = 0x5DEECE66Dn, MASK = (1n << 48n) - 1n;
+    let s = (BigInt(seed | 0) ^ MULT) & MASK;
+    const next = (bits) => { s = (s * MULT + 11n) & MASK; return Number(s >> BigInt(48 - bits)); };
+    const nextInt = (bound) => {
+      if (bound === undefined) return next(32) | 0;
+      bound |= 0; if (bound <= 0) return 0;
+      if ((bound & -bound) === bound) return Number((BigInt(bound) * BigInt(next(31))) >> 31n);
+      let bits = 0, val = 0;
+      do { bits = next(31); val = bits % bound; } while (bits - val + (bound - 1) < 0);
+      return val;
+    };
+    return { nextInt, nextFloat: () => next(24) / 16777216 };
+  }
+
+  enchAbility(itemId) {
+    // 1.8 Item.getEnchantmentValue by material (books handled by caller)
+    if (!this._enchNameById) {
+      this._enchNameById = new Map();
+      for (const it of this.itemsData) if (it && it.id !== undefined) this._enchNameById.set(it.id, it.name);
+    }
+    const nm = this._enchNameById.get(itemId) || '';
+    const m = /^(wooden|leather|stone|chainmail|iron|golden|diamond)_/.exec(nm);
+    const armor = /helmet|chestplate|leggings|boots/.test(nm);
+    if (m) {
+      const mat = m[1];
+      if (mat === 'golden') return armor ? 25 : 22;
+      if (mat === 'iron') return armor ? 9 : 14;
+      if (mat === 'diamond') return 10;
+      if (mat === 'leather') return 15;
+      if (mat === 'chainmail') return 12;
+      if (mat === 'wooden') return 15;
+      if (mat === 'stone') return 5;
+    }
+    return 1;
+  }
+
+  enchShelves(x, y, z) {
+    // vanilla: 8 shelf spots on the distance-2 ring, each needs air between
+    let n = 0;
+    const air = (bx, by, bz) => idOf(this.getBlock(bx, by, bz)) === 0;
+    const shelf = (bx, by, bz) => idOf(this.getBlock(bx, by, bz)) === 47;
+    for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+      if (!j && !k) continue;
+      if (air(x + k, y, z + j) && air(x + k, y + 1, z + j)) {
+        if (shelf(x + k * 2, y, z + j * 2)) n++;
+        if (shelf(x + k * 2, y + 1, z + j * 2)) n++;
+      }
+    }
+    return Math.min(15, n);
+  }
+
+  enchRollList(rand, item, level) {
+    // 1.8 EnchantmentHelper.getEnchantmentDatas: cost-windowed weighted picks
+    const reg = (this.game.assets.data.enchantments || []);
+    const existing = new Set(this.anvilEnchPairs(item).map(([id]) => id));
+    const isBook = item && item.id === 340;
+    const pool = [];
+    for (const e of reg) {
+      if (!e || e.treasureOnly || e.curse) continue;
+      if (existing.has(e.id)) continue;
+      if (!isBook && !this.anvilEnchFits(e.id, item.id)) continue;
+      for (let l = e.maxLevel; l >= 1; l--) {
+        const min = e.minCost.a * l + e.minCost.b, max = e.maxCost.a * l + e.maxCost.b;
+        if (level >= min && level <= max) { pool.push({ e, l, wt: e.weight || 1 }); break; }
+      }
+    }
+    if (!pool.length) return [];
+    const pick = () => {
+      let tot = 0; for (const c of pool) tot += c.wt;
+      let r = rand.nextFloat() * tot;
+      for (const c of pool) { r -= c.wt; if (r < 0) return c; }
+      return pool[pool.length - 1];
+    };
+    const out = [pick()];
+    let lvl = level | 0, guard = 8;
+    while (rand.nextInt(50) <= lvl && guard-- > 0) {
+      const last = out[out.length - 1];
+      for (let i = pool.length - 1; i >= 0; i--) {
+        const c = pool[i];
+        if (c.e.id === last.e.id || (c.e.exclude || []).includes(last.e.name) || (last.e.exclude || []).includes(c.e.name)) pool.splice(i, 1);
+      }
+      if (!pool.length) break;
+      out.push(pick());
+      lvl = Math.floor(lvl / 2);
+    }
+    return out;
+  }
+
+  enchModLevel(rand, base, ability) {
+    const j = Math.floor(ability / 4) + 1, h = Math.floor(j / 2) + 1;
+    let k = base + rand.nextInt(h) + rand.nextInt(h);
+    const f = (rand.nextFloat() + rand.nextFloat() - 1) * 0.15;
+    return Math.max(1, Math.round(k * (1 + f)));
+  }
+
+  enchRefresh(key) {
+    // recompute the 3 offers + clue ids into window properties 0-6
+    const en = this.enchants && this.enchants.get(key);
+    if (!en) return;
+    const w = (this.openWin && this.openWin.enchantKey === key) ? this.openWin.win : null;
+    const item = w ? w.container[0] : en.slots[0];
+    en.slots[0] = item || null;
+    if (w) en.slots[1] = w.container[1] || null;
+    const [x, y, z] = key.split(',').map(Number);
+    const shelves = this.enchShelves(x, y, z);
+    let costs = [0, 0, 0], clue = [-1, -1, -1];
+    const ability = !item ? 0 : item.id === 340 ? 1 : this.enchAbility(item.id);
+    if (item && ability > 0) {
+      const r0 = this.enchJRand(en.seed ^ 0x9e3779b9);
+      const base = r0.nextInt(8) + 1 + (Math.min(15, shelves) >> 1) + r0.nextInt(Math.min(15, shelves) + 1);
+      costs = [Math.max(Math.floor(base / 3), 1), Math.floor(base * 2 / 3) + 1, Math.max(base, Math.min(15, shelves) * 2)];
+      for (let l = 0; l < 3; l++) {
+        const r = this.enchJRand((en.seed + l) | 0);
+        const list = this.enchRollList(r, item, this.enchModLevel(r, costs[l], ability));
+        if (list.length) clue[l] = (list[0].e.id & 255) | ((list[0].l & 255) << 8);
+      }
+    }
+    en.costs = costs; en.clue = clue;
+    if (w) {
+      for (let i = 0; i < 3; i++) this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: i, value: costs[i] });
+      this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 3, value: en.seed });
+      for (let i = 0; i < 3; i++) this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 4 + i, value: clue[i] });
+    }
+  }
+
+  eat(item) {
+   // foods.json driven when present; fallback table otherwise
+    const dmg = item.damage || 0;
+    let gain = { 260: [4, 0.3], 297: [5, 0.6], 319: [3, 0.3], 320: [3, 0.3], 350: [5, 0.6], 357: [4, 0.3], 360: [4, 0.3], 363: [4, 0.3], 365: [5, 0.6], 366: [8, 0.8], 367: [4, 0.1], 391: [3, 0.6], 392: [1, 0.1], 393: [6, 0.8], 400: [6, 1.0], 411: [2, 0.6], 412: [4, 0.3], 413: [8, 0.8], 423: [2, 0.1], 424: [6, 1.0], 282: [10, 1.2], 7001: [1, 0.6], 7002: [6, 0.6], 2408: [1, 0.6] }[item.id];
+    // raw fish are damage-coded (vanilla): cod/salmon [2,0.1], tropical
+    // [1,0.1], puffer [1,0.1] + Hunger/Poison/Nausea; cooked salmon [6,0.8]
+    if (item.id === 349) gain = dmg === 3 ? [1, 0.1] : dmg === 2 ? [1, 0.1] : [2, 0.1];
+    else if (item.id === 350 && dmg === 1) gain = [6, 0.8];
+    if (!gain) return false;
+   this.food = Math.min(20, this.food + gain[0]);
+   this.sat = Math.min(20, this.sat + gain[0] * gain[1] * 2);
+   this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+   try { this.stat('stat.useItem.' + item.id); } catch {}
+    // P9: rotten flesh — vanilla 1.8: 80% Hunger I (fx 17) for 30s (600t), food stays 4/0.8
+    if (item.id === 367 && Math.random() < 0.8) this.addFx(17, 600, 0);
+    // pufferfish: Hunger III 15s + Poison II 1:00 + Nausea I 15s (vanilla)
+    if (item.id === 349 && dmg === 3) { this.addFx(17, 300, 2); this.addFx(19, 1200, 1); this.addFx(9, 300, 0); }
+    return true;
+  }
+
+  onDeath(cause) {
+    if (this.ridingBoat >= 0) { this.ridingBoat = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
+    if (this.ridingCart >= 0) { this.ridingCart = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
+    if (this.ridingHorse >= 0) { this.ridingHorse = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
+    if (this.ridingPig >= 0) { this.ridingPig = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
+    // death calms provoked endermen (vanilla loses the target)
+    if (this.mobs) for (const m of this.mobs.list.values()) if (m.type === 58 && m.angry) this.mobs.calmEnderman(m);
+    const msgs = { fall: 'hit the ground too hard', anvil: 'was squashed by a falling anvil', drown: 'drowned', lava: 'tried to swim in lava', void: 'fell out of the world', starve: 'starved to death', mob: 'was slain', arrow: 'was shot', cactus: 'was pricked to death', suffocate: 'suffocated in a wall', border: 'went outside the world border' };
+    if (this.rules.showDeathMessages !== false) this.chat('§e' + this.game.username + ' ' + (msgs[cause] || 'died'));
+    // vanilla deathCount criterion: +1 on every objective tracking it
+    if (this.score) {
+      const user = this.game.username || 'Player';
+      for (const [name, o] of this.score.objectives)
+        if (o.criteria === 'deathCount') this.scoreSet(name, user, ((this.score.scores.get(name) || new Map()).get(user) || 0) + 1);
+    }
+    // death stats (vanilla StatFileWriter: deaths + timeSinceDeath reset)
+    try {
+      this.stat('stat.deaths');
+      this.statInit();
+      this.stats['stat.timeSinceDeath'] = 0;
+      this.send({ name: 'statistics', entries: [{ name: 'stat.timeSinceDeath', value: 0 }] });
+      this.scoreAuto('stat.timeSinceDeath', this.game.username || 'Player', 0);
+    } catch {}
+    if (this.hardcore) {
+      // hardcore: permanent spectator (vanilla deletes the world; we lock the player instead)
+      this.deadHardcore = true;
+      this.gameMode = 3;
+      this.game.gameMode = 3;
+      this.game.applyGameMode();
+      this.send({ name: 'game_state_change', reason: 3, value: 3 });
+      this.send({ name: 'abilities', flags: 15, flyingSpeed: 0.05, walkingSpeed: 0.1 });
+      this.chat('§cHardcore! You are now a spectator forever.');
+      this.markDirty();
+      this.syncInventory();
+      return;
+    }
+    // drops: scatter inventory (keepInventory keeps it all)
+    if (!this.rules.keepInventory) {
+      for (let i = 0; i < 36; i++) {
+        const it = this.sinv.main[i];
+        if (it) { this.spawnDrop(this.pos.x, this.pos.y + 0.5, this.pos.z, it); this.sinv.main[i] = null; }
+      }
+    }
+    this.syncInventory();
+  }
+
+  // ---- drops & xp --------------------------------------------------------------------
+  groundTop(x, y, z) {
+    // top surface of the block at (x,y,z) items rest on, or null to fall through.
+    // plates hold items at 1/16 height (vanilla); opaque cubes at full height.
+    const s = this.getBlock(x, y, z), id = idOf(s);
+    if (id === 0 || id === B.WATER || id === B.WATER_S || id === B.LAVA_S || id === 10) return null;
+    if (isPlateId(id)) return y + 0.0625;
+    if (this.isOpaqueCube(x, y, z)) return y + 1;
+    return null; // wire/torch/rails/etc: no support (vanilla items fall through)
+  }
+
+  // ---- pistons (RS-3b actuation; rules in local/pistons.js) -----------------------
+  pistonAdapter() {
+    const s = this;
+    return {
+      getState: (x, y, z) => s.getBlock(x, y, z),
+      hardness: (hid) => { const d = s.blockDef(hid); const h = d && d.hardness; return (h === null || h === undefined) ? -1 : h; },
+    };
+  }
+
+  pistonNameOf(stt) { return (this.blockDef(stt >> 4) || {}).name || 'air'; }
+
+  pistonShiftOccupants(cells, f) {
+    // vanilla pushes entities along with moved blocks
+    const o = PFACING[f];
+    const hit = (x, y, z) => cells.some((c) => c[0] === Math.floor(x) && (c[1] === Math.floor(y) || c[1] === Math.floor(y + 0.9)) && c[2] === Math.floor(z));
+    if (this.mobs) for (const m of this.mobs.list.values()) {
+      if (hit(m.x, m.y, m.z)) { m.x += o[0]; m.y += o[1]; m.z += o[2]; }
+    }
+    if (hit(this.pos.x, this.pos.y, this.pos.z)) {
+      this.pos.x += o[0]; this.pos.y += o[1]; this.pos.z += o[2];
+    }
+  }
+
+  pistonPullable(stt, p, facing) {
+    // sticky retract pulls the block 2 out front: normal mobility, pushable,
+    // not a tile entity (mirrors client onBlockEvent conditions)
+    const OPP = [1, 0, 3, 2, 5, 4];
+    if (!pistonCanPush(this.pistonAdapter(), (s) => this.pistonNameOf(s), stt, p, OPP[facing], false, facing)) return false;
+    const n = this.pistonNameOf(stt);
+    return pistonMobilityOf(n) === 'normal' || pistonIsPistonName(n);
+  }
+
+  pistonExtend(x, y, z, id, facing) {
+    const h = new PistonStructure(this.pistonAdapter(), (stt) => this.pistonNameOf(stt), [x, y, z], facing, true);
+    if (!h.canMove()) return;
+    // event first: the client animates from pre-move states, then our block
+    // changes land on the identical final states
+    this.send({ name: 'block_action', location: { x, y, z }, byte1: 0, byte2: facing, blockId: id });
+    for (const p of h.toDestroy) {
+      const s = this.getBlock(p[0], p[1], p[2]);
+      this.setBlock(p[0], p[1], p[2], 0, { noGravity: true, noRS: true });
+      this.dropForBlock(idOf(s), metaOf(s), p[0], p[1], p[2]);
+    }
+    const states = h.toMove.map((p) => this.getBlock(p[0], p[1], p[2]));
+    for (const p of h.toMove) this.setBlock(p[0], p[1], p[2], 0, { noGravity: true, noRS: true });
+    const o = PFACING[facing];
+    for (let i = 0; i < h.toMove.length; i++) {
+      const p = h.toMove[i];
+      this.setBlock(p[0] + o[0], p[1] + o[1], p[2] + o[2], states[i], { noGravity: true });
+    }
+    this.pistonShiftOccupants(h.toMove, facing);
+    this.setBlock(x, y, z, st(id, facing | 8), { noGravity: true, noRS: true });
+    this.setBlock(x + o[0], y + o[1], z + o[2], st(B.PISTON_HEAD, facing), { noGravity: true });
+    this.notifyRS(x, y, z);
+  }
+
+  pistonRetract(x, y, z, id, facing) {
+    const sticky = id === B.PISTON_STICKY;
+    const o = PFACING[facing];
+    this.send({ name: 'block_action', location: { x, y, z }, byte1: 1, byte2: facing, blockId: id });
+    this.setBlock(x, y, z, st(id, facing), { noGravity: true, noRS: true });
+    const front = [x + o[0], y + o[1], z + o[2]];
+    if (sticky) {
+      const p2 = [x + o[0] * 2, y + o[1] * 2, z + o[2] * 2];
+      const st2 = this.getBlock(p2[0], p2[1], p2[2]);
+      if (st2 !== 0 && this.pistonPullable(st2, p2, facing)) {
+        this.setBlock(p2[0], p2[1], p2[2], 0, { noGravity: true, noRS: true });
+        this.setBlock(front[0], front[1], front[2], st2, { noGravity: true });
+        const OPP = [1, 0, 3, 2, 5, 4];
+        this.pistonShiftOccupants([p2], OPP[facing]);
+      } else {
+        this.setBlock(front[0], front[1], front[2], 0, { noGravity: true });
+      }
+    } else {
+      this.setBlock(front[0], front[1], front[2], 0, { noGravity: true });
+    }
+    this.notifyRS(x, y, z);
+  }
+
+  spawnDrop(x, y, z, item, motion) {
+    const id = this.nextEid++;
+    this.drops.set(id, { x, y, z, vx: (motion ? motion[0] : (Math.random() - 0.5) * 0.2), vy: (motion ? motion[1] : 0.25), vz: (motion ? motion[2] : (Math.random() - 0.5) * 0.2), item: copy(item), age: 0 });
+    this.send({ name: 'spawn_entity', entityId: id, type: 2, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    return id;
+  }
+
+  dropsTick() {
+    if (!this.drops.size) return;
+    const px = this.pos.x, py = this.pos.y, pz = this.pos.z;
+    for (const [id, d] of this.drops) {
+      d.age++;
+      // gravity + ground rest (server-side simple physics; plates hold at 1/16)
+      const gbx = Math.floor(d.x), gbz = Math.floor(d.z);
+      const top = this.groundTop(gbx, Math.floor(d.y - 0.05), gbz);
+      if (top === null || d.y > top + 0.02) {
+        d.vy = Math.max(-0.5, d.vy - 0.04);
+        d.y += d.vy;
+        if (top !== null && d.y <= top) { d.y = top; d.vy = 0; }
+      } else { d.vy = 0; if (d.y < top) d.y = top; }
+      d.x += d.vx; d.z += d.vz;
+      d.vx *= 0.98; d.vz *= 0.98;
+      const dx = d.x - px, dy = (d.y + 0.3) - (py + 0.5), dz = d.z - pz;
+      const dist2 = dx * dx + dy * dy + dz * dz;
+      if (dist2 < 9 && d.age > 10) {
+        // magnet
+        d.x -= dx * 0.2; d.z -= dz * 0.2;
+      }
+      if (dist2 < 1 && d.age > 10 && this.health > 0) {
+        if (this.gameMode === 3) continue; // spectators don't pick up
+        // pickup
+        const left = { ...d.item };
+        const inv = this.sinv;
+        const max = this.stackSize.get(left.id) || 64;
+        for (let i = 0; i < 36 && left.count > 0; i++) {
+          const s = inv.main[i];
+          if (s && s.id === left.id && s.damage === left.damage && s.count < max) {
+            const n = Math.min(max - s.count, left.count);
+            s.count += n; left.count -= n;
+          }
+        }
+        if (left.count > 0) {
+          const e = inv.main.findIndex((s) => !s);
+          if (e >= 0) { inv.main[e] = { ...left }; left.count = 0; }
+        }
+        if (left.count === 0) {
+          this.drops.delete(id);
+          this.send({ name: 'entity_destroy', entityIds: [id] });
+          this.send({ name: 'collect', collectedEntityId: id, collectorEntityId: 1 });
+          this.syncInventory();
+          try { this.onAcquire(d.item.id, d.item.damage); } catch {}
+          d.item.count = 0;
+        }
+      } else {
+        // drift update (relative move, capped)
+        const mx = Math.max(-4, Math.min(3.9, (d.x - (d.lx ?? d.x)) * 32));
+        const my = Math.max(-4, Math.min(3.9, (d.y - (d.ly ?? d.y)) * 32));
+        const mz = Math.max(-4, Math.min(3.9, (d.z - (d.lz ?? d.z)) * 32));
+        if (mx || my || mz) this.send({ name: 'rel_entity_move', entityId: id, dX: mx / 32, dY: my / 32, dZ: mz / 32, onGround: d.vy === 0 });
+        d.lx = d.x; d.ly = d.y; d.lz = d.z;
+      }
+      if (d.age > 20 * 300) { this.drops.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); }
+      if (this.drops.size > 200) break; // safety
+    }
+  }
+
+  addXp(n) {
+    this.xpTotal += n;
+    // vanilla-ish levels
+    let need = this.xpLevel >= 30 ? 62 + (this.xpLevel - 30) * 9 : this.xpLevel >= 15 ? 17 + (this.xpLevel - 15) * 3 : 17;
+    let bar = this.xpBar * need + n;
+    while (bar >= need) { bar -= need; this.xpLevel++; need = this.xpLevel >= 30 ? 62 + (this.xpLevel - 30) * 9 : this.xpLevel >= 15 ? 17 + (this.xpLevel - 15) * 3 : 17; }
+    this.xpBar = bar / need;
+    this.send({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal });
+  }
+
+  // ---- inventory sync ------------------------------------------------------------------
+  // ---- maps (E-4d(i)) ------------------------------------------------------------
+  // Vanilla 1.8 maps: empty map (395, 8 paper + compass) activates on use
+  // into a filled map (358, damage = map id). 128x128 pixels, scale 0 = 1
+  // block/px, each zoom step doubles blocks/px. The registry is GLOBAL (all
+  // dimensions share ids); each map records its home dimension and freezes
+  // outside it. Sampling uses getBlock (never generates chunks), so fresh
+  // ground fills in over later ticks as chunks stream.
+  mapInit() {
+    if (!this.mapData) this.mapData = new Map();
+    if (this.mapNext === undefined) this.mapNext = 0;
+    if (!this.mapSentVer) this.mapSentVer = {};
+  }
+  mapBase(id, meta = 0) {
+    // vanilla per-state colors (Block.getMapColor overrides, MCP 1.8.9):
+    // dyed blocks (wool/glass/clay/carpet) follow the dye table, sand /
+    // logs / planks / slabs / prismarine follow their variant tables.
+    // Everything else uses the id-level MAPCOLOR189 table.
+    const m = meta & 15;
+    if (id === 35 || id === 95 || id === 159 || id === 171)
+      return [8, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29][m];
+    if (id === 12) return (m & 1) ? 15 : 2; // red sand -> adobe
+    if (id === 5) return [13, 34, 2, 10, 15, 26][m & 7] ?? 13; // planks by wood
+    if (id === 17) { // old log: end (Y) vs bark by species
+      const v = m & 3, bark = ((m >> 2) & 3) !== 0;
+      if (!bark) return [13, 34, 2, 10][v];
+      return [34, 26, 14, 34][v];
+    }
+    if (id === 162) { // new log: acacia / dark oak
+      const v = m & 3, bark = ((m >> 2) & 3) !== 0;
+      if (v !== 1) return bark ? 11 : 15; // acacia: bark stone, end adobe
+      return 26; // dark oak always brown
+    }
+    if (id === 168) return (m & 3) === 0 ? 23 : 31; // rough cyan, bricks/dark diamond
+    if (id === 43 || id === 44) return [11, 2, 13, 11, 28, 11, 35, 14][m & 7]; // stone slab variants
+    if (id === 125 || id === 126) { const v = m & 7; return [13, 34, 2, 10, 15, 26][v] ?? 13; } // wood slabs
+    const b = MAPCOLOR[id];
+    return b === undefined ? 11 : b;
+  }
+  // topmost map-visible block: first opaque cube going down, plus leaves,
+  // water/lava and snow/ice (glass and small deco are seen through, vanilla)
+  mapSurface(x, z) {
+    for (let y = 255; y > 0; y--) {
+      const st = this.getBlock(x, y, z), id = idOf(st);
+      if (!id || id === 20 || id === 102) continue;
+      if (id === 18 || id === 19 || (id >= 8 && id <= 11) || id === 78 || id === 79 || id === 80) return { y, id, meta: metaOf(st) };
+      if (this.isOpaqueCube(x, y, z)) return { y, id, meta: metaOf(st) };
+    }
+    return null;
+  }
+  mapAlloc(scale, cx, cz, dim) {
+    this.mapInit();
+    const id = this.mapNext++;
+    const m = { scale, cx, cz, dim, colors: new Uint8Array(128 * 128), h: new Int16Array(128 * 128), ver: 0 };
+    this.mapData.set(id, m);
+    this.mapRender(m);
+    this.markDirty();
+    return id;
+  }
+  mapRender(m) {
+    const step = 1 << m.scale;
+    for (let pz = 0; pz < 128; pz++) {
+      const wz = m.cz + (pz - 64) * step;
+      for (let px = 0; px < 128; px++) {
+        const wx = m.cx + (px - 64) * step;
+        const s = this.mapSurface(wx, wz);
+        let v;
+        if (!s) v = 0;
+        else if (s.id === 8 || s.id === 9) {
+          let depth = 1;
+          for (let y = s.y - 1; y > s.y - 8; y--) { const b = idOf(this.getBlock(wx, y, wz)); if (b === 8 || b === 9) depth++; else break; }
+          v = (12 << 2) | (depth >= 5 ? 3 : depth >= 2 ? 0 : 1);
+        } else {
+          const b = this.mapBase(s.id, s.meta | 0);
+          v = b ? (b << 2) | 1 : 0;
+        }
+        const i = pz * 128 + px;
+        m.colors[i] = v; m.h[i] = s ? s.y : -64;
+      }
+    }
+    // relief shading from neighbor heights (vanilla darkens downhill sides)
+    for (let pz = 0; pz < 128; pz++) {
+      for (let px = 0; px < 128; px++) {
+        const i = pz * 128 + px;
+        if (!m.colors[i] || (m.colors[i] >> 2) === 12) continue;
+        const h = m.h[i];
+        let sum = 0, n = 0;
+        if (px > 0) { sum += m.h[i - 1]; n++; }
+        if (px < 127) { sum += m.h[i + 1]; n++; }
+        if (pz > 0) { sum += m.h[i - 128]; n++; }
+        if (pz < 127) { sum += m.h[i + 128]; n++; }
+        const d = h - sum / n;
+        m.colors[i] = (m.colors[i] & ~3) | (d > 0 ? 2 : d < 0 ? 0 : 1);
+      }
+    }
+    m.ver++;
+  }
+  mapIcon(m) {
+    // holder arrow while on the map and in its home dimension (vanilla
+    // omits it otherwise); renderers that ignore icons just show the picture
+    if (m.dim !== this.dim) return [];
+    const step = 1 << m.scale;
+    const px = Math.round((this.pos.x - m.cx) / step) + 64;
+    const pz = Math.round((this.pos.z - m.cz) / step) + 64;
+    if (px < 0 || px > 127 || pz < 0 || pz > 127) return [];
+    const yaw = ((this.pos.yaw % 360) + 360) % 360;
+    return [{ type: 0, direction: Math.round(yaw / 22.5) % 16, x: px, z: pz }];
+  }
+  mapSend(id, x0, y0, w, h) {
+    const m = this.mapData.get(id);
+    if (!m) return;
+    const data = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) data.set(m.colors.subarray((y0 + j) * 128 + x0, (y0 + j) * 128 + x0 + w), j * w);
+    this.send({ name: 'map', itemDamage: id, scale: m.scale, icons: this.mapIcon(m), columns: w, rows: h, data, x: x0, y: y0 });
+  }
+  mapSendFull(id) {
+    this.mapSend(id, 0, 0, 128, 128);
+    const m = this.mapData.get(id);
+    if (m) this.mapSentVer[id] = m.ver;
+  }
+  mapEnsure(id) {
+    // unknown ids (creative-given, pre-rung saves) lazily init blank here
+    this.mapInit();
+    let m = this.mapData.get(id);
+    if (!m) {
+      m = { scale: 0, cx: Math.round(this.pos.x / 128) * 128, cz: Math.round(this.pos.z / 128) * 128, dim: this.dim, colors: new Uint8Array(128 * 128), h: new Int16Array(128 * 128), ver: 0 };
+      this.mapData.set(id, m);
+      this.mapRender(m);
+      this.markDirty();
+    }
+    return m;
+  }
+  activateMap(held) {
+    this.mapInit();
+    const id = this.mapAlloc(0, Math.round(this.pos.x / 128) * 128, Math.round(this.pos.z / 128) * 128, this.dim);
+    const out = { id: 358, count: 1, damage: id, nbt: null };
+    if (this.isCreative()) this.addToPlayer(out);
+    else if (held.count === 1) this.sinv.main[this.game.heldSlot] = out;
+    else { held.count--; this.addToPlayer(out); }
+    this.mapSendFull(id);
+    this.syncInventory();
+    this.markDirty();
+  }
+  takeMapZoom(src, action) {
+    // 8 paper + 1 filled: consume the grid, mint a NEW map at scale+1
+    // (vanilla centers it to contain the old center on the coarser grid)
+    const w = this.openWin.win, m0 = this.mapEnsure(src.damage);
+    for (let i = 1; i <= 9; i++) { const it = w.container[i]; it.count--; if (it.count <= 0) w.container[i] = null; }
+    const scale = Math.min(4, m0.scale + 1), size = 128 << scale;
+    const id = this.mapAlloc(scale, Math.round(m0.cx / size) * size, Math.round(m0.cz / size) * size, this.dim);
+    const out = { id: 358, count: 1, damage: id, nbt: null };
+    if (!this.sinv.cursor) this.sinv.cursor = out;
+    else this.addToPlayer(out);
+    w.onSlotChanged(1); // recompute the output preview
+    // ring zoom-out is a vanilla craft (new scaled map id)
+    try { this.onCraftTake(358, 1, id); } catch {}
+    this.send({ name: 'transaction', windowId: this.openWin.id, action: action | 0, accepted: true });
+    const items = [];
+    for (let i = 0; i < w.slots.length; i++) items.push(w.get(i));
+    this.send({ name: 'window_items', windowId: this.openWin.id, items });
+    if (this.sinv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: this.sinv.cursor });
+    this.syncInventory();
+    this.mapSendFull(id);
+    this.markDirty();
+  }
+  mapsTick() {
+    if (this.tickN % 20 !== 0) return;
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!held || held.id !== 358) return;
+    const id = held.damage, m = this.mapEnsure(id);
+    if (this.mapSentVer[id] !== m.ver) { this.mapSendFull(id); return; }
+    if (m.dim !== this.dim) return; // frozen outside its home dimension
+    if (this.tickN - (m.tickT || 0) < 40) return;
+    m.tickT = this.tickN;
+    const before = m.colors.slice();
+    this.mapRender(m); // +1 ver
+    let x0 = 128, x1 = -1;
+    for (let px = 0; px < 128; px++)
+      for (let pz = 0; pz < 128; pz++)
+        if (m.colors[pz * 128 + px] !== before[pz * 128 + px]) { if (px < x0) x0 = px; if (px > x1) x1 = px; break; }
+    this.mapSentVer[id] = m.ver;
+    if (x1 < 0) return; // unchanged: version synced, no packet, no save
+    this.mapSend(id, x0, 0, x1 - x0 + 1, 128);
+    this.markDirty();
+  }
+  syncInventory() {
+    const items = [];
+    const inv = this.sinv;
+    items.push(inv.craftResult);
+    for (let i = 0; i < 4; i++) items.push(inv.craft[i]);
+    // armor slots 5..8 map helmet..boots? client: 0 helmet..3 boots -> armor[3-at]; sync order: helmet, chest, legs, boots
+    for (let at = 0; at < 4; at++) items.push(inv.armor[3 - at]);
+    for (let i = 9; i < 36; i++) items.push(inv.main[i]);
+    for (let i = 0; i < 9; i++) items.push(inv.main[i]);
+    this.send({ name: 'window_items', windowId: 0, items });
+    if (inv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: inv.cursor });
+  }
+
+  chat(text) {
+    // sendCommandFeedback=false hides command output only (vanilla gates
+    // notifyCommandListener); other chat still shows.
+    if ((this._cmdDepth | 0) > 0 && this.rules.sendCommandFeedback === false) return;
+    this.send({ name: 'chat', message: chatJson(text), position: 0 });
+  }
+
+  // ---------------------------------------------------------------- world border
+
+  borderSize() {
+    const w = this.wb;
+    if (w.durTicks && this.tickN < w.startTick + w.durTicks) {
+      return w.oldSize + (w.targetSize - w.oldSize) * ((this.tickN - w.startTick) / w.durTicks);
+    }
+    return w.targetSize;
+  }
+
+  borderDistance(x, z) {
+    const r = this.borderSize() / 2, m = 29999984, w = this.wb;
+    const x0 = Math.max(w.x - r, -m), x1 = Math.min(w.x + r, m);
+    const z0 = Math.max(w.z - r, -m), z1 = Math.min(w.z + r, m);
+    return Math.min(x - x0, x1 - x, z - z0, z1 - z);
+  }
+
+  borderInit() {
+    const w = this.wb, size = this.borderSize();
+    // packet "radius" fields carry diameters (Java WorldBorder.getDiameter)
+    this.send({ name: 'world_border', action: 3, x: w.x, z: w.z, oldRadius: size, newRadius: size, speed: 0, portalBoundary: 29999984, warningTime: w.warnTime, warningBlocks: w.warnBlocks });
+    if (w.durTicks && this.tickN < w.startTick + w.durTicks) {
+      const remainMs = Math.max(1, (w.startTick + w.durTicks - this.tickN) * 50);
+      this.send({ name: 'world_border', action: 1, oldRadius: size, newRadius: w.targetSize, speed: remainMs });
+    }
+  }
+
+  // ---- client packets ------------------------------------------------------------------
+  onClientPacket(p) {
+    switch (p.name) {
+      case 'position': case 'position_look': case 'look': case 'flying':
+        this.onMove(p); break;
+      case 'chat': this.onChat(p.message); break;
+      case 'block_dig': this.onDig(p); break;
+      case 'block_place': this.onPlace(p); break;
+      case 'held_item_slot': this.game.heldSlot = p.slot; break;
+      case 'arm_animation': break;
+      case 'entity_action': this.onAction(p); break;
+      case 'window_click': this.onWindowClick(p); break;
+      case 'enchant_item': this.onEnchantItem(p); break;
+      case 'creative_slot': this.onCreativeSlot(p); break;
+      case 'close_window': this.onCloseWindow(p); break;
+      case 'client_command':
+        if (p.action === 0) this.onRespawnRequest();
+        else if (p.action === 1) this.statSendAll(); // StatsScreen/AchievementsScreen opened: full stats replay
+        else if (p.action === 2) this.achUnlock('openInventory'); // upstream client notifies inventory-open
+        break;
+      case 'update_sign': this.onSign(p); break;
+      case 'use_entity': this.onUseEntity(p); break;
+      case 'steer_vehicle': this.onSteer(p); break;
+      case 'abilities': break; // trust client flight flags; validated by gamemode
+      case 'keep_alive': break;
+      case 'tab_complete': break;
+      case 'settings': this.syncStreamR(); break;
+      case 'custom_payload': this.onCustomPayload(p); break;
+      case 'transaction': break; // we always accept; client only echoes rejections
+      default: break;
+    }
+  }
+
+  onMove(p) {
+    // while riding the client drives the vehicle (look + steer); position
+    // packets carry no vehicle state, so only yaw/pitch apply (never echo
+    // teleports: the ridden boat snaps via setFromServer and zeroes motion;
+    // the ridden horse is server-driven from steer input + teleport sync)
+    if ((this.ridingBoat >= 0 || this.ridingCart >= 0 || this.ridingHorse >= 0 || this.ridingPig >= 0) && p.x !== undefined) {
+      if (p.yaw !== undefined) { this.pos.yaw = p.yaw; this.pos.pitch = p.pitch; }
+      this.pos.onGround = !!p.onGround;
+      return;
+    }
+    if (p.x !== undefined) {
+      // anti-void clamp sanity: ignore absurd teleports (>100m in a tick)
+      const dx = p.x - this.pos.x, dy = p.y - this.pos.y, dz = p.z - this.pos.z;
+      if (dx * dx + dy * dy + dz * dz < 10000) {
+        // movement stats (vanilla cm accumulation by locomotion mode)
+        try {
+          const horiz = Math.hypot(dx, dz);
+          if (horiz > 0.005) {
+            const cm = Math.round(horiz * 100);
+            let feetId = 0, headId = 0;
+            try {
+              feetId = idOf(this.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z)));
+              headId = idOf(this.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y + 1), Math.floor(this.pos.z)));
+            } catch {}
+            const inWater = feetId === 8 || feetId === 9 || headId === 8 || headId === 9;
+            const onClimb = feetId === 65 || feetId === 106;
+            if (onClimb) this.stat('stat.climbOneCm', cm);
+            else if (inWater && headId !== 0 && (headId === 8 || headId === 9)) this.stat('stat.diveOneCm', cm);
+            else if (inWater) this.stat('stat.swimOneCm', cm);
+            else if (this.sprinting) this.stat('stat.sprintOneCm', cm);
+            else if (this.sneaking) this.stat('stat.crouchOneCm', cm);
+            else this.stat('stat.walkOneCm', cm);
+            this.exploreBiome();
+          }
+          if (dy > 0.2 && this.pos.onGround) this.stat('stat.jump');
+          if (dy < 0 && !p.onGround) this.stat('stat.fallOneCm', Math.round(-dy * 100));
+        } catch {}
+        this.pos.x = p.x; this.pos.y = p.y; this.pos.z = p.z;
+      }
+      // food drain while sprinting-ish (coarse)
+      if ((Math.abs(dx) + Math.abs(dz)) > 0.15 && !this.noHarm()) this.exhaustAcc = (this.exhaustAcc || 0) + 1;
+      if (this.exhaustAcc > 200) { this.exhaustAcc = 0; this.addExhaustion(1); }
+    }
+    if (p.yaw !== undefined) { this.pos.yaw = p.yaw; this.pos.pitch = p.pitch; }
+    this.pos.onGround = !!p.onGround;
+  }
+
+  onAction(p) {
+    // 0 start sneak, 1 stop sneak, 3 start sprint, 4 stop sprint,
+    // 5 horse jump (jumpBoost 0-100), 6 open horse inventory
+    if (p.action === 0 && this.ridingCart >= 0) { this.dismountCart(); return; }
+    if (p.action === 0 && this.ridingBoat >= 0) { this.dismountBoat(); return; }
+    if (p.action === 0 && this.ridingHorse >= 0) { this.dismountHorse(); return; }
+    if (p.action === 0 && this.ridingPig >= 0) { this.dismountPig(); return; }
+    if (p.action === 5 && this.ridingHorse >= 0) {
+      // vanilla charge jump: vy scales with the held (space) charge
+      const m = this.mobs && this.mobs.list.get(this.ridingHorse);
+      if (m && m.onGround) m.vy = 0.42 + 0.55 * Math.max(0, Math.min(100, p.jumpBoost || 0)) / 100;
+      return;
+    }
+    if (p.action === 6) {
+      // open tamed-horse inventory (E while riding, or the client's
+      // request packet); entityId names the horse
+      const m = this.mobs && this.mobs.list.get(p.entityId);
+      if (m && m.type === 100) { this.openHorseInv(m.id); return; }
+    }
+    if (p.action === 0) this.sneaking = true;
+    if (p.action === 1) this.sneaking = false;
+    if (p.action === 3) this.sprinting = true;
+    if (p.action === 4) this.sprinting = false;
+    if (p.action === 2 && this.sleeping) this.wakeSleep(true); // SleepScreen "Leave Bed"
+  }
+
+  // ---- digging / placing ---------------------------------------------------------------
+  breakable(x, y, z) {
+    const s = this.getBlock(x, y, z);
+    const id = idOf(s);
+    if (id === 0) return false;
+    if (id === B.BEDROCK) return false;
+    return true;
+  }
+
+  onDig(p) {
+    const { status, location } = p;
+    const { x, y, z } = location;
+    if (status === 5) { // finished using item (food etc.)
+      this.blockT = 0; // releasing RMB drops the block (vanilla)
+      const held5 = this.sinv.main[this.game.heldSlot];
+      if (held5 && held5.id === 261) { this.shootBow(); } // bow release -> fire arrow
+      return;
+    }
+    if (status === 3 || status === 4) { // drop item / drop stack
+      const held = this.sinv.main[this.game.heldSlot];
+      if (held) {
+        const n = status === 3 ? held.count : 1;
+        const drop = { ...held, count: n };
+        held.count -= n;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+        const a = this.pos.yaw * Math.PI / 180;
+        this.spawnDrop(this.pos.x - Math.sin(a) * 0.5, this.pos.y + 1.2, this.pos.z + Math.cos(a) * 0.5, drop);
+        this.syncInventory();
+        try { this.stat('stat.drop', n); } catch {}
+      }
+      return;
+    }
+    if (status === 1) return; // cancel
+    // dragon eggs teleport on the first punch (vanilla: unmineable by hand);
+    // catch it before the survival status-0 filter below
+    if ((status === 0 || status === 2) && this.gameMode !== 3 && idOf(this.getBlock(x, y, z)) === 122) {
+      const dd = (x + 0.5 - this.pos.x) ** 2 + (y + 0.5 - (this.pos.y + 1.6)) ** 2 + (z + 0.5 - this.pos.z) ** 2;
+      if (dd <= 49) this.teleportEgg(x, y, z);
+      return;
+    }
+    // status 0 (start) in creative, status 2 (finish) in survival
+    const creative = this.isCreative();
+    if (!creative && status !== 2) return;
+    if (creative && status !== 0 && status !== 2) return;
+    const dist2 = (x + 0.5 - this.pos.x) ** 2 + (y + 0.5 - (this.pos.y + 1.6)) ** 2 + (z + 0.5 - this.pos.z) ** 2;
+    if (dist2 > 49) return; // too far: ignore (client mispredicts, gets no echo... resync)
+    if (!this.breakable(x, y, z)) {
+      this.send({ name: 'block_change', location: { x, y, z }, state: this.getBlock(x, y, z) });
+      return;
+    }
+    if (this.gameMode === 3) { // spectators break nothing (resync the mispredict)
+      this.send({ name: 'block_change', location: { x, y, z }, state: this.getBlock(x, y, z) });
+      return;
+    }
+    if (this.gameMode === 2) {
+      // adventure: tools break only what their CanDestroy names (client
+      // enforces too; this is the authoritative echo)
+      const held = this.sinv.main[this.game.heldSlot];
+      if (!this.advCan(held, 'CanDestroy', idOf(this.getBlock(x, y, z)))) {
+        this.send({ name: 'block_change', location: { x, y, z }, state: this.getBlock(x, y, z) });
+        return;
+      }
+    }
+    const s = this.getBlock(x, y, z);
+    const id = idOf(s), meta = metaOf(s);
+    // tool check (survival): hard blocks need the right tool class
+    let noDrop = false;
+    if (!creative) {
+      const def = this.blockDef(id);
+      const held = this.sinv.main[this.game.heldSlot];
+      const need = (def.hardness ?? 0) >= 1.5 && def.harvestTools;
+      if (need && (!held || !def.harvestTools[held.id])) noDrop = true;
+      // damage the tool
+      if (held && (this.maxDura.get(held.id) || 0) > 0 && def.hardness > 0) {
+        held.damage = (held.damage || 0) + 1;
+        if (held.damage >= (this.maxDura.get(held.id) || 1)) {
+          this.sinv.main[this.game.heldSlot] = null;
+          this.send({ name: 'named_sound_effect', soundName: 'random.break', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+          try { this.stat('stat.breakItem.' + held.id); } catch {}
+        }
+      }
+    }
+    // mined-block stat + Taking Inventory (logs, vanilla)
+    try {
+      this.stat('stat.mineBlock.' + id);
+      if (id === 17 || id === 162) this.achUnlock('mineWood');
+    } catch {}
+    this.setBlock(x, y, z, (id === B.KELP || id === B.KELP_PLANT) ? st(B.WATER_S, 0) : 0); // B4d1: broken kelp leaves water (vanilla)
+    if (DOOR_IDS.has(id)) this.doorPairClear(x, y, z, id, meta); // partner goes too (vanilla)
+    if (isBedId(id)) this.bedPairClear(x, y, z, id, meta); // head/foot partner goes too (vanilla)
+    this.popPaintings(x, y, z); // support gone: hung paintings pop
+    this.popFrames(x, y, z); // support gone: hung item frames pop with contents
+    this.send({ name: 'named_sound_effect', soundName: 'dig.' + this.digSound(id), x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.9 + Math.random() * 0.2 });
+    // infested stone: no drop, hatches a silverfish (vanilla, any gamemode)
+    if (id === B.MONSTER_EGG) { if (this.mobs) this.mobs.spawn(60, x + 0.5, y, z + 0.5); }
+    if (id === 257 && this.eggHatch) this.eggHatch.delete(x + ',' + y + ',' + z); // dug eggs keep no crack stage
+    else if (!noDrop) this.dropForBlock(id, meta, x, y, z);
+    this.syncInventory();
+  }
+
+  digSound(id) {
+    const d = this.blockDef(id);
+    const m = d.material;
+    if (id === B.SAND || id === B.GRAVEL) return 'sand';
+    if (m === 'wood' || m === 'plants' || m === 'vine') return 'wood';
+    if (m === 'cloth') return 'cloth';
+    if (id === 89 || id === 20) return 'glass';
+    if (m === 'snow' || m === 'ice') return 'snow';
+    return 'stone';
+  }
+
+  dropForBlock(id, meta, x, y, z) {
+    const put = (iid, count = 1, damage = 0) => {
+      if (count <= 0) return;
+      this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: iid, count, damage, nbt: null });
+    };
+    // doTileDrops gates Block.dropBlockAsItem* (the block item + its drop table,
+    // and Block.dropXpOnBlockBreak). Container contents that vanilla spawns with
+    // spawnAsEntity (flower pot contents, jukebox disc) stay ungated.
+    const tileDrops = this.rules.doTileDrops !== false;
+    // banners drop the banner item (425 — block ids 176/177 have no item
+    // form) with the base color as damage and patterns in BlockEntityTag;
+    // shared by dig/wash/blast/piston-destroy paths
+    if (id === B.BAN_STAND || id === B.BAN_WALL) {
+      const t = this.banners ? this.banners.get(x + ',' + y + ',' + z) : null;
+      const base = t ? (t.base | 0) & 15 : 0;
+      if (this.banners) this.banners.delete(x + ',' + y + ',' + z);
+      if (tileDrops) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, bannerItem(base, (t && t.patterns) || []));
+      this.markDirty();
+      return;
+    }
+    // shulker boxes drop themselves (color rides the damage) with the
+    // contents in BlockEntityTag — never spilled (vanilla
+    // BlockShulkerBox); shared by dig/wash/blast/piston-destroy paths
+    if (id === B.SHULKER) {
+      const k = x + ',' + y + ',' + z;
+      const t = this.shulkers ? this.shulkers.get(k) : null;
+      if (this.shulkers) this.shulkers.delete(k);
+      if (tileDrops) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, shulkerItem(meta, t ? t.slots : []));
+      this.markDirty();
+      return;
+    }
+    // flower pots drop the pot item (390 — block id 140 has no item form)
+    // plus the potted plant back (vanilla); shared by dig/wash/blast paths
+    if (id === B.POT) {
+      if (tileDrops) put(390);
+      const t = this.pots && this.pots.get(x + ',' + y + ',' + z);
+      if (t) {
+        put(t.item, 1, t.data | 0);
+        this.pots.delete(x + ',' + y + ',' + z);
+      }
+      return;
+    }
+    // jukeboxes drop the box plus the playing disc (vanilla); music stops
+    if (id === B.JUKEBOX) {
+      if (tileDrops) put(84);
+      const rec = this.jukes && this.jukes.get(x + ',' + y + ',' + z);
+      if (rec) {
+        put(rec);
+        this.jukes.delete(x + ',' + y + ',' + z);
+        this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: 0, global: false });
+      }
+      return;
+    }
+    // anvils drop themselves with the damage level riding the item damage
+    // (bits 2-3); shared by dig/wash/blast paths
+    if (id === B.ANVIL) {
+      if (tileDrops) put(145, 1, (meta >> 2) & 3);
+      return;
+    }
+    // doors: uppers drop nothing, lowers drop the door item (vanilla;
+    // battered doors drop nothing only because batter never calls this —
+    // it clears both halves via setBlock). Iron keeps no tool gate (vanilla
+    // drops iron doors by hand too — the pickaxe gate is post-1.8 efficiency
+    // only, not a drop gate); shared by dig/wash/blast paths
+    if (DOOR_IDS.has(id)) {
+      if (meta & 8) return;
+      if (tileDrops) put(DOOR_ITEM[id] ?? 324);
+      return;
+    }
+    // vanilla tables first
+    const def = this.blockDef(id);
+    if (def.drops && def.drops.length) {
+      if (tileDrops) for (const d of def.drops) {
+        const did = typeof d.drop === 'object' ? d.drop.id : d.drop;
+        const dmeta = typeof d.drop === 'object' ? (d.drop.metadata || 0) : 0;
+        const lo = d.minCount ?? 1, hi = d.maxCount ?? (Number.isInteger(lo) ? lo : 1);
+        let n = lo + Math.floor(Math.random() * (hi - lo + 1));
+        if (d.chance !== undefined && Math.random() > d.chance) n = 0;
+        // special-case silky/odds handled below
+        if (id === B.LEAVES || id === B.LEAVES2) {
+          // sapling ~1/20, apple ~1/200 (oak)
+          put(did === 6 ? (meta === 1 ? 282 : meta === 2 ? 18 : meta === 3 ? 32 : 6) : did, n, dmeta);
+          if (Math.random() < 0.005 && (id === B.LEAVES && meta === 0)) put(260, 1);
+          continue;
+        }
+        put(did, n, dmeta);
+      }
+      // ore xp
+      const xp = { [B.COAL_ORE]: [1, 2], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.QUARTZ_ORE]: [2, 5], [B.IRON_ORE]: 0, [B.GOLD_ORE]: 0 }[id];
+      if (tileDrops && Array.isArray(xp)) this.addXp(xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
+      return;
+    }
+    // beetroots: mature drops a beet + 0-3 seeds, young drops 1 seed (vanilla)
+    if (id === B.BEETROOTS) {
+      if (tileDrops) {
+        if (meta >= 3) { put(B.BEET, 1); put(B.SEEDS_BEET, 1 + Math.floor(Math.random() * 3)); }
+        else put(B.SEEDS_BEET, 1);
+      }
+      return;
+    }
+    // blocks with empty drop tables that should drop themselves
+    // (post-1.8 blocks ride item ids N + 2100)
+    if (tileDrops) put(id >= 200 ? id + 2100 : id, 1, this.dropMeta(id, meta));
+  }
+
+  trySpongeAbsorb(sx, sy, sz) {
+    // vanilla BlockSponge.absorb exact: BFS through 6-connected faces from
+    // the sponge, soaking Material.water (still 9 + flowing 8) up to depth
+    // 6 and 65 cells max; any soak turns the sponge wet + 2001 particles
+    if (idOf(this.getBlock(sx, sy, sz)) !== 19 || metaOf(this.getBlock(sx, sy, sz)) !== 0) return;
+    const q = [[sx, sy, sz, 0]];
+    let n = 0;
+    while (q.length) {
+      const [bx, by, bz, d] = q.shift();
+      for (const [ox, oy, oz] of FACE) {
+        const nx = bx + ox, ny = by + oy, nz = bz + oz;
+        if (ny < 0 || ny > 255) continue;
+        const nid = idOf(this.getBlock(nx, ny, nz));
+        if (nid === B.WATER || nid === B.WATER_S) {
+          this.setBlock(nx, ny, nz, 0);
+          n++;
+          if (n > 64) break;
+          if (d < 6) q.push([nx, ny, nz, d + 1]);
+        }
+      }
+      if (n > 64) break;
+    }
+    if (n > 0) {
+      this.setBlock(sx, sy, sz, st(19, 1));
+      this.send({ name: 'world_event', effectId: 2001, location: { x: sx, y: sy, z: sz }, data: 9, global: false });
+    }
+  }
+  tryPowderHarden(x, y, z) {
+    // concrete powder touching still or flowing water becomes concrete,
+    // keeping its color (vanilla BlockConcretePowder).
+    const s = this.getBlock(x, y, z);
+    if (idOf(s) !== B.POWDER) return;
+    for (const [ox, oy, oz] of FACE) {
+      const nid = idOf(this.getBlock(x + ox, y + oy, z + oz));
+      if (nid === B.WATER || nid === B.WATER_S) {
+        this.setBlock(x, y, z, st(B.CONCRETE, metaOf(s)));
+        return;
+      }
+    }
+  }
+  dropMeta(id, meta) {
+    if (id === 19) return meta & 1; // wet sponge drops wet (vanilla damageDropped)
+    // what damage value the dropped item carries
+    if (id === B.ANVIL) return (meta >> 2) & 3; // damage level rides bits 2-3 (vanilla)
+    if (id === B.LOG || id === B.LOG2 || id === B.LEAVES || id === B.LEAVES2) return meta & 3;
+    if (id === 159 || id === B.WOOL || id === 35) return meta;
+        if (id === B.CONCRETE || id === B.POWDER) return meta; // color rides the meta (vanilla damageDropped)
+    if (id === B.SHULKER) return meta; // shulker color rides the meta
+    if (id === B.SLAB || id === B.SLAB2) return meta & 7;
+    return 0;
+  }
+
+  onPlace(p) {
+    const face = p.face;
+    if (this.gameMode === 3) return; // spectators interact with nothing
+    // use-item on air (food, buckets-as-use): face 255
+    if (face === 255 || p.location.x === -1) {
+      this.useHeldItem();
+      return;
+    }
+    const held = this.isCreative() ? (p.item || this.sinv.main[this.game.heldSlot]) : this.sinv.main[this.game.heldSlot];
+    const { x, y, z } = p.location;
+    // right-click a UI block opens it (unless sneaking with something placeable).
+    // Before the held check: vanilla opens chests etc. with an empty hand.
+    const clickedId = idOf(this.getBlock(x, y, z));
+    if (!this.sneaking && (clickedId === B.CHEST || clickedId === B.TRAPPED || clickedId === B.ENDER || clickedId === B.CRAFTING || clickedId === B.FURNACE || clickedId === B.FURNACE_LIT || clickedId === B.HOPPER || clickedId === B.DISPENSER || clickedId === B.DROPPER || clickedId === B.BREWING || clickedId === B.BEACON || clickedId === B.ANVIL || clickedId === B.ENCHANT)) {
+      if (this.interactBlock(x, y, z)) return;
+    }
+    // command blocks: creative right-click refreshes the editor cache
+    // (client opens its own screen); survival can't program them
+    if (!this.sneaking && clickedId === B.CMDB && this.isCreative()) {
+      this.sendCmdb(x, y, z);
+      return;
+    }
+    // switches/diodes: plain right-click uses them (vanilla); sneaking places against them
+    if (!this.sneaking && (clickedId === B.LEVER || isButtonId(clickedId) ||
+      clickedId === B.COMPARATOR || clickedId === B.COMPARATOR_ON || clickedId === B.NOTEBLOCK)) {
+      if (this.interactBlock(x, y, z)) return;
+    }
+    // doors: plain right-click toggles wood (vanilla); sneaking with a
+    // placeable block steps aside for placement; iron is redstone-only
+    if (DOOR_IDS.has(clickedId)) {
+      if (clickedId === B.DOOR_IRON) return; // click consumed, nothing happens
+      let aside = false;
+      if (this.sneaking && held) {
+        try { const b = this.itemToBlock(held.id); aside = b !== null && b !== -1; } catch { aside = false; }
+      }
+      if (!aside) { this.doorToggle(x, y, z); return; }
+      // else fall through: place against the door
+    }
+    // trapdoors/gates: plain right-click toggles (vanilla); sneaking with a
+    // placeable block steps aside for placement; iron trapdoor is redstone-only
+    if (TRAP_IDS.has(clickedId) || GATE_IDS.has(clickedId)) {
+      if (clickedId === B.TRAPDOOR_IRON) return; // click consumed, nothing happens
+      let aside = false;
+      if (this.sneaking && held) {
+        try { const b = this.itemToBlock(held.id); aside = b !== null && b !== -1; } catch { aside = false; }
+      }
+      if (!aside) {
+        if (TRAP_IDS.has(clickedId)) { this.trapToggle(x, y, z); return; }
+        this.gateToggle(x, y, z); return;
+      }
+      // else fall through: place against the trapdoor/gate
+    }
+    // beds: plain right-click sleeps (vanilla); sneaking places against them
+    if (!this.sneaking && isBedId(idOf(this.getBlock(x, y, z)))) {
+      this.trySleep(x, y, z);
+      return;
+    }
+    // dragon eggs: plain right-click teleports (vanilla); sneaking places against it
+    if (!this.sneaking && idOf(this.getBlock(x, y, z)) === 122) {
+      this.teleportEgg(x, y, z);
+      return;
+    }
+    // cake: plain right-click eats a slice (vanilla); sneaking places against it
+    if (!this.sneaking && idOf(this.getBlock(x, y, z)) === B.CAKE) {
+      if (this.interactBlock(x, y, z)) return;
+    }
+    // flower pots: plain right-click with a plant pots it (vanilla); sneaking places against it
+    if (!this.sneaking && idOf(this.getBlock(x, y, z)) === B.POT) {
+      if (this.potPlant(x, y, z, held)) return;
+    }
+    // jukeboxes: plain right-click inserts/ejects the disc (vanilla); sneaking places against it
+    if (!this.sneaking && idOf(this.getBlock(x, y, z)) === B.JUKEBOX) {
+      if (this.jukeboxUse(x, y, z, held)) return;
+    }
+    // rods cast/reel anywhere (vanilla); sneaking still casts (no placement)
+    if (held && held.id === 346) { this.useHeldItem(); return; }
+    // carrot stick boosts the ridden pig anywhere (vanilla); sneaking still boosts
+    if (held && held.id === 398 && this.ridingPig >= 0) { this.useHeldItem(); return; }
+    // boats (333) place as entities onto/above water (vanilla ItemBoat)
+    if (held && held.id === 333) {
+      const o0 = FACE[face] || [0, 1, 0];
+      if (this.placeBoat(x + o0[0], y + o0[1], z + o0[2])) return;
+      return;
+    }
+    // minecarts (328/342/343/407/408) place as entities onto rails (vanilla ItemMinecart)
+    if (held && [328, 342, 343, 407, 408].includes(held.id)) {
+      const o0 = FACE[face] || [0, 1, 0];
+      if (this.placeCart(x + o0[0], y + o0[1], z + o0[2], held.id)) return;
+      return;
+    }
+    // firework rockets (402): used on a block face, launch from the
+    // face-adjacent cell (vanilla ItemFirework; air-use does nothing)
+    if (held && held.id === 402) {
+      const o1 = FACE[face] || [0, 1, 0];
+      this.launchRocket(x + o1[0] + 0.5, y + o1[1] + 0.5, z + o1[2] + 0.5, held, null);
+      if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+      return;
+    }
+    // item frames (389) hang on side faces (vanilla)
+    if (held && held.id === 389) {
+      if (face >= 2 && face <= 5) this.placeFrame(x, y, z, face, held);
+      return;
+    }
+    // paintings (321) hang on side faces (vanilla ItemPainting)
+    if (held && held.id === 321) {
+      if (face >= 2 && face <= 5) this.placePainting(x, y, z, face, held);
+      return;
+    }
+    // armor stands (416) plant on the top face of a solid block (vanilla ItemArmorStand)
+    if (held && held.id === 416) {
+      if (face === 1) this.placeStand(x, y, z, face, held);
+      return;
+    }
+    // spawn eggs (383): right-click spawns the damage-value mob (vanilla;
+    // creative never consumes, survival eats one egg per use)
+    if (held && held.id === 383 && this.mobs && (held.damage | 0) > 0) {
+      const o0 = FACE[face] || [0, 1, 0];
+      this.mobs.spawnByType(held.damage | 0, x + o0[0] + 0.5, y + o0[1], z + o0[2] + 0.5);
+      if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+      return;
+    }
+    if (!held && !this.isCreative()) return;
+    // cauldron first (vanilla): buckets/bottles target the cauldron itself,
+    // not the air above it — generic useBucket would pour/collect there instead
+    if (clickedId === B.CAULDRON && held && (held.id === 325 || held.id === 326 || held.id === 374 || held.id === 373)) {
+      const lvl0 = metaOf(this.getBlock(x, y, z));
+      if (held.id === 326) {
+        this.setBlock(x, y, z, st(B.CAULDRON, 3), { noGravity: true });
+        if (!this.isCreative()) { held.id = 325; this.syncInventory(); }
+        else if (p.item) { p.item.id = 325; }
+        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        return;
+      }
+      if (held.id === 325) {
+        if (lvl0 > 0) {
+          this.setBlock(x, y, z, st(B.CAULDRON, 0), { noGravity: true });
+          if (!this.isCreative()) { held.id = 326; this.syncInventory(); }
+          else if (p.item) { p.item.id = 326; }
+          this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        }
+        return;
+      }
+      if (held.id === 374) {
+        if (lvl0 > 0) {
+          this.setBlock(x, y, z, st(B.CAULDRON, lvl0 - 1), { noGravity: true });
+          if (this.isCreative()) {
+            if (p.item && p.item.id === 374) { p.item.id = 373; p.item.damage = 0; }
+            if (held.count === 1) { held.id = 373; held.damage = 0; }
+            else this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null });
+          } else if (held.count === 1) { held.id = 373; held.damage = 0; }
+          else { held.count--; this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null }); }
+          this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+          this.syncInventory();
+        }
+        return;
+      }
+      if (held.id === 373 && (held.damage || 0) === 0) {
+        if (lvl0 < 3) {
+          this.setBlock(x, y, z, st(B.CAULDRON, lvl0 + 1), { noGravity: true });
+          if (!this.isCreative()) {
+            if (held.count === 1) { held.id = 374; held.damage = 0; }
+            else { held.count--; this.addToPlayer({ id: 374, count: 1, damage: 0, nbt: null }); }
+          } else if (p.item && p.item.id === 373) { p.item.id = 374; p.item.damage = 0; }
+          this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+          this.syncInventory();
+        }
+        return;
+      }
+    }
+    // buckets: fill from / pour to the world
+    if (held && (held.id === 325 || held.id === 326 || held.id === 327)) {
+      if (this.useBucket(held, p)) return;
+      return;
+    }
+    // glass bottle: fill from still water (vanilla 1.8) or cauldron level>0
+    if (held && held.id === 374 && clickedId === B.WATER_S) {
+      if (this.isCreative()) {
+        if (held.count === 1) { held.id = 373; held.damage = 0; }
+        else this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null });
+      } else if (held.count === 1) { held.id = 373; held.damage = 0; }
+      else { held.count--; this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null }); }
+      this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+      this.syncInventory();
+      return;
+    }
+    if (held && held.id === 374 && clickedId === B.CAULDRON) {
+      const lvl = metaOf(this.getBlock(x, y, z));
+      if (lvl > 0) {
+        this.setBlock(x, y, z, st(B.CAULDRON, lvl - 1), { noGravity: true });
+        // bottle filled from a cauldron (vanilla stat)
+        try { this.stat('stat.cauldronUsed'); } catch {}
+        if (this.isCreative()) {
+          if (held.count === 1) { held.id = 373; held.damage = 0; }
+          else this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null });
+        } else if (held.count === 1) { held.id = 373; held.damage = 0; }
+        else { held.count--; this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null }); }
+        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        this.syncInventory();
+        return;
+      }
+    }
+    // water bottle into cauldron (level<3 -> level+1, bottle back to glass)
+    if (held && held.id === 373 && (held.damage || 0) === 0 && clickedId === B.CAULDRON) {
+      const lvl = metaOf(this.getBlock(x, y, z));
+      if (lvl < 3) {
+        this.setBlock(x, y, z, st(B.CAULDRON, lvl + 1), { noGravity: true });
+        // water bottle emptied into a cauldron (vanilla stat)
+        try { this.stat('stat.cauldronFilled'); } catch {}
+        if (!this.isCreative()) {
+          if (held.count === 1) { held.id = 374; held.damage = 0; }
+          else { held.count--; this.addToPlayer({ id: 374, count: 1, damage: 0, nbt: null }); }
+        }
+        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        this.syncInventory();
+        return;
+      }
+    }
+    // buckets vs cauldron: water bucket fills to 3, empty bucket takes from any level>0
+    if (held && held.id === 326 && clickedId === B.CAULDRON) {
+      this.setBlock(x, y, z, st(B.CAULDRON, 3), { noGravity: true });
+      // water bucket fills the cauldron (vanilla stat)
+      try { this.stat('stat.cauldronFilled'); } catch {}
+      if (!this.isCreative()) { held.id = 325; this.syncInventory(); }
+      this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+      return;
+    }
+    if (held && held.id === 325 && clickedId === B.CAULDRON) {
+      const lvl = metaOf(this.getBlock(x, y, z));
+      if (lvl > 0) {
+        this.setBlock(x, y, z, st(B.CAULDRON, 0), { noGravity: true });
+        // empty bucket drains the cauldron (vanilla stat)
+        try { this.stat('stat.cauldronUsed'); } catch {}
+        if (!this.isCreative()) { held.id = 326; this.syncInventory(); }
+        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        return;
+      }
+    }
+    // flint&steel: TNT ignites; elsewhere it lights fire on the face cell
+    if (held && held.id === 259 && clickedId === B.TNT) {
+      this.igniteTNT(x, y, z);
+      try { this.stat('stat.useItem.259'); } catch {}
+      if (!this.isCreative()) {
+        held.damage = (held.damage || 0) + 1;
+        if (held.damage >= (this.maxDura.get(259) || 65)) this.sinv.main[this.game.heldSlot] = null;
+        this.syncInventory();
+      }
+      return;
+    }
+    if (held && held.id === 259) {
+      const o = FACE[face] || [0, 1, 0];
+      if (clickedId === B.OBSIDIAN && this.lightNetherPortal(x, y, z)) {
+        try { this.stat('stat.useItem.259'); } catch {}
+        if (!this.isCreative()) {
+          held.damage = (held.damage || 0) + 1;
+          if (held.damage >= (this.maxDura.get(259) || 65)) this.sinv.main[this.game.heldSlot] = null;
+          this.syncInventory();
+        }
+        return;
+      }
+      if (this.placeFire(x + o[0], y + o[1], z + o[2])) {
+        try { this.stat('stat.useItem.259'); } catch {}
+        if (!this.isCreative()) {
+          held.damage = (held.damage || 0) + 1;
+          if (held.damage >= (this.maxDura.get(259) || 65)) this.sinv.main[this.game.heldSlot] = null;
+          this.syncInventory();
+        }
+      }
+      return;
+    }
+    // fire charge (385): flint&steel shape, but consumed (vanilla single-use)
+    if (held && held.id === 385 && clickedId === B.TNT) {
+      this.igniteTNT(x, y, z);
+      try { this.stat('stat.useItem.385'); } catch {}
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+        this.syncInventory();
+      }
+      return;
+    }
+    // fire charge (385): TNT first, obsidian frame lights the portal, else ignite adjacent air
+    if (held && held.id === 385) {
+      const o = FACE[face] || [0, 1, 0];
+      if (clickedId === B.OBSIDIAN && this.lightNetherPortal(x, y, z)) {
+        try { this.stat('stat.useItem.385'); } catch {}
+        if (!this.isCreative()) {
+          held.count--;
+          if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+          this.syncInventory();
+        }
+        return;
+      }
+      if (this.placeFire(x + o[0], y + o[1], z + o[2])) {
+        try { this.stat('stat.useItem.385'); } catch {}
+        if (!this.isCreative()) {
+          held.count--;
+          if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+          this.syncInventory();
+        }
+      }
+      return;
+    }
+    // planting rules (vanilla soil) + bonemeal + cocoa. Runs before the
+    // generic placement path so crops can only land on their soil.
+    if (held && held.id === 351 && (held.damage || 0) === 15) {
+      const adv = { 59: 7, 141: 7, 142: 7, 104: 7, 105: 7, 115: 3, 127: 2 }[clickedId];
+      if (adv !== undefined) {
+        const cs = this.getBlock(x, y, z);
+        const nm = Math.min(adv, metaOf(cs) + 2 + Math.floor(Math.random() * 4));
+        this.setBlock(x, y, z, st(clickedId, nm));
+        try { this.stat('stat.useItem.351'); } catch {}
+        if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+        return;
+      }
+      if (clickedId === B.SAPLING) { // bonemeal: ready-bit, or grow now if ready
+        const cs = this.getBlock(x, y, z);
+        if (metaOf(cs) & 8) this.growTree(x, y, z);
+        else this.setBlock(x, y, z, st(B.SAPLING, (metaOf(cs) & 7) | 8));
+        try { this.stat('stat.useItem.351'); } catch {}
+        if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+        return;
+      }
+      if (clickedId === B.KELP) { // bonemeal grows the kelp tip one block (vanilla)
+        this.kelpGrowStep(x, y, z);
+        try { this.stat('stat.useItem.351'); } catch {}
+        if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+        return;
+      }
+    }
+    // eye of ender into an end portal frame: socket it, then complete
+    // the 5x5-minus-corners ring (positions only; facing ignored) with
+    // live end portal when all 12 eyes sit
+    if (held && held.id === 381 && clickedId === B.FRAME) {
+      const cs = this.getBlock(x, y, z);
+      if (!(metaOf(cs) & 4)) {
+        this.setBlock(x, y, z, st(B.FRAME, metaOf(cs) | 4));
+        if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+      }
+      this.detectEndPortal(x, y, z);
+      return;
+    }
+    if (held && held.id === 351 && (held.damage || 0) === 3 && face >= 2 &&
+      (clickedId === B.LOG || clickedId === B.LOG2)) {
+      const o = FACE[face];
+      if (idOf(this.getBlock(x + o[0], y + o[1], z + o[2])) === 0)
+        this.setBlock(x + o[0], y + o[1], z + o[2], st(B.COCOA, face));
+      return;
+    }
+    if (held && held.id !== 295 && held.id !== B.SEEDS_BEET) { // seeds have their own special-case below
+      const pb = this.itemToBlock(held.id);
+      const o = FACE[face] || [0, 1, 0];
+      const gx = x + o[0], gy = y + o[1], gz = z + o[2];
+      if (pb === B.WHEAT || pb === B.CARROT || pb === B.POTATO || pb === B.STEM_P || pb === B.STEM_M) {
+        if (idOf(this.getBlock(gx, gy - 1, gz)) !== B.FARMLAND) return;
+      } else if (pb === B.NETHERWART) {
+        if (idOf(this.getBlock(gx, gy - 1, gz)) !== B.SOULSAND) return;
+      } else if (pb === B.SAPLING) {
+        const g = idOf(this.getBlock(gx, gy - 1, gz));
+        if (g !== 2 && g !== 3) return;
+      } else if (pb === B.REEDS) {
+        const g = idOf(this.getBlock(gx, gy - 1, gz));
+        if (!(g === 2 || g === 3 || g === 12 || g === B.REEDS)) return;
+        let wet = false;
+        for (const [dx, , dz] of FACE) {
+          const w = idOf(this.getBlock(gx + dx, gy - 1, gz + dz));
+          if (w === B.WATER || w === B.WATER_S) { wet = true; break; }
+        }
+        if (!wet) return;
+      } else if (pb === B.CACTUS) {
+        const g = idOf(this.getBlock(gx, gy - 1, gz));
+        if (g !== 12 && g !== B.CACTUS) return;
+        for (const [dx, , dz] of FACE)
+          if (dx || dz) { if (this.isOpaqueCube(gx + dx, gy, gz + dz)) return; }
+      }
+    }
+    // hoe: till grass/dirt into farmland
+    if (held && [290, 291, 292, 293, 294].includes(held.id)) {
+      if ((clickedId === B.GRASS || clickedId === B.DIRT) && idOf(this.getBlock(x, y + 1, z)) === 0 && face === 1) {
+        this.setBlock(x, y, z, st(B.FARMLAND, 0));
+        if (!this.isCreative()) { held.damage = (held.damage || 0) + 1; this.syncInventory(); }
+        return;
+      }
+    }
+    // seeds onto farmland (wheat seeds + beetroot seeds)
+    if (held && (held.id === 295 || held.id === B.SEEDS_BEET)) {
+      if (clickedId === B.FARMLAND && idOf(this.getBlock(x, y + 1, z)) === 0) {
+        this.setBlock(x, y + 1, z, st(held.id === 295 ? B.WHEAT : B.BEETROOTS, 0));
+        if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+        return;
+      }
+    }
+    const o = FACE[face] || [0, 1, 0];
+    const tx = x + o[0], ty = y + o[1], tz = z + o[2];
+    const target = idOf(this.getBlock(tx, ty, tz));
+    const targetDef = this.blockDef(target);
+    const replaceable = target === 0 || targetDef.replaceable || target === B.WATER || target === B.WATER_S || target === 10 || target === B.LAVA_S || target === B.SNOW;
+    if (!replaceable) return;
+    if (!this.isCreative()) {
+      if (!held) return;
+      if (Math.abs(tx + 0.5 - this.pos.x) + Math.abs(ty - this.pos.y) + Math.abs(tz + 0.5 - this.pos.z) > 12) return;
+    }
+    // adventure: blocks place only onto a named CanPlaceOn block (authoritative;
+    // placeState has side effects, so this runs before it)
+    if (this.gameMode === 2 && held && !ADVENTURE_FREE_USE.has(held.id) &&
+        !this.advCan(held, 'CanPlaceOn', idOf(this.getBlock(x, y, z)))) return;
+    const placed = this.placeState(held.id, held.damage || 0, face, p, tx, ty, tz);
+    if (placed === null) {
+      // special interactions (hoe till, bucket, seeds on farmland handled inside)
+      return;
+    }
+    // don't place inside the player
+    if (this.collidesPlayer(tx, ty, tz, placed)) {
+      this.send({ name: 'block_change', location: { x: tx, y: ty, z: tz }, state: this.getBlock(tx, ty, tz) });
+      return;
+    }
+    this.setBlock(tx, ty, tz, placed);
+    this.send({ name: 'named_sound_effect', soundName: 'dig.' + this.digSound(placed >> 4), x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 0.9 });
+    // placing a block counts as using the held item (vanilla)
+    try { if (held) this.stat('stat.useItem.' + held.id); } catch {}
+    // skulls: track kind for render + ritual (block state can't hold it)
+    if ((placed >> 4) === B.SKULL || (placed >> 4) === 88) {
+      if ((placed >> 4) === B.SKULL) {
+        const kind = (held && (held.damage | 0)) || 0;
+        if (!this.skulls) this.skulls = new Map();
+        this.skulls.set(tx + ',' + ty + ',' + tz, kind);
+        this.send({ name: 'tile_entity_data', location: { x: tx, y: ty, z: tz }, action: 4, nbtData: { t: 10, v: { SkullType: { t: 1, v: kind }, Rot: { t: 1, v: placed & 15 } } } });
+        this.markDirty();
+      }
+      this.witherRitual(tx, ty, tz);
+    }
+    // banners: base color rides the item damage, patterns ride BlockEntityTag
+    if ((placed >> 4) === B.BAN_STAND || (placed >> 4) === B.BAN_WALL) {
+      const pats = held ? bannerPatternsOf(held) : [];
+      this.banners.set(tx + ',' + ty + ',' + tz, {
+        base: held ? bannerBaseOf(held) : 0,
+        patterns: pats.map((p) => ({ Color: p.Color & 15, Pattern: String(p.Pattern) })),
+      });
+      this.sendBanner(tx, ty, tz);
+      this.markDirty();
+    }
+    // shulkers: contents ride the held item's BlockEntityTag (vanilla
+    // ItemShulkerBox); the setBlock above already created the entry
+    if ((placed >> 4) === B.SHULKER) {
+      if (!this.shulkers) this.shulkers = new Map();
+      let slots = held ? shulkerSlotsOf(held) : null;
+      if (!slots || slots.length !== 27) slots = new Array(27).fill(null);
+      this.shulkers.set(tx + ',' + ty + ',' + tz, { slots });
+      this.markDirty();
+    }
+    if (!this.isCreative()) {
+      held.count--;
+      if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      this.syncInventory();
+    }
+  }
+
+  collidesPlayer(x, y, z, state) {
+    const def = this.blockDef(state >> 4);
+    if (def.boundingBox === 'empty') return false;
+    const px0 = this.pos.x - 0.3, px1 = this.pos.x + 0.3;
+    const py0 = this.pos.y, py1 = this.pos.y + 1.8;
+    const pz0 = this.pos.z - 0.3, pz1 = this.pos.z + 0.3;
+    return x + 1 > px0 && x < px1 && y + 1 > py0 && y < py1 && z + 1 > pz0 && z < pz1;
+  }
+
+  // ---- wither ritual (soul-sand T + 3 wither skulls, either orientation) ----
+  witherRitual(x, y, z) {
+    if (!this.mobs) return;
+    for (const alongX of [true, false]) {
+      for (let cy = y - 2; cy <= y + 1; cy++) {
+        for (let cx = x - 2; cx <= x + 2; cx++) {
+          for (let cz = z - 2; cz <= z + 2; cz++) {
+            const o = alongX ? 1 : 0, q = alongX ? 0 : 1;
+            const row = [[cx - o, cy, cz - q], [cx, cy, cz], [cx + o, cy, cz + q]];
+            if (!row.every(([rx, ry, rz]) => (this.getBlock(rx, ry, rz) >> 4) === 88)) continue;
+            if ((this.getBlock(cx, cy - 1, cz) >> 4) !== 88) continue;
+            const tops = row.map(([rx, ry, rz]) => [rx, ry + 1, rz]);
+            if (!tops.every(([rx, ry, rz]) => (this.getBlock(rx, ry, rz) >> 4) === B.SKULL &&
+              ((this.skulls || new Map()).get(rx + ',' + ry + ',' + rz) | 0) === 1)) continue;
+            // match: consume the 7 blocks (no drops, vanilla), spawn armored
+            for (const [rx, ry, rz] of [...row, [cx, cy - 1, cz], ...tops]) {
+              if (this.skulls) this.skulls.delete(rx + ',' + ry + ',' + rz);
+              this.setBlock(rx, ry, rz, 0, { noGravity: true });
+            }
+            this.spawnWither(cx + 0.5, cy, cz + 0.5);
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  spawnWither(x, y, z) {
+    // player-built: 11s growing armor (invulnerable), then birth explosion
+    const m = this.mobs.spawn(64, x, y, z);
+    m.armorT = 220;
+    this.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: 300, 20: 220 } });
+    // The Beginning (vanilla: spawn the Wither)
+    try { this.achUnlock('spawnWither'); } catch {}
+    return m;
+  }
+
+  // ---- golem ritual (iron T + pumpkin head, either orientation) ----
+  golemRitual(x, y, z) {
+    if (!this.mobs) return;
+    for (const alongX of [true, false]) {
+      for (let cy = y - 3; cy <= y + 1; cy++) {
+        for (let cx = x - 2; cx <= x + 2; cx++) {
+          for (let cz = z - 2; cz <= z + 2; cz++) {
+            const o = alongX ? 1 : 0, q = alongX ? 0 : 1;
+            const body = [[cx, cy, cz], [cx, cy + 1, cz], [cx - o, cy + 1, cz - q], [cx + o, cy + 1, cz + q]];
+            if (!body.every(([rx, ry, rz]) => (this.getBlock(rx, ry, rz) >> 4) === B.IRON_BLOCK)) continue;
+            if ((this.getBlock(cx, cy + 2, cz) >> 4) !== B.PUMPKIN) continue;
+            // match: consume the 5 blocks (no drops, vanilla), spawn guard
+            for (const [rx, ry, rz] of [...body, [cx, cy + 2, cz]]) this.setBlock(rx, ry, rz, 0, { noGravity: true });
+            const m = this.mobs.spawn(99, cx + 0.5, cy, cz + 0.5);
+            return m;
+          }
+        }
+      }
+    }
+  }
+
+  // ---- snowman ritual (2 snow + pumpkin head, either orientation) ----
+  snowRitual(x, y, z) {
+    if (!this.mobs) return;
+    for (let cy = y - 3; cy <= y + 1; cy++) {
+      for (let cx = x - 2; cx <= x + 2; cx++) {
+        for (let cz = z - 2; cz <= z + 2; cz++) {
+          const body = [[cx, cy, cz], [cx, cy + 1, cz]];
+          if (!body.every(([rx, ry, rz]) => (this.getBlock(rx, ry, rz) >> 4) === B.SNOW_BLOCK)) continue;
+          if ((this.getBlock(cx, cy + 2, cz) >> 4) !== B.PUMPKIN) continue;
+          // match: consume the 3 blocks (no drops, vanilla), spawn guard
+          for (const [rx, ry, rz] of [...body, [cx, cy + 2, cz]]) this.setBlock(rx, ry, rz, 0, { noGravity: true });
+          return this.mobs.spawn(97, cx + 0.5, cy, cz + 0.5);
+        }
+      }
+    }
+  }
+
+  sendSkulls() {
+    // reboot: replay skull tile entities near streamed chunks (render kind)
+    if (!this.skulls) return;
+    for (const [k, kind] of this.skulls) {
+      const [x, y, z] = k.split(',').map(Number);
+      const s = this.getBlock(x, y, z);
+      if ((s >> 4) !== B.SKULL) { this.skulls.delete(k); continue; }
+      this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 4, nbtData: { t: 10, v: { SkullType: { t: 1, v: kind }, Rot: { t: 1, v: s & 15 } } } });
+    }
+  }
+
+  // ---- command blocks (impulse only, 1.8 vanilla; tile registry + edge
+  // trigger + @ selectors + execution; editor is client-side, the save
+  // packet MC|AdvCdm lands below) -------------------------------------------
+  sendCmdb(x, y, z) {
+    // tile_entity_data action 2 feeds the client's editor cache (game.js
+    // commandBlocks map): Command + TrackOutput + LastOutput (JSON chat)
+    if (!this.cmdb) return;
+    const t = this.cmdb.get(x + ',' + y + ',' + z);
+    if (!t) return;
+    if (idOf(this.getBlock(x, y, z)) !== B.CMDB) { this.cmdb.delete(x + ',' + y + ',' + z); return; }
+    this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 2, nbtData: { t: 10, v: { Command: { t: 8, v: String(t.cmd || '') }, TrackOutput: { t: 1, v: t.track === false ? 0 : 1 }, LastOutput: { t: 8, v: JSON.stringify({ text: String(t.out || '') }) }, SuccessCount: { t: 4, v: (t.ok | 0) || 0 } } } });
+  }
+  sendCmdbChunk(cx, cz) {
+    // pre-populate the editor cache on stream (before any right-click)
+    if (!this.cmdb) return;
+    for (const k of this.cmdb.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (Math.floor(x / 16) !== cx || Math.floor(z / 16) !== cz) continue;
+      this.sendCmdb(x, y, z);
+    }
+  }
+  cmdbTick() {
+    // edge-triggered impulse (vanilla): rising power edge arms a 2-tick
+    // countdown, then the command runs once (sustained power stays silent)
+    if (!this.cmdb || !this.cmdb.size) return;
+    for (const [k, t] of [...this.cmdb]) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, hold
+      if (idOf(this.getBlock(x, y, z)) !== B.CMDB) {
+        // RS-6: grace for entry-streaming races (the E2n wipe: delete fired
+        // before the block diff arrived, then materialize recreated the tile
+        // EMPTY, losing Command/SuccessCount). 30 ticks to come back.
+        t.gone = (t.gone | 0) + 1;
+        if ((t.gone | 0) > 30) this.cmdb.delete(k);
+        continue;
+      }
+      t.gone = 0;
+      const pow = this.poweredAt(x, y, z);
+      if (pow && !t.pow) { if ((t.cd | 0) <= 0) t.cd = 2; }
+      t.pow = pow;
+      if ((t.cd | 0) > 0) {
+        t.cd = (t.cd | 0) - 1;
+        if ((t.cd | 0) <= 0) { try { this.cmdbExec(x, y, z, null); } catch {} }
+      }
+    }
+  }
+  cmdbParseSel(arg) {
+    // "@p[r=5,name=!Bob,score_Kills_min=1]" -> {kind, f}; bare names are not selectors
+    try {
+      if (!arg || arg.charAt(0) !== '@' || arg.length < 2) return null;
+      const kind = arg.charAt(1).toLowerCase();
+      if ('pare'.indexOf(kind) < 0) return null;
+      const f = {};
+      const m = /\[([^\]]*)\]/.exec(arg);
+      if (m) for (const kv of m[1].split(',')) {
+        const eq = kv.indexOf('=');
+        if (eq < 0) continue;
+        const rawK = kv.slice(0, eq).trim(), v = kv.slice(eq + 1).trim();
+        const kk = rawK.toLowerCase();
+        if (kk === 'x' || kk === 'y' || kk === 'z' || kk === 'r' || kk === 'rm' || kk === 'c' || kk === 'dx' || kk === 'dy' || kk === 'dz' || kk === 'l' || kk === 'lm' || kk === 'rx' || kk === 'rxm' || kk === 'rmx' || kk === 'ry' || kk === 'rym' || kk === 'rmy') {
+          const n = parseFloat(v);
+          if (!isFinite(n)) continue;
+          if (kk === 'rmx') f.rxm = n; else if (kk === 'rmy') f.rym = n; else f[kk] = n;
+        }
+        else if (kk === 'type' || kk === 'name' || kk === 'm' || kk === 'team') f[kk] = v;
+        else if (kk.indexOf('score_') === 0) {
+          const n = parseInt(v);
+          if (!isFinite(n)) continue;
+          if (kk.slice(-4) === '_min') {
+            const obj = rawK.slice(6, -4);
+            if (!obj) continue;
+            if (!f.scoreMin) f.scoreMin = {};
+            f.scoreMin[obj] = n;
+          } else {
+            const obj = rawK.slice(6);
+            if (!obj) continue;
+            if (!f.scoreMax) f.scoreMax = {};
+            f.scoreMax[obj] = n;
+          }
+        }
+      }
+      return { kind, f };
+    } catch { return null; }
+  }
+  cmdbNormYaw(a) {
+    // vanilla yaw gate range is -180..180
+    try { return ((((Number(a) + 180) % 360) + 360) % 360) - 180; } catch { return 0; }
+  }
+  cmdbPlayerTeam(name) {
+    try {
+      if (!this.score || !this.score.teams) return null;
+      for (const [tn, t] of this.score.teams) if (t.players && t.players.has(name)) return tn;
+      return null;
+    } catch { return null; }
+  }
+  cmdbScoreOf(obj, player) {
+    try {
+      if (!this.score || !this.score.scores) return undefined;
+      const m = this.score.scores.get(obj);
+      if (!m) {
+        // objective names are case-sensitive in vanilla, but SP authors mix
+        // case — fall back to a case-insensitive lookup before failing
+        const lo = String(obj).toLowerCase();
+        for (const [k, mm] of this.score.scores) if (String(k).toLowerCase() === lo) return mm.get(player);
+        return undefined;
+      }
+      return m.get(player);
+    } catch { return undefined; }
+  }
+  cmdbYawOk(yaw, f) {
+    // ry = max yaw, rym = min yaw (wrap-aware); rx/rxm gate pitch
+    try {
+      const y = this.cmdbNormYaw(yaw);
+      if (isFinite(f.ry) || isFinite(f.rym)) {
+        const mn = isFinite(f.rym) ? this.cmdbNormYaw(f.rym) : null;
+        const mx = isFinite(f.ry) ? this.cmdbNormYaw(f.ry) : null;
+        if (mn !== null && mx !== null) {
+          if (mn <= mx) { if (y < mn || y > mx) return false; }
+          else if (y < mn && y > mx) return false;
+        } else if (mx !== null && y > mx) return false;
+        else if (mn !== null && y < mn) return false;
+      }
+      return true;
+    } catch { return true; }
+  }
+  cmdbPlayerMatches(f, sx, sy, sz) {
+    // all 1.8 @p/@a/@r gates for the single SP player
+    try {
+      f = f || {};
+      const cx = isFinite(f.x) ? f.x : sx, cy = isFinite(f.y) ? f.y : sy, cz = isFinite(f.z) ? f.z : sz;
+      const px = this.pos.x, py = this.pos.y, pz = this.pos.z;
+      const d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy) + (pz - cz) * (pz - cz);
+      if (isFinite(f.r) && d2 > f.r * f.r) return false;
+      if (isFinite(f.rm) && d2 < f.rm * f.rm) return false;
+      if (isFinite(f.dx)) { const a = Math.min(cx, cx + f.dx), b = Math.max(cx, cx + f.dx); if (px < a || px > b) return false; }
+      if (isFinite(f.dy)) { const a = Math.min(cy, cy + f.dy), b = Math.max(cy, cy + f.dy); if (py < a || py > b) return false; }
+      if (isFinite(f.dz)) { const a = Math.min(cz, cz + f.dz), b = Math.max(cz, cz + f.dz); if (pz < a || pz > b) return false; }
+      if (isFinite(f.l) && this.xpLevel > f.l) return false;
+      if (isFinite(f.lm) && this.xpLevel < f.lm) return false;
+      if (f.m !== undefined) {
+        const s = String(f.m).trim();
+        const neg = s.charAt(0) === '!';
+        const v = parseInt(neg ? s.slice(1) : s);
+        if (!isFinite(v)) return false;
+        if (neg ? this.gameMode === v : this.gameMode !== v) return false;
+      }
+      if (isFinite(f.rx) && this.pos.pitch > f.rx) return false;
+      if (isFinite(f.rxm) && this.pos.pitch < f.rxm) return false;
+      if (!this.cmdbYawOk(this.pos.yaw, f)) return false;
+      if (f.team !== undefined) {
+        const s = String(f.team);
+        const neg = s.charAt(0) === '!';
+        const want = neg ? s.slice(1) : s;
+        const mine = this.cmdbPlayerTeam(String(this.game.username || 'Player'));
+        if (!neg) { if ((want === '' ? mine !== null : mine !== want)) return false; }
+        else if (mine === want) return false;
+      }
+      if (f.type !== undefined) {
+        const raw = String(f.type);
+        const neg = raw.charAt(0) === '!';
+        const t = (neg ? raw.slice(1) : raw).toLowerCase().replace(/^minecraft:/, '').replace(/[\s_]+/g, '');
+        const isPlayer = t === 'player' || t === 'minecraftplayer';
+        const isNum = /^\d+$/.test(t);
+        if (!neg && !isPlayer && !isNum) {
+          // positive non-player type never matches the player; numeric ids
+          // never equal the player either (1.8: type=<id> is an entity kind)
+          return false;
+        }
+        if (neg && isPlayer) return false;
+      }
+      if (f.name !== undefined) {
+        const raw = String(f.name);
+        const me = String(this.game.username || 'Player').toLowerCase();
+        if (raw.charAt(0) === '!') { if (me === raw.slice(1).toLowerCase()) return false; }
+        else if (me !== raw.toLowerCase()) return false;
+      }
+      if (f.scoreMin) for (const k of Object.keys(f.scoreMin)) {
+        const v = this.cmdbScoreOf(k, String(this.game.username || 'Player'));
+        if (v === undefined || v < f.scoreMin[k]) return false;
+      }
+      if (f.scoreMax) for (const k of Object.keys(f.scoreMax)) {
+        const v = this.cmdbScoreOf(k, String(this.game.username || 'Player'));
+        if (v === undefined || v > f.scoreMax[k]) return false;
+      }
+      return true;
+    } catch { return false; }
+  }
+  cmdbQuery(sel, sx, sy, sz) {
+    // @e filter over live sim mobs (+ the player, since vanilla @e includes players)
+    const out = [];
+    try {
+      const f = (sel && sel.f) || {};
+      const cx = isFinite(f.x) ? f.x : sx, cy = isFinite(f.y) ? f.y : sy, cz = isFinite(f.z) ? f.z : sz;
+      const r2max = isFinite(f.r) ? f.r * f.r : Infinity, r2min = isFinite(f.rm) ? f.rm * f.rm : 0;
+      const rawT = f.type !== undefined ? String(f.type) : null;
+      const tNeg = rawT !== null && rawT.charAt(0) === '!';
+      const wantType = rawT !== null ? (tNeg ? rawT.slice(1) : rawT).toLowerCase().replace(/^minecraft:/, '').replace(/[\s_]+/g, '') : null;
+      const rawN = f.name !== undefined ? String(f.name) : null;
+      const nNeg = rawN !== null && rawN.charAt(0) === '!';
+      const wantName = rawN !== null ? (nNeg ? rawN.slice(1) : rawN) : null;
+      const MOBNAME = { creeper: 50, skeleton: 51, spider: 52, zombie: 54, slime: 55, ghast: 56, pigzombie: 57, zombiepigman: 57, enderman: 58, cavespider: 59, silverfish: 60, blaze: 61, magmacube: 62, witch: 66, endermite: 67, guardian: 68, bat: 65, snowman: 97, snowgolem: 97, enderdragon: 63, witherboss: 64, pig: 90, sheep: 91, cow: 92, chicken: 93, squid: 94, wolf: 95, mooshroom: 96, mushroomcow: 96, ocelot: 98, horse: 100, rabbit: 101, villager: 120, irongolem: 99, iron_golem: 99 };
+      const cands = [];
+      const hasLevel = isFinite(f.l) || isFinite(f.lm), hasMode = f.m !== undefined;
+      const hasScore = (f.scoreMin && Object.keys(f.scoreMin).length) || (f.scoreMax && Object.keys(f.scoreMax).length);
+      const boxX = isFinite(f.dx), boxY = isFinite(f.dy), boxZ = isFinite(f.dz);
+      const bx0 = boxX ? Math.min(cx, cx + f.dx) : null, bx1 = boxX ? Math.max(cx, cx + f.dx) : null;
+      const by0 = boxY ? Math.min(cy, cy + f.dy) : null, by1 = boxY ? Math.max(cy, cy + f.dy) : null;
+      const bz0 = boxZ ? Math.min(cz, cz + f.dz) : null, bz1 = boxZ ? Math.max(cz, cz + f.dz) : null;
+      if (this.mobs) for (const m of this.mobs.list.values()) {
+        const d2 = (m.x - cx) * (m.x - cx) + (m.y - cy) * (m.y - cy) + (m.z - cz) * (m.z - cz);
+        if (d2 > r2max || d2 < r2min) continue;
+        if (boxX && (m.x < bx0 || m.x > bx1)) continue;
+        if (boxY && (m.y < by0 || m.y > by1)) continue;
+        if (boxZ && (m.z < bz0 || m.z > bz1)) continue;
+        if (hasLevel || hasMode || hasScore) continue; // mobs carry no levels/modes/scores in 1.8
+        if (wantType) {
+          const num = /^\d+$/.test(wantType) ? parseInt(wantType) : (MOBNAME[wantType] || null);
+          const isPlayerT = wantType === 'player' || wantType === 'minecraftplayer';
+          if (!tNeg) {
+            if (isPlayerT) continue;
+            if (m.type !== num) continue;
+          } else {
+            if (isPlayerT) { /* mob is not the player: passes */ }
+            else if (m.type === num) continue;
+          }
+        }
+        if (wantName) {
+          // sim mobs carry no custom names: positive never matches, negated passes
+          if (!nNeg) continue;
+        }
+        if (f.team !== undefined) {
+          const s = String(f.team), neg = s.charAt(0) === '!';
+          const want = neg ? s.slice(1) : s;
+          if (!neg && want !== '') continue; // mobs are teamless
+          if (neg && want === '') continue;
+        }
+        if (isFinite(f.rx) && 0 > f.rx) continue;
+        if (isFinite(f.rxm) && 0 < f.rxm) continue;
+        if (!this.cmdbYawOk(m.yaw || 0, f)) continue;
+        cands.push({ d2, m });
+      }
+      // the player matches bare @e and type=Player/name= (vanilla @e includes players)
+      let playerOk = true;
+      if (wantType) {
+        const isPlayerT = wantType === 'player' || wantType === 'minecraftplayer';
+        const num = /^\d+$/.test(wantType) ? parseInt(wantType) : null;
+        if (!tNeg) playerOk = isPlayerT;
+        else playerOk = !isPlayerT;
+        void num;
+      }
+      if (playerOk && wantName) {
+        const me = String(this.game.username || 'Player').toLowerCase();
+        playerOk = nNeg ? me !== wantName.toLowerCase() : me === wantName.toLowerCase();
+      }
+      if (playerOk) playerOk = this.cmdbPlayerMatches(f, sx, sy, sz);
+      else if (wantType || wantName) playerOk = false;
+      if (playerOk) {
+        const d2 = (this.pos.x - cx) * (this.pos.x - cx) + (this.pos.y - cy) * (this.pos.y - cy) + (this.pos.z - cz) * (this.pos.z - cz);
+        if (d2 <= r2max && d2 >= r2min) cands.push({ d2, player: true });
+      }
+      cands.sort((a, b) => a.d2 - b.d2);
+      let list = cands;
+      if (isFinite(f.c) && (f.c | 0) !== 0) {
+        const n = Math.abs(f.c | 0);
+        list = (f.c | 0) < 0 ? cands.slice(-n).reverse() : cands.slice(0, n);
+      }
+      for (const c of list) out.push(c);
+    } catch {}
+    return out;
+  }
+  cmdbPlayerTarget(sel, sx, sy, sz) {
+    // @p/@a/@r resolve to the single player (SP); honors every 1.8 gate
+    try {
+      const f = (sel && sel.f) || {};
+      if (!this.cmdbPlayerMatches(f, sx, sy, sz)) return null;
+      return String(this.game.username || 'Player');
+    } catch { return null; }
+  }
+  cmdbNameOf(h) {
+    try {
+      if (h.player) return String(this.game.username || 'Player');
+      const REV = { 50: 'Creeper', 51: 'Skeleton', 52: 'Spider', 54: 'Zombie', 55: 'Slime', 56: 'Ghast', 57: 'Zombie Pigman', 58: 'Enderman', 59: 'Cave Spider', 60: 'Silverfish', 61: 'Blaze', 62: 'Magma Cube', 63: 'Ender Dragon', 64: 'Wither', 65: 'Bat', 66: 'Witch', 67: 'Endermite', 68: 'Guardian', 90: 'Pig', 91: 'Sheep', 92: 'Cow', 93: 'Chicken', 94: 'Squid', 95: 'Wolf', 96: 'Mooshroom', 97: 'Snow Golem', 98: 'Ocelot', 99: 'Iron Golem', 100: 'Horse', 101: 'Rabbit', 120: 'Villager' };
+      const m = h.m;
+      if (m && (m.customName || m.name)) return String(m.customName || m.name);
+      if (m && REV[m.type]) return REV[m.type];
+      return 'Entity';
+    } catch { return 'Entity'; }
+  }
+  cmdbResolveSelectors(text, sx, sy, sz) {
+    // /say + /me resolve @-tokens to matched names (vanilla)
+    try {
+      return String(text).replace(/@[pare](\[[^\]]*\])?/g, (tok) => {
+        try {
+          const sel = this.cmdbParseSel(tok);
+          if (!sel) return tok;
+          if (sel.kind === 'e') {
+            const hits = this.cmdbQuery(sel, sx, sy, sz);
+            if (!hits.length) return '';
+            return hits.map((h) => this.cmdbNameOf(h)).join(', ');
+          }
+          const t = this.cmdbPlayerTarget(sel, sx, sy, sz);
+          return t || '';
+        } catch { return tok; }
+      });
+    } catch { return text; }
+  }
+  cmdbShift(args, sx, sy, sz, say) {
+    // player-taking commands (1.8 syntax REQUIRES the player): accept a
+    // leading @-selector or the player's name and shift it off
+    try {
+      if (!args.length) return args;
+      const a0 = String(args[0] || '');
+      const nm = String(this.game.username || 'Player').toLowerCase();
+      const sel = this.cmdbParseSel(a0);
+      if (sel) {
+        if (sel.kind === 'e') { say('§cThat command targets players, not @e here — use @p/@a/@r.'); return null; }
+        if (!this.cmdbPlayerTarget(sel, sx, sy, sz)) { say('§cNo player matched.'); return null; }
+        return args.slice(1);
+      }
+      if (a0.toLowerCase() === nm) return args.slice(1);
+      return args;
+    } catch { return args; }
+  }
+  cmdbExec(x, y, z, cartId) {
+    // run one tile/minecart command with the sender at the block/cart center.
+    // Output chats (audible) AND lands in tile.out/LastOutput.
+    let cmd = '';
+    let tile = null;
+    try {
+      x |= 0; y |= 0; z |= 0;
+      if (cartId != null) {
+        const cart = this.carts && this.carts.get(cartId);
+        if (!cart) return false;
+        cmd = String(cart.cmd || '');
+        x = Math.floor(cart.x); y = Math.floor(cart.y); z = Math.floor(cart.z);
+      } else {
+        tile = this.cmdb && this.cmdb.get(x + ',' + y + ',' + z);
+        if (!tile) return false;
+        if (idOf(this.getBlock(x, y, z)) !== B.CMDB) { this.cmdb.delete(x + ',' + y + ',' + z); return false; }
+        cmd = String(tile.cmd || '');
+      }
+      cmd = cmd.trim().replace(/^\//, '');
+      if (!cmd) return false;
+      const sp = cmd.split(/\s+/);
+      const name = (sp[0] || '').toLowerCase();
+      let args = sp.slice(1);
+      const sx = x + 0.5, sy = y + 0.5, sz = z + 0.5;
+      const say = (t) => { try { this.chat(String(t)); } catch {} };
+      // capture early (before the anchor): selector/shift rejections land
+      // in LastOutput too, like vanilla
+      let last = '';
+      const origChat = this.chat.bind(this);
+      this.chat = (t) => { try { last = String(t).replace(/§./g, ''); } catch {} return origChat(t); };
+      // entity-selector special forms (kill/testfor @e — chat commands can't express these)
+      const sel0 = args.length ? this.cmdbParseSel(String(args[0])) : null;
+      if (name === 'kill' && sel0 && sel0.kind === 'e') {
+        const hits = this.cmdbQuery(sel0, sx, sy, sz);
+        let n = 0;
+        for (const h of hits) {
+          try {
+            if (h.player) { this.hurtCd = 0; this.damage(1000, 'void'); n++; }
+            else if (h.m) { this.mobs.kill(h.m.id, 0, 0); n++; }
+          } catch {}
+        }
+        say(n ? '§eKilled ' + n + '.' : '§cNo entities matched.');
+        if (tile) { tile.out = n ? 'Killed ' + n + '.' : 'No entities matched.'; tile.ok = n | 0; this.sendCmdb(x, y, z); }
+        this.markDirty();
+        try { delete this.chat; } catch {}
+        return true;
+      }
+      if (name === 'testfor' && sel0 && sel0.kind === 'e') {
+        const hits = this.cmdbQuery(sel0, sx, sy, sz);
+        say(hits.length ? '§eFound ' + hits.length + ' entit' + (hits.length === 1 ? 'y.' : 'ies.') : '§cNo entities matched.');
+        if (tile) { tile.out = hits.length ? 'Found ' + hits.length : 'No entities matched.'; tile.ok = hits.length | 0; this.sendCmdb(x, y, z); }
+        this.markDirty();
+        try { delete this.chat; } catch {}
+        return true;
+      }
+      // player-argument commands accept a leading selector/name (vanilla shape)
+      if (name === 'give' || name === 'clear' || name === 'xp' || name === 'effect' || name === 'enchant') {
+        args = this.cmdbShift(args, sx, sy, sz, say);
+        if (!args) { if (tile) { tile.out = last; tile.ok = 0; this.sendCmdb(x, y, z); } this.markDirty(); try { delete this.chat; } catch {} return false; }
+      } else if (name === 'tp' && args.length && (this.cmdbParseSel(String(args[0])) || String(args[0]).toLowerCase() === String(this.game.username || 'Player').toLowerCase())) {
+        const sel = this.cmdbParseSel(String(args[0]));
+        if (sel && sel.kind === 'e') {
+          // /tp @e[...] <x> <y> <z> moves every match (vanilla); ~ resolves at the sender
+          const rest = args.slice(1);
+          if (!rest.length) { say('§eUsage: /tp <x> <y> <z>'); if (tile) { tile.out = last; tile.ok = 0; this.sendCmdb(x, y, z); } this.markDirty(); try { delete this.chat; } catch {} return false; }
+          const hits = this.cmdbQuery(sel, sx, sy, sz);
+          if (!hits.length) { say('§cNo entities matched.'); if (tile) { tile.out = 'No entities matched.'; tile.ok = 0; this.sendCmdb(x, y, z); } this.markDirty(); try { delete this.chat; } catch {} return true; }
+          const ox0 = this.pos.x, oy0 = this.pos.y, oz0 = this.pos.z;
+          this.pos.x = sx; this.pos.y = sy; this.pos.z = sz;
+          let tx, ty, tz;
+          try {
+            if (rest.some((s) => String(s).startsWith('~'))) [tx, ty, tz] = rest.length === 2 ? this.cmdPos(rest[0], '~', rest[1]) : this.cmdPos(rest[0], rest[1], rest[2]);
+            else { const nums = rest.map(Number); [tx, ty, tz] = nums.length === 2 ? [nums[0], this.pos.y, nums[1]] : nums; }
+          } catch { tx = NaN; }
+          this.pos.x = ox0; this.pos.y = oy0; this.pos.z = oz0;
+          if (![tx, ty, tz].every(isFinite)) { say('§e/tp <x> <y> <z>'); if (tile) { tile.out = last; tile.ok = 0; this.sendCmdb(x, y, z); } this.markDirty(); try { delete this.chat; } catch {} return false; }
+          let n = 0;
+          for (const h of hits) {
+            try {
+              if (h.player) { this.pos.x = tx + 0.5; this.pos.z = tz + 0.5; this.pos.y = ty; this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 }); n++; }
+              else if (h.m) { h.m.x = tx + 0.5; h.m.y = ty; h.m.z = tz + 0.5; this.send({ name: 'entity_teleport', entityId: h.m.id, x: h.m.x, y: h.m.y, z: h.m.z, yaw: h.m.yaw || 0, pitch: 0, onGround: h.m.onGround }); n++; }
+            } catch {}
+          }
+          say(n ? '§eTeleported ' + n + ' entit' + (n === 1 ? 'y.' : 'ies.') : '§cNo entities matched.');
+          if (tile) { tile.out = n ? 'Teleported ' + n : 'No entities matched.'; tile.ok = n | 0; this.sendCmdb(x, y, z); }
+          this.markDirty();
+          try { delete this.chat; } catch {}
+          return true;
+        }
+        if (sel && !this.cmdbPlayerTarget(sel, sx, sy, sz)) { say('§cNo player matched.'); if (tile) { tile.out = last; tile.ok = 0; this.sendCmdb(x, y, z); } this.markDirty(); try { delete this.chat; } catch {} return false; }
+        args = args.slice(1);
+        if (!args.length) { say('§eUsage: /tp <x> <y> <z>'); if (tile) { tile.out = last; tile.ok = 0; this.sendCmdb(x, y, z); } this.markDirty(); try { delete this.chat; } catch {} return false; }
+      }
+      // run with the sender as the position anchor (~ coords) and the cheat
+      // gate lifted (blocks are their own authority, like vanilla)
+      const ox = this.pos.x, oy = this.pos.y, oz = this.pos.z;
+      const oc = this.allowCheats;
+      this.allowCheats = true;
+      this.pos.x = sx; this.pos.y = sy; this.pos.z = sz;
+      try {
+        try { this.onCommand(name + (args.length ? ' ' + args.join(' ') : '')); } catch { say('§cCommand failed'); }
+      } finally {
+        try { delete this.chat; } catch {}
+        this.allowCheats = oc;
+        // restore the anchor ONLY if the command left the player on it: an
+        // intentional teleport must survive (vanilla), while ~ resolution
+        // needed the anchor
+        try { if (this.pos.x === sx && this.pos.y === sy && this.pos.z === sz) { this.pos.x = ox; this.pos.y = oy; this.pos.z = oz; } } catch {}
+      }
+      void origChat;
+      if (tile) { tile.out = last; tile.ok = (last && !last.startsWith('No ') && !last.startsWith('Usage') && !last.startsWith('/') && last !== 'Command failed') ? 1 : 0; this.sendCmdb(x, y, z); }
+      if (cartId != null) {
+        const cart = this.carts && this.carts.get(cartId);
+        if (cart) { cart.cmdOut = last; this.send({ name: 'entity_metadata', entityId: cartId, metadata: { 24: last } }); }
+      }
+      this.markDirty();
+      return true;
+    } catch { return false; }
+  }
+
+  // item id -> placed block state (null = handled as special interaction)
+  placeState(itemId, damage, face, p, tx, ty, tz) {
+    // doors & beds are 2-block: implement simply
+    if (DOOR_BLOCK[itemId] !== undefined) return this.placeDoor(tx, ty, tz, face, itemId);
+    if (itemId === 355 || (itemId >= 2336 && itemId <= 2351)) return this.placeBed(tx, ty, tz, itemId === 355 ? B.BED : itemId - 2100);
+    const blockForItem = this.itemToBlock(itemId);
+    if (blockForItem === null) { this.useHeldItem(); return null; }
+    if (blockForItem === -1) return null; // non-placeable, no use action
+    const id = blockForItem;
+    // B3a: glazed terracotta faces the placer (vanilla BlockGlazedTerracotta:
+    // front toward the player, same convention as the furnace case below)
+    if (id >= B.GLAZED0 && id <= B.GLAZED1) return st(id, this.yawFace4());
+    // B4b: coral fans need a solid floor (vanilla BlockCoralFan);
+    // B4e: side faces make wall fans (vanilla BlockCoralWallFan) hung
+    // on the clicked wall (face 2-5 rides the meta, same layout as banners)
+    if (id >= 268 && id <= 277) {
+      if (face === 1) {
+        if (!this.isOpaqueCube(tx, ty - 1, tz)) return null;
+        return st(id, 0);
+      }
+      if (face < 2 || face > 5) return null;
+      const o = FACE[face] || [0, 0, 0];
+      if (!this.isOpaqueCube(tx - o[0], ty - o[1], tz - o[2])) return null;
+      return st(id + 41, face);
+    }
+    // B4c3: stripped logs orient like bone/pillar (axis from face, single type)
+    if (id >= B.STRIP0 && id <= B.STRIP1) {
+      if (face === 0 || face === 1) return st(id, 0);
+      if (face === 2 || face === 3) return st(id, 8);
+      return st(id, 4);
+    }
+    // double slab merge (any single slab onto its own kind from above)
+    const dblSlab = this.slabDouble(id);
+    if (dblSlab && face === 1) {
+      const below = this.getBlock(tx, ty - 1, tz);
+      if (idOf(below) === id && metaOf(below) === (damage & 7)) {
+        this.setBlock(tx, ty - 1, tz, st(dblSlab, damage & 7));
+        return null;
+      }
+    }
+    // B4c4: 1.13 wood buttons mount like wooden_button (wall-only in v1)
+    if (isButtonId(id)) {
+      if (face === 0 || face === 1) return null; // wall buttons only in v1
+      const m = face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
+      return st(id, m);
+    }
+    // B4c4: 1.13 wood plates need a floor like wooden_pressure_plate
+    if (isPlateId(id)) {
+      if (!this.isOpaqueCube(tx, ty-1, tz)) return null; // needs a floor (vanilla)
+      return st(id, 0);
+    }
+    // B4d1: kelp must be planted in water on a solid/kelp support (vanilla)
+    if (id === B.KELP) {
+      const t = idOf(this.getBlock(tx, ty, tz));
+      if (t !== B.WATER && t !== B.WATER_S) return null;
+      const g = idOf(this.getBlock(tx, ty - 1, tz));
+      if (!(g === B.KELP || g === B.KELP_PLANT || this.isOpaqueCube(tx, ty - 1, tz))) return null;
+      return st(B.KELP, 0);
+    }
+    switch (id) {
+      case B.TORCH: {
+        if (face === 0) return null;
+        const m = face === 1 ? 5 : face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
+        return st(B.TORCH, m);
+      }
+      case B.LADDER: {
+        if (face < 2) return null;
+        return st(B.LADDER, face);
+      }
+      case B.SLAB: case B.SLAB2: case B.SLAB_PURPUR: case 281: { // B4c1 prismarine slab
+        const top = face === 0 || (face !== 1 && (p.cy ?? 8) > 8);
+        return st(id, (damage & 7) | (top ? 8 : 0));
+      }
+      case B.LOG: case B.LOG2: case B.PILLAR: case B.BONE: {
+        const t = damage & 3;
+        if (face === 0 || face === 1) return st(id, t);
+        if (face === 2 || face === 3) return st(id, t | 8);
+        return st(id, t | 4);
+      }
+      case B.LEAVES: case B.LEAVES2: return st(id, (damage & 3) | 8); // bit 8 = player-placed, never decays
+      case B.ENDROD: return st(id, face); // rod points away from the clicked face
+      case B.CHEST: case B.TRAPPED: case B.ENDER: return st(id, this.yawFace4());
+      case B.LEVER: {
+        // low 3 bits = mount face, bit 3 (8) = on. face is the clicked face.
+        if (face === 0) return st(B.LEVER, 0); // standing on top
+        if (face === 1) return st(B.LEVER, 5); // hanging under
+        const m = face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
+        return st(B.LEVER, m);
+      }
+      case B.TORCH_RS: case B.TORCH_RS_OFF: {
+        if (face === 0) return null;
+        const m = face === 1 ? 5 : face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
+        return st(B.TORCH_RS, m); // always place lit; sim turns it off
+      }
+      case B.WIRE: return st(B.WIRE, 0);
+      case B.SKULL: { // skulls: floor rotation from yaw, wall = face; kind tracked in onPlace
+        if (face === 0) return null;
+        if (face === 1) return st(id, Math.floor((this.pos.yaw * 16 / 360) + 0.5) & 15);
+        return st(id, face);
+      }
+      case B.PISTON: case B.PISTON_STICKY: {
+        // head faces the player (vanilla getFacingFromEntity): dominant axis
+        // of block->player vector; vertical uses eye height
+        const dx = this.pos.x - (tx + 0.5), dy = (this.pos.y + 1.6) - (ty + 0.5), dz = this.pos.z - (tz + 0.5);
+        const ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+        let f;
+        if (ay >= ax && ay >= az) f = dy > 0 ? 1 : 0;
+        else if (ax >= az) f = dx > 0 ? 5 : 4;
+        else f = dz > 0 ? 3 : 2;
+        return st(id, f);
+      }
+      case B.PLATE_GOLD: case B.PLATE_IRON: case B.SENSOR: case B.SENSOR_INV: {
+        if (!this.isOpaqueCube(tx, ty-1, tz)) return null; // needs a floor (vanilla)
+        return st(id, 0);
+      }
+      case B.CAKE: {
+        if (!this.isOpaqueCube(tx, ty-1, tz)) return null; // needs a floor (vanilla)
+        return st(B.CAKE, 0); // whole cake; bites accrete in meta
+      }
+      case B.POT: {
+        if (!this.isOpaqueCube(tx, ty-1, tz)) return null; // needs a floor (vanilla)
+        return st(B.POT, 0); // empty pot; contents ride the tile registry
+      }
+      case B.BAN_STAND: {
+        // standing banner on top (yaw rotation like skulls), wall banner on
+        // sides (facing stored like signs); both need a solid mount
+        if (face === 0) return null;
+        if (face === 1) {
+          if (!this.isOpaqueCube(tx, ty - 1, tz)) return null;
+          return st(id, Math.floor((this.pos.yaw * 16 / 360) + 0.5) & 15);
+        }
+        const o = FACE[face];
+        if (!o || !this.isOpaqueCube(tx - o[0], ty - o[1], tz - o[2])) return null;
+        return st(B.BAN_WALL, face);
+      }
+      case B.BAN_WALL: return null; // placed only via the banner item above
+      case B.RAIL: case B.RAIL_POWER: case B.RAIL_DETECT: case B.RAIL_ACTIV: {
+        if (!this.isOpaqueCube(tx, ty-1, tz)) return null; // needs a floor (vanilla)
+        return st(id, this.railShape(tx, ty, tz, id === B.RAIL));
+      }
+      case B.HOOK: {
+        if (face < 2) return null; // side walls only (vanilla)
+        // string side faces away from the wall (clicked-face normal)
+        return st(B.HOOK, [0, 0, 2, 0, 1, 3][face]);
+      }
+      case B.STRING: return st(B.STRING, 0);
+      case B.HOPPER: {
+        // outlet faces the clicked face; up/invalid -> down (vanilla has no up output)
+        return st(B.HOPPER, face <= 1 ? 0 : face);
+      }
+      case B.DISPENSER: case B.DROPPER: {
+        // output faces the clicked face (click ground -> fires up at you);
+        // face is 0..5 = EnumFacing DOWN/UP/NORTH/SOUTH/WEST/EAST, bit 8 = triggered
+        return st(id, (face >= 0 && face <= 5) ? face : 3);
+      }
+      case B.OBSERVER: {
+        // input face = player look direction (dominant axis of eye->block;
+        // vertical uses eye height, like piston but NOT mirrored toward player)
+        const dx = (tx + 0.5) - this.pos.x, dy = (ty + 0.5) - (this.pos.y + 1.6), dz = (tz + 0.5) - this.pos.z;
+        const ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+        let f;
+        if (ay >= ax && ay >= az) f = dy > 0 ? 1 : 0;
+        else if (ax >= az) f = dx > 0 ? 5 : 4;
+        else f = dz > 0 ? 3 : 2;
+        return st(id, f);
+      }
+      case B.REPEATER: case B.COMPARATOR: {
+        // vanilla facing (EnumFacing.getHorizontal): 0=south(+z) 1=west(-x)
+        // 2=north(-z) 3=east(+x); output points AWAY from the placer.
+        const a = ((this.pos.yaw % 360) + 360) % 360;
+        const f = (a < 45 || a >= 315) ? 0 : (a < 135) ? 1 : (a < 225) ? 2 : 3;
+        return st(id, f);
+      }
+      case B.FURNACE: case B.FURNACE_LIT: return st(B.FURNACE, this.yawFace4());
+      case B.PUMPKIN: case 91: return st(id, this.yawFace4());
+      case B.FRAME: return st(id, this.yawFace4() - 2); // facing stored; ring detection ignores it (lenient)
+      case B.SIGN_STAND: {
+        // sign item on a wall becomes a wall sign
+        if (face >= 2) {
+          const m = face === 2 ? 2 : face === 3 ? 3 : face === 4 ? 4 : 5;
+          this.setBlock(tx, ty, tz, st(B.SIGN_WALL, m));
+          this.signs.set(tx + ',' + ty + ',' + tz, ['', '', '', '']);
+          this.send({ name: 'open_sign_entity', location: { x: tx, y: ty, z: tz } });
+          return null;
+        }
+        const a = Math.floor(((this.pos.yaw + 180) * 16 / 360) + 0.5) & 15;
+        this.setBlock(tx, ty, tz, st(B.SIGN_STAND, a));
+        this.signs.set(tx + ',' + ty + ',' + tz, ['', '', '', '']);
+        this.send({ name: 'open_sign_entity', location: { x: tx, y: ty, z: tz } });
+        return null;
+      }
+      case B.SIGN_WALL: {
+        if (face < 2) return null;
+        const m = face === 2 ? 2 : face === 3 ? 3 : face === 4 ? 4 : 5;
+        this.setBlock(tx, ty, tz, st(B.SIGN_WALL, m));
+        this.signs.set(tx + ',' + ty + ',' + tz, ['', '', '', '']);
+        this.send({ name: 'open_sign_entity', location: { x: tx, y: ty, z: tz } });
+        return null;
+      }
+      default: {
+        // 1.8 trapdoors (BlockTrapDoor): side faces only, hinge on the
+        // support block opposite the clicked face; half from cursor height.
+        if (TRAP_IDS.has(id)) {
+          if (face < 2) return null;
+          const sx = tx - (FACE[face] || [0, 0, 0])[0], sy = ty - (FACE[face] || [0, 0, 0])[1], sz = tz - (FACE[face] || [0, 0, 0])[2];
+          if (!this.trapSupport(sx, sy, sz)) return null;
+          const f = face === 2 ? 0 : face === 3 ? 1 : face === 4 ? 2 : 3;
+          const top = (p.cy ?? 8) > 8 ? 8 : 0;
+          return st(id, f | top);
+        }
+        // 1.8 fence gates (BlockFenceGate): need solid floor, face the placer.
+        if (GATE_IDS.has(id)) {
+          if (!this.isOpaqueCube(tx, ty - 1, tz)) return null;
+          const yf = this.yawFace4();
+          const f = yf === 2 ? 2 : yf === 3 ? 0 : yf === 4 ? 1 : 3;
+          return st(id, f);
+        }
+        // stairs: facing + upside-down
+        if (this.isStairs(id)) {
+          const up = face === 0 || (face !== 1 && (p.cy ?? 0) > 8);
+          return st(id, this.yawFaceStair() | (up ? 4 : 0));
+        }
+        return st(id, this.itemBlockMeta(itemId, damage));
+      }
+    }
+  }
+
+  yawFace4() {
+    // 2=north(-z) 3=south(+z) 4=west(-x) 5=east(+x): face away from player
+    const a = ((this.pos.yaw % 360) + 360) % 360;
+    if (a < 45 || a >= 315) return 2;
+    if (a < 135) return 4;
+    if (a >= 225) return 5;
+    return 3;
+  }
+  yawFaceStair() {
+    // stair meta: 0 east(+x) 1 west(-x) 2 south(+z) 3 north(-z); ascend away from player
+    const a = ((this.pos.yaw % 360) + 360) % 360;
+    if (a < 45 || a >= 315) return 3;
+    if (a < 135) return 0;
+    if (a >= 225) return 1;
+    return 2;
+  }
+  isStairs(id) { return [53, 67, 108, 109, 114, 128, 134, 135, 136, 156, 180, 204, 280].includes(id); }
+  slabDouble(id) {
+    // double-slab id for a single-slab id (0 when not a slab), via the
+    // shared single -> double name pairs ( client prediction uses the same)
+    const def = this.blockDef(id);
+    const dbl = def && def.name && SLAB_PAIRS[def.name];
+    if (!dbl) return 0;
+    for (const b of this.blocks) if (b && b.name === dbl) return b.id;
+    return 0;
+  }
+  itemBlockMeta(itemId, damage) {
+    if (itemId === B.WOOL || itemId === 159 || itemId === 35) return damage & 15;
+    if (itemId === B.CONCRETE || itemId === B.POWDER) return damage & 15; // color rides the meta
+    if (itemId === B.SHULKER + 2100) return damage & 15; // shulker color rides the meta
+    // P11: anvils keep the item damage level and face perpendicular to the
+    // placer (vanilla BlockAnvil: FACING = look.rotateY(), meta = horizIndex | dmg<<2)
+    if (itemId === B.ANVIL) return ({ 2: 1, 3: 3, 4: 2, 5: 0 }[this.yawFace4()] | (((damage | 0) & 3) << 2));
+    if (itemId === 43 || itemId === 125) return damage & 7;
+    { // any single slab item carries its variant in the low 3 bits
+      const sb = this.itemToBlock(itemId);
+      if (sb !== null && sb !== -1 && SLAB_PAIRS[(this.blockDef(sb) || {}).name]) return damage & 7;
+    }
+    return 0;
+  }
+
+  itemToBlock(itemId) {
+    if (itemId === 34 || itemId === 36) return B.PISTON; // head/extension items place a base (client predicts 33)
+    if (itemId < 256) return itemId; // block items share ids
+    // post-1.8 convention: block N >= 200 has item N + 2100 (clear of 1.8's 256-2267)
+    const c = itemId - 2100;
+    if (c >= 200 && c < 4096 && this.blocks[c]) return c;
+    // item -> block mapping for placeable items
+    const map = { 324: 64, 330: 71, 427: 193, 428: 194, 429: 195, 430: 196, 431: 197, 355: 26, 323: 63, 326: 68, 331: 55, 328: 65, 392: 142, 295: 83, 361: 104, 362: 105, 391: 141, 372: 115, 356: 93, 404: 149, 287: 132, 379: 117, 380: 118, 397: 144, 354: 92, 390: 140, 425: 176 };
+    if (map[itemId] !== undefined) return map[itemId];
+    // use-actions (food, buckets, tools, misc): not placeable
+    return -1;
+  }
+
+  placeDoor(tx, ty, tz, face, itemId) {
+    // vanilla ItemDoor: top face only, solid floor, two air cells (survival
+    // consumes 1; creative places free)
+    const id = DOOR_BLOCK[itemId];
+    if (id === undefined) return null;
+    if (face !== 1) return null;
+    if (idOf(this.getBlock(tx, ty, tz)) !== 0 || idOf(this.getBlock(tx, ty + 1, tz)) !== 0) return null;
+    if (!this.isOpaqueCube(tx, ty - 1, tz)) return null;
+    const f = this.yawFace4();
+    const lower = f === 2 ? 1 : f === 3 ? 3 : f === 4 ? 0 : 2; // established facing map
+    const hinge = this.doorHinge(tx, ty, tz, lower);
+    this.setBlock(tx, ty, tz, st(id, lower));
+    this.setBlock(tx, ty + 1, tz, st(id, 8 | hinge));
+    if (!this.isCreative()) {
+      const h = this.sinv.main[this.game.heldSlot];
+      if (h) { h.count--; if (h.count <= 0) this.sinv.main[this.game.heldSlot] = null; }
+      this.syncInventory();
+    }
+    try { this.stat('stat.useItem.' + itemId); } catch {}
+    return null;
+  }
+
+  doorHinge(tx, ty, tz, facing) {
+    // vanilla ItemDoor hinge rule: hinge right when the right side is more
+    // solid; a neighboring door on the left forces a left hinge (double doors)
+    const dx = facing === 0 ? 1 : facing === 2 ? -1 : 0;
+    const dz = facing === 1 ? 1 : facing === 3 ? -1 : 0;
+    const lx = tx - dz, lz = tz + dx, rx = tx + dz, rz = tz - dx;
+    const l0 = idOf(this.getBlock(lx, ty, lz)), l1 = idOf(this.getBlock(lx, ty + 1, lz));
+    if (DOOR_IDS.has(l0) || DOOR_IDS.has(l1)) return 0;
+    let i = 0, j = 0;
+    if (this.isOpaqueCube(lx, ty, lz)) i++;
+    if (this.isOpaqueCube(lx, ty + 1, lz)) i++;
+    if (this.isOpaqueCube(rx, ty, rz)) j++;
+    if (this.isOpaqueCube(rx, ty + 1, rz)) j++;
+    return j > i ? 1 : 0;
+  }
+
+  doorToggle(x, y, z) {
+    // hand toggle flips the open bit on both halves (vanilla 1.8 metas;
+    // iron doors never toggle by hand — redstone only; a powered wooden
+    // door ignores hand clicks until the power edge changes it)
+    let s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    if (!DOOR_IDS.has(id)) return false;
+    if (id === B.DOOR_IRON) return true; // click consumed, nothing happens
+    let lx = x, ly = y, lz = z;
+    if (m & 8) {
+      ly = y - 1;
+      const ls = this.getBlock(lx, ly, lz);
+      if (idOf(ls) !== id) { this.doorResync(x, y, z); return true; }
+      const lm = metaOf(ls);
+      if (lm & 8) { this.doorResync(x, y, z); return true; }
+      m = lm;
+    }
+    if (this.poweredAt(lx, ly, lz)) { this.doorResync(x, y, z); return true; }
+    const nopen = (m & 4) ? 0 : 4;
+    this.setBlock(lx, ly, lz, st(id, (m & 3) | nopen));
+    const us = this.getBlock(lx, ly + 1, lz);
+    if (idOf(us) === id) {
+      const um = metaOf(us);
+      if (um & 8) this.setBlock(lx, ly + 1, lz, st(id, 8 | (um & 1) | (um & 2)));
+    }
+    // sound rides the client's own click prediction; the server stays silent
+    // here (redstone toggles in rsUpdate send world_event 1003/1006, which
+    // the client never predicts)
+    return true;
+  }
+
+  doorResync(x, y, z) {    // refused toggle (iron / powered / half-mismatch): the client predicted
+    // anyway, so force-echo the true states to snap it back (vanilla parity:
+    // setBlock alone would no-op on identical states and send nothing)
+    for (const [px, py, pz] of [[x, y, z], [x, y + 1, z], [x, y - 1, z]]) {
+      const s = this.getBlock(px, py, pz);
+      if (DOOR_IDS.has(idOf(s))) this.send({ name: 'block_change', location: { x: px, y: py, z: pz }, state: s });
+    }
+  }
+
+  doorPairClear(x, y, z, id, meta) {
+    // one half is gone: clear the partner without drops (vanilla; the drop
+    // rides the single dropForBlock call for the half that was actually dug)
+    if (meta & 8) {
+      if (idOf(this.getBlock(x, y - 1, z)) === id) this.setBlock(x, y - 1, z, 0);
+    } else {
+      if (idOf(this.getBlock(x, y + 1, z)) === id) this.setBlock(x, y + 1, z, 0);
+    }
+  }
+
+  bedPairClear(x, y, z, id, meta) {
+    // one half is gone: clear the partner without drops (vanilla; the drop
+    // rides the single dropForBlock call for the half that was actually dug).
+    // partner offset from facing (meta&3): 2 north [0,-1], 0 south [0,1],
+    // 1 west [-1,0], 3 east [1,0]; head carries bit 8.
+    const o = (meta & 3) === 2 ? [0, -1] : (meta & 3) === 0 ? [0, 1] : (meta & 3) === 1 ? [-1, 0] : [1, 0];
+    const dx = (meta & 8) ? -o[0] : o[0], dz = (meta & 8) ? -o[1] : o[1];
+    const ps = this.getBlock(x + dx, y, z + dz);
+    if (idOf(ps) === id && (metaOf(ps) & 3) === (meta & 3) && ((metaOf(ps) & 8) !== 0) === ((meta & 8) === 0)) {
+      this.setBlock(x + dx, y, z + dz, 0);
+    }
+  }
+
+  trapSupport(x, y, z) {
+    // vanilla BlockTrapDoor.isValidSupportBlock: opaque full cube, glowstone,
+    // slab or stairs (our isOpaqueCube covers the opaque case)
+    if (this.isOpaqueCube(x, y, z)) return true;
+    const id = idOf(this.getBlock(x, y, z));
+    if (id === 89 || id === 44 || id === 126) return true;
+    if (this.isStairs(id)) return true;
+    return false;
+  }
+
+  trapToggle(x, y, z) {
+    // hand toggle flips open bit (vanilla; iron never by hand; client predicts)
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    if (!TRAP_IDS.has(id)) return false;
+    if (id === B.TRAPDOOR_IRON) return true;
+    this.setBlock(x, y, z, st(id, m ^ 4));
+    return true;
+  }
+
+  trapResync(x, y, z) {
+    const s = this.getBlock(x, y, z);
+    if (TRAP_IDS.has(idOf(s))) this.send({ name: 'block_change', location: { x, y, z }, state: s });
+  }
+
+  gateToggle(x, y, z) {
+    // hand toggle flips open bit; when opening from behind, face the placer
+    // (vanilla BlockFenceGate: facing snaps if it equals the opposite)
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    if (!GATE_IDS.has(id)) return false;
+    if (m & 4) {
+      this.setBlock(x, y, z, st(id, m & 3));
+    } else {
+      const yf = this.yawFace4();
+      const pf = yf === 2 ? 2 : yf === 3 ? 0 : yf === 4 ? 1 : 3;
+      const cur = m & 3;
+      const nm = (cur === ((pf + 2) & 3)) ? (pf | 4) : (m | 4);
+      this.setBlock(x, y, z, st(id, nm));
+    }
+    return true;
+  }
+
+  placeBed(tx, ty, tz, id = B.BED) {
+    // vanilla: beds explode outside the overworld (the bed is consumed)
+    if (this.dim !== 0) {
+      this.explode(tx, ty, tz, 5);
+      if (!this.isCreative()) { this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+      return null;
+    }
+    const f = this.yawFace4();
+    const o = f === 2 ? [0, -1] : f === 3 ? [0, 1] : f === 4 ? [-1, 0] : [1, 0];
+    const hx = tx + o[0], hz = tz + o[1];
+    if (idOf(this.getBlock(tx, ty, tz)) !== 0 || idOf(this.getBlock(hx, ty, hz)) !== 0) return null;
+    const m = f === 2 ? 2 : f === 3 ? 0 : f === 4 ? 1 : 3;
+    this.setBlock(tx, ty, tz, st(id, m));
+    this.setBlock(hx, ty, hz, st(id, m | 8));
+    return null;
+  }
+
+  // ---- sleep (E-3a; 1.8 vanilla rules, single player) ---------------------------
+  trySleep(x, y, z) {
+    // nether/end: the bed explodes (both halves go)
+    if (this.dim !== 0) {
+      this.setBlock(x, y, z, 0);
+      this.explode(x, y, z, 5);
+      return;
+    }
+    // resolve the foot half (head carries bit 8, one step along facing)
+    let fx = x, fz = z;
+    const meta = metaOf(this.getBlock(x, y, z));
+    if (meta & 8) {
+      const o = (meta & 3) === 2 ? [0, 1] : (meta & 3) === 0 ? [0, -1] : (meta & 3) === 1 ? [1, 0] : [-1, 0];
+      fx = x + o[0]; fz = z + o[1];
+    }
+    const dx = fx + 0.5 - this.pos.x, dy = y + 0.5 - (this.pos.y + 1.6), dz = fz + 0.5 - this.pos.z;
+    if (dx * dx + dy * dy + dz * dz > 25) { this.chat('§eBed is too far away'); return; }
+    const t = ((Math.floor(this.time) % 24000) + 24000) % 24000;
+    if (t < 12542 || t > 23459) { this.chat('§eYou can only sleep at night'); return; }
+    if (this.mobs) for (const m of this.mobs.list.values()) {
+      if (!m.hostile || m.health <= 0) continue;
+      if (Math.abs(m.x - this.pos.x) < 8 && Math.abs(m.z - this.pos.z) < 8 && Math.abs(m.y - this.pos.y) < 5) {
+        this.chat('§eYou may not rest now, there are monsters nearby');
+        return;
+      }
+    }
+    this.sleeping = true; this.sleepT = 0;
+    this.lastSleepTick = this.tickN; // phantom insomnia clock (vanilla: 3+ days awake)
+    this.spawn = { x: fx + 0.5, y: y + 0.6, z: fz + 0.5 };
+    this.send({ name: 'spawn_position', location: { x: fx, y, z: fz } });
+    this.send({ name: 'bed', entityId: 1, location: { x: fx, y, z: fz } });
+    this.markDirty();
+  }
+
+  wakeSleep(manual) {
+    if (!this.sleeping) return;
+    this.sleeping = false;
+    this.send({ name: 'animation', entityId: 1, animation: 2 });
+    if (!manual) {
+      // dawn skip + clear weather (vanilla wakeAllPlayers)
+      this.time += 24000 - (((Math.floor(this.time) % 24000) + 24000) % 24000);
+      this.send({ name: 'update_time', age: this.age, time: Math.floor(this.time) });
+      if (this.raining || this.thundering) this.setWeather(false, false);
+    }
+    this.markDirty();
+  }
+
+  sleepTick() {
+    // 100-tick lie-in, then dawn (vanilla SLEEP_TIME = 100)
+    if (this.sleeping && ++this.sleepT >= 100) this.wakeSleep(false);
+  }
+
+  // ---- weather cycles + lightning (E-3b; 1.8 WorldServer rules, single player)
+  weatherTick() {
+    // countdowns (vanilla: clear 12k-180k, rain 12k-24k, thunder 3.6k-15.6k)
+    if (this.raining) {
+      if (--this.rainT <= 0) { this.setWeather(false, false); this.rainT = 12000 + ((Math.random() * 168000) | 0); }
+      else if (this.thundering) {
+        if (--this.thunderT <= 0) { this.setWeather(true, false); this.thunderT = -12000 - ((Math.random() * 168000) | 0); }
+        else this.strikeTick();
+      } else if (this.thunderT < 0 && ++this.thunderT >= 0) {
+        // dry spell while raining: onset rolls negative, counts up to zero
+        this.setWeather(true, true); this.thunderT = 3600 + ((Math.random() * 12000) | 0);
+      }
+    } else if (--this.rainT <= 0) {
+      this.setWeather(true, false); this.rainT = 12000 + ((Math.random() * 12000) | 0);
+      this.thunderT = -12000 - ((Math.random() * 168000) | 0); // thunder onset roll (counts up)
+    }
+    if (this.tickN % 200 === 0) { this.rainT |= 0; this.thunderT |= 0; this.markDirty(); }
+  }
+
+  strikeTick() {
+    // vanilla-ish cadence: a bolt every ~5-15s somewhere near the player
+    if ((Math.random() * 200 | 0) !== 0) return;
+    const px = Math.floor(this.pos.x), pz = Math.floor(this.pos.z);
+    const sx = px + ((Math.random() * 129) | 0) - 64, sz = pz + ((Math.random() * 129) | 0) - 64;
+    let sy = 255;
+    while (sy > 0 && idOf(this.getBlock(sx, sy, sz)) === 0) sy--;
+    sy++;
+    const eid = this.nextEid++;
+    this.send({ name: 'spawn_entity_weather', entityId: eid, x: sx + 0.5, y: sy, z: sz + 0.5 });
+    this.send({ name: 'named_sound_effect', soundName: 'ambient.weather.thunder', x: sx + 0.5, y: sy, z: sz + 0.5, volume: 10000, pitch: 1 });
+    this.send({ name: 'named_sound_effect', soundName: 'random.explode', x: sx + 0.5, y: sy, z: sz + 0.5, volume: 4, pitch: 1 });
+    // sets fire on the struck surface (vanilla) + hurts the player if close
+    if (sy < 256 && idOf(this.getBlock(sx, sy, sz)) === 0) this.placeFire(sx, sy, sz, true);
+    const dx = sx + 0.5 - this.pos.x, dz = sz + 0.5 - this.pos.z;
+    if (dx * dx + dz * dz < 9 && Math.abs(sy - this.pos.y) < 5) this.damage(5, 'lightning');
+    this.boltHit(sx + 0.5, sy, sz + 0.5, sx, sz);
+    this.markDirty();
+  }
+
+  boltHit(bx, by, bz, sx, sz) {
+    // lightning strike effects on mobs (vanilla): the bolt hurts ALL
+    // entities in a 3-block box for 5 (not just the transformers below);
+    // mooshrooms swap coats both ways (red<->brown; no client meta exists
+    // for brown, so shear drops verify the swap); creepers charge (powered,
+    // DataWatcher 17 = 1, client creeper_armor layer keys off e.powered).
+    if (!this.mobs) return;
+    for (const m of this.mobs.list.values()) {
+      if ((m.health || 0) <= 0) continue;
+      const mx = m.x - bx, my = m.y - by, mz = m.z - bz;
+      if (mx * mx + my * my + mz * mz > 9) continue;
+      if (m.type === 96) {
+        m.shroom = m.shroom === 'brown' ? 'red' : 'brown';
+      } else if (m.type === 50 && !m.charged) {
+        m.charged = true;
+        this.send({ name: 'entity_metadata', entityId: m.id, metadata: { 17: 1 } });
+      }
+      this.mobs.hurt(m.id, 5, sx, sz);
+    }
+  }
+
+  // ---- weather, minimal for sleep (E-3b expands: timers, lightning) --------
+  setWeather(rain, thunder) {
+    // game_state 1/2 toggles + strength sync (client World.setRainStrength shape)
+    if (rain && !this.raining) this.send({ name: 'game_state_change', reason: 1, value: 0 });
+    if (!rain && this.raining) this.send({ name: 'game_state_change', reason: 2, value: 0 });
+    this.raining = !!rain; this.thundering = !!thunder && !!rain;
+    this.send({ name: 'game_state_change', reason: 7, value: rain ? 1 : 0 });
+    this.send({ name: 'game_state_change', reason: 8, value: this.thundering ? 1 : 0 });
+    this.markDirty();
+  }
+
+  // empty bucket collects, full bucket pours (sources only, no flow in v0)
+  rayTarget(maxDist = 5) {
+    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    let px = this.pos.x, py = this.pos.y + 1.6, pz = this.pos.z;
+    const step = 0.2;
+    for (let t = 0; t < maxDist; t += step) {
+      px += dx * step; py += dy * step; pz += dz * step;
+      const id = idOf(this.getBlock(Math.floor(px), Math.floor(py), Math.floor(pz)));
+      if (id !== 0) return { x: Math.floor(px), y: Math.floor(py), z: Math.floor(pz), id };
+    }
+    return null;
+  }
+
+  useBucket(held, p) {
+    if (held.id === 325) {
+      const t = this.rayTarget();
+      if (t && (t.id === B.WATER_S || t.id === 10)) {
+        this.setBlock(t.x, t.y, t.z, 0);
+        try { this.stat('stat.useItem.325'); } catch {}
+        if (!this.isCreative()) { held.id = 326; this.syncInventory(); }
+        return true;
+      }
+      if (t && t.id === B.LAVA_S) {
+        this.setBlock(t.x, t.y, t.z, 0);
+        try { this.stat('stat.useItem.325'); } catch {}
+        if (!this.isCreative()) { held.id = 327; this.syncInventory(); }
+        return true;
+      }
+      return false;
+    }
+    // pour
+    const { x, y, z } = p.location;
+    const o = FACE[p.face] || [0, 1, 0];
+    const tx = x + o[0], ty = y + o[1], tz = z + o[2];
+    if (idOf(this.getBlock(tx, ty, tz)) !== 0) return false;
+    this.setBlock(tx, ty, tz, st(held.id === 326 ? B.WATER_S : B.LAVA_S));
+    try { this.stat('stat.useItem.' + held.id); } catch {}
+    if (!this.isCreative()) { held.id = 325; this.syncInventory(); }
+    return true;
+  }
+
+  useHeldItem() {
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!held) return;
+    // bow draw start (vanilla ItemBow.onItemRightClick -> setItemInUse):
+    // the release (dig status 5 -> shootBow) converts ticks-held into
+    // charge. First press wins (the client may repeat place while held).
+    if (held.id === 261) {
+      if (!this.bowDrawStart) { this.bowDrawStart = this.tickN; this.bowDrawSlot = this.game.heldSlot; }
+      return;
+    }
+    // splash potions (bit 16384): thrown, shatter on impact (no bottle back)
+    if (held.id === 373 && ((held.damage || 0) & 16384)) {
+      this.throwSplash(held.damage || 0);
+      try { this.stat('stat.useItem.373'); } catch {}
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      }
+      this.syncInventory();
+      return;
+    }
+    // drinkable potions (1.8 damage values; splash handled above)
+    // empty maps (395): activate into a filled map (new id, scale 0)
+    if (held.id === 395) { this.activateMap(held); return; }
+    if (held.id === 373 && this.drink(held)) {
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+        this.addToPlayer({ id: 374, count: 1, damage: 0, nbt: null }); // empty bottle back (vanilla)
+      }
+      this.syncInventory();
+      return;
+    }
+    // milk (335): clears all status effects, empty bucket back (vanilla)
+    if (held.id === 335) {
+      for (const k of [...this.fx.keys()]) this.clearFx(k);
+      try { this.stat('stat.useItem.335'); } catch {}
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+        this.addToPlayer({ id: 325, count: 1, damage: 0, nbt: null }); // empty bucket back (vanilla)
+      }
+      this.syncInventory();
+      return;
+    }
+    // ender pearls (368): thrown, teleport on impact (survival: 5 fall damage)
+    if (held.id === 368) {
+      this.throwPearl();
+      try { this.stat('stat.useItem.368'); } catch {}
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      }
+      this.syncInventory();
+      return;
+    }
+    // eyes of ender (381): thrown toward the nearest stronghold (survival:
+    // consumed on throw, 4/5 drops back on land); frame-filling is the
+    // block-use path above, not here
+    if (held.id === 381) {
+      this.throwEye();
+      try { this.stat('stat.useItem.381'); } catch {}
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      }
+      this.syncInventory();
+      return;
+    }
+    // fishing rods (346): cast, or reel the active bobber
+    if (held.id === 346) { this.useRod(held); return; }
+    // carrot on a stick (398): boost the ridden pig (survival: 25 uses).
+    // Pointing at air or a block routes here; pointing at the pig itself
+    // rides the entity-interact path (mobs.pigInteract) instead.
+    if (held.id === 398) { this.pigBoost(); return; }
+    // snowballs (332) / eggs (344): thrown, knockback; blaze takes 3, eggs hatch
+    if (held.id === 332 || held.id === 344) {
+      this.throwSnow(held.id === 332 ? 'snow' : 'egg');
+      try { this.stat('stat.useItem.' + held.id); } catch {}
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      }
+      this.syncInventory();
+      return;
+    }
+    // swords (267/268/272/276/283): right-click raises the block
+    // (vanilla: halves blockable damage while RMB held; released/cleared
+    // on attack, item release, slot change via timer validation)
+    if (held.id === 267 || held.id === 268 || held.id === 272 || held.id === 276 || held.id === 283) {
+      this.blockT = 100;
+      return;
+    }
+    // food
+    if (this.eat(held) && !this.isCreative()) {
+      held.count--;
+      if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      this.syncInventory();
+    }
+  }
+
+  onCreativeSlot(p) {
+    if (!this.isCreative()) return;
+    // creative inventory slots map to main inventory directly (36..44 = hotbar)
+    if (p.slot >= 36 && p.slot < 45) {
+      this.sinv.main[p.slot - 36] = p.item;
+    }
+  }
+
+ // ---- chat & commands -----------------------------------------------------------------
+  // ---- scoreboard (E-5d(i): objectives + players + display slots) ----------------------
+  // Vanilla 1.8 server tracks objectives (name -> {display, criteria}) and
+  // per-player scores; the client renders sidebar/tab-list from the same
+  // packet shapes its net decoder produces (packets.js 0x3b/0x3c/0x3d).
+  // Scoreboard is global (NOT per-dimension): one registry, top-level save.
+ scoreInit() {
+   if (!this.score) this.score = { objectives: new Map(), scores: new Map(), display: { list: null, sidebar: null, below: null } };
+    if (!this.score.teams) this.score.teams = new Map(); // name -> {display,prefix,suffix,ff,nv,color,players:Set}
+   return this.score;
+ }
+
+  scoreGet(name) { return this.score ? this.score.objectives.get(name) : null; }
+
+  scoreSet(obj, player, val) {
+    // vanilla clamps scores to a signed 32-bit int
+    val = Math.max(-2147483648, Math.min(2147483647, val | 0));
+    const S = this.scoreInit();
+    if (!S.scores.has(obj)) S.scores.set(obj, new Map());
+    S.scores.get(obj).set(player, val);
+    this.send({ name: 'scoreboard_score', itemName: player, action: 0, scoreName: obj, value: val });
+    this.markDirty();
+  }
+
+  scoreAuto(criteria, player, val) {
+    // criteria-driven objectives (health mirrors HP, deathCount counts deaths)
+    if (!this.score) return;
+    for (const [name, o] of this.score.objectives) {
+      if (o.criteria === criteria) this.scoreSet(name, player, val);
+    }
+  }
+
+ scoreSendAll() {
+   // join/resync: client reset() wipes everything, so replay the registry
+   if (!this.score) return;
+   const S = this.score;
+    this.scoreInit(); // old saves predate the teams map
+    for (const [name, t] of S.teams)
+      this.scoreTeamSend(name, 0, [...t.players]);
+    for (const [name, o] of S.objectives)
+      this.send({ name: 'scoreboard_objective', objective: name, action: 0, displayText: o.display, type: 'integer' });
+    for (const [obj, m] of S.scores)
+      for (const [player, val] of m)
+        this.send({ name: 'scoreboard_score', itemName: player, action: 0, scoreName: obj, value: val });
+    const D = S.display;
+    if (D.list) this.send({ name: 'scoreboard_display_objective', position: 0, objective: D.list });
+    if (D.sidebar) this.send({ name: 'scoreboard_display_objective', position: 1, objective: D.sidebar });
+    if (D.below) this.send({ name: 'scoreboard_display_objective', position: 2, objective: D.below });
+  }
+
+  // ---- statistics + achievements (P8: vanilla StatList/StatFileWriter parity) --
+  // The upstream client renders StatsScreen/AchievementsScreen + the toast purely
+  // from S37 statistics packets + the chat.type.achievement broadcast, so the
+  // server owns the whole registry: stat(name) increments, announces deltas,
+  // mirrors stat.* scoreboard criteria, persists on the player, replays on boot.
+  static ACH = {
+    openInventory: null, mineWood: 'openInventory', buildWorkBench: 'mineWood',
+    buildPickaxe: 'buildWorkBench', buildFurnace: 'buildPickaxe', acquireIron: 'buildFurnace',
+    buildHoe: 'buildWorkBench', makeBread: 'buildHoe', bakeCake: 'buildHoe',
+    buildBetterPickaxe: 'buildPickaxe', cookFish: 'buildFurnace', onARail: 'acquireIron',
+    buildSword: 'buildWorkBench', killEnemy: 'buildSword', killCow: 'buildSword',
+    flyPig: 'killCow', snipeSkeleton: 'killEnemy', diamonds: 'acquireIron',
+    diamondsToYou: 'diamonds', portal: 'diamonds', ghast: 'portal', blazeRod: 'portal',
+    potion: 'blazeRod', theEnd: 'blazeRod', theEnd2: 'theEnd', enchantments: 'diamonds',
+    overkill: 'enchantments', bookcase: 'enchantments', breedCow: 'killCow',
+    spawnWither: 'theEnd2', killWither: 'spawnWither', fullBeacon: 'killWither',
+    exploreAllBiomes: 'theEnd', overpowered: 'buildBetterPickaxe',
+  };
+  statInit() {
+    if (!this.stats) this.stats = {};
+    if (!this.achs) this.achs = new Set();
+    return this.stats;
+  }
+  statGet(name) { return (this.stats && this.stats[name]) | 0; }
+  stat(name, n = 1) {
+    // vanilla StatFileWriter: increment, announce the delta, mirror criteria
+    const S = this.statInit();
+    const v = (((S[name] | 0) + n) | 0);
+    S[name] = v;
+    try { this.send({ name: 'statistics', entries: [{ name, value: v }] }); } catch {}
+    try { this.scoreAuto(name, String(this.game.username || 'Player'), v); } catch {}
+    this.markDirty();
+    return v;
+  }
+  statSendAll() {
+    // StatsScreen/AchievementsScreen open with client_command(1): full replay
+    const S = this.statInit();
+    const entries = Object.entries(S).map(([name, value]) => ({ name, value }));
+    if (entries.length) try { this.send({ name: 'statistics', entries }); } catch {}
+  }
+  achUnlock(id) {
+    // vanilla parent gate (diamondsToYou is MP-only: never unlocks here)
+    const T = LocalServer.ACH;
+    if (!T || !(id in T)) return false;
+    this.statInit();
+    if (this.achs.has(id) || id === 'diamondsToYou') return false;
+    const p = T[id];
+    if (p && !this.achs.has(p)) return false;
+    this.achs.add(id);
+    this.stat('achievement.' + id, 1);
+    const me = String(this.game.username || 'Player');
+    try {
+      this.send({
+        name: 'chat',
+        message: JSON.stringify({ translate: 'chat.type.achievement', with: [{ text: me }, { translate: 'achievement.' + id, hoverEvent: { action: 'show_achievement', value: 'achievement.' + id } }] }),
+        position: 0,
+      });
+    } catch {}
+    this.markDirty();
+    return true;
+  }
+  onAcquire(id) {
+    // shared pickup/smelt-take trigger (diamonds, iron, blaze rod, leather)
+    try {
+      if (id === 264) this.achUnlock('diamonds');
+      else if (id === 265) this.achUnlock('acquireIron');
+      else if (id === 369) this.achUnlock('blazeRod');
+      else if (id === 334) this.achUnlock('killCow');
+    } catch {}
+  }
+  countId(id, dmg = -1) {
+    // player-held count of an item (main + cursor; grids excluded for craft math)
+    let n = 0;
+    try {
+      for (const s of this.sinv.main) if (s && s.id === id && (dmg < 0 || (s.damage | 0) === (dmg | 0))) n += (s.count | 0) || 1;
+      const c = this.sinv.cursor;
+      if (c && c.id === id && (dmg < 0 || (c.damage | 0) === (dmg | 0))) n += (c.count | 0) || 1;
+    } catch {}
+    return n;
+  }
+  onCraftTake(id, n, damage) {
+    // crafting-table / 2x2 output take (vanilla counts each crafted item)
+    try {
+      if (!isFinite(id) || !(n > 0)) return;
+      this.stat('stat.craftItem.' + id, n);
+      if (id === 58) this.achUnlock('buildWorkBench');
+      else if (id === 270) this.achUnlock('buildPickaxe');
+      else if (id === 274 || id === 257 || id === 285 || id === 278) this.achUnlock('buildBetterPickaxe');
+      else if (id === 61) this.achUnlock('buildFurnace');
+      else if (id === 290 || id === 291 || id === 292 || id === 293) this.achUnlock('buildHoe');
+      else if (id === 297) this.achUnlock('makeBread');
+      else if (id === 354) this.achUnlock('bakeCake');
+      else if (id === 268 || id === 272 || id === 267 || id === 283 || id === 276) this.achUnlock('buildSword');
+      else if (id === 47) this.achUnlock('bookcase');
+      else if (id === 322 && ((damage | 0) === 1)) this.achUnlock('overpowered');
+    } catch {}
+  }
+  takeSnap(kind) {
+    // output-slot snapshot before a window click (craft / furnace / brew)
+    try {
+      const w = this.openWin && this.openWin.win;
+      if (!w) return null;
+      if (kind === 'craft') {
+        const o = w.container[0];
+        if (o && (o.count | 0) > 0) return { kind, id: o.id, dmg: o.damage | 0, before: this.countId(o.id) };
+      } else if (kind === 'smelt') {
+        const o = w.container[2];
+        if (o && (o.count | 0) > 0) return { kind, id: o.id, dmg: o.damage | 0, before: this.countId(o.id) };
+      } else if (kind === 'brew') {
+        return { kind, before: [0, 1, 2].map((i) => w.container[i] ? { id: w.container[i].id, dmg: w.container[i].damage | 0, n: this.countId(w.container[i].id, w.container[i].damage | 0) } : null) };
+      }
+    } catch {}
+    return null;
+  }
+  takeFire(snap) {
+    // player-delta after the click = items actually taken (grids excluded)
+    try {
+      if (!snap) return;
+      if (snap.kind === 'craft') {
+        const n = this.countId(snap.id) - snap.before;
+        if (n > 0) this.onCraftTake(snap.id, n, snap.dmg);
+      } else if (snap.kind === 'smelt') {
+        const n = this.countId(snap.id) - snap.before;
+        if (n > 0) this.onTakeSmelt(snap.id, n);
+      } else if (snap.kind === 'brew') {
+        for (const b of snap.before) {
+          if (!b) continue;
+          if (this.countId(b.id, b.dmg) - b.n > 0 && b.id === 373) this.achUnlock('potion');
+        }
+      }
+    } catch {}
+  }
+  onTakeSmelt(id, n) {
+    // furnace output take (vanilla: smelting completion triggers)
+    try {
+      if (!(n > 0)) return;
+      if (id === 350) this.achUnlock('cookFish');
+      if (id === 265 || id === 264 || id === 369 || id === 334) this.onAcquire(id);
+    } catch {}
+  }
+  onMobKilledByPlayer(m) {
+    // single funnel for player-caused kills (mobs.kill pk=1: melee, bows)
+    try {
+      if (!m) return;
+      this.stat('stat.mobKills');
+      this.stat('stat.killEntity.' + m.type);
+      if (m.type === 64) this.achUnlock('killWither');
+      else if (m.type === 50 || m.type === 51 || m.type === 52 || m.type === 54 || m.type === 55 || m.type === 56 || m.type === 57 || m.type === 58 || m.type === 59 || m.type === 60 || m.type === 61 || m.type === 62 || m.type === 63 || m.type === 66 || m.type === 67 || m.type === 68) this.achUnlock('killEnemy');
+    } catch {}
+  }
+  exploreBiome() {
+    // Adventuring Time (vanilla: every 1.8 overworld biome incl. mutations)
+    try {
+      const bx = Math.floor(this.pos.x), bz = Math.floor(this.pos.z);
+      if (this.exploreKey === bx + ',' + bz) return;
+      this.exploreKey = bx + ',' + bz;
+      const b = this.gen.biomeAt(bx, bz);
+      if (!this.visited) this.visited = new Set();
+      if (this.visited.has(b)) return;
+      this.visited.add(b);
+      this.markDirty();
+      const ALL = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 129, 130, 131, 132, 133, 134, 135, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 151, 155, 156, 157, 158, 160, 161, 162, 163, 164, 165, 166, 167];
+      if (ALL.every((x) => this.visited.has(x))) this.achUnlock('exploreAllBiomes');
+    } catch {}
+  }
+
+ cmdScore(a) {
+    // /scoreboard objectives ... | players ... | teams ... (vanilla 1.8 SP subset)
+    const S = this.scoreInit();
+    const sub = (a[0] || '').toLowerCase(), op = (a[1] || '').toLowerCase();
+    const me = this.game.username || 'Player';
+    if (sub === 'objectives') {
+      if (op === 'add') {
+        const [name, criteria, ...rest] = a.slice(2);
+        if (!name || !criteria) { this.chat('§e/scoreboard objectives add <name> <criteria> [display]'); return; }
+        if (name.length > 16) { this.chat('§cObjective name too long (max 16).'); return; }
+        if (S.objectives.has(name)) { this.chat('§cObjective already exists.'); return; }
+        S.objectives.set(name, { display: rest.join(' ') || name, criteria });
+        this.send({ name: 'scoreboard_objective', objective: name, action: 0, displayText: rest.join(' ') || name, type: 'integer' });
+        this.markDirty();
+      } else if (op === 'remove') {
+        const name = a[2];
+        if (!name || !S.objectives.has(name)) { this.chat('§cUnknown objective.'); return; }
+        S.objectives.delete(name); S.scores.delete(name);
+        for (const k of ['list', 'sidebar', 'below']) if (S.display[k] === name) S.display[k] = null;
+        this.send({ name: 'scoreboard_objective', objective: name, action: 1 });
+        this.send({ name: 'scoreboard_display_objective', position: 0, objective: '' });
+        this.send({ name: 'scoreboard_display_objective', position: 1, objective: '' });
+        this.send({ name: 'scoreboard_display_objective', position: 2, objective: '' });
+        if (S.display.list) this.send({ name: 'scoreboard_display_objective', position: 0, objective: S.display.list });
+        if (S.display.sidebar) this.send({ name: 'scoreboard_display_objective', position: 1, objective: S.display.sidebar });
+        if (S.display.below) this.send({ name: 'scoreboard_display_objective', position: 2, objective: S.display.below });
+        this.markDirty();
+      } else if (op === 'setdisplay') {
+        const slot = (a[2] || '').toLowerCase(), name = a[3] || '';
+        const pos = slot === 'list' ? 0 : slot === 'sidebar' ? 1 : slot === 'belowname' ? 2 : -1;
+        if (pos < 0) { this.chat('§e/scoreboard objectives setdisplay <list|sidebar|belowName> [objective]'); return; }
+        if (name && !S.objectives.has(name)) { this.chat('§cUnknown objective.'); return; }
+        S.display[pos === 0 ? 'list' : pos === 1 ? 'sidebar' : 'below'] = name || null;
+        this.send({ name: 'scoreboard_display_objective', position: pos, objective: name || '' });
+        this.markDirty();
+      } else if (op === 'list' || !op) {
+        if (!S.objectives.size) { this.chat('§eNo objectives.'); return; }
+        for (const [name, o] of S.objectives) this.chat('§e' + name + ': ' + o.display + ' (' + o.criteria + ')');
+      } else this.chat('§e/scoreboard objectives <add|remove|setdisplay|list>');
+    } else if (sub === 'players') {
+      if (op === 'set' || op === 'add' || op === 'remove') {
+        const [player, obj, vS] = a.slice(2);
+        const v = parseInt(vS);
+        if (!player || !obj || !isFinite(v)) { this.chat('§e/scoreboard players ' + op + ' <player> <objective> <n>'); return; }
+        if (!S.objectives.has(obj)) { this.chat('§cUnknown objective.'); return; }
+        const cur = (S.scores.get(obj) && S.scores.get(obj).get(player)) || 0;
+        this.scoreSet(obj, player, op === 'set' ? v : op === 'add' ? cur + v : cur - v);
+      } else if (op === 'reset') {
+        const [player, obj] = a.slice(2);
+        if (!player) { this.chat('§e/scoreboard players reset <player> [objective]'); return; }
+        if (obj) {
+          if (S.scores.get(obj)) S.scores.get(obj).delete(player);
+          this.send({ name: 'scoreboard_score', itemName: player, action: 1, scoreName: obj });
+        } else {
+          for (const m of S.scores.values()) m.delete(player);
+          this.send({ name: 'scoreboard_score', itemName: player, action: 1, scoreName: '' });
+        }
+        this.markDirty();
+      } else if (op === 'list') {
+        const player = a[2];
+        if (player) {
+          let any = false;
+          for (const [obj, m] of S.scores) if (m.has(player)) { this.chat('§e' + obj + ' = ' + m.get(player)); any = true; }
+          if (!any) this.chat('§eNo scores for ' + player + '.');
+        } else if (!S.scores.size) this.chat('§eNo scores set.');
+        else for (const [obj, m] of S.scores) for (const [p, v] of m) this.chat('§e' + p + ' ' + obj + ' = ' + v);
+     } else this.chat('§e/scoreboard players <set|add|remove|reset|list>');
+      void me;
+    } else if (sub === 'teams') {
+      // vanilla 1.8: add/remove/join/leave/option/empty/list (no PvP in SP,
+      // so friendlyfire is stored + synced but has nothing to gate yet)
+      if (op === 'add') {
+        const [name, ...rest] = a.slice(2);
+        if (!name) { this.chat('§e/scoreboard teams add <team> [display...]'); return; }
+        if (name.length > 16) { this.chat('§cTeam name too long (max 16).'); return; }
+        if (S.teams.has(name)) { this.chat('§cTeam already exists.'); return; }
+        S.teams.set(name, { display: rest.join(' ') || name, prefix: '', suffix: '', ff: 1, nv: 'always', color: -1, players: new Set() });
+        this.scoreTeamSend(name, 0, []);
+        this.markDirty();
+      } else if (op === 'remove') {
+        const name = a[2];
+        if (!name || !S.teams.has(name)) { this.chat('§cUnknown team.'); return; }
+        S.teams.delete(name);
+        this.scoreTeamSend(name, 1, []);
+        this.markDirty();
+      } else if (op === 'join') {
+        const [name, player] = a.slice(2);
+        if (!name || !S.teams.has(name)) { this.chat('§e/scoreboard teams join <team> [player]'); return; }
+        const p = player || me;
+        for (const t of S.teams.values()) t.players.delete(p); // vanilla: one team per player
+        S.teams.get(name).players.add(p);
+        this.scoreTeamSend(name, 3, [p]);
+        this.markDirty();
+      } else if (op === 'leave') {
+        const p = a[2] || me;
+        let left = false;
+        for (const [name, t] of S.teams) {
+          if (t.players.delete(p)) { this.scoreTeamSend(name, 4, [p]); left = true; }
+        }
+        if (!left) this.chat('§e' + p + ' is on no team.');
+        else this.markDirty();
+      } else if (op === 'empty') {
+        const name = a[2];
+        const t = name && S.teams.get(name);
+        if (!t) { this.chat('§e/scoreboard teams empty <team>'); return; }
+        const ps = [...t.players];
+        t.players.clear();
+        if (ps.length) this.scoreTeamSend(name, 4, ps);
+        this.markDirty();
+      } else if (op === 'option') {
+        const [name, opt, ...rest] = a.slice(2);
+        const t = name && S.teams.get(name);
+        if (!t) { this.chat('§e/scoreboard teams option <team> <color|friendlyfire|nametagvisibility|prefix|suffix> <value>'); return; }
+        const v = rest.join(' ');
+        const o = (opt || '').toLowerCase();
+        if (o === 'color') {
+          const COLORS = { black: 0, dark_blue: 1, dark_green: 2, dark_aqua: 3, dark_red: 4, dark_purple: 5, gold: 6, gray: 7, dark_gray: 8, blue: 9, green: 10, aqua: 11, red: 12, light_purple: 13, yellow: 14, white: 15, reset: -1 };
+          if (!(v.toLowerCase() in COLORS)) { this.chat('§cBad color (black..white, reset).'); return; }
+          t.color = COLORS[v.toLowerCase()];
+        } else if (o === 'friendlyfire') {
+          if (v !== 'true' && v !== 'false') { this.chat('§cUse true/false.'); return; }
+          t.ff = v === 'true' ? 1 : 0;
+        } else if (o === 'nametagvisibility' || o === 'nametagvisiblity') {
+          if (!['always', 'never', 'hideforotherteams', 'hideforownteam'].includes(v.toLowerCase())) { this.chat('§cUse always/never/hideForOtherTeams/hideForOwnTeam.'); return; }
+          t.nv = v.toLowerCase() === 'hideforotherteams' ? 'hideForOtherTeams' : v.toLowerCase() === 'hideforownteam' ? 'hideForOwnTeam' : v.toLowerCase();
+        } else if (o === 'prefix' || o === 'suffix') {
+          t[o] = v.slice(0, 16);
+        } else { this.chat('§e/scoreboard teams option <team> <color|friendlyfire|nametagvisibility|prefix|suffix> <value>'); return; }
+        this.scoreTeamSend(name, 2, []);
+        this.markDirty();
+      } else if (op === 'list' || !op) {
+        const name = a[2];
+        if (name) {
+          const t = S.teams.get(name);
+          if (!t) { this.chat('§cUnknown team.'); return; }
+          this.chat('§e' + name + ': ' + t.display + ' [' + [...t.players].join(', ') + ']');
+        } else if (!S.teams.size) this.chat('§eNo teams.');
+        else for (const [n, t] of S.teams) this.chat('§e' + n + ': ' + t.display + ' (' + t.players.size + ' players)');
+      } else this.chat('§e/scoreboard teams <add|remove|join|leave|option|empty|list>');
+    } else this.chat('§e/scoreboard <objectives|players> ...');
+  }
+
+  scoreTeamSend(name, mode, players) {
+    // mode 0 create (fields + members), 1 remove, 2 option-update, 3 join, 4 leave/empty
+    const S = this.scoreInit();
+    const t = S.teams.get(name);
+    const p = { name: 'scoreboard_team', team: name, mode };
+    if (mode === 0 || mode === 2) {
+      p.displayName = t ? t.display : name; p.prefix = (t && t.prefix) || ''; p.suffix = (t && t.suffix) || '';
+      p.friendlyFire = (t && t.ff) || 0; p.nameTagVisibility = (t && t.nv) || 'always'; p.color = (t && t.color) ?? -1;
+    }
+    if (mode === 0 || mode === 3 || mode === 4) p.players = players;
+    this.send(p);
+  }
+  // ---- villagers (trading; 1.8 professions + tier unlocks) ----
+  static TRADE_TABLE = [
+    [[[296,20, 0,0, 388,1]], [[392,16, 0,0, 388,1]], [[388,1, 0,0, 297,4]]],
+    [[[339,24, 0,0, 388,1]], [[388,4, 0,0, 345,1]], [[388,8, 0,0, 403,1]]],
+    [[[367,36, 0,0, 388,1]], [[266,8, 0,0, 388,1]], [[388,1, 0,0, 331,2]]],
+    [[[263,16, 0,0, 388,1]], [[265,8, 0,0, 388,1]], [[388,7, 0,0, 276,1]]],
+    [[[319,15, 0,0, 388,1]], [[363,15, 0,0, 388,1]], [[388,1, 0,0, 320,5]]],
+  ];
+  tradeExpand(prof, tier) {
+    return (LocalServer.TRADE_TABLE[prof][tier] || []).map(([aId, aN, bId, bN, oId, oN]) => ({
+      a: { id: aId, count: aN, damage: 0, nbt: null },
+      b: bId ? { id: bId, count: bN, damage: 0, nbt: null } : null,
+      out: oId === 403
+        ? { id: 403, count: 1, damage: 0, nbt: { StoredEnchantments: [{ id: 16, lvl: 1 }] } }
+        : { id: oId, count: oN, damage: 0, nbt: null },
+      uses: 0, max: 7, disabled: false,
+    }));
+  }
+  openTrade(id) {
+    const m = this.mobs && this.mobs.list.get(id);
+    if (!m || m.type !== 120) return;
+    if (this.openWin) this.onCloseWindow({ windowId: this.openWin.id });
+    const prof = m.prof ?? 0;
+    const win = new ContainerWindow(this.sinv.game, 12, 'minecraft:villager', 'Villager', 3, 0);
+    win.container = [null, null, null];
+    this.openWin = { win, id: 12, villagerId: id, sel: 0, prof, tier: 0, trades: this.tradeExpand(prof, 0) };
+    this.send({ name: 'open_window', windowId: 12, inventoryType: 'minecraft:villager', windowTitle: chatJson('Villager'), slotCount: 3 });
+    this.send({ name: 'window_items', windowId: 12, items: [null, null, null] });
+    this.sendTrades();
+    // talking to a villager (vanilla stat)
+    try { this.stat('stat.talkedToVillager'); } catch {}
+  }
+  sendTrades() {
+    const o = this.openWin;
+    if (!o || o.villagerId === undefined) return;
+    const w = new Writer();
+    w.i32(o.id).u8(o.trades.length);
+    for (const t of o.trades) {
+      w.slot(t.a).slot(t.out);
+      w.bool(!!t.b);
+      if (t.b) w.slot(t.b);
+      w.bool(t.disabled).i32(t.uses).i32(t.max);
+    }
+    this.send({ name: 'custom_payload', channel: 'MC|TrList', data: w.build() });
+  }
+  tradeMatch(t) {
+    const c = this.openWin.win.container;
+    if (!t || t.disabled || t.uses >= t.max) return false;
+    if (!c[0] || c[0].id !== t.a.id || c[0].count < t.a.count) return false;
+    if (t.b && (!c[1] || c[1].id !== t.b.id || c[1].count < t.b.count)) return false;
+    return true;
+  }
+  tradeRecompute() {
+    const o = this.openWin;
+    if (!o || o.villagerId === undefined) return;
+    const t = o.trades[o.sel];
+    o.win.container[2] = this.tradeMatch(t)
+      ? { id: t.out.id, count: t.out.count, damage: t.out.damage || 0, nbt: t.out.nbt ? JSON.parse(JSON.stringify(t.out.nbt)) : null }
+      : null;
+  }
+  tradeTake() {
+    const o = this.openWin;
+    if (!o || o.villagerId === undefined) return;
+    const t = o.trades[o.sel];
+    if (!this.tradeMatch(t)) return;
+    const c = o.win.container;
+    if (!this.isCreative()) {
+      c[0].count -= t.a.count;
+      if (c[0].count <= 0) c[0] = null;
+      if (t.b && c[1]) { c[1].count -= t.b.count; if (c[1].count <= 0) c[1] = null; }
+    }
+    const out = { id: t.out.id, count: t.out.count, damage: t.out.damage || 0, nbt: t.out.nbt ? JSON.parse(JSON.stringify(t.out.nbt)) : null };
+    t.uses++;
+    if (t.uses >= t.max) t.disabled = true;
+    if (o.sel === o.trades.length - 1 && o.tier + 1 < LocalServer.TRADE_TABLE[o.prof].length) {
+      o.tier++;
+      o.trades.push(...this.tradeExpand(o.prof, o.tier));
+    }
+    if (!this.sinv.cursor) this.sinv.cursor = out;
+    else this.addToPlayer(out);
+    this.tradeRecompute();
+    this.sendTrades();
+    const items = [];
+    for (let i = 0; i < o.win.slots.length; i++) items.push(o.win.get(i));
+    this.send({ name: 'window_items', windowId: o.id, items });
+    if (this.sinv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: this.sinv.cursor });
+    this.syncInventory();
+    // talking + trading stats (vanilla)
+    try { this.stat('stat.tradedWithVillager'); } catch {}
+    this.send({ name: 'named_sound_effect', soundName: 'mob.villager.yes', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+  }
+  closeTrade(id) {
+    const o = this.openWin;
+    if (!o || o.villagerId !== id) return;
+    this.onCloseWindow({ windowId: o.id });
+    this.send({ name: 'close_window', windowId: o.id });
+  }
+
+  onChat(msg) {
+    if (!msg) return;
+    if (msg.startsWith('/')) { this.onCommand(msg.slice(1)); return; }
+    this.chat('§7<' + this.game.username + '>§f ' + msg);
+  }
+
+  cmdPos(xs, ys, zs) {
+    // command coords with vanilla ~ relative support (bare ~ = current)
+    const p = (s, c) => s.startsWith('~') ? c + (s.length > 1 ? parseFloat(s.slice(1)) || 0 : 0) : parseFloat(s);
+    return [Math.floor(p(xs, this.pos.x)), Math.floor(p(ys, this.pos.y)), Math.floor(p(zs, this.pos.z))];
+  }
+
+  onCommand(line) {
+    // Marks everything routed through the dispatcher as command feedback so
+    // chat() can honour sendCommandFeedback. Nested calls (/execute) keep the
+    // depth, and the finally restores it on any throw.
+    this._cmdDepth = (this._cmdDepth | 0) + 1;
+    try { return this._onCommand(line); } finally { this._cmdDepth--; }
+  }
+
+  _onCommand(line) {
+    const [cmd, ...rest] = line.split(' ');
+    // survival commands need cheats (world flag or LAN screen); only
+    // help/seed are permission-0 (vanilla commands.generic.permission)
+    if (this.gameMode === 0 && !this.allowCheats && !new Set(['help', 'seed']).has(cmd.toLowerCase())) {
+      this.chat('§cYou do not have permission to use this command.');
+      return;
+    }
+    const arg = rest.join(' ');
+    switch (cmd.toLowerCase()) {
+     case 'help':
+        this.chat('§e/gamemode · /time · /weather · /toggledownfall · /gamerule · /setblock · /fill · /clone · /testfor(block) · /effect · /enchant · /clear · /xp · /achievement · /testforblocks · /spawnpoint · /setworldspawn · /summon · /spreadplayers · /particle · /playsound · /execute · /scoreboard · /say · /me · /tellraw · /title · /worldborder · /list · /tp · /seed · /difficulty · /give · /kill · /save');
+        break;
+      case 'seed': this.chat('§eSeed: ' + this.seed); break;
+      case 'gamemode': case 'gm': {
+        const m = arg.toLowerCase();
+        const gm = (m === '1' || m === 'c' || m === 'creative') ? 1
+          : (m === '2' || m === 'a' || m === 'adventure') ? 2
+          : (m === '3' || m === 'sp' || m === 'spectator') ? 3 : 0;
+        this.gameMode = gm;
+        this.game.gameMode = gm;
+        this.game.applyGameMode();
+        this.send({ name: 'game_state_change', reason: 3, value: gm });
+        this.send({ name: 'abilities', flags: gm === 0 ? 0 : 15, flyingSpeed: 0.05, walkingSpeed: 0.1 });
+        this.sinv.game.player.creative = gm === 1;
+        this.chat('§eGamemode: ' + (gm === 1 ? 'creative' : gm === 2 ? 'adventure' : gm === 3 ? 'spectator' : 'survival'));
+        break;
+      }
+      case 'time': {
+        const parts = arg.trim().split(/\s+/);
+        if (parts[0] === 'query') {
+          const q = parts[1];
+          if (q === 'day') this.chat('§eIt is day ' + Math.floor(this.age / 24000));
+          else if (q === 'daytime') this.chat('§eThe time is ' + Math.floor(((this.time % 24000) + 24000) % 24000));
+          else if (q === 'gametime') this.chat('§eThe game time is ' + Math.floor(this.age));
+          else this.chat('§e/time query <day|daytime|gametime>');
+          break;
+        }
+        const v = parts[0] === 'set' ? parts[1] : parts[0];
+        const named = { day: 1000, noon: 6000, night: 13000, midnight: 18000 };
+        let t = null;
+        if (v in named) t = named[v];
+        else if (/^-?\d+$/.test(v || '')) t = parseInt(v, 10);
+        if (t === null) { this.chat('§e/time set <day|noon|night|midnight|<n>>'); break; }
+        this.time = ((t % 24000) + 24000) % 24000;
+        this.send({ name: 'update_time', age: this.age, time: Math.floor(this.time) });
+        this.chat('§eSet the time to ' + Math.floor(this.time));
+        break;
+      }
+      case 'tp': {
+        // vanilla ~-relative support (blocks + chat): bare numbers keep the
+        // legacy exact path, any ~ resolves against the sender position.
+        // Leading @-selector (vanilla): /tp @e[...] <x> <y> <z> moves matches.
+        const a = arg.split(' ').filter((s) => s.length);
+        const selA = a.length ? this.cmdbParseSel(String(a[0])) : null;
+        if (selA) {
+          if (selA.kind === 'e') {
+            const rest = a.slice(1);
+            if (!rest.length) { this.chat('§e/tp <x> <y> <z>'); break; }
+            const hits = this.cmdbQuery(selA, this.pos.x, this.pos.y, this.pos.z);
+            if (!hits.length) { this.chat('§cNo entities matched.'); break; }
+            let x, y, z;
+            if (rest.some((s) => s.startsWith('~'))) [x, y, z] = rest.length === 2 ? this.cmdPos(rest[0], '~', rest[1]) : this.cmdPos(rest[0], rest[1], rest[2]);
+            else { const nums = rest.map(Number); [x, y, z] = nums.length === 2 ? [nums[0], this.pos.y, nums[1]] : nums; }
+            if (![x, y, z].every(isFinite)) { this.chat('§e/tp <x> <y> <z>'); break; }
+            let n = 0;
+            for (const h of hits) {
+              try {
+                if (h.player) { this.pos.x = x + 0.5; this.pos.z = z + 0.5; this.pos.y = y; this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 }); n++; }
+                else if (h.m) { h.m.x = x + 0.5; h.m.y = y; h.m.z = z + 0.5; this.send({ name: 'entity_teleport', entityId: h.m.id, x: h.m.x, y: h.m.y, z: h.m.z, yaw: h.m.yaw || 0, pitch: 0, onGround: h.m.onGround }); n++; }
+              } catch {}
+            }
+            this.chat(n ? '§eTeleported ' + n + ' entit' + (n === 1 ? 'y.' : 'ies.') : '§cNo entities matched.');
+            break;
+          }
+          if (!this.cmdbPlayerTarget(selA, this.pos.x, this.pos.y, this.pos.z)) { this.chat('§cNo player matched.'); break; }
+          a.shift();
+        } else if (a.length && a[0].toLowerCase() === String(this.game.username || 'Player').toLowerCase()) a.shift();
+        if (a.length >= 2) {
+          let x, y, z;
+          if (a.some((s) => s.startsWith('~'))) [x, y, z] = a.length === 2 ? this.cmdPos(a[0], '~', a[1]) : this.cmdPos(a[0], a[1], a[2]);
+          else { const nums = a.map(Number); [x, y, z] = nums.length === 2 ? [nums[0], this.pos.y, nums[1]] : nums; }
+          if ([x, y, z].every(isFinite)) {
+            this.pos.x = x + 0.5; this.pos.z = z + 0.5; this.pos.y = y;
+            this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+            break;
+          }
+        }
+        this.chat('§e/tp <x> <y> <z>');
+        break;
+      }
+      case 'difficulty': {
+        if (this.hardcore) { this.chat('§cDifficulty is locked in hardcore.'); break; }
+        // 1.8 names (+ p/e/n/h shorts) or 0-3, like CommandDifficulty
+        const dn = arg.trim().toLowerCase();
+        const d = (dn === 'peaceful' || dn === 'p') ? 0 : (dn === 'easy' || dn === 'e') ? 1
+          : (dn === 'normal' || dn === 'n') ? 2 : (dn === 'hard' || dn === 'h') ? 3
+          : (/^[0-3]$/.test(dn) ? parseInt(dn, 10) : NaN);
+        if (d >= 0 && d <= 3) {
+          this.difficulty = d; this.game.difficulty = d;
+          this.chat('§eSet difficulty to ' + ['peaceful', 'easy', 'normal', 'hard'][d]);
+          if (d === 0 && this.mobs) { try { this.mobs.despawnHostiles(); } catch {} }
+          try { this.markDirty(); } catch {}
+        } else this.chat('§e/difficulty <peaceful|easy|normal|hard|0-3>');
+        break;
+      }
+      case 'give': {
+        // /give <id> [n] [damage] [nbt-json] (vanilla NBT enables CanDestroy/CanPlaceOn tools)
+        const sp = arg.indexOf('{');
+        const head = (sp < 0 ? arg : arg.slice(0, sp)).trim().split(' ');
+        const [idS, nS, dmgS] = head;
+        const id = parseInt(idS);
+        const n = Math.min(64, parseInt(nS) || 1);
+        const dmg = parseInt(dmgS) || 0;
+        if (!isFinite(id)) { this.chat('§e/give <id> [n] [damage] [{nbt}]'); break; }
+        let nbt = null;
+        if (sp >= 0) { try { nbt = JSON.parse(arg.slice(sp)); } catch { this.chat('§cBad NBT JSON.'); break; } }
+        const item = { id, count: n, damage: dmg, nbt };
+        // add via server inventory then sync
+        const max = this.stackSize.get(id) || 64;
+        let left = n;
+        for (let i = 0; i < 36 && left > 0; i++) {
+          const s = this.sinv.main[i];
+          if (s && s.id === id && (s.damage | 0) === dmg && ((s.nbt == null) === (nbt == null)) && s.count < max) { const k = Math.min(max - s.count, left); s.count += k; left -= k; }
+        }
+        while (left > 0) {
+          const e = this.sinv.main.findIndex((s) => !s);
+          if (e < 0) break;
+          const k = Math.min(max, left);
+          this.sinv.main[e] = { id, count: k, damage: dmg, nbt: nbt ? JSON.parse(JSON.stringify(nbt)) : null };
+          left -= k;
+        }
+        this.syncInventory();
+        void item;
+        break;
+      }
+      case 'kill': {
+        const ka = arg.split(' ').filter((s) => s.length);
+        const ksel = ka.length ? this.cmdbParseSel(String(ka[0])) : null;
+        if (ksel && ksel.kind === 'e') {
+          const hits = this.cmdbQuery(ksel, this.pos.x, this.pos.y, this.pos.z);
+          let n = 0;
+          for (const h of hits) {
+            try {
+              if (h.player) { this.hurtCd = 0; this.damage(1000, 'void'); n++; }
+              else if (h.m) { this.mobs.kill(h.m.id, 0, 0); n++; }
+            } catch {}
+          }
+          this.chat(n ? '§eKilled ' + n + '.' : '§cNo entities matched.');
+          break;
+        }
+        if (ksel && !this.cmdbPlayerTarget(ksel, this.pos.x, this.pos.y, this.pos.z)) { this.chat('§cNo player matched.'); break; }
+        this.damage(1000, 'void');
+        break;
+      }
+      case 'weather': {
+        // /weather <clear|rain|thunder> [seconds] (vanilla; thunder implies rain)
+        const [mode, sS] = arg.split(' ');
+        const secs = Math.max(1, Math.min(1000000, parseInt(sS) || 300));
+        if (mode === 'clear') { this.setWeather(false, false); this.rainT = secs * 20; }
+        else if (mode === 'rain') { this.setWeather(true, false); this.rainT = secs * 20; this.thunderT = -12000 - ((Math.random() * 168000) | 0); }
+        else if (mode === 'thunder') { this.setWeather(true, true); this.rainT = secs * 20; this.thunderT = secs * 20; }
+        else { this.chat('§e/weather <clear|rain|thunder> [seconds]'); break; }
+        this.chat('§eWeather: ' + mode + ' for ' + secs + 's.');
+        break;
+      }
+      case 'toggledownfall': {
+        if (this.raining) { this.setWeather(false, false); this.rainT = 12000 + ((Math.random() * 168000) | 0); }
+        else { this.setWeather(true, this.thundering); this.rainT = 12000 + ((Math.random() * 12000) | 0); }
+        this.chat('§eToggled weather.');
+        break;
+      }
+      case 'gamerule': {
+        // list, query, or set; per-rule type (boolean, or integer for
+        // randomTickSpeed), like GameRules.setOrCreateGameRule
+        const [rule, val] = arg.split(' ');
+        if (!rule) { this.chat('§e' + Object.entries(this.rules).map(([k, v]) => k + ' = ' + v).join(', ')); break; }
+        if (!(rule in this.rules)) { this.chat('§cUnknown gamerule: ' + rule); break; }
+        const cur = this.rules[rule];
+        if (val === undefined) { this.chat('§e' + rule + ' = ' + cur); break; }
+        if (typeof cur === 'number') {
+          if (!/^-?\d+$/.test(val)) { this.chat('§cInvalid value for gamerule ' + rule + ': ' + val); break; }
+          this.rules[rule] = parseInt(val, 10);
+        } else {
+          if (val !== 'true' && val !== 'false') { this.chat('§cInvalid value for gamerule ' + rule + ': ' + val); break; }
+          this.rules[rule] = val === 'true';
+        }
+        this.markDirty();
+        this.chat('§e' + rule + ' = ' + this.rules[rule]);
+        break;
+      }
+      case 'setblock': {
+        // /setblock <x> <y> <z> <id> [meta] [replace|destroy|keep]
+        const a = arg.split(' ');
+        if (a.length < 4) { this.chat('§e/setblock <x> <y> <z> <id> [meta]'); break; }
+        const [x, y, z] = this.cmdPos(a[0], a[1], a[2]);
+        const id = parseInt(a[3]); if (!isFinite(id)) { this.chat('§e/setblock <x> <y> <z> <id> [meta]'); break; }
+        const meta = parseInt(a[4]) || 0, mode = a[5] || 'replace';
+        const cur = idOf(this.getBlock(x, y, z));
+        if (mode === 'keep' && cur !== 0) break;
+        if (mode === 'destroy' && cur !== 0) this.dropForBlock(cur, metaOf(this.getBlock(x, y, z)), x, y, z);
+        this.setBlock(x, y, z, st(id, meta & 15));
+        break;
+      }
+      case 'fill': {
+        // /fill <x1> <y1> <z1> <x2> <y2> <z2> <id> [meta] [destroy|hollow|keep|outline|replace]
+        const a = arg.split(' ');
+        if (a.length < 7) { this.chat('§e/fill <x1> <y1> <z1> <x2> <y2> <z2> <id> [meta] [mode]'); break; }
+        const [x1, y1, z1] = this.cmdPos(a[0], a[1], a[2]);
+        const [x2, y2, z2] = this.cmdPos(a[3], a[4], a[5]);
+        const id = parseInt(a[6]); if (!isFinite(id)) { this.chat('§e/fill: bad id'); break; }
+        const meta = parseInt(a[7]) || 0, mode = a[8] || (isNaN(parseInt(a[7])) ? a[7] : 'replace') || 'replace';
+        const xa = Math.min(x1, x2), xb = Math.max(x1, x2), ya = Math.min(y1, y2), yb = Math.max(y1, y2), za = Math.min(z1, z2), zb = Math.max(z1, z2);
+        const vol = (xb - xa + 1) * (yb - ya + 1) * (zb - za + 1);
+        if (vol > 32768) { this.chat('§cFill too big (' + vol + ' > 32768)'); break; }
+        let n = 0;
+        for (let x = xa; x <= xb; x++) for (let y = ya; y <= yb; y++) for (let z = za; z <= zb; z++) {
+          const edge = x === xa || x === xb || y === ya || y === yb || z === za || z === zb;
+          if ((mode === 'hollow' || mode === 'outline') && !edge) { if (mode === 'hollow' && idOf(this.getBlock(x, y, z)) !== 0) { this.setBlock(x, y, z, 0); n++; } continue; }
+          if (mode === 'keep' && idOf(this.getBlock(x, y, z)) !== 0) continue;
+          if (mode === 'destroy' && idOf(this.getBlock(x, y, z)) !== 0) this.dropForBlock(idOf(this.getBlock(x, y, z)), metaOf(this.getBlock(x, y, z)), x, y, z);
+          this.setBlock(x, y, z, st(id, meta & 15), { noRS: true });
+          n++;
+        }
+        this.chat('§eFilled ' + n + ' blocks.');
+        break;
+      }
+      case 'testforblock': {
+        const a = arg.split(' ');
+        if (a.length < 4) { this.chat('§e/testforblock <x> <y> <z> <id> [meta]'); break; }
+        const [x, y, z] = this.cmdPos(a[0], a[1], a[2]);
+        const id = parseInt(a[3]), s = this.getBlock(x, y, z);
+        const ok = idOf(s) === id && (a[4] === undefined || (parseInt(a[4]) | 0) === metaOf(s));
+        this.chat(ok ? '§eBlock matches.' : '§cBlock does not match.');
+        break;
+      }
+      case 'achievement': {
+        // /achievement <give|take> <id> — direct grant/remove (give bypasses the
+        // parent gate, like CommandAchievement -> triggerAchievement)
+        const a = arg.trim().split(/\s+/);
+        const mode = (a[0] || '').toLowerCase(), aid = a[1];
+        const T = this.constructor.ACH;
+        if (mode === 'list') { this.statInit(); this.chat('§e' + [...this.achs].sort().join(', ')); break; }
+        if ((mode !== 'give' && mode !== 'take') || !aid) { this.chat('§e/achievement <give|take|list> <id>'); break; }
+        if (!T || !(aid in T)) { this.chat('§cUnknown achievement: ' + aid); break; }
+        this.statInit();
+        if (mode === 'give') {
+          if (this.achs.has(aid)) { this.chat('§eAchievement already unlocked.'); break; }
+          this.achs.add(aid);
+          this.stat('achievement.' + aid, 1);
+          try {
+            this.send({ name: 'chat', message: JSON.stringify({ translate: 'chat.type.achievement', with: [{ text: String(this.game.username || 'Player') }, { translate: 'achievement.' + aid, hoverEvent: { action: 'show_achievement', value: 'achievement.' + aid } }] }), position: 0 });
+          } catch {}
+          this.chat('§eGranted achievement ' + aid + '.');
+        } else {
+          this.achs.delete(aid);
+          this.chat('§eRemoved achievement ' + aid + '.');
+        }
+        this.markDirty();
+        break;
+      }
+      case 'testforblocks': {
+        // /testforblocks <x1> <y1> <z1> <x2> <y2> <z2> <x> <y> <z> [masked|all]
+        const a = arg.split(' ').filter((v) => v !== '');
+        if (a.length < 9) { this.chat('§e/testforblocks <x1> <y1> <z1> <x2> <y2> <z2> <x> <y> <z> [masked|all]'); break; }
+        const [x1, y1, z1] = this.cmdPos(a[0], a[1], a[2]);
+        const [x2, y2, z2] = this.cmdPos(a[3], a[4], a[5]);
+        const [dx, dy, dz] = this.cmdPos(a[6], a[7], a[8]);
+        const mode = (a[9] || 'all').toLowerCase();
+        if (mode !== 'all' && mode !== 'masked') { this.chat('§cUnknown mode: ' + a[9]); break; }
+        const xa = Math.min(x1, x2), xb = Math.max(x1, x2), ya = Math.min(y1, y2), yb = Math.max(y1, y2), za = Math.min(z1, z2), zb = Math.max(z1, z2);
+        const vol = (xb - xa + 1) * (yb - ya + 1) * (zb - za + 1);
+        if (vol > 32768) { this.chat('§cRegion too big (' + vol + ' > 32768)'); break; }
+        let bad = 0;
+        for (let x = xa; x <= xb; x++) for (let y = ya; y <= yb; y++) for (let z = za; z <= zb; z++) {
+          const src = this.getBlock(x, y, z);
+          if (mode === 'masked' && idOf(src) === 0) continue;
+          if (this.getBlock(dx + (x - xa), dy + (y - ya), dz + (z - za)) !== src) bad++;
+        }
+        this.chat(bad ? '§c' + bad + ' block(s) did not match.' : '§eSuccessfully compared the blocks.');
+        break;
+      }
+      case 'clone': {
+        // /clone <x1> <y1> <z1> <x2> <y2> <z2> <x> <y> <z> [masked|replace] [force|move|normal]
+        const a = arg.split(' ');
+        if (a.length < 9) { this.chat('§e/clone <x1> <y1> <z1> <x2> <y2> <z2> <x> <y> <z> [masked] [move]'); break; }
+        const [x1, y1, z1] = this.cmdPos(a[0], a[1], a[2]);
+        const [x2, y2, z2] = this.cmdPos(a[3], a[4], a[5]);
+        const [dx, dy, dz] = this.cmdPos(a[6], a[7], a[8]);
+        const masked = a[9] === 'masked', move = a[10] === 'move' || a[9] === 'move';
+        const xa = Math.min(x1, x2), xb = Math.max(x1, x2), ya = Math.min(y1, y2), yb = Math.max(y1, y2), za = Math.min(z1, z2), zb = Math.max(z1, z2);
+        const vol = (xb - xa + 1) * (yb - ya + 1) * (zb - za + 1);
+        if (vol > 32768) { this.chat('§cClone too big (' + vol + ' > 32768)'); break; }
+        const buf = [];
+        for (let x = xa; x <= xb; x++) for (let y = ya; y <= yb; y++) for (let z = za; z <= zb; z++) {
+          const s = this.getBlock(x, y, z);
+          if (!masked || idOf(s) !== 0) buf.push([dx + (x - xa), dy + (y - ya), dz + (z - za), s]);
+        }
+        if (move) for (let x = xa; x <= xb; x++) for (let y = ya; y <= yb; y++) for (let z = za; z <= zb; z++) this.setBlock(x, y, z, 0, { noRS: true });
+        for (const [x, y, z, s] of buf) this.setBlock(x, y, z, s, { noRS: true });
+        this.chat('§eCloned ' + buf.length + ' blocks.');
+        break;
+      }
+      case 'testfor': {
+        // /testfor @e[...] (entities) or /testfor <x> <y> <z> <r> (blocks-era player check)
+        const a = arg.split(' ').filter((s) => s.length);
+        const tsel = a.length ? this.cmdbParseSel(String(a[0])) : null;
+        if (tsel && tsel.kind === 'e') {
+          const hits = this.cmdbQuery(tsel, this.pos.x, this.pos.y, this.pos.z);
+          this.chat(hits.length ? '§eFound ' + hits.length + ' entit' + (hits.length === 1 ? 'y.' : 'ies.') : '§cNo entities matched.');
+          break;
+        }
+        if (tsel) {
+          const t = this.cmdbPlayerTarget(tsel, this.pos.x, this.pos.y, this.pos.z);
+          this.chat(t ? '§eFound ' + t + '.' : '§cNo player found.');
+          break;
+        }
+        const [x, y, z] = this.cmdPos(a[0], a[1], a[2]);
+        const r = parseFloat(a[3]);
+        const d2 = (x + 0.5 - this.pos.x) ** 2 + (y - this.pos.y) ** 2 + (z + 0.5 - this.pos.z) ** 2;
+        this.chat(d2 <= r * r ? '§eFound ' + this.game.username + '.' : '§cNo player found.');
+        break;
+      }
+      case 'effect': {
+        // /effect clear | /effect <id> [seconds] [amplifier] (self only, single player)
+        const a = arg.split(' ');
+        if (a[0] === 'clear' || (a[1] === 'clear')) {
+          const id = a[0] === 'clear' ? parseInt(a[1]) : parseInt(a[0]);
+          if (isFinite(id)) this.clearFx(id); else for (const k of [...this.fx.keys()]) this.clearFx(k);
+          this.chat('§eEffects cleared.');
+          break;
+        }
+        const id = parseInt(a[0]);
+        if (!isFinite(id)) { this.chat('§e/effect <id> [seconds] [amplifier] | clear'); break; }
+        const secs = a[1] === undefined ? 30 : parseInt(a[1]), amp = parseInt(a[2]) || 0;
+        this.addFx(id, secs <= 0 ? 1000000 : secs * 20, amp);
+        this.chat('§eEffect ' + id + ' applied.');
+        break;
+      }
+      case 'enchant': {
+        // /enchant <id> [level] on the held item (vanilla: fits-item or book, clamped)
+        const a = arg.split(' ');
+        const eid = parseInt(a[0]); let lv = parseInt(a[1]) || 1;
+        const held = this.sinv.main[this.game.heldSlot];
+        if (!isFinite(eid) || !held) { this.chat('§e/enchant <id> [level]'); break; }
+        const MAX = { 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 3, 6: 1, 7: 3, 8: 3, 16: 5, 17: 5, 18: 5, 19: 2, 20: 2, 21: 3, 32: 5, 33: 1, 34: 3, 35: 3, 48: 5, 49: 2, 50: 1, 51: 1, 61: 3, 62: 3 };
+        if (!(eid in MAX)) { this.chat('§cUnknown enchantment.'); break; }
+        if (held.id !== 403 && !this.anvilEnchFits(eid, held.id)) { this.chat('§cCannot be applied to this item.'); break; }
+        lv = Math.max(1, Math.min(MAX[eid], lv));
+        if (held.id === 403) {
+          held.nbt = held.nbt || {};
+          held.nbt.StoredEnchantments = [...this.anvilEnchPairs(held).filter(([i]) => i !== eid).map(([i, l]) => ({ id: i, lvl: l })), { id: eid, lvl: lv }];
+        } else {
+          held.nbt = held.nbt || {};
+          held.nbt.ench = [...this.anvilEnchPairs(held).filter(([i]) => i !== eid).map(([i, l]) => ({ id: i, lvl: l })), { id: eid, lvl: lv }];
+        }
+        this.syncInventory();
+        this.chat('§eEnchanted.');
+        break;
+      }
+      case 'clear': {
+        // /clear [id] [damage] — whole inventory (armor kept, vanilla clears armor too? no: armor kept)
+        const a = arg.split(' ');
+        const id = a[0] === undefined ? null : parseInt(a[0]);
+        const dmg = a[1] === undefined ? null : parseInt(a[1]);
+        let n = 0;
+        for (let i = 0; i < 36; i++) {
+          const s = this.sinv.main[i];
+          if (!s) continue;
+          if (id !== null && (s.id !== id || (dmg !== null && (s.damage | 0) !== dmg))) continue;
+          n += s.count | 0 || 1; this.sinv.main[i] = null;
+        }
+        if (this.sinv.cursor && (id === null || this.sinv.cursor.id === id)) { n++; this.sinv.cursor = null; }
+        this.syncInventory();
+        this.chat('§eCleared ' + n + ' items.');
+        break;
+      }
+      case 'xp': {
+        // /xp <amount>[L] — points or levels (negative takes)
+        const m = /^([+-]?\d+)([lL])?$/.exec(arg.trim());
+        if (!m) { this.chat('§e/xp <amount>[L]'); break; }
+        const n = parseInt(m[1]);
+        if (m[2]) {
+          this.xpLevel = Math.max(0, this.xpLevel + n); this.xpBar = 0;
+          this.send({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal });
+        } else if (n >= 0) this.addXp(n);
+        else { this.xpTotal = Math.max(0, this.xpTotal + n); this.send({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal }); }
+        this.chat('§eXP updated.');
+        break;
+      }
+      case 'spawnpoint': case 'setworldspawn': {
+        // both target the single spawn (no bed/world split in single player)
+        const a = arg.split(' ').filter(Boolean);
+        if (a.length >= 3) {
+          const [x, y, z] = this.cmdPos(a[0], a[1], a[2]);
+          this.spawn = { x: x + 0.5, y: y + 0.1, z: z + 0.5 };
+        } else this.spawn = { x: this.pos.x, y: this.pos.y, z: this.pos.z };
+        this.send({ name: 'spawn_position', location: { x: Math.floor(this.spawn.x), y: Math.floor(this.spawn.y), z: Math.floor(this.spawn.z) } });
+        this.markDirty();
+        this.chat('§eSpawn set.');
+        break;
+      }
+      case 'summon': {
+        // /summon <Name|id> [x y z] — mobs only (objects/pearls are gameplay)
+        const a = arg.split(' ');
+        if (!a[0]) { this.chat('§e/summon <type> [x y z]'); break; }
+        const NAMES = { Pig: 90, Sheep: 91, Cow: 92, Chicken: 93, Squid: 94, Wolf: 95, MushroomCow: 96, Ocelot: 98, Ozelot: 98, Horse: 100, SkeletonHorse: 100, ZombieHorse: 100, Rabbit: 101, Villager: 120, Blaze: 61, Creeper: 50, Skeleton: 51, Spider: 52, Zombie: 54, Slime: 55, Ghast: 56, PigZombie: 57, Enderman: 58, CaveSpider: 59, Silverfish: 60, MagmaCube: 62, Witch: 66, Endermite: 67, Guardian: 68, Bat: 65, SnowMan: 97, IronGolem: 99, EnderDragon: 63, WitherBoss: 64, MinecartCommandBlock: 6 };
+        // vanilla /summon takes an EntityList NAME only (no numeric ids);
+        // numeric garbage must fail, not spawn an untyped id (old parseInt
+        // path spawned e.g. 99999 as a typeless mob)
+        const type = NAMES[a[0]];
+        if (type === undefined || !this.mobs) { this.chat('§cCannot summon ' + a[0]); break; }
+        let x = this.pos.x, y = this.pos.y, z = this.pos.z;
+        if (a.length >= 4) [x, y, z] = this.cmdPos(a[1], a[2], a[3]);
+        // villagers/horses get their metadata-rich spawners (profession
+        // robe / tame-state + type/variant/armor)
+        // slimes get sized spawns (HP = size^2 + size metadata)
+        // wolves get tame-state + collar metadata (spawnWolf)
+        // command minecarts spawn via cart (no item in 1.8); mobs via spawner
+        if (type === 6) { this.spawnCmdCart(x, y, z); this.chat('§eSummoned ' + a[0] + '.'); break; }
+        if (a[0] === 'SkeletonHorse' || a[0] === 'ZombieHorse') {
+          // vanilla EntityHorse Type 4/3 (1.8.9: NBT-only variants, no traps)
+          const undead = this.mobs.spawnHorse(x, y, z, a[0] === 'SkeletonHorse' ? 4 : 3);
+          this.chat('§eSummoned ' + a[0] + '.');
+          void undead;
+          break;
+        }
+        const m = this.mobs.spawnByType(type, x, y, z);
+        this.chat('§eSummoned ' + a[0] + '.');
+        void m;
+        break;
+      }
+      case 'say': this.chat('§d[Server] ' + this.cmdbResolveSelectors(arg, this.pos.x, this.pos.y, this.pos.z)); break;
+      case 'me': this.chat('§7* ' + this.game.username + ' ' + this.cmdbResolveSelectors(arg, this.pos.x, this.pos.y, this.pos.z)); break;
+      case 'tellraw': {
+        // /tellraw <player> <json component> — raw component, not legacy text
+        const mm = arg.match(/^(\S+)\s+([\s\S]+)$/);
+        if (!mm) { this.chat('§cUsage: /tellraw <player> <json>'); break; }
+        const target = mm[1], raw = mm[2];
+        const me = String(this.game.username || 'Player');
+        if (!(target === '@a' || target === '@p' || target === '@r' || target === '@s' || target === me)) { this.chat('§cNo player was found'); break; }
+        let comp;
+        try { comp = JSON.parse(raw); } catch { this.chat('§cInvalid JSON: ' + raw); break; }
+        if (comp === null || (typeof comp !== 'object' && typeof comp !== 'string')) { this.chat('§cInvalid JSON text: expected an object, array or string'); break; }
+        this.send({ name: 'chat', message: JSON.stringify(comp), position: 0 });
+        break;
+      }
+      case 'title': {
+        // /title <player> <title|subtitle|actionbar|clear|reset|times ...>
+        const mm = arg.match(/^(\S+)\s+(\S+)(?:\s+([\s\S]+))?$/);
+        if (!mm) { this.chat('§cUsage: /title <player> <title|subtitle|actionbar|clear|reset|times> ...'); break; }
+        const target = mm[1], mode = mm[2], rest = mm[3];
+        const me = String(this.game.username || 'Player');
+        if (!(target === '@a' || target === '@p' || target === '@r' || target === '@s' || target === me)) { this.chat('§cNo player was found'); break; }
+        if (mode === 'clear') { this.send({ name: 'title', action: 3 }); break; }
+        if (mode === 'reset') { this.send({ name: 'title', action: 4 }); break; }
+        if (mode === 'times') {
+          const t = (rest || '').trim().split(/\s+/).map((v) => parseInt(v, 10));
+          if (t.length !== 3 || t.some((v) => !isFinite(v))) { this.chat('§cUsage: /title <player> times <fadeIn> <stay> <fadeOut>'); break; }
+          this.send({ name: 'title', action: 2, fadeIn: Math.max(0, t[0]), stay: Math.max(0, t[1]), fadeOut: Math.max(0, t[2]) });
+          break;
+        }
+        if (mode !== 'title' && mode !== 'subtitle' && mode !== 'actionbar') { this.chat('§cUnknown title action: ' + mode); break; }
+        if (!rest) { this.chat('§cUsage: /title <player> ' + mode + ' <json>'); break; }
+        let comp;
+        try { comp = JSON.parse(rest); } catch { this.chat('§cInvalid JSON: ' + rest); break; }
+        if (comp === null || (typeof comp !== 'object' && typeof comp !== 'string')) { this.chat('§cInvalid JSON text: expected an object, array or string'); break; }
+        const text = JSON.stringify(comp);
+        if (mode === 'actionbar') this.send({ name: 'chat', message: text, position: 2 });
+        else this.send({ name: 'title', action: mode === 'title' ? 0 : 1, text });
+        break;
+      }
+      case 'worldborder': {
+        const a = arg.trim().split(/\s+/);
+        const sub = (a[0] || '').toLowerCase();
+        const w = this.wb;
+        if (sub === 'get' || sub === '') {
+          this.chat(`§eThe world border is ${this.borderSize().toFixed(2)} blocks wide, centered at ${w.x}, ${w.z}.`);
+          break;
+        }
+        if (sub === 'center') {
+          const x = parseFloat(a[1]), z = parseFloat(a[2]);
+          if (!isFinite(x) || !isFinite(z)) { this.chat('§cUsage: /worldborder center <x> <z>'); break; }
+          w.x = x; w.z = z;
+          this.send({ name: 'world_border', action: 2, x, z });
+          this.chat(`§eWorld border centered at ${x}, ${z}.`);
+          break;
+        }
+        if (sub === 'set' || sub === 'add') {
+          const n = parseFloat(a[1]);
+          if (!isFinite(n)) { this.chat('§cUsage: /worldborder ' + sub + ' <size> [seconds]'); break; }
+          const cur = this.borderSize();
+          const target = sub === 'set' ? n : cur + n;
+          if (target < 1 || target > 6e7) { this.chat('§cWorld border must be between 1 and 60000000 blocks wide.'); break; }
+          const t = Math.max(0, parseFloat(a[2]) || 0);
+          w.oldSize = cur; w.targetSize = target; w.startTick = this.tickN; w.durTicks = Math.round(t * 20);
+          if (w.durTicks > 0) this.send({ name: 'world_border', action: 1, oldRadius: cur, newRadius: target, speed: Math.max(1, w.durTicks * 50) });
+          else { w.oldSize = w.targetSize; w.durTicks = 0; this.send({ name: 'world_border', action: 0, radius: target }); }
+          this.chat(`§eWorld border set to ${target.toFixed(2)} blocks wide${t > 0 ? ' over ' + t + 's' : ''}.`);
+          break;
+        }
+        if (sub === 'damage') {
+          const kind = (a[1] || '').toLowerCase(), v = parseFloat(a[2]);
+          if ((kind !== 'amount' && kind !== 'buffer') || !isFinite(v) || v < 0) { this.chat('§cUsage: /worldborder damage <amount|buffer> <value>'); break; }
+          if (kind === 'amount') w.damage = v; else w.buffer = v;
+          this.chat(`§eWorld border damage ${kind} set to ${v}.`);
+          break;
+        }
+        if (sub === 'warning') {
+          const kind = (a[1] || '').toLowerCase(), v = parseInt(a[2], 10);
+          if ((kind !== 'distance' && kind !== 'time') || !isFinite(v) || v < 0) { this.chat('§cUsage: /worldborder warning <distance|time> <value>'); break; }
+          if (kind === 'distance') { w.warnBlocks = v; this.send({ name: 'world_border', action: 5, warningBlocks: v }); }
+          else { w.warnTime = v; this.send({ name: 'world_border', action: 4, warningTime: v }); }
+          this.chat(`§eWorld border warning ${kind} set to ${v}.`);
+          break;
+        }
+        this.chat('§e/worldborder <get|set <size> [seconds]|add <blocks> [seconds]|center <x> <z>|damage <amount|buffer> <v>|warning <distance|time> <v>>');
+        break;
+      }
+      case 'spreadplayers': {
+        // /spreadplayers <x> <z> <spread> <maxRange> — just us (single player)
+        const a = arg.split(' ');
+        if (a.length < 4) { this.chat('§e/spreadplayers <x> <z> <spread> <maxRange>'); break; }
+        const [cx, cz] = [parseFloat(a[0]) || 0, parseFloat(a[1]) || 0];
+        const spread = Math.max(0, parseFloat(a[2]) || 0), range = Math.max(spread + 1, parseFloat(a[3]) || 0);
+        let x = cx, z = cz;
+        for (let i = 0; i < 100; i++) {
+          const rx = cx + (Math.random() * 2 - 1) * range, rz = cz + (Math.random() * 2 - 1) * range;
+          if (Math.abs(rx - cx) >= spread || Math.abs(rz - cz) >= spread) { x = rx; z = rz; break; }
+        }
+        // land on top solid (vanilla spread finds the surface)
+        // warm the chunk first: getBlock returns 0 for missing chunks (looks like air)
+        this.getChunk(Math.floor(x / 16), Math.floor(z / 16));
+        let y = 255;
+        while (y > 0 && idOf(this.getBlock(Math.floor(x), y, Math.floor(z))) === 0) y--;
+        this.pos.x = x + 0.5; this.pos.z = z + 0.5; this.pos.y = y + 1.1;
+        this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
+        this.chat('§eSpread to ' + x.toFixed(1) + ', ' + z.toFixed(1) + '.');
+        break;
+      }
+      case 'playsound': {
+        const [snd, vS, pS] = arg.split(' ');
+        if (!snd) { this.chat('§e/playsound <sound> [volume] [pitch]'); break; }
+        this.send({ name: 'named_sound_effect', soundName: snd, x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: parseFloat(vS) || 1, pitch: parseFloat(pS) || 1 });
+        break;
+      }
+      case 'particle': {
+        // /particle <name> <x> <y> <z> <dx> <dy> <dz> <speed> <count>
+        const NAMES = { explode: 0, largeexplode: 1, fireworksSpark: 2, bubble: 4, splash: 5, wake: 6, suspended: 7, depthsuspend: 8, crit: 9, magicCrit: 10, smoke: 11, largesmoke: 12, spell: 13, instantSpell: 14, mobSpell: 15, mobSpellAmbient: 16, witchMagic: 17, dripWater: 18, dripLava: 19, angryVillager: 20, happyVillager: 21, townaura: 22, note: 23, portal: 24, enchantmenttable: 25, flame: 26, lava: 27, footstep: 28, cloud: 29, reddust: 30, snowballpoof: 31, snowshovel: 32, slime: 33, heart: 34, barrier: 35, iconcrack: 36, blockcrack: 37, blockdust: 38, droplet: 39, take: 40, mobappearance: 41, dragonbreath: 42 };
+        const a = arg.split(' ');
+        const pid = NAMES[a[0]];
+        if (pid === undefined || a.length < 9) { this.chat('§e/particle <name> <x> <y> <z> <dx> <dy> <dz> <speed> <count>'); break; }
+        const [x, y, z] = this.cmdPos(a[1], a[2], a[3]);
+        this.send({ name: 'world_particles', particleId: pid, particles: parseInt(a[8]) || 0, x: x + 0.5, y, z: z + 0.5, offsetX: parseFloat(a[4]), offsetY: parseFloat(a[5]), offsetZ: parseFloat(a[6]), particleData: parseFloat(a[7]), data: [] });
+        break;
+      }
+      case 'execute': {
+        // /execute <x> <y> <z> <command...> (runs the sub-command at that spot for ~ coords)
+        const a = arg.split(' ');
+        if (a.length < 4) { this.chat('§e/execute <x> <y> <z> <command...>'); break; }
+        const [x, y, z] = this.cmdPos(a[0], a[1], a[2]);
+        const ox = this.pos.x, oy = this.pos.y, oz = this.pos.z;
+        this.pos.x = x + 0.5; this.pos.y = y; this.pos.z = z + 0.5;
+        try { this.onCommand(a.slice(3).join(' ')); } finally { this.pos.x = ox; this.pos.y = oy; this.pos.z = oz; }
+        break;
+      }
+     case 'list': this.chat('§e1 player online: ' + this.game.username); break;
+      case 'scoreboard': {
+        const a = arg.split(' ').filter((s) => s.length);
+        if (!a.length) { this.chat('§e/scoreboard <objectives|players> ...'); break; }
+        this.cmdScore(a);
+        break;
+      }
+     case 'save': this.persist(); this.chat('§eWorld saved.'); break;
+      default: this.chat('§cUnknown command. Try /help');
+    }
+  }
+
+  // ---- multiplayer extras (R5): Share-to-LAN publish path ------------
+  // Browser clients can't bind a LAN port (transport-sized later rung),
+  // so publishing applies the local effects: cheats flag, joiner mode
+  // (no joiners exist yet), open flag + announcement. Never persisted.
+  openLan(mode, cheats) {
+    this.lanMode = mode;
+    this.allowCheats = !!cheats;
+    this.lanOpen = true;
+    this.chat('§eOpened to LAN (cheats ' + (this.allowCheats ? 'ON' : 'OFF') + ').');
+  }
+
+  // ---- containers ------------------------------------------------------------------------
+  static SMELT = { 4: 1, 12: 20, 13: 20, 17: 263, 162: 263, 15: 265, 14: 266, 82: 336, 81: 351, 319: 320, 363: 364, 365: 366, 349: 350, 392: 393, 337: 336, 19: 19, 2352: 2408 };
+  static SMELT_META = { 17: 1, 162: 1, 81: 2 }; // result damage for these inputs
+  static FUEL = { 263: 1600, 280: 100, 268: 300, 17: 300, 162: 300, 5: 300, 53: 300, 85: 300, 47: 300, 6: 100, 18: 0, 39: 100, 40: 100, 173: 16000, 327: 20000, 369: 2400, 325: 0, 50: 0, 308: 4000 };
+
+  furnacesTick() {
+    if (!this.furnaces) this.furnaces = new Map();
+    for (const [key, f] of this.furnaces) {
+      // only cook near the player (loaded area)
+      const [fx, , fz] = key.split(',').map(Number);
+      if (Math.abs(fx - this.pos.x) > 96 || Math.abs(fz - this.pos.z) > 96) continue;
+      const input = f.slots[0], fuel = f.slots[1], out = f.slots[2];
+      let result = input ? LocalServer.SMELT[input.id] : undefined;
+      if (input && input.id === 19 && (input.damage | 0) !== 1) result = undefined; // only WET sponge dries (vanilla)
+      if (input && input.id === 349 && (input.damage | 0) > 1) result = undefined; // only cod/salmon smelt (vanilla; tropical/puffer don't)
+      if (f.burn > 0) f.burn--;
+      if (f.burn <= 0) this.setFurnaceLit(key, false);
+      if (f.burn <= 0 && result !== undefined && fuel && (LocalServer.FUEL[fuel.id] || 0) > 0 && (!out || (out.id === result && out.count < 64))) {
+        f.burn = f.burnMax = LocalServer.FUEL[fuel.id];
+        if (fuel.id === 327) fuel.id = 325; // lava bucket -> bucket
+        else { fuel.count--; if (fuel.count <= 0) f.slots[1] = null; }
+        this.setFurnaceLit(key, true);
+      }
+      if (f.burn > 0 && result !== undefined && (!out || (out.id === result && out.count < 64))) {
+        f.cook++;
+        if (f.cook >= 200) {
+          f.cook = 0;
+          let meta = LocalServer.SMELT_META[input.id] || 0;
+          if (input.id === 349) meta = (input.damage || 0) === 1 ? 1 : 0; // raw salmon -> cooked salmon; cod -> cooked cod
+          if (out) { if ((out.damage || 0) !== meta) { f.cook = 0; continue; } out.count++; }
+          else f.slots[2] = { id: result, count: 1, damage: meta, nbt: null };
+          input.count--;
+          if (input.count <= 0) f.slots[0] = null;
+          if (this.openWin && this.openWin.furnaceKey === key) this.syncFurnace(key);
+        }
+      } else if (result === undefined || (out && out.count >= 64)) {
+        f.cook = 0;
+      }
+      if ((this.tickN & 63) === 0 && this.openWin && this.openWin.furnaceKey === key) this.syncFurnace(key);
+    }
+  }
+
+  setFurnaceLit(key, lit) {
+    const [fx, fy, fz] = key.split(',').map(Number);
+    const cur = idOf(this.getBlock(fx, fy, fz));
+    if (lit && cur === B.FURNACE) {
+      const meta = metaOf(this.getBlock(fx, fy, fz));
+      this.setBlock(fx, fy, fz, st(B.FURNACE_LIT, meta));
+    } else if (!lit && cur === B.FURNACE_LIT) {
+      const meta = metaOf(this.getBlock(fx, fy, fz));
+      this.setBlock(fx, fy, fz, st(B.FURNACE, meta));
+    }
+  }
+
+  syncFurnace(key) {
+    const f = this.furnaces.get(key);
+    if (!f || !this.openWin) return;
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 0, value: Math.min(32767, f.burn) });
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 1, value: Math.min(32767, f.burnMax) });
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 2, value: f.cook });
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 3, value: 200 });
+    const items = [];
+    for (let i = 0; i < this.openWin.win.slots.length; i++) items.push(this.openWin.win.get(i));
+    this.send({ name: 'window_items', windowId: this.openWin.id, items });
+  }
+
+  // ---- brewing stands (E-2: 1.8 rules — 4 slots, NO fuel, 400-tick batches)
+  // 1.8 damage-value table (stolen shape: wk7194 BREW_MIX/batch/cancel,
+  // re-keyed: NBT potion names -> 1.8 damage ints, fuel deleted).
+  // Bases: water 0, awkward 16, mundane 8192, thick 32. Effect potions
+  // carry bit 13 (8192); +64 extended (redstone), +32 level II
+  // (glowstone), +16384 splash (gunpowder). Instant heal/harm ignore redstone.
+  static BREW_BASE = {
+    372: { 0: 16, 8192: 16, 32: 16, 16: 16 }, // wart -> awkward (any base)
+    331: { 0: 8192, 16: 8256, 8192: 8256, 32: 96 }, // redstone
+    348: { 0: 32, 16: 32, 8192: 32 }, // glowstone -> thick
+    376: { 0: 40, 16: 8200 }, // fermented -> weakness
+  };
+  static BREW_SECOND = {
+    353: 8194, 414: 8203, 382: 8197, 375: 8196, 376: 8200, 378: 8195,
+    377: 8201, 370: 8193, 396: 8198, 349: 8205,
+  };
+  static BREW_CORRUPT = { 8194: 8202, 8258: 8266, 8197: 8204, 8229: 8236, 8196: 8204, 8260: 8204, 8198: 8206, 8262: 8270 };
+
+  brewOutput(dmg, ingId) {
+    dmg |= 0;
+    if (ingId === 289) return (dmg & 16384) ? -1 : dmg | 16384; // gunpowder -> splash
+    const spl = dmg & 16384, base = dmg & ~16384;
+    if (ingId === 331) { // redstone: extend (instant + weakness refuse)
+      if (base & 64 || base & 32) return -1;
+      if (base === 8197 || base === 8229 || base === 8204 || base === 8236) return -1;
+      if (base === 40 || base === 8200) return -1;
+      const b = LocalServer.BREW_BASE[331][base];
+      return b !== undefined ? (b | spl) : (base >= 8192 ? (base + 64) | spl : -1);
+    }
+    if (ingId === 348) { // glowstone: level II (extended + weakness refuse)
+      if (base & 64 || base & 32) return -1;
+      if (base === 40 || base === 8200) return -1;
+      const b = LocalServer.BREW_BASE[348][base];
+      if (b !== undefined) return b | spl;
+      return base >= 8192 ? (base + 32) | spl : -1;
+    }
+    if (ingId === 376) { // fermented: corrupt, else weakness table
+      const c = LocalServer.BREW_CORRUPT[base];
+      if (c !== undefined) return c | spl;
+    }
+    const b = LocalServer.BREW_BASE[ingId] && LocalServer.BREW_BASE[ingId][base];
+    if (b !== undefined) return b | spl;
+    if (base === 16) { // awkward + secondary -> effect
+      const s = LocalServer.BREW_SECOND[ingId];
+      return s !== undefined ? s | spl : -1;
+    }
+    return -1;
+  }
+  brewsTick() {
+    // vanilla TileEntityBrewingStand.updateEntity (1.8: no fuel): a batch
+    // starts when an ingredient + a convertible bottle meet, runs 400
+    // ticks, converts every convertible bottle, eats 1 ingredient.
+    // Swap/yank cancels (time reset); finishing with no fuel... n/a in 1.8.
+    if (!this.brews) return;
+    for (const [key, b] of this.brews) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - this.pos.x) > 96 || Math.abs(z - this.pos.z) > 96) continue;
+      if (idOf(this.getBlock(x, y, z)) !== B.BREWING) continue; // dug away
+      // pull player edits first (their survival.js order): the window owns
+      // the live array while open; element-wise so the ref never breaks
+      const w = (this.openWin && this.openWin.brewKey === key) ? this.openWin.win : null;
+      let dirty = false;
+      if (w) for (let i = 0; i < 4; i++) {
+        const a = w.container[i], c = b.slots[i];
+        if ((a && a.id) !== (c && c.id) || (a && a.count) !== (c && c.count) || (a && a.damage) !== (c && c.damage)) dirty = true;
+        b.slots[i] = a;
+      }
+      const ing = b.slots[3];
+      const ingId = ing && ing.id;
+      let brewable = false;
+      if (ingId) {
+        for (let i = 0; i < 3; i++) {
+          const s = b.slots[i];
+          if (s && s.id === 373 && this.brewOutput(s.damage || 0, ingId) >= 0) { brewable = true; break; }
+        }
+      }
+      if ((b.time | 0) > 0) {
+        b.time = (b.time | 0) - 1;
+        if ((b.time | 0) <= 0) {
+          b.time = 0;
+          if (brewable) {
+            for (let i = 0; i < 3; i++) {
+              const s = b.slots[i];
+              if (!s || s.id !== 373) continue;
+              const out = this.brewOutput(s.damage || 0, ingId);
+              if (out >= 0) { s.damage = out; dirty = true; }
+            }
+            ing.count--;
+            if (ing.count <= 0) b.slots[3] = null;
+            dirty = true;
+            this.send({ name: 'named_sound_effect', soundName: 'block.brewing_stand.brew', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+          }
+        } else if (!brewable || ingId !== b.ing) { b.time = 0; dirty = true; } // swap/yank cancels
+      } else if (brewable) {
+        b.time = 400;
+        b.ing = ingId;
+        dirty = true;
+      }
+      if (w) {
+        for (let i = 0; i < 4; i++) w.container[i] = b.slots[i];
+        if (dirty || (this.tickN & 63) === 0) this.syncHopperWindows();
+      }
+    }
+  }
+
+  // ---- hoppers (RS-4a: pull/push/lock/suck, 8t cooldown) --------------------------
+  hopperOut(x, y, z, m) {
+    // facing: 0=down, 2=north(-z) 3=south(+z) 4=west(-x) 5=east(+x) (1/up unused)
+    switch (m & 7) {
+      case 2: return [x, y, z - 1];
+      case 3: return [x, y, z + 1];
+      case 4: return [x - 1, y, z];
+      case 5: return [x + 1, y, z];
+      default: return [x, y - 1, z];
+    }
+  }
+
+  hopperInv(x, y, z) {
+    // live slot array of the container at (x,y,z), or null
+    const id = idOf(this.getBlock(x, y, z));
+    if (id === B.HOPPER) {
+      if (!this.hoppers) this.hoppers = new Map();
+      const k = x + ',' + y + ',' + z;
+      let h = this.hoppers.get(k);
+      if (!h) { h = { slots: [null, null, null, null, null], cd: 0 }; this.hoppers.set(k, h); }
+      return h.slots;
+    }
+    if (id === B.CHEST || id === B.TRAPPED) {
+      const k = x + ',' + y + ',' + z;
+      let loot = this.chestLoot.get(k);
+      if (!loot) { loot = this.genChestLoot(x, z); this.chestLoot.set(k, loot); }
+      return loot;
+    }
+    if (id === B.FURNACE || id === B.FURNACE_LIT) {
+      const f = this.furnaces && this.furnaces.get(x + ',' + y + ',' + z);
+      return f ? f.slots : null;
+    }
+    if (id === B.DISPENSER || id === B.DROPPER) {
+      const d = this.disp && this.disp.get(x + ',' + y + ',' + z);
+      return d ? d.slots : null;
+    }
+    if (id === B.BREWING) {
+      const b = this.brews && this.brews.get(x + ',' + y + ',' + z);
+      return b ? b.slots : null;
+    }
+    return null;
+  }
+
+  hopperPushIdx(x, y, z) {
+    const id = idOf(this.getBlock(x, y, z));
+    if (id === B.FURNACE || id === B.FURNACE_LIT) return [0, 1]; // never the output slot
+    const s = this.hopperInv(x, y, z);
+    return s ? s.map((_, i) => i) : null;
+  }
+
+  hopperPullIdx(x, y, z) {
+    const id = idOf(this.getBlock(x, y, z));
+    if (id === B.FURNACE || id === B.FURNACE_LIT) return [2, 0, 1]; // output first
+    const s = this.hopperInv(x, y, z);
+    return s ? s.map((_, i) => i) : null;
+  }
+
+  moveOne(from, to, allowTo) {
+    for (const fi of from.map((_, i) => i)) {
+      const it = from[fi];
+      if (!it || it.count <= 0) continue;
+      const max = this.stackSize.get(it.id) || 64;
+      for (const ti of allowTo) {
+        const t = to[ti];
+        if (!t) {
+          to[ti] = { id: it.id, count: 1, damage: it.damage || 0, nbt: it.nbt || null };
+          it.count--;
+          if (it.count <= 0) from[fi] = null;
+          return true;
+        }
+        if (t.id === it.id && (t.damage || 0) === (it.damage || 0) && t.count < max) {
+          t.count++;
+          it.count--;
+          if (it.count <= 0) from[fi] = null;
+          return true;
+        }
+      }
+      return false; // first stack fits nowhere: vanilla tries only the first stack
+    }
+    return false;
+  }
+
+  syncHopperWindows() {
+    // containers mutated by transfer while a GUI is open need a resync
+    if (!this.openWin) return;
+    const w = this.openWin;
+    const key = w.chestKey || w.furnaceKey || w.hopperKey || w.dispKey || w.brewKey;
+    if (!key) return;
+    const [x, y, z] = key.split(',').map(Number);
+    const live = this.hopperInv(x, y, z);
+    if (!live) return;
+    if (w.chestKey && !w.chestKey2) w.win.container = live.slice();
+    const items = [];
+    for (let i = 0; i < w.win.slots.length; i++) items.push(w.win.get(i));
+    this.send({ name: 'window_items', windowId: w.id, items });
+  }
+
+  hoppersTick() {
+    if (!this.hoppers) return;
+    for (const [key, h] of this.hoppers) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - this.pos.x) > 96 || Math.abs(z - this.pos.z) > 96) continue;
+      if (idOf(this.getBlock(x, y, z)) !== B.HOPPER) continue; // dug away
+      const m = metaOf(this.getBlock(x, y, z));
+      const locked = this.poweredAt(x, y, z);
+      if (locked !== ((m & 8) !== 0)) this.setBlock(x, y, z, st(B.HOPPER, (m & 7) | (locked ? 8 : 0)), { noGravity: true, noRS: true });
+      if (locked) { h.cd = Math.max(h.cd - 1, 0); continue; }
+      if (h.cd > 0) { h.cd--; continue; }
+      let moved = false;
+      // push into facing container
+      const [ox, oy, oz] = this.hopperOut(x, y, z, m);
+      let dst = this.hopperInv(ox, oy, oz);
+      let allowTo = dst ? this.hopperPushIdx(ox, oy, oz) : null;
+      let cartTouched = false;
+      if (!dst) { dst = this.cartSlotsAt(ox, oy, oz); if (dst) { allowTo = dst.map((_, i) => i); cartTouched = true; } }
+      if (dst && allowTo && this.moveOne(h.slots, dst, allowTo)) moved = true;
+      // pull from the container above (hoppers drain chest/hopper carts too)
+      const src = this.hopperInv(x, y + 1, z);
+      if (src) {
+        const allowFrom = this.hopperPullIdx(x, y + 1, z);
+        moved = this.moveOneView(src, allowFrom, h.slots, h.slots.map((_, i) => i)) || moved;
+      } else if (this.cartSlotsAt(x, y + 1, z)) {
+        if (this.moveOne(this.cartSlotsAt(x, y + 1, z), h.slots, h.slots.map((_, i) => i))) { moved = true; cartTouched = true; }
+      } else {
+        // suck dropped items hovering in the intake cell
+        for (const [eid, d] of this.drops) {
+          if (Math.floor(d.x) === x && d.y >= y + 1 && d.y < y + 2 && Math.floor(d.z) === z) {
+            const max = this.stackSize.get(d.item.id) || 64;
+            let placed = false;
+            for (let i = 0; i < h.slots.length && !placed; i++) {
+              const t = h.slots[i];
+              if (!t) { h.slots[i] = { ...d.item }; placed = true; }
+              else if (t.id === d.item.id && (t.damage || 0) === (d.item.damage || 0) && t.count + d.item.count <= max) {
+                t.count += d.item.count; placed = true;
+              }
+            }
+            if (placed) {
+              this.drops.delete(eid);
+              this.send({ name: 'entity_destroy', entityIds: [eid] });
+              moved = true;
+            }
+            break; // one entity per tick
+          }
+        }
+      }
+      if (moved) {
+        h.cd = 8;
+        this.syncHopperWindows();
+        if (this.openWin && this.openWin.cartKey !== undefined && this.openWin.cartKey !== null) this.syncCartWindows(this.openWin.cartKey);
+        if (cartTouched) this.markDirty(); // cart inventories live in the save
+        this.notifyRS(ox, oy, oz); // comparator on the target re-reads
+        this.notifyRS(x, y, z); // comparator on us re-reads
+      }
+    }
+  }
+
+  moveOneView(src, allowFrom, to, allowTo) {
+    for (const fi of allowFrom) {
+      const it = src[fi];
+      if (!it || it.count <= 0) continue;
+      const max = this.stackSize.get(it.id) || 64;
+      for (const ti of allowTo) {
+        const t = to[ti];
+        if (!t) {
+          to[ti] = { id: it.id, count: 1, damage: it.damage || 0, nbt: it.nbt || null };
+          it.count--;
+          if (it.count <= 0) src[fi] = null;
+          return true;
+        }
+        if (t.id === it.id && (t.damage || 0) === (it.damage || 0) && t.count < max) {
+          t.count++;
+          it.count--;
+          if (it.count <= 0) src[fi] = null;
+          return true;
+        }
+      }
+      return false;
+    }
+    return false;
+  }
+
+  dispReturn(k, i2, item) {
+    const dd = this.disp && this.disp.get(k);
+    if (!dd) return;
+    if (!dd.slots[i2]) dd.slots[i2] = item;
+    else if (dd.slots[i2].id === item.id) dd.slots[i2].count += item.count;
+  }
+
+  dispense(x, y, z, id, facing) {
+    // vanilla fires ONE item from a RANDOM occupied slot
+    const key = x + ',' + y + ',' + z;
+    const d = this.disp && this.disp.get(key);
+    if (!d) return;
+    const occ = [];
+    for (let i = 0; i < d.slots.length; i++) if (d.slots[i] && d.slots[i].count > 0) occ.push(i);
+    this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.6 });
+    if (!occ.length) return; // empty: clicks, does nothing (vanilla)
+    const si = occ[Math.floor(Math.random() * occ.length)];
+    const [dx, dy, dz] = FACE[facing & 7] || [0, 1, 0];
+    const tx = x + dx, ty = y + dy, tz = z + dz;
+    const after = () => {
+      this.syncHopperWindows();
+      this.notifyRS(tx, ty, tz);
+      this.notifyRS(x, y, z);
+    };
+    const takeOne = () => {
+      const it = { ...d.slots[si], count: 1 };
+      d.slots[si].count--;
+      if (d.slots[si].count <= 0) d.slots[si] = null;
+      return it;
+    };
+    const eject = (it) => {
+      this.spawnDrop(tx + 0.5, ty + 0.5, tz + 0.5, it, [dx * 0.25, dy * 0.25 + 0.1, dz * 0.25]);
+      after();
+    };
+    const it = takeOne();
+    const tid = idOf(this.getBlock(tx, ty, tz));
+    if (id === B.DROPPER) {
+      // dropper: deposit one item into the faced container, else eject
+      const dst = this.hopperInv(tx, ty, tz);
+      if (dst) {
+        const src = [it];
+        if (this.moveOne(src, dst, this.hopperPushIdx(tx, ty, tz))) { after(); return; }
+      }
+      eject(it);
+      return;
+    }
+    // dispenser special behaviors (vanilla); arrows/projectiles eject as drops
+    // until the combat-projectiles rung (no ballistic sim yet)
+    if (it.id === B.TNT) { this.spawnPrimedTNT(tx + 0.5, ty + 0.5, tz + 0.5); after(); return; }
+    // firework rockets (402): launch along facing with an upward bias
+    // (vanilla BehaviorDispenseFireworks arcs side shots skyward)
+    if (it.id === 402) {
+      this.launchRocket(tx + 0.5, ty + 0.5, tz + 0.5, it, [dx * 1.2, dy * 1.2 + 0.5, dz * 1.2]);
+      after(); return;
+    }
+    if ((it.id === 326 || it.id === 327) && tid === 0) {
+      this.setBlock(tx, ty, tz, st(it.id === 326 ? B.WATER_S : B.LAVA_S));
+      this.dispReturn(key, si, { id: 325, count: 1, damage: 0, nbt: null });
+      after(); return;
+    }
+    if (it.id === 325 && (tid === B.WATER_S || tid === 10 || tid === B.LAVA_S)) {
+      this.setBlock(tx, ty, tz, 0);
+      this.dispReturn(key, si, { id: tid === B.LAVA_S ? 327 : 326, count: 1, damage: 0, nbt: null });
+      after(); return;
+    }
+    if (it.id === 259 && tid === B.TNT) {
+      this.igniteTNT(tx, ty, tz);
+      it.damage = (it.damage || 0) + 1;
+      if (it.damage < (this.maxDura.get(259) || 65)) this.dispReturn(key, si, it);
+      after(); return;
+    }
+    if (it.id === 385) {
+      // dispenser fire charge (vanilla BehaviorDispenseFireball): small
+      // fireball (type 64, power 1) along facing; consumed either way
+      if (this.mobs) {
+        const [vx, vy, vz] = [dx, dy, dz];
+        const id2 = this.nextEid++;
+        this.mobs.fireballs.set(id2, { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, vx: vx * 1.0, vy: vy * 1.0, vz: vz * 1.0, age: 0, power: 1, skull: false });
+        this.send({ name: 'spawn_entity', entityId: id2, type: 64, x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+      } else eject(it);
+      after(); return;
+    }
+    eject(it);
+  }
+
+  playNote(x, y, z) {
+    // vanilla: 25 semitones F#3-F#5; instrument from the block below
+    const k = x + ',' + y + ',' + z;
+    const tune = (this.noteTune && this.noteTune.get(k)) || 0;
+    const below = idOf(this.getBlock(x, y - 1, z));
+    const wood = below === 5 || below === 17 || below === 162 || below === 53 || below === 58 || below === 134 || below === 135 || below === 136;
+    const drum = below === 1 || below === 4 || below === 7 || below === 24 || below === 43 || below === 44 || below === 45 || below === 48 || below === 49 || below === 67 || below === 98;
+    const snare = below === 12 || below === 13 || below === 88;
+    const hat = below === 20 || below === 102;
+    const inst = wood ? 'note.bass' : snare ? 'note.snare' : hat ? 'note.hat' : drum ? 'note.bd' : 'note.harp';
+    const pitch = Math.pow(2, (tune - 12) / 12);
+    this.send({ name: 'named_sound_effect', soundName: inst, x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 3, pitch });
+    // note block played (vanilla stat; tuning counted separately at the click)
+    try { this.stat('stat.noteblockPlayed'); } catch {}
+  }
+
+  spawnPrimedTNT(x, y, z) {
+    const eid = this.nextEid++;
+    if (!this.tnts) this.tnts = new Map();
+    this.tnts.set(eid, { x, y, z, fuse: 80 });
+    this.send({ name: 'spawn_entity', entityId: eid, type: 50, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+  }
+
+  igniteTNT(x, y, z) {
+    if (idOf(this.getBlock(x, y, z)) !== B.TNT) return;
+    this.setBlock(x, y, z, 0, { noGravity: true });
+    this.spawnPrimedTNT(x + 0.5, y + 0.5, z + 0.5);
+    this.send({ name: 'named_sound_effect', soundName: 'game.tnt.primed', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+  }
+
+  tntTick() {
+    if (!this.tnts || !this.tnts.size) return;
+    for (const [eid, t] of this.tnts) {
+      t.fuse--;
+      if (t.fuse <= 0) {
+        this.tnts.delete(eid);
+        this.send({ name: 'entity_destroy', entityIds: [eid] });
+        this.explode(t.x, t.y, t.z, 4);
+      }
+    }
+  }
+
+  explode(x, y, z, r) {
+    this.send({ name: 'named_sound_effect', soundName: 'random.explode', x, y, z, volume: 1, pitch: 1 });
+    const r2 = r * r;
+    for (let ox = -r; ox <= r; ox++) for (let oy = -r; oy <= r; oy++) for (let oz = -r; oz <= r; oz++) {
+      if (ox * ox + oy * oy + oz * oz > r2) continue;
+      const bx = Math.floor(x) + ox, by = Math.floor(y) + oy, bz = Math.floor(z) + oz;
+      if (by < 0 || by > 255) continue;
+      const s = this.getBlock(bx, by, bz), bid = idOf(s);
+      if (!bid || bid === 7 || bid === 49) continue; // air, bedrock, obsidian
+      const bm = metaOf(s);
+      this.setBlock(bx, by, bz, 0, { noGravity: true });
+      this.popPaintings(bx, by, bz); // support gone: hung paintings pop
+      this.popFrames(bx, by, bz); // support gone: hung item frames pop
+      if (bid === B.TNT) { this.spawnPrimedTNT(bx + 0.5, by + 0.5, bz + 0.5); continue; } // chain
+      if (Math.random() < 0.3) this.dropForBlock(bid, bm, bx, by, bz);
+    }
+    const diffMul = this.difficulty === 0 ? 0 : this.difficulty === 1 ? 0.5 : this.difficulty === 2 ? 1 : 1.5;
+    const dd = Math.hypot(this.pos.x - x, (this.pos.y + 0.9) - y, this.pos.z - z);
+    if (dd < r * 2) this.damage((1 - dd / (r * 2)) * 30 * diffMul, 'explode');
+    if (this.mobs) for (const m of this.mobs.list.values()) {
+      const md = Math.hypot(m.x - x, (m.y + 0.5) - y, m.z - z);
+      if (md < r * 2) this.mobs.hurt(m.id, (1 - md / (r * 2)) * 30, x, z);
+    }
+  }
+
+  isFluid(id) { return id === B.WATER || id === B.WATER_S || id === 10 || id === B.LAVA_S; }
+
+  schedFluid(x, y, z) {
+    // queue a flow update: water every 5 ticks, lava every 30 (vanilla rates)
+    const id = idOf(this.getBlock(x, y, z));
+    if (!this.isFluid(id)) return;
+    if (!this.rsFluid) this.rsFluid = new Map();
+    const k = x + ',' + y + ',' + z;
+    if (this.rsFluid.has(k)) return;
+    const lava = id === 10 || id === B.LAVA_S;
+    this.rsFluid.set(k, { x, y, z, until: this.tickN + (lava ? 30 : 5) });
+  }
+
+  adjFluid(x, y, z) {
+    // a change at (x,y,z): wake flow updates on any fluid touching it
+    this.schedFluid(x, y, z);
+    for (const [dx, dy, dz] of NB6)
+      this.schedFluid(x + dx, y + dy, z + dz);
+  }
+
+  fluidTick() {
+    if (!this.rsFluid) return;
+    let n = 0;
+    // Count budget (~150/tick) plus a wall-clock cap (~8ms): per-cell cost
+    // varies wildly (a waterfall cell popping fragile blocks + notifying
+    // redstone costs 100x a still check), so count alone still admitted
+    // 50ms+ spikes during flight. Same eventual outcome, vanilla-like
+    // pacing — deferred cells run on the next tick.
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    for (const [k, q] of this.rsFluid) {
+      if (++n > 150) break; // per-tick budget; rest next tick
+      if ((n & 15) === 0 && ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) > 8) break;
+      if (this.tickN >= q.until) {
+        this.rsFluid.delete(k);
+        try { this.updateFluid(q.x, q.y, q.z); } catch {}
+      }
+    }
+    if (!this.rsFluid.size) this.rsFluid = null;
+  }
+
+  trySetFluid(x, y, z, water, lvl, falling) {
+    if (y < 0 || y > 255) return false;
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    const myFlow = water ? B.WATER : 10, myStill = water ? B.WATER_S : B.LAVA_S;
+    const opFlow = water ? 10 : B.WATER, opStill = water ? B.LAVA_S : B.WATER_S;
+    if (id === myStill) return false; // stills never yield to flow
+    if (id === opStill || id === opFlow) {
+      // lava-water contact: obsidian off a lava source, else cobble (vanilla)
+      this.setBlock(x, y, z, st(id === B.LAVA_S ? B.OBSIDIAN : B.COBBLE, 0), { noGen: true });
+      this.send({ name: 'named_sound_effect', soundName: 'random.fizz', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+      return true;
+    }
+    if (id === myFlow) {
+      // Wetter-or-equal never yields, regardless of falling bits (vanilla
+      // pressure: flow only moves downhill). The old guard let a sideways
+      // non-falling spread overwrite a wetter-or-equal FALLING cell, flipping
+      // it drier + un-falling; neighbors then re-wet it and the pair flapped
+      // forever, self-sustaining the queue (~1.7k adds/s with zero new
+      // chunks on wtestfluid1). This restores per-cell monotonicity, so the
+      // cascade is finite and the queue converges.
+      if ((m & 7) <= lvl) return false; // already wetter
+      if ((m & 8) && !falling) {
+        // keep falling while the column continues below (vanilla: water with
+        // passable ground below stays falling instead of ponding mid-air)
+        const bi = idOf(this.getBlock(x, y - 1, z));
+        if (bi === 0 || this.isFluid(bi)) { falling = true; }
+      }
+    } else if (id !== 0 && !FRAGILE.has(id)) return false; // solid: blocked
+    const want = (falling ? 8 : 0) | (lvl & 7);
+    if (FRAGILE.has(id)) this.dropForBlock(id, m, x, y, z); // wash away + drop
+    if (id !== 0) { this.popPaintings(x, y, z); this.popFrames(x, y, z); } // hung art pops too
+    // noGen: at the streaming edge the target cell may belong to a chunk
+    // that hasn't streamed yet — spreading into it must wait a tick, not
+    // synchronously generate the whole chunk on the tick thread.
+    this.setBlock(x, y, z, st(myFlow, want), { noGen: true });
+    return true;
+  }
+
+  updateFluid(x, y, z) {
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    const water = id === B.WATER || id === B.WATER_S;
+    const lava = id === 10 || id === B.LAVA_S;
+    if (!water && !lava) return;
+    const still = id === B.WATER_S || id === B.LAVA_S;
+    const maxLvl = water ? 7 : 3; // lava only runs 3 out (vanilla overworld)
+    const lvl = still ? 0 : (m & 7);
+    const eff = (still || (m & 8)) ? 0 : lvl; // stills + falls spread full-strength
+    // down first (vanilla priority): waterfalls keep level 0 falling
+    this.trySetFluid(x, y - 1, z, water, 0, true);
+    if (eff < maxLvl) {
+      for (let i = 0; i < 8; i += 2)
+        this.trySetFluid(x + FLUID_DIRS[i], y, z + FLUID_DIRS[i + 1], water, eff + 1, false);
+    }
+  }
+
+  placeFire(x, y, z) {
+    // fire goes into air or any replaceable (vanilla: it burns there)
+    const s = this.getBlock(x, y, z), id = idOf(s);
+    if (id !== 0 && !FRAGILE.has(id) && id !== B.SNOW) return false;
+    if (FRAGILE.has(id)) this.dropForBlock(id, metaOf(s), x, y, z);
+    if (id !== 0) { this.popPaintings(x, y, z); this.popFrames(x, y, z); } // hung art pops too
+    this.setBlock(x, y, z, st(B.FIRE, 0), { noGen: true });
+    return true;
+  }
+
+  schedFire(x, y, z, id) {
+    // queue a fire/lava ignition check (vanilla fire tickRate 30)
+    if (id === undefined) id = idOf(this.getBlock(x, y, z));
+    if (id !== B.FIRE && id !== 10 && id !== B.LAVA_S) return;
+    if (!this.rsFire) this.rsFire = new Map();
+    const k = x + ',' + y + ',' + z;
+    if (this.rsFire.has(k)) return;
+    this.rsFire.set(k, { x, y, z, until: this.tickN + 30 });
+  }
+
+  adjFire(x, y, z) {
+    // any change wakes fire/lava cells in the 3-cube (spread + lava ignite)
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++)
+      this.schedFire(x + dx, y + dy, z + dz);
+  }
+
+  // Shared fire/grow wake: setBlock used to run two separate 27-cell scans
+  // (adjFire + adjGrow), each doing its own getBlock and key build. Fluid
+  // cascades paid that on every block write (14% of fluidTick). The 3-cube
+  // order is unchanged, so per-queue insertion order (and thus tick order)
+  // matches the two-pass version.
+  adjFireGrow(x, y, z, doFire, doGrow) {
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const ax = x + dx, ay = y + dy, az = z + dz;
+      const id = idOf(this.getBlock(ax, ay, az));
+      if (doFire) this.schedFire(ax, ay, az, id);
+      if (doGrow) this.schedGrow(ax, ay, az, id);
+    }
+  }
+
+  fireTick() {
+    if (!this.rsFire) return;
+    let n = 0;
+    for (const [k, q] of this.rsFire) {
+      if (++n > 100) break; // per-tick budget; rest next tick
+      if (this.tickN >= q.until) {
+        this.rsFire.delete(k);
+        try { this.updateFire(q.x, q.y, q.z); } catch {}
+      }
+    }
+    if (!this.rsFire.size) this.rsFire = null;
+  }
+
+  updateFire(x, y, z) {
+    // gamerule (vanilla: false stops spread, burnout and lava ignition)
+    if (!this.rules.doFireTick) return;
+    const s = this.getBlock(x, y, z), id = idOf(s);
+    if (id === 10 || id === B.LAVA_S) {
+      // lava ignites flammables nearby (vanilla radius ~2): air over a
+      // flammable bed catches with encouragement-scaled chance.
+      // PERF: lava with zero encouragement anywhere in range sleeps instead
+      // of re-queuing — it can only ignite when a neighbor changes, and every
+      // neighbor change wakes it via adjFire. (Before: every lava cell in
+      // loaded chunks sat in rsFire forever, 100/tick × ~100 getBlocks each.)
+      let encMax = 0;
+      for (let dx = -2; dx <= 2; dx++) for (let dy = -1; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
+        const ax = x + dx, ay = y + dy, az = z + dz;
+        if (idOf(this.getBlock(ax, ay, az)) !== 0) continue;
+        const enc = (FLAMMABLE[idOf(this.getBlock(ax, ay - 1, az))] || [0, 0])[0];
+        if (enc > encMax) encMax = enc;
+        if (enc > 0 && Math.random() < enc / 600) this.placeFire(ax, ay, az);
+      }
+      if (encMax > 0) this.schedFire(x, y, z); // lava keeps trying (re-queued explicitly)
+      return;
+    }
+    if (id !== B.FIRE) return;
+    const age = metaOf(s);
+    const below = idOf(this.getBlock(x, y - 1, z));
+    const infinite = below === B.NETHERRACK; // vanilla: eternal on netherrack
+    // survival: needs solid floor or a flammable neighbor, else pops fast
+    let fuel = false;
+    for (const [dx, dy, dz] of FACE) {
+      if (FLAMMABLE[idOf(this.getBlock(x + dx, y + dy, z + dz))]) { fuel = true; break; }
+    }
+    if (!infinite && !this.isOpaqueCube(x, y - 1, z) && !fuel) {
+      this.setBlock(x, y, z, 0, { noFluid: true });
+      return;
+    }
+    if (!infinite && age >= 15 && Math.random() < 0.25) {
+      this.setBlock(x, y, z, 0, { noFluid: true }); // burned out
+      return;
+    }
+    // burn flammable neighbors away (TNT ignites instead), ignite air
+    // pockets sitting in encouragement
+    for (const [dx, dy, dz] of FACE) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      const nid = idOf(this.getBlock(nx, ny, nz));
+      const fl = FLAMMABLE[nid];
+      if (fl && Math.random() < fl[1] / 300) {
+        if (nid === B.TNT) this.igniteTNT(nx, ny, nz);
+        else { this.setBlock(nx, ny, nz, 0); this.popPaintings(nx, ny, nz); this.popFrames(nx, ny, nz); }
+      } else if (nid === 0) {
+        let enc = 0;
+        for (const [ex, ey, ez] of FACE)
+          enc = Math.max(enc, (FLAMMABLE[idOf(this.getBlock(nx + ex, ny + ey, nz + ez))] || [0, 0])[0]);
+        if (enc > 0 && Math.random() < enc / 300)
+          this.placeFire(nx, ny, nz);
+      }
+    }
+    if (!infinite && age < 15 && Math.random() < 0.5)
+      this.setBlock(x, y, z, st(B.FIRE, age + 1), { noFluid: true });
+    else this.schedFire(x, y, z); // keep the cell live (no-op state write skips re-queue)
+  }
+
+  schedGrow(x, y, z, id) {
+    // queue a crop/farmland/reed/sapling growth check (vanilla random-tick
+    // equivalent: every 360/randomTickSpeed ticks with per-type chance, so
+    // wheat takes minutes at the default 3; randomTickSpeed 0 stops it)
+    if (id === undefined) id = idOf(this.getBlock(x, y, z));
+    if (id !== B.WHEAT && id !== B.CARROT && id !== B.POTATO && id !== B.STEM_P &&
+      id !== B.STEM_M && id !== B.NETHERWART && id !== B.COCOA && id !== B.REEDS &&
+      id !== B.CACTUS && id !== B.FARMLAND && id !== B.SAPLING && id !== B.BEETROOTS &&
+      id !== B.LEAVES && id !== B.LEAVES2 && id !== B.WATER_S && id !== B.KELP && id !== B.TURTLE_EGG) return;
+    if (!this.rsGrow) this.rsGrow = new Map();
+    const k = x + ',' + y + ',' + z;
+    if (this.rsGrow.has(k)) return;
+    const speed = this.rules.randomTickSpeed | 0;
+    if (speed <= 0) return; // no random ticks: nothing schedules
+    this.rsGrow.set(k, { x, y, z, until: this.tickN + Math.max(1, Math.round(360 / speed)) });
+  }
+
+  adjGrow(x, y, z) {
+    // soil/water/light changes wake growers in the 3-cube
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++)
+      this.schedGrow(x + dx, y + dy, z + dz);
+  }
+
+  kelpGrowStep(x, y, z) {
+    // B4d1: shared by random-tick growth and bonemeal — a kelp tip (252,
+    // age<15) grows one block into water above (old cell becomes kelp_plant,
+    // new tip age+1). Returns true if it grew.
+    const s = this.getBlock(x, y, z);
+    if (idOf(s) !== B.KELP || metaOf(s) >= 15) return false;
+    const ab = idOf(this.getBlock(x, y + 1, z));
+    if (ab !== B.WATER && ab !== B.WATER_S) return false;
+    this.setBlock(x, y, z, st(B.KELP_PLANT, 0));
+    this.setBlock(x, y + 1, z, st(B.KELP, Math.min(15, metaOf(s) + 1)));
+    return true;
+  }
+
+  growTick() {
+    if (!this.rsGrow) return;
+    // randomTickSpeed 0 freezes the queue (vanilla has no random block ticks);
+    // queued entries run again when the rule is raised.
+    if ((this.rules.randomTickSpeed | 0) <= 0) return;
+    let n = 0;
+    for (const [k, q] of this.rsGrow) {
+      if (++n > 100) break; // per-tick budget; rest next tick
+      if (this.tickN >= q.until) {
+        this.rsGrow.delete(k);
+        try { this.updateGrow(q.x, q.y, q.z); } catch {}
+      }
+    }
+    if (!this.rsGrow.size) this.rsGrow = null;
+  }
+
+  farmlandWet(x, y, z) {
+    // vanilla: water within 4 blocks (and at most 1 above/below the field)
+    for (let dx = -4; dx <= 4; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -4; dz <= 4; dz++) {
+      const id = idOf(this.getBlock(x + dx, y + dy, z + dz));
+      if (id === B.WATER || id === B.WATER_S) return true;
+    }
+    return false;
+  }
+
+  updateGrow(x, y, z) {
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    if (id === B.FARMLAND) {
+      // hydrate near water, dry out otherwise (dry field stays tilled —
+      // vanilla only reverts it to dirt when trampled)
+      if (this.farmlandWet(x, y, z)) { if (m !== 7) this.setBlock(x, y, z, st(B.FARMLAND, 7)); }
+      else if (m > 0) this.setBlock(x, y, z, st(B.FARMLAND, m - 1));
+      this.schedGrow(x, y, z);
+      return;
+    }
+    if (id === B.WHEAT || id === B.CARROT || id === B.POTATO || id === B.BEETROOTS) {
+      const max = id === B.BEETROOTS ? 3 : 7;
+      if (m >= max) return; // mature: done
+      if (this.sensorLvl(x, y, z) < 9) { this.schedGrow(x, y, z); return; } // needs light
+      const moist = metaOf(this.getBlock(x, y - 1, z)) > 0; // wet field below
+      if (Math.random() < (moist ? 1 / 3 : 1 / 8)) this.setBlock(x, y, z, st(id, m + 1));
+      else this.schedGrow(x, y, z);
+      return;
+    }
+    if (id === B.STEM_P || id === B.STEM_M) {
+      if (m < 7) {
+        if (this.sensorLvl(x, y, z) >= 9 && Math.random() < 1 / 4) this.setBlock(x, y, z, st(id, m + 1));
+        else this.schedGrow(x, y, z);
+        return;
+      }
+      // mature stem fruits onto adjacent dirt/grass/farmland with air above
+      const fruit = id === B.STEM_P ? B.PUMPKIN : B.MELON;
+      const order = [[1, 0], [-1, 0], [0, 1], [0, -1]].sort(() => Math.random() - 0.5);
+      for (const [dx, dz] of order) {
+        const g = idOf(this.getBlock(x + dx, y - 1, z + dz));
+        if ((g === 2 || g === 3 || g === B.FARMLAND) && idOf(this.getBlock(x + dx, y, z + dz)) === 0) {
+          this.setBlock(x + dx, y, z + dz, st(fruit, 0));
+          break;
+        }
+      }
+      this.schedGrow(x, y, z); // keeps trying new sides (vanilla)
+      return;
+    }
+    if (id === B.NETHERWART) {
+      if (m < 3 && Math.random() < 1 / 4) this.setBlock(x, y, z, st(id, m + 1));
+      else this.schedGrow(x, y, z);
+      return;
+    }
+    if (id === B.COCOA) {
+      if (m < 2 && Math.random() < 1 / 4) this.setBlock(x, y, z, st(id, m + 1));
+      else this.schedGrow(x, y, z);
+      return;
+    }
+    if (id === B.KELP) {
+      // B4d1: kelp tip grows up into water while age < 15 (blockstates caps
+      // age at 15 too; vanilla goes to 25 — max planted height 16 here)
+      if (m >= 15) return; // mature: done
+      if (this.kelpGrowStep(x, y, z)) return;
+      this.schedGrow(x, y, z);
+      return;
+    }
+    if (id === B.TURTLE_EGG) {
+      // B-mobs-1: eggs crack at night only (vanilla BlockTurtleEgg random
+      // ticks); the crack stage rides the eggHatch map (both meta bits are
+      // the egg count). Each completed crack hatches one egg.
+      const k = x + ',' + y + ',' + z;
+      const t = ((this.time % 24000) + 24000) % 24000;
+      if (!(t > 13000 && t < 23000) || Math.random() < 0.5) { this.schedGrow(x, y, z); return; }
+      const h = ((this.eggHatch && this.eggHatch.get(k)) || 0) + 1;
+      if (h < 2) {
+        if (!this.eggHatch) this.eggHatch = new Map();
+        this.eggHatch.set(k, h);
+        this.send({ name: 'named_sound_effect', soundName: 'entity.turtle.egg_crack', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+        this.markDirty();
+        this.schedGrow(x, y, z);
+        return;
+      }
+      if (this.eggHatch) this.eggHatch.delete(k);
+      const eggs = 1 + (m & 3);
+      if (eggs > 1) this.setBlock(x, y, z, st(id, (eggs - 2) & 3), { noGravity: true });
+      else this.setBlock(x, y, z, 0, { noGravity: true });
+      const b = this.mobs.spawnTurtle(x + 0.5, y + 0.1, z + 0.5);
+      b.baby = 24000; this.mobs.sendAgeMeta(b);
+      this.send({ name: 'named_sound_effect', soundName: 'entity.turtle.egg_hatch', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+      this.markDirty();
+      return;
+    }
+
+    if (id === B.REEDS || id === B.CACTUS) {      // grow taller to 3 if this is the tip (vanilla age meta gates it)
+      if (idOf(this.getBlock(x, y + 1, z)) !== 0) return; // not the tip
+      let h = 1;
+      while (h < 3 && idOf(this.getBlock(x, y - h, z)) === id) h++;
+      if (h >= 3) return; // full height: done
+      if (m >= 15) {
+        this.setBlock(x, y + 1, z, st(id, 0));
+        this.setBlock(x, y, z, st(id, 0));
+      } else this.setBlock(x, y, z, st(id, m + 1));
+      return;
+    }
+    if (id === B.SAPLING) {
+      // two-stage: ready-bit first, then a small oak (vanilla 2-stage)
+      if (this.sensorLvl(x, y, z) < 9) { this.schedGrow(x, y, z); return; }
+      if (!(m & 8)) { this.setBlock(x, y, z, st(id, (m & 7) | 8)); return; }
+      this.growTree(x, y, z);
+      return;
+    }
+    if (id === B.LEAVES || id === B.LEAVES2) {
+      // one-shot: player-planted (bit 8) and log-supported leaves persist;
+      // log breaks re-wake the 4-cube, orphans decay with drops
+      if (m & 8) return;
+      for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) for (let dz = -4; dz <= 4; dz++) {
+        const l = idOf(this.getBlock(x + dx, y + dy, z + dz));
+        if (l === B.LOG || l === B.LOG2) return; // supported: done
+      }
+      this.dropForBlock(id, m, x, y, z);
+      this.setBlock(x, y, z, 0);
+      return;
+    }
+    if (id === B.WATER_S) {
+      // still water with open sky in a cold biome freezes (vanilla);
+      // warm/sheltered stills unregister (re-woken by the next edit nearby)
+      if (!this.coldBiome(x, z)) return;
+      for (let y2 = y + 1; y2 < 256; y2++) if (this.isOpaqueCube(x, y2, z)) return;
+      this.setBlock(x, y, z, st(B.ICE, 0));
+      return;
+    }
+  }
+
+  coldBiome(x, z) {
+    // 1.8 cold biomes where water freezes: frozen ocean/river, ice
+    // plains (+spikes), ice mountains, cold taiga (+hills), cold beach
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    const c = this.chunks.get(this.key(cx, cz));
+    if (!c || !c.biomes) return false;
+    return COLD_BIOME.has(c.biomes[((z & 15) << 4) | (x & 15)]);
+  }
+
+  growTree(x, y, z) {
+    // vanilla BlockSapling.generateTree (BlockSapling.java): per-type
+    // generator (oak 10% big-tree else small, spruce 2x2 mega-pine else
+    // taiga-2, birch forest, jungle 2x2 mega-jungle else small jungle
+    // without vines, acacia savanna, dark oak 2x2 canopy or nothing).
+    // Saplings clear before generating and are restored on failure.
+    const cs = this.getBlock(x, y, z);
+    if (idOf(cs) !== B.SAPLING) return;
+    const type = metaOf(cs) & 7;
+    const R = {
+      nextInt(n) { return Math.floor(Math.random() * n); },
+      nextFloat() { return Math.random(); },
+      nextBoolean() { return Math.random() < 0.5; },
+      nextLong() { return Math.floor(Math.random() * 4294967296) * 4294967296 + Math.floor(Math.random() * 4294967296); },
+    };
+    const get = (gx, gy, gz) => this.getBlock(gx, gy, gz);
+    const put = (bx, by, bz, v) => this.setBlock(bx, by, bz, v,
+      { noFluid: true, noFire: true, noGrow: true, noRS: true });
+    const isType = (ox, oz, t) => {
+      const q = this.getBlock(x + ox, y, z + oz);
+      return idOf(q) === B.SAPLING && (metaOf(q) & 7) === t;
+    };
+    const find2x2 = (t) => {
+      for (let i = 0; i >= -1; i--) for (let j = 0; j >= -1; j--) {
+        if (isType(i, j, t) && isType(i + 1, j, t) && isType(i, j + 1, t) && isType(i + 1, j + 1, t)) return [i, j];
+      }
+      return null;
+    };
+    const JL = st(17, 3), JF = st(18, 3);
+    let gen = null, ox = 0, oz = 0, need2 = false;
+    if (type === 1) { // spruce
+      const q = find2x2(1);
+      if (q) { ox = q[0]; oz = q[1]; need2 = true; gen = (r, g, p) => genMegaPine(r, g, p, x + ox, y, z + oz, R.nextBoolean()); }
+      else gen = (r, g, p) => genTaiga2(r, g, p, x, y, z);
+    } else if (type === 2) gen = (r, g, p) => genForest(r, g, p, x, y, z, false);
+    else if (type === 3) { // jungle
+      const q = find2x2(3);
+      if (q) { ox = q[0]; oz = q[1]; need2 = true; gen = (r, g, p) => genMegaJungle(r, g, p, x + ox, y, z + oz, JL, JF); }
+      else gen = (r, g, p) => genTrees(r, g, p, x, y, z, { minH: 4 + R.nextInt(7), wood: JL, leaves: JF, vines: false });
+    }
+    else if (type === 4) gen = (r, g, p) => genSavanna(r, g, p, x, y, z);
+    else if (type === 5) { // dark oak: 2x2 or nothing (sapling stays)
+      const q = find2x2(5);
+      if (!q) return;
+      ox = q[0]; oz = q[1]; need2 = true;
+      gen = (r, g, p) => genCanopy(r, g, p, x + ox, y, z + oz);
+    } else gen = R.nextInt(10) === 0 // oak (0, default)
+      ? (r, g, p) => genBigTree(r, g, p, x, y, z)
+      : (r, g, p) => genTrees(r, g, p, x, y, z);
+    const saved = [];
+    if (need2) {
+      for (let a = 0; a <= 1; a++) for (let b = 0; b <= 1; b++) {
+        saved.push([x + ox + a, y, z + oz + b, this.getBlock(x + ox + a, y, z + oz + b)]);
+        put(x + ox + a, y, z + oz + b, 0);
+      }
+    } else {
+      saved.push([x, y, z, cs]);
+      put(x, y, z, 0);
+    }
+    let ok = false;
+    try { ok = gen(R, get, put); } catch { ok = false; }
+    if (!ok) for (const [sx, sy, sz, ss] of saved) put(sx, sy, sz, ss);
+    else for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) for (let dz = -4; dz <= 4; dz++)
+      this.schedGrow(x + dx, y + dy, z + dz); // log changes wake the 4-cube once
+  }
+
+  lightNetherPortal(x, y, z) {
+    // vanilla 1.8 frame: obsidian rectangle, interior >= 2x3, outer <= 23.
+    // Corners may be anything; the clicked cell anchors the scan.
+    for (const alongX of [true, false]) {
+      const g = (u, v) => idOf(this.getBlock(alongX ? u : x, v, alongX ? z : u));
+      // drop to the lowest frame neighbor, then find the bottom edge
+      let bx = x, by = y, bz = z;
+      if (alongX) { while (g(bx, by - 1) === B.OBSIDIAN) by--; }
+      else { while (g(bz, by - 1) === B.OBSIDIAN) by--; }
+      let u0 = alongX ? bx : bz;
+      while (g(u0 - 1, by) === B.OBSIDIAN) u0--;
+      // bottom edge length (outer, corners exempt from the check below)
+      let w = 0;
+      while (g(u0 + w, by) === B.OBSIDIAN && w <= 23) w++;
+      if (w < 4) continue;
+      // side pillars must match in height
+      const pillar = (u) => { let h = 0; while (g(u, by + h) === B.OBSIDIAN && h <= 23) h++; return h; };
+      const h = pillar(u0);
+      if (h < 5 || pillar(u0 + w - 1) !== h) continue;
+      // top edge (corners exempt)
+      let ok = true;
+      for (let u = u0; u < u0 + w; u++) {
+        const corner = u === u0 || u === u0 + w - 1;
+        if (!corner && g(u, by + h - 1) !== B.OBSIDIAN) { ok = false; break; }
+      }
+      if (!ok) continue;
+      // interior must be air/fire
+      for (let u = u0 + 1; u < u0 + w - 1 && ok; u++)
+        for (let v = by + 1; v < by + h - 1 && ok; v++)
+          if (g(u, v) !== 0 && g(u, v) !== B.FIRE) ok = false;
+      if (!ok) continue;
+      for (let u = u0 + 1; u < u0 + w - 1; u++)
+        for (let v = by + 1; v < by + h - 1; v++)
+          this.setBlock(alongX ? u : x, v, alongX ? z : u, st(B.PORTAL, alongX ? 1 : 2));
+      return true;
+    }
+    return false;
+  }
+
+  detectEndPortal(x, y, z) {
+    // vanilla stronghold ring: 12 frames (3 per side, 5x5 with corners
+    // AND edge-centers... precisely: |dx|==2&&|dz|<=1 or |dz|==2&&|dx|<=1)
+    // all eyed -> the interior 3x3 becomes live end portal. Facing ignored.
+    const ring = (dx, dz) => (Math.abs(dx) === 2 && Math.abs(dz) <= 1) || (Math.abs(dz) === 2 && Math.abs(dx) <= 1);
+    for (let cx = x - 2; cx <= x + 2; cx++) for (let cz = z - 2; cz <= z + 2; cz++) {
+      let ok = true;
+      for (let dx = -2; dx <= 2 && ok; dx++) for (let dz = -2; dz <= 2 && ok; dz++) {
+        if (!ring(dx, dz)) continue;
+        const s = this.getBlock(cx + dx, y, cz + dz);
+        if (idOf(s) !== B.FRAME || !(metaOf(s) & 4)) ok = false;
+      }
+      if (!ok) continue;
+      let clear = true;
+      for (let dx = -1; dx <= 1 && clear; dx++) for (let dz = -1; dz <= 1 && clear; dz++)
+        if (idOf(this.getBlock(cx + dx, y, cz + dz)) !== 0) clear = false;
+      if (!clear) continue;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+        this.setBlock(cx + dx, y, cz + dz, st(B.PORTAL_END, 0));
+      return true;
+    }
+    return false;
+  }
+
+  findPortal(tx, tz) {
+    // nearest lit portal interior bottom within 16 (one-time scan per trip)
+    for (let r = 0; r <= 16; r++)
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        for (let y = 8; y < 120; y++)
+          if (idOf(this.getBlock(tx + dx, y, tz + dz)) === B.PORTAL)
+            return { x: tx + dx + 0.5, y: y + 0.2, z: tz + dz + 0.5 };
+      }
+    return null;
+  }
+
+  buildPortal(tx, ty, tz, alongX) {
+    // freestanding 4x5 obsidian frame + 2x3 portal (vanilla return-gate)
+    const P = (o, v, s2) => this.setBlock(alongX ? tx + o : tx, v, alongX ? tz : tz + o, s2,
+      { noFluid: true, noFire: true, noGrow: true, noRS: true });
+    for (let o = -1; o <= 2; o++) {
+      P(o, ty - 1, st(B.OBSIDIAN));
+      P(o, ty + 3, st(B.OBSIDIAN));
+      for (let v = 0; v <= 2; v++) {
+        if (o === -1 || o === 2) P(o, ty + v, st(B.OBSIDIAN));
+        else P(o, ty + v, st(B.PORTAL, alongX ? 1 : 2));
+      }
+    }
+    return { x: tx + 0.5, y: ty + 0.2, z: tz + 0.5 };
+  }
+
+  netherExit(nx, nz) {
+    const found = this.findPortal(nx, nz);
+    if (found) return found;
+    // find an air pocket with a solid non-lava floor, else a y=64 platform
+    for (let r = 0; r <= 8; r++)
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        for (let y = 100; y > 10; y--) {
+          const f = idOf(this.getBlock(nx + dx, y, nz + dz));
+          if (idOf(this.getBlock(nx + dx, y + 1, nz + dz)) === 0 &&
+            idOf(this.getBlock(nx + dx, y + 2, nz + dz)) === 0 &&
+            f !== 0 && f !== 10 && f !== B.LAVA_S && f !== B.PORTAL && f !== B.FIRE)
+            return this.buildPortal(nx + dx, y + 1, nz + dz, true);
+        }
+      }
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++)
+      this.setBlock(nx + dx, 63, nz + dz, st(B.OBSIDIAN), { noFluid: true, noFire: true, noGrow: true, noRS: true });
+    return this.buildPortal(nx, 64, nz, true);
+  }
+
+  async travelTo(dim, opts = {}) {
+    const run = this.runId, trip = (this.tripId = (this.tripId || 0) + 1);
+    const from = this.dim;
+    if (from === dim && !opts.at) return;
+    if (from !== dim) {
+      // dimension-bound entities die with the old dimension client-side
+      if (this.mobs) for (const id of [...this.mobs.list.keys()]) this.mobs.remove(id);
+      if (from === 1) this.clearCrystals(); // object entities aren't in mobs.list
+      for (const [eid] of this.drops) this.send({ name: 'entity_destroy', entityIds: [eid] });
+      this.drops.clear();
+      if (this.potions) { for (const [eid] of this.potions) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.potions.clear(); }
+      if (this.boats) { for (const [eid] of this.boats) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.boats.clear(); this.ridingBoat = -1; }
+      if (this.carts) { for (const [eid] of this.carts) this.send({ name: 'entity_destroy', entityIds: [eid] }); }
+      if (this.ridingCart >= 0) { this.ridingCart = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
+      // clear the old dimension client-side (new chunks overwrite by coord)
+      for (const k of [...this.chunks.keys()]) {
+        if (!k.startsWith(from + ':')) continue;
+        const [cx, cz] = k.split(':')[1].split(',').map(Number);
+        this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap: 0, chunkData: new Uint8Array(0) });
+        this.chunks.delete(k);
+        this.clientChunks.delete(k);
+      }
+      this.chunkVer++;
+      this.swapDimState(dim);
+    }
+    this.portalT = 0; this.portalCd = 200; // 10s loading grace (no bounce)
+    let dest;
+    if (opts.at) dest = opts.at;
+    else if (dim === -1) {
+      this.returnPos = { x: this.pos.x, y: this.pos.y, z: this.pos.z };
+      dest = this.netherExit(Math.floor(this.pos.x / 8), Math.floor(this.pos.z / 8));
+    } else if (dim === 1) {
+      dest = { x: 100.5, y: 49.2, z: 0.5 }; // entry platform (see endergen)
+    } else {
+      // End exit fountain always leads to the overworld spawn (vanilla);
+      // a stale nether returnPos must not hijack it.
+      if (from === 1) this.returnPos = null;
+      dest = this.returnPos ? { ...this.returnPos } : { x: this.spawn.x, y: this.spawn.y + 0.2, z: this.spawn.z };
+      this.returnPos = null;
+    }
+    this.pos = { x: dest.x, y: dest.y, z: dest.z, yaw: this.pos.yaw, pitch: 0, onGround: false };
+    this.persist();
+    // dimension-first-visit achievements (vanilla: Nether + End portals)
+    try {
+      if (from !== dim) {
+        if (dim === -1) this.achUnlock('portal');
+        else if (dim === 1) this.achUnlock('theEnd');
+      }
+    } catch {}
+    this.game.handlePacket({ name: 'respawn', dimension: dim, difficulty: this.difficulty, gamemode: this.gameMode | (this.hardcore ? 8 : 0), levelType: this.worldType });
+    this.borderInit(); // the client resets its border on a dimension change (vanilla re-sends it)
+    const pcx = Math.floor(this.pos.x / 16), pcz = Math.floor(this.pos.z / 16);
+    await this.streamAround(pcx, pcz, 4);
+    // stopped, or a newer trip superseded this one while streaming
+    if (run !== this.runId || trip !== this.tripId) return;
+    if (dim === 1) this.ensureDragon();
+    this.spawnCarts(); // new dimension's persisted carts
+    this.spawnPaintings(); // new dimension's persisted paintings
+    this.spawnFrames(); // new dimension's persisted item frames
+    this.spawnStands(); // new dimension's persisted armor stands
+    this.spawnArrows(); // new dimension's persisted stuck arrows
+    this.sendBanners(); // new dimension's persisted banners
+    this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: 0, flags: 0 });
+  }
+
+  onWindowClick(p) {
+    const inv = this.sinv;
+    if (p.windowId === 0) {
+      // 2x2 output take: snapshot the result for the craft detector
+      let snap0 = null;
+      try {
+        if (p.slot === 0 && inv.craftResult && (inv.craftResult.count | 0) > 0) {
+          snap0 = { id: inv.craftResult.id, dmg: inv.craftResult.damage | 0, before: this.countId(inv.craftResult.id) };
+        }
+      } catch {}
+      inv.slotClick(p.slot, p.button, p.mode);
+      try {
+        if (snap0) {
+          const n = this.countId(snap0.id) - snap0.before;
+          if (n > 0) this.onCraftTake(snap0.id, n, snap0.dmg);
+        }
+      } catch {}
+      this.send({ name: 'transaction', windowId: 0, action: p.action, accepted: true });
+      this.syncInventory();
+      return;
+    }
+    if (this.openWin && this.openWin.id === p.windowId) {
+      // anvil output take: cost-gated, consumes inputs + XP (repair/combine
+      // in E-2c2b; rename-only rung here). Intercept before the generic
+      // slotClick so output can never be taken for free.
+      if (this.openWin.anvilKey && p.slot === 2) {
+        const key = this.openWin.anvilKey;
+        const av = this.anvils && this.anvils.get(key);
+        const out = av && av.slots[2];
+        if (out && (this.isCreative() || (this.xpLevel >= av.cost && av.cost < 40))) {
+          if (!this.isCreative()) this.spendLevels(av.cost);
+          // vanilla consume: left always gone; right loses mat units (material
+          // repair) or the whole stack (combine). RepairCost rides the output.
+          av.slots[0] = null;
+          if ((av.mat | 0) > 0 && av.slots[1]) {
+            av.slots[1].count -= av.mat;
+            if (av.slots[1].count <= 0) av.slots[1] = null;
+          } else av.slots[1] = null;
+          av.slots[2] = null;
+          av.cost = 0; av.mat = 0; av.name = '';
+          const w = this.openWin.win;
+          w.container[0] = null; w.container[1] = av.slots[1]; w.container[2] = null;
+          // give the result (cursor or inventory)
+          if (!this.sinv.cursor) this.sinv.cursor = out;
+          else this.addToPlayer(out);
+          this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
+          const items = [];
+          for (let i = 0; i < w.slots.length; i++) items.push(w.get(i));
+          this.send({ name: 'window_items', windowId: p.windowId, items });
+          if (this.sinv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: this.sinv.cursor });
+          this.syncInventory();
+          this.send({ name: 'craft_progress_bar', windowId: p.windowId, property: 0, value: 0 });
+          // anvil degrades on use (vanilla 12% per use -> damage state)
+          const [ax, ay, az] = key.split(',').map(Number);
+          if (Math.random() < 0.12) {
+            const cur = metaOf(this.getBlock(ax, ay, az));
+            const dmg = (cur >> 2) + 1;
+            if (dmg >= 3) this.setBlock(ax, ay, az, 0);
+            else this.setBlock(ax, ay, az, st(B.ANVIL, (cur & 3) | (dmg << 2)));
+          }
+        } else {
+          this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
+        }
+      return;
+      }
+      // map zoom-out (8 paper + 1 filled): mint a NEW scaled map id (vanilla);
+      // intercepted like the anvil output — the shared craftResult can only
+      // preview the source id, so the take must never go through generic path
+      if (this.openWin.win.type === 'minecraft:crafting_table' && p.slot === 0 && (p.mode === 0 || p.mode === 1)) {
+        const grid = this.openWin.win.container.slice(1, 10);
+        const zsrc = grid.filter((it) => it && it.id === 358);
+        if (zsrc.length === 1 && grid[4] && grid[4].id === 358 && grid.every((it) => it && (it.id === 358 || it.id === 339)) && grid.filter((it) => it.id === 339).length === 8) {
+          this.takeMapZoom(zsrc[0], p.action);
+          return;
+        }
+      }
+      // villager output take: consume inputs + count the use (never free)
+      if (this.openWin.villagerId !== undefined && p.slot === 2) {
+        this.tradeTake();
+        this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
+        return;
+      }
+      // output takes grant stats/achievements: snapshot first, diff after
+      let takeSnap = null;
+      try {
+        const wt = this.openWin.win.type;
+        if (wt === 'minecraft:crafting_table' && p.slot === 0) takeSnap = this.takeSnap('craft');
+        else if (wt === 'minecraft:furnace' && p.slot === 2) takeSnap = this.takeSnap('smelt');
+        else if (wt === 'minecraft:brewing_stand' && (p.slot === 0 || p.slot === 1 || p.slot === 2)) takeSnap = this.takeSnap('brew');
+      } catch {}
+      this.openWin.win.slotClick(p.slot, p.button, p.mode);
+      try { if (takeSnap) this.takeFire(takeSnap); } catch {}
+      // villager inputs changed: refresh the output slot (never free)
+      if (this.openWin.villagerId !== undefined) this.tradeRecompute();
+      // horse gear changed: validate + mirror to the mob + metadata
+      if (this.openWin.horseId !== undefined) this.horseAfterClick();
+      this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
+      // sync whole window + cursor
+      const items = [];
+      for (let i = 0; i < this.openWin.win.slots.length; i++) items.push(this.openWin.win.get(i));
+      this.send({ name: 'window_items', windowId: p.windowId, items });
+      if (inv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: inv.cursor });
+      this.syncInventory();
+      // live container write-back: chest contents + comparator re-evaluate
+      if (this.openWin.chestKey) {
+        this.chestWriteBack();
+      } else if (this.openWin.enderKey) {
+        // ender contents are per-player, not per-block (no comparator output)
+        this.enderInv = this.openWin.win.container.slice();
+        this.markDirty();
+      } else if (this.openWin.hopperKey) {
+        const h = this.hoppers && this.hoppers.get(this.openWin.hopperKey);
+        if (h) h.slots = this.openWin.win.container.slice();
+        const [hx, hy, hz] = this.openWin.hopperKey.split(',').map(Number);
+        this.notifyRS(hx, hy, hz);
+      } else if (this.openWin.dispKey) {
+        const d = this.disp && this.disp.get(this.openWin.dispKey);
+        if (d) d.slots = this.openWin.win.container.slice();
+        const [dx, dy, dz] = this.openWin.dispKey.split(',').map(Number);
+        this.notifyRS(dx, dy, dz);
+      } else if (this.openWin.furnaceKey) {
+        const [fx, fy, fz] = this.openWin.furnaceKey.split(',').map(Number);
+        this.notifyRS(fx, fy, fz);
+        this.syncFurnace(this.openWin.furnaceKey);
+      } else if (this.openWin.brewKey) {
+        const b = this.brews && this.brews.get(this.openWin.brewKey);
+        if (b) for (let i = 0; i < 4; i++) b.slots[i] = this.openWin.win.container[i];
+        const [bx, by, bz] = this.openWin.brewKey.split(',').map(Number);
+        this.notifyRS(bx, by, bz);
+      } else if (this.openWin.beaconKey) {
+        const bc = this.beacons && this.beacons.get(this.openWin.beaconKey);
+        if (bc) bc.slots[0] = this.openWin.win.container[0];
+      } else if (this.openWin.enchantKey) {
+        const en = this.enchants && this.enchants.get(this.openWin.enchantKey);
+        if (en) {
+          en.slots[0] = this.openWin.win.container[0];
+          en.slots[1] = this.openWin.win.container[1];
+          this.enchRefresh(this.openWin.enchantKey);
+        }
+      } else if (this.openWin.anvilKey) {
+        const av = this.anvils && this.anvils.get(this.openWin.anvilKey);
+        if (av) {
+          av.slots[0] = this.openWin.win.container[0];
+          av.slots[1] = this.openWin.win.container[1];
+          // slot 2 is server-computed: never trust the client's copy
+          this.openWin.win.container[2] = av.slots[2];
+          this.updateAnvil(this.openWin.anvilKey);
+        }
+      } else if (this.openWin.cartKey !== undefined && this.openWin.cartKey !== null) {
+        const cc = this.carts && this.carts.get(this.openWin.cartKey);
+        if (cc && cc.slots) { cc.slots = this.openWin.win.container.slice(); this.markDirty(); }
+      }
+      return;
+    }
+    this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
+  }
+
+  onCloseWindow(p) {
+    if (this.openWin && this.openWin.id === p.windowId) {
+      // return crafting grid (crafting table): vanilla drops grid back to inventory
+      if (this.openWin.win.type === 'minecraft:crafting_table') {
+        for (let i = 1; i <= 9; i++) {
+          const it = this.openWin.win.container[i];
+          if (it) { this.openWin.win.container[i] = null; this.addToPlayer(it); }
+        }
+      }
+      if (this.openWin.chestKey) this.chestWriteBack();
+      if (this.openWin.enderKey) {
+        this.enderInv = this.openWin.win.container.slice();
+        this.markDirty();
+      }
+      if (this.openWin.trappedKey) {
+        const [tx, ty, tz] = this.openWin.trappedKey.split(',').map(Number);
+        this.notifyRS(tx, ty, tz); // viewers gone: stop emitting
+      }
+      if (this.openWin.trappedKey2) {
+        const [ux, uy, uz] = this.openWin.trappedKey2.split(',').map(Number);
+        this.notifyRS(ux, uy, uz); // viewers gone: stop emitting
+      }
+      if (this.openWin.hopperKey) {
+        const h = this.hoppers && this.hoppers.get(this.openWin.hopperKey);
+        if (h) h.slots = this.openWin.win.container.slice();
+        const [hx, hy, hz] = this.openWin.hopperKey.split(',').map(Number);
+        this.notifyRS(hx, hy, hz);
+      }
+      if (this.openWin.dispKey) {
+        const d = this.disp && this.disp.get(this.openWin.dispKey);
+        if (d) d.slots = this.openWin.win.container.slice();
+        const [dx, dy, dz] = this.openWin.dispKey.split(',').map(Number);
+        this.notifyRS(dx, dy, dz);
+      }
+      if (this.openWin.brewKey) {
+        const b = this.brews && this.brews.get(this.openWin.brewKey);
+        if (b) for (let i = 0; i < 4; i++) b.slots[i] = this.openWin.win.container[i];
+        const [bx, by, bz] = this.openWin.brewKey.split(',').map(Number);
+        this.notifyRS(bx, by, bz);
+      }
+      if (this.openWin.beaconKey) {
+        const bc = this.beacons && this.beacons.get(this.openWin.beaconKey);
+        if (bc) bc.slots[0] = this.openWin.win.container[0];
+      }
+      if (this.openWin.enchantKey) {
+        // vanilla: table holds nothing — item + lapis return on close
+        const en = this.enchants && this.enchants.get(this.openWin.enchantKey);
+        if (en) {
+          if (en.slots[0]) { this.addToPlayer(en.slots[0]); en.slots[0] = null; }
+          if (en.slots[1]) { this.addToPlayer(en.slots[1]); en.slots[1] = null; }
+        }
+      }
+      if (this.openWin.anvilKey) {
+        // vanilla: anvil holds no items — inputs return to the player on close
+        const av = this.anvils && this.anvils.get(this.openWin.anvilKey);
+        if (av) {
+          if (av.slots[0]) { this.addToPlayer(av.slots[0]); av.slots[0] = null; }
+          if (av.slots[1]) { this.addToPlayer(av.slots[1]); av.slots[1] = null; }
+          av.slots[2] = null; av.cost = 0; av.name = '';
+        }
+      }
+      if (this.openWin.cartKey !== undefined && this.openWin.cartKey !== null) {
+        const cc = this.carts && this.carts.get(this.openWin.cartKey);
+        if (cc && cc.slots) { cc.slots = this.openWin.win.container.slice(); this.markDirty(); }
+      }
+      if (this.openWin.villagerId !== undefined) {
+        // vanilla: trade inputs return to the player on close
+        const c = this.openWin.win.container;
+        if (c[0]) { this.addToPlayer(c[0]); c[0] = null; }
+        if (c[1]) { this.addToPlayer(c[1]); c[1] = null; }
+      }
+      if (this.openWin.horseId !== undefined) {
+        // gear stays on the horse (slots persist on the mob, transient;
+        // full length — chested pack slots ride along, never truncated)
+        const m = this.mobs && this.mobs.list.get(this.openWin.horseId);
+        if (m) { m.slots = this.openWin.win.container.map((s) => s || null); this.mobs.refreshHorseGear(m); }
+      }
+      this.openWin = null;
+      this.syncInventory();
+    }
+  }
+
+  addToPlayer(item) {
+    const max = this.stackSize.get(item.id) || 64;
+    for (let i = 0; i < 36 && item.count > 0; i++) {
+      const s = this.sinv.main[i];
+      if (s && s.id === item.id && s.damage === item.damage && s.count < max) {
+        const n = Math.min(max - s.count, item.count);
+        s.count += n; item.count -= n;
+      }
+    }
+    if (item.count > 0) {
+      const e = this.sinv.main.findIndex((s) => !s);
+      if (e >= 0) this.sinv.main[e] = copy(item);
+      else this.spawnDrop(this.pos.x, this.pos.y + 1, this.pos.z, item);
+    }
+  }
+
+  // interact with a block that opens UI (chest, crafting table, furnace)
+  eatCake(x, y, z) {
+    // vanilla BlockCake.onBlockActivated: no hunger gate (block-use bypasses
+    // the item-food check — cake eats at full hunger), 2 hunger + 0.4 sat
+    // per slice, 6 slices in meta 0-5, the 6th bite removes the block
+    const bites = metaOf(this.getBlock(x, y, z));
+    this.food = Math.min(20, this.food + 2);
+    this.sat = Math.min(20, this.sat + 0.4);
+    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+    // cake slices eaten (vanilla stat)
+    try { this.stat('stat.cakeSlicesEaten'); } catch {}
+    if (bites >= 5) this.setBlock(x, y, z, 0);
+    else this.setBlock(x, y, z, st(B.CAKE, bites + 1));
+    return true;
+  }
+
+  potPlant(x, y, z, held) {
+    // vanilla: right-click an empty pot with a plant potting it (consumes 1);
+    // occupied pots need breaking first (no swap)
+    if (!held || !POT_PLANT.has(held.id)) return false;
+    if ((this.getBlock(x, y, z) >> 4) !== B.POT) return false;
+    const k = x + ',' + y + ',' + z;
+    if (!this.pots) this.pots = new Map();
+    if (this.pots.get(k)) return false;
+    this.pots.set(k, { item: held.id, data: held.damage | 0 });
+    this.sendPot(x, y, z);
+    // potting a plant (vanilla stat)
+    try { this.stat('stat.flowerPotted'); } catch {}
+    if (!this.isCreative()) {
+      held.count--;
+      if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      this.syncInventory();
+    }
+    this.markDirty();
+    return true;
+  }
+
+  sendBannersChunk(cx, cz) {
+    // pre-populate banner contents on stream (skull/pot replay shape)
+    if (!this.banners) return;
+    for (const k of this.banners.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (Math.floor(x / 16) !== cx || Math.floor(z / 16) !== cz) continue;
+      this.sendBanner(x, y, z);
+    }
+  }
+
+  sendBanner(x, y, z) {
+    // tile_entity_data action 6 feeds the client's banner renderer
+    // (tile-renderer _bannerTexture: plain {Base, Patterns:[{Pattern,Color}]})
+    if (!this.banners) return;
+    const t = this.banners.get(x + ',' + y + ',' + z);
+    if (!t) return;
+    const bid = idOf(this.getBlock(x, y, z));
+    if (bid !== B.BAN_STAND && bid !== B.BAN_WALL) { this.banners.delete(x + ',' + y + ',' + z); return; }
+    this.send({
+      name: 'tile_entity_data', location: { x, y, z }, action: 6,
+      nbtData: {
+        t: 10, v: {
+          Base: { t: 4, v: (t.base | 0) & 15 },
+          Patterns: {
+            t: 9, v: {
+              et: 10,
+              items: (t.patterns || []).map((p) => ({ Color: { t: 4, v: (p.Color | 0) & 15 }, Pattern: { t: 8, v: String(p.Pattern) } })),
+            },
+          },
+        },
+      },
+    });
+  }
+
+  sendBanners() {
+    // reboot/travel: replay banner tile entities (render base + patterns)
+    if (!this.banners) return;
+    for (const k of this.banners.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      this.sendBanner(x, y, z);
+    }
+  }
+
+  sendPot(x, y, z) {
+    // tile_entity_data action 5 feeds the client's pot renderer (tile-renderer
+    // FLOWER_POT_IDS + FLOWER_POT tables: numeric Item + Data damage)
+    if (!this.pots) return;
+    const t = this.pots.get(x + ',' + y + ',' + z);
+    if (!t) return;
+    if ((this.getBlock(x, y, z) >> 4) !== B.POT) { this.pots.delete(x + ',' + y + ',' + z); return; }
+    this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 5, nbtData: { t: 10, v: { Item: { t: 4, v: t.item }, Data: { t: 4, v: t.data } } } });
+  }
+
+  sendPotsChunk(cx, cz) {
+    // pre-populate pot contents on stream (skull/cmdb replay shape)
+    if (!this.pots) return;
+    for (const k of this.pots.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (Math.floor(x / 16) !== cx || Math.floor(z / 16) !== cz) continue;
+      this.sendPot(x, y, z);
+    }
+  }
+
+  jukeboxUse(x, y, z, held) {
+    // vanilla: click a playing box ejects the disc (music stops); click an
+    // empty box with a record (2256-2267) inserts it and plays (consumes 1)
+    if ((this.getBlock(x, y, z) >> 4) !== B.JUKEBOX) return false;
+    const k = x + ',' + y + ',' + z;
+    if (!this.jukes) this.jukes = new Map();
+    const cur = this.jukes.get(k);
+    if (cur) {
+      this.spawnDrop(x + 0.5, y + 1, z + 0.5, { id: cur, count: 1, damage: 0, nbt: null });
+      this.jukes.delete(k);
+      this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: 0, global: false });
+      this.markDirty();
+      return true;
+    }
+    if (!held || held.id < 2256 || held.id > 2267) return false;
+    this.jukes.set(k, held.id);
+    this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: held.id, global: false });
+    // a record played (vanilla stat)
+    try { this.stat('stat.recordPlayed'); } catch {}
+    if (!this.isCreative()) {
+      held.count--;
+      if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      this.syncInventory();
+    }
+    this.markDirty();
+    return true;
+  }
+
+  chestPair(x, y, z, id) {
+    // vanilla 1.8: pairing is fixed at placement (same type only: trapped
+    // never joins normal). Stateless re-derivation resolves 3-in-a-row by
+    // fixed order: a candidate already paired elsewhere is skipped, so a
+    // A-B-C row yields Large A+B with C single (middle keeps first partner).
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const nx = x + dx, nz = z + dz;
+      if (idOf(this.getBlock(nx, y, nz)) !== id) continue;
+      let link = null;
+      for (const [ex, ez] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        if (idOf(this.getBlock(nx + ex, y, nz + ez)) === id) { link = (nx + ex) + ',' + y + ',' + (nz + ez); break; }
+      }
+      if (link === null || link === x + ',' + y + ',' + z) return nx + ',' + y + ',' + nz;
+    }
+    return null;
+  }
+
+  chestLoot27(key, x, z) {
+    let loot = this.chestLoot.get(key);
+    if (!loot) { loot = this.genChestLoot(x, z); this.chestLoot.set(key, loot); }
+    const a = loot.slice(0, 27);
+    while (a.length < 27) a.push(null);
+    return a;
+  }
+
+  chestWriteBack() {
+    // split the 54-slot window back into the two halves (comparators on both)
+    const w = this.openWin;
+    if (!w || !w.chestKey) return;
+    const c = w.win.container;
+    if (w.chestKey2) {
+      this.chestLoot.set(w.chestKey, c.slice(0, 27));
+      this.chestLoot.set(w.chestKey2, c.slice(27, 54));
+      const [ax, ay, az] = w.chestKey.split(',').map(Number);
+      const [bx, by, bz] = w.chestKey2.split(',').map(Number);
+      this.notifyRS(ax, ay, az); this.notifyRS(bx, by, bz);
+    } else {
+      this.chestLoot.set(w.chestKey, c.slice());
+      const [cx, cy, cz] = w.chestKey.split(',').map(Number);
+      this.notifyRS(cx, cy, cz);
+    }
+  }
+
+  interactBlock(x, y, z) {
+    const id = idOf(this.getBlock(x, y, z));
+    if (id === B.CAKE) return this.eatCake(x, y, z);
+    if (id === B.CHEST || id === B.TRAPPED) {
+      const key = x + ',' + y + ',' + z;
+      const key2 = this.chestPair(x, y, z, id);
+      const a = this.chestLoot27(key, x, z);
+      if (key2) {
+        const [nx, , nz] = key2.split(',').map(Number);
+        const b = this.chestLoot27(key2, nx, nz);
+        const idW = 1;
+        const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:chest', 'Large Chest', 54, 0);
+        win.container = a.concat(b);
+        this.openWin = { win, id: idW, chestKey: key, chestKey2: key2, trappedKey: id === B.TRAPPED ? key : null, trappedKey2: (id === B.TRAPPED && key2) ? key2 : null };
+        this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:chest', windowTitle: chatJson('Large Chest'), slotCount: 54 });
+        const items = [];
+        for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+        this.send({ name: 'window_items', windowId: idW, items });
+        if (id === B.TRAPPED) { this.notifyRS(x, y, z); const [qx, qy, qz] = key2.split(',').map(Number); this.notifyRS(qx, qy, qz); }
+        // opening any chest (trapped triggers count too, vanilla)
+        try { this.stat('stat.chestOpened'); if (id === B.TRAPPED) this.stat('stat.trappedChestTriggered'); } catch {}
+        return true;
+      }
+      const idW = 1;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:chest', 'Chest', 27, 0);
+      win.container = a.slice();
+      this.openWin = { win, id: idW, chestKey: key, trappedKey: id === B.TRAPPED ? key : null };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:chest', windowTitle: chatJson('Chest'), slotCount: 27 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      if (id === B.TRAPPED) this.notifyRS(x, y, z); // emit while a viewer has it open
+      // opening any chest (trapped triggers count too, vanilla)
+      try { this.stat('stat.chestOpened'); if (id === B.TRAPPED) this.stat('stat.trappedChestTriggered'); } catch {}
+      return true;
+    }
+    if (id === B.ENDER) {
+      // vanilla: every ender chest opens the SAME per-player 27-slot
+      // inventory (InventoryEnderChest) — no pairing, no comparator output
+      if (!this.enderInv || this.enderInv.length !== 27) {
+        const cur = this.enderInv || [];
+        this.enderInv = new Array(27).fill(null);
+        for (let i = 0; i < Math.min(27, cur.length); i++) this.enderInv[i] = cur[i];
+      }
+      const idW = 1;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:chest', 'Ender Chest', 27, 0);
+      win.container = this.enderInv.slice();
+      this.openWin = { win, id: idW, chestKey: null, enderKey: true };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:chest', windowTitle: chatJson('Ender Chest'), slotCount: 27 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      // ender chest opened (vanilla stat)
+      try { this.stat('stat.enderchestOpened'); } catch {}
+      return true;
+    }
+    if (id === B.CRAFTING) {
+      const idW = 2;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:crafting_table', 'Crafting', 10, 0);
+      this.openWin = { win, id: idW, chestKey: null };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:crafting_table', windowTitle: chatJson('Crafting'), slotCount: 10 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      // opening the 3x3 table (vanilla stat)
+      try { this.stat('stat.craftingTableInteraction'); } catch {}
+      return true;
+    }
+    if (id === B.FURNACE || id === B.FURNACE_LIT) {
+      if (!this.furnaces) this.furnaces = new Map();
+      const key = x + ',' + y + ',' + z;
+      let f = this.furnaces.get(key);
+      if (!f) { f = { slots: [null, null, null], burn: 0, burnMax: 0, cook: 0 }; this.furnaces.set(key, f); }
+      const idW = 3;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:furnace', 'Furnace', 3, 0);
+      win.container = f.slots;
+      this.openWin = { win, id: idW, chestKey: null, furnaceKey: key };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:furnace', windowTitle: chatJson('Furnace'), slotCount: 3 });
+      this.syncFurnace(key);
+      // opening a furnace (vanilla stat)
+      try { this.stat('stat.furnaceInteraction'); } catch {}
+      return true;
+    }
+    if (id === B.HOPPER) {
+      if (!this.hoppers) this.hoppers = new Map();
+      const key = x + ',' + y + ',' + z;
+      let h = this.hoppers.get(key);
+      if (!h) { h = { slots: [null, null, null, null, null], cd: 0 }; this.hoppers.set(key, h); }
+      const idW = 4;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:hopper', 'Hopper', 5, 0);
+      win.container = h.slots;
+      this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: key };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:hopper', windowTitle: chatJson('Hopper'), slotCount: 5 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      // inspecting a hopper (vanilla stat)
+      try { this.stat('stat.hopperInspected'); } catch {}
+      return true;
+    }
+    if (id === B.DISPENSER || id === B.DROPPER) {
+      if (!this.disp) this.disp = new Map();
+      const key = x + ',' + y + ',' + z;
+      let d = this.disp.get(key);
+      if (!d) { d = { slots: new Array(9).fill(null) }; this.disp.set(key, d); }
+      const isDisp = id === B.DISPENSER;
+      const idW = isDisp ? 5 : 6;
+      const type = isDisp ? 'minecraft:dispenser' : 'minecraft:dropper';
+      const title = isDisp ? 'Dispenser' : 'Dropper';
+      const win = new ContainerWindow(this.sinv.game, idW, type, title, 9, 0);
+      win.container = d.slots;
+      this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: key };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: type, windowTitle: chatJson(title), slotCount: 9 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      // inspecting a dispenser/dropper (vanilla stats)
+      try { this.stat(isDisp ? 'stat.dispenserInspected' : 'stat.dropperInspected'); } catch {}
+      return true;
+    }
+    if (id === B.BREWING) {
+      if (!this.brews) this.brews = new Map();
+      const key = x + ',' + y + ',' + z;
+      let b = this.brews.get(key);
+      if (!b) { b = { slots: [null, null, null, null], time: 0, ing: null }; this.brews.set(key, b); }
+      const idW = 7;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:brewing_stand', 'Brewing Stand', 4, 0);
+      win.container = b.slots;
+      this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: key };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:brewing_stand', windowTitle: chatJson('Brewing Stand'), slotCount: 4 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      // opening the stand (vanilla stat)
+      try { this.stat('stat.brewingstandInteraction'); } catch {}
+      return true;
+    }
+    if (id === B.BEACON) {
+      if (!this.beacons) this.beacons = new Map();
+      const key = x + ',' + y + ',' + z;
+      let bc = this.beacons.get(key);
+      if (!bc) { bc = { slots: [null], primary: 0, secondary: 0 }; this.beacons.set(key, bc); }
+      const idW = 8;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:beacon', 'Beacon', 1, 0);
+      win.container = bc.slots;
+      this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: null, beaconKey: key };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:beacon', windowTitle: chatJson('Beacon'), slotCount: 1 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      this.syncBeacon(key);
+      // opening a beacon (vanilla stat)
+      try { this.stat('stat.beaconInteraction'); } catch {}
+      return true;
+    }
+    if (id === B.ANVIL) {
+      if (!this.anvils) this.anvils = new Map();
+      const key = x + ',' + y + ',' + z;
+      let av = this.anvils.get(key);
+      if (!av) { av = { slots: [null, null, null], name: '', cost: 0 }; this.anvils.set(key, av); }
+      const idW = 9;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:anvil', 'Repairing', 3, 0);
+      win.container = av.slots;
+      this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: null, beaconKey: null, anvilKey: key };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:anvil', windowTitle: chatJson('Repairing'), slotCount: 3 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      this.updateAnvil(key);
+      return true;
+    }
+    if (id === B.ENCHANT) {
+      if (!this.enchants) this.enchants = new Map();
+      const key = x + ',' + y + ',' + z;
+      let en = this.enchants.get(key);
+      if (!en) { en = { slots: [null, null], seed: (Math.random() * 2147483647) | 0 }; this.enchants.set(key, en); }
+      const idW = 10;
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:enchanting_table', 'Enchant', 2, 0);
+      win.container = en.slots;
+      this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: null, beaconKey: null, anvilKey: null, enchantKey: key };
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:enchanting_table', windowTitle: chatJson('Enchant'), slotCount: 2 });
+      const items = [];
+      for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+      this.send({ name: 'window_items', windowId: idW, items });
+      this.enchRefresh(key);
+      return true;
+    }
+    if (id === B.LEVER) {
+      const s = this.getBlock(x, y, z);
+      const on = (metaOf(s) & 8) !== 0;
+      this.setBlock(x, y, z, st(B.LEVER, (metaOf(s) & 7) | (on ? 0 : 8)));
+      this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: on ? 0.5 : 0.7 });
+      return true;
+    }
+    if (isButtonId(id)) {
+      const s = this.getBlock(x, y, z);
+      if ((metaOf(s) & 8) === 0) {
+        this.setBlock(x, y, z, st(id, metaOf(s) | 8));
+        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.7 });
+        if (!this.rsButtons) this.rsButtons = new Map();
+        this.rsButtons.set(x + ',' + y + ',' + z, { id, meta: metaOf(s) & 7, until: this.tickN + (id === B.BUTTON_STONE ? 20 : 30) });
+      }
+      return true;
+    }
+    if (id === B.COMPARATOR || id === B.COMPARATOR_ON) {
+      // right-click toggles compare/subtract (vanilla); sneak+block places against it
+      const s = this.getBlock(x, y, z);
+      this.setBlock(x, y, z, st(id, metaOf(s) ^ 4), { noGravity: true });
+      this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.6 });
+      return true;
+    }
+    if (id === B.NOTEBLOCK) {
+      // right-click tunes up one semitone, wraps at 24 (vanilla F#3-F#5)
+      const k = x + ',' + y + ',' + z;
+      if (!this.noteTune) this.noteTune = new Map();
+      this.noteTune.set(k, (((this.noteTune.get(k)) || 0) + 1) % 25);
+      this.markDirty();
+      this.playNote(x, y, z);
+      // note block tuned (vanilla stat)
+      try { this.stat('stat.noteblockTuned'); } catch {}
+      return true;
+    }
+    return false;
+  }
+
+  // Bonus chest (vanilla WorldSettings.enableBonusChest): a chest with starter
+  // loot near spawn plus torches at the four sides. Fresh worlds only (the
+  // flag is consumed here); block + loot persist through the normal maps.
+  genBonusLoot(x, z) {
+    const rnd = chunkRandom(this.seed, x * 13 + 5, z * 7 + 1);
+    const pool = [
+      [268, 1, 1], [270, 1, 1], [271, 1, 1], // wooden sword/pickaxe/axe
+      [280, 1, 8], [5, 1, 12], [17, 1, 3], [4, 1, 8], // sticks/planks/log/cobble
+      [263, 1, 4], [265, 1, 3], [297, 1, 3], [260, 1, 2], // coal/iron/bread/apple
+      [6, 1, 3], [50, 1, 16], // saplings/torches
+    ];
+    const loot = new Array(27).fill(null);
+    const n = 5 + rnd.nextInt(5);
+    for (let i = 0; i < n; i++) {
+      const [id, lo, hi] = pool[rnd.nextInt(pool.length)];
+      loot[rnd.nextInt(27)] = { id, count: lo + rnd.nextInt(hi - lo + 1), damage: 0, nbt: null };
+    }
+    return loot;
+  }
+
+  placeBonusChest() {
+    const sx = Math.floor(this.spawn.x), sz = Math.floor(this.spawn.z);
+    for (let r = 0; r <= 8; r++) {
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const x = sx + dx, z = sz + dz;
+        let gy = -1;
+        for (let y = 255; y > 0; y--) { if (idOf(this.getBlock(x, y, z)) !== 0) { gy = y; break; } }
+        if (gy < 1 || gy > 248) continue;
+        if (!this.isOpaqueCube(x, gy, z)) continue;
+        if (idOf(this.getBlock(x, gy + 1, z)) !== 0) continue;
+        const oc = { silent: false, noGravity: true, noRS: true, noFluid: true, noFire: true, noGrow: true };
+        this.setBlock(x, gy + 1, z, st(B.CHEST, 2), oc);
+        this.chestLoot.set(x + ',' + (gy + 1) + ',' + z, this.genBonusLoot(x, z));
+        for (const [tx, tz] of [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]) {
+          if (idOf(this.getBlock(tx, gy + 1, tz)) === 0 && this.isOpaqueCube(tx, gy, tz))
+            this.setBlock(tx, gy + 1, tz, st(B.TORCH, 5), oc);
+        }
+        return;
+      }
+    }
+  }
+
+  genChestLoot(x, z) {
+    const rnd = chunkRandom(this.seed, x * 3 + 7, z * 5 + 11);
+    const pool = [
+      [264, 1, 3], [265, 1, 4], [266, 1, 3], [331, 1, 4], [287, 2, 6], [296, 1, 3],
+      [297, 1, 2], [318, 1, 4], [345, 0, 0], [329, 0, 0], [280, 1, 2], [287, 3, 7],
+    ];
+    const loot = new Array(27).fill(null);
+    const n = 2 + rnd.nextInt(4);
+    for (let i = 0; i < n; i++) {
+      const [id, lo, hi] = pool[rnd.nextInt(pool.length)];
+      if (hi <= 0) continue;
+      const slot = rnd.nextInt(27);
+      loot[slot] = { id, count: lo + rnd.nextInt(hi - lo + 1), damage: 0, nbt: null };
+    }
+    if (rnd.nextInt(4) === 0) loot[rnd.nextInt(27)] = { id: 322, count: 1, damage: 0, nbt: null }; // golden apple
+    return loot;
+  }
+
+  onSign(p) {
+    const { x, y, z } = p.location;
+    this.signs.set(x + ',' + y + ',' + z, p.lines.slice(0, 4));
+    this.send({ name: 'update_sign', location: { x, y, z }, lines: p.lines.map((l) => JSON.stringify({ text: l })) });
+    this.markDirty();
+  }
+
+  async onRespawnRequest() {
+    // death anywhere respawns at the bed/world spawn (hardcore dead stay spectators)
+    if (this.deadHardcore) { this.chat('§cHardcore: no respawn. You are a spectator.'); return; }
+    this.health = 20; this.food = 20; this.sat = 5;
+    await this.travelTo(0, { at: { x: this.spawn.x, y: this.spawn.y + 0.2, z: this.spawn.z } });
+    this.send({ name: 'update_health', health: 20, food: 20, foodSaturation: 5 });
+  }
+}

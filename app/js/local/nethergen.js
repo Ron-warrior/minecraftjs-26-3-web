@@ -1,0 +1,147 @@
+// Nether generator: vanilla-1.8-shaped dimension. Bedrock shell (floor +
+// ceiling), netherrack mass with carved caves, lava seas at low level,
+// soul-sand/gravel shore patches, glowstone ceiling blobs. API mirrors
+// worldgen.js: createNetherGenerator(seed) -> { genChunk(cx,cz) } where
+// genChunk returns { sections, biomes } (sections[s] = Uint16Array(4096)).
+const st = (id, meta = 0) => (id << 4) | meta;
+const BEDROCK = 7, NETHERRACK = 87, LAVA = 11, GRAVEL = 13, SOULSAND = 88,
+  GLOWSTONE = 89, AIR = 0;
+const QUARTZ_ORE = 153, NBRICK = 112, FENCE = 113, SPAWNER = 52, WART = 115;
+// Fortress lattice: one candidate per 24x24-chunk cell, ~50% hash-skipped
+// (vanilla-flavored spacing/density; layout is a brick cross-deck with
+// blaze spawners + a soulsand/wart patch, not seed-exact).
+const FORT_LATTICE = 24;
+
+function fortressOriginFor(fx, fz, seed) {
+  if (hash2(fx, fz, seed ^ 0xf07) < 0.5) return null; // skipped cell
+  const ox = fx * FORT_LATTICE * 16 + 8 * 16 + Math.floor((hash2(fx, fz, seed ^ 0xa1) - 0.5) * 128);
+  const oz = fz * FORT_LATTICE * 16 + 8 * 16 + Math.floor((hash2(fx, fz, seed ^ 0xb3) - 0.5) * 128);
+  const deckY = 62 + Math.floor(hash2(fx, fz, seed ^ 0xb2) * 8); // 62..69
+  return { ox, oz, deckY };
+}
+
+function hash2(x, z, seed) {
+  let h = (x * 374761393 + z * 668265263 + seed * 974634) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function hash3(x, y, z, seed) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 2246822519) + Math.imul(z, 668265263) + Math.imul(seed, 974634)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+// smooth value noise from the integer hashes (good enough for blobs/caves)
+function noise2(x, z, seed) {
+  const xi = Math.floor(x), zi = Math.floor(z);
+  const xf = x - xi, zf = z - zi;
+  const sx = xf * xf * (3 - 2 * xf), sz = zf * zf * (3 - 2 * zf);
+  const a = hash2(xi, zi, seed), b = hash2(xi + 1, zi, seed);
+  const c = hash2(xi, zi + 1, seed), d = hash2(xi + 1, zi + 1, seed);
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+
+export function createNetherGenerator(seed, opts) {
+  // opts.structures === false mirrors mapFeatures=false: no fortresses.
+  function genChunk(cx, cz) {
+    const secs = new Array(16).fill(null);
+    const set = (x, y, z, s2) => {
+      let s = secs[y >> 4];
+      if (!s) { if ((s2 >> 4) === 0) return; s = secs[y >> 4] = new Uint16Array(4096); }
+      s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] = s2;
+    };
+    for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+      const x = cx * 16 + lx, z = cz * 16 + lz;
+      const r = hash2(x, z, seed ^ 0x9e37);
+      const shore = noise2(x * 0.02, z * 0.02, seed ^ 0x51f);
+      const lavaLvl = 30 + Math.floor(noise2(x * 0.01, z * 0.01, seed ^ 0x77) * 4);
+      for (let y = 0; y < 128; y++) {
+        let s2 = st(NETHERRACK);
+        // caves: carved where two noise fields both run hot (vanilla-ish worms)
+        const c1 = noise2(x * 0.05 + y * 0.07, z * 0.05 - y * 0.03, seed ^ 0xca9e);
+        const c2 = noise2(x * 0.05 - y * 0.04, z * 0.05 + y * 0.06, seed ^ 0xbeef);
+        if (y > 4 && y < 123 && Math.abs(c1 - 0.5) < 0.035 && Math.abs(c2 - 0.5) < 0.035) s2 = st(AIR);
+        if (y === 0 || (y === 127) || (y === 1 && r < 0.5) || (y === 126 && r < 0.5)) s2 = st(BEDROCK);
+        else if (y <= lavaLvl && (s2 >> 4) === 0) s2 = st(LAVA);
+        else if ((s2 >> 4) === NETHERRACK && y >= lavaLvl - 2 && y <= lavaLvl + 2) {
+          if (shore > 0.62) s2 = st(SOULSAND);
+          else if (shore < 0.38) s2 = st(GRAVEL);
+        }
+        if ((s2 >> 4) !== 0) set(x, y, z, s2);
+      }
+      // glowstone ceiling blobs: hang under high ceilings
+      if (hash2(x, z, seed ^ 0x910) < 0.02) {
+        const top = 120 - Math.floor(hash2(x, z, seed ^ 0x1234) * 20);
+        for (let dy = 0; dy < 4 + Math.floor(hash2(x, z, seed ^ 0x5678) * 3); dy++) {
+          const y = top - dy;
+          if (y > 4 && hash3(x, y, z, seed) < 0.7) set(x, y, z, st(GLOWSTONE));
+        }
+      }
+    }
+    // quartz veins: 10 per chunk, 3-6 ore each (vanilla nether is rich)
+    for (let i = 0; i < 10; i++) {
+      let x = cx * 16 + Math.floor(hash2(cx * 32 + i, cz * 32 - i, seed ^ 0x9a) * 16);
+      let y = 15 + Math.floor(hash2(cx * 16 - i, cz * 16 + i, seed ^ 0x9b) * 90);
+      let z = cz * 16 + Math.floor(hash2(cx * 32 - i, cz * 32 + i, seed ^ 0x9c) * 16);
+      const n = 3 + Math.floor(hash2(cx + i, cz - i, seed ^ 0x9d) * 4);
+      for (let k = 0; k < n; k++) {
+        const s = secs[y >> 4];
+        const cur = s ? s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+        if ((cur >> 4) === NETHERRACK) set(x, y, z, st(QUARTZ_ORE));
+        x += Math.floor(hash3(x, y, z, seed ^ 0x91) * 3) - 1;
+        y += Math.floor(hash3(x, y, z, seed ^ 0x92) * 3) - 1;
+        z += Math.floor(hash3(x, y, z, seed ^ 0x93) * 3) - 1;
+        x = cx * 16 + Math.max(0, Math.min(15, x - cx * 16));
+        z = cz * 16 + Math.max(0, Math.min(15, z - cz * 16));
+        y = Math.max(5, Math.min(120, y));
+      }
+    }
+    // fortresses: cross-deck over the lattice neighborhood (3x3 cells cover spill)
+    if (!opts || opts.structures !== false) {
+    const lfx = Math.floor(cx / FORT_LATTICE), lfz = Math.floor(cz / FORT_LATTICE);
+    for (let dfx = -1; dfx <= 1; dfx++) for (let dfz = -1; dfz <= 1; dfz++) {
+      const f = fortressOriginFor(lfx + dfx, lfz + dfz, seed);
+      if (!f) continue;
+      const { ox, oz, deckY } = f;
+      if (cx * 16 + 15 < ox - 21 || cx * 16 > ox + 21 || cz * 16 + 15 < oz - 21 || cz * 16 > oz + 21) continue;
+      const onDeck = (x, z) =>
+        (x >= ox - 20 && x <= ox + 20 && z >= oz - 8 && z <= oz + 8) ||
+        (x >= ox - 6 && x <= ox + 6 && z >= oz - 20 && z <= oz + 20);
+      const onEdge = (x, z) =>
+        (x === ox - 20 || x === ox + 20 || z === oz - 8 || z === oz + 8 ||
+         x === ox - 6 || x === ox + 6 || z === oz - 20 || z === oz + 20) && onDeck(x, z);
+      for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+        const x = cx * 16 + lx, z = cz * 16 + lz;
+        if (!onDeck(x, z)) continue;
+        set(x, deckY, z, st(NBRICK));
+        for (let y = deckY + 1; y <= deckY + 4; y++) set(x, y, z, st(AIR));
+        // support pillar down to solid (max 28 deep)
+        for (let y = deckY - 1; y >= deckY - 28 && y > 4; y--) {
+          const s = secs[y >> 4];
+          const cur = s ? s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+          const id = cur >> 4;
+          if (id === NETHERRACK || id === QUARTZ_ORE || id === SOULSAND || id === GRAVEL || id === BEDROCK || id === NBRICK) break;
+          set(x, y, z, st(NBRICK));
+        }
+        if (onEdge(x, z)) set(x, deckY + 1, z, st(FENCE));
+      }
+      // blaze spawners (deck coords, may sit in neighbor chunks — set() guards)
+      const sp1 = [ox - 12, deckY + 1, oz], sp2 = [ox + 12, deckY + 1, oz];
+      for (const [sx, sy, sz] of [sp1, sp2]) {
+        if (sx >= cx * 16 && sx < cx * 16 + 16 && sz >= cz * 16 && sz < cz * 16 + 16)
+          set(sx, sy, sz, st(SPAWNER));
+      }
+      // nether-wart patch: 3x3 soulsand + stage-3 wart
+      for (let dx = 0; dx < 3; dx++) for (let dz = 0; dz < 3; dz++) {
+        const x = ox + 14 + dx, z = oz + 4 + dz;
+        if (x < cx * 16 || x >= cx * 16 + 16 || z < cz * 16 || z >= cz * 16 + 16) continue;
+        set(x, deckY, z, st(SOULSAND));
+        set(x, deckY + 1, z, st(WART, 3));
+      }
+    }
+    }
+    return { sections: secs, biomes: new Uint8Array(256).fill(8) }; // 8 = hell
+  }
+  return { genChunk, seed, fortressOriginFor: (fx, fz) => fortressOriginFor(fx, fz, seed), fortLattice: FORT_LATTICE };
+}

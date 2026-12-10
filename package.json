@@ -1,0 +1,12 @@
+{
+  "name": "minecraftjs-263",
+  "private": true,
+  "scripts": {
+    "dev": "node tools/dev-server.mjs 3000",
+    "build:share": "node tools/build-share.mjs",
+    "test": "bash tests/test-263-all.sh"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

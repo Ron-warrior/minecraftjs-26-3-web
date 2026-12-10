@@ -1,0 +1,36 @@
+import { chromium } from "playwright";
+const b = await chromium.launch({ headless: true, args: ["--enable-unsafe-webgpu", "--disable-dev-shm-usage", "--no-sandbox", "--enable-logging=stderr", "--v=0"] });
+const p = await b.newPage();
+await p.goto("http://127.0.0.1:3000/", { waitUntil: "domcontentloaded", timeout: 30000 });
+const r = await p.evaluate(async () => {
+  const steps = [];
+  const a = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  steps.push("adapter:" + !!a);
+  const d = await a.requestDevice();
+  steps.push("device");
+  let lost = null; d.lost.then((i) => { lost = i && i.message; });
+  const canvas = document.createElement("canvas"); canvas.width = 320; canvas.height = 200;
+  document.body.appendChild(canvas);
+  const fmt = navigator.gpu.getPreferredCanvasFormat();
+  steps.push("fmt:" + fmt);
+  const cx = canvas.getContext("webgpu");
+  steps.push("ctx:" + !!cx);
+  cx.configure({ device: d, format: fmt, alphaMode: "opaque" });
+  steps.push("configured");
+  const mod = d.createShaderModule({ code: `@vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{var p=array(vec2f(-1.,-1.),vec2f(3.,-1.),vec2f(-1.,3.));return vec4f(p[i],0.,1.);} @fragment fn fs()->@location(0) vec4f{return vec4f(1.,0.,0.,1.);}` });
+  steps.push("module");
+  const pipe = d.createRenderPipeline({ layout: "auto", vertex: { module: mod, entryPoint: "vs" },
+    fragment: { module: mod, entryPoint: "fs", targets: [{ format: fmt }] }, primitive: { topology: "triangle-list" } });
+  steps.push("pipeline");
+  const enc = d.createCommandEncoder();
+  const pass = enc.beginRenderPass({ colorAttachments: [{ view: cx.getCurrentTexture().createView(), loadOp: "clear", clearValue: { r: 1, g: 0, b: 0, a: 1 }, storeOp: "store" }] });
+  pass.setPipeline(pipe); pass.draw(3); pass.end();
+  steps.push("encoded");
+  d.queue.submit([enc.finish()]);
+  steps.push("submitted");
+  await d.queue.onSubmittedWorkDone();
+  steps.push("done lost=" + lost);
+  return steps.join(" | ");
+}).catch((e) => "ERR " + String(e).slice(0, 300));
+console.log(r);
+await b.close();

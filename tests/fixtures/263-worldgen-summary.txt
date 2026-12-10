@@ -1,0 +1,116 @@
+{
+  "files": 1144,
+  "categories": {
+    "biome": 67,
+    "block_state_provider": 8,
+    "carver": 4,
+    "density_function": 55,
+    "feature": 240,
+    "flat_level_generator_preset": 9,
+    "material_condition": 8,
+    "material_rule": 42,
+    "multi_noise_biome_source_parameter_list": 2,
+    "noise": 64,
+    "noise_settings": 7,
+    "placed_feature": 273,
+    "processor_list": 40,
+    "structure": 52,
+    "structure_set": 21,
+    "template_pool": 245,
+    "world_preset": 7
+  },
+  "dfCount": 55,
+  "dfTypes": {
+    "minecraft:old_blended_noise": 3,
+    "minecraft:cache": 32,
+    "minecraft:max": 8,
+    "minecraft:slice": 1,
+    "minecraft:mul": 60,
+    "minecraft:sub": 13,
+    "minecraft:clamp": 18,
+    "minecraft:distance_to_point": 1,
+    "minecraft:end_outer_islands": 1,
+    "minecraft:add": 66,
+    "minecraft:min": 15,
+    "minecraft:noise": 51,
+    "minecraft:gradient": 21,
+    "minecraft:abs": 12,
+    "minecraft:interval_select": 3,
+    "minecraft:range_choice": 21,
+    "minecraft:interpolated": 13,
+    "minecraft:cube": 2,
+    "minecraft:lerp": 21,
+    "minecraft:blend_alpha": 9,
+    "minecraft:spline": 9,
+    "minecraft:squeeze": 3,
+    "minecraft:blend_density": 3,
+    "minecraft:square": 3,
+    "minecraft:beardifier": 3,
+    "minecraft:blend_offset": 3,
+    "minecraft:negate": 1,
+    "minecraft:find_top_surface": 3,
+    "minecraft:quarter_negative": 6,
+    "minecraft:div": 3,
+    "minecraft:half_negative": 3,
+    "minecraft:shift_a": 1,
+    "minecraft:shift_b": 1
+  },
+  "refs": 106,
+  "noises": 64,
+  "settings": [
+    "amplified",
+    "caves",
+    "end",
+    "floating_islands",
+    "large_biomes",
+    "nether",
+    "overworld"
+  ],
+  "biomeSources": [
+    {
+      "name": "multi_noise_biome_source_parameter_list/nether",
+      "entries": 0,
+      "uniqueBiomes": 0
+    },
+    {
+      "name": "multi_noise_biome_source_parameter_list/overworld",
+      "entries": 0,
+      "uniqueBiomes": 0
+    }
+  ],
+  "structureSets": 21,
+  "dimensions": [
+    {
+      "name": "overworld",
+      "minY": -64,
+      "height": 384,
+      "logical": 384,
+      "sky": true,
+      "ceiling": false
+    },
+    {
+      "name": "overworld_caves",
+      "minY": -64,
+      "height": 384,
+      "logical": 384,
+      "sky": true,
+      "ceiling": true
+    },
+    {
+      "name": "the_end",
+      "minY": 0,
+      "height": 256,
+      "logical": 256,
+      "sky": true,
+      "ceiling": false
+    },
+    {
+      "name": "the_nether",
+      "minY": 0,
+      "height": 256,
+      "logical": 128,
+      "sky": false,
+      "ceiling": true
+    }
+  ]
+}

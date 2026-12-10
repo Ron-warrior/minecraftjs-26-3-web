@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# All Node-side 26.3 native gates. The Java oracle captures must already exist
+# (tests/fixtures/263-oracle-seed42.* and tests/fixtures/263-oracle-seed0.*).
+# Start the oracle with external/server263/start.sh <seed> <level> if needed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo '== 26.3 state table (35,723 states) =='
+node tests/test-states263.mjs
+
+echo '== 26.3 native block registry (1,286 blocks / 35,723 states) =='
+node tests/test-blocks263.mjs
+
+echo '== 26.3 native item/entity registries =='
+node tests/test-registries263.mjs
+
+echo '== 26.3 native item defaults/components =='
+node tests/test-item-defaults263.mjs
+
+echo '== 26.3 native ItemStack =='
+node tests/test-item-stack263.mjs
+
+echo '== 26.3 native block-entity/entity-data registries =='
+node tests/test-data263.mjs
+
+echo '== 26.3 native collision/selection shapes =='
+node tests/test-shapes263.mjs
+
+echo '== 26.3 native state -> blockstate resolver =='
+node tests/test-blockstates263.mjs
+
+echo '== 26.3 visual asset coverage =='
+node tests/test-visual263.mjs
+
+echo '== 26.3 native per-state render properties =='
+node tests/test-render263.mjs
+
+echo '== 26.3 native mesher (real assets + real Java chunks) =='
+node tests/test-mesher263.mjs
+
+echo '== 26.3 native world store (both captures) =='
+node tests/test-world263.mjs
+
+echo '== 26.3 native chunk store (captured fixtures) =='
+node tests/test-chunk263.mjs
+
+echo '== 26.3 packet self-tests =='
+node --input-type=module -e "import {runChunkModernSelfTest} from './app/js/net/chunk-modern.js'; const r=runChunkModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
+node --input-type=module -e "import {runConfigModernSelfTest} from './app/js/net/config-modern.js'; const r=runConfigModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
+
+echo '== real Java-server chunks (seed 42) =='
+ORACLE_NAME=seed42 node tests/test-oracle263.mjs
+
+echo '== real Java-server chunks (seed 0) =='
+ORACLE_NAME=seed0 node tests/test-oracle263.mjs
+
+echo '== 26.3 native generator (density + aquifers + material rules) =='
+node tests/test-generator263.mjs
+
+echo '== 26.3 native decoration (ores/disks/magma, seed 42) =='
+GATE=1 node tests/test-features263.mjs

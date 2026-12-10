@@ -1,0 +1,750 @@
+{
+  "generatedFrom": "26.3 client jar data/minecraft/worldgen + dimension_type",
+  "fileCount": 1144,
+  "categories": {
+    "biome": 67,
+    "block_state_provider": 8,
+    "carver": 4,
+    "density_function": 55,
+    "feature": 240,
+    "flat_level_generator_preset": 9,
+    "material_condition": 8,
+    "material_rule": 42,
+    "multi_noise_biome_source_parameter_list": 2,
+    "noise": 64,
+    "noise_settings": 7,
+    "placed_feature": 273,
+    "processor_list": 40,
+    "structure": 52,
+    "structure_set": 21,
+    "template_pool": 245,
+    "world_preset": 7
+  },
+  "densityFunctions": {
+    "count": 55,
+    "types": {
+      "minecraft:old_blended_noise": 3,
+      "minecraft:cache": 32,
+      "minecraft:max": 8,
+      "minecraft:slice": 1,
+      "minecraft:mul": 60,
+      "minecraft:sub": 13,
+      "minecraft:clamp": 18,
+      "minecraft:distance_to_point": 1,
+      "minecraft:end_outer_islands": 1,
+      "minecraft:add": 66,
+      "minecraft:min": 15,
+      "minecraft:noise": 51,
+      "minecraft:gradient": 21,
+      "minecraft:abs": 12,
+      "minecraft:interval_select": 3,
+      "minecraft:range_choice": 21,
+      "minecraft:interpolated": 13,
+      "minecraft:cube": 2,
+      "minecraft:lerp": 21,
+      "minecraft:blend_alpha": 9,
+      "minecraft:spline": 9,
+      "minecraft:squeeze": 3,
+      "minecraft:blend_density": 3,
+      "minecraft:square": 3,
+      "minecraft:beardifier": 3,
+      "minecraft:blend_offset": 3,
+      "minecraft:negate": 1,
+      "minecraft:find_top_surface": 3,
+      "minecraft:quarter_negative": 6,
+      "minecraft:div": 3,
+      "minecraft:half_negative": 3,
+      "minecraft:shift_a": 1,
+      "minecraft:shift_b": 1
+    },
+    "referencedNames": [
+      "minecraft:abs",
+      "minecraft:add",
+      "minecraft:beardifier",
+      "minecraft:blend_alpha",
+      "minecraft:blend_density",
+      "minecraft:blend_offset",
+      "minecraft:cache",
+      "minecraft:cave_cheese",
+      "minecraft:cave_entrance",
+      "minecraft:cave_layer",
+      "minecraft:clamp",
+      "minecraft:continentalness",
+      "minecraft:continentalness_large",
+      "minecraft:cube",
+      "minecraft:distance_to_point",
+      "minecraft:div",
+      "minecraft:end/base_3d_noise",
+      "minecraft:end/islands",
+      "minecraft:end_outer_islands",
+      "minecraft:erosion",
+      "minecraft:erosion_large",
+      "minecraft:find_top_surface",
+      "minecraft:gradient",
+      "minecraft:half_negative",
+      "minecraft:interpolated",
+      "minecraft:interval_select",
+      "minecraft:jagged",
+      "minecraft:lerp",
+      "minecraft:max",
+      "minecraft:min",
+      "minecraft:mul",
+      "minecraft:negate",
+      "minecraft:noise",
+      "minecraft:noodle",
+      "minecraft:noodle_ridge_a",
+      "minecraft:noodle_ridge_b",
+      "minecraft:noodle_thickness",
+      "minecraft:offset",
+      "minecraft:old_blended_noise",
+      "minecraft:ore_gap",
+      "minecraft:ore_vein_a",
+      "minecraft:ore_vein_b",
+      "minecraft:ore_veininess",
+      "minecraft:overworld/base_3d_noise",
+      "minecraft:overworld/caves/entrances",
+      "minecraft:overworld/caves/noodle",
+      "minecraft:overworld/caves/pillars",
+      "minecraft:overworld/caves/spaghetti_2d",
+      "minecraft:overworld/caves/spaghetti_2d_thickness_modulator",
+      "minecraft:overworld/caves/spaghetti_roughness_function",
+      "minecraft:overworld/continents",
+      "minecraft:overworld/depth",
+      "minecraft:overworld/erosion",
+      "minecraft:overworld/factor",
+      "minecraft:overworld/jaggedness",
+      "minecraft:overworld/offset",
+      "minecraft:overworld/ore_vein/mask",
+      "minecraft:overworld/ore_vein/toggle",
+      "minecraft:overworld/preliminary_surface_level",
+      "minecraft:overworld/ridges",
+      "minecraft:overworld/ridges_folded",
+      "minecraft:overworld/sloped_cheese",
+      "minecraft:overworld_amplified/depth",
+      "minecraft:overworld_amplified/factor",
+      "minecraft:overworld_amplified/jaggedness",
+      "minecraft:overworld_amplified/offset",
+      "minecraft:overworld_amplified/preliminary_surface_level",
+      "minecraft:overworld_amplified/sloped_cheese",
+      "minecraft:overworld_large_biomes/continents",
+      "minecraft:overworld_large_biomes/depth",
+      "minecraft:overworld_large_biomes/erosion",
+      "minecraft:overworld_large_biomes/factor",
+      "minecraft:overworld_large_biomes/jaggedness",
+      "minecraft:overworld_large_biomes/offset",
+      "minecraft:overworld_large_biomes/preliminary_surface_level",
+      "minecraft:overworld_large_biomes/sloped_cheese",
+      "minecraft:pillar",
+      "minecraft:pillar_rareness",
+      "minecraft:pillar_thickness",
+      "minecraft:quarter_negative",
+      "minecraft:range_choice",
+      "minecraft:ridge",
+      "minecraft:shift_a",
+      "minecraft:shift_b",
+      "minecraft:shift_x",
+      "minecraft:shift_z",
+      "minecraft:slice",
+      "minecraft:spaghetti_2d",
+      "minecraft:spaghetti_2d_elevation",
+      "minecraft:spaghetti_2d_modulator",
+      "minecraft:spaghetti_2d_thickness",
+      "minecraft:spaghetti_3d_1",
+      "minecraft:spaghetti_3d_2",
+      "minecraft:spaghetti_3d_rarity",
+      "minecraft:spaghetti_3d_thickness",
+      "minecraft:spaghetti_roughness",
+      "minecraft:spaghetti_roughness_modulator",
+      "minecraft:spline",
+      "minecraft:square",
+      "minecraft:squeeze",
+      "minecraft:sub",
+      "minecraft:temperature",
+      "minecraft:temperature_large",
+      "minecraft:vegetation",
+      "minecraft:vegetation_large",
+      "minecraft:y"
+    ]
+  },
+  "noises": {
+    "count": 64,
+    "list": [
+      {
+        "name": "aquifer_barrier",
+        "amplitudes": 0
+      },
+      {
+        "name": "aquifer_fluid_level_floodedness",
+        "amplitudes": 0
+      },
+      {
+        "name": "aquifer_fluid_level_spread",
+        "amplitudes": 0
+      },
+      {
+        "name": "aquifer_lava",
+        "amplitudes": 0
+      },
+      {
+        "name": "badlands_pillar",
+        "amplitudes": 0
+      },
+      {
+        "name": "badlands_pillar_roof",
+        "amplitudes": 0
+      },
+      {
+        "name": "badlands_surface",
+        "amplitudes": 0
+      },
+      {
+        "name": "calcite",
+        "amplitudes": 0
+      },
+      {
+        "name": "cave_cheese",
+        "amplitudes": 0
+      },
+      {
+        "name": "cave_entrance",
+        "amplitudes": 0
+      },
+      {
+        "name": "cave_layer",
+        "amplitudes": 0
+      },
+      {
+        "name": "clay_bands_offset",
+        "amplitudes": 0
+      },
+      {
+        "name": "continentalness",
+        "amplitudes": 0
+      },
+      {
+        "name": "continentalness_large",
+        "amplitudes": 0
+      },
+      {
+        "name": "erosion",
+        "amplitudes": 0
+      },
+      {
+        "name": "erosion_large",
+        "amplitudes": 0
+      },
+      {
+        "name": "gravel",
+        "amplitudes": 0
+      },
+      {
+        "name": "gravel_layer",
+        "amplitudes": 0
+      },
+      {
+        "name": "ice",
+        "amplitudes": 0
+      },
+      {
+        "name": "iceberg_pillar",
+        "amplitudes": 0
+      },
+      {
+        "name": "iceberg_pillar_roof",
+        "amplitudes": 0
+      },
+      {
+        "name": "iceberg_surface",
+        "amplitudes": 0
+      },
+      {
+        "name": "jagged",
+        "amplitudes": 0
+      },
+      {
+        "name": "nether/temperature",
+        "amplitudes": 0
+      },
+      {
+        "name": "nether/vegetation",
+        "amplitudes": 0
+      },
+      {
+        "name": "nether_state_selector",
+        "amplitudes": 0
+      },
+      {
+        "name": "nether_wart",
+        "amplitudes": 0
+      },
+      {
+        "name": "netherrack",
+        "amplitudes": 0
+      },
+      {
+        "name": "noodle",
+        "amplitudes": 0
+      },
+      {
+        "name": "noodle_ridge_a",
+        "amplitudes": 0
+      },
+      {
+        "name": "noodle_ridge_b",
+        "amplitudes": 0
+      },
+      {
+        "name": "noodle_thickness",
+        "amplitudes": 0
+      },
+      {
+        "name": "offset",
+        "amplitudes": 0
+      },
+      {
+        "name": "ore_gap",
+        "amplitudes": 0
+      },
+      {
+        "name": "ore_vein_a",
+        "amplitudes": 0
+      },
+      {
+        "name": "ore_vein_b",
+        "amplitudes": 0
+      },
+      {
+        "name": "ore_veininess",
+        "amplitudes": 0
+      },
+      {
+        "name": "packed_ice",
+        "amplitudes": 0
+      },
+      {
+        "name": "patch",
+        "amplitudes": 0
+      },
+      {
+        "name": "pillar",
+        "amplitudes": 0
+      },
+      {
+        "name": "pillar_rareness",
+        "amplitudes": 0
+      },
+      {
+        "name": "pillar_thickness",
+        "amplitudes": 0
+      },
+      {
+        "name": "powder_snow",
+        "amplitudes": 0
+      },
+      {
+        "name": "ridge",
+        "amplitudes": 0
+      },
+      {
+        "name": "small_patch",
+        "amplitudes": 0
+      },
+      {
+        "name": "soul_sand_layer",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_2d",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_2d_elevation",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_2d_modulator",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_2d_thickness",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_3d_1",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_3d_2",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_3d_rarity",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_3d_thickness",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_roughness",
+        "amplitudes": 0
+      },
+      {
+        "name": "spaghetti_roughness_modulator",
+        "amplitudes": 0
+      },
+      {
+        "name": "sulfur_cave_gradient",
+        "amplitudes": 0
+      },
+      {
+        "name": "surface",
+        "amplitudes": 0
+      },
+      {
+        "name": "surface_secondary",
+        "amplitudes": 0
+      },
+      {
+        "name": "surface_swamp",
+        "amplitudes": 0
+      },
+      {
+        "name": "temperature",
+        "amplitudes": 0
+      },
+      {
+        "name": "temperature_large",
+        "amplitudes": 0
+      },
+      {
+        "name": "vegetation",
+        "amplitudes": 0
+      },
+      {
+        "name": "vegetation_large",
+        "amplitudes": 0
+      }
+    ]
+  },
+  "settings": [
+    {
+      "name": "amplified",
+      "minY": -64,
+      "height": 384,
+      "defaultBlock": "minecraft:stone",
+      "defaultFluid": "minecraft:water",
+      "routerKeys": [
+        "chunk_surface_level",
+        "continents",
+        "depth",
+        "erosion",
+        "final_density",
+        "ridges",
+        "temperature",
+        "vegetation"
+      ],
+      "aquiferKeys": [
+        "barrier",
+        "exclusion",
+        "fluid_level_floodedness",
+        "fluid_level_spread",
+        "lava",
+        "surface_level"
+      ],
+      "hasOreVeins": false,
+      "legacyRandom": false
+    },
+    {
+      "name": "caves",
+      "minY": -64,
+      "height": 192,
+      "defaultBlock": "minecraft:stone",
+      "defaultFluid": "minecraft:water",
+      "routerKeys": [
+        "chunk_surface_level",
+        "continents",
+        "depth",
+        "erosion",
+        "final_density",
+        "ridges",
+        "temperature",
+        "vegetation"
+      ],
+      "aquiferKeys": [],
+      "hasOreVeins": false,
+      "legacyRandom": true
+    },
+    {
+      "name": "end",
+      "minY": 0,
+      "height": 128,
+      "defaultBlock": "minecraft:end_stone",
+      "defaultFluid": "minecraft:air",
+      "routerKeys": [
+        "chunk_surface_level",
+        "continents",
+        "depth",
+        "erosion",
+        "final_density",
+        "ridges",
+        "temperature",
+        "vegetation"
+      ],
+      "aquiferKeys": [],
+      "hasOreVeins": false,
+      "legacyRandom": true
+    },
+    {
+      "name": "floating_islands",
+      "minY": 0,
+      "height": 256,
+      "defaultBlock": "minecraft:stone",
+      "defaultFluid": "minecraft:water",
+      "routerKeys": [
+        "chunk_surface_level",
+        "continents",
+        "depth",
+        "erosion",
+        "final_density",
+        "ridges",
+        "temperature",
+        "vegetation"
+      ],
+      "aquiferKeys": [],
+      "hasOreVeins": false,
+      "legacyRandom": true
+    },
+    {
+      "name": "large_biomes",
+      "minY": -64,
+      "height": 384,
+      "defaultBlock": "minecraft:stone",
+      "defaultFluid": "minecraft:water",
+      "routerKeys": [
+        "chunk_surface_level",
+        "continents",
+        "depth",
+        "erosion",
+        "final_density",
+        "ridges",
+        "temperature",
+        "vegetation"
+      ],
+      "aquiferKeys": [
+        "barrier",
+        "exclusion",
+        "fluid_level_floodedness",
+        "fluid_level_spread",
+        "lava",
+        "surface_level"
+      ],
+      "hasOreVeins": false,
+      "legacyRandom": false
+    },
+    {
+      "name": "nether",
+      "minY": 0,
+      "height": 128,
+      "defaultBlock": "minecraft:netherrack",
+      "defaultFluid": "minecraft:lava",
+      "routerKeys": [
+        "chunk_surface_level",
+        "continents",
+        "depth",
+        "erosion",
+        "final_density",
+        "ridges",
+        "temperature",
+        "vegetation"
+      ],
+      "aquiferKeys": [],
+      "hasOreVeins": false,
+      "legacyRandom": true
+    },
+    {
+      "name": "overworld",
+      "minY": -64,
+      "height": 384,
+      "defaultBlock": "minecraft:stone",
+      "defaultFluid": "minecraft:water",
+      "routerKeys": [
+        "chunk_surface_level",
+        "continents",
+        "depth",
+        "erosion",
+        "final_density",
+        "ridges",
+        "temperature",
+        "vegetation"
+      ],
+      "aquiferKeys": [
+        "barrier",
+        "exclusion",
+        "fluid_level_floodedness",
+        "fluid_level_spread",
+        "lava",
+        "surface_level"
+      ],
+      "hasOreVeins": false,
+      "legacyRandom": false
+    }
+  ],
+  "biomeSources": [
+    {
+      "name": "multi_noise_biome_source_parameter_list/nether",
+      "entries": 0,
+      "uniqueBiomes": 0
+    },
+    {
+      "name": "multi_noise_biome_source_parameter_list/overworld",
+      "entries": 0,
+      "uniqueBiomes": 0
+    }
+  ],
+  "structureSets": [
+    {
+      "name": "abandoned_camp",
+      "structures": 18,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "ancient_cities",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "buried_treasures",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "desert_pyramids",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "end_cities",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "igloos",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "jungle_temples",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "mineshafts",
+      "structures": 2,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "nether_complexes",
+      "structures": 2,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "nether_fossils",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "ocean_monuments",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "ocean_ruins",
+      "structures": 2,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "pillager_outposts",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "ruined_portals",
+      "structures": 7,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "shipwrecks",
+      "structures": 2,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "strongholds",
+      "structures": 1,
+      "placement": "minecraft:concentric_rings"
+    },
+    {
+      "name": "swamp_huts",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "trail_ruins",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "trial_chambers",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "villages",
+      "structures": 5,
+      "placement": "minecraft:random_spread"
+    },
+    {
+      "name": "woodland_mansions",
+      "structures": 1,
+      "placement": "minecraft:random_spread"
+    }
+  ],
+  "dimensions": [
+    {
+      "name": "overworld",
+      "minY": -64,
+      "height": 384,
+      "logical": 384,
+      "sky": true,
+      "ceiling": false
+    },
+    {
+      "name": "overworld_caves",
+      "minY": -64,
+      "height": 384,
+      "logical": 384,
+      "sky": true,
+      "ceiling": true
+    },
+    {
+      "name": "the_end",
+      "minY": 0,
+      "height": 256,
+      "logical": 256,
+      "sky": true,
+      "ceiling": false
+    },
+    {
+      "name": "the_nether",
+      "minY": 0,
+      "height": 256,
+      "logical": 128,
+      "sky": false,
+      "ceiling": true
+    }
+  ],
+  "placedFeatures": 273,
+  "features": 240,
+  "structures": 52,
+  "biomes": 67
+}
