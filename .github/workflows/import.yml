@@ -5,19 +5,18 @@ on:
       url:
         description: Bundle URL
         required: true
+permissions:
+  contents: write
 jobs:
   push:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - run: |
           curl -sL -o up.bundle "$URL"
           md5sum up.bundle
           git clone up.bundle repo
           cd repo
-          git remote add origin https://github.com/Ron-warrior/minecraftjs-26-3-web.git
+          git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           git push --force origin HEAD:main
         env:
           URL: ${{ inputs.url }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
