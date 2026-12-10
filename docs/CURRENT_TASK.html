@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Current task log — MinecraftJS 26.3</title><style>
+*{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#0d1117;color:#e8eef5;line-height:1.65}
+header{border-bottom:1px solid #263645} .bar{max-width:860px;margin:0 auto;padding:16px 20px;display:flex;gap:14px;align-items:center}
+.logo{width:26px;height:26px;border-radius:6px;background:linear-gradient(145deg,#7cb342 0 55%,#8d6e63 55%);flex:none}
+main{max-width:860px;margin:0 auto;padding:36px 20px 70px} h1{font-size:34px;margin:0 0 6px} .crumb{color:#9fb0c1;font-size:14px;margin-bottom:26px}
+pre{background:#fff;border-radius:10px;padding:26px 28px;color:#1f2937;overflow:auto} pre code{font-family:ui-monospace,Menlo,Consolas,monospace}
+a{color:#7cc47f} .bar a{color:#e8eef5;text-decoration:none;font-weight:700} .bar nav{margin-left:auto} .bar nav a{color:#9fb0c1;font-weight:400;font-size:14px}
+</style></head><body>
+<header><div class="bar"><span class="logo"></span><a href="./">MinecraftJS 26.3</a><nav><a href="./">Home</a> · <a href="https://github.com/Ron-warrior/minecraftjs-26-3-web">GitHub</a></nav></div></header>
+<main><h1>Current task log</h1><div class="crumb">Source: <a href="CURRENT_TASK.md">CURRENT_TASK.md</a> · Rendered as plain text for GitHub Pages</div>
+<pre><code># CURRENT_TASK — Iris shaders on WebGPU, MakeUp-UltraFast example pack
+
+User: run Iris/OptiFine shader packs on the WebGPU backend (redirected from
+Complementary to MakeUp-UltraFast as the example pack). Translator milestone
+is DONE; phase-1 runtime (translated-WGSL single-target post chain:
+composite1 + final over the vanilla scene) is DONE and VERIFIED in-page
+2026-12-05.
+
+## Status: VERIFIED in-page (world0, seed-42 world `iris-test`)
+- Running: composite1 -&gt; colortex1, final -&gt; screen. 22 stages skipped with
+  reasons (geometry/shadow/MRT/depth — phase-2 work). Zero console errors,
+  zero GPU validation errors, zero gpuWarnings.
+- Day shot (timeOfDay 2000): tone-mapped snow/forest/ocean detail, subtle
+  bloom. Night shot (18000): stars, moonlit snow, dark tree silhouette.
+  Files were in `external/iris/work/` (gitignored; re-download the pack if
+  missing). The pack is MakeUp-UltraFast (MakeUpUltraFast-master).
+
+## Key fixes this session (all in workspace, all live-verified)
+1. Per-pass scene seeding (iris-webgpu.js run()): any colortex input with no
+   EARLIER running pass writing it is seeded with the scene each frame.
+   The old &quot;never-written&quot; rule left composite1&#x27;s self-read-write ct1
+   unseeded -&gt; bloom accumulated across frames -&gt; white blowout.
+2. Bloom-source threshold seed: the skipped composite wrote
+   ct0 = scene x bloom_luma (smoothstep(0.85,1.0,luma)*0.5), NOT the scene.
+   translatePostChain detects the FragData x bloom_luma idiom (+DRAWBUFFERS
+   map, BLOOM on) -&gt; bloomSources=[&#x27;colortex0&#x27;]; the chain seeds it with a
+   threshold blit (blitThreshold, Rec.709 luma, exposure uniform, fixed 1.0).
+   Raw seeding washed all detail out (verified before/after screenshots).
+3. gaux3 seeded [1,0,0,0] at alloc -&gt; final-vertex exposure = 1.0.
+4. GL-convention flip blit (scene rows top-down, Iris texcoords bottom-up).
+5. COPY_SRC on render targets + chain targets (snapshot copies).
+6. uncapturederror listener era: an invalid WGSL debug shader once froze
+   presentation (fixed: var&lt;uniform&gt;); not a live issue.
+
+## Known Phase-1 limits (in the in-game warning text)
+- Single-target post stages only; no geometry routing, no shadow pass, no
+  depthtex/SSR, no MRT/deferred chains, no block.properties entity ids.
+- Fixed exposure 1.0 (pack formula: exp(-L)*3.03+0.6 smoothed — needs the
+  deferred luminance write; nights get boosted in the real pack, ours stay
+  dark, which still looks right).
+- colortex/depth target sizing from shaders.properties not done.
+
+## Capture methodology (automation browser)
+- Direct canvas.toDataURL() + resultPath works for the WebGPU canvas.
+  NEVER snapshot.js (hangs on cross-origin asset iframe).
+- GPU readback (copyTextureToBuffer/mapAsync) is unreliable here; for pixel
+  numbers draw the dataURL into a 2D canvas in-page + getImageData.
+- toDataURL brightness vs getImageData discrepancy seen once (stale canvas
+  from an invalid-pass era?) — cross-check numbers when in doubt.
+- Keep page_evals small; combined edit+teleport+capture evals can wedge.
+- Test world: playWorld via app/js/local/screens.js, key &#x27;iris-test&#x27;,
+  seed 42; set world.timeOfDay right before capture (time advances fast).
+
+## Files that matter
+- app/js/render/iris-webgpu.js — translatePostChain (bloomSources
+  detection), IrisWebGPUChain (flip/threshold seeds, per-pass seeding,
+  exposureEst, threshPipe destroy), createIrisPass.
+- app/js/render/shader-pack.js — ensureIrisWebGPU (bloomSources wire),
+  Phase-1 warning text. WebGL2 path untouched.
+- app/js/gfx/webgpu.js — withRawEncoder, copyColor, COPY_SRC.
+- app/js/render/iris-translate.js — unified translator (unchanged this
+  session; extractDrawBuffers reused for bloom detection).
+- docs/operator-notes.md Iris section current (verified 2026-12-05).
+- Pack and screenshots lived in `external/iris/work/` (gitignored).
+
+## Next (phase 2, NOT started)
+Geometry routing (gbuffers), shadow pass, depthtex via texture_depth_2d
+rewrite, MRT/deferred chains, block.properties entity ids, auto-exposure,
+colortex/depth sizing from shaders.properties.
+</code></pre></main></body></html>

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MinecraftJS 26.3 — Minecraft in your browser</title>
+<meta name="description" content="A modern Minecraft: Java Edition 26.3 client that runs in your browser. Singleplayer first. WebGPU by default. One shareable HTML file.">
+<meta property="og:title" content="MinecraftJS 26.3">
+<meta property="og:description" content="Minecraft: Java Edition 26.3 in your browser. Singleplayer first. WebGPU by default.">
+<meta property="og:image" content="media/banner.jpg">
+<style>
+  :root{
+    --bg:#0d1117; --bg2:#111820; --panel:#16202b; --panel2:#1a2735; --line:#263645;
+    --text:#e8eef5; --muted:#9fb0c1; --green:#4caf50; --green2:#66bb6a;
+    --amber:#f5a623; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.55}
+  a{color:var(--green2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#000;color:#a5f3c0;padding:.15em .45em;border-radius:6px;font-size:.86em}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  header{position:sticky;top:0;z-index:10;background:rgba(13,17,23,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;gap:18px;min-height:58px;padding-top:8px;padding-bottom:8px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--text);font-size:16px}
+  .brand:hover{text-decoration:none}
+  .logo{width:28px;height:28px;border-radius:7px;background:linear-gradient(145deg,#7cb342 0 55%,#8d6e63 55%);box-shadow:inset 0 -6px 0 rgba(0,0,0,.25);flex:none}
+  .nav nav{margin-left:auto;display:flex;gap:20px;font-size:14px}
+  .nav nav a{color:var(--muted)}
+  .nav nav a:hover{color:var(--text);text-decoration:none}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:9px;font-weight:600;font-size:15px;border:1px solid transparent}
+  .btn:hover{text-decoration:none}
+  .btn-primary{background:var(--green);color:#fff}
+  .btn-primary:hover{background:var(--green2)}
+  .btn-ghost{background:rgba(13,17,23,.55);color:var(--text);border-color:var(--line)}
+  .btn-ghost:hover{border-color:#3d556c}
+  .btn-sm{padding:7px 14px;font-size:14px;background:transparent}
+  .hero{position:relative;overflow:hidden;background:var(--bg2)}
+  .hero img.banner{width:100%;height:min(56vh,520px);object-fit:cover;display:block}
+  .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(13,17,23,.25),rgba(13,17,23,.55) 55%,var(--bg))}
+  .hero-inner{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;z-index:1}
+  .hero h1{font-size:clamp(38px,6vw,64px);line-height:1.05;margin:0 0 14px;letter-spacing:-.02em;text-shadow:0 2px 18px rgba(0,0,0,.5)}
+  .hero p.lead{font-size:clamp(17px,2.4vw,21px);color:#eaf2f8;max-width:640px;margin:0 0 26px;text-shadow:0 1px 10px rgba(0,0,0,.6)}
+  .hero .actions{display:flex;gap:12px;flex-wrap:wrap}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  .badge{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#dbe7f2;background:rgba(13,17,23,.55);border:1px solid rgba(255,255,255,.25);padding:5px 11px;border-radius:999px}
+  section{padding:64px 0 8px}
+  section h2{font-size:28px;margin:0 0 8px;letter-spacing:-.01em}
+  section .sub{color:var(--muted);margin:0 0 30px;max-width:680px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+  .card:hover{border-color:#34495e}
+  .card h3{margin:0 0 8px;font-size:17px}
+  .card p{margin:0;color:var(--muted);font-size:15px}
+  .card .icon{font-size:22px;display:block;margin-bottom:12px}
+  pre{background:#0a0e13;border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;overflow:auto}
+  pre code{background:none;padding:0;color:#c9d8e6;font-size:14px;line-height:1.7}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  @media (max-width:720px){.cols{grid-template-columns:1fr}.nav nav .hide-s{display:none}}
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.05em}
+  td:first-child{white-space:nowrap}
+  .status-ok{color:var(--green2);font-weight:600}
+  .status-warn{color:var(--amber);font-weight:600}
+  footer{margin-top:80px;border-top:1px solid var(--line);padding:34px 0 44px;color:var(--muted);font-size:14px}
+  footer .wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+  footer nav{margin-left:auto;display:flex;gap:18px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#"><span class="logo" aria-hidden="true"></span>MinecraftJS 26.3</a>
+    <nav>
+      <a class="hide-s" href="#features">Features</a>
+      <a class="hide-s" href="#start">Get started</a>
+      <a class="hide-s" href="#status">Status</a>
+      <a href="#docs">Docs</a>
+    </nav>
+    <a class="btn btn-ghost btn-sm" href="https://github.com/Ron-warrior/minecraftjs-26-3-web">View on GitHub</a>
+  </div>
+</header>
+
+<div class="hero">
+  <img class="banner" src="media/banner.jpg" alt="A blocky voxel landscape with rolling hills, a river and snowy mountains at sunset">
+  <div class="wrap hero-inner">
+    <h1>Minecraft in your browser.</h1>
+    <p class="lead">A modern Minecraft: Java Edition 26.3 client that runs entirely in your browser. Singleplayer first. WebGPU by default. One shareable HTML file when you want it.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="#start">Play in 2 minutes</a>
+      <a class="btn btn-ghost" href="https://github.com/Ron-warrior/minecraftjs-26-3-web">Get the source</a>
+    </div>
+    <div class="badges">
+      <span class="badge">Minecraft 26.3</span>
+      <span class="badge">Protocol 777</span>
+      <span class="badge">WebGPU</span>
+      <span class="badge">WebGL 2 fallback</span>
+      <span class="badge">Assets cached in browser</span>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+
+  <section id="features">
+    <h2>Highlights</h2>
+    <p class="sub">Built on the MinecraftJS 1.8.9 base, updated to the modern 26.3 game. Official assets load at first launch from Mojang, are checked, and are cached in your browser. No Mojang files ship in the repo.</p>
+    <div class="grid">
+      <div class="card">
+        <span class="icon" aria-hidden="true">🎮</span>
+        <h3>Play singleplayer</h3>
+        <p>Seeded world generation, survival and creative play, mobs, redstone, containers, and saving in the browser.</p>
+      </div>
+      <div class="card">
+        <span class="icon" aria-hidden="true">⚡</span>
+        <h3>WebGPU first</h3>
+        <p>WebGPU is the default renderer. If the GPU device is lost, the client saves WebGL 2 and reloads once, with no loop.</p>
+      </div>
+      <div class="card">
+        <span class="icon" aria-hidden="true">📄</span>
+        <h3>One shareable file</h3>
+        <p><code>npm run build:share</code> writes <code>dist/play.html</code> — a single self-contained file you can send to anyone.</p>
+      </div>
+      <div class="card">
+        <span class="icon" aria-hidden="true">🧪</span>
+        <h3>Checked against the real game</h3>
+        <p>Node tests compare world generation, shapes, rendering, and packets against captures from the Java server.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <h2>Get started</h2>
+    <p class="sub">Two ways to run it: the shareable file, or the development server.</p>
+    <div class="cols">
+      <div>
+        <h3>Shareable file</h3>
+        <pre><code>npm install
+npm run build:share</code></pre>
+        <p style="color:var(--muted)">Open <code>dist/play.html</code> in a modern browser, or send that one file to someone else. The first launch downloads and caches the official assets.</p>
+      </div>
+      <div>
+        <h3>Development server</h3>
+        <pre><code>npm install
+npm run dev</code></pre>
+        <p style="color:var(--muted)">Open <code>http://127.0.0.1:3000</code>. The dev server adds the storage and fetch stand-ins the page needs. A plain static server is not enough.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="status">
+    <h2>Status</h2>
+    <p class="sub">What works today, and what still needs a real test.</p>
+    <div class="card" style="padding:6px 22px;overflow-x:auto">
+      <table>
+        <tr><th>Area</th><th>Status</th><th>Notes</th></tr>
+        <tr><td>Singleplayer</td><td class="status-ok">Works</td><td>Integrated local server, seeded worlds, saving.</td></tr>
+        <tr><td>Graphics</td><td class="status-ok">Works</td><td>WebGPU default, WebGL 2 fallback after device loss.</td></tr>
+        <tr><td>Shader packs</td><td class="status-ok">Works</td><td>WebGL 2 packs and the WebGPU Iris path in Options.</td></tr>
+        <tr><td>Tests</td><td class="status-ok">Passing</td><td><code>npm test</code> runs the 26.3 checks from a clean clone.</td></tr>
+        <tr><td>Multiplayer</td><td class="status-warn">Not verified</td><td>Code exists for protocol 777. It needs a live 26.3 server and sign-in to test.</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section id="docs">
+    <h2>Documentation</h2>
+    <p class="sub">Project notes live in this repository.</p>
+    <div class="grid">
+      <div class="card"><h3><a href="operator-notes.html">Operator notes</a></h3><p>First read for operators and new contributors.</p></div>
+      <div class="card"><h3><a href="SPEC.html">Specification</a></h3><p>What the client is and how it works.</p></div>
+      <div class="card"><h3><a href="CURRENT_TASK.html">Current task log</a></h3><p>The latest work and decisions.</p></div>
+      <div class="card"><h3><a href="263-MIGRATION.html">Migration history</a></h3><p>How the 26.3 update was done.</p></div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Fan-made browser client. Not affiliated with Mojang or Microsoft. Built on the GPL-3.0 MinecraftJS base.</span>
+    <nav>
+      <a href="https://github.com/Ron-warrior/minecraftjs-26-3-web">GitHub</a>
+      <a href="#features">Features</a>
+      <a href="#start">Get started</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>
