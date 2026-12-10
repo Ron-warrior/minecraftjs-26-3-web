@@ -163,5 +163,6 @@ h1 { font-size: 32px; margin: 6px 0 10px; line-height: 1.15; }
   }
   .scrim { display: block; position: fixed; inset: 0; background: rgba(4,10,22,.55); z-index: 30; }
 }
+
 .md-body { overflow-x: auto; max-width: 100%; }
 .md-body pre, .md-body code, .md-body a { overflow-wrap: anywhere; }

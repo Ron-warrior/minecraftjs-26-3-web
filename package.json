@@ -4,6 +4,8 @@
   "scripts": {
     "dev": "node tools/dev-server.mjs 3000",
     "build:share": "node tools/build-share.mjs",
+    "build:docs": "node tools/build-docs.mjs",
+    "build:docs:check": "node tools/build-docs.mjs --check",
     "test": "bash tests/test-263-all.sh"
   },
   "devDependencies": {

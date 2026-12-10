@@ -1,224 +1,83 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Operator notes — MinecraftJS 26.3</title><style>
-*{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#0d1117;color:#e8eef5;line-height:1.65}
-header{border-bottom:1px solid #263645} .bar{max-width:860px;margin:0 auto;padding:16px 20px;display:flex;gap:14px;align-items:center}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MC web client — operator notes (for the next agent) — MinecraftJS 26.3</title>
+<meta name="description" content="MC web client — operator notes (for the next agent) — MinecraftJS 26.3 documentation.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#0d1117;color:#e8eef5;line-height:1.65}
+a{color:#7cc47f}
+header.site{border-bottom:1px solid #263645;background:rgba(13,17,23,.92)}
+.bar{max-width:860px;margin:0 auto;padding:14px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .logo{width:26px;height:26px;border-radius:6px;background:linear-gradient(145deg,#7cb342 0 55%,#8d6e63 55%);flex:none}
-main{max-width:860px;margin:0 auto;padding:36px 20px 70px} h1{font-size:34px;margin:0 0 6px} .crumb{color:#9fb0c1;font-size:14px;margin-bottom:26px}
-pre{background:#fff;border-radius:10px;padding:26px 28px;color:#1f2937;overflow:auto} pre code{font-family:ui-monospace,Menlo,Consolas,monospace}
-a{color:#7cc47f} .bar a{color:#e8eef5;text-decoration:none;font-weight:700} .bar nav{margin-left:auto} .bar nav a{color:#9fb0c1;font-weight:400;font-size:14px}
-</style></head><body>
-<header><div class="bar"><span class="logo"></span><a href="./">MinecraftJS 26.3</a><nav><a href="./">Home</a> · <a href="https://github.com/Ron-warrior/minecraftjs-26-3-web">GitHub</a></nav></div></header>
-<main><h1>Operator notes</h1><div class="crumb">Source: <a href="operator-notes.md">operator-notes.md</a> · Rendered as plain text for GitHub Pages</div>
-<pre><code># MC web client — operator notes (for the next agent)
-
-## What this is
-A browser client for Minecraft: Java Edition, **single-mode 26.3
-(protocol 777) — no legacy protocol support, no version switch**. Built on
-vendored [MinecraftJS 1.8.9](https://github.com/Reb0rnEnder/MinecraftJS/tree/1.8.9)
-(GPL-3.0, see `app/LICENSE-MinecraftJS`) as the implementation base, with
-the modern protocol, config/codec stack, chunk parser, state table, asset
-pipeline and renderer fixes layered on top (`app/adapter/`,
-`app/js/net/proto-modern.js`, `config-modern.js`, `chunk-modern.js`,
-`app/data/mc263-states.json`). The integrated singleplayer server lives
-under `app/js/local/` (gameplay authority: redstone, fluids, fire,
-growth, dimensions, bosses, enchanting, commands, vehicles, mobs, breeding,
-trading, structures). No Mojang bytes are vendored anywhere: jars and indexes
-load at runtime from Mojang&#x27;s CDNs, sha1-verified, cached in kv (IndexedDB).
-Authoritative task log: `docs/CURRENT_TASK.md`.
-
-## Modern 26.3 stack (all ours, all verified in-page)
-- `app/adapter/mc-versions.js` — version table; `BASELINE_VERSION =
-  &quot;26.3&quot;`, always boots modern. 26.3 jar: 41,483,720 B, sha1
-  `e877b6a07acd633fb3bb475002175cec036e7b87`, asset index 34.
-- `app/js/net/proto-modern.js` — handshake/status/login builders, config
-  ack, exact-777 play IDs (UPPERCASE), minimal login/position/keepalive
-  decoders; 777 connect/ping green (loopback).
-- `app/js/net/config-modern.js` — 26.3 CONFIG-state codecs (RegistryData/
-  UpdateTags/KnownPacks/ClientInformation builders, keepalive/ping/disconnect,
-  Pos/SectionPos/ChunkPos/GlobalPos packing) + `proto-modern.js` exact-26.3 Login
-  (SpawnInfo/OptVarInt/seaLevel), BlockUpdate, SectionBlocksUpdate,
-  LevelChunkWithLight structural decode. Self-tests 10/10 in-page.
-- `chunk-modern.js`/`mcrs.rs`/`loader.js` use vanilla LSB-first SimpleBitStorage
-  (fixed 2026-11-30; MSB-first decoded real chunks as garbage); sections carry
-  non_empty/fluids i16 headers. chunk 12/12, mcrs 13/13 in-page.
-- `app/mcrs/` — zero-dep Rust core (`mcrs.rs` v4: varint/varlong, full
-  java.util.Random, GenLayer seed pipeline, noise-field init + eval kernels
-  incl. fused octave/region drivers, modern paletted unpack incl. fused +
-  strict-checked, full 1.8 chunk flood fill) + `loader.js` (wasm fast path w/ pure-JS twin fallback +
-  `mcrsSync()` best-impl accessor, 58/58). All numeric hot paths call through
-  it: chunkRandom, GenLayer seed/zoom (per-cell draws fused to one crossing),
-  noise perm/evals, Improved/Simplex terrain evals (one fused call per
-  stream/region), validated chunk-section unpack, chunkio sky/block lights. Build: see
-  `app/mcrs/README.md`. Worker bundle `app/js/local/gen-bundle.js`
-  carries the wasm inlined (`__MCRS_WASM_BYTES__`) so the off-thread
-  worldgen uses it too.
-- 26.3 asset pipeline verified LIVE in preview (2026-11-30): boots modern by
-  default, downloads/verifies the 41.5MB jar (sha1
-  `e877b6a07acd633fb3bb475002175cec036e7b87`) in ~12s and inventories
-  **1288 blockstates, 4192 models, 3964 textures**.
-- `app/data/mc263-states.json` + `app/js/net/mc-states.js` — exact 26.3
-  global state table (**35,723 states / 1,286 blocks**, proto 777): block order from
-  jar `Blocks.&lt;clinit&gt;` bytecode (collections expanded in DyeColor/WeatherState
-  order), schemas canonical for old blocks + same-kind analogs for the 118 new
-  ones. Proven: all 29,873 UP-mapped 26.1.2 states identical, 28 gap ranges all
-  new content, canonical default offsets (door/stairs 11, leaves 27). No Mojang
-  bytes — names/counts only (54KB).
-- 26.3 renderer fixes (all 1.8→26.3 drift, all verified with screenshots):
-  blockstate partial-variant keys + `minecraft:block/…` model refs
-  (`render/models.js` bake/alias/multipart; `mesher.js`); fluid textures moved
-  to `block/` (`mesher.js` fluid paths); 26.3 water textures are grayscale —
-  blue comes from biome `waterColor` (`world/biomes.js`); gui atlas rebuilt
-  from sprites (`gui-compat.js`); block-item models synthesized from
-  blockstates (`render/item-renderer.js` fallback); 1.8 sound names remapped to
-  modern events + ogg superFetch fallback (`audio/sound.js`,
-  `adapter/mojang-source.js`).
-- Ground rules still hold: never vendor Mojang bytes (runtime CDN + sha1 + kv cache).
-
-## Adapter (ours, the only code we own)
-- `app/mc-boot.js` — ownership gate → asset build → dynamic `import(&quot;./js/main.js&quot;)`.
-  `#audit` hash runs the parity audit instead of booting the game.
-- `app/js/local/` — INTEGRATED SINGLEPLAYER SERVER (the bulk of current
-  work; not covered by the 2026-11-25 notes below): `server.js` gameplay
-  authority (redstone, fluids, fire, growth, dimensions, bosses, enchanting,
-  commands, vehicles, full mob roster, breeding, trading, structures) +
-  `vanilla/` exact-1.8.9 worldgen port (seed pipeline, GenLayer stack,
-  terrain density, surface, carvers, ores, populate lakes/dungeons/patches/trees/flora/springs/freeze —
-  G1/G2/G3/G4a-d(U1-U6)/G5a-b landed, replaces approx worldgen outright) +
-  perf base F1-F5 (2026-12-04, byte-identical 8-chunk A/B: dead-cols removal,
-  flat write quads + int merge keys, freezeFast bucket rewrite, lights
-  zero-alloc flat path, ore-vein direct walk; forest merge 17.6-&gt;1.8ms
-  in-page, ores ~2-3x; seed-42 [1,-1] deterministic).
-  Authoritative state: `docs/CURRENT_TASK.md` (the old `scratch/ctx-memory/`
-  notes were removed in the layout redo).
-- `app/adapter/mojang-source.js` — AssetSource fed from Mojang&#x27;s CDN:
-  jar (sha1-pinned, length-checked, retried) → in-memory unzip → blockstates/
-  models/textures; entity models via ported JVM (`adapter/jvm.js` etc.);
-  anything the jar lacks but the asset index carries (sounds.json, oggs)
-  streams from `resources.download.minecraft.net` with kv caching, falling back
-  to `root.superFetch` when the CDN blocks the browser (it did on 2026-11-24).
-- `app/adapter/audit.js` — 11 headless 1:1 checks (jar/model/sound/entity/
-  varint/NBT/chunk/login) + A10-A13 ported-lifecycle checks
-  (config-session/slot/play-codec/corpus/metadata, all synthetic, no network).
-  Run: page with `#audit`, or
-  `await import(&quot;./app/adapter/audit.js&quot;)` then `runAudit(root)`.
-- `app/js/net/config-session-777.js` — 777 configuration lifecycle
-  (ported 1.20.6 state machine, 777 IDs only): known-pack negotiation with
-  cached registry values, cookies (5 KiB), tags/features, resource-pack
-  accept, transfer/disconnect/custom-payload plumbing. Used by the corpus
-  runner; `session-modern.js` config gaps closed to match.
-- `app/js/net/item-slot-777.js`, `play-codec-777.js`,
-  `app/js/game/entity-metadata-777.js` — 777 Slot schema-engine and
-  metadata wire engines (ported architecture, no 766 tables); field tables
-  grow from 26.3 jar evidence. Coverage: `app/js/debug/`.
-- `app/js/main.js` — ONE upstream hook: honors `globalThis.__mcjsAssetSource`.
-
-## Iris shaders on WebGPU (translator + phase-1 runtime landed; verified in-page 2026-12-05)
-- `app/js/render/iris-translate.js` — full-program Iris/OptiFine GLSL
-  (120-style) -&gt; GLSL 1.30 -&gt; WGSL via naga. Pure functions (naga + file
-  reader injected): `expandIrisIncludes` (relative + `/`-rooted includes),
-  `preprocessIrisStage` (#define/#ifdef/#if/#elif with expression eval),
-  `expandIrisMacros` (object-like + function-like, e.g. `diagonal3`),
-  `rewriteIrisStage` (attribute/varying/gl_* legacy renames), sampler split
-  (Vulkan-style texture+sampler pairs), `injectIrisBindings`
-  (layout(binding=N) + call rewrites), `assignIrisLocations`, `declareFragOutputs`.
-- Naga-30.2.0 gaps this works around (all found empirically, see
-  `external/iris/work/dbg*.js` history): no `#version` lines (pass version via
-  options), no `varying`/`attribute`/`uniform sampler*` (split all samplers),
-  no `sampler2DShadow`/`texture_depth_2d` at all (shadow maps bind as plain
-  depth textures + `shadow2D` emulated as manual compare returning vec4 so
-  `.r` keeps working), no `textureSize`/`textureDimensions` (emulated as a
-  runtime-filled ivec sizeof uniform), no matrix `in/out` varyings (split to
-  4x vec4 + write/read rewrites), no `gl_VertexID` (emulated vertex input),
-  every `in/out` global needs explicit `layout(location=)` (inputs in decl
-  order, varyings in a shared alphabetical map across both stages),
-  implicit-LOD `texture()` illegal in vertex (forced `textureLod(...,0.0)`)
-  and in non-uniform fragment CF (single-level screen buffers forced to lod
-  0 which is exact; mipmapped taps hoisted out of `if` bodies into uniform
-  CF preserving filtering).
-- Proven on MakeUp-UltraFast (user&#x27;s example pack): 74/75 programs x
-  world0/world-1/world1 translate (only world-1/shadow missing — the pack
-  has no nether shadow), 148/148 WGSL modules pass Dawn
-  `createShaderModule` validation in-page. Env: `MC_VERSION 12106`,
-  `IS_IRIS`, dimension flags. Drivers: `external/iris/work/muuf.js` (battery),
-  `external/iris/work/compile.js` (Dawn). Pack zip: `external/iris/work/makeup.zip`.
-- Phase-1 runtime VERIFIED in-page 2026-12-05 (MakeUp-UltraFast, world0):
-  composite1 -&gt; colortex1 + final -&gt; screen, zero console errors, zero GPU
-  validation errors, day + night screenshots correct (tone-mapped detail,
-  stars/moonlit snow at night). Key fixes beyond the workspace version:
-  per-pass scene seeding (a self-read-write target like composite1&#x27;s
-  colortex1 must be seeded — &quot;never-written&quot; seeding accumulated bloom to
-  white), highlights-only threshold seed for bloom-source bases (the
-  skipped composite wrote ct0 = scene x bloom_luma, NOT the scene; raw
-  seeding washed all detail out), bloomSources auto-detected in
-  translatePostChain via the FragData x bloom_luma idiom + DRAWBUFFERS map,
-  gaux3 seeded [1,0,0,0] so fixed exposure 1.0 (auto-exposure needs the
-  deferred luminance write), GL-convention flip blit (scene rows are
-  top-down, Iris texcoords bottom-up). Files: irisProgramToWGSLUnified
-  (shared cross-stage bindings, 74/74 MakeUp headless-OK),
-  render/iris-webgpu.js (translatePostChain + IrisWebGPUChain),
-  gfx/webgpu.js withRawEncoder + copyColor blit (+COPY_SRC render targets),
-  async WebGPU compile in ShaderPackFinal. WebGL2 final-pass + waving path
-  untouched.
-- NEXT: geometry routing through gbuffers programs, shadow pass, depthtex
-  sampling (texture_depth_2d rewrite), MRT/deferred chains (needs
-  multi-target passes), block.properties entity ids, CPU/GPU auto-exposure
-  (currently fixed 1.0), colortex/depth target sizing from
-  shaders.properties.
-
-## Ground rules
-- Never vendor Mojang bytes. Never &quot;fix&quot; base game code on suspicion: reproduce
-  with the audit or a synthetic vanilla-format packet/world first (two real adapter
-  bugs were caught this way: colormap namespace path, entity-model bundle shape).
-- `window.MCRoot` (classic inline script in index.html) is how modules reach `root`
-  (`root.kv`, `root.superFetch`) — bare `root` does not resolve in modules.
-- Screenshots: direct canvas.toDataURL() with resultPath works for the
-  WebGPU game canvas (used for all Iris verification 2026-12-05); never use
-  snapshot.js (hangs on the cross-origin asset iframe). For pixel numbers,
-  draw the dataURL into a 2D canvas in-page and use getImageData (GPU
-  readback via copyTextureToBuffer is unreliable in automation browsers).
-- One world-edit OR one capture per `page_eval`: combined edit+teleport+capture
-  evals with long awaits can wedge the page (2026-11-30; recovered via
-  page_refresh, world intact in kv). Small setBlock batches (≤24) with pauses
-  between evals.
-- Teleport is server-authoritative: set `game.localServer.pos` + `game.handlePacket`
-  `{position}` together (client-only sets get reverted). Yaw/pitch are DEGREES;
-  yaw 0 faces +z (south), 180 faces -z (north); MC pitch −90 = up, +90 = down.
-- kv keys: `mcAssets:jar:&lt;sha1&gt;`, `mcAssets:mc-index-1.8`, `mcAssets:mc-em:&lt;sha1&gt;`,
-  `mcAssets:res:&lt;hash&gt;` / `snd:&lt;hash&gt;`; localStorage `mc-own=yes` skips the gate.
-
-## Verified — 26.3 single-mode (all live, from the preview, 2026-11-30)
-- World boots to surface spawn (~0.5,75,16.5); day/night, rain, full survival HUD;
-  held block renders (`grab-day-hud.png`, `redstone-*.png`).
-- Dig accumulates per-tick (grass broke in 17 hits); place predicts + decrements.
-- `/time /weather /tp /summon /gamemode` work end-to-end (server-authoritative).
-- resolveState scan over 200×16 (id,meta): zero missing blockstate files.
-- Pig + zombie render with 26.3 skins; zombies burn in daylight (`mobs-8.png`).
-- Water blue in daylight (`water-10.png`, also the `$meta.image` listing art);
-  lava lakes render with texture.
-- Item-model scan over 385 ids: 0 real items missing (`inventory-audit.png` —
-  26 formerly-broken icons all distinct).
-- Sounds: 1.8 event names remapped to modern events, oggs stream via proxy
-  fallback, `play()` returns a live voice.
-- Dimensions: OW→Nether round trip via portal (dwell), Nether terrain/fog/lava,
-  →End (island, pillars, dragon + boss bar, exit fountain), End→OW spawn.
-- Redstone: rs_block→wire 15→14→13→12→lamp 123→124; lever toggles via the real
-  `interactBlock` path (69:5↔69:13, lamp follows); piston extends 33:5→33:13
-  + head 34:5 and pushes one block (`redstone-4/7/10.png`). Fixtures left
-  in-world: circuit x10-18 y95-96 z16, piston bench x6-13 y82-83 z22.
-- Multiplayer 777 join: BLOCKED — no server access/credentials (loopback only).
-
-## Retired 1.8.9-era notes (base history, not current targets)
-- Audit 11/11 (page_eval import + runAudit) covered the 1.8.9 asset path.
-- Live 1.8 relay/server joins (Hypixel ping, MineBerry/BoholMC/SoulCraft/AppleMC
-  INGAME, `mc-live*.png`) proved the old netcode; the modern path re-verifies
-  rung by rung (777 loopback green so far).
-- The old `tools/proxy/` kit is deleted. It was 1.8.9-era and unused in
-  single-mode. The preloaded 1.8 server list in `app/index.html` is kept
-  only as sample addresses; it is not a 26.3 join list.
-
-## Known infra flakiness (handled, not hidden)
-- `resources.download.minecraft.net` blocked full GETs from the preview browser
-  (Range probe worked once, then all failed) → superFetch fallback + size check.
-- First-ever jar download once hashed wrong (truncated stream) → length check + retry.
-- `fetch(&#x27;config.json&#x27;)` 404 warning each boot is expected (embedded config used).
-</code></pre></main></body></html>
+.bar .brand{color:#e8eef5;text-decoration:none;font-weight:700}
+.bar nav{margin-left:auto;display:flex;gap:16px}
+.bar nav a{color:#9fb0c1;text-decoration:none;font-size:14px}
+.bar nav a:hover{color:#e8eef5}
+main{max-width:860px;margin:0 auto;padding:36px 20px 70px}
+.crumb{color:#9fb0c1;font-size:14px;margin:0 0 22px}
+.panel{background:#f7f9fb;color:#1c2733;border-radius:12px;padding:34px 38px;overflow-wrap:break-word}
+.panel a{color:#116329}
+.panel h1{font-size:32px;line-height:1.2;margin:0 0 18px}
+.panel h2{font-size:23px;margin:36px 0 10px;padding-top:20px;border-top:1px solid #d8e2ea}
+.panel h3{font-size:18px;margin:28px 0 8px}
+.panel h4{font-size:16px;margin:22px 0 8px}
+.panel p{margin:10px 0}
+.panel ul,.panel ol{margin:10px 0;padding-left:26px}
+.panel li{margin:5px 0}
+.panel code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.87em;background:#e8eef3;color:#7a2d12;padding:.12em .4em;border-radius:5px}
+.panel pre{background:#0d1520;border-radius:10px;padding:18px 20px;overflow-x:auto}
+.panel pre code{background:none;color:#c9d8e6;padding:0;font-size:13.5px;line-height:1.6}
+.panel blockquote{margin:14px 0;padding:4px 18px;border-left:4px solid #7cb342;background:#eef4ea;border-radius:0 8px 8px 0}
+.panel hr{border:none;border-top:1px solid #d8e2ea;margin:26px 0}
+.twrap{overflow-x:auto;margin:14px 0}
+.panel table{border-collapse:collapse;font-size:14px;min-width:100%}
+.panel th,.panel td{text-align:left;padding:8px 12px;border-bottom:1px solid #dde6ee;vertical-align:top}
+.panel th{background:#eef3f7;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.panel td code{word-break:break-all}
+.panel img{max-width:100%}
+.toc{background:#101922;border:1px solid #263645;border-radius:12px;padding:20px 24px;margin-bottom:28px}
+.toc h2{font-size:15px;margin:0 0 10px;color:#9fb0c1;text-transform:uppercase;letter-spacing:.06em}
+.toc ol{margin:0;padding-left:22px}
+.toc li{margin:4px 0;font-size:14.5px}
+.toc .lv3{margin-left:18px;list-style:none}
+.toc a{color:#c9daf0}
+@media (max-width:640px){
+  main{padding:24px 14px 50px}
+  .panel{padding:22px 18px}
+  .panel h1{font-size:25px}
+  .panel h2{font-size:20px}
+  .bar nav{gap:12px}
+  .bar nav a{font-size:13px}
+}
+</style>
+</head>
+<body>
+<header class="site"><div class="bar"><span class="logo" aria-hidden="true"></span><a class="brand" href="./">MinecraftJS 26.3</a><nav><a href="./">Home</a><a href="operator-notes.md">Markdown source</a><a href="https://github.com/Ron-warrior/minecraftjs-26-3-web">GitHub</a></nav></div></header>
+<main>
+<p class="crumb">Source: <a href="operator-notes.md">operator-notes.md</a> · Generated by <code>npm run build:docs</code> — edit the markdown, not this page.</p>
+<div class="toc"><h2>On this page</h2><ol><li><a href="#what-this-is">What this is</a></li><li><a href="#modern-263-stack-all-ours-all-verified-in-page">Modern 26.3 stack (all ours, all verified in-page)</a></li><li><a href="#adapter-ours-the-only-code-we-own">Adapter (ours, the only code we own)</a></li><li><a href="#iris-shaders-on-webgpu-translator-phase-1-runtime-landed-verified-in-page-2026-12-05">Iris shaders on WebGPU (translator + phase-1 runtime landed; verified in-page 2026-12-05)</a></li><li><a href="#ground-rules">Ground rules</a></li><li><a href="#verified-263-single-mode-all-live-from-the-preview-2026-11-30">Verified — 26.3 single-mode (all live, from the preview, 2026-11-30)</a></li><li><a href="#retired-189-era-notes-base-history-not-current-targets">Retired 1.8.9-era notes (base history, not current targets)</a></li><li><a href="#known-infra-flakiness-handled-not-hidden">Known infra flakiness (handled, not hidden)</a></li></ol></div>
+<article class="panel">
+<h1 id="mc-web-client-operator-notes-for-the-next-agent">MC web client — operator notes (for the next agent)</h1>
+<h2 id="what-this-is">What this is</h2>
+<p>A browser client for Minecraft: Java Edition, <strong>single-mode 26.3 (protocol 777) — no legacy protocol support, no version switch</strong>. Built on vendored <a href="https://github.com/Reb0rnEnder/MinecraftJS/tree/1.8.9">MinecraftJS 1.8.9</a> (GPL-3.0, see <code>app/LICENSE-MinecraftJS</code>) as the implementation base, with the modern protocol, config/codec stack, chunk parser, state table, asset pipeline and renderer fixes layered on top (<code>app/adapter/</code>, <code>app/js/net/proto-modern.js</code>, <code>config-modern.js</code>, <code>chunk-modern.js</code>, <code>app/data/mc263-states.json</code>). The integrated singleplayer server lives under <code>app/js/local/</code> (gameplay authority: redstone, fluids, fire, growth, dimensions, bosses, enchanting, commands, vehicles, mobs, breeding, trading, structures). No Mojang bytes are vendored anywhere: jars and indexes load at runtime from Mojang's CDNs, sha1-verified, cached in kv (IndexedDB). Authoritative task log: <code>docs/CURRENT_TASK.md</code>.</p>
+<h2 id="modern-263-stack-all-ours-all-verified-in-page">Modern 26.3 stack (all ours, all verified in-page)</h2>
+<ul><li><code>app/adapter/mc-versions.js</code> — version table; <code>BASELINE_VERSION = "26.3"</code>, always boots modern. 26.3 jar: 41,483,720 B, sha1 <code>e877b6a07acd633fb3bb475002175cec036e7b87</code>, asset index 34.</li><li><code>app/js/net/proto-modern.js</code> — handshake/status/login builders, config ack, exact-777 play IDs (UPPERCASE), minimal login/position/keepalive decoders; 777 connect/ping green (loopback).</li><li><code>app/js/net/config-modern.js</code> — 26.3 CONFIG-state codecs (RegistryData/ UpdateTags/KnownPacks/ClientInformation builders, keepalive/ping/disconnect, Pos/SectionPos/ChunkPos/GlobalPos packing) + <code>proto-modern.js</code> exact-26.3 Login (SpawnInfo/OptVarInt/seaLevel), BlockUpdate, SectionBlocksUpdate, LevelChunkWithLight structural decode. Self-tests 10/10 in-page.</li><li><code>chunk-modern.js</code>/<code>mcrs.rs</code>/<code>loader.js</code> use vanilla LSB-first SimpleBitStorage (fixed 2026-11-30; MSB-first decoded real chunks as garbage); sections carry non_empty/fluids i16 headers. chunk 12/12, mcrs 13/13 in-page.</li><li><code>app/mcrs/</code> — zero-dep Rust core (<code>mcrs.rs</code> v4: varint/varlong, full java.util.Random, GenLayer seed pipeline, noise-field init + eval kernels incl. fused octave/region drivers, modern paletted unpack incl. fused + strict-checked, full 1.8 chunk flood fill) + <code>loader.js</code> (wasm fast path w/ pure-JS twin fallback + <code>mcrsSync()</code> best-impl accessor, 58/58). All numeric hot paths call through it: chunkRandom, GenLayer seed/zoom (per-cell draws fused to one crossing), noise perm/evals, Improved/Simplex terrain evals (one fused call per stream/region), validated chunk-section unpack, chunkio sky/block lights. Build: see <code>app/mcrs/README.md</code>. Worker bundle <code>app/js/local/gen-bundle.js</code> carries the wasm inlined (<code>__MCRS_WASM_BYTES__</code>) so the off-thread worldgen uses it too.</li><li>26.3 asset pipeline verified LIVE in preview (2026-11-30): boots modern by default, downloads/verifies the 41.5MB jar (sha1 <code>e877b6a07acd633fb3bb475002175cec036e7b87</code>) in ~12s and inventories <strong>1288 blockstates, 4192 models, 3964 textures</strong>.</li><li><code>app/data/mc263-states.json</code> + <code>app/js/net/mc-states.js</code> — exact 26.3 global state table (<strong>35,723 states / 1,286 blocks</strong>, proto 777): block order from jar <code>Blocks.&lt;clinit&gt;</code> bytecode (collections expanded in DyeColor/WeatherState order), schemas canonical for old blocks + same-kind analogs for the 118 new ones. Proven: all 29,873 UP-mapped 26.1.2 states identical, 28 gap ranges all new content, canonical default offsets (door/stairs 11, leaves 27). No Mojang bytes — names/counts only (54KB).</li><li>26.3 renderer fixes (all 1.8→26.3 drift, all verified with screenshots): blockstate partial-variant keys + <code>minecraft:block/…</code> model refs (<code>render/models.js</code> bake/alias/multipart; <code>mesher.js</code>); fluid textures moved to <code>block/</code> (<code>mesher.js</code> fluid paths); 26.3 water textures are grayscale — blue comes from biome <code>waterColor</code> (<code>world/biomes.js</code>); gui atlas rebuilt from sprites (<code>gui-compat.js</code>); block-item models synthesized from blockstates (<code>render/item-renderer.js</code> fallback); 1.8 sound names remapped to modern events + ogg superFetch fallback (<code>audio/sound.js</code>, <code>adapter/mojang-source.js</code>).</li><li>Ground rules still hold: never vendor Mojang bytes (runtime CDN + sha1 + kv cache).</li></ul>
+<h2 id="adapter-ours-the-only-code-we-own">Adapter (ours, the only code we own)</h2>
+<ul><li><code>app/mc-boot.js</code> — ownership gate → asset build → dynamic <code>import("./js/main.js")</code>. <code>#audit</code> hash runs the parity audit instead of booting the game.</li><li><code>app/js/local/</code> — INTEGRATED SINGLEPLAYER SERVER (the bulk of current work; not covered by the 2026-11-25 notes below): <code>server.js</code> gameplay authority (redstone, fluids, fire, growth, dimensions, bosses, enchanting, commands, vehicles, full mob roster, breeding, trading, structures) + <code>vanilla/</code> exact-1.8.9 worldgen port (seed pipeline, GenLayer stack, terrain density, surface, carvers, ores, populate lakes/dungeons/patches/trees/flora/springs/freeze — G1/G2/G3/G4a-d(U1-U6)/G5a-b landed, replaces approx worldgen outright) + perf base F1-F5 (2026-12-04, byte-identical 8-chunk A/B: dead-cols removal, flat write quads + int merge keys, freezeFast bucket rewrite, lights zero-alloc flat path, ore-vein direct walk; forest merge 17.6-&gt;1.8ms in-page, ores ~2-3x; seed-42 [1,-1] deterministic). Authoritative state: <code>docs/CURRENT_TASK.md</code> (the old <code>scratch/ctx-memory/</code> notes were removed in the layout redo).</li><li><code>app/adapter/mojang-source.js</code> — AssetSource fed from Mojang's CDN: jar (sha1-pinned, length-checked, retried) → in-memory unzip → blockstates/ models/textures; entity models via ported JVM (<code>adapter/jvm.js</code> etc.); anything the jar lacks but the asset index carries (sounds.json, oggs) streams from <code>resources.download.minecraft.net</code> with kv caching, falling back to <code>root.superFetch</code> when the CDN blocks the browser (it did on 2026-11-24).</li><li><code>app/adapter/audit.js</code> — 11 headless 1:1 checks (jar/model/sound/entity/ varint/NBT/chunk/login) + A10-A13 ported-lifecycle checks (config-session/slot/play-codec/corpus/metadata, all synthetic, no network). Run: page with <code>#audit</code>, or <code>await import("./app/adapter/audit.js")</code> then <code>runAudit(root)</code>.</li><li><code>app/js/net/config-session-777.js</code> — 777 configuration lifecycle (ported 1.20.6 state machine, 777 IDs only): known-pack negotiation with cached registry values, cookies (5 KiB), tags/features, resource-pack accept, transfer/disconnect/custom-payload plumbing. Used by the corpus runner; <code>session-modern.js</code> config gaps closed to match.</li><li><code>app/js/net/item-slot-777.js</code>, <code>play-codec-777.js</code>, <code>app/js/game/entity-metadata-777.js</code> — 777 Slot schema-engine and metadata wire engines (ported architecture, no 766 tables); field tables grow from 26.3 jar evidence. Coverage: <code>app/js/debug/</code>.</li><li><code>app/js/main.js</code> — ONE upstream hook: honors <code>globalThis.__mcjsAssetSource</code>.</li></ul>
+<h2 id="iris-shaders-on-webgpu-translator-phase-1-runtime-landed-verified-in-page-2026-12-05">Iris shaders on WebGPU (translator + phase-1 runtime landed; verified in-page 2026-12-05)</h2>
+<ul><li><code>app/js/render/iris-translate.js</code> — full-program Iris/OptiFine GLSL (120-style) -&gt; GLSL 1.30 -&gt; WGSL via naga. Pure functions (naga + file reader injected): <code>expandIrisIncludes</code> (relative + <code>/</code>-rooted includes), <code>preprocessIrisStage</code> (#define/#ifdef/#if/#elif with expression eval), <code>expandIrisMacros</code> (object-like + function-like, e.g. <code>diagonal3</code>), <code>rewriteIrisStage</code> (attribute/varying/gl_* legacy renames), sampler split (Vulkan-style texture+sampler pairs), <code>injectIrisBindings</code> (layout(binding=N) + call rewrites), <code>assignIrisLocations</code>, <code>declareFragOutputs</code>.</li><li>Naga-30.2.0 gaps this works around (all found empirically, see <code>external/iris/work/dbg*.js</code> history): no <code>#version</code> lines (pass version via options), no <code>varying</code>/<code>attribute</code>/<code>uniform sampler*</code> (split all samplers), no <code>sampler2DShadow</code>/<code>texture_depth_2d</code> at all (shadow maps bind as plain depth textures + <code>shadow2D</code> emulated as manual compare returning vec4 so <code>.r</code> keeps working), no <code>textureSize</code>/<code>textureDimensions</code> (emulated as a runtime-filled ivec sizeof uniform), no matrix <code>in/out</code> varyings (split to 4x vec4 + write/read rewrites), no <code>gl_VertexID</code> (emulated vertex input), every <code>in/out</code> global needs explicit <code>layout(location=)</code> (inputs in decl order, varyings in a shared alphabetical map across both stages), implicit-LOD <code>texture()</code> illegal in vertex (forced <code>textureLod(...,0.0)</code>) and in non-uniform fragment CF (single-level screen buffers forced to lod 0 which is exact; mipmapped taps hoisted out of <code>if</code> bodies into uniform CF preserving filtering).</li><li>Proven on MakeUp-UltraFast (user's example pack): 74/75 programs x world0/world-1/world1 translate (only world-1/shadow missing — the pack has no nether shadow), 148/148 WGSL modules pass Dawn <code>createShaderModule</code> validation in-page. Env: <code>MC_VERSION 12106</code>, <code>IS_IRIS</code>, dimension flags. Drivers: <code>external/iris/work/muuf.js</code> (battery), <code>external/iris/work/compile.js</code> (Dawn). Pack zip: <code>external/iris/work/makeup.zip</code>.</li><li>Phase-1 runtime VERIFIED in-page 2026-12-05 (MakeUp-UltraFast, world0): composite1 -&gt; colortex1 + final -&gt; screen, zero console errors, zero GPU validation errors, day + night screenshots correct (tone-mapped detail, stars/moonlit snow at night). Key fixes beyond the workspace version: per-pass scene seeding (a self-read-write target like composite1's colortex1 must be seeded — "never-written" seeding accumulated bloom to white), highlights-only threshold seed for bloom-source bases (the skipped composite wrote ct0 = scene x bloom_luma, NOT the scene; raw seeding washed all detail out), bloomSources auto-detected in translatePostChain via the FragData x bloom_luma idiom + DRAWBUFFERS map, gaux3 seeded [1,0,0,0] so fixed exposure 1.0 (auto-exposure needs the deferred luminance write), GL-convention flip blit (scene rows are top-down, Iris texcoords bottom-up). Files: irisProgramToWGSLUnified (shared cross-stage bindings, 74/74 MakeUp headless-OK), render/iris-webgpu.js (translatePostChain + IrisWebGPUChain), gfx/webgpu.js withRawEncoder + copyColor blit (+COPY_SRC render targets), async WebGPU compile in ShaderPackFinal. WebGL2 final-pass + waving path untouched.</li><li>NEXT: geometry routing through gbuffers programs, shadow pass, depthtex sampling (texture_depth_2d rewrite), MRT/deferred chains (needs multi-target passes), block.properties entity ids, CPU/GPU auto-exposure (currently fixed 1.0), colortex/depth target sizing from shaders.properties.</li></ul>
+<h2 id="ground-rules">Ground rules</h2>
+<ul><li>Never vendor Mojang bytes. Never "fix" base game code on suspicion: reproduce with the audit or a synthetic vanilla-format packet/world first (two real adapter bugs were caught this way: colormap namespace path, entity-model bundle shape).</li><li><code>window.MCRoot</code> (classic inline script in index.html) is how modules reach <code>root</code> (<code>root.kv</code>, <code>root.superFetch</code>) — bare <code>root</code> does not resolve in modules.</li><li>Screenshots: direct canvas.toDataURL() with resultPath works for the WebGPU game canvas (used for all Iris verification 2026-12-05); never use snapshot.js (hangs on the cross-origin asset iframe). For pixel numbers, draw the dataURL into a 2D canvas in-page and use getImageData (GPU readback via copyTextureToBuffer is unreliable in automation browsers).</li><li>One world-edit OR one capture per <code>page_eval</code>: combined edit+teleport+capture evals with long awaits can wedge the page (2026-11-30; recovered via page_refresh, world intact in kv). Small setBlock batches (≤24) with pauses between evals.</li><li>Teleport is server-authoritative: set <code>game.localServer.pos</code> + <code>game.handlePacket</code> <code>{position}</code> together (client-only sets get reverted). Yaw/pitch are DEGREES; yaw 0 faces +z (south), 180 faces -z (north); MC pitch −90 = up, +90 = down.</li><li>kv keys: <code>mcAssets:jar:&lt;sha1&gt;</code>, <code>mcAssets:mc-index-1.8</code>, <code>mcAssets:mc-em:&lt;sha1&gt;</code>, <code>mcAssets:res:&lt;hash&gt;</code> / <code>snd:&lt;hash&gt;</code>; localStorage <code>mc-own=yes</code> skips the gate.</li></ul>
+<h2 id="verified-263-single-mode-all-live-from-the-preview-2026-11-30">Verified — 26.3 single-mode (all live, from the preview, 2026-11-30)</h2>
+<ul><li>World boots to surface spawn (~0.5,75,16.5); day/night, rain, full survival HUD; held block renders (<code>grab-day-hud.png</code>, <code>redstone-*.png</code>).</li><li>Dig accumulates per-tick (grass broke in 17 hits); place predicts + decrements.</li><li><code>/time /weather /tp /summon /gamemode</code> work end-to-end (server-authoritative).</li><li>resolveState scan over 200×16 (id,meta): zero missing blockstate files.</li><li>Pig + zombie render with 26.3 skins; zombies burn in daylight (<code>mobs-8.png</code>).</li><li>Water blue in daylight (<code>water-10.png</code>, also the <code>$meta.image</code> listing art); lava lakes render with texture.</li><li>Item-model scan over 385 ids: 0 real items missing (<code>inventory-audit.png</code> — 26 formerly-broken icons all distinct).</li><li>Sounds: 1.8 event names remapped to modern events, oggs stream via proxy fallback, <code>play()</code> returns a live voice.</li><li>Dimensions: OW→Nether round trip via portal (dwell), Nether terrain/fog/lava, →End (island, pillars, dragon + boss bar, exit fountain), End→OW spawn.</li><li>Redstone: rs_block→wire 15→14→13→12→lamp 123→124; lever toggles via the real <code>interactBlock</code> path (69:5↔69:13, lamp follows); piston extends 33:5→33:13<ul><li>head 34:5 and pushes one block (<code>redstone-4/7/10.png</code>). Fixtures left in-world: circuit x10-18 y95-96 z16, piston bench x6-13 y82-83 z22.</li></ul></li><li>Multiplayer 777 join: BLOCKED — no server access/credentials (loopback only).</li></ul>
+<h2 id="retired-189-era-notes-base-history-not-current-targets">Retired 1.8.9-era notes (base history, not current targets)</h2>
+<ul><li>Audit 11/11 (page_eval import + runAudit) covered the 1.8.9 asset path.</li><li>Live 1.8 relay/server joins (Hypixel ping, MineBerry/BoholMC/SoulCraft/AppleMC INGAME, <code>mc-live*.png</code>) proved the old netcode; the modern path re-verifies rung by rung (777 loopback green so far).</li><li>The old <code>tools/proxy/</code> kit is deleted. It was 1.8.9-era and unused in single-mode. The preloaded 1.8 server list in <code>app/index.html</code> is kept only as sample addresses; it is not a 26.3 join list.</li></ul>
+<h2 id="known-infra-flakiness-handled-not-hidden">Known infra flakiness (handled, not hidden)</h2>
+<ul><li><code>resources.download.minecraft.net</code> blocked full GETs from the preview browser (Range probe worked once, then all failed) → superFetch fallback + size check.</li><li>First-ever jar download once hashed wrong (truncated stream) → length check + retry.</li><li><code>fetch('config.json')</code> 404 warning each boot is expected (embedded config used).</li></ul>
+</article>
+</main>
+</body>
+</html>

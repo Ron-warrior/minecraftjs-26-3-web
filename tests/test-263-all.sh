@@ -5,6 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+echo '== docs pages in sync with markdown (npm run build:docs) =='
+node tools/build-docs.mjs --check
+
 echo '== 26.3 state table (35,723 states) =='
 node tests/test-states263.mjs
 

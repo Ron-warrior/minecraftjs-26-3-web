@@ -1,194 +1,89 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Migration history — MinecraftJS 26.3</title><style>
-*{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#0d1117;color:#e8eef5;line-height:1.65}
-header{border-bottom:1px solid #263645} .bar{max-width:860px;margin:0 auto;padding:16px 20px;display:flex;gap:14px;align-items:center}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>26.3 singleplayer — native foundation and work queue — MinecraftJS 26.3</title>
+<meta name="description" content="26.3 singleplayer — native foundation and work queue — MinecraftJS 26.3 documentation.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#0d1117;color:#e8eef5;line-height:1.65}
+a{color:#7cc47f}
+header.site{border-bottom:1px solid #263645;background:rgba(13,17,23,.92)}
+.bar{max-width:860px;margin:0 auto;padding:14px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .logo{width:26px;height:26px;border-radius:6px;background:linear-gradient(145deg,#7cb342 0 55%,#8d6e63 55%);flex:none}
-main{max-width:860px;margin:0 auto;padding:36px 20px 70px} h1{font-size:34px;margin:0 0 6px} .crumb{color:#9fb0c1;font-size:14px;margin-bottom:26px}
-pre{background:#fff;border-radius:10px;padding:26px 28px;color:#1f2937;overflow:auto} pre code{font-family:ui-monospace,Menlo,Consolas,monospace}
-a{color:#7cc47f} .bar a{color:#e8eef5;text-decoration:none;font-weight:700} .bar nav{margin-left:auto} .bar nav a{color:#9fb0c1;font-weight:400;font-size:14px}
-</style></head><body>
-<header><div class="bar"><span class="logo"></span><a href="./">MinecraftJS 26.3</a><nav><a href="./">Home</a> · <a href="https://github.com/Ron-warrior/minecraftjs-26-3-web">GitHub</a></nav></div></header>
-<main><h1>Migration history</h1><div class="crumb">Source: <a href="263-MIGRATION.md">263-MIGRATION.md</a> · Rendered as plain text for GitHub Pages</div>
-<pre><code># 26.3 singleplayer — native foundation and work queue
-
-Date: 2026-12-05. This is the handoff for the 26.3 singleplayer parity work.
-It is deliberately not a parity claim: it records what became *measurable*
-today and the order the rest should follow.
-&gt; Note (2026-12-10 cleanup): one-off probe scripts named in this log
-&gt; (`tests/treecmp263.mjs`, `tests/treebatch263.sh`, and similar `*263.mjs`
-&gt; scratch comparisons) were deleted. They were history, not gates. The
-&gt; gates that remain are in `tests/test-263-all.sh`. Results quoted below
-&gt; stand as recorded.
-
-
-## TL;DR
-
-- A real Java 26.3 oracle now runs locally (offline, seed 42 and seed 0) and
-  two spawn captures are saved with deterministic hashes:
-  **179 real chunks, 5,697,685 solid blocks, 0 mismatches**.
-- A&#x27;s 26.3 chunk decoder was **wrong for the real wire format**. It read
-  `bitsPerEntry` as a VarInt, expected a VarInt long-array length, and read
-  light layers as fixed 2048-byte arrays. 26.3 uses a **byte** bitsPerEntry,
-  an **implicit** long count, and **VarInt-prefixed** light layers. Real
-  captures underflowed; the old self-test only passed because it encoded the
-  old layout symmetrically.
-- 26.3 network NBT is **anonymous** (tag id + payload, no root name). A&#x27;s
-  777 modules used the named reader. Fixed across config/item/play/session.
-- A native 26.3 column store now exists (`Chunk263`: 24 sections, y -64..319,
-  global state ids, palettes, biomes, block entities, light) and round-trips
-  every oracle chunk with exact per-chunk hashes.
-- The 26.3 state table now round-trips **all 35,723 states** through
-  decode/encode (properties, defaults, air set).
-- The native block, item and entity registries are in place and cross-checked:
-  **1,286 blocks / 35,723 states**, **1,658 items** (1,129 block items, 529
-  non-block items, 157 technical blocks without an item), **161 entities**.
-  B&#x27;s jar-derived ranges/defaults match A&#x27;s independently built state table on
-  every block.
-- Native collision/selection shapes cover every block and state: **338 shape
-  ids**, 35,575 selectable states, 148 empty, 64 intentionally empty wall
-  states (no sides, `up=false`).
-- The native state→blockstate resolver covers **all 35,723 states** against the
-  real 26.3 assets: 20,267 variant states, 15,456 multipart states, 0 missing
-  files. Visual coverage is exact: **2,599 unique models and 1,288 unique
-  textures**, 0 missing models/textures. 26.3 states carry every serialized
-  property, so this resolver needs no neighbour lookup.
-- The native biome registry has all **67 biomes** (57 overworld / 5 nether /
-  5 end) with colours, temperature, precipitation and the full effect block.
-  All biome ids in both real oracle captures are valid; they cover 7 biomes.
-- `World263` now maps native `Chunk263` columns by world coordinates: both
-  captures load, and **65,872 sampled states** plus biome samples match the
-  columns exactly (negative coordinates, boundaries, mutation and auto-create
-  included).
-- Native item defaults are present for all **1,658 items / 69 component keys**
-  (max stack, damage, food, tools, attributes, rarity, model/name); 248 items
-  are unstackable. A native `ItemStack263` now merges those defaults with a
-  per-stack component patch and implements count clamping, damage, copy, split
-  and grow. Inventory/menus are not wired yet.
-- The remaining 26.3 wire registries are covered: **49 block-entity types** and
-  **44 entity data serializers** (BYTE through DYE_COLOR).
-- The client still boots 26.3 and renders the title screen after these changes
-  (verified in the cloud browser; only expected `config.json` 404 and a relay
-  CORS warning).
-- The native render layer now exists: **per-state paint occlusion / light /
-  emission / shade / render shape** for all 35,723 states (5,831 value sets,
-  303 occlusion shapes) and a **native 26.3 mesher** over the real 26.3
-  blockstates/models/atlas. It meshed **818 generated sections of the real
-  seed-42 capture** into **2,629,584 vertices** (solid 1,425,232, cutout
-  1,075,992, translucent 128,360) in **2.29 ms/section** (mesh only), with
-  every modelled state resolved, no vertex/UV escapes, and deterministic
-  output. The 1.8 mesher is untouched.
-
-## What the oracle is
-
-`external/server263/`:
-
-- `server.jar` — pinned Mojang 26.3 server, SHA-1
-  `33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c`, 62,294,556 B.
-- `external/jdk25/` — Temurin JDK 25.0.5.1 (26.3 requires Java 25);
-  provides both `java` and `javac` for the probes. The download archive and
-  `lib/src.zip` are not kept.
-- `start.sh &lt;seed&gt; &lt;level&gt; &lt;port&gt;` / `stop.sh` — offline, `white-list=false`,
-  view-distance 4, simulation-distance 4, structures on.
-- The server is used only as an oracle. It is not a dependency of the game.
-
-Captures (`tests/fixtures/263-oracle-&lt;name&gt;.json/.bin`):
-
-| name | seed | chunks | solid blocks | global hash | SHA-256 of binary |
-| --- | ---: | ---: | ---: | ---: | --- |
-| seed42 | 42 | 87 | 2,792,910 | 2653418207 | `6f5636bc5b4d98530c4b2644508975b0f5f513354801c003dea916aa63b442f6` |
-| seed0 | 0 | 92 | 2,904,775 | 2786413852 | `ca6cd3b5f485aa231993281d1688fae9c7abfeb4d046e1a581efff4a55d8e210` |
-
-The `.bin` format is `MC263OR1`, u32 chunk count, then per chunk `i32 x`,
-`i32 z`, and 24 sections of `i16 nonEmpty`, `i16 fluids`, 4096 × `u16 state`,
-64 × `u8 biome`. Both captures are **scratch-only**: they contain
-Java-generated world data and must not be shipped with the game. The server
-and JRE are downloads, not project files.
-
-## Code added / changed
-
-Added:
-
-- `app/js/world/chunk263.js` — native column/section store:
-  - `MIN_Y -64`, `WORLD_HEIGHT 384`, `SECTION_COUNT 24`, 35,723-state registry.
-  - `PalettedContainer263` (single / indirect / direct) with lazy
-    materialization; compact palette storage until a section is edited.
-  - `Section263`, `Chunk263`, block/biome get/set, column encode/decode,
-    `toLegacyChunk(mapState)` bridge for the current 1.8 renderer.
-  - Correct 26.3 wire shape: byte bits, implicit fixed-size long arrays,
-    min 4 bits for blocks, min 1 bit for biomes.
-- `app/js/world/blocks263.js` + `data/mc263-blocks.json` — native block
-  registry: id/name lookup, state range/default, `stateToBlock` map, air set,
-  hardness/light/material/bounding box/property schema (524 KB compact).
-- `app/js/world/items263.js` + `data/mc263-items.json` — native item
-  registry (1,658 ids, names, stack sizes; 136 KB).
-- `app/js/world/entities263.js` + `data/mc263-entities.json` — native
-  entity registry (161 ids, dimensions, category; 20 KB).
-- `app/js/world/shapes263.js` + `data/mc263-shapes.json` — collision,
-  per-state selection and model offsets (258 KB): 338 shapes, all 1,286
-  blocks, all 35,723 selection entries.
-  - Per-block collision is one shape id or an array indexed by local state
-    (`state - minStateId`); selection is indexed by global state id.
-- `app/js/world/blockstates263.js` — native global-state resolver:
-  variant-key and multipart `when` matching, returns the same
-  `{file, props, variant}` shape as the 1.8 resolver. No neighbourhood reads.
-- `app/js/world/biomes263.js` + `data/mc263-biomes.json` — 67 native
-  biomes with ids, dimensions, colours, temperature/rainfall, precipitation and
-  effects (34 KB).
-- `app/js/world/itemDefaults263.js` + `data/mc263-item-defaults.json` —
-  1,658 item defaults / 69 component keys (764 KB); component accessors and
-  max-stack helper. Wire patches still come from `item-slot-777`.
-- `app/js/world/itemStack263.js` — native 26.3 ItemStack: item id/name,
-  count clamp, defaults + component patch, damage, copy/split/grow/matches.
-- `app/js/world/world263.js` — native chunk map with world-coordinate
-  state/biome get/set, negative coordinates, auto-create and column removal.
-- `app/js/world/render263.js` + `data/mc263-render.json` — native
-  per-state render properties: paint occlusion boxes, light damping/emission,
-  solid/suffocates/view-blocking/collision flags, render shape and a
-  precomputed six-face cull mask (5,831 value sets, 303 occlusion shapes,
-  308 KiB).
-- `app/js/render/tint263.js` — 26.3 biome tint sources: data-driven
-  grass/foliage/dry-foliage/water effects, swamp noise and dark-forest
-  modifiers, else the shared colormaps.
-- `app/js/render/mesher263.js` — native section mesher: native state
-  resolution, per-state occlusion culling, sprite-layer quad routing
-  (solid/cutout/translucent), per-state AO shade, model offsets, and 26.3
-  fluids (level/falling, waterlogged cells, bubble columns).
-- `app/js/world/blockEntities263.js` + `data/mc263-block-entity-types.json`
-  — 49 native block-entity types.
-- `app/js/world/entityData263.js` +
-  `data/mc263-entity-data-serializers.json` — 44 native entity data serializers.
-- `app/data/mc263-{blocks,items,entities,shapes,biomes,item-defaults}.json`
-  — compact native tables generated by `tests/gen-*.mjs` from B&#x27;s
-  jar-derived 26.3 reports; state ranges/defaults are cross-checked against
-  A&#x27;s own table.
-- `app/package.json` — `&quot;type&quot;: &quot;module&quot;` so Node tests import the same
-  ESM modules the browser runs.
-- Node tests/gates in `tests/`: `test-states263.mjs`, `test-blocks263.mjs`,
-  `test-registries263.mjs`, `test-shapes263.mjs`, `test-blockstates263.mjs`,
-  `test-visual263.mjs`, `test-biomes263.mjs`, `test-item-defaults263.mjs`,
-  `test-world263.mjs`, `test-chunk263.mjs`, `test-oracle263.mjs`,
-  `test-263-all.sh`, `oracle-263-chunks.mjs`, `263-worldgen-inventory.mjs`.
-  The shape/blockstate/visual tests read B&#x27;s 26.3 assets and the state table;
-  the assets are scratch-only and none of their bytes ship with A.
-
-Changed:
-
-- `app/js/net/chunk-modern.js` — real 26.3 container/light layout;
-  self-test updated; direct-container regression added.
-- `app/js/net/proto-modern.js` — light layers are VarInt-prefixed.
-- `app/js/net/nbt.js` — `readNbtAnonymous` / `writeNbtAnonymous`.
-- `app/js/net/config-modern.js`, `config-session-777.js`,
-  `item-slot-777.js`, `play-codec-777.js` — anonymous 26.3 NBT for
-  components, block entities and text.
-- `app/js/net/mc-states.js` — `initStates`, `encode`, `defaultCombo`,
-  `defaultState`, `isAirState`, `statesForBlock`, cached name lookup.
-
-No commit was made; A&#x27;s tree remains uncommitted/untracked.
-
-## Gates and how to run them
-
-```bash
-# one-time oracle setup (downloads JRE + server, starts seed 42)
+.bar .brand{color:#e8eef5;text-decoration:none;font-weight:700}
+.bar nav{margin-left:auto;display:flex;gap:16px}
+.bar nav a{color:#9fb0c1;text-decoration:none;font-size:14px}
+.bar nav a:hover{color:#e8eef5}
+main{max-width:860px;margin:0 auto;padding:36px 20px 70px}
+.crumb{color:#9fb0c1;font-size:14px;margin:0 0 22px}
+.panel{background:#f7f9fb;color:#1c2733;border-radius:12px;padding:34px 38px;overflow-wrap:break-word}
+.panel a{color:#116329}
+.panel h1{font-size:32px;line-height:1.2;margin:0 0 18px}
+.panel h2{font-size:23px;margin:36px 0 10px;padding-top:20px;border-top:1px solid #d8e2ea}
+.panel h3{font-size:18px;margin:28px 0 8px}
+.panel h4{font-size:16px;margin:22px 0 8px}
+.panel p{margin:10px 0}
+.panel ul,.panel ol{margin:10px 0;padding-left:26px}
+.panel li{margin:5px 0}
+.panel code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.87em;background:#e8eef3;color:#7a2d12;padding:.12em .4em;border-radius:5px}
+.panel pre{background:#0d1520;border-radius:10px;padding:18px 20px;overflow-x:auto}
+.panel pre code{background:none;color:#c9d8e6;padding:0;font-size:13.5px;line-height:1.6}
+.panel blockquote{margin:14px 0;padding:4px 18px;border-left:4px solid #7cb342;background:#eef4ea;border-radius:0 8px 8px 0}
+.panel hr{border:none;border-top:1px solid #d8e2ea;margin:26px 0}
+.twrap{overflow-x:auto;margin:14px 0}
+.panel table{border-collapse:collapse;font-size:14px;min-width:100%}
+.panel th,.panel td{text-align:left;padding:8px 12px;border-bottom:1px solid #dde6ee;vertical-align:top}
+.panel th{background:#eef3f7;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.panel td code{word-break:break-all}
+.panel img{max-width:100%}
+.toc{background:#101922;border:1px solid #263645;border-radius:12px;padding:20px 24px;margin-bottom:28px}
+.toc h2{font-size:15px;margin:0 0 10px;color:#9fb0c1;text-transform:uppercase;letter-spacing:.06em}
+.toc ol{margin:0;padding-left:22px}
+.toc li{margin:4px 0;font-size:14.5px}
+.toc .lv3{margin-left:18px;list-style:none}
+.toc a{color:#c9daf0}
+@media (max-width:640px){
+  main{padding:24px 14px 50px}
+  .panel{padding:22px 18px}
+  .panel h1{font-size:25px}
+  .panel h2{font-size:20px}
+  .bar nav{gap:12px}
+  .bar nav a{font-size:13px}
+}
+</style>
+</head>
+<body>
+<header class="site"><div class="bar"><span class="logo" aria-hidden="true"></span><a class="brand" href="./">MinecraftJS 26.3</a><nav><a href="./">Home</a><a href="263-MIGRATION.md">Markdown source</a><a href="https://github.com/Ron-warrior/minecraftjs-26-3-web">GitHub</a></nav></div></header>
+<main>
+<p class="crumb">Source: <a href="263-MIGRATION.md">263-MIGRATION.md</a> · Generated by <code>npm run build:docs</code> — edit the markdown, not this page.</p>
+<div class="toc"><h2>On this page</h2><ol><li><a href="#tldr">TL;DR</a></li><li><a href="#what-the-oracle-is">What the oracle is</a></li><li><a href="#code-added-changed">Code added / changed</a></li><li><a href="#gates-and-how-to-run-them">Gates and how to run them</a></li><li><a href="#gap-matrix-singleplayer-263">Gap matrix (singleplayer 26.3)</a></li><li><a href="#findings-that-change-the-plan">Findings that change the plan</a></li><li><a href="#worldgen-inventory">Worldgen inventory</a></li><li><a href="#native-worldgen-status-latest">Native worldgen status (latest)</a></li><li class="lv3"><a href="#263-native-mineshafts-structure-placement-2026-12-06">26.3 native mineshafts + structure placement (2026-12-06)</a></li><li class="lv3"><a href="#263-source-verified-carvermaterial-fixes-2026-12-06">26.3 source-verified carver/material fixes (2026-12-06)</a></li><li class="lv3"><a href="#263-vanilla-biome-zoom-biomemanagergetbiome">26.3 vanilla biome zoom (BiomeManager.getBiome)</a></li><li class="lv3"><a href="#server-decoration-order-and-structure-seed-2026-12-07">Server decoration order and structure seed (2026-12-07)</a></li><li class="lv3"><a href="#remaining-residuals-ore-overlap-and-lush-cave-patches-2026-12-07-updated-2026-12-08">Remaining residuals: ore overlap and lush-cave patches (2026-12-07, updated 2026-12-08)</a></li><li class="lv3"><a href="#263-trees-fallen-trees-huge-mushrooms-and-geodes">26.3 trees, fallen trees, huge mushrooms and geodes</a></li><li class="lv3"><a href="#closed-canopy-tree-probe-shape-vs-clipping-2026-12-08">Closed-canopy tree probe: shape vs clipping (2026-12-08)</a></li><li class="lv3"><a href="#all-87-captured-chunks-does-the-hybrid-order-generalise-2026-12-08">All 87 captured chunks: does the hybrid order generalise? (2026-12-08)</a></li><li class="lv3"><a href="#tree-parity-sweep-dec-6">Tree parity sweep (Dec 6)</a></li><li><a href="#legacy-policy-2026-12-06">Legacy policy (2026-12-06)</a></li><li><a href="#next-work-queue-ordered">Next work queue (ordered)</a></li><li><a href="#not-claimed">Not claimed</a></li></ol></div>
+<article class="panel">
+<h1 id="263-singleplayer-native-foundation-and-work-queue">26.3 singleplayer — native foundation and work queue</h1>
+<p>Date: 2026-12-05. This is the handoff for the 26.3 singleplayer parity work. It is deliberately not a parity claim: it records what became <em>measurable</em> today and the order the rest should follow.</p>
+<blockquote><p>Note (2026-12-10 cleanup): one-off probe scripts named in this log (<code>tests/treecmp263.mjs</code>, <code>tests/treebatch263.sh</code>, and similar <code>*263.mjs</code> scratch comparisons) were deleted. They were history, not gates. The gates that remain are in <code>tests/test-263-all.sh</code>. Results quoted below stand as recorded.</p></blockquote>
+<h2 id="tldr">TL;DR</h2>
+<ul><li>A real Java 26.3 oracle now runs locally (offline, seed 42 and seed 0) and two spawn captures are saved with deterministic hashes: <strong>179 real chunks, 5,697,685 solid blocks, 0 mismatches</strong>.</li><li>A's 26.3 chunk decoder was <strong>wrong for the real wire format</strong>. It read <code>bitsPerEntry</code> as a VarInt, expected a VarInt long-array length, and read light layers as fixed 2048-byte arrays. 26.3 uses a <strong>byte</strong> bitsPerEntry, an <strong>implicit</strong> long count, and <strong>VarInt-prefixed</strong> light layers. Real captures underflowed; the old self-test only passed because it encoded the old layout symmetrically.</li><li>26.3 network NBT is <strong>anonymous</strong> (tag id + payload, no root name). A's 777 modules used the named reader. Fixed across config/item/play/session.</li><li>A native 26.3 column store now exists (<code>Chunk263</code>: 24 sections, y -64..319, global state ids, palettes, biomes, block entities, light) and round-trips every oracle chunk with exact per-chunk hashes.</li><li>The 26.3 state table now round-trips <strong>all 35,723 states</strong> through decode/encode (properties, defaults, air set).</li><li>The native block, item and entity registries are in place and cross-checked: <strong>1,286 blocks / 35,723 states</strong>, <strong>1,658 items</strong> (1,129 block items, 529 non-block items, 157 technical blocks without an item), <strong>161 entities</strong>. B's jar-derived ranges/defaults match A's independently built state table on every block.</li><li>Native collision/selection shapes cover every block and state: <strong>338 shape ids</strong>, 35,575 selectable states, 148 empty, 64 intentionally empty wall states (no sides, <code>up=false</code>).</li><li>The native state→blockstate resolver covers <strong>all 35,723 states</strong> against the real 26.3 assets: 20,267 variant states, 15,456 multipart states, 0 missing files. Visual coverage is exact: <strong>2,599 unique models and 1,288 unique textures</strong>, 0 missing models/textures. 26.3 states carry every serialized property, so this resolver needs no neighbour lookup.</li><li>The native biome registry has all <strong>67 biomes</strong> (57 overworld / 5 nether / 5 end) with colours, temperature, precipitation and the full effect block. All biome ids in both real oracle captures are valid; they cover 7 biomes.</li><li><code>World263</code> now maps native <code>Chunk263</code> columns by world coordinates: both captures load, and <strong>65,872 sampled states</strong> plus biome samples match the columns exactly (negative coordinates, boundaries, mutation and auto-create included).</li><li>Native item defaults are present for all <strong>1,658 items / 69 component keys</strong> (max stack, damage, food, tools, attributes, rarity, model/name); 248 items are unstackable. A native <code>ItemStack263</code> now merges those defaults with a per-stack component patch and implements count clamping, damage, copy, split and grow. Inventory/menus are not wired yet.</li><li>The remaining 26.3 wire registries are covered: <strong>49 block-entity types</strong> and <strong>44 entity data serializers</strong> (BYTE through DYE_COLOR).</li><li>The client still boots 26.3 and renders the title screen after these changes (verified in the cloud browser; only expected <code>config.json</code> 404 and a relay CORS warning).</li><li>The native render layer now exists: <strong>per-state paint occlusion / light / emission / shade / render shape</strong> for all 35,723 states (5,831 value sets, 303 occlusion shapes) and a <strong>native 26.3 mesher</strong> over the real 26.3 blockstates/models/atlas. It meshed <strong>818 generated sections of the real seed-42 capture</strong> into <strong>2,629,584 vertices</strong> (solid 1,425,232, cutout 1,075,992, translucent 128,360) in <strong>2.29 ms/section</strong> (mesh only), with every modelled state resolved, no vertex/UV escapes, and deterministic output. The 1.8 mesher is untouched.</li></ul>
+<h2 id="what-the-oracle-is">What the oracle is</h2>
+<p><code>external/server263/</code>:</p>
+<ul><li><code>server.jar</code> — pinned Mojang 26.3 server, SHA-1 <code>33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c</code>, 62,294,556 B.</li><li><code>external/jdk25/</code> — Temurin JDK 25.0.5.1 (26.3 requires Java 25); provides both <code>java</code> and <code>javac</code> for the probes. The download archive and <code>lib/src.zip</code> are not kept.</li><li><code>start.sh &lt;seed&gt; &lt;level&gt; &lt;port&gt;</code> / <code>stop.sh</code> — offline, <code>white-list=false</code>, view-distance 4, simulation-distance 4, structures on.</li><li>The server is used only as an oracle. It is not a dependency of the game.</li></ul>
+<p>Captures (<code>tests/fixtures/263-oracle-&lt;name&gt;.json/.bin</code>):</p>
+<div class="twrap"><table>
+<thead><tr><th>name</th><th>seed</th><th>chunks</th><th>solid blocks</th><th>global hash</th><th>SHA-256 of binary</th></tr></thead>
+<tbody>
+<tr><td>seed42</td><td>42</td><td>87</td><td>2,792,910</td><td>2653418207</td><td><code>6f5636bc5b4d98530c4b2644508975b0f5f513354801c003dea916aa63b442f6</code></td></tr>
+<tr><td>seed0</td><td>0</td><td>92</td><td>2,904,775</td><td>2786413852</td><td><code>ca6cd3b5f485aa231993281d1688fae9c7abfeb4d046e1a581efff4a55d8e210</code></td></tr>
+</tbody></table></div>
+<p>The <code>.bin</code> format is <code>MC263OR1</code>, u32 chunk count, then per chunk <code>i32 x</code>, <code>i32 z</code>, and 24 sections of <code>i16 nonEmpty</code>, <code>i16 fluids</code>, 4096 × <code>u16 state</code>, 64 × <code>u8 biome</code>. Both captures are <strong>scratch-only</strong>: they contain Java-generated world data and must not be shipped with the game. The server and JRE are downloads, not project files.</p>
+<h2 id="code-added-changed">Code added / changed</h2>
+<p>Added:</p>
+<ul><li><code>app/js/world/chunk263.js</code> — native column/section store:<ul><li><code>MIN_Y -64</code>, <code>WORLD_HEIGHT 384</code>, <code>SECTION_COUNT 24</code>, 35,723-state registry.</li><li><code>PalettedContainer263</code> (single / indirect / direct) with lazy materialization; compact palette storage until a section is edited.</li><li><code>Section263</code>, <code>Chunk263</code>, block/biome get/set, column encode/decode, <code>toLegacyChunk(mapState)</code> bridge for the current 1.8 renderer.</li><li>Correct 26.3 wire shape: byte bits, implicit fixed-size long arrays, min 4 bits for blocks, min 1 bit for biomes.</li></ul></li><li><code>app/js/world/blocks263.js</code> + <code>data/mc263-blocks.json</code> — native block registry: id/name lookup, state range/default, <code>stateToBlock</code> map, air set, hardness/light/material/bounding box/property schema (524 KB compact).</li><li><code>app/js/world/items263.js</code> + <code>data/mc263-items.json</code> — native item registry (1,658 ids, names, stack sizes; 136 KB).</li><li><code>app/js/world/entities263.js</code> + <code>data/mc263-entities.json</code> — native entity registry (161 ids, dimensions, category; 20 KB).</li><li><code>app/js/world/shapes263.js</code> + <code>data/mc263-shapes.json</code> — collision, per-state selection and model offsets (258 KB): 338 shapes, all 1,286 blocks, all 35,723 selection entries.<ul><li>Per-block collision is one shape id or an array indexed by local state (<code>state - minStateId</code>); selection is indexed by global state id.</li></ul></li><li><code>app/js/world/blockstates263.js</code> — native global-state resolver: variant-key and multipart <code>when</code> matching, returns the same <code>{file, props, variant}</code> shape as the 1.8 resolver. No neighbourhood reads.</li><li><code>app/js/world/biomes263.js</code> + <code>data/mc263-biomes.json</code> — 67 native biomes with ids, dimensions, colours, temperature/rainfall, precipitation and effects (34 KB).</li><li><code>app/js/world/itemDefaults263.js</code> + <code>data/mc263-item-defaults.json</code> — 1,658 item defaults / 69 component keys (764 KB); component accessors and max-stack helper. Wire patches still come from <code>item-slot-777</code>.</li><li><code>app/js/world/itemStack263.js</code> — native 26.3 ItemStack: item id/name, count clamp, defaults + component patch, damage, copy/split/grow/matches.</li><li><code>app/js/world/world263.js</code> — native chunk map with world-coordinate state/biome get/set, negative coordinates, auto-create and column removal.</li><li><code>app/js/world/render263.js</code> + <code>data/mc263-render.json</code> — native per-state render properties: paint occlusion boxes, light damping/emission, solid/suffocates/view-blocking/collision flags, render shape and a precomputed six-face cull mask (5,831 value sets, 303 occlusion shapes, 308 KiB).</li><li><code>app/js/render/tint263.js</code> — 26.3 biome tint sources: data-driven grass/foliage/dry-foliage/water effects, swamp noise and dark-forest modifiers, else the shared colormaps.</li><li><code>app/js/render/mesher263.js</code> — native section mesher: native state resolution, per-state occlusion culling, sprite-layer quad routing (solid/cutout/translucent), per-state AO shade, model offsets, and 26.3 fluids (level/falling, waterlogged cells, bubble columns).</li><li><code>app/js/world/blockEntities263.js</code> + <code>data/mc263-block-entity-types.json</code> — 49 native block-entity types.</li><li><code>app/js/world/entityData263.js</code> + <code>data/mc263-entity-data-serializers.json</code> — 44 native entity data serializers.</li><li><code>app/data/mc263-{blocks,items,entities,shapes,biomes,item-defaults}.json</code> — compact native tables generated by <code>tests/gen-*.mjs</code> from B's jar-derived 26.3 reports; state ranges/defaults are cross-checked against A's own table.</li><li><code>app/package.json</code> — <code>"type": "module"</code> so Node tests import the same ESM modules the browser runs.</li><li>Node tests/gates in <code>tests/</code>: <code>test-states263.mjs</code>, <code>test-blocks263.mjs</code>, <code>test-registries263.mjs</code>, <code>test-shapes263.mjs</code>, <code>test-blockstates263.mjs</code>, <code>test-visual263.mjs</code>, <code>test-biomes263.mjs</code>, <code>test-item-defaults263.mjs</code>, <code>test-world263.mjs</code>, <code>test-chunk263.mjs</code>, <code>test-oracle263.mjs</code>, <code>test-263-all.sh</code>, <code>oracle-263-chunks.mjs</code>, <code>263-worldgen-inventory.mjs</code>. The shape/blockstate/visual tests read B's 26.3 assets and the state table; the assets are scratch-only and none of their bytes ship with A.</li></ul>
+<p>Changed:</p>
+<ul><li><code>app/js/net/chunk-modern.js</code> — real 26.3 container/light layout; self-test updated; direct-container regression added.</li><li><code>app/js/net/proto-modern.js</code> — light layers are VarInt-prefixed.</li><li><code>app/js/net/nbt.js</code> — <code>readNbtAnonymous</code> / <code>writeNbtAnonymous</code>.</li><li><code>app/js/net/config-modern.js</code>, <code>config-session-777.js</code>, <code>item-slot-777.js</code>, <code>play-codec-777.js</code> — anonymous 26.3 NBT for components, block entities and text.</li><li><code>app/js/net/mc-states.js</code> — <code>initStates</code>, <code>encode</code>, <code>defaultCombo</code>, <code>defaultState</code>, <code>isAirState</code>, <code>statesForBlock</code>, cached name lookup.</li></ul>
+<p>No commit was made; A's tree remains uncommitted/untracked.</p>
+<h2 id="gates-and-how-to-run-them">Gates and how to run them</h2>
+<pre><code># one-time oracle setup (downloads JRE + server, starts seed 42)
 external/server263/start.sh 42 world 25568
 ORACLE_NAME=seed42 ORACLE_SEED=42 node tests/oracle-263-chunks.mjs
 
@@ -202,7 +97,7 @@ tests/test-263-all.sh
 # worldgen parity gates (seed 42, spawn chunk -2,0)
 node tests/test-generator263.mjs                 # chunk (0,0), full decoration
 node tests/test-multichunk263.mjs 12             # 12-chunk table
-node tests/regiongate263.mjs bfs &#x27;-2,-2,1,1&#x27;     # 16-chunk region
+node tests/regiongate263.mjs bfs '-2,-2,1,1'     # 16-chunk region
 node tests/ordergate263.mjs chess:bfs:NESW       # order-model comparison
 node tests/structindex263.mjs 0,1,2,3,4          # mineshaft seed-index sweep
 node tests/biomegate263.mjs seed42               # 4x4x4 biome grid, all chunks
@@ -215,754 +110,192 @@ SPLICE=1 node tests/patchcmp263.mjs 0,2          # clay/moss anchor-map comparis
 SPLICE=1 node tests/ordertest263.mjs 0,2         # 3x3 order-position sweep
 node tests/firstpatch263.mjs 0,2                 # first real floor patch vs oracle
 node tests/leafdist263.mjs -1,4 -1,3             # dark-oak diff split, trunks, first log, shift test
-node tests/treecanopy263.mjs --matrix            # jar vs port, one dark oak into a pre-filled canopy
-```
-
-Measured today:
-
-- states: **78,454** checks, 0 failed.
-- native blocks: **15,099** checks, 0 failed (all 1,286 blocks/35,723 states).
-- native item/entity registries: **7,294** checks, 0 failed.
-- native shapes: **64,166** checks, 0 failed.
-- native state→blockstate: **142,914** checks, 0 failed.
-- visual asset coverage: **0 missing models, 0 missing textures** (2,599 /
-  1,288 unique), all 35,723 states.
-- native biomes: **427** checks, 0 failed; all oracle biome ids valid.
-- native item defaults/components: **8,308** checks, 0 failed.
-- native ItemStack: **1,687** checks, 0 failed (all 1,658 items).
-- native per-state render properties: **178,663** checks, 0 failed
-  (all 35,723 states against the jar report; face masks and anchors).
-- native mesher over real 26.3 assets and the seed-42 capture: **30** checks,
-  0 failed; 818 sections, 2,629,584 vertices, 2.29 ms/section mesh.
-- native block-entity/entity-data registries: **201** checks, 0 failed.
-- native world store: **209** checks, 0 failed over 65,872 sampled states.
-- captured-fixture chunks: **479** checks, 0 failed.
-- A chunk self-test: **22/22**; config self-test: **10/10**.
-- real seed42 oracle: **612** checks, 0 failed.
-- real seed0 oracle: **647** checks, 0 failed.
-- native build: **1.63 ms/chunk** for 179 chunks, ~108 MB RSS including both
-  capture buffers.
-- native encode: **3.01 ms/chunk**, ~22.1 KB/chunk; encode+decode of 10 real
-  chunks: **101 ms** total (10.1 ms/chunk). These are the first honest
-  performance numbers for the native format; optimization comes after parity.
-- native state resolution: **4.68 µs/state** uncached (213,564 states/s,
-  35,723 states × 20 passes, Node); the mesher&#x27;s existing per-state model cache
-  amortises this once a state has been seen.
-
-## Gap matrix (singleplayer 26.3)
-
-| System | A today | 26.3 target / evidence | Next concrete step |
-| --- | --- | --- | --- |
-| World format | 1.8 `Chunk` (`id&lt;&lt;4`, 16 sections, 0..255) still drives the renderer and local server; native `Chunk263`/`World263` exist but are not the live store. A native mesher now consumes them offline | 24 sections, -64..319, global ids, palettes, light, block entities | Make `Chunk263` the live column type on one path (network first) and draw the native buffers in the renderer at y-64 |
-| Block registry | Native ids/properties/ranges/shapes/resolver/render properties done; every state resolves a real 26.3 model and texture, and the native mesher builds real geometry from them | 1,286 blocks, 35,723 states, native hardness/light/shapes/models | Keep the 1.8 mesher for the legacy path until the native path is live; swap per-column |
-| Items | Native id/name/stack, component defaults and `ItemStack263` done; 1.8 metadata/damage inventory still drives the game | 1,658 items, 115 wire components, patches, hashes | Wire ItemStack263 into inventory/menus and the 777 item-stack codec |
-| Biomes | Native id/name/colour/effects registry done (`biomes263`); 1.8 biome table still colours the renderer | 67 biomes with full 26.3 effects | Feed native biome ids into sky/fog/water/grass rendering |
-| Entities | Native id/dimension and data-serializer registries done (`entities263`, `entityData263`); 1.8 models/AI/metadata | 161 types, native rigs/layers/animations/equipment | Native entity renderer adapters and per-type metadata keys; AI later |
-| Block entities | Native type registry done (`blockEntities263`); wire records kept raw in `Chunk263` | 49 types with 26.3 NBT and renderers | Typed block-entity decode + renderers (chest/sign/etc.) |
-| Worldgen | Exact 1.8 GenLayer/terrain; not transferable | 34 density-function node types, 64 noises, 67 biomes, 273 placed features, 21 structure sets (jar inventory in `263-worldgen-inventory.json`) | Implement noise/density AST + overworld router first; compare final chunks to both oracle captures |
-| Simulation | 1.8 redstone/fluids/fire/growth/mobs/etc. | 26.3 tick order, RNG, item components, AI | Port by family with the Java server as the oracle; add golden tick traces |
-| UI/audio/particles | 1.8 layouts/tables | 26.3 screens, HUD, sounds, particles | B&#x27;s GUI/sound tables and A&#x27;s renderer; port screen by screen |
-| Performance | Wasm worldgen, GPU buffer work, 1.8 tick budget | Same budgets at 26.3 render distance/entity counts | Define budgets; measure native chunk decode/render, then optimize |
-
-## Findings that change the plan
-
-1. **A&#x27;s 26.3 chunk path was not actually 26.3-compatible.** Any future
-   protocol work must be tested against native captures, not symmetric
-   synthetic encoders. The new oracle exists for exactly this reason.
-2. **The state table is solid**; the missing layer is the native *properties*
-   and *world* around it.
-3. **A&#x27;s 1.8 worldgen is not a head start for 26.3 worldgen.** It remains
-   useful as a playable fallback and as an example of seed-exact testing; the
-   26.3 worldgen must be driven by the jar&#x27;s density/noise/feature data.
-4. **The oracle now makes simulation parity measurable.** Use it for tick
-   traces and worldgen hashes before writing large systems.
-5. **B&#x27;s tables are the data side of this project.** Its own checklist says
-   integrated singleplayer is a missing product; the two projects are
-   complementary. Do not merge B&#x27;s 1.20.6 game architecture.
-6. **26.3 blockstates resolve from the state alone.** Fence/wall/stair/
-   redstone connection properties are already in the global state, unlike the
-   1.8 meta+neighbour path. This is a real simplification for the native
-   mesher. 26.3 model texture entries can also be objects
-   (`{sprite, force_translucent}`), not just strings; the native model loader
-   must accept both.
-
-## Worldgen inventory
-
-Extracted from the 26.3 jar into `tests/fixtures/263-data` (scratch only) and
-summarised in `tests/fixtures/263-worldgen-inventory.json`:
-
-- 1,144 JSON files, 5.9 MB extracted (2.0 MB compressed in the jar).
-- 67 biomes, 64 noise definitions, 55 density functions, 7 noise settings.
-- 240 features, 273 placed features, 52 structures, 21 structure sets,
-  245 template pools, 42 material rules.
-- 34 density-function node types, including `old_blended_noise` (3),
-  `noise` (51), `cache` (32), `interpolated` (13), `range_choice` (21),
-  `spline` (9), `blend_density` (3), `find_top_surface` (3).
-- Overworld: minY -64, height 384; the end and nether are 0..255 (256) in
-  the 26.3 dimension types.
-- The overworld router references 106 names; `final_density`, `depth`,
-  `continents`, `erosion`, `ridges`, `temperature`, `vegetation`,
-  `jaggedness`, and `sloped_cheese` are the first dependency chain to port.
-
-## Native worldgen status (latest)
-
-Offline generator `app/js/local/vanilla26/generator263.js` now runs the
-full overworld column pipeline natively: density AST (including `interpolated`
-4x8 cells), NoiseBasedAquifer, material rules, 4x4x4 biome grid, cave/canyon
-carvers, carver-mask fluid application and the full placed-feature pass
-(`generateDecoratedChunk`, 5x5 terrain / 3x3 decoration). Seed-42 chunk (0,0)
-gate (`node tests/test-generator263.mjs`):
-
-- exact block states **99.91%** (98,304 samples; 93 cells)
-- solid/air mask **99.97%**
-- biomes **100%**
-- terrain without features **99.44%** (was 93.85% before the carver fixes)
-- no-carver terrain vs the `nocarve` probe oracle: **99.99%** (8 cells)
-- deterministic (two fresh generators agree on every cell), every state valid,
-  ~8 s/chunk decorated in Node (5x5 terrain + 3x3 decoration + structures)
-
-### 26.3 native mineshafts + structure placement (2026-12-06)
-
-`app/js/local/vanilla26/structures263.js` ports the abandoned mineshaft
-end to end and is wired into the generator at `GenerationStep.Decoration`
-ordinal 3 (before that step&#x27;s features):
-
-- start selection: random-spread placement (spacing 1, separation 0,
-  salt 0, frequency 0.004, `legacy_type_3`), weighted `mineshaft` vs
-  `mineshaft_mesa` choice, `has_structure/mineshaft` + `mineshaft_blocking`
-  biome tags, start chunk check on the LCG `WorldgenRandom`.
-- pieces: room/corridor/crossing/stairs/stair-spiral, `BoundingBox`,
-  `StructurePiecesBuilder.moveBelowSeaLevel`, `StructureStart.placeInChunk`
-  (8-chunk reference scan, first-piece reference pos, `getWritableArea`
-  box = chunk x/z, minY+1..maxY).
-- block states are mirrored/rotated per piece orientation exactly like
-  `StructurePiece.placeBlock` (`SOUTH` mirror, `WEST` mirror+CW90, `EAST`
-  CW90); fences/bars are post-processed after decoration because vanilla
-  recomputes every connection from the finished chunk (`SHAPE_CHECK_BLOCKS`,
-  `markPosForPostProcessing`).
-- rails, minecart-chest rails, cave-spider spawners, cobwebs, planks,
-  fences, iron chains and wall torches are placed with vanilla&#x27;s RNG draw
-  order.
-
-Verified against a Java probe of the real classes (`MineshaftProbe`,
-`StateProbe`, `StateProbe2` in `tests/fixtures/java-oracle/`): the seed-42
-start at chunk (4,0) has `dy=-45`, bbox -15,0,-36..160,17,86 and 135 pieces,
-identical to the native port. Chunk (0,0) now contains vanilla&#x27;s 15 oak
-planks, 20 oak fences (all connection states) and the corridor `cave_air`;
-decorated exactness moved 0.9960 -&gt; 0.9985 with structures on.
-
-`clay_with_dripleaves`/`lush_caves_clay` were also rewritten against the
-decompiled `VegetationPatchFeature`/`WaterloggedVegetationPatchFeature`:
-Java `HashSet&lt;BlockPos&gt;` iteration order is reproduced (block-bucket order),
-`placeGround` samples the provider before reading the cell, the waterlogged
-variant keeps only unexposed columns and shifts vegetation down one block.
-Clay-pool water/clay errors (17 `water -&gt; clay` + andesite/granite swaps)
-disappeared; decorated exactness 0.9985 -&gt; 0.9988.
-
-### 26.3 source-verified carver/material fixes (2026-12-06)
-
-The 26.3 nested jar was decompiled with CFR (`CanyonWorldCarver`,
-`CaveWorldCarver`, `WorldCarver`, `TrapezoidInt`, `MaterialSystem`,
-`MaterialRuleContext`, `StoneDepthCondition`, `Heightmap`, `SimpleBlockFeature`):
-
-- `CaveWorldCarver`: the tunnel split is integer division
-  `mid = nextInt(dist/2) + dist/4`; the old fractional value meant no split
-  ever happened. Cave probe recall 81.8% -&gt; 99.4%; canyon probe recall 99.3%.
-- `Mth.sin/cos(double)` use a double lookup table indexed by
-  `(long)(arg * 10430.378350470453) &amp; 0xFFFF`.
-- Canyon `distance` is a float, width index `wy-minY-1`, y-scale sampled from
-  the provider.
-- `TrapezoidInt` JSON uses `min`/`max` (not `min_inclusive`/`max_inclusive`),
-  and its triangle form draws `nextInt(max+1) - nextInt(max+1)`.
-- `StoneDepthCondition` compares `stoneDepth &lt;= 1 + offset + surfaceDepth +
-  secondary`; the missing `+1` made every `on_floor` rule false, so underwater
-  floors (rivers/canyons) were stone instead of gravel and 39 dirt cells under
-  carved grass were lost. This single fix moved decorated exactness 0.9944 -&gt;
-  0.9960.
-- `SimpleBlockFeature` places `DoublePlantBlock` when the cell above is air or
-  the same fluid and replaceable (tall seagrass grows through water).
-
-The carver-isolation probe world lives in `external/server263/nocarve` with
-capture `tests/fixtures/263-oracle-nocarve.bin`. The other one-off carver probe
-worlds/captures were removed once their findings were folded into the tests.
-
-### 26.3 vanilla biome zoom (BiomeManager.getBiome)
-
-Every biome query that vanilla routes through `LevelReader.getBiome` — the
-`minecraft:biome` placement filter, `matching_biome` predicates — does **not**
-read the raw 4x4x4 biome cell at the position. `BiomeManager.getBiome`
-computes a fiddled 3D zoom over the eight surrounding quart corners with the
-obfuscated world seed (`SHA-256(seed)` as a long, 8-corner LCG distances, the
-`(uniform - 0.5) * 0.9` fiddle), then samples the winning corner. This is now
-native in `features263.js` (`obfuscateSeed263`, `getFiddledDistance263`,
-`biomeIdAtFuzzed`/`biomeAtFuzzed`, sync SHA-256 so it works in Node and the
-browser) and `FeatureWorld263` takes `biomeZoomSeed`; the generator passes it
-in. `obfuscateSeed263(42)` matches the jar&#x27;s
-`BiomeManager.obfuscateSeed(42)` = `-4111196313959201555`.
-
-The fix changed the river&#x27;s `seagrass_river` candidate stream decisively:
-vanilla and the port now agree on 18 of 19 plant bases (all but
-`10,46,11`), with two tall-vs-short selector picks left. Decorated exactness
-moved 0.9988 -&gt; 0.9991 and the seagrass cluster dropped from 27 cells to 5.
-
-Remaining decorated-chunk errors at that point (seed 42, chunk 0,0, 98,304
-cells; 93; it is 88 after the structure-index/order fixes of 2026-12-07):
-
-- mineshaft residuals ~20: corridor/y=10 ragged-ceiling cells where a piece&#x27;s
-  air carve overlaps stone differently, 2 cobwebs, 1 wall torch, 2 deepslate
-  gold ore; structure pieces and RNG seeded per
-  `setFeatureSeed(decoSeed, index, 3)` match the Java probe, so this is a
-  remaining draw-order/inside-check detail in one corridor.
-- lush-cave moss/clay 25 (`moss_block` vs granite/andesite, clay vs
-  granite/andesite/deepslate at y 4..7 in the river bed).
-- carver boundary cells ~17 (`stone -&gt; cave_air` / `cave_air -&gt; stone`).
-- cave vines / glow lichen ~12 and one big_dripleaf.
-- ore blob boundary swaps 13 (`diorite -&gt; granite`).
-- carving `hasGrass`/`topMaterial` still not applied in `applyCarvingMask`
-  (stone/dirt boundary cells), and the mask is applied in set order instead of
-  vanilla&#x27;s column/top-down `CarvingMask.visit` segments.
-
-Ore-vein material rule is implemented (`MaterialContext263.oreVein`); seed-42
-chunk (0,0) has no positive ore-vein density.
-
-### Server decoration order and structure seed (2026-12-07)
-
-The seed-42 oracle capture is a view-distance-4 disc, and its footprint
-identifies the player/world-spawn chunk as **(-2, 0)**, not (0,0): around
-(-2,0) the 87 captured chunks are exactly rings 1/8/16/24/32 plus six ring-5
-chunks. Every earlier ring-order experiment measured rings around (0,0), which
-is why none of them fit.
-
-26.3 does not generate one chunk at a time. `ChunkTaskPriorityQueue` queues
-work by ticket level, and the level grows with distance from the ticket&#x27;s
-chunk, so a spawn or view-distance load runs the FEATURES stages ring by ring
-(Chebyshev distance). Within a ring the server&#x27;s order comes from the
-ticket/player trackers, and the spawn chunks are also loaded by
-`PlayerSpawnFinder` before the player joins, so it is not one pure BFS.
-`generateDecoratedChunk` now takes `spawnChunk` and decorates all nine chunks
-of the target&#x27;s 3x3 in that ring order instead of row-major (all nine still
-decorate, because later neighbours spill into the target; the order decides
-what the target&#x27;s own pass sees). `tests/ordergate263.mjs` scores the
-candidates on the eight near-spawn chunks:
-
-| within-ring model | avg exact |
-| --- | --- |
-| Chebyshev rings, N,E,S,W 4-neighbour BFS tie | **0.99543** |
-| Chebyshev rings, Manhattan 4-neighbour BFS tie | 0.99545 |
-| Chebyshev rings, x tie | 0.99421 |
-| 3x3 `ChunkTracker` BFS tie | 0.99433 |
-| exact fastutil slot order of the player-ticket map | 0.99289 |
-
-The two 4-neighbour variants are within noise of each other. The fastutil
-result is useful negative evidence: it rules out &quot;PLAYER_LOADING iteration
-order alone&quot; as the explanation and points at the `PlayerSpawnFinder` mix.
-
-An all-angle tie (clockwise spiral within every ring, `chess:angle`) measured
-0.99476 on the 12-chunk gate and was rejected even though it fixes one bad ore
-overlap. The adopted model is a **hybrid**: 4-neighbour BFS for rings 0-2 (the
-spawn/`PlayerSpawnFinder` area) and the clockwise angular tie from ring 3 out.
-It scores **0.99559 / 0.99851** on the 12-chunk gate and **0.99536 / 0.99826**
-on the 16-chunk region and is the default; pass `spawnTie: &#x27;bfs&#x27;` or
-`&#x27;angle&#x27;` to reproduce the older experiments.
-
-The mineshaft had a second, unrelated seed bug. Vanilla groups the whole
-structure registry by step and calls `setFeatureSeed(decorationSeed,
-registryIndexWithinStep, 3)` once per entry, whether or not that structure has
-starts in the chunk. The server&#x27;s step-3 order is the datapack key order:
-`buried_treasure` 0, `mineshaft` 1, `mineshaft_mesa` 2, `trail_ruins` 3,
-`trial_chambers` 4. The port used 0 for the mineshaft. `tests/structindex263.mjs`
-sweeps all five indices on chunk (0,0): index 1 leaves 3 mineshaft cells,
-index 0 leaves 23 and index 4 (the order `VanillaRegistries.createWorldLookup`
-reports) leaves 30. With index 1 the corridor ceiling, planks, fences and
-rails become exact; `tests/fixtures/java-oracle/StructureOrderProbe.java` prints
-the registry order this was checked against.
-
-`makeHugeMushroomFeature` also called `properties263(state)`, but that helper
-takes a block *name*, so the lookup always returned null and mushroom caps
-were written with the provider&#x27;s default all-true faces. Both cap branches now
-use the real per-state schema; the brown/red mushroom state mismatches
-(45 cells per affected chunk) are gone.
-
-### Remaining residuals: ore overlap and lush-cave patches (2026-12-07, updated 2026-12-08)
-
-The granite -&gt; andesite residual was traced to one extra andesite blob in
-(1,-1): the oracle&#x27;s andesite cells are a strict subset of ours (1,176 vs
-1,306, oracle-only 0) and the extra 130 cells are a single connected blob at
-local (2..6, 21..27, 6..15). It overlaps a granite blob from chunk (1,0), so
-the winner is the cross-chunk decoration order: vanilla decorates (1,0) after
-(1,-1), the old NESW model did the opposite. The hybrid tie fixes it
-((1,-1) 678 -&gt; 442); row-major leaves 551. This is not an ore-feature bug -
-the blob positions come from the same seeds and the only difference is which
-later blob overwrites the overlap.
-
-`javaHashSetOrder263` was re-checked against a Java probe of
-`BlockPos.hashCode`: 26.3 hashes y, z, x (`(y + z*31)*31 + x`), which is what
-the port computes; the hash is not the source of the patch drift.
-
-The (0,2) clay/moss residual is not patch geometry. Connected components of
-`clay`/`moss_block` match cell-for-cell for the patches both worlds place
-(125/103/91/91/80/79-cell clay clusters with identical centroids); the anchor
-maps agree on 181 of 208 clay columns and 120 of the 213 shared moss columns.
-
-The earlier reading - that the extra patch came from a neighbour whose terrain
-moved the scan - does **not** survive a direct test. Decorating with the
-captured no-features terrain spliced in as the starting world (`terrainProvider`
-hook plus `tests/splice263.mjs`) changes chunk (0,2) from 1,417 to 1,336
-diffs: the entire terrain difference accounts for 81 cells, while the chunk&#x27;s
-terrain-only diff is 220 cells, including 61 `stone-&gt;sandstone`, 36
-`dirt-&gt;sand` and 38 `cave_air`/`air` swaps. Terrain divergence in
-(-1,2)/(0,3) is therefore not what moves the patch scan.
-
-Per-feature-instance attribution in the spliced world shows where the residual
-really sits: the ore-clay pass is exact (694/694 cells), ceiling moss is
-210/221 and 73/74, but the floor lush patches are not - floor moss @ (0,2)
-59/155, clay pools @ (-1,2) 7/105 and @ (0,3) 13/32. Ceiling and floor patches
-share the same feature code, seed derivation and scan implementation, and the
-ceiling one is nearly exact, so the seed/scan path is right. Floor patches are
-the ones whose scan lands on a floor that earlier passes have already edited
-(ore-clay blobs, previous patches, water fills).
-
-The residual is therefore decoration-state dependent, and that is measurable:
-moving the target through the nine positions of its own 3x3 (other eight fixed
-in row order, vanilla terrain, `tests/ordertest263.mjs`) sweeps (0,2) from
-1,292 to 1,924 diffs and its floor-moss diff from 315 to 580. The hybrid order
-lands at 1,336, close to the best of the nine, so re-ordering this 3x3 cannot
-remove the rest; a shared region over the whole capture gives (0,2) 1,487
-diffs, so extra context does not either.
-
-That is a cascade, not an RNG desync, and the first successful floor patch of
-each pass decides it. `tests/firstpatch263.mjs` reads the real `onPlace`
-stream (no attempt re-derivation) and reports the first floor ground cell each
-of the nine passes actually places: **12 of the 13 passes that place any floor
-ground put their first patch on an oracle anchor**, both on our terrain and
-with the no-features terrain spliced in. The single miss is a different pass in
-each run - a moss pass on our terrain, a clay pass on spliced terrain - and in
-both cases that same pass&#x27;s first success lands on an oracle anchor when the
-other terrain is used. The seed/scan path is therefore aligned at the first
-success; what drifts is which attempt succeeds later, once earlier passes have
-changed the floor.
-
-#### Does the first-patch result generalise? (2026-12-08)
-
-The same test on the three worst chunks (`tests/firstpatch-weak.txt`) needed
-two corrections before it meant anything there. The biome list runs
-`lush_caves_ceiling_vegetation`, `lush_caves_clay`, then
-`lush_caves_vegetation`, so a clay first patch whose oracle cell is
-`moss_block` is consistent (the later moss overwrote it) while a moss first
-patch is only consistent where the oracle cell is `moss_block`; and an anchor
-in a chunk outside the capture is not a miss.
-
-| target | terrain | captured placements | match | clay overwritten by moss | prior-state cascade | true misses |
-| --- | --- | --- | --- | --- | --- | --- |
-| -1,4 | ours | 12 | 10 | 0 | 1 | 1 |
-| -1,4 | vanilla | 12 | 9 | 0 | 2 | 1 |
-| -1,3 | ours | 14 | 12 | 1 | 1 | 0 |
-| -1,3 | vanilla | 14 | 12 | 1 | 1 | 0 |
-| -1,2 | ours | 13 | 11 | 1 | 1 | 0 |
-| -1,2 | vanilla | 13 | 11 | 1 | 1 | 0 |
-
-So 12/13 generalises. (-1,3) and (-1,2) have no true miss: every first floor
-patch either matches or is explained by a later moss overwrite or by a prior
-state that differs from the captured terrain. The one true miss at (-1,4) is
-the same pass (0,2) also misses: moss `@ -1,3` puts its first patch on
-deepslate at (-14,-3,56), where the oracle has deepslate, and it survives the
-vanilla-terrain splice. The other (-1,4) miss in the raw count is a cascade:
-moss `@ -1,5` lands at (-16,-9,85) where the oracle holds a clay pool, and
-clay is not in `#minecraft:moss_replaceable`, so vanilla&#x27;s scan was looking at
-a surface we do not have. With vanilla terrain that pass&#x27;s neighbour `@ -2,4`
-also turns into a cascade (anchor andesite over the captured stone), leaving
-the single deepslate miss. That fits (-1,4) being the worst chunk of the
-capture (0.968), but the divergence is one pass, not a general desync.
-
-The (0,2) result with the same classifier is still 12/13 with one true miss.
-
-Two earlier diagnostics were removed for modelling the wrong pipeline:
-`lushscan263.mjs` and `lushcover263.mjs` enumerated `count`/`in_square`/
-`height_range` breadth-first and then scanned, but `FeaturePlacer` is a
-depth-first stack - each attempt&#x27;s feature draws happen before the next
-attempt&#x27;s `in_square`. Their 0.4% coverage figure was an artifact of that
-model, not a measurement.
-
-### 26.3 trees, fallen trees, huge mushrooms and geodes
-
-`trees263.js` now carries the whole `TreeFeature` family (every trunk/foliage
-placer, feature size, decorator and the `updateLeaves` distance pass) and is
-verified cell-for-cell against the jar: `tests/fixtures/java-oracle/TreeProbe.java`
-runs the real `Feature.DIRECT_CODEC` JSON on a mock `WorldGenLevel` (dynamic
-proxy), and `tests/treecmp263.mjs` runs the same config/seed/world through
-the port. Dark oak at seed 123456789 on flat ground: **0 differing state ids,
-164 blocks each, 22 RNG draws each**. Two details had to be exact:
-
-- `Direction.Plane.HORIZONTAL` iterates `Direction.values()` filtered to
-  horizontal, i.e. **N, S, W, E** — the port used N, E, S, W, so every
-  `getRandomDirection` shifted the wrong way.
-- `TreeDecorator.Context` copies each `HashSet` into an `ObjectArrayList` and
-  then stable-sorts by Y; `TreeFeature.updateLeaves` consumes the original
-  trunks `HashSet` and keeps seven `HashSet&lt;BlockPos&gt;` buckets, so both the
-  Y-sorted decorator order and the hash-table pop order of the leaf-distance
-  BFS are observable. The port now emulates `java.util.HashSet` (hash
-  `(y + z*31)*31 + x`, power-of-two capacity, 0.75 growth, bucket order) for
-  those buckets; without it every leaf with a non-unique shortest path was one
-  distance step low.
-- `PlaceOnGroundDecorator` tests `state.isSolidRender()` (occlusion shape is a
-  full block), not the collision bounding box. Leaves and glass are full
-  collision boxes but do not occlude, so leaf-litter placements differed and
-  the weighted-provider draw count drifted. The exact per-state flag is dumped
-  from the jar (2,862 of 35,723 states) into `blocks263.isSolidRender263`.
-
-`FallenTreeFeature` (`minecraft:fallen_tree`) is native: stump + `trunk_vine`,
-`log_length` sample, horizontal direction, the 6-step ground settle, the
-2-block ground-gap check, sideways axis logs, and the `attached_to_logs` /
-`shelf_mushroom` / `trunk_vine` decorators. It always returns true (vanilla
-does, even when nothing is placed). Huge brown/red mushrooms are native and
-match the jar exactly (chunk 0,-1 mushroom block diffs: 0).
-
-`GeodeFeature` is native. The geode noise is a single-octave **parity**
-`NormalNoise(-4, [1.0])` seeded through `new WorldgenRandom(new LegacyRandomSource(seed))`,
-so `random.js` gained a `LegacyRandomSource263` (48-bit LCG with
-BitRandomSource-shaped `nextInt`/`nextDouble`) and `noise263.js` gained the
-parity base-amplitude math. `BlockPos.betweenClosed` iterates x fastest, then
-y, then z. Seed 42 chunk (-1,0): **every amethyst/calcite/smooth_basalt/bud
-cell matches** (was 49 smooth basalt + 27 calcite + 11 amethyst missing).
-
-Aquifer grid bounds now come from the generated volume instead of always chunk
-(0,0), and `FluidStatus.at` follows vanilla&#x27;s `y &lt; fluidLevel` rule; both are
-verified against `AquiferProbe cases` (`[1,1,1,0,1,0,1,1,1,0,0,0,0]`).
-
-Seed-42 12-chunk gate, current run (exact / air mask; structures and all
-feature steps included):
-
-| chunk | exact | mask |
-| --- | --- | --- |
-| 0,0 | 0.9991 | 0.9998 |
-| 1,0 | 0.9980 | 0.9999 |
-| 1,1 | 0.9984 | 0.9993 |
-| -1,0 | 0.9977 | 0.9996 |
-| 0,1 | 0.9974 | 0.9990 |
-| -1,-1 | 0.9970 | 1.0000 |
-| 1,-1 | 0.9955 | 0.9975 |
-| -2,0 | 0.9928 | 0.9987 |
-| -1,1 | 0.9917 | 0.9957 |
-| 0,-1 | 0.9973 | 0.9999 |
-| 0,-2 | 0.9966 | 0.9993 |
-| 0,2 | 0.9856 | 0.9934 |
-
-Average exact 0.99559 / mask 0.99851 (`node tests/test-multichunk263.mjs 12`).
-The row-major control on the same 12 chunks (`SPAWN=none ...`) averages 0.99456 /
-0.99756, so the spawn-centred order is worth **+0.00103 average exact**. The
-gain is concentrated in the dark-forest chunks: (0,-1) 816 -&gt; 265 diffs,
-(0,-2) 993 -&gt; 334, plus (1,-1) 551 -&gt; 442 and (1,0) 167 -&gt; 197. Only (-2,0)
-regresses (659 -&gt; 708), which is the remaining evidence that the server&#x27;s real
-order is a mixture of `PlayerSpawnFinder` generations and ticket loads, not one
-permutation. (0,2) is unchanged: 220 of its 1,417 diffs are terrain (shoreline
-surface rules plus 38 `cave_air`/`air` swaps) and the rest are feature-level -
-dark-oak/cherry leaves are the largest group, then floor lush-cave patches.
-Splicing the captured no-features terrain in removes only 81 cells, so the
-patch residual is not neighbour terrain either (see above).
-
-#### Dark-oak residual is tree placement, not the leaf-distance pass (2026-12-08)
-
-`air -&gt; dark_oak_leaves` (10,420) + `dark_oak_leaves -&gt; air` (10,414) +
-`dark_oak_leaves -&gt; dark_oak_leaves` (8,725) over the 87 chunks is the largest
-residual group, and `dark_oak_log` adds 4,153 + 4,016. `tests/leafdist263.mjs`
-splits the group per chunk; over the ten worst ring-3/4 chunks:
-
-| group | cells |
-| --- | --- |
-| dark_oak_leaves missing / extra / shared | 1,984 / 1,337 / 1,130 |
-| shared leaves whose `distance` differs | 732 |
-| dark_oak_log missing / extra / shared | 988 / 670 / 194 |
-
-It is not an `updateLeaves` defect:
-
-- The port is exact in isolation - `tests/treecmp263.mjs` on flat ground
-  gives 0 differing state ids, 164 blocks, 22 RNG draws.
-- Leaves 6-adjacent to a trunk cell present in both worlds have `distance` 1
-  in **70 of 70** oracle cells in (-1,3), but ours has 1 in 23, 2 in 45 and 3
-  in 2. A cell adjacent to a log of the tree that placed it cannot come out
-  at 2, so those cells belong to a different (later) tree in our world; the
-  property follows the canopy owner, not a distance bug.
-- The group is not a translated copy of the oracle trees: best leaf
-  translation overlap is 8-65% (mostly 15-40%), best log translation 14-37%
-  except one 80% on 15 cells.
-- Whole trees differ in both directions. Columns with five or more dark-oak
-  logs (a real trunk; fallen trees keep 1-2 per column) are ours/oracle 14/10
-  in (-1,4), 10/7 in (-1,3), 8/22 in (-6,3), 4/16 in (-6,2), 8/22 in (-6,1),
-  8/10 in (-6,4) and 12/10 in (2,-4).
-- The first dark-oak log placed by a chunk&#x27;s own pass is an oracle log in
-  (-1,4), (-1,3), (-6,2) and (2,-4), but not in (-6,3), (-6,1), (-6,4) or
-  (0,3): half the dense chunks start from a different first tree.
-
-Dark oak rejects on canopy space (`getMaxFreeTreeHeight` / `isFree` count
-earlier leaves and logs), so one different earlier tree re-rolls which later
-trees fit. That is the same cascade as the lush patches, at the tree step, and
-the ring-4 dark forest has the most prior state to cascade from.
-
-### Closed-canopy tree probe: shape vs clipping (2026-12-08)
-
-`treecmp263.mjs` only proves the tree on empty ground, so it cannot see any
-rule that depends on the world already holding leaves. The new probe places
-one dark oak into a pre-filled canopy on both engines:
-
-- `tests/fixtures/java-oracle/TreeProbeCanopy.java` — same real
-  `Feature.DIRECT_CODEC` + dynamic-proxy `WorldGenLevel` as `TreeProbe`, with
-  an optional solid `dark_oak_leaves` slab over `[-r..r]` x/z and `[y0..y1]`
-  around the origin, and it dumps both the final cells and the cells the
-  feature actually wrote.
-- `tests/fixtures/java-oracle/TreeFreeSpaceProbe.java` — repeats
-  `TreeFeature.getMaxFreeTreeHeight` with the jar&#x27;s own `FeatureSize` /
-  `TrunkPlacer` and names the position that blocks a tree.
-- `tests/fixtures/java-oracle/TagBinder.java` — binds the extracted
-  `tags/block` files into `BuiltInRegistries.BLOCK`.
-- `tests/treecanopy263.mjs` — runs jar and port on the same seed/world and
-  reports a state diff and a write-set diff per configuration.
-
-Two harness facts that were wrong at first and matter for any future probe:
-
-- **Bootstrap alone binds no block tags.** Without `TagBinder`,
-  `state.is(BlockTags.LEAVES)` and `state.is(REPLACEABLE_BY_TREES)` are false
-  for every state, so `TreeFeature.validTreePos` treats leaves as blockers and
-  the jar refuses every tree that grows into a canopy (`ok=false`, 2 draws, no
-  blocks) while the port places it. Flat-ground probes are unaffected (air
-  needs no tag), so the earlier `treecmp263` / `treebatch263` results stand.
-- **The foliage provider&#x27;s own state is `distance=7, persistent=false`**, so
-  foliage written over an identical pre-filled leaf leaves the final state
-  unchanged. A state-only diff sees 0 diffs for a tree that writes nothing;
-  the harness therefore also diffs the `setBlock` cell sets, and the matrix
-  includes a pre-fill at `distance=1` where the same writes are visible in the
-  states as well.
-
-Matrix (3 seeds x 6 worlds: control, `distance=1` canopy, provider-identical
-canopy, persistent canopy, trunk-enveloping canopy, wide canopy):
-
-| run | state diffs | write diffs |
-| --- | --- | --- |
-| before the fix | 283 on the first canopy case | 280-296 |
-| after the fix | 0 in all 18 | 0 in all 18 |
-
-Draw counts match in every run. The persistent-canopy case is the control for
-over-fixing: vanilla&#x27;s `tryPlaceLeaf` refuses a persistent leaf, and the port
-must keep refusing it (50 vs 346 writes, identical on both sides).
-
-The one defect the probe found is a clipping bug, in `trees263.js` `placeLeaf`:
-`valueOfState263` returns the property value as the **string** `&#x27;false&#x27;`, so
-`!!api.valueOfState(s, &#x27;persistent&#x27;)` was `true` for every existing leaf and
-the port refused to write foliage into any pre-existing canopy. Fixed to
-`String(...) === &#x27;true&#x27;`. It is the only `!!valueOfState` in the tree code.
-
-Measured impact: the 12-chunk gates are unchanged (`0.9991/0.9998` generator,
-`0.9991/0.9997` features, orderMismatch 0), and the 87-chunk score moves
-`0.98902/0.99388` (93,894 diff cells) -&gt; `0.98900/0.99388` (94,074): the fix
-adds 180 diff cells instead of removing any. So the rule was wrong and is now
-right, but it is **not** what produces the dense-forest residual — with trees
-at different positions (the cascade) writing over leaves cannot align, and
-some accidental matches disappear. The residual stays attributable to tree
-placement cascade, not to a tree-shape or leaf-clipping rule.
-
-### All 87 captured chunks: does the hybrid order generalise? (2026-12-08)
-
-The 12-chunk gate is spawn-adjacent, so it cannot show whether the hybrid tie
-overfits. Both scoring paths now cover the whole seed-42 capture (87 chunks:
-rings 0-4 around (-2,0) plus the six ring-5 chunks):
-
-| scorer | exact | mask | diff cells |
-| --- | --- | --- | --- |
-| 87 independent 3x3 decorations (`tests/allgate263.mjs`) | 0.98902 | 0.99388 | 93,894 |
-| one shared region, 90 chunks decorated once in spawn order (`tests/region87.mjs bfs`) | 0.98904 | 0.99386 | 93,722 |
-
-The two agree to 5e-6, so the number is a property of the order model, not of
-the tiling method. Per spawn ring (independent scorer):
-
-| ring | chunks | exact | mask |
-| --- | --- | --- | --- |
-| 0 | 1 | 0.99281 | 0.99869 |
-| 1 | 8 | 0.99167 | 0.99654 |
-| 2 | 16 | 0.99136 | 0.99530 |
-| 3 | 24 | 0.98944 | 0.99417 |
-| 4 | 32 | 0.98773 | 0.99275 |
-| 5 | 6 | 0.98380 | 0.99066 |
-
-The model generalises: no chunk is an outlier and the median chunk is ~0.989.
-The 12-chunk average (0.99559) is higher only because it excludes most of the
-ring-3/4 dark-forest and lush-cave chunks. Worst: (-1,4) 0.968, (-1,5) 0.971,
-(-1,3) 0.972, (-1,2) 0.9785, (-2,5) 0.9796; the four worst sit in the z=3..5
-band where the dark-forest and lush-cave chunks are. Best: (0,0) 0.9992,
-(1,1) 0.9984, (1,0) 0.9980.
-
-### Tree parity sweep (Dec 6)
-
-`tests/treebatch263.sh` runs `TreeProbe` (real jar codec) against
-`tests/treecmp263.mjs` for 8 tree types x 4 seeds on the flat probe world and
-compares every block state cell by cell:
-
-| type | result |
-| --- | --- |
-| oak, birch, dark_oak, fancy_oak, spruce, acacia, cherry | exact, identical draw counts (32/32 seeds) |
-
-Fixes that got the exact set:
-- `FancyTrunkPlacer` adds the origin foliage attachment at
-  `origin.above(height - 5)` (the decompiled `relativeY` is already
-  initialised at that point), not at the origin. That alone made fancy oak
-  0-diff (125 cells, 6 draws).
-- `Direction.Plane.HORIZONTAL` is `{NORTH, EAST, SOUTH, WEST}` (read from
-  `Direction$Plane.&lt;clinit&gt;` bytecode); the previous `N,S,W,E` mirror-flipped
-  acacia branches.
-- Int providers typed as `UniformInt` in vanilla serialise with no `type`
-  field (e.g. cherry `branch_start_offset_from_top`); `sampleIntProvider`
-  now treats `{min_inclusive,max_inclusive}` as uniform. Before the fix the
-  cherry trunk sampled 0 instead of -4..-3.
-
-Cherry&#x27;s gap was the hanging-leaf cursor in `hangingRow`: after inspecting
-`isSet(pos.above())` it moved the cursor down a **second** time, so every
-iteration walked a descending diagonal instead of the row edge. Vanilla moves
-UP to inspect the row plane and back DOWN, leaving the cursor one block below
-the row. The diagonal missed every leaf, so `tryPlaceExtension` never ran and
-no extension RNG was consumed (63 vs 91 draws) even though the count of placed
-blocks happened to match on seed 1. Fixed; cherry is now block- and draw-exact
-on all four seeds.
-
-The cherry/topMaterial fixes moved chunk (0,0) to 0.9987/0.9995. After the
-2026-12-07 structure-index and decoration-order fixes the two worldgen gates
-report 0.9991 exact / 0.9998 mask (`test-generator263`) and 0.9991 / 0.9997
-(`test-features263`) on the fully decorated chunk (0,2 is still the low chunk
-at 0.9856; it contains cherry-grove decoration plus a lush-cave clay/moss
-cluster that does not respond to decoration order).
-
-Two corrections behind that:
-
-- `test-features263` was comparing a structure-less world against a capture
-  that contains the mineshaft. The 97 `cave_air -&gt; stone` cells were the
-  corridor interiors, not a carver bug, and the omitted planks/fences were
-  ~33 more. The test now runs the full generator path including underground
-  structures, matching vanilla&#x27;s step order (structures before ores).
-- `canSurvive263` had no `sugar_cane` case, so `would_survive` accepted any
-  ground and the placement filter kept extra columns. Vanilla&#x27;s rule (dirt or
-  sand below, water or frosted ice in a horizontal neighbour of the block
-  below) removed all 35 extra columns: exact 0.9987 -&gt; 0.9990.
-
-Remaining chunk (0,0) cells (88): stone-&gt;moss_block 8, clay-&gt;
-deepslate_diamond_ore 5, air-&gt;cave_vines 5, andesite-&gt;clay 4, clay-&gt;granite 4,
-diorite/andesite/granite-&gt;moss_block 12, air-&gt;moss_carpet 4, stone-&gt;dirt 4,
-granite-&gt;clay 3, cave_vines_plant-&gt;air 3, moss_block-&gt;granite 3, and a
-scattering of two-cell vine/grass/dripleaf/water cells. The ~20 mineshaft
-cells are gone; what is left is the lush-cave patch/clay cluster, cave-vine
-placement, and ore-blob boundary swaps.
-
-**Decoration order is the remaining dark-forest source.** The per-feature seed
-(decorationSeed + step index + 10000*step), the RNG draw sequence
-(`FeatureSeedProbe` vs `random.js`, 64 ints + floats identical) and the tree
-engine are exact; what differs is what the world already contains when a
-chunk&#x27;s features run. Experiment on chunk (0,-1): the old row-major 3x3
-matches 10/28 oracle dark-oak trunk bases (7 extra). Decorating the target
-first matches 16/28 (0 extra). Decorating the **west neighbour (-1,0) first**
-matches **28/28** oracle bases, leaving 7 extra bases from that neighbour&#x27;s
-own spill-in trees. So the server&#x27;s chunk generation order, not the feature
-code, decides the stream; reproducing it needs the same region order.
-
-To measure that, `generator263.generateRegionDecorated(x0,z0,x1,z1,{order,
-spawnChunk})` populates one shared world (terrain margin included), decorating
-each chunk once in `x`, `z`, `ring`, `spiral` or `bfs` order.
-`tests/regiongate263.mjs bfs &#x27;-2,-2,1,1&#x27;` (rings centred on the real spawn
-chunk (-2,0)) now scores the 16-chunk region at **0.99536 exact / 0.99826
-mask**, against 0.99409 for the old 0,0-centred ring run. The order route is
-wired into `generateDecoratedChunk` through `spawnChunk`, not yet into the live
-server/renderer path. `tests/trunkcmp263.mjs` and `tests/hmcmp263.mjs` are the
-trunk-base/column probes; `generateDecoratedChunk` keeps `__MC263_DECO_ORDER`
-(`row|first|last`) and `__MC263_DECO_SEQ` (`dx,dz;...`) for reproducing the
-experiments.
-
-`hasGrass`/`topMaterial` is now implemented. `MaterialContext263.topMaterialAt`
-evaluates the compiled overworld rule at one position with
-`stoneDepthAbove=1`, `stoneDepthBelow=1`, `waterHeight = underFluid ? y+1 :
-MIN`, `minSurfaceLevel = y` and the clamped WORLD_SURFACE_WG gradient;
-`applyCarvingMask263` groups the mask per column, scans top-down, switches
-`hasGrass` on at carved grass/mycelium and re-tops dirt below later carved
-cells. This fixed the air mask of chunk (-1,-1) completely (0.9969 -&gt;
-1.0000) and lifted the generator mask to 0.9993. It can legitimately write
-air: the surface rule may resolve to air for that context.
-
-The remaining chunk (0,0) solidity diff is the mineshaft. The corridor
-interiors (rails, fences, supports, planks) line up with the oracle, but the
-probabilistic ceiling row at y=10 (`generateMaybeBox(..., 0.8)`) differs in
-~20 cells in both directions, so the structure RNG reaches that postProcess
-at a different stream position even though the piece geometry is the same.
-That is a draw-order difference in piece generation/addChildren, not a box or
-clamp bug (`generateMaybeBox` matches StructurePiece line for line).
-
-## Legacy policy (2026-12-06)
-
-The product is 26.3-only. Nothing is kept for compatibility with an older
-client or protocol: no version switch, no dual-mode fallback, no legacy data
-path. The remaining old-version scaffolding is the live implementation, not a
-compatibility layer, and is deleted as each 26.3 replacement lands.
-
-Removed in this pass: the MinecraftJS 1.20.6 reference dumps
-(`tests/mcjs-1.20.6-*.txt`), an unrelated saved page
-(`tests/bd-quickstart.html`), three modules with no importer anywhere
-(`js/debug/capture-sounds.js`, `js/render/shader-lighting.js`,
-`js/packed-bootstrap.js`), and stale `local-host` process files.
-
-Three 1.8-era pieces are still load-bearing; each is kept only until its 26.3
-replacement exists:
-
-| piece | why it is still needed | delete when |
-| --- | --- | --- |
-| 1.8.9 jar download + `adapter/jvm.js` model extractor | supplies base entity geometry at boot. The 26.3 jar has no entity-model JSON (verified: 3,373 JSON files, all blockstates/block/item models/atlases/particles/lang/tags — entity geometry is only in classes) | a 26.3-capable geometry extractor replaces it |
-| `js/local/vanilla/*` + `gen-bundle.js` | the live singleplayer world generator | `generator263`/`features263` are wired into the live server and renderer |
-| Eaglercraft relay + 1.8 server entries | multiplayer UI (deferred; 26.3 session path blocked on credentials) | the 777 multiplayer path replaces it |
-
-The 1.8.9-derived engine (render/GUI/physics) is still the host the 26.3
-layers run inside. It is not preserved for old-version support and is replaced
-layer by layer (native world path first).
-
-## Next work queue (ordered)
-
-1. ~~**Native mesher/state-layout adapter**~~ **done offline** — `mesher263.js`
-   consumes global states through `render263`/`blockstates263`/`shapes263`,
-   builds all three 26.3 chunk layers, and meshed 818 real capture sections in
-   2.29 ms/section. It is not yet drawn by the live renderer, and the
-   shader-pack waving material id is not mapped for native states.
-2. **Native world path** (3-5 days): make `Chunk263` the live column type on
-   one path (network first, local save second), draw the native buffers at
-   section y - 64, and measure decode/mesh/memory in the browser. Keep the 1.8
-   bridge until the new path is proven.
-3. **Item components and entity rigs** (1-2 weeks): build the 26.3 ItemStack
-   over `items263`, then the 161 entity renderer adapters over `entities263`.
-   B&#x27;s tables and 26.3 fixtures are the reference.
-4. **26.3 worldgen** (the long pole): density/router/surface/aquifer/carvers
-   and the placed-feature pass are native and gated. Seed 42 chunk (0,0):
-   no-carver terrain 0.9999 exact; with carvers 0.9944 exact / 0.9983 mask;
-   full decoration: 0.9990 exact / 0.9996 mask, 12-chunk gate 0.9856-0.9990,
-   feature order 0, mineshafts native, vanilla biome zoom native, all 8 tree
-   types x4 seeds plus fallen trees, huge mushrooms and geodes verified
-   cell-exact in isolation; `hasGrass`/`topMaterial` is in. Remaining:
-   decoration-order stream drift (dominant, visible as leaf-log/leaf-leaf
-   swaps and clay/ore patch shifts), carver boundary cells, a few
-   vines/lichen/big-dripleaf cells and the other 51 structures. Do not port
-   the 1.8 GenLayer code.
-5. **Simulation families**: blocks/fluids/fire first, then items/crafting,
-   mobs/combat, villagers/advancements; add tick traces to the oracle.
-6. **UI/audio/particles/screens** in parallel once the registry is native.
-
-## Not claimed
-
-- No 26.3 item, entity, simulation or UI parity yet.
-- Native 26.3 worldgen is offline only and seed-42-gated at 98.6-99.9% exact
-  per chunk on the 12-chunk gate (0.9856-0.9991, average 0.99559, mask
-  0.99851; the 16-chunk region is 0.99536/0.99826; all 87 captured chunks
-  average 0.98902/0.99388, worst 0.968)
-  with the full decoration pass; it is not wired into the live
-  renderer/local server. The 12-chunk sweep includes the mineshaft; its
-  ceiling row no longer shows as a diff in chunk (0,0). The other 51
-  structures are not built yet.
-- The native ItemStack exists but is not wired to inventory/menus, and
-  entity/block-entity metadata decoding is not built yet.
-- The visual check proves asset/model/texture coverage, not rendered pixels;
-  the native mesher has not consumed these tables yet.
-- The browser check covered the **title screen and module load**, not a world
-  join or gameplay after the decoder/NBT changes.
-- The oracle captures are spawn regions only (view-distance 4); structures,
-  strongholds, nether/end and long-distance generation are not captured yet.
-- Shader visual verification remains parked (WebGPU device loss in this
-  cloud browser).
-</code></pre></main></body></html>
+node tests/treecanopy263.mjs --matrix            # jar vs port, one dark oak into a pre-filled canopy</code></pre>
+<p>Measured today:</p>
+<ul><li>states: <strong>78,454</strong> checks, 0 failed.</li><li>native blocks: <strong>15,099</strong> checks, 0 failed (all 1,286 blocks/35,723 states).</li><li>native item/entity registries: <strong>7,294</strong> checks, 0 failed.</li><li>native shapes: <strong>64,166</strong> checks, 0 failed.</li><li>native state→blockstate: <strong>142,914</strong> checks, 0 failed.</li><li>visual asset coverage: <strong>0 missing models, 0 missing textures</strong> (2,599 / 1,288 unique), all 35,723 states.</li><li>native biomes: <strong>427</strong> checks, 0 failed; all oracle biome ids valid.</li><li>native item defaults/components: <strong>8,308</strong> checks, 0 failed.</li><li>native ItemStack: <strong>1,687</strong> checks, 0 failed (all 1,658 items).</li><li>native per-state render properties: <strong>178,663</strong> checks, 0 failed (all 35,723 states against the jar report; face masks and anchors).</li><li>native mesher over real 26.3 assets and the seed-42 capture: <strong>30</strong> checks, 0 failed; 818 sections, 2,629,584 vertices, 2.29 ms/section mesh.</li><li>native block-entity/entity-data registries: <strong>201</strong> checks, 0 failed.</li><li>native world store: <strong>209</strong> checks, 0 failed over 65,872 sampled states.</li><li>captured-fixture chunks: <strong>479</strong> checks, 0 failed.</li><li>A chunk self-test: <strong>22/22</strong>; config self-test: <strong>10/10</strong>.</li><li>real seed42 oracle: <strong>612</strong> checks, 0 failed.</li><li>real seed0 oracle: <strong>647</strong> checks, 0 failed.</li><li>native build: <strong>1.63 ms/chunk</strong> for 179 chunks, ~108 MB RSS including both capture buffers.</li><li>native encode: <strong>3.01 ms/chunk</strong>, ~22.1 KB/chunk; encode+decode of 10 real chunks: <strong>101 ms</strong> total (10.1 ms/chunk). These are the first honest performance numbers for the native format; optimization comes after parity.</li><li>native state resolution: <strong>4.68 µs/state</strong> uncached (213,564 states/s, 35,723 states × 20 passes, Node); the mesher's existing per-state model cache amortises this once a state has been seen.</li></ul>
+<h2 id="gap-matrix-singleplayer-263">Gap matrix (singleplayer 26.3)</h2>
+<div class="twrap"><table>
+<thead><tr><th>System</th><th>A today</th><th>26.3 target / evidence</th><th>Next concrete step</th></tr></thead>
+<tbody>
+<tr><td>World format</td><td>1.8 <code>Chunk</code> (<code>id&lt;&lt;4</code>, 16 sections, 0..255) still drives the renderer and local server; native <code>Chunk263</code>/<code>World263</code> exist but are not the live store. A native mesher now consumes them offline</td><td>24 sections, -64..319, global ids, palettes, light, block entities</td><td>Make <code>Chunk263</code> the live column type on one path (network first) and draw the native buffers in the renderer at y-64</td></tr>
+<tr><td>Block registry</td><td>Native ids/properties/ranges/shapes/resolver/render properties done; every state resolves a real 26.3 model and texture, and the native mesher builds real geometry from them</td><td>1,286 blocks, 35,723 states, native hardness/light/shapes/models</td><td>Keep the 1.8 mesher for the legacy path until the native path is live; swap per-column</td></tr>
+<tr><td>Items</td><td>Native id/name/stack, component defaults and <code>ItemStack263</code> done; 1.8 metadata/damage inventory still drives the game</td><td>1,658 items, 115 wire components, patches, hashes</td><td>Wire ItemStack263 into inventory/menus and the 777 item-stack codec</td></tr>
+<tr><td>Biomes</td><td>Native id/name/colour/effects registry done (<code>biomes263</code>); 1.8 biome table still colours the renderer</td><td>67 biomes with full 26.3 effects</td><td>Feed native biome ids into sky/fog/water/grass rendering</td></tr>
+<tr><td>Entities</td><td>Native id/dimension and data-serializer registries done (<code>entities263</code>, <code>entityData263</code>); 1.8 models/AI/metadata</td><td>161 types, native rigs/layers/animations/equipment</td><td>Native entity renderer adapters and per-type metadata keys; AI later</td></tr>
+<tr><td>Block entities</td><td>Native type registry done (<code>blockEntities263</code>); wire records kept raw in <code>Chunk263</code></td><td>49 types with 26.3 NBT and renderers</td><td>Typed block-entity decode + renderers (chest/sign/etc.)</td></tr>
+<tr><td>Worldgen</td><td>Exact 1.8 GenLayer/terrain; not transferable</td><td>34 density-function node types, 64 noises, 67 biomes, 273 placed features, 21 structure sets (jar inventory in <code>263-worldgen-inventory.json</code>)</td><td>Implement noise/density AST + overworld router first; compare final chunks to both oracle captures</td></tr>
+<tr><td>Simulation</td><td>1.8 redstone/fluids/fire/growth/mobs/etc.</td><td>26.3 tick order, RNG, item components, AI</td><td>Port by family with the Java server as the oracle; add golden tick traces</td></tr>
+<tr><td>UI/audio/particles</td><td>1.8 layouts/tables</td><td>26.3 screens, HUD, sounds, particles</td><td>B's GUI/sound tables and A's renderer; port screen by screen</td></tr>
+<tr><td>Performance</td><td>Wasm worldgen, GPU buffer work, 1.8 tick budget</td><td>Same budgets at 26.3 render distance/entity counts</td><td>Define budgets; measure native chunk decode/render, then optimize</td></tr>
+</tbody></table></div>
+<h2 id="findings-that-change-the-plan">Findings that change the plan</h2>
+<ol><li><strong>A's 26.3 chunk path was not actually 26.3-compatible.</strong> Any future protocol work must be tested against native captures, not symmetric synthetic encoders. The new oracle exists for exactly this reason.</li><li><strong>The state table is solid</strong>; the missing layer is the native <em>properties</em> and <em>world</em> around it.</li><li><strong>A's 1.8 worldgen is not a head start for 26.3 worldgen.</strong> It remains useful as a playable fallback and as an example of seed-exact testing; the 26.3 worldgen must be driven by the jar's density/noise/feature data.</li><li><strong>The oracle now makes simulation parity measurable.</strong> Use it for tick traces and worldgen hashes before writing large systems.</li><li><strong>B's tables are the data side of this project.</strong> Its own checklist says integrated singleplayer is a missing product; the two projects are complementary. Do not merge B's 1.20.6 game architecture.</li><li><strong>26.3 blockstates resolve from the state alone.</strong> Fence/wall/stair/ redstone connection properties are already in the global state, unlike the 1.8 meta+neighbour path. This is a real simplification for the native mesher. 26.3 model texture entries can also be objects (<code>{sprite, force_translucent}</code>), not just strings; the native model loader must accept both.</li></ol>
+<h2 id="worldgen-inventory">Worldgen inventory</h2>
+<p>Extracted from the 26.3 jar into <code>tests/fixtures/263-data</code> (scratch only) and summarised in <code>tests/fixtures/263-worldgen-inventory.json</code>:</p>
+<ul><li>1,144 JSON files, 5.9 MB extracted (2.0 MB compressed in the jar).</li><li>67 biomes, 64 noise definitions, 55 density functions, 7 noise settings.</li><li>240 features, 273 placed features, 52 structures, 21 structure sets, 245 template pools, 42 material rules.</li><li>34 density-function node types, including <code>old_blended_noise</code> (3), <code>noise</code> (51), <code>cache</code> (32), <code>interpolated</code> (13), <code>range_choice</code> (21), <code>spline</code> (9), <code>blend_density</code> (3), <code>find_top_surface</code> (3).</li><li>Overworld: minY -64, height 384; the end and nether are 0..255 (256) in the 26.3 dimension types.</li><li>The overworld router references 106 names; <code>final_density</code>, <code>depth</code>, <code>continents</code>, <code>erosion</code>, <code>ridges</code>, <code>temperature</code>, <code>vegetation</code>, <code>jaggedness</code>, and <code>sloped_cheese</code> are the first dependency chain to port.</li></ul>
+<h2 id="native-worldgen-status-latest">Native worldgen status (latest)</h2>
+<p>Offline generator <code>app/js/local/vanilla26/generator263.js</code> now runs the full overworld column pipeline natively: density AST (including <code>interpolated</code> 4x8 cells), NoiseBasedAquifer, material rules, 4x4x4 biome grid, cave/canyon carvers, carver-mask fluid application and the full placed-feature pass (<code>generateDecoratedChunk</code>, 5x5 terrain / 3x3 decoration). Seed-42 chunk (0,0) gate (<code>node tests/test-generator263.mjs</code>):</p>
+<ul><li>exact block states <strong>99.91%</strong> (98,304 samples; 93 cells)</li><li>solid/air mask <strong>99.97%</strong></li><li>biomes <strong>100%</strong></li><li>terrain without features <strong>99.44%</strong> (was 93.85% before the carver fixes)</li><li>no-carver terrain vs the <code>nocarve</code> probe oracle: <strong>99.99%</strong> (8 cells)</li><li>deterministic (two fresh generators agree on every cell), every state valid, ~8 s/chunk decorated in Node (5x5 terrain + 3x3 decoration + structures)</li></ul>
+<h3 id="263-native-mineshafts-structure-placement-2026-12-06">26.3 native mineshafts + structure placement (2026-12-06)</h3>
+<p><code>app/js/local/vanilla26/structures263.js</code> ports the abandoned mineshaft end to end and is wired into the generator at <code>GenerationStep.Decoration</code> ordinal 3 (before that step's features):</p>
+<ul><li>start selection: random-spread placement (spacing 1, separation 0, salt 0, frequency 0.004, <code>legacy_type_3</code>), weighted <code>mineshaft</code> vs <code>mineshaft_mesa</code> choice, <code>has_structure/mineshaft</code> + <code>mineshaft_blocking</code> biome tags, start chunk check on the LCG <code>WorldgenRandom</code>.</li><li>pieces: room/corridor/crossing/stairs/stair-spiral, <code>BoundingBox</code>, <code>StructurePiecesBuilder.moveBelowSeaLevel</code>, <code>StructureStart.placeInChunk</code> (8-chunk reference scan, first-piece reference pos, <code>getWritableArea</code> box = chunk x/z, minY+1..maxY).</li><li>block states are mirrored/rotated per piece orientation exactly like <code>StructurePiece.placeBlock</code> (<code>SOUTH</code> mirror, <code>WEST</code> mirror+CW90, <code>EAST</code> CW90); fences/bars are post-processed after decoration because vanilla recomputes every connection from the finished chunk (<code>SHAPE_CHECK_BLOCKS</code>, <code>markPosForPostProcessing</code>).</li><li>rails, minecart-chest rails, cave-spider spawners, cobwebs, planks, fences, iron chains and wall torches are placed with vanilla's RNG draw order.</li></ul>
+<p>Verified against a Java probe of the real classes (<code>MineshaftProbe</code>, <code>StateProbe</code>, <code>StateProbe2</code> in <code>tests/fixtures/java-oracle/</code>): the seed-42 start at chunk (4,0) has <code>dy=-45</code>, bbox -15,0,-36..160,17,86 and 135 pieces, identical to the native port. Chunk (0,0) now contains vanilla's 15 oak planks, 20 oak fences (all connection states) and the corridor <code>cave_air</code>; decorated exactness moved 0.9960 -&gt; 0.9985 with structures on.</p>
+<p><code>clay_with_dripleaves</code>/<code>lush_caves_clay</code> were also rewritten against the decompiled <code>VegetationPatchFeature</code>/<code>WaterloggedVegetationPatchFeature</code>: Java <code>HashSet&lt;BlockPos&gt;</code> iteration order is reproduced (block-bucket order), <code>placeGround</code> samples the provider before reading the cell, the waterlogged variant keeps only unexposed columns and shifts vegetation down one block. Clay-pool water/clay errors (17 <code>water -&gt; clay</code> + andesite/granite swaps) disappeared; decorated exactness 0.9985 -&gt; 0.9988.</p>
+<h3 id="263-source-verified-carvermaterial-fixes-2026-12-06">26.3 source-verified carver/material fixes (2026-12-06)</h3>
+<p>The 26.3 nested jar was decompiled with CFR (<code>CanyonWorldCarver</code>, <code>CaveWorldCarver</code>, <code>WorldCarver</code>, <code>TrapezoidInt</code>, <code>MaterialSystem</code>, <code>MaterialRuleContext</code>, <code>StoneDepthCondition</code>, <code>Heightmap</code>, <code>SimpleBlockFeature</code>):</p>
+<ul><li><code>CaveWorldCarver</code>: the tunnel split is integer division <code>mid = nextInt(dist/2) + dist/4</code>; the old fractional value meant no split ever happened. Cave probe recall 81.8% -&gt; 99.4%; canyon probe recall 99.3%.</li><li><code>Mth.sin/cos(double)</code> use a double lookup table indexed by <code>(long)(arg * 10430.378350470453) &amp; 0xFFFF</code>.</li><li>Canyon <code>distance</code> is a float, width index <code>wy-minY-1</code>, y-scale sampled from the provider.</li><li><code>TrapezoidInt</code> JSON uses <code>min</code>/<code>max</code> (not <code>min_inclusive</code>/<code>max_inclusive</code>), and its triangle form draws <code>nextInt(max+1) - nextInt(max+1)</code>.</li><li><code>StoneDepthCondition</code> compares <code>stoneDepth &lt;= 1 + offset + surfaceDepth + secondary</code>; the missing <code>+1</code> made every <code>on_floor</code> rule false, so underwater floors (rivers/canyons) were stone instead of gravel and 39 dirt cells under carved grass were lost. This single fix moved decorated exactness 0.9944 -&gt; 0.9960.</li><li><code>SimpleBlockFeature</code> places <code>DoublePlantBlock</code> when the cell above is air or the same fluid and replaceable (tall seagrass grows through water).</li></ul>
+<p>The carver-isolation probe world lives in <code>external/server263/nocarve</code> with capture <code>tests/fixtures/263-oracle-nocarve.bin</code>. The other one-off carver probe worlds/captures were removed once their findings were folded into the tests.</p>
+<h3 id="263-vanilla-biome-zoom-biomemanagergetbiome">26.3 vanilla biome zoom (BiomeManager.getBiome)</h3>
+<p>Every biome query that vanilla routes through <code>LevelReader.getBiome</code> — the <code>minecraft:biome</code> placement filter, <code>matching_biome</code> predicates — does <strong>not</strong> read the raw 4x4x4 biome cell at the position. <code>BiomeManager.getBiome</code> computes a fiddled 3D zoom over the eight surrounding quart corners with the obfuscated world seed (<code>SHA-256(seed)</code> as a long, 8-corner LCG distances, the <code>(uniform - 0.5) * 0.9</code> fiddle), then samples the winning corner. This is now native in <code>features263.js</code> (<code>obfuscateSeed263</code>, <code>getFiddledDistance263</code>, <code>biomeIdAtFuzzed</code>/<code>biomeAtFuzzed</code>, sync SHA-256 so it works in Node and the browser) and <code>FeatureWorld263</code> takes <code>biomeZoomSeed</code>; the generator passes it in. <code>obfuscateSeed263(42)</code> matches the jar's <code>BiomeManager.obfuscateSeed(42)</code> = <code>-4111196313959201555</code>.</p>
+<p>The fix changed the river's <code>seagrass_river</code> candidate stream decisively: vanilla and the port now agree on 18 of 19 plant bases (all but <code>10,46,11</code>), with two tall-vs-short selector picks left. Decorated exactness moved 0.9988 -&gt; 0.9991 and the seagrass cluster dropped from 27 cells to 5.</p>
+<p>Remaining decorated-chunk errors at that point (seed 42, chunk 0,0, 98,304 cells; 93; it is 88 after the structure-index/order fixes of 2026-12-07):</p>
+<ul><li>mineshaft residuals ~20: corridor/y=10 ragged-ceiling cells where a piece's air carve overlaps stone differently, 2 cobwebs, 1 wall torch, 2 deepslate gold ore; structure pieces and RNG seeded per <code>setFeatureSeed(decoSeed, index, 3)</code> match the Java probe, so this is a remaining draw-order/inside-check detail in one corridor.</li><li>lush-cave moss/clay 25 (<code>moss_block</code> vs granite/andesite, clay vs granite/andesite/deepslate at y 4..7 in the river bed).</li><li>carver boundary cells ~17 (<code>stone -&gt; cave_air</code> / <code>cave_air -&gt; stone</code>).</li><li>cave vines / glow lichen ~12 and one big_dripleaf.</li><li>ore blob boundary swaps 13 (<code>diorite -&gt; granite</code>).</li><li>carving <code>hasGrass</code>/<code>topMaterial</code> still not applied in <code>applyCarvingMask</code> (stone/dirt boundary cells), and the mask is applied in set order instead of vanilla's column/top-down <code>CarvingMask.visit</code> segments.</li></ul>
+<p>Ore-vein material rule is implemented (<code>MaterialContext263.oreVein</code>); seed-42 chunk (0,0) has no positive ore-vein density.</p>
+<h3 id="server-decoration-order-and-structure-seed-2026-12-07">Server decoration order and structure seed (2026-12-07)</h3>
+<p>The seed-42 oracle capture is a view-distance-4 disc, and its footprint identifies the player/world-spawn chunk as <strong>(-2, 0)</strong>, not (0,0): around (-2,0) the 87 captured chunks are exactly rings 1/8/16/24/32 plus six ring-5 chunks. Every earlier ring-order experiment measured rings around (0,0), which is why none of them fit.</p>
+<p>26.3 does not generate one chunk at a time. <code>ChunkTaskPriorityQueue</code> queues work by ticket level, and the level grows with distance from the ticket's chunk, so a spawn or view-distance load runs the FEATURES stages ring by ring (Chebyshev distance). Within a ring the server's order comes from the ticket/player trackers, and the spawn chunks are also loaded by <code>PlayerSpawnFinder</code> before the player joins, so it is not one pure BFS. <code>generateDecoratedChunk</code> now takes <code>spawnChunk</code> and decorates all nine chunks of the target's 3x3 in that ring order instead of row-major (all nine still decorate, because later neighbours spill into the target; the order decides what the target's own pass sees). <code>tests/ordergate263.mjs</code> scores the candidates on the eight near-spawn chunks:</p>
+<div class="twrap"><table>
+<thead><tr><th>within-ring model</th><th>avg exact</th></tr></thead>
+<tbody>
+<tr><td>Chebyshev rings, N,E,S,W 4-neighbour BFS tie</td><td><strong>0.99543</strong></td></tr>
+<tr><td>Chebyshev rings, Manhattan 4-neighbour BFS tie</td><td>0.99545</td></tr>
+<tr><td>Chebyshev rings, x tie</td><td>0.99421</td></tr>
+<tr><td>3x3 <code>ChunkTracker</code> BFS tie</td><td>0.99433</td></tr>
+<tr><td>exact fastutil slot order of the player-ticket map</td><td>0.99289</td></tr>
+</tbody></table></div>
+<p>The two 4-neighbour variants are within noise of each other. The fastutil result is useful negative evidence: it rules out "PLAYER_LOADING iteration order alone" as the explanation and points at the <code>PlayerSpawnFinder</code> mix.</p>
+<p>An all-angle tie (clockwise spiral within every ring, <code>chess:angle</code>) measured 0.99476 on the 12-chunk gate and was rejected even though it fixes one bad ore overlap. The adopted model is a <strong>hybrid</strong>: 4-neighbour BFS for rings 0-2 (the spawn/<code>PlayerSpawnFinder</code> area) and the clockwise angular tie from ring 3 out. It scores <strong>0.99559 / 0.99851</strong> on the 12-chunk gate and <strong>0.99536 / 0.99826</strong> on the 16-chunk region and is the default; pass <code>spawnTie: 'bfs'</code> or <code>'angle'</code> to reproduce the older experiments.</p>
+<p>The mineshaft had a second, unrelated seed bug. Vanilla groups the whole structure registry by step and calls <code>setFeatureSeed(decorationSeed, registryIndexWithinStep, 3)</code> once per entry, whether or not that structure has starts in the chunk. The server's step-3 order is the datapack key order: <code>buried_treasure</code> 0, <code>mineshaft</code> 1, <code>mineshaft_mesa</code> 2, <code>trail_ruins</code> 3, <code>trial_chambers</code> 4. The port used 0 for the mineshaft. <code>tests/structindex263.mjs</code> sweeps all five indices on chunk (0,0): index 1 leaves 3 mineshaft cells, index 0 leaves 23 and index 4 (the order <code>VanillaRegistries.createWorldLookup</code> reports) leaves 30. With index 1 the corridor ceiling, planks, fences and rails become exact; <code>tests/fixtures/java-oracle/StructureOrderProbe.java</code> prints the registry order this was checked against.</p>
+<p><code>makeHugeMushroomFeature</code> also called <code>properties263(state)</code>, but that helper takes a block <em>name</em>, so the lookup always returned null and mushroom caps were written with the provider's default all-true faces. Both cap branches now use the real per-state schema; the brown/red mushroom state mismatches (45 cells per affected chunk) are gone.</p>
+<h3 id="remaining-residuals-ore-overlap-and-lush-cave-patches-2026-12-07-updated-2026-12-08">Remaining residuals: ore overlap and lush-cave patches (2026-12-07, updated 2026-12-08)</h3>
+<p>The granite -&gt; andesite residual was traced to one extra andesite blob in (1,-1): the oracle's andesite cells are a strict subset of ours (1,176 vs 1,306, oracle-only 0) and the extra 130 cells are a single connected blob at local (2..6, 21..27, 6..15). It overlaps a granite blob from chunk (1,0), so the winner is the cross-chunk decoration order: vanilla decorates (1,0) after (1,-1), the old NESW model did the opposite. The hybrid tie fixes it ((1,-1) 678 -&gt; 442); row-major leaves 551. This is not an ore-feature bug - the blob positions come from the same seeds and the only difference is which later blob overwrites the overlap.</p>
+<p><code>javaHashSetOrder263</code> was re-checked against a Java probe of <code>BlockPos.hashCode</code>: 26.3 hashes y, z, x (<code>(y + z*31)*31 + x</code>), which is what the port computes; the hash is not the source of the patch drift.</p>
+<p>The (0,2) clay/moss residual is not patch geometry. Connected components of <code>clay</code>/<code>moss_block</code> match cell-for-cell for the patches both worlds place (125/103/91/91/80/79-cell clay clusters with identical centroids); the anchor maps agree on 181 of 208 clay columns and 120 of the 213 shared moss columns.</p>
+<p>The earlier reading - that the extra patch came from a neighbour whose terrain moved the scan - does <strong>not</strong> survive a direct test. Decorating with the captured no-features terrain spliced in as the starting world (<code>terrainProvider</code> hook plus <code>tests/splice263.mjs</code>) changes chunk (0,2) from 1,417 to 1,336 diffs: the entire terrain difference accounts for 81 cells, while the chunk's terrain-only diff is 220 cells, including 61 <code>stone-&gt;sandstone</code>, 36 <code>dirt-&gt;sand</code> and 38 <code>cave_air</code>/<code>air</code> swaps. Terrain divergence in (-1,2)/(0,3) is therefore not what moves the patch scan.</p>
+<p>Per-feature-instance attribution in the spliced world shows where the residual really sits: the ore-clay pass is exact (694/694 cells), ceiling moss is 210/221 and 73/74, but the floor lush patches are not - floor moss @ (0,2) 59/155, clay pools @ (-1,2) 7/105 and @ (0,3) 13/32. Ceiling and floor patches share the same feature code, seed derivation and scan implementation, and the ceiling one is nearly exact, so the seed/scan path is right. Floor patches are the ones whose scan lands on a floor that earlier passes have already edited (ore-clay blobs, previous patches, water fills).</p>
+<p>The residual is therefore decoration-state dependent, and that is measurable: moving the target through the nine positions of its own 3x3 (other eight fixed in row order, vanilla terrain, <code>tests/ordertest263.mjs</code>) sweeps (0,2) from 1,292 to 1,924 diffs and its floor-moss diff from 315 to 580. The hybrid order lands at 1,336, close to the best of the nine, so re-ordering this 3x3 cannot remove the rest; a shared region over the whole capture gives (0,2) 1,487 diffs, so extra context does not either.</p>
+<p>That is a cascade, not an RNG desync, and the first successful floor patch of each pass decides it. <code>tests/firstpatch263.mjs</code> reads the real <code>onPlace</code> stream (no attempt re-derivation) and reports the first floor ground cell each of the nine passes actually places: <strong>12 of the 13 passes that place any floor ground put their first patch on an oracle anchor</strong>, both on our terrain and with the no-features terrain spliced in. The single miss is a different pass in each run - a moss pass on our terrain, a clay pass on spliced terrain - and in both cases that same pass's first success lands on an oracle anchor when the other terrain is used. The seed/scan path is therefore aligned at the first success; what drifts is which attempt succeeds later, once earlier passes have changed the floor.</p>
+<h4 id="does-the-first-patch-result-generalise-2026-12-08">Does the first-patch result generalise? (2026-12-08)</h4>
+<p>The same test on the three worst chunks (<code>tests/firstpatch-weak.txt</code>) needed two corrections before it meant anything there. The biome list runs <code>lush_caves_ceiling_vegetation</code>, <code>lush_caves_clay</code>, then <code>lush_caves_vegetation</code>, so a clay first patch whose oracle cell is <code>moss_block</code> is consistent (the later moss overwrote it) while a moss first patch is only consistent where the oracle cell is <code>moss_block</code>; and an anchor in a chunk outside the capture is not a miss.</p>
+<div class="twrap"><table>
+<thead><tr><th>target</th><th>terrain</th><th>captured placements</th><th>match</th><th>clay overwritten by moss</th><th>prior-state cascade</th><th>true misses</th></tr></thead>
+<tbody>
+<tr><td>-1,4</td><td>ours</td><td>12</td><td>10</td><td>0</td><td>1</td><td>1</td></tr>
+<tr><td>-1,4</td><td>vanilla</td><td>12</td><td>9</td><td>0</td><td>2</td><td>1</td></tr>
+<tr><td>-1,3</td><td>ours</td><td>14</td><td>12</td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>-1,3</td><td>vanilla</td><td>14</td><td>12</td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>-1,2</td><td>ours</td><td>13</td><td>11</td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>-1,2</td><td>vanilla</td><td>13</td><td>11</td><td>1</td><td>1</td><td>0</td></tr>
+</tbody></table></div>
+<p>So 12/13 generalises. (-1,3) and (-1,2) have no true miss: every first floor patch either matches or is explained by a later moss overwrite or by a prior state that differs from the captured terrain. The one true miss at (-1,4) is the same pass (0,2) also misses: moss <code>@ -1,3</code> puts its first patch on deepslate at (-14,-3,56), where the oracle has deepslate, and it survives the vanilla-terrain splice. The other (-1,4) miss in the raw count is a cascade: moss <code>@ -1,5</code> lands at (-16,-9,85) where the oracle holds a clay pool, and clay is not in <code>#minecraft:moss_replaceable</code>, so vanilla's scan was looking at a surface we do not have. With vanilla terrain that pass's neighbour <code>@ -2,4</code> also turns into a cascade (anchor andesite over the captured stone), leaving the single deepslate miss. That fits (-1,4) being the worst chunk of the capture (0.968), but the divergence is one pass, not a general desync.</p>
+<p>The (0,2) result with the same classifier is still 12/13 with one true miss.</p>
+<p>Two earlier diagnostics were removed for modelling the wrong pipeline: <code>lushscan263.mjs</code> and <code>lushcover263.mjs</code> enumerated <code>count</code>/<code>in_square</code>/ <code>height_range</code> breadth-first and then scanned, but <code>FeaturePlacer</code> is a depth-first stack - each attempt's feature draws happen before the next attempt's <code>in_square</code>. Their 0.4% coverage figure was an artifact of that model, not a measurement.</p>
+<h3 id="263-trees-fallen-trees-huge-mushrooms-and-geodes">26.3 trees, fallen trees, huge mushrooms and geodes</h3>
+<p><code>trees263.js</code> now carries the whole <code>TreeFeature</code> family (every trunk/foliage placer, feature size, decorator and the <code>updateLeaves</code> distance pass) and is verified cell-for-cell against the jar: <code>tests/fixtures/java-oracle/TreeProbe.java</code> runs the real <code>Feature.DIRECT_CODEC</code> JSON on a mock <code>WorldGenLevel</code> (dynamic proxy), and <code>tests/treecmp263.mjs</code> runs the same config/seed/world through the port. Dark oak at seed 123456789 on flat ground: <strong>0 differing state ids, 164 blocks each, 22 RNG draws each</strong>. Two details had to be exact:</p>
+<ul><li><code>Direction.Plane.HORIZONTAL</code> iterates <code>Direction.values()</code> filtered to horizontal, i.e. <strong>N, S, W, E</strong> — the port used N, E, S, W, so every <code>getRandomDirection</code> shifted the wrong way.</li><li><code>TreeDecorator.Context</code> copies each <code>HashSet</code> into an <code>ObjectArrayList</code> and then stable-sorts by Y; <code>TreeFeature.updateLeaves</code> consumes the original trunks <code>HashSet</code> and keeps seven <code>HashSet&lt;BlockPos&gt;</code> buckets, so both the Y-sorted decorator order and the hash-table pop order of the leaf-distance BFS are observable. The port now emulates <code>java.util.HashSet</code> (hash <code>(y + z*31)*31 + x</code>, power-of-two capacity, 0.75 growth, bucket order) for those buckets; without it every leaf with a non-unique shortest path was one distance step low.</li><li><code>PlaceOnGroundDecorator</code> tests <code>state.isSolidRender()</code> (occlusion shape is a full block), not the collision bounding box. Leaves and glass are full collision boxes but do not occlude, so leaf-litter placements differed and the weighted-provider draw count drifted. The exact per-state flag is dumped from the jar (2,862 of 35,723 states) into <code>blocks263.isSolidRender263</code>.</li></ul>
+<p><code>FallenTreeFeature</code> (<code>minecraft:fallen_tree</code>) is native: stump + <code>trunk_vine</code>, <code>log_length</code> sample, horizontal direction, the 6-step ground settle, the 2-block ground-gap check, sideways axis logs, and the <code>attached_to_logs</code> / <code>shelf_mushroom</code> / <code>trunk_vine</code> decorators. It always returns true (vanilla does, even when nothing is placed). Huge brown/red mushrooms are native and match the jar exactly (chunk 0,-1 mushroom block diffs: 0).</p>
+<p><code>GeodeFeature</code> is native. The geode noise is a single-octave <strong>parity</strong> <code>NormalNoise(-4, [1.0])</code> seeded through <code>new WorldgenRandom(new LegacyRandomSource(seed))</code>, so <code>random.js</code> gained a <code>LegacyRandomSource263</code> (48-bit LCG with BitRandomSource-shaped <code>nextInt</code>/<code>nextDouble</code>) and <code>noise263.js</code> gained the parity base-amplitude math. <code>BlockPos.betweenClosed</code> iterates x fastest, then y, then z. Seed 42 chunk (-1,0): <strong>every amethyst/calcite/smooth_basalt/bud cell matches</strong> (was 49 smooth basalt + 27 calcite + 11 amethyst missing).</p>
+<p>Aquifer grid bounds now come from the generated volume instead of always chunk (0,0), and <code>FluidStatus.at</code> follows vanilla's <code>y &lt; fluidLevel</code> rule; both are verified against <code>AquiferProbe cases</code> (<code>[1,1,1,0,1,0,1,1,1,0,0,0,0]</code>).</p>
+<p>Seed-42 12-chunk gate, current run (exact / air mask; structures and all feature steps included):</p>
+<div class="twrap"><table>
+<thead><tr><th>chunk</th><th>exact</th><th>mask</th></tr></thead>
+<tbody>
+<tr><td>0,0</td><td>0.9991</td><td>0.9998</td></tr>
+<tr><td>1,0</td><td>0.9980</td><td>0.9999</td></tr>
+<tr><td>1,1</td><td>0.9984</td><td>0.9993</td></tr>
+<tr><td>-1,0</td><td>0.9977</td><td>0.9996</td></tr>
+<tr><td>0,1</td><td>0.9974</td><td>0.9990</td></tr>
+<tr><td>-1,-1</td><td>0.9970</td><td>1.0000</td></tr>
+<tr><td>1,-1</td><td>0.9955</td><td>0.9975</td></tr>
+<tr><td>-2,0</td><td>0.9928</td><td>0.9987</td></tr>
+<tr><td>-1,1</td><td>0.9917</td><td>0.9957</td></tr>
+<tr><td>0,-1</td><td>0.9973</td><td>0.9999</td></tr>
+<tr><td>0,-2</td><td>0.9966</td><td>0.9993</td></tr>
+<tr><td>0,2</td><td>0.9856</td><td>0.9934</td></tr>
+</tbody></table></div>
+<p>Average exact 0.99559 / mask 0.99851 (<code>node tests/test-multichunk263.mjs 12</code>). The row-major control on the same 12 chunks (<code>SPAWN=none ...</code>) averages 0.99456 / 0.99756, so the spawn-centred order is worth <strong>+0.00103 average exact</strong>. The gain is concentrated in the dark-forest chunks: (0,-1) 816 -&gt; 265 diffs, (0,-2) 993 -&gt; 334, plus (1,-1) 551 -&gt; 442 and (1,0) 167 -&gt; 197. Only (-2,0) regresses (659 -&gt; 708), which is the remaining evidence that the server's real order is a mixture of <code>PlayerSpawnFinder</code> generations and ticket loads, not one permutation. (0,2) is unchanged: 220 of its 1,417 diffs are terrain (shoreline surface rules plus 38 <code>cave_air</code>/<code>air</code> swaps) and the rest are feature-level - dark-oak/cherry leaves are the largest group, then floor lush-cave patches. Splicing the captured no-features terrain in removes only 81 cells, so the patch residual is not neighbour terrain either (see above).</p>
+<h4 id="dark-oak-residual-is-tree-placement-not-the-leaf-distance-pass-2026-12-08">Dark-oak residual is tree placement, not the leaf-distance pass (2026-12-08)</h4>
+<p><code>air -&gt; dark_oak_leaves</code> (10,420) + <code>dark_oak_leaves -&gt; air</code> (10,414) + <code>dark_oak_leaves -&gt; dark_oak_leaves</code> (8,725) over the 87 chunks is the largest residual group, and <code>dark_oak_log</code> adds 4,153 + 4,016. <code>tests/leafdist263.mjs</code> splits the group per chunk; over the ten worst ring-3/4 chunks:</p>
+<div class="twrap"><table>
+<thead><tr><th>group</th><th>cells</th></tr></thead>
+<tbody>
+<tr><td>dark_oak_leaves missing / extra / shared</td><td>1,984 / 1,337 / 1,130</td></tr>
+<tr><td>shared leaves whose <code>distance</code> differs</td><td>732</td></tr>
+<tr><td>dark_oak_log missing / extra / shared</td><td>988 / 670 / 194</td></tr>
+</tbody></table></div>
+<p>It is not an <code>updateLeaves</code> defect:</p>
+<ul><li>The port is exact in isolation - <code>tests/treecmp263.mjs</code> on flat ground gives 0 differing state ids, 164 blocks, 22 RNG draws.</li><li>Leaves 6-adjacent to a trunk cell present in both worlds have <code>distance</code> 1 in <strong>70 of 70</strong> oracle cells in (-1,3), but ours has 1 in 23, 2 in 45 and 3 in 2. A cell adjacent to a log of the tree that placed it cannot come out at 2, so those cells belong to a different (later) tree in our world; the property follows the canopy owner, not a distance bug.</li><li>The group is not a translated copy of the oracle trees: best leaf translation overlap is 8-65% (mostly 15-40%), best log translation 14-37% except one 80% on 15 cells.</li><li>Whole trees differ in both directions. Columns with five or more dark-oak logs (a real trunk; fallen trees keep 1-2 per column) are ours/oracle 14/10 in (-1,4), 10/7 in (-1,3), 8/22 in (-6,3), 4/16 in (-6,2), 8/22 in (-6,1), 8/10 in (-6,4) and 12/10 in (2,-4).</li><li>The first dark-oak log placed by a chunk's own pass is an oracle log in (-1,4), (-1,3), (-6,2) and (2,-4), but not in (-6,3), (-6,1), (-6,4) or (0,3): half the dense chunks start from a different first tree.</li></ul>
+<p>Dark oak rejects on canopy space (<code>getMaxFreeTreeHeight</code> / <code>isFree</code> count earlier leaves and logs), so one different earlier tree re-rolls which later trees fit. That is the same cascade as the lush patches, at the tree step, and the ring-4 dark forest has the most prior state to cascade from.</p>
+<h3 id="closed-canopy-tree-probe-shape-vs-clipping-2026-12-08">Closed-canopy tree probe: shape vs clipping (2026-12-08)</h3>
+<p><code>treecmp263.mjs</code> only proves the tree on empty ground, so it cannot see any rule that depends on the world already holding leaves. The new probe places one dark oak into a pre-filled canopy on both engines:</p>
+<ul><li><code>tests/fixtures/java-oracle/TreeProbeCanopy.java</code> — same real <code>Feature.DIRECT_CODEC</code> + dynamic-proxy <code>WorldGenLevel</code> as <code>TreeProbe</code>, with an optional solid <code>dark_oak_leaves</code> slab over <code>[-r..r]</code> x/z and <code>[y0..y1]</code> around the origin, and it dumps both the final cells and the cells the feature actually wrote.</li><li><code>tests/fixtures/java-oracle/TreeFreeSpaceProbe.java</code> — repeats <code>TreeFeature.getMaxFreeTreeHeight</code> with the jar's own <code>FeatureSize</code> / <code>TrunkPlacer</code> and names the position that blocks a tree.</li><li><code>tests/fixtures/java-oracle/TagBinder.java</code> — binds the extracted <code>tags/block</code> files into <code>BuiltInRegistries.BLOCK</code>.</li><li><code>tests/treecanopy263.mjs</code> — runs jar and port on the same seed/world and reports a state diff and a write-set diff per configuration.</li></ul>
+<p>Two harness facts that were wrong at first and matter for any future probe:</p>
+<ul><li><strong>Bootstrap alone binds no block tags.</strong> Without <code>TagBinder</code>, <code>state.is(BlockTags.LEAVES)</code> and <code>state.is(REPLACEABLE_BY_TREES)</code> are false for every state, so <code>TreeFeature.validTreePos</code> treats leaves as blockers and the jar refuses every tree that grows into a canopy (<code>ok=false</code>, 2 draws, no blocks) while the port places it. Flat-ground probes are unaffected (air needs no tag), so the earlier <code>treecmp263</code> / <code>treebatch263</code> results stand.</li><li><strong>The foliage provider's own state is <code>distance=7, persistent=false</code></strong>, so foliage written over an identical pre-filled leaf leaves the final state unchanged. A state-only diff sees 0 diffs for a tree that writes nothing; the harness therefore also diffs the <code>setBlock</code> cell sets, and the matrix includes a pre-fill at <code>distance=1</code> where the same writes are visible in the states as well.</li></ul>
+<p>Matrix (3 seeds x 6 worlds: control, <code>distance=1</code> canopy, provider-identical canopy, persistent canopy, trunk-enveloping canopy, wide canopy):</p>
+<div class="twrap"><table>
+<thead><tr><th>run</th><th>state diffs</th><th>write diffs</th></tr></thead>
+<tbody>
+<tr><td>before the fix</td><td>283 on the first canopy case</td><td>280-296</td></tr>
+<tr><td>after the fix</td><td>0 in all 18</td><td>0 in all 18</td></tr>
+</tbody></table></div>
+<p>Draw counts match in every run. The persistent-canopy case is the control for over-fixing: vanilla's <code>tryPlaceLeaf</code> refuses a persistent leaf, and the port must keep refusing it (50 vs 346 writes, identical on both sides).</p>
+<p>The one defect the probe found is a clipping bug, in <code>trees263.js</code> <code>placeLeaf</code>: <code>valueOfState263</code> returns the property value as the <strong>string</strong> <code>'false'</code>, so <code>!!api.valueOfState(s, 'persistent')</code> was <code>true</code> for every existing leaf and the port refused to write foliage into any pre-existing canopy. Fixed to <code>String(...) === 'true'</code>. It is the only <code>!!valueOfState</code> in the tree code.</p>
+<p>Measured impact: the 12-chunk gates are unchanged (<code>0.9991/0.9998</code> generator, <code>0.9991/0.9997</code> features, orderMismatch 0), and the 87-chunk score moves <code>0.98902/0.99388</code> (93,894 diff cells) -&gt; <code>0.98900/0.99388</code> (94,074): the fix adds 180 diff cells instead of removing any. So the rule was wrong and is now right, but it is <strong>not</strong> what produces the dense-forest residual — with trees at different positions (the cascade) writing over leaves cannot align, and some accidental matches disappear. The residual stays attributable to tree placement cascade, not to a tree-shape or leaf-clipping rule.</p>
+<h3 id="all-87-captured-chunks-does-the-hybrid-order-generalise-2026-12-08">All 87 captured chunks: does the hybrid order generalise? (2026-12-08)</h3>
+<p>The 12-chunk gate is spawn-adjacent, so it cannot show whether the hybrid tie overfits. Both scoring paths now cover the whole seed-42 capture (87 chunks: rings 0-4 around (-2,0) plus the six ring-5 chunks):</p>
+<div class="twrap"><table>
+<thead><tr><th>scorer</th><th>exact</th><th>mask</th><th>diff cells</th></tr></thead>
+<tbody>
+<tr><td>87 independent 3x3 decorations (<code>tests/allgate263.mjs</code>)</td><td>0.98902</td><td>0.99388</td><td>93,894</td></tr>
+<tr><td>one shared region, 90 chunks decorated once in spawn order (<code>tests/region87.mjs bfs</code>)</td><td>0.98904</td><td>0.99386</td><td>93,722</td></tr>
+</tbody></table></div>
+<p>The two agree to 5e-6, so the number is a property of the order model, not of the tiling method. Per spawn ring (independent scorer):</p>
+<div class="twrap"><table>
+<thead><tr><th>ring</th><th>chunks</th><th>exact</th><th>mask</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>1</td><td>0.99281</td><td>0.99869</td></tr>
+<tr><td>1</td><td>8</td><td>0.99167</td><td>0.99654</td></tr>
+<tr><td>2</td><td>16</td><td>0.99136</td><td>0.99530</td></tr>
+<tr><td>3</td><td>24</td><td>0.98944</td><td>0.99417</td></tr>
+<tr><td>4</td><td>32</td><td>0.98773</td><td>0.99275</td></tr>
+<tr><td>5</td><td>6</td><td>0.98380</td><td>0.99066</td></tr>
+</tbody></table></div>
+<p>The model generalises: no chunk is an outlier and the median chunk is ~0.989. The 12-chunk average (0.99559) is higher only because it excludes most of the ring-3/4 dark-forest and lush-cave chunks. Worst: (-1,4) 0.968, (-1,5) 0.971, (-1,3) 0.972, (-1,2) 0.9785, (-2,5) 0.9796; the four worst sit in the z=3..5 band where the dark-forest and lush-cave chunks are. Best: (0,0) 0.9992, (1,1) 0.9984, (1,0) 0.9980.</p>
+<h3 id="tree-parity-sweep-dec-6">Tree parity sweep (Dec 6)</h3>
+<p><code>tests/treebatch263.sh</code> runs <code>TreeProbe</code> (real jar codec) against <code>tests/treecmp263.mjs</code> for 8 tree types x 4 seeds on the flat probe world and compares every block state cell by cell:</p>
+<div class="twrap"><table>
+<thead><tr><th>type</th><th>result</th></tr></thead>
+<tbody>
+<tr><td>oak, birch, dark_oak, fancy_oak, spruce, acacia, cherry</td><td>exact, identical draw counts (32/32 seeds)</td></tr>
+</tbody></table></div>
+<p>Fixes that got the exact set:</p>
+<ul><li><code>FancyTrunkPlacer</code> adds the origin foliage attachment at <code>origin.above(height - 5)</code> (the decompiled <code>relativeY</code> is already initialised at that point), not at the origin. That alone made fancy oak 0-diff (125 cells, 6 draws).</li><li><code>Direction.Plane.HORIZONTAL</code> is <code>{NORTH, EAST, SOUTH, WEST}</code> (read from <code>Direction$Plane.&lt;clinit&gt;</code> bytecode); the previous <code>N,S,W,E</code> mirror-flipped acacia branches.</li><li>Int providers typed as <code>UniformInt</code> in vanilla serialise with no <code>type</code> field (e.g. cherry <code>branch_start_offset_from_top</code>); <code>sampleIntProvider</code> now treats <code>{min_inclusive,max_inclusive}</code> as uniform. Before the fix the cherry trunk sampled 0 instead of -4..-3.</li></ul>
+<p>Cherry's gap was the hanging-leaf cursor in <code>hangingRow</code>: after inspecting <code>isSet(pos.above())</code> it moved the cursor down a <strong>second</strong> time, so every iteration walked a descending diagonal instead of the row edge. Vanilla moves UP to inspect the row plane and back DOWN, leaving the cursor one block below the row. The diagonal missed every leaf, so <code>tryPlaceExtension</code> never ran and no extension RNG was consumed (63 vs 91 draws) even though the count of placed blocks happened to match on seed 1. Fixed; cherry is now block- and draw-exact on all four seeds.</p>
+<p>The cherry/topMaterial fixes moved chunk (0,0) to 0.9987/0.9995. After the 2026-12-07 structure-index and decoration-order fixes the two worldgen gates report 0.9991 exact / 0.9998 mask (<code>test-generator263</code>) and 0.9991 / 0.9997 (<code>test-features263</code>) on the fully decorated chunk (0,2 is still the low chunk at 0.9856; it contains cherry-grove decoration plus a lush-cave clay/moss cluster that does not respond to decoration order).</p>
+<p>Two corrections behind that:</p>
+<ul><li><code>test-features263</code> was comparing a structure-less world against a capture that contains the mineshaft. The 97 <code>cave_air -&gt; stone</code> cells were the corridor interiors, not a carver bug, and the omitted planks/fences were ~33 more. The test now runs the full generator path including underground structures, matching vanilla's step order (structures before ores).</li><li><code>canSurvive263</code> had no <code>sugar_cane</code> case, so <code>would_survive</code> accepted any ground and the placement filter kept extra columns. Vanilla's rule (dirt or sand below, water or frosted ice in a horizontal neighbour of the block below) removed all 35 extra columns: exact 0.9987 -&gt; 0.9990.</li></ul>
+<p>Remaining chunk (0,0) cells (88): stone-&gt;moss_block 8, clay-&gt; deepslate_diamond_ore 5, air-&gt;cave_vines 5, andesite-&gt;clay 4, clay-&gt;granite 4, diorite/andesite/granite-&gt;moss_block 12, air-&gt;moss_carpet 4, stone-&gt;dirt 4, granite-&gt;clay 3, cave_vines_plant-&gt;air 3, moss_block-&gt;granite 3, and a scattering of two-cell vine/grass/dripleaf/water cells. The ~20 mineshaft cells are gone; what is left is the lush-cave patch/clay cluster, cave-vine placement, and ore-blob boundary swaps.</p>
+<p><strong>Decoration order is the remaining dark-forest source.</strong> The per-feature seed (decorationSeed + step index + 10000*step), the RNG draw sequence (<code>FeatureSeedProbe</code> vs <code>random.js</code>, 64 ints + floats identical) and the tree engine are exact; what differs is what the world already contains when a chunk's features run. Experiment on chunk (0,-1): the old row-major 3x3 matches 10/28 oracle dark-oak trunk bases (7 extra). Decorating the target first matches 16/28 (0 extra). Decorating the <strong>west neighbour (-1,0) first</strong> matches <strong>28/28</strong> oracle bases, leaving 7 extra bases from that neighbour's own spill-in trees. So the server's chunk generation order, not the feature code, decides the stream; reproducing it needs the same region order.</p>
+<p>To measure that, <code>generator263.generateRegionDecorated(x0,z0,x1,z1,{order, spawnChunk})</code> populates one shared world (terrain margin included), decorating each chunk once in <code>x</code>, <code>z</code>, <code>ring</code>, <code>spiral</code> or <code>bfs</code> order. <code>tests/regiongate263.mjs bfs '-2,-2,1,1'</code> (rings centred on the real spawn chunk (-2,0)) now scores the 16-chunk region at <strong>0.99536 exact / 0.99826 mask</strong>, against 0.99409 for the old 0,0-centred ring run. The order route is wired into <code>generateDecoratedChunk</code> through <code>spawnChunk</code>, not yet into the live server/renderer path. <code>tests/trunkcmp263.mjs</code> and <code>tests/hmcmp263.mjs</code> are the trunk-base/column probes; <code>generateDecoratedChunk</code> keeps <code>__MC263_DECO_ORDER</code> (<code>row|first|last</code>) and <code>__MC263_DECO_SEQ</code> (<code>dx,dz;...</code>) for reproducing the experiments.</p>
+<p><code>hasGrass</code>/<code>topMaterial</code> is now implemented. <code>MaterialContext263.topMaterialAt</code> evaluates the compiled overworld rule at one position with <code>stoneDepthAbove=1</code>, <code>stoneDepthBelow=1</code>, <code>waterHeight = underFluid ? y+1 : MIN</code>, <code>minSurfaceLevel = y</code> and the clamped WORLD_SURFACE_WG gradient; <code>applyCarvingMask263</code> groups the mask per column, scans top-down, switches <code>hasGrass</code> on at carved grass/mycelium and re-tops dirt below later carved cells. This fixed the air mask of chunk (-1,-1) completely (0.9969 -&gt; 1.0000) and lifted the generator mask to 0.9993. It can legitimately write air: the surface rule may resolve to air for that context.</p>
+<p>The remaining chunk (0,0) solidity diff is the mineshaft. The corridor interiors (rails, fences, supports, planks) line up with the oracle, but the probabilistic ceiling row at y=10 (<code>generateMaybeBox(..., 0.8)</code>) differs in ~20 cells in both directions, so the structure RNG reaches that postProcess at a different stream position even though the piece geometry is the same. That is a draw-order difference in piece generation/addChildren, not a box or clamp bug (<code>generateMaybeBox</code> matches StructurePiece line for line).</p>
+<h2 id="legacy-policy-2026-12-06">Legacy policy (2026-12-06)</h2>
+<p>The product is 26.3-only. Nothing is kept for compatibility with an older client or protocol: no version switch, no dual-mode fallback, no legacy data path. The remaining old-version scaffolding is the live implementation, not a compatibility layer, and is deleted as each 26.3 replacement lands.</p>
+<p>Removed in this pass: the MinecraftJS 1.20.6 reference dumps (<code>tests/mcjs-1.20.6-*.txt</code>), an unrelated saved page (<code>tests/bd-quickstart.html</code>), three modules with no importer anywhere (<code>js/debug/capture-sounds.js</code>, <code>js/render/shader-lighting.js</code>, <code>js/packed-bootstrap.js</code>), and stale <code>local-host</code> process files.</p>
+<p>Three 1.8-era pieces are still load-bearing; each is kept only until its 26.3 replacement exists:</p>
+<div class="twrap"><table>
+<thead><tr><th>piece</th><th>why it is still needed</th><th>delete when</th></tr></thead>
+<tbody>
+<tr><td>1.8.9 jar download + <code>adapter/jvm.js</code> model extractor</td><td>supplies base entity geometry at boot. The 26.3 jar has no entity-model JSON (verified: 3,373 JSON files, all blockstates/block/item models/atlases/particles/lang/tags — entity geometry is only in classes)</td><td>a 26.3-capable geometry extractor replaces it</td></tr>
+<tr><td><code>js/local/vanilla/*</code> + <code>gen-bundle.js</code></td><td>the live singleplayer world generator</td><td><code>generator263</code>/<code>features263</code> are wired into the live server and renderer</td></tr>
+<tr><td>Eaglercraft relay + 1.8 server entries</td><td>multiplayer UI (deferred; 26.3 session path blocked on credentials)</td><td>the 777 multiplayer path replaces it</td></tr>
+</tbody></table></div>
+<p>The 1.8.9-derived engine (render/GUI/physics) is still the host the 26.3 layers run inside. It is not preserved for old-version support and is replaced layer by layer (native world path first).</p>
+<h2 id="next-work-queue-ordered">Next work queue (ordered)</h2>
+<ol><li>~~<strong>Native mesher/state-layout adapter</strong>~~ <strong>done offline</strong> — <code>mesher263.js</code> consumes global states through <code>render263</code>/<code>blockstates263</code>/<code>shapes263</code>, builds all three 26.3 chunk layers, and meshed 818 real capture sections in 2.29 ms/section. It is not yet drawn by the live renderer, and the shader-pack waving material id is not mapped for native states.</li><li><strong>Native world path</strong> (3-5 days): make <code>Chunk263</code> the live column type on one path (network first, local save second), draw the native buffers at section y - 64, and measure decode/mesh/memory in the browser. Keep the 1.8 bridge until the new path is proven.</li><li><strong>Item components and entity rigs</strong> (1-2 weeks): build the 26.3 ItemStack over <code>items263</code>, then the 161 entity renderer adapters over <code>entities263</code>. B's tables and 26.3 fixtures are the reference.</li><li><strong>26.3 worldgen</strong> (the long pole): density/router/surface/aquifer/carvers and the placed-feature pass are native and gated. Seed 42 chunk (0,0): no-carver terrain 0.9999 exact; with carvers 0.9944 exact / 0.9983 mask; full decoration: 0.9990 exact / 0.9996 mask, 12-chunk gate 0.9856-0.9990, feature order 0, mineshafts native, vanilla biome zoom native, all 8 tree types x4 seeds plus fallen trees, huge mushrooms and geodes verified cell-exact in isolation; <code>hasGrass</code>/<code>topMaterial</code> is in. Remaining: decoration-order stream drift (dominant, visible as leaf-log/leaf-leaf swaps and clay/ore patch shifts), carver boundary cells, a few vines/lichen/big-dripleaf cells and the other 51 structures. Do not port the 1.8 GenLayer code.</li><li><strong>Simulation families</strong>: blocks/fluids/fire first, then items/crafting, mobs/combat, villagers/advancements; add tick traces to the oracle.</li><li><strong>UI/audio/particles/screens</strong> in parallel once the registry is native.</li></ol>
+<h2 id="not-claimed">Not claimed</h2>
+<ul><li>No 26.3 item, entity, simulation or UI parity yet.</li><li>Native 26.3 worldgen is offline only and seed-42-gated at 98.6-99.9% exact per chunk on the 12-chunk gate (0.9856-0.9991, average 0.99559, mask 0.99851; the 16-chunk region is 0.99536/0.99826; all 87 captured chunks average 0.98902/0.99388, worst 0.968) with the full decoration pass; it is not wired into the live renderer/local server. The 12-chunk sweep includes the mineshaft; its ceiling row no longer shows as a diff in chunk (0,0). The other 51 structures are not built yet.</li><li>The native ItemStack exists but is not wired to inventory/menus, and entity/block-entity metadata decoding is not built yet.</li><li>The visual check proves asset/model/texture coverage, not rendered pixels; the native mesher has not consumed these tables yet.</li><li>The browser check covered the <strong>title screen and module load</strong>, not a world join or gameplay after the decoder/NBT changes.</li><li>The oracle captures are spawn regions only (view-distance 4); structures, strongholds, nether/end and long-distance generation are not captured yet.</li><li>Shader visual verification remains parked (WebGPU device loss in this cloud browser).</li></ul>
+</article>
+</main>
+</body>
+</html>
