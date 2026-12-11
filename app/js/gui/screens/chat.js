@@ -5,6 +5,7 @@ import { Screen } from './manager.js';
 import { TextField, Button } from '../widgets.js';
 import { platform } from '../../platform/platform.js';
 import { C } from '../../protocol/packets.js';
+import { runChatHooks } from '../../modules/game-api.js';
 
 export class ChatScreen extends Screen {
   constructor(game, initial) {
@@ -52,7 +53,11 @@ export class ChatScreen extends Screen {
         }
         g.hud.sentHistory.push(msg);
         if (g.hud.sentHistory.length > 100) g.hud.sentHistory.shift();
-        g.send(C.chat(msg.slice(0, 100)));
+        // Module chat hooks (api.onChat) also see lines the player types.
+        // A hook returning true consumes the line, so it is not sent.
+        let consumed = false;
+        try { consumed = !!runChatHooks(msg); } catch { consumed = false; }
+        if (!consumed) g.send(C.chat(msg.slice(0, 100)));
       }
       this.close();
       return true;
@@ -119,7 +124,9 @@ export class ChatScreen extends Screen {
           if(this.game.settings.chatLinksPrompt===false){platform().openUrl(c.value);return true;}
           this.game.screens.open(new ConfirmLinkScreen(this.game, this, c.value));
         } else if (c.action === 'run_command') {
-          this.game.send(C.chat(c.value));
+          let consumed = false;
+          try { consumed = !!runChatHooks(c.value); } catch { consumed = false; }
+          if (!consumed) this.game.send(C.chat(c.value));
         } else if (c.action === 'suggest_command') {
           this.input.setText(c.value);
         }

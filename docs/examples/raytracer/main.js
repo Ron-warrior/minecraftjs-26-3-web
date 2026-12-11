@@ -887,18 +887,78 @@ function colorFormatOf(device) {
 
 // ------------------------------------------------------------ work loop
 
+// State for the background planner refreshes. The synchronous JS twin
+// maths below run inline every tick, so a slow Python call can never
+// stop the picture. Python results are applied when they land.
+let sunBusy = false;
+let planBusy = false;
+let statsBusy = false;
+
+function statsLineJs() {
+  const s = state.stats;
+  return s.rays + ' rays, ' + s.hits + ' hits, ' + s.ms.toFixed(1) + ' ms';
+}
+
+function refreshSunBg(api, force) {
+  if (sunBusy) return;
+  const now = api.now();
+  if (!force && now - state.lastSunCheck < 400) return;
+  // Apply the JS twin now; Python (when up) refreshes the very same
+  // maths in the background and overwrites it when the reply lands.
+  const t = worldTimeOf(api);
+  const next = sunForTimeJs(t);
+  const dot = state.sun.dir[0] * next.dir[0] + state.sun.dir[1] * next.dir[1] + state.sun.dir[2] * next.dir[2];
+  state.sun = next;
+  state.sunSource = 'js fallback';
+  if (force || dot < 0.999) resetAccum();
+  state.lastSunCheck = now;
+  const py = state.pyMod;
+  if (!py || typeof py.call !== 'function') return;
+  sunBusy = true;
+  py.call('py_sun', JSON.stringify({ worldTime: t })).then((reply) => {
+    try {
+      const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+      if (data && Array.isArray(data.dir) && data.dir.length === 3 && data.dir.every(Number.isFinite)) {
+        state.sun = { dir: data.dir, exposure: Number(data.exposure) || 1, name: data.name || '', angle: data.angle || 0 };
+        state.sunSource = 'python';
+      }
+    } catch { /* keep the JS answer */ }
+  }).catch(() => {}).finally(() => { sunBusy = false; });
+}
+
+function refreshPlanBg(api) {
+  if (planBusy) return;
+  const now = api.now();
+  if (now - state.lastPlan < 1000) return;
+  state.lastPlan = now;
+  state.planBands = planBandsJs(imageH(), state.cfg.budgetMs);
+  const py = state.pyMod;
+  if (!py || typeof py.call !== 'function') return;
+  planBusy = true;
+  const p = playerPos(api);
+  py.call('py_plan', JSON.stringify({
+    cam: p ? [p.x, p.y, p.z] : [0, 0, 0],
+    grid: [gridDims().w, gridDims().h, gridDims().d],
+    budgetMs: state.cfg.budgetMs,
+    image: [state.imgW || state.cfg.imageW, imageH()],
+  })).then((reply) => {
+    try {
+      const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+      if (data && Array.isArray(data.bands) && data.bands.length) state.planBands = data.bands;
+    } catch { /* JS bands already set */ }
+  }).catch(() => {}).finally(() => { planBusy = false; });
+}
+
 async function work(api) {
   if (!state.enabled || !state.inWorld) return;
   const t0 = api.now();
   const budget = clamp(Number(state.cfg.budgetMs) || 4, 1, 20);
   const deadline = t0 + budget;
 
-  await refreshSun(api, false);
-  await refreshPlan(api);
-  if (api.now() >= deadline) {
-    state.stats.ms = Math.round((api.now() - t0) * 10) / 10;
-    return;
-  }
+  // Planner refreshes run in the background. The JS twins above keep
+  // the picture moving even if Pyodide replies slowly.
+  refreshSunBg(api, false);
+  refreshPlanBg(api);
 
   if (needsRebuild(api)) startGrid(api);
   if (state.grid && !state.grid.ready) {
@@ -918,15 +978,19 @@ async function work(api) {
   traceRows(api, cam, deadline);
   state.stats.ms = Math.round((api.now() - t0) * 10) / 10;
 
-  // One Python status line for the debug screen, throttled.
-  if (state.pyMod && typeof state.pyMod.call === 'function' && api.now() - (state.lastPlan || 0) > 900) {
-    try {
-      const reply = await state.pyMod.call('py_stats', JSON.stringify({
-        rays: state.stats.rays, hits: state.stats.hits, ms: state.stats.ms,
-      }));
-      const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
-      if (data && typeof data.line === 'string') state.stats.pyLine = data.line;
-    } catch { /* keep the last line */ }
+  // One Python status line for the debug screen, throttled, off the
+  // critical path. The JS twin line is always available.
+  state.stats.pyLine = statsLineJs();
+  if (state.pyMod && typeof state.pyMod.call === 'function' && !statsBusy && api.now() - (state.lastPlan || 0) > 900) {
+    statsBusy = true;
+    state.pyMod.call('py_stats', JSON.stringify({
+      rays: state.stats.rays, hits: state.stats.hits, ms: state.stats.ms,
+    })).then((reply) => {
+      try {
+        const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+        if (data && typeof data.line === 'string') state.stats.pyLine = data.line;
+      } catch { /* keep the JS line */ }
+    }).catch(() => {}).finally(() => { statsBusy = false; });
   }
 }
 
@@ -1173,6 +1237,7 @@ export async function activate(api) {
     if (typeof loadPy === 'function' && files && files.get('python/rt_plan.py')) {
       const src = new TextDecoder().decode(files.get('python/rt_plan.py'));
       const pack = await loadPy(src, files, null);
+      if (pack && typeof pack.activate === 'function') { try { await pack.activate(api); } catch { /* helper without mc_activate stays usable */ } }
       state.pyMod = pack;
       api.log('raytracer: Python planner ready');
     }

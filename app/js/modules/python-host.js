@@ -145,7 +145,7 @@ mc._host_call = __mc_host_call
   return {
     pyodide: py,
     bridge: host,
-    async activate(api) {
+      async activate(api) {
       // Run the entry source in Pyodide globals. It registers functions via
       // the mc shim; the decorator style needs the module namespace, so run
       // with a dict and then copy registered names into the call table.
@@ -155,7 +155,16 @@ import builtins
 _ns = {"__name__": "__main__", "__builtins__": builtins}
 exec(compile(__mc_entry_source, "main.py", "exec"), _ns)
 `);
-      return call('mc_activate', api == null ? null : api);
+      // The entry may be a full module (it registers mc_activate itself and
+      // may already be live) or a helper pack (glue loads it only to call
+      // its functions, e.g. py_sun). Run its activator when present; a
+      // helper without mc_activate is ready as soon as it is exec'd.
+      try {
+        return await call('mc_activate', api == null ? null : api);
+      } catch (e) {
+        if (e && /no such module function: mc_activate/.test(String(e.message || e))) return null;
+        throw e;
+      }
     },
     call,
     dispose() {

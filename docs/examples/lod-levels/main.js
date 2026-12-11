@@ -901,6 +901,7 @@ export async function activate(api) {
     if (typeof loadPy === 'function' && files && files.get('python/lod_plan.py')) {
       const src = new TextDecoder().decode(files.get('python/lod_plan.py'));
       const pack = await loadPy(src, files, null);
+      if (pack && typeof pack.activate === 'function') { try { await pack.activate(api); } catch { /* helper without mc_activate stays usable */ } }
       state.pyMod = pack;
       state.stats.py = 'python';
       api.log('lod-levels: Python planner ready');

@@ -393,6 +393,8 @@ export async function loadModule(id, onProgress) {
       globalThis.__mcPackFiles = files;
             api.loadPythonModule = async (entrySource, packFiles, bridge) => loadPythonModule(entrySource, packFiles || files, bridge || makeBridge(manifest.id, api));
       api.packFiles = () => files;
+      let prevWasmBytes;
+      let prevWasmImports;
       try {
       const entryName = files.has(manifest.entry) ? manifest.entry
         : files.has(manifest.id + '.js') ? manifest.id + '.js'
@@ -407,8 +409,8 @@ export async function loadModule(id, onProgress) {
         return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api, bridge: pack.bridge };
       }
       const wasmName = [...files.keys()].find((k) => /\.wasm$/i.test(k));
-      const prevWasmBytes = globalThis.__mcWasmBytes;
-      const prevWasmImports = globalThis.__mcWasmImports;
+      prevWasmBytes = globalThis.__mcWasmBytes;
+      prevWasmImports = globalThis.__mcWasmImports;
       if (wasmName && !prevWasmBytes) globalThis.__mcWasmBytes = files.get(wasmName);
       const mod = await importJsText(new TextDecoder().decode(entryBytes));
       if (mod && typeof mod.activate === 'function') await mod.activate(api);

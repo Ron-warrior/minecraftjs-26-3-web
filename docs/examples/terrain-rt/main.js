@@ -125,24 +125,32 @@ function materialForName(name) {
 }
 
 //_async material lookup: Python when up, else the table above.
+// The JS twin answers inline so a tick never waits on Pyodide;
+// Python warms the cache in the background for next time.
 const matCache = new Map();
-async function materialFor(name) {
+const matWarm = new Set();
+function warmMaterial(name) {
   const key = name || '';
-  if (matCache.has(key)) return matCache.get(key);
-  let m = null;
+  if (matWarm.has(key)) return;
+  matWarm.add(key);
   const py = state.pyMod;
-  if (py && typeof py.call === 'function') {
+  if (!py || typeof py.call !== 'function') return;
+  py.call('py_material', JSON.stringify({ name: key })).then((reply) => {
     try {
-      const reply = await py.call('py_material', JSON.stringify({ name: key }));
       const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
       if (data && Array.isArray(data.rgb) && data.rgb.length === 3) {
-        m = { rgb: data.rgb, reflect: data.reflect | 0, water: data.water | 0 };
+        matCache.set(key, { rgb: data.rgb, reflect: data.reflect | 0, water: data.water | 0 });
       }
-    } catch { /* fall through to the glue table */ }
+    } catch { /* keep the JS answer */ }
+  }).catch(() => {});
+}
+async function materialFor(name) {
+  const key = name || '';
+  if (!matCache.has(key)) {
+    matCache.set(key, materialForName(key));
+    warmMaterial(key);
   }
-  if (!m) m = materialForName(key);
-  matCache.set(key, m);
-  return m;
+  return matCache.get(key);
 }
 
 // ------------------------------------------------------------ state
@@ -519,31 +527,49 @@ async function planBoth(api, defs, px, pz) {
   const { yaw, day } = camYawDay(api);
   const rtRows = state.cfg.rtH | 0;
   const rtBand = 8;
-  const py = state.pyMod;
-  if (py && typeof py.call === 'function') {
-    try {
-      const reply = await py.call('py_plan', JSON.stringify({
-        cam: [px, pz], yaw, day, edge: 0,
-        rings: defs.map((d) => ({ id: d.id, cell: d.cell, inner: d.inner, outer: d.outer })),
-        rt_rows: rtRows, rt_band: rtBand,
-      }));
-      const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
-      if (data && Array.isArray(data.cells)) {
-        state.stats.py = 'python';
-        if (Array.isArray(data.sun) && data.sun.length === 3) {
-          state.sun = data.sun;
-          state.sunSource = 'python';
-        }
-        return { cells: data.cells, rows: Array.isArray(data.rows) ? data.rows : [] };
-      }
-    } catch (e) {
-      state.api && state.api.log('terrain-rt: Python plan failed, using JavaScript: ' + (e && e.message ? e.message : e));
-    }
-  }
+  // Inline JS plan first, so the tick never waits on a Python round
+  // trip. The Python planner (same maths) refreshes the very same
+  // plan in the background and its cells are used when they land.
+  const jsPlan = planJs(defs, px, pz, yaw, rtRows, rtBand);
   state.stats.py = 'js fallback';
   state.sun = sunJs(day);
   state.sunSource = 'js';
-  return planJs(defs, px, pz, yaw, rtRows, rtBand);
+  const py = state.pyMod;
+  if (py && typeof py.call === 'function') {
+    (async () => {
+      try {
+        const reply = await py.call('py_plan', JSON.stringify({
+          cam: [px, pz], yaw, day, edge: 0,
+          rings: defs.map((d) => ({ id: d.id, cell: d.cell, inner: d.inner, outer: d.outer })),
+          rt_rows: rtRows, rt_band: rtBand,
+        }));
+        const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+        if (data && Array.isArray(data.cells)) {
+          state.stats.py = 'python';
+          if (Array.isArray(data.sun) && data.sun.length === 3) {
+            state.sun = data.sun;
+            state.sunSource = 'python';
+          }
+          // Queue only cells the JS pass has not already queued, so
+          // the queue never holds duplicates from both planners.
+          const queued = new Set();
+          for (const ring of state.rings.values()) {
+            for (const it of ring.queue) queued.add(it.gx + ',' + it.gz);
+            for (const k of ring.seen) queued.add(k);
+          }
+          const world = rawWorld(api);
+          const now = api.now();
+          for (const def of defs) {
+            const ring = ringFor(def.id);
+            const fresh = data.cells.filter((c) => c.ring === def.id && !queued.has(c.x + ',' + c.z) && !ring.seen.has(cellKey(c.x / c.cell, c.z / c.cell)));
+            queueCells(api, world, ring, def, fresh, now);
+          }
+          if (Array.isArray(data.rows) && data.rows.length) rt.bands = data.rows;
+        }
+      } catch { /* JS plan already queued */ }
+    })();
+  }
+  return jsPlan;
 }
 
 // ------------------------------------------------------------ near zone
@@ -1365,6 +1391,14 @@ async function tickWork(api) {
   const touched = new Set();
 
   // LOD builds (retry first, then round-robin far-first queues).
+  // Each work section is fail-safe: a throw in one job must not stop the
+  // other job or the stats update, and the first failure is logged once.
+  const tickErr = (where, e) => {
+    if (state._tickErrLogged) return;
+    state._tickErrLogged = true;
+    try { api.log('terrain-rt: ' + where + ' failed: ' + (e && e.message ? e.message : e)); } catch { /* no api */ }
+  };
+  try {
   for (const def of defs) {
     const ring = ringFor(def.id);
     let retried = 0;
@@ -1406,13 +1440,22 @@ async function tickWork(api) {
     ring.version++;
     uploadRing(api, ring, def);
   }
+  } catch (e) { tickErr('LOD builds', e); }
   const lodMs = Math.round((api.now() - t0) * 10) / 10;
   state.stats.lodMs = lodMs;
+
+  // Stats first: even if tracing fails below, the counts shown by
+  // /terrainrt stats always describe a completed LOD pass.
+  state.stats.builds = builds;
+  state.stats.ms = Math.round((api.now() - t0) * 10) / 10;
+  state.stats.cells = 0;
+  for (const ring of state.rings.values()) state.stats.cells += ring.cells.size;
+  state.stats.chunks = chunkCount(world);
 
   // RT rows get what is left of this tick (plus their split share).
   const rtEnd = t0 + totalBudget;
   let rtRowsDone = 0;
-  {
+  try {
     let g = null;
     try { g = api.game(); } catch { g = null; }
     const renderer = g && g.renderer;
@@ -1432,24 +1475,24 @@ async function tickWork(api) {
         if (rt.band >= rt.bands.length && rt.bands.length) rt.band = 0; // loop the picture fresh next ticks
       }
     }
-  }
+  } catch (e) { tickErr('trace bands', e); }
 
   const queuedTotal = defs.reduce((a, d) => a + ringFor(d.id).queue.length, 0);
-  state.stats.builds = builds;
-  state.stats.ms = Math.round((api.now() - t0) * 10) / 10;
-  state.stats.cells = 0;
-  for (const ring of state.rings.values()) state.stats.cells += ring.cells.size;
-  state.stats.chunks = chunkCount(world);
+  // Python status line for the debug screen, fire-and-forget. The JS
+  // twin line below is always available if Pyodide is slow or absent.
+  state.stats.pyLine = builds + ' built, ' + queuedTotal + ' queued, ' + state.stats.rays + ' rays, ' + state.stats.shadowHits + ' shadow hits';
   if (state.pyMod && typeof state.pyMod.call === 'function') {
-    try {
-      const reply = await state.pyMod.call('py_stats', JSON.stringify({
-        lod_built: builds, lod_queued: queuedTotal,
-        rays: state.stats.rays, shadow_hits: state.stats.shadowHits,
-        ms: state.stats.ms,
-      }));
-      const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
-      if (data && typeof data.line === 'string') state.stats.pyLine = data.line;
-    } catch { /* keep the last line */ }
+    (async () => {
+      try {
+        const reply = await state.pyMod.call('py_stats', JSON.stringify({
+          lod_built: builds, lod_queued: queuedTotal,
+          rays: state.stats.rays, shadow_hits: state.stats.shadowHits,
+          ms: state.stats.ms,
+        }));
+        const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+        if (data && typeof data.line === 'string') state.stats.pyLine = data.line;
+      } catch { /* keep the JS line */ }
+    })();
   }
 }
 
@@ -1782,6 +1825,7 @@ export async function activate(api) {
     if (typeof loadPy === 'function' && files && files.get('python/terrain_plan.py')) {
       const src = new TextDecoder().decode(files.get('python/terrain_plan.py'));
       const pack = await loadPy(src, files, null);
+      if (pack && typeof pack.activate === 'function') { try { await pack.activate(api); } catch { /* helper without mc_activate stays usable */ } }
       state.pyMod = pack;
       state.stats.py = 'python';
       api.log('terrain-rt: Python planner ready');
