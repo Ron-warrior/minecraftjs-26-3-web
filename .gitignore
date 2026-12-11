@@ -11,3 +11,7 @@ external/
 # OS / editor noise
 .DS_Store
 *.log
+
+# Python bytecode cache
+__pycache__/
+*.pyc
