@@ -56,8 +56,8 @@ rustc --target wasm32-unknown-unknown --crate-type cdylib -O \
   -C panic=abort -C strip=symbols rust/lod_core.rs -o lod_core.wasm
 ```
 
-`tools/build-example-packs.mjs` runs that build for you when rustc is
-present. Without rustc it packs the checked-in `lod_core.wasm`.
+Without rustc for the wasm target, the checked-in `lod_core.wasm`
+in this pack still works.
 
 ### Python (python/lod_plan.py)
 
@@ -114,14 +114,8 @@ original methods and the saved fog values.
 
 - `F8` is not used. Type `/lod` in chat (press `T` for chat).
 
-## Build the download zip
+## Rebuild the Rust core
 
-From the repo root:
-
-```
-node tools/build-example-packs.mjs
-```
-
-It writes `site-wasm/examples/lod-levels.zip`. To rebuild the Rust
-core first, install rustup with the wasm target; the pack builder runs
-rustc when it finds it and packs the checked-in wasm otherwise.
+Install rustc with the `wasm32-unknown-unknown` target. Then run the
+rustc command above. Without rustc for the wasm target, the
+checked-in `lod_core.wasm` in this pack still works.

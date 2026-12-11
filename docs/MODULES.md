@@ -179,7 +179,7 @@ third-party modules start on their own when the game boots.
 
 ## Working examples
 
-Three small packs show each shape. Each one works as it is. Download one,
+Four packs show each shape. Each one works as it is. Download one,
 then use **Import Module** on the Modules screen to install it.
 
 - [JavaScript example](/examples/hello-js.js) — one file, `hello-js.js`.
@@ -281,10 +281,6 @@ export async function activate(api) {
 ```
 
 The `.wasm` file exports one function: `add(a, b)`. It returns `a + b`.
-To rebuild it, run `python3 build_wasm.py` in `docs/examples/wasm-add/`.
-It writes `main.wasm`. Then run `node tools/build-example-packs.mjs` to
-make the three download files. The full source for all three examples
-lives in `docs/examples/`.
 
 ### LOD Levels example (multi-language)
 
@@ -341,14 +337,9 @@ view, fog and far plane included.
 
 TypeScript and C, C++ join the same way. TypeScript compiles to
 JavaScript. Rust, C and C++ compile to WebAssembly. Java, Kotlin and
-C# compile to JavaScript or WebAssembly with a browser tool. The pack
-builder (`tools/build-example-packs.mjs`) rebuilds the Rust core when
-rustc is present and packs the checked-in wasm otherwise. To make all
-four download files again:
-
-```
-node tools/build-example-packs.mjs
-```
+C# compile to JavaScript or WebAssembly with a browser tool. To
+rebuild the Rust core yourself, compile `rust/lod_core.rs` with rustc
+for `wasm32-unknown-unknown` (see the example README).
 
 ## Safety
 

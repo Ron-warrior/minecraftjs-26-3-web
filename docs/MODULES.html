@@ -111,7 +111,7 @@ export function activate(api) {
 <ol><li>Write the pack (<code>.js</code>, <code>.py</code>, or <code>.zip</code>).</li><li>Test it.</li><li>Send the file.</li></ol>
 <p>Players install it with <strong>Import Module</strong> on the Modules screen. Installed third-party modules start on their own when the game boots.</p>
 <h2 id="working-examples">Working examples</h2>
-<p>Three small packs show each shape. Each one works as it is. Download one, then use <strong>Import Module</strong> on the Modules screen to install it.</p>
+<p>Four packs show each shape. Each one works as it is. Download one, then use <strong>Import Module</strong> on the Modules screen to install it.</p>
 <ul><li><a href="/examples/hello-js.js">JavaScript example</a> — one file, <code>hello-js.js</code>.</li><li><a href="/examples/hello-python.py">Python example</a> — one file, <code>hello-python.py</code>. Python runs through Pyodide.</li><li><a href="/examples/wasm-add.zip">WASM zip example</a> — one zip pack with three files at the zip root: <code>manifest.json</code>, <code>main.js</code>, and <code>main.wasm</code>.</li><li><a href="/examples/lod-levels.zip">LOD Levels example</a> — one zip pack, four languages together. JavaScript glue, Rust WASM maths, a Python planner, and a Kotlin planner as source. See the next part.</li></ul>
 <h3 id="javascript-example">JavaScript example</h3>
 <p>One file. The <code>id</code> is <code>hello-js</code>. The file name is <code>hello-js.js</code>.</p>
@@ -173,7 +173,7 @@ export async function activate(api) {
     api.chat('WASM Add: 20 + 22 = ' + answer);
   });
 }</code></pre>
-<p>The <code>.wasm</code> file exports one function: <code>add(a, b)</code>. It returns <code>a + b</code>. To rebuild it, run <code>python3 build_wasm.py</code> in <code>docs/examples/wasm-add/</code>. It writes <code>main.wasm</code>. Then run <code>node tools/build-example-packs.mjs</code> to make the three download files. The full source for all three examples lives in <code>docs/examples/</code>.</p>
+<p>The <code>.wasm</code> file exports one function: <code>add(a, b)</code>. It returns <code>a + b</code>.</p>
 <h3 id="lod-levels-example-multi-language">LOD Levels example (multi-language)</h3>
 <p>One zip pack. Four languages work together in one mod. Download <a href="/examples/lod-levels.zip">lod-levels.zip</a>, then use <strong>Import Module</strong> on the Modules screen to install it. Start a world. Terrain past the chunk edge stays visible: flat-shaded columns at 2 blocks per cell, then 4, then 8.</p>
 <p>Files in the zip:</p>
@@ -187,8 +187,7 @@ kotlin/LodPlan.kt      Kotlin planner (source only)</code></pre>
 <p>Cross-language rules in this pack:</p>
 <ul><li>JavaScript calls Rust with plain numbers. It calls Python with JSON text and reads JSON text back.</li><li>Python calls the game with <code>mc.call_host(name, json)</code>. A failed call returns <code>{"__error": "..."}</code>. It never throws across the bridge.</li><li>If Pyodide cannot load, the glue plans in JavaScript. If the Rust core cannot start, the glue averages heights in JavaScript. Both fallbacks are full copies, not stubs.</li></ul>
 <p>Commands: type <code>/lod</code> in chat for settings. <code>/lod on</code> and <code>/lod off</code> turn the rings on or off. <code>/lod clear</code> rebuilds. <code>/lod stats</code> shows cells, triangles, uploads, and the Rust and Python status. <code>/lod debug</code> opens a debug screen. <code>/lod off</code> restores the plain game view, fog and far plane included.</p>
-<p>TypeScript and C, C++ join the same way. TypeScript compiles to JavaScript. Rust, C and C++ compile to WebAssembly. Java, Kotlin and C# compile to JavaScript or WebAssembly with a browser tool. The pack builder (<code>tools/build-example-packs.mjs</code>) rebuilds the Rust core when rustc is present and packs the checked-in wasm otherwise. To make all four download files again:</p>
-<pre><code>node tools/build-example-packs.mjs</code></pre>
+<p>TypeScript and C, C++ join the same way. TypeScript compiles to JavaScript. Rust, C and C++ compile to WebAssembly. Java, Kotlin and C# compile to JavaScript or WebAssembly with a browser tool. To rebuild the Rust core yourself, compile <code>rust/lod_core.rs</code> with rustc for <code>wasm32-unknown-unknown</code> (see the example README).</p>
 <h2 id="safety">Safety</h2>
 <p>A module runs code in the tab. The manifest check cannot stop bad code. The AI prompt tells the AI not to fetch remote code, but check the code before you install it. Share the source. Check it before you import.</p>
 </article>

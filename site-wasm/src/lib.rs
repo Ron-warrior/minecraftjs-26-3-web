@@ -174,7 +174,7 @@ fn route_page(segs: &[String]) -> (Html, &'static str) {
         0 => (html! { <Overview/> }, "MinecraftJS 26.3 — Play Minecraft in your browser"),
         1 if segs[0] == "play" => (html! { <Play/> }, "How to play · MinecraftJS 26.3"),
         1 if segs[0] == "graphics" => (html! { <Graphics/> }, "Graphics · MinecraftJS 26.3"),
-        1 if segs[0] == "build" => (html! { <Build/> }, "Build and tests · MinecraftJS 26.3"),
+        1 if segs[0] == "build" => (html! { <Build/> }, "Get the game · MinecraftJS 26.3"),
         1 if segs[0] == "docs" => (html! { <DocsIndex/> }, "Docs · MinecraftJS 26.3"),
         2 if segs[0] == "docs" => match doc(&segs[1]) {
             Some(d) => (
@@ -256,8 +256,8 @@ fn layout(props: &LayoutProps) -> Html {
                                                 <a class="side-link" href={bp("/")} onclick={go("/".to_string())}>{"Overview"}</a>
                                                 <a class="side-link" href={bp("/play/")} onclick={go("/play/".to_string())}>{"How to play"}</a>
                                                 <a class="side-link" href={bp("/graphics/")} onclick={go("/graphics/".to_string())}>{"Graphics"}</a>
-                                                <a class="side-link" href={bp("/build/")} onclick={go("/build/".to_string())}>{"Build and tests"}</a>
-                        <p class="side-label">{ "Project docs" }</p>
+                                                <a class="side-link" href={bp("/build/")} onclick={go("/build/".to_string())}>{"Get the game"}</a>
+                        <p class="side-label">{ "Guides" }</p>
                         { for DOCS.iter().map(|d| {
                             let raw = format!("/docs/{}/", d.slug);
                             html! {
@@ -274,8 +274,6 @@ fn layout(props: &LayoutProps) -> Html {
                 <span>{ "MinecraftJS 26.3" }</span>
                 <span class="foot-sep">{ "·" }</span>
                 <span>{ "Not affiliated with Mojang or Microsoft" }</span>
-                <span class="foot-sep">{ "·" }</span>
-                <a href="https://github.com/Ron-warrior/minecraftjs-26-3-web">{ "GitHub" }</a>
             </footer>
             <button class="menu-fab" onclick={on_menu} aria-label="Open menu">{ "\u{2630}" }</button>
             if open {
@@ -322,7 +320,7 @@ fn overview() -> Html {
                 </article>
                 <article class="info-card">
                     <h3>{ "Share" }</h3>
-                    <p>{ "Build one self-contained HTML file and send it to a friend. The first launch downloads and caches the official assets." }</p>
+                    <p>{ "Open the game in your browser. The first launch downloads and caches the official assets." }</p>
                 </article>
                 <article class="info-card">
                     <h3>{ "Modern only" }</h3>
@@ -331,10 +329,9 @@ fn overview() -> Html {
             </div>
             <section class="panel">
                 <h2>{ "Quick start" }</h2>
-                <p>{ "Easiest path: build the single shareable file." }</p>
-                <pre class="code-block">{ "npm install\nnpm run build:share" }</pre>
-                <p>{ "Open " }<code>{ "dist/play.html" }</code>{ " in a modern browser, or send that one file to someone else." }</p>
-                <p>{ "For development, run " }<code>{ "npm run dev" }</code>{ " and open " }<code>{ "http://127.0.0.1:3000" }</code>{ ". Use the dev server, not a plain static file server. The page needs its storage and fetch helpers." }</p>
+                <p>{ "Open the game page. Tick the box that says you own a copy of Minecraft. Then press the play button." }</p>
+                <p>{ "The first launch downloads the official assets, checks them, and caches them in your browser. Later launches are fast." }</p>
+                <p>{ "Then pick Singleplayer, choose a world or make a new one, and play." }</p>
             </section>
             <section class="panel">
                 <h2>{ "Status at a glance" }</h2>
@@ -365,8 +362,8 @@ fn play() -> Html {
             <section class="panel">
                 <h2>{ "First launch" }</h2>
                 <ol class="steps">
-                    <li><strong>{ "Open the game. " }</strong>{ "Use the dev server or the shared single file. A plain static server will not boot the development page." }</li>
-                    <li><strong>{ "Wait for assets. " }</strong>{ "The client downloads the 26.3 jar and asset index from Mojang, checks the SHA-1, and unzips in memory. No Mojang bytes live in this repo." }</li>
+                    <li><strong>{ "Open the game. " }</strong>{ "Tick the box that says you own a copy of Minecraft. Then press the play button." }</li>
+                    <li><strong>{ "Wait for assets. " }</strong>{ "The client downloads the 26.3 jar and asset index from Mojang, checks them, and unzips in memory. No game files come bundled with this site." }</li>
                     <li><strong>{ "Start singleplayer. " }</strong>{ "Create a world with a seed, or open a saved one." }</li>
                     <li><strong>{ "Click to play. " }</strong>{ "The game captures your mouse. Press Escape to release it and open the pause menu." }</li>
                 </ol>
@@ -480,69 +477,41 @@ fn graphics() -> Html {
 fn build() -> Html {
     html! {
         <>
-            <p class="eyebrow">{ "Build and tests" }</p>
-            <h1>{ "Build the game. Run the gates." }</h1>
-            <p class="lede">{ "Three commands cover almost everything: dev, share and test. The test command runs the full 26.3 gate suite in Node." }</p>
+            <p class="eyebrow">{ "Get the game" }</p>
+            <h1>{ "Play here. No install needed." }</h1>
+            <p class="lede">{ "The game runs in your browser tab. The first launch downloads the official 26.3 assets after the ownership check, checks them, and caches them in your browser. Later launches are fast." }</p>
             <section class="panel">
-                <h2>{ "Commands" }</h2>
-                <pre class="code-block">{ "# develop\nnpm install\nnpm run dev\n\n# one shareable file\nnpm run build:share\n\n# full 26.3 checks\nnpm test" }</pre>
-                <p>{ "The dev server is " }<code>{ "tools/dev-server.mjs" }</code>{ ". It adds the storage and fetch helpers the page needs. Open " }<code>{ "http://127.0.0.1:3000" }</code>{ "." }</p>
-                <p>{ "The share build writes " }<code>{ "dist/play.html" }</code>{ ". Open that one file, or send it to someone else." }</p>
+                <h2>{ "Play" }</h2>
+                <ol class="steps">
+                    <li><strong>{ "Open the game page. " }</strong>{ "Tick the box that says you own a copy of Minecraft." }</li>
+                    <li><strong>{ "Press the play button. " }</strong>{ "Wait while assets download and check. This takes a while on the first launch only." }</li>
+                    <li><strong>{ "Start singleplayer. " }</strong>{ "Create a world with a seed, or open a saved one." }</li>
+                </ol>
+                <p>{ "WebGPU is the default look. If it fails, the game saves WebGL 2 and reloads once. You can change graphics any time in Options." }</p>
             </section>
             <section class="panel">
-                <h2>{ "What the gates check" }</h2>
-                <p>{ "The suite compares world generation, rendering, shapes, packets and registry data against real 26.3 captures. A green gate means the numbers match 26.3." }</p>
-                <div class="card-grid">
-                    { for GATES.iter().map(|(title, text)| html! {
-                        <article class="info-card"><h3>{ *title }</h3><p>{ *text }</p></article>
-                    }) }
-                </div>
-            </section>
-            <section class="panel">
-                <h2>{ "Current status" }</h2>
+                <h2>{ "Mods" }</h2>
+                <p>{ "The title screen has a Modules button. There you can download or delete game parts, import a mod pack, or make a mod with AI help." }</p>
+                <p>{ "Read the " }<a href={bp("/docs/modules/")}>{ "Modules guide" }</a>{ " for pack shapes, languages, and the full mod tools." }</p>
+                <p>{ "Four working example mods you can download and import:" }</p>
                 <ul class="check-list">
-                    <li><strong>{ "Works today: " }</strong>{ "singleplayer, seeded worldgen, survival and creative, mobs, redstone, containers, persistence, WebGPU with WebGL 2 fallback." }</li>
-                    <li><strong>{ "26.3 data: " }</strong>{ "35,723 block states and 1,286 blocks, checked against a real Java 26.3 oracle with zero mismatches on the recorded captures." }</li>
-                    <li><strong>{ "Not verified yet: " }</strong>{ "multiplayer on protocol 777 against a live server. That check needs a real server and sign-in." }</li>
-                    <li><strong>{ "This site: " }</strong>{ "built in Rust and WebAssembly. Its build writes the static files in " }<code>{ "site-wasm/dist" }</code>{ "." }</li>
+                    <li><a href={bp("/examples/hello-js.js")}><strong>{ "JavaScript example" }</strong></a>{ " — one file. Says hello in chat." }</li>
+                    <li><a href={bp("/examples/hello-python.py")}><strong>{ "Python example" }</strong></a>{ " — one file. Python runs through Pyodide." }</li>
+                    <li><a href={bp("/examples/wasm-add.zip")}><strong>{ "WASM zip example" }</strong></a>{ " — one zip pack: manifest, glue file, and a .wasm file." }</li>
+                    <li><a href={bp("/examples/lod-levels.zip")}><strong>{ "LOD Levels example" }</strong></a>{ " — one zip pack, four languages together: JavaScript, Rust, Python, and Kotlin as source." }</li>
                 </ul>
             </section>
             <section class="panel">
-                <h2>{ "Repository map" }</h2>
-                <div class="table-wrap">
-                    <table class="keys-table">
-                        <thead><tr><th>{ "Path" }</th><th>{ "Purpose" }</th></tr></thead>
-                        <tbody>
-                            { for REPO_MAP.iter().map(|(path, purpose)| html! {
-                                <tr><td><code>{ *path }</code></td><td>{ *purpose }</td></tr>
-                            }) }
-                        </tbody>
-                    </table>
-                </div>
+                <h2>{ "Status" }</h2>
+                <ul class="check-list">
+                    <li><strong>{ "Works today: " }</strong>{ "singleplayer, seeded world generation, survival and creative, mobs, redstone, containers, and browser saves." }</li>
+                    <li><strong>{ "Graphics: " }</strong>{ "WebGPU first, with one safe fallback to WebGL 2. See the Graphics page." }</li>
+                    <li><strong>{ "Not verified yet: " }</strong>{ "multiplayer against a live 26.3 server. That check needs a real server and sign-in." }</li>
+                </ul>
             </section>
         </>
     }
 }
-
-static GATES: &[(&str, &str)] = &[
-    ("States and blocks", "Every 26.3 block state, default and property against the state table."),
-    ("Registries and items", "Blocks, items, entities and item defaults from the 26.3 data."),
-    ("Shapes", "Collision and selection shapes for every block state."),
-    ("World and chunks", "Seeded world generation and chunk decode against Java captures."),
-    ("Render and mesher", "Blockstates, models, textures and mesh output on the 26.3 assets."),
-    ("Packets", "Protocol 777 codecs, varints, NBT and chunk parsing self-tests."),
-];
-
-static REPO_MAP: &[(&str, &str)] = &[
-    ("app/", "The game: entry page, boot flow, engine, data tables and the Rust/WASM core."),
-    ("app/js/", "Engine modules: world, render, gfx, net, GUI, game, local server, audio and platform."),
-    ("app/data/", "26.3 data tables plus the 1.8.9 base tables the engine still uses."),
-    ("app/mcrs/", "Rust/WASM core, its JavaScript loader and the built WASM file."),
-    ("tools/", "Build and development scripts, including the share build and the dev server."),
-    ("tests/", "Node checks, browser smoke tests, benchmarks and checked-in fixtures."),
-    ("docs/", "Project notes: spec, operator notes, task log, hand-off and migration history."),
-    ("site-wasm/", "This website. Rust and WebAssembly, built with Trunk."),
-];
 
 // ---------------------------------------------------------------------------
 // Docs: the real markdown files from `docs/`, rendered at build time.
@@ -556,36 +525,6 @@ struct Doc {
 }
 
 static DOCS: &[Doc] = &[
-    Doc {
-        slug: "spec",
-        title: "Specification",
-        blurb: "The contract: 26.3 world data, the fixed render pipeline, and the asset rule.",
-        md: include_str!("../../docs/SPEC.md"),
-    },
-    Doc {
-        slug: "operator-notes",
-        title: "Operator notes",
-        blurb: "How to run and check the client, plus the working rules that keep it honest.",
-        md: include_str!("../../docs/operator-notes.md"),
-    },
-    Doc {
-        slug: "current-task",
-        title: "Current task",
-        blurb: "The latest task log: Iris shader packs on the WebGPU backend.",
-        md: include_str!("../../docs/CURRENT_TASK.md"),
-    },
-    Doc {
-        slug: "handoff",
-        title: "Hand-off",
-        blurb: "How to resume the shader work after a storage clear, and what not to regress.",
-        md: include_str!("../../docs/HANDOFF.md"),
-    },
-    Doc {
-        slug: "263-migration",
-        title: "26.3 migration",
-        blurb: "What changed in 26.3, what the oracle proved, and the order of the work queue.",
-        md: include_str!("../../docs/263-MIGRATION.md"),
-    },
     Doc {
         slug: "modules",
         title: "Modules",
@@ -613,9 +552,9 @@ fn md_to_html(md: &str) -> String {
 fn docs_index() -> Html {
     html! {
         <>
-            <p class="eyebrow">{ "Project docs" }</p>
+            <p class="eyebrow">{ "Guides" }</p>
             <h1>{ "Docs" }</h1>
-            <p class="lede">{ "The project notes, rendered from the markdown in " }<code>{ "docs/" }</code>{ ". Start with the spec, then operator notes." }</p>
+            <p class="lede">{ "Guides for players and mod makers. Start with Modules." }</p>
             <div class="note-grid">
                 { for DOCS.iter().map(|d| html! {
                     <a class="note-tile" href={bp(&format!("/docs/{}/", d.slug))}>

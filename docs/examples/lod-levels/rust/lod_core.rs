@@ -21,8 +21,7 @@
 //     -O -C panic=abort -C strip=symbols \
 //     rust/lod_core.rs -o lod_core.wasm
 //
-// tools/build-example-packs.mjs runs that build for you when rustc is
-// present. When it is not, the pack uses the checked-in lod_core.wasm.
+// The checked-in lod_core.wasm in this pack was built this way.
 
 #![no_std]
 

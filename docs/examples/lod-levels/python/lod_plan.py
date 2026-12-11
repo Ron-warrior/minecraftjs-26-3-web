@@ -1,8 +1,7 @@
 # LOD Levels — Python planner. Runs in Pyodide inside the game.
 #
-# The JavaScript glue (main.js) loads this file with loadPythonModule
-# (see app/js/modules/python-host.js) and calls the functions below
-# through the bridge:
+# The JavaScript glue (main.js) loads this file as a Python helper
+# in the same pack, and calls the functions below through the bridge:
 #
 #   py_plan(json)  -> json string
 #     Input:  {"cam":[x,z], "edge": blocks, "rings":[{"id","cell","inner","outer"}]}
