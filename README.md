@@ -60,6 +60,7 @@ Open `http://127.0.0.1:3000`.
 - Survival and creative play.
 - Mobs, redstone, containers, and kv persistence.
 - WebGPU rendering with automatic WebGL 2 fallback after device loss.
+- Modular load: the core page loads first, and the singleplayer and multiplayer parts download only when you open them.
 - WebGL 2 shader packs and the WebGPU Iris path in Options.
 
 **Not verified yet**
