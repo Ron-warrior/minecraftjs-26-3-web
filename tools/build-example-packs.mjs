@@ -58,4 +58,43 @@ const zip = zipStored(new Map([
   ['main.wasm', new Uint8Array(wasm)],
 ]));
 writeFileSync(join(outDir, 'wasm-add.zip'), zip);
-console.log('wrote site-wasm/examples/wasm-add.zip (' + zip.length + ' bytes, stored)');
+// The LOD Levels example ships as one multi-language zip pack:
+//   manifest.json, main.js (JS glue), lod_core.wasm (Rust),
+//   python/lod_plan.py (Python), kotlin/LodPlan.kt (Kotlin source).
+// The Rust builds with rustc when present; otherwise the checked-in
+// lod_core.wasm is packed. The wasm-add pack above is untouched.
+const lodDir = join(srcDir, 'lod-levels');
+const lodWasmPath = join(lodDir, 'lod_core.wasm');
+if (existsSync(join(lodDir, 'rust', 'lod_core.rs'))) {
+  const rustc = spawnSync('rustc', ['--version'], { encoding: 'utf8' });
+  if (rustc.status === 0) {
+    try {
+      execFileSync('rustc', [
+        '--target', 'wasm32-unknown-unknown',
+        '--crate-type', 'cdylib',
+        '-O', '-C', 'panic=abort', '-C', 'strip=symbols',
+        join(lodDir, 'rust', 'lod_core.rs'),
+        '-o', lodWasmPath,
+      ], { stdio: 'inherit' });
+      console.log('built docs/examples/lod-levels/lod_core.wasm with Rust');
+    } catch (e) {
+      console.warn('rustc build failed (' + (e && e.message ? e.message : e) + '); packing the checked-in wasm');
+    }
+  }
+}
+
+const lodWasm = readFileSync(lodWasmPath);
+if (lodWasm[0] !== 0x00 || lodWasm[1] !== 0x61 || lodWasm[2] !== 0x73 || lodWasm[3] !== 0x6d) {
+  console.error('docs/examples/lod-levels/lod_core.wasm does not start with the wasm header (\\0asm)');
+  process.exit(1);
+}
+
+const lodZip = zipStored(new Map([
+  ['manifest.json', new Uint8Array(readFileSync(join(lodDir, 'manifest.json')))],
+  ['main.js', new Uint8Array(readFileSync(join(lodDir, 'main.js')))],
+  ['lod_core.wasm', new Uint8Array(lodWasm)],
+  ['python/lod_plan.py', new Uint8Array(readFileSync(join(lodDir, 'python', 'lod_plan.py')))],
+  ['kotlin/LodPlan.kt', new Uint8Array(readFileSync(join(lodDir, 'kotlin', 'LodPlan.kt')))],
+]));
+writeFileSync(join(outDir, 'lod-levels.zip'), lodZip);
+console.log('wrote site-wasm/examples/lod-levels.zip (' + lodZip.length + ' bytes, stored)');

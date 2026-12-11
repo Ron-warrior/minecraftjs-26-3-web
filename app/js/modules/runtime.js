@@ -382,6 +382,18 @@ export async function loadModule(id, onProgress) {
         await pack.activate(api);
         return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge, instance: pack.instance }, manifest, bytes, api, bridge: pack.bridge };
       }
+      // JavaScript zip packs may bundle helper files the glue needs at
+      // runtime (a Python planner, assets). Expose the whole pack map
+      // to the glue for this load and hand it a loader for Python
+      // helpers, so one pack can mix JS + Python (+ Rust/WASM inside
+      // the glue) without a second import. Restores afterwards, so a
+      // later module never sees another pack's files.
+      const prevPackFiles = globalThis.__mcPackFiles;
+      const prevLoadPy = api.loadPythonModule || globalThis.__mcLoadPythonModule || null;
+      globalThis.__mcPackFiles = files;
+            api.loadPythonModule = async (entrySource, packFiles, bridge) => loadPythonModule(entrySource, packFiles || files, bridge || makeBridge(manifest.id, api));
+      api.packFiles = () => files;
+      try {
       const entryName = files.has(manifest.entry) ? manifest.entry
         : files.has(manifest.id + '.js') ? manifest.id + '.js'
         : files.has(manifest.id + '.py') ? manifest.id + '.py'
@@ -394,9 +406,20 @@ export async function loadModule(id, onProgress) {
         await pack.activate(api);
         return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api, bridge: pack.bridge };
       }
+      const wasmName = [...files.keys()].find((k) => /\.wasm$/i.test(k));
+      const prevWasmBytes = globalThis.__mcWasmBytes;
+      const prevWasmImports = globalThis.__mcWasmImports;
+      if (wasmName && !prevWasmBytes) globalThis.__mcWasmBytes = files.get(wasmName);
       const mod = await importJsText(new TextDecoder().decode(entryBytes));
       if (mod && typeof mod.activate === 'function') await mod.activate(api);
       return { mod, manifest, bytes, api };
+      } finally {
+        globalThis.__mcPackFiles = prevPackFiles;
+        if (!prevWasmBytes) delete globalThis.__mcWasmBytes;
+        if (prevWasmBytes) globalThis.__mcWasmBytes = prevWasmBytes;
+        if (prevLoadPy) api.loadPythonModule = prevLoadPy; else delete api.loadPythonModule;
+        delete api.packFiles;
+      }
     }
 
     if (kind === 'py') {

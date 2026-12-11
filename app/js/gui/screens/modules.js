@@ -135,7 +135,13 @@ export class ModulesScreen extends Screen {
       const trusted = await this.confirmImport(manifest);
       if (!trusted) { this.status = 'Import cancelled.'; this.rebuild(); return; }
       await installBytes(manifest.id, file.bytes, file.name || '');
-      this.status = `Imported ${manifest.name} (${manifest.id}). It starts on next use.`;
+      this.status = `Imported ${manifest.name} (${manifest.id}). Starting it now…`;
+      try {
+        await loadModule(manifest.id);
+        this.status = `Imported ${manifest.name} (${manifest.id}), and started it.`;
+      } catch (loadErr) {
+        this.status = `Imported ${manifest.name} (${manifest.id}). It starts on next use. (${loadErr.message})`;
+      }
     } catch (e) {
       this.status = 'Import failed: ' + e.message;
     }

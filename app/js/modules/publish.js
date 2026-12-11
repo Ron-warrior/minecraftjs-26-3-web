@@ -27,6 +27,8 @@ import { blocks, initBlocks } from '../world/blocks.js';
 import { getBiome263, getBiome263ByName } from '../world/biomes263.js';
 import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263 } from '../world/blocks263.js';
 import { inflate, deflate } from '../lib/pako.esm.mjs';
+import { FORMAT, vertexLayout } from '../gfx/device.js';
+import { mat4, D2R, frustumPlanes } from '../gfx/math.js';
 import { mcrsSync } from '../../mcrs/loader.js';
 
 export function publishShared() {
@@ -46,6 +48,7 @@ export function publishShared() {
     getBiome263, getBiome263ByName,
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
     inflate, deflate, mcrsSync,
+    FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
   };
   return window.__mcShared;
 }

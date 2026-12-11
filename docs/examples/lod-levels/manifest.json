@@ -1,0 +1,9 @@
+{
+  "id": "lod-levels",
+  "name": "LOD Levels",
+  "version": "1",
+  "core": "core@1",
+  "type": "js",
+  "entry": "main.js",
+  "description": "Multi-language distance terrain (LOD). JavaScript glue draws flat-shaded rings at 2x, 4x and 8x blocks per cell. Rust (lod_core.wasm) averages cell heights. Python plans the rings and colours. Kotlin planner ships as source. Open with /lod in chat. Commands: /lod, /lod on|off, /lod clear, /lod stats, /lod debug."
+}

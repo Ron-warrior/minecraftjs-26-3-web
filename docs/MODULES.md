@@ -187,6 +187,9 @@ then use **Import Module** on the Modules screen to install it.
   `hello-python.py`. Python runs through Pyodide.
 - [WASM zip example](/examples/wasm-add.zip) — one zip pack with three
   files at the zip root: `manifest.json`, `main.js`, and `main.wasm`.
+- [LOD Levels example](/examples/lod-levels.zip) — one zip pack, four
+  languages together. JavaScript glue, Rust WASM maths, a Python
+  planner, and a Kotlin planner as source. See the next part.
 
 ### JavaScript example
 
@@ -282,6 +285,70 @@ To rebuild it, run `python3 build_wasm.py` in `docs/examples/wasm-add/`.
 It writes `main.wasm`. Then run `node tools/build-example-packs.mjs` to
 make the three download files. The full source for all three examples
 lives in `docs/examples/`.
+
+### LOD Levels example (multi-language)
+
+One zip pack. Four languages work together in one mod. Download
+[lod-levels.zip](/examples/lod-levels.zip), then use **Import Module**
+on the Modules screen to install it. Start a world. Terrain past the
+chunk edge stays visible: flat-shaded columns at 2 blocks per cell,
+then 4, then 8.
+
+Files in the zip:
+
+```
+manifest.json          name card (id lod-levels, entry main.js)
+main.js                JavaScript glue
+lod_core.wasm          Rust core
+python/lod_plan.py     Python planner
+kotlin/LodPlan.kt      Kotlin planner (source only)
+```
+
+Who does what:
+
+- **JavaScript** (`main.js`) — the glue. It gets the real `api`, opens
+  the `/lod` screens, owns the tick budget, builds meshes and draws
+  them. It stretches fog and the far plane while it is on.
+- **Rust** (`rust/lod_core.rs` → `lod_core.wasm`) — fast maths.
+  `avg_top` returns the rounded average of a cell's heights.
+  `in_band` tests whether a cell sits in a ring. Numbers in, numbers
+  out.
+- **Python** (`python/lod_plan.py`) — the planner. `py_plan` decides
+  which cells each ring covers. `py_color` holds the colour table.
+  `py_stats` writes one status line. It runs in Pyodide and talks to
+  the glue with JSON text.
+- **Kotlin** (`kotlin/LodPlan.kt`) — the same planner in Kotlin.
+  Kotlin has no runtime in the browser page, so this file is **not
+  loaded**. It is source you can compare and compile later. To run it,
+  compile it to JavaScript or WebAssembly first (Kotlin/JS or a
+  TeaVM-style tool), then ship that output with a glue file.
+
+Cross-language rules in this pack:
+
+- JavaScript calls Rust with plain numbers. It calls Python with JSON
+  text and reads JSON text back.
+- Python calls the game with `mc.call_host(name, json)`. A failed call
+  returns `{"__error": "..."}`. It never throws across the bridge.
+- If Pyodide cannot load, the glue plans in JavaScript. If the Rust
+  core cannot start, the glue averages heights in JavaScript. Both
+  fallbacks are full copies, not stubs.
+
+Commands: type `/lod` in chat for settings. `/lod on` and `/lod off`
+turn the rings on or off. `/lod clear` rebuilds. `/lod stats` shows
+cells, triangles, uploads, and the Rust and Python status.
+`/lod debug` opens a debug screen. `/lod off` restores the plain game
+view, fog and far plane included.
+
+TypeScript and C, C++ join the same way. TypeScript compiles to
+JavaScript. Rust, C and C++ compile to WebAssembly. Java, Kotlin and
+C# compile to JavaScript or WebAssembly with a browser tool. The pack
+builder (`tools/build-example-packs.mjs`) rebuilds the Rust core when
+rustc is present and packs the checked-in wasm otherwise. To make all
+four download files again:
+
+```
+node tools/build-example-packs.mjs
+```
 
 ## Safety
 
