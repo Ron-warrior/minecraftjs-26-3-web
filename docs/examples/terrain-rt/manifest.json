@@ -1,0 +1,9 @@
+{
+  "id": "terrain-rt",
+  "name": "Terrain RT",
+  "version": "1",
+  "core": "core@1",
+  "type": "js",
+  "entry": "main.js",
+  "description": "The flagship combined example: LOD distance terrain and software ray tracing in ONE mod over one shared scene. Exact voxels near the camera feed a traced picture-in-picture: rays leave the voxel grid and continue over the LOD heightfield, so far mountains appear in backgrounds and reflections. LOD cells are shaded with real heightfield shadow rays. Rust (terrain_rt_core.wasm) does the fast maths, Python plans both jobs and owns the material table, Kotlin ships as source. Open with /terrainrt in chat. Commands: /terrainrt, /terrainrt on|off, /terrainrt clear, /terrainrt stats, /terrainrt debug."
+}

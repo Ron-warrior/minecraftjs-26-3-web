@@ -493,12 +493,14 @@ fn build() -> Html {
                 <h2>{ "Mods" }</h2>
                 <p>{ "The title screen has a Modules button. There you can download or delete game parts, import a mod pack, or make a mod with AI help." }</p>
                 <p>{ "Read the " }<a href={bp("/docs/modules/")}>{ "Modules guide" }</a>{ " for pack shapes, languages, and the full mod tools." }</p>
-                <p>{ "Four working example mods you can download and import:" }</p>
+                <p>{ "Six working example mods you can download and import:" }</p>
                 <ul class="check-list">
                     <li><a href={bp("/examples/hello-js.js")}><strong>{ "JavaScript example" }</strong></a>{ " — one file. Says hello in chat." }</li>
                     <li><a href={bp("/examples/hello-python.py")}><strong>{ "Python example" }</strong></a>{ " — one file. Python runs through Pyodide." }</li>
                     <li><a href={bp("/examples/wasm-add.zip")}><strong>{ "WASM zip example" }</strong></a>{ " — one zip pack: manifest, glue file, and a .wasm file." }</li>
                     <li><a href={bp("/examples/lod-levels.zip")}><strong>{ "LOD Levels example" }</strong></a>{ " — one zip pack, four languages together: JavaScript, Rust, Python, and Kotlin as source." }</li>
+                    <li><a href={bp("/examples/raytracer.zip")}><strong>{ "Raytracer example" }</strong></a>{ " — one zip pack that traces real light rays through the blocks around you, in a picture-in-picture window." }</li>
+                    <li><a href={bp("/examples/terrain-rt.zip")}><strong>{ "Terrain RT example" }</strong></a>{ " — one mod: LOD distance terrain and ray tracing share one scene and need each other. The full example." }</li>
                 </ul>
             </section>
             <section class="panel">

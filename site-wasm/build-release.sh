@@ -28,4 +28,4 @@ cp dist/index.html dist/404.html
 # Trunk step is skipped. The pack builder needs Node + the game zip writer.
 node ../tools/build-example-packs.mjs
 mkdir -p dist/examples
-cp examples/hello-js.js examples/hello-python.py examples/wasm-add.zip examples/lod-levels.zip dist/examples/
+cp examples/hello-js.js examples/hello-python.py examples/wasm-add.zip examples/lod-levels.zip examples/raytracer.zip examples/terrain-rt.zip dist/examples/

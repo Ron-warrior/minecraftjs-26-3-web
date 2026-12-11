@@ -179,7 +179,7 @@ third-party modules start on their own when the game boots.
 
 ## Working examples
 
-Four packs show each shape. Each one works as it is. Download one,
+Six packs show each shape. Each one works as it is. Download one,
 then use **Import Module** on the Modules screen to install it.
 
 - [JavaScript example](/examples/hello-js.js) — one file, `hello-js.js`.
@@ -190,6 +190,12 @@ then use **Import Module** on the Modules screen to install it.
 - [LOD Levels example](/examples/lod-levels.zip) — one zip pack, four
   languages together. JavaScript glue, Rust WASM maths, a Python
   planner, and a Kotlin planner as source. See the next part.
+- [Raytracer example](/examples/raytracer.zip) — one zip pack that traces
+  real light rays through the blocks around you. Rust WASM tracing core,
+  Python sun/plan helpers, Kotlin mirror. See the next part.
+- [Terrain RT example](/examples/terrain-rt.zip) — the full example. One
+  mod where LOD distance terrain and ray tracing share one scene and
+  need each other. See the next part.
 
 ### JavaScript example
 
@@ -340,6 +346,100 @@ JavaScript. Rust, C and C++ compile to WebAssembly. Java, Kotlin and
 C# compile to JavaScript or WebAssembly with a browser tool. To
 rebuild the Rust core yourself, compile `rust/lod_core.rs` with rustc
 for `wasm32-unknown-unknown` (see the example README).
+
+### Raytracer example
+
+One zip pack. It traces light rays through the blocks around you and
+shows the picture in a small window in the corner of your screen.
+Download [raytracer.zip](/examples/raytracer.zip), then use
+**Import Module** on the Modules screen to install it.
+
+Files in the zip:
+
+```
+manifest.json          name card (id raytracer, entry main.js)
+main.js                JavaScript glue
+rt_core.wasm           Rust ray tracing core
+rust/rt_core.rs        Rust core source
+python/rt_plan.py      Python sun, plan and material helpers
+kotlin/RtPlan.kt       Kotlin planner (source only)
+```
+
+Who does what:
+
+- **JavaScript** (`main.js`) — copies the blocks around you into a
+  small grid, traces the picture in slices, and draws it in the corner
+  window. It also holds the settings, the debug screen, and the
+  `/rt` commands.
+- **Rust** (`rt_core.wasm`) — the fast trace. It walks each ray
+  through the grid, adds sun light and real shadows, and bounces one
+  ray off shiny blocks like water and glass.
+- **Python** (`python/rt_plan.py`) — the sun path, the row order for
+  each frame, and the block material table. It talks to the glue
+  with JSON text.
+- **Kotlin** (`kotlin/RtPlan.kt`) — the same helpers in Kotlin.
+  Source only, not loaded. See its header for how to compile it.
+
+Commands: type `/rt` in chat for settings. `/rt on` and `/rt off`
+show or hide the window. `/rt rebuild` re-copies the blocks.
+`/rt stats` shows rays traced and frame cost. `/rt debug` opens the
+debug screen.
+
+If the Rust core cannot start, the glue traces in JavaScript with
+the same maths. If Pyodide cannot load, the glue plans in
+JavaScript. The stats screen says which path ran.
+
+### Terrain RT example
+
+One zip pack. One mod. LOD distance terrain and ray tracing in a
+single shared scene, where each needs the other. This is the full
+example: it shows how far a module can go. Download
+[terrain-rt.zip](/examples/terrain-rt.zip), then use
+**Import Module** on the Modules screen to install it.
+
+Files in the zip:
+
+```
+manifest.json              name card (id terrain-rt, entry main.js)
+main.js                    JavaScript glue
+terrain_rt_core.wasm       Rust core (LOD + tracing)
+rust/terrain_rt_core.rs    Rust core source
+python/terrain_plan.py     Python planner + material table
+kotlin/TerrainPlan.kt      Kotlin planner (source only)
+```
+
+How the two halves depend on each other:
+
+1. **One scene, two views.** The pack reads each column of blocks
+   once. Near the player it keeps every block. Farther away it keeps
+   one height per coarse cell. Both views come from the same reads,
+   so a block you break or place updates both.
+2. **LOD cells get traced light.** Each distance cell is shaded with
+   real traced sun visibility: a shadow ray marches over the cell
+   tops toward the sun, so a far mountain shadows the valley behind
+   it in the distance terrain itself. Neighbour height steps add
+   small ambient occlusion.
+3. **Rays see the distance terrain.** The traced picture in the
+   corner window starts in the near blocks. A ray that leaves the
+   near grid keeps going over the far heightfield, so distant
+   mountains show in the picture and in water reflections. Shadows
+   use the same combined scene.
+4. **One budget, one planner.** A single per-tick time budget is
+   split between building distance cells and tracing picture rows
+   (you set the split). One Python planner orders both jobs: cells
+   you are looking at are built first, then picture rows. One
+   material table colours both halves.
+
+Commands: type `/terrainrt` in chat for settings. `/terrainrt on`
+and `/terrainrt off` turn the whole mod on or off. `/terrainrt
+clear` rebuilds everything. `/terrainrt stats` shows cells, rays,
+shadow hits, and which language paths ran. `/terrainrt debug` opens
+the debug screen.
+
+Fog and the far plane stretch while the mod is on, and come back
+when it is off — the same rule as the LOD Levels example. If the
+Rust core cannot start, the glue uses its JavaScript copies of the
+same maths. If Pyodide cannot load, the glue plans in JavaScript.
 
 ## Safety
 

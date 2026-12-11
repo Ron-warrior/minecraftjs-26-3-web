@@ -98,3 +98,58 @@ const lodZip = zipStored(new Map([
 ]));
 writeFileSync(join(outDir, 'lod-levels.zip'), lodZip);
 console.log('wrote site-wasm/examples/lod-levels.zip (' + lodZip.length + ' bytes, stored)');
+
+// The Raytracer and Terrain RT examples ship the same way: Rust core
+// rebuilt with rustc when present, checked-in wasm packed otherwise.
+function packZip(dirName, wasmName, entries, outName) {
+  const dir = join(srcDir, dirName);
+  const wasmPath = join(dir, wasmName);
+  const rsFiles = entries.filter(([n]) => n.endsWith('.rs'));
+  if (rsFiles.length && existsSync(join(dir, rsFiles[0][0]))) {
+    const rustc = spawnSync('rustc', ['--version'], { encoding: 'utf8' });
+    if (rustc.status === 0) {
+      try {
+        execFileSync('rustc', [
+          '--target', 'wasm32-unknown-unknown',
+          '--crate-type', 'cdylib',
+          '-O', '-C', 'panic=abort', '-C', 'strip=symbols',
+          join(dir, rsFiles[0][0]),
+          '-o', wasmPath,
+        ], { stdio: 'inherit' });
+        console.log('built ' + dirName + '/' + wasmName + ' with Rust');
+      } catch (e) {
+        console.warn('rustc build failed for ' + dirName + ' (' + (e && e.message ? e.message : e) + '); packing the checked-in wasm');
+      }
+    }
+  }
+  const wasm = readFileSync(wasmPath);
+  if (wasm[0] !== 0x00 || wasm[1] !== 0x61 || wasm[2] !== 0x73 || wasm[3] !== 0x6d) {
+    console.error(dirName + '/' + wasmName + ' does not start with the wasm header (\\0asm)');
+    process.exit(1);
+  }
+  const map = new Map();
+  for (const [name, rel] of entries) {
+    map.set(name, new Uint8Array(name === wasmName ? wasm : readFileSync(join(dir, rel))));
+  }
+  const zip = zipStored(map);
+  writeFileSync(join(outDir, outName), zip);
+  console.log('wrote site-wasm/examples/' + outName + ' (' + zip.length + ' bytes, stored)');
+}
+
+packZip('raytracer', 'rt_core.wasm', [
+  ['manifest.json', 'manifest.json'],
+  ['main.js', 'main.js'],
+  ['rt_core.wasm', 'rt_core.wasm'],
+  ['rust/rt_core.rs', 'rust/rt_core.rs'],
+  ['python/rt_plan.py', 'python/rt_plan.py'],
+  ['kotlin/RtPlan.kt', 'kotlin/RtPlan.kt'],
+], 'raytracer.zip');
+
+packZip('terrain-rt', 'terrain_rt_core.wasm', [
+  ['manifest.json', 'manifest.json'],
+  ['main.js', 'main.js'],
+  ['terrain_rt_core.wasm', 'terrain_rt_core.wasm'],
+  ['rust/terrain_rt_core.rs', 'rust/terrain_rt_core.rs'],
+  ['python/terrain_plan.py', 'python/terrain_plan.py'],
+  ['kotlin/TerrainPlan.kt', 'kotlin/TerrainPlan.kt'],
+], 'terrain-rt.zip');

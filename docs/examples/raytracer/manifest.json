@@ -1,0 +1,9 @@
+{
+  "id": "raytracer",
+  "name": "Raytracer",
+  "version": "1",
+  "core": "core@1",
+  "type": "js",
+  "entry": "main.js",
+  "description": "Pure software ray tracing of the voxel world around you, shown in a small picture-in-picture view. Rust (rt_core.wasm) walks every ray. Python plans the sun, bands and materials. Kotlin planner ships as source. Open with /rt in chat. Commands: /rt, /rt on|off, /rt rebuild, /rt stats, /rt debug."
+}
