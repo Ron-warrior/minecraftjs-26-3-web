@@ -177,6 +177,112 @@ export function activate(api) {
 Players install it with **Import Module** on the Modules screen. Installed
 third-party modules start on their own when the game boots.
 
+## Working examples
+
+Three small packs show each shape. Each one works as it is. Download one,
+then use **Import Module** on the Modules screen to install it.
+
+- [JavaScript example](/examples/hello-js.js) — one file, `hello-js.js`.
+- [Python example](/examples/hello-python.py) — one file,
+  `hello-python.py`. Python runs through Pyodide.
+- [WASM zip example](/examples/wasm-add.zip) — one zip pack with three
+  files at the zip root: `manifest.json`, `main.js`, and `main.wasm`.
+
+### JavaScript example
+
+One file. The `id` is `hello-js`. The file name is `hello-js.js`.
+
+```js
+//mcjs-module {"id":"hello-js","name":"Hello JS","version":"1","core":"core@1","entry":"hello-js.js","type":"js","description":"Says hello in chat when a world starts."}
+
+export function activate(api) {
+  api.onWorldStart(() => {
+    api.chat('Hello from the hello-js module.');
+  });
+}
+```
+
+### Python example
+
+One file. The `id` is `hello-python`. The file name is
+`hello-python.py`. The first line uses `#` in place of `//`.
+
+```python
+# mcjs-module {"id":"hello-python","name":"Hello Python","version":"1","core":"core@1","entry":"hello-python.py","type":"py","description":"Says hello in chat when a world starts. Python runs through Pyodide."}
+
+import json
+
+from mc_api import mc
+
+
+@mc.register("mc_activate")
+def activate(api_json):
+    mc.call_host("log", json.dumps("hello-python loaded"))
+    return "ok"
+```
+
+Python code calls the game with `mc.call_host(name, json)`. It gets JSON
+text back. A failed call returns `{"__error": "..."}`.
+
+### WASM zip example
+
+One zip file. Three files sit at the zip root. There is no folder inside
+the zip.
+
+```
+manifest.json
+main.js
+main.wasm
+```
+
+`manifest.json` names the other two files. `entry` is the `.wasm` file.
+`main` is the glue file.
+
+```json
+{
+  "id": "wasm-add",
+  "name": "WASM Add",
+  "version": "1",
+  "core": "core@1",
+  "type": "wasm",
+  "entry": "main.wasm",
+  "main": "main.js",
+  "description": "Adds two numbers in WebAssembly and says the answer in chat."
+}
+```
+
+`main.js` is the glue file. It starts the `.wasm` file, calls its `add`
+function once, and writes the answer in chat when a world starts.
+
+```js
+const imports = window.__mcWasmImports;
+const bytes = window.__mcWasmBytes;
+
+let wasm = null;
+async function start() {
+  if (!wasm) {
+    const { instance } = await WebAssembly.instantiate(bytes, imports);
+    wasm = instance.exports;
+  }
+  return wasm;
+}
+
+export async function activate(api) {
+  const core = await start();
+  const answer = core.add(20, 22);
+  api.log('wasm-add: add(20, 22) = ' + answer);
+  api.onWorldStart(() => {
+    api.chat('WASM Add: 20 + 22 = ' + answer);
+  });
+}
+```
+
+The `.wasm` file exports one function: `add(a, b)`. It returns `a + b`.
+To rebuild it, run `python3 build_wasm.py` in `docs/examples/wasm-add/`.
+It writes `main.wasm`. Then run `node tools/build-example-packs.mjs` to
+make the three download files. The full source for all three examples
+lives in `docs/examples/`.
+
 ## Safety
 
 A module runs code in the tab. The manifest check cannot stop bad code.

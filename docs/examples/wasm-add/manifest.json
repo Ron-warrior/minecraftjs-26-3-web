@@ -1,0 +1,10 @@
+{
+  "id": "wasm-add",
+  "name": "WASM Add",
+  "version": "1",
+  "core": "core@1",
+  "type": "wasm",
+  "entry": "main.wasm",
+  "main": "main.js",
+  "description": "Adds two numbers in WebAssembly and says the answer in chat."
+}

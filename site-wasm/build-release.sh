@@ -23,3 +23,9 @@ if [ "$PUB" = "/" ]; then export BASE_PATH=""; else export BASE_PATH="${PUB%/}";
 :
 trunk build --release --public-url "$PUB"
 cp dist/index.html dist/404.html
+# Example module packs for the Modules doc page. Trunk copies examples/
+# at build time, but a plain copy here keeps the files even when the
+# Trunk step is skipped. The pack builder needs Node + the game zip writer.
+node ../tools/build-example-packs.mjs
+mkdir -p dist/examples
+cp examples/hello-js.js examples/hello-python.py examples/wasm-add.zip dist/examples/
