@@ -586,6 +586,12 @@ static DOCS: &[Doc] = &[
         blurb: "What changed in 26.3, what the oracle proved, and the order of the work queue.",
         md: include_str!("../../docs/263-MIGRATION.md"),
     },
+    Doc {
+        slug: "modules",
+        title: "Modules",
+        blurb: "How the game parts load, how to manage them, and how to make your own module.",
+        md: include_str!("../../docs/MODULES.md"),
+    },
 ];
 
 fn doc(slug: &str) -> Option<&'static Doc> {
@@ -609,7 +615,7 @@ fn docs_index() -> Html {
         <>
             <p class="eyebrow">{ "Project docs" }</p>
             <h1>{ "Docs" }</h1>
-            <p class="lede">{ "The five project notes, rendered from the markdown in " }<code>{ "docs/" }</code>{ ". Start with the spec, then operator notes." }</p>
+            <p class="lede">{ "The project notes, rendered from the markdown in " }<code>{ "docs/" }</code>{ ". Start with the spec, then operator notes." }</p>
             <div class="note-grid">
                 { for DOCS.iter().map(|d| html! {
                     <a class="note-tile" href={bp(&format!("/docs/{}/", d.slug))}>
