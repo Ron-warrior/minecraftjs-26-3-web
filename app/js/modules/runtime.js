@@ -4,11 +4,29 @@
 // offline after the first download. Hosted builds load modules from files
 // next to the page; the single-file build loads them from moduleBase (a
 // GitHub Pages / CDN URL the build embeds).
+//
+// Module packs come in four shapes (see module-types.js):
+//   .js    one ES module; first line //mcjs-module {json}
+//   .py    one Python file; first line # mcjs-module {json} (Pyodide host)
+//   .wasm  only inside a zip pack, with JS glue (wasm-host.js)
+//   .zip   manifest.json + entry file + optional assets (js, py or wasm glue)
+// Third-party modules get the api v2 object (game-api.js): world/player
+// helpers, hooks, chat, sound, storage, and a real renderer swap
+// (render-host.js) that can replace the whole renderer.
 import { platform } from '../platform/platform.js';
+import { detectPack, parseManifestFromBytes, validateManifest } from './module-types.js';
+import { unzip } from './zip.js';
+import { createBridge } from './bridge.js';
+import { loadWasmPack } from './wasm-host.js';
+import { loadPythonModule } from './python-host.js';
+import { augmentApi } from './game-api.js';
+import { renderHost } from './render-host.js';
 
 export const MODULE_PREFIX = 'mods/';
+export const BUILTIN_IDS = new Set(['singleplayer', 'multiplayer']);
+const EXT_BY_KIND = { js: 'js', py: 'py', wasm: 'wasm', zip: 'zip' };
 
-const cache = new Map(); // id -> Promise<{ mod, bytes, manifest }>
+const cache = new Map(); // id -> Promise<{ mod, bytes, manifest, api }>
 
 function store() {
   try { return platform().files; } catch { return null; }
@@ -21,42 +39,61 @@ function kvKeys() {
   } catch { return null; }
 }
 
-// Installed module ids from the files store (names under mods/).
+// Installed module file names from the files store (names under mods/).
 export async function listInstalled() {
   const f = store();
   if (!f) return [];
   const names = await f.list(MODULE_PREFIX).catch(() => []);
-  return names.map((n) => n.slice(MODULE_PREFIX.length)).filter((n) => n.endsWith('.js') && !n.includes('/'));
+  return names.map((n) => n.slice(MODULE_PREFIX.length))
+    .filter((n) => /\.(js|py|wasm|zip)$/.test(n) && !n.includes('/'));
+}
+
+function extOfFile(file) {
+  const m = /\.([a-z0-9]+)$/.exec(file || '');
+  return m ? m[1] : 'js';
+}
+
+function idOfFile(file) {
+  return String(file).replace(/\.(js|py|wasm|zip)$/, '');
+}
+
+// The stored file for an id (any pack extension), or null.
+async function storedModuleFile(id) {
+  const f = store();
+  if (!f) return null;
+  const names = await listInstalled().catch(() => []);
+  const hit = names.find((n) => idOfFile(n) === id) || null;
+  if (!hit) return null;
+  const bytes = await f.get(MODULE_PREFIX + hit).catch(() => null);
+  return bytes ? { file: hit, id, ext: extOfFile(hit), bytes, size: bytes.length } : null;
 }
 
 export async function isInstalled(id) {
-  return (await listInstalled()).includes(id + '.js');
+  return !!(await storedModuleFile(id).catch(() => null));
 }
 
 // Size in bytes of a stored module, or 0 when absent.
 export async function installedBytes(id) {
-  const f = store();
-  if (!f) return 0;
-  const b = await f.get(MODULE_PREFIX + id + '.js').catch(() => null);
-  return b ? b.length : 0;
+  const hit = await storedModuleFile(id).catch(() => null);
+  return hit ? hit.size : 0;
 }
 
 // Read the manifest of a stored module without running its code.
+// Returns null when absent or unreadable (the Modules screen lists the rest).
 export async function installedManifest(id) {
-  const f = store();
-  if (!f) return null;
-  const b = await f.get(MODULE_PREFIX + id + '.js').catch(() => null);
-  return b ? parseManifest(b) : null;
+  const hit = await storedModuleFile(id).catch(() => null);
+  if (!hit) return null;
+  try { return await parseManifestAsync(hit.bytes, hit.file); } catch { return null; }
 }
 
 // Every stored module with its manifest (for the Modules screen).
 export async function listModules() {
-  const ids = await listInstalled();
+  const files = await listInstalled();
   const out = [];
-  for (const file of ids) {
-    const id = file.slice(0, -3);
+  for (const file of files) {
+    const id = idOfFile(file);
     const [manifest, size] = await Promise.all([installedManifest(id), installedBytes(id)]);
-    out.push({ id, manifest, size });
+    out.push({ id, manifest, size, file, ext: extOfFile(file), type: manifest ? (manifest.type || extOfFile(file)) : extOfFile(file) });
   }
   return out;
 }
@@ -65,11 +102,8 @@ export async function listModules() {
 // hosted build, moduleBase + id + '.js' in the single-file build), then the
 // in-file inline registry (embedded modules in one html file).
 async function fetchModuleBytes(id, onProgress) {
-  const f = store();
-  if (f) {
-    const hit = await f.get(MODULE_PREFIX + id + '.js').catch(() => null);
-    if (hit) return hit;
-  }
+  const hit = await storedModuleFile(id).catch(() => null);
+  if (hit) return hit.bytes;
   const inline = window.__mcInlineModules && window.__mcInlineModules[id];
   if (inline) {
     const bin = atob(String(inline));
@@ -87,8 +121,9 @@ async function fetchModuleBytes(id, onProgress) {
     } catch {}
   }
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Module file not found (${res.status}): ${url}`);
+  if (!res.ok) throw new Error('Module file not found (' + res.status + '): ' + url);
   const total = Number(res.headers.get('content-length') || 0);
+  const f = store();
   if (res.body && res.body.getReader) {
     const reader = res.body.getReader();
     const chunks = [];
@@ -119,23 +154,40 @@ export function moduleUrl(id) {
 
 // Manifest: a JSON comment on the first line of the module file.
 //   //mcjs-module {"id":"singleplayer","name":"Singleplayer","version":"1","core":"core@1","entry":"singleplayer"}
-// The runtime never runs code before this parses. Throws on a bad file.
+// Python files use "# mcjs-module {...}". The runtime never runs code before
+// this parses. Throws on a bad file. Zip packs need the async form below
+// (manifest.json inside the zip cannot be read synchronously here).
 export function parseManifest(bytes) {
-  const text = new TextDecoder().decode(bytes.subarray(0, 8192));
-  const m = /^\/\/mcjs-module\s+(\{.*\})/.exec(text);
-  if (!m) throw new Error('Not a MinecraftJS module (no //mcjs-module manifest)');
+  return parseManifestFromBytes(bytes);
+}
+
+async function manifestFromZip(bytes) {
+  const files = await unzip(bytes);
+  const raw = files.get('manifest.json');
+  if (!raw) throw new Error('Zip module pack needs manifest.json at the zip root');
   let j;
-  try { j = JSON.parse(m[1]); } catch { throw new Error('Bad module manifest (invalid JSON)'); }
-  if (!j.id || typeof j.id !== 'string') throw new Error('Bad module manifest (no id)');
-  if (j.core && !/^core@\d+$/.test(j.core)) throw new Error('Bad module manifest (bad core version)');
-  return {
-    id: j.id,
-    name: j.name || j.id,
-    version: String(j.version || '1'),
-    core: j.core || null,
-    entry: j.entry || j.id,
-    description: j.description || '',
-  };
+  try { j = JSON.parse(new TextDecoder().decode(raw)); }
+  catch { throw new Error('Bad module manifest (invalid JSON in manifest.json)'); }
+  return { manifest: validateManifest(j), files };
+}
+
+// Full manifest read for any pack kind, including zip packs. `name` is the
+// picked file name when known (extension fallback only; magic bytes and the
+// manifest itself win).
+export async function parseManifestAsync(bytes, name = '') {
+  const kind = detectPack(bytes, name);
+  if (kind === 'zip') {
+    const { manifest } = await manifestFromZip(bytes);
+    if (!manifest.type || manifest.type === 'zip') {
+      const ext = String(manifest.entry || '').split('.').pop().toLowerCase();
+      manifest.type = ext === 'wasm' ? 'wasm' : ext === 'py' ? 'py' : 'js';
+    }
+    return manifest;
+  }
+  if (kind === 'wasm') {
+    throw new Error('Wasm modules must ship as a zip pack with manifest.json, a .wasm file and JS glue');
+  }
+  return parseManifestFromBytes(bytes);
 }
 
 export async function coreVersion() {
@@ -152,29 +204,39 @@ export async function coreVersion() {
 function checkCore(manifest) {
   return coreVersion().then((core) => {
     if (manifest.core && manifest.core !== core) {
-      throw new Error(`Module ${manifest.id} needs ${manifest.core}, this build is ${core}`);
+      throw new Error('Module ' + manifest.id + ' needs ' + manifest.core + ', this build is ' + core);
     }
   });
 }
 
 // Save raw module bytes under an id. Returns the manifest. Does not run code.
-export async function installBytes(id, bytes) {
-  const manifest = parseManifest(bytes);
-  if (manifest.id !== id) throw new Error(`Module id mismatch: file says ${manifest.id}, expected ${id}`);
+export async function installBytes(id, bytes, name = '') {
+  const manifest = await parseManifestAsync(bytes, name);
+  if (id && manifest.id !== id) throw new Error('Module id mismatch: file says ' + manifest.id + ', expected ' + id);
   await checkCore(manifest);
   const f = store();
   if (!f) throw new Error('Module storage unavailable');
-  await f.put(MODULE_PREFIX + id + '.js', bytes);
-  cache.delete(id);
+  const kind = detectPack(bytes, name);
+  const ext = EXT_BY_KIND[kind] || 'js';
+  // Remove older copies of this id in other pack shapes first.
+  for (const old of await listInstalled().catch(() => [])) {
+    if (idOfFile(old) === manifest.id && old !== manifest.id + '.' + ext) {
+      await f.delete(MODULE_PREFIX + old).catch(() => {});
+    }
+  }
+  await f.put(MODULE_PREFIX + manifest.id + '.' + ext, bytes);
+  cache.delete(manifest.id);
   return manifest;
 }
 
-// Remove a stored module. Returns true when something was removed.
+// Remove a stored module in every pack shape. Returns true when one existed.
 export async function uninstall(id) {
   const f = store();
   if (!f) return false;
   const had = await isInstalled(id);
-  await f.delete(MODULE_PREFIX + id + '.js').catch(() => {});
+  for (const old of await listInstalled().catch(() => [])) {
+    if (idOfFile(old) === id) await f.delete(MODULE_PREFIX + old).catch(() => {});
+  }
   cache.delete(id);
   return had;
 }
@@ -235,42 +297,158 @@ function rewriteSharedImports(text) {
   return text.split('__mc_shared__').join(sharedBlobUrl());
 }
 
+async function importJsText(text) {
+  const rewritten = rewriteSharedImports(text);
+  const url = URL.createObjectURL(new Blob([rewritten], { type: 'text/javascript' }));
+  try { return await import(url); }
+  finally { URL.revokeObjectURL(url); }
+}
+
+// Host handlers a wasm core or Python module can call over the bridge
+// (JSON in, JSON out; errors come back as {__error}, never thrown across).
+// JS glue gets the real api object in activate(api) and needs none of this.
+function makeBridge(id, api) {
+  const bridge = createBridge({ name: id });
+  const on = (name, fn) => bridge.on(name, fn);
+  const argText = (a) => (typeof a === 'string' ? a : a && typeof a.text === 'string' ? a.text : a && typeof a.message === 'string' ? a.message : '');
+  on('chat', (a) => { api.chat(argText(a)); return true; });
+  on('say', (a) => { api.chat(argText(a)); return true; });
+  on('actionBar', (a) => { api.actionBar(argText(a)); return true; });
+  on('log', (a) => { api.log(Array.isArray(a) ? a.join(' ') : String(a == null ? '' : a)); return true; });
+  on('warn', (a) => { api.warn(Array.isArray(a) ? a.join(' ') : String(a == null ? '' : a)); return true; });
+  on('error', (a) => { api.error(Array.isArray(a) ? a.join(' ') : String(a == null ? '' : a)); return true; });
+  on('sound', (a) => api.sound(typeof a === 'string' ? a : (a && a.name) || '', a && typeof a === 'object' ? a : {}));
+  on('soundAt', (a) => Array.isArray(a) ? api.soundAt(a[0], a[1], a[2], a[3], a[4], a[5]) : api.soundAt(a.name, a.x, a.y, a.z, a.volume, a.pitch));
+  on('storage.get', (a) => api.storage.get(typeof a === 'string' ? a : a.key, null));
+  on('storage.set', (a) => { api.storage.set(a.key, a.value); return true; });
+  on('storage.remove', (a) => { api.storage.remove(typeof a === 'string' ? a : a.key); return true; });
+  on('world.getBlock', (a) => api.world().getBlock(a.x, a.y, a.z));
+  on('world.getBlockId', (a) => api.world().getBlockId(a.x, a.y, a.z));
+  on('world.heightAt', (a) => api.world().heightAt(a.x, a.z));
+  on('world.biomeAt', (a) => api.world().biomeAt(a.x, a.z));
+  on('player.pos', () => api.player().pos);
+  on('player.teleport', (a) => { api.player().teleport(a.x, a.y, a.z, a.yaw, a.pitch); return true; });
+  on('now', () => api.now());
+  on('game', () => {
+    const g = api.game();
+    if (!g) return null;
+    return {
+      inWorld: !!g.inWorld,
+      ticks: g.ticks || 0,
+      player: g.player ? { x: g.player.x, y: g.player.y, z: g.player.z, yaw: g.player.yaw, pitch: g.player.pitch } : null,
+    };
+  });
+  return bridge;
+}
+
+function setRendererForApi(custom) {
+  if (custom === null || custom === undefined) { renderHost.clearRenderer(); return null; }
+  return renderHost.setRenderer(custom);
+}
+
 // Load a module: fetch (or read the stored copy), parse and check the
 // manifest, run the code once, return its exports. Concurrent calls share
-// one load. Third-party modules get the api object (host, game hooks);
-// built-in modules are plain bundles whose code registers on the api.
+// one load. Third-party modules get a per-module api v2 object (their own
+// storage namespace, shared screen/world registries); built-in modules keep
+// the singleton api the menus open screens through.
 export async function loadModule(id, onProgress) {
   if (cache.has(id)) return cache.get(id);
   const task = (async () => {
     const bytes = await fetchModuleBytes(id, onProgress);
-    const manifest = parseManifest(bytes);
-    await checkCore(manifest);
-    const text = rewriteSharedImports(new TextDecoder().decode(bytes));
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
-    try {
-      const mod = await import(url);
-      return registerModule(id, manifest, bytes, mod);
-    } finally {
-      URL.revokeObjectURL(url);
+    const kind = detectPack(bytes, id + '.js');
+    let manifest;
+    let files = null;
+    if (kind === 'zip') {
+      const got = await manifestFromZip(bytes);
+      manifest = got.manifest;
+      files = got.files;
+      if (!manifest.type || manifest.type === 'zip') {
+        const ext = String(manifest.entry || '').split('.').pop().toLowerCase();
+        manifest.type = ext === 'wasm' ? 'wasm' : ext === 'py' ? 'py' : 'js';
+      }
+    } else if (kind === 'wasm') {
+      throw new Error('Wasm modules must ship as a zip pack with manifest.json, a .wasm file and JS glue');
+    } else {
+      manifest = parseManifestFromBytes(bytes);
     }
+    await checkCore(manifest);
+    const api = BUILTIN_IDS.has(manifest.id) ? moduleApi() : perModuleApi(manifest.id);
+
+    if (kind === 'zip') {
+      const type = manifest.type;
+      if (type === 'wasm') {
+        const bridge = makeBridge(manifest.id, api);
+        const pack = await loadWasmPack(files, manifest, bridge);
+        await pack.activate(api);
+        return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge, instance: pack.instance }, manifest, bytes, api, bridge: pack.bridge };
+      }
+      const entryName = files.has(manifest.entry) ? manifest.entry
+        : files.has(manifest.id + '.js') ? manifest.id + '.js'
+        : files.has(manifest.id + '.py') ? manifest.id + '.py'
+        : files.has('main.js') ? 'main.js' : manifest.entry;
+      const entryBytes = files.get(entryName);
+      if (!entryBytes) throw new Error('Module pack ' + manifest.id + ': missing entry file ' + entryName);
+      if (type === 'py' || /\.py$/i.test(entryName)) {
+        const bridge = makeBridge(manifest.id, api);
+        const pack = await loadPythonModule(new TextDecoder().decode(entryBytes), files, bridge);
+        await pack.activate(api);
+        return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api, bridge: pack.bridge };
+      }
+      const mod = await importJsText(new TextDecoder().decode(entryBytes));
+      if (mod && typeof mod.activate === 'function') await mod.activate(api);
+      return { mod, manifest, bytes, api };
+    }
+
+    if (kind === 'py') {
+      const bridge = makeBridge(manifest.id, api);
+      const pack = await loadPythonModule(new TextDecoder().decode(bytes), null, bridge);
+      await pack.activate(api);
+      return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api, bridge: pack.bridge };
+    }
+
+    const mod = await importJsText(new TextDecoder().decode(bytes));
+    if (mod && typeof mod.activate === 'function') await mod.activate(api);
+    return { mod, manifest, bytes, api };
   })();
   cache.set(id, task);
   task.catch(() => cache.delete(id));
   return task;
 }
 
-function registerModule(id, manifest, bytes, mod) {
-  const api = moduleApi();
-  if (mod && typeof mod.activate === 'function') mod.activate(api);
-  // Built-in bundles register themselves through the api instead; either way
-  // the loaded exports stay available to callers.
-  return { mod, manifest, bytes, api };
+// Start every installed third-party module (not the built-ins, which load on
+// first use). Failures are logged and skipped; the game still boots.
+export async function loadInstalledModules() {
+  const mods = await listModules().catch(() => []);
+  const started = [];
+  for (const m of mods) {
+    if (BUILTIN_IDS.has(m.id)) continue;
+    try {
+      await loadModule(m.id);
+      started.push(m.id);
+    } catch (e) {
+      console.warn('[mcjs-mod] could not start installed module ' + m.id + ':', e && e.message ? e.message : e);
+    }
+  }
+  return started;
 }
 
-// The api handed to third-party modules (guide: docs/MODULES.md).
+// The api handed to third-party modules (guide: docs/MODULES.md). One
+// singleton, augmented to api v2, so screens registered by built-in modules
+// stay openable from the menus.
 let apiSingleton = null;
 export function moduleApi() {
   if (apiSingleton) return apiSingleton;
+  const api = baseApiObject();
+  apiSingleton = api;
+  augmentApi(api, {
+    id: 'core',
+    shared: (typeof window !== 'undefined' && window.__mcShared) || null,
+    setRenderer: setRendererForApi,
+  });
+  return api;
+}
+
+function baseApiObject() {
   const api = {
     version: 1,
     game: () => globalThis.game || null,
@@ -288,7 +466,22 @@ export function moduleApi() {
     onWorldStart(fn) { (api._worldStart ||= []).push(fn); },
     onWorldStop(fn) { (api._worldStop ||= []).push(fn); },
   };
-  apiSingleton = api;
+  return api;
+}
+
+// A per-module api v2 object: own storage namespace (mcjs.mod.<id>.*) and
+// log prefix, but the same screen registry and world hooks as the singleton.
+function perModuleApi(id) {
+  const single = moduleApi();
+  const api = baseApiObject();
+  api._screens = single._screens ||= {};
+  api._worldStart = single._worldStart ||= [];
+  api._worldStop = single._worldStop ||= [];
+  augmentApi(api, {
+    id,
+    shared: (typeof window !== 'undefined' && window.__mcShared) || null,
+    setRenderer: setRendererForApi,
+  });
   return api;
 }
 

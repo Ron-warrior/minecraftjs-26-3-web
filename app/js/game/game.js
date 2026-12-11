@@ -76,6 +76,8 @@ import { platform } from '../platform/platform.js';
 import { buildSlice } from '../world/slice.js';
 import { setModelDevice } from '../render/boxmodel.js';
 import { encodePng } from '../util/png.js';
+import { runFrameHooks, runTickHooks, runKeyHooks, runChatHooks } from '../modules/game-api.js';
+import { renderHost } from '../modules/render-host.js';
 
 const TICK_MS = 50;
 
@@ -104,6 +106,10 @@ export class Game {
     this.items = new Items(assets);
     this.accounts = new Accounts(settings);
     this.renderer = new Renderer(device, assets);
+    // Modules can replace the renderer (render-host) or attach it live.
+    renderHost.attach(this.renderer);
+    window.__mcRenderer = this.renderer;
+    globalThis.__mcRenderer = this.renderer;
     this.renderer.renderDistance = settings.renderDistance;
     this.renderer.gamma = settings.gamma;
     this.sound = new SoundManager(this);
@@ -1001,7 +1007,12 @@ export class Game {
     this.hud.checkAchievement(p.message);
     const text = chatToLegacy(p.message);
     if (p.position === 2) this.hud.setActionBar(text);
-    else this.hud.addChat(text, p.message);
+    else {
+      // Module chat hooks (api.onChat). Returning true swallows the line.
+      let swallowed = false;
+      try { swallowed = !!runChatHooks(text); } catch { swallowed = false; }
+      if (!swallowed) this.hud.addChat(text, p.message);
+    }
   }
 
   on_update_time(p) {
@@ -1507,6 +1518,11 @@ export class Game {
   }
 
   onKey(e) {
+    // Module key hooks run first in-world. Returning true consumes the key.
+    let consumed = false;
+    try { consumed = !!runKeyHooks(e); } catch { consumed = false; }
+    try { if (renderHost.dispatchInput(e)) consumed = true; } catch {}
+    if (consumed) return;
     if (this.screens.current) {
       if (e.down) this.screens.onKey(e);
       else this.screens.onKeyUp(e);
@@ -1727,6 +1743,9 @@ export class Game {
       if (e.duration > 0 && --e.duration === 0) { this.effects.delete(id); effectsExpired = true; }
     }
     if (effectsExpired) this._applyEffects();
+    // Module tick hooks (api.onTick), after the vanilla tick. Errors isolated.
+    try { runTickHooks(); } catch {}
+    try { renderHost.dispatchTick({ game: this, tick: this.ticks }); } catch {}
   }
 
   portalTick() { tickPortal(this); }
@@ -1921,6 +1940,10 @@ export class Game {
     if (this._lastRender) { this.frameTimes[this.frameTimeIndex] = now - this._lastRender; this.frameTimeIndex = (this.frameTimeIndex + 1) % this.frameTimes.length; }
     this._lastRender = now;
     this._flushAtlas();
+    // Module frame hooks run just before the world render. A hook may use
+    // api.renderer() to draw, change the camera, or swap the renderer.
+    try { runFrameHooks({ game: this, partial: this.partial }); } catch {}
+    try { renderHost.dispatchFrame({ game: this, partial: this.partial, camera: null, renderer: this.renderer, device: this.device, gui: this.gui }); } catch {}
     P.start('gameRenderer');
     this.renderFrame();
     P.end();

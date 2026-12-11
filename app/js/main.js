@@ -11,6 +11,7 @@ import { TitleScreen } from './gui/screens/menus.js';
 import { Splash } from './render/splash.js';
 import { parseAddress, parseProxyUrl } from './util/address.js';
 import './modules/publish.js';
+import { loadInstalledModules } from './modules/runtime.js';
 
 
 async function boot() {
@@ -70,6 +71,8 @@ async function boot() {
     // simply stay silent until the buffers arrive).
     game.sound.preload().catch(()=>{});
     try { await game.shaderLibrary.load(); } catch(e) { game.shaderPack.error=e.message; console.warn('Shader pack unavailable',e.message); }
+    // Start installed third-party modules (JS / Python / WASM zip packs).
+    loadInstalledModules().catch(() => {});
     splash.stop();game.lastFrame=P.now();P.requestFrame(t=>game.frame(t));
     globalThis.game = game; // debugging handle
     globalThis.__mcPlatform = P; // test handle, same reason as above

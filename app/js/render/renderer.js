@@ -35,7 +35,18 @@ export function colorMesh(device, quads, opts = {}) {
   return device.createMesh(FORMAT.color, data, { quads: true, ...opts });
 }
 
+// Custom-renderer seam: a module can set Renderer.custom (directly, or via
+// modules/render-host.js) to replace the delegated methods below. Only
+// methods the custom object actually provides are swapped (duck-typed), so
+// partial renderers work; missing ones keep the built-in behaviour.
+export const CUSTOM_METHODS = ['render', 'renderPanorama', 'renderBlank', 'setCamera',
+  'updateEnvironment', 'cull', 'tick', 'resize', 'setSectionMesh', 'removeSection',
+  'removeChunk', 'clearSections', 'invalidateVisibility', 'setOutline',
+  'setBreakProgress', 'setBreakProgresses'];
+
 export class Renderer {
+  static custom = null; // module-supplied renderer; applied by the constructor when set
+
   constructor(device, assets) {
     this.device = device;
     this.assets = assets;
@@ -71,6 +82,31 @@ export class Renderer {
     this.afterHand = []; // functions(device) drawn after the hand with depth cleared (F3 world axes) // functions(device) drawn in the world pass after entities, ordered by .order
     this._setupSky();
     this._setupOutline();
+    if (Renderer.custom) this.installCustomRenderer(Renderer.custom);
+  }
+
+  // Replace delegated methods with the custom renderer's own (called with
+  // the custom object as `this`); builtins are kept on _builtin so
+  // disposeCustomRenderer can restore them. Re-installing restores first.
+  installCustomRenderer(custom) {
+    if (!custom) return;
+    if (this._builtin) this.disposeCustomRenderer();
+    const builtin = {};
+    for (const name of CUSTOM_METHODS) {
+      if (typeof custom[name] !== 'function') continue;
+      builtin[name] = this[name];
+      this[name] = (...args) => custom[name](...args);
+    }
+    if (Object.keys(builtin).length) { this._builtin = builtin; this._custom = custom; }
+  }
+
+  // Restore every built-in method swapped out by installCustomRenderer.
+  disposeCustomRenderer() {
+    if (!this._builtin) return;
+    for (const name of Object.keys(this._builtin)) this[name] = this._builtin[name];
+    delete this._builtin;
+    if (Renderer.custom === this._custom) Renderer.custom = null;
+    delete this._custom;
   }
 
   get atlasTexture() { return this.assets.atlasTexture; }

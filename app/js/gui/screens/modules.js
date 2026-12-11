@@ -5,14 +5,16 @@
 // checked before install, and the warning stays on screen because a module
 // runs code in this tab.
 import { Screen } from './manager.js';
-import { Button } from '../widgets.js';
+import { Button, TextField } from '../widgets.js';
 import { platform } from '../../platform/platform.js';
 import { TitleScreen } from './menus.js';
 import {
   listModules, installBytes, uninstall, loadModule, parseManifest,
+  parseManifestAsync,
   isInstalled, installedBytes, installedManifest, clearSoundCache,
   soundCacheStats, fmtSize,
 } from '../../modules/runtime.js';
+import { buildCopyPastePrompt, parseAiReply } from '../../modules/ai-maker.js';
 
 export const BUILTIN_MODULES = [
   { id: 'singleplayer', name: 'Singleplayer', desc: 'Worlds, world generation, mobs' },
@@ -33,6 +35,7 @@ export class ModulesScreen extends Screen {
 
   init() {
     this.rebuild();
+    this.refresh();
   }
 
   async refresh() {
@@ -73,10 +76,11 @@ export class ModulesScreen extends Screen {
       this.buttons.push(act);
       y += 26;
     }
-    const by = this.height - 52;
-    this.buttons.push(new Button(1, cx - 154, by, 100, 20, 'Import Module', () => this.importModule()));
-    this.buttons.push(new Button(2, cx - 50, by, 100, 20, 'Guide', () => this.openGuide()));
-    this.buttons.push(new Button(0, cx + 54, by, 100, 20, 'Done', () => g.screens.open(this.parent || new TitleScreen(g))));
+    const by = this.height - 78;
+    this.buttons.push(new Button(1, cx - 206, by, 100, 20, 'Import Module', () => this.importModule()));
+    this.buttons.push(new Button(2, cx - 102, by, 100, 20, 'Make with AI', () => this.game.screens.open(new AiMakerScreen(this.game, this))));
+    this.buttons.push(new Button(3, cx + 2, by, 100, 20, 'Guide', () => this.openGuide()));
+    this.buttons.push(new Button(0, cx + 106, by, 100, 20, 'Done', () => g.screens.open(this.parent || new TitleScreen(g))));
   }
 
   isEnabledRow(row) {
@@ -120,17 +124,17 @@ export class ModulesScreen extends Screen {
   }
 
   async importModule() {
-    const picked = await platform().pickFiles({ accept: '.js', multiple: false }).catch(() => []);
+    const picked = await platform().pickFiles({ accept: '.js,.py,.wasm,.zip', multiple: false }).catch(() => []);
     if (!picked || !picked.length) return;
     const file = picked[0];
     this.status = 'Checking module…';
     this.rebuild();
     try {
-      const manifest = parseManifest(file.bytes);
+      const manifest = await parseManifestAsync(file.bytes, file.name || '');
       // The trust warning is part of the flow: ask before the code ever runs.
       const trusted = await this.confirmImport(manifest);
       if (!trusted) { this.status = 'Import cancelled.'; this.rebuild(); return; }
-      await installBytes(manifest.id, file.bytes);
+      await installBytes(manifest.id, file.bytes, file.name || '');
       this.status = `Imported ${manifest.name} (${manifest.id}). It starts on next use.`;
     } catch (e) {
       this.status = 'Import failed: ' + e.message;
@@ -166,8 +170,100 @@ export class ModulesScreen extends Screen {
       gui.text(r.installed ? fmtSize(r.size) : 'Not downloaded', x + 330, y + 5, 0xa0a0a0, false);
       y += 26;
     }
-    if (this.status) gui.textCentered(gui.font.trimToWidth(this.status, this.width - 40), cx, this.height - 78, 0xffffa0, false);
-    gui.textCentered('Warning: a module runs code in this tab. Only import modules from people you trust.', cx, this.height - 68, 0xff5555, false);
+    if (this.status) gui.textCentered(gui.font.trimToWidth(this.status, this.width - 40), cx, this.height - 104, 0xffffa0, false);
+    gui.textCentered('Warning: a module runs code in this tab. Only import modules from people you trust.', cx, this.height - 94, 0xff5555, false);
+  }
+
+  close() { this.game.screens.open(this.parent || new TitleScreen(this.game)); }
+}
+
+// Make a module with your own AI. The game never calls an AI service.
+// Flow: type an idea, press Copy Prompt, paste the prompt into any AI chat,
+// paste the AI reply back here, press Install. Paste uses the browser paste
+// event into the focused field (Ctrl+V). Fields are single-line in the
+// vanilla widget set, so long text scrolls inside the field.
+export class AiMakerScreen extends Screen {
+  constructor(game, parent, idea = '') {
+    super(game);
+    this.parent = parent || null;
+    this.background = 'dirt';
+    this.initialIdea = idea || '';
+    this.status = '';
+    this.pending = null; // { code, manifest } checked and ready to install
+  }
+
+  init() {
+    const g = this.game, cx = Math.floor(this.width / 2);
+    const w = Math.min(340, this.width - 40);
+    const x = cx - Math.floor(w / 2);
+    this.ideaField = new TextField(x, 44, w, 14, { maxLength: 4000, text: this.initialIdea });
+    this.pasteField = new TextField(x, 92, w, 14, { maxLength: 12000 });
+    this.replyField = new TextField(x, 140, w, 14, { maxLength: 12000 });
+    this.ideaField.focused = true;
+    this.fields.push(this.ideaField, this.pasteField, this.replyField);
+    const by = this.height - 28;
+    this.copyBtn = new Button(1, cx - 206, by, 100, 20, 'Copy Prompt', () => this.copyPrompt());
+    this.checkBtn = new Button(2, cx - 102, by, 100, 20, 'Check Reply', () => this.checkReply());
+    this.installBtn = new Button(3, cx + 2, by, 100, 20, 'Install', () => this.installReply());
+    this.installBtn.enabled = false;
+    this.buttons.push(this.copyBtn, this.checkBtn, this.installBtn);
+    this.buttons.push(new Button(0, cx + 106, by, 100, 20, 'Back', () => g.screens.open(this.parent || new TitleScreen(g))));
+  }
+
+  copyPrompt() {
+    let prompt;
+    try {
+      prompt = buildCopyPastePrompt({ idea: this.ideaField.text, pasted: this.pasteField.text });
+    } catch (e) {
+      this.status = e.message;
+      return;
+    }
+    let copied = false;
+    try { copied = !!platform().setClipboard(prompt); } catch {}
+    this.status = copied
+      ? 'Prompt copied. Paste it into your AI chat, then paste the reply below.'
+      : 'Copy failed. Your browser blocked clipboard access. Press Ctrl+A in the idea box and Ctrl+C, or check the console.';
+    if (!copied) console.log('[ai-maker] Prompt:\n' + prompt);
+  }
+
+  checkReply() {
+    this.pending = null;
+    try {
+      const { code, manifest } = parseAiReply(this.replyField.text, (bytes) => parseManifest(bytes));
+      this.pending = { code, manifest };
+      this.status = 'Ready: ' + manifest.name + ' (' + manifest.id + '). Press Install to add it.';
+    } catch (e) {
+      this.status = 'Check failed: ' + e.message;
+    }
+    if (this.installBtn) this.installBtn.enabled = !!this.pending;
+  }
+
+  async installReply() {
+    if (!this.pending) { this.checkReply(); if (!this.pending) return; }
+    const { code, manifest } = this.pending;
+    try {
+      await installBytes(manifest.id, new TextEncoder().encode(code));
+      this.status = 'Installed ' + manifest.name + '. It starts now; if it adds hooks, they run in the next world.';
+      this.pending = null;
+      if (this.installBtn) this.installBtn.enabled = false;
+    } catch (e) {
+      this.status = 'Install failed: ' + e.message;
+    }
+  }
+
+  renderContent(gui) {
+    const cx = this.width / 2;
+    gui.textCentered('Make a Module with AI', cx, 8, 0xffffff, true);
+    gui.textCentered('The game does not call AI. You use the AI you like.', cx, 22, 0xa0a0a0, false);
+    const lx = cx - 170;
+    gui.text('1. Your idea:', lx, 32, 0xffffff, true);
+    gui.text('2. Paste extra text or code (optional, Ctrl+V):', lx, 80, 0xffffff, true);
+    gui.text('3. Paste the AI reply here (Ctrl+V):', lx, 128, 0xffffff, true);
+    if (this.status) {
+      const lines = gui.font.wrap ? gui.font.wrap(this.status, Math.min(420, this.width - 40)) : [this.status];
+      let y = this.height - 66;
+      for (const line of lines) { gui.textCentered(line, cx, y, 0xffffa0, false); y += 11; }
+    }
   }
 
   close() { this.game.screens.open(this.parent || new TitleScreen(this.game)); }
@@ -222,7 +318,36 @@ export class ModuleGuideScreen extends Screen {
     return [
       'How to make a module',
       '',
-      'A module is one JavaScript file (.js).',
+      'Fastest way: use Make with AI below.',
+      'Type your idea. Press Copy Prompt.',
+      'Paste the prompt into any AI chat you like.',
+      'Copy the AI reply. Paste it here. Press Install.',
+      'The game never calls AI and needs no AI key.',
+      '',
+      'A module pack is one of four shapes:',
+      '  .js   one JavaScript file (most modules)',
+      '  .py   one Python file; runs through Pyodide',
+      '  .zip  manifest.json + entry file + extra files',
+      '  wasm  inside a .zip pack, with small JS glue',
+      '',
+      'TypeScript, Rust, C, C++ and Java can join this way:',
+      'compile them to JavaScript or WASM first (TypeScript to JS;',
+      'Rust, C and C++ to WASM with a JS glue file), then pack as .zip.',
+      '',
+      'All-powerful api (api v2):',
+      'api.world() / api.player() / api.camera() / api.input()',
+      'api.onFrame / onTick / onKey / onChat / onBlockBreak / onBlockPlace',
+      'api.onWorldStart / onWorldStop, api.chat, api.actionBar',
+      'api.sound, api.soundAt, api.storage, api.log',
+      'api.shared() and api.blocks give the core tables.',
+      'api.setRenderer(custom) can replace the whole renderer.',
+      'A custom renderer gives any of: render, renderBlank,',
+      'renderPanorama, setCamera, updateEnvironment, cull, tick,',
+      'resize, setSectionMesh, removeSection, removeChunk,',
+      'clearSections, invalidateVisibility, setOutline,',
+      'setBreakProgress, setBreakProgresses. Missing methods',
+      'keep the built-in behaviour. Pass null to restore.',
+      '',
       'The first line names the module:',
       '//mcjs-module {"id":"my-mod","name":"My Mod","version":"1","core":"core@1","entry":"my-mod"}',
       '',

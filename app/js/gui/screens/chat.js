@@ -42,6 +42,14 @@ export class ChatScreen extends Screen {
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       const msg = this.input.text.trim();
       if (msg) {
+        // AI module maker: /make <idea> builds a module from the idea.
+        if (/^\/make\b/i.test(msg)) {
+          g.hud.sentHistory.push(msg);
+          const idea = msg.replace(/^\/make\s*/i, '').trim();
+          this.close();
+          import('./modules.js').then((m) => g.screens.open(new m.AiMakerScreen(g, g.screens.current || null, idea))).catch(() => {});
+          return true;
+        }
         g.hud.sentHistory.push(msg);
         if (g.hud.sentHistory.length > 100) g.hud.sentHistory.shift();
         g.send(C.chat(msg.slice(0, 100)));
