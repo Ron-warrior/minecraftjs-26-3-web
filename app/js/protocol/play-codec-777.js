@@ -13,9 +13,9 @@
 // NBT text; per-packet field tables live in PLAY_FIELDS_777 below and grow
 // from jar evidence, never from 766 memory.
 
-import { Reader, Writer } from "./buffer.js";
-import { readNbtAnonymous, writeNbtAnonymous } from "./nbt.js";
-import { PLAY_CLIENT_IDS } from "./proto-modern.js";
+import { Reader, Writer } from "../protocol/buffer.js";
+import { readNbtAnonymous, writeNbtAnonymous } from "../protocol/nbt.js";
+import { PLAY_CLIENT_IDS } from "../protocol/proto-modern.js";
 import { readSlot777, writeSlot777 } from "./item-slot-777.js";
 
 export const MAX_COLLECTION = 1048576;

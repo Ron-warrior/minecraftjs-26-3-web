@@ -3,7 +3,7 @@ import { tr } from '../i18n.js';
 import { Screen } from './manager.js';
 import { Button } from '../widgets.js';
 import { SlotList } from '../slot-list.js';
-import { C } from '../../net/packets.js';
+import { C } from '../../protocol/packets.js';
 import { platform } from '../../platform/platform.js';
 import { JavaRandom } from '../../util/jrandom.js';
 

@@ -128,7 +128,7 @@ const leavesMesh = meshScene(defaultState263('oak_leaves'));
 check('leaves render cutout', verts(leavesMesh.cutout) > 0);
 
 // Waterlogged slab: both the slab model and a water volume.
-import { encode } from '../app/js/net/mc-states.js';
+import { encode } from '../app/js/protocol/mc-states.js';
 const wlState = encode(statesData, 'oak_slab', { type: 'bottom', waterlogged: 'true' });
 const wl = meshScene(wlState);
 check('waterlogged slab has model+fluid', wl.solid.length + wl.cutout.length > 0 && verts(wl.translucent) > 0,

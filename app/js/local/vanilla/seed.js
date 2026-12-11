@@ -15,7 +15,7 @@
 // were 0,0 not 1000,1001); no-161 stack gated 0x33ff6ff2/0x44e25bac
 // (VOID — BiomeGenBase.java:615 missed). See the old gates-F3 check notes.
 
-import { mcrsSync } from '../../../mcrs/loader.js';
+import { mcrsSync } from '../../modules/shared.js';
 
 const M64 = (1n << 64n) - 1n;
 const I63 = 1n << 63n;

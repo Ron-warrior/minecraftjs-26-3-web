@@ -9,8 +9,9 @@ import { Game } from './game/game.js';
 import { initRecipes } from './game/crafting.js';
 import { TitleScreen } from './gui/screens/menus.js';
 import { Splash } from './render/splash.js';
-import { ProxyList } from './net/proxies.js';
-import { parseAddress } from './net/address.js';
+import { parseAddress, parseProxyUrl } from './util/address.js';
+import './modules/publish.js';
+
 
 async function boot() {
   setPlatform(new BrowserPlatform());
@@ -18,7 +19,13 @@ async function boot() {
   let config = {};
   try { config = P.loadConfig ? await P.loadConfig() : {}; } catch (e) { console.warn('Config unavailable', e); }
   const settings = new Settings(config);
-  const proxies = new ProxyList(settings);
+  // Proxy selection state lives in the multiplayer module. Until it loads
+  // (background fetch after boot), this stub answers from settings only.
+  const proxies = {
+    current: () => { const i = settings.proxy | 0; const l = settings.proxies || []; return i >= 0 && i < l.length ? l[i] : null; },
+    list: () => settings.proxies || [],
+    _pending: null,
+  };
   try {
     const assets = new Assets();
     // Perchance adapter: a Mojang-CDN source built after the ownership gate can
@@ -46,6 +53,17 @@ async function boot() {
     if (assets.data.recipes) initRecipes(assets.data.recipes);
     const game = new Game(assets, settings, device,{deferStart:true});
     game.proxies = proxies;
+    // Upgrade the proxy list once the multiplayer module is in. Until then
+    // the stub above answers "no proxy" (singleplayer needs none). The
+    // ProxyList constructor sets the module-global selection that
+    // proxyRoute()/currentProxy() read, so this must run before any join.
+    (async () => {
+      try {
+        const { loadModule } = await import('./modules/runtime.js');
+        const { mod } = await loadModule('multiplayer');
+        game.proxies = new mod.ProxyList(settings);
+      } catch (e) { console.warn('multiplayer module not loaded; proxies unavailable', e.message); }
+    })();
     game.shaderLibrary=new ShaderLibrary(game.shaderPack);
     // Sounds stream from the resources CDN in the background — never block the
     // title on them (offline/CDN-blocked boots still reach the menu; clicks

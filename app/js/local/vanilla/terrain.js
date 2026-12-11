@@ -37,8 +37,8 @@
 // (BiomeGenBase.java:615 megaTaiga.createMutatedBiome(161)); its heights
 // are base megaTaiga (0.2,0.2) + mutation offset = (0.3,0.4).
 
-import { JavaRandom } from '../../util/jrandom.js';
-import { mcrsSync } from '../../../mcrs/loader.js';
+import { JavaRandom } from '../../modules/shared.js';
+import { mcrsSync } from '../../modules/shared.js';
 
 // Java float op: round the result of every float operation.
 const f = (x) => Math.fround(x);

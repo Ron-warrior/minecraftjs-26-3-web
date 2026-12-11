@@ -1,7 +1,7 @@
 // Local-SP transport: a fake Connection the client talks to as if it were a
 // socket, plus a decoder for serverbound (client->server) play packets that
 // mirrors the C encoders in net/packets.js.
-import { Reader } from '../net/buffer.js';
+import { Reader } from '../modules/shared.js';
 
 const decoders = {
   0x00: (r) => ({ name: 'keep_alive', keepAliveId: r.varint() }),

@@ -2,7 +2,7 @@
 import { tr } from '../i18n.js';
 import { Screen } from './manager.js';
 import { Button } from '../widgets.js';
-import { C } from '../../net/packets.js';
+import { C } from '../../protocol/packets.js';
 
 export class SignEditScreen extends Screen {
   constructor(game, pos) {

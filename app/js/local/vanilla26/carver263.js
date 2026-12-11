@@ -10,8 +10,8 @@
 // plumbing but a different room/tunnel shape and is deliberately left out
 // until it can be verified separately.
 
-import { JavaRandom } from '../../util/jrandom.js';
-import { blockForState } from '../../world/blocks263.js';
+import { JavaRandom } from '../../modules/shared.js';
+import { blockForState } from '../../modules/shared.js';
 
 const f = Math.fround;
 const MASK48 = (1n << 48n) - 1n;

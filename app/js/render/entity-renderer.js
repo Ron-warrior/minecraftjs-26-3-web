@@ -24,7 +24,7 @@ import { JavaRandom } from '../util/jrandom.js';
 import { decodePng } from '../util/png.js';
 import { decodeBase64 } from '../util/base64.js';
 import { platform } from '../platform/platform.js';
-import { fetchSkin, fetchSkinProfile, uuidSkinProxyAvailable } from '../net/proxies.js';
+// Skin downloads come from the multiplayer module (see _skinApi).
 import { EntityFire } from './entity-fire.js';
 import { decodeUtf8 } from '../util/utf8.js';
 
@@ -116,6 +116,21 @@ function spriteMesh(device, u0, v0, u1, v1, w = 1, h = 1) {
   return device.createMesh(FORMAT.color, data, { quads: true });
 }
 
+
+let _skinApi = null, _skinApiPromise = null;
+async function skinApi() {
+  if (_skinApi) return _skinApi;
+  if (!_skinApiPromise) {
+    _skinApiPromise = (async () => {
+      const { loadModule } = await import('../modules/runtime.js');
+      const { mod } = await loadModule('multiplayer');
+      _skinApi = mod;
+      return _skinApi;
+    })();
+  }
+  return _skinApiPromise;
+}
+
 export class EntityRenderer {
   constructor(game) {
     this.game = game;
@@ -188,7 +203,7 @@ export class EntityRenderer {
     this.skins.set(e.uuid, s);
     if (value) this._loadTextures(s, e.uuid, value);
     else {
-      if(e.uuid&&uuidSkinProxyAvailable())this._loadSkin(s,e.uuid,null);
+      skinApi().then((api) => { if (e.uuid && api.uuidSkinProxyAvailable()) this._loadSkin(s, e.uuid, null); }).catch(() => {});
       if(e.uuid&&e.uuid===this.game.playerUuid)this._sessionTextures(s,e.uuid);
     }
     return s;
@@ -215,14 +230,14 @@ export class EntityRenderer {
     const acc = this.game.accounts && this.game.accounts.active();
     if (!acc || acc.type !== 'microsoft' || !acc.uuid || acc.uuid.replace(/-/g, '') !== uuid.replace(/-/g, '')) return;
     s.fromSession = true;
-    fetchSkinProfile(uuid).then((j) => {
+    skinApi().then((api) => api.fetchSkinProfile(uuid)).then((j) => {
       const prop = (j.properties || []).find((p) => p.name === 'textures');
       if (prop && this.skins.get(uuid) === s) this._loadTextures(s, uuid, prop.value);
     }).catch(() => {});
   }
 
   _loadSkin(s, uuid, url) {
-    fetchSkin(url, uuid).then((bytes) => {
+    skinApi().then((api) => api.fetchSkin(url, uuid)).then((bytes) => {
           if (this.skins.get(uuid) !== s) return;
           // ImageBufferDownload.parseUserSkin: 64x64 layout, opaque base layer
           const img = parseUserSkin(decodePng(bytes));
@@ -237,7 +252,7 @@ export class EntityRenderer {
     try {
       const tj = JSON.parse(decodeUtf8(decodeBase64(value)));
       const skin = tj.textures && tj.textures.SKIN;
-      if(!skin?.url&&uuidSkinProxyAvailable())this._loadSkin(s,uuid,null);
+      if(!skin?.url) skinApi().then((api) => { if (api.uuidSkinProxyAvailable()) this._loadSkin(s, uuid, null); }).catch(() => {});
       if (skin && skin.url) {
         s.slim = !!(skin.metadata && skin.metadata.model === 'slim');
         this._loadSkin(s, uuid, skin.url);
@@ -245,7 +260,7 @@ export class EntityRenderer {
       // Mojang capes (LayerCape), used as downloaded
       const cape = tj.textures && tj.textures.CAPE;
       if (cape && cape.url) {
-        fetchSkin(cape.url, uuid, 'cape').then((bytes) => {
+        skinApi().then((api) => api.fetchSkin(cape.url, uuid, 'cape')).then((bytes) => {
           const img = decodePng(bytes);
           s.cape = this.game.assets.makeTexture('cape:' + uuid, img.width, img.height, img.data);
           this._rebuild(uuid);

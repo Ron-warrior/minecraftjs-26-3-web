@@ -5,11 +5,11 @@
 // means adding its sample here first (red -> green), never asserting from
 // 766 memory.
 
-import { Reader } from "../net/buffer.js";
-import { PLAY_CLIENT_IDS, CONFIG_CLIENT_IDS } from "../net/proto-modern.js";
-import { decodeConfig777 } from "../net/config-session-777.js";
-import { decodeModernPlay } from "../net/proto-modern.js";
-import { decodePlay777, playName777 } from "../net/play-codec-777.js";
+import { Reader } from "../protocol/buffer.js";
+import { PLAY_CLIENT_IDS, CONFIG_CLIENT_IDS } from "../protocol/proto-modern.js";
+import { decodeConfig777 } from "../protocol/config-session-777.js";
+import { decodeModernPlay } from "../protocol/proto-modern.js";
+import { decodePlay777, playName777 } from "../protocol/play-codec-777.js";
 
 const hex = (s) => Uint8Array.from(s.match(/../g).map((b) => parseInt(b, 16)));
 

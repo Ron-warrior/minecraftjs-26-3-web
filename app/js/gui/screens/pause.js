@@ -22,7 +22,7 @@ export class PauseScreen extends Screen {
       import('./options.js').then((m) => g.screens.open(new m.OptionsScreen(g, this)));
     }));
     const lan = new Button(7, cx + 2, y + 96 - 16, 98, 20, tr('menu.shareToLan'), () => {
-      import('../../local/lan.js').then((m) => g.screens.open(new m.ShareToLanScreen(g, this)));
+      import('../../modules/runtime.js').then(({ loadModule, moduleApi }) => loadModule('singleplayer').then(() => moduleApi().openScreen('lan', this))).catch(() => {});
     });
     this.buttons.push(lan);
     // GuiIngameMenu: singleplayer (integrated server) saves and quits to the

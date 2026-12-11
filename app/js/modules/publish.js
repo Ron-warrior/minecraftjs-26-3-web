@@ -1,0 +1,53 @@
+// Core side of the shared link (see shared.js). Imported first by main.js
+// and by mc-boot.js fallback paths; it puts the exact core objects that
+// module bundles bind to on window.__mcShared. Idempotent.
+import { platform } from '../platform/platform.js';
+import { tr } from '../gui/i18n.js';
+import { Screen } from '../gui/screens/manager.js';
+import { TitleScreen, ConfirmScreen, DownloadingTerrainScreen } from '../gui/screens/menus.js';
+import { Button, TextField, Slider } from '../gui/widgets.js';
+import { SlotList, ListOf } from '../gui/slot-list.js';
+import { Reader, Writer } from '../protocol/buffer.js';
+import { TAG, nbt, simplify } from '../protocol/nbt.js';
+import { C, decodePacket } from '../protocol/packets.js';
+import { MODERN_PROTOCOL } from '../protocol/proto-modern.js';
+import { createModernSession, handleModernLoginPacket, handleModernConfigPacket } from '../protocol/session-modern.js';
+import { parseAddress, isEaglerAddress, formatAddress, parseProxyUrl, proxyHttpBase } from '../util/address.js';
+import { decodeBase64 } from '../util/base64.js';
+import { JavaRandom } from '../util/jrandom.js';
+import { Cfb8, serverHash, rsaEncrypt } from '../util/mccrypto.js';
+import { decodePng } from '../util/png.js';
+import { decodeUtf8, encodeUtf8 } from '../util/utf8.js';
+import { nameUuid, md5Bytes } from '../util/uuid-md5.js';
+import { Inventory, ContainerWindow, copy } from '../game/container.js';
+import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../game/crafting.js';
+import { getPotionEffects } from '../game/potionhelper.js';
+import { pairs } from '../game/slab-placement.js';
+import { blocks, initBlocks } from '../world/blocks.js';
+import { getBiome263, getBiome263ByName } from '../world/biomes263.js';
+import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263 } from '../world/blocks263.js';
+import { inflate, deflate } from '../lib/pako.esm.mjs';
+import { mcrsSync } from '../../mcrs/loader.js';
+
+export function publishShared() {
+  if (typeof window === 'undefined') return null;
+  if (window.__mcShared) return window.__mcShared;
+  window.__mcShared = {
+    platform, tr, Screen, TitleScreen, ConfirmScreen, DownloadingTerrainScreen,
+    Button, TextField, Slider, SlotList, ListOf,
+    Reader, Writer, TAG, nbt, simplify, C, decodePacket, MODERN_PROTOCOL,
+    createModernSession, handleModernLoginPacket, handleModernConfigPacket,
+    parseAddress, isEaglerAddress, formatAddress, parseProxyUrl, proxyHttpBase,
+    decodeBase64, JavaRandom, Cfb8, serverHash, rsaEncrypt, decodePng,
+    decodeUtf8, encodeUtf8, nameUuid, md5Bytes,
+    Inventory, ContainerWindow, copy,
+    craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf,
+    getPotionEffects, pairs, blocks, initBlocks,
+    getBiome263, getBiome263ByName,
+    blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
+    inflate, deflate, mcrsSync,
+  };
+  return window.__mcShared;
+}
+
+publishShared();

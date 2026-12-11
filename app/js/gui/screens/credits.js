@@ -1,7 +1,7 @@
 // GuiWinGame: the end poem (texts/end.txt) and credits (texts/credits.txt) scrolling over a darkened dirt
 // background, from the active resource packs or the vanilla jar. Esc or reaching the end respawns.
 import { Screen } from './manager.js';
-import { C } from '../../net/packets.js';
+import { C } from '../../protocol/packets.js';
 import { JavaRandom } from '../../util/jrandom.js';
 
 const WIDTH = 274;

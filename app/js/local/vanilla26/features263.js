@@ -11,11 +11,11 @@
 // chunk present in it, exactly like a WorldGenRegion during FEATURES.
 
 import { WorldgenRandom263, LegacyRandomSource263, javaStringHash263 } from './random.js';
-import { blockForState, defaultState263, isAir263, stateWith263, properties263, valueOfState263, isSolidRender263 } from '../../world/blocks263.js';
-import { getBiome263 } from '../../world/biomes263.js';
+import { blockForState, defaultState263, isAir263, stateWith263, properties263, valueOfState263, isSolidRender263 } from '../../modules/shared.js';
+import { getBiome263 } from '../../modules/shared.js';
 import { mSin } from './carver263.js';
 import { NormalNoise263, PerlinNoise263, NoiseStack263, computeParityBaseAmplitude263, NOISE_CONSTANTS } from './noise263.js';
-import { JavaRandom } from '../../util/jrandom.js';
+import { JavaRandom } from '../../modules/shared.js';
 import { makeTreeFeature } from './trees263.js';
 
 const f = Math.fround;

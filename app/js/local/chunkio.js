@@ -1,7 +1,7 @@
 // Serialize generated sections to vanilla 1.8 Map Chunk column bytes, with
 // sky-light + block-light flood fills so the client never sees black terrain.
-import { blocks as blockDefs } from '../world/blocks.js';
-import { mcrsSync } from '../../mcrs/loader.js';
+import { blocks as blockDefs } from '../modules/shared.js';
+import { mcrsSync } from '../modules/shared.js';
 
 // Opaque/emissive/filter tables rebuilt from the client's block defs.
 const OPQ = new Uint8Array(4096), EMI = new Uint8Array(4096), FLT = new Uint8Array(4096);

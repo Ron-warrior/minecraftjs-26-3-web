@@ -1,12 +1,22 @@
 // Account manager: offline names and Microsoft accounts (signed in through the proxy with the OAuth
 // device code flow). Stored through the platform settings store on this device only.
 import { platform } from '../platform/platform.js';
-import { proxyRoute } from '../net/proxies.js';
+// proxyRoute() comes from the multiplayer module; authPost loads it on demand.
+
+let _proxyRoute = null;
+async function proxyRouteFn(path) {
+  if (!_proxyRoute) {
+    const { loadModule } = await import('../modules/runtime.js');
+    const { mod } = await loadModule('multiplayer');
+    _proxyRoute = mod.proxyRoute;
+  }
+  return _proxyRoute(path);
+}
 
 // Microsoft sign in is relayed by the selected proxy (the Microsoft and Xbox services send no CORS headers)
-function authPost(path, body) {
-  const url = proxyRoute(path);
-  if (!url) return Promise.reject(new Error('Signing in needs a MinecraftJS proxy: add one in Proxy Servers'));
+async function authPost(path, body) {
+  const url = await proxyRouteFn(path);
+  if (!url) throw new Error('Signing in needs a MinecraftJS proxy: add one in Proxy Servers');
   return platform().postJson(url, body);
 }
 

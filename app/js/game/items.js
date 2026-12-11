@@ -1,6 +1,6 @@
 import {appendAdventureTooltips,tooltipHideFlags} from './adventure-tooltip.js';
 // Item metadata helpers: names, tooltips, stack sizes, durability, use actions, tool speeds.
-import { simplify } from '../net/nbt.js';
+import { simplify } from '../protocol/nbt.js';
 import { blocks } from '../world/blocks.js';
 import { ItemNames } from './itemnames.js';
 import { POTIONS, getPotionEffects, liquidColor, modifierAmount } from './potionhelper.js';

@@ -4,7 +4,7 @@ import { tr } from '../i18n.js';
 import { Screen } from './manager.js';
 import { TextField, Button } from '../widgets.js';
 import { platform } from '../../platform/platform.js';
-import { C } from '../../net/packets.js';
+import { C } from '../../protocol/packets.js';
 
 export class ChatScreen extends Screen {
   constructor(game, initial) {

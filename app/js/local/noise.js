@@ -1,7 +1,7 @@
 // Deterministic gradient/value noise for local worldgen. All state derives from
 // the seed via JavaRandom — no Math.random anywhere, identical output per seed.
 import { JavaRandom } from './random.js';
-import { mcrsSync } from '../../mcrs/loader.js';
+import { mcrsSync } from '../modules/shared.js';
 
 // --- permutation table -------------------------------------------------------
 export function makePerm(seed) {

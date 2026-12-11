@@ -2,11 +2,11 @@
 // 1:1 from vanilla 1.8.9 GuiSelectWorld / GuiRenameWorld / GuiCreateWorld /
 // GuiScreenWorking (OxideWaveLength MCP decompile). No upstream changes needed
 // except the one-line Singleplayer button hook in menus.js.
-import { tr } from '../gui/i18n.js';
-import { Screen } from '../gui/screens/manager.js';
-import { Button, TextField, Slider } from '../gui/widgets.js';
-import { ConfirmScreen, TitleScreen } from '../gui/screens/menus.js';
-import { SlotList, ListOf } from '../gui/slot-list.js';
+import { tr } from '../modules/shared.js';
+import { Screen } from '../modules/shared.js';
+import { Button, TextField, Slider } from '../modules/shared.js';
+import { ConfirmScreen, TitleScreen } from '../modules/shared.js';
+import { SlotList, ListOf } from '../modules/shared.js';
 import { LocalServer } from './server.js';
 import { seedFromText } from './random.js';
 import { GEN_BIOMES } from './biomes.js';

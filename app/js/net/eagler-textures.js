@@ -1,10 +1,10 @@
-import {nameUuid} from '../util/uuid-md5.js';
+import {nameUuid} from '../modules/shared.js';
 import {EAGLER_SKINS,EAGLER_CAPES} from './eagler-presets.js';
-import {decodeBase64} from '../util/base64.js';
-import {decodePng} from '../util/png.js';
-import {C} from './packets.js';
+import {decodeBase64} from '../modules/shared.js';
+import {decodePng} from '../modules/shared.js';
+import {C} from '../modules/shared.js';
 const PROTOCOL_VERSION=47;
-import {Reader,Writer} from './buffer.js';
+import {Reader,Writer} from '../modules/shared.js';
 // Eaglercraft V3 plugin messages, as defined by EaglerXServer's protocol-game
 // module. V2/V3 handshakes both use the V3 skin and cape channels.
 const validUuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s);

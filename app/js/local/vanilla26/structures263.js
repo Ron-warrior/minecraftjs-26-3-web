@@ -14,7 +14,7 @@
 import { CarverRandom } from './carver263.js';
 import {
   blockForState, defaultState263, isAir263, properties263, valueOfState263, stateWith263,
-} from '../../world/blocks263.js';
+} from '../../modules/shared.js';
 
 const chunkKey = (cx, cz) => cx + ',' + cz;
 

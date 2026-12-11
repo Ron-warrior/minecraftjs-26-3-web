@@ -33,6 +33,10 @@ jobs:
         working-directory: site-wasm
         env:
           PUBLIC_URL: ${{ steps.pages.outputs.base_url }}
+      - name: Build the game modules
+        run: |
+          npm ci
+          node tools/build-share.mjs --out=site-wasm/dist/play.html --modules-out=site-wasm/dist/modules --module-base=/minecraftjs-26-3-web/modules/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site-wasm/dist

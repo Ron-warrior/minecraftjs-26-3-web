@@ -10,8 +10,8 @@ import { tr } from '../i18n.js';
 import { platform } from '../../platform/platform.js';
 import { Screen } from './manager.js';
 import { Button, TextField } from '../widgets.js';
-import { C } from '../../net/packets.js';
-import { Writer } from '../../net/buffer.js';
+import { C } from '../../protocol/packets.js';
+import { Writer } from '../../protocol/buffer.js';
 import { copy, stackable } from '../../game/container.js';
 import { blocks } from '../../world/blocks.js';
 
@@ -712,7 +712,7 @@ class VillagerScreen extends SimpleScreen {
   }
   onTradeList(data) {
     // MC|TrList: int windowId, byte count, then recipes
-    import('../../net/buffer.js').then(({ Reader }) => {
+    import('../../protocol/buffer.js').then(({ Reader }) => {
       const r = new Reader(data);
       r.i32();
       const n = r.u8();

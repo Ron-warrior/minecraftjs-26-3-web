@@ -1,0 +1,112 @@
+// Shared link between the core bundle and the module bundles.
+//
+// The core is one esbuild bundle. The singleplayer and multiplayer modules
+// are separate bundles. They must use the SAME copies of the core classes
+// and pure helpers below, or state (screen stack, translation, block
+// tables) would split in two. So the core publishes them on
+// window.__mcShared, and module bundles bind them through this file
+// instead of bundling their own copies. For the module builds esbuild
+// treats this file as external; the runtime rewrites that import to a
+// blob URL that reads window.__mcShared (see tools/build-share.mjs).
+//
+// In the hosted dev tree (no bundling) this file simply re-exports the
+// real modules, so local/ and net/ code runs unchanged.
+import { platform as _platform } from '../platform/platform.js';
+import { tr as _tr } from '../gui/i18n.js';
+import { Screen as _Screen } from '../gui/screens/manager.js';
+import { TitleScreen as _TitleScreen, ConfirmScreen as _ConfirmScreen, DownloadingTerrainScreen as _DownloadingTerrainScreen } from '../gui/screens/menus.js';
+import { Button as _Button, TextField as _TextField, Slider as _Slider } from '../gui/widgets.js';
+import { SlotList as _SlotList, ListOf as _ListOf } from '../gui/slot-list.js';
+import { Reader as _Reader, Writer as _Writer } from '../protocol/buffer.js';
+import { TAG as _TAG, nbt as _nbt, simplify as _simplify } from '../protocol/nbt.js';
+import { C as _C, decodePacket as _decodePacket } from '../protocol/packets.js';
+import { MODERN_PROTOCOL as _MODERN_PROTOCOL } from '../protocol/proto-modern.js';
+import { createModernSession as _createModernSession, handleModernLoginPacket as _handleModernLoginPacket, handleModernConfigPacket as _handleModernConfigPacket } from '../protocol/session-modern.js';
+import { parseAddress as _parseAddress, isEaglerAddress as _isEaglerAddress, formatAddress as _formatAddress, parseProxyUrl as _parseProxyUrl, proxyHttpBase as _proxyHttpBase } from '../util/address.js';
+import { decodeBase64 as _decodeBase64 } from '../util/base64.js';
+import { JavaRandom as _JavaRandom } from '../util/jrandom.js';
+import { Cfb8 as _Cfb8, serverHash as _serverHash, rsaEncrypt as _rsaEncrypt } from '../util/mccrypto.js';
+import { decodePng as _decodePng } from '../util/png.js';
+import { decodeUtf8 as _decodeUtf8, encodeUtf8 as _encodeUtf8 } from '../util/utf8.js';
+import { nameUuid as _nameUuid, md5Bytes as _md5Bytes } from '../util/uuid-md5.js';
+import { Inventory as _Inventory, ContainerWindow as _ContainerWindow, copy as _copy } from '../game/container.js';
+import { craftResult as _craftResult, bannerItem as _bannerItem, bannerBaseOf as _bannerBaseOf, bannerPatternsOf as _bannerPatternsOf, fwFlightOf as _fwFlightOf, shulkerItem as _shulkerItem, shulkerSlotsOf as _shulkerSlotsOf } from '../game/crafting.js';
+import { getPotionEffects as _getPotionEffects } from '../game/potionhelper.js';
+import { pairs as _pairs } from '../game/slab-placement.js';
+import { blocks as _blocks, initBlocks as _initBlocks } from '../world/blocks.js';
+import { getBiome263 as _getBiome263, getBiome263ByName as _getBiome263ByName } from '../world/biomes263.js';
+import { blockForState as _blockForState, defaultState263 as _defaultState263, initBlocks263 as _initBlocks263, isAir263 as _isAir263, isSolidRender263 as _isSolidRender263, properties263 as _properties263, stateWith263 as _stateWith263, valueOfState263 as _valueOfState263 } from '../world/blocks263.js';
+import { inflate as _inflate, deflate as _deflate } from '../lib/pako.esm.mjs';
+import { mcrsSync as _mcrsSync } from '../../mcrs/loader.js';
+
+const S = (typeof window !== 'undefined' && window.__mcShared) || null;
+const pick = (name, local) => (S && S[name] !== undefined ? S[name] : local);
+
+export const platform = pick('platform', _platform);
+export const tr = pick('tr', _tr);
+export const Screen = pick('Screen', _Screen);
+export const TitleScreen = pick('TitleScreen', _TitleScreen);
+export const ConfirmScreen = pick('ConfirmScreen', _ConfirmScreen);
+export const DownloadingTerrainScreen = pick('DownloadingTerrainScreen', _DownloadingTerrainScreen);
+export const Button = pick('Button', _Button);
+export const TextField = pick('TextField', _TextField);
+export const Slider = pick('Slider', _Slider);
+export const SlotList = pick('SlotList', _SlotList);
+export const ListOf = pick('ListOf', _ListOf);
+export const Reader = pick('Reader', _Reader);
+export const Writer = pick('Writer', _Writer);
+export const TAG = pick('TAG', _TAG);
+export const nbt = pick('nbt', _nbt);
+export const simplify = pick('simplify', _simplify);
+export const C = pick('C', _C);
+export const decodePacket = pick('decodePacket', _decodePacket);
+export const MODERN_PROTOCOL = pick('MODERN_PROTOCOL', _MODERN_PROTOCOL);
+export const createModernSession = pick('createModernSession', _createModernSession);
+export const handleModernLoginPacket = pick('handleModernLoginPacket', _handleModernLoginPacket);
+export const handleModernConfigPacket = pick('handleModernConfigPacket', _handleModernConfigPacket);
+export const parseAddress = pick('parseAddress', _parseAddress);
+export const isEaglerAddress = pick('isEaglerAddress', _isEaglerAddress);
+export const formatAddress = pick('formatAddress', _formatAddress);
+export const parseProxyUrl = pick('parseProxyUrl', _parseProxyUrl);
+export const proxyHttpBase = pick('proxyHttpBase', _proxyHttpBase);
+export const decodeBase64 = pick('decodeBase64', _decodeBase64);
+export const JavaRandom = pick('JavaRandom', _JavaRandom);
+export const Cfb8 = pick('Cfb8', _Cfb8);
+export const serverHash = pick('serverHash', _serverHash);
+export const rsaEncrypt = pick('rsaEncrypt', _rsaEncrypt);
+export const decodePng = pick('decodePng', _decodePng);
+export const decodeUtf8 = pick('decodeUtf8', _decodeUtf8);
+export const encodeUtf8 = pick('encodeUtf8', _encodeUtf8);
+export const nameUuid = pick('nameUuid', _nameUuid);
+export const md5Bytes = pick('md5Bytes', _md5Bytes);
+export const Inventory = pick('Inventory', _Inventory);
+export const ContainerWindow = pick('ContainerWindow', _ContainerWindow);
+export const copy = pick('copy', _copy);
+export const craftResult = pick('craftResult', _craftResult);
+export const bannerItem = pick('bannerItem', _bannerItem);
+export const bannerBaseOf = pick('bannerBaseOf', _bannerBaseOf);
+export const bannerPatternsOf = pick('bannerPatternsOf', _bannerPatternsOf);
+export const fwFlightOf = pick('fwFlightOf', _fwFlightOf);
+export const shulkerItem = pick('shulkerItem', _shulkerItem);
+export const shulkerSlotsOf = pick('shulkerSlotsOf', _shulkerSlotsOf);
+export const getPotionEffects = pick('getPotionEffects', _getPotionEffects);
+export const pairs = pick('pairs', _pairs);
+export const blocks = pick('blocks', _blocks);
+export const initBlocks = pick('initBlocks', _initBlocks);
+export const getBiome263 = pick('getBiome263', _getBiome263);
+export const getBiome263ByName = pick('getBiome263ByName', _getBiome263ByName);
+export const blockForState = pick('blockForState', _blockForState);
+export const defaultState263 = pick('defaultState263', _defaultState263);
+export const initBlocks263 = pick('initBlocks263', _initBlocks263);
+export const isAir263 = pick('isAir263', _isAir263);
+export const isSolidRender263 = pick('isSolidRender263', _isSolidRender263);
+export const properties263 = pick('properties263', _properties263);
+export const stateWith263 = pick('stateWith263', _stateWith263);
+export const valueOfState263 = pick('valueOfState263', _valueOfState263);
+export const inflate = pick('inflate', _inflate);
+export const deflate = pick('deflate', _deflate);
+export const mcrsSync = pick('mcrsSync', _mcrsSync);
+// Aliases used by the module code under its old import names.
+export const blockDefs = blocks;
+export const regBlocks = blocks;
+export const SLAB_PAIRS = pairs;

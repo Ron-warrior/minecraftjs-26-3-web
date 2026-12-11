@@ -6,7 +6,7 @@ import {predictDoorPair,reconcileDoorPair} from './door-prediction.js';
 import {staticCollisionBoxes} from '../world/blocks.js';
 import {placementIntersects} from './placement-collision.js';
 // Player interaction (port of PlayerControllerMP + Minecraft.clickMouse/rightClickMouse).
-import { C } from '../net/packets.js';
+import { C } from '../protocol/packets.js';
 import { blocks, blocksByName } from '../world/blocks.js';
 import { rayBox } from '../world/world.js';
 import { copy } from './container.js';

@@ -1,14 +1,9 @@
 // Proxy Servers: what reaches vanilla servers - MinecraftJS proxies (which also relay Microsoft sign in and skins),
 // Eaglercraft 26.2 Java relays and Wisp servers. Laid out like the multiplayer screen: a list with ping bars and
 // move arrows, and add / edit / delete buttons; the edit screen switches an entry's type.
-import { tr } from '../i18n.js';
-import { Screen } from './manager.js';
-import { Button, TextField } from '../widgets.js';
-import { platform } from '../../platform/platform.js';
-import { SlotList } from '../slot-list.js';
-import { ConfirmScreen } from './menus.js';
-import { parseProxyUrl } from '../../net/address.js';
-import { proxyTests, ensureTested, forgetTest, proxyType, PROXY_TYPES, validSkinProxyTemplate } from '../../net/proxies.js';
+import { tr, Screen, Button, TextField, SlotList, ConfirmScreen, parseProxyUrl } from '../modules/shared.js';
+import { platform } from '../modules/shared.js';
+import { proxyTests, ensureTested, forgetTest, proxyType, PROXY_TYPES, validSkinProxyTemplate } from './proxies.js';
 
 export class ProxiesScreen extends Screen {
   constructor(game, parent) {

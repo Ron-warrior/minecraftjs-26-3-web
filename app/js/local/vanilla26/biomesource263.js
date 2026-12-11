@@ -18,7 +18,7 @@ function distance263(min, max, v) {
   return 0;
 }
 
-import { getBiome263ByName } from '../../world/biomes263.js';
+import { getBiome263ByName } from '../../modules/shared.js';
 
 export class BiomeSource263 {
   // parameters: Array<[name, tMin,tMax, hMin,hMax, cMin,cMax, eMin,eMax,

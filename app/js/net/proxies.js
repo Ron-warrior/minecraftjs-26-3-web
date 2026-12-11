@@ -6,7 +6,7 @@
 //   wisp         a Wisp server (raw TCP streams multiplexed over one WebSocket)
 // With relay and wisp the client speaks the Minecraft protocol itself (net/tcp.js). Defaults come from config.json
 // (site owners), else the server that hosts the page. A config url of "origin" is the page's own server.
-import { platform } from '../platform/platform.js';
+import { platform } from '../modules/shared.js';
 import { proxyHttpBase } from './address.js';
 import { wispUrl, wispPacket } from './wisp.js';
 

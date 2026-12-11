@@ -1,7 +1,7 @@
 import { VANILLA_UI } from './vanilla-layout.js';
 import { chatToLegacy } from './chat.js';
-import { parseSnbt } from '../net/snbt.js';
-import { simplify } from '../net/nbt.js';
+import { parseSnbt } from '../protocol/snbt.js';
+import { simplify } from '../protocol/nbt.js';
 // Hover values are already parsed chat components. SNBT is their literal text, not a second chat message.
 const payload=value=>typeof value==='string'?value:Array.isArray(value)?value.map(payload).join(''):String(value?.text??'')+(value?.extra||[]).map(payload).join('');
 export function chatHoverTooltip(game,component) {

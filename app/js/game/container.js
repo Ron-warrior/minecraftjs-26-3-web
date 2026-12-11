@@ -1,8 +1,8 @@
 // Inventory/container model with a faithful port of vanilla Container.slotClick and
 // per-container transferStackInSlot (1.8 servers don't echo accepted clicks back).
-import { C } from '../net/packets.js';
-import { Reader } from '../net/buffer.js';
-import { TAG } from '../net/nbt.js';
+import { C } from '../protocol/packets.js';
+import { Reader } from '../protocol/buffer.js';
+import { TAG } from '../protocol/nbt.js';
 import { craftResult, containerItem } from './crafting.js';
 
 export const copy = (it) => (it ? { id: it.id, count: it.count, damage: it.damage,

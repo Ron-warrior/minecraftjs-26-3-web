@@ -4,9 +4,9 @@
 // asserted from memory. Results print to console and render into #loading-text.
 
 import { buildSource } from "./mojang-source.js";
-import { Reader, Writer } from "../js/net/buffer.js";
-import { TAG, readNbtRoot, writeNbtRoot, simplify } from "../js/net/nbt.js";
-import { decodePacket } from "../js/net/packets.js";
+import { Reader, Writer } from "../js/protocol/buffer.js";
+import { TAG, readNbtRoot, writeNbtRoot, simplify } from "../js/protocol/nbt.js";
+import { decodePacket } from "../js/protocol/packets.js";
 import { World } from "../js/world/world.js";
 import { initBlocks, blocks } from "../js/world/blocks.js";
 import { initBiomes } from "../js/world/biomes.js";
@@ -184,12 +184,12 @@ export async function runAudit(root, onStep) {
   // A10-A13. ported 1.20.6-lifecycle rung (777-native, synthetic, no network).
   step("777 lifecycle…");
   try {
-    const { runConfigSession777SelfTest } = await import("../js/net/config-session-777.js");
+    const { runConfigSession777SelfTest } = await import("../js/protocol/config-session-777.js");
     const r = runConfigSession777SelfTest();
     check("777-config-session", r.failed.length === 0, `${r.passed}/${r.total}${r.failed.length ? " failed: " + r.failed.slice(0, 4).join("; ") : ""}`);
   } catch (e) { check("777-config-session", false, String(e.message || e).slice(0, 160)); }
   try {
-    const { parseChunkColumnValidated } = await import("../js/net/chunk-modern.js");
+    const { parseChunkColumnValidated } = await import("../js/protocol/chunk-modern.js");
     // 1 section, all-air singles (bpe0 blocks + bpe0 biomes), then trailing check
     const bytes = new Uint8Array([0, 1, 0, 2, 0, 0, 0, 3]);
     const col = parseChunkColumnValidated(bytes, 1, { registrySize: 35723, biomeSize: 128 });
@@ -206,13 +206,13 @@ export async function runAudit(root, onStep) {
       `sections=${col.count} badLen=${badLen} badTrail=${badTrail}`);
   } catch (e) { check("777-chunk-validated", false, String(e.message || e).slice(0, 160)); }
   try {
-    const { runSlot777SelfTest } = await import("../js/net/item-slot-777.js");
+    const { runSlot777SelfTest } = await import("../js/protocol/item-slot-777.js");
     const r = runSlot777SelfTest();
     check("777-slot", r.failed.length === 0, `${r.passed}/${r.total}${r.failed.length ? " failed: " + r.failed.slice(0, 4).join("; ") : ""}`);
   } catch (e) { check("777-slot", false, String(e.message || e).slice(0, 160)); }
   try {
     const [{ runPlayCodec777SelfTest }, cap] = await Promise.all([
-      import("../js/net/play-codec-777.js"),
+      import("../js/protocol/play-codec-777.js"),
       import("../js/debug/capture-777.js"),
     ]);
     const r = runPlayCodec777SelfTest();

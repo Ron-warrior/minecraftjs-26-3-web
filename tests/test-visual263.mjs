@@ -4,7 +4,7 @@
 // Run: node tests/test-visual263.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import { decode } from '../app/js/net/mc-states.js';
+import { decode } from '../app/js/protocol/mc-states.js';
 import { resolveState263, matchingParts263 } from '../app/js/world/blockstates263.js';
 
 const root = new URL('../', import.meta.url).pathname;

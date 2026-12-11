@@ -30,7 +30,7 @@ import {
   stepSeed, firstInt, firstIsZero, chunkSeed,
   layerSaltFromBase, startSaltFor, startSeedFor,
 } from './seed.js';
-import { mcrsSync } from '../../../mcrs/loader.js';
+import { mcrsSync } from '../../modules/shared.js';
 
 const M64 = (1n << 64n) - 1n;
 

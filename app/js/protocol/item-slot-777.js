@@ -17,8 +17,8 @@
 // bounds against the negotiated registry size, no trailing bytes (callers
 // enforce per-packet via complete()).
 
-import { Reader, Writer } from "./buffer.js";
-import { readNbtAnonymous, writeNbtAnonymous } from "./nbt.js";
+import { Reader, Writer } from "../protocol/buffer.js";
+import { readNbtAnonymous, writeNbtAnonymous } from "../protocol/nbt.js";
 
 export const MAX_COMPONENTS = 1048576;
 

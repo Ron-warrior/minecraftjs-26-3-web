@@ -12,8 +12,8 @@ import { createStructureContext263 } from './structures263.js';
 import { carveChunk263, applyCarvingMask263 } from './carver263.js';
 import { BiomeSource263 } from './biomesource263.js';
 import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './features263.js';
-import { initBlocks263, defaultState263, isAir263 } from '../../world/blocks263.js';
-import { getBiome263, getBiome263ByName } from '../../world/biomes263.js';
+import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
+import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
 const AIR = 0;
 const WATER_NAME = 'minecraft:water';

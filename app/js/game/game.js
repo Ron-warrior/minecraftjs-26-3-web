@@ -13,7 +13,6 @@ import{collectDynamicLights}from'../render/dynamic-lights.js';
 import {captureNetwork} from '../debug/capture-network.js';
 import {resetPlayerView} from './respawn-view.js';
 import {tickPortal,portalWarp} from './portal.js';
-import {EaglerTextures} from '../net/eagler-textures.js';
 import {zoomFov,smoothCameraActive} from './zoom.js';
 import {captureText} from '../debug/text-capture.js';
 import {ShaderPackFinal} from '../render/shader-pack.js';
@@ -27,13 +26,13 @@ import { DebugLines } from '../render/debug-lines.js';
 import { Profiler } from './profiler.js';
 import { celestialAngle } from '../render/sky.js';
 import { tr } from '../gui/i18n.js';
-import { Connection } from '../net/connection.js';
-import { isEaglerAddress } from '../net/address.js';
-import { C } from '../net/packets.js';
-import { Writer, Reader } from '../net/buffer.js';
-import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMoveRot, unframedMoveStatus } from '../net/modern-play.js';
-import { loadStates } from '../net/mc-states.js';
-import { simplify } from '../net/nbt.js';
+// Connection loads lazily with the multiplayer module (see connect()).
+import { isEaglerAddress } from '../util/address.js';
+import { C } from '../protocol/packets.js';
+import { Writer, Reader } from '../protocol/buffer.js';
+import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMoveRot, unframedMoveStatus } from '../protocol/modern-play.js';
+import { loadStates } from '../protocol/mc-states.js';
+import { simplify } from '../protocol/nbt.js';
 import { World } from '../world/world.js';
 import { Chunk } from '../world/chunk.js';
 import { blocks } from '../world/blocks.js';
@@ -113,7 +112,8 @@ export class Game {
     this.touch = new TouchControls(this);
     this.itemRenderer = new ItemRenderer(this);
     this.entityRenderer = new EntityRenderer(this);
-    this.eaglerTextures = new EaglerTextures(this);
+    this.eaglerTextures = null; // upgraded when the multiplayer module loads
+    import('../modules/runtime.js').then(({ loadModule }) => loadModule('multiplayer')).then(({ mod }) => { this.eaglerTextures = new mod.EaglerTextures(this); }).catch(() => {});
     this.handRenderer = new HandRenderer(this);
     this.tileRenderer = new TileEntityRenderer(this);
     this.renderer.breakContext=()=>({world:this.world,tileRenderer:this.tileRenderer,tileProps:this.tileProps,alternatives:this.settings.blockAlternatives!==false,fancy:!!this.settings.fancyGraphics});
@@ -789,7 +789,18 @@ export class Game {
     }
     if(attempt!==this.connectAttempt)return;
     this.username = username;
-    const conn = this.conn = new Connection();
+    let ConnectionClass = null;
+    try {
+      const { loadModule } = await import('../modules/runtime.js');
+      const { mod } = await loadModule('multiplayer');
+      ConnectionClass = mod.Connection;
+    } catch (e) {
+      if (attempt !== this.connectAttempt) return;
+      this.screens.open(new DisconnectedScreen(this, tr('connect.failed'), e.message));
+      return;
+    }
+    if (attempt !== this.connectAttempt) return;
+    const conn = this.conn = new ConnectionClass();
     conn.on('control', (m) => this.onControl(m, conn));
     conn.on('packet', (p) => { if (this.conn === conn) this.handlePacket(p); });
     conn.on('modern_packet', (bytes) => { if (this.conn === conn) this.handleModernPacket(bytes); });
@@ -832,6 +843,7 @@ export class Game {
   }
 
   leaveWorld() {
+    try { import('../modules/runtime.js').then(({ callWorldStop }) => callWorldStop()).catch(() => {}); } catch {}
     this.superSecret = null; // the next world's setRenderViewEntity drops the shader group
     this.commandBlocks.clear();
     this.eaglerTextures?.clear();
@@ -955,6 +967,7 @@ export class Game {
     this.world.setDimension(p.dimension);
     this.applyGameMode();
     this.inWorld = true;
+    try { import('../modules/runtime.js').then(({ callWorldStart }) => callWorldStart()).catch(() => {}); } catch {}
     // 777 servers got client_information during config; the 1.8 settings +
     // MC|Brand packets below would be foreign ids on a modern wire.
     if (!p.modernJoin && !this.modernServer) {

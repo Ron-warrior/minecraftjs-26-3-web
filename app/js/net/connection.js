@@ -2,13 +2,13 @@
 // (platform().openSocket, the proxy logs in), or a Java relay / Wisp server carrying raw TCP (tcp.js, the client logs
 // in); Eaglercraft servers (ws:// / wss:// addresses) are reached directly over their own WebSocket (eagler.js). All
 // sockets look the same: binary frames carry raw play packets (varint id + body), text frames JSON control messages.
-import { decodePacket } from './packets.js';
-import { platform } from '../platform/platform.js';
+import { decodePacket } from '../modules/shared.js';
+import { platform } from '../modules/shared.js';
 import { parseAddress } from './address.js';
 import { openEaglerSocket, pingEagler } from './eagler.js';
 import { currentProxy, proxyType } from './proxies.js';
 import { VanillaSocket } from './tcp.js';
-import { MODERN_PROTOCOL } from './proto-modern.js';
+import { MODERN_PROTOCOL } from '../modules/shared.js';
 
 const NO_PROXY = 'No proxy selected: add one in Proxy Servers on the title screen (or join an Eaglercraft wss:// server)';
 

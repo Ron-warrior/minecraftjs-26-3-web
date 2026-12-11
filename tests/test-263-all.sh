@@ -48,8 +48,8 @@ echo '== 26.3 native chunk store (captured fixtures) =='
 node tests/test-chunk263.mjs
 
 echo '== 26.3 packet self-tests =='
-node --input-type=module -e "import {runChunkModernSelfTest} from './app/js/net/chunk-modern.js'; const r=runChunkModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
-node --input-type=module -e "import {runConfigModernSelfTest} from './app/js/net/config-modern.js'; const r=runConfigModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
+node --input-type=module -e "import {runChunkModernSelfTest} from './app/js/protocol/chunk-modern.js'; const r=runChunkModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
+node --input-type=module -e "import {runConfigModernSelfTest} from './app/js/protocol/config-modern.js'; const r=runConfigModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
 
 echo '== real Java-server chunks (seed 42) =='
 ORACLE_NAME=seed42 node tests/test-oracle263.mjs

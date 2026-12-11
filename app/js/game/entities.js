@@ -6,7 +6,7 @@ import {placeLeashKnot} from './leash-knot.js';
 import { tickFallingBlock } from './falling-block.js';
 import { tickEntityEffects, tickDragonDeath, isDragon } from '../render/entity-effects.js';
 // Client-side entity tracking (positions, interpolation, metadata, animation state).
-import { simplify } from '../net/nbt.js';
+import { simplify } from '../protocol/nbt.js';
 import { blocks } from '../world/blocks.js';
 
 const MOB_SIZES = {

@@ -30,8 +30,8 @@
 // Verified against native 26.3 level_chunk_with_light captures (see
 // tests/test-chunk263.mjs). No Mojang bytes are stored here.
 
-import { Reader, Writer } from "../net/buffer.js";
-import { readPalettedContainer } from "../net/chunk-modern.js";
+import { Reader, Writer } from "../protocol/buffer.js";
+import { readPalettedContainer } from "../protocol/chunk-modern.js";
 import { Chunk, Section } from "./chunk.js";
 
 export const MIN_Y = -64;

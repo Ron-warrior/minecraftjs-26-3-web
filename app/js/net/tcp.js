@@ -12,14 +12,14 @@ import {networkExceptionReason} from './network-errors.js';
 //
 // VanillaSocket wraps either stream in the MinecraftJS proxy-link interface (sendText JSON control messages,
 // sendBinary / 'binary' raw play packets, 'text' control messages back), so Connection drives it like a proxy.
-import { platform } from '../platform/platform.js';
-import { inflate, deflate } from '../lib/pako.esm.mjs';
-import { decodeUtf8, encodeUtf8 } from '../util/utf8.js';
-import { Cfb8, serverHash, rsaEncrypt } from '../util/mccrypto.js';
+import { platform } from '../modules/shared.js';
+import { inflate, deflate } from '../modules/shared.js';
+import { decodeUtf8, encodeUtf8 } from '../modules/shared.js';
+import { Cfb8, serverHash, rsaEncrypt } from '../modules/shared.js';
 import {
   createModernSession, handleModernLoginPacket, handleModernConfigPacket,
-} from './session-modern.js';
-import { MODERN_PROTOCOL } from './proto-modern.js';
+} from '../modules/shared.js';
+import { MODERN_PROTOCOL } from '../modules/shared.js';
 import { proxyRoute } from './proxies.js';
 import { wispUrl, wispPacket } from './wisp.js';
 

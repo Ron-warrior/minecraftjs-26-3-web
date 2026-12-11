@@ -6,7 +6,7 @@ import { tr } from '../gui/i18n.js';
 import { Screen } from '../gui/screens/manager.js';
 import { ConfirmScreen } from '../gui/screens/menus.js';
 import { platform } from '../platform/platform.js';
-import { proxyRoute } from '../net/proxies.js';
+// proxyRoute() comes from the multiplayer module; loadPack loads it on demand.
 import { sha1 } from '../util/mccrypto.js';
 import { ResourcePack } from '../assets.js';
 
@@ -113,7 +113,12 @@ export class ServerPacks {
     screen.displayLoadingString('Making Request...');
     const g = this.game;
     const headers = { 'X-Minecraft-Username': g.username || '', 'X-Minecraft-UUID': (g.playerUuid || '').replace(/-/g, ''), 'X-Minecraft-Version': '1.8.9' };
-    const route = proxyRoute('/pack?url=' + encodeURIComponent(url));
+    let route = null;
+    try {
+      const { loadModule } = await import('../modules/runtime.js');
+      const { mod } = await loadModule('multiplayer');
+      route = mod.proxyRoute('/pack?url=' + encodeURIComponent(url));
+    } catch { route = null; }
     let res = null;
     if (route) { try { res = await fetch(route, { headers }); } catch (e) { res = null; } }
     if (!res || !res.ok) res = await fetch(url); // the host may allow CORS itself

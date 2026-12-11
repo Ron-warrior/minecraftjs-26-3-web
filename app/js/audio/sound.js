@@ -182,6 +182,7 @@ export class SoundManager {
   }
 
   async preload(names=['ui.button.click','entity.player.hurt','entity.generic.explode','block.stone.place','block.grass.place']){
+    if (typeof window !== 'undefined' && window.__mcSoundsEnabled === false) return 0;
     await this.ready;const files=new Set(),seen=new Set();const visit=name=>{if(seen.has(name))return;seen.add(name);for(const raw of this.defs?.[name]?.sounds||[]){const item=typeof raw==='string'?{name:raw}:raw;if(item.type==='event')visit(item.name);else if(!item.stream)files.add(item.name);}};for(const name of names)visit(name);await Promise.all([...files].slice(0,64).map(file=>this._buffer(file)));return files.size;
   }
 

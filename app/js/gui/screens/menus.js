@@ -4,13 +4,13 @@ import { Screen } from './manager.js';
 import { Button, TextField } from '../widgets.js';
 import { chatToLegacy } from '../chat.js';
 import { platform } from '../../platform/platform.js';
+import { loadModule, isInstalled, moduleApi } from '../../modules/runtime.js';
 import { decodeBase64 } from '../../util/base64.js';
 import { decodePng } from '../../util/png.js';
 import { AccountsScreen, drawFace } from './accounts.js';
 import { SlotList } from '../slot-list.js';
-import { ProxiesScreen } from './proxies.js';
-import { parseAddress, formatAddress } from '../../net/address.js';
-import { ensureTested } from '../../net/proxies.js';
+import { parseAddress, formatAddress } from '../../util/address.js';
+
 
 export class TitleScreen extends Screen {
   constructor(game, reason) {
@@ -34,19 +34,27 @@ export class TitleScreen extends Screen {
     const cx = Math.floor(this.width / 2);
     const y = this.height / 4 + 48;
     const sp = new Button(1, cx - 100, y, 200, 20, tr('menu.singleplayer'), () => {
-      // Local singleplayer (integrated server, no network)
-      import('../../local/screens.js').then((m) => g.screens.open(new m.SingleplayerScreen(g, this, window.MCRoot || {})));
+      // Local singleplayer (integrated server, no network). The module is
+      // fetched on first use (hosted: same folder; single file: moduleBase),
+      // then cached in IndexedDB. See docs/MODULES.md.
+      this.openModule('singleplayer', () => moduleApi().openScreen('singleplayer', this));
     });
     this.buttons.push(sp);
-    this.buttons.push(new Button(2, cx - 100, y + 24, 200, 20, tr('menu.multiplayer'), () => g.screens.open(new MultiplayerScreen(g, this))));
+    this.buttons.push(new Button(2, cx - 100, y + 24, 200, 20, tr('menu.multiplayer'), () => {
+      this.openModule('multiplayer', () => g.screens.open(new MultiplayerScreen(g, this)));
+    }));
     const realms = new Button(14, cx - 100, y + 48, 200, 20, tr('menu.online'), () => {
-      import('../../local/lan.js').then((m) => g.screens.open(new m.RealmsNoticeScreen(g, this)));
+      this.openModule('singleplayer', () => moduleApi().openScreen('realms', this));
     });
     this.buttons.push(realms);
-    this.buttons.push(new Button(0, cx - 100, y + 72 + 12, 98, 20, tr('menu.options'), () => {
+    this.buttons.push(new Button(0, cx - 100, y + 72 + 12, 64, 20, tr('menu.options'), () => {
       import('./options.js').then((m) => g.screens.open(new m.OptionsScreen(g, this)));
     }));
-    const quit = new Button(4, cx + 2, y + 72 + 12, 98, 20, tr('menu.quit'), () => { if (platform().quit) platform().quit(); });
+    const mods = new Button(15, cx - 34, y + 72 + 12, 66, 20, 'Modules', () => {
+      import('./modules.js').then((m) => g.screens.open(new m.ModulesScreen(g, this)));
+    });
+    this.buttons.push(mods);
+    const quit = new Button(4, cx + 34, y + 72 + 12, 66, 20, tr('menu.quit'), () => { if (platform().quit) platform().quit(); });
     this.buttons.push(quit);
     // GuiButtonLanguage: 20x20 globe left of Options
     const lang = new Button(5, cx - 124, y + 72 + 12, 20, 20, '', () => {
@@ -66,10 +74,10 @@ export class TitleScreen extends Screen {
     };
     this.buttons.push(acct);
     // Proxy servers (below the account button), the selected proxy's ping bars on the left (no proxy: failed bars)
-    const prox = new Button(21, this.width - 104, 28, 100, 20, '', () => g.screens.open(new ProxiesScreen(g, this)));
+    const prox = new Button(21, this.width - 104, 28, 100, 20, '', () => this.openModule('multiplayer', () => moduleApi().openScreen('proxies', this)));
     prox.render = (gui, mx, my) => {
       const p = g.proxies.current();
-      const r = p ? ensureTested(p) : { error: 'none' };
+      const r = p ? (this._proxyTest(p)) : { error: 'none' };
       const hov = prox.hovered(mx, my);
       gui.button(prox.x, prox.y, prox.w, prox.h, '', hov);
       gui.textCentered(tr('minecraftjs.proxies.title'), prox.x + 14 + (prox.w - 14) / 2 - 2, prox.y + 6, hov ? 0xffffa0 : 0xe0e0e0, true);
@@ -90,6 +98,28 @@ export class TitleScreen extends Screen {
       if (hov) this.hoverText = p ? p.name + ': ' + hover : hover;
     };
     this.buttons.push(prox);
+  }
+
+  // Load a module bundle once, then run the callback. Shows a short
+  // "Downloading..." status on the title screen while it fetches.
+  openModule(id, next) {
+    const g = this.game;
+    g.screens.open(new ModuleLoadScreen(g, this, id, next));
+  }
+
+  _proxyTest(p) {
+    if (!this._proxyTests) this._proxyTests = new Map();
+    const key = p.url;
+    let t = this._proxyTests.get(key);
+    if (!t) {
+      t = { pending: true };
+      this._proxyTests.set(key, t);
+      loadModule('multiplayer').then(({ mod }) => { const ensureTested = mod.ensureTested;
+        const r = ensureTested(p);
+        this._proxyTests.set(key, r);
+      }).catch((e) => this._proxyTests.set(key, { error: e.message }));
+    }
+    return t;
   }
 
   render(gui, mx, my, partial) {
@@ -179,9 +209,9 @@ export class MultiplayerScreen extends Screen {
       const key = srv.host + ':' + srv.port;
       if (this.pings.has(key)) continue;
       this.pings.set(key, { pending: true });
-      import('../../net/connection.js').then(({ Connection }) => new Connection().ping(srv.host, srv.port)).then((r) => {
+      loadModule('multiplayer').then(({ mod }) => new mod.Connection().ping(srv.host, srv.port)).then((r) => {
         this.pings.set(key, r.error ? { error: r.error } : { status: r.status });
-      });
+      }).catch((e) => { this.pings.set(key, { error: e.message }); });
     }
   }
 
@@ -509,5 +539,46 @@ export class DownloadingTerrainScreen extends Screen {
   renderContent(gui) {
     gui.textCentered(tr('multiplayer.downloadingTerrain'), this.width / 2, this.height / 2 - 50, 0xffffff);
   }
+  key(e) { return true; }
+}
+
+// Shown while a module downloads on first use (Singleplayer / Multiplayer
+// buttons). Runs the callback once the module is loaded and cached.
+export class ModuleLoadScreen extends Screen {
+  constructor(game, parent, moduleId, next) {
+    super(game);
+    this.parent = parent || null;
+    this.moduleId = moduleId;
+    this.next = next;
+    this.background = 'dirt';
+    this.status = 'Downloading ' + moduleId + '…';
+    this.started = false;
+  }
+
+  init() {
+    this.buttons.push(new Button(0, this.width / 2 - 50, this.height / 4 + 120, 100, 20, tr('gui.cancel'), () => {
+      this.cancelled = true;
+      this.game.screens.open(this.parent || new TitleScreen(this.game));
+    }));
+    if (!this.started) {
+      this.started = true;
+      loadModule(this.moduleId, (done, total) => {
+        this.status = total ? `Downloading ${this.moduleId}… ${Math.round(done / total * 100)}%` : `Downloading ${this.moduleId}…`;
+      }).then(() => {
+        if (this.cancelled) return;
+        if (this.game.screens.current === this) this.next();
+      }).catch((e) => {
+        if (this.cancelled) return;
+        this.status = 'Download failed: ' + e.message;
+        this.error = e.message;
+      });
+    }
+  }
+
+  renderContent(gui) {
+    gui.textCentered(this.status, this.width / 2, this.height / 2 - 50, 0xffffff);
+    if (this.error) gui.textCentered('Check your connection, then click the button again.', this.width / 2, this.height / 2 - 32, 0xa0a0a0);
+  }
+
   key(e) { return true; }
 }

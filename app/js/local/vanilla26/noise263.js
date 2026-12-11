@@ -18,7 +18,7 @@
 // No Mojang bytes are stored here: this is a clean reimplementation of the
 // documented algorithms plus the numeric parameters read from the runtime jar.
 
-import { md5Bytes } from '../../util/uuid-md5.js';
+import { md5Bytes } from '../../modules/shared.js';
 
 const M64 = (1n << 64n) - 1n;
 const SILVER_RATIO_64 = 0x6A09E667F3BCC909n; // 7640891576956012809

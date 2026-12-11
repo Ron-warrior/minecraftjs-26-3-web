@@ -9,17 +9,17 @@ import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
 import { serializeChunk } from './chunkio.js';
 import { FakeConn } from './transport.js';
-import { Inventory, ContainerWindow, copy } from '../game/container.js';
-import { getPotionEffects } from '../game/potionhelper.js';
-import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../game/crafting.js';
+import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
+import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
+import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom } from './random.js';
-import { decodeBase64 } from '../util/base64.js';
-import { blocks as regBlocks } from '../world/blocks.js';
+import { decodeBase64 } from '../modules/shared.js';
+import { blocks as regBlocks } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
-import { Reader, Writer } from '../net/buffer.js';
-import { TAG, nbt, simplify } from '../net/nbt.js';
+import { Reader, Writer } from '../modules/shared.js';
+import { TAG, nbt, simplify } from '../modules/shared.js';
 import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName } from './pistons.js';
-import { pairs as SLAB_PAIRS } from '../game/slab-placement.js';
+import { pairs as SLAB_PAIRS } from '../modules/shared.js';
 
 const SEA = 63;
 const SAVE_INTERVAL = 20 * 10; // ticks
@@ -2528,7 +2528,6 @@ export class LocalServer {
    this.syncInventory();
     this.scoreSendAll(); // reboot: client reset() wiped the sidebar, replay it
     this.statSendAll(); // same for the stats/achievement screens
-    const { DownloadingTerrainScreen } = await import('../gui/screens/menus.js');
     g.screens.open(new DownloadingTerrainScreen(g));
     // stream spawn chunks, then place the player
     await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), 4);
@@ -3029,6 +3028,9 @@ export class LocalServer {
       // worldgen would silently fall back to the slow synchronous path. The
       // dev/preview path below is unchanged.
       const emb = (typeof window !== 'undefined' && typeof window.__mcGenWorkerCode === 'string' && window.__mcGenWorkerCode.length > 10000) ? window.__mcGenWorkerCode : null;
+      // The singleplayer module bundle sets __mcGenWorkerCode from its own
+      // gen-worker-src.js copy; the single-file build sets it inline. When
+      // neither is present (hosted dev build) the fetch below is used.
       let makeWorker = null;
       if (emb) {
         const dataUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(emb);

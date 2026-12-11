@@ -5,8 +5,8 @@ import { tr } from '../i18n.js';
 import { Screen } from './manager.js';
 import { Button, TextField } from '../widgets.js';
 import { chatToPlain } from '../chat.js';
-import { C } from '../../net/packets.js';
-import { Writer } from '../../net/buffer.js';
+import { C } from '../../protocol/packets.js';
+import { Writer } from '../../protocol/buffer.js';
 
 // CommandBlockLogic.getLastOutput().getUnformattedText()
 function lastOutput(json) {

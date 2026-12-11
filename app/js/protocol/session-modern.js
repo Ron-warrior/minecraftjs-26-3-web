@@ -10,14 +10,14 @@
 // finish_configuration → play login + chunks. Acceptance: loopback harness
 // (runModernLoopback below) drives the same handlers with synthetic bytes.
 
-import { Reader, Writer } from "./buffer.js";
+import { Reader, Writer } from "../protocol/buffer.js";
 import {
   NEXT_STATE, LOGIN_CLIENT_IDS, CONFIG_CLIENT_IDS, CONFIG_SERVER_IDS, PLAY_CLIENT_IDS,
   buildHandshake, buildLoginStart, buildLoginAcknowledged, buildConfigFinish,
   framePacket,
   decodePlayLogin, decodePlayPosition, decodeKeepAlive, decodeBlockUpdate,
   decodeSectionBlocksUpdate, decodeLevelChunkWithLight, parseLevelChunkSections,
-} from "./proto-modern.js";
+} from "../protocol/proto-modern.js";
 import {
   decodeRegistryData, decodeUpdateTags, decodeSelectKnownPacks,
   buildClientInformation, buildSelectKnownPacks, buildPong,
@@ -25,7 +25,7 @@ import {
   decodeTransfer, decodeConfigCustomPayload, decodeConfigDisconnect,
   buildConfigKeepAlive, buildResourcePackResponse,
 } from "./config-modern.js";
-import { readChunkSection } from "./chunk-modern.js";
+import { readChunkSection } from "../protocol/chunk-modern.js";
 
 export const MODERN_SECTIONS_DEFAULT = 24; // overworld -64..384
 

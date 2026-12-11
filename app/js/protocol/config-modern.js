@@ -4,9 +4,9 @@
 // Opt<T> = bool+value, OptVarInt (0=None else -1), List = varint+items,
 // Ident = varint-string, BytesN/BitSet = varint-byte-array, Pos/SectionPos/
 // ChunkPos/GlobalPos packing, ClientInformation defaults.
-import { Reader, Writer } from "./buffer.js";
-import { readNbtAnonymous, writeNbtAnonymous } from "./nbt.js";
-import { CONFIG_CLIENT_IDS, CONFIG_SERVER_IDS, framePacket } from "./proto-modern.js";
+import { Reader, Writer } from "../protocol/buffer.js";
+import { readNbtAnonymous, writeNbtAnonymous } from "../protocol/nbt.js";
+import { CONFIG_CLIENT_IDS, CONFIG_SERVER_IDS, framePacket } from "../protocol/proto-modern.js";
 
 // ---- low-level composites ----
 export function readList(r, fn) {

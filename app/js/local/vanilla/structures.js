@@ -23,7 +23,7 @@
 // Start construction yet), and the populate-phase hook wired FIRST in
 // computeOrigin (stream-neutral until starts land: own rand only, zero
 // populate draws, zero writes, flag false).
-import { JavaRandom } from '../../util/jrandom.js';
+import { JavaRandom } from '../../modules/shared.js';
 import { biomeHeight } from './terrain.js';
 import { matIsLiquid, matOpacity, matBlocksMove, matIsLeaves } from './blocks.js';
 import { bookStack, genChestLoot, MINESHAFT_CHEST, TEMPLE_CHEST, ARROWS, VILLAGE_SMITH, STRONGHOLD_CORR, STRONGHOLD_XING, STRONGHOLD_LIB } from './loot.js';

@@ -1,8 +1,8 @@
 // Native 26.3 chunk store tests.
 // Run: node tests/test-chunk263.mjs
 import fs from 'node:fs';
-import { Reader } from '../app/js/net/buffer.js';
-import { decodeLevelChunkWithLight, parseLevelChunkSections } from '../app/js/net/proto-modern.js';
+import { Reader } from '../app/js/protocol/buffer.js';
+import { decodeLevelChunkWithLight, parseLevelChunkSections } from '../app/js/protocol/proto-modern.js';
 import {
   Chunk263, Section263, PalettedContainer263, MIN_Y, WORLD_HEIGHT, SECTION_COUNT,
   BLOCKS_PER_SECTION, BLOCK_STATE_COUNT, BIOME_COUNT,

@@ -1,9 +1,9 @@
 // Local-SP multiplayer extras (R5): Share-to-LAN flow + Realms notice.
 // Upstream (pause.js/menus.js) holds only one-line open-hooks each —
 // every behavior lives here and in LocalServer (lanOpen/allowCheats).
-import { tr } from '../gui/i18n.js';
-import { Screen } from '../gui/screens/manager.js';
-import { Button } from '../gui/widgets.js';
+import { tr } from '../modules/shared.js';
+import { Screen } from '../modules/shared.js';
+import { Button } from '../modules/shared.js';
 
 // GuiShareToLan (vanilla layout): mode-for-others + cheats toggles,
 // Start publishes (local effects only — see LocalServer.openLan),

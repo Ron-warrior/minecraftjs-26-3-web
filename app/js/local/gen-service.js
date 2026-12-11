@@ -14,7 +14,7 @@
 import { createGenerator } from './worldgen.js';
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
-import { initBlocks } from '../world/blocks.js';
+import { initBlocks } from '../modules/shared.js';
 import { computeLightsFlat, serializeChunkWithLightsFlat } from './chunkio.js';
 
 export class GenService {

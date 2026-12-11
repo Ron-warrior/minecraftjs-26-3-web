@@ -1,0 +1,20 @@
+//mcjs-module {"id":"singleplayer","name":"Singleplayer","version":"1","core":"core@1","entry":"singleplayer","description":"Worlds, world generation, mobs"}
+// Singleplayer module entry. The bundle that holds this file also holds the
+// whole local/ tree (server, screens, worldgen) and the gen worker source.
+// The core imports this module once, after which Screens below are real.
+// The gen worker code is handed to the server through window.__mcGenWorkerCode,
+// the same hook the single-file build already uses.
+import { SingleplayerScreen } from '../local/screens.js';
+import { RealmsNoticeScreen, ShareToLanScreen } from '../local/lan.js';
+import genWorkerSource from '../local/gen-worker-src.js';
+
+export function activate(api) {
+  if (typeof window !== 'undefined' && genWorkerSource && genWorkerSource.length > 10000) {
+    try { window.__mcGenWorkerCode = genWorkerSource; } catch {}
+  }
+  api.registerScreen('singleplayer', (game, parent) => new SingleplayerScreen(game, parent, window.MCRoot || {}));
+  api.registerScreen('realms', (game, parent) => new RealmsNoticeScreen(game, parent));
+  api.registerScreen('lan', (game, parent) => new ShareToLanScreen(game, parent));
+}
+
+export { SingleplayerScreen, RealmsNoticeScreen, ShareToLanScreen };

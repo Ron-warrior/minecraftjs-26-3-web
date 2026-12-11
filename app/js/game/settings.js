@@ -1,6 +1,6 @@
 // Game options (vanilla defaults), persisted through the platform settings store.
 import { platform } from '../platform/platform.js';
-import { parseAddress } from '../net/address.js';
+import { parseAddress } from '../util/address.js';
 
 export const DEFAULT_KEYS = {
   forward: 'KeyW', left: 'KeyA', back: 'KeyS', right: 'KeyD', jump: 'Space', sneak: 'ShiftLeft', sprint: 'ControlLeft',

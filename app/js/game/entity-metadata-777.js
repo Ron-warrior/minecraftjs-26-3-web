@@ -14,9 +14,9 @@
 // confirmation; the switch below is marked PROVISIONAL where the 777 order
 // may differ, and throws a named error (not garbage) on unknown types.
 
-import { Reader, Writer } from "../net/buffer.js";
-import { readNbtRoot } from "../net/nbt.js";
-import { readSlot777 } from "../net/item-slot-777.js";
+import { Reader, Writer } from "../protocol/buffer.js";
+import { readNbtRoot } from "../protocol/nbt.js";
+import { readSlot777 } from "../protocol/item-slot-777.js";
 
 export const META_END = 0xff;
 

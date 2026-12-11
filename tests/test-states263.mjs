@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import {
   decode, encode, blockRange, defaultCombo, defaultState, isAirState, statesForBlock,
-} from '../app/js/net/mc-states.js';
+} from '../app/js/protocol/mc-states.js';
 
 const root = new URL('../', import.meta.url).pathname;
 const data = JSON.parse(fs.readFileSync(root + 'app/data/mc263-states.json', 'utf8'));

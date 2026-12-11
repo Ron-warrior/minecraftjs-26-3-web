@@ -1,7 +1,7 @@
 // Local singleplayer RNG: java.util.Random-compatible (48-bit LCG), re-exported
 // from the client's own port so both sides share identical sequences.
-import { JavaRandom } from '../util/jrandom.js';
-import { mcrsSync } from '../../mcrs/loader.js';
+import { JavaRandom } from '../modules/shared.js';
+import { mcrsSync } from '../modules/shared.js';
 
 export { JavaRandom };
 

@@ -20,7 +20,7 @@
 // type is switched.
 
 import { VBuf, FACE_SHADE, AO_AXES, positionRandom } from './mesher.js';
-import { decode } from '../net/mc-states.js';
+import { decode } from '../protocol/mc-states.js';
 import { resolveState263 } from '../world/blockstates263.js';
 import { blockForState } from '../world/blocks263.js';
 import {

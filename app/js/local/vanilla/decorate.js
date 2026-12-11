@@ -23,7 +23,7 @@
 // - Writes outside the origin chunk clip into the overlay; genChunk merges
 //   all 9 origins (U3), so cross-border spill lands correctly; reads outside
 //   use the merged carved base.
-import { JavaRandom } from '../../util/jrandom.js';
+import { JavaRandom } from '../../modules/shared.js';
 import { NoiseGeneratorPerlin, grassNoise } from './terrain.js';
 import { structPopulate, structDesertWell } from './structures.js';
 import {

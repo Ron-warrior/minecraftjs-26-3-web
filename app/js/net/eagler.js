@@ -13,8 +13,8 @@
 // EaglerSocket has the socket interface of the proxy link (platform().openSocket), so Connection drives it the same
 // way: a { type: 'connect' } text message starts the login, and progress comes back as proxy-style control messages.
 
-import { platform } from '../platform/platform.js';
-import { decodeUtf8, encodeUtf8 } from '../util/utf8.js';
+import { platform } from '../modules/shared.js';
+import { decodeUtf8, encodeUtf8 } from '../modules/shared.js';
 
 const BRAND = 'MinecraftJS';
 const VERSION = '1.8.9';

@@ -1,7 +1,7 @@
 // GuiSpectator + SpectatorMenu (1.8: English strings, no translation keys): the spectator-mode hotbar menu. A number key, middle click or the scroll wheel opens
 // it (root: Teleport to Player / Teleport to Team); selecting an item twice uses it. It fades out 5 seconds after the
 // last selection.
-import { C } from '../net/packets.js';
+import { C } from '../protocol/packets.js';
 import { COLOR_CODES } from './font.js';
 import { platform } from '../platform/platform.js';
 

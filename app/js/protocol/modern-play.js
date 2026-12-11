@@ -18,7 +18,7 @@ import {
   decodeSectionBlocksUpdate, decodeLevelChunkWithLight, parseLevelChunkSections,
   decodeSystemChat, nbtToText, decodeSetTime, decodeSetHealth,
   decodeGameEvent, decodeSpawnPosition, decodeRespawn,
-} from "./proto-modern.js";
+} from "../protocol/proto-modern.js";
 import { decode as decodeState } from "./mc-states.js";
 
 const DIM_ID = { "minecraft:overworld": 0, "minecraft:the_nether": -1, "minecraft:the_end": 1 };

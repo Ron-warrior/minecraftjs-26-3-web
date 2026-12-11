@@ -96,8 +96,11 @@ export class MojangSource {
   }
 
   async getBytes(rel) {
-    // sounds stream from the resources CDN (cached)
+    // sounds stream from the resources CDN (cached). The sounds module can
+    // be deleted from the Modules screen; then every sound read returns
+    // null and the game runs silent (no download, no cache writes).
     if (rel.startsWith("minecraft/sounds/") && rel.endsWith(".ogg")) {
+      if (typeof window !== 'undefined' && window.__mcSoundsEnabled === false) return null;
       const key = rel;
       const obj = this.indexByPath[key];
       if (!obj) return null;

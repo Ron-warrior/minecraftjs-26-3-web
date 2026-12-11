@@ -17,10 +17,10 @@
 // omitted registry payloads without a negotiated known-pack value, oversize
 // cookies, bad ports. Callers route those to a disconnect, never ignore.
 
-import { Reader, Writer } from "./buffer.js";
+import { Reader, Writer } from "../protocol/buffer.js";
 import {
   CONFIG_CLIENT_IDS, CONFIG_SERVER_IDS, framePacket,
-} from "./proto-modern.js";
+} from "../protocol/proto-modern.js";
 import {
   decodeRegistryData, decodeUpdateTags, decodeUpdateEnabledFeatures,
   decodeSelectKnownPacks, decodeConfigKeepAlive, decodeConfigPing,
@@ -29,7 +29,7 @@ import {
   buildClientInformation, buildSelectKnownPacks, buildConfigKeepAlive,
   buildPong, buildResourcePackResponse,
 } from "./config-modern.js";
-import { readNbtAnonymous, writeNbtAnonymous } from "./nbt.js";
+import { readNbtAnonymous, writeNbtAnonymous } from "../protocol/nbt.js";
 
 export const KNOWN_PACK_777 = Object.freeze({
   namespace: "minecraft", id: "core", version: "26.3",

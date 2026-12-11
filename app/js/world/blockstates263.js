@@ -14,7 +14,7 @@
 // `file` is the blockstate key, not the model path; ModelStore.bakeVariant /
 // bakeMultipartMerged consume it exactly like the 1.8 resolver's result.
 
-import { decode } from '../net/mc-states.js';
+import { decode } from '../protocol/mc-states.js';
 
 function blockstate263(blockstates, name) {
   if (!blockstates) return null;

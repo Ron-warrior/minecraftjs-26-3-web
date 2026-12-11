@@ -1,17 +1,27 @@
 #!/usr/bin/env node
-// build-share.mjs — pack this client into ONE shareable play.html.
+// build-share.mjs — build the modular single-page client.
 //
-//   node tools/build-share.mjs [--out=dist/play.html]
+//   node tools/build-share.mjs [--out=dist/play.html] [--modules-out=dist/modules]
+//                              [--module-base=https://ron-warrior.github.io/minecraftjs-26-3-web/modules/]
+//                              [--inline]
 //
-// The page has no external files: the code, the vendored game data tables
-// (app/data/*.json), the worldgen worker bundle and the mesh worker are
-// all inlined. Official Mojang assets (client jar + asset index) still load
-// from Mojang's CDNs at first launch, exactly like index.html — nothing
-// Mojang is vendored.
+// Output:
+//   play.html            the core only: title screen, options, graphics,
+//                        shared data tables. Small, loads first.
+//   modules/singleplayer.js   worlds + world generation (first Singleplayer click)
+//   modules/multiplayer.js    server connections + proxies (first Multiplayer click)
 //
-// Workers: a data: URL classic worker boots on file:// pages, where Chrome
-// refuses blob: workers from the opaque origin. __mcGenWorkerCode and
-// __MESH_WORKER_SOURCE__ are the two hooks the client already reads.
+// The core fetches a module file the first time it is needed, caches the
+// bytes in IndexedDB, and runs it. After that the module works offline.
+// Module bundles import core objects through js/modules/shared.js; the
+// build marks that file external (__mc_shared__) and the runtime in
+// js/modules/runtime.js rewrites it to a blob module that re-exports
+// window.__mcShared — the exact core objects, so no state splits in two.
+//
+// --module-base sets where the core looks for module files (default: the
+// GitHub Pages copy of this repo, which sends CORS headers, so a local
+// play.html file can fetch its modules). --inline instead embeds both
+// module bundles in the page as base64 for a fully offline file.
 import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve, dirname } from "node:path";
@@ -25,40 +35,89 @@ const arg = (name, fallback) => {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : fallback;
 };
+const hasFlag = (name) => process.argv.slice(2).includes(`--${name}`);
 const OUT = resolve(ROOT, arg("out", "dist/play.html"));
+const MODULES_OUT = resolve(ROOT, arg("modules-out", "dist/modules"));
+const MODULE_BASE = arg("module-base", process.env.MC_MODULE_BASE || "");
+// Hosted game (Pages /play.html): modules sit next to the page under
+// modules/. Left empty so the runtime resolves them relative to the
+// page URL. build-share --module-base overrides (single-file copy).
+const INLINE = hasFlag("inline");
 
-// Text that is safe inside <script>…</script>
-const scriptSafe = (s) => s.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
-
+const scriptSafe = (s) => s.replace(/<(\/(script))/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 const common = { bundle: true, write: false, target: "es2022", legalComments: "none", logLevel: "warning" };
 
 async function bundle(entry, extra = {}) {
-  const r = await esbuild.build({ ...common, entryPoints: [join(ROOT, entry)], ...extra });
-  return r.outputFiles[0].text;
+  const r = await esbuild.build({ ...common, entryPoints: [join(ROOT, entry)], metafile: true, ...extra });
+  return { text: r.outputFiles[0].text, metafile: r.metafile };
+}
+
+// Module builds: see sharedPlugin below.
+const SHARED_PATH = join(ROOT, "app/js/modules/shared.js");
+// esbuild external: every import of shared.js becomes an import of the bare
+// specifier __mc_shared__, kept verbatim in the bundle. The runtime swaps
+// it for a blob URL at load time.
+const sharedPlugin = {
+  name: "mc-shared",
+  setup(build) {
+    build.onResolve({ filter: /shared\.js$/ }, (args) => {
+      if (resolve(join(args.resolveDir, args.path)) === SHARED_PATH) {
+        return { path: "__mc_shared__", external: true };
+      }
+      return null;
+    });
+  },
+};
+
+function manifestLine(entryRel) {
+  // Read the manifest from the entry source (esbuild strips comments).
+  return readFile(join(ROOT, entryRel), "utf8").then((src) => {
+    const m = /^\/\/mcjs-module\s+(\{.*\})/.exec(src);
+    if (!m) throw new Error(`no //mcjs-module manifest in ${entryRel}`);
+    return `//mcjs-module ${m[1]}\n`;
+  });
+}
+
+async function buildModule(id, entryRel) {
+  const { text, metafile } = await bundle(entryRel, { format: "esm", minify: true, plugins: [sharedPlugin] });
+  // Guard: a core file must never be copied into a module bundle by
+  // accident (that is how state would split). shared.js is external, so
+  // every input must live in the module trees or lib/.
+  for (const input of Object.keys(metafile.inputs)) {
+    const rel = input.replace(/\\/g, "/");
+    const ok = rel.includes("/js/local/") || rel.includes("/js/net/") || rel.includes("/js/modules/entry-") || rel.includes("/js/lib/") || rel.includes("/mcrs/") || rel.startsWith("mcshared:");
+    if (!ok) throw new Error(`module ${id}: unexpected input ${rel} (route it through js/modules/shared.js)`);
+  }
+  if (!text.includes("__mc_shared__")) console.warn(`module ${id}: no __mc_shared__ import found (nothing shared?)`);
+  return (await manifestLine(entryRel)) + text;
 }
 
 const build = async () => {
   console.log("bundling mesh worker…");
-  const meshWorker = await bundle("app/js/render/mesh-worker.js", { format: "iife", minify: true });
+  const meshWorker = (await bundle("app/js/render/mesh-worker.js", { format: "iife", minify: true })).text;
 
-  console.log("bundling client…");
-  const client = await bundle("app/mc-boot.js", {
+  console.log("bundling modules…");
+  const singleplayer = await buildModule("singleplayer", "app/js/modules/entry-singleplayer.js");
+  const multiplayer = await buildModule("multiplayer", "app/js/modules/entry-multiplayer.js");
+
+  console.log("bundling core…");
+  const { text: client, metafile } = await bundle("app/mc-boot.js", {
     format: "esm",
     minify: true,
     define: { __MESH_WORKER_SOURCE__: JSON.stringify(meshWorker) },
   });
+  for (const input of Object.keys(metafile.inputs)) {
+    const rel = input.replace(/\\/g, "/");
+    if (rel.includes("/js/local/") || rel.includes("/js/net/connection") || rel.includes("/js/net/tcp") || rel.includes("/js/net/proxies")) {
+      throw new Error(`core bundle pulled in module code: ${rel}`);
+    }
+  }
 
-  // Worldgen worker: gen-bundle.js is already a self-contained classic script
-  // with the mcrs wasm bytes embedded.
-  const genWorker = await readFile(join(ROOT, "app/js/local/gen-bundle.js"), "utf8");
-
-  // Vendored game data tables, kept as raw text so the game parses them once.
   const dataDir = join(ROOT, "app/data");
   const data = {};
   for (const name of (await readdir(dataDir)).sort()) {
     if (name.endsWith(".json")) data[name] = await readFile(join(dataDir, name), "utf8");
   }
-
   const wasm = (await readFile(join(ROOT, "app/mcrs/pkg/mcrs_core.wasm"))).toString("base64");
   const css = await readFile(join(ROOT, "app/style.css"), "utf8");
   const indexHtml = await readFile(join(ROOT, "app/index.html"), "utf8");
@@ -103,17 +162,12 @@ const build = async () => {
   }
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
   window.MCRoot = {
-    kv: { mcAssets: store("mcAssets"), mcSounds: store("mcSounds"), spWorlds: store("spWorlds") },
-    // No proxy in a single file: the Mojang hosts this client needs send
-    // Access-Control-Allow-Origin: * so a direct fetch works.
+    kv: { mcAssets: store("mcAssets"), mcSounds: store("mcSounds"), spWorlds: store("spWorlds"), mcFiles: store("mcFiles") },
     superFetch: function (url) {
       var u = (url && typeof url === "object") ? (url.url || url.href) : url;
       return nativeFetch(String(u));
     }
   };
-  // Inlined files: the data tables and the mcrs wasm live in this page, not
-  // on a server, so serve them from memory before the network.
-  // Read lazily: the data block sits after this shim in the page.
   function dataTable(name) { var d = window.__MCDATA || {}; return typeof d[name] === "string" ? d[name] : null; }
   function wasmBytes() {
     var s = atob(window.__MCRS_WASM_B64 || ""), out = new Uint8Array(s.length);
@@ -139,14 +193,17 @@ const build = async () => {
 })();
 </script>`;
 
-  const inlineData = `<script>
-window.__MCDATA = ${scriptSafe(JSON.stringify(data))};
-window.__MCRS_WASM_B64 = ${JSON.stringify(wasm)};
-window.__mcGenWorkerCode = ${scriptSafe(JSON.stringify(genWorker))};
-</script>`;
+  // Modular core: no gen worker inline (it ships inside the singleplayer
+  // module). Inline mode embeds both modules base64 instead of fetching.
+  let moduleSetup = "";
+  if (INLINE) {
+    const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
+    moduleSetup = `window.__mcInlineModules = { singleplayer: ${JSON.stringify(b64(singleplayer))}, multiplayer: ${JSON.stringify(b64(multiplayer))} };\n`;
+  } else if (MODULE_BASE) {
+    moduleSetup = `window.__mcModuleBase = ${JSON.stringify(MODULE_BASE)};\n`;
+  }
+  const inlineData = `<script>\nwindow.__MCDATA = ${scriptSafe(JSON.stringify(data))};\nwindow.__MCRS_WASM_B64 = ${JSON.stringify(wasm)};\n${moduleSetup}</script>`;
 
-  // Keep the page markup (loading box, ownership gate, server list) and swap
-  // the stylesheet link for inline CSS and the module tag for the bundle.
   const html = indexHtml
     .replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${css}\n</style>`)
     .replace(
@@ -156,8 +213,14 @@ window.__mcGenWorkerCode = ${scriptSafe(JSON.stringify(genWorker))};
 
   if (html === indexHtml) throw new Error("index.html markup changed: no inlining point found");
   await mkdir(dirname(OUT), { recursive: true });
+  await mkdir(MODULES_OUT, { recursive: true });
   await writeFile(OUT, html);
-  console.log(`wrote ${OUT} (${(html.length / 1048576).toFixed(1)} MB)`);
+  await writeFile(join(MODULES_OUT, "singleplayer.js"), singleplayer);
+  await writeFile(join(MODULES_OUT, "multiplayer.js"), multiplayer);
+  console.log(`wrote ${OUT} (${(html.length / 1048576).toFixed(2)} MB core)`);
+  console.log(`wrote ${join(MODULES_OUT, "singleplayer.js")} (${(singleplayer.length / 1024).toFixed(0)} KB)`);
+  console.log(`wrote ${join(MODULES_OUT, "multiplayer.js")} (${(multiplayer.length / 1024).toFixed(0)} KB)`);
+  console.log(INLINE ? "modules embedded inline" : `modules fetched from ${MODULE_BASE}`);
 };
 
 build().catch((e) => {
