@@ -368,21 +368,12 @@ export class LanGuestBridge {
     try { this.game.disconnect('Disconnected from the host' + (reason ? ': ' + reason : '')); } catch {}
   }
 
-  onJoined() {}
-
   close() {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     for (const t of [this.invTimer, this.shotTimer]) { if (t) clearInterval(t); }
-    if (t) clearInterval(t);
     this.invTimer = null; this.shotTimer = null;
     try { this.session.close('left'); } catch {}
-  }
-
-  sendInv() {
-    const S = this.server;
-    if (!S || !S.pos) return;
-    try { this.session.sendInv({ main: S.main, armor: S.armor, hp: S.hp, food: S.food, level: S.level, xp: S.xp }); } catch {}
   }
 }
 
