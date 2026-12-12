@@ -26,6 +26,9 @@ export class LanSession {
 
   send(msg) {
     if (this.closed) return false;
+    // a host with no attached peer has no one to send world state to; events
+    // such as a hit or a chat line still go through the normal path
+    if (this.peer !== undefined && !this.peer && msg && (msg.t === T.MOBS || msg.t === T.SHOTS || msg.t === T.ITEMS || msg.t === T.MOVE || msg.t === T.TIME)) return false;
     try { this.channel.send(encode(msg)); return true; } catch { return false; }
   }
 
@@ -50,6 +53,26 @@ export class LanHost extends LanSession {
     this.guest = null;
     this.guestId = 'guest';
     this.lastMove = 0;
+    // one session for the life of the host: the attached peer changes, the
+    // session and the channel do not
+    this.peer = null;
+  }
+
+  // a HELLO attaches its sender; a newer peer replaces an older one
+  attachPeer(id) {
+    const prev = this.peer;
+    this.peer = { id: id || ('peer' + Date.now()) };
+    this.lastMove = Date.now();
+    if (this.world.onPeerAttached) { try { this.world.onPeerAttached(this.peer, prev); } catch {} }
+    return this.peer;
+  }
+
+  // the guest went away: the session stays open and ready for the next one
+  dropPeer(reason) {
+    const p = this.peer;
+    this.peer = null;
+    if (this.world.onPeerDropped) { try { this.world.onPeerDropped(reason || 'gone', p); } catch {} }
+    return p;
   }
 
   _opened() { this.sendWelcome(); }
@@ -82,10 +105,14 @@ export class LanHost extends LanSession {
   }
 
   _handle(m) {
+    if (this.closed) return; // a closed host answers nothing
     switch (m.t) {
       case T.HELLO:
         // every new guest asks for the world: a same-browser channel has no
-        // buffer, so a welcome sent at open time may reach nobody
+        // buffer, so a welcome sent at open time may reach nobody. Any HELLO
+        // attaches, and a newer one wins, so a stale half-open guest is
+        // harmless.
+        this.attachPeer(m.id);
         this.sendWelcome();
         break;
       case T.MOVE:
@@ -95,6 +122,8 @@ export class LanHost extends LanSession {
         break;
       case T.BLOCK:
         if (this.world.onGuestBlock) this.world.onGuestBlock(m);
+        // the host's own world change is broadcast by the server hook, so a
+        // guest edit reaches the other guest through the same path
         break;
       case T.CHAT:
         if (this.world.onGuestChat) this.world.onGuestChat(m.name || (this.guest && this.guest.name) || 'Guest', m.text);
