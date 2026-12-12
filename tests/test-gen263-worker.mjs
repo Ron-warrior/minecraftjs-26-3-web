@@ -1,0 +1,81 @@
+// 26.3 default generator gates:
+//   1. same seed -> byte-identical chunks (terrain and decorated), twice, in
+//      two independent adapter instances (two worker-equivalent states);
+//   2. the separate decoration worker (modules/gen263-worker.js entry) emits
+//      the same bytes as the main-thread adapter, so a decorated chunk can
+//      replace a provisional one without the world moving;
+//   3. an old save keeps the 1.8 generator; only a new world gets 26.3.
+// Run: node tests/test-gen263-worker.mjs
+import fs from 'node:fs';
+import assert from 'node:assert';
+
+const root = process.cwd() + '/';
+const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
+const data = load('app/data/gen263.json');
+const blocks263 = load('app/data/mc263-blocks.json');
+const biomes263 = load('app/data/mc263-biomes.json');
+const blocks18 = load('app/data/blocks.json');
+const biomes18 = load('app/data/biomes.json');
+
+const { createGenerator263Adapter } = await import('../app/js/local/gen263.js');
+const { generatorForSave } = await import('../app/js/local/generator-choice.js');
+
+const opts = (seed) => ({ seed, data, blocks263, biomes263, blocks18, biomes18 });
+
+function bytes(chunk) {
+  // Concatenate the section arrays + biomes so a byte compare covers all cells.
+  const parts = [];
+  for (const s of chunk.sections) parts.push(Buffer.from(s ? s.buffer : new Uint16Array(4096).buffer));
+  parts.push(Buffer.from(chunk.biomes.buffer));
+  return Buffer.concat(parts);
+}
+
+const ms = (fn) => { const t = Date.now(); const v = fn(); return [v, Date.now() - t]; };
+
+// 1. same seed -> same chunk, two instances
+const t0 = Date.now();
+const a = createGenerator263Adapter(opts('42'));
+const aBuild = Date.now() - t0;
+const [terrainA, terrainMs] = ms(() => a.genChunkBase(0, 0));
+const [decorA, decorMs] = ms(() => a.genChunk(0, 0));
+const b = createGenerator263Adapter(opts('42'));
+const terrainB = b.genChunkBase(0, 0);
+const decorB = b.genChunk(0, 0);
+assert.deepStrictEqual(bytes(terrainA), bytes(terrainB), 'terrain chunk differs for the same seed');
+assert.deepStrictEqual(bytes(decorA), bytes(decorB), 'decorated chunk differs for the same seed');
+console.log(`ok same seed -> identical chunk (build ${aBuild}ms, terrain ${terrainMs}ms, decorated ${decorMs}ms)`);
+
+// seed sensitivity: a different seed must not produce the same terrain
+const c = createGenerator263Adapter(opts('43'));
+assert.notDeepStrictEqual(bytes(terrainA), bytes(c.genChunkBase(0, 0)), 'seed 43 produced the same chunk as 42');
+console.log('ok different seed -> different chunk');
+
+// decorated chunk must add something terrain-only does not have (ores/trees/structures)
+assert.notDeepStrictEqual(bytes(decorA), bytes(terrainA), 'decoration changed nothing');
+console.log('ok decorated chunk differs from terrain-only chunk');
+
+// 2. the separate worker entry produces the same decorated bytes
+let ready = null;
+const chunks = [];
+globalThis.self = {
+  postMessage: (m) => { if (m.type === 'ready') ready = m; else if (m.type === 'chunk') chunks.push(m); },
+};
+await import('../app/js/local/gen263-worker.js');
+self.onmessage({ data: { type: 'init', seed: '42', data, blocks263, biomes263, blocks18, biomes18 } });
+assert.ok(ready && !ready.error, 'worker init failed: ' + (ready && ready.error));
+console.log('ok worker init');
+const w0 = Date.now();
+self.onmessage({ data: { type: 'gen', cx: 0, cz: 0, dim: 0, token: 1, fast: false } });
+while (!chunks.length && Date.now() - w0 < 30000) await new Promise((r) => setTimeout(r, 20));
+assert.ok(chunks.length === 1 && !chunks[0].error, 'worker chunk failed: ' + (chunks[0] && chunks[0].error));
+const wchunk = chunks[0];
+assert.deepStrictEqual(bytes(wchunk), bytes(decorA), 'worker chunk differs from main-thread chunk');
+console.log(`ok worker decorated chunk identical to main thread (${wchunk.ms}ms in worker)`);
+
+// 3. save routing
+assert.strictEqual(generatorForSave(null), '263', 'a new world must default to 26.3');
+assert.strictEqual(generatorForSave({ generator: '263', seed: '42' }), '263', 'a 26.3 save must keep 26.3');
+assert.strictEqual(generatorForSave({ seed: '42', gameMode: 'survival' }), 'legacy', 'an old save without the field must keep 1.8');
+assert.strictEqual(generatorForSave({ generator: 'legacy', seed: '42' }), 'legacy', 'a 1.8 save must keep 1.8');
+console.log('ok old saves keep 1.8, new worlds get 26.3');
+console.log('done');

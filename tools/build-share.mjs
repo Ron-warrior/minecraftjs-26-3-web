@@ -69,6 +69,19 @@ const sharedPlugin = {
   },
 };
 
+// 26.3 worker: gen263.js imports the module boundary, which a worker cannot
+// use (no window.__mcShared, and the fallback pulls in the core GUI tree).
+// Point that one import at the worker shim.
+const gen263ShimPlugin = {
+  name: "gen263-worker-shim",
+  setup(build) {
+    build.onResolve({ filter: /modules\/shared\.js$/ }, (args) => {
+      if (!/gen263\.js$/.test(args.importer || "")) return null;
+      return { path: join(ROOT, "app/js/local/gen263-worker-shared.js") };
+    });
+  },
+};
+
 function manifestLine(entryRel) {
   // Read the manifest from the entry source (esbuild strips comments).
   return readFile(join(ROOT, entryRel), "utf8").then((src) => {
@@ -99,6 +112,13 @@ const build = async () => {
   console.log("bundling modules…");
   const singleplayer = await buildModule("singleplayer", "app/js/modules/entry-singleplayer.js");
   const multiplayer = await buildModule("multiplayer", "app/js/modules/entry-multiplayer.js");
+
+  // 26.3 worldgen worker: a separate file the page loads on demand. Never
+  // inlined, so the single-file page does not grow.
+  console.log("bundling 26.3 worker…");
+  await mkdir(MODULES_OUT, { recursive: true });
+  const gen263Worker = (await bundle("app/js/local/gen263-worker.js", { format: "esm", minify: true, plugins: [gen263ShimPlugin] })).text;
+  await writeFile(join(MODULES_OUT, "gen263-worker.js"), gen263Worker);
 
   console.log("bundling core…");
   const { text: client, metafile } = await bundle("app/mc-boot.js", {

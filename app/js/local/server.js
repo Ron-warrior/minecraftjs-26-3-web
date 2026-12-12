@@ -5,6 +5,7 @@
 // Inventory/ContainerWindow classes with a stub game so predictions agree.
 import { createGenerator } from './worldgen.js';
 import { createGenerator263Adapter } from './gen263.js';
+import { generatorForSave } from './generator-choice.js';
 
 
 import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
@@ -2564,6 +2565,7 @@ export class LocalServer {
     this.loadSaved(saved);
     // New worlds run the 26.3 generator; a save without the field keeps the
     // 1.8 generator (same seed, same biomes) and is never changed.
+    this.generator = generatorForSave(saved);
     if (this.generator === '263') {
       const ok = await this.enableGen263();
       if (!ok) {
@@ -2571,12 +2573,11 @@ export class LocalServer {
         this.chat('§e26.3 generator unavailable (' + (this.gen263Error || 'load failed') + '); using the 1.8 generator');
       }
     }
-    // Start off-main-thread worldgen before streaming (best-effort: the
-    // sync genChunk path remains when workers are unavailable). The embedded
-    // pool carries the 1.8 generator only, so a 26.3 world streams on the
-    // main thread (terrain + caves, ~0.3 s/chunk) until the 26.3 worker entry
-    // ships separately.
-    if (this.generator !== '263') await this.startGenWorker();
+    // Off-main-thread worldgen before streaming (best-effort: the sync
+    // genChunk path remains when workers are unavailable). A 26.3 world uses
+    // its own decoration worker; the 1.8 pool cannot speak 26.3.
+    if (this.generator === '263') await this.startGen263Worker();
+    else await this.startGenWorker();
     if (run !== this.runId) return; // stopped while workers booted
     // login flow (mirrors vanilla S01/S07 order enough for the client)
     conn.control({ type: 'login_success', uuid: 'local-player', username: g.username });
@@ -2600,7 +2601,9 @@ export class LocalServer {
     // thread (~0.3 s/chunk), so its first ring stays small; the tick stream
     // fills the rest outward while the player stands in the world.
     const spawnR = this.generator === '263' ? 2 : 4;
-    await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), spawnR);
+    // 26.3 asks for terrain+caves here: the decorated chunk costs ~2.4 s and
+    // arrives through the normal fast->exact upgrade once the player is in.
+    await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), spawnR, this.generator === '263');
     if (run !== this.runId) return; // stopped mid-stream: do not resume as a live server
     // new world: pick a standable surface. Existing save: keep its stored
     // spawn, but re-resolve when the stored spot is not standable any more.
@@ -3128,6 +3131,72 @@ export class LocalServer {
   // workers or the bundle are unavailable. Chunk output is a pure function
   // of (seed, cx, cz), so out-of-order parallel completions are safe; each
   // worker just warms its own origin caches (some duplicate compute).
+  // 26.3 decoration pool. Same bookkeeping as the 1.8 pool (postGen /
+  // onGenMessage / fastKeys upgrades), but the worker file is a separate
+  // on-demand script (modules/gen263-worker.js) and receives the datapack once.
+  // The world appears on terrain+caves from this pool, then the decorated
+  // chunk replaces the provisional one as it arrives.
+  async startGen263Worker() {
+    if (typeof Worker === 'undefined') return false;
+    let pack;
+    try { pack = await this.fetchGen263(); }
+    catch (e) { this.gen263Error = String((e && e.message) || e); return false; }
+    let cores = 4;
+    try { cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4; } catch { cores = 4; }
+    const COUNT = Math.max(2, Math.min(4, (cores || 4) - 2));
+    const url = new URL('modules/gen263-worker.js', location.href).href;
+    let blobUrl = null;
+    const makeWorker = async () => {
+      try { return new Worker(url, { type: 'module' }); }
+      catch {
+        // Blocked script URL (file:// and some hosts): fetch the text once and
+        // run it from a blob URL instead.
+        if (!blobUrl) {
+          const r = await fetch(url);
+          if (!r.ok) throw new Error('gen263-worker.js HTTP ' + r.status);
+          blobUrl = URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' }));
+        }
+        return new Worker(blobUrl, { type: 'module' });
+      }
+    };
+    const seen = new Set();
+    try {
+      for (let i = 0; i < COUNT; i++) {
+        const w = await makeWorker();
+        const wi = this.genWorkers.length;
+        this.genWorkers.push(w);
+        w.onmessage = (e) => this.onGenMessage(e.data, wi);
+        w.onerror = () => this.dropGenWorker(wi);
+        w.postMessage({
+          type: 'init', seed: this.seed,
+          data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
+          blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
+        });
+      }
+      const ready = await new Promise((res) => {
+        const to = setTimeout(() => { this._genReadyRes = null; res(this.genWorkers.some(Boolean)); }, 20000);
+        this._genReadyRes = (ok, wi) => {
+          if (ok) seen.add(wi);
+          const live = this.genWorkers.filter(Boolean).length;
+          if (seen.size >= live) { clearTimeout(to); this._genReadyRes = null; res(true); }
+        };
+      });
+      this._genReadyRes = null;
+      if (!ready || !this.genWorkers.some(Boolean)) { this.stopGenWorker(); return false; }
+      this.genWorkers = this.genWorkers.filter(Boolean);
+      this.genWorkers.forEach((w, i) => {
+        w.onmessage = (e) => this.onGenMessage(e.data, i);
+        w.onerror = () => this.dropGenWorker(i);
+      });
+      this.gen263Workers = this.genWorkers.length;
+      return true;
+    } catch (e) {
+      this.gen263Error = 'worker: ' + String((e && e.message) || e);
+      this.stopGenWorker();
+      return false;
+    }
+  }
+
   stopGenWorker() {
     for (const w of this.genWorkers) { try { w.terminate(); } catch {} }
     this.genWorkers = [];
@@ -3182,6 +3251,7 @@ export class LocalServer {
     }
     if (m.type !== 'chunk') return;
     const k = m.dim + ':' + m.cx + ',' + m.cz;
+    if (this.generator === '263' && m.ms) console.log('[gen263] ' + (m.fast ? 'terrain' : 'decorated') + ' ' + m.cx + ',' + m.cz + ' ' + m.ms + 'ms');
     const pend = this.genPending.get(m.token);
     if (pend) { this.genPending.delete(m.token); this.genKeys.delete(pend.k); }
     const ex = this.chunks.get(k);
@@ -3295,7 +3365,7 @@ export class LocalServer {
     this.fastKeys.delete(this.dim + ':' + cx + ',' + cz);
   }
 
-  async streamAround(ccx, ccz, radius) {
+  async streamAround(ccx, ccz, radius, fast = false) {
     const order = [];
     for (let r = 0; r <= radius; r++) {
       for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
@@ -3315,9 +3385,9 @@ export class LocalServer {
         for (const [cx, cz] of order) {
           const k = this.dim + ':' + cx + ',' + cz;
           const token = ++this.genToken;
-          this.genPending.set(token, { k, done });
+          this.genPending.set(token, { k, done, cx, cz, dim: this.dim, fast });
           this.genKeys.add(k);
-          this.postGen(cx, cz, this.dim, token);
+          this.postGen(cx, cz, this.dim, token, fast);
         }
       });
     } else {
@@ -3428,6 +3498,8 @@ export class LocalServer {
       this.gen263 = adapter;
       // main-thread streaming: keep the ring inside the frame budget
       this.streamR = Math.min(this.streamR || 4, 3);
+      // decorated chunks cost seconds, so only decorate the near field
+      this.exactR = Math.min(this.exactR || 16, 6);
       this.gen = {
         seed: adapter.seed,
         kind: '263',

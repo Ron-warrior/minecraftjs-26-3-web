@@ -1,0 +1,9 @@
+// Worker-side stand-in for ../modules/shared.js.
+//
+// The adapter imports the 26.3 registries through the module boundary. In a
+// browser that boundary reads window.__mcShared; a worker has no window, so
+// shared.js would fall back to importing the core GUI modules (screens, fonts,
+// renderer) and crash. The worker bundle maps the specifier to this file, which
+// exports only the registries the adapter uses.
+export { initBiomes263, getBiome263 } from '../world/biomes263.js';
+export { initBlocks263, blockForState, isAir263 } from '../world/blocks263.js';
