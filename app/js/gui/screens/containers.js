@@ -788,7 +788,7 @@ export function openContainerScreen(game, win) {
       if (!win.title || win.title === 'container.crafting') win.title = game.assets.translate('container.crafting');
       break;
     }
-    case 'minecraft:furnace': s = new FurnaceScreen(game, win); break;
+    case 'minecraft:furnace': case 'minecraft:blast_furnace': case 'minecraft:smoker': s = new FurnaceScreen(game, win); break;
     case 'minecraft:dispenser': case 'minecraft:dropper': {
       const slots = [];
       for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) slots.push([j + i * 3, 62 + j * 18, 17 + i * 18]);

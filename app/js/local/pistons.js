@@ -20,7 +20,7 @@ const DESTROY = new Set([
 ]);
 const BLOCK = new Set(['obsidian', 'barrier', 'portal', 'piston_head', 'piston_extension', 'end_portal', 'end_gateway']);
 const TILE = new Set([
-  'chest', 'trapped_chest', 'furnace', 'lit_furnace', 'dispenser', 'dropper', 'hopper', 'beacon', 'brewing_stand',
+  'chest', 'trapped_chest', 'furnace', 'lit_furnace', 'blast_furnace', 'smoker', 'dispenser', 'dropper', 'hopper', 'beacon', 'brewing_stand',
   'enchanting_table', 'ender_chest', 'standing_sign', 'wall_sign', 'mob_spawner', 'noteblock', 'jukebox', 'standing_banner',
   'wall_banner', 'skull', 'flower_pot', 'unpowered_comparator', 'powered_comparator', 'daylight_detector',
   'daylight_detector_inverted', 'command_block', 'repeating_command_block', 'chain_command_block', 'structure_block',

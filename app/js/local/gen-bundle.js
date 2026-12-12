@@ -996,6 +996,26 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           return JSON.stringify({ __error: String(e && e.message || e) });
         }
       },
+      // Synchronous form for callers that cannot await (Pyodide's sync
+      // Python -> JS callbacks; the mc shim calls this). Works only when
+      // the handler itself completes synchronously; an async handler (one
+      // returning a Promise) yields an __error reply instead of a pending
+      // Promise object leaking into Python as a bogus value.
+      hostCallSync(name, jsonText) {
+        try {
+          const fn = handlers.get(name);
+          if (!fn) return JSON.stringify({ __error: `${label}: no host handler: ${name}` });
+          let arg = null;
+          if (jsonText != null && jsonText !== "") arg = fromJSONable(JSON.parse(jsonText));
+          const result = fn(arg);
+          if (result && typeof result.then === "function") {
+            return JSON.stringify({ __error: `${label}: host handler ${name} is async; Python sync calls need a sync handler` });
+          }
+          return JSON.stringify(toJSONable(result === void 0 ? null : result));
+        } catch (e) {
+          return JSON.stringify({ __error: String(e && e.message || e) });
+        }
+      },
       // The object handed to glue/Python as `host` / `mc`.
       hostObject() {
         const host = new Proxy({}, {
@@ -1222,7 +1242,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     const host = bridge || createBridge({
       name: "python",
       call: async (fnName, ...args) => {
-        const argJson = JSON.stringify(args.length <= 1 ? args[0] === void 0 ? null : args[0] : args);
+        const argJson = args.length <= 1 ? args[0] === void 0 ? "null" : typeof args[0] === "string" ? args[0] : JSON.stringify(args[0]) : JSON.stringify(args);
         return py.globals.get("mc_dispatch")(fnName, argJson);
       }
     });
@@ -1245,16 +1265,18 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       }
     }
     py.globals.set("__mc_host_call", (name, payload) => host.hostCall(name, payload));
+    py.globals.set("__mc_host_call_sync", (name, payload) => host.hostCallSync ? host.hostCallSync(name, payload) : host.hostCall(name, payload));
     await py.runPythonAsync(`
 import sys
 if "/modules" not in sys.path:
     sys.path.insert(0, "/modules")
 from mc_api import mc, mc_dispatch
 mc._host_call = __mc_host_call
+mc._host_call_sync = __mc_host_call_sync
 `);
     const dispatch = py.globals.get("mc_dispatch");
     const call = async (fnName, ...args) => {
-      const argJson = JSON.stringify(args.length <= 1 ? args[0] === void 0 ? null : args[0] : args);
+      const argJson = args.length <= 1 ? args[0] === void 0 ? "null" : typeof args[0] === "string" ? args[0] : JSON.stringify(args[0]) : JSON.stringify(args);
       const reply = dispatch(fnName, argJson);
       const v = JSON.parse(reply);
       if (v && typeof v === "object" && "__error" in v) throw new Error(v.__error);
@@ -1302,7 +1324,8 @@ import json as _json
 class _MC:
     def __init__(self):
         self._registry = {}
-        self._host_call = None  # set by the host: fn(name, json) -> json
+        self._host_call = None  # set by the host: fn(name, json) -> json (async)
+        self._host_call_sync = None  # sync twin for sync handlers
 
     def register(self, name):
         def deco(fn):
@@ -1311,11 +1334,34 @@ class _MC:
         return deco
 
     def call_host(self, name, payload):
+        # Synchronous: the host answers in the same tick through the
+        # sync bridge (hostCallSync). Every built-in makeBridge handler
+        # (chat/log/sound/storage/world/player/now/game) completes
+        # immediately. If a custom handler returns a Promise, this
+        # returns an __error JSON string instead of silently discarding
+        # it; use await mc.call_host_async(...) for such handlers.
+        if isinstance(payload, (dict, list)):
+            payload = _json.dumps(payload)
+        if payload is None:
+            payload = "null"
+        if self._host_call_sync is not None:
+            return self._host_call_sync(name, payload)
+        # Fallback for hosts without the sync twin: the async reply is a
+        # JsPromise; unwrap it if Pyodide already resolved it, else error.
+        reply = self._host_call(name, payload)
+        if hasattr(reply, "then"):
+            return _json.dumps({"__error": "mc.call_host: host reply pending; use await mc.call_host_async(...)"})
+        return reply
+
+    async def call_host_async(self, name, payload):
+        # Awaited twin for genuinely async host handlers.
         if isinstance(payload, (dict, list)):
             payload = _json.dumps(payload)
         if payload is None:
             payload = "null"
         reply = self._host_call(name, payload)
+        if hasattr(reply, "then"):
+            reply = await reply
         return reply
 
     def host_call_json(self, name, payload):
@@ -17838,6 +17884,8 @@ def mc_dispatch(name, json_text):
           }
           break;
         case "minecraft:furnace":
+        case "minecraft:blast_furnace":
+        case "minecraft:smoker":
           if (i === 2) {
             slot.output = true;
             slot.valid = () => false;
@@ -17912,7 +17960,7 @@ def mc_dispatch(name, json_text):
           } else if (!m(10, 46, false)) return false;
           return true;
         }
-        if (t === "minecraft:furnace") {
+        if (t === "minecraft:furnace" || t === "minecraft:blast_furnace" || t === "minecraft:smoker") {
           if (i === 2) {
             if (!m(3, 39, true)) return false;
           } else if (i !== 1 && i !== 0) {
@@ -28570,7 +28618,14 @@ def mc_dispatch(name, json_text):
     "minecraft:birch_door": 194,
     "minecraft:jungle_door": 195,
     "minecraft:acacia_door": 196,
-    "minecraft:dark_oak_door": 197
+    "minecraft:dark_oak_door": 197,
+    "minecraft:ancient_debris": 329,
+    "minecraft:nether_gold_ore": 330,
+    "minecraft:basalt": 331,
+    "minecraft:polished_basalt": 332,
+    "minecraft:blackstone": 333,
+    "minecraft:blast_furnace": 334,
+    "minecraft:smoker": 336
   };
 
   // ws:/app/js/local/vanilla/flat.js

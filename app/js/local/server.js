@@ -30,7 +30,10 @@ const B = {
   WATER: 8, WATER_S: 9, LAVA_S: 11, SAND: 12, GRAVEL: 13,
   LOG: 17, LOG2: 162, LEAVES: 18, LEAVES2: 19,
   TALLGRASS: 31, DEADBUSH: 32, FLOWER_Y: 37, FLOWER_R: 38,
-   TORCH: 50, CHEST: 54, CRAFTING: 58, FURNACE: 61, FURNACE_LIT: 62,
+   TORCH: 50, CHEST: 54, CRAFTING: 58, FURNACE: 61,   FURNACE_LIT: 62,
+  // Post-1.8 single-id furnaces (B5): lit state is a separate id like 61/62
+  BLAST_FURNACE: 334, BLAST_FURNACE_LIT: 335, SMOKER: 336, SMOKER_LIT: 337,
+  ANCIENT_DEBRIS: 329, NETHER_GOLD_ORE: 330, BASALT: 331, BLACKSTONE: 333,
    ENDER: 130,
    SIGN_STAND: 63, SIGN_WALL: 68, BED: 26, DOOR_WOOD: 64, DOOR_IRON: 71,
    DOOR_SPRUCE: 193, DOOR_BIRCH: 194, DOOR_JUNGLE: 195, DOOR_ACACIA: 196, DOOR_DARK: 197,
@@ -175,6 +178,7 @@ const MAPCOLOR = {
   314: 11, 315: 11, 316: 11, 317: 11, 318: 11,
   319: 12, 320: 19, 321: 19, 322: 4, 323: 30,
   324: 11, 325: 11, 326: 11, 327: 11, 328: 11,
+  329: 8, 330: 8, 331: 8, 332: 8, 333: 8, 334: 11, 335: 11, 336: 11, 337: 11,
 };
 
 const _B64A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -288,6 +292,7 @@ export class LocalServer {
     this.winAction = 0;
     this.pos = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0, onGround: true };
     this.health = 20; this.food = 20; this.sat = 5;
+    this.exhaustion = 0; // vanilla exhaustion accumulator (4.0 = -1 saturation/food)
     this.xpBar = 0; this.xpLevel = 0; this.xpTotal = 0;
     this.time = 1000; this.age = 0;
     this.spawn = { x: 8.5, y: 80, z: 8.5 };
@@ -313,6 +318,7 @@ export class LocalServer {
     this.fx = new Map(); // effectId -> {t (ticks left), amp} (1.8 potion/beacon ids)
     this.fallStart = null;
     this.drops = new Map(); // entityId -> {x,y,z,motion,item,age}
+    this.orbs = new Map(); // entityId -> {x,y,z,vx,vy,vz,value,age} experience orbs (persisted)
     this.potions = new Map(); // entityId -> thrown splash potion {x,y,z,vx,vy,vz,age,dmg}
     this.pearls = new Map(); // entityId -> thrown ender pearl {x,y,z,vx,vy,vz,age}
     this.eyes = new Map(); // entityId -> eye of ender {x,y,z,vx,vy,vz,tx,tz,age} (transient, never persisted)
@@ -409,6 +415,7 @@ export class LocalServer {
       savedMobs: this.savedMobs || [],
       savedDrops: this.savedDrops || [],
       savedPearls: this.savedPearls || [],
+      savedOrbs: this.savedOrbs || [],
       _dimKey: this.dim,
     };
     this.dimState[this.dim].carts = this.carts;
@@ -436,6 +443,7 @@ export class LocalServer {
     }
     this.dimState[this.dim].savedDrops = this.drops ? [...this.drops.entries()].map(([id, d]) => ({ id, x: d.x, y: d.y, z: d.z, vx: d.vx, vy: d.vy, vz: d.vz, age: d.age, item: { ...d.item } })) : [];
     this.dimState[this.dim].savedPearls = this.pearls ? [...this.pearls.entries()].map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, age: a.age })) : [];
+    this.dimState[this.dim].savedOrbs = this.orbs ? [...this.orbs.entries()].map(([id, o]) => ({ id, x: o.x, y: o.y, z: o.z, vx: o.vx, vy: o.vy, vz: o.vz, value: o.value, age: o.age })) : [];
     // the live maps are replaced by the incoming dim's restore below
     for (const [id, a] of [...(this.shots || [])]) if (a && a.stuck) this.shots.delete(id);
     this.carts = this.carts || new Map();
@@ -474,6 +482,7 @@ export class LocalServer {
     this.savedMobs = st8.savedMobs || [];
     this.savedDrops = st8.savedDrops || [];
     this.savedPearls = st8.savedPearls || [];
+    this.savedOrbs = st8.savedOrbs || [];
     this.dim = dim;
     // hand this dim's pending saved mobs to the mob system
     if (this.mobs) {
@@ -484,6 +493,7 @@ export class LocalServer {
     // spawnDrops/spawnPearls after streaming, like carts/frames)
     this.drops = new Map((this.savedDrops || []).map((d) => [d.id, { x: d.x, y: d.y, z: d.z, vx: d.vx || 0, vy: d.vy || 0, vz: d.vz || 0, age: d.age || 0, item: { ...d.item } }]));
     this.pearls = new Map((this.savedPearls || []).map((a) => [a.id, { x: a.x, y: a.y, z: a.z, vx: a.vx || 0, vy: a.vy || 0, vz: a.vz || 0, age: a.age || 0 }]));
+    this.orbs = new Map((this.savedOrbs || []).map((o) => [o.id, { x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, value: o.value || 1, age: o.age || 0, lx: o.x, ly: o.y, lz: o.z }]));
   }
 
   crystalAt(eid) {
@@ -2587,6 +2597,7 @@ export class LocalServer {
     this.spawnArrows(); // reboot: re-emit persisted stuck arrows client-side
     this.spawnDrops(); // reboot: ground items back on the floor
     this.spawnPearls(); // reboot: pearls in flight resume
+    this.spawnOrbs(); // reboot: experience orbs back in the world
     this.sendSkulls(); // reboot: replay skull tile entities (render kind)
     this.sendBanners(); // reboot: replay banner tile entities (base + patterns)
   }
@@ -2669,6 +2680,7 @@ export class LocalServer {
     const p = saved.player || {};
     this.pos = p.pos || { ...this.spawn, yaw: 0, pitch: 0, onGround: false };
     this.health = p.health ?? 20; this.food = p.food ?? 20; this.sat = p.sat ?? 5;
+    this.exhaustion = p.exhaustion ?? 0; this.regenT = 0; this.starveT = 0;
     this._smeltXp = p.smeltXp || 0;
     this.fx = new Map(Object.entries(p.fx || {}).map(([k, v]) => [Number(k), v]));
     this.xpBar = p.xpBar ?? 0; this.xpLevel = p.xpLevel ?? 0; this.xpTotal = p.xpTotal ?? 0;
@@ -2701,7 +2713,7 @@ export class LocalServer {
     if (saved.pots) this.pots = new Map(Object.entries(saved.pots));
     if (saved.jukes) this.jukes = new Map(Object.entries(saved.jukes));
     if (saved.chests) this.chestLoot = new Map(Object.entries(saved.chests));
-    if (saved.furnaces) this.furnaces = new Map(Object.entries(saved.furnaces));
+    if (saved.furnaces) this.furnaces = new Map(Object.entries(saved.furnaces).map(([k, f]) => [k, { ...f, kind: f.kind || 'furnace' }]));
     if (saved.hoppers) this.hoppers = new Map(Object.entries(saved.hoppers));
     if (saved.disp) this.disp = new Map(Object.entries(saved.disp));
     if (saved.brews) this.brews = new Map(Object.entries(saved.brews));
@@ -2774,6 +2786,7 @@ export class LocalServer {
       if (d && Array.isArray(d.arrows)) for (const o of d.arrows) if (o && o.id > maxEid) maxEid = o.id;
       if (d && Array.isArray(d.savedDrops)) for (const o of d.savedDrops) if (o && o.id > maxEid) maxEid = o.id;
       if (d && Array.isArray(d.savedPearls)) for (const o of d.savedPearls) if (o && o.id > maxEid) maxEid = o.id;
+      if (d && Array.isArray(d.savedOrbs)) for (const o of d.savedOrbs) if (o && o.id > maxEid) maxEid = o.id;
     }
     this.nextEid = Math.max(this.nextEid, maxEid + 1);
     // saved mob lists per dim -> pending restore queues + live drops/pearls
@@ -2785,8 +2798,10 @@ export class LocalServer {
     this.savedMobs = cur.savedMobs || [];
     this.savedDrops = cur.savedDrops || [];
     this.savedPearls = cur.savedPearls || [];
+    this.savedOrbs = cur.savedOrbs || [];
     this.drops = new Map((this.savedDrops || []).map((d) => [d.id, { x: d.x, y: d.y, z: d.z, vx: d.vx || 0, vy: d.vy || 0, vz: d.vz || 0, age: d.age || 0, item: { ...d.item } }]));
     this.pearls = new Map((this.savedPearls || []).map((a) => [a.id, { x: a.x, y: a.y, z: a.z, vx: a.vx || 0, vy: a.vy || 0, vz: a.vz || 0, age: a.age || 0 }]));
+    this.orbs = new Map((this.savedOrbs || []).map((o) => [o.id, { x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, value: o.value || 1, age: o.age || 0, lx: o.x, ly: o.y, lz: o.z }]));
   }
 
   // Mobs to persist for one dimension: the live tick list when `src` is
@@ -2820,6 +2835,14 @@ export class LocalServer {
     }
   }
 
+  // Re-emit saved experience orbs (boot + travel), keeping ids + values.
+  spawnOrbs() {
+    if (!this.orbs) return;
+    for (const [id, o] of this.orbs) {
+      this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value });
+    }
+  }
+
   packDimState(src = this) {
     const m = (v) => v ? Object.fromEntries(v) : {};
     const s = (v) => v ? [...v] : [];
@@ -2848,6 +2871,7 @@ export class LocalServer {
       mobs: this.listMobsForPack(src),
       drops: src.drops ? [...src.drops.entries()].map(([id, d]) => ({ id, x: d.x, y: d.y, z: d.z, vx: d.vx, vy: d.vy, vz: d.vz, age: d.age, item: { ...d.item } })) : [],
       pearls: src.pearls ? [...src.pearls.entries()].map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, age: a.age })) : [],
+      orbs: src.orbs ? [...src.orbs.entries()].map(([id, o]) => ({ id, x: o.x, y: o.y, z: o.z, vx: o.vx, vy: o.vy, vz: o.vz, value: o.value, age: o.age })) : [],
     };
   }
 
@@ -2890,6 +2914,7 @@ export class LocalServer {
       savedMobs: Array.isArray(s.mobs) ? s.mobs : [],
       savedDrops: Array.isArray(s.drops) ? s.drops : [],
       savedPearls: Array.isArray(s.pearls) ? s.pearls : [],
+      savedOrbs: Array.isArray(s.orbs) ? s.orbs : [],
     };
   }
 
@@ -2929,7 +2954,7 @@ export class LocalServer {
       states: Object.fromEntries(Object.entries({ ...this.dimState, [String(this.dim)]: this })
         .map(([d, s]) => { if (s && typeof s === 'object' && s._dimKey === undefined) s._dimKey = Number(d); return [d, this.packDimState(s)]; })),
       player: {
-        pos: this.pos, health: this.health, food: this.food, sat: this.sat, smeltXp: this._smeltXp || 0,
+        pos: this.pos, health: this.health, food: this.food, sat: this.sat, exhaustion: this.exhaustion || 0, smeltXp: this._smeltXp || 0,
         fx: Object.fromEntries(this.fx || new Map()),
         xpBar: this.xpBar, xpLevel: this.xpLevel, xpTotal: this.xpTotal, held: this.game.heldSlot,
         inv: { main: this.sinv.main, armor: this.sinv.armor, craft: this.sinv.craft, cursor: this.sinv.cursor },
@@ -2941,7 +2966,7 @@ export class LocalServer {
       edits, signs: Object.fromEntries(this.signs), chests: Object.fromEntries(this.chestLoot),
       pots: this.pots ? Object.fromEntries(this.pots) : {},
       jukes: this.jukes ? Object.fromEntries(this.jukes) : {},
-      furnaces: this.furnaces ? Object.fromEntries([...this.furnaces.entries()].map(([k, f]) => [k, { slots: f.slots, burn: f.burn, burnMax: f.burnMax, cook: f.cook }])) : {},
+      furnaces: this.furnaces ? Object.fromEntries([...this.furnaces.entries()].map(([k, f]) => [k, { slots: f.slots, burn: f.burn, burnMax: f.burnMax, cook: f.cook, kind: f.kind || 'furnace' }])) : {},
       hoppers: this.hoppers ? Object.fromEntries(this.hoppers) : {},
       disp: this.disp ? Object.fromEntries(this.disp) : {},
       brews: this.brews ? Object.fromEntries(this.brews) : {},
@@ -3442,6 +3467,7 @@ export class LocalServer {
     this.cmdbTick();
     if (this.mobs) this.mobs.tick();
     this.dropsTick();
+    this.orbsTick();
     this.sleepTick();
     this.weatherTick();
     this.pearlsTick();
@@ -3537,26 +3563,8 @@ export class LocalServer {
     } else this.air = Math.min(300, this.air + 10);
     const headOpq = this.isOpaqueCube(fx, fy + 1, fz);
     if (headOpq && !this.noHarm()) this.damage(1, 'suffocate');
-    // food: drain slowly while moving (tracked coarsely), regen/starve
-    // P9: peaceful (difficulty 0) — vanilla: no drain/starve, fast regen 1 HP/sec
-    if (!this.noHarm() && this.difficulty === 0) {
-      if (this.health < 20 && this.health > 0) {
-        this.regenT++;
-        if (this.regenT >= 20) { this.regenT = 0; this.heal(1); }
-      } else this.regenT = 0;
-      this.starveT = 0;
-    }
-    if (!this.noHarm() && this.difficulty > 0) {
-      if (this.food <= 0) {
-        this.starveT++;
-        if (this.starveT > 80 && this.health > (this.difficulty === 1 ? 10 : this.difficulty === 2 ? 1 : 0)) {
-          this.starveT = 0; this.damage(1, 'starve');
-        }
-      } else if (this.rules.naturalRegeneration !== false && this.food >= 18 && this.health < 20 && this.health > 0) {
-        this.regenT++;
-        if (this.regenT > 80) { this.regenT = 0; this.heal(1); this.addExhaustion(3); }
-      } else this.regenT = 0;
-    }
+    // food: vanilla exhaustion/regen/starve (see hungerTick)
+    this.hungerTick();
     // Java WorldBorder: outside the damage buffer, damageAmount per hit
     // (damage()'s 10-tick hurt resistance paces it like vanilla hurt time)
     if (this.wb.damage > 0 && this.borderDistance(this.pos.x, this.pos.z) < -this.wb.buffer) this.damage(this.wb.damage, 'border');
@@ -3596,8 +3604,10 @@ export class LocalServer {
     // Potion.hunger: 0.025 exhaustion per tick per amplifier level);
     // poison/wither/regen apply per-second below.
     if (this.fx.has(12)) this.burnT = 0; // fire resistance quenches
+    // food-poisoned ticks follow the brief's 0.01/tick table; saturation
+    // effects keep vanilla's stronger 0.025 (amp+1) drain below.
     for (const [id, e] of [...this.fx]) {
-      if (id === 17 && !this.isCreative()) this.addExhaustion(0.025 * ((e.amp | 0) + 1));
+      if (id === 17 && !this.isCreative()) this.addExhaustion(0.01 * (((e.amp | 0) + 1) / 2.5));
     }
     if (this.tickN % 20 !== 0 || this.isCreative()) {
       // still age durations every tick even off the per-second gate
@@ -3772,6 +3782,8 @@ export class LocalServer {
    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
     this.scoreAuto('health', this.game.username || 'Player', Math.ceil(this.health));
     try { if (n > 0) this.stat('stat.damageTaken', Math.round(n * 10)); } catch {}
+    // vanilla: taking damage costs 6.0 exhaustion (after armour/block math)
+    if (n > 0) this.addExhaustion(6.0);
    // 1.8 thorns (EnchantmentThorns.onUserHurt via applyThornEnchantments):
    // attacker-backed hits only — melee, arrows, magic with a caster,
    // explosions with an exploder. Falls/drowning/suffocation/self-
@@ -3787,10 +3799,51 @@ export class LocalServer {
  }
 
   addExhaustion(n) {
-    this.sat -= n;
-    if (this.sat < 0) { this.food = Math.max(0, this.food + Math.floor(this.sat)); this.sat = 0; }
-    if (this.food < 0) this.food = 0;
-    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+    // vanilla FoodStats: exhaustion accumulates; every 4.0 spent removes
+    // 1 saturation (then 1 food point). Saturation drains first.
+    if (!(n > 0)) return;
+    this.exhaustion = (this.exhaustion || 0) + n;
+    let changed = false;
+    while (this.exhaustion >= 4.0) {
+      this.exhaustion -= 4.0;
+      if (this.sat > 0) this.sat = Math.max(0, this.sat - 1);
+      else if (this.food > 0) this.food = Math.max(0, this.food - 1);
+      changed = true;
+    }
+    if (changed) this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+  }
+
+  hungerTick() {
+    // vanilla FoodStats.onUpdate (Java): fast regen (food 20 + saturation
+    // left) heals 1 HP / 10 ticks; normal regen (food >= 18, saturation dry)
+    // heals 1 HP / 80 ticks; each HP healed costs 6.0 exhaustion. At food 0,
+    // starvation ticks damage down to the difficulty floor.
+    if (this.noHarm()) { this.regenT = 0; this.starveT = 0; return; }
+    if (this.difficulty === 0) {
+      // Peaceful: food/saturation stay full; fast heal (existing behaviour)
+      if (this.health < 20 && this.health > 0) {
+        this.regenT++;
+        if (this.regenT >= 20) { this.regenT = 0; this.heal(1); }
+      } else this.regenT = 0;
+      this.starveT = 0;
+      return;
+    }
+    if (this.rules.naturalRegeneration === false) { this.regenT = 0; this.starveT = 0; return; }
+    if (this.food >= 20 && this.sat > 0 && this.health < 20 && this.health > 0) {
+      this.regenT++;
+      if (this.regenT >= 10) { this.regenT = 0; this.heal(1); this.addExhaustion(6.0); }
+      this.starveT = 0;
+    } else if (this.food >= 18 && this.health < 20 && this.health > 0) {
+      this.regenT++;
+      if (this.regenT > 80) { this.regenT = 0; this.heal(1); this.addExhaustion(6.0); }
+      this.starveT = 0;
+    } else if (this.food <= 0 && this.health > 0) {
+      this.regenT = 0;
+      this.starveT++;
+      if (this.starveT > 80 && this.health > (this.difficulty === 1 ? 10 : this.difficulty === 2 ? 1 : 0)) {
+        this.starveT = 0; this.damage(1, 'starve');
+      }
+    } else { this.regenT = 0; this.starveT = 0; }
   }
 
   drink(item) {
@@ -5872,14 +5925,138 @@ export class LocalServer {
     }
   }
 
+  static xpForLevel(L) {
+    // vanilla Java totals: L^2 + 6L (L<=16), 2.5L^2 - 40.5L + 360 (17-31),
+    // 4.5L^2 - 162.5L + 2220 (32+). Level 16 = 352 points, level 30 = 1395.
+    if (L <= 16) return L * L + 6 * L;
+    if (L <= 31) return Math.floor(2.5 * L * L - 40.5 * L + 360);
+    return Math.floor(4.5 * L * L - 162.5 * L + 2220);
+  }
+
+  static xpCost(L) {
+    // points to go from level L to L+1: 2L+7 (0-15), 5L-38 (16-30), 9L-158 (31+)
+    if (L <= 15) return 2 * L + 7;
+    if (L <= 30) return 5 * L - 38;
+    return 9 * L - 158;
+  }
+
   addXp(n) {
     this.xpTotal += n;
-    // vanilla-ish levels
-    let need = this.xpLevel >= 30 ? 62 + (this.xpLevel - 30) * 9 : this.xpLevel >= 15 ? 17 + (this.xpLevel - 15) * 3 : 17;
+    let need = LocalServer.xpCost(this.xpLevel);
     let bar = this.xpBar * need + n;
-    while (bar >= need) { bar -= need; this.xpLevel++; need = this.xpLevel >= 30 ? 62 + (this.xpLevel - 30) * 9 : this.xpLevel >= 15 ? 17 + (this.xpLevel - 15) * 3 : 17; }
-    this.xpBar = bar / need;
+    while (bar >= need) { bar -= need; this.xpLevel++; need = LocalServer.xpCost(this.xpLevel); }
+    this.xpBar = need > 0 ? bar / need : 0;
     this.send({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal });
+  }
+
+  // ---- experience orbs (vanilla EntityXP) ------------------------------------
+  // Orbs merge when close and split into the vanilla denominations
+  // 1,3,7,17,37,73,149,307,617,1237,2477 (greedy, biggest first).
+  static ORB_VALUES = [1, 3, 7, 17, 37, 73, 149, 307, 617, 1237, 2477];
+
+  static splitXp(total) {
+    const out = [];
+    let t = Math.max(0, Math.floor(total));
+    for (let i = LocalServer.ORB_VALUES.length - 1; i >= 0 && t > 0; i--) {
+      const v = LocalServer.ORB_VALUES[i];
+      while (t >= v) { out.push(v); t -= v; }
+    }
+    return out;
+  }
+
+  spawnOrb(x, y, z, value) {
+    if (!this.orbs) this.orbs = new Map();
+    const id = this.nextEid++;
+    const a = Math.random() * Math.PI * 2;
+    this.orbs.set(id, {
+      x, y, z,
+      vx: Math.sin(a) * 0.1, vy: 0.25, vz: Math.cos(a) * 0.1,
+      value: Math.max(1, Math.floor(value)), age: 0, lx: x, ly: y, lz: z,
+    });
+    this.send({ name: 'spawn_entity_experience_orb', entityId: id, x, y, z, count: this.orbs.get(id).value });
+    return id;
+  }
+
+  spawnXp(x, y, z, total) {
+    for (const v of LocalServer.splitXp(total)) this.spawnOrb(x, y, z, v);
+  }
+
+  orbsTick() {
+    if (!this.orbs || !this.orbs.size) return;
+    const px = this.pos.x, py = this.pos.y + 0.6, pz = this.pos.z;
+    if (this.orbs.size > 400) {
+      // merge distant orbs into their neighbours to bound the entity count
+      const list = [...this.orbs.entries()];
+      for (let i = 0; i < list.length; i++) {
+        const [id, o] = list[i];
+        if (!this.orbs.has(id)) continue;
+        for (let j = i + 1; j < list.length && this.orbs.size > 400; j++) {
+          const [id2, o2] = list[j];
+          if (!this.orbs.has(id2)) continue;
+          const dx = o.x - o2.x, dy = o.y - o2.y, dz = o.z - o2.z;
+          if (dx * dx + dy * dy + dz * dz < 0.25) {
+            o.value += o2.value; o2.value = 0;
+            this.orbs.delete(id2);
+            this.send({ name: 'entity_destroy', entityIds: [id2] });
+            this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value });
+          }
+        }
+      }
+    }
+    // vanilla: orbs merge when close — re-split the combined total so no
+    // orb exceeds the largest denomination
+    for (const [id, o] of [...this.orbs]) {
+      if (!this.orbs.has(id)) continue;
+      for (const [id2, o2] of [...this.orbs]) {
+        if (id2 <= id || !this.orbs.has(id2)) continue;
+        const dx = o.x - o2.x, dy = o.y - o2.y, dz = o.z - o2.z;
+        if (dx * dx + dy * dy + dz * dz < 0.25) {
+          const total = o.value + o2.value;
+          const parts = LocalServer.splitXp(total);
+          o.value = parts[0];
+          for (let k = 1; k < parts.length; k++) this.spawnOrb(o.x, o.y, o.z, parts[k]);
+          if (o.age > 0) { this.send({ name: 'entity_destroy', entityIds: [id2] }); this.orbs.delete(id2); }
+          else { o2.value = 0; this.orbs.delete(id2); this.send({ name: 'entity_destroy', entityIds: [id2] }); }
+          if (this.orbs.has(id)) { this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value }); }
+        }
+      }
+    }
+    for (const [id, o] of [...this.orbs]) {
+      o.age++;
+      const dx = px - o.x, dy = py - o.y, dz = pz - o.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < 64) { // within 8 blocks: pull toward the player (vanilla)
+        const d = Math.sqrt(d2) || 1;
+        const pull = Math.min(0.35, 0.12 + (8 - d) * 0.03);
+        o.vx += (dx / d) * pull * 0.35; o.vy += (dy / d) * pull * 0.35; o.vz += (dz / d) * pull * 0.35;
+      } else {
+        const top = this.groundTop(Math.floor(o.x), Math.floor(o.y - 0.05), Math.floor(o.z));
+        o.vy = Math.max(-0.5, o.vy - 0.04);
+        if (top !== null && o.y + o.vy <= top) { o.y = top; o.vy = 0; } else o.y += o.vy;
+      }
+      const sp = Math.hypot(o.vx, o.vy, o.vz);
+      const cap = d2 < 64 ? 0.55 : 0.3;
+      if (sp > cap) { o.vx = o.vx / sp * cap; o.vy = o.vy / sp * cap; o.vz = o.vz / sp * cap; }
+      o.x += o.vx; o.y += o.vy; o.z += o.vz;
+      o.vx *= 0.98; o.vy *= 0.98; o.vz *= 0.98;
+      if (d2 < 1.2 && this.health > 0 && this.gameMode !== 3 && o.age > 2) {
+        this.orbs.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        this.send({ name: 'collect', collectedEntityId: id, collectorEntityId: 1 });
+        this.addXp(o.value);
+        continue;
+      }
+      if (o.age > 20 * 600) {
+        this.orbs.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        continue;
+      }
+      const mx = Math.max(-4, Math.min(3.9, (o.x - (o.lx ?? o.x)) * 32));
+      const my = Math.max(-4, Math.min(3.9, (o.y - (o.ly ?? o.y)) * 32));
+      const mz = Math.max(-4, Math.min(3.9, (o.z - (o.lz ?? o.z)) * 32));
+      if (mx || my || mz) this.send({ name: 'rel_entity_move', entityId: id, dX: mx / 32, dY: my / 32, dZ: mz / 32, onGround: false });
+      o.lx = o.x; o.ly = o.y; o.lz = o.z;
+    }
   }
 
   // ---- inventory sync ------------------------------------------------------------------
@@ -6179,16 +6356,23 @@ export class LocalServer {
             else if (this.sprinting) this.stat('stat.sprintOneCm', cm);
             else if (this.sneaking) this.stat('stat.crouchOneCm', cm);
             else this.stat('stat.walkOneCm', cm);
+            // vanilla exhaustion per metre (0.1 walk/sprint, 0.005 swim);
+            // climbing/sneaking charge nothing (vanilla)
+            if (!this.noHarm() && !onClimb && !this.sneaking && this.difficulty > 0) {
+              if (inWater) this.addExhaustion(horiz * 0.005);
+              else if (this.sprinting) this.addExhaustion(horiz * 0.1);
+              else this.addExhaustion(horiz * 0.1);
+            }
             this.exploreBiome();
           }
-          if (dy > 0.2 && this.pos.onGround) this.stat('stat.jump');
+          // vanilla: a jump costs 0.3 exhaustion; a sprint jump adds 0.05 more
+          if (dy > 0.2 && this.pos.onGround) { this.stat('stat.jump'); if (!this.noHarm() && this.difficulty > 0) this.addExhaustion(this.sprinting ? 0.35 : 0.3); }
           if (dy < 0 && !p.onGround) this.stat('stat.fallOneCm', Math.round(-dy * 100));
         } catch {}
         this.pos.x = p.x; this.pos.y = p.y; this.pos.z = p.z;
       }
-      // food drain while sprinting-ish (coarse)
-      if ((Math.abs(dx) + Math.abs(dz)) > 0.15 && !this.noHarm()) this.exhaustAcc = (this.exhaustAcc || 0) + 1;
-      if (this.exhaustAcc > 200) { this.exhaustAcc = 0; this.addExhaustion(1); }
+      // (movement exhaustion is charged per metre above; the old coarse
+      // packet counter is gone)
     }
     if (p.yaw !== undefined) { this.pos.yaw = p.yaw; this.pos.pitch = p.pitch; }
     this.pos.onGround = !!p.onGround;
@@ -6215,7 +6399,10 @@ export class LocalServer {
     }
     if (p.action === 0) this.sneaking = true;
     if (p.action === 1) this.sneaking = false;
-    if (p.action === 3) this.sprinting = true;
+    if (p.action === 3) { // start sprint: vanilla blocks sprinting at food <= 6
+      if (this.food <= 6 && !this.isCreative()) this.sprinting = false;
+      else this.sprinting = true;
+    }
     if (p.action === 4) this.sprinting = false;
     if (p.action === 2 && this.sleeping) this.wakeSleep(true); // SleepScreen "Leave Bed"
   }
@@ -6301,6 +6488,11 @@ export class LocalServer {
           try { this.stat('stat.breakItem.' + held.id); } catch {}
         }
       }
+      // vanilla mining exhaustion: 0.01 by hand, 0.005 with a tool in hand
+      if (!this.noHarm() && this.difficulty > 0) {
+        const withTool = held && (this.maxDura.get(held.id) || 0) > 0;
+        this.addExhaustion(withTool ? 0.005 : 0.01);
+      }
     }
     // mined-block stat + Taking Inventory (logs, vanilla)
     try {
@@ -6360,6 +6552,9 @@ export class LocalServer {
         21: { item: 351, itemMeta: 4, min: 4, max: 8, bonus: 'ore', xp: [2, 5], silk: 'self' }, // lapis ore
         73: { item: 331, min: 4, max: 5, bonus: 'ore', xp: [1, 5], silk: 'self' }, // redstone ore
         74: { item: 331, min: 4, max: 5, bonus: 'ore', xp: [1, 5], silkSelfAs: 73 }, // lit redstone ore; silk drops unlit
+        // B5 nether ores / debris (table drives the drops; blocks.json carries the block)
+        329: { item: 712, min: 1, max: 1, bonus: 'ore', silk: 'self' }, // ancient debris: scrap, fortune multiplies
+        330: { item: 371, min: 2, max: 6, bonus: 'ore', silk: 'self' }, // nether gold ore: 2-6 nuggets, fortune multiplies
         // gravel: 90% gravel / 10% flint, fortune raises flint odds
         // (vanilla: chance = 0.1 * (1 + fortune); handled specially below)
         13: { item: 13, min: 1, max: 1, bonus: 'none' },
@@ -6405,7 +6600,8 @@ export class LocalServer {
     const r = (n) => (n <= 1 ? 0 : randInt(n));
     const uni = (lo, hi) => lo + r(hi - lo + 1);
     const spec = table[id];
-    // --- special: gravel flint odds ---
+    // --- special: ancient debris bloom comment kept for tests; the 1-in-5
+    // explosion lives in dropForBlock above (needs world access).
     if (id === 13) {
       const flintChance = 0.1 * (1 + fortune);
       if (randInt(100000) < flintChance * 100000) return [{ id: 318, count: 1, damage: 0 }];
@@ -6470,6 +6666,15 @@ export class LocalServer {
     };
     const heldTool = tool === undefined ? (this.sinv && this.sinv.main ? this.sinv.main[this.game.heldSlot] : null) : tool;
     const randInt = (n) => Math.floor(Math.random() * n);
+    // ancient debris bloom (vanilla 1.16+: mining it without Silk Touch has a
+    // 1-in-5 chance to explode instead of dropping scrap; Silk Touch is safe)
+    if (id === B.ANCIENT_DEBRIS && tool !== null) {
+      const silkT = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
+      if (!silkT && randInt(5) === 0) {
+        this.explode(x + 0.5, y + 0.5, z + 0.5, 3.5);
+        return;
+      }
+    }
     // doTileDrops gates Block.dropBlockAsItem* (the block item + its drop table,
     // and Block.dropXpOnBlockBreak). Container contents that vanilla spawns with
     // spawnAsEntity (flower pot contents, jukebox disc) stay ungated.
@@ -6557,10 +6762,14 @@ export class LocalServer {
         // ore XP (silk touch grants none; table carries the range)
         const specXp = LocalServer.tableFor()[id] && LocalServer.tableFor()[id].xp;
         const silkOn = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
-        if (tileDrops && specXp && !silkOn) this.addXp(specXp[0] + Math.floor(Math.random() * (specXp[1] - specXp[0] + 1)));
+        // ore XP becomes real orbs that fly to the player (vanilla)
+        if (tileDrops && specXp && !silkOn) {
+          const xpAmt = specXp[0] + Math.floor(Math.random() * (specXp[1] - specXp[0] + 1));
+          if (xpAmt > 0) this.spawnXp(x + 0.5, y + 0.5, z + 0.5, xpAmt);
+        }
         else if (tileDrops && !specXp) {
           const xp = { [B.COAL_ORE]: [1, 2], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.QUARTZ_ORE]: [2, 5] }[id];
-          if (Array.isArray(xp) && !silkOn) this.addXp(xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
+          if (Array.isArray(xp) && !silkOn) { const xa = xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)); if (xa > 0) this.spawnXp(x + 0.5, y + 0.5, z + 0.5, xa); }
         }
         return;
       }
@@ -8494,7 +8703,12 @@ export class LocalServer {
         if (o && (o.count | 0) > 0) return { kind, id: o.id, dmg: o.damage | 0, before: this.countId(o.id) };
       } else if (kind === 'smelt') {
         const o = w.container[2];
-        if (o && (o.count | 0) > 0) return { kind, id: o.id, dmg: o.damage | 0, before: this.countId(o.id) };
+        if (o && (o.count | 0) > 0) {
+          // remember which furnace made it: blast furnace pays 2x XP (vanilla)
+          let mul = 1;
+          try { const fk = this.openWin && this.openWin.furnaceKey; const ff = fk && this.furnaces && this.furnaces.get(fk); if (ff && ff.kind === 'blast') mul = 2; } catch {}
+          return { kind, id: o.id, dmg: o.damage | 0, before: this.countId(o.id), xpMul: mul };
+        }
       } else if (kind === 'brew') {
         return { kind, before: [0, 1, 2].map((i) => w.container[i] ? { id: w.container[i].id, dmg: w.container[i].damage | 0, n: this.countId(w.container[i].id, w.container[i].damage | 0) } : null) };
       }
@@ -8510,7 +8724,7 @@ export class LocalServer {
         if (n > 0) this.onCraftTake(snap.id, n, snap.dmg);
       } else if (snap.kind === 'smelt') {
         const n = this.countId(snap.id) - snap.before;
-        if (n > 0) this.onTakeSmelt(snap.id, n);
+        if (n > 0) this.onTakeSmelt(snap.id, n, snap.xpMul || 1);
       } else if (snap.kind === 'brew') {
         for (const b of snap.before) {
           if (!b) continue;
@@ -8519,14 +8733,15 @@ export class LocalServer {
       }
     } catch {}
   }
-  onTakeSmelt(id, n) {
+  onTakeSmelt(id, n, xpMul = 1) {
     // furnace output take (vanilla: smelting completion triggers).
     // XP is granted on take, in fractional recipe amounts held in a bank.
+    // Blast-furnace output pays 2x (vanilla).
     try {
       if (!(n > 0)) return;
-      const xp = { 1: 0.1, 20: 0.1, 5: 0.2, 265: 0.7, 266: 1.0, 351: 0.35, 320: 0.35, 364: 0.35, 366: 0.35, 350: 0.35, 393: 0.35, 263: 0.15, 2408: 0.15, 336: 0.35, 19: 0.35, 6: 0.15 }[id] || 0;
+      const xp = { 1: 0.1, 20: 0.1, 5: 0.2, 265: 0.7, 266: 1.0, 351: 0.35, 320: 0.35, 364: 0.35, 366: 0.35, 350: 0.35, 393: 0.35, 263: 0.15, 2408: 0.15, 336: 0.35, 19: 0.35, 6: 0.15, 712: 1.0 }[id] || 0;
       if (xp > 0) {
-        this._smeltXp = (this._smeltXp || 0) + xp * n;
+        this._smeltXp = (this._smeltXp || 0) + xp * n * (xpMul || 1);
         const whole = Math.floor(this._smeltXp);
         if (whole > 0) { this._smeltXp -= whole; this.addXp(whole); }
       }
@@ -9422,9 +9637,61 @@ export class LocalServer {
   }
 
   // ---- containers ------------------------------------------------------------------------
-  static SMELT = { 4: 1, 12: 20, 13: 20, 17: 263, 162: 263, 15: 265, 14: 266, 82: 336, 81: 351, 319: 320, 363: 364, 365: 366, 349: 350, 392: 393, 337: 336, 19: 19, 2352: 2408 };
+  // vanilla smelting: ores, metal gear (recycled at damage 0), food, kelp.
+  // Blast furnace takes only ores + metal gear; smoker takes only food.
+  static SMELT = { 4: 1, 12: 20, 13: 20, 17: 263, 162: 263, 15: 265, 14: 266, 82: 336, 81: 351, 319: 320, 363: 364, 365: 366, 349: 350, 392: 393, 337: 336, 19: 19, 2352: 2408, 2437: 712 };
   static SMELT_META = { 17: 1, 162: 1, 81: 2 }; // result damage for these inputs
+  static SMELT_ORE = new Set([157, 56, 14, 15, 16, 21, 73, 74, 129, 153, 330, 329, 2437, 2434]); // ore blocks + raw ore items
+  // metal gear recycled by smelting (vanilla): tools and armour pieces
+  // -> 1 ingot, damage forced to 0. Irons plus golds:
+  static GEAR_TO_INGOT = { 256: 265, 257: 265, 258: 265, 259: 265, 267: 265, 292: 265, 293: 265, 306: 265, 307: 265, 308: 265, 309: 265, 261: 265, 284: 266, 285: 266, 286: 266, 283: 266, 294: 266, 314: 266, 315: 266, 316: 266, 317: 266, 290: 266 };
+  static SMELTABLE_FOOD = new Set([319, 363, 365, 349, 392, 411, 423, 366, 367, 364, 320, 350, 393, 412, 424]);
   static FUEL = { 263: 1600, 280: 100, 268: 300, 17: 300, 162: 300, 5: 300, 53: 300, 85: 300, 47: 300, 6: 100, 18: 0, 39: 100, 40: 100, 173: 16000, 327: 20000, 369: 2400, 325: 0, 50: 0, 308: 4000 };
+
+  furnaceKindOf(key, f) {
+    // 'furnace' | 'blast' | 'smoker' — from the block at the key (a broken
+    // block leaves its entry only until the next open; kept for tests)
+    if (f && f.kind) return f.kind;
+    try {
+      const [fx, fy, fz] = key.split(',').map(Number);
+      const id = idOf(this.getBlock(fx, fy, fz));
+      if (id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT) return 'blast';
+      if (id === B.SMOKER || id === B.SMOKER_LIT) return 'smoker';
+    } catch {}
+    return 'furnace';
+  }
+
+  furnaceRecipe(kind, input) {
+    // -> {result, meta, cookTotal, xpMul} or null. Blast: ores + metal gear
+    // only, 100 ticks, 2x XP. Smoker: food only, 100 ticks. Furnace: 200.
+    if (!input) return null;
+    const gearResult = LocalServer.GEAR_TO_INGOT[input.id];
+    const isFood = LocalServer.SMELTABLE_FOOD.has(input.id);
+    const isOre = LocalServer.SMELT_ORE.has(input.id);
+    if (kind === 'blast') {
+      if (gearResult) return { result: gearResult, meta: 0, cookTotal: 100, xpMul: 2 };
+      if (isOre) {
+        const r = LocalServer.SMELT[input.id];
+        if (r !== undefined) return { result: r, meta: LocalServer.SMELT_META[input.id] || 0, cookTotal: 100, xpMul: 2 };
+      }
+      return null;
+    }
+    if (kind === 'smoker') {
+      if (isFood) {
+        let r = LocalServer.SMELT[input.id];
+        if (input.id === 349 && (input.damage | 0) > 1) return null;
+        if (r !== undefined) return { result: r, meta: input.id === 349 ? ((input.damage || 0) === 1 ? 1 : 0) : (LocalServer.SMELT_META[input.id] || 0), cookTotal: 100, xpMul: 1 };
+      }
+      return null;
+    }
+    // plain furnace: everything, plus metal gear recycling
+    if (gearResult) return { result: gearResult, meta: 0, cookTotal: 200, xpMul: 1 };
+    let r = LocalServer.SMELT[input.id];
+    if (r === undefined) return null;
+    if (input.id === 19 && (input.damage | 0) !== 1) return null;
+    if (input.id === 349 && (input.damage | 0) > 1) return null;
+    return { result: r, meta: input.id === 349 ? ((input.damage || 0) === 1 ? 1 : 0) : (LocalServer.SMELT_META[input.id] || 0), cookTotal: 200, xpMul: 1 };
+  }
 
   furnacesTick() {
     if (!this.furnaces) this.furnaces = new Map();
@@ -9432,10 +9699,12 @@ export class LocalServer {
       // only cook near the player (loaded area)
       const [fx, , fz] = key.split(',').map(Number);
       if (Math.abs(fx - this.pos.x) > 96 || Math.abs(fz - this.pos.z) > 96) continue;
+      const kind = this.furnaceKindOf(key, f);
+      f.kind = kind;
       const input = f.slots[0], fuel = f.slots[1], out = f.slots[2];
-      let result = input ? LocalServer.SMELT[input.id] : undefined;
-      if (input && input.id === 19 && (input.damage | 0) !== 1) result = undefined; // only WET sponge dries (vanilla)
-      if (input && input.id === 349 && (input.damage | 0) > 1) result = undefined; // only cod/salmon smelt (vanilla; tropical/puffer don't)
+      const rec = this.furnaceRecipe(kind, input);
+      const result = rec ? rec.result : undefined;
+      const cookTotal = rec ? rec.cookTotal : (kind === 'furnace' ? 200 : 100);
       if (f.burn > 0) f.burn--;
       if (f.burn <= 0) this.setFurnaceLit(key, false);
       if (f.burn <= 0 && result !== undefined && fuel && (LocalServer.FUEL[fuel.id] || 0) > 0 && (!out || (out.id === result && out.count < 64))) {
@@ -9446,10 +9715,9 @@ export class LocalServer {
       }
       if (f.burn > 0 && result !== undefined && (!out || (out.id === result && out.count < 64))) {
         f.cook++;
-        if (f.cook >= 200) {
+        if (f.cook >= cookTotal) {
           f.cook = 0;
-          let meta = LocalServer.SMELT_META[input.id] || 0;
-          if (input.id === 349) meta = (input.damage || 0) === 1 ? 1 : 0; // raw salmon -> cooked salmon; cod -> cooked cod
+          const meta = rec.meta;
           if (out) { if ((out.damage || 0) !== meta) { f.cook = 0; continue; } out.count++; }
           else f.slots[2] = { id: result, count: 1, damage: meta, nbt: null };
           input.count--;
@@ -9466,13 +9734,13 @@ export class LocalServer {
   setFurnaceLit(key, lit) {
     const [fx, fy, fz] = key.split(',').map(Number);
     const cur = idOf(this.getBlock(fx, fy, fz));
-    if (lit && cur === B.FURNACE) {
-      const meta = metaOf(this.getBlock(fx, fy, fz));
-      this.setBlock(fx, fy, fz, st(B.FURNACE_LIT, meta));
-    } else if (!lit && cur === B.FURNACE_LIT) {
-      const meta = metaOf(this.getBlock(fx, fy, fz));
-      this.setBlock(fx, fy, fz, st(B.FURNACE, meta));
-    }
+    const meta = metaOf(this.getBlock(fx, fy, fz));
+    if (lit && cur === B.FURNACE) this.setBlock(fx, fy, fz, st(B.FURNACE_LIT, meta));
+    else if (!lit && cur === B.FURNACE_LIT) this.setBlock(fx, fy, fz, st(B.FURNACE, meta));
+    else if (lit && cur === B.BLAST_FURNACE) this.setBlock(fx, fy, fz, st(B.BLAST_FURNACE_LIT, meta));
+    else if (!lit && cur === B.BLAST_FURNACE_LIT) this.setBlock(fx, fy, fz, st(B.BLAST_FURNACE, meta));
+    else if (lit && cur === B.SMOKER) this.setBlock(fx, fy, fz, st(B.SMOKER_LIT, meta));
+    else if (!lit && cur === B.SMOKER_LIT) this.setBlock(fx, fy, fz, st(B.SMOKER, meta));
   }
 
   syncFurnace(key) {
@@ -9481,7 +9749,8 @@ export class LocalServer {
     this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 0, value: Math.min(32767, f.burn) });
     this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 1, value: Math.min(32767, f.burnMax) });
     this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 2, value: f.cook });
-    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 3, value: 200 });
+    const kind0 = this.furnaceKindOf(key, f);
+    this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 3, value: kind0 === 'furnace' ? 200 : 100 });
     const items = [];
     for (let i = 0; i < this.openWin.win.slots.length; i++) items.push(this.openWin.win.get(i));
     this.send({ name: 'window_items', windowId: this.openWin.id, items });
@@ -9620,7 +9889,7 @@ export class LocalServer {
       if (!loot) { loot = this.genChestLoot(x, z); this.chestLoot.set(k, loot); }
       return loot;
     }
-    if (id === B.FURNACE || id === B.FURNACE_LIT) {
+    if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT || id === B.SMOKER || id === B.SMOKER_LIT) {
       const f = this.furnaces && this.furnaces.get(x + ',' + y + ',' + z);
       return f ? f.slots : null;
     }
@@ -9637,14 +9906,14 @@ export class LocalServer {
 
   hopperPushIdx(x, y, z) {
     const id = idOf(this.getBlock(x, y, z));
-    if (id === B.FURNACE || id === B.FURNACE_LIT) return [0, 1]; // never the output slot
+    if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT || id === B.SMOKER || id === B.SMOKER_LIT) return [0, 1]; // never the output slot
     const s = this.hopperInv(x, y, z);
     return s ? s.map((_, i) => i) : null;
   }
 
   hopperPullIdx(x, y, z) {
     const id = idOf(this.getBlock(x, y, z));
-    if (id === B.FURNACE || id === B.FURNACE_LIT) return [2, 0, 1]; // output first
+    if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT || id === B.SMOKER || id === B.SMOKER_LIT) return [2, 0, 1]; // output first
     const s = this.hopperInv(x, y, z);
     return s ? s.map((_, i) => i) : null;
   }
@@ -10566,6 +10835,7 @@ export class LocalServer {
     this.spawnArrows(); // new dimension's persisted stuck arrows
     this.spawnDrops(); // new dim's ground items
     this.spawnPearls(); // new dim's pearls in flight
+    this.spawnOrbs(); // new dim's experience orbs
     this.sendBanners(); // new dimension's persisted banners
     this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: 0, flags: 0 });
   }
@@ -10657,7 +10927,7 @@ export class LocalServer {
       try {
         const wt = this.openWin.win.type;
         if (wt === 'minecraft:crafting_table' && p.slot === 0) takeSnap = this.takeSnap('craft');
-        else if (wt === 'minecraft:furnace' && p.slot === 2) takeSnap = this.takeSnap('smelt');
+        else if ((wt === 'minecraft:furnace' || wt === 'minecraft:blast_furnace' || wt === 'minecraft:smoker') && p.slot === 2) takeSnap = this.takeSnap('smelt');
         else if (wt === 'minecraft:brewing_stand' && (p.slot === 0 || p.slot === 1 || p.slot === 2)) takeSnap = this.takeSnap('brew');
       } catch {}
       this.openWin.win.slotClick(p.slot, p.button, p.mode);
@@ -11064,16 +11334,20 @@ export class LocalServer {
       try { this.stat('stat.craftingTableInteraction'); } catch {}
       return true;
     }
-    if (id === B.FURNACE || id === B.FURNACE_LIT) {
+    if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT || id === B.SMOKER || id === B.SMOKER_LIT) {
       if (!this.furnaces) this.furnaces = new Map();
       const key = x + ',' + y + ',' + z;
       let f = this.furnaces.get(key);
-      if (!f) { f = { slots: [null, null, null], burn: 0, burnMax: 0, cook: 0 }; this.furnaces.set(key, f); }
+      const kind = (id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT) ? 'blast' : (id === B.SMOKER || id === B.SMOKER_LIT) ? 'smoker' : 'furnace';
+      if (!f) { f = { slots: [null, null, null], burn: 0, burnMax: 0, cook: 0, kind }; this.furnaces.set(key, f); }
+      else f.kind = kind;
+      const winType = kind === 'blast' ? 'minecraft:blast_furnace' : kind === 'smoker' ? 'minecraft:smoker' : 'minecraft:furnace';
+      const winTitle = kind === 'blast' ? 'Blast Furnace' : kind === 'smoker' ? 'Smoker' : 'Furnace';
       const idW = 3;
-      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:furnace', 'Furnace', 3, 0);
+      const win = new ContainerWindow(this.sinv.game, idW, winType, winTitle, 3, 0);
       win.container = f.slots;
       this.openWin = { win, id: idW, chestKey: null, furnaceKey: key };
-      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:furnace', windowTitle: chatJson('Furnace'), slotCount: 3 });
+      this.send({ name: 'open_window', windowId: idW, inventoryType: winType, windowTitle: chatJson(winTitle), slotCount: 3 });
       this.syncFurnace(key);
       // opening a furnace (vanilla stat)
       try { this.stat('stat.furnaceInteraction'); } catch {}
@@ -11293,6 +11567,7 @@ export class LocalServer {
     // death anywhere respawns at the bed/world spawn (hardcore dead stay spectators)
     if (this.deadHardcore) { this.chat('§cHardcore: no respawn. You are a spectator.'); return; }
     this.health = 20; this.food = 20; this.sat = 5;
+    this.exhaustion = 0; this.regenT = 0; this.starveT = 0;
     await this.travelTo(0, { at: { x: this.spawn.x, y: this.spawn.y + 0.2, z: this.spawn.z } });
     this.send({ name: 'update_health', health: 20, food: 20, foodSaturation: 5 });
   }

@@ -308,6 +308,26 @@ export class Mobs {
     return !this.blockLitAbove(bx, by, bz, R);
   }
 
+  lightZeroAt(bx, by, bz) {
+    // Brief rule: hostile mobs need light level 0 (combined sky after the
+    // time subtraction, and block light). Vanilla 1.8 uses the rand(32)/
+    // rand(8) rolls in spawnLightOk; the strict-0 form is the brief's rule.
+    const skyNet = Math.max(this.skyRawAt(bx, by, bz) - this.skySub(), 0);
+    if (skyNet > 0) return false;
+    return !this.blockLitAbove(bx, by, bz, 0);
+  }
+
+  savedCountFor(dim) {
+    // Pending (unrestored) saved mobs still count against the caps, so a
+    // world full of turtles never spawns more once chunks stream in.
+    let h = 0, p = 0;
+    try {
+      const list = (this.savedMobs && this.savedMobs.get(dim)) || this.s.savedMobs || [];
+      for (const o of list || []) { if (HOSTILE.has(o.type)) h++; else p++; }
+    } catch {}
+    return { h, p };
+  }
+
   scanChunk(cx, cz, c) {
     // register spawners when chunks stream in. Keys are dim-prefixed so a
     // nether fortress blaze spawner can't fire while walking the overworld
@@ -605,9 +625,11 @@ export class Mobs {
     if (lootOn && m.type === 101 && Math.random() < 0.1)
       this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 414, count: 1, damage: 0, nbt: null });
     if (lootOn) {
-      if (HOSTILE.has(m.type) || m.type === 57) this.s.addXp(m.elder ? 10 : 3 + Math.floor(Math.random() * 3));
-      // passives drop 1-3 XP on the kill (vanilla; breeding orbs are separate)
-      else if (![64, 63].includes(m.type)) this.s.addXp(1 + Math.floor(Math.random() * 3));
+      // mob-kill XP becomes real orbs at the corpse (vanilla)
+      let xpAmt = 0;
+      if (HOSTILE.has(m.type) || m.type === 57) xpAmt = m.elder ? 10 : 3 + Math.floor(Math.random() * 3);
+      else if (![64, 63].includes(m.type)) xpAmt = 1 + Math.floor(Math.random() * 3);
+      if (xpAmt > 0) this.s.spawnXp(m.x, m.y + 0.5, m.z, xpAmt);
     }
     this.s.send({ name: 'named_sound_effect', soundName: 'game.hostile.die', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 0.9 + Math.random() * 0.2 });
     this.remove(id);
@@ -810,6 +832,8 @@ export class Mobs {
     // fire aspect lights the target (vanilla 4s per level, 1 hp/s)
     if (fireSecs > 0 && !this.s.isCreative()) { m.burnT = fireSecs * 20; this.sendBurnMeta(m); }
     this.hurt(p.target, this.s.isCreative() ? 1000 : dmg, this.s.pos.x, this.s.pos.z, kbMul, loot, 1);
+    // vanilla: a landed melee attack costs 0.1 exhaustion
+    if (!this.s.isCreative()) this.s.addExhaustion(0.1);
   }
 
   sendAgeMeta(m) {
@@ -3006,7 +3030,7 @@ export class Mobs {
       // are exempt everywhere (vanilla setPersistenceRequired).
       const mobChunkLoaded = s.chunks.has(s.key(Math.floor(m.x / 16), Math.floor(m.z / 16)));
       const mobPersistent = m.persisted || !!m.customName || !!m.name || m.leashHolder != null;
-      if (mobChunkLoaded && dist > 64 && !mobPersistent && !(m.type === 58 && m.angry) && !(m.type === 95 && m.tame) && !(m.type === 98 && m.tame) && !(m.type === 115) && !(m.type === 117 && (m.tame || m.shouldered)) && !(m.love > 0) && !(m.baby > 0) && !(m.rider && this.list.get(m.rider)) && s.ridingHorse !== m.id && s.ridingPig !== m.id) { this.remove(m.id); continue; }
+      if (mobChunkLoaded && dist > 128 && !mobPersistent && !(m.type === 58 && m.angry) && !(m.type === 95 && m.tame) && !(m.type === 98 && m.tame) && !(m.type === 115) && !(m.type === 117 && (m.tame || m.shouldered)) && !(m.love > 0) && !(m.baby > 0) && !(m.rider && this.list.get(m.rider)) && s.ridingHorse !== m.id && s.ridingPig !== m.id) { this.remove(m.id); continue; }
       // wolves: wild anger chases (grudge-decayed); tamed standing wolves
       // defend their target even in creative (vanilla: your dog fights on)
       const wolfFoe = m.type === 95 && !m.sitting && (((m.anger || 0) > 0 && !m.tame) || (m.tame && m.target && this.list.get(m.target)));
@@ -3338,6 +3362,7 @@ export class Mobs {
     if (s.difficulty === 0) return;
     let hostile = 0, passive = 0;
     for (const m of this.list.values()) { if (HOSTILE.has(m.type)) hostile++; else passive++; }
+    { const sc = this.savedCountFor(0); hostile += sc.h; passive += sc.p; }
     const night = this.isNight();
     for (let i = 0; i < 3; i++) {
       const a = this.rnd.nextFloat() * Math.PI * 2;
@@ -3358,7 +3383,7 @@ export class Mobs {
       let biome = -1;
       try { biome = s.gen && s.gen.biomeAt ? s.gen.biomeAt(Math.floor(x), Math.floor(z)) : -1; } catch {}
       const oceanBio = biome === 0 || biome === 7 || biome === 10 || biome === 11 || biome === 24;
-      if (night && hostile < 6 && !inWater && gy > 55 && !oceanBio) {
+      if (night && hostile < 70 && !inWater && gy > 55 && !oceanBio && this.lightZeroAt(Math.floor(x), Math.floor(gy), Math.floor(z))) {
         // vanilla weighted monster list + pack sizes (SpawnerAnimals);
         // witch/enderman/jungle-ocelot all come from the table now.
         // Desert zombies rise as husks, snowy skeletons as strays (vanilla 80%).
@@ -3367,7 +3392,7 @@ export class Mobs {
         if (mtab.length) {
           const e = this.pickWeighted(mtab);
           const n = e.min + this.rnd.nextInt(e.max - e.min + 1);
-          for (let k = 0; k < n && hostile < 6; k++) {
+          for (let k = 0; k < n && hostile < 70; k++) {
             const px = x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), pz = z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
             // spider jockeys: ~1/50 spider spawns carry a skeleton (vanilla)
             if (e.t === 52 && this.rnd.nextInt(50) === 0) this.spawnJockey(px, gy, pz);
@@ -3384,7 +3409,7 @@ export class Mobs {
             }
             else if (e.t === 55) this.spawnSlime(px, gy, pz, [1, 2, 4][this.rnd.nextInt(3)]);
             else if (e.t === 98) this.spawnOcelot(px, gy, pz);
-            // desert zombies rise as husks, snowy skeletons as strays (vanilla 80%)
+            // desert zombies rise as husks, snowy skeletons as strays (vanilla 80%).
             else if (e.t === 54 && (b === 2 || b === 17) && this.rnd.nextInt(100) < 80) this.spawn(110, px, gy, pz);
             else if (e.t === 51 && SNOWY.has(b) && this.rnd.nextInt(100) < 80) this.spawn(111, px, gy, pz);
             else this.spawn(e.t, px, gy, pz);
@@ -3403,7 +3428,7 @@ export class Mobs {
           this.spawnSlime(x, gy, z, [1, 2, 4][this.rnd.nextInt(3)]);
           hostile++;
         }
-      } else if (!night && passive < 8 && !inWater && !oceanBio && surfId === 12 && biome === 16 && this.waterNear(x, gy, z, 4) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !inWater && !oceanBio && surfId === 12 && biome === 16 && this.waterNear(x, gy, z, 4) && this.rnd.nextInt(3) === 0) {
         // sea turtles: beach sand near water, day (vanilla EntityTurtle
         // spawning; beaches are otherwise cleared of day spawns)
         const n = 1 + this.rnd.nextInt(4); // groups up to 5 (vanilla)
@@ -3411,30 +3436,30 @@ export class Mobs {
           this.spawnTurtle(x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 8 && !inWater && !oceanBio && (biome === 12 || biome === 140) && (surfId === 2 || surfId === 78 || surfId === 80) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !inWater && !oceanBio && (biome === 12 || biome === 140) && (surfId === 2 || surfId === 78 || surfId === 80) && this.rnd.nextInt(3) === 0) {
         // polar bears: ice-plains groups of 1-2 (vanilla)
         const n = 1 + this.rnd.nextInt(2);
-        for (let k = 0; k < n && passive < 8; k++) {
+        for (let k = 0; k < n && passive < 10; k++) {
           this.spawn(112, x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 8 && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
-      } else if (!night && passive < 8 && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 18 || surfId === 19 || surfId === 17) && (biome === 21 || biome === 22 || biome === 23) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 18 || surfId === 19 || surfId === 17) && (biome === 21 || biome === 22 || biome === 23) && this.rnd.nextInt(3) === 0) {
         // parrots: jungle day groups of 1-2 on grass/dirt/leaves/logs (vanilla EntityParrot spawning)
         const n = 1 + this.rnd.nextInt(2);
-        for (let k = 0; k < n && passive < 8; k++) {
+        for (let k = 0; k < n && passive < 10; k++) {
           this.spawnParrot(x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 8 && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
         // llamas: savanna + extreme-hills packs of 4-6 (vanilla EntityLlama
         // spawning; mansion mobs 113-115 never spawn naturally — no mansions)
         const n = 4 + this.rnd.nextInt(3);
-        for (let k = 0; k < n && passive < 8; k++) {
+        for (let k = 0; k < n && passive < 10; k++) {
           this.spawnLlama(x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 8 && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 110)) {
+      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 110)) {
         // vanilla weighted creature list + pack sizes (SpawnerAnimals).
         // Cleared biomes (desert/mesa/beach/ocean/river/snow) grow nothing
         // by day; mooshrooms only on 14/15; jungle ocelots come at night.
@@ -3449,7 +3474,7 @@ export class Mobs {
           // vanilla GroupData: a horse pack shares one type + coat color
           // (markings re-rolled per member inside spawnHorseWild)
           const herd = e.t === 100 ? { type: this.rnd.nextInt(10) === 0 ? 1 : 0, color: this.rnd.nextInt(7) } : null;
-          for (let k = 0; k < n && passive < 8; k++) {
+          for (let k = 0; k < n && passive < 10; k++) {
             const px = x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), pz = z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
             if (e.t === 100) this.spawnHorseWild(px, gy, pz, herd);
             else if (e.t === 95) this.spawnWolf(px, gy, pz);
@@ -3459,7 +3484,7 @@ export class Mobs {
             passive++;
           }
         }
-      } else if (inWater && passive < 8 && this.rnd.nextInt(3) === 0) {
+      } else if (inWater && passive < 10 && this.rnd.nextInt(3) === 0) {
         // water column: solid seafloor below the surface, swimmable depth
         // between (vanilla spawns mid-column, not inside the seabed)
         const solGy = this.groundY(x, z, gy);
@@ -3482,20 +3507,20 @@ export class Mobs {
           const river = biome === 7 || biome === 11;
           if (warm && roll < 14) {
             const n = 1 + this.rnd.nextInt(3);
-            for (let k = 0; k < n && passive < 8; k++) { this.spawnTropical(x, swimY, z); passive++; }
+            for (let k = 0; k < n && passive < 10; k++) { this.spawnTropical(x, swimY, z); passive++; }
           } else if (warm && roll < 18) { this.spawnPuffer(x, swimY, z); passive++; }
           else if (oceanBio && roll < 24) {
             const n = 1 + this.rnd.nextInt(3);
-            for (let k = 0; k < n && passive < 8; k++) { this.spawnDolphin(x, swimY, z); passive++; }
+            for (let k = 0; k < n && passive < 10; k++) { this.spawnDolphin(x, swimY, z); passive++; }
           } else if (oceanBio && roll < 50) {
             const n = 1 + this.rnd.nextInt(4);
-            for (let k = 0; k < n && passive < 8; k++) { this.spawnCod(x, swimY, z); passive++; }
+            for (let k = 0; k < n && passive < 10; k++) { this.spawnCod(x, swimY, z); passive++; }
           } else if ((river || oceanBio) && roll < 72) {
             const n = 1 + this.rnd.nextInt(river ? 5 : 3);
-            for (let k = 0; k < n && passive < 8; k++) { this.spawnSalmon(x, swimY, z); passive++; }
+            for (let k = 0; k < n && passive < 10; k++) { this.spawnSalmon(x, swimY, z); passive++; }
           } else if (!night) { this.spawn(94, x, swimY, z); passive++; }
         }
-      } else if (gy < 50 && hostile < 4 && this.rnd.nextInt(2) === 0) {
+      } else if (gy < 50 && hostile < 70 && this.rnd.nextInt(2) === 0) {
         // underground: vanilla EntityMob.isValidLightLevel (raw sky above
         // rand(32) fails; combined light above rand(8) fails; block light is
         // the torch/lava flood). Slimes bypass light (vanilla EntitySlime
@@ -3518,12 +3543,12 @@ export class Mobs {
     }
     // phantoms: night + exposed sky + 3+ days since rest (vanilla
     // PhantomSpawner: group 1 + rnd(difficulty + 1), size = days - 3)
-    if (night && hostile < 6 && (s.tickN - (s.lastSleepTick || 0)) >= 72000 &&
+    if (night && hostile < 70 && (s.tickN - (s.lastSleepTick || 0)) >= 72000 &&
       this.skyOpen(s.pos.x, s.pos.y + 1, s.pos.z) && this.rnd.nextInt(2) === 0) {
       const days = Math.floor(s.time / 24000);
       const size = Math.max(0, Math.min(64, days - 3));
       const n = 1 + this.rnd.nextInt((s.difficulty || 2) + 1);
-      for (let k = 0; k < n && hostile < 8; k++) {
+      for (let k = 0; k < n && hostile < 70; k++) {
         this.spawnPhantom(s.pos.x + (this.rnd.nextFloat() - 0.5) * 20,
           s.pos.y + 18 + this.rnd.nextInt(6), s.pos.z + (this.rnd.nextFloat() - 0.5) * 20, size);
         hostile++;
@@ -3538,10 +3563,11 @@ export class Mobs {
     if (s.difficulty === 0) return;
     let hostile = 0;
     for (const m of this.list.values()) if (HOSTILE.has(m.type) || m.type === 57) hostile++;
-    if (hostile >= 6) return;
+    hostile += this.savedCountFor(-1).h;
+    if (hostile >= 70) return;
     for (let i = 0; i < 3; i++) {
       const a = this.rnd.nextFloat() * Math.PI * 2;
-      const r = 12 + this.rnd.nextFloat() * 20;
+      const r = 24 + this.rnd.nextFloat() * 20;
       const x = s.pos.x + Math.cos(a) * r, z = s.pos.z + Math.sin(a) * r;
       const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
       if (!s.chunks.has(s.key(cx, cz))) continue; // only in loaded chunks
@@ -3558,7 +3584,7 @@ export class Mobs {
       } else if (roll < 0.55 && (surf === 87 || surf === 88 || surf === 112)) {
         // pigman pack: 1-3 together (vanilla spawns in groups)
         const n = 1 + this.rnd.nextInt(3);
-        for (let k = 0; k < n && hostile < 8; k++) {
+        for (let k = 0; k < n && hostile < 70; k++) {
           this.spawn(57, x + k * 1.5, gy, z);
           hostile++;
         }
@@ -3578,7 +3604,8 @@ export class Mobs {
     if (s.difficulty === 0) return; // P9: Peaceful spawns nothing hostile
     let n = 0;
     for (const m of this.list.values()) if (m.type === 58) n++;
-    if (n >= 6) return;
+    { const sv = (this.savedMobs && this.savedMobs.get(1)) || this.s.savedMobs || []; for (const o of sv) if (o.type === 58) n++; }
+    if (n >= 70) return;
     for (let i = 0; i < 3; i++) {
       const a = this.rnd.nextFloat() * Math.PI * 2;
       const r = 24 + this.rnd.nextFloat() * 20;

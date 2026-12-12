@@ -512,6 +512,8 @@ export class ContainerWindow extends ContainerBase {
     switch (this.type) {
       case 'minecraft:crafting_table': if (i === 0) { slot.output = true; slot.valid = () => false; } break;
       case 'minecraft:furnace':
+      case 'minecraft:blast_furnace':
+      case 'minecraft:smoker':
         if (i === 2) { slot.output = true; slot.valid = () => false; }
         if (i === 1) slot.valid = (it) => !!it && (FUEL.has(it.id) || it.id === 325);
         break;
@@ -559,7 +561,7 @@ export class ContainerWindow extends ContainerBase {
         else if (!m(10, 46, false)) return false;
         return true;
       }
-      if (t === 'minecraft:furnace') {
+      if (t === 'minecraft:furnace' || t === 'minecraft:blast_furnace' || t === 'minecraft:smoker') {
         if (i === 2) { if (!m(3, 39, true)) return false; }
         else if (i !== 1 && i !== 0) {
           if (SMELTABLE.has(it.id)) { if (!m(0, 1, false)) return false; }

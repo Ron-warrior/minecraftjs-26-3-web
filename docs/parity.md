@@ -200,9 +200,7 @@ These player-felt gaps were implemented with this document, in
   sneaking), hay bale x0.2, water/bubble columns 0, Jump Boost reduces;
   ceil rounding matches the client physics.
 - **Death**: armor and cursor items now drop too; XP level/bar/total
-  reset on death (unless keepInventory). XP orbs still do not exist in
-  singleplayer, so there is nothing to pick back up — the reset is the
-  closest real thing until orbs are built.
+  reset on death (unless keepInventory).
 - **Smelting XP**: taking output from a furnace grants recipe XP
   (iron 0.7, gold 1.0, cooked foods 0.35, charcoal 0.15, glass/stone
   0.1, ...) through a fractional bank that persists in the save.
@@ -211,8 +209,20 @@ These player-felt gaps were implemented with this document, in
   prints the whole value, and the world index + save store it as a
   string so nothing is rounded.
 
-Still open from the same audit, in survival-priority order: mob
-persistence, Fortune/Silk Touch drops, hunger drain sources, blast
-furnace/smoker, spawn caps/light rules, XP orbs, mob-arrow draw damage,
-explosion blast resistance/exposure, farmland trampling, snow
-accumulation, redstone tick queues on reload.
+Since that audit, six more priority items have landed and been
+checked: mob persistence (pack/restore with stable UUIDs), Fortune /
+Silk Touch drop tables, the vanilla hunger drain table with saturation,
+regeneration tiers and starving, blast furnace and smoker (half-time
+smelting, 2x blast XP, own GUI state, saved with the world), vanilla
+spawn caps with light-0 hostile spawns and 128-block despawn, and XP
+orbs as real entities (split by the vanilla denominations, fly to the
+player, merge, save with the world). Ancient debris (1-in-5 bloom,
+Fortune/Silk Touch scrap), nether gold ore, basalt and blackstone are
+in the block data with real drops. Note: vanilla XP cost is 352 points
+at level 16 and 1,395 at level 30 (the brief's "352 for level 30" does
+not match vanilla), and orb values are 1/3/7/17/37... — built to real
+vanilla.
+
+Still open from the same audit, in survival-priority order: mob-arrow
+draw damage, explosion blast resistance/exposure, farmland trampling,
+snow accumulation, redstone tick queues on reload.

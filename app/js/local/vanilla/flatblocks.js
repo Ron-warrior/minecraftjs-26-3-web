@@ -199,4 +199,11 @@ export const FLAT_BLOCKS = {
   "minecraft:jungle_door": 195,
   "minecraft:acacia_door": 196,
   "minecraft:dark_oak_door": 197,
+  "minecraft:ancient_debris": 329,
+  "minecraft:nether_gold_ore": 330,
+  "minecraft:basalt": 331,
+  "minecraft:polished_basalt": 332,
+  "minecraft:blackstone": 333,
+  "minecraft:blast_furnace": 334,
+  "minecraft:smoker": 336,
 };
