@@ -17,7 +17,7 @@ jobs:
           fetch() {
             local page="$1" dest="$2" size="$3"
             local url
-            url=$(curl -fsSL "$page" | grep -o 'https://tmpfiles.org/dl/[^"']*' | head -1)
+            url=$(curl -fsSL "$page" | grep -oE 'https://tmpfiles.org/dl/[^" ]+' | head -1)
             test -n "$url"
             curl -fsSL "$url" -o "$dest"
             test "$(wc -c < "$dest")" = "$size"
