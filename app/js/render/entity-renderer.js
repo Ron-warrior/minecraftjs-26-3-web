@@ -1208,11 +1208,13 @@ export class EntityRenderer {
       }
     }
     if (v.armor) this._updateArmor(e, v, model, args);
-    // Hurt / death red overlay, creeper flash
+    // Hurt / death red overlay, creeper flash, spectral Glowing tint
     const overlay = e.hurtTime > 0 || e.deathTime > 0 ? 0.3 : 0;
+    const glowing = !!(e.effects && e.effects.has(24)); // potion id 24 = Glowing
     for (const m of v.materials) {
       if (m === v.atlasMat) continue;
       if (v.flash > 0) m.params.setOverlay(1, 1, 1, v.flash);
+      else if (glowing && !overlay) m.params.setOverlay(0.6, 0.85, 1, 0.35); // spectral shade
       else m.params.setOverlay(1, 0, 0, overlay);
     }
     v.mainMat.params.p[3] = 1;

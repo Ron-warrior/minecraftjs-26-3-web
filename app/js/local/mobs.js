@@ -2618,25 +2618,10 @@ export class Mobs {
   }
 
   blast(x, y, z, R, mul = 1, srcId = null) {
-    // block-damage explosion at a point (ghast/blaze fireballs, reusable).
-    // srcId threads the exploder (creeper/fireball shooter) so attacker-
-    // backed blasts reflect thorns like vanilla's exploder-carrying source;
-    // sourceless blasts (TNT/wither-spawn) pass null and never reflect.
-    const recs = [];
-    for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) {
-      if (dx * dx + dy * dy + dz * dz > R * R + 2) continue;
-      const bx = Math.floor(x) + dx, by = Math.floor(y) + dy, bz = Math.floor(z) + dz;
-      const id = (this.s.getBlock(bx, by, bz) >> 4);
-      if (id === 0 || id === 7 || id === 52) continue;
-      if (Math.random() < 0.3) this.s.dropForBlock(id, 0, bx, by, bz);
-      this.s.setBlock(bx, by, bz, 0, { noGravity: true });
-      recs.push({ x: dx, y: dy, z: dz });
-    }
-    this.s.send({ name: 'explosion', x, y, z, radius: R, records: recs, motionX: 0, motionY: 0, motionZ: 0 });
-    this.s.send({ name: 'named_sound_effect', soundName: 'random.explode', x, y, z, volume: 1, pitch: 1 });
-    // hurt player by distance (charged creepers hit 2x — vanilla power 6)
-    const d = Math.hypot(x - this.s.pos.x, (y - this.s.pos.y), z - this.s.pos.z);
-    if (d < 7) this.s.damage((1 - d / 7) * 30 * mul * (this.s.difficulty === 0 ? 0 : this.s.difficulty === 1 ? 0.5 : this.s.difficulty === 2 ? 1 : 1.5), 'mob', srcId);
+    // Creeper, charged creeper, ghast/blaze fireballs and every other mob
+    // explosion go through the one vanilla blast path on the server (rays,
+    // blast resistance, exposure damage with armour/Resistance, knockback).
+    this.s.explode(x, y, z, R, srcId);
   }
 
   explode(m) {

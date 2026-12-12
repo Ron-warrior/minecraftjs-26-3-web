@@ -385,6 +385,11 @@ export class EntityManager {
     if (e) e.effects.set(p.effectId, p);
   }
 
+  removeEffect(p) {
+    const e = this.map.get(p.entityId);
+    if (e) e.effects.delete(p.effectId);
+  }
+
   onAnimation(p) {
     const e = this.map.get(p.entityId);
     const g = this.game;
@@ -730,6 +735,9 @@ export class EntityManager {
         if (e.cartDamage > 0) e.cartDamage = Math.max(0, e.cartDamage - 1);
       }
       if (e.hurtTime > 0) e.hurtTime--;
+      // status effects age on the client too, so a missed remove packet cannot
+      // leave an entity glowing forever (the server also sends the remove)
+      if (e.effects.size) for (const [fxId, fx] of e.effects) if (--fx.duration <= 0) e.effects.delete(fxId);
       if (e.dead) {
         e.deathTime++;
         // EntityLivingBase.onDeathUpdate: at 20 ticks the body is gone in a puff of smoke

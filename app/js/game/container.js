@@ -51,7 +51,7 @@ export function armorType(item) {
 const SMELTABLE = new Set([15, 14, 12, 4, 17, 162, 81, 337, 87, 82, 98, 319, 363, 365, 349, 423, 411, 392, 16, 73, 74, 21, 56, 129, 153, 19, 24, 2352]);
 const FUEL = new Set([5, 6, 17, 162, 47, 53, 54, 58, 65, 72, 84, 85, 96, 107, 126, 134, 135, 136, 143, 146, 151, 163, 164, 173, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192,
   263, 268, 269, 270, 271, 290, 280, 327, 369, 346, 281, 323, 324, 333, 427, 428, 429, 430, 431, 425, 25, 308]);
-const BREWING_INGREDIENTS = new Set([372, 348, 331, 289, 376, 353, 370, 382, 377, 378, 396, 375, 349, 414]);
+const BREWING_INGREDIENTS = new Set([372, 348, 331, 289, 376, 353, 370, 382, 377, 378, 396, 375, 349, 414, 437, 441]);
 const BEACON_PAYMENT = new Set([388, 264, 266, 265]);
 
 // Base container: slots with rules; also used for the player inventory (window 0)
@@ -518,7 +518,7 @@ export class ContainerWindow extends ContainerBase {
         if (i === 1) slot.valid = (it) => !!it && (FUEL.has(it.id) || it.id === 325);
         break;
       case 'minecraft:brewing_stand':
-        if (i < 3) { slot.valid = (it) => !!it && (it.id === 373 || it.id === 374); slot.limit = 1; }
+        if (i < 3) { slot.valid = (it) => !!it && (it.id === 373 || it.id === 374 || it.id === 262); slot.limit = 1; }
         else slot.valid = (it) => !!it && BREWING_INGREDIENTS.has(it.id);
         break;
       case 'minecraft:enchanting_table':

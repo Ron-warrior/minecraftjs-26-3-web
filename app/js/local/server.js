@@ -18,6 +18,7 @@ import { blocks as regBlocks } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
 import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
 import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
+import { blastBlocks, blockExposure, blastDamage, blastKnockback, entityBox } from './vanilla/explosion.js';
 
 // Arrow items: plain (1.8 id), spectral + tipped (post-1.8 ids the engine
 // already uses for other newer items). Tipped arrows carry the potion in the
@@ -2607,6 +2608,7 @@ export class LocalServer {
     this.spawnFrames(); // reboot: re-emit persisted item frames client-side
     this.spawnStands(); // reboot: re-emit persisted armor stands client-side
     this.spawnArrows(); // reboot: re-emit persisted stuck arrows client-side
+    this.spawnTNTs(); // reboot: primed TNT survives the save
     this.spawnDrops(); // reboot: ground items back on the floor
     this.spawnPearls(); // reboot: pearls in flight resume
     this.spawnOrbs(); // reboot: experience orbs back in the world
@@ -2867,6 +2869,11 @@ export class LocalServer {
       rsHooks: s(src.rsHooks), rsNote: s(src.rsNote),
       rsAnalog: m(src.rsAnalog), rsPow: m(src.rsPow), rsCompLvl: m(src.rsCompLvl),
       rsTorchOut: s(src.rsTorchOut),
+      rsQueue: this.packQueue(src.rsQueue), rsObsQ: this.packQueue(src.rsObsQ),
+      rsTorchQ: this.packQueue(src.rsTorchQ), rsLampQ: this.packQueue(src.rsLampQ),
+      rsButtons: this.packQueue(src.rsButtons),
+      rsTorchTog: src.rsTorchTog ? [...src.rsTorchTog].map(([k, a]) => [k, a.map((t) => Math.max(0, this.tickN - t))]) : [],
+      tnts: src.tnts ? [...src.tnts.entries()].map(([id, t]) => ({ id, x: t.x, y: t.y, z: t.z, fuse: t.fuse })) : [],
       eggHatch: m(src.eggHatch),
       rsFluid: m(src.rsFluid), rsFire: m(src.rsFire), rsGrow: m(src.rsGrow),
       carts: src.carts ? [...src.carts.entries()].map(([id, c]) => ({ id, ...c, slots: c.slots ? c.slots.slice() : null })) : [],
@@ -2887,6 +2894,46 @@ export class LocalServer {
       pearls: src.pearls ? [...src.pearls.entries()].map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, age: a.age })) : [],
       orbs: src.orbs ? [...src.orbs.entries()].map(([id, o]) => ({ id, x: o.x, y: o.y, z: o.z, vx: o.vx, vy: o.vy, vz: o.vz, value: o.value, age: o.age })) : [],
     };
+  }
+
+  // Redstone tick queues: pack keeps every field and stores the remaining
+  // delay, so a repeater, observer, torch, lamp or held button resumes the
+  // exact part of its cycle after a save and reload.
+  packQueue(q) {
+    if (!q || !q.size) return null;
+    const o = {};
+    for (const [k, v] of q) o[k] = { ...v, until: undefined, d: Math.max(1, (v.until | 0) - (this.tickN | 0)) };
+    for (const k of Object.keys(o)) delete o[k].until;
+    return o;
+  }
+
+  unpackQueue(o) {
+    if (!o || !Object.keys(o).length) return null;
+    const map = new Map();
+    for (const [k, v] of Object.entries(o)) {
+      const { d, ...rest } = v;
+      map.set(k, { ...rest, until: (this.tickN | 0) + Math.max(1, d | 0) });
+    }
+    return map;
+  }
+
+  glowTick() {
+    if (!this.glowQ || !this.glowQ.size) return;
+    for (const [id, until] of this.glowQ) {
+      if (this.tickN < until) continue;
+      this.glowQ.delete(id);
+      this.send({ name: 'remove_entity_effect', entityId: id, effectId: EFFECT_GLOWING });
+    }
+    if (!this.glowQ.size) this.glowQ = null;
+  }
+
+  spawnTNTs() {
+    // (re)emit primed TNT of the current dimension after a boot or a swap
+    if (!this.tnts) return;
+    for (const [eid, t] of this.tnts) {
+      if (eid >= (this.nextEid || 0)) this.nextEid = eid + 1;
+      this.send({ name: 'spawn_entity', entityId: eid, type: 50, x: t.x, y: t.y, z: t.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    }
   }
 
   // Schedule clocks (tickN) restart at 0 every boot, so persisted `until`
@@ -2910,6 +2957,11 @@ export class LocalServer {
       rsHooks: t(s.rsHooks), rsNote: t(s.rsNote),
       rsAnalog: m(s.rsAnalog), rsPow: m(s.rsPow), rsCompLvl: m(s.rsCompLvl),
       rsTorchOut: t(s.rsTorchOut),
+      rsQueue: this.unpackQueue(s.rsQueue), rsObsQ: this.unpackQueue(s.rsObsQ),
+      rsTorchQ: this.unpackQueue(s.rsTorchQ), rsLampQ: this.unpackQueue(s.rsLampQ),
+      rsButtons: this.unpackQueue(s.rsButtons),
+      rsTorchTog: (s.rsTorchTog && s.rsTorchTog.length) ? new Map(s.rsTorchTog.map(([k, a]) => [k, (a || []).map((d) => this.tickN - (d | 0))])) : null,
+      tnts: new Map((s.tnts || []).map((q) => [q.id, { x: q.x, y: q.y, z: q.z, fuse: q.fuse | 0 }])),
       eggHatch: m(s.eggHatch),
       rsFluid: this.rebaseQueue(s.rsFluid, 5),
       carts: new Map((s.carts || []).map((c) => [c.id, { ...c, slots: c.slots ? c.slots.slice() : null }])),
@@ -3490,6 +3542,8 @@ export class LocalServer {
     this.rocketsTick();
     this.fishTick();
     this.snowsTick();
+    this.snowTick();
+    this.glowTick();
     this.shotsTick();
     this.fallsTick();
     this.boatsTick();
@@ -3522,6 +3576,8 @@ export class LocalServer {
         if (lb === 165 && !this.sneaking) { mult = 0; } // slime block
         else if (lb === B.HAY) mult = 0.2; // hay bale
         else if (lb === B.WATER || lb === B.WATER_S || lb === B.BUBBLE) safe = true;
+        // vanilla BlockFarmland.onFallenUpon: a fall over 0.5 tramples it
+        if (lb === B.FARMLAND && dist > 0.5) this.trampleFarmland(Math.floor(this.pos.x), Math.floor(this.pos.y) - 1, Math.floor(this.pos.z));
         const jb = this.effects && this.effects.has(8) ? (this.effects.get(8).amplifier + 1) : 0; // Jump Boost (effect 8)
         const dmg = safe ? 0 : Math.ceil((dist - 3 - jb) * mult);
         if (dmg > 0 && !this.noHarm() && !g.player.invulnerable) this.damage(dmg, 'fall');
@@ -4957,7 +5013,13 @@ export class LocalServer {
       if (o.type === 95 && o.tame && !o.sitting && (!o.target || !this.mobs.list.get(o.target))) o.target = m.id;
     }
     if (a.flame && !flameIgnores(m.type)) { m.burnT = FLAME_TICKS; this.mobs.sendBurnMeta(m); }
-    if (a.spectral) this.mobs.addEffect(m, EFFECT_GLOWING, SPECTRAL_GLOWING_TICKS, 0);
+    if (a.spectral) {
+      this.mobs.addEffect(m, EFFECT_GLOWING, SPECTRAL_GLOWING_TICKS, 0);
+      // the client needs the effect on the mob itself for the glow outline
+      this.send({ name: 'entity_effect', entityId: m.id, effectId: EFFECT_GLOWING, amplifier: 0, duration: SPECTRAL_GLOWING_TICKS, hideParticles: false });
+      if (!this.glowQ) this.glowQ = new Map();
+      this.glowQ.set(m.id, this.tickN + SPECTRAL_GLOWING_TICKS);
+    }
     if (a.slow) this.mobs.addEffect(m, 2, 600, 0); // stray arrow: Slowness I 30 s
     if (a.potion !== null && a.potion !== undefined) this.mobs.applyPotionArrow(m, a.potion);
     if (a.bane && ARTHROPODS.includes(m.type)) {
@@ -9914,7 +9976,7 @@ export class LocalServer {
       if (ingId) {
         for (let i = 0; i < 3; i++) {
           const s = b.slots[i];
-          if (s && s.id === 373 && this.brewOutput(s.damage || 0, ingId) >= 0) { brewable = true; break; }
+          if (s && this.brewConvertible(s, ing)) { brewable = true; break; }
         }
       }
       if ((b.time | 0) > 0) {
@@ -9924,9 +9986,9 @@ export class LocalServer {
           if (brewable) {
             for (let i = 0; i < 3; i++) {
               const s = b.slots[i];
-              if (!s || s.id !== 373) continue;
-              const out = this.brewOutput(s.damage || 0, ingId);
-              if (out >= 0) { s.damage = out; dirty = true; }
+              if (!this.brewConvertible(s, ing)) continue;
+              const out = this.brewApply(s, ing);
+              if (out) { b.slots[i] = out; dirty = true; }
             }
             ing.count--;
             if (ing.count <= 0) b.slots[3] = null;
@@ -10267,28 +10329,82 @@ export class LocalServer {
     }
   }
 
-  explode(x, y, z, r) {
-    this.send({ name: 'named_sound_effect', soundName: 'random.explode', x, y, z, volume: 1, pitch: 1 });
-    const r2 = r * r;
-    for (let ox = -r; ox <= r; ox++) for (let oy = -r; oy <= r; oy++) for (let oz = -r; oz <= r; oz++) {
-      if (ox * ox + oy * oy + oz * oz > r2) continue;
-      const bx = Math.floor(x) + ox, by = Math.floor(y) + oy, bz = Math.floor(z) + oz;
-      if (by < 0 || by > 255) continue;
-      const s = this.getBlock(bx, by, bz), bid = idOf(s);
-      if (!bid || bid === 7 || bid === 49) continue; // air, bedrock, obsidian
+  // Blast resistance of a block, or null for air (Explosion.doExplosionA).
+  blastResistance(bx, by, bz) {
+    if (by < 0 || by > 255) return 1200;
+    const s = this.getBlock(bx, by, bz), id = idOf(s);
+    if (!id) return null;
+    const def = this.blocks && this.blocks[id];
+    return def && def.resistance !== undefined ? (+def.resistance || 0) : 0.3;
+  }
+
+  waterAt(x, y, z) {
+    const id = idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
+    return id === B.WATER || id === B.WATER_S || id === B.BUBBLE;
+  }
+
+  explode(x, y, z, power, src = null) {
+    // Vanilla Explosion (vanilla/explosion.js): one ray per 16^3 shell cell
+    // with 0.3 randomness, each hit block absorbing (resistance + 0.3) * 0.3,
+    // 1/power drop chance, entity damage by distance x exposure through
+    // damage() (armour + Resistance), and knockback. Water stops the damage
+    // but not the knockback.
+    const resistanceOf = (bx, by, bz) => this.blastResistance(bx, by, bz);
+    const solidAt = (bx, by, bz) => this.blastResistance(bx, by, bz) !== null;
+    const hit = blastBlocks(x, y, z, power, resistanceOf);
+    const recs = [];
+    const chain = [];
+    for (const b of hit.values()) {
+      const s = this.getBlock(b.x, b.y, b.z), bid = idOf(s);
+      if (!bid) continue;
       const bm = metaOf(s);
-      this.setBlock(bx, by, bz, 0, { noGravity: true });
-      this.popPaintings(bx, by, bz); // support gone: hung paintings pop
-      this.popFrames(bx, by, bz); // support gone: hung item frames pop
-      if (bid === B.TNT) { this.spawnPrimedTNT(bx + 0.5, by + 0.5, bz + 0.5); continue; } // chain
-      if (Math.random() < 0.3) this.dropForBlock(bid, bm, bx, by, bz, null); // blast: no tool
+      this.setBlock(b.x, b.y, b.z, 0, { noGravity: true });
+      this.popPaintings(b.x, b.y, b.z); // support gone: hung paintings pop
+      this.popFrames(b.x, b.y, b.z); // support gone: hung item frames pop
+      if (bid === B.TNT) { chain.push(b); continue; } // primed chain reaction
+      if (Math.random() < 1 / power) this.dropForBlock(bid, bm, b.x, b.y, b.z, null);
+      recs.push({ x: b.x - Math.floor(x), y: b.y - Math.floor(y), z: b.z - Math.floor(z) });
     }
+    this.send({ name: 'explosion', x, y, z, radius: power, records: recs, motionX: 0, motionY: 0, motionZ: 0 });
+    this.send({ name: 'named_sound_effect', soundName: 'random.explode', x, y, z, volume: 1, pitch: 1 });
+    for (const b of chain) this.spawnPrimedTNT(b.x + 0.5, b.y + 0.5, b.z + 0.5);
     const diffMul = this.difficulty === 0 ? 0 : this.difficulty === 1 ? 0.5 : this.difficulty === 2 ? 1 : 1.5;
-    const dd = Math.hypot(this.pos.x - x, (this.pos.y + 0.9) - y, this.pos.z - z);
-    if (dd < r * 2) this.damage((1 - dd / (r * 2)) * 30 * diffMul, 'explode');
+    const one = (ex, ey, ez, width, height, apply) => {
+      const dist = Math.hypot(ex - x, ey + height / 2 - y, ez - z);
+      if (dist > power * 2) return;
+      let exp = 1;
+      try { exp = blockExposure(x, y, z, entityBox(ex, ey, ez, width, height), solidAt); } catch {}
+      let kb = blastKnockback(power, dist, exp);
+      let dmg = blastDamage(power, dist, exp);
+      if (this.waterAt(ex, ey + height / 2, ez) || this.waterAt(ex, ey + 0.1, ez)) {
+        // water stops the damage but not the push: knockback ignores water
+        dmg = 0;
+        try {
+          const noWater = (bx, by, bz) => {
+            if (this.blastResistance(bx, by, bz) === null) return false;
+            const id = idOf(this.getBlock(bx, by, bz));
+            return id !== B.WATER && id !== B.WATER_S && id !== B.BUBBLE;
+          };
+          exp = Math.max(exp, blockExposure(x, y, z, entityBox(ex, ey, ez, width, height), noWater));
+          kb = blastKnockback(power, dist, exp);
+        } catch {}
+      }
+      apply(dmg, kb, ex - x, ez - z, dist);
+    };
+    one(this.pos.x, this.pos.y, this.pos.z, 0.6, 1.8, (dmg, kb, dx, dz, dist) => {
+      if (dmg > 0 && !this.noHarm() && !this.game.player.invulnerable) this.damage(dmg * diffMul, 'explode', src);
+      if (kb > 0) {
+        const inv = dist > 0 ? 1 / dist : 0;
+        this.send({ name: 'entity_velocity', entityId: 1, velocity: { x: dx * inv * kb, y: kb, z: dz * inv * kb } });
+      }
+    });
     if (this.mobs) for (const m of this.mobs.list.values()) {
-      const md = Math.hypot(m.x - x, (m.y + 0.5) - y, m.z - z);
-      if (md < r * 2) this.mobs.hurt(m.id, (1 - md / (r * 2)) * 30, x, z);
+      one(m.x, m.y, m.z, 0.6, m.type === 56 ? 1.9 : 1.8, (dmg, kb, dx, dz, dist) => {
+        const inv = dist > 0 ? 1 / dist : 0;
+        const kv = kb > 0 ? { x: dx * inv * kb, y: kb, z: dz * inv * kb } : null;
+        if (dmg > 0) this.mobs.hurt(m.id, dmg, x, z, 1, 0, 0, kv);
+        else if (kv) { m.vx += kv.x; m.vz += kv.z; m.vy = Math.max(m.vy, kv.y); }
+      });
     }
   }
 
@@ -10522,6 +10638,90 @@ export class LocalServer {
     // soil/water/light changes wake growers in the 3-cube
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++)
       this.schedGrow(x + dx, y + dy, z + dz);
+  }
+
+  // ---- farmland trampling (BlockFarmland.onFallenUpon) + snowfall --------
+  static COLD_BIOMES = new Set([10, 11, 12, 13, 26, 30, 31, 140, 158]);
+  static TRAMPLE_CROPS = new Set([59, 141, 142, 207, 244]); // wheat/carrot/potato/beetroot/sweet berry
+
+  trampleFarmland(x, y, z) {
+    // a fall over 0.5 onto farmland turns it to dirt; a crop above pops
+    if (idOf(this.getBlock(x, y, z)) !== B.FARMLAND) return false;
+    const above = this.getBlock(x, y + 1, z), aid = idOf(above);
+    if (aid) {
+      this.setBlock(x, y + 1, z, 0, { noGravity: true });
+      if (LocalServer.TRAMPLE_CROPS.has(aid)) this.dropForBlock(aid, metaOf(above), x, y + 1, z, null);
+    }
+    this.setBlock(x, y, z, st(B.DIRT, 0));
+    this.send({ name: 'named_sound_effect', soundName: 'block.gravel.break', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.8 });
+    this.adjGrow(x, y, z);
+    return true;
+  }
+
+  snowTick() {
+    // snowfall build-up: in a cold biome while it rains, snow layers form and
+    // deepen (vanilla BlockSnow random tick). A few columns per tick near the
+    // player keeps it cheap.
+    if (!this.raining) return;
+    for (let n = 0; n < 3; n++) {
+      if (Math.random() > 0.25) continue;
+      const x = Math.floor(this.pos.x) + Math.floor(Math.random() * 32) - 16;
+      const z = Math.floor(this.pos.z) + Math.floor(Math.random() * 32) - 16;
+      this.trySnowAt(x, z);
+    }
+  }
+
+  trySnowAt(x, z) {
+    if (!this.gen || !this.gen.biomeAt) return false;
+    const bio = this.gen.biomeAt(x, z) & 127;
+    if (!LocalServer.COLD_BIOMES.has(bio)) return false;
+    let y = 255;
+    while (y > 0 && idOf(this.getBlock(x, y, z)) === 0) y--;
+    if (y <= 0) return false;
+    const here = idOf(this.getBlock(x, y, z));
+    if (here === B.WATER || here === B.WATER_S || here === B.ICE || here === B.LEAVES || here === B.LEAVES2) return false;
+    if (here === B.SNOW && metaOf(this.getBlock(x, y, z)) < 7) { // deepen the layer already there
+      this.setBlock(x, y, z, st(B.SNOW, metaOf(this.getBlock(x, y, z)) + 1), { noGravity: true });
+      return true;
+    }
+    const above = this.getBlock(x, y + 1, z), aid = idOf(above);
+    if (aid === 0) { this.setBlock(x, y + 1, z, st(B.SNOW, 0), { noGravity: true }); return true; }
+    if (aid === B.SNOW && metaOf(above) < 7) {
+      this.setBlock(x, y + 1, z, st(B.SNOW, metaOf(above) + 1), { noGravity: true });
+      return true;
+    }
+    return false;
+  }
+
+  // ---- brewing to tipped arrows (lingering potion path) ------------------
+  brewConvertible(slot, ing) {
+    if (!slot || !ing) return false;
+    if (slot.id === 373) {
+      if (ing.id === 437) return !!((slot.damage | 0) & 16384); // splash + dragon breath
+      return this.brewOutput(slot.damage || 0, ing.id) >= 0;
+    }
+    if (slot.id === 262 && ing.id === 441) return true; // arrow + lingering
+    return false;
+  }
+
+  brewApply(slot, ing) {
+    // returns the replacement slot item, or null when the mix is invalid
+    if (slot.id === 373) {
+      const d = slot.damage | 0;
+      if (ing.id === 437) {
+        if (!(d & 16384)) return null;
+        return { id: 441, damage: d & ~16384, count: 1 }; // lingering potion
+      }
+      const out = this.brewOutput(d, ing.id);
+      if (out < 0) return null;
+      slot.damage = out;
+      return slot;
+    }
+    if (slot.id === 262 && ing.id === 441) {
+      // vanilla: one arrow + one lingering potion makes 8 tipped arrows
+      return { id: 440, damage: (ing.damage | 0) & 0x3fff, count: 8 };
+    }
+    return null;
   }
 
   kelpGrowStep(x, y, z) {
@@ -10931,6 +11131,7 @@ export class LocalServer {
     this.spawnFrames(); // new dimension's persisted item frames
     this.spawnStands(); // new dimension's persisted armor stands
     this.spawnArrows(); // new dimension's persisted stuck arrows
+    this.spawnTNTs(); // this dimension's primed TNT
     this.spawnDrops(); // new dim's ground items
     this.spawnPearls(); // new dim's pearls in flight
     this.spawnOrbs(); // new dim's experience orbs

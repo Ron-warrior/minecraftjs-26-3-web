@@ -247,6 +247,52 @@ potion id with a duration and amplifier, ticks it, saves it with the
 mob/player, and is what Slowness, Speed, Poison, Wither and Regeneration
 read.
 
-Still open from the same audit, in survival-priority order: explosion
-blast resistance/exposure, farmland trampling, snow accumulation,
-redstone tick queues on reload.
+## Explosions, farmland, snow, redstone persistence (2026-12-12)
+
+Explosions now use the vanilla `Explosion` maths in
+`app/js/local/vanilla/explosion.js`. Every block in reach is found by one
+ray per cell of the 16³ shell with the 0.3 random jitter, each ray starting
+at `power × (0.7 + rand × 0.6)` energy and losing `0.225` per 0.3-block step;
+a non-air block costs `(resistance + 0.3) × 0.3`, with the resistance read
+from `blocks.json` (stone 6, dirt 0.5, obsidian 1200, bedrock 3.6e6). That
+replaces the old sphere, the old 0.3 drop chance (now `1/power`) and the old
+flat damage. Entity damage is `((d² + d) / 2) × 8 × power + 1` with
+`d = (1 − distance / (2 × power)) × exposure`, where exposure is
+`Explosion.getBlockDensity` (rays from the centre to eight points of the
+entity box). It goes through the normal `damage()` path, so armour and
+Resistance apply, and the same `d` term is the knockback along the
+centre-to-entity direction. Water sets the damage to zero but keeps that
+knockback, as the brief asked.
+
+TNT is now a primed entity with an 80-tick fuse that is saved with the
+dimension (`tnts` in the dimension state, entity id kept) and re-sent to the
+client on boot and on dimension travel. Creeper (power 3, charged 6), the
+ghast/blaze fireballs, TNT and the bed explosion outside the overworld all
+call the same `LocalServer.explode`; `Mobs.blast` is now a thin delegate.
+
+Farmland tramples on a fall over 0.5 blocks (vanilla
+`BlockFarmland.onFallenUpon`): the crop above pops, the block becomes dirt
+and the gravel break sound plays. Snowfall builds snow layers in cold biomes
+while it rains (`snowTick` samples columns near the player through
+`gen.biomeAt`), and an existing layer deepens to 7 before stopping.
+
+Redstone pending work now survives a save: repeater/diode edges
+(`rsQueue`), observer edges (`rsObsQ`), torch flips (`rsTorchQ`), lamp ON
+delays (`rsLampQ`) and held buttons (`rsButtons`) are packed with the ticks
+left in their delay plus their extra fields (`on`, `want`, `m`, `id`,
+`meta`), and unpacked against the fresh tick clock. Torch burnout history
+(`rsTorchTog`) keeps its ages. A repeater or piston caught mid-cycle now
+finishes its cycle after a reload.
+
+Tipped arrows are brewable: splash potion + dragon's breath gives a
+lingering potion (id 441), and one arrow + one lingering potion gives eight
+tipped arrows carrying that potion in the damage value (dragon's breath is
+id 437). Spectral arrows now send `entity_effect` 24 for the hit mob so the
+client can draw its glow; the renderer has no stencil target (WebGPU
+depth24plus, no mask pass) or second expanded hull per model, so the
+closest real path is a spectral model tint plus an always-visible outline
+box, not a true silhouette.
+
+Tests: `tests/test-blast-farm-redstone.mjs` (falloff, resistance, exposure,
+water vs knockback, TNT persistence, redstone reload, trampling, snow,
+brewing).

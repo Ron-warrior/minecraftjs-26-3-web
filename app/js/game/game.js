@@ -1188,6 +1188,7 @@ export class Game {
 
   on_remove_entity_effect(p) {
     if (p.entityId === this.entityId) { this.effects.delete(p.effectId); this._applyEffects(); }
+    this.entities.removeEffect(p);
   }
 
   _applyEffects() {
