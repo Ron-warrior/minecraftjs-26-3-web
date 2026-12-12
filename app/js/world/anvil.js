@@ -1,0 +1,274 @@
+// Anvil region files: r.<x>.<z>.mca with the real layout.
+//
+//   0x0000  1024 little-endian location entries (3-byte sector offset + 1-byte
+//           sector count), 4096 bytes total
+//   0x1000  1024 little-endian timestamps, 4096 bytes total
+//   0x2000  chunk payloads, each 4-byte length + 1-byte compression + zlib
+//           data, padded up to a whole 4 KiB sector
+//
+// Chunk NBT follows the modern (1.16+) shape: xPos/zPos/yPos, Status, and a
+// `sections` list whose entries carry `block_states` {palette, data} and
+// `biomes`. Our own `Freebuff` compound keeps the engine palette (so a block
+// with no vanilla-shaped id, like copper at 340, comes back exactly) plus the
+// 256 column biomes.
+import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, plain } from './nbt.js';
+import { deflate, inflate } from '../lib/pako.esm.mjs';
+
+export const SECTOR = 4096;
+const HEADER = 2 * SECTOR;
+
+// 1.8 registry names -> the modern names a 26.3 reader knows.
+const RENAME_263 = {
+  grass: 'grass_block', tallgrass: 'short_grass', double_plant: 'tall_grass',
+  reeds: 'sugar_cane', log: 'oak_log', log2: 'dark_oak_log', leaves: 'oak_leaves',
+  leaves2: 'dark_oak_leaves', planks: 'oak_planks', wool: 'white_wool',
+  carpet: 'white_carpet', snow_layer: 'snow', water: 'water', flowing_water: 'water',
+  lava: 'lava', flowing_lava: 'lava', grass_path: 'dirt_path',
+  unpowered_repeater: 'repeater', powered_repeater: 'repeater',
+  unpowered_comparator: 'comparator', powered_comparator: 'comparator',
+  lit_redstone_ore: 'redstone_ore', lit_furnace: 'furnace',
+  unlit_redstone_torch: 'redstone_torch', redstone_torch: 'redstone_torch',
+  wooden_door: 'oak_door', wooden_pressure_plate: 'oak_pressure_plate',
+  wooden_button: 'oak_button', double_stone_slab: 'stone_slab',
+  stone_slab: 'stone_slab', double_wooden_slab: 'oak_slab', wooden_slab: 'oak_slab',
+  end_portal_frame: 'end_portal_frame', mob_spawner: 'spawner',
+  quartz_block: 'quartz_block', hay_block: 'hay_block', coal_block: 'coal_block',
+  iron_bars: 'iron_bars', brick_block: 'bricks', nether_brick: 'nether_bricks',
+  stonebrick: 'stone_bricks', flower_pot: 'flower_pot', skull: 'skeleton_skull',
+  banner: 'white_banner', standing_banner: 'white_banner',
+  wall_banner: 'white_banner', pufferfish: 'pufferfish', fish: 'cod', cooked_fish: 'cooked_cod',
+};
+
+// Vanilla state id for a block id: the "state" a reader sees. Our engine ids
+// above the 1.8 range (340 copper, 341 deepslate copper) already have modern
+// names, so they map straight through.
+function modernName(id, nameForId) {
+  if (id === 340) return 'minecraft:copper_ore';
+  if (id === 341) return 'minecraft:deepslate_copper_ore';
+  const raw = (nameForId(id) || 'stone').replace(/^minecraft:/, '');
+  const n = RENAME_263[raw] || raw;
+  return 'minecraft:' + n;
+}
+
+const bitsFor = (paletteLen) => Math.max(4, Math.ceil(Math.log2(Math.max(2, paletteLen))));
+
+// Pack `count` values of `bits` bits each into longs, most significant bit
+// first inside each long (the layout vanilla writes).
+// A value can straddle two longs when bits does not divide 64, so both ends
+// are written (and read) separately.
+export function packLongs(values, bits, count) {
+  const perLong = Math.floor(64 / bits);
+  const longs = new BigInt64Array(Math.ceil(count / perLong));
+  for (let i = 0; i < count; i++) {
+    const v = BigInt(values[i] >>> 0);
+    const t = i * bits;
+    const li = t >> 6;
+    const off = t & 63;
+    if (off + bits <= 64) {
+      const shift = BigInt(64 - off - bits);
+      longs[li] = BigInt.asIntN(64, longs[li] | (v << shift));
+    } else {
+      const hi = bits - (64 - off); // bits that land in the next long
+      longs[li] = BigInt.asIntN(64, longs[li] | (v >> BigInt(hi)));
+      const low = v & ((1n << BigInt(hi)) - 1n);
+      const rest = Number(low);
+      maybeNext(longs, li + 1, rest, hi);
+    }
+  }
+  return longs;
+}
+
+function maybeNext(longs, index, value, hiBits) {
+  if (index >= longs.length) return;
+  const shift = BigInt(64 - hiBits);
+  longs[index] = BigInt.asIntN(64, longs[index] | (BigInt(value) << shift));
+}
+
+export function unpackLongs(longs, bits, count) {
+  const out = new Uint16Array(count);
+  const mask = (1n << BigInt(bits)) - 1n;
+  for (let i = 0; i < count; i++) {
+    const t = i * bits;
+    const li = t >> 6;
+    const off = t & 63;
+    const cur = BigInt.asUintN(64, longs[li]);
+    if (off + bits <= 64) {
+      const shift = BigInt(64 - off - bits);
+      out[i] = Number((cur >> shift) & mask);
+    } else {
+      const take = 64 - off;          // bits still inside this long
+      const hiPart = cur & ((1n << BigInt(take)) - 1n);
+      const nextLong = li + 1 < longs.length ? BigInt.asUintN(64, longs[li + 1]) : 0n;
+      const rest = bits - take;
+      const loPart = (nextLong >> BigInt(64 - rest)) & ((1n << BigInt(rest)) - 1n);
+      out[i] = Number(((hiPart << BigInt(rest)) | loPart) & mask);
+    }
+  }
+  return out;
+}
+
+// One chunk (16 sections of 4096 engine states + 256 column biomes) to NBT.
+export function chunkToNbt(chunk, ctx = {}) {
+  const nameForId = ctx.nameForId || (() => 'stone');
+  const toModern = (st) => {
+    const id = st >> 4, meta = st & 15;
+    return { name: modernName(id, nameForId), meta, id };
+  };
+  const sections = [];
+  const palettes = [];
+  for (let sy = 0; sy < 16; sy++) {
+    const sec = chunk.sections && chunk.sections[sy];
+    // air is palette[0] by construction, so an all-air section is one entry
+    const palette = [{ name: 'minecraft:air', meta: 0, id: 0 }];
+    const index = new Map([['minecraft:air@0', 0]]);
+    const values = new Uint16Array(4096);
+    for (let i = 0; i < 4096; i++) {
+      const st = sec ? sec[i] : 0;
+      if (!st) { values[i] = 0; continue; }
+      const m = toModern(st);
+      const key = m.name + '@' + m.meta;
+      let pi = index.get(key);
+      if (pi === undefined) {
+        pi = palette.length;
+        index.set(key, pi);
+        palette.push(m);
+      }
+      values[i] = pi;
+    }
+    const bits = bitsFor(palette.length);
+    const data = packLongs(values, bits, 4096);
+    sections.push({
+      Y: new Byte(sy),
+      block_states: {
+        palette: palette.map((p) => ({ Name: p.name })),
+        data: new ListTag(TAG.LONG, Array.from(data, (v) => new Long(v))),
+      },
+      biomes: { palette: [{ Name: 'minecraft:plains' }], data: new ListTag(TAG.LONG, []) },
+    });
+    palettes.push(palette.map((p) => ({ engineId: new Int(p.id), meta: new Int(p.meta) })));
+  }
+  const biomes = new ListTag(TAG.BYTE, Array.from(chunk.biomes || new Uint8Array(256), (b) => new Byte(b & 0xff)));
+  return {
+    DataVersion: new Int(ctx.dataVersion ?? 3953),
+    xPos: new Int(chunk.cx | 0),
+    zPos: new Int(chunk.cz | 0),
+    yPos: new Int(0),
+    Status: 'minecraft:full',
+    LastUpdate: new Long(BigInt(ctx.lastUpdate ?? 0)),
+    InhabitedTime: new Long(0n),
+    sections: new ListTag(TAG.COMPOUND, sections),
+    // our own tags: engine palettes per section and the 256 column biomes
+    Freebuff: {
+      format: new Int(1),
+      palettes: new ListTag(TAG.COMPOUND, palettes.map((p) => ({ entries: new ListTag(TAG.COMPOUND, p) }))),
+      biomes: biomes,
+    },
+  };
+}
+
+// Bundle chunks into region files keyed "r.<x>.<z>.mca".
+export function writeRegions(chunks, ctx = {}) {
+  const byRegion = new Map();
+  for (const c of chunks) {
+    const rx = c.cx >> 5, rz = c.cz >> 5;
+    const key = 'r.' + rx + '.' + rz + '.mca';
+    if (!byRegion.has(key)) byRegion.set(key, { rx, rz, chunks: [] });
+    byRegion.get(key).chunks.push(c);
+  }
+  const out = new Map();
+  for (const [name, region] of byRegion) out.set(name, writeRegion(region, ctx));
+  return out;
+}
+
+export function writeRegion(region, ctx = {}) {
+  const slots = new Array(1024).fill(null);
+  let offset = 2; // sectors; the header takes 0 and 1
+  const now = Math.floor((ctx.now ?? Date.now()) / 1000);
+  for (const chunk of region.chunks) {
+    const ix = (chunk.cx & 31) + 32 * (chunk.cz & 31);
+    const nbt = writeNbt('', chunkToNbt(chunk, ctx), {});
+    const packed = deflate(nbt, { level: ctx.level ?? 6 });
+    const payload = new Uint8Array(5 + packed.length);
+    new DataView(payload.buffer).setUint32(0, packed.length + 1);
+    payload[4] = 2; // zlib
+    payload.set(packed, 5);
+    const sectors = Math.ceil(payload.length / SECTOR);
+    slots[ix] = { offset, sectors, payload, time: now };
+    offset += sectors;
+  }
+  const out = new Uint8Array(offset * SECTOR);
+  const dv = new DataView(out.buffer);
+  for (let i = 0; i < 1024; i++) {
+    const s = slots[i];
+    if (!s) continue;
+    // big-endian 4 bytes: 3-byte sector offset, then the sector count
+    dv.setUint32(i * 4, ((s.offset & 0xffffff) << 8) | (s.sectors & 0xff));
+    dv.setUint32(SECTOR + i * 4, s.time);
+  }
+  for (let i = 0; i < 1024; i++) {
+    const s = slots[i];
+    if (!s) continue;
+    out.set(s.payload, s.offset * SECTOR);
+  }
+  return out;
+}
+
+// Read a region file back into engine chunks (sections + biomes).
+export function readRegion(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length < HEADER) throw new Error('region: file too short');
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const chunks = [];
+  for (let i = 0; i < 1024; i++) {
+    const loc = dv.getUint32(i * 4);
+    if (!loc) continue;
+    const offset = loc >>> 8, sectors = loc & 0xff;
+    if (!offset || !sectors) continue;
+    const start = offset * SECTOR;
+    if (start + 5 > b.length) continue;
+    const length = dv.getUint32(start);
+    const compression = b[start + 4];
+    const payload = b.subarray(start + 5, start + 4 + length);
+    let nbtBytes;
+    if (compression === 2) nbtBytes = inflate(payload);
+    else if (compression === 1) nbtBytes = payload; // gzip
+    else if (compression === 3) nbtBytes = payload; // uncompressed
+    else continue;
+    const { value } = readNbt(nbtBytes);
+    chunks.push(nbtToChunk(plain(value)));
+  }
+  return chunks;
+}
+
+const asArray = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.value) ? v.value : []));
+
+function nbtToChunk(v) {
+  const sections = new Array(16).fill(null);
+  const palettes = asArray(v.Freebuff && v.Freebuff.palettes);
+  const list = asArray(v.sections);
+  for (const raw of list) {
+    const sy = raw.Y | 0;
+    const bs = raw.block_states || {};
+    const pal = asArray(bs.palette);
+    const ours = asArray(palettes[sy] && palettes[sy].entries);
+    const data = asArray(bs.data);
+    const bits = bitsFor(pal.length);
+    const values = data.length ? unpackLongs(data.map((x) => BigInt(x)), bits, 4096) : new Uint16Array(4096);
+    // An all-air section is stored as no section, like the live chunk store,
+    // so a save and a reload of the same chunk hash the same.
+    let any = false;
+    for (let i = 0; i < 4096; i++) { if (values[i]) { any = true; break; } }
+    if (!any) { sections[sy] = null; continue; }
+    const sec = new Uint16Array(4096);
+    for (let i = 0; i < 4096; i++) {
+      const pi = values[i] | 0;
+      const mine = ours[pi];
+      sec[i] = mine ? (((mine.engineId | 0) << 4) | ((mine.meta | 0) & 15)) : 0;
+    }
+    sections[sy] = sec;
+  }
+  const biomes = new Uint8Array(256);
+  const bf = asArray(v.Freebuff && v.Freebuff.biomes);
+  for (let i = 0; i < 256 && i < bf.length; i++) biomes[i] = bf[i] & 0xff;
+  return { cx: v.xPos | 0, cz: v.zPos | 0, sections, biomes };
+}

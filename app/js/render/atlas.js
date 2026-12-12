@@ -1,4 +1,5 @@
 // Texture atlas built from decoded block + item textures (pure JS), with .mcmeta animation support.
+import { GENERATED, generatedTexture } from './gen-textures.js';
 
 // Sprites whose frame is chosen by game state instead of time (TextureCompass, TextureClock)
 const MANUAL = new Set(['item/compass', 'item/clock', 'items/compass', 'items/clock']);
@@ -13,6 +14,14 @@ export class Atlas {
 
   // textures: [{ name, image: { width, height, data } }], mcmeta: { name: json }
   build(textures, mcmeta) {
+    // A pack may not carry a sprite for a 26.3-only block. Generate one from
+    // the name instead of letting the block fall back to stone.
+    const have = new Set(textures.map((t) => t.name));
+    for (const name of Object.keys(GENERATED)) {
+      if (have.has(name)) continue;
+      const img = generatedTexture(name);
+      if (img) textures.push({ name, image: img });
+    }
     const items = [];
     for (const t of textures) {
       const img = t.image;

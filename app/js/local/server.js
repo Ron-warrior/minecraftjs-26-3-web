@@ -17,6 +17,7 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom, seedString } from './random.js';
+import { writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64 } from '../modules/shared.js';
 import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
@@ -2766,6 +2767,13 @@ export class LocalServer {
       this.edits.set(nk, m);
     }
     if (this._editsCache) this._editsCache.clear(); // loaded edits have no cached serializations yet
+    // A save that carries region files restores its chunks now, so the world
+    // the player left comes back without regenerating it. Old JSON saves have
+    // no regions and keep loading exactly as before.
+    let restored = 0;
+    try { restored = this.restoreNbtChunks(saved); } catch { restored = 0; }
+    this.restoredChunks = restored;
+    this.saveFormat = (saved.levelDat || saved.regions) ? 2 : 1;
     if (saved.signs) this.signs = new Map(Object.entries(saved.signs));
     if (saved.pots) this.pots = new Map(Object.entries(saved.pots));
     if (saved.jukes) this.jukes = new Map(Object.entries(saved.jukes));
@@ -3025,8 +3033,10 @@ export class LocalServer {
     };
   }
 
-  persist() {
-    if (!this.kv) return;
+  // ---- real save files -----------------------------------------------------
+  // Everything the old browser-JSON save held, in one object. persist() adds
+  // the NBT side (level.dat + region files); export uses the same snapshot.
+  buildSaveData() {
     this.saveN = (this.saveN || 0) + 1; // monotonic: detects clobbers/rollbacks
     this.mapInit();
     const mapList = [];
@@ -3097,8 +3107,89 @@ export class LocalServer {
       rsTorchOut: this.rsTorchOut ? [...this.rsTorchOut] : [],
     };
     data.maps = { next: this.mapNext, list: mapList };
-    this.kv.set(this.worldKey, data).catch(() => {});
+    return data;
+  }
+
+  // Chunks to write as region data: the player's loaded ring (dim 0), which is
+  // what a save needs to restore the world the player actually stood in.
+  liveChunks(radius = 6) {
+    const pcx = Math.floor(this.pos.x / 16), pcz = Math.floor(this.pos.z / 16);
+    const out = [];
+    for (const [, c] of this.chunks) {
+      if (c.d !== this.dim) continue;
+      if (radius >= 0 && Math.max(Math.abs(c.x - pcx), Math.abs(c.z - pcz)) > radius) continue;
+      out.push({ cx: c.x, cz: c.z, sections: c.secs, biomes: c.biomes });
+    }
+    return out;
+  }
+
+  // Name for a block id in a region palette. The shared registry carries the
+  // 26.3-only ids (copper 340/341); the server's asset table may stop at 337,
+  // so both are consulted before falling back.
+  saveCtx() {
+    return {
+      nameForId: (id) => (regBlocks && regBlocks[id] && regBlocks[id].name)
+        || (this.blocks && this.blocks[id] && this.blocks[id].name)
+        || 'stone',
+    };
+  }
+
+  // level.dat + one region payload, as base64 strings inside the JSON save.
+  writeNbtSave(data, radius = 6) {
+    const chunks = this.liveChunks(radius);
+    const regions = writeRegions(chunks, this.saveCtx());
+    data.saveFormat = 2;
+    data.levelDat = encodeBase64(writeLevelDat(data, { now: Date.now() }));
+    data.regions = {};
+    for (const [name, bytes] of regions) data.regions[name] = encodeBase64(bytes);
+    data.savedChunks = chunks.length;
+    this.saveFormat = 2;
+    return data;
+  }
+
+  persist() {
+    if (!this.kv) return;
+    const data = this.buildSaveData();
+    let withNbt = data;
+    try { withNbt = this.writeNbtSave(data, this.saveRing ?? 6); }
+    catch (e) { try { console.log('[save] nbt write failed: ' + ((e && e.message) || e)); } catch {} }
+    this.kv.set(this.worldKey, withNbt).catch(() => {});
     this.dirtySave = false;
+  }
+
+  // Restore chunks written by writeNbtSave, so the world comes back as saved
+  // without regenerating it.
+  restoreNbtChunks(saved) {
+    if (!saved || !saved.regions) return 0;
+    let n = 0;
+    for (const name of Object.keys(saved.regions)) {
+      let chunks = [];
+      try { chunks = readRegion(decodeBase64(saved.regions[name])); } catch { chunks = []; }
+      for (const c of chunks) {
+        try {
+          this.storeChunk(c.cx, c.cz, this.dim, { sections: c.sections, biomes: c.biomes, fast: false });
+          n++;
+        } catch {}
+      }
+    }
+    return n;
+  }
+
+  // A world archive a player can keep: level.dat + region/*.mca + manifest.
+  exportArchive(radius = 16) {
+    const data = this.buildSaveData();
+    const chunks = this.liveChunks(radius);
+    return buildWorldArchive(data, chunks, this.saveCtx());
+  }
+
+  // Turn a foreign archive into a save object plus its chunks.
+  importArchive(bytes) {
+    const read = readWorldArchive(bytes);
+    const chunks = read.chunks;
+    const regions = {};
+    for (const [name, raw] of read.regions) regions[name] = encodeBase64(raw);
+    const save = { ...read.save, saveFormat: 2, levelDat: encodeBase64(read.levelDat), regions, savedChunks: chunks.length };
+    return { save, chunks, manifest: read.manifest };
   }
 
   // ---- chunk streaming -----------------------------------------------------------
@@ -3582,6 +3673,16 @@ export class LocalServer {
   // local server so a live tab can be driven without cheats or a player UI.
   buildTestApi() {
     const s = this;
+    const hashChunk = (c) => {
+      let h = 2166136261 >>> 0;
+      for (const sec of c.sections || c.secs || []) {
+        if (!sec) { h = Math.imul(h ^ 7, 16777619) >>> 0; continue; }
+        for (let i = 0; i < 4096; i++) h = Math.imul(h ^ sec[i], 16777619) >>> 0;
+      }
+      const b = c.biomes || [];
+      for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 16777619) >>> 0;
+      return h.toString(16);
+    };
     const idByName = (name) => {
       const key = String(name).replace('minecraft:', '').replace(/ /g, '_').toLowerCase();
       const list = s.blocks || [];
@@ -3682,6 +3783,27 @@ export class LocalServer {
       explode(x, y, z, power = 4) { s.explode(x, y, z, power); return { ok: true }; },
       tick(n = 1) { for (let i = 0; i < (n | 0); i++) s.tick(); return s.tickN; },
       save() { s.persist(); return { ok: true, saveN: s.saveN }; },
+      // real save files from the dev console
+      saveFormat() {
+        return { format: s.saveFormat ?? 1, restoredChunks: s.restoredChunks || 0,
+          chunks: s.liveChunks(-1).length, ring: s.saveRing ?? 6 };
+      },
+      exportZip(radius = 16) {
+        const { bytes, manifest } = s.exportArchive(radius);
+        return { bytes: bytes.length, base64: encodeBase64(bytes), manifest };
+      },
+      importZip(base64) {
+        const { save, chunks, manifest } = s.importArchive(decodeBase64(base64));
+        const c0 = chunks[0];
+        return {
+          name: save.name, seed: save.seed, spawn: save.spawn, chunks: chunks.length, manifest,
+          chunk: c0 ? { cx: c0.cx, cz: c0.cz, hash: hashChunk(c0) } : null,
+        };
+      },
+      chunkHash(cx = 0, cz = 0) {
+        const c = s.chunks.get(s.dim + ':' + cx + ',' + cz);
+        return c ? hashChunk(c) : null;
+      },
       reloadPage() { s.persist(); if (typeof location !== 'undefined') location.reload(); },
       scan(name, radius = 8) {
         const id = idByName(name);

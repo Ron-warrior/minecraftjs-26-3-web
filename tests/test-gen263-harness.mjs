@@ -15,6 +15,10 @@ import { LocalServer } from '../app/js/local/server.js';
 import { FakeConn } from '../app/js/local/transport.js';
 import { createGenerator263Adapter } from '../app/js/local/gen263.js';
 import { generatorForSave } from '../app/js/local/generator-choice.js';
+import { readLevelDat } from '../app/js/world/leveldat.js';
+import { readRegion } from '../app/js/world/anvil.js';
+import { decodeBase64 } from '../app/js/util/base64.js';
+import { generatedTexture } from '../app/js/render/gen-textures.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -142,6 +146,53 @@ const c = harness('43');
 c.decorateChunk(chunk, chunk);
 const storedC = c.chunks.get('0:0,0');
 ok(!bytes(stored).equals(bytes(storedC)), 'a different seed gives a different chunk');
+
+// 5. real save files: the browser-JSON save gains level.dat + region data, the
+//    chunk comes back from the region file, and a reload restores it.
+{
+  const legacy = {
+    name: 'Harness', seed: '42', spawn: { x: 0, y: 64, z: 0 },
+    gameMode: 'survival', difficulty: 1, time: 6000, age: 6000, saveN: 3,
+    player: { pos: { ...a.pos }, health: 20, food: 18, xpLevel: 2 },
+    generator: '263',
+  };
+  ok(legacy.levelDat === undefined && legacy.regions === undefined, 'a browser-JSON save has no NBT side');
+  const dataWithNbt = a.writeNbtSave({ ...legacy }, 0);
+  ok(typeof dataWithNbt.levelDat === 'string' && dataWithNbt.levelDat.length > 100, 'persist adds a gzipped level.dat');
+  ok(dataWithNbt.saveFormat === 2, 'save format is marked as 2');
+  const names = Object.keys(dataWithNbt.regions || {});
+  ok(names.length === 1 && names[0] === 'r.0.0.mca', 'the player chunk lands in r.0.0.mca (' + names.join(',') + ')');
+  const lv = readLevelDat(decodeBase64(dataWithNbt.levelDat));
+  ok(lv.seed === '42' && lv.name === 'Harness', 'level.dat carries the same seed and name');
+  ok(lv.spawn && lv.spawn.x === 0, 'level.dat carries the spawn');
+  ok(lv.extra && lv.extra.saveN === 3, 'our Freebuff tag keeps the JSON save');
+  const fromRegion = readRegion(decodeBase64(dataWithNbt.regions[names[0]]));
+  const back = fromRegion.find((c) => c.cx === 0 && c.cz === 0);
+  ok(!!back, 'chunk (0,0) reads back from the region file');
+  const chunkBytes = (c) => Buffer.concat([...c.sections].map((sec) => Buffer.from(sec ? sec.buffer : new ArrayBuffer(8192))).concat([Buffer.from(c.biomes)]));
+  ok(chunkBytes(back).equals(chunkBytes({ sections: stored.secs, biomes: stored.biomes })), 'the saved chunk is byte-identical to the live chunk');
+  // reload: a fresh server restores the saved chunks instead of regenerating
+  const d = harness('42');
+  const restored = d.restoreNbtChunks(dataWithNbt);
+  ok(restored === 1, 'reload restores one chunk from the region data (' + restored + ')');
+  const gotIt = d.chunks.get('0:0,0');
+  ok(!!gotIt && chunkBytes({ sections: gotIt.secs, biomes: gotIt.biomes }).equals(chunkBytes(back)), 'the restored chunk is byte-identical to the saved one');
+  ok((countOres(gotIt).tally.copper_ore || 0) > 0, 'copper ore is still in the chunk after the save/reload');
+}
+// 6. a pack without a copper sprite must not fall back to the stone placeholder:
+//    every 26.3-only name has a generated texture.
+{
+  const names = ['block/copper_ore', 'blocks/copper_ore', 'block/deepslate_copper_ore', 'items/raw_copper'];
+  for (const n of names) {
+    const t = generatedTexture(n);
+    ok(!!t && t.width === 16 && t.height === 16 && t.data.length === 1024, 'generated 16x16 texture for ' + n);
+  }
+  const a1 = generatedTexture('block/copper_ore'), a2 = generatedTexture('block/copper_ore');
+  ok(Buffer.from(a1.data).equals(Buffer.from(a2.data)), 'the generated copper texture is stable (same pixels every call)');
+  const stone = generatedTexture('block/stone');
+  ok(stone === null, 'no generated texture for blocks the pack does carry');
+  ok(Buffer.from(generatedTexture('block/deepslate_copper_ore').data).equals(Buffer.from(a1.data)) === false, 'deepslate copper looks different from copper ore');
+}
 
 if (fails) { console.error(fails + ' failure(s)'); process.exit(1); }
 console.log('gen263 harness: all checks passed');

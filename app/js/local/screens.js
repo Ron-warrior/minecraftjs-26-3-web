@@ -16,6 +16,7 @@ import {
 import {
   customDefaults, parseCustomSettings, customToString, CUSTOM_PRESETS,
 } from './vanilla/custom.js';
+import { buildWorldArchive, readWorldArchive, readRegion, encodeBase64, decodeBase64, blocks as regBlocks } from '../modules/shared.js';
 
 // tr() echoes the key when the lang entry is missing — never render a raw
 // key to the user; fall back to the vanilla en_US string.
@@ -149,6 +150,78 @@ export class SingleplayerScreen extends Screen {
     });
     this.buttons.push(this.recreateBtn);
     this.buttons.push(new Button(0, cx + 82, this.height - 28, 72, 20, tr('gui.cancel'), () => g.screens.open(this.parent || new TitleScreen(g))));
+    // Real save files: export the selected world as a zip (level.dat +
+    // region/*.mca + manifest), and import such a zip back into this list.
+    this.exportBtn = new Button(9, cx - 154, this.height - 76, 72, 20, 'Export', () => this.exportWorld(this.worlds[this.selected]));
+    this.buttons.push(this.exportBtn);
+    this.buttons.push(new Button(10, cx - 76, this.height - 76, 72, 20, 'Import', () => this.importWorld()));
+  }
+
+  async exportWorld(w) {
+    if (!w) return;
+    const kv = kvFolder(this.root);
+    if (!kv) return;
+    let save = null;
+    try { save = await kv.get(w.key); } catch { save = null; }
+    if (!save) return;
+    const chunks = [];
+    if (save.regions) {
+      for (const name of Object.keys(save.regions)) {
+        try { for (const c of readRegion(decodeBase64(save.regions[name]))) chunks.push(c); } catch {}
+      }
+    }
+    const nameForId = (id) => (regBlocks && regBlocks[id] && regBlocks[id].name) || 'stone';
+    const { bytes } = buildWorldArchive({ ...save, name: save.name || w.name }, chunks, { nameForId });
+    const blob = new Blob([bytes], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = String(save.name || w.name || 'world').replace(/[^\w.-]+/g, '_') + '.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  importWorld() {
+    if (typeof document === 'undefined') return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.zip,application/zip';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    input.onchange = async () => {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      try {
+        const raw = new Uint8Array(await file.arrayBuffer());
+        const read = readWorldArchive(raw);
+        const list = await loadIndex(this.root);
+        const name = read.save.name || (file.name || 'Imported').replace(/\.zip$/i, '');
+        const key = 'w' + Date.now().toString(36);
+        const regions = {};
+        for (const [n, bytes] of read.regions) regions[n] = encodeBase64(bytes);
+        const save = {
+          ...read.save, name, saveFormat: 2,
+          levelDat: encodeBase64(read.levelDat), regions,
+          savedChunks: read.chunks.length, saveN: read.save.saveN || 0,
+        };
+        const kv = kvFolder(this.root);
+        if (kv) await kv.set(key, save);
+        list.push({
+          key, folder: worldFolderFor(list, name), name, seed: save.seed,
+          gameMode: save.gameMode || 'survival', difficulty: save.difficulty ?? 2,
+          hardcore: !!save.hardcore, allowCheats: !!save.allowCheats,
+          generateStructures: save.generateStructures !== false,
+          worldType: save.worldType || 'default', generatorOptions: save.generatorOptions || '',
+          bonusChest: false, updated: Date.now(),
+        });
+        await saveIndex(this.root, list);
+      } catch (e) { console.error(e); }
+      this.game.screens.open(new SingleplayerScreen(this.game, this.parent, this.root));
+    };
+    input.click();
   }
 
   select(i) { this.selected = i; }

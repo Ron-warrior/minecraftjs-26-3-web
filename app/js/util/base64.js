@@ -15,3 +15,19 @@ export function decodeBase64(s) {
   }
   return out.subarray(0, n);
 }
+
+const ENC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+// Base64 encoding without host globals (btoa/Buffer), so the same code runs in
+// the page, a worker and a Node test.
+export function encodeBase64(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let out = '';
+  for (let i = 0; i < b.length; i += 3) {
+    const a0 = b[i], a1 = b[i + 1], a2 = b[i + 2];
+    out += ENC[a0 >> 2] + ENC[((a0 & 3) << 4) | ((a1 ?? 0) >> 4)];
+    out += i + 1 < b.length ? ENC[((a1 & 15) << 2) | ((a2 ?? 0) >> 6)] : '=';
+    out += i + 2 < b.length ? ENC[a2 & 63] : '=';
+  }
+  return out;
+}

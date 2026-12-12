@@ -111,3 +111,12 @@ export const mcrsSync = pick('mcrsSync', _mcrsSync);
 export const blockDefs = blocks;
 export const regBlocks = blocks;
 export const SLAB_PAIRS = pairs;
+
+// Real save files: NBT codec, level.dat, Anvil regions, world zip. Re-exported
+// so the singleplayer module reaches one copy of each, not a second one.
+export { writeNbt, readNbt } from '../world/nbt.js';
+export { writeLevelDat, readLevelDat } from '../world/leveldat.js';
+export { writeRegions, readRegion } from '../world/anvil.js';
+export { buildWorldArchive, readWorldArchive } from '../world/worldzip.js';
+export { encodeBase64 } from '../util/base64.js';
+export { GENERATED as GEN_TEXTURES, generatedTexture } from '../render/gen-textures.js';

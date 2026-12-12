@@ -103,4 +103,5 @@ node tests/test-survival-parity.mjs
 node tests/test-spawn-safe.mjs
 node tests/test-gen263-adapter.mjs
 node tests/test-gen263-worker.mjs
+node tests/test-nbt-save.mjs
 node tests/test-gen263-harness.mjs
