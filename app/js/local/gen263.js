@@ -80,8 +80,7 @@ const NAME_ALIAS = {
   copper_block: 'iron_block', exposed_copper: 'iron_block',
   weathered_copper: 'iron_block', oxidized_copper: 'iron_block',
   raw_iron_block: 'iron_block', raw_copper_block: 'iron_block',
-  raw_gold_block: 'gold_block', copper_ore: 'iron_ore',
-  deepslate_copper_ore: 'iron_ore', deepslate_iron_ore: 'iron_ore',
+  raw_gold_block: 'gold_block', deepslate_iron_ore: 'iron_ore',
   deepslate_gold_ore: 'gold_ore', deepslate_coal_ore: 'coal_ore',
   deepslate_diamond_ore: 'diamond_ore', deepslate_redstone_ore: 'redstone_ore',
   deepslate_lapis_ore: 'lapis_ore', deepslate_emerald_ore: 'emerald_ore',
@@ -149,7 +148,9 @@ function buildStateTable(blocks263, blocks18) {
   const byName = new Map();
   for (let i = 0; i < blocks18.length; i++) {
     const b = blocks18[i];
-    if (b && !byName.has(b.name)) byName.set(b.name, i);
+    // The array index is the id for the shipped 1.8 table, but appended
+    // 26.3-only blocks carry their own id (copper ore is 340, not index 338).
+    if (b && !byName.has(b.name)) byName.set(b.name, b.id !== undefined ? b.id : i);
   }
   let max = 0;
   for (const b of blocks263.blocks) if (b.maxStateId > max) max = b.maxStateId;
@@ -171,7 +172,10 @@ function buildStateTable(blocks263, blocks18) {
     const id = resolveName(b.name);
     const engine = id >= 0 ? id : familyId(b.name);
     if (id >= 0) mapped++; else fallback++;
-    const cell = (engine & 255) << 4;
+    // 12 bits of block id + 4 bits of meta. The old 8-bit mask cut every
+    // engine id above 255 down to its low byte, so 26.3-only blocks could
+    // never have a real id of their own (copper ore became iron ore).
+    const cell = (engine << 4) & 0xffff;
     for (let s = b.minStateId; s <= b.maxStateId; s++) table[s] = cell;
   }
   return { table, mapped, fallback };

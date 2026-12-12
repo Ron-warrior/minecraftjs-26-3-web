@@ -99,20 +99,25 @@ assert(sameCells === total, `same seed, fresh adapter: identical chunk (${sameCe
 assert(differs > 0, 'a different seed produces a different chunk');
 assert(a.genChunk(0, 0) === chunkA, 'chunk cache returns the same object for the same key');
 
-// ---- 2. every emitted cell is a 1.8 state ---------------------------------
-let bad = 0, solid = 0, air = 0, minY = 999, maxY = -1;
+// ---- 2. every emitted cell is an engine state -----------------------------
+// The cell packs 12 bits of block id and 4 bits of meta, so ids up to 4095
+// are legal. 1.8 blocks keep 0..337; 26.3-only blocks (copper ore 340) add
+// on top without moving any 1.8 id.
+let bad = 0, solid = 0, air = 0, minY = 999, maxY = -1, copper = 0;
 for (let s = 0; s < 16; s++) {
   const sec = chunkA.sections[s];
   if (!sec) continue;
   for (let i = 0; i < 4096; i++) {
     const v = sec[i];
     const id = v >> 4;
-    if (id > 255) bad++;
+    if (id > 4095) bad++;
+    else if (id === 340 || id === 341) { solid++; copper++; }
     else if (id === 0) air++; else solid++;
     if (id) { const y = (s << 4) | (i >> 8); if (y < minY) minY = y; if (y > maxY) maxY = y; }
   }
 }
-assert(bad === 0, 'every emitted block id is < 256');
+assert(bad === 0, 'every emitted block id fits the 12-bit cell (< 4096)');
+assert(copper > 0, `copper ore is emitted with its own id (${copper} cells)`);
 assert(solid > 1000, `chunk has terrain (${solid} solid, ${air} air cells inside emitted sections)`);
 assert(minY >= 0 && maxY <= 255, `emitted y stays inside the engine range (${minY}..${maxY})`);
 assert(chunkA.sections.length === 16, 'exactly 16 sections are returned');

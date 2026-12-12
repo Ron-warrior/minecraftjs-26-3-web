@@ -3434,9 +3434,15 @@ export class LocalServer {
         for (const [cx, cz] of order) {
           const k = this.dim + ':' + cx + ',' + cz;
           const token = ++this.genToken;
-          this.genPending.set(token, { k, done, cx, cz, dim: this.dim, fast });
+          // 26.3: the 3x3 under the player is asked for decorated straight
+          // away. That one request already builds the 5x5 terrain ring the
+          // workers keep cached, so the neighbouring decorations that follow
+          // reuse it instead of each rebuilding cold terrain.
+          const ring = Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz));
+          const wantFast = fast && !(this.generator === '263' && ring <= 1);
+          this.genPending.set(token, { k, done, cx, cz, dim: this.dim, fast: wantFast });
           this.genKeys.add(k);
-          this.postGen(cx, cz, this.dim, token, fast);
+          this.postGen(cx, cz, this.dim, token, wantFast);
         }
       });
     } else {

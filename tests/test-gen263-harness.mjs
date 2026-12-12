@@ -8,6 +8,7 @@
 //   4. two servers, same seed, same chunk -> identical bytes.
 // Run: node tests/test-gen263-harness.mjs
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import assert from 'node:assert';
 
 import { LocalServer } from '../app/js/local/server.js';
@@ -26,8 +27,19 @@ const biomes18 = load('app/data/biomes.json');
 let fails = 0;
 const ok = (c, m) => { if (c) console.log('ok   ' + m); else { console.error('FAIL ' + m); fails++; } };
 
-// The server's own ore ids (1.8 registry the 26.3 generator writes through).
-const ORE_IDS = new Set([14, 15, 16, 21, 56, 73, 129]);
+// The server's own ore ids, plus the 26.3-only blocks that 1.8 has no id for.
+const ORE_IDS = new Set([14, 15, 16, 21, 56, 73, 129, 340, 341]);
+const COPPER_ORE = 340;
+
+// The 1.8 id table must not move: sha256 of "id:name" for every pair with
+// id < 340, taken from the commit before the 26.3-only blocks were appended.
+const BLOCKS18_IDS_SHA = '1234feeaabc8eb4281e77ee859f5b8fd61ff13c5f40e4ba76c256cc4caa28cb6';
+const byId = new Map(blocks18.filter((b) => b && b.id !== undefined).map((b) => [b.id, b.name]));
+const pairs = [...byId.entries()].filter(([id]) => id < 340).sort((a, b) => a[0] - b[0]);
+const pairsCube = crypto.createHash('sha256').update(pairs.map(([id, n]) => id + ':' + n).join(',')).digest('hex');
+ok(pairsCube === BLOCKS18_IDS_SHA, 'every 1.8 block id is exactly where it was (sha256 ' + pairsCube.slice(0, 12) + ')');
+ok((blocks18.find((b) => b.name === 'copper_ore') || {}).id === COPPER_ORE, 'copper ore has its own id (340), not a stand-in');
+ok((blocks18.find((b) => b.name === 'iron_ore') || {}).id === 15, 'iron ore keeps id 15');
 
 // A LocalServer with the game-facing parts stubbed; everything that touches
 // worldgen, chunk storage and the wire is the real code.
@@ -82,7 +94,7 @@ function countOres(chunk) {
       const id = st >> 4;
       if (!ORE_IDS.has(id)) continue;
       ores++;
-      const n = (blocks18[id] && blocks18[id].name) || String(id);
+      const n = byId.get(id) || String(id);
       tally[n] = (tally[n] || 0) + 1;
     }
   }
@@ -115,6 +127,7 @@ const sentAfter = a.sent.filter((p) => p && p.name === 'map_chunk').length;
 ok(sentAfter > sentBefore, 'the decorated chunk goes to the client as map_chunk');
 const oreA = countOres(stored);
 ok(oreA.ores > 0, `the world chunk holds ore blocks (${oreA.ores}: ${JSON.stringify(oreA.tally)})`);
+ok((oreA.tally.copper_ore || 0) > 0, `the chunk holds real copper ore blocks (${oreA.tally.copper_ore || 0})`);
 const baseOres = countOres({ secs: base.secs, biomes: base.biomes });
 ok(baseOres.ores === 0, 'terrain-only chunk holds no ore blocks (the decoration added them)');
 
