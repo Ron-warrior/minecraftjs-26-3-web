@@ -365,8 +365,8 @@ export class Chunk263 {
   //   mapState: (globalStateId) -> (baseBlockId << 4 | meta)
   toLegacyChunk(mapState, hasSky = this.hasSky) {
     const out = new Chunk(this.x, this.z, hasSky);
-    for (let s = 0; s < 16; s++) {
-      const src = this.sections[s + 4]; // native s+4 is world y 0..15
+    for (let s = 0; s < 24; s++) {
+      const src = this.sections[s]; // native section s is world y s*16-64
       if (!src) continue;
       let any = false;
       const dst = new Section(hasSky);
