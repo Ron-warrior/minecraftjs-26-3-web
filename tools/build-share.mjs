@@ -22,7 +22,7 @@
 // GitHub Pages copy of this repo, which sends CORS headers, so a local
 // play.html file can fetch its modules). --inline instead embeds both
 // module bundles in the page as base64 for a fully offline file.
-import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
+import { readFile, writeFile, readdir, mkdir, cp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -220,6 +220,14 @@ const build = async () => {
   console.log(`wrote ${OUT} (${(html.length / 1048576).toFixed(2)} MB core)`);
   console.log(`wrote ${join(MODULES_OUT, "singleplayer.js")} (${(singleplayer.length / 1024).toFixed(0)} KB)`);
   console.log(`wrote ${join(MODULES_OUT, "multiplayer.js")} (${(multiplayer.length / 1024).toFixed(0)} KB)`);
+  // 26.3 gen datapack: fetched at world create (never on the title screen),
+  // so it ships as sibling files instead of inside the 1.9 MB core payload.
+  const dataOut = join(dirname(OUT), "data");
+  await mkdir(dataOut, { recursive: true });
+  for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json"]) {
+    await cp(join("app/data", f), join(dataOut, f));
+  }
+  console.log(`wrote ${dataOut} (26.3 datapack)`);
   console.log(INLINE ? "modules embedded inline" : `modules fetched from ${MODULE_BASE}`);
 };
 

@@ -4,6 +4,8 @@
 // World data comes from local/worldgen.js; containers reuse the client's own
 // Inventory/ContainerWindow classes with a stub game so predictions agree.
 import { createGenerator } from './worldgen.js';
+import { createGenerator263Adapter } from './gen263.js';
+
 
 import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
 import { createNetherGenerator } from './nethergen.js';
@@ -2560,9 +2562,21 @@ export class LocalServer {
     g.conn = conn; // installed directly (no network)
     this.mobs = new Mobs(this);
     this.loadSaved(saved);
+    // New worlds run the 26.3 generator; a save without the field keeps the
+    // 1.8 generator (same seed, same biomes) and is never changed.
+    if (this.generator === '263') {
+      const ok = await this.enableGen263();
+      if (!ok) {
+        this.generator = 'legacy';
+        this.chat('§e26.3 generator unavailable (' + (this.gen263Error || 'load failed') + '); using the 1.8 generator');
+      }
+    }
     // Start off-main-thread worldgen before streaming (best-effort: the
-    // sync genChunk path remains when workers are unavailable).
-    await this.startGenWorker();
+    // sync genChunk path remains when workers are unavailable). The embedded
+    // pool carries the 1.8 generator only, so a 26.3 world streams on the
+    // main thread (terrain + caves, ~0.3 s/chunk) until the 26.3 worker entry
+    // ships separately.
+    if (this.generator !== '263') await this.startGenWorker();
     if (run !== this.runId) return; // stopped while workers booted
     // login flow (mirrors vanilla S01/S07 order enough for the client)
     conn.control({ type: 'login_success', uuid: 'local-player', username: g.username });
@@ -2582,8 +2596,11 @@ export class LocalServer {
     this.scoreSendAll(); // reboot: client reset() wiped the sidebar, replay it
     this.statSendAll(); // same for the stats/achievement screens
     g.screens.open(new DownloadingTerrainScreen(g));
-    // stream spawn chunks, then place the player
-    await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), 4);
+    // stream spawn chunks, then place the player. 26.3 streams on the main
+    // thread (~0.3 s/chunk), so its first ring stays small; the tick stream
+    // fills the rest outward while the player stands in the world.
+    const spawnR = this.generator === '263' ? 2 : 4;
+    await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), spawnR);
     if (run !== this.runId) return; // stopped mid-stream: do not resume as a live server
     // new world: pick a standable surface. Existing save: keep its stored
     // spawn, but re-resolve when the stored spot is not standable any more.
@@ -2594,7 +2611,7 @@ export class LocalServer {
       // reboot: resume at the saved spot + chunks (any dimension); the
       // spawn stream above is reused when the spot is nearby (no-op hits)
       const pcx = Math.floor(this.pos.x / 16), pcz = Math.floor(this.pos.z / 16);
-      await this.streamAround(pcx, pcz, 4);
+      await this.streamAround(pcx, pcz, spawnR);
       if (run !== this.runId) return;
     } else {
       this.pos = { x: this.spawn.x, y: this.spawn.y + 0.2, z: this.spawn.z, yaw: this.spawnYaw || 0, pitch: 0, onGround: false };
@@ -3239,7 +3256,8 @@ export class LocalServer {
         this.genWorkers.push(w);
         w.onmessage = (e) => this.onGenMessage(e.data, wi);
         w.onerror = () => this.dropGenWorker(wi);
-        w.postMessage({ type: 'init', seed: this.seed, structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions, blocksJson: this.blocks });
+        w.postMessage({ type: 'init', seed: this.seed, structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions, blocksJson: this.blocks,
+          gen263: this.generator === '263' ? { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, blocks18: this.blocks, biomes18: this.gen263Biomes18 } : null });
       }
       // init is processed before any gen (each worker is FIFO); wait for
       // the ready echoes before issuing work. Partial pool still wins.
@@ -3374,6 +3392,64 @@ export class LocalServer {
   // streaming path uses the density + aquifer + carver pass (terrain and
   // caves); the full ore/structure decoration pass is exposed as genChunkExact
   // because it costs seconds per chunk (measured in tests/test-gen263-adapter).
+  // Build the 26.3 generator from the datapack that ships in the core bundle
+  // (no fetch), and swap it in. Cached per process: the heavy 26.3 tables
+  // parse once.
+  // Fetch the 26.3 datapack once per page (served from data/, cached by the
+  // browser and by this promise), then build the generator. Never blocks the
+  // title screen: only a world that asks for 26.3 waits, behind the normal
+  // downloading-terrain screen.
+  fetchGen263() {
+    if (!this._gen263Promise) {
+      const get = async (n) => {
+        const r = await fetch(new URL('data/' + n, location.href));
+        if (!r.ok) throw new Error(n + ' HTTP ' + r.status);
+        return r.json();
+      };
+      this._gen263Promise = Promise.all([get('gen263.json'), get('mc263-blocks.json'), get('mc263-biomes.json')])
+        .then(([data, blocks263, biomes263]) => ({ data, blocks263, biomes263 }));
+    }
+    return this._gen263Promise;
+  }
+
+  async enableGen263() {
+    try {
+      const { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data } = await this.fetchGen263();
+      if (!gen263Data || !blocks263Data || !biomes263Data) throw new Error('26.3 datapack missing');
+      const t0 = Date.now();
+      const adapter = createGenerator263Adapter({
+        seed: this.seed,
+        data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data,
+        blocks18: this.blocks,
+        biomes18: this.game.assets.data.biomes,
+      });
+      this.gen263Biomes18 = this.game.assets.data.biomes;
+      this.gen263BuildMs = Date.now() - t0;
+      this.gen263 = adapter;
+      // main-thread streaming: keep the ring inside the frame budget
+      this.streamR = Math.min(this.streamR || 4, 3);
+      this.gen = {
+        seed: adapter.seed,
+        kind: '263',
+        biomeAt: (x, z) => adapter.biomeAt(x, z),
+        heightAt: (x, z) => adapter.heightAt(x, z),
+        findSpawn: () => adapter.findSpawn(),
+        monumentNear: () => false,
+        nearestStronghold: () => null,
+        genChunkBase: (cx, cz) => adapter.genChunkBase(cx, cz),
+        // Sync fallback (no workers): terrain + caves. The exact/decorated
+        // pass costs ~2.4 s and is only used by the pool and the dev API.
+        genChunk: (cx, cz) => adapter.genChunkBase(cx, cz),
+        genChunkExact: (cx, cz) => adapter.genChunk(cx, cz),
+      };
+      this.gen263Error = null;
+      return true;
+    } catch (e) {
+      this.gen263Error = String((e && e.message) || e);
+      return false;
+    }
+  }
+
   // ---- developer console (not shown in any UI) ---------------------------
   // window.mcjsserver.testplace(0, 64, 0, 'tnt') etc. Available on every
   // local server so a live tab can be driven without cheats or a player UI.
@@ -3389,7 +3465,12 @@ export class LocalServer {
       server: s,
       generator() {
         return { kind: s.generator, error: s.gen263Error || null, seed: s.seed,
-          hasExact: !!(s.gen && s.gen.genChunkExact) };
+          buildMs: s.gen263BuildMs || 0, hasExact: !!(s.gen && s.gen.genChunkExact) };
+      },
+      chunkMs(cx = Math.floor(s.pos.x / 16), cz = Math.floor(s.pos.z / 16), exact = false) {
+        const fn = exact ? s.gen.genChunkExact : s.gen.genChunkBase;
+        const t0 = Date.now(); fn(cx | 0, cz | 0);
+        return { exact: !!exact, ms: Date.now() - t0 };
       },
       genChunkExact(cx, cz) {
         const t0 = Date.now();
