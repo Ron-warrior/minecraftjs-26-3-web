@@ -11,7 +11,7 @@
 // `biomes`. Our own `Freebuff` compound keeps the engine palette (so a block
 // with no vanilla-shaped id, like copper at 340, comes back exactly) plus the
 // 256 column biomes.
-import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, plain } from './nbt.js';
+import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, ByteArray, plain } from './nbt.js';
 import { vanillaProperties } from './blockprops.js';
 import { biomeInfo } from './biomes.js';
 import { deflate, inflate } from '../lib/pako.esm.mjs';
@@ -138,10 +138,83 @@ export function heightmapLongs(chunk) {
   return packLongs(values, HEIGHT_BITS, 256);
 }
 
+const FILTER_DEFAULT = (id) => (id === 0 ? 0 : 15);
+const EMIT_DEFAULT = () => 0;
+
+// Flood-fill SkyLight and BlockLight for a whole 16x16x256 chunk. Returns
+// two Uint8Arrays of length 65536 (values 0..15), indexed [y*256 + z*16 + x].
+export function computeLights(chunk, ctx = {}) {
+  const filterOf = ctx.filterLight || FILTER_DEFAULT;
+  const emitOf = ctx.emitLight || EMIT_DEFAULT;
+  const nameForId = ctx.nameForId || (() => 'stone');
+  const sky = new Uint8Array(16 * 16 * 256);
+  const blk = new Uint8Array(16 * 16 * 256);
+  const idx = (x, y, z) => (y << 8) | (z << 4) | x;
+  const stateAt2 = (x, y, z) => {
+    const sec = chunk.sections && chunk.sections[y >> 4];
+    return sec ? sec[((y & 15) << 8) | (z << 4) | x] : 0;
+  };
+  const filterOfState = (st) => filterOf(st >> 4, st & 15, nameForId(st >> 4));
+  const emitOfState = (st) => emitOf(st >> 4, st & 15, nameForId(st >> 4));
+  const isOpaque = (st) => filterOfState(st) >= 15;
+  const atten = (st) => { const f = filterOfState(st); return f + 1 < 1 ? 1 : (f + 1); };
+  const inBounds = (x, y, z) => x >= 0 && x < 16 && z >= 0 && z < 16 && y >= 0 && y < 256;
+  // sky light
+  {
+    const q = [];
+    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+      const st = stateAt2(x, 255, z);
+      if (!isOpaque(st)) { sky[idx(x, 255, z)] = 15; q.push([x, 255, z, 15]); }
+    }
+    // BFS
+    let head = 0;
+    while (head < q.length) {
+      const [x, y, z, L] = q[head++];
+      if (L <= 1) continue;
+      const nbrs = [[x+1,y,z],[x-1,y,z],[x,y+1,z],[x,y-1,z],[x,y,z+1],[x,y,z-1]];
+      for (const [nx, ny, nz] of nbrs) {
+        if (!inBounds(nx, ny, nz)) continue;
+        const nst = stateAt2(nx, ny, nz);
+        if (isOpaque(nst)) continue;
+        const newL = L - atten(nst);
+        if (newL <= 0) continue;
+        const i = idx(nx, ny, nz);
+        if (newL > sky[i]) { sky[i] = newL; q.push([nx, ny, nz, newL]); }
+      }
+    }
+  }
+  // block light
+  {
+    const q = [];
+    for (let y = 0; y < 256; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+      const st = stateAt2(x, y, z);
+      const e = emitOfState(st);
+      if (e > 0) { blk[idx(x, y, z)] = e; q.push([x, y, z, e]); }
+    }
+    let head = 0;
+    while (head < q.length) {
+      const [x, y, z, L] = q[head++];
+      if (L <= 1) continue;
+      const nbrs = [[x+1,y,z],[x-1,y,z],[x,y+1,z],[x,y-1,z],[x,y,z+1],[x,y,z-1]];
+      for (const [nx, ny, nz] of nbrs) {
+        if (!inBounds(nx, ny, nz)) continue;
+        const nst = stateAt2(nx, ny, nz);
+        if (isOpaque(nst)) continue;
+        const newL = L - atten(nst);
+        if (newL <= 0) continue;
+        const i = idx(nx, ny, nz);
+        if (newL > blk[i]) { blk[i] = newL; q.push([nx, ny, nz, newL]); }
+      }
+    }
+  }
+  return { sky, block: blk };
+}
+
 export function chunkToNbt(chunk, ctx = {}) {
   const nameForId = ctx.nameForId || (() => 'stone');
   const sections = [];
   const palettes = [];
+  const lights = computeLights(chunk, ctx);
   for (let sy = 0; sy < 16; sy++) {
     const sec = chunk.sections && chunk.sections[sy];
     // air is palette[0] by construction, so an all-air section is one entry
@@ -185,6 +258,23 @@ export function chunkToNbt(chunk, ctx = {}) {
     }
     const biomeBits = bitsFor(biomeNames.length);
     const biomeData = biomeNames.length <= 1 ? [] : packLongs(biomeValues, biomeBits, 64);
+    // SkyLight and BlockLight per section, nibble-packed into 2048 bytes.
+    const skyArr = new Uint8Array(2048);
+    const blkArr = new Uint8Array(2048);
+    for (let ly = 0; ly < 16; ly++) {
+      for (let z = 0; z < 16; z++) {
+        for (let x = 0; x < 16; x++) {
+          const gy = (sy << 4) | ly;
+          const i = (gy << 8) | (z << 4) | x;
+          const si = (ly << 8) | (z << 4) | x;
+          const byteI = si >> 1;
+          const vSky = lights.sky[i] & 15;
+          const vBlk = lights.block[i] & 15;
+          if (si & 1) { skyArr[byteI] |= (vSky << 4); blkArr[byteI] |= (vBlk << 4); }
+          else { skyArr[byteI] = (skyArr[byteI] & 0xf0) | vSky; blkArr[byteI] = (blkArr[byteI] & 0xf0) | vBlk; }
+        }
+      }
+    }
     sections.push({
       Y: new Byte(sy),
       block_states: {
@@ -199,6 +289,8 @@ export function chunkToNbt(chunk, ctx = {}) {
         palette: biomeNames.map((n) => ({ Name: n })),
         data: new ListTag(TAG.LONG, Array.from(biomeData, (v) => new Long(v))),
       },
+      SkyLight: new ByteArray(skyArr),
+      BlockLight: new ByteArray(blkArr),
     });
     palettes.push(palette.map((p) => ({ engineId: new Int(p.id), meta: new Int(p.meta) })));
   }
