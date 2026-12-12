@@ -240,8 +240,8 @@ export async function loadGen263Data(assets) {
  * @param {object} opts.data            app/data/gen263.json
  * @param {object} opts.blocks263       app/data/mc263-blocks.json
  * @param {object} opts.biomes263       app/data/mc263-biomes.json
- * @param {object} opts.biomes18        app/data/biomes.json
- * @param {object} opts.blocks18        app/data/blocks.json
+ * @param {Array}  opts.biomes18        app/data/biomes.json
+ * @param {Array}  opts.blocks18        app/data/blocks.json
  * @param {number} [opts.yOffset=0]     engine y = 26.3 y + yOffset
  * @param {boolean} [opts.structures=true]
  */
