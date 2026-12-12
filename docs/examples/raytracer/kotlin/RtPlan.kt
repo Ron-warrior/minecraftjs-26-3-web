@@ -32,8 +32,11 @@ data class Material(val id: Int, val reflect: Double, val rgb: List<Double>)
 /** Sun direction from the world clock (6000 ticks = morning, low in the east). */
 fun sunForTime(worldTime: Double): SunInfo {
     val t = if (worldTime == 0.0) 6000.0 else worldTime
-    // Follow the game clock, smoothed like the game does.
-    val f = ((t / 24000.0) - 0.25 + 1.0) % 1.0
+    // Follow the game clock, wrapped like the game does, then the
+    // same easing. Without the wrap a tick count past 24000 lands
+    // on the wrong part of the cycle.
+    var f = (((t % 24000.0) + 24000.0) % 24000.0) / 24000.0 - 0.25
+    if (f < 0.0) f += 1.0
     val g = 1.0 - (cos(f * PI) + 1.0) / 2.0
     val angle = f + (g - f) / 3.0
     val theta = angle * 2.0 * PI
@@ -42,10 +45,16 @@ fun sunForTime(worldTime: Double): SunInfo {
     var z = 0.35
     val length = sqrt(x * x + y * y + z * z).let { if (it == 0.0) 1.0 else it }
     x /= length; y /= length; z /= length
-    val (name, exposure) = when {
-        y > 0.15 -> "day" to (0.75 + 0.45 * y)
-        y > -0.25 -> "dawn/dusk" to (0.5 + 0.35 * maxOf(y, 0.0))
-        else -> "night" to 0.22
+    // Game sun brightness (render/sky.js sunBrightness, no rain):
+    // 0.2 at night bottom up to 1.0 at noon.
+    var f1 = 1.0 - (cos(angle * PI * 2.0) * 2.0 + 0.2)
+    f1 = minOf(1.0, maxOf(0.0, f1))
+    f1 = 1.0 - f1
+    val exposure = minOf(1.0, maxOf(0.2, f1 * 0.8 + 0.2))
+    val name = when {
+        y > 0.15 -> "day"
+        y > -0.25 -> "dawn/dusk"
+        else -> "night"
     }
     return SunInfo(listOf(x, y, z), exposure, name, angle)
 }

@@ -222,10 +222,22 @@ function chunkOf(world, cx, cz) {
 
 // Height of the highest opaque block in one column (chunk heightmap).
 // Returns -1 when the chunk or column is missing or fully empty.
-function columnTop(chunk, lx, lz) {
-  if (!chunk || !chunk.heightMap) return -1;
-  const h = chunk.heightMap[(lz << 4) | lx];
-  return Number.isFinite(h) ? h : -1;
+// The live legacy World chunk keeps its tops in heightMap. If a
+// column ever arrives without one (26.3 Chunk263 has none), fall back
+// to a short scan of the world states so the cell still gets a top.
+function columnTop(world, chunk, wx, wz) {
+  const lx = wx & 15, lz = wz & 15;
+  if (chunk && chunk.heightMap) {
+    const h = chunk.heightMap[(lz << 4) | lx];
+    if (Number.isFinite(h) && h > 0) return h;
+    if (Number.isFinite(h)) return h;
+  }
+  if (!world || typeof world.getState !== 'function') return -1;
+  for (let y = 319; y >= -64; y--) {
+    const st = stateAt(world, wx, y, wz);
+    if ((st >> 4) !== 0) return y + 1;
+  }
+  return -1;
 }
 
 function stateAt(world, x, y, z) {
@@ -394,6 +406,23 @@ function shadowPercent(tops, nx, nz, ox, oz, cell, x, y, z, maxDist) {
 
 function ringScale(api) {
   const g = api && api.game ? api.game() : null;
+  // Loaded chunks set the outer reach: renderDistance 32 would plan
+  // rings out to 3072 blocks, past every loaded chunk, so all cells
+  // wait forever in retry and the stats read zero. The fog wrap uses
+  // the same count, so the far ring can never outrun the world map.
+  let loaded = 0;
+  try {
+    const w = g && g.world;
+    if (w) {
+      if (typeof w.chunkCount === 'number' && Number.isFinite(w.chunkCount)) loaded = w.chunkCount;
+      else if (w.chunks) loaded = w.chunks.size;
+      else if (typeof w.getChunkCount === 'function') loaded = w.getChunkCount();
+    }
+  } catch { /* no world yet */ }
+  if (loaded > 0 && Number.isFinite(loaded)) {
+    const halfChunks = Math.max(1, Math.round(Math.sqrt(loaded) / 2));
+    return clamp((halfChunks * 16) / 192, 0.5, 4);
+  }
   const rd = g && g.settings && Number.isFinite(g.settings.renderDistance) ? g.settings.renderDistance : 8;
   return clamp(rd / 8, 0.5, 4);
 }
@@ -619,7 +648,7 @@ async function buildCell(api, world, gx, gz, cell, ringId) {
     for (let x = gx; x < gx + cell; x++) {
       const chunk = chunkOf(world, Math.floor(x / 16), Math.floor(z / 16));
       if (!chunk) return null;
-      tops.push(columnTop(chunk, x & 15, z & 15));
+      tops.push(columnTop(world, chunk, x, z));
     }
   }
   let top = -1;
@@ -1845,9 +1874,14 @@ export async function activate(api) {
   // tickWork is async (Python calls); the guard drops overlapping
   // runs so a slow plan never blocks the next tick.
   let tickBusy = false;
+  let tickBusySince = 0;
   off(api.onTick((a) => {
-    if (tickBusy) return;
+    // Drop overlapping runs so a slow plan never blocks the next tick.
+    // The 2 s release guards one stuck first run (for example a
+    // planner promise that never settles) from silencing the mod.
+    if (tickBusy && api.now() - tickBusySince < 2000) return;
     tickBusy = true;
+    tickBusySince = api.now();
     tickWork(a).then(() => { tickBusy = false; }, () => { tickBusy = false; });
     overlayTick(a);
   }));

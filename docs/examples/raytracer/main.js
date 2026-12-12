@@ -104,17 +104,31 @@ function materialForNameJs(name) {
 // the sun low in the east, 12000 is noon, 18000 is sunset.
 function sunForTimeJs(worldTime) {
   const t = Number(worldTime) || 6000;
-  const f = ((t / 24000) - 0.25 + 1) % 1;
+  // Follow the game's own celestial angle: wrap the clock into one
+  // day first, then the same easing the game uses. Angle 0 is
+  // sunrise (6000 ticks), 0.25 is noon (12000), 0.5 is sunset
+  // (18000). Without the wrap a tick count past 24000 or below 0
+  // lands on the wrong part of the cycle and the picture goes night
+  // dark at midday.
+  let f = (((t % 24000) + 24000) % 24000) / 24000 - 0.25;
+  if (f < 0) f += 1;
   const g = 1 - (Math.cos(f * Math.PI) + 1) / 2;
   const angle = f + (g - f) / 3;
   const theta = angle * 2 * Math.PI;
   let x = Math.cos(theta), y = Math.sin(theta), z = 0.35;
   const len = Math.hypot(x, y, z) || 1;
   x /= len; y /= len; z /= len;
-  let name, exposure;
-  if (y > 0.15) { name = 'day'; exposure = 0.75 + 0.45 * y; }
-  else if (y > -0.25) { name = 'dawn/dusk'; exposure = 0.5 + 0.35 * Math.max(y, 0); }
-  else { name = 'night'; exposure = 0.22; }
+  // Brightness follows the game (sunBrightness in render/sky.js):
+  // 0.2 at the bottom of the night up to 1.0 at noon. The old mod
+  // ladder clamped the whole night half to 0.22, so the picture
+  // stayed night dark for half the day while the game view was
+  // already well lit (live test at t=3937: game sunBrightness 0.62,
+  // mod exposure 0.22).
+  let f1 = 1 - (Math.cos(angle * Math.PI * 2) * 2 + 0.2);
+  f1 = Math.min(1, Math.max(0, f1));
+  f1 = 1 - f1;
+  const exposure = Math.min(1, Math.max(0.2, f1 * 0.8 + 0.2));
+  const name = y > 0.15 ? 'day' : (y > -0.25 ? 'dawn/dusk' : 'night');
   return { dir: [x, y, z], exposure, name, angle };
 }
 
@@ -272,7 +286,12 @@ function cameraOf(api) {
   const yr = -yaw * D2R - Math.PI;
   const pr = -pitch * D2R;
   const fwd = [Math.sin(yr) * -Math.cos(pr), Math.sin(pr), Math.cos(yr) * -Math.cos(pr)];
-  // Right = forward x up, up = right x forward.
+  // Basis from the world up vector: right = normalize(fwd x worldUp),
+  // up = right x fwd. At pitch -90 (looking straight up) fwd is
+  // parallel to worldUp, so fall back to a fixed right vector; the
+  // picture is then all sky anyway. Handedness checked against the
+  // game's view matrix (rotateX(pitch) then rotateY(yaw+180)): right
+  // points to the player's right, up tilts with the pitch.
   let right = [-fwd[2], 0, fwd[0]];
   const rl = Math.hypot(right[0], right[1], right[2]);
   if (rl < 1e-6) right = [1, 0, 0];

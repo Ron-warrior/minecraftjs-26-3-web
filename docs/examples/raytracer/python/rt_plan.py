@@ -45,7 +45,13 @@ def _sun_for_time(world_time):
     # Follow the game clock: morning (6000 ticks) is angle 0 with
     # the sun low in the east, noon is near overhead (12000), sunset
     # is at 18000, and night runs to the next morning.
-    f = (t / 24000.0 - 0.25) % 1.0
+    # Wrap into one day first, then the game easing. Without the
+    # wrap a tick count past 24000 lands on the wrong part of the
+    # cycle (angle 0.785 at t=0 instead of 0.0) and the picture
+    # goes night dark at what should be morning.
+    f = ((t % 24000.0) + 24000.0) % 24000.0 / 24000.0 - 0.25
+    if f < 0:
+        f += 1.0
     g = 1.0 - (math.cos(f * math.pi) + 1.0) / 2.0
     angle = f + (g - f) / 3.0
     # Sun path: rises in +x, crosses overhead, sets in -x.
@@ -55,15 +61,19 @@ def _sun_for_time(world_time):
     z = 0.35
     length = math.sqrt(x * x + y * y + z * z) or 1.0
     x, y, z = x / length, y / length, z / length
+    # Game sun brightness (render/sky.js sunBrightness, no rain):
+    # 0.2 at night bottom up to 1.0 at noon. The old ladder clamped
+    # the whole night half to 0.22 and went dark beside a lit game.
+    f1 = 1.0 - (math.cos(angle * math.pi * 2.0) * 2.0 + 0.2)
+    f1 = min(1.0, max(0.0, f1))
+    f1 = 1.0 - f1
+    exposure = min(1.0, max(0.2, f1 * 0.8 + 0.2))
     if y > 0.15:
         name = "day"
-        exposure = 0.75 + 0.45 * y
     elif y > -0.25:
         name = "dawn/dusk"
-        exposure = 0.5 + 0.35 * max(y, 0.0)
     else:
         name = "night"
-        exposure = 0.22
     return {"dir": [x, y, z], "exposure": exposure, "name": name, "angle": angle}
 
 
