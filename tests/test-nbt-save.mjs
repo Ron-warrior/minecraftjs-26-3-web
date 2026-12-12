@@ -1,3 +1,5 @@
+// NBT, level.dat, Anvil region files and the world zip: write, read, compare.
+// Run: node tests/test-nbt-save.mjs
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
