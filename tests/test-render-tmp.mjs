@@ -63,3 +63,4 @@ const st = await page.evaluate(() => {
 console.log("STATE", JSON.stringify(st));
 await browser.close();
 console.log("DONE");
+PY
