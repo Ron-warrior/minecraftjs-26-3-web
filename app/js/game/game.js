@@ -34,7 +34,7 @@ import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMo
 import { loadStates } from '../protocol/mc-states.js';
 import { simplify } from '../protocol/nbt.js';
 import { World } from '../world/world.js';
-import { Chunk } from '../world/chunk.js';
+import { Chunk, MIN_Y } from '../world/chunk.js';
 import { blocks } from '../world/blocks.js';
 import { computeVisibility } from '../render/visgraph.js';
 import { resolveState } from '../world/blockstates.js';
@@ -642,7 +642,7 @@ export class Game {
         mm = chunk._farMM = { mn, mx };
       }
       const mn = mm.mn, mx = mm.mx;
-      const bot = sy * 16, top = bot + 15;
+      const bot = sy * 16 + MIN_Y, top = bot + 15;
       if (bot >= mx) return null;
       if (top >= mx) return null;
       if (top >= mn) return null;

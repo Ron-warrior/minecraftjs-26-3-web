@@ -1065,13 +1065,13 @@ export class LocalServer {
     // flowing water/lava (8/10) ride the queue. PERF-rung drive-by: fixes the
     // floating-water walls on freshly streamed customized/sea70 terrain.
     if (!this.rsFluid) this.rsFluid = new Map();
-    for (let sIdx = 0; sIdx < 16; ++sIdx) {
+    for (let sIdx = 0; sIdx < 24; ++sIdx) {
       const sec = c.secs[sIdx];
       if (!sec) continue;
       for (let i = 0; i < 4096; ++i) {
         const id = sec[i] >> 4;
         if (id === 8 || id === 10) {
-          const wx = cx * 16 + (i & 15), wy = (sIdx << 4) | (i >> 8), wz = cz * 16 + ((i >> 4) & 15);
+          const wx = cx * 16 + (i & 15), wy = sIdx * 16 - 64 + (i >> 8), wz = cz * 16 + ((i >> 4) & 15);
           const fk = wx + ',' + wy + ',' + wz;
           if (!this.rsFluid.has(fk)) this.rsFluid.set(fk, { x: wx, y: wy, z: wz, until: this.tickN + (id === 10 ? 30 : 5) });
         }
@@ -1081,17 +1081,17 @@ export class LocalServer {
   }
 
   rawSet(c, x, y, z, state) {
-    let s = c.secs[y >> 4];
+    let s = c.secs[(y + 64) >> 4];
     if (!s) {
       if ((state >> 4) === 0) return;
-      s = c.secs[y >> 4] = new Uint16Array(4096);
+      s = c.secs[(y + 64) >> 4] = new Uint16Array(4096);
     }
-    s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] = state;
+    s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] = state;
   }
 
   rawGet(c, x, y, z) {
-    const s = c.secs[y >> 4];
-    return s ? s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+    const s = c.secs[(y + 64) >> 4];
+    return s ? s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
   }
 
   // Cached chunk lookup for the hot block accessors. The fluid/fire/redstone
@@ -1108,12 +1108,12 @@ export class LocalServer {
   }
 
   getBlock(x, y, z) {
-    if (y < 0 || y > 255) return 0;
+    if (y < -64 || y > 319) return 0;
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const c = this.chunkAt(cx, cz);
     if (!c) return 0;
-    const s = c.secs[y >> 4];
-    return s ? s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+    const s = c.secs[(y + 64) >> 4];
+    return s ? s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
   }
 
   // Authoritative set: server store + client packet (+ edit record).
@@ -1123,7 +1123,7 @@ export class LocalServer {
   // thread. The chunk schedules its own fluids when it streams (storeChunk),
   // so the spread resumes a tick later with identical results.
   setBlock(x, y, z, state, opts = {}) {
-    if (y < 0 || y > 255) return false;
+    if (y < -64 || y > 319) return false;
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const k = this.dim + ':' + cx + ',' + cz;
     const c = opts.noGen ? this.chunkAt(cx, cz) : this.getChunk(cx, cz);
@@ -1633,7 +1633,7 @@ export class LocalServer {
 
   sensorLvl(x, y, z) {
     // daylight level 0-15 from time of day; 0 with no sky above (vanilla)
-    for (let y2 = y + 1; y2 < 256; y2++) if (this.isOpaqueCube(x, y2, z)) return 0;
+    for (let y2 = y + 1; y2 < 320; y2++) if (this.isOpaqueCube(x, y2, z)) return 0;
     const t = ((Math.floor(this.time) % 24000) + 24000) % 24000;
     const l = Math.max(0, Math.round(15 * Math.cos(((t - 6000) / 12000) * Math.PI)));
     return idOf(this.getBlock(x, y, z)) === B.SENSOR_INV ? 15 - l : l;
@@ -2437,7 +2437,7 @@ export class LocalServer {
     // the old instant-settle never ran here, so dug-under sand floated).
     for (let i = 0; i < 2; i++) {
       const gx = x, gy = y + i, gz = z;
-      if (gy < 0 || gy > 255) continue;
+      if (gy < -64 || gy > 319) continue;
       const s = this.getBlock(gx, gy, gz);
       const id = idOf(s);
       if (id !== B.SAND && id !== B.GRAVEL && id !== B.ANVIL && id !== 122 && id !== B.POWDER) continue;
@@ -2503,7 +2503,7 @@ export class LocalServer {
       // full block: rest on top of it, or drop if the rest cell is taken
       const ry = cy + 1;
       const rs = idOf(this.getBlock(bx, ry, bz));
-      if (ry > 255 || !(rs === 0 || rs === B.WATER || rs === B.WATER_S || rs === 10 || rs === B.LAVA_S)) {
+      if (ry > 319 || !(rs === 0 || rs === B.WATER || rs === B.WATER_S || rs === 10 || rs === B.LAVA_S)) {
         this.spawnDrop(f.x, cy + 1.5, f.z, { id, count: 1, damage: id === B.ANVIL ? (meta >> 2) : meta, nbt: null });
       } else {
         // powder settling into a water cell hardens on contact (vanilla)
@@ -3293,6 +3293,65 @@ export class LocalServer {
       if (!here(x, z)) continue;
       be('minecraft:command_block', x, y, z, { Command: String(String(cmd || '')), auto: new NbtByte(1) });
     }
+    // mob spawners
+    if (this.mobs && this.mobs.spawners) {
+      for (const [k, sp] of this.mobs.spawners) {
+        const [x, y, z] = xyz(k);
+        if (!here(x, z)) continue;
+        const name = this.entityName(sp.type) || 'minecraft:pig';
+        be('minecraft:spawner', x, y, z, {
+          EntityId: String(name),
+          Delay: new NbtInt(sp.cd | 0),
+          SpawnData: { id: String(name) },
+          MinSpawnDelay: new NbtInt(200),
+          MaxSpawnDelay: new NbtInt(800),
+          SpawnCount: new NbtInt(4),
+          MaxNearbyEntities: new NbtInt(6),
+          RequiredPlayerRange: new NbtInt(16),
+          SpawnRange: new NbtInt(4),
+        });
+      }
+    }
+    // banners
+    if (this.banners) {
+      for (const [k, v] of this.banners) {
+        const [x, y, z] = xyz(k);
+        if (!here(x, z)) continue;
+        const patterns = (v && v.patterns) || [];
+        be('minecraft:banner', x, y, z, {
+          Base: new NbtInt(v && v.base != null ? v.base | 0 : 0),
+          Patterns: new NbtList(NBT_TAG.COMPOUND, patterns.map((p) => ({ Pattern: String(p.Pattern), Color: new NbtInt((p.Color | 0)) }))),
+        });
+      }
+    }
+    // skulls
+    if (this.skulls) {
+      const it = this.skulls instanceof Map ? this.skulls : new Map(Object.entries(this.skulls || {}));
+      for (const [k, kind] of it) {
+        const [x, y, z] = xyz(k);
+        if (!here(x, z)) continue;
+        be('minecraft:skull', x, y, z, { SkullType: new NbtByte(kind | 0), Rot: new NbtByte(0) });
+      }
+    }
+    // jukeboxes
+    if (this.jukes) {
+      for (const [k, itemId] of this.jukes) {
+        const [x, y, z] = xyz(k);
+        if (!here(x, z)) continue;
+        be('minecraft:jukebox', x, y, z, {
+          Record: new NbtInt(itemId | 0),
+          RecordItem: { id: String(this.itemNameOf(itemId) || ('minecraft:unknown_' + itemId)), Count: new NbtByte(1) },
+        });
+      }
+    }
+    // daylight detectors (inverted flag rides the block entity)
+    for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) for (let ly = 0; ly < 256; ly++) {
+      const x = cx * 16 + lx, z = cz * 16 + lz;
+      const st = this.getBlock(x, ly, z);
+      const id = st >> 4;
+      if (id !== 151 && id !== 178) continue;
+      be('minecraft:daylight_detector', x, ly, z, { inverted: new NbtByte(id === 178 ? 1 : 0) });
+    }
     // entities: dropped items, mobs, paintings, item frames, minecarts
     for (const [, d] of this.drops || []) {
       if (!here(d.x, d.z)) continue;
@@ -3787,7 +3846,7 @@ export class LocalServer {
   standableAt(x, y, z) {
     // logs/leaves are solid and walkable: only the surface SCAN avoids trees
     const BAD_UNDER = new Set([B.WATER, B.WATER_S, 10, B.LAVA_S, B.BUBBLE, B.CACTUS, B.MAGMA, B.FIRE, B.ICE, 212]);
-    if (y < 2 || y > 250) return false;
+    if (y < 2 || y > 319) return false;
     const under = idOf(this.getBlock(x, y - 1, z));
     if (!under || BAD_UNDER.has(under)) return false;
     if (idOf(this.getBlock(x, y, z)) !== 0 || idOf(this.getBlock(x, y + 1, z)) !== 0) return false;
@@ -3798,41 +3857,58 @@ export class LocalServer {
 
   // Nudge the worldgen-picked spawn to the true surface: genChunk output
   // includes trees/decor, so scan for real top-solid ground with 2 air above.
-  // Two passes: first solid non-plant ground, then anything standable.
+  // Three passes: flat open ground, then any standable non-tree ground, then
+  // trees allowed. Walk outward in a spiral up to a large radius instead of
+  // falling back to the origin when the near field is water/air.
   resolveSpawn() {
     const gx = Math.floor(this.spawn.x), gz = Math.floor(this.spawn.z);
-    for (let pass = 0; pass < 3; pass++) {
-      for (let r = 0; r <= 12; r++) {
-        for (let a = 0; a < 16; a++) {
-          const x = gx + (r === 0 ? 0 : Math.round(Math.cos(a / 16 * Math.PI * 2) * r));
-          const z = gz + (r === 0 ? 0 : Math.round(Math.sin(a / 16 * Math.PI * 2) * r));
-          const y = this.topSolid(x, z);
-          if (y === null || y < 1 || y > 250) continue;
-          const top = idOf(this.getBlock(x, y, z));
-          if (top === B.WATER || top === B.WATER_S || top === 10 || top === B.LAVA_S) continue;
-          if (idOf(this.getBlock(x, y + 1, z)) !== 0 || idOf(this.getBlock(x, y + 2, z)) !== 0) continue;
-          if (pass === 0) {
-            // flat open ground: neighbors near-level with air above them too
-            let flat = true;
-            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-              const ny = this.topSolid(x + dx, z + dz);
-              if (ny === null || Math.abs(ny - y) > 2) { flat = false; break; }
-              if (idOf(this.getBlock(x + dx, ny + 1, z + dz)) !== 0 || idOf(this.getBlock(x + dx, ny + 2, z + dz)) !== 0) { flat = false; break; }
+    const MAX_R = 512;
+    const search = (maxR) => {
+      for (let pass = 0; pass < 3; pass++) {
+        for (let r = 0; r <= maxR; r++) {
+          const nA = r === 0 ? 1 : 16;
+          for (let a = 0; a < nA; a++) {
+            const x = gx + (r === 0 ? 0 : Math.round(Math.cos(a / nA * Math.PI * 2) * r));
+            const z = gz + (r === 0 ? 0 : Math.round(Math.sin(a / nA * Math.PI * 2) * r));
+            const y = this.topSolid(x, z);
+            if (y === null || y < 59 || y > 319) continue;
+            const top = idOf(this.getBlock(x, y, z));
+            if (top === B.WATER || top === B.WATER_S || top === 10 || top === B.LAVA_S) continue;
+            // only solid full blocks may be under the feet (no grass, flowers,
+            // dead bushes, saplings, tallgrass)
+            if (top === B.TALLGRASS || top === B.DEADBUSH || top === B.FLOWER_Y || top === B.FLOWER_R || top === B.SAPLING || top === 6) continue;
+            if (idOf(this.getBlock(x, y + 1, z)) !== 0 || idOf(this.getBlock(x, y + 2, z)) !== 0) continue;
+            if (pass === 0) {
+              // flat open ground: neighbors near-level with air above them too
+              let flat = true;
+              for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const ny = this.topSolid(x + dx, z + dz);
+                if (ny === null || Math.abs(ny - y) > 2) { flat = false; break; }
+                if (idOf(this.getBlock(x + dx, ny + 1, z + dz)) !== 0 || idOf(this.getBlock(x + dx, ny + 2, z + dz)) !== 0) { flat = false; break; }
+              }
+              if (!flat) continue;
             }
-            if (!flat) continue;
+            if (pass < 2 && (top === B.LOG || top === B.LOG2 || top === B.LEAVES || top === B.LEAVES2)) continue;
+            if (!this.standableAt(x, y + 1, z)) continue;
+            // Account for the decoration pass (plants, trees) so the chosen
+            // spot is still clear at the feet and head after the chunk is
+            // decorated, not just on the terrain-only pass.
+            try { this.decorateChunk(Math.floor(x / 16), Math.floor(z / 16)); } catch {}
+            const yd = this.topSolid(x, z);
+            if (yd !== y) continue;
+            const topd = idOf(this.getBlock(x, yd, z));
+            if (topd === B.TALLGRASS || topd === B.DEADBUSH || topd === B.FLOWER_Y || topd === B.FLOWER_R || topd === B.SAPLING || topd === 6) continue;
+            if (idOf(this.getBlock(x, y + 1, z)) !== 0 || idOf(this.getBlock(x, y + 2, z)) !== 0) continue;
+            if (!this.standableAt(x, y + 1, z)) continue;
+            this.spawn = { x: x + 0.5, y: y + 1, z: z + 0.5 };
+            return true;
           }
-          if (pass < 2 && (top === B.LOG || top === B.LOG2 || top === B.LEAVES || top === B.LEAVES2)) continue;
-          if (!this.standableAt(x, y + 1, z)) continue;
-          this.spawn = { x: x + 0.5, y: y + 1, z: z + 0.5 };
-          return true;
         }
       }
-    }
-    // last resort: keep the worldgen spot, but snap it up to the surface
-    const fx = Math.floor(this.spawn.x), fz = Math.floor(this.spawn.z);
-    for (let y = Math.min(250, Math.floor(this.spawn.y) + 8); y > 1; y--) {
-      if (this.standableAt(fx, y, fz)) { this.spawn = { x: fx + 0.5, y, z: fz + 0.5 }; return true; }
-    }
+    return false;
+    };
+    if (search(128)) return true;
+    if (search(MAX_R)) return true;
     return false;
   }
 
@@ -4170,7 +4246,7 @@ export class LocalServer {
   topSolid(x, z) {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     this.getChunk(cx, cz); // generate if missing (streaming sends it later)
-    for (let y = 255; y > 0; y--) {
+    for (let y = 319; y > 0; y--) {
       if (idOf(this.getBlock(x, y, z)) !== 0) return y;
     }
     return null;
@@ -5990,7 +6066,7 @@ export class LocalServer {
   beaconLevels(x, y, z) {
     // vanilla TileEntityBeacon: pyramid of Fe/Au/diamond/emerald blocks,
     // plus unobstructed sky above the beam. Returns 0-4.
-    for (let yy = y + 1; yy < 256; yy++) {
+    for (let yy = y + 1; yy < 320; yy++) {
       const id = idOf(this.getBlock(x, yy, z));
       if (id !== 0 && id !== 20) { // glass passes, all else blocks the beam
         const d = this.blockDef(id);
@@ -6107,7 +6183,7 @@ export class LocalServer {
     const src = base > 0 ? idOf(this.getBlock(x, base - 1, z)) : -1;
     const drag = src === B.SOULSAND ? 1 : src === B.MAGMA ? 0 : -1;
     let connected = true;
-    for (let yy = base; yy < 256; yy++) {
+    for (let yy = base; yy < 320; yy++) {
       const cur = this.getBlock(x, yy, z), id = idOf(cur);
       if ((id === B.WATER || id === B.WATER_S || id === B.BUBBLE) && connected && drag >= 0) {
         const want = st(B.BUBBLE, drag);
@@ -7076,7 +7152,7 @@ export class LocalServer {
   // topmost map-visible block: first opaque cube going down, plus leaves,
   // water/lava and snow/ice (glass and small deco are seen through, vanilla)
   mapSurface(x, z) {
-    for (let y = 255; y > 0; y--) {
+    for (let y = 319; y > 0; y--) {
       const st = this.getBlock(x, y, z), id = idOf(st);
       if (!id || id === 20 || id === 102) continue;
       if (id === 18 || id === 19 || (id >= 8 && id <= 11) || id === 78 || id === 79 || id === 80) return { y, id, meta: metaOf(st) };
@@ -7780,7 +7856,7 @@ export class LocalServer {
       const [bx, by, bz, d] = q.shift();
       for (const [ox, oy, oz] of FACE) {
         const nx = bx + ox, ny = by + oy, nz = bz + oz;
-        if (ny < 0 || ny > 255) continue;
+        if (ny < -64 || ny > 319) continue;
         const nid = idOf(this.getBlock(nx, ny, nz));
         if (nid === B.WATER || nid === B.WATER_S) {
           this.setBlock(nx, ny, nz, 0);
@@ -11166,7 +11242,7 @@ export class LocalServer {
 
   // Blast resistance of a block, or null for air (Explosion.doExplosionA).
   blastResistance(bx, by, bz) {
-    if (by < 0 || by > 255) return 1200;
+    if (by < -64 || by > 319) return 1200;
     const s = this.getBlock(bx, by, bz), id = idOf(s);
     if (!id) return null;
     const def = this.blocks && this.blocks[id];
@@ -11284,7 +11360,7 @@ export class LocalServer {
   }
 
   trySetFluid(x, y, z, water, lvl, falling) {
-    if (y < 0 || y > 255) return false;
+    if (y < -64 || y > 319) return false;
     const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
     const myFlow = water ? B.WATER : 10, myStill = water ? B.WATER_S : B.LAVA_S;
     const opFlow = water ? 10 : B.WATER, opStill = water ? B.LAVA_S : B.WATER_S;
@@ -11510,7 +11586,7 @@ export class LocalServer {
     if (!this.gen || !this.gen.biomeAt) return false;
     const bio = this.gen.biomeAt(x, z) & 127;
     if (!LocalServer.COLD_BIOMES.has(bio)) return false;
-    let y = 255;
+    let y = 319;
     while (y > 0 && idOf(this.getBlock(x, y, z)) === 0) y--;
     if (y <= 0) return false;
     const here = idOf(this.getBlock(x, y, z));
@@ -11714,7 +11790,7 @@ export class LocalServer {
       // still water with open sky in a cold biome freezes (vanilla);
       // warm/sheltered stills unregister (re-woken by the next edit nearby)
       if (!this.coldBiome(x, z)) return;
-      for (let y2 = y + 1; y2 < 256; y2++) if (this.isOpaqueCube(x, y2, z)) return;
+      for (let y2 = y + 1; y2 < 320; y2++) if (this.isOpaqueCube(x, y2, z)) return;
       this.setBlock(x, y, z, st(B.ICE, 0));
       return;
     }
@@ -12658,7 +12734,7 @@ export class LocalServer {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
         const x = sx + dx, z = sz + dz;
         let gy = -1;
-        for (let y = 255; y > 0; y--) { if (idOf(this.getBlock(x, y, z)) !== 0) { gy = y; break; } }
+        for (let y = 319; y > 0; y--) { if (idOf(this.getBlock(x, y, z)) !== 0) { gy = y; break; } }
         if (gy < 1 || gy > 248) continue;
         if (!this.isOpaqueCube(x, gy, z)) continue;
         if (idOf(this.getBlock(x, gy + 1, z)) !== 0) continue;
