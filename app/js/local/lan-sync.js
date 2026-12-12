@@ -66,7 +66,18 @@ export function installHostSync(bridge) {
     }
   } catch {}
 
-  w.onGuestInv = (m) => { bridge.guestProfile = m; };
+  const guestNear = (x, y, z, rad) => {
+    const p = bridge.guestPos;
+    if (!p) return false;
+    return dist2(x, y, z, p.x, p.y, p.z) <= rad * rad;
+  };
+
+  w.onGuestInv = (m) => { bridge.guestSeenAt = Date.now(); bridge.guestProfile = m; };
+  {
+    // every guest move says the channel is alive
+    const origMove = w.onGuestMove;
+    w.onGuestMove = (m) => { bridge.guestSeenAt = Date.now(); return origMove ? origMove(m) : undefined; };
+  }
   w.onGuestMobHit = (m) => {
     try {
       const p = bridge.guestPos || S.pos;
@@ -95,6 +106,20 @@ export function installHostSync(bridge) {
     } catch {}
   };
 
+  // a guest that stops talking is gone: a closed tab or a dropped channel
+  // leaves the transport holding a dead peer, so the next guest is refused.
+  // MOVE arrives about ten times a second; silence for twelve means gone.
+  bridge.guestSeenAt = 0;
+  bridge.guestWatch = setInterval(() => {
+    try {
+      if (session.closed) { clearInterval(bridge.guestWatch); bridge.guestWatch = 0; return; }
+      if (!guestSilent(Date.now(), bridge.guestSeenAt)) return;
+      bridge.guestSeenAt = 0;
+      session.close('guest silent');
+    } catch {}
+  }, 2000);
+  bridge.guestWatch.unref && bridge.guestWatch.unref();
+
   // the host punches the guest's player: damage goes to the guest's own server
   // so its armour, effects and death handling run where it lives
   const GUEST_EID = -9000;
@@ -115,10 +140,15 @@ export function installHostSync(bridge) {
   if (S.mobs && typeof S.mobs.hurt === 'function') {
     const origHurt = S.mobs.hurt.bind(S.mobs);
     S.mobs.hurt = (id, n, fx, fz) => {
+      // a killing blow takes the mob out of the list inside hurt(), so the
+      // health before the call is what says hurt (2) or death (3)
+      let before = 0;
+      try { const m = S.mobs.list.get(id); before = m ? Number(m.health) || 0 : 0; } catch {}
       const res = origHurt(id, n, fx, fz);
       try {
         const m = S.mobs.list.get(id);
-        session.broadcastMobStatus(id, m && m.health <= 0 ? 3 : 2);
+        const gone = !m || m.health <= 0;
+        session.broadcastMobStatus(id, gone || before - (Number(n) || 0) <= 0 ? 3 : 2);
       } catch {}
       return res;
     };
@@ -182,10 +212,20 @@ export function installHostSync(bridge) {
   startHostTicker(bridge);
 }
 
-// how many ticks the frozen tab still owes when it comes back
-export function catchUpCount(gapMs, doneTicks) {
-  const want = Math.max(0, Math.min(2400, Math.floor((Number(gapMs) || 0) / 50)));
-  return Math.max(0, want - (Number(doneTicks) || 0));
+// A guest that has said nothing for longer than the limit is gone. A closed
+// tab can leave a channel that never reports a close, and the host would then
+// hold that dead slot and refuse the next player.
+export function guestSilent(nowMs, seenAt, limit = 12000) {
+  const seen = Number(seenAt) || 0;
+  if (!seen) return false;
+  return (Number(nowMs) || 0) - seen > (Number(limit) || 12000);
+}
+
+// Ticks the world still owes: 20 per real second, minus the ticks any source
+// has already run in that time, and never more than 200 in one burst (10 s).
+export function ticksOwed(elapsedMs, ranTicks) {
+  const want = Math.max(0, Math.floor((Number(elapsedMs) || 0) / 50));
+  return Math.max(0, Math.min(200, want - Math.max(0, Number(ranTicks) || 0)));
 }
 
 // The host tab is the server. A hidden tab stops running frames, so the world
@@ -194,34 +234,41 @@ export function catchUpCount(gapMs, doneTicks) {
 // timers), and whatever it still misses is replayed on the first frame back.
 function startHostTicker(bridge) {
   const game = bridge.game;
+  const clock = () => ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
+  // the server's own tick counter: whatever the page's throttled frames ran is
+  // already in here, so the Worker only adds the ticks that are missing
+  const age = () => { const S = game.localServer; return S ? (S.age | 0) : 0; };
+  const mark = () => { bridge.hiddenStart = clock(); bridge.hiddenAgeStart = age(); bridge.hiddenTicks = 0; };
+  const runOwed = () => {
+    if (bridge.hiddenStart === undefined || bridge.hiddenStart === null) mark();
+    const owed = ticksOwed(clock() - bridge.hiddenStart, age() - bridge.hiddenAgeStart);
+    for (let i = 0; i < owed; i++) {
+      try { game.tick(); bridge.hiddenTicks = (bridge.hiddenTicks || 0) + 1; } catch { break; }
+    }
+    return owed;
+  };
+  bridge.hiddenRunOwed = runOwed;
+
   if (typeof Worker === 'function' && typeof Blob === 'function' && typeof URL !== 'undefined' && URL.createObjectURL) {
     try {
-      const src = 'setInterval(function(){postMessage(0);},50);';
+      const src = 'setInterval(function(){postMessage(performance.now());},50);';
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       const worker = new Worker(url);
-      bridge.hiddenTicks = 0;
       worker.onmessage = () => {
         if (typeof document === 'undefined' || !document.hidden) return;
-        // pace by the wall clock: one server tick per 50 ms, never more, so a
-        // Worker and the tab's own throttled frames cannot double the time
-        const now = Date.now();
-        if (now - (bridge.lastHiddenTickAt || 0) < 45) return;
-        bridge.lastHiddenTickAt = now;
-        try { game.tick(); bridge.hiddenTicks = (bridge.hiddenTicks || 0) + 1; } catch {}
+        const ran = runOwed();
         // a hidden page throttles its own timers to about 1 Hz, so the
         // snapshot goes out from here while the tab is in the background
-        try { bridge.sendSnapshot && bridge.sendSnapshot(); } catch {}
+        if (ran > 0) { try { bridge.sendSnapshot && bridge.sendSnapshot(); } catch {} }
       };
       bridge.ticker = worker;
     } catch {}
   }
   if (typeof document === 'undefined' || !document.addEventListener) return;
   const onVis = () => {
-    if (document.hidden) { bridge.hiddenAt = Date.now(); bridge.hiddenTicks = 0; bridge.lastHiddenTickAt = 0; return; }
-    const gap = bridge.hiddenAt ? Date.now() - bridge.hiddenAt : 0;
-    bridge.hiddenAt = 0;
-    const missed = catchUpCount(gap, bridge.hiddenTicks || 0);
-    for (let i = 0; i < missed; i++) { try { game.tick(); } catch { break; } }
+    if (document.hidden) { mark(); return; }
+    runOwed();
+    bridge.hiddenStart = null;
     bridge.hiddenTicks = 0;
     try { bridge.sendSnapshot && bridge.sendSnapshot(); } catch {}
   };
@@ -326,8 +373,29 @@ export function installGuestSync(bridge) {
   const t0 = setTimeout(sendInv, 500);
   t0.unref && t0.unref();
 
-  // the guest's own arrows also fly on the host, where the mobs and the host
-  // player live; only the damage there is authoritative
+  // the guest's own held stack decides its melee damage: the client
+  // inventory is empty until the guest's world syncs it, so read the server
+  // inventory and the same meleeDamage() the host uses
+  const heldStack = () => {
+    const S = bridge.server;
+    if (!S || !S.sinv || !Array.isArray(S.sinv.main)) return null;
+    const slot = (bridge.game && (bridge.game.heldSlot | 0)) || 0;
+    return S.sinv.main[slot] || null;
+  };
+  bridge.meleeDamage = (mobType) => {
+    const st = heldStack();
+    let ench = null;
+    try {
+      const S = bridge.server;
+      if (st && S && typeof S.anvilEnchPairs === 'function') {
+        const m = new Map();
+        for (const [id, lv] of S.anvilEnchPairs(st)) m.set(id | 0, lv | 0);
+        if (m.size) ench = m;
+      }
+    } catch {}
+    return meleeDamage(st ? (st.id | 0) : 0, ench, mobType);
+  };
+
   bridge.sentShots = new Set();
   const scan = () => {
     try {
