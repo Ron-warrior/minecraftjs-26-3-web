@@ -78,6 +78,7 @@ export class LanHost extends LanSession {
       this.send({ t: T.EDITS, rows: rows.slice(i, i + 4000) });
     }
     if (Array.isArray(s.players)) this.send({ t: T.PLAYERS, list: s.players });
+    if (this.world.onWelcomeSent) { try { this.world.onWelcomeSent(); } catch {} }
   }
 
   _handle(m) {
@@ -94,14 +95,27 @@ export class LanHost extends LanSession {
         break;
       case T.BLOCK:
         if (this.world.onGuestBlock) this.world.onGuestBlock(m);
-        // the host's own world change is broadcast by the server hook, so a
-        // guest edit reaches the other guest through the same path
         break;
       case T.CHAT:
         if (this.world.onGuestChat) this.world.onGuestChat(m.name || (this.guest && this.guest.name) || 'Guest', m.text);
         break;
       case T.HIT:
         if (this.world.onGuestHit) this.world.onGuestHit(m);
+        break;
+      case T.MOBHIT:
+        if (this.world.onGuestMobHit) this.world.onGuestMobHit(m);
+        break;
+      case T.INV:
+        if (this.world.onGuestInv) this.world.onGuestInv(m);
+        break;
+      case T.BOOM:
+        if (this.world.onGuestBoom) this.world.onGuestBoom(m);
+        break;
+      case T.PICK:
+        if (this.world.onGuestPick) this.world.onGuestPick(m);
+        break;
+      case T.ARROW:
+        if (this.world.onGuestArrow) this.world.onGuestArrow(m);
         break;
       default:
         break;
@@ -113,6 +127,14 @@ export class LanHost extends LanSession {
   broadcastChat(name, text) { this.send({ t: T.CHAT, name, text }); }
   broadcastMove(p) { this.send({ t: T.MOVE, id: 'host', name: p.name || 'Host', x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0, held: p.held | 0, onGround: !!p.onGround }); }
   broadcastTime(time, age, raining) { this.send({ t: T.TIME, time, age, raining }); }
+  broadcastMobs(list) { this.send({ t: T.MOBS, list }); }
+  broadcastDamage(amount, cause) { this.send({ t: T.DMG, amount, cause }); }
+  broadcastBoom(x, y, z, power) { this.send({ t: T.BOOM, x, y, z, power }); }
+  broadcastItems(list) { this.send({ t: T.ITEMS, list }); }
+  broadcastPick(id, item) { this.send({ t: T.PICK, id, item: item || null }); }
+  broadcastShots(list) { this.send({ t: T.SHOTS, list }); }
+  broadcastMobStatus(id, status) { this.send({ t: T.MSTAT, id, s: status }); }
+  sendProfile(p) { this.send({ t: T.INV, main: p.main, armor: p.armor, hp: p.hp, food: p.food, level: p.level, xp: p.xp }); }
   broadcastPlayers(list) { this.send({ t: T.PLAYERS, list }); }
 }
 
@@ -154,6 +176,30 @@ export class LanGuest extends LanSession {
       case T.HIT:
         if (this.world.onHit) this.world.onHit(m);
         break;
+      case T.MOBS:
+        if (this.world.onMobs) this.world.onMobs(m.list);
+        break;
+      case T.DMG:
+        if (this.world.onDamage) this.world.onDamage(m.amount, m.cause);
+        break;
+      case T.INV:
+        if (this.world.onProfile) this.world.onProfile(m);
+        break;
+      case T.BOOM:
+        if (this.world.onBoom) this.world.onBoom(m);
+        break;
+      case T.ITEMS:
+        if (this.world.onItems) this.world.onItems(m.list);
+        break;
+      case T.SHOTS:
+        if (this.world.onShots) this.world.onShots(m.list);
+        break;
+      case T.MSTAT:
+        if (this.world.onMobStatus) this.world.onMobStatus(m);
+        break;
+      case T.PICK:
+        if (this.world.onPick) this.world.onPick(m.id, m.item);
+        break;
       default:
         break;
     }
@@ -165,4 +211,9 @@ export class LanGuest extends LanSession {
   sendBlock(x, y, z, state) { return this.send({ t: T.BLOCK, x, y, z, state }); }
   sendChat(name, text) { return this.send({ t: T.CHAT, name, text }); }
   sendHit(id, damage) { return this.send({ t: T.HIT, id, damage }); }
+  sendMobHit(id, dmg) { return this.send({ t: T.MOBHIT, id, dmg }); }
+  sendInv(p) { return this.send({ t: T.INV, main: p.main, armor: p.armor, hp: p.hp, food: p.food, level: p.level, xp: p.xp }); }
+  sendBoom(x, y, z, power) { return this.send({ t: T.BOOM, x, y, z, power }); }
+  sendPick(id) { return this.send({ t: T.PICK, id }); }
+  sendArrow(a) { return this.send({ t: T.ARROW, ...a }); }
 }

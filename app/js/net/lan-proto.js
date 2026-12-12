@@ -15,6 +15,16 @@ export const T = {
   TIME: 'time',         // host -> guest: world time, weather
   HIT: 'hit',           // both ways: one player hits another
   HELLO: 'hello',       // guest -> host: "I am here, send the world"
+  MOBS: 'mobs',         // host -> guest: [id, type, x, y, z, yaw, health] rows
+  MOBHIT: 'mobhit',     // guest -> host: damage one mob
+  DMG: 'dmg',           // host -> guest: damage the guest's own player
+  INV: 'inv',           // guest -> host: the guest's inventory, health and xp
+  BOOM: 'boom',         // either way: an explosion happened here
+  ITEMS: 'items',       // host -> guest: dropped items on the ground
+  PICK: 'pick',         // host -> guest: you took this item
+  SHOTS: 'shots',       // host -> guest: arrows in flight or stuck: [id,x,y,z,stuck]
+  ARROW: 'arrow',       // guest -> host: an arrow the guest fired
+  MSTAT: 'mstat',       // host -> guest: a mob was hurt (2) or died (3)
   BYE: 'bye',           // either side leaves
 };
 
@@ -55,6 +65,36 @@ export function decode(text) {
     case T.HIT:
       if (!isNum(m.damage)) return null;
       return { t: m.t, id: String(m.id || ''), damage: m.damage };
+    case T.MOBS:
+      if (!Array.isArray(m.list)) return null;
+      return { t: m.t, list: m.list.filter((r) => Array.isArray(r) && r.length >= 7 && r.every(isNum)) };
+    case T.MOBHIT:
+      if (!isNum(m.id) || !isNum(m.dmg)) return null;
+      return { t: m.t, id: m.id | 0, dmg: m.dmg };
+    case T.DMG:
+      if (!isNum(m.amount)) return null;
+      return { t: m.t, amount: m.amount, cause: String(m.cause || 'player') };
+    case T.INV:
+      if (!Array.isArray(m.main) || !Array.isArray(m.armor)) return null;
+      return { t: m.t, main: m.main, armor: m.armor, hp: Number(m.hp) || 20, food: Number(m.food) || 20, level: Number(m.level) | 0, xp: Number(m.xp) || 0 };
+    case T.BOOM:
+      if (![m.x, m.y, m.z].every(isNum)) return null;
+      return { t: m.t, x: m.x, y: m.y, z: m.z, power: Number(m.power) || 4 };
+    case T.ITEMS:
+      if (!Array.isArray(m.list)) return null;
+      return { t: m.t, list: m.list.filter((x) => Array.isArray(x) && x.length >= 7 && x.every(isNum)) };
+    case T.PICK:
+      if (!isNum(m.id)) return null;
+      return { t: m.t, id: m.id | 0, item: m.item && isNum(m.item.id) ? { id: m.item.id | 0, count: Math.max(1, m.item.count | 0), damage: m.item.damage | 0, nbt: m.item.nbt || null } : null };
+    case T.SHOTS:
+      if (!Array.isArray(m.list)) return null;
+      return { t: m.t, list: m.list.filter((x) => Array.isArray(x) && x.length >= 5 && x.every(isNum)) };
+    case T.ARROW:
+      if (![m.x, m.y, m.z, m.vx, m.vy, m.vz].every(isNum)) return null;
+      return { t: m.t, id: Number(m.id) | 0, x: m.x, y: m.y, z: m.z, vx: m.vx, vy: m.vy, vz: m.vz, dmg: Number(m.dmg) || 2, crit: !!m.crit };
+    case T.MSTAT:
+      if (!isNum(m.id) || !isNum(m.s)) return null;
+      return { t: m.t, id: m.id | 0, s: m.s | 0 };
     case T.HELLO:
       return { t: m.t };
     case T.BYE:
