@@ -108,7 +108,7 @@ export function buildWorldArchive(save, chunks, ctx = {}) {
   };
   const entries = [
     { name: 'level.dat', data: levelDat },
-    ...([...regions].map(([name, bytes]) => ({ name: 'region/' + name, data: bytes }))),
+    ...([...regions].map(([name, bytes]) => ({ name, data: bytes }))),
     { name: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) },
   ];
   return { bytes: buildZip(entries), manifest, levelDat, regions };
@@ -122,11 +122,12 @@ export function readWorldArchive(bytes) {
   const save = readLevelDat(levelBytes);
   const regions = new Map();
   const chunks = [];
-  for (const name of zip.list('region/')) {
+  for (const name of zip.list('')) {
     if (!name.endsWith('.mca')) continue;
     const raw = zip.read(name);
-    regions.set(name.slice('region/'.length), raw);
-    for (const c of readRegion(raw)) chunks.push(c);
+    const dim = name.startsWith('DIM-1/') ? -1 : (name.startsWith('DIM1/') ? 1 : 0);
+    regions.set(name, raw);
+    for (const c of readRegion(raw, dim)) chunks.push(c);
   }
   let manifest = null;
   const manText = zip.readText('manifest.json');

@@ -167,7 +167,8 @@ export class SingleplayerScreen extends Screen {
     const chunks = [];
     if (save.regions) {
       for (const name of Object.keys(save.regions)) {
-        try { for (const c of readRegion(decodeBase64(save.regions[name]))) chunks.push(c); } catch {}
+        const dim = name.startsWith('DIM-1/') ? -1 : (name.startsWith('DIM1/') ? 1 : 0);
+        try { for (const c of readRegion(decodeBase64(save.regions[name]), dim)) chunks.push(c); } catch {}
       }
     }
     const nameForId = (id) => (regBlocks && regBlocks[id] && regBlocks[id].name) || 'stone';

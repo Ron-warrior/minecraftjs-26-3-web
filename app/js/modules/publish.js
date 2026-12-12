@@ -33,7 +33,7 @@ import { mcrsSync } from '../../mcrs/loader.js';
 import { writeLevelDat, readLevelDat } from '../world/leveldat.js';
 import { writeRegions, readRegion } from '../world/anvil.js';
 import { buildWorldArchive, readWorldArchive } from '../world/worldzip.js';
-import { writeNbt, readNbt } from '../world/nbt.js';
+import { writeNbt, readNbt, Byte as NbtByte, Short as NbtShort, Int as NbtInt, Long as NbtLong, Float as NbtFloat, Double as NbtDouble, ListTag as NbtList, TAG as NBT_TAG } from '../world/nbt.js';
 import { encodeBase64 } from '../util/base64.js';
 import { generatedTexture } from '../render/gen-textures.js';
 
@@ -57,6 +57,7 @@ export function publishShared() {
     FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
     writeNbt, readNbt, writeLevelDat, readLevelDat, writeRegions, readRegion,
     buildWorldArchive, readWorldArchive, encodeBase64, generatedTexture,
+    NbtByte, NbtShort, NbtInt, NbtLong, NbtFloat, NbtDouble, NbtList, NBT_TAG,
   };
   return window.__mcShared;
 }

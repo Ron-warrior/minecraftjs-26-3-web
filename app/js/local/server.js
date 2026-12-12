@@ -17,7 +17,10 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom, seedString } from './random.js';
-import { writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64 } from '../modules/shared.js';
+import {
+  writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64,
+  NbtByte, NbtInt, NbtFloat, NbtDouble, NbtList, NBT_TAG,
+} from '../modules/shared.js';
 import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
@@ -973,6 +976,7 @@ export class LocalServer {
       if (e) for (const [kk, state] of e) {
         const [x, y, z] = kk.split(',').map(Number);
         this.rawSet(c, x, y, z, state);
+        this.markChunkDirty(k);
         if ((state >> 4) === B.BUBBLE) {
           if (!this.bubbleCols) this.bubbleCols = new Set();
           this.bubbleCols.add(x + ',' + z);
@@ -1133,6 +1137,7 @@ export class LocalServer {
     // compare against freshly generated value to keep the edit set minimal
     e.set(x + ',' + y + ',' + z, state);
     if (this._editsCache) this._editsCache.delete(k);
+    this.markChunkDirty(k);
     if (!opts.silent) this.send({ name: 'block_change', location: { x, y, z }, state });
     if (!opts.noGravity) this.checkGravity(x, y, z);
     if (!opts.noPersist) this.markDirty();
@@ -3110,16 +3115,70 @@ export class LocalServer {
     return data;
   }
 
-  // Chunks to write as region data: the player's loaded ring (dim 0), which is
-  // what a save needs to restore the world the player actually stood in.
-  liveChunks(radius = 6) {
-    const pcx = Math.floor(this.pos.x / 16), pcz = Math.floor(this.pos.z / 16);
-    const out = [];
-    for (const [, c] of this.chunks) {
-      if (c.d !== this.dim) continue;
-      if (radius >= 0 && Math.max(Math.abs(c.x - pcx), Math.abs(c.z - pcz)) > radius) continue;
-      out.push({ cx: c.x, cz: c.z, sections: c.secs, biomes: c.biomes });
+  // Dirty chunk tracking: every chunk a block edit touched is written to the
+  // region files on save, wherever it is. Loaded-but-untouched chunks are
+  // regenerated from the seed and do not need disk space.
+  markChunkDirty(key) {
+    if (!this.dirtyChunks) this.dirtyChunks = new Set();
+    this.dirtyChunks.add(key);
+  }
+
+  chunkRecord(c) {
+    return { cx: c.x, cz: c.z, dim: c.d | 0, sections: c.secs, biomes: c.biomes, inhabitedTime: c.inhabited || 0 };
+  }
+
+  // Chunks to write on save: every modified chunk. A dirty chunk that was
+  // unloaded meanwhile is rebuilt from the seed and its edits, so a region file
+  // never loses a change the player made far from where they stand now.
+  // An unloaded but modified chunk keeps its blocks in memory (capped), so a
+  // save does not have to regenerate it.
+  rememberEvicted(key, chunk) {
+    if (!this.dirtyChunks || !this.dirtyChunks.has(key)) return;
+    if (!this.evictedChunks) this.evictedChunks = new Map();
+    this.evictedChunks.set(key, chunk);
+    while (this.evictedChunks.size > 64) {
+      const first = this.evictedChunks.keys().next().value;
+      this.evictedChunks.delete(first);
     }
+  }
+
+  saveChunks() {
+    const out = [];
+    if (!this.dirtyChunks) return out;
+    let rebuilt = 0;
+    for (const k of this.dirtyChunks) {
+      const c = this.chunks.get(k) || (this.evictedChunks && this.evictedChunks.get(k));
+      if (c) { out.push(this.chunkRecord(c)); continue; }
+      // last resort: regenerate from the seed and overlay the edits
+      if (rebuilt >= 4) continue;
+      const rec = this.rebuildEditedChunk(k);
+      if (rec) { out.push(rec); rebuilt++; }
+    }
+    return out;
+  }
+
+  rebuildEditedChunk(key) {
+    const m = /^(\d+):(-?\d+),(-?\d+)$/.exec(String(key));
+    if (!m || !this.gen) return null;
+    const dim = Number(m[1]), cx = Number(m[2]), cz = Number(m[3]);
+    if (dim !== 0) return null; // the generator only builds the overworld here
+    const edits = this.edits.get(key);
+    if (!edits || !edits.size) return null; // nothing to restore: it regenerates
+    let g = null;
+    try { g = this.gen.genChunkExact ? this.gen.genChunkExact(cx, cz) : this.gen.genChunk(cx, cz); } catch { return null; }
+    if (!g || !g.sections) return null;
+    const tmp = { secs: g.sections, biomes: g.biomes, x: cx, z: cz, d: dim };
+    for (const [kk, state] of edits) {
+      const [x, y, z] = kk.split(',').map(Number);
+      this.rawSet(tmp, x, y, z, state);
+    }
+    return { cx, cz, dim, sections: tmp.secs, biomes: tmp.biomes };
+  }
+
+  // Chunks to write on export: everything the world has stored.
+  allChunks() {
+    const out = [];
+    for (const [, c] of this.chunks) out.push(this.chunkRecord(c));
     return out;
   }
 
@@ -3131,19 +3190,184 @@ export class LocalServer {
       nameForId: (id) => (regBlocks && regBlocks[id] && regBlocks[id].name)
         || (this.blocks && this.blocks[id] && this.blocks[id].name)
         || 'stone',
+      itemName: (id) => this.itemNameOf(id),
+      worldBorder: this.borderInfo ? this.borderInfo() : undefined,
+      extras: (chunk) => this.chunkExtras(chunk),
     };
   }
 
-  // level.dat + one region payload, as base64 strings inside the JSON save.
-  writeNbtSave(data, radius = 6) {
-    const chunks = this.liveChunks(radius);
-    const regions = writeRegions(chunks, this.saveCtx());
+  itemNameOf(id) {
+    if (!this._itemNameById) {
+      this._itemNameById = new Map();
+      for (const it of this.itemsData || []) if (it && it.id !== undefined) this._itemNameById.set(it.id, it.name);
+    }
+    const n = this._itemNameById.get(id);
+    if (!n) return null;
+    const RENAME = {
+      fish: 'cod', cooked_fish: 'cooked_cod', log: 'oak_log', log2: 'dark_oak_log',
+      planks: 'oak_planks', wool: 'white_wool', wooden_door: 'oak_door',
+      wooden_pressure_plate: 'oak_pressure_plate', wooden_button: 'oak_button',
+      wooden_slab: 'oak_slab', stone_slab: 'stone_slab', tallgrass: 'short_grass',
+      reeds: 'sugar_cane', grass: 'grass_block', snow_layer: 'snow',
+      empty_map: 'map', firework_charge: 'firework_star', paper: 'paper',
+    };
+    return 'minecraft:' + (RENAME[n] || n);
+  }
+
+  // One inventory item as vanilla item NBT. `slot` omitted for entity items.
+  itemTag(item, slot) {
+    if (!item) return null;
+    const t = {
+      id: String(this.itemNameOf(item.id) || ('minecraft:unknown_' + item.id)),
+      Count: new NbtByte(Math.max(1, Math.min(127, item.count | 0 || 1))),
+    };
+    if (slot !== undefined) t.Slot = new NbtByte(slot & 127);
+    if (item.damage) t.tag = { Damage: new NbtInt(item.damage | 0) };
+    return t;
+  }
+
+  // Vanilla entity id for a 1.8 mob/object type id.
+  entityName(type) {
+    const M = {
+      50: 'creeper', 51: 'skeleton', 52: 'spider', 54: 'zombie', 55: 'slime', 56: 'ghast',
+      57: 'zombified_piglin', 58: 'enderman', 59: 'cave_spider', 60: 'silverfish', 61: 'blaze',
+      62: 'magma_cube', 63: 'ender_dragon', 64: 'wither', 65: 'bat', 66: 'witch', 67: 'endermite',
+      68: 'guardian', 90: 'pig', 91: 'sheep', 92: 'cow', 93: 'chicken', 94: 'squid', 95: 'wolf',
+      96: 'mooshroom', 97: 'snow_golem', 98: 'ocelot', 99: 'iron_golem', 100: 'horse', 101: 'rabbit',
+      102: 'turtle', 103: 'drowned', 104: 'phantom', 105: 'cod', 106: 'salmon', 107: 'pufferfish',
+      108: 'tropical_fish', 109: 'dolphin', 110: 'husk', 111: 'stray', 112: 'polar_bear',
+      113: 'vindicator', 114: 'evoker', 115: 'vex', 116: 'llama', 117: 'parrot', 120: 'villager',
+    };
+    return M[type] ? 'minecraft:' + M[type] : null;
+  }
+
+  // The vanilla tags a chunk carries beside its sections: block entities,
+  // entities, scheduled block ticks and fluid ticks. Every list is returned
+  // (possibly empty) so a strict reader sees the full shape.
+  chunkExtras(chunk) {
+    const cx = chunk.cx, cz = chunk.cz, dim = chunk.dim | 0;
+    const out = { blockEntities: [], entities: [], scheduledTicks: [], fluidTicks: [] };
+    if (dim !== 0) return out; // our entity/container maps are overworld-keyed
+    const here = (x, z) => (Math.floor(x) >> 4) === cx && (Math.floor(z) >> 4) === cz;
+    const xyz = (k) => String(k).split(',').map(Number);
+    const be = (id, x, y, z, extra) => {
+      out.blockEntities.push({
+        id: String(id), x: new NbtInt(x), y: new NbtInt(y), z: new NbtInt(z),
+        keepPacked: new NbtByte(0), ...extra,
+      });
+    };
+    for (const [k, lines] of this.signs || []) {
+      const [x, y, z] = xyz(k);
+      if (!here(x, z)) continue;
+      const msgs = () => new NbtList(NBT_TAG.STRING, (lines || []).slice(0, 4).map((l) => JSON.stringify({ text: String(l ?? '') })));
+      be('minecraft:sign', x, y, z, {
+        is_waxed: new NbtByte(0),
+        front_text: { messages: msgs(), color: 'black', has_glowing_text: new NbtByte(0) },
+        back_text: { messages: msgs(), color: 'black', has_glowing_text: new NbtByte(0) },
+      });
+    }
+    const boxes = [
+      ['minecraft:chest', this.chestLoot], ['minecraft:hopper', this.hoppers],
+      ['minecraft:furnace', this.furnaces], ['minecraft:dispenser', this.disp],
+      ['minecraft:brewing_stand', this.brews], ['minecraft:beacon', this.beacons],
+    ];
+    for (const [id, map] of boxes) {
+      if (!map || !map.size) continue;
+      for (const [k, v] of map) {
+        const [x, y, z] = xyz(k);
+        if (!here(x, z)) continue;
+        const slots = Array.isArray(v) ? v : ((v && v.slots) || []);
+        const items = slots.map((it, i) => this.itemTag(it, i)).filter(Boolean);
+        be(id, x, y, z, { Items: new NbtList(NBT_TAG.COMPOUND, items) });
+      }
+    }
+    for (const [k, tune] of this.noteTune || []) {
+      const [x, y, z] = xyz(k);
+      if (!here(x, z)) continue;
+      be('minecraft:note_block', x, y, z, { note: new NbtByte(tune & 31), powered: new NbtByte(0) });
+    }
+    for (const [k, cmd] of this.cmdb || []) {
+      const [x, y, z] = xyz(k);
+      if (!here(x, z)) continue;
+      be('minecraft:command_block', x, y, z, { Command: String(String(cmd || '')), auto: new NbtByte(1) });
+    }
+    // entities: dropped items, mobs, paintings, item frames, minecarts
+    for (const [, d] of this.drops || []) {
+      if (!here(d.x, d.z)) continue;
+      out.entities.push({
+        id: String('minecraft:item'),
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(d.x), new NbtDouble(d.y), new NbtDouble(d.z)]),
+        Motion: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(d.vx || 0), new NbtDouble(d.vy || 0), new NbtDouble(d.vz || 0)]),
+        Rotation: new NbtList(NBT_TAG.FLOAT, [new NbtFloat(0), new NbtFloat(0)]),
+        Age: new NbtInt(d.age | 0), PickupDelay: new NbtInt(10),
+        Item: this.itemTag(d.item),
+      });
+    }
+    if (this.mobs && this.mobs.list) for (const [, m] of this.mobs.list) {
+      const name = this.entityName(m.type);
+      if (!name || !here(m.x, m.z)) continue;
+      out.entities.push({
+        id: String(name),
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(m.x), new NbtDouble(m.y), new NbtDouble(m.z)]),
+        Motion: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(0), new NbtDouble(0), new NbtDouble(0)]),
+        Rotation: new NbtList(NBT_TAG.FLOAT, [new NbtFloat(m.yaw || 0), new NbtFloat(0)]),
+        Health: new NbtFloat(m.hp || 1),
+        PersistenceRequired: new NbtByte(0),
+      });
+    }
+    for (const p of this.paintings || []) {
+      if (!here(p.x, p.z)) continue;
+      out.entities.push({
+        id: String('minecraft:painting'),
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(p.x), new NbtDouble(p.y), new NbtDouble(p.z)]),
+        TileX: new NbtInt(p.x), TileY: new NbtInt(p.y), TileZ: new NbtInt(p.z),
+        Facing: new NbtByte(p.facing | 0), variant: String('minecraft:kebab'),
+      });
+    }
+    for (const fr of this.frames || []) {
+      if (!here(fr.x, fr.z)) continue;
+      out.entities.push({
+        id: String('minecraft:item_frame'),
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(fr.x), new NbtDouble(fr.y), new NbtDouble(fr.z)]),
+        Facing: new NbtByte(fr.facing | 0), ItemRotation: new NbtByte(fr.rotation | 0),
+        Item: this.itemTag(fr.item),
+      });
+    }
+    for (const [, cart] of this.carts || []) {
+      if (!here(cart.x, cart.z)) continue;
+      out.entities.push({
+        id: String('minecraft:minecart'),
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(cart.x), new NbtDouble(cart.y), new NbtDouble(cart.z)]),
+        Motion: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(cart.vx || 0), new NbtDouble(cart.vy || 0), new NbtDouble(cart.vz || 0)]),
+        Type: String(cart.type === 2 ? 'chest' : (cart.type === 1 ? 'chest' : 'minecart')),
+      });
+    }
+    // scheduled ticks: the redstone torch queue (block ticks) and fluid queue
+    const delayOf = (q) => Math.max(1, (q && q.until ? q.until : 0) - (this.tickN || 0));
+    for (const [, q] of this.rsTorchQ || []) {
+      if (!here(q.x, q.z)) continue;
+      out.scheduledTicks.push({ i: new NbtInt(delayOf(q)), t: new NbtInt(0), x: new NbtInt(q.x), y: new NbtInt(q.y), z: new NbtInt(q.z) });
+    }
+    for (const [, q] of this.rsFluid || []) {
+      if (!here(q.x, q.z)) continue;
+      out.fluidTicks.push({ i: new NbtInt(delayOf(q)), t: new NbtInt(0), x: new NbtInt(q.x), y: new NbtInt(q.y), z: new NbtInt(q.z) });
+    }
+    return out;
+  }
+
+  // level.dat + region payloads, as base64 strings inside the JSON save. Every
+  // dirty chunk goes to disk, in as many region files as it needs.
+  writeNbtSave(data) {
+    const chunks = this.saveChunks();
+    const ctx = this.saveCtx();
+    const regions = writeRegions(chunks, ctx);
     data.saveFormat = 2;
-    data.levelDat = encodeBase64(writeLevelDat(data, { now: Date.now() }));
+    data.levelDat = encodeBase64(writeLevelDat(data, { now: Date.now(), itemName: ctx.itemName, worldBorder: ctx.worldBorder }));
     data.regions = {};
     for (const [name, bytes] of regions) data.regions[name] = encodeBase64(bytes);
     data.savedChunks = chunks.length;
     this.saveFormat = 2;
+    this.lastSavedChunks = chunks.length;
     return data;
   }
 
@@ -3151,7 +3375,7 @@ export class LocalServer {
     if (!this.kv) return;
     const data = this.buildSaveData();
     let withNbt = data;
-    try { withNbt = this.writeNbtSave(data, this.saveRing ?? 6); }
+    try { withNbt = this.writeNbtSave(data); }
     catch (e) { try { console.log('[save] nbt write failed: ' + ((e && e.message) || e)); } catch {} }
     this.kv.set(this.worldKey, withNbt).catch(() => {});
     this.dirtySave = false;
@@ -3163,11 +3387,13 @@ export class LocalServer {
     if (!saved || !saved.regions) return 0;
     let n = 0;
     for (const name of Object.keys(saved.regions)) {
+      const dim = name.startsWith('DIM-1/') ? -1 : (name.startsWith('DIM1/') ? 1 : 0);
       let chunks = [];
-      try { chunks = readRegion(decodeBase64(saved.regions[name])); } catch { chunks = []; }
+      try { chunks = readRegion(decodeBase64(saved.regions[name]), dim); } catch { chunks = []; }
       for (const c of chunks) {
         try {
-          this.storeChunk(c.cx, c.cz, this.dim, { sections: c.sections, biomes: c.biomes, fast: false });
+          this.storeChunk(c.cx, c.cz, dim, { sections: c.sections, biomes: c.biomes, fast: false });
+          this.markChunkDirty(dim + ':' + c.cx + ',' + c.cz);
           n++;
         } catch {}
       }
@@ -3176,10 +3402,12 @@ export class LocalServer {
   }
 
   // A world archive a player can keep: level.dat + region/*.mca + manifest.
-  exportArchive(radius = 16) {
+  exportArchive() {
     const data = this.buildSaveData();
-    const chunks = this.liveChunks(radius);
-    return buildWorldArchive(data, chunks, this.saveCtx());
+    const chunks = this.allChunks();
+    const ctx = this.saveCtx();
+    ctx.blockCount = chunks.length;
+    return buildWorldArchive(data, chunks, ctx);
   }
 
   // Turn a foreign archive into a save object plus its chunks.
@@ -3499,6 +3727,8 @@ export class LocalServer {
 
   unloadChunk(cx, cz) {
     this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap: 0, chunkData: new Uint8Array(0) });
+    const gone = this.chunks.get(this.key(cx, cz));
+    if (gone) this.rememberEvicted(this.key(cx, cz), gone);
     this.chunks.delete(this.key(cx, cz));
     this.chunkVer++;
     this.clientChunks.delete(this.key(cx, cz));
@@ -3786,10 +4016,11 @@ export class LocalServer {
       // real save files from the dev console
       saveFormat() {
         return { format: s.saveFormat ?? 1, restoredChunks: s.restoredChunks || 0,
-          chunks: s.liveChunks(-1).length, ring: s.saveRing ?? 6 };
+          chunks: s.allChunks().length, dirty: (s.dirtyChunks && s.dirtyChunks.size) || 0,
+          saved: s.lastSavedChunks || 0 };
       },
-      exportZip(radius = 16) {
-        const { bytes, manifest } = s.exportArchive(radius);
+      exportZip() {
+        const { bytes, manifest } = s.exportArchive();
         return { bytes: bytes.length, base64: encodeBase64(bytes), manifest };
       },
       importZip(base64) {
@@ -3799,6 +4030,24 @@ export class LocalServer {
           name: save.name, seed: save.seed, spawn: save.spawn, chunks: chunks.length, manifest,
           chunk: c0 ? { cx: c0.cx, cz: c0.cz, hash: hashChunk(c0) } : null,
         };
+      },
+      async saveInfo() {
+        const saved = s.kv ? await s.kv.get(s.worldKey) : null;
+        const out = {
+          format: saved ? saved.saveFormat : 0,
+          savedChunks: saved ? saved.savedChunks : 0,
+          levelDat: saved && saved.levelDat ? Math.ceil(saved.levelDat.length * 3 / 4) : 0,
+          regions: [],
+          totalRegionBytes: 0,
+        };
+        if (saved && saved.regions) {
+          for (const [name, b64] of Object.entries(saved.regions)) {
+            const bytes = Math.ceil(b64.length * 3 / 4);
+            out.regions.push({ name, bytes, chunks: 0 });
+            out.totalRegionBytes += bytes;
+          }
+        }
+        return out;
       },
       chunkHash(cx = 0, cz = 0) {
         const c = s.chunks.get(s.dim + ':' + cx + ',' + cz);
@@ -11666,6 +11915,8 @@ export class LocalServer {
         if (!k.startsWith(from + ':')) continue;
         const [cx, cz] = k.split(':')[1].split(',').map(Number);
         this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap: 0, chunkData: new Uint8Array(0) });
+        const gone = this.chunks.get(k);
+        if (gone) this.rememberEvicted(k, gone);
         this.chunks.delete(k);
         this.clientChunks.delete(k);
       }

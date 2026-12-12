@@ -12,6 +12,7 @@
 // with no vanilla-shaped id, like copper at 340, comes back exactly) plus the
 // 256 column biomes.
 import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, plain } from './nbt.js';
+import { vanillaProperties } from './blockprops.js';
 import { deflate, inflate } from '../lib/pako.esm.mjs';
 
 export const SECTOR = 4096;
@@ -108,30 +109,57 @@ export function unpackLongs(longs, bits, count) {
 }
 
 // One chunk (16 sections of 4096 engine states + 256 column biomes) to NBT.
+//
+// The shape is the one a vanilla reader expects for a full chunk: every tag
+// is present, empty lists included, so a strict reader does not reject it.
+const propKey = (p) => Object.keys(p).sort().map((k) => k + '=' + p[k]).join(',');
+
+function stateAt(chunk, x, y, z) {
+  const sec = chunk.sections && chunk.sections[y >> 4];
+  return sec ? sec[((y & 15) << 8) | (z << 4) | x] : 0;
+}
+
+// Highest non-air block + 1 per column, packed the way vanilla writes it:
+// one value per column, most significant bit first, `bits` bits each.
+const HEIGHT_BITS = 9; // 0..256 with a 256-block world
+
+export function heightmapLongs(chunk) {
+  const values = new Uint16Array(256);
+  for (let z = 0; z < 16; z++) {
+    for (let x = 0; x < 16; x++) {
+      let h = 0;
+      for (let y = 255; y >= 0; y--) {
+        if (stateAt(chunk, x, y, z) >> 4) { h = y + 1; break; }
+      }
+      values[z * 16 + x] = h;
+    }
+  }
+  return packLongs(values, HEIGHT_BITS, 256);
+}
+
 export function chunkToNbt(chunk, ctx = {}) {
   const nameForId = ctx.nameForId || (() => 'stone');
-  const toModern = (st) => {
-    const id = st >> 4, meta = st & 15;
-    return { name: modernName(id, nameForId), meta, id };
-  };
   const sections = [];
   const palettes = [];
   for (let sy = 0; sy < 16; sy++) {
     const sec = chunk.sections && chunk.sections[sy];
     // air is palette[0] by construction, so an all-air section is one entry
-    const palette = [{ name: 'minecraft:air', meta: 0, id: 0 }];
+    const palette = [{ name: 'minecraft:air', meta: 0, id: 0, props: {} }];
     const index = new Map([['minecraft:air@0', 0]]);
     const values = new Uint16Array(4096);
     for (let i = 0; i < 4096; i++) {
       const st = sec ? sec[i] : 0;
       if (!st) { values[i] = 0; continue; }
-      const m = toModern(st);
-      const key = m.name + '@' + m.meta;
+      const id = st >> 4, meta = st & 15;
+      const name = modernName(id, nameForId);
+      // the engine name (not the modern rename) tells us lit/powered state
+      const props = vanillaProperties(id, meta, nameForId(id));
+      const key = name + '@' + meta + '|' + propKey(props);
       let pi = index.get(key);
       if (pi === undefined) {
         pi = palette.length;
         index.set(key, pi);
-        palette.push(m);
+        palette.push({ name, meta, id, props });
       }
       values[i] = pi;
     }
@@ -140,7 +168,11 @@ export function chunkToNbt(chunk, ctx = {}) {
     sections.push({
       Y: new Byte(sy),
       block_states: {
-        palette: palette.map((p) => ({ Name: p.name })),
+        palette: palette.map((p) => {
+          const e = { Name: p.name };
+          if (Object.keys(p.props).length) e.Properties = { ...p.props };
+          return e;
+        }),
         data: new ListTag(TAG.LONG, Array.from(data, (v) => new Long(v))),
       },
       biomes: { palette: [{ Name: 'minecraft:plains' }], data: new ListTag(TAG.LONG, []) },
@@ -148,30 +180,53 @@ export function chunkToNbt(chunk, ctx = {}) {
     palettes.push(palette.map((p) => ({ engineId: new Int(p.id), meta: new Int(p.meta) })));
   }
   const biomes = new ListTag(TAG.BYTE, Array.from(chunk.biomes || new Uint8Array(256), (b) => new Byte(b & 0xff)));
+  const hm = heightmapLongs(chunk);
+  const hmLongs = () => new ListTag(TAG.LONG, Array.from(hm, (v) => new Long(v)));
+  const extras = ctx.extras ? ctx.extras(chunk) : {};
   return {
     DataVersion: new Int(ctx.dataVersion ?? 3953),
     xPos: new Int(chunk.cx | 0),
     zPos: new Int(chunk.cz | 0),
     yPos: new Int(0),
     Status: 'minecraft:full',
-    LastUpdate: new Long(BigInt(ctx.lastUpdate ?? 0)),
-    InhabitedTime: new Long(0n),
+    LastUpdate: new Long(BigInt(ctx.lastUpdate ?? chunk.lastUpdate ?? 0)),
+    InhabitedTime: new Long(BigInt(ctx.inhabitedTime ?? chunk.inhabitedTime ?? 0)),
     sections: new ListTag(TAG.COMPOUND, sections),
+    Heightmaps: {
+      MOTION_BLOCKING: hmLongs(),
+      WORLD_SURFACE: hmLongs(),
+    },
+    block_entities: new ListTag(TAG.COMPOUND, extras.blockEntities || []),
+    entities: new ListTag(TAG.COMPOUND, extras.entities || []),
+    scheduled_ticks: new ListTag(TAG.COMPOUND, extras.scheduledTicks || []),
+    fluid_ticks: new ListTag(TAG.COMPOUND, extras.fluidTicks || []),
+    PostProcessing: new ListTag(TAG.LIST, []),
+    structures: { References: {}, starts: {} },
     // our own tags: engine palettes per section and the 256 column biomes
     Freebuff: {
-      format: new Int(1),
+      format: new Int(2),
       palettes: new ListTag(TAG.COMPOUND, palettes.map((p) => ({ entries: new ListTag(TAG.COMPOUND, p) }))),
       biomes: biomes,
     },
   };
 }
 
-// Bundle chunks into region files keyed "r.<x>.<z>.mca".
+// Region folder for a dimension: the overworld lives in region/, the Nether
+// in DIM-1/region/ and the End in DIM1/region/ (the vanilla layout).
+export function dimensionFolder(dim) {
+  if (dim === -1) return 'DIM-1/region/';
+  if (dim === 1) return 'DIM1/region/';
+  if (dim > 1) return 'dimensions/' + dim + '/region/';
+  return 'region/';
+}
+
+// Bundle chunks into region files keyed "region/r.<x>.<z>.mca" (plus the
+// dimension folder).
 export function writeRegions(chunks, ctx = {}) {
   const byRegion = new Map();
   for (const c of chunks) {
     const rx = c.cx >> 5, rz = c.cz >> 5;
-    const key = 'r.' + rx + '.' + rz + '.mca';
+    const key = dimensionFolder(c.dim | 0) + 'r.' + rx + '.' + rz + '.mca';
     if (!byRegion.has(key)) byRegion.set(key, { rx, rz, chunks: [] });
     byRegion.get(key).chunks.push(c);
   }
@@ -214,7 +269,7 @@ export function writeRegion(region, ctx = {}) {
 }
 
 // Read a region file back into engine chunks (sections + biomes).
-export function readRegion(bytes) {
+export function readRegion(bytes, dim = 0) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length < HEADER) throw new Error('region: file too short');
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -235,7 +290,9 @@ export function readRegion(bytes) {
     else if (compression === 3) nbtBytes = payload; // uncompressed
     else continue;
     const { value } = readNbt(nbtBytes);
-    chunks.push(nbtToChunk(plain(value)));
+    const c = nbtToChunk(plain(value));
+    c.dim = dim | 0;
+    chunks.push(c);
   }
   return chunks;
 }
@@ -270,5 +327,5 @@ function nbtToChunk(v) {
   const biomes = new Uint8Array(256);
   const bf = asArray(v.Freebuff && v.Freebuff.biomes);
   for (let i = 0; i < 256 && i < bf.length; i++) biomes[i] = bf[i] & 0xff;
-  return { cx: v.xPos | 0, cz: v.zPos | 0, sections, biomes };
+  return { cx: v.xPos | 0, cz: v.zPos | 0, sections, biomes, dim: 0 };
 }

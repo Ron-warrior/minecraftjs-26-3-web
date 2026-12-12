@@ -9,6 +9,7 @@ import {
 } from '../app/js/world/nbt.js';
 import { buildLevelDat, writeLevelDat, readLevelDat, DATA_VERSION } from '../app/js/world/leveldat.js';
 import { writeRegions, readRegion, packLongs, unpackLongs } from '../app/js/world/anvil.js';
+import { inflate } from '../app/js/lib/pako.esm.mjs';
 import { buildWorldArchive, readWorldArchive, crc32 } from '../app/js/world/worldzip.js';
 
 let fails = 0;
@@ -100,6 +101,65 @@ const save = {
   ok(tag.WorldGenSettings && tag.WorldGenSettings.seed instanceof Long, 'WorldGenSettings.seed is a Long');
 }
 
+// ---- 4b. full level.dat shape --------------------------------------------
+{
+  const rich = {
+    ...save,
+    player: {
+      ...save.player,
+      held: 2,
+      inv: { main: [{ id: 1, count: 3 }, { id: 276, count: 1, damage: 5 }], armor: [], craft: [] },
+      ender: [{ id: 264, count: 2 }],
+      effects: { 1: { duration: 200, amplifier: 1 } },
+      stats: { walkOneCm: 42 },
+    },
+  };
+  const names = { 1: 'minecraft:stone', 264: 'minecraft:coal', 276: 'minecraft:diamond_sword' };
+  const { Data } = buildLevelDat(rich, { itemName: (id) => names[id] || null });
+  ok(Data.DataPacks && Data.DataPacks.Enabled.value.includes('vanilla'), 'DataPacks.Enabled lists vanilla');
+  ok(Array.isArray(Data.DataPacks.Disabled.value) && Data.DataPacks.Disabled.value.length === 0, 'DataPacks.Disabled is an empty list');
+  const dims = Data.WorldGenSettings.dimensions;
+  ok(dims['minecraft:overworld'] && dims['minecraft:the_nether'] && dims['minecraft:the_end'], 'WorldGenSettings has the three dimensions');
+  eq(dims['minecraft:overworld'].generator.type, 'minecraft:noise', 'overworld generator type');
+  eq(dims['minecraft:overworld'].type, 'minecraft:overworld', 'overworld dimension type');
+  ok(dims['minecraft:overworld'].generator.seed instanceof Long, 'dimension seed is a Long');
+  ok(Data.enabled_features.value.length >= 3, 'enabled_features is filled');
+  const inv = Data.Player.Inventory.value;
+  eq(inv.length, 2, 'player inventory has two stacks');
+  eq(inv[0].id, 'minecraft:stone', 'inventory item name');
+  eq(inv[0].Count.value, 3, 'inventory item count');
+  eq(inv[0].Slot.value, 0, 'inventory slot');
+  eq(inv[1].id, 'minecraft:diamond_sword', 'second inventory item name');
+  eq(inv[1].tag.Damage.value, 5, 'item damage is written');
+  eq(Data.Player.EnderItems.value.length, 1, 'ender chest items are written');
+  eq(Data.Player.EnderItems.value[0].id, 'minecraft:coal', 'ender item name');
+  const fx = Data.Player.ActiveEffects.value;
+  eq(fx.length, 1, 'active effects are written');
+  eq(fx[0].Id.value, 1, 'effect id');
+  eq(fx[0].Duration.value, 200, 'effect duration');
+  eq(Data.Player.abilities.mayfly.value, 1, 'creative player may fly');
+  eq(Data.Player.SelectedItemSlot.value, 2, 'selected hotbar slot');
+  eq(Data.Player.Dimension, 'minecraft:overworld', 'player dimension');
+  eq(Data.Player.SpawnX.value, save.spawn.x, 'player spawn X');
+  ok(Data.world_border && Number(Data.world_border.Size.value) > 0, 'world_border has a size');
+  ok(Data.Player.stats && Data.Player.stats.walkOneCm.value === 42, 'stats ride along in the player');
+  // and reading it back keeps our extra data
+  const back = readLevelDat(writeLevelDat(rich, { itemName: () => null }));
+  eq(back.dataPacks.enabled[0], 'vanilla', 'data packs survive a read back');
+  ok(back.worldBorder.size > 0, 'world border survives a read back');
+}
+
+// ---- 4c. a big save still fits (NBT strings stop at 65535 bytes) ---------
+{
+  const big = { ...save, edits: { '0:0,0': Array.from({ length: 4000 }, (_, i) => [i & 15, 20 + (i % 40), (i >> 4) & 15, 16]) } };
+  const bytes = writeLevelDat(big);
+  ok(bytes.length > 0, 'a big save writes level.dat (' + bytes.length + ' bytes)');
+  const back = readLevelDat(bytes);
+  eq(back.name, big.name, 'big save keeps the level name');
+  eq(Object.keys(back.extra.edits).length, 1, 'big save comes back through the gzipped Freebuff tag');
+  eq(back.extra.edits['0:0,0'].length, 4000, 'every edit survives the gzip tag');
+}
+
 // ---- 5. Anvil region ------------------------------------------------------
 function makeChunk(cx, cz) {
   const sections = new Array(16).fill(null);
@@ -132,7 +192,8 @@ const chunkHash = (c) => {
   const a = makeChunk(0, 0), b = makeChunk(1, 0);
   const regions = writeRegions([a, b], { nameForId, now: 1700000000000 });
   eq(regions.size, 1, 'two chunks in one region file');
-  const bytes = regions.get('r.0.0.mca');
+  ok(regions.has('region/r.0.0.mca'), 'overworld region sits in region/ (got ' + [...regions.keys()].join(',') + ')');
+  const bytes = regions.get('region/r.0.0.mca');
   ok(bytes.length % 4096 === 0, 'region file is a whole number of 4 KiB sectors');
   const dv = new DataView(bytes.buffer);
   const loc0 = dv.getUint32(0);
@@ -183,6 +244,87 @@ const chunkHash = (c) => {
   ok(chunkHash(byKey.get('0,0')) === chunkHash(chunks[0]), 'chunk (0,0) hash is the same before and after export/import');
   ok(chunkHash(byKey.get('-1,2')) === chunkHash(chunks[2]), 'chunk (-1,2) hash is the same before and after export/import');
   ok(read.regions.size === 2, 'three chunks spread over two region files');
+}
+
+// ---- 6b. full vanilla chunk shape ----------------------------------------
+function chunkWith(edits) {
+  const c = makeChunk(0, 0);
+  for (const [x, y, z, id, meta] of edits) c.sections[y >> 4][((y & 15) << 8) | (z << 4) | x] = (id << 4) | (meta & 15);
+  return c;
+}
+{
+  // a repeater, powered repeater, stairs, upper door, chest and furnace
+  const chunk = chunkWith([
+    [1, 70, 1, 94, 11],  // powered repeater, facing east, delay 3
+    [2, 70, 1, 93, 2],   // repeater, facing north, delay 1
+    [3, 70, 1, 53, 5],   // oak stairs, facing west, top
+    [4, 70, 1, 64, 9],   // oak door, upper, south
+    [5, 70, 1, 54, 5],   // chest, west
+    [6, 70, 1, 62, 2],   // lit furnace, south
+  ]);
+  const regions = writeRegions([chunk], { nameForId });
+  const raw = regions.get('region/r.0.0.mca');
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const start = (dv.getUint32(0) >>> 8) * 4096;
+  const len = dv.getUint32(start);
+  const nbtBytes = inflate(raw.subarray(start + 5, start + 4 + len));
+  const { value } = readNbt(nbtBytes);
+  const v = plain(value);
+  const req = ['DataVersion', 'xPos', 'zPos', 'yPos', 'Status', 'LastUpdate', 'InhabitedTime',
+    'sections', 'Heightmaps', 'block_entities', 'entities', 'scheduled_ticks', 'fluid_ticks',
+    'PostProcessing', 'structures'];
+  for (const k of req) ok(k in v, 'chunk NBT has ' + k);
+  eq(v.Status, 'minecraft:full', 'chunk Status is full');
+  ok(Array.isArray(v.Heightmaps.MOTION_BLOCKING) && v.Heightmaps.MOTION_BLOCKING.length > 0, 'MOTION_BLOCKING is a packed long array');
+  ok(Array.isArray(v.Heightmaps.WORLD_SURFACE), 'WORLD_SURFACE is written');
+  ok(Array.isArray(v.block_entities) && Array.isArray(v.entities) && Array.isArray(v.scheduled_ticks), 'empty vanilla lists are present, not missing');
+  ok(v.structures && v.structures.starts && v.structures.References, 'structures has starts and References');
+  const worldSurface = unpackLongs(v.Heightmaps.WORLD_SURFACE.map((x) => BigInt(x)), 9, 256);
+  eq(worldSurface[1 * 16 + 1], 71, 'heightmap column (1,1) is the block above y=70');
+  eq(worldSurface[0], 60, 'heightmap keeps the untouched column (0,0) at y=60');
+  // properties in the section palette
+  const pal = v.sections[4].block_states.palette;
+  const rep = instead(byName2(pal, 'repeater', 'false'));
+  eq(rep.facing, 'north', 'repeater facing');
+  eq(rep.delay, '1', 'repeater delay');
+  eq(rep.powered, 'false', 'repeater not powered');
+  const prep = instead(byName2(pal, 'repeater', 'true'));
+  eq(prep.delay, '3', 'powered repeater delay');
+  eq(prep.powered, 'true', 'powered repeater is powered');
+  const stair = instead(pal.find((p) => p.Name === 'minecraft:oak_stairs'));
+  eq(stair.facing, 'west', 'stairs facing');
+  eq(stair.half, 'top', 'stairs half');
+  eq(stair.shape, 'straight', 'stairs shape');
+  const door = instead(pal.find((p) => p.Name === 'minecraft:oak_door'));
+  eq(door.facing, 'south', 'door facing');
+  eq(door.half, 'upper', 'door half');
+  eq(door.open, 'false', 'door open');
+  const chest = instead(pal.find((p) => p.Name === 'minecraft:chest'));
+  eq(chest.facing, 'west', 'chest facing');
+  eq(chest.type, 'single', 'chest type');
+  const furnace = instead(pal.find((p) => p.Name === 'minecraft:furnace'));
+  eq(furnace.lit, 'true', 'furnace lit');
+  eq(furnace.facing, 'south', 'furnace facing');
+  // our own palette still sits beside the vanilla one
+  ok(Array.isArray(v.Freebuff.palettes[4].entries) && v.Freebuff.palettes[4].entries.length === pal.length, 'our palette entry follows every vanilla entry');
+  // and the properties survive a read back into engine states
+  const back = readRegion(raw)[0];
+  eq(back.sections[4][((70 & 15) << 8) | (1 << 4) | 3] >> 4, 53, 'stairs read back by engine id');
+  eq(back.sections[4][((70 & 15) << 8) | (1 << 4) | 3] & 15, 5, 'stairs meta read back');
+}
+
+// helper: a palette entry's Properties, and a specific duplicate
+function instead(p) { return (p && p.Properties) || {}; }
+function byName2(pal, name, powered) {
+  return pal.find((p) => p.Name === 'minecraft:' + name && p.Properties && p.Properties.powered === powered);
+}
+
+{
+  // many chunks spread over a wide area need more than one region file
+  const far = [makeChunk(0, 0), makeChunk(40, 0), makeChunk(0, 40), makeChunk(-40, -40)];
+  const regions = writeRegions(far, { nameForId });
+  ok(regions.size === 4, 'four far chunks make four region files (' + regions.size + ')');
+  ok([...regions.keys()].every((n) => n.startsWith('region/')), 'every region file is under region/');
 }
 
 if (fails) { console.error(fails + ' failure(s)'); process.exit(1); }

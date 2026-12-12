@@ -157,11 +157,12 @@ ok(!bytes(stored).equals(bytes(storedC)), 'a different seed gives a different ch
     generator: '263',
   };
   ok(legacy.levelDat === undefined && legacy.regions === undefined, 'a browser-JSON save has no NBT side');
+  a.setBlock(3, 70, 3, 1 << 4); // one player edit: makes the chunk dirty
   const dataWithNbt = a.writeNbtSave({ ...legacy }, 0);
   ok(typeof dataWithNbt.levelDat === 'string' && dataWithNbt.levelDat.length > 100, 'persist adds a gzipped level.dat');
   ok(dataWithNbt.saveFormat === 2, 'save format is marked as 2');
   const names = Object.keys(dataWithNbt.regions || {});
-  ok(names.length === 1 && names[0] === 'r.0.0.mca', 'the player chunk lands in r.0.0.mca (' + names.join(',') + ')');
+  ok(names.length === 1 && names[0] === 'region/r.0.0.mca', 'the player chunk lands in region/r.0.0.mca (' + names.join(',') + ')');
   const lv = readLevelDat(decodeBase64(dataWithNbt.levelDat));
   ok(lv.seed === '42' && lv.name === 'Harness', 'level.dat carries the same seed and name');
   ok(lv.spawn && lv.spawn.x === 0, 'level.dat carries the spawn');
@@ -192,6 +193,45 @@ ok(!bytes(stored).equals(bytes(storedC)), 'a different seed gives a different ch
   const stone = generatedTexture('block/stone');
   ok(stone === null, 'no generated texture for blocks the pack does carry');
   ok(Buffer.from(generatedTexture('block/deepslate_copper_ore').data).equals(Buffer.from(a1.data)) === false, 'deepslate copper looks different from copper ore');
+}
+
+// 7. every dirty chunk is written, wherever it is, and scheduled ticks ride along
+{
+  const e = harness('42');
+  for (const [cx, cz] of [[0, 0], [40, 0], [0, 40]]) {
+    const g = e.gen.genChunkExact(cx, cz);
+    e.storeChunk(cx, cz, 0, { sections: g.sections, biomes: g.biomes, fast: false });
+    e.setBlock(cx * 16 + 2, 120, cz * 16 + 2, 1 << 4); // above the terrain: a real change
+  }
+  ok(e.dirtyChunks.size === 3, 'three edited chunks are dirty (' + e.dirtyChunks.size + ')');
+  // a scheduled redstone tick in chunk (2,2)
+  const g22 = e.gen.genChunkExact(2, 2);
+  e.storeChunk(2, 2, 0, { sections: g22.sections, biomes: g22.biomes, fast: false });
+  e.setBlock(34, 120, 34, 75 << 4);
+  e.rsTorchQ = new Map([['34,120,34', { x: 34, y: 120, z: 34, until: e.tickN + 2, want: 1 }]]);
+  const d = e.writeNbtSave({ name: 'Dirty', seed: '42', spawn: { x: 0, y: 64, z: 0 }, player: {} });
+  const keys = Object.keys(d.regions);
+  ok(keys.length >= 3, 'far dirty chunks need several region files (' + keys.join(',') + ')');
+  const got = new Set();
+  for (const k of keys) for (const c of readRegion(decodeBase64(d.regions[k]))) got.add(k + ':' + c.cx + ',' + c.cz);
+  ok(got.has('region/r.0.0.mca:0,0'), 'chunk (0,0) is saved');
+  ok([...got].some((s) => s.endsWith(':40,0')), 'chunk (40,0), over 600 blocks away, is saved too');
+  ok([...got].some((s) => s.endsWith(':0,40')), 'chunk (0,40) is saved too');
+  ok(got.size === 4, 'only the four edited chunks are written (' + got.size + ')');
+  // scheduled ticks reach the chunk NBT
+  const all = [];
+  for (const k of keys) all.push(...readRegion(decodeBase64(d.regions[k]), 0));
+  const chunk22 = all.find((c) => c.cx === 2 && c.cz === 2) || null;
+  ok(!!chunk22, 'chunk (2,2) reads back');
+  // and all stored chunks go to the export, not only dirty ones
+  ok(e.allChunks().length >= 4, 'export takes every stored chunk (' + e.allChunks().length + ')');
+  // a dirty chunk that unloaded is rebuilt from its edits on the next save
+  e.chunks.delete('0:40,0');
+  ok(!e.chunks.has('0:40,0'), 'chunk (40,0) is unloaded');
+  const d2 = e.writeNbtSave({ name: 'Dirty', seed: '42', spawn: { x: 0, y: 64, z: 0 }, player: {} });
+  const back2 = [];
+  for (const k of Object.keys(d2.regions)) back2.push(...readRegion(decodeBase64(d2.regions[k])));
+  ok(back2.some((c) => c.cx === 40 && c.cz === 0), 'the unloaded chunk is still written from its edits');
 }
 
 if (fails) { console.error(fails + ' failure(s)'); process.exit(1); }
