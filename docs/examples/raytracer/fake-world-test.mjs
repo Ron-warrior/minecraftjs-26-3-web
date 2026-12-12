@@ -158,7 +158,7 @@ const jsUp = report('JS fallback, looking up (pitch -60), midday t=12000:', rend
 const jsDown = report('JS fallback, looking down (pitch +60), midday t=12000:', renderJs(0, 60, 12000));
 const rsUp = report('Rust core, looking up (pitch -60), midday t=12000:', renderRust(0, -60, 12000));
 const rsDown = report('Rust core, looking down (pitch +60), midday t=12000:', renderRust(0, 60, 12000));
-const jsDawn = report('JS fallback, looking up, dawn t=6000 (exp 0.5):', renderJs(0, -60, 6000));
+const jsDawn = report('JS fallback, looking up, dawn t=6000 (game brightness 1.00):', renderJs(0, -60, 6000));
 const jsWrap = report('JS fallback, looking up, wrapped clock t=30000 (=6000):', renderJs(0, -60, 30000));
 
 const checks = [
@@ -167,7 +167,7 @@ const checks = [
   ['Rust sky view top row is bright blue (sum > 300)', rsUp.sumTop > 300 && rsUp.top.b > rsUp.top.r + 0.15],
   ['Rust ground view is ground green, not blue', rsDown.top.g > rsDown.top.b],
   ['JS and Rust sky rows agree within 15%', Math.abs(jsUp.top.r - rsUp.top.r) < 0.15 && Math.abs(jsUp.top.b - rsUp.top.b) < 0.15],
-  ['dawn is dimmer than midday but still blue', jsDawn.top.b > jsDawn.top.r + 0.1 && jsDawn.sumTop < jsUp.sumTop],
+  ['dawn is blue and bright (game brightness)', jsDawn.top.b > jsDawn.top.r + 0.1 && jsDawn.sumTop > 300],
   ['wrapped clock t=30000 equals dawn t=6000', Math.abs(jsWrap.top.r - jsDawn.top.r) < 1e-9],
   ['sun angle matches the game', sunOk],
 ];
