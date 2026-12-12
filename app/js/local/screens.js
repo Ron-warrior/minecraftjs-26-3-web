@@ -17,6 +17,7 @@ import {
   customDefaults, parseCustomSettings, customToString, CUSTOM_PRESETS,
 } from './vanilla/custom.js';
 import { buildWorldArchive, readWorldArchive, readRegion, encodeBase64, decodeBase64, blocks as regBlocks } from '../modules/shared.js';
+import { joinLan } from './lan.js';
 
 // tr() echoes the key when the lang entry is missing — never render a raw
 // key to the user; fall back to the vanilla en_US string.
@@ -155,6 +156,8 @@ export class SingleplayerScreen extends Screen {
     this.exportBtn = new Button(9, cx - 154, this.height - 76, 72, 20, 'Export', () => this.exportWorld(this.worlds[this.selected]));
     this.buttons.push(this.exportBtn);
     this.buttons.push(new Button(10, cx - 76, this.height - 76, 72, 20, 'Import', () => this.importWorld()));
+    // Open to LAN, guest side: paste the host's offer code and join in
+    this.buttons.push(new Button(11, cx + 4, this.height - 76, 150, 20, 'Join a LAN world', () => joinLan(g, this.root)));
   }
 
   async exportWorld(w) {

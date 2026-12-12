@@ -1139,6 +1139,8 @@ export class LocalServer {
     if (this._editsCache) this._editsCache.delete(k);
     this.markChunkDirty(k);
     if (!opts.silent) this.send({ name: 'block_change', location: { x, y, z }, state });
+    // LAN: a real change (not the guest's own echo) goes to the other player
+    if (!opts.remote && this.lanOnBlock) { try { this.lanOnBlock(x, y, z, state); } catch {} }
     if (!opts.noGravity) this.checkGravity(x, y, z);
     if (!opts.noPersist) this.markDirty();
     if (!opts.noRS) this.observerTrip(x, y, z);
@@ -7235,6 +7237,9 @@ export class LocalServer {
     // notifyCommandListener); other chat still shows.
     if ((this._cmdDepth | 0) > 0 && this.rules.sendCommandFeedback === false) return;
     this.send({ name: 'chat', message: chatJson(text), position: 0 });
+    // LAN: the host's chat goes to the guest; a guest message injected here
+    // must not bounce back to the guest
+    if (!this._lanInject && this.lanOnChat) { try { this.lanOnChat(text); } catch {} }
   }
 
   // ---------------------------------------------------------------- world border
@@ -7269,7 +7274,11 @@ export class LocalServer {
     switch (p.name) {
       case 'position': case 'position_look': case 'look': case 'flying':
         this.onMove(p); break;
-      case 'chat': this.onChat(p.message); break;
+      case 'chat':
+        // LAN: a guest guest's typed chat goes to the host before local command handling
+        if (this.lanOnClientChat) { try { this.lanOnClientChat(p.message); } catch {} }
+        this.onChat(p.message);
+        break;
       case 'block_dig': this.onDig(p); break;
       case 'block_place': this.onPlace(p); break;
       case 'held_item_slot': this.game.heldSlot = p.slot; break;

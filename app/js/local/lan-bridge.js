@@ -1,0 +1,301 @@
+// Bridge: LAN session on one side, the real LocalServer and Game on the other.
+//
+// Host: the local server stays authoritative. A guest edit runs through the
+// same setBlock a local player uses, and every setBlock the host makes is
+// broadcast. Guest: a LocalServer with the host's seed generates the same
+// chunks, and the host's edits are applied on top; the guest's own edits go
+// to the host and come back to other guests through the host's broadcast.
+import { LocalServer } from './server.js';
+import { LanHost, LanGuest } from '../net/lan-session.js';
+
+// Another player, drawn with the client's own player model (skin, cape,
+// armour, held item, name tag all come from the existing entity renderer).
+const EIDS = new Map();
+const BASE_EID = -9000;
+function eidFor(id) {
+  if (!EIDS.has(id)) EIDS.set(id, BASE_EID - EIDS.size);
+  return EIDS.get(id);
+}
+export function remotePlayer(game, p) {
+  if (!game || !game.entities || !p || !p.id) return null;
+  const eid = eidFor(p.id);
+  let e = game.entities.map.get(eid);
+  if (!e) {
+    game.entities.spawnPlayer({
+      entityId: eid, playerUUID: p.id, x: p.x, y: p.y, z: p.z,
+      yaw: p.yaw || 0, pitch: p.pitch || 0, currentItem: p.held | 0, metadata: {},
+    });
+    e = game.entities.map.get(eid);
+  }
+  if (!e) return null;
+  e.name = p.name || e.name || 'Player';
+  e.customName = e.name;
+  e.nameVisible = true;
+  e.remote = true;
+  e.pickable = false;
+  if (e.equipment) e.equipment[0] = p.held > 0 ? { id: p.held | 0, count: 1, damage: 0 } : null;
+  return e;
+}
+export function moveRemotePlayer(game, p) {
+  const e = remotePlayer(game, p);
+  if (!e) return;
+  // teleport() sets a target and the loop walks to it: the model glides
+  // between updates instead of snapping once a second
+  game.entities.teleport({ entityId: e.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0, onGround: !!p.onGround });
+  e.headYaw = p.yaw || 0;
+}
+export function removeRemotePlayer(game, id) {
+  if (!game || !game.entities) return;
+  const e = game.entities.map.get(eidFor(id));
+  if (!e) return;
+  game.entities.map.delete(e.id);
+  try { game.entityRenderer.remove(e); } catch {}
+  EIDS.delete(id);
+}
+
+const GUEST_ID = 'guest';
+const MAX_REACH = 8; // survival reach plus a little slack for lag
+
+function flattered(s) {
+  return String(s == null ? '' : s);
+}
+
+export function editsOf(server, dim = 0) {
+  const rows = [];
+  if (!server || !server.edits) return rows;
+  const pre = dim + ':';
+  for (const [key, map] of server.edits) {
+    if (!key.startsWith(pre)) continue;
+    for (const [pos, state] of map) {
+      const [x, y, z] = pos.split(',').map(Number);
+      rows.push([x, y, z, state]);
+    }
+  }
+  return rows;
+}
+
+export class LanHostBridge {
+  constructor(game, transport) {
+    this.game = game;
+    this.server = game.localServer;
+    this.transport = transport;
+    this.guestName = 'Guest';
+    this.timers = [];
+    this.session = new LanHost(transport, {
+      snapshot: () => this.snapshot(),
+      onGuestBlock: (b) => this.onGuestBlock(b),
+      onGuestMove: (p) => this.onGuestMove(p),
+      onGuestChat: (name, text) => this.onGuestChat(name, text),
+      onClose: () => this.onPeerGone(),
+    });
+  }
+
+  snapshot() {
+    const S = this.server;
+    const p = (S && S.pos) || { x: 0, y: 64, z: 0, yaw: 0, pitch: 0 };
+    return {
+      seed: S.seed, name: (S.meta && S.meta.name) || 'LAN World',
+      time: S.time | 0, age: S.age | 0, raining: !!S.raining,
+      worldType: S.worldType || 'default', generateStructures: S.generateStructures !== false,
+      gameMode: this.game.gameMode === 1 ? 'creative' : 'survival',
+      x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0,
+      hostName: flattered(this.game.username) || 'Host',
+      edits: editsOf(S, 0),
+      players: [{ id: 'host', name: flattered(this.game.username) || 'Host' }],
+    };
+  }
+
+  start() {
+    const S = this.server;
+    if (!S) return;
+    S.openLan(S.lanMode || 'survival', S.allowCheats);
+    S.lanOnBlock = (x, y, z, state) => { try { this.session.broadcastBlock(x, y, z, state); } catch {} };
+    S.lanOnChat = (text) => { try { this.session.broadcastChat(flattered(this.game.username) || 'Host', plain(text)); } catch {} };
+    const loop = setInterval(() => this.tick(), 100);
+    this.timers.push(loop);
+    // a visible tab sends from the frame loop too: setInterval is throttled
+    if (typeof requestAnimationFrame === 'function') {
+      const raf = () => { this.tick(); this.raf = requestAnimationFrame(raf); };
+      this.raf = requestAnimationFrame(raf);
+    }
+  }
+
+  tick() {
+    if (!this.session || this.session.closed) return;
+    const nowMs = Date.now();
+    if (nowMs - (this._lastSent || 0) < 90) return;
+    this._lastSent = nowMs;
+    const S = this.server;
+    if (!S || !S.pos) return;
+    const p = S.pos;
+    const held = heldId(this.game);
+    this.session.broadcastMove({ name: flattered(this.game.username) || 'Host', x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0, held, onGround: !!p.onGround });
+    const now = Date.now();
+    if (!this.lastTime || now - this.lastTime > 900) {
+      this.lastTime = now;
+      this.session.broadcastTime(S.time | 0, S.age | 0, !!S.raining);
+    }
+  }
+
+  onGuestBlock(b) {
+    const S = this.server;
+    if (!S || !S.pos) return;
+    // reach is measured from the guest's own player, like a local client
+    const p = (S.remotePlayers && S.remotePlayers.get(GUEST_ID)) || S.pos;
+    const dx = b.x + 0.5 - p.x, dy = b.y + 0.5 - p.y, dz = b.z + 0.5 - p.z;
+    if (Math.sqrt(dx * dx + dy * dy + dz * dz) > MAX_REACH + 8) return; // far from the guest's own player
+    S.setBlock(b.x, b.y, b.z, b.state);
+  }
+
+  onGuestMove(m) {
+    if (m.name) this.guestName = m.name;
+    const S = this.server;
+    if (S) {
+      if (!S.remotePlayers) S.remotePlayers = new Map();
+      S.remotePlayers.set(GUEST_ID, m);
+    }
+    moveRemotePlayer(this.game, { ...m, id: GUEST_ID });
+  }
+
+  onGuestChat(name, text) {
+    const S = this.server;
+    if (!S) return;
+    // the guest already shows its own line; do not echo it back
+    S._lanInject = true;
+    try { S.chat(name + ': ' + text); } finally { S._lanInject = false; }
+  }
+
+  onPeerGone() {
+    this.stop();
+    const S = this.server;
+    if (!S) return;
+    S._lanInject = true;
+    try { S.chat('§e' + this.guestName + ' left the game'); } finally { S._lanInject = false; }
+    removeRemotePlayer(this.game, GUEST_ID);
+    if (S.remotePlayers) S.remotePlayers.delete(GUEST_ID);
+  }
+
+  stop() {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    if (this.raf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(this.raf); } catch {} }
+    const S = this.server;
+    if (S) { S.lanOnBlock = null; S.lanOnChat = null; }
+  }
+}
+
+// ---- guest ---------------------------------------------------------------
+
+export class LanGuestBridge {
+  constructor(game, root, transport) {
+    this.game = game;
+    this.root = root || {};
+    this.transport = transport;
+    this.server = null;
+    this.pending = new Map(); // block changes for chunks not generated yet
+    this.timers = [];
+    this.welcome = null;
+    this.session = new LanGuest(transport, {
+      onWelcome: (m) => this.onWelcome(m),
+      onEdits: (rows) => { for (const r of rows) this.applyBlock(r[0], r[1], r[2], r[3]); },
+      onBlock: (b) => this.applyBlock(b.x, b.y, b.z, b.state),
+      onMove: (m) => moveRemotePlayer(this.game, { ...m, id: 'host' }),
+      onChat: (name, text) => { if (this.server) this.server.chat(name + ': ' + text); },
+      onTime: (m) => this.onTime(m),
+      onPlayers: () => {},
+      onClose: (reason) => this.onPeerGone(reason),
+    });
+  }
+
+  async onWelcome(m) {
+    this.welcome = m;
+    const meta = {
+      name: m.name, folder: 'lan', seed: m.seed, gameMode: m.gameMode,
+      difficulty: 2, hardcore: false, allowCheats: false,
+      generateStructures: m.generateStructures, worldType: m.worldType,
+    };
+    const server = new LocalServer(this.game, { root: this.root, kv: null, worldKey: 'lan-guest', meta });
+    this.server = server;
+    // install before start so the game ticks this world while it streams in
+    this.game.localServer = server;
+    await server.start(null);
+    if (this.game.conn !== server.conn) this.game.conn = server.conn;
+    if (!this.game.inWorld && this.game.screens.current) this.game.screens.open(null);
+    // no save on the guest: kv is null, persist() is a no-op
+    server.lanOnBlock = (x, y, z, state) => { try { this.session.sendBlock(x, y, z, state); } catch {} };
+    server.lanOnClientChat = (text) => {
+      if (typeof text !== 'string' || text.startsWith('/')) return; // commands stay local
+      try { this.session.sendChat(flattered(this.game.username) || 'Guest', text); } catch {}
+    };
+    this.onTime(m);
+    this.flushPending();
+    const loop = setInterval(() => this.tick(), 100);
+    this.timers.push(loop);
+    const flush = setInterval(() => this.flushPending(), 500);
+    this.timers.push(flush);
+    if (this.onJoined) { try { this.onJoined(); } catch {} }
+  }
+
+  applyBlock(x, y, z, state) {
+    const S = this.server;
+    if (!S) { this.pending.set(x + ',' + y + ',' + z, [x, y, z, state]); return; }
+    let ok = false;
+    try { ok = S.setBlock(x, y, z, state, { remote: true, noGen: true }); } catch { ok = false; }
+    if (!ok) this.pending.set(x + ',' + y + ',' + z, [x, y, z, state]);
+  }
+
+  flushPending() {
+    if (!this.server || !this.pending.size) return;
+    for (const [k, r] of this.pending) {
+      let ok = false;
+      try { ok = this.server.setBlock(r[0], r[1], r[2], r[3], { remote: true }); } catch {}
+      if (ok) this.pending.delete(k);
+    }
+  }
+
+  onTime(m) {
+    const S = this.server;
+    if (!S) return;
+    S.time = m.time | 0;
+    S.age = m.age | 0;
+    S.raining = !!m.raining;
+  }
+
+  tick() {
+    if (!this.session || this.session.closed) return;
+    const S = this.server;
+    if (!S || !S.pos) return;
+    const p = S.pos;
+    this.session.sendMove({
+      name: flattered(this.game.username) || 'Guest',
+      x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0,
+      held: heldId(this.game), onGround: !!p.onGround,
+    });
+  }
+
+  onPeerGone(reason) {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    const S = this.server;
+    if (S) S.chat('§cDisconnected from the host' + (reason ? ': ' + reason : ''));
+  }
+
+  close() {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    try { this.session.close('left'); } catch {}
+  }
+}
+
+function plain(text) {
+  return String(text || '').replace(/§./g, '');
+}
+
+function heldId(game) {
+  try {
+    const inv = game.inventory;
+    const slot = 36 + (game.heldSlot | 0);
+    const st = inv && (inv.getStack ? inv.getStack(slot) : (inv.slots && inv.slots[slot]));
+    return st && (st.id | 0) ? (st.id | 0) : 0;
+  } catch { return 0; }
+}

@@ -119,5 +119,6 @@ export { Byte as NbtByte, Short as NbtShort, Int as NbtInt, Long as NbtLong, Flo
 export { writeLevelDat, readLevelDat } from '../world/leveldat.js';
 export { writeRegions, readRegion } from '../world/anvil.js';
 export { buildWorldArchive, readWorldArchive } from '../world/worldzip.js';
+
 export { encodeBase64 } from '../util/base64.js';
 export { GENERATED as GEN_TEXTURES, generatedTexture } from '../render/gen-textures.js';
