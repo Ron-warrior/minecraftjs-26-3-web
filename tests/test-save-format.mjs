@@ -1,3 +1,5 @@
+// Save format gaps: block entities, structures.starts, per-section biomes.
+// Run: node tests/test-save-format.mjs
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
