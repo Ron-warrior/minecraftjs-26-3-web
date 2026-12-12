@@ -1,3 +1,10 @@
+// Adapter gate: the native 26.3 generator through the engine's generator
+// interface (gen263.js). Checks determinism for a seed, seed sensitivity, that
+// every emitted cell is a 1.8 state (id < 256), y clipping, and that the
+// adapter's spawn lands on solid ground with air for feet and head.
+//
+// Data is read from tests/fixtures/263-data exactly like test-generator263.mjs.
+// Run: node tests/test-gen263-adapter.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGenerator263Adapter } from '../app/js/local/gen263.js';
