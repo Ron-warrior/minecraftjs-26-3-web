@@ -11,7 +11,7 @@
 // `biomes`. Our own `Freebuff` compound keeps the engine palette (so a block
 // with no vanilla-shaped id, like copper at 340, comes back exactly) plus the
 // 256 column biomes.
-import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, ByteArray, plain } from './nbt.js';
+import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, ByteArray, IntArray, plain } from './nbt.js';
 import { vanillaProperties } from './blockprops.js';
 import { biomeInfo } from './biomes.js';
 import { deflate, inflate } from '../lib/pako.esm.mjs';
@@ -210,6 +210,49 @@ export function computeLights(chunk, ctx = {}) {
   return { sky, block: blk };
 }
 
+function normalizeStructurePiece(p) {
+  if (!p || typeof p !== 'object') return p;
+  const out = { ...p };
+  if (Array.isArray(out.BB)) out.BB = new IntArray(out.BB);
+  for (const key of ['GD', 'Depth', 'depth', 'O']) {
+    if (typeof out[key] === 'number') out[key] = new Int(out[key]);
+  }
+  // nested entrances (int arrays)
+  if (Array.isArray(out.Entrances)) {
+    out.Entrances = new ListTag(TAG.COMPOUND, out.Entrances.map((e) => (Array.isArray(e) ? new IntArray(e) : e)));
+  }
+  return out;
+}
+
+function normalizeStructureStart(start) {
+  if (!start || typeof start !== 'object') return start;
+  // INVALID / unresolved starts carry only the id tag.
+  if (start.id === 'INVALID') return { id: 'INVALID' };
+  const out = { ...start };
+  if (typeof out.ChunkX === 'number') out.ChunkX = new Int(out.ChunkX);
+  if (typeof out.ChunkZ === 'number') out.ChunkZ = new Int(out.ChunkZ);
+  if (Array.isArray(out.BB)) out.BB = new IntArray(out.BB);
+  if (Array.isArray(out.Children)) out.Children = new ListTag(TAG.COMPOUND, out.Children.map(normalizeStructurePiece));
+  if (Array.isArray(out.pieces)) out.pieces = new ListTag(TAG.COMPOUND, out.pieces.map(normalizeStructurePiece));
+  // Wrap any stray numeric fields in nested compounds (e.g. reference position).
+  for (const key of Object.keys(out)) {
+    const v = out[key];
+    if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Int) && !(v instanceof ListTag) && !(v instanceof IntArray)) {
+      const nv = { ...v };
+      let changed = false;
+      for (const kk of Object.keys(nv)) {
+        if (typeof nv[kk] === 'number') { nv[kk] = new Int(nv[kk]); changed = true; }
+      }
+      if (changed) out[key] = nv;
+    }
+  }
+  // references long array if present as numbers
+  if (Array.isArray(out.references) && out.references.length && typeof out.references[0] === 'number') {
+    out.references = new LongArray(out.references.map((x) => BigInt(x)));
+  }
+  return out;
+}
+
 export function chunkToNbt(chunk, ctx = {}) {
   const nameForId = ctx.nameForId || (() => 'stone');
   const sections = [];
@@ -299,10 +342,21 @@ export function chunkToNbt(chunk, ctx = {}) {
   const hmLongs = () => new ListTag(TAG.LONG, Array.from(hm, (v) => new Long(v)));
   const extras = ctx.extras ? ctx.extras(chunk) : {};
   const blockEntities = extras.blockEntities || chunk.blockEntities || [];
-  const structures = {
-    References: (extras.structures && extras.structures.References) || (chunk.structures && chunk.structures.References) || {},
-    starts: (extras.structures && extras.structures.starts) || (chunk.structures && chunk.structures.starts) || {},
-  };
+  const rawReferences = (extras.structures && extras.structures.References) || (chunk.structures && chunk.structures.References) || {};
+  const rawStarts = (extras.structures && extras.structures.starts) || (chunk.structures && chunk.structures.starts) || {};
+  const references = {};
+  for (const [k, v] of Object.entries(rawReferences)) {
+    if (Array.isArray(v)) {
+      references[k] = new LongArray(v.map((x) => BigInt(x)));
+    } else {
+      references[k] = v;
+    }
+  }
+  const starts = {};
+  for (const [k, v] of Object.entries(rawStarts)) {
+    starts[k] = normalizeStructureStart(v);
+  }
+  const structures = { References: references, starts: starts };
   return {
     DataVersion: new Int(ctx.dataVersion ?? 3953),
     xPos: new Int(chunk.cx | 0),

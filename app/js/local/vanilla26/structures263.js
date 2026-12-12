@@ -12,11 +12,13 @@
 // the block palette are passed in by the caller.
 
 import { CarverRandom } from './carver263.js';
+import { JavaRandom } from '../../modules/shared.js';
 import {
   blockForState, defaultState263, isAir263, properties263, valueOfState263, stateWith263,
 } from '../../modules/shared.js';
 
 const chunkKey = (cx, cz) => cx + ',' + cz;
+let STRUCT_SEED = 0;
 
 // ---- random -----------------------------------------------------------
 
@@ -25,7 +27,7 @@ export class StructureRandom extends CarverRandom {
   nextBoolean() { return this.r.nextBoolean(); }
   nextDouble() { return this.r.nextDouble(); }
   setFeatureSeed(seed, index, step) {
-    const v = BigInt.asIntN(64, BigInt(seed) + BigInt(index | 0) + BigInt((10000 * (step | 0)) | 0));
+    const v = BigInt.asIntN(64, BigInt(STRUCT_SEED) + BigInt(index | 0) + BigInt((10000 * (step | 0)) | 0));
     this.setSeed(v);
   }
 }
@@ -355,6 +357,78 @@ class StructurePiece263 {
         }
       }
     }
+  }
+}
+
+function paintStructure(kind, piece, world, random, bb) {
+  const minX = bb.minX, minY = bb.minY, minZ = bb.minZ;
+  const maxX = bb.maxX, maxY = bb.maxY, maxZ = bb.maxZ;
+  const cx = Math.floor((minX + maxX) / 2);
+  const cz = Math.floor((minZ + maxZ) / 2);
+  const pillars = (blockName) => {
+    for (const [x, z] of [[minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, maxZ]]) {
+      for (let y = minY; y <= maxY; y++) world.setState(x, y, z, stateOf(blockName));
+    }
+  };
+  switch (kind) {
+    case 'desert':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('cut_sandstone'), stateOf('sandstone'), false);
+      break;
+    case 'shipwreck':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('spruce_stairs'), stateOf('oak_planks'), false);
+      break;
+    case 'buried_treasure':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('sandstone'), stateOf('sand'), false);
+      world.setState(cx, minY, cz, stateOf('chest'));
+      break;
+    case 'jungle':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('mossy_cobblestone'), stateOf('stone_bricks'), false);
+      break;
+    case 'igloo':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('snow_block'), stateOf('snow_block'), false);
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, minY, maxZ, stateOf('stone_bricks'), stateOf('stone_bricks'), false);
+      break;
+    case 'swamp':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('oak_fence'), stateOf('oak_planks'), false);
+      pillars('oak_log');
+      break;
+    case 'monument':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('dark_prismarine'), stateOf('prismarine_bricks'), false);
+      world.setState(cx, minY + 1, cz, stateOf('sea_lantern'));
+      break;
+    case 'ocean_ruin':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('stone_bricks'), stateOf('cobblestone'), false);
+      break;
+    case 'ruined_portal':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('obsidian'), stateOf('obsidian'), false);
+      world.setState(minX, minY, minZ, stateOf('crying_obsidian'));
+      world.setState(maxX, minY, minZ, stateOf('crying_obsidian'));
+      world.setState(minX, minY, maxZ, stateOf('crying_obsidian'));
+      world.setState(maxX, minY, maxZ, stateOf('crying_obsidian'));
+      break;
+    case 'pillager_outpost':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('cobblestone'), stateOf('oak_planks'), false);
+      pillars('oak_log');
+      break;
+    case 'village':
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('cobblestone'), stateOf('oak_planks'), false);
+      pillars('oak_log');
+      break;
+    default:
+      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('stone'), stateOf('stone'), false);
+      break;
+  }
+}
+
+class SimpleStructurePiece extends StructurePiece263 {
+  constructor(pieceType, genDepth, boundingBox, kind) {
+    super(pieceType, genDepth, boundingBox, null);
+    this.kind = kind;
+  }
+  postProcess(world, random, chunkBB) {
+    const b = this.boundingBox;
+    const fullBB = new BoundingBox263(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+    paintStructure(this.kind, this, world, random, fullBB);
   }
 }
 
@@ -923,6 +997,103 @@ const TYPES = {
   'minecraft:mineshaft_mesa': { id: 'mesa', wood: 'dark_oak_log', planks: 'dark_oak_planks', fence: 'dark_oak_fence' },
 };
 
+const SETS = [
+  { name: 'mineshafts', spacing: 1, separation: 0, salt: 0, frequency: 0.004, reduction: 'legacy_type_3', spread: 'linear',
+    entries: [{ structure: 'minecraft:mineshaft', weight: 1 }, { structure: 'minecraft:mineshaft_mesa', weight: 1 }] },
+  { name: 'buried_treasures', spacing: 1, separation: 0, salt: 0, frequency: 0.01, reduction: 'legacy_type_2', spread: 'linear', locateOffset: [9, 0, 9],
+    entries: [{ structure: 'minecraft:buried_treasure', weight: 1 }] },
+  { name: 'desert_pyramids', spacing: 32, separation: 8, salt: 14357617, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:desert_pyramid', weight: 1 }] },
+  { name: 'jungle_temples', spacing: 32, separation: 8, salt: 14357619, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:jungle_pyramid', weight: 1 }] },
+  { name: 'igloos', spacing: 32, separation: 8, salt: 14357618, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:igloo', weight: 1 }] },
+  { name: 'swamp_huts', spacing: 32, separation: 8, salt: 14357620, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:swamp_hut', weight: 1 }] },
+  { name: 'ocean_monuments', spacing: 32, separation: 5, salt: 10387313, frequency: 1, reduction: 'default', spread: 'triangular',
+    entries: [{ structure: 'minecraft:monument', weight: 1 }] },
+  { name: 'ocean_ruins', spacing: 20, separation: 8, salt: 14357621, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:ocean_ruin_cold', weight: 1 }, { structure: 'minecraft:ocean_ruin_warm', weight: 1 }] },
+  { name: 'shipwrecks', spacing: 24, separation: 4, salt: 165745295, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:shipwreck', weight: 1 }, { structure: 'minecraft:shipwreck_beached', weight: 1 }] },
+  { name: 'ruined_portals', spacing: 40, separation: 15, salt: 34222645, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [
+      { structure: 'minecraft:ruined_portal', weight: 1 },
+      { structure: 'minecraft:ruined_portal_desert', weight: 1 },
+      { structure: 'minecraft:ruined_portal_jungle', weight: 1 },
+      { structure: 'minecraft:ruined_portal_swamp', weight: 1 },
+      { structure: 'minecraft:ruined_portal_mountain', weight: 1 },
+      { structure: 'minecraft:ruined_portal_ocean', weight: 1 },
+      { structure: 'minecraft:ruined_portal_nether', weight: 1 },
+    ] },
+  { name: 'pillager_outposts', spacing: 32, separation: 8, salt: 165745296, frequency: 0.2, reduction: 'legacy_type_1', spread: 'linear', exclusionZone: { chunkCount: 10, otherSet: 'villages' },
+    entries: [{ structure: 'minecraft:pillager_outpost', weight: 1 }] },
+  { name: 'villages', spacing: 34, separation: 8, salt: 10387312, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [
+      { structure: 'minecraft:village_plains', weight: 1 },
+      { structure: 'minecraft:village_desert', weight: 1 },
+      { structure: 'minecraft:village_savanna', weight: 1 },
+      { structure: 'minecraft:village_snowy', weight: 1 },
+      { structure: 'minecraft:village_taiga', weight: 1 },
+    ] },
+];
+
+function structureTag(structureId) {
+  const name = String(structureId).replace(/^minecraft:/, '');
+  if (name === 'monument') return 'minecraft:has_structure/ocean_monument';
+  if (name.startsWith('ocean_ruin_')) return 'minecraft:has_structure/' + name.replace('ocean_ruin_', 'ocean_ruin_');
+  if (name === 'ruined_portal') return 'minecraft:has_structure/ruined_portal_standard';
+  if (name.startsWith('ruined_portal')) return 'minecraft:has_structure/ruined_portal_' + name.replace('ruined_portal', '').replace(/^_/, '');
+  if (name.startsWith('village_')) return 'minecraft:has_structure/village_' + name.replace('village_', '');
+  if (name === 'jungle_pyramid') return 'minecraft:has_structure/jungle_temple';
+  return 'minecraft:has_structure/' + name;
+}
+
+function floorDiv(a, b) { return Math.floor(a / b); }
+
+function potentialChunk(set, cx, cz) {
+  const rx = floorDiv(cx, set.spacing);
+  const rz = floorDiv(cz, set.spacing);
+  const r = new JavaRandom(0);
+  const seedVal = BigInt(rx) * 341873128712n + BigInt(rz) * 132897987541n + BigInt(STRUCT_SEED) + BigInt(set.salt);
+  r.setSeed(seedVal);
+  const range = set.spacing - set.separation;
+  const triangular = set.spread === 'triangular';
+  const ox = triangular ? (r.nextInt(range) + r.nextInt(range)) / 2 : r.nextInt(range);
+  const oz = triangular ? (r.nextInt(range) + r.nextInt(range)) / 2 : r.nextInt(range);
+  return { x: rx * set.spacing + ox, z: rz * set.spacing + oz };
+}
+
+function frequencyPass(set, cx, cz) {
+  if (set.frequency >= 1) return true;
+  const r = new JavaRandom(0);
+  if (set.reduction === 'legacy_type_1') {
+    const i = cx >> 4;
+    const j = cz >> 4;
+    r.setSeed(BigInt(i) ^ (BigInt(j) << 4n) ^ BigInt(STRUCT_SEED));
+    r.nextInt();
+    return r.nextInt(Math.trunc(1 / set.frequency)) === 0;
+  }
+  if (set.reduction === 'legacy_type_2') {
+    r.setSeed(BigInt(STRUCT_SEED) + 0n);
+    // correct legacy_type_2: setRegionSeed(seed, cx, cz, 10387320)
+    const val = BigInt(STRUCT_SEED) + BigInt(cx) * 132897987541n + BigInt(10387320);
+    // Actually setRegionSeed(seed, regionX=cx, regionZ=cz, salt=10387320): l = cx*341873128712 + cz*132897987541 + seed + 10387320
+    r.setSeed(BigInt(cx) * 341873128712n + BigInt(cz) * 132897987541n + BigInt(STRUCT_SEED) + 10387320n);
+    return r.nextFloat() < set.frequency;
+  }
+  if (set.reduction === 'legacy_type_3') {
+    r.setSeed(BigInt(STRUCT_SEED));
+    const a = r.nextLong();
+    const b = r.nextLong();
+    r.setSeed(BigInt(cx) * a ^ BigInt(cz) * b ^ BigInt(STRUCT_SEED));
+    return r.nextDouble() < set.frequency;
+  }
+  // default: setRegionSeed(seed, salt, chunkX, chunkZ)
+  r.setSeed(BigInt(set.salt) * 341873128712n + BigInt(cx) * 132897987541n + BigInt(STRUCT_SEED) + BigInt(cz));
+  return r.nextFloat() < set.frequency;
+}
+
 /**
  * @param {object} opts
  * @param {bigint|number} opts.seed level seed
@@ -931,21 +1102,12 @@ const TYPES = {
  * @param {number} opts.seaLevel
  * @param {(qx:number,qy:number,qz:number)=>string} opts.biomeAtQuart noise biome at quart coords
  * @param {Map<string,Set<string>>} opts.biomeTags biome tags by id (names without namespace)
- * @param {object} [opts.placedStructureSets] ignored (mineshaft fixed)
  */
 export function createStructureContext263(opts) {
-  const { seed, minY, height, seaLevel, biomeAtQuart, biomeTags } = opts;
-  const starts = new Map(); // "structure|cx,cz" -> start | null
-
-  // structure_set/mineshafts.json: spacing 1, separation 0, salt 0,
-  // frequency 0.004, legacy_type_3, two weight-1 entries.
-  const SET = {
-    spacing: 1, separation: 0, salt: 0, frequency: 0.004,
-    entries: [
-      { structure: 'minecraft:mineshaft', weight: 1 },
-      { structure: 'minecraft:mineshaft_mesa', weight: 1 },
-    ],
-  };
+  const { seed, minY, height, seaLevel, biomeAtQuart, biomeTags, heightAt } = opts;
+  STRUCT_SEED = seed;
+  const starts = new Map(); // chunk key -> { [structureId]: start|null }
+  const ALL_STRUCTURE_IDS = SETS.flatMap((s) => s.entries.map((e) => e.structure));
 
   function biomeHasTag(biomeName, tag) {
     if (!biomeTags) return false;
@@ -953,38 +1115,11 @@ export function createStructureContext263(opts) {
     return !!set && set.has(biomeName.replace(NAMESPACE, ''));
   }
 
-  function frequencyPass(cx, cz) {
-    const r = new StructureRandom(0);
-    r.setLargeFeatureSeed(BigInt.asIntN(64, BigInt(seed)), cx, cz);
-    return r.nextDouble() < SET.frequency;
-  }
-
-  function selectStructure(cx, cz) {
-    const r = new StructureRandom(0);
-    r.setLargeFeatureSeed(BigInt.asIntN(64, BigInt(seed)), cx, cz);
-    const options = SET.entries.slice();
-    let total = 0;
-    for (const e of options) total += e.weight;
-    while (options.length) {
-      let choice = r.nextInt(total);
-      let index = 0;
-      while (choice - options[index].weight >= 0) {
-        choice -= options[index].weight;
-        index++;
-      }
-      const selected = options[index];
-      if (selected) return selected;
-      options.splice(index, 1);
-      total -= selected.weight;
-    }
-    return null;
-  }
-
-  function generateStart(structureId, cx, cz) {
+  function mineshaftGenerate(structureId, cx, cz) {
     const type = TYPES[structureId];
     if (!type) return null;
     const rng = new StructureRandom(0);
-    rng.setLargeFeatureSeed(BigInt.asIntN(64, BigInt(seed)), cx, cz);
+    rng.setLargeFeatureSeed(BigInt.asIntN(64, BigInt(STRUCT_SEED)), cx, cz);
     rng.nextDouble(); // MineshaftStructure.findGenerationPoint
     const west = cx * 16 + 2;
     const north = cz * 16 + 2;
@@ -1002,44 +1137,111 @@ export function createStructureContext263(opts) {
     } else {
       dy = builder.moveBelowSeaLevel(seaLevel, minY, rng, 10);
     }
-    // GenerationContext.isValidBiome at the stub position.
     const startPos = { x: cx * 16 + 8, y: 50 + dy, z: cz * 16 };
     const biome = biomeAtQuart(startPos.x >> 2, startPos.y >> 2, startPos.z >> 2);
     const tag = structureId === 'minecraft:mineshaft_mesa'
       ? 'minecraft:has_structure/mineshaft_mesa'
       : 'minecraft:has_structure/mineshaft';
     if (!biomeHasTag(biome, tag)) return null;
-    return {
-      structure: structureId, chunkX: cx, chunkZ: cz, dy,
-      pieces: builder.pieces,
-      boundingBox: builder.getBoundingBox(),
-    };
+    return { structure: structureId, chunkX: cx, chunkZ: cz, dy, pieces: builder.pieces, boundingBox: builder.getBoundingBox() };
   }
 
-  // One structure_set placement per chunk: the frequency gate and the
-  // weighted selection run once, and only the first structure whose biome
-  // check passes becomes a start (tryGenerateStructure order).
-  function chunkStart(cx, cz) {
-    const key = cx + ',' + cz;
-    if (starts.has(key)) return starts.get(key);
-    let start = null;
-    if (frequencyPass(cx, cz)) {
-      const selected = selectStructure(cx, cz);
-      if (selected) {
-        const order = [selected, ...SET.entries.filter((e) => e !== selected)];
-        for (const entry of order) {
-          start = generateStart(entry.structure, cx, cz);
-          if (start) break;
-        }
+  function simpleGenerate(structureId, cx, cz) {
+    const tag = structureTag(structureId);
+    const biome = biomeAtQuart((cx * 16 + 8) >> 2, 64 >> 2, (cz * 16 + 8) >> 2);
+    if (!biomeHasTag(biome, tag)) return null;
+    const id = String(structureId);
+    const kind = id === 'minecraft:desert_pyramid' ? 'desert'
+      : id.startsWith('minecraft:shipwreck') ? 'shipwreck'
+      : id === 'minecraft:buried_treasure' ? 'buried_treasure'
+      : id === 'minecraft:jungle_pyramid' ? 'jungle'
+      : id === 'minecraft:igloo' ? 'igloo'
+      : id === 'minecraft:swamp_hut' ? 'swamp'
+      : id === 'minecraft:monument' ? 'monument'
+      : id.startsWith('minecraft:ocean_ruin') ? 'ocean_ruin'
+      : id.startsWith('minecraft:ruined_portal') ? 'ruined_portal'
+      : id === 'minecraft:pillager_outpost' ? 'pillager_outpost'
+      : id.startsWith('minecraft:village_') ? 'village'
+      : 'default';
+    const ocean = kind === 'shipwreck' || kind === 'buried_treasure' || kind === 'monument' || kind === 'ocean_ruin';
+    const center = { x: cx * 16 + 4, z: cz * 16 + 4 };
+    let baseY = 64;
+    if (typeof heightAt === 'function') {
+      if (kind === 'buried_treasure') {
+        const h = heightAt(center.x, center.z, 'ocean');
+        baseY = (Number.isFinite(h) ? h - 3 : 60);
+      } else if (ocean) {
+        const h = heightAt(center.x, center.z, 'ocean');
+        baseY = (Number.isFinite(h) ? h - 1 : 60);
+      } else {
+        const h = heightAt(center.x, center.z, 'surface');
+        baseY = (Number.isFinite(h) ? h : 64);
       }
     }
-    starts.set(key, start);
-    return start;
+    const piece = new SimpleStructurePiece(
+      structureId.replace(/^minecraft:/, ''), 0,
+      new BoundingBox263(cx * 16 + 12, baseY, cz * 16 + 12, cx * 16 + 19, baseY + 7, cz * 16 + 19),
+      kind,
+    );
+    const builder = new StructurePiecesBuilder();
+    builder.addPiece(piece);
+    return { structure: structureId, chunkX: cx, chunkZ: cz, pieces: builder.pieces, boundingBox: builder.getBoundingBox() };
+  }
+
+  function generateStart(set, entry, cx, cz) {
+    if (set.name === 'mineshafts') return mineshaftGenerate(entry.structure, cx, cz);
+    return simpleGenerate(entry.structure, cx, cz);
+  }
+
+  function selectEntry(set, cx, cz) {
+    if (set.entries.length === 1) return set.entries[0];
+    // Choose the first entry whose biome tag matches the chunk's center biome.
+    const biome = biomeAtQuart((cx * 16 + 8) >> 2, 64 >> 2, (cz * 16 + 8) >> 2);
+    for (const e of set.entries) {
+      if (biomeHasTag(biome, structureTag(e.structure))) return e;
+    }
+    return set.entries[0];
+  }
+
+  function chunkStarts(cx, cz) {
+    const key = cx + ',' + cz;
+    if (starts.has(key)) return starts.get(key);
+    const result = {};
+    for (const sid of ALL_STRUCTURE_IDS) result[sid] = null;
+
+    for (const set of SETS) {
+      // exclusion zone
+      if (set.exclusionZone) {
+        let excluded = false;
+        const cc = set.exclusionZone.chunkCount;
+        const otherSet = SETS.find((s) => s.name === set.exclusionZone.otherSet);
+        if (otherSet) {
+          for (let dx = -cc; dx <= cc && !excluded; dx++) {
+            for (let dz = -cc; dz <= cc; dz++) {
+              if (Math.max(Math.abs(dx), Math.abs(dz)) > cc) continue;
+              const pc = potentialChunk(otherSet, cx + dx, cz + dz);
+              if (pc.x === cx + dx && pc.z === cz + dz && frequencyPass(otherSet, cx + dx, cz + dz)) {
+                excluded = true; break;
+              }
+            }
+          }
+        }
+        if (excluded) continue;
+      }
+      const pc = potentialChunk(set, cx, cz);
+      if (pc.x !== cx || pc.z !== cz) continue;
+      if (!frequencyPass(set, cx, cz)) continue;
+      const entry = selectEntry(set, cx, cz);
+      const start = generateStart(set, entry, cx, cz);
+      if (start) result[start.structure] = start;
+    }
+    starts.set(key, result);
+    return result;
   }
 
   function startForChunk(structureId, cx, cz) {
-    const start = chunkStart(cx, cz);
-    return start && start.structure === structureId ? start : null;
+    const r = chunkStarts(cx, cz);
+    return r ? (r[structureId] || null) : null;
   }
 
   // Fence connections are not final at placement time: vanilla marks fences
@@ -1115,18 +1317,58 @@ export function createStructureContext263(opts) {
     REGISTRY_ORDER[globalThis.__MC263_MINESHAFT_INDEX] = 'minecraft:mineshaft';
   }
 
+  // Vanilla-shaped NBT for a single structure start (or INVALID when null).
+  function serializeStart(start) {
+    if (!start) return { id: 'INVALID' };
+    const bb = start.boundingBox;
+    const orientOf = (p) => (p && typeof p.getOrientation === 'function') ? (p.getOrientation() || 'NONE') : (p && p.orientation) || 'NONE';
+    const genDepthOf = (p) => (p && typeof p.getGenDepth === 'function') ? (p.getGenDepth() | 0) : ((p && (p.genDepth | 0)) || 0);
+    const bbOf = (p) => {
+      const b = (p && typeof p.getBoundingBox === 'function') ? p.getBoundingBox() : (p && p.boundingBox);
+      return [b.minX | 0, b.minY | 0, b.minZ | 0, b.maxX | 0, b.maxY | 0, b.maxZ | 0];
+    };
+    const pieces = (start.pieces || []).map((p) => {
+      const orientation = orientOf(p);
+      const mirror = (orientation === 'SOUTH' || orientation === 'WEST') ? 'LEFT_RIGHT' : 'NONE';
+      const rotation = (orientation === 'WEST' || orientation === 'EAST') ? 'CLOCKWISE_90' : 'NONE';
+      return {
+        id: (p && p.pieceType) ? String(p.pieceType) : 'piece',
+        BB: bbOf(p),
+        GD: genDepthOf(p),
+        Depth: genDepthOf(p),
+        depth: genDepthOf(p),
+        O: orientation,
+        orientation: orientation,
+        Mirror: mirror,
+        mirror: mirror,
+        Rot: rotation,
+        Rotation: rotation,
+      };
+    });
+    const topBB = [bb.minX | 0, bb.minY | 0, bb.minZ | 0, bb.maxX | 0, bb.maxY | 0, bb.maxZ | 0];
+    return {
+      id: start.structure,
+      ChunkX: start.chunkX | 0,
+      ChunkZ: start.chunkZ | 0,
+      BB: topBB,
+      Children: pieces,
+      pieces: pieces,
+      reference: { x: (start.chunkX | 0) * 16 + 8, y: 0, z: (start.chunkZ | 0) * 16 + 8 },
+    };
+  }
+
   return {
     seed, minY, height, seaLevel, biomeHasTag,
     startForChunk, gatherStarts, finishShapes,
+    serializeStart,
+    structureIds: () => ALL_STRUCTURE_IDS.slice(),
     /** world must expose stateAt/setState/heightAt/minY/height/biomeHasTag. */
     placeStructureStep(world, cx, cz, decoSeed, random) {
       world.noteStructureShape = noteShape;
       const chunkBB = new BoundingBox263(cx * 16, minY + 1, cz * 16, cx * 16 + 15, minY + height - 1, cz * 16 + 15);
-      for (let index = 0; index < REGISTRY_ORDER.length; index++) {
-        const structureId = REGISTRY_ORDER[index];
+      for (let index = 0; index < ALL_STRUCTURE_IDS.length; index++) {
+        const structureId = ALL_STRUCTURE_IDS[index];
         if (!structureId) continue;
-        // Feature RNG is the caller's Xoroshiro WorldgenRandom: vanilla
-        // setFeatureSeed(decorationSeed, index, 3) is setSeed(seed+i+10000*step).
         random.setSeed(BigInt.asIntN(64, BigInt(decoSeed) + BigInt(index) + BigInt(10000 * STEP)));
         const starts = gatherStarts(cx, cz, structureId);
         for (const start of starts) {
@@ -1139,7 +1381,7 @@ export function createStructureContext263(opts) {
     },
     placeInChunk(world, cx, cz, random) {
       const chunkBB = new BoundingBox263(cx * 16, minY + 1, cz * 16, cx * 16 + 15, minY + height - 1, cz * 16 + 15);
-      for (const structureId of REGISTRY_ORDER) {
+      for (const structureId of ALL_STRUCTURE_IDS) {
         if (!structureId) continue;
         for (const start of gatherStarts(cx, cz, structureId)) {
           for (const piece of start.pieces) {

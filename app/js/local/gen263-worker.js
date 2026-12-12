@@ -58,5 +58,6 @@ self.onmessage = (e) => {
     sections: out.sections, biomes: out.biomes,
     chestLoot: out.chestLoot || [], spawns: out.spawns || [],
     tileLoot: out.tileLoot || [], spawners: out.spawners || [],
+    structures: out.structures || { starts: {}, References: {} },
   });
 };

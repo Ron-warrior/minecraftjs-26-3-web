@@ -175,6 +175,17 @@ function sampleIntProvider(provider, rng) {
       const v = sampleIntProvider(provider.source, rng);
       return Math.max(provider.min_inclusive | 0, Math.min(provider.max_inclusive | 0, v));
     }
+    case 'minecraft:clamped_normal': {
+      const min = (provider.min_inclusive ?? provider.min) | 0;
+      const max = (provider.max_inclusive ?? provider.max) | 0;
+      const mean = Number(provider.mean ?? 0);
+      const dev = Number(provider.deviation ?? 1);
+      const u1 = Math.max(1e-12, rng.nextDouble());
+      const u2 = rng.nextDouble();
+      const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+      const v = mean + z * dev;
+      return Math.max(min, Math.min(max, Math.round(v))) | 0;
+    }
     case 'minecraft:biased_to_bottom': {
       const min = (provider.min_inclusive ?? provider.min) | 0;
       const max = (provider.max_inclusive ?? provider.max) | 0;

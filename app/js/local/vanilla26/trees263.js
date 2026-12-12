@@ -191,7 +191,25 @@ export function makeTreeFeature(config, stateFor, api) {
         tr.placeTrunk = tr.giantPlaceTrunk;
         break;
       }
-      case 'mega_jungle_trunk_placer':
+      case 'mega_jungle_trunk_placer': {
+        if (typeof tr.giantPlaceTrunk !== 'function') {
+          tr.giantPlaceTrunk = (world, setter, rng, treeHeight, origin) => {
+            const b = below(origin);
+            tr.placeBelowTrunkBlock(world, setter, rng, b);
+            tr.placeBelowTrunkBlock(world, setter, rng, rel(b, EAST));
+            tr.placeBelowTrunkBlock(world, setter, rng, rel(b, SOUTH));
+            tr.placeBelowTrunkBlock(world, setter, rng, rel(rel(b, SOUTH), EAST));
+            const put = (x, y, z) => tr.placeLogIfFree(world, setter, rng, P(origin.x + x, origin.y + y, origin.z + z));
+            for (let hh = 0; hh < treeHeight; hh++) {
+              put(0, hh, 0);
+              if (hh >= treeHeight - 1) continue;
+              put(1, hh, 0);
+              put(1, hh, 1);
+              put(0, hh, 1);
+            }
+            return [{ pos: above(origin, treeHeight), radiusOffsetXZ: 0, foliageHeightOffset: 0, sizeX: 2, sizeZ: 2 }];
+          };
+        }
         tr.placeTrunk = (world, setter, rng, treeHeight, origin) => {
           const out = tr.giantPlaceTrunk(world, setter, rng, treeHeight, origin);
           for (let branchHeight = treeHeight - 2 - rng.nextInt(4); branchHeight > Math.floor(treeHeight / 2); branchHeight -= 2 + rng.nextInt(4)) {
@@ -208,6 +226,7 @@ export function makeTreeFeature(config, stateFor, api) {
           return out;
         };
         break;
+      }
       case 'dark_oak_trunk_placer':
         tr.placeTrunk = (world, setter, rng, treeHeight, origin) => {
           const out = [];
@@ -658,6 +677,7 @@ export function makeTreeFeature(config, stateFor, api) {
         };
         break;
       }
+      case 'jungle_foliage_placer':
       case 'mega_jungle_foliage_placer': {
         const height = cfg.height | 0;
         base.foliageHeight = () => height;

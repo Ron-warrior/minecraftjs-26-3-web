@@ -346,7 +346,8 @@ export function createGenerator263Adapter(opts) {
     for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
       biomes[lz * 16 + lx] = biomeId18(biomeIndexAt(raw, lx, lz));
     }
-    return { sections, biomes, chestLoot: [], spawns: [], tileLoot: [], spawners: [] };
+    const structures = raw.structures || { starts: {}, References: {} };
+    return { sections, biomes, chestLoot: [], spawns: [], tileLoot: [], spawners: [], structures };
   }
 
   function genChunk(cx, cz) {

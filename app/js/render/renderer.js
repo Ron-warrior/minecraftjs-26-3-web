@@ -355,7 +355,7 @@ export class Renderer {
   // cuts out the shapes. The mesh is rebuilt only when the camera crosses a cell or the cloud layer.
   _updateFancyClouds(cam, partial) {
     const d0 = this.cloudTicks + partial;
-    const d1 = (cam[0] + d0 * 0.03) / 12, d2 = cam[2] / 12 + 0.33;
+    const d1 = (cam[0] + d0 * 0.03) / 96, d2 = cam[2] / 96 + 0.33;
     const cellX = Math.floor(d1), cellZ = Math.floor(d2);
     const f3 = 128.33 - cam[1]; // cloud layer relative to the eye
     const band = f3 > 5 ? 1 : f3 <= -5 ? -1 : 0;
@@ -369,13 +369,13 @@ export class Renderer {
       for (let i1 = -7; i1 <= 8; i1++) for (let j1 = -7; j1 <= 8; j1++) {
         const fx = i1 * 8, fz = j1 * 8;
         const U = (x) => (fx + x) * f4 + f17, V = (z) => (fz + z) * f4 + f18;
-        if (band >= 0) q([[fx, 0, fz + 8, U(0), V(8)], [fx + 8, 0, fz + 8, U(8), V(8)], [fx + 8, 0, fz, U(8), V(0)], [fx, 0, fz, U(0), V(0)]], 0.7);
+        if (band >= 0) q([[fx, 0, fz + 8, U(0), V(8)], [fx + 8, 0, fz + 8, U(8), V(8)], [fx + 8, 0, fz, U(8), V(0)], [fx, 0, fz, U(0), V(0)]], 1);
         if (band <= 0) q([[fx, 4 - E, fz + 8, U(0), V(8)], [fx + 8, 4 - E, fz + 8, U(8), V(8)], [fx + 8, 4 - E, fz, U(8), V(0)], [fx, 4 - E, fz, U(0), V(0)]], 1);
         for (let k = 0; k < 8; k++) {
-          if (i1 > -1) q([[fx + k, 0, fz + 8, U(k + 0.5), V(8)], [fx + k, 4, fz + 8, U(k + 0.5), V(8)], [fx + k, 4, fz, U(k + 0.5), V(0)], [fx + k, 0, fz, U(k + 0.5), V(0)]], 0.9);
-          if (i1 <= 1) q([[fx + k + 1 - E, 0, fz + 8, U(k + 0.5), V(8)], [fx + k + 1 - E, 4, fz + 8, U(k + 0.5), V(8)], [fx + k + 1 - E, 4, fz, U(k + 0.5), V(0)], [fx + k + 1 - E, 0, fz, U(k + 0.5), V(0)]], 0.9);
-          if (j1 > -1) q([[fx, 4, fz + k, U(0), V(k + 0.5)], [fx + 8, 4, fz + k, U(8), V(k + 0.5)], [fx + 8, 0, fz + k, U(8), V(k + 0.5)], [fx, 0, fz + k, U(0), V(k + 0.5)]], 0.8);
-          if (j1 <= 1) q([[fx, 4, fz + k + 1 - E, U(0), V(k + 0.5)], [fx + 8, 4, fz + k + 1 - E, U(8), V(k + 0.5)], [fx + 8, 0, fz + k + 1 - E, U(8), V(k + 0.5)], [fx, 0, fz + k + 1 - E, U(0), V(k + 0.5)]], 0.8);
+          if (i1 > -1) q([[fx + k, 0, fz + 8, U(k + 0.5), V(8)], [fx + k, 4, fz + 8, U(k + 0.5), V(8)], [fx + k, 4, fz, U(k + 0.5), V(0)], [fx + k, 0, fz, U(k + 0.5), V(0)]], 1);
+          if (i1 <= 1) q([[fx + k + 1 - E, 0, fz + 8, U(k + 0.5), V(8)], [fx + k + 1 - E, 4, fz + 8, U(k + 0.5), V(8)], [fx + k + 1 - E, 4, fz, U(k + 0.5), V(0)], [fx + k + 1 - E, 0, fz, U(k + 0.5), V(0)]], 1);
+          if (j1 > -1) q([[fx, 4, fz + k, U(0), V(k + 0.5)], [fx + 8, 4, fz + k, U(8), V(k + 0.5)], [fx + 8, 0, fz + k, U(8), V(k + 0.5)], [fx, 0, fz + k, U(0), V(k + 0.5)]], 1);
+          if (j1 <= 1) q([[fx, 4, fz + k + 1 - E, U(0), V(k + 0.5)], [fx + 8, 4, fz + k + 1 - E, U(8), V(k + 0.5)], [fx + 8, 0, fz + k + 1 - E, U(8), V(k + 0.5)], [fx, 0, fz + k + 1 - E, U(0), V(k + 0.5)]], 1);
         }
       }
       if (fc) this.device.destroyMesh(fc.mesh);
@@ -383,7 +383,7 @@ export class Renderer {
     }
     // world position: cell grid anchored at cellX/cellZ, sliding with the cloud drift
     mat4.identity(fc.model);
-    mat4.translate(fc.model, fc.model, cellX * 12 - d0 * 0.03, 128.33, (cellZ - 0.33) * 12);
+    mat4.translate(fc.model, fc.model, cellX * 96 - d0 * 0.03, 128.33, (cellZ - 0.33) * 96);
   }
 
   _setMoonPhase(phase) {
@@ -541,7 +541,7 @@ export class Renderer {
       const cc = this.env.cloudColor;
       if (ct && this.env.cloudMode === 2 && this.fancyClouds) {
         // two passes like vanilla: depth only, then colour where the clouds are frontmost
-        const fc = this.fancyClouds, p = colorParams(cc[0], cc[1], cc[2], 0.8, 0.1, 1);
+        const fc = this.fancyClouds, p = colorParams(cc[0], cc[1], cc[2], 0.8, 0.004, 1);
         d.draw({ mesh: fc.mesh, pipeline: 'color', textures: [ct], params: p, model: fc.model, state: { blend: 'none', colorWrite: false, cull: false } });
         d.draw({ mesh: fc.mesh, pipeline: 'color', textures: [ct], params: p, model: fc.model, state: { blend: 'alpha', depthWrite: false, cull: false } });
       } else if (ct) d.draw({ mesh: this.cloudMesh, pipeline: 'color', textures: [ct], params: colorParams(cc[0], cc[1], cc[2], 0.8, 0.004, 1), state: { blend: 'alpha', depthWrite: false } });

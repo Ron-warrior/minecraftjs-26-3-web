@@ -959,6 +959,21 @@ export class LocalServer {
     return c;
   }
 
+  structuresAt(cx, cz) {
+    const k = this.key(cx | 0, cz | 0);
+    let c = this.chunks.get(k);
+    if (!c && this.gen && typeof this.gen.genChunkExact === 'function') {
+      try {
+        const g = this.gen.genChunkExact(cx | 0, cz | 0);
+        c = this.storeChunk(cx | 0, cz | 0, this.dim, g);
+      } catch {}
+    } else if (!c) {
+      try { c = this.getChunk(cx | 0, cz | 0); } catch {}
+    }
+    const st = (c && c.structures && c.structures.starts) ? c.structures.starts : {};
+    return st;
+  }
+
   // Seed a freshly generated chunk: store sections + overlay persisted edits
   // + seed loot/spawn tables. Shared by the sync path and worker completions
   // (identical results — same code, same seed; only the thread differs).
@@ -967,7 +982,7 @@ export class LocalServer {
     const k = dim + ':' + cx + ',' + cz;
     let c = this.chunks.get(k);
     if (c) return c;
-    c = { secs: g.sections, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast };
+    c = { secs: g.sections, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, structures: g.structures || { starts: {}, References: {} } };
     if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
       this.chunks.set(k, c);
       this.chunkVer++;
@@ -3126,7 +3141,7 @@ export class LocalServer {
   }
 
   chunkRecord(c) {
-    return { cx: c.x, cz: c.z, dim: c.d | 0, sections: c.secs, biomes: c.biomes, inhabitedTime: c.inhabited || 0 };
+    return { cx: c.x, cz: c.z, dim: c.d | 0, sections: c.secs, biomes: c.biomes, inhabitedTime: c.inhabited || 0, structures: c.structures || { starts: {}, References: {} } };
   }
 
   // Chunks to write on save: every modified chunk. A dirty chunk that was
@@ -3453,7 +3468,7 @@ export class LocalServer {
       try { chunks = readRegion(decodeBase64(saved.regions[name]), dim); } catch { chunks = []; }
       for (const c of chunks) {
         try {
-          this.storeChunk(c.cx, c.cz, dim, { sections: c.sections, biomes: c.biomes, fast: false });
+          this.storeChunk(c.cx, c.cz, dim, { sections: c.sections, biomes: c.biomes, structures: c.structures || { starts: {}, References: {} }, fast: false });
           this.markChunkDirty(dim + ':' + c.cx + ',' + c.cz);
           n++;
         } catch {}
@@ -3702,7 +3717,7 @@ export class LocalServer {
       if (pend && pend.done) { try { pend.done(); } catch {} }
       return;
     }
-    const g = { sections: m.sections, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, fast: !!m.fast };
+    const g = { sections: m.sections, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
     this.storeChunk(m.cx, m.cz, m.dim, g);
     // Only send chunks for the live dimension; foreign-dim completions
     // (arrived after travel) are stored silently. Worker-serialized bytes
@@ -4230,6 +4245,7 @@ export class LocalServer {
         return null;
       },
       decorateChunk(cx, cz) { return s.decorateChunk(cx | 0, cz | 0); },
+      structuresAt(cx, cz) { return s.structuresAt(cx | 0, cz | 0); },
       setRain(on) { s.raining = !!on; s.send({ name: 'game_state_change', reason: 1, value: on ? 0 : 1 }); return s.raining; },
     };
     return api;

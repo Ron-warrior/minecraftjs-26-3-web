@@ -153,6 +153,22 @@ export function createGenerator263(opts) {
     structureCtx = createStructureContext263({
       seed, minY, height, seaLevel, biomeAtQuart,
       biomeTags: opts.structures.biomeTags,
+      heightAt: (x, z, mode) => {
+        const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+        const tf = opts.terrainProvider || null;
+        if (!tf) return 64;
+        const raw = tf(cx, cz);
+        const base = (x & 15) + ((z & 15) << 4);
+        const waterState = defaultState263('water');
+        let top = raw.height - 1;
+        while (top >= 0) {
+          const s = raw.blocks[base + (top << 8)] | 0;
+          if (isAir263(s)) { top--; continue; }
+          if (mode === 'ocean' && s === waterState) { top--; continue; }
+          break;
+        }
+        return raw.minY + (top < 0 ? 0 : top + 1);
+      },
     });
   }
 
@@ -268,7 +284,7 @@ export function createGenerator263(opts) {
           skipState: (s) => s === bedrock,
         });
       }
-      return { blocks: blocksOut, biomes: biomesOut, minY, height };
+      return { blocks: blocksOut, biomes: biomesOut, minY, height, structures: { starts: {}, References: {} } };
     },
 
     /**
@@ -347,7 +363,15 @@ export function createGenerator263(opts) {
       featureCtx.applyDecorations(world, decorated);
       // Vanilla settles fence/bars shapes after the chunk is fully generated.
       if (structureCtx) structureCtx.finishShapes(world);
-      return { ...chunks.get(cx + ',' + cz), cx, cz };
+      // Expose the structure starts this chunk carries (vanilla structures.starts).
+      const structureStarts = {};
+      if (structureCtx) {
+        for (const sid of structureCtx.structureIds()) {
+          const st = structureCtx.startForChunk(sid, cx, cz);
+          if (st) structureStarts[sid] = structureCtx.serializeStart(st);
+        }
+      }
+      return { ...chunks.get(cx + ',' + cz), cx, cz, structures: { starts: structureStarts, References: {} } };
     },
 
     /**
