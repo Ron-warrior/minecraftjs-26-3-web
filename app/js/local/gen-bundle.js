@@ -17337,7 +17337,7 @@ def mc_dispatch(name, json_text):
     25,
     308
   ]);
-  var BREWING_INGREDIENTS = /* @__PURE__ */ new Set([372, 348, 331, 289, 376, 353, 370, 382, 377, 378, 396, 375, 349, 414]);
+  var BREWING_INGREDIENTS = /* @__PURE__ */ new Set([372, 348, 331, 289, 376, 353, 370, 382, 377, 378, 396, 375, 349, 414, 437, 441]);
   var BEACON_PAYMENT = /* @__PURE__ */ new Set([388, 264, 266, 265]);
   var ContainerBase = class {
     constructor(game) {
@@ -17894,7 +17894,7 @@ def mc_dispatch(name, json_text):
           break;
         case "minecraft:brewing_stand":
           if (i < 3) {
-            slot.valid = (it) => !!it && (it.id === 373 || it.id === 374);
+            slot.valid = (it) => !!it && (it.id === 373 || it.id === 374 || it.id === 262);
             slot.limit = 1;
           } else slot.valid = (it) => !!it && BREWING_INGREDIENTS.has(it.id);
           break;
