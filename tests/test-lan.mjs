@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { T, encode, decode, PROTO_VERSION } from '../app/js/net/lan-proto.js';
 import { LanHost, LanGuest } from '../app/js/net/lan-session.js';
-import { installGuestSync, installHostSync, meleeDamage, ticksOwed } from '../app/js/local/lan-sync.js';
+import { installGuestSync, installHostSync, meleeDamage, ticksOwed, guestSilent } from '../app/js/local/lan-sync.js';
 import { fakePair } from '../app/js/net/lan-fake.js';
 import { LocalServer } from '../app/js/local/server.js';
 import { createGenerator } from '../app/js/local/worldgen.js';
@@ -359,6 +359,130 @@ function fakeGame() {
   eq(meleeDamage(276, new Map([[17, 5]]), 52), 7, 'Smite does nothing to a spider');
   eq(meleeDamage(276, new Map([[18, 5]]), 52), 19, 'Bane V adds 12.5 against an arthropod');
   eq(meleeDamage(0, new Map([[16, 1]])), 2, 'Sharpness I on a fist: 1 + 1');
+}
+
+{
+  // a killing blow takes the mob out of the host list inside hurt(): the guest
+  // must still get the death status, not a hurt status for a mob that is gone
+  const [cA, cB] = fakePair();
+  const statuses = [];
+  const list = new Map([[5, { id: 5, type: 54, x: 0, y: 64, z: 0, health: 3 }]]);
+  const mobs = { list, hurt(id, n) { const m = this.list.get(id); if (!m) return; m.health -= n; if (m.health <= 0) this.list.delete(id); } };
+  const hs = { mobs, drops: new Map(), shots: new Map(), pos: { x: 0, y: 64, z: 0 }, dropsTick() {}, onUseEntity() {}, health: 20 };
+  const host = new LanHost(cA, {});
+  installHostSync({ game: { entities: { map: new Map() }, entityRenderer: {}, particles: {} }, server: hs, session: host, guestPos: { x: 0, y: 64, z: 0 } });
+  const gs = new LanGuest(cB, {});
+  installGuestSync({ game: { entities: { map: new Map(), spawnMob(p) { this.map.set(p.entityId, { ...p, kind: 'mob', health: 20 }); }, teleport() {}, onStatus(p) { statuses.push(p.entityStatus); } }, entityRenderer: { remove() {} }, hud: { addChat() {} }, particles: {} }, server: null, session: gs });
+  cA.open(); cB.open();
+  await tick();
+  host.broadcastMobs([[5, 54, 0, 64, 0, 0, 3]]);
+  await tick();
+  hs.mobs.hurt(5, 1);
+  await tick();
+  eq(statuses[0], 2, 'a non-fatal hit sends the hurt status');
+  hs.mobs.hurt(5, 5);
+  await tick();
+  eq(statuses[1], 3, 'a killing hit sends the death status even when the mob leaves the list');
+  host.close && host.close();
+}
+
+{
+  // a dead guest must not hold the host slot: silence closes it, and a new
+  // peer joins straight after
+  eq(guestSilent(20000, 5000), true, '13 s of silence is a dead guest');
+  eq(guestSilent(16000, 5000), false, '11 s of silence is still a live guest');
+  eq(guestSilent(20000, 0), false, 'the watchdog does not fire before any guest move');
+  eq(guestSilent(20000, 5000, 30000), false, 'the limit is configurable');
+  {
+    const [cA, cB] = fakePair();
+    let closes = 0;
+    const world = { onGuestMove() {}, onClose() { closes++; } };
+    const host = new LanHost(cA, world);
+    const g1 = new LanGuest(cB, {});
+    cA.open(); cB.open();
+    await tick();
+    host._handle({ t: 'move', x: 1, y: 64, z: 1, name: 'Guest' });
+    ok(host.lastMove > 0, 'a guest move marks the peer as alive');
+    host.close('guest silent');
+    ok(host.closed === true, 'a silent peer is closed out of its slot');
+    const [cC, cD] = fakePair();
+    const host2 = new LanHost(cC, { snapshot: () => ({ seed: '5', edits: [] }) });
+    let welcomed = null;
+    new LanGuest(cD, { onWelcome: (m) => { welcomed = m; } });
+    cC.open(); cD.open();
+    await tick();
+    ok(!!welcomed && welcomed.seed === '5', 'a new peer joins right after the dead one');
+  }
+}
+
+{
+  // the guest's melee damage comes from its own server inventory, with the
+  // same meleeDamage() the host uses
+  const [cA, cB] = fakePair();
+  const host = new LanHost(cA, {});
+  const srv = { sinv: { main: new Array(36).fill(null), armor: [] }, health: 20, food: 20, xpLevel: 0, xp: 0, shots: new Map(),
+    addToPlayer() {}, syncInventory() {}, send() {}, chat() {}, damage() {},
+    anvilEnchPairs(st) { return (st && st.nbt && st.nbt.ench) || []; } };
+  const bridge = { game: { heldSlot: 0, entities: { map: new Map() }, entityRenderer: {}, hud: { addChat() {} }, particles: {} }, server: srv, session: new LanGuest(cB, {}) };
+  installGuestSync(bridge);
+  cA.open(); cB.open();
+  await tick();
+  eq(bridge.meleeDamage(), 1, 'an empty hand does 1 from the server inventory');
+  srv.sinv.main[0] = { id: 268, count: 1, damage: 0 };
+  eq(bridge.meleeDamage(), 4, 'a wood sword does 4');
+  srv.sinv.main[0] = { id: 267, count: 1, damage: 0 };
+  eq(bridge.meleeDamage(), 6, 'an iron sword does 6');
+  srv.sinv.main[0] = { id: 276, count: 1, damage: 0 };
+  eq(bridge.meleeDamage(), 7, 'a diamond sword does 7');
+  srv.sinv.main[0] = { id: 276, count: 1, damage: 0, nbt: { ench: [[16, 5]] } };
+  eq(bridge.meleeDamage(), 10, 'a Sharpness V diamond sword does 10');
+  eq(bridge.meleeDamage(52), 10, 'Sharpness does not care about the mob');
+  srv.sinv.main[0] = { id: 276, count: 1, damage: 0, nbt: { ench: [[17, 5]] } };
+  eq(bridge.meleeDamage(54), 19, 'Smite V on a diamond sword does 19 to a zombie');
+  eq(bridge.meleeDamage(52), 7, 'Smite V does 7 to a spider');
+}
+
+{
+  // one session for the life of the host: the peer is swapped, the session stays
+  const sent = [];
+  const chan = { _m: null, _o: null, _c: null, closed: false,
+    onMessage(fn) { this._m = fn; }, onOpen(fn) { this._o = fn; }, onClose(fn) { this._c = fn; },
+    send(t) { sent.push(t); }, close() { this.closed = true; } };
+  const attached = [], dropped = [];
+  const host = new LanHost(chan, {
+    snapshot: () => ({ seed: '9', edits: [] }),
+    onPeerAttached: (p, prev) => attached.push([p.id, prev && prev.id]),
+    onPeerDropped: (r) => dropped.push(r),
+  });
+  ok(host.peer === null, 'a host starts with no peer attached');
+  host.broadcastMobs([[1, 54, 0, 64, 0, 0, 20]]);
+  eq(sent.length, 0, 'no snapshot goes out before a peer attaches');
+  host._handle({ t: T.HELLO, id: 'g1' });
+  eq(attached.length, 1, 'a HELLO attaches the first peer');
+  eq(attached[0][0], 'g1', 'the attached peer carries its id');
+  sent.length = 0;
+  host.broadcastMobs([[1, 54, 0, 64, 0, 0, 20]]);
+  eq(sent.length, 1, 'a snapshot goes out to the attached peer');
+  host._handle({ t: T.HELLO, id: 'g2' });
+  eq(attached.length, 2, 'a second HELLO on the same open session attaches');
+  eq(attached[1][1], 'g1', 'the second attach names the peer it replaced');
+  host._handle({ t: T.HELLO, id: 'g3' });
+  eq(attached[2][0], 'g3', 'a third HELLO replaces the second');
+  host.dropPeer('guest silent');
+  eq(dropped[0], 'guest silent', 'dropping the peer names the reason');
+  ok(host.closed === false, 'dropping a peer keeps the session open');
+  sent.length = 0;
+  host.broadcastMobs([[1, 54, 0, 64, 0, 0, 20]]);
+  eq(sent.length, 0, 'no snapshot goes out after the peer was dropped');
+  host._handle({ t: T.HELLO, id: 'g4' });
+  eq(attached[3][0], 'g4', 'a later HELLO attaches again after a drop');
+  // the explicit close ends hosting for real
+  host.close('host stopped');
+  ok(chan.closed === true, 'an explicit close closes the channel');
+  const before = attached.length;
+  host._handle({ t: T.HELLO, id: 'g5' });
+  host.broadcastMobs([[1, 54, 0, 64, 0, 0, 20]]);
+  eq(attached.length, before, 'a HELLO after the explicit close does not attach');
 }
 
 {
