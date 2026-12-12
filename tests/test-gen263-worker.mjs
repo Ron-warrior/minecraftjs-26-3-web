@@ -45,6 +45,16 @@ assert.deepStrictEqual(bytes(terrainA), bytes(terrainB), 'terrain chunk differs 
 assert.deepStrictEqual(bytes(decorA), bytes(decorB), 'decorated chunk differs for the same seed');
 console.log(`ok same seed -> identical chunk (build ${aBuild}ms, terrain ${terrainMs}ms, decorated ${decorMs}ms)`);
 
+// Streamed terrain is reused by decoration: warming 5x5 with genChunkBase and
+// then decorating must give the same bytes (and must be fast, because the
+// terrain is not generated twice).
+const warm = createGenerator263Adapter(opts('42'));
+for (let wz = -2; wz <= 2; wz++) for (let wx = -2; wx <= 2; wx++) warm.genChunkBase(wx, wz);
+const [decorWarm, decorWarmMs] = ms(() => warm.genChunk(0, 0));
+assert.deepStrictEqual(bytes(decorWarm), bytes(a.genChunk(0, 0)), 'warm-terrain decorated chunk differs');
+assert.ok(decorWarmMs < 2500, `decorated chunk after streaming terrain took ${decorWarmMs}ms`);
+console.log(`ok decorated chunk on streamed terrain: ${decorWarmMs}ms, same bytes`);
+
 // seed sensitivity: a different seed must not produce the same terrain
 const c = createGenerator263Adapter(opts('43'));
 assert.notDeepStrictEqual(bytes(terrainA), bytes(c.genChunkBase(0, 0)), 'seed 43 produced the same chunk as 42');

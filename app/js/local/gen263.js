@@ -369,7 +369,10 @@ export function createGenerator263Adapter(opts) {
 
   // Far-chunk path: terrain + carvers only, no feature/structure pass.
   function genChunkBase(cx, cz) {
-    const out = convert(gen.generateChunk(cx, cz));
+    // Go through the shared terrain cache: a chunk streamed as terrain is then
+    // reused by the decoration pass (and the other way round), instead of being
+    // generated twice. Same terrain bytes either way.
+    const out = convert(terrainFor(cx, cz));
     out.fast = true;
     return out;
   }

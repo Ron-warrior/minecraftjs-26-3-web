@@ -126,9 +126,16 @@ export function createGenerator263(opts) {
 
   // Biome at arbitrary quart coordinates (no chunk cache), for structure
   // start validation: BiomeSource.getNoiseBiome(quartX, quartY, quartZ).
+  // Structure starts validate biomes at the same quart cells again and again
+  // (each of the 9 chunks of a decoration pass, each structure set). The
+  // result is a pure function of the quart position, so cache it.
+  const quartBiomes = new Map();
   const biomeAtQuart = (qx, qy, qz) => {
+    const qk = qx + ',' + qy + ',' + qz;
+    const hit = quartBiomes.get(qk);
+    if (hit !== undefined) return hit;
     const wx = qx * 4, wy = qy * 4, wz = qz * 4;
-    return biomeSource.find({
+    const name = biomeSource.find({
       temperature: climateSamplers[0].sample(ctx, wx, wy, wz),
       humidity: climateSamplers[1].sample(ctx, wx, wy, wz),
       continentalness: climateSamplers[2].sample(ctx, wx, wy, wz),
@@ -136,6 +143,9 @@ export function createGenerator263(opts) {
       depth: climateSamplers[4].sample(ctx, wx, wy, wz),
       weirdness: climateSamplers[5].sample(ctx, wx, wy, wz),
     });
+    quartBiomes.set(qk, name);
+    if (quartBiomes.size > 20000) quartBiomes.clear();
+    return name;
   };
 
   let structureCtx = null;
@@ -274,11 +284,27 @@ export function createGenerator263(opts) {
       // firstpatch}263.mjs pass captured no-features terrain here to separate
       // terrain errors from feature errors. Default path is unchanged.
       const terrainFor = opts.terrainProvider || ((x, z) => this.generateChunk(x, z));
-      for (let dz = -R; dz <= R; dz++) {
-        for (let dx = -R; dx <= R; dx++) {
+      // The 3x3 inner area is always decorated; the outer ring only exists for
+      // features that read far (structures, big trees). Generate that ring on
+      // first read: terrain is ~250 ms a chunk, and most chunks never touch it.
+      // Same terrain either way, so the packed chunk bytes do not change.
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
           chunks.set((cx + dx) + ',' + (cz + dz), terrainFor(cx + dx, cz + dz));
         }
       }
+      const baseGet = chunks.get.bind(chunks);
+      chunks.get = (key) => {
+        let c = baseGet(key);
+        if (c) return c;
+        const i = key.indexOf(',');
+        const kx = +key.slice(0, i), kz = +key.slice(i + 1);
+        if (!Number.isFinite(kx) || !Number.isFinite(kz)) return undefined;
+        if (Math.max(Math.abs(kx - cx), Math.abs(kz - cz)) > R) return undefined;
+        c = terrainFor(kx, kz);
+        chunks.set(key, c);
+        return c;
+      };
       const world = new FeatureWorld263({
         chunks, minY, height, tags: blockTags, providers,
         biomeTags: opts.structures ? opts.structures.biomeTags : null,

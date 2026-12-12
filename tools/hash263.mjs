@@ -1,0 +1,10 @@
+import { createGenerator263Adapter } from '../app/js/local/gen263.js';
+import fs from 'node:fs'; import crypto from 'node:crypto';
+const load = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+const mk = (s) => createGenerator263Adapter({ seed: s, data: load('app/data/gen263.json'), blocks263: load('app/data/mc263-blocks.json'), biomes263: load('app/data/mc263-biomes.json'), blocks18: load('app/data/blocks.json'), biomes18: load('app/data/biomes.json') });
+const a = mk('42');
+const h = (c) => { const m = crypto.createHash('sha1'); for (const s of c.sections) m.update(Buffer.from(s ? s.buffer : new Uint16Array(4096).buffer)); m.update(Buffer.from(c.biomes.buffer)); return m.digest('hex').slice(0, 16); };
+let t = Date.now(); const c0 = a.genChunk(0, 0); const t0 = Date.now() - t;
+console.log('cold chunk 0,0', t0 + 'ms', h(c0));
+t = Date.now(); const c1 = a.genChunk(1, 0); console.log('chunk 1,0', (Date.now() - t) + 'ms', h(c1));
+t = Date.now(); const c2 = a.genChunk(1, 1); console.log('chunk 1,1', (Date.now() - t) + 'ms', h(c2));

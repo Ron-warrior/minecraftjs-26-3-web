@@ -24,7 +24,7 @@ import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, sh
 import { getPotionEffects } from '../game/potionhelper.js';
 import { pairs } from '../game/slab-placement.js';
 import { blocks, initBlocks } from '../world/blocks.js';
-import { getBiome263, getBiome263ByName } from '../world/biomes263.js';
+import { getBiome263, getBiome263ByName, initBiomes263 } from '../world/biomes263.js';
 import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263 } from '../world/blocks263.js';
 import { inflate, deflate } from '../lib/pako.esm.mjs';
 import { FORMAT, vertexLayout } from '../gfx/device.js';
@@ -45,7 +45,7 @@ export function publishShared() {
     Inventory, ContainerWindow, copy,
     craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf,
     getPotionEffects, pairs, blocks, initBlocks,
-    getBiome263, getBiome263ByName,
+    getBiome263, getBiome263ByName, initBiomes263,
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
     inflate, deflate, mcrsSync,
     FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
