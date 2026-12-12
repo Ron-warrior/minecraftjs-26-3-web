@@ -1,0 +1,23 @@
+name: import-bundle
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: import
+        run: |
+          set -e
+          cat tools/lan-bundle/part1.txt tools/lan-bundle/part2.txt tools/lan-bundle/part3.txt | base64 -d | gunzip > /tmp/lan.bundle
+          git bundle verify /tmp/lan.bundle
+          git fetch /tmp/lan.bundle 'HEAD:refs/remotes/bundle/lan' --force
+          git reset --hard refs/remotes/bundle/lan
+          rm -rf tools/lan-bundle
+          git add -A
+          git -c user.name=Buffy -c user.email=buffy@freebuff.local commit -m "Remove the temporary bundle files"
+          git push --force origin HEAD:main
