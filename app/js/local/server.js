@@ -4,6 +4,7 @@
 // World data comes from local/worldgen.js; containers reuse the client's own
 // Inventory/ContainerWindow classes with a stub game so predictions agree.
 import { createGenerator } from './worldgen.js';
+
 import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
@@ -2584,7 +2585,10 @@ export class LocalServer {
     // stream spawn chunks, then place the player
     await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), 4);
     if (run !== this.runId) return; // stopped mid-stream: do not resume as a live server
+    // new world: pick a standable surface. Existing save: keep its stored
+    // spawn, but re-resolve when the stored spot is not standable any more.
     if (!saved) this.resolveSpawn();
+    else if (!saved.spawn || !this.standableAt(Math.floor(this.spawn.x), Math.floor(this.spawn.y), Math.floor(this.spawn.z))) this.resolveSpawn();
     this.faceOpen();
     if (saved) {
       // reboot: resume at the saved spot + chunks (any dimension); the
@@ -2596,6 +2600,7 @@ export class LocalServer {
       this.pos = { x: this.spawn.x, y: this.spawn.y + 0.2, z: this.spawn.z, yaw: this.spawnYaw || 0, pitch: 0, onGround: false };
     }
     g.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: 0, flags: 0 });
+    this.installTestApi();
     this.chat('§eWorld ready. Press E for inventory' + (this.gameMode === 0 ? ', punch trees, survive!' : ', fly with double-space!'));
     this.syncStreamR();
     if (this.dim === 1) this.ensureDragon(); // rebooting mid-fight restores it
@@ -2689,6 +2694,9 @@ export class LocalServer {
     this.raining = !!saved.raining; this.thundering = !!saved.thundering;
     this.rainT = saved.rainT | 0; this.thunderT = saved.thunderT | 0;
     this.spawn = saved.spawn || this.gen.findSpawn();
+    // world generator: new worlds use the 26.3 generator; a save without the
+    // field predates it and keeps the 1.8 generator (same seed, same biomes).
+    this.generator = saved.generator === '263' ? '263' : 'legacy';
     this.gameMode = saved.gameMode === 1 ? 1 : 0;
     this.difficulty = saved.difficulty ?? 1;
     const p = saved.player || {};
@@ -3006,6 +3014,7 @@ export class LocalServer {
       generateStructures: this.generateStructures !== false,
       worldType: this.worldType, generatorOptions: this.generatorOptions || '',
       time: Math.floor(this.time), age: Math.floor(this.age), spawn: this.spawn,
+      generator: this.generator || 'legacy',
       dim: this.dim, returnPos: this.returnPos, saveN: this.saveN, savedAt: Date.now(),
      rules: { ...this.rules }, wb: { ...this.wb },
      score: this.score ? {
@@ -3306,6 +3315,21 @@ export class LocalServer {
     }
   }
 
+  // Feet can stand at (x, y, z): a real block under, two air above, and
+  // nothing that hurts or that is not ground (water, lava, cactus, magma,
+  // leaves/logs, fire). Vanilla WorldServer.createSpawnPosition/PlayerSpawnFinder.
+  standableAt(x, y, z) {
+    // logs/leaves are solid and walkable: only the surface SCAN avoids trees
+    const BAD_UNDER = new Set([B.WATER, B.WATER_S, 10, B.LAVA_S, B.BUBBLE, B.CACTUS, B.MAGMA, B.FIRE, B.ICE, 212]);
+    if (y < 2 || y > 250) return false;
+    const under = idOf(this.getBlock(x, y - 1, z));
+    if (!under || BAD_UNDER.has(under)) return false;
+    if (idOf(this.getBlock(x, y, z)) !== 0 || idOf(this.getBlock(x, y + 1, z)) !== 0) return false;
+    // no water at head height either (a player dropped in a pool drowns)
+    if (this.waterAt(x + 0.5, y, z + 0.5) || this.waterAt(x + 0.5, y + 1, z + 0.5)) return false;
+    return true;
+  }
+
   // Nudge the worldgen-picked spawn to the true surface: genChunk output
   // includes trees/decor, so scan for real top-solid ground with 2 air above.
   // Two passes: first solid non-plant ground, then anything standable.
@@ -3332,12 +3356,191 @@ export class LocalServer {
             if (!flat) continue;
           }
           if (pass < 2 && (top === B.LOG || top === B.LOG2 || top === B.LEAVES || top === B.LEAVES2)) continue;
+          if (!this.standableAt(x, y + 1, z)) continue;
           this.spawn = { x: x + 0.5, y: y + 1, z: z + 0.5 };
-          return;
+          return true;
         }
       }
     }
-    // last resort: keep worldgen spot (may be atop a tree — survivable)
+    // last resort: keep the worldgen spot, but snap it up to the surface
+    const fx = Math.floor(this.spawn.x), fz = Math.floor(this.spawn.z);
+    for (let y = Math.min(250, Math.floor(this.spawn.y) + 8); y > 1; y--) {
+      if (this.standableAt(fx, y, fz)) { this.spawn = { x: fx + 0.5, y, z: fz + 0.5 }; return true; }
+    }
+    return false;
+  }
+
+  // Build the 26.3 generator from the packed datapack and swap it in. The
+  // streaming path uses the density + aquifer + carver pass (terrain and
+  // caves); the full ore/structure decoration pass is exposed as genChunkExact
+  // because it costs seconds per chunk (measured in tests/test-gen263-adapter).
+  // ---- developer console (not shown in any UI) ---------------------------
+  // window.mcjsserver.testplace(0, 64, 0, 'tnt') etc. Available on every
+  // local server so a live tab can be driven without cheats or a player UI.
+  buildTestApi() {
+    const s = this;
+    const idByName = (name) => {
+      const key = String(name).replace('minecraft:', '').replace(/ /g, '_').toLowerCase();
+      const list = s.blocks || [];
+      for (let i = 0; i < list.length; i++) if (list[i] && list[i].name === key) return i;
+      return -1;
+    };
+    const api = {
+      server: s,
+      generator() {
+        return { kind: s.generator, error: s.gen263Error || null, seed: s.seed,
+          hasExact: !!(s.gen && s.gen.genChunkExact) };
+      },
+      genChunkExact(cx, cz) {
+        const t0 = Date.now();
+        const ch = s.gen.genChunkExact(cx | 0, cz | 0);
+        let solid = 0, ores = 0;
+        for (const sec of ch.sections) {
+          if (!sec) continue;
+          for (let i = 0; i < sec.length; i++) {
+            const id = sec[i] >> 4;
+            if (!id) continue;
+            solid++;
+            if ([14, 15, 16, 21, 56, 73, 129, 153].includes(id)) ores++;
+          }
+        }
+        return { ms: Date.now() - t0, solid, ores, biomes: Array.from(ch.biomes.slice(0, 8)) };
+      },
+      state() {
+        const p = s.pos;
+        const fy = Math.floor(p.y);
+        const under = idOf(s.getBlock(Math.floor(p.x), fy - 1, Math.floor(p.z)));
+        return {
+          running: !!s.running, dim: s.dim, tickN: s.tickN, gameMode: s.gameMode,
+          health: s.health, food: s.food, pos: { x: p.x, y: p.y, z: p.z, onGround: !!p.onGround },
+          spawn: { ...s.spawn }, spawnYaw: s.spawnYaw || 0,
+          feet: idOf(s.getBlock(Math.floor(p.x), fy, Math.floor(p.z))),
+          under: (s.blocks && s.blocks[under]) ? s.blocks[under].name : null,
+          biome: s.gen && s.gen.biomeAt ? s.gen.biomeAt(Math.floor(p.x), Math.floor(p.z)) : null,
+          raining: !!s.raining, time: Math.floor(s.time),
+        };
+      },
+      block(x, y, z) {
+        const st = s.getBlock(x | 0, y | 0, z | 0);
+        const id = idOf(st);
+        return { id, name: (s.blocks && s.blocks[id]) ? s.blocks[id].name : null, meta: metaOf(st), state: st };
+      },
+      testplace(x, y, z, name, meta = 0) {
+        const id = idByName(name);
+        if (id < 0) return { ok: false, error: 'unknown block ' + name };
+        s.setBlock(x | 0, y | 0, z | 0, st(id, meta & 15), { noGravity: true });
+        return { ok: true, id };
+      },
+      testpos(x, y, z) {
+        s.pos = { ...s.pos, x, y, z, onGround: false };
+        s.fallStart = null;
+        const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+        s.getChunk(cx, cz);
+        s.send({ name: 'position', x, y, z, yaw: s.pos.yaw || 0, pitch: 0, flags: 0 });
+        return { x, y, z };
+      },
+      health(n) {
+        s.health = Math.max(0, Math.min(20, n | 0));
+        s.send({ name: 'update_health', health: s.health, food: s.food, foodSaturation: s.sat });
+        return s.health;
+      },
+      god(on = true) {
+        s.testNoHarm = !!on;
+        s.health = 20;
+        s.send({ name: 'update_health', health: 20, food: s.food, foodSaturation: s.sat });
+        return s.testNoHarm;
+      },
+      creative(on = true) {
+        s.gameMode = on ? 1 : 0;
+        s.send({ name: 'change_game_mode', gameMode: s.gameMode, hardcore: !!s.hardcore });
+        s.send({ name: 'abilities', flags: on ? 15 : 0, flyingSpeed: 0.05, walkingSpeed: 0.1 });
+        return s.gameMode;
+      },
+      give(name, count = 1, damage = 0) {
+        const id = idByName(name);
+        if (id < 0) return { ok: false, error: 'unknown item ' + name };
+        const it = { id, count: count | 0, damage: damage | 0, nbt: null };
+        s.sinv.main[s.game.heldSlot] = it;
+        s.syncInventory();
+        return { ok: true, item: it };
+      },
+      igniteTNT(x, y, z) {
+        api.testplace(x, y, z, 'tnt');
+        s.igniteTNT(x | 0, y | 0, z | 0);
+        return { ok: true, tnt: s.tnts ? s.tnts.size : 0 };
+      },
+      explode(x, y, z, power = 4) { s.explode(x, y, z, power); return { ok: true }; },
+      tick(n = 1) { for (let i = 0; i < (n | 0); i++) s.tick(); return s.tickN; },
+      save() { s.persist(); return { ok: true, saveN: s.saveN }; },
+      reloadPage() { s.persist(); if (typeof location !== 'undefined') location.reload(); },
+      scan(name, radius = 8) {
+        const id = idByName(name);
+        if (id < 0) return [];
+        const out = [];
+        const px = Math.floor(s.pos.x), py = Math.floor(s.pos.y), pz = Math.floor(s.pos.z);
+        for (let dx = -radius; dx <= radius; dx++) for (let dy = -radius; dy <= radius; dy++) for (let dz = -radius; dz <= radius; dz++) {
+          const x = px + dx, y = py + dy, z = pz + dz;
+          if (idOf(s.getBlock(x, y, z)) === id) out.push({ x, y, z });
+        }
+        return out;
+      },
+      biomeName() {
+        if (!s.gen || !s.gen.biomeAt) return null;
+        const b = s.gen.biomeAt(Math.floor(s.pos.x), Math.floor(s.pos.z));
+        const list = s.game.assets && s.game.assets.data && s.game.assets.data.biomes;
+        const e = list && list.find((x) => x.id === b);
+        return e ? e.name : b;
+      },
+      // fill a brewing stand, run one full vanilla batch, return the slots
+      brewTipped(arrowPotionDamage = 8196) {
+        const x = Math.floor(s.pos.x) + 3, y = Math.floor(s.pos.y), z = Math.floor(s.pos.z);
+        api.testplace(x, y, z, 'brewing_stand');
+        const key = x + ',' + y + ',' + z;
+        if (!s.brews) s.brews = new Map();
+        const b = { slots: [{ id: 262, count: 1, damage: 0, nbt: null }, null, null, { id: 441, count: 1, damage: arrowPotionDamage, nbt: null }], time: 0, ing: null };
+        s.brews.set(key, b);
+        const t0 = s.tickN;
+        while (s.brews.get(key) && s.brews.get(key).time > 0 && s.tickN < t0 + 600) s.tick();
+        // the batch starts on the next tick; run it to completion
+        for (let i = 0; i < 402; i++) s.tick();
+        const out = s.brews.get(key);
+        return { key, slots: out ? out.slots : null };
+      },
+      // draw a bow for `ticks` and release, return the arrow the server fired
+      shootBow(ticks = 20, arrow = null) {
+        s.sinv.main[s.game.heldSlot] = { id: 261, count: 1, damage: 0, nbt: null };
+        s.sinv.main[s.game.heldSlot + 1] = arrow || { id: 440, count: 1, damage: 8196, nbt: null };
+        s.bowDrawSlot = s.game.heldSlot;
+        s.bowDrawStart = s.tickN - ticks;
+        const had = new Set(s.shots.keys());
+        s.shootBow();
+        const fired = [...s.shots.entries()].filter(([id]) => !had.has(id)).map(([id, a]) => ({ id, damage: a.damage, potion: a.potion, spectral: !!a.spectral }));
+        return { held: s.sinv.main[s.game.heldSlot], ammo: s.sinv.main[s.game.heldSlot + 1], fired, slots: s.sinv.main.slice(0, 4) };
+      },
+      showRedstone(x, y, z) {
+        const key = x + ',' + y + ',' + z;
+        return {
+          queue: s.rsQueue && s.rsQueue.get(key) || null,
+          observer: s.rsObsQ && s.rsObsQ.get(key) || null,
+          torch: s.rsTorchQ && s.rsTorchQ.get(key) || null,
+          lamp: s.rsLampQ && s.rsLampQ.get(key) || null,
+          button: s.rsButtons && s.rsButtons.get(key) || null,
+        };
+      },
+      tnts() { return s.tnts ? [...s.tnts.entries()] : []; },
+      brew() { return s.brews ? [...s.brews.entries()].map(([k, b]) => ({ k, slots: b.slots, time: b.time })) : []; },
+      setTime(t) { s.time = t; s.send({ name: 'update_time', age: s.age, time: t }); return t; },
+      setRain(on) { s.raining = !!on; s.send({ name: 'game_state_change', reason: 1, value: on ? 0 : 1 }); return s.raining; },
+    };
+    return api;
+  }
+
+  installTestApi() {
+    this.testApi = this.buildTestApi();
+    if (typeof window !== 'undefined') {
+      try { window.mcjsserver = this.testApi; window.mcserver = this.testApi; } catch {}
+    }
+    return this.testApi;
   }
 
   topSolid(x, z) {
@@ -3780,6 +3983,7 @@ export class LocalServer {
     return !!h && (h.id === 267 || h.id === 268 || h.id === 272 || h.id === 276 || h.id === 283);
   }
   damage(n, cause, atk) {
+    if (this.testNoHarm) return; // dev console god mode
     if (this.noHarm() || this.health <= 0) return;
     if (this.hurtCd > 0 && cause !== 'void') return;
     this.hurtCd = 10;

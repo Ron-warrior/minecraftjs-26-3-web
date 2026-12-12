@@ -99,3 +99,6 @@ node tests/test-hunger-xp-furnace.mjs
 node tests/test-arrow-parity.mjs
 node tests/test-blast-farm-redstone.mjs
 node tests/test-survival-parity.mjs
+
+node tests/test-spawn-safe.mjs
+node tests/test-gen263-adapter.mjs

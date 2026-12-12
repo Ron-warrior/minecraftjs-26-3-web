@@ -30,7 +30,13 @@ export class MeshService {
       case 'options':
         if (this.mesher) {
           Object.assign(this.mesher.options, msg.options);
-          this.mesher.stateModels.clear();
+          // stateModels is a plain array in both meshers (1.8 and 26.3); calling
+          // .clear() here threw and killed world load after an options change.
+          if (this.mesher.stateModels && typeof this.mesher.stateModels.fill === 'function') {
+            this.mesher.stateModels.fill(undefined);
+          } else if (this.mesher.stateModels && typeof this.mesher.stateModels.clear === 'function') {
+            this.mesher.stateModels.clear();
+          }
         } else this.pendingOptions = msg.options;
         break;
       case 'build': {

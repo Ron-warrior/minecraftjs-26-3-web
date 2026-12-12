@@ -34,7 +34,7 @@ import { craftResult as _craftResult, bannerItem as _bannerItem, bannerBaseOf as
 import { getPotionEffects as _getPotionEffects } from '../game/potionhelper.js';
 import { pairs as _pairs } from '../game/slab-placement.js';
 import { blocks as _blocks, initBlocks as _initBlocks } from '../world/blocks.js';
-import { getBiome263 as _getBiome263, getBiome263ByName as _getBiome263ByName } from '../world/biomes263.js';
+import { getBiome263 as _getBiome263, getBiome263ByName as _getBiome263ByName, initBiomes263 as _initBiomes263 } from '../world/biomes263.js';
 import { blockForState as _blockForState, defaultState263 as _defaultState263, initBlocks263 as _initBlocks263, isAir263 as _isAir263, isSolidRender263 as _isSolidRender263, properties263 as _properties263, stateWith263 as _stateWith263, valueOfState263 as _valueOfState263 } from '../world/blocks263.js';
 import { inflate as _inflate, deflate as _deflate } from '../lib/pako.esm.mjs';
 import { mcrsSync as _mcrsSync } from '../../mcrs/loader.js';
@@ -93,6 +93,7 @@ export const getPotionEffects = pick('getPotionEffects', _getPotionEffects);
 export const pairs = pick('pairs', _pairs);
 export const blocks = pick('blocks', _blocks);
 export const initBlocks = pick('initBlocks', _initBlocks);
+export const initBiomes263 = pick('initBiomes263', _initBiomes263);
 export const getBiome263 = pick('getBiome263', _getBiome263);
 export const getBiome263ByName = pick('getBiome263ByName', _getBiome263ByName);
 export const blockForState = pick('blockForState', _blockForState);
