@@ -1,54 +1,14 @@
-// gen263.js — adapter that makes the native 26.3 generator (vanilla26/
-// generator263.js) look like the generator the 1.8 engine already streams
-// chunks from: { seed, biomeAt, heightAt, genChunk, genChunkBase, findSpawn,
-// monumentNear, nearestStronghold }.
-//
-// DATA
-//   The 26.3 generator is data-driven (density graph, noise, material rules,
-//   carvers, features, structured tags). `tools/build-gen263-data.mjs` packs
-//   the jar's worldgen JSON into `app/data/gen263.json` (1.25 MB). Load it once
-//   with loadGen263Data() and pass it here. Without that file the adapter
-//   cannot run: there is no fallback density graph.
-//
-// HEIGHT
-//   26.3 worlds run y = -64..320 (sea level 63); this engine has 16 sections,
-//   y = 0..255, and a 1.8 block palette. Both versions share sea level 63, so
-//   the adapter keeps y unchanged (`Y_OFFSET = 0`): the whole surface matches
-//   and y < 0 (deepslate layer, deep caves) and y > 255 (high mountain tops)
-//   are dropped. Y_OFFSET can be overridden to shift the window.
-//
-// BLOCKS
-//   Chunk cells are 26.3 flattened states (35k ids). Each state is mapped to
-//   a 1.8 `(id << 4) | meta` cell by block NAME; modern-only blocks fall back
-//   to the closest 1.8 block (deepslate/tuff/calcite/copper/amethyst -> stone,
-//   etc). Every emitted id is < 256 (the engine's block width).
-//
-// BIOMES
-//   26.3 picks a biome per 4x4x4 cell. The adapter takes the biome at sea
-//   level for each column and maps its name to a 1.8 biome id, so
-//   gen.biomeAt(x, z) stays a 1.8 biome id like the rest of the engine.
-//
-// WHAT DOES NOT FIT
-//   - structure chests/spawners and block entities from the 26.3 feature pass
-//     are not exported by this engine's chunk shape (the decorated chunk only
-//     returns blocks + biomes), so mineshaft chests/spawners are lost.
-//   - monster-room/jigsaw structures beyond the 26.3 structure context are
-//     not surfaced; monumentNear()/nearestStronghold() return false/null.
-//   - modern block variants with no 1.8 equivalent render as their base block.
 import { createGenerator263 } from './vanilla26/generator263.js';
 import { normalizeNoiseSettings } from './vanilla26/noise-settings.js';
-// core registries go through the module boundary (build rule: modules reach
-// core files only through js/modules/shared.js)
 import { initBiomes263, getBiome263, initBlocks263, blockForState, isAir263 } from '../modules/shared.js';
 
 export const GEN263_SEA_LEVEL = 63;
 export const GEN263_MIN_Y = -64;
 export const GEN263_HEIGHT = 384;
-export const ENGINE_MAX_Y = 255;
+export const ENGINE_MAX_Y = 319;
 
 const waterId = 8, lavaId = 10;
 
-// 1.8 block ids used by the fallbacks (app/data/blocks.json names in comments)
 const ID = {
   air: 0, stone: 1, grass: 2, dirt: 3, planks: 5, sand: 12, sandstone: 24,
   gravel: 13, water: waterId, lava: lavaId, log: 17, leaves: 18, glass: 20,
@@ -59,8 +19,6 @@ const ID = {
   cobweb: 30, podzol: 3, deepslate: 1, tuff: 1, calcite: 1,
 };
 
-// Name renames from 26.3 -> 1.8. Everything not listed is either an exact name
-// match or falls back through the family rules below.
 const NAME_ALIAS = {
   grass_block: 'grass', short_grass: 'tallgrass', tall_grass: 'double_plant',
   sugar_cane: 'reeds', cobblestone: 'cobblestone', moss_block: 'grass',
@@ -97,7 +55,6 @@ function familyId(name) {
   if (n.includes('water') && !n.includes('waterlogged')) return ID.water;
   if (n.includes('lava')) return ID.lava;
   if (/deepslate|tuff|calcite|dripstone|amethyst|andesite|diorite|granite/.test(n)) {
-    // granite/diorite/andesite keep their 1.8 stone variants where possible
     if (n.startsWith('granite')) return ID.stone;
     if (n.startsWith('diorite')) return ID.stone;
     if (n.startsWith('andesite')) return ID.stone;
@@ -135,21 +92,14 @@ function familyId(name) {
   if (n.includes('grass') || n.includes('moss')) return ID.grass;
   if (n.includes('farmland')) return ID.farmland;
   if (n.includes('sculk') || n.includes('mushroom_block')) return ID.stone;
-  if (n.includes('coral') || n.includes('kelp') || n.includes('seagrass') ||
-    n.includes('vine') || n.includes('flower') || n.includes('sapling') ||
-    n.includes('tallgrass') || n.includes('fern') || n.includes('bush') ||
-    n.includes('lichen') || n.includes('roots') || n.includes('sprouts')) return ID.air;
-  // stairs/slabs/walls/fences/doors become their base material; keep them solid
+  if (n.includes('coral') || n.includes('kelp') || n.includes('seagrass') || n.includes('vine') || n.includes('flower') || n.includes('sapling') || n.includes('tallgrass') || n.includes('fern') || n.includes('bush') || n.includes('lichen') || n.includes('roots') || n.includes('sprouts')) return ID.air;
   return ID.stone;
 }
 
-// Build state id -> engine state once (35,723 states, ~70 KB table).
 function buildStateTable(blocks263, blocks18) {
   const byName = new Map();
   for (let i = 0; i < blocks18.length; i++) {
     const b = blocks18[i];
-    // The array index is the id for the shipped 1.8 table, but appended
-    // 26.3-only blocks carry their own id (copper ore is 340, not index 338).
     if (b && !byName.has(b.name)) byName.set(b.name, b.id !== undefined ? b.id : i);
   }
   let max = 0;
@@ -172,17 +122,12 @@ function buildStateTable(blocks263, blocks18) {
     const id = resolveName(b.name);
     const engine = id >= 0 ? id : familyId(b.name);
     if (id >= 0) mapped++; else fallback++;
-    // 12 bits of block id + 4 bits of meta. The old 8-bit mask cut every
-    // engine id above 255 down to its low byte, so 26.3-only blocks could
-    // never have a real id of their own (copper ore became iron ore).
     const cell = (engine << 4) & 0xffff;
     for (let s = b.minStateId; s <= b.maxStateId; s++) table[s] = cell;
   }
   return { table, mapped, fallback };
 }
 
-// 26.3 biome name -> 1.8 biome id. Exact names first, then renames, then the
-// 26.3 category.
 function buildBiomeMap(biomes18, biomes263) {
   const idByName = new Map();
   for (const b of biomes18) if (b && !idByName.has(b.name)) idByName.set(b.name, b.id);
@@ -227,29 +172,13 @@ function toMap(o, fn) {
   return m;
 }
 
-// Read + normalize the packed datapack. `assets` is the game's asset source
-// (anything with data(name) -> Promise<object>); tests pass the parsed JSON.
 export async function loadGen263Data(assets) {
   if (!assets || typeof assets.data !== 'function') throw new Error('gen263: no asset source');
   return assets.data('gen263');
 }
 
-/**
- * @param {object} opts
- * @param {number|string} opts.seed
- * @param {object} opts.data            app/data/gen263.json
- * @param {object} opts.blocks263       app/data/mc263-blocks.json
- * @param {object} opts.biomes263       app/data/mc263-biomes.json
- * @param {Array}  opts.biomes18        app/data/biomes.json
- * @param {Array}  opts.blocks18        app/data/blocks.json
- * @param {number} [opts.yOffset=0]     engine y = 26.3 y + yOffset
- * @param {boolean} [opts.structures=true]
- */
 export function createGenerator263Adapter(opts) {
-  const {
-    seed, data, blocks263, biomes263, biomes18, blocks18,
-    yOffset = 0, structures = true,
-  } = opts || {};
+  const { seed, data, blocks263, biomes263, biomes18, blocks18, yOffset = 0, structures = true } = opts || {};
   if (!data) throw new Error('gen263: missing data pack (app/data/gen263.json)');
   if (!blocks263 || !biomes263) throw new Error('gen263: missing 26.3 block/biome tables');
   if (!biomes18 || !blocks18) throw new Error('gen263: missing 1.8 block/biome tables');
@@ -259,12 +188,8 @@ export function createGenerator263Adapter(opts) {
   const biomeId18 = buildBiomeMap(biomes18, biomes263);
   const { table: stateTable } = buildStateTable(blocks263, blocks18);
 
-  // Engine window: this engine has y 0..255 and drops everything below 0 and
-  // above 255 anyway, so sample only that slice. Density is sampled at absolute
-  // world y, so rows y >= 0 are identical to the full -64..320 pass; the pass
-  // is just 2/3 cheaper (measured 481 ms -> ~300 ms per chunk).
   const src = data.settings;
-  const engineWindow = opts.engineWindow !== false;
+  const engineWindow = opts.engineWindow === true;
   const settings = normalizeNoiseSettings(engineWindow ? {
     ...src,
     noise: { ...(src.noise || {}), min_y: 0, height: 256 },
@@ -272,9 +197,6 @@ export function createGenerator263Adapter(opts) {
   const minY = settings.noise.minY | 0;
   const height = settings.noise.height | 0;
 
-  // Shared terrain cache: generateDecoratedChunk asks for its 5x5 terrain area
-  // on every call (via `opts.terrainProvider`), so neighbouring chunks reuse
-  // almost all of it. Without this a single chunk costs ~10 s of terrain work.
   const terrain = new Map();
   const TERRAIN_MAX = 160;
   const terrainFor = (cx, cz) => {
@@ -288,34 +210,22 @@ export function createGenerator263Adapter(opts) {
   };
 
   const gen = createGenerator263({
-    seed,
-    settings,
-    density: toMap(data.density),
-    noise: toMap(data.noise),
-    rules: toMap(data.rules),
-    conditions: toMap(data.conditions),
-    carvers: toMap(data.carvers),
-    features: toMap(data.features),
-    placed: toMap(data.placed),
-    providers: toMap(data.providers),
+    seed, settings,
+    density: toMap(data.density), noise: toMap(data.noise),
+    rules: toMap(data.rules), conditions: toMap(data.conditions),
+    carvers: toMap(data.carvers), features: toMap(data.features),
+    placed: toMap(data.placed), providers: toMap(data.providers),
     featureTags: toMap(data.featureTags),
     biomeTags: toMap(data.biomeTags, (v) => new Set(v)),
     featureOrder: data.featureOrder,
     biomeFeatures: data.featureOrder && data.featureOrder.biomeFeatures,
     biomeParameters: data.biomeParameters,
-    blocks: blocks263,
-    biomes: biomes263,
-    spawnChunk: [0, 0],
-    terrainProvider: terrainFor,
+    blocks: blocks263, biomes: biomes263,
+    spawnChunk: [0, 0], terrainProvider: terrainFor,
     structures: structures ? { biomeTags: toMap(data.biomeTags, (v) => new Set(v)) } : null,
   });
   const stats = { decorated: 0, terrainOnly: 0, featureErrors: 0, lastError: null };
 
-  // Final chunks, keyed the same way (16 sections + biomes are reused by
-  // biomeAt/heightAt and by the server's streaming). Note: generateDecoratedChunk
-  // builds its own 5x5 terrain area per call (its `terrainProvider` option is
-  // read from the generator's construction opts, not per call), so the first
-  // chunk of an area costs the full decoration pass.
   const chunks = new Map();
   const CHUNK_MAX = 64;
 
@@ -328,17 +238,17 @@ export function createGenerator263Adapter(opts) {
   };
 
   function convert(raw) {
-    const sections = new Array(16).fill(null);
+    const sections = new Array(24).fill(null);
     const biomes = new Uint8Array(256);
     const yMax = Math.min(ENGINE_MAX_Y, minY + height - 1 + yOffset);
-    const yStart = Math.max(0, minY + yOffset);
+    const yStart = Math.max(GEN263_MIN_Y, minY + yOffset);
     for (let i = 0; i < raw.blocks.length; i++) {
       const cell = raw.blocks[i];
       if (!cell) continue;
-      const lx = i & 15, lz = (i >> 4) & 15, yi = i >> 8; // 26.3 y index
+      const lx = i & 15, lz = (i >> 4) & 15, yi = i >> 8;
       const y = minY + yi + yOffset;
       if (y < yStart || y > yMax) continue;
-      const sec = Math.floor(y / 16), off = (y & 15) << 8;
+      const sec = Math.floor((y + 64) / 16), off = ((y + 64) & 15) << 8;
       let s = sections[sec];
       if (!s) s = sections[sec] = new Uint16Array(4096);
       s[off | (lz << 4) | lx] = stateTable[cell] || 0;
@@ -358,9 +268,6 @@ export function createGenerator263Adapter(opts) {
       raw = gen.generateDecoratedChunk(cx, cz);
       stats.decorated++;
     } catch (e) {
-      // Some 26.3 placed features use providers the feature pipeline does not
-      // implement yet (e.g. minecraft:clamped_normal). Keep the world usable:
-      // that chunk keeps terrain + caves, and the error is counted here.
       stats.featureErrors++;
       stats.lastError = String((e && e.message) || e);
       raw = terrainFor(cx, cz);
@@ -371,11 +278,7 @@ export function createGenerator263Adapter(opts) {
     return out;
   }
 
-  // Far-chunk path: terrain + carvers only, no feature/structure pass.
   function genChunkBase(cx, cz) {
-    // Go through the shared terrain cache: a chunk streamed as terrain is then
-    // reused by the decoration pass (and the other way round), instead of being
-    // generated twice. Same terrain bytes either way.
     const out = convert(terrainFor(cx, cz));
     out.fast = true;
     return out;
@@ -383,10 +286,10 @@ export function createGenerator263Adapter(opts) {
 
   function heightAt(x, z) {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
-    const ch = genChunkBase(cx, cz); // terrain height: decorations only add on top
+    const ch = genChunkBase(cx, cz);
     const lx = x & 15, lz = z & 15;
-    for (let y = ENGINE_MAX_Y; y >= 0; y--) {
-      const s = ch.sections[y >> 4];
+    for (let y = ENGINE_MAX_Y; y >= GEN263_MIN_Y; y--) {
+      const s = ch.sections[(y + 64) >> 4];
       if (s && s[((y & 15) << 8) | (lz << 4) | lx]) return y;
     }
     return -1;
@@ -397,32 +300,47 @@ export function createGenerator263Adapter(opts) {
     return ch.biomes[(z & 15) * 16 + (x & 15)];
   }
 
-  // Vanilla-style spiral spawn search on the engine surface.
+  function blockAt(x, y, z) {
+    const ch = genChunkBase(Math.floor(x / 16), Math.floor(z / 16));
+    const s = ch.sections[(y + 64) >> 4];
+    if (!s) return 0;
+    return (s[((y + 64) & 15) << 8 | (z & 15) << 4 | (x & 15)] >> 4) | 0;
+  }
+
   function findSpawn() {
     const SEA = GEN263_SEA_LEVEL;
-    for (let r = 0; r <= 12; r++) {
-      for (let a = 0; a < (r === 0 ? 1 : 16); a++) {
-        const x = r === 0 ? 0 : Math.round(Math.cos((a / 16) * Math.PI * 2) * r * 16);
-        const z = r === 0 ? 0 : Math.round(Math.sin((a / 16) * Math.PI * 2) * r * 16);
+    const isWater = (id) => id === 8 || id === 9 || id === 10 || id === 11;
+    for (let r = 0; r <= 64; r++) {
+      const n = r === 0 ? 1 : 16;
+      for (let a = 0; a < n; a++) {
+        const x = r === 0 ? 0 : Math.round(Math.cos((a / n) * Math.PI * 2) * r * 16);
+        const z = r === 0 ? 0 : Math.round(Math.sin((a / n) * Math.PI * 2) * r * 16);
         const h = heightAt(x, z);
-        if (h < SEA - 4 || h > 200) continue; // no open ocean, no clipped peaks
+        if (h < SEA - 4 || h > 200) continue;
+        if (isWater(blockAt(x, h, z))) continue;
         return { x: x + 0.5, y: h + 1, z: z + 0.5 };
       }
     }
-    return { x: 8.5, y: 80, z: 8.5 };
+    for (let r = 0; r <= 128; r++) {
+      const n = r === 0 ? 1 : 16;
+      for (let a = 0; a < n; a++) {
+        const x = r === 0 ? 0 : Math.round(Math.cos((a / n) * Math.PI * 2) * r * 16);
+        const z = r === 0 ? 0 : Math.round(Math.sin((a / n) * Math.PI * 2) * r * 16);
+        const h = heightAt(x, z);
+        if (h < 1 || h > 319) continue;
+        if (isWater(blockAt(x, h, z))) continue;
+        return { x: x + 0.5, y: h + 1, z: z + 0.5 };
+      }
+    }
+    return { x: 0.5, y: 64, z: 0.5 };
   }
 
   return {
     seed, kind: '263', minY, height, seaLevel: GEN263_SEA_LEVEL, yOffset,
-    genChunk, genChunkBase,
-    biomeAt, heightAt, findSpawn,
-    monumentNear: () => false,
-    nearestStronghold: () => null,
-    // for tests/diagnostics
-    _raw: () => gen,
-    _stats: () => ({ ...stats }),
-    _stateTable: stateTable,
-    _isAir: isAir263,
+    genChunk, genChunkBase, biomeAt, heightAt, findSpawn,
+    monumentNear: () => false, nearestStronghold: () => null,
+    _raw: () => gen, _stats: () => ({ ...stats }),
+    _stateTable: stateTable, _isAir: isAir263,
     _blockName: (state) => (blockForState(state) || {}).name || null,
     _cacheSize: () => chunks.size,
   };
