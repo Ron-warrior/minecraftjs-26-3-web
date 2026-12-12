@@ -54,7 +54,7 @@ export class SectionCuller {
     // per-section aabb checks each. Fully-inside columns skip section tests;
     // fully-outside columns are never entered; only edge columns pay per
     // section. The XZ-distance precheck is conservative (XZ-dist <= 3D-dist,
-    // so XZ beyond maxDist implies 3D beyond). The exact 3D test still runs
+    // so XZ beyond maxDist implies 3D beyond); the exact 3D test still runs
     // per section via inView.
     const colVis = this.colVis, hasDist = md2 !== Infinity;
     for (let i = 0; i < W; i++) for (let j = 0; j < W; j++) {
@@ -62,7 +62,7 @@ export class SectionCuller {
       const dx = Math.max(wx0 - cam[0], 0, cam[0] - wx0 - 16), dz = Math.max(wz0 - cam[2], 0, cam[2] - wz0 - 16);
       let cls;
       // XZ-distance precheck is conservative (XZ-dist <= 3D-dist, so XZ
-      // beyond maxDist implies 3D beyond). The exact 3D test still runs per
+      // beyond maxDist implies 3D beyond); the exact 3D test still runs per
       // section via inView.
       if (hasDist && dx * dx + dz * dz > md2) cls = -1;
       else cls = 0;
@@ -89,23 +89,22 @@ export class SectionCuller {
       colVis[i * W + j] = cls;
     }
     const inView = (cx, sy, cz) => {
-      const x0 = cx * 16, y0 = sy * 16 - MIN_Y, z0 = cz * 16;
+      const x0 = cx * 16, y0 = sy * 16 + MIN_Y, z0 = cz * 16;
       // distance from the camera to the nearest point of the section
-      const dx = Math.max(x0 - cam[0], 0, cam[0] - x0 - 16), dy = Math.max(y0 - cam[1] - MIN_Y, 0, cam[1] - y0 - 16), dz = Math.max(z0 - cam[2], 0, cam[2] - z0 - 16);
+      const dx = Math.max(x0 - cam[0], 0, cam[0] - x0 - 16), dy = Math.max(y0 - cam[1], 0, cam[1] - y0 - 16), dz = Math.max(z0 - cam[2], 0, cam[2] - z0 - 16);
       if (dx * dx + dy * dy + dz * dz > md2) return false;
-      return aabbInFrustum(frustum, x0, y0 + MIN_Y, z3, x0 + 16, y0 + 16 + MIN_Y, z3 + 16);
+      return aabbInFrustum(frustum, x0, y0, z0, x0 + 16, y0 + 16, z0 + 16);
     };
     const occlude = this.enabled && !cameraInOpaque;
     if (ccy >= 0 && ccy < SECTION_COUNT && this.columns[R * W + R]) {
       const i = idx(ccx, ccy, ccz);
       state[i] = 7; dirs[i] = 0; queue[tail++] = i;
     } else {
-      // Camera above / below the world (or in an unloaded columny): seed with the nearest layer in view.
+      // Camera above / below the world (or in an unloaded column): seed with the nearest layer in view.
       // NOTE: seed every in-view cell, not just loaded columns — unloaded
       // columns are traversed as transparent (see below), so one seed is
       // enough to reach the whole radius; seeding all avoids a sparse start.
-      const sy = ccy >= SECTION_COUNT ? SECTION_COUNT_MINUS_ONE : 0; // approx via first layer
-      // actually use 0; keeping comment
+      const sy = ccy >= SECTION_COUNT ? SECTION_COUNT - 1 : 0, entry = ccy >= SECTION_COUNT ? 1 : 0;
       for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
         const cx = ccx + dx, cz = ccz + dz;
         const cm = colVis[(dz + R) * W + (dx + R)];
