@@ -1,5 +1,11 @@
-// Chunk storage in the 1.8 format: 16 sections of 16^3 block states (id << 4 | meta),
-// nibble arrays for block light and sky light, and a 16x16 biome array.
+// Chunk storage: 24 sections of 16^3 block states (id << 4 | meta), covering
+// world y -64..319 (height 384), nibble arrays for block light and sky light,
+// and a 16x16 biome array.
+
+export const MIN_Y = -64;
+export const MAX_Y = 319;
+export const WORLD_HEIGHT = 384;
+export const SECTION_COUNT = 24;
 
 export class Section {
   constructor(hasSky) {
@@ -49,63 +55,69 @@ export class Chunk {
     this.x = x;
     this.z = z;
     this.hasSky = hasSky;
-    this.sections = new Array(16).fill(null);
+    this.sections = new Array(SECTION_COUNT).fill(null);
     this.biomes = new Uint8Array(256);
     this.heightMap = new Uint16Array(256); // y of highest light-blocking block + 1
     this.tileEntities = new Map(); // "x,y,z" -> nbt (simplified)
   }
 
+  _si(y) { return (y - MIN_Y) >> 4; }
+  _ly(y) { return (y - MIN_Y) & 15; }
+
   getState(x, y, z) {
-    if (y < 0 || y > 255) return 0;
-    const s = this.sections[y >> 4];
-    return s ? s.blocks[((y & 15) << 8) | (z << 4) | x] : 0;
+    if (y < MIN_Y || y > MAX_Y) return 0;
+    const s = this.sections[this._si(y)];
+    return s ? s.blocks[(this._ly(y) << 8) | (z << 4) | x] : 0;
   }
 
   setState(x, y, z, state) {
-    if (y < 0 || y > 255) return;
-    let s = this.sections[y >> 4];
+    if (y < MIN_Y || y > MAX_Y) return;
+    const si = this._si(y);
+    let s = this.sections[si];
     if (!s) {
       if ((state >> 4) === 0) return;
-      s = this.sections[y >> 4] = new Section(this.hasSky);
+      s = this.sections[si] = new Section(this.hasSky);
     }
-    s.set(x, y & 15, z, state);
+    s.set(x, this._ly(y), z, state);
   }
 
   getSkyLight(x, y, z) {
-    if (y < 0) return 0;
-    if (y > 255) return this.hasSky ? 15 : 0;
-    const s = this.sections[y >> 4];
+    if (y < MIN_Y) return 0;
+    if (y > MAX_Y) return this.hasSky ? 15 : 0;
+    const s = this.sections[this._si(y)];
     if (!s) return this.hasSky ? 15 : 0;
-    return s.getSky(((y & 15) << 8) | (z << 4) | x);
+    return s.getSky((this._ly(y) << 8) | (z << 4) | x);
   }
 
   getBlockLight(x, y, z) {
-    if (y < 0 || y > 255) return 0;
-    const s = this.sections[y >> 4];
+    if (y < MIN_Y || y > MAX_Y) return 0;
+    const s = this.sections[this._si(y)];
     if (!s) return 0;
-    return s.getBlockLight(((y & 15) << 8) | (z << 4) | x);
+    return s.getBlockLight((this._ly(y) << 8) | (z << 4) | x);
   }
 
   setSkyLight(x, y, z, v) {
-    if (y < 0 || y > 255) return;
-    let s = this.sections[y >> 4];
-    if (!s) s = this.sections[y >> 4] = new Section(this.hasSky);
-    s.setSky(((y & 15) << 8) | (z << 4) | x, v);
+    if (y < MIN_Y || y > MAX_Y) return;
+    const si = this._si(y);
+    let s = this.sections[si];
+    if (!s) s = this.sections[si] = new Section(this.hasSky);
+    s.setSky((this._ly(y) << 8) | (z << 4) | x, v);
   }
 
   setBlockLightAt(x, y, z, v) {
-    if (y < 0 || y > 255) return;
-    let s = this.sections[y >> 4];
-    if (!s) s = this.sections[y >> 4] = new Section(this.hasSky);
-    s.setBlockLight(((y & 15) << 8) | (z << 4) | x, v);
+    if (y < MIN_Y || y > MAX_Y) return;
+    const si = this._si(y);
+    let s = this.sections[si];
+    if (!s) s = this.sections[si] = new Section(this.hasSky);
+    s.setBlockLight((this._ly(y) << 8) | (z << 4) | x, v);
   }
 
-  // Parse the 1.8 chunk data format. Returns the number of bytes consumed.
+  // Parse the chunk data format. Returns the number of bytes consumed.
   load(data, offset, bitMap, groundUp, skyLight) {
     const view = data;
     let o = offset;
     const present = [];
-    for (let s = 0; s < 16; s++) {
+    for (let s = 0; s < SECTION_COUNT; s++) {
       if (bitMap & (1 << s)) {
         let sec = this.sections[s];
         if (!sec) sec = this.sections[s] = new Section(this.hasSky);
@@ -140,7 +152,7 @@ export class Chunk {
 
   static sizeOf(bitMap, groundUp, skyLight) {
     let n = 0;
-    for (let s = 0; s < 16; s++) if (bitMap & (1 << s)) n++;
+    for (let s = 0; s < SECTION_COUNT; s++) if (bitMap & (1 << s)) n++;
     return n * (8192 + 2048 + (skyLight ? 2048 : 0)) + (groundUp ? 256 : 0);
   }
 }
