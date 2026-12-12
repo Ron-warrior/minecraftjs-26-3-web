@@ -180,6 +180,25 @@ let callThrew = false;
 try { await bridge.call('nope'); } catch { callThrew = true; }
 ok(callThrew, 'bridge call unknown function throws');
 
+// bridge hostCallSync + python arg encoding (regression: Terrain RT
+// python helper always fell back to JS because host calls doubled
+// answers and glue JSON strings were re-encoded in python-host call())
+bridge.on('syncDouble', (a) => a * 3);
+ok(JSON.parse(bridge.hostCallSync('syncDouble', '7')) === 21, 'bridge hostCallSync sync handler');
+bridge.on('asyncDouble', async (a) => a * 2);
+const asyncReply = JSON.parse(bridge.hostCallSync('asyncDouble', '4'));
+ok(typeof asyncReply.__error === 'string' && /is async/.test(asyncReply.__error), 'bridge hostCallSync rejects async handler');
+ok(JSON.parse(await bridge.hostCall('asyncDouble', '4')) === 8, 'bridge hostCall still awaits async handler');
+
+// python-host call(): a JSON-string argument must reach Python verbatim,
+// not re-encoded (json.loads in the helper must yield an object).
+{
+  const src = await (await import('node:fs/promises')).readFile(new URL('../app/js/modules/python-host.js', import.meta.url), 'utf8');
+  ok(!src.includes('JSON.stringify(args[0] === undefined ? null'), 'python-host call() does not re-encode a string arg');
+  ok(src.includes("typeof args[0] === 'string' ? args[0]"), 'python-host call() passes string args verbatim');
+  ok(src.includes('hostCallSync'), 'python-host wires the sync host call');
+}
+
 // base64 + JSONable helpers
 const raw = new Uint8Array([0, 1, 2, 253, 254, 255]);
 ok([...base64ToBytes(bytesToBase64(raw))].join(',') === '0,1,2,253,254,255', 'base64 round-trip');

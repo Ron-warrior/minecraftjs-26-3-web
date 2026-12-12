@@ -80,6 +80,8 @@ export function fromJSONable(v) {
 //                              handler, returns a JSON string (or the
 //                              string 'null' results). Never throws:
 //                              failures return JSON {__error: message}.
+// bridge.hostCallSync(name, json)  sync twin for Pyodide's sync callbacks:
+//                              handlers must complete without awaiting.
 export function createBridge(opts = {}) {
   const hostCallImpl = typeof opts.call === 'function' ? opts.call : null;
   const label = opts.name || 'module';
@@ -125,6 +127,27 @@ export function createBridge(opts = {}) {
         let arg = null;
         if (jsonText != null && jsonText !== '') arg = fromJSONable(JSON.parse(jsonText));
         const result = await fn(arg);
+        return JSON.stringify(toJSONable(result === undefined ? null : result));
+      } catch (e) {
+        return JSON.stringify({ __error: String((e && e.message) || e) });
+      }
+    },
+
+    // Synchronous form for callers that cannot await (Pyodide's sync
+    // Python -> JS callbacks; the mc shim calls this). Works only when
+    // the handler itself completes synchronously; an async handler (one
+    // returning a Promise) yields an __error reply instead of a pending
+    // Promise object leaking into Python as a bogus value.
+    hostCallSync(name, jsonText) {
+      try {
+        const fn = handlers.get(name);
+        if (!fn) return JSON.stringify({ __error: `${label}: no host handler: ${name}` });
+        let arg = null;
+        if (jsonText != null && jsonText !== '') arg = fromJSONable(JSON.parse(jsonText));
+        const result = fn(arg);
+        if (result && typeof result.then === 'function') {
+          return JSON.stringify({ __error: `${label}: host handler ${name} is async; Python sync calls need a sync handler` });
+        }
         return JSON.stringify(toJSONable(result === undefined ? null : result));
       } catch (e) {
         return JSON.stringify({ __error: String((e && e.message) || e) });

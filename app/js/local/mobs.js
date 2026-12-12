@@ -48,7 +48,126 @@ export class Mobs {
     this.fireballs = new Map(); // id -> fireball (ghast/blaze shots, explode on touch)
     this.spawners = new Map(); // "x,y,z" -> {type, cd}
     this.rnd = chunkRandom(server.seed, 777, 999);
+    // UUIDs for saved mobs: deterministic per (seed, spawn counter) so a
+    // reloaded mob keeps the same identity across boots (vanilla UUIDMost/
+    // UUIDLeast). New spawns never reuse a saved slot: restoreMob() only
+    // stamps a UUID when the save is loaded once.
+    this._uuidN = 0;
   }
+
+  mobUuid() {
+    this._uuidN = (this._uuidN || 0) + 1;
+    let seed = 0n;
+    try { seed = BigInt(this.s.seedString || this.s.seed || 0); } catch { seed = 0n; }
+    const jr = new JavaRandom(BigInt.asIntN(64, seed + BigInt(this._uuidN) * 0x9E3779B97F4A7C15n));
+    return [jr.nextLong().toString(), jr.nextLong().toString()]; // strings: JSON-safe, exact
+  }
+
+  // ---- persistence (chunk entity NBT, vanilla-shaped) ---------------------
+  // packMob serializes one live mob to a plain object; restoreMob rebuilds
+  // it field-identical. Ephemeral AI state (wander targets, cooldowns) is
+  // dropped on purpose: vanilla also re-plans after a reload.
+  packMob(m) {
+    const o = {
+      uuid: m.uuid || null, type: m.type,
+      x: m.x, y: m.y, z: m.z, yaw: m.yaw || 0, vx: m.vx || 0, vy: m.vy || 0, vz: m.vz || 0,
+      health: m.health, maxHp: m.maxHp || null, age: m.age || 0,
+      tame: !!m.tame, sitting: !!m.sitting, owner: m.owner || null,
+      name: m.customName || m.name || null, nameVisible: !!m.nameVisible,
+      baby: m.baby || 0, love: m.love || 0, cool: m.cool || 0,
+      fleece: m.fleece ?? null, sheared: !!m.sheared,
+      prof: m.prof ?? null, tradeSeed: m.tradeSeed ?? null,
+      size: m.size ?? null, horseType: m.horseType ?? null, variant: m.variant ?? null,
+      armor: m.armor ?? null, saddled: !!m.saddled, hasChest: !!m.hasChest,
+      temper: m.temper ?? null, maxTemper: m.maxTemper ?? null,
+      slots: m.slots ? m.slots.map((sl) => (sl ? { ...sl } : null)) : null,
+      collar: m.collar ?? null, catType: m.catType ?? null, rabbitType: m.rabbitType ?? null,
+      shroom: m.shroom ?? null, elder: !!m.elder, puff: m.puff ?? null,
+      phantomSize: m.phantomSize ?? null, anchor: m.anchor ? { ...m.anchor } : null,
+      homeBeach: m.homeBeach ? { ...m.homeBeach } : null,
+      angry: !!m.angry, anger: m.anger || 0,
+      leashHolder: m.leashHolder ?? null,
+      fx: m.fx ? Object.fromEntries([...m.fx.entries()].map(([k, v]) => [k, { t: v.t, amp: v.amp }])) : null,
+      persisted: !!m.persisted,
+    };
+    return o;
+  }
+
+  restoreMob(o) {
+    // Spawn through the normal path (packets + attributes), then overwrite
+    // the persistent fields. The spawn packet already raced out with the
+    // table max; the metadata/attribute re-sends below correct it.
+    const m = this.spawn(o.type, o.x, o.y, o.z);
+    m.uuid = o.uuid || this.mobUuid();
+    m.x = o.x; m.y = o.y; m.z = o.z; m.yaw = o.yaw || 0;
+    m.vx = o.vx || 0; m.vy = o.vy || 0; m.vz = o.vz || 0;
+    m.health = o.health; m.age = o.age || 0;
+    m.tame = !!o.tame; m.sitting = !!o.sitting; m.owner = o.owner || null;
+    m.customName = o.name || null; m.name = o.name || null; m.nameVisible = !!o.nameVisible;
+    m.baby = o.baby || 0; m.love = o.love || 0; m.cool = o.cool || 0;
+    if (o.fleece != null && m.type === 91) { m.fleece = o.fleece; }
+    if (o.sheared) m.sheared = true;
+    if (o.prof != null) m.prof = o.prof;
+    if (o.tradeSeed != null) m.tradeSeed = o.tradeSeed;
+    if (o.size != null) m.size = o.size;
+    if (o.horseType != null) m.horseType = o.horseType;
+    if (o.variant != null) m.variant = o.variant;
+    if (o.armor != null) m.armor = o.armor;
+    if (o.saddled) m.saddled = true;
+    if (o.hasChest) m.hasChest = true;
+    if (o.temper != null) m.temper = o.temper;
+    if (o.maxTemper != null) m.maxTemper = o.maxTemper;
+    if (o.slots) m.slots = o.slots.map((sl) => (sl ? { ...sl } : null));
+    if (o.collar != null) m.collar = o.collar;
+    if (o.catType != null) m.catType = o.catType;
+    if (o.rabbitType != null) m.rabbitType = o.rabbitType;
+    if (o.shroom != null) m.shroom = o.shroom;
+    if (o.elder) m.elder = true;
+    if (o.puff != null) m.puff = o.puff;
+    if (o.phantomSize != null) m.phantomSize = o.phantomSize;
+    if (o.anchor) m.anchor = { ...o.anchor };
+    if (o.homeBeach) m.homeBeach = { ...o.homeBeach };
+    m.anger = o.anger || 0;
+    m.leashHolder = o.leashHolder ?? null;
+    m.persisted = o.persisted !== undefined ? !!o.persisted : false;
+    if (o.fx) m.fx = new Map(Object.entries(o.fx).map(([k, v]) => [Number(k), { t: v.t, amp: v.amp }]));
+    // max health: slime size drives it; saved maxHp wins over the table
+    const maxHp = o.maxHp || (o.size != null && (o.type === 55 || o.type === 62) ? o.size * o.size : (MAXHP[o.type] || 10));
+    if (maxHp) {
+      m.maxHp = maxHp;
+      this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: maxHp }] });
+    }
+    m.hpSent = Math.ceil(m.health);
+    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: m.hpSent } });
+    if (m.customName) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 2: m.customName, 3: m.nameVisible ? 1 : 0 } });
+    else if (m.nameVisible) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 3: 1 } });
+    // per-type render state (mirrors the spawn* helpers)
+    if (m.type === 95) this.sendWolfMeta(m);
+    else if (m.type === 98) this.sendOcelotMeta(m);
+    else if (m.type === 91) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: (m.fleece || 0) & 15 } });
+    else if (m.type === 100) this.sendHorseMeta(m);
+    else if (m.type === 120 && o.prof != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.prof } });
+    else if (m.type === 55 || m.type === 62) { if (o.size != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: o.size } }); }
+    else if ((m.type === 101) && o.rabbitType != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 18: m.rabbitType } });
+    else if ((m.type === 104) && o.phantomSize != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.phantomSize } });
+    else if ((m.type === 107) && o.puff != null) this.sendPufferMeta(m);
+    m.restored = true;
+    return m;
+  }
+
+  pendingMobsInChunk(cx, cz, dim) {
+    // Saved mobs waiting for their chunk to stream in. The server keeps
+    // this list per dimension (dimState.savedMobs) and feeds it here on
+    // chunk send; restored mobs are removed so a chunk can never
+    // duplicate them, and a second stream of the same chunk finds none.
+    const all = this.savedMobs && this.savedMobs.get(dim);
+    if (!all || !all.length) return [];
+    const here = [], rest = [];
+    for (const o of all) (Math.floor(o.x / 16) === cx && Math.floor(o.z / 16) === cz) ? here.push(o) : rest.push(o);
+    this.savedMobs.set(dim, rest);
+    return here;
+  }
+
 
   isNight() {
     const t = ((Math.floor(this.s.time) % 24000) + 24000) % 24000;
@@ -241,7 +360,10 @@ export class Mobs {
 
   spawn(type, x, y, z) {
     const id = this.s.nextEid++;
-    const m = { id, type, x, y, z, yaw: this.rnd.nextFloat() * 360, vx: 0, vy: 0, vz: 0, health: MAXHP[type] || 10, age: 0, atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0, onGround: false };
+    const m = { id, type, x, y, z, yaw: this.rnd.nextFloat() * 360, vx: 0, vy: 0, vz: 0, health: MAXHP[type] || 10, age: 0, atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0, onGround: false, uuid: this.mobUuid(), persisted: false };
+    // vanilla persistence: named or leashed mobs never despawn; tames get
+    // flagged in their tame helpers (wolf/ocelot/horse/parrot set it too)
+    if (m.uuid) m.persisted = m.persisted; // saved by dimState regardless
     this.list.set(id, m);
     this.s.send({ name: 'spawn_entity_living', entityId: id, type, x, y, z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, metadata: {} });
     // maxHealth attribute drives the client boss bar (boss() falls back
@@ -513,6 +635,20 @@ export class Mobs {
           const held = this.s.sinv.main[this.s.game.heldSlot];
           if (!this.s.sneaking && this.horseInteract(m, held)) { /* fed */ }
           else this.tryTameOrMount(m);
+        }
+      }
+      // interact: name tag (421) renames any mob (vanilla ItemNameTag):
+      // sets CustomName + visible, persists the mob, consumes one tag
+      if (m && this.s.health > 0 && this.s.gameMode !== 3) {
+        const heldTag = this.s.sinv.main[this.s.game.heldSlot];
+        if (heldTag && heldTag.id === 421 && Math.hypot(m.x - this.s.pos.x, m.z - this.s.pos.z) < 6) {
+          const nm = typeof this.s.anvilCustomName === 'function' ? this.s.anvilCustomName(heldTag) : null;
+          if (nm) {
+            m.customName = nm; m.name = nm; m.nameVisible = true; m.persisted = true;
+            this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 2: nm, 3: 1 } });
+            if (!this.s.isCreative()) { heldTag.count--; if (heldTag.count <= 0) this.s.sinv.main[this.s.game.heldSlot] = null; this.s.syncInventory(); }
+            this.s.markDirty && this.s.markDirty();
+          }
         }
       }
       // interact: wolves (6-block range). Bone tames, dye re-collars,
@@ -1789,7 +1925,7 @@ export class Mobs {
   }
   tameWolf(m) {
     // 1.8: 20 HP tamed (wild 8), standing, red collar, hearts
-    m.tame = true; m.sitting = false; m.anger = 0; m.target = 0;
+    m.tame = true; m.persisted = true; m.owner = this.s.game && this.s.game.username ? String(this.s.game.username) : (m.owner || null); m.sitting = false; m.anger = 0; m.target = 0;
     m.health = 20; m.collar = 14;
     this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: 20 }] });
     m.hpSent = 20;
@@ -1867,6 +2003,7 @@ export class Mobs {
   }
   tameOcelot(m) {
     // 1.8: tamed strays keep 10 HP, stand, gain a random cat skin, hearts
+    m.persisted = true; m.owner = this.s.game && this.s.game.username ? String(this.s.game.username) : (m.owner || null);
     m.tame = true; m.sitting = false;
     m.catType = this.rnd.nextInt(3);
     this.sendOcelotMeta(m);
@@ -2863,7 +3000,13 @@ export class Mobs {
       // ridden mounts never despawn under their rider (vanilla: ridden
       // entities persist — mob jockey mounts via .rider, player mounts via
       // the server's riding slots); riders themselves use normal rules
-      if (dist > 64 && !(m.type === 58 && m.angry) && !(m.type === 95 && m.tame) && !(m.type === 98 && m.tame) && !(m.type === 115) && !(m.type === 117 && (m.tame || m.shouldered)) && !(m.love > 0) && !(m.baby > 0) && !(m.rider && this.list.get(m.rider)) && s.ridingHorse !== m.id && s.ridingPig !== m.id) { this.remove(m.id); continue; }
+      // chunk-residency: a mob whose chunk is not loaded is asleep, never
+      // despawned by distance (vanilla chunk entity lists). Distance cull
+      // only applies inside loaded chunks; named/leashed/persisted mobs
+      // are exempt everywhere (vanilla setPersistenceRequired).
+      const mobChunkLoaded = s.chunks.has(s.key(Math.floor(m.x / 16), Math.floor(m.z / 16)));
+      const mobPersistent = m.persisted || !!m.customName || !!m.name || m.leashHolder != null;
+      if (mobChunkLoaded && dist > 64 && !mobPersistent && !(m.type === 58 && m.angry) && !(m.type === 95 && m.tame) && !(m.type === 98 && m.tame) && !(m.type === 115) && !(m.type === 117 && (m.tame || m.shouldered)) && !(m.love > 0) && !(m.baby > 0) && !(m.rider && this.list.get(m.rider)) && s.ridingHorse !== m.id && s.ridingPig !== m.id) { this.remove(m.id); continue; }
       // wolves: wild anger chases (grudge-decayed); tamed standing wolves
       // defend their target even in creative (vanilla: your dog fights on)
       const wolfFoe = m.type === 95 && !m.sitting && (((m.anger || 0) > 0 && !m.tame) || (m.tame && m.target && this.list.get(m.target)));

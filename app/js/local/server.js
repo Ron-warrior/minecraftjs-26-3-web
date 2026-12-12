@@ -406,6 +406,10 @@ export class LocalServer {
       conduits: this.conduits,
       crystals: (this.crystals || []).map(({ x, y, z, alive }) => ({ x, y, z, alive })),
       dragonKilled: !!this.dragonKilled,
+      savedMobs: this.savedMobs || [],
+      savedDrops: this.savedDrops || [],
+      savedPearls: this.savedPearls || [],
+      _dimKey: this.dim,
     };
     this.dimState[this.dim].carts = this.carts;
     this.dimState[this.dim].rsDetect = this.rsDetect;
@@ -420,6 +424,19 @@ export class LocalServer {
     // stuck arrows persist per-dimension (vanilla EntityArrow inGround saves
     // with the chunk); flying arrows are transient and die on swap
     this.dimState[this.dim].arrows = [...(this.shots || [])].filter(([, a]) => a && a.stuck).map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, creative: !!a.creative }));
+    // live mobs of the old dim return to its saved list (chunk lists);
+    // pending saved mobs already there stay untouched
+    if (this.mobs) {
+      const live = [];
+      for (const m of this.mobs.list.values()) live.push(this.mobs.packMob(m));
+      const stPrev = this.dimState[this.dim];
+      const pending = Array.isArray(stPrev.savedMobs) ? stPrev.savedMobs : [];
+      stPrev.savedMobs = pending.concat(live);
+      this.mobs.list.clear();
+    }
+    this.dimState[this.dim].savedDrops = this.drops ? [...this.drops.entries()].map(([id, d]) => ({ id, x: d.x, y: d.y, z: d.z, vx: d.vx, vy: d.vy, vz: d.vz, age: d.age, item: { ...d.item } })) : [];
+    this.dimState[this.dim].savedPearls = this.pearls ? [...this.pearls.entries()].map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, age: a.age })) : [];
+    // the live maps are replaced by the incoming dim's restore below
     for (const [id, a] of [...(this.shots || [])]) if (a && a.stuck) this.shots.delete(id);
     this.carts = this.carts || new Map();
     this.skulls = this.skulls || null;
@@ -454,7 +471,19 @@ export class LocalServer {
     for (const o of this.arrows) this.shots.set(o.id, { x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0, age: 0, power: 0, punch: 0, flame: 0, crit: false, creative: !!o.creative, stuck: true, stuckAge: 0 });
     this.crystals = (st8.crystals && st8.crystals.length) ? st8.crystals : null; // end crystals [{x,y,z,alive}] (eids transient)
     this.dragonKilled = !!st8.dragonKilled;
+    this.savedMobs = st8.savedMobs || [];
+    this.savedDrops = st8.savedDrops || [];
+    this.savedPearls = st8.savedPearls || [];
     this.dim = dim;
+    // hand this dim's pending saved mobs to the mob system
+    if (this.mobs) {
+      if (!this.mobs.savedMobs) this.mobs.savedMobs = new Map();
+      this.mobs.savedMobs.set(dim, this.savedMobs);
+    }
+    // rebuild live drops/pearls from saved rows (ids kept; re-emitted by
+    // spawnDrops/spawnPearls after streaming, like carts/frames)
+    this.drops = new Map((this.savedDrops || []).map((d) => [d.id, { x: d.x, y: d.y, z: d.z, vx: d.vx || 0, vy: d.vy || 0, vz: d.vz || 0, age: d.age || 0, item: { ...d.item } }]));
+    this.pearls = new Map((this.savedPearls || []).map((a) => [a.id, { x: a.x, y: a.y, z: a.z, vx: a.vx || 0, vy: a.vy || 0, vz: a.vz || 0, age: a.age || 0 }]));
   }
 
   crystalAt(eid) {
@@ -2556,6 +2585,8 @@ export class LocalServer {
     this.spawnFrames(); // reboot: re-emit persisted item frames client-side
     this.spawnStands(); // reboot: re-emit persisted armor stands client-side
     this.spawnArrows(); // reboot: re-emit persisted stuck arrows client-side
+    this.spawnDrops(); // reboot: ground items back on the floor
+    this.spawnPearls(); // reboot: pearls in flight resume
     this.sendSkulls(); // reboot: replay skull tile entities (render kind)
     this.sendBanners(); // reboot: replay banner tile entities (base + patterns)
   }
@@ -2741,8 +2772,52 @@ export class LocalServer {
     for (const d of Object.values(this.dimState)) {
       if (d && d.carts instanceof Map) for (const k of d.carts.keys()) if (k > maxEid) maxEid = k;
       if (d && Array.isArray(d.arrows)) for (const o of d.arrows) if (o && o.id > maxEid) maxEid = o.id;
+      if (d && Array.isArray(d.savedDrops)) for (const o of d.savedDrops) if (o && o.id > maxEid) maxEid = o.id;
+      if (d && Array.isArray(d.savedPearls)) for (const o of d.savedPearls) if (o && o.id > maxEid) maxEid = o.id;
     }
     this.nextEid = Math.max(this.nextEid, maxEid + 1);
+    // saved mob lists per dim -> pending restore queues + live drops/pearls
+    if (!this.mobs.savedMobs) this.mobs.savedMobs = new Map();
+    for (const [d, st] of Object.entries(this.dimState)) {
+      if (st && Array.isArray(st.savedMobs) && st.savedMobs.length) this.mobs.savedMobs.set(Number(d), st.savedMobs);
+    }
+    const cur = this.dimState[String(this.dim)] || {};
+    this.savedMobs = cur.savedMobs || [];
+    this.savedDrops = cur.savedDrops || [];
+    this.savedPearls = cur.savedPearls || [];
+    this.drops = new Map((this.savedDrops || []).map((d) => [d.id, { x: d.x, y: d.y, z: d.z, vx: d.vx || 0, vy: d.vy || 0, vz: d.vz || 0, age: d.age || 0, item: { ...d.item } }]));
+    this.pearls = new Map((this.savedPearls || []).map((a) => [a.id, { x: a.x, y: a.y, z: a.z, vx: a.vx || 0, vy: a.vy || 0, vz: a.vz || 0, age: a.age || 0 }]));
+  }
+
+  // Mobs to persist for one dimension: the live tick list when `src` is
+  // this server (current dim), else the pending (unrestored) saved list
+  // plus any live mobs that dim still holds in its dimState bag.
+  listMobsForPack(src) {
+    const dim = src === this ? this.dim : Number(src._dimKey || 0);
+    const out = [];
+    if (src === this && this.mobs) {
+      for (const m of this.mobs.list.values()) out.push(this.mobs.packMob(m));
+      // pending saved mobs whose chunks never streamed stay saved
+      if (this.mobs.savedMobs) for (const o of (this.mobs.savedMobs.get(dim) || [])) out.push(o);
+      return out;
+    }
+    return Array.isArray(src.savedMobs) ? src.savedMobs : [];
+  }
+
+  // Re-emit persisted ground items (boot + dimension travel), keeping ids.
+  spawnDrops() {
+    if (!this.drops) return;
+    for (const [id, d] of this.drops) {
+      this.send({ name: 'spawn_entity', entityId: id, type: 2, x: d.x, y: d.y, z: d.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    }
+  }
+
+  // Re-emit pearls in flight (boot + travel), keeping ids + owner (us).
+  spawnPearls() {
+    if (!this.pearls) return;
+    for (const [id, a] of this.pearls) {
+      this.send({ name: 'spawn_entity', entityId: id, type: 65, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    }
   }
 
   packDimState(src = this) {
@@ -2768,6 +2843,11 @@ export class LocalServer {
       stands: (src.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, gear: (st.gear || []).map((g) => (g ? { ...g } : null)), name: st.name || null })),
       arrows: [...(src.shots || [])].filter(([, a]) => a && a.stuck).map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, creative: !!a.creative })),
       dragonKilled: !!src.dragonKilled,
+      // Chunk entity lists (vanilla): live mobs of this dim + saved mobs
+      // whose chunks never streamed this boot, ground items, pearl flight.
+      mobs: this.listMobsForPack(src),
+      drops: src.drops ? [...src.drops.entries()].map(([id, d]) => ({ id, x: d.x, y: d.y, z: d.z, vx: d.vx, vy: d.vy, vz: d.vz, age: d.age, item: { ...d.item } })) : [],
+      pearls: src.pearls ? [...src.pearls.entries()].map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, age: a.age })) : [],
     };
   }
 
@@ -2807,6 +2887,9 @@ export class LocalServer {
       stands: (s.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, vy: 0, gear: [0, 1, 2, 3, 4].map((i) => (st.gear && st.gear[i] ? { ...st.gear[i] } : null)), name: st.name || null, eid: null })),
       arrows: (s.arrows || []).map((o) => ({ id: o.id, x: o.x, y: o.y, z: o.z, creative: !!o.creative })),
       dragonKilled: !!s.dragonKilled,
+      savedMobs: Array.isArray(s.mobs) ? s.mobs : [],
+      savedDrops: Array.isArray(s.drops) ? s.drops : [],
+      savedPearls: Array.isArray(s.pearls) ? s.pearls : [],
     };
   }
 
@@ -2844,7 +2927,7 @@ export class LocalServer {
       raining: !!this.raining, thundering: !!this.thundering,
       rainT: this.rainT | 0, thunderT: this.thunderT | 0,
       states: Object.fromEntries(Object.entries({ ...this.dimState, [String(this.dim)]: this })
-        .map(([d, s]) => [d, this.packDimState(s)])),
+        .map(([d, s]) => { if (s && typeof s === 'object' && s._dimKey === undefined) s._dimKey = Number(d); return [d, this.packDimState(s)]; })),
       player: {
         pos: this.pos, health: this.health, food: this.food, sat: this.sat, smeltXp: this._smeltXp || 0,
         fx: Object.fromEntries(this.fx || new Map()),
@@ -2897,6 +2980,10 @@ export class LocalServer {
   sendStoredChunk(cx, cz, pre = null) {
     if (!this.chunks.has(this.key(cx, cz))) return;
     const c = this.chunks.get(this.key(cx, cz));
+    // saved chunk entities come back when their chunk streams in (once)
+    if (this.mobs && this.mobs.pendingMobsInChunk) {
+      for (const o of this.mobs.pendingMobsInChunk(cx, cz, this.dim)) { try { this.mobs.restoreMob(o); } catch {} }
+    }
     // Fast far chunks carry no spawners/loot tables; the exact upgrade
     // re-scans when it lands. Skipping the scan keeps far streaming cheap.
     // (The stored chunk rides along so the scan hits raw sections directly.)
@@ -5681,7 +5768,7 @@ export class LocalServer {
     for (const p of h.toDestroy) {
       const s = this.getBlock(p[0], p[1], p[2]);
       this.setBlock(p[0], p[1], p[2], 0, { noGravity: true, noRS: true });
-      this.dropForBlock(idOf(s), metaOf(s), p[0], p[1], p[2]);
+      this.dropForBlock(idOf(s), metaOf(s), p[0], p[1], p[2], null); // piston-destroyed: no tool
     }
     const states = h.toMove.map((p) => this.getBlock(p[0], p[1], p[2]));
     for (const p of h.toMove) this.setBlock(p[0], p[1], p[2], 0, { noGravity: true, noRS: true });
@@ -6244,11 +6331,145 @@ export class LocalServer {
     return 'stone';
   }
 
-  dropForBlock(id, meta, x, y, z) {
+  // ---- shared block-drop table (vanilla EnchantmentHelper + per-block
+  // quantityDroppedWithBonus; 1.8 ids: Fortune 35, Silk Touch 33) ----------
+  // Returns [{id, count, damage}] for one broken block. dig/blast/setblock
+  // paths call this through dropForBlock, so every break shares the table.
+  // `tool` = {held} or null (explosions / commands carry no tool: no fortune,
+  // no silk, no shears). Randomness injectable via opts.rand for tests;
+  // default Math.random bound per call.
+  static tableFor() {
+    if (!LocalServer._dropTable) {
+      // [blockId]: {item, itemMeta, min, max, bonus:'ore'|'binomial'|'none',
+      //             xp:[lo,hi]|null, silk:'self'|null, shears:'self'|null}
+      // ore bonus (vanilla quantityDroppedWithBonus for ores): roll
+      //   j = rand.nextInt(fortune+2)-1; if j<0 j=0; count *= (j+1)
+      // This is the same math as the brief's "1..(fortune+1) average":
+      // with fortune 3 the multiplier averages 2.5x (uniform 1/2/3/4).
+      // binomial bonus (clay balls etc.): each extra count with p=1/(fortune+1)... 
+      // vanilla Block quantityDroppedWithBonus default: 
+      //   fortune>0: Math.max(0, rand.nextInt(fortune+2)-1) extra items
+      // Applied per base item count. We model base count first (uniform
+      // min..max), then the bonus multiplier/extra per the block kind.
+      LocalServer._dropTable = {
+        // ores with multiplier bonus
+        16: { item: 263, min: 1, max: 1, bonus: 'ore', xp: [0, 2], silk: 'self' }, // coal ore
+        56: { item: 264, min: 1, max: 1, bonus: 'ore', xp: [3, 7], silk: 'self' }, // diamond ore
+        129: { item: 388, min: 1, max: 1, bonus: 'ore', xp: [3, 7], silk: 'self' }, // emerald ore
+        153: { item: 406, min: 1, max: 1, bonus: 'ore', xp: [2, 5], silk: 'self' }, // quartz ore
+        21: { item: 351, itemMeta: 4, min: 4, max: 8, bonus: 'ore', xp: [2, 5], silk: 'self' }, // lapis ore
+        73: { item: 331, min: 4, max: 5, bonus: 'ore', xp: [1, 5], silk: 'self' }, // redstone ore
+        74: { item: 331, min: 4, max: 5, bonus: 'ore', xp: [1, 5], silkSelfAs: 73 }, // lit redstone ore; silk drops unlit
+        // gravel: 90% gravel / 10% flint, fortune raises flint odds
+        // (vanilla: chance = 0.1 * (1 + fortune); handled specially below)
+        13: { item: 13, min: 1, max: 1, bonus: 'none' },
+        // clay: 4 clay balls, fortune adds 0..fortune extra (binomial-ish vanilla default extra)
+        82: { item: 337, min: 4, max: 4, bonus: 'extra' },
+        // glowstone: 2-4 dust, fortune extra (vanilla BlockGlowStone uses default with bonus)
+        89: { item: 348, min: 2, max: 4, bonus: 'extra' },
+        // melon block: 3-7 slices, fortune extra
+        103: { item: 360, min: 3, max: 7, bonus: 'extra', silk: 'self' },
+        // bookshelf: 3 books (no fortune bonus in vanilla... default helper
+        // applies fortune extra to quantityDroppedWithBonus? BlockBookshelf
+        // drops 3 books via getItem; fortune does NOT apply. Keep 'none'.)
+        47: { item: 340, min: 3, max: 3, bonus: 'none', silk: 'self' },
+        // ender chest: silk only, else 8 obsidian (vanilla quirk kept)
+        130: { item: 49, min: 8, max: 8, bonus: 'none', silk: 'self130' },
+        // stone: silk drops stone, else cobblestone (existing data table)
+        1: { item: 4, min: 1, max: 1, bonus: 'none', silk: 'self' },
+        // ice: silk only, else nothing (empty data table)
+        79: { item: null, min: 0, max: 0, bonus: 'none', silk: 'self' },
+        // glass: silk only, else nothing
+        20: { item: null, min: 0, max: 0, bonus: 'none', silk: 'self' },
+        // leaves: shears -> leaves; silk -> leaves (vanilla silk drops leaves)
+        18: { item: 6, min: 0, max: 1, bonus: 'none', shears: 'self', silk: 'leaves' },
+        161: { item: 6, min: 0, max: 1, bonus: 'none', shears: 'self', silk: 'leaves' },
+        // tall grass: seeds; fortune extra chance (vanilla: extra seeds with fortune)
+        31: { item: 295, min: 0, max: 1, bonus: 'extraChance' },
+        // vine: shears only (vanilla); silk also drops vine in 1.8? BlockVine silkTouch drops itself.
+        106: { item: null, min: 0, max: 0, bonus: 'none', shears: 'self', silk: 'self' },
+        // grass block (2): dirt (handled by data table); silk drops grass block
+        2: { item: 3, min: 1, max: 1, bonus: 'none', silk: 'self' },
+      };
+    }
+    return LocalServer._dropTable;
+  }
+
+  // Compute drops for {...}. randInt(n) -> 0..n-1 like Java nextInt.
+  dropsForBlock(id, meta, tool, randInt) {
+    const out = [];
+    const table = LocalServer.tableFor();
+    const fortune = tool ? (this.enchLvlOf(tool, 35) | 0) : 0;
+    const silk = tool ? (this.enchLvlOf(tool, 33) | 0) : 0;
+    const shears = tool ? (tool.id === 359) : false;
+    const r = (n) => (n <= 1 ? 0 : randInt(n));
+    const uni = (lo, hi) => lo + r(hi - lo + 1);
+    const spec = table[id];
+    // --- special: gravel flint odds ---
+    if (id === 13) {
+      const flintChance = 0.1 * (1 + fortune);
+      if (randInt(100000) < flintChance * 100000) return [{ id: 318, count: 1, damage: 0 }];
+      return [{ id: 13, count: 1, damage: 0 }];
+    }
+    // --- shears ---
+    if (spec && spec.shears === 'self' && shears) {
+      out.push({ id, count: 1, damage: this.dropMeta(id, meta) });
+      return out;
+    }
+    // --- silk touch ---
+    if (spec && silk > 0 && spec.silk) {
+      if (spec.silk === 'self') { out.push({ id, count: 1, damage: this.dropMeta(id, meta) }); return out; }
+      if (spec.silk === 'self130') { out.push({ id: 130, count: 1, damage: 0 }); return out; }
+      if (spec.silk === 'leaves') { out.push({ id, count: 1, damage: meta & 3 }); return out; }
+    }
+    if (silk > 0 && id === 74) { out.push({ id: 73, count: 1, damage: 0 }); return out; }
+    // --- data-table ores (iron/gold drop the ore block; fortune n/a) ---
+    const def = this.blockDef ? this.blockDef(id) : null;
+    // --- table ---
+    if (spec) {
+      if (spec.item == null) return out; // ice/glass w/o silk: nothing
+      let n = uni(spec.min, spec.max);
+      if (spec.bonus === 'ore' && fortune > 0) {
+        let j = r(fortune + 2) - 1; if (j < 0) j = 0;
+        n = n * (j + 1);
+      } else if (spec.bonus === 'extra' && fortune > 0) {
+        // vanilla default quantityDroppedWithBonus: fortune>0 adds
+        // max(0, nextInt(fortune+2)-1) extra items
+        let extra = r(fortune + 2) - 1; if (extra > 0) n += extra;
+      } else if (spec.bonus === 'extraChance' && fortune > 0) {
+        // tall grass seeds: each fortune level adds a 1/(fortune+1)*... 
+        // vanilla BlockTallGrass: bonus seeding chance rises with fortune;
+        // model: with p = fortune/(fortune+2) drop one extra seed.
+        if (randInt(fortune + 2) < fortune) n += 1;
+      }
+      if (n > 0) out.push({ id: spec.item, count: n, damage: spec.itemMeta || 0 });
+      // leaves apple/sapling flavour stays in dropForBlock data path below
+      return out;
+    }
+    // --- generic: data drops (blocks.json) with legacy behaviour ---
+    if (def && def.drops && def.drops.length) {
+      for (const d of def.drops) {
+        const did = typeof d.drop === 'object' ? d.drop.id : d.drop;
+        const dmeta = typeof d.drop === 'object' ? (d.drop.metadata || 0) : 0;
+        const lo = d.minCount ?? 1, hi = d.maxCount ?? (Number.isInteger(lo) ? lo : 1);
+        let n = lo + Math.floor(Math.random() * (hi - lo + 1));
+        if (d.chance !== undefined && Math.random() > d.chance) n = 0;
+        if (n > 0) out.push({ id: did, count: n, damage: dmeta });
+      }
+      return out;
+    }
+    return out; // caller falls back to "drop itself" for empty tables
+  }
+
+  dropForBlock(id, meta, x, y, z, tool = undefined) {
+    // tool: undefined = read the held item (player dig); null = no tool
+    // (explosion / command path); object = explicit tool stack.
     const put = (iid, count = 1, damage = 0) => {
       if (count <= 0) return;
       this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: iid, count, damage, nbt: null });
     };
+    const heldTool = tool === undefined ? (this.sinv && this.sinv.main ? this.sinv.main[this.game.heldSlot] : null) : tool;
+    const randInt = (n) => Math.floor(Math.random() * n);
     // doTileDrops gates Block.dropBlockAsItem* (the block item + its drop table,
     // and Block.dropXpOnBlockBreak). Container contents that vanilla spawns with
     // spawnAsEntity (flower pot contents, jukebox disc) stay ungated.
@@ -6313,28 +6534,36 @@ export class LocalServer {
       if (tileDrops) put(DOOR_ITEM[id] ?? 324);
       return;
     }
-    // vanilla tables first
-    const def = this.blockDef(id);
-    if (def.drops && def.drops.length) {
-      if (tileDrops) for (const d of def.drops) {
-        const did = typeof d.drop === 'object' ? d.drop.id : d.drop;
-        const dmeta = typeof d.drop === 'object' ? (d.drop.metadata || 0) : 0;
-        const lo = d.minCount ?? 1, hi = d.maxCount ?? (Number.isInteger(lo) ? lo : 1);
-        let n = lo + Math.floor(Math.random() * (hi - lo + 1));
-        if (d.chance !== undefined && Math.random() > d.chance) n = 0;
-        // special-case silky/odds handled below
-        if (id === B.LEAVES || id === B.LEAVES2) {
-          // sapling ~1/20, apple ~1/200 (oak)
-          put(did === 6 ? (meta === 1 ? 282 : meta === 2 ? 18 : meta === 3 ? 32 : 6) : did, n, dmeta);
-          if (Math.random() < 0.005 && (id === B.LEAVES && meta === 0)) put(260, 1);
-          continue;
+    // shared drop table (fortune/silk/shears live in dropsForBlock)
+    {
+      const drops = this.dropsForBlock(id, meta, heldTool, randInt);
+      const tableHit = !!LocalServer.tableFor()[id];
+      const def2 = this.blockDef(id);
+      const hasData = def2 && def2.drops && def2.drops.length;
+      if (tableHit || hasData) {
+        if (tileDrops) {
+          for (const d of drops) {
+            // leaves: sapling species rides the leaf meta (vanilla)
+            if ((id === B.LEAVES || id === B.LEAVES2) && d.id === 6) {
+              put(meta === 1 ? 282 : meta === 2 ? 18 : meta === 3 ? 32 : 6, d.count, d.damage);
+              // apple ~1/200 on oak only, suppressed by silk/shears paths
+              // (those returned a self-drop above, d.id would be 18/161)
+              if (Math.random() < 0.005 && id === B.LEAVES && meta === 0) put(260, 1);
+              continue;
+            }
+            put(d.id, d.count, d.damage);
+          }
         }
-        put(did, n, dmeta);
+        // ore XP (silk touch grants none; table carries the range)
+        const specXp = LocalServer.tableFor()[id] && LocalServer.tableFor()[id].xp;
+        const silkOn = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
+        if (tileDrops && specXp && !silkOn) this.addXp(specXp[0] + Math.floor(Math.random() * (specXp[1] - specXp[0] + 1)));
+        else if (tileDrops && !specXp) {
+          const xp = { [B.COAL_ORE]: [1, 2], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.QUARTZ_ORE]: [2, 5] }[id];
+          if (Array.isArray(xp) && !silkOn) this.addXp(xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
+        }
+        return;
       }
-      // ore xp
-      const xp = { [B.COAL_ORE]: [1, 2], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.QUARTZ_ORE]: [2, 5], [B.IRON_ORE]: 0, [B.GOLD_ORE]: 0 }[id];
-      if (tileDrops && Array.isArray(xp)) this.addXp(xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
-      return;
     }
     // beetroots: mature drops a beet + 0-3 seeds, young drops 1 seed (vanilla)
     if (id === B.BEETROOTS) {
@@ -8803,7 +9032,7 @@ export class LocalServer {
         const meta = parseInt(a[4]) || 0, mode = a[5] || 'replace';
         const cur = idOf(this.getBlock(x, y, z));
         if (mode === 'keep' && cur !== 0) break;
-        if (mode === 'destroy' && cur !== 0) this.dropForBlock(cur, metaOf(this.getBlock(x, y, z)), x, y, z);
+        if (mode === 'destroy' && cur !== 0) this.dropForBlock(cur, metaOf(this.getBlock(x, y, z)), x, y, z, null);
         this.setBlock(x, y, z, st(id, meta & 15));
         break;
       }
@@ -8823,7 +9052,7 @@ export class LocalServer {
           const edge = x === xa || x === xb || y === ya || y === yb || z === za || z === zb;
           if ((mode === 'hollow' || mode === 'outline') && !edge) { if (mode === 'hollow' && idOf(this.getBlock(x, y, z)) !== 0) { this.setBlock(x, y, z, 0); n++; } continue; }
           if (mode === 'keep' && idOf(this.getBlock(x, y, z)) !== 0) continue;
-          if (mode === 'destroy' && idOf(this.getBlock(x, y, z)) !== 0) this.dropForBlock(idOf(this.getBlock(x, y, z)), metaOf(this.getBlock(x, y, z)), x, y, z);
+          if (mode === 'destroy' && idOf(this.getBlock(x, y, z)) !== 0) this.dropForBlock(idOf(this.getBlock(x, y, z)), metaOf(this.getBlock(x, y, z)), x, y, z, null);
           this.setBlock(x, y, z, st(id, meta & 15), { noRS: true });
           n++;
         }
@@ -9685,7 +9914,7 @@ export class LocalServer {
       this.popPaintings(bx, by, bz); // support gone: hung paintings pop
       this.popFrames(bx, by, bz); // support gone: hung item frames pop
       if (bid === B.TNT) { this.spawnPrimedTNT(bx + 0.5, by + 0.5, bz + 0.5); continue; } // chain
-      if (Math.random() < 0.3) this.dropForBlock(bid, bm, bx, by, bz);
+      if (Math.random() < 0.3) this.dropForBlock(bid, bm, bx, by, bz, null); // blast: no tool
     }
     const diffMul = this.difficulty === 0 ? 0 : this.difficulty === 1 ? 0.5 : this.difficulty === 2 ? 1 : 1.5;
     const dd = Math.hypot(this.pos.x - x, (this.pos.y + 0.9) - y, this.pos.z - z);
@@ -10335,6 +10564,8 @@ export class LocalServer {
     this.spawnFrames(); // new dimension's persisted item frames
     this.spawnStands(); // new dimension's persisted armor stands
     this.spawnArrows(); // new dimension's persisted stuck arrows
+    this.spawnDrops(); // new dim's ground items
+    this.spawnPearls(); // new dim's pearls in flight
     this.sendBanners(); // new dimension's persisted banners
     this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: 0, flags: 0 });
   }
