@@ -1,11 +1,12 @@
 import {writeClipboard} from './clipboard.js';
 import {decodeBase85} from '../util/base85.js';
+// Browser implementation of the platform contract (platform.js).
 import { WebGL2Device } from '../gfx/webgl2.js';
 import { WebGPUDevice } from '../gfx/webgpu.js';
 import { SoftwareDevice } from '../gfx/software.js';
 
-const POTATO_PIXELS = 854 * 480;
-const WEBGPU_FALLBACK_KEY = 'minecraftjs.webgpuDeviceLost';
+const POTATO_PIXELS = 854 * 480; // Super Potato Mode: internal resolution cap
+const WEBGPU_FALLBACK_KEY = 'minecraftjs.webgpuDeviceLost'; // session flag: WebGPU died, use WebGL 2 in this tab
 
 class Emitter {
   constructor() { this.handlers = {}; }
@@ -13,6 +14,8 @@ class Emitter {
   emit(ev, a) { const h = this.handlers[ev]; if (h) for (const fn of h) fn(a); }
 }
 
+// Server-first protocols (Wisp) can send their greeting in the same network turn as open.
+// Keep those events until the caller of openSocket has installed its listeners.
 class SocketEmitter extends Emitter {
   constructor() { super(); this.pending = {}; }
   on(ev, fn) {
@@ -27,7 +30,10 @@ class SocketEmitter extends Emitter {
   }
 }
 
+// ---------------------------------------------------------------- IndexedDB file store
+
 class IdbFiles {
+  // legacyName: database used before the rename; copied over once when the new one is empty
   constructor(dbName, legacyName) {
     const open = (name) => new Promise((resolve, reject) => {
       const req = indexedDB.open(name, 1);
@@ -79,8 +85,12 @@ class IdbFiles {
   delete(name) { return this._tx('readwrite', (s) => s.delete(name)); }
 }
 
+// ---------------------------------------------------------------- WebAudio
+
 class WebAudio {
-  constructor() { this.ctx = null; }
+  constructor() {
+    this.ctx = null;
+  }
   _ctx() {
     if (!this.ctx) {
       const C = window.AudioContext || window.webkitAudioContext;
@@ -99,6 +109,7 @@ class WebAudio {
     const copy = bytes.slice().buffer;
     return c.decodeAudioData(copy);
   }
+  // opts: { volume, pitch, pos: [x,y,z] | null, maxDistance, onEnd }
   play(buffer, opts = {}) {
     const c = this._ctx();
     if (!c || !buffer) return null;
@@ -145,7 +156,10 @@ class WebAudio {
   }
 }
 
+// ---------------------------------------------------------------- platform
+
 export class BrowserPlatform extends Emitter {
+  // Used for the initial Touchscreen Mode default; explicit user preferences win.
   get hasTouchscreen() { return (navigator.maxTouchPoints || 0) > 0 || !!globalThis.matchMedia?.('(any-pointer: coarse)').matches; }
   constructor() {
     super();
@@ -157,10 +171,15 @@ export class BrowserPlatform extends Emitter {
     this.files = new IdbFiles('minecraftjs', 'minekampf');
     this.audio = null;
     this.locked = false;
+    // Touch input is routed by the engine's TouchControls (game/touch.js),
+    // which sets this flag while touch play is active: suppressed touches
+    // must not ALSO arrive as emulated mouse clicks (double input), and the
+    // canvas must never start scroll/zoom gestures.
     this.suppressTouchEmulation = false;
     this.canvas.style.touchAction = 'none';
     this._resize();
     window.addEventListener('resize', () => { this._resize(); this.emit('resize'); });
+    // devicePixelRatio changes (browser zoom, moving to another monitor) without a resize event
     const watchDpr = () => {
       if (!window.matchMedia) return;
       const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
@@ -169,6 +188,8 @@ export class BrowserPlatform extends Emitter {
     watchDpr();
     this._bindInput();
   }
+
+  // Runtime details for the debug screen
   info() {
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
     const m = ua.match(/(Edg|Firefox|Chrome|Safari)\/([\d.]+)/);
@@ -180,12 +201,21 @@ export class BrowserPlatform extends Emitter {
       cpu: (navigator.hardwareConcurrency || '?') + 'x ' + ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'CPU'),
     };
   }
+
   get cpuCount() { return (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4; }
   get width() { return this.canvas.width; }
   get height() { return this.canvas.height; }
+
+  // re-apply the surface size
   refreshSize() { this._resize(); this.emit('resize'); }
+
+  // Super Potato Mode: render below the display resolution (any graphics API; always on for the CPU rasteriser),
+  // the canvas stretched to the window
   setPotato(on) { this.potato = !!on; this.refreshSize(); }
+
   _resize() {
+    // Backing store in device pixels so the pixel art maps 1:1 to screen pixels (a CSS-pixel canvas gets
+    // stretched by non-integer factors on scaled displays, doubling random pixel rows/columns)
     const dpr = window.devicePixelRatio || 1;
     this.dpr = dpr;
     const cw = Math.max(1, window.innerWidth), ch = Math.max(1, window.innerHeight);
@@ -198,8 +228,10 @@ export class BrowserPlatform extends Emitter {
     }
     this.canvas.style.imageRendering = this.potato ? 'pixelated' : '';
     if (this.device) this.device.resize(w, h); else { this.canvas.width = w; this.canvas.height = h; }
+    // canvas pixels per CSS pixel for mouse positions (the software device renders below device resolution)
     this.pxScale = this.canvas.width / cw;
   }
+
   _bindInput() {
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
@@ -213,6 +245,11 @@ export class BrowserPlatform extends Emitter {
       if (e.deltaY) this.emit('wheel', Math.sign(e.deltaY));
     }, { passive: false });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Raw touch, delivered to game/touch.js. preventDefault (while touch
+    // play is active) kills scroll/zoom gestures AND the browser's emulated
+    // mouse events — the engine routes taps itself, so emulation would
+    // double every press. Untouched when touch play is off (hybrid devices
+    // keep their emulated-mouse menu taps).
     const touch = (type) => (e) => {
       if (this.suppressTouchEmulation && e.cancelable) e.preventDefault();
       const out = [];
@@ -234,13 +271,17 @@ export class BrowserPlatform extends Emitter {
     window.addEventListener('keyup', (e) => this.emit('keyup', { code: e.code, key: e.key }));
     window.addEventListener('blur', () => this.emit('blur'));
     window.addEventListener('beforeunload', (e) => {
+      // Skip the prompt when a graphics fallback already queued a reload:
+      // the prompt would block the switch back to WebGL 2.
       if (this._graphicsReloadPending) return;
       e.preventDefault();
       e.returnValue = '';
     });
     document.addEventListener('paste', (e) => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t) this.emit('char', t); });
   }
+
   _userGesture() { if (this.audio) this.audio.resume(); }
+
   lockPointer() {
     if (this.locked) return;
     try {
@@ -252,14 +293,18 @@ export class BrowserPlatform extends Emitter {
   }
   unlockPointer() { if (document.pointerLockElement) document.exitPointerLock(); }
   isPointerLocked() { return this.locked; }
+
   toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen().catch(() => {});
   }
   isFullscreen() { return !!document.fullscreenElement; }
+
   setClipboard(text) { return writeClipboard(text); }
+
   loadSetting(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   saveSetting(key, value) { try { localStorage.setItem(key, value); return true; } catch (e) { return false; } }
+
   pickFiles({ accept = '', multiple = false } = {}) {
     return new Promise((resolve) => {
       const input = document.createElement('input');
@@ -271,10 +316,12 @@ export class BrowserPlatform extends Emitter {
         for (const f of input.files) out.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
         resolve(out);
       };
+      // Cancel never fires onchange; resolve so callers do not await forever.
       input.oncancel = () => resolve([]);
       input.click();
     });
   }
+
   saveFile(name, bytes, mime = 'application/octet-stream') {
     const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
     const a = document.createElement('a');
@@ -283,7 +330,9 @@ export class BrowserPlatform extends Emitter {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
+
   openUrl(url) { window.open(url, '_blank', 'noopener'); }
+
   async fetchBytes(path) {
     const r = await fetch(path);
     if (!r.ok) return null;
@@ -296,8 +345,11 @@ export class BrowserPlatform extends Emitter {
     try { json = await r.json(); } catch (e) { json = null; }
     return { status: r.status, json };
   }
+  // Whether an HTTP(S) URL answers at all (no CORS needed: the opaque response is enough)
   async probe(url) { await fetch(url, { mode: 'no-cors', cache: 'no-store' }); return true; }
   async fetchJson(path) { const r = await fetch(path); if (!r.ok) throw new Error(`Failed to load ${path} (${r.status})`); return r.json(); }
+
+  // WebSocket (a MinecraftJS proxy, or an Eaglercraft server)
   openSocket(url) {
     return new Promise((resolve, reject) => {
       let ws;
@@ -316,10 +368,14 @@ export class BrowserPlatform extends Emitter {
       };
     });
   }
+
+  // The proxy at the page's own server (the proxy serves the client), or null for file:// pages
   originSocketUrl() {
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return null;
     return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/`;
   }
+
+  // Asset zip embedded by the single-file build (tools/build.js), decoded once
   embeddedAssets() {
     if (this._embedded !== undefined) return this._embedded;
     const el = document.getElementById('minecraftjs-assets');
@@ -338,6 +394,8 @@ export class BrowserPlatform extends Emitter {
     }
     return this._embedded;
   }
+
+  // Site configuration: defaults embedded by the build, overridden by a config.json next to the page
   async loadConfig() {
     let config = {};
     const el = document.getElementById('minecraftjs-config');
@@ -350,7 +408,9 @@ export class BrowserPlatform extends Emitter {
     }
     return config;
   }
+
   now() { return performance.now(); }
+  // vsync false: run frames as fast as possible (Use VSync: OFF), otherwise follow the display
   requestFrame(fn) {
     if (this.vsync === false) {
       if (!this._mc) { this._mc = new MessageChannel(); this._mcq = []; this._mc.port1.onmessage = () => { const q = this._mcq; this._mcq = []; const t = performance.now(); for (const f of q) f(t); }; }
@@ -360,8 +420,15 @@ export class BrowserPlatform extends Emitter {
     }
     requestAnimationFrame(fn);
   }
+
+  // preference: 'webgpu' (default), 'webgl2' or 'software'; every failure falls through to the next API, and the CPU
+  // software rasteriser is the last resort
   _webgpuFallbackActive() { try { return sessionStorage.getItem(WEBGPU_FALLBACK_KEY) === '1'; } catch { return false; } }
   clearWebgpuFallback() { try { sessionStorage.removeItem(WEBGPU_FALLBACK_KEY); } catch {} }
+
+  // Remember that WebGPU failed here: flag this tab and switch the saved
+  // graphics choice to WebGL 2, so the reload after a lost device boots
+  // WebGL 2 first instead of trying the dead WebGPU device again.
   _markWebgpuFallback() {
     try { sessionStorage.setItem(WEBGPU_FALLBACK_KEY, '1'); } catch {}
     try {
@@ -376,6 +443,18 @@ export class BrowserPlatform extends Emitter {
       try { localStorage.setItem('minecraftjs.settings', JSON.stringify(saved)); } catch {}
     } catch {}
   }
+
+  // WebGPU lost handler, in one place so every case is covered:
+  //
+  //   WebGL 2 already failed (index > 0): show an error, never reload.
+  //   No live game (loss during boot): fail the boot task so it stops on
+  //     the dead device, save webgl2, reload once on WebGL 2.
+  //   Live game (loss during play): save webgl2, reload once on WebGL 2;
+  //     beforeunload persists the world.
+  //
+  // The saved-settings write is synchronous (localStorage), so it survives
+  // the reload. The session flag alone is not enough: the boot task reads
+  // the saved choice, and a bare `webgpu` there would loop.
   _armWebgpuLoss(api, k) {
     if (api !== 'webgpu' || !this.device) return;
     this.device.onlost = (info) => {
@@ -393,6 +472,7 @@ export class BrowserPlatform extends Emitter {
       setTimeout(() => { try { location.reload(); } catch {} }, 1500);
     };
   }
+
   async createGraphicsDevice(preference = 'auto') {
     this._graphicsPreference = preference;
     this._webgpuLostHandled = false;
@@ -417,6 +497,10 @@ export class BrowserPlatform extends Emitter {
     }
     throw new Error('No graphics API could be initialized (' + errors.join('; ') + ')');
   }
+
+  // A lost GL context never recovers in place (all GPU objects are dead):
+  // tell the user and reload instead of rendering black forever.
+  // Re-armed whenever the canvas is replaced.
   armContextLoss() {
     const c = this.canvas;
     if (!c || c.__mcLossArmed) return;
@@ -427,6 +511,8 @@ export class BrowserPlatform extends Emitter {
       setTimeout(() => { try { location.reload(); } catch {} }, 1500);
     });
   }
+
+  // Changing graphics API needs a fresh canvas (a canvas can only ever have one context type)
   replaceSurface() {
     const old = this.canvas;
     const c = document.createElement('canvas');
@@ -438,15 +524,18 @@ export class BrowserPlatform extends Emitter {
     this._resize();
     this.armContextLoss();
   }
+
   createAudio() {
     if (!window.AudioContext && !window.webkitAudioContext) return null;
     this.audio = new WebAudio();
     return this.audio;
   }
+
   createWorker(path, opts = {}) {
     if (typeof Worker === 'undefined') return null;
     try { return new Worker(path, opts.classic ? {} : { type: 'module' }); } catch (e) { return null; }
   }
+
   setLoading(message, percent) {
     const el = document.getElementById('loading');
     if (!el) return;
@@ -461,7 +550,10 @@ export class BrowserPlatform extends Emitter {
     const t = document.getElementById('loading-text');
     if (t) t.textContent = message;
   }
+
   setTitle(t) { document.title = t; }
+
+  // Startup options (from the page URL, e.g. ?connect=host:port&user=Name)
   launchParams() {
     const out = {};
     for (const [k, v] of new URLSearchParams(location.search)) out[k] = v;
