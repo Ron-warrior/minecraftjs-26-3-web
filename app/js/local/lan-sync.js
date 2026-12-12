@@ -49,8 +49,19 @@ export function meleeDamage(itemId, ench, mobType) {
 export function installHostSync(bridge) {
   const game = bridge.game;
   const S = bridge.server;
-  const session = bridge.session;
-  if (!S || !session) return;
+  if (!S || !bridge.session) return;
+  // the host re-arms a new session when a guest goes, so every send must look
+  // at the current session, not the one that existed at install time
+  const session = {
+    get closed() { return !bridge.session || bridge.session.closed; },
+    close: (why) => { try { bridge.session.close(why); } catch {} },
+    broadcastDamage: (...a) => bridge.session && bridge.session.broadcastDamage(...a),
+    broadcastMobStatus: (...a) => bridge.session && bridge.session.broadcastMobStatus(...a),
+    broadcastPick: (...a) => bridge.session && bridge.session.broadcastPick(...a),
+    broadcastMobs: (...a) => bridge.session && bridge.session.broadcastMobs(...a),
+    broadcastShots: (...a) => bridge.session && bridge.session.broadcastShots(...a),
+    broadcastItems: (...a) => bridge.session && bridge.session.broadcastItems(...a),
+  };
   const w = bridge.session.world;
   bridge.guestPos = bridge.guestPos || null;
   bridge.guestProfile = bridge.guestProfile || null; // kept across a rejoin
@@ -115,7 +126,9 @@ export function installHostSync(bridge) {
       if (session.closed) { clearInterval(bridge.guestWatch); bridge.guestWatch = 0; return; }
       if (!guestSilent(Date.now(), bridge.guestSeenAt)) return;
       bridge.guestSeenAt = 0;
-      session.close('guest silent');
+      // drop the peer, keep the session and the room open for the next guest
+      if (bridge.session && typeof bridge.session.dropPeer === 'function') bridge.session.dropPeer('guest silent');
+      else session.close('guest silent');
     } catch {}
   }, 2000);
   bridge.guestWatch.unref && bridge.guestWatch.unref();
