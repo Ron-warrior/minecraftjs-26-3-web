@@ -1,10 +1,3 @@
-// Adapter gate: the native 26.3 generator through the engine's generator
-// interface (gen263.js). Checks determinism for a seed, seed sensitivity, that
-// every emitted cell is a 1.8 state (id < 256), y clipping, and that the
-// adapter's spawn lands on solid ground with air for feet and head.
-//
-// Data is read from tests/fixtures/263-data exactly like test-generator263.mjs.
-// Run: node tests/test-gen263-adapter.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGenerator263Adapter } from '../app/js/local/gen263.js';
@@ -104,7 +97,7 @@ assert(a.genChunk(0, 0) === chunkA, 'chunk cache returns the same object for the
 // are legal. 1.8 blocks keep 0..337; 26.3-only blocks (copper ore 340) add
 // on top without moving any 1.8 id.
 let bad = 0, solid = 0, air = 0, minY = 999, maxY = -1, copper = 0;
-for (let s = 0; s < 16; s++) {
+for (let s = 0; s < 24; s++) {
   const sec = chunkA.sections[s];
   if (!sec) continue;
   for (let i = 0; i < 4096; i++) {
@@ -113,14 +106,14 @@ for (let s = 0; s < 16; s++) {
     if (id > 4095) bad++;
     else if (id === 340 || id === 341) { solid++; copper++; }
     else if (id === 0) air++; else solid++;
-    if (id) { const y = (s << 4) | (i >> 8); if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    if (id) { const y = (s << 4) + (i >> 8) - 64; if (y < minY) minY = y; if (y > maxY) maxY = y; }
   }
 }
 assert(bad === 0, 'every emitted block id fits the 12-bit cell (< 4096)');
 assert(copper > 0, `copper ore is emitted with its own id (${copper} cells)`);
 assert(solid > 1000, `chunk has terrain (${solid} solid, ${air} air cells inside emitted sections)`);
-assert(minY >= 0 && maxY <= 255, `emitted y stays inside the engine range (${minY}..${maxY})`);
-assert(chunkA.sections.length === 16, 'exactly 16 sections are returned');
+assert(minY >= -64 && maxY <= 319, `emitted y stays inside the engine range (${minY}..${maxY})`);
+assert(chunkA.sections.length === 24, 'exactly 24 sections are returned');
 assert(chunkA.biomes.length === 256, 'biomes array is 256 columns');
 const biomeIds = new Set([...chunkA.biomes]);
 assert([...biomeIds].every((b) => b >= 0 && b < biomes18.length), `biome ids are 1.8 ids (${[...biomeIds].join(',')})`);
@@ -128,16 +121,16 @@ assert([...biomeIds].every((b) => b >= 0 && b < biomes18.length), `biome ids are
 // ---- 3. y clipping --------------------------------------------------------
 const fast = a.genChunkBase(1, 0);
 let oob = 0;
-for (let s = 0; s < 16; s++) if (fast.sections[s] && fast.sections[s].length !== 4096) oob++;
-assert(oob === 0 && fast.sections.length === 16, 'terrain-only path also fits the 16-section engine format');
+for (let s = 0; s < 24; s++) if (fast.sections[s] && fast.sections[s].length !== 4096) oob++;
+assert(oob === 0 && fast.sections.length === 24, 'terrain-only path also fits the 24-section engine format');
 
 // ---- 4. spawn is standable ------------------------------------------------
 const spawn = a.findSpawn();
 const sx = Math.floor(spawn.x), sz = Math.floor(spawn.z), sy = Math.floor(spawn.y);
 const chunkS = a.genChunk(Math.floor(sx / 16), Math.floor(sz / 16));
 const at = (x, y, z) => {
-  const s = chunkS.sections[y >> 4];
-  return s ? (s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] >> 4) : 0;
+  const s = chunkS.sections[(y + 64) >> 4];
+  return s ? (s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] >> 4) : 0;
 };
 assert(Number.isFinite(spawn.x) && Number.isFinite(spawn.y) && Number.isFinite(spawn.z), `findSpawn returns a point (${spawn.x}, ${spawn.y}, ${spawn.z})`);
 assert(at(sx, sy - 1, sz) !== 0, 'spawn has a solid block under the feet');
