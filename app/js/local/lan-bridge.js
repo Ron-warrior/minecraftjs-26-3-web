@@ -7,11 +7,20 @@
 // to the host and come back to other guests through the host's broadcast.
 import { LocalServer } from './server.js';
 import { LanHost, LanGuest } from '../net/lan-session.js';
+import { installHostSync, installGuestSync, wrapGuestAttack, meleeDamage, applyProfile } from './lan-sync.js';
 
 // Another player, drawn with the client's own player model (skin, cape,
 // armour, held item, name tag all come from the existing entity renderer).
 const EIDS = new Map();
 const BASE_EID = -9000;
+// stable, valid UUIDs: the skin code hashes the UUID as hex
+const UUIDS = new Map([['host', '00000000-0000-4000-8000-00000000000a'], ['guest', '00000000-0000-4000-8000-00000000000b']]);
+function uuidFor(id) {
+  if (UUIDS.has(id)) return UUIDS.get(id);
+  const n = (UUIDS.size).toString(16).padStart(12, '0');
+  UUIDS.set(id, '00000000-0000-4000-8000-' + n);
+  return UUIDS.get(id);
+}
 function eidFor(id) {
   if (!EIDS.has(id)) EIDS.set(id, BASE_EID - EIDS.size);
   return EIDS.get(id);
@@ -22,7 +31,7 @@ export function remotePlayer(game, p) {
   let e = game.entities.map.get(eid);
   if (!e) {
     game.entities.spawnPlayer({
-      entityId: eid, playerUUID: p.id, x: p.x, y: p.y, z: p.z,
+      entityId: eid, playerUUID: uuidFor(p.id), x: p.x, y: p.y, z: p.z,
       yaw: p.yaw || 0, pitch: p.pitch || 0, currentItem: p.held | 0, metadata: {},
     });
     e = game.entities.map.get(eid);
@@ -86,8 +95,10 @@ export class LanHostBridge {
       onGuestBlock: (b) => this.onGuestBlock(b),
       onGuestMove: (p) => this.onGuestMove(p),
       onGuestChat: (name, text) => this.onGuestChat(name, text),
+      onWelcomeSent: () => { if (this.guestProfile) { try { this.session.sendProfile(this.guestProfile); } catch {} } },
       onClose: () => this.onPeerGone(),
     });
+    this.meleeDamage = (mobType) => meleeDamage(heldId(this.game), heldEnch(this.game, this.server), mobType);
   }
 
   snapshot() {
@@ -110,6 +121,7 @@ export class LanHostBridge {
     if (!S) return;
     S.openLan(S.lanMode || 'survival', S.allowCheats);
     S.lanOnBlock = (x, y, z, state) => { try { this.session.broadcastBlock(x, y, z, state); } catch {} };
+    installHostSync(this);
     S.lanOnChat = (text) => { try { this.session.broadcastChat(flattered(this.game.username) || 'Host', plain(text)); } catch {} };
     const loop = setInterval(() => this.tick(), 100);
     this.timers.push(loop);
@@ -149,6 +161,7 @@ export class LanHostBridge {
 
   onGuestMove(m) {
     if (m.name) this.guestName = m.name;
+    this.guestPos = m;
     const S = this.server;
     if (S) {
       if (!S.remotePlayers) S.remotePlayers = new Map();
@@ -178,7 +191,11 @@ export class LanHostBridge {
   stop() {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    if (this.mobTimer) clearInterval(this.mobTimer);
+    if (this.mobRaf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(this.mobRaf); } catch {} }
     if (this.raf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(this.raf); } catch {} }
+    if (this.ticker && typeof this.ticker.terminate === 'function') { try { this.ticker.terminate(); } catch {} }
+    if (typeof document !== 'undefined' && this.onVis) { try { document.removeEventListener('visibilitychange', this.onVis); } catch {} }
     const S = this.server;
     if (S) { S.lanOnBlock = null; S.lanOnChat = null; }
   }
@@ -200,11 +217,19 @@ export class LanGuestBridge {
       onEdits: (rows) => { for (const r of rows) this.applyBlock(r[0], r[1], r[2], r[3]); },
       onBlock: (b) => this.applyBlock(b.x, b.y, b.z, b.state),
       onMove: (m) => moveRemotePlayer(this.game, { ...m, id: 'host' }),
-      onChat: (name, text) => { if (this.server) this.server.chat(name + ': ' + text); },
+      onChat: (name, text) => {
+        const line = name + ': ' + text;
+        try { this.server && this.server.chat(line); } catch {}
+        // a real chat line goes straight to the HUD, so a background tab still
+        // shows it when it comes back instead of losing it
+        try { this.game.hud.addChat(line, null, true); } catch {}
+      },
       onTime: (m) => this.onTime(m),
       onPlayers: () => {},
       onClose: (reason) => this.onPeerGone(reason),
     });
+    this.meleeDamage = (mobType) => meleeDamage(heldId(this.game), heldEnch(this.game, this.server), mobType);
+    installGuestSync(this);
   }
 
   async onWelcome(m) {
@@ -216,11 +241,27 @@ export class LanGuestBridge {
     };
     const server = new LocalServer(this.game, { root: this.root, kv: null, worldKey: 'lan-guest', meta });
     this.server = server;
-    // install before start so the game ticks this world while it streams in
-    this.game.localServer = server;
+    server.lanNoMobs = true; // the host owns the mobs
+    // the guest server must not run mob AI at all: the host ticks the mobs
+    // and mirrors them here as client entities
+    try { if (server.mobs) server.mobs.tick = () => {}; } catch {}
+    // start() begins with game.disconnect(), which stops game.localServer:
+    // leave it unset so the guest's own world does not stop itself
+    const prevLocal = this.game.localServer;
+    this.game.localServer = null;
     await server.start(null);
+    if (prevLocal && prevLocal !== server) { try { prevLocal.stop(true); } catch {} }
+    this.game.localServer = server;
     if (this.game.conn !== server.conn) this.game.conn = server.conn;
-    if (!this.game.inWorld && this.game.screens.current) this.game.screens.open(null);
+    // the saved profile arrived with the welcome, before the world existed
+    if (this.pendingProfile) {
+      try { applyProfile(server, this.game, this.pendingProfile); } catch {}
+      this.pendingProfile = null;
+      try { this.sendInv && this.sendInv(); } catch {}
+    }
+    if (this.game.screens.current) this.game.screens.open(null);
+    wrapGuestAttack(this);
+    if (this.sendInv) this.sendInv();
     // no save on the guest: kv is null, persist() is a no-op
     server.lanOnBlock = (x, y, z, state) => { try { this.session.sendBlock(x, y, z, state); } catch {} };
     server.lanOnClientChat = (text) => {
@@ -276,6 +317,8 @@ export class LanGuestBridge {
   onPeerGone(reason) {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    for (const t of [this.invTimer, this.shotTimer]) { if (t) clearInterval(t); }
+    this.invTimer = null; this.shotTimer = null;
     const S = this.server;
     if (S) S.chat('§cDisconnected from the host' + (reason ? ': ' + reason : ''));
   }
@@ -283,12 +326,30 @@ export class LanGuestBridge {
   close() {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    for (const t of [this.invTimer, this.shotTimer]) { if (t) clearInterval(t); }
+    this.invTimer = null; this.shotTimer = null;
     try { this.session.close('left'); } catch {}
   }
 }
 
 function plain(text) {
   return String(text || '').replace(/§./g, '');
+}
+
+function heldEnch(game, server) {
+  try {
+    const inv = game.inventory;
+    const slot = 36 + (game.heldSlot | 0);
+    const st = inv && (inv.getStack ? inv.getStack(slot) : (inv.slots && inv.slots[slot]));
+    if (!st || !st.id) return null;
+    const S = server || game.localServer;
+    if (S && typeof S.anvilEnchPairs === 'function') {
+      const m = new Map();
+      for (const [id, lv] of S.anvilEnchPairs(st)) m.set(id | 0, lv | 0);
+      return m.size ? m : null;
+    }
+    return null;
+  } catch { return null; }
 }
 
 function heldId(game) {
