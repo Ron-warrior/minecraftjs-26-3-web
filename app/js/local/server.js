@@ -943,8 +943,13 @@ export class LocalServer {
     const k = this.key(cx, cz);
     let c = this.chunks.get(k);
     if (!c) {
-      const g = this.genFor(this.dim).genChunk(cx, cz);
-      c = this.storeChunk(cx, cz, this.dim, g);
+      const g = this.genFor(this.dim);
+      // No decoration worker: decorate only the chunks right under the player
+      // (exactSyncR, 0 = the current chunk) so the near field still has ores.
+      const near = this.exactSync && this.generator === '263' && typeof g.genChunkExact === 'function' &&
+        Math.max(Math.abs(cx - Math.floor(this.pos.x / 16)), Math.abs(cz - Math.floor(this.pos.z / 16))) <= (this.exactSyncR || 0);
+      const out = near ? g.genChunkExact(cx, cz) : g.genChunk(cx, cz);
+      c = this.storeChunk(cx, cz, this.dim, out);
     }
     c.lastUse = this.tickN;
     return c;
@@ -2576,7 +2581,15 @@ export class LocalServer {
     // Off-main-thread worldgen before streaming (best-effort: the sync
     // genChunk path remains when workers are unavailable). A 26.3 world uses
     // its own decoration worker; the 1.8 pool cannot speak 26.3.
-    if (this.generator === '263') await this.startGen263Worker();
+    if (this.generator === '263') {
+      const ok = await this.startGen263Worker();
+      if (!ok) {
+        // Fail open: the synchronously generated chunk under the player is the
+        // decorated one, so the world still shows ores and structures.
+        this.exactSync = true;
+        try { console.log('[gen263] no decoration worker: the chunk under the player is decorated on the main thread (dev: mcjsserver.decorateChunk(cx,cz))'); } catch {}
+      }
+    }
     else await this.startGenWorker();
     if (run !== this.runId) return; // stopped while workers booted
     // login flow (mirrors vanilla S01/S07 order enough for the client)
@@ -3137,18 +3150,26 @@ export class LocalServer {
   // The world appears on terrain+caves from this pool, then the decorated
   // chunk replaces the provisional one as it arrives.
   async startGen263Worker() {
-    if (typeof Worker === 'undefined') return false;
+    this.gen263Log = [];
+    const say = (m) => {
+      const line = '[gen263] ' + m;
+      if (this.gen263Log && this.gen263Log.length < 200) this.gen263Log.push(line);
+      try { console.log(line); } catch {}
+    };
+    if (typeof Worker === 'undefined') { say('no Worker in this browser: decoration runs on the main thread'); return false; }
     let pack;
     try { pack = await this.fetchGen263(); }
-    catch (e) { this.gen263Error = String((e && e.message) || e); return false; }
+    catch (e) { this.gen263Error = String((e && e.message) || e); say('datapack fetch failed: ' + this.gen263Error); return false; }
+    say('datapack loaded (' + (pack.data ? Object.keys(pack.data).length + ' tables' : 'empty') + ', seed ' + this.seed + ')');
     let cores = 4;
     try { cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4; } catch { cores = 4; }
     const COUNT = Math.max(2, Math.min(4, (cores || 4) - 2));
     const url = new URL('modules/gen263-worker.js', location.href).href;
     let blobUrl = null;
     const makeWorker = async () => {
-      try { return new Worker(url, { type: 'module' }); }
-      catch {
+      try { const w = new Worker(url, { type: 'module' }); say('module worker from ' + url); return w; }
+      catch (e) {
+        say('module worker refused (' + ((e && e.message) || e) + '): trying a blob worker');
         // Blocked script URL (file:// and some hosts): fetch the text once and
         // run it from a blob URL instead.
         if (!blobUrl) {
@@ -3156,6 +3177,7 @@ export class LocalServer {
           if (!r.ok) throw new Error('gen263-worker.js HTTP ' + r.status);
           blobUrl = URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' }));
         }
+        say('blob worker (' + blobUrl.length + ' url chars)');
         return new Worker(blobUrl, { type: 'module' });
       }
     };
@@ -3166,13 +3188,19 @@ export class LocalServer {
         const wi = this.genWorkers.length;
         this.genWorkers.push(w);
         w.onmessage = (e) => this.onGenMessage(e.data, wi);
-        w.onerror = () => this.dropGenWorker(wi);
-        w.postMessage({
+        w.onerror = (e) => {
+          say('worker ' + wi + ' error: ' + ((e && e.message) || 'no message') + ' @' + ((e && e.filename) || '?') + ':' + ((e && e.lineno) || '?'));
+          this.dropGenWorker(wi);
+        };
+        const payload = {
           type: 'init', seed: this.seed,
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
-        });
+        };
+        try { w.postMessage(payload); say('worker ' + wi + ' got the init payload'); }
+        catch (e) { say('worker ' + wi + ' could not take the init payload: ' + ((e && e.message) || e)); throw e; }
       }
+      say(COUNT + ' worker(s) started');
       const ready = await new Promise((res) => {
         const to = setTimeout(() => { this._genReadyRes = null; res(this.genWorkers.some(Boolean)); }, 20000);
         this._genReadyRes = (ok, wi) => {
@@ -3195,6 +3223,21 @@ export class LocalServer {
       this.stopGenWorker();
       return false;
     }
+  }
+
+  // Decorate one stored chunk on the calling thread (no worker). Used by the
+  // dev console and the headless harness: same bytes the worker would send.
+  decorateChunk(cx, cz) {
+    if (!this.gen || typeof this.gen.genChunkExact !== 'function') return { ok: false, error: 'no 26.3 generator' };
+    const k = this.key(cx, cz);
+    const t0 = Date.now();
+    this.chunks.delete(k);
+    this.fastKeys.delete(k);
+    const g = this.gen.genChunkExact(cx, cz);
+    const ms = Date.now() - t0;
+    this.storeChunk(cx, cz, this.dim, g);
+    if (this.conn) this.sendStoredChunk(cx, cz);
+    return { ok: true, ms, exact: true };
   }
 
   stopGenWorker() {
@@ -3244,6 +3287,9 @@ export class LocalServer {
   onGenMessage(m, wi = 0) {
     if (!m || typeof m !== 'object') return;
     if (m.type === 'ready') {
+      if (this.gen263Log) this.gen263Log.push('[gen263] worker ready' + (m.error ? ' ERROR: ' + String(m.error).slice(0, 300) : ''));
+      try { console.log('[gen263] worker ready' + (m.error ? ' ERROR: ' + String(m.error).slice(0, 300) : '')); } catch {}
+      if (m.error) this.gen263Error = 'worker init: ' + String(m.error).slice(0, 300);
       const r = this._genReadyRes;
       // ready barrier: pooled workers each echo; startGenWorker counts them
       if (r) { try { r(true, wi); } catch {} }
@@ -3251,7 +3297,10 @@ export class LocalServer {
     }
     if (m.type !== 'chunk') return;
     const k = m.dim + ':' + m.cx + ',' + m.cz;
-    if (this.generator === '263' && m.ms) console.log('[gen263] ' + (m.fast ? 'terrain' : 'decorated') + ' ' + m.cx + ',' + m.cz + ' ' + m.ms + 'ms');
+    if (this.generator === '263' && this.gen263Log && this.gen263Log.length < 200) {
+      this.gen263Log.push('[gen263] ' + (m.error ? 'chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 200) : (m.fast ? 'terrain ' : 'decorated ') + m.cx + ',' + m.cz + ' ' + m.ms + 'ms'));
+    }
+    if (this.generator === '263' && m.error) console.log('[gen263] chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 300));
     const pend = this.genPending.get(m.token);
     if (pend) { this.genPending.delete(m.token); this.genKeys.delete(pend.k); }
     const ex = this.chunks.get(k);
@@ -3537,8 +3586,10 @@ export class LocalServer {
       server: s,
       generator() {
         return { kind: s.generator, error: s.gen263Error || null, seed: s.seed,
-          buildMs: s.gen263BuildMs || 0, hasExact: !!(s.gen && s.gen.genChunkExact) };
+          buildMs: s.gen263BuildMs || 0, hasExact: !!(s.gen && s.gen.genChunkExact),
+          workers: (s.genWorkers || []).filter(Boolean).length, exactSync: !!s.exactSync };
       },
+      gen263log() { return (s.gen263Log || []).slice(-40); },
       chunkMs(cx = Math.floor(s.pos.x / 16), cz = Math.floor(s.pos.z / 16), exact = false) {
         const fn = exact ? s.gen.genChunkExact : s.gen.genChunkBase;
         const t0 = Date.now(); fn(cx | 0, cz | 0);
@@ -3683,6 +3734,47 @@ export class LocalServer {
       tnts() { return s.tnts ? [...s.tnts.entries()] : []; },
       brew() { return s.brews ? [...s.brews.entries()].map(([k, b]) => ({ k, slots: b.slots, time: b.time })) : []; },
       setTime(t) { s.time = t; s.send({ name: 'update_time', age: s.age, time: t }); return t; },
+      // Put the player at y and let the real client fall (movement packets
+      // drive the fall, so the server sees a normal landing).
+      dropto(y) {
+        const p = s.pos;
+        api.testpos(p.x, y, p.z);
+        return { x: p.x, y, z: p.z };
+      },
+      // Count blocks by name in a box around the player (or a chunk).
+      countBlocks(names, dx = 16, dy = 80, dz = 16, origin = null) {
+        const ids = new Map();
+        for (const n of [].concat(names)) { const id = idByName(n); if (id >= 0) ids.set(id, String(n).replace('minecraft:', '')); }
+        const p = origin || { x: Math.floor(s.pos.x), y: Math.floor(s.pos.y), z: Math.floor(s.pos.z) };
+        const out = {}; for (const n of ids.values()) out[n] = 0;
+        let air = 0, solid = 0;
+        for (let x = p.x - (dx >> 1); x < p.x + (dx >> 1); x++)
+          for (let z = p.z - (dz >> 1); z < p.z + (dz >> 1); z++)
+            for (let y = Math.max(0, p.y - dy); y < Math.min(255, p.y + 8); y++) {
+              const id = idOf(s.getBlock(x, y, z));
+              if (!id) air++; else solid++;
+              if (ids.has(id)) out[ids.get(id)]++;
+            }
+        return { at: p, air, solid, counts: out };
+      },
+      // Nearest chunk centre that carries one of these biomes.
+      findBiome(names, radius = 400) {
+        const want = new Set([].concat(names));
+        if (!s.gen || !s.gen.biomeAt) return null;
+        const list = (s.game.assets && s.game.assets.data && s.game.assets.data.biomes) || [];
+        const nameOf = (id) => { const e = list.find((x) => x.id === id); return e ? e.name : String(id); };
+        const px = Math.floor(s.pos.x), pz = Math.floor(s.pos.z);
+        for (let r = 0; r <= radius; r += 24) {
+          for (let a = 0; a < 32; a++) {
+            const x = px + Math.round(Math.cos(a / 32 * Math.PI * 2) * r);
+            const z = pz + Math.round(Math.sin(a / 32 * Math.PI * 2) * r);
+            const b = s.gen.biomeAt(x, z);
+            if (want.has(nameOf(b)) || want.has(b)) return { x, z, biome: nameOf(b), dist: Math.round(Math.hypot(x - px, z - pz)) };
+          }
+        }
+        return null;
+      },
+      decorateChunk(cx, cz) { return s.decorateChunk(cx | 0, cz | 0); },
       setRain(on) { s.raining = !!on; s.send({ name: 'game_state_change', reason: 1, value: on ? 0 : 1 }); return s.raining; },
     };
     return api;
