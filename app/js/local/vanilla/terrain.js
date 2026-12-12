@@ -1175,7 +1175,7 @@ export function createTerrain(seed, settings, worldType) {
   const seaLevel = (typeof S.seaLevel === 'number' && isFinite(S.seaLevel)) ? Math.trunc(S.seaLevel) : 63;
   // Vanilla ChunkProviderGenerate builds its own Random(seed): take the raw
   // world seed here (G5 wiring passes the world seed, not a stream).
-  const seedBig = typeof seed === 'bigint' ? seed : BigInt(Math.trunc(Number(seed)));
+  const seedBig = typeof seed === 'bigint' ? seed : BigInt(typeof seed === 'string' ? seed : Math.trunc(Number(seed))); // string seeds keep full 64 bits
   const rand = new JavaRandom(seedBig);
   // Vanilla init order (ChunkProviderGenerate.<init> lines 83-90):
   const minNoise = new NoiseGeneratorOctaves(rand, 16);   // field_147431_j

@@ -12,7 +12,7 @@ import { FakeConn } from './transport.js';
 import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
-import { chunkRandom } from './random.js';
+import { chunkRandom, seedString } from './random.js';
 import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
@@ -230,7 +230,7 @@ export class LocalServer {
     this.kv = opts.kv || null;
     this.worldKey = opts.worldKey;
     this.meta = opts.meta; // {name, folder, seed, gameMode, difficulty, hardcore, allowCheats, generateStructures}
-    this.seed = opts.meta.seed | 0;
+    this.seed = seedString(opts.meta.seed); // full signed 64-bit seed as string (was |0 truncated)
     this.gameMode = opts.meta.gameMode === 'creative' ? 1 : 0;
     // Allow Cheats is per-world level.dat data (vanilla WorldSettings.enableCommands);
     // creative defaults ON, LAN-open can still grant it transiently (see openLan).
@@ -2638,6 +2638,7 @@ export class LocalServer {
     const p = saved.player || {};
     this.pos = p.pos || { ...this.spawn, yaw: 0, pitch: 0, onGround: false };
     this.health = p.health ?? 20; this.food = p.food ?? 20; this.sat = p.sat ?? 5;
+    this._smeltXp = p.smeltXp || 0;
     this.fx = new Map(Object.entries(p.fx || {}).map(([k, v]) => [Number(k), v]));
     this.xpBar = p.xpBar ?? 0; this.xpLevel = p.xpLevel ?? 0; this.xpTotal = p.xpTotal ?? 0;
     if (p.inv) {
@@ -2845,7 +2846,7 @@ export class LocalServer {
       states: Object.fromEntries(Object.entries({ ...this.dimState, [String(this.dim)]: this })
         .map(([d, s]) => [d, this.packDimState(s)])),
       player: {
-        pos: this.pos, health: this.health, food: this.food, sat: this.sat,
+        pos: this.pos, health: this.health, food: this.food, sat: this.sat, smeltXp: this._smeltXp || 0,
         fx: Object.fromEntries(this.fx || new Map()),
         xpBar: this.xpBar, xpLevel: this.xpLevel, xpTotal: this.xpTotal, held: this.game.heldSlot,
         inv: { main: this.sinv.main, armor: this.sinv.armor, craft: this.sinv.craft, cursor: this.sinv.cursor },
@@ -3381,12 +3382,21 @@ export class LocalServer {
       const fb = idOf(this.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z)));
       if (fb === B.BUBBLE) this.fallStart = null;
     }
-    // fall damage + void
+    // fall damage + void (vanilla EntityLivingBase.onLivingFall:
+    // ceil((dist - 3 - jumpBoost) * landingMult); slime 0 unless
+    // sneaking, hay x0.2, water/bubble reset the fall)
     if (this.pos.onGround) {
       if (this.fallStart !== null) {
-        const dmg = Math.floor(this.fallStart - this.pos.y - 3);
+        const dist = this.fallStart - this.pos.y;
         this.fallStart = null;
-        if (dmg > 0 && !this.isCreative() && !g.player.invulnerable) this.damage(dmg, 'fall');
+        const lb = idOf(this.getBlock(Math.floor(this.pos.x), Math.floor(this.pos.y) - 1, Math.floor(this.pos.z)));
+        let mult = 1, safe = false;
+        if (lb === 165 && !this.sneaking) { mult = 0; } // slime block
+        else if (lb === B.HAY) mult = 0.2; // hay bale
+        else if (lb === B.WATER || lb === B.WATER_S || lb === B.BUBBLE) safe = true;
+        const jb = this.fx && this.fx.has(8) ? (this.fx.get(8).amp + 1) : 0; // Jump Boost (fx 8)
+        const dmg = safe ? 0 : Math.ceil((dist - 3 - jb) * mult);
+        if (dmg > 0 && !this.noHarm() && !g.player.invulnerable) this.damage(dmg, 'fall');
       }
     } else if (this.fallStart === null || this.pos.y > this.fallStart) {
       this.fallStart = this.pos.y;
@@ -3397,6 +3407,14 @@ export class LocalServer {
     const feet = idOf(this.getBlock(fx, fy, fz));
     const head = idOf(this.getBlock(fx, fy + 1, fz));
     const inWater = feet === B.WATER || feet === B.WATER_S || head === B.WATER || head === B.WATER_S || feet === B.BUBBLE || head === B.BUBBLE;
+    // contact damage (vanilla BlockCactus.onEntityCollidedWithBlock /
+    // BlockMagma.onEntityCollidedWithBlock: 1 damage on the hurt cycle)
+    if (!this.noHarm()) {
+      const touch = (bid) => feet === bid || head === bid;
+      if (touch(165)) {} // slime: no contact damage
+      if (touch(B.CACTUS)) this.damage(1, 'cactus');
+      if (touch(B.MAGMA)) this.damage(1, 'magma');
+    }
     const inLava = feet === 10 || feet === B.LAVA_S || head === 10 || head === B.LAVA_S;
     if (inLava && !this.noHarm()) { this.damage(4, 'lava'); }
     // burning: fire/lava set it, water puts it out, 1hp/s while burning
@@ -5526,22 +5544,33 @@ export class LocalServer {
   }
 
   eat(item) {
-   // foods.json driven when present; fallback table otherwise
+   // Real 1.8 food values (foodPoints, saturation points). Vanilla caps
+   // saturation at the food level, not at 20, so high-saturation food
+   // eaten at low hunger wastes less than the old flat cap allowed.
     const dmg = item.damage || 0;
-    let gain = { 260: [4, 0.3], 297: [5, 0.6], 319: [3, 0.3], 320: [3, 0.3], 350: [5, 0.6], 357: [4, 0.3], 360: [4, 0.3], 363: [4, 0.3], 365: [5, 0.6], 366: [8, 0.8], 367: [4, 0.1], 391: [3, 0.6], 392: [1, 0.1], 393: [6, 0.8], 400: [6, 1.0], 411: [2, 0.6], 412: [4, 0.3], 413: [8, 0.8], 423: [2, 0.1], 424: [6, 1.0], 282: [10, 1.2], 7001: [1, 0.6], 7002: [6, 0.6], 2408: [1, 0.6] }[item.id];
+    let gain = { 103: [2, 1.2], 141: [3, 4.8], 142: [1, 0.6], 260: [4, 2.4], 282: [6, 7.2], 297: [5, 6], 319: [3, 1.8], 320: [8, 12.8], 322: [4, 9.6], 349: [2, 0.4], 350: [5, 6], 354: [2, 0.4], 357: [2, 0.4], 360: [4, 1.2], 363: [3, 1.8], 364: [8, 12.8], 365: [2, 1.2], 366: [6, 7.2], 367: [4, 0.8], 375: [2, 3.2], 391: [3, 1.8], 392: [1, 0.2], 393: [5, 7.2], 394: [2, 1.2], 396: [6, 14.4], 400: [8, 4.8], 411: [3, 1.8], 412: [5, 6], 413: [10, 12], 423: [2, 1.2], 424: [6, 9.6], 7001: [1, 0.6], 7002: [6, 7.2], 2408: [1, 0.6] }[item.id];
     // raw fish are damage-coded (vanilla): cod/salmon [2,0.1], tropical
     // [1,0.1], puffer [1,0.1] + Hunger/Poison/Nausea; cooked salmon [6,0.8]
-    if (item.id === 349) gain = dmg === 3 ? [1, 0.1] : dmg === 2 ? [1, 0.1] : [2, 0.1];
-    else if (item.id === 350 && dmg === 1) gain = [6, 0.8];
+    if (item.id === 349) gain = dmg === 3 ? [1, 0.2] : dmg === 2 ? [1, 0.2] : [2, 0.4];
+    else if (item.id === 350 && dmg === 1) gain = [6, 9.6];
     if (!gain) return false;
    this.food = Math.min(20, this.food + gain[0]);
-   this.sat = Math.min(20, this.sat + gain[0] * gain[1] * 2);
+   this.sat = Math.min(this.food, this.sat + gain[1]);
    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
    try { this.stat('stat.useItem.' + item.id); } catch {}
     // P9: rotten flesh — vanilla 1.8: 80% Hunger I (fx 17) for 30s (600t), food stays 4/0.8
     if (item.id === 367 && Math.random() < 0.8) this.addFx(17, 600, 0);
     // pufferfish: Hunger III 15s + Poison II 1:00 + Nausea I 15s (vanilla)
     if (item.id === 349 && dmg === 3) { this.addFx(17, 300, 2); this.addFx(19, 1200, 1); this.addFx(9, 300, 0); }
+    // golden apple (vanilla 1.8 ItemFood + PotionHelper): already-signed
+    // 322:0 gives Regeneration II + Absorption I; enchanted 322:1 also
+    // Resistance I + Fire Resistance I + Strength I
+    if (item.id === 322 && dmg === 0) { this.addFx(10, 100, 1); this.addFx(22, 2400, 0); }
+    if (item.id === 322 && dmg === 1) { this.addFx(10, 600, 1); this.addFx(22, 4800, 3); this.addFx(12, 6000, 0); this.addFx(11, 6000, 0); this.addFx(5, 6000, 0); }
+    // raw chicken: 30% food poisoning -> Hunger III 30s (vanilla)
+    if (item.id === 365 && Math.random() < 0.3) this.addFx(17, 600, 2);
+    // poisonous potato: 60% Hunger I 5s (vanilla)
+    if (item.id === 394 && Math.random() < 0.6) this.addFx(17, 100, 0);
     return true;
   }
 
@@ -5552,7 +5581,7 @@ export class LocalServer {
     if (this.ridingPig >= 0) { this.ridingPig = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
     // death calms provoked endermen (vanilla loses the target)
     if (this.mobs) for (const m of this.mobs.list.values()) if (m.type === 58 && m.angry) this.mobs.calmEnderman(m);
-    const msgs = { fall: 'hit the ground too hard', anvil: 'was squashed by a falling anvil', drown: 'drowned', lava: 'tried to swim in lava', void: 'fell out of the world', starve: 'starved to death', mob: 'was slain', arrow: 'was shot', cactus: 'was pricked to death', suffocate: 'suffocated in a wall', border: 'went outside the world border' };
+    const msgs = { fall: 'hit the ground too hard', anvil: 'was squashed by a falling anvil', drown: 'drowned', lava: 'tried to swim in lava', void: 'fell out of the world', starve: 'starved to death', mob: 'was slain', arrow: 'was shot', cactus: 'was pricked to death', magma: 'was melted', suffocate: 'suffocated in a wall', border: 'went outside the world border' };
     if (this.rules.showDeathMessages !== false) this.chat('§e' + this.game.username + ' ' + (msgs[cause] || 'died'));
     // vanilla deathCount criterion: +1 on every objective tracking it
     if (this.score) {
@@ -5581,12 +5610,21 @@ export class LocalServer {
       this.syncInventory();
       return;
     }
-    // drops: scatter inventory (keepInventory keeps it all)
+    // drops: scatter inventory + armor + cursor (keepInventory keeps it
+    // all). Vanilla also loses XP levels on death; singleplayer has no
+    // XP orbs yet, so the closest real thing is a direct reset.
     if (!this.rules.keepInventory) {
       for (let i = 0; i < 36; i++) {
         const it = this.sinv.main[i];
         if (it) { this.spawnDrop(this.pos.x, this.pos.y + 0.5, this.pos.z, it); this.sinv.main[i] = null; }
       }
+      for (let i = 0; i < 4; i++) {
+        const it = this.sinv.armor[i];
+        if (it) { this.spawnDrop(this.pos.x, this.pos.y + 0.5, this.pos.z, it); this.sinv.armor[i] = null; }
+      }
+      if (this.sinv.cursor) { this.spawnDrop(this.pos.x, this.pos.y + 0.5, this.pos.z, this.sinv.cursor); this.sinv.cursor = null; }
+      this.xpLevel = 0; this.xpBar = 0; this.xpTotal = 0;
+      this.send({ name: 'experience', experienceBar: 0, level: 0, totalExperience: 0 });
     }
     this.syncInventory();
   }
@@ -8253,9 +8291,16 @@ export class LocalServer {
     } catch {}
   }
   onTakeSmelt(id, n) {
-    // furnace output take (vanilla: smelting completion triggers)
+    // furnace output take (vanilla: smelting completion triggers).
+    // XP is granted on take, in fractional recipe amounts held in a bank.
     try {
       if (!(n > 0)) return;
+      const xp = { 1: 0.1, 20: 0.1, 5: 0.2, 265: 0.7, 266: 1.0, 351: 0.35, 320: 0.35, 364: 0.35, 366: 0.35, 350: 0.35, 393: 0.35, 263: 0.15, 2408: 0.15, 336: 0.35, 19: 0.35, 6: 0.15 }[id] || 0;
+      if (xp > 0) {
+        this._smeltXp = (this._smeltXp || 0) + xp * n;
+        const whole = Math.floor(this._smeltXp);
+        if (whole > 0) { this._smeltXp -= whole; this.addXp(whole); }
+      }
       if (id === 350) this.achUnlock('cookFish');
       if (id === 265 || id === 264 || id === 369 || id === 334) this.onAcquire(id);
     } catch {}

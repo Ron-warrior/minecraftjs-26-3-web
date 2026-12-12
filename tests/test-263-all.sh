@@ -92,3 +92,6 @@ node tests/test-drawskip.mjs
 
 echo '== WebGPU loss fallback (unit) =='
 node tests/test-webgpu-fallback.mjs
+
+echo '== survival parity (docs/parity.md) =='
+node tests/test-survival-parity.mjs

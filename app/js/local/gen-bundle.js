@@ -1,64 +1,15258 @@
 globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9gAX4BfmACfn4BfmAHf39/f39/fwF/YAN+f38BfmACf38Bf2ADf39/AX9gBH5/f38Bf2ADf3x8AXxgBX9/f39/AX9gAAF/YAF8AXxgBH9/f38BfGABfgF/YAJ+fwF9YAJ+fwF8YAJ+fwF+YAt/fHx/fHx/f3x8fAF/YAx/fHx8f3x8f398fHwBf2APf3x8fH98fHx/f398fHx8AX9gBH98fHwBfGANf39/f3x8fH9/f3x8fAF/YAp/f39/fHx/f3x8AX9gDH9/f39/fHx/f3x8fAF/YAR/f39/AX9gBX9/f39/AAM9PAQBAgUHAQAAAAAAAAAAAA4PCAkCAQkQBAMDERITBwEKCgQFBQICAwELFBUWCxcMDAYGAxgZGhscBggNDQUDAQBgBgYBfgFCAAsH7wUsBm1lbW9yeQIACXNlZWRfc3RlcAADCnNlZWRfY2h1bmsABA5zZWVkX2ZpcnN0X2ludAAFEXZhcmludF9lbmNvZGVfdTMyABERdmFyaW50X2RlY29kZV91MzIAEg92YXJpbnRfc2l6ZV91MzIAExJ2YXJsb25nX2VuY29kZV91NjQAFBJ2YXJsb25nX2RlY29kZV91NjQAFRB2YXJsb25nX3NpemVfaTY0ABYNamF2YV9zY3JhbWJsZQAXCWphdmFfbmV4dAAYEWphdmFfbmV4dF9ib3VuZGVkABkPamF2YV9uZXh0X2Zsb2F0ABoQamF2YV9uZXh0X2RvdWJsZQAbDmphdmFfbmV4dF9sb25nABwQamF2YV9jaHVua19zdGF0ZQAdEnNlZWRfZmlyc3RfaXNfemVybwAeFHNlZWRfY2h1bmtfZmlyc3RfaW50AB8Yc2VlZF9jaHVua19maXJzdF9pc196ZXJvACAPc2VlZF9sYXllcl9zYWx0ACEPc2VlZF9zdGFydF9zYWx0ACIPc2VlZF9zdGFydF9zZWVkACMJem9vbV9zdGVwACQGaGFzaDMyACUKbm9pc2VfaW5pdAAmDG56X3Blcm1fZmlsbAAnCXN4X3NpbmdsZQAoCnN4X2FkZGdyaWQAKQ5pbXBfcG9wdWxhdGUyZAAqDmltcF9wb3B1bGF0ZTNkACsLbnpfc2ltcGxleDIALAluel92YWx1ZTMALQ5wYWxldHRlX3VucGFjawAuFHBhbGV0dGVfdW5wYWNrX2Z1c2VkADATcGFsZXR0ZV9tYXBfY2hlY2tlZAAxEHNlZWRfY2h1bmtfYml0MjQAMg1pbXBfb2N0YXZlczNkADMNaW1wX29jdGF2ZXMyZAA0EHN4X3Blcmxpbl9yZWdpb24ANQ5saWdodHNfY29tcHV0ZQA4EWNvdW50X25vbnplcm9fdTE2ADkMbWNyc192ZXJzaW9uADoNbWNyc19zZWxmdGVzdAA7CuVnPBgAIABC7cyz990AfkILfEL///////8/gwsMACAAQTAgAWutiKcLYwICfwN+IAAgAEEBa3FBAEYEQCMAEAAkACMAQR8QASAAZ3YPCwNAIwAQACQAIwBBHxABIQEgASAAcCECIACtIQMgAa0hBCACrSEFIAQgBX0gA0IBfXxCAFkEQCACDwsMAAsACyEAIAAgAEKt/tXk1IX9qNgAfkLPgp677+/eghR8fiABfAspAQF+IAAgAax8IQMgAyACrBADIQMgAyABrBADIQMgAyACrBADIQMgAwsiAQF+IABCGIcgAayBIQIgAkIAUwRAIAIgAax8IQILIAKnCw8AQdAAIABBAmxqLAAAtwsPAEHRACAAQQJsaiwAALcLDwBB6AAgAEECbGosAAC3Cw8AQekAIABBAmxqLAAAtwsLACAAQQ9xLAAAtwsOAEEQIABBD3FqLAAAtwsOAEEgIABBD3FqLAAAtwsOAEEwIABBD3FqLAAAtwsPAEHAACAAQQ9xaiwAALcLLgAgACAAoiAAoiAAIABEAAAAAAAAGECiRAAAAAAAAC5AoaJEAAAAAAAAJECgogszACAAIAAgACABQf8BcWotAAAgAmpB/wFxai0AACADakH/AXFqLQAAuEQAAAAAAOBvQKMLRAECf0EAIQIDQCAAQf8AcSEDIABBB3YhACAAQQBHBEAgA0GAAXIhAwsgASACaiADOgAAIAJBAWohAiAAQQBHDQALIAILWgEEfwNAIAUgAU8EQEF/DwsgACAFai0AACEGIAVBAWohBSADIAZB/wBxIAR0ciEDIARBB2ohBCAGQYABcUUEQCACIAM2AgAgBQ8LIARBI08EQEF/DwsMAAsACxcAIABFBEBBAQ8LQSAgAGdrQQZqQQduC3MCAX4CfyAAIQJBACEDAkADQCACQv8Ag6chBCACQgeHIQIgAkIAUSAEQcAAcUVxIAJCf1EgBEHAAHFBAEdxcgRAIAEgA2ogBDoAACADQQFqIQMMAgUgASADaiAEQYABcjoAACADQQFqIQMMAQsACwALIAMLiAECAX4DfwNAIAUgAU8EQEF/DwsgACAFai0AACEGIAVBAWohBSAEQcAATwRAQX8PCyADIAZB/wBxrSAErYaEIQMgBEEHaiEEIAZBgAFxRQRAIARBwABJIAZBwABxQQBHcQRAIANCfyAErYaEIQMLIAIgAzcDACAFDwsgBUEKRgRAQX8PCwwACwALTwIBfgJ/IAAhAUEAIQICQANAIAJBAWohAiABQv8Ag6chAyABQgeHIQEgAUIAUSADQcAAcUVxIAFCf1EgA0HAAHFBAEdxcg0BDAALAAsgAgsVACAAQu3Ms/fdAIVC////////P4MLFwEBfiAAEAAhAyACIAM3AwAgAyABEAELIAEBfyABRQRAQX8PCyAAJAAgARACIQMgAiMANwMAIAMLHgEBfiAAEAAhAiABIAI3AwAgAkEYEAGzQwAAgEuVC0QCAX4CfyAAEAAhAiACQRoQASEDIAIQACECIAJBGxABIQQgASACNwMAIAO4RAAAAAAAAKBBoiAEuKBEAAAAAAAAQEOjCzMCAX4CfyAAEAAhAiACQSAQASEDIAIQACECIAJBIBABIQQgASACNwMAIAOsQiCGIASthAstACAAIAGsQojq58n5CX4gAqxC1bfZiu8DfnyFQu3Ms/fdAIVC////////P4MLEwAgACABEAVBAEYEf0EBBUEACwsOACAAIAEgAhAEIAMQBQsZACAAIAEgAhAEIAMQBUEARgR/QQEFQQALCx8BAX4gAFAEQEIADwsgACAAEAMhASABIAAQAyAAEAMLGgEBfiAAIAEQAyECIAIgARADIQIgAiABEAMLDAAgACABECJCABADCxUAIAAgAEGt/tXkBGxBz4Keu39qbAs+AQF/IAAhASABIAFBD3ZzIQEgAUGt1aKLfWwhASABIAFBD3ZzIQEgAUGX68j7emwhASABIAFBD3ZzIQEgAQuWAwMBfgZ/AXwgAUUgAkVyBEBBfw8LIABC7cyz990AhUL///////8/gyEDIAMQACEDIANBGhABIQQgAxAAIQMgA0EbEAEhBSAEuEQAAAAAAACgQaIgBbigRAAAAAAAAEBDo0QAAAAAAABwQKIhCiACIAq9NwMAIAMQACEDIANBGhABIQQgAxAAIQMgA0EbEAEhBSAEuEQAAAAAAACgQaIgBbigRAAAAAAAAEBDo0QAAAAAAABwQKIhCiACQQhqIAq9NwMAIAMQACEDIANBGhABIQQgAxAAIQMgA0EbEAEhBSAEuEQAAAAAAACgQaIgBbigRAAAAAAAAEBDo0QAAAAAAABwQKIhCiACQRBqIAq9NwMAQQAhBgNAIAEgBmogBjoAACAGQQFqIQYgBkGAAkkNAAsgAyQAQQAhBgNAQYACIAZrIQcgBxACIAZqIQggASAGai0AACEJIAEgBmogASAIai0AADoAACABIAhqIAk6AAAgASAGQYACamogASAGai0AADoAACAGQQFqIQYgBkGAAkkNAAtBAAu0AQEDfyABRQRAQX8PCyAAQu3Ms/fdAIVC////////P4MkAEEAIQIDQCABIAJqIAI6AAAgAkEBaiECIAJBgAJJDQALQf8BIQICQANAIAJBAWoQAiEDIAEgAmotAAAhBCABIAJqIAEgA2otAAA6AAAgASADaiAEOgAAIAJBAWshAiACQQBKDQALC0EAIQIDQCABIAJBgAJqaiABIAJqLQAAOgAAIAJBAWohAiACQYACSQ0AC0EAC54EAgl/DHwgASACoERUmbDQ9WzXP6IhDCABIAygnKohAyACIAygnKohBCADIARqt0TImd90sQzLP6IhDSABIAO3IA2hoSEOIAIgBLcgDaGhIQ8gDiAPZARAQQEhBUEAIQYFQQAhBUEBIQYLIA4gBbehRMiZ33SxDMs/oCEQIA8gBrehRMiZ33SxDMs/oCERIA5EAAAAAAAA8D+hRMiZ33SxDNs/oCESIA9EAAAAAAAA8D+hRMiZ33SxDNs/oCETIANB/wFxIQcgBEH/AXEhCCAAIAcgACAIai0AAGpqLQAAQQxwIQkgACAHIAVqIAAgCCAGamotAABqai0AAEEMcCEKIAAgB0EBaiAAIAhBAWpqLQAAamotAABBDHAhC0QAAAAAAADgPyAOIA6ioSAPIA+ioSEXIBdEAAAAAAAAAABjBEBEAAAAAAAAAAAhFAUgFyAXoiEXIBcgF6IgCRAGIA6iIAkQByAPoqCiIRQLRAAAAAAAAOA/IBAgEKKhIBEgEaKhIRcgF0QAAAAAAAAAAGMEQEQAAAAAAAAAACEVBSAXIBeiIRcgFyAXoiAKEAYgEKIgChAHIBGioKIhFQtEAAAAAAAA4D8gEiASoqEgEyAToqEhFyAXRAAAAAAAAAAAYwRARAAAAAAAAAAAIRYFIBcgF6IhFyAXIBeiIAsQBiASoiALEAcgE6KgoiEWC0QAAAAAAIBRQCAUIBWgIBagogu0BQIMfxB8IABFIANFcgRAQX8PC0EAIQtBACEMAkADQCAMIAdPDQEgBSAMuKAgCaIgAqAhF0EAIQ0CQANAIA0gBk8NASAEIA24oCAIoiABoCEYIBggF6BEVJmw0PVs1z+iIRkgGCAZoJyqIQ4gFyAZoJyqIQ8gDiAPardEyJnfdLEMyz+iIRogGCAOtyAaoaEhGyAXIA+3IBqhoSEcIBsgHGQEQEEBIRBBACERBUEAIRBBASERCyAbIBC3oUTImd90sQzLP6AhHSAcIBG3oUTImd90sQzLP6AhHiAbRAAAAAAAAPA/oUTImd90sQzbP6AhHyAcRAAAAAAAAPA/oUTImd90sQzbP6AhICAOQf8BcSESIA9B/wFxIRMgACASIAAgE2otAABqai0AAEEMcCEUIAAgEiAQaiAAIBMgEWpqLQAAamotAABBDHAhFSAAIBJBAWogACATQQFqai0AAGpqLQAAQQxwIRZEAAAAAAAA4D8gGyAboqEgHCAcoqEhJCAkRAAAAAAAAAAAYwRARAAAAAAAAAAAISEFICQgJKIhJCAUEAYgG6IgFBAHIByioCEmICQgJKIgJqIhIQtEAAAAAAAA4D8gHSAdoqEgHiAeoqEhJCAkRAAAAAAAAAAAYwRARAAAAAAAAAAAISIFICQgJKIhJCAVEAYgHaIgFRAHIB6ioCEmICQgJKIgJqIhIgtEAAAAAAAA4D8gHyAfoqEgICAgoqEhJCAkRAAAAAAAAAAAYwRARAAAAAAAAAAAISMFICQgJKIhJCAWEAYgH6IgFhAHICCioCEmICQgJKIgJqIhIwsgAyALQQhsaisDACElIAMgC0EIbGogJUQAAAAAAIBRQCAhICKgICOgoiAKoqA5AwAgC0EBaiELIA1BAWohDQwACwALIAxBAWohDAwACwALQQALmgQCC3wLfyAARSAERXIEQEF/DwtEAAAAAAAA8D8gC6MhDEEAIRdBACEYAkADQCAYIAdPDQEgBSAYuCAJoqAgAaAhDSANqiEZIA0gGbdjBEAgGUEBayEZCyAZQf8BcSEaIA0gGbehIQ0gDRAPIQ5BACEbAkADQCAbIAhPDQEgBiAbuCAKoqAgA6AhDyAPqiEcIA8gHLdjBEAgHEEBayEcCyAcQf8BcSEdIA8gHLehIQ8gDxAPIRAgACAaai0AACEeIAAgHmotAAAgHWohHyAAIBpBAWpqLQAAISAgACAgai0AACAdaiEhIAAgACAeai0AACAdamotAAAQDSANoiAAIAAgHmotAAAgHWpqLQAAEA4gD6KgIRUgACAAICBqLQAAIB1qai0AABAKIA1EAAAAAAAA8D+hoiAAIAAgIGotAAAgHWpqLQAAEAwgD6KgIRYgFSAOIBYgFaGioCERIAAgH0EBamotAAAQCiANoiAAIB9BAWpqLQAAEAwgD0QAAAAAAADwP6GioCEVIAAgIUEBamotAAAQCiANRAAAAAAAAPA/oaIgACAhQQFqai0AABAMIA9EAAAAAAAA8D+hoqAhFiAVIA4gFiAVoaKgIRIgESAQIBIgEaGioCETIAQgF0EIbGorAwAhFCAEIBdBCGxqIBQgEyAMoqA5AwAgF0EBaiEXIBtBAWohGwwACwALIBhBAWohGAwACwALQQALhggCEX8RfCAARSAERXIEQEF/DwtBACEPRAAAAAAAAPA/IA6jISBBfyEQQQAhFwJAA0AgFyAITw0BIAUgF7ggC6KgIAGgISUgJaohGCAlIBi3YwRAIBhBAWshGAsgGEH/AXEhGSAlIBi3oSElICUQDyEmQQAhGgJAA0AgGiAKTw0BIAcgGrggDaKgIAOgIScgJ6ohGyAnIBu3YwRAIBtBAWshGwsgG0H/AXEhHCAnIBu3oSEnICcQDyEoQQAhHQJAA0AgHSAJTw0BIAYgHbggDKKgIAKgISkgKaohHiApIB63YwRAIB5BAWshHgsgHkH/AXEhHyApIB63oSEpICkQDyEqIB1BAEYgHyAQR3IEQCAfIRAgACAZai0AACAfaiERIAAgEWotAAAgHGohEiAAIBFBAWpqLQAAIBxqIRMgACAZQQFqai0AACAfaiEUIAAgFGotAAAgHGohFSAAIBRBAWpqLQAAIBxqIRYgACASai0AABAKICWiIAAgEmotAAAQCyApoiAAIBJqLQAAEAwgJ6KgoCEvIAAgFWotAAAQCiAlRAAAAAAAAPA/oaIgACAVai0AABALICmiIAAgFWotAAAQDCAnoqCgITAgLyAmIDAgL6GioCEhIAAgE2otAAAQCiAloiAAIBNqLQAAEAsgKUQAAAAAAADwP6GiIAAgE2otAAAQDCAnoqCgIS8gACAWai0AABAKICVEAAAAAAAA8D+hoiAAIBZqLQAAEAsgKUQAAAAAAADwP6GiIAAgFmotAAAQDCAnoqCgITAgLyAmIDAgL6GioCEiIAAgEkEBamotAAAQCiAloiAAIBJBAWpqLQAAEAsgKaIgACASQQFqai0AABAMICdEAAAAAAAA8D+hoqCgIS8gACAVQQFqai0AABAKICVEAAAAAAAA8D+hoiAAIBVBAWpqLQAAEAsgKaIgACAVQQFqai0AABAMICdEAAAAAAAA8D+hoqCgITAgLyAmIDAgL6GioCEjIAAgE0EBamotAAAQCiAloiAAIBNBAWpqLQAAEAsgKUQAAAAAAADwP6GiIAAgE0EBamotAAAQDCAnRAAAAAAAAPA/oaKgoCEvIAAgFkEBamotAAAQCiAlRAAAAAAAAPA/oaIgACAWQQFqai0AABALIClEAAAAAAAA8D+hoiAAIBZBAWpqLQAAEAwgJ0QAAAAAAADwP6GioKAhMCAvICYgMCAvoaKgISQLICEgKiAiICGhoqAhKyAjICogJCAjoaKgISwgKyAoICwgK6GioCEtIAQgD0EIbGorAwAhLiAEIA9BCGxqIC4gLSAgoqA5AwAgD0EBaiEPIB1BAWohHQwACwALIBpBAWohGgwACwALIBdBAWohFwwACwALQQALngQCB38OfCABIAKgRFSZsND1bNc/oiEKIAEgCqCcqiEDIAIgCqCcqiEEIAMgBGq3RMiZ33SxDMs/oiELIAEgA7cgC6GhIQwgAiAEtyALoaEhDSAMIA1kBEBBASEFQQAhBgVBACEFQQEhBgsgDCAFt6FEyJnfdLEMyz+gIQ4gDSAGt6FEyJnfdLEMyz+gIQ8gDEQAAAAAAADwP6FEyJnfdLEM2z+gIRAgDUQAAAAAAADwP6FEyJnfdLEM2z+gIREgA0H/AXEhByAEQf8BcSEIRAAAAAAAAOA/IAwgDKKhIA0gDaKhIRUgFUQAAAAAAAAAAGMEQEQAAAAAAAAAACESBSAAIAcgACAIai0AAGpqLQAAQQdxIQkgFSAVoiEVIBUgFaIgCRAIIAyiIAkQCSANoqCiIRILRAAAAAAAAOA/IA4gDqKhIA8gD6KhIRYgFkQAAAAAAAAAAGMEQEQAAAAAAAAAACETBSAAIAcgBWogACAIIAZqai0AAGpqLQAAQQdxIQkgFiAWoiEWIBYgFqIgCRAIIA6iIAkQCSAPoqCiIRMLRAAAAAAAAOA/IBAgEKKhIBEgEaKhIRcgF0QAAAAAAAAAAGMEQEQAAAAAAAAAACEUBSAAIAdBAWogACAIQQFqai0AAGpqLQAAQQdxIQkgFyAXoiEXIBcgF6IgCRAIIBCiIAkQCSARoqCiIRQLRAAAAAAAgFFAIBIgE6AgFKCiC7MCAgN/FHwgAZyqIQQgApyqIQUgA5yqIQYgASAEt6EhByACIAW3oSEIIAMgBrehIQkgBxAPIQogCBAPIQsgCRAPIQwgACAEIAUgBhAQIQ0gACAEQQFqIAUgBhAQIQ4gACAEIAVBAWogBhAQIQ8gACAEQQFqIAVBAWogBhAQIRAgACAEIAUgBkEBahAQIREgACAEQQFqIAUgBkEBahAQIRIgACAEIAVBAWogBkEBahAQIRMgACAEQQFqIAVBAWogBkEBahAQIRQgDSAKIA4gDaGioCEVIA8gCiAQIA+hoqAhFiARIAogEiARoaKgIRcgEyAKIBQgE6GioCEYIBUgCyAWIBWhoqAhGSAXIAsgGCAXoaKgIRogGSAMIBogGaGioEQAAAAAAAAAQKJEAAAAAAAA8D+hC5ABAgJ+A38gAkUgAkEgS3IgA0VyBEBBfw8LIAJBIEYEQEJ/IQUFQgEgAq2GQgF9IQULQcAAIAJuIQdBACEIAkADQCAIIANPDQEgCCAHbiEJIAkgAU8EQEF/DwsgACAJQQhsaikDACEGIAQgCEEEbGogBiAIIAdwIAJsrYggBYOnNgIAIAhBAWohCAwACwALQQALbgEEfyAAIAFBCGxqKAIAIQUgACABQQhsakEEaigCACEGIAIgA2pBIE0EQCAGIAJ2IARxDwsgAkEgTwRAIAUgAkEga3YgBHEPC0EgIAJrIQcgAyAHayEIIAVBASAIdEEBa3EgB3QgBiACdnIgBHELtAEBB38gAkUgAkEgS3IgBUVyBEBBfw8LIAJBIEYEQEF/IQcFQQEgAnRBAWshBwtBwAAgAm4hCEEAIQkCQANAIAkgBU8NASAJIAhuIQogCiABTwRAQX8PCyAJIAhwIAJsIQsgACAKIAsgAiAHEC8hDCAERQRAIAwhDQUgDCAESQRAIAMgDEEEbGooAgAhDQVBACENCwsgBiAJQQJsaiANQf//A3E7AQAgCUEBaiEJDAALAAtBAAu0AQEGfyACRSACQSBLciAFRXIgBEVyBEBBfw8LIAJBIEYEQEF/IQcFQQEgAnRBAWshBwtBwAAgAm4hCEEAIQkCQANAIAkgBU8NASAJIAhuIQogCiABTwRAQX8PCyAJIAhwIAJsIQsgACAKIAsgAiAHEC8hDCAMIARPBEAgBiAJQQJsakEAOwEAQX4PCyAGIAlBAmxqIAMgDEEEbGooAgBB//8DcTsBACAJQQFqIQkMAAsAC0EACxEAIAAgASACEARCGIhCAYOnC9YCAgR/CHwgAEEARiABQQBGIANBAEZycgRAQX8PCyAHIAhsIAlsIQ1BACEOAkADQCAOIA1PDQEgAyAOQQhsakQAAAAAAAAAADkDACAOQQFqIQ4MAAsAC0QAAAAAAADwPyERQQAhDwJAA0AgDyACTw0BIAQgEaIgCqIhEiAFIBGiIAuiIRMgBiARoiAMoiEUIBKcIRUgFJwhFiASIBWhIBUgFUQAAAAAAABwQaOdRAAAAAAAAHBBoqGgIRcgFCAWoSAWIBZEAAAAAAAAcEGjnUQAAAAAAABwQaKhoCEYIAAgD0GABGxqIAEgD0EYbGorAwAgASAPQRhsakEIaisDACABIA9BGGxqQRBqKwMAIAMgFyATIBggByAIIAkgCiARoiALIBGiIAwgEaIgERArIRAgEEEARwRAIBAPCyARRAAAAAAAAABAoyERIA9BAWohDwwACwALQQALwAICBH8HfCAAQQBGIAFBAEYgA0EARnJyBEBBfw8LIAYgB2whCkEAIQsCQANAIAsgCk8NASADIAtBCGxqRAAAAAAAAAAAOQMAIAtBAWohCwwACwALRAAAAAAAAPA/IQ5BACEMAkADQCAMIAJPDQEgBCAOoiAIoiEPIAUgDqIgCaIhECAPnCERIBCcIRIgDyARoSARIBFEAAAAAAAAcEGjnUQAAAAAAABwQaKhoCETIBAgEqEgEiASRAAAAAAAAHBBo51EAAAAAAAAcEGioaAhFCAAIAxBgARsaiABIAxBGGxqKwMAIAEgDEEYbGpBCGorAwAgASAMQRhsakEQaisDACADIBMgFCAGIAcgCCAOoiAJIA6iIA4QKiENIA1BAEcEQCANDwsgDkQAAAAAAAAAQKMhDiAMQQFqIQwMAAsAC0EAC/UBAgR/AnwgAEEARiABQQBGIAJBAEZyIARBAEZycgRAQX8PCyAHIAhsIQxBACENAkADQCANIAxPDQEgBCANQQhsakQAAAAAAAAAADkDACANQQFqIQ0MAAsAC0QAAAAAAADwPyEQRAAAAAAAAPA/IRFBACEOAkADQCAOIANPDQEgACAOQYAEbGogASAOQQhsaisDACACIA5BCGxqKwMAIAQgBSAGIAcgCCAJIBCiIBGiIAogEKIgEaJEmpmZmZmZ4T8gEaMQKSEPIA9BAEcEQCAPDwsgECALoiEQIBFEAAAAAAAA4D+iIREgDkEBaiEODAALAAtBAAs4AQF/IAJBD3FBCHQgA0EEdHIgAXIhBCAAIAJBBHZBgBBsIARBAXZqai0AACAEQQFxQQJ0dkEPcQtZAQN/IAJBD3FBCHQgA0EEdHIgAXIhBSAAIAJBBHZBgBBsIAVBAXZqaiEGIAYtAAAhByAFQQFxBEAgBiAHQQ9xIARBBHRyOgAABSAGIAdB8AFxIARyOgAACwuqCQERfyAARSABRSACRSADRSAERSAFRSAGRXJycnJycgRAQQEPC0EAIRYCQANAIBZBgMAATw0BIAQgFkEEbGpBADYCACAFIBZBBGxqQQA2AgAgFkEBaiEWDAALAAtBACEJAkADQCAJQRBPDQFBACELAkADQCALQRBPDQFB/wEhCgJAA0AgCkEASA0BIAAgCkEIdCALQQR0ciAJckECbGovAQBBBHYhDyABIA9qLQAAQQBHDQEgCkEPcUEIdCALQQR0ciAJciETIAQgCkEEdkGAEGwgE0EBdmpqIRQgE0EBcQRAIBRB8AE6AAAFIBQgFC0AAEHwAXFBD3I6AAALIAhBgIDAAEkEQCAGIAhBBGxqIApBDHQgC0EIdHIgCXJBD0EUdHI2AgAgCEEBaiEICyAKQQFrIQoMAAsACyALQQFqIQsMAAsACyAJQQFqIQkMAAsACwJAA0AgByAITw0BIAYgB0EEbGooAgAhECAHQQFqIQcgEEEUdiERIBFBAUsEQCAQQQ9xIQkgEEEIdkEPcSELIBBBDHZB/wFxIQpBACEXAkADQCAXQQZPDQEgCUH4ACAXQQNsaiwAAGohDCAKQfkAIBdBA2xqLAAAaiENIAtB+gAgF0EDbGosAABqIQ4gDEEQSSAOQRBJcSANQYACSXEEQCAAIA1BCHQgDkEEdHIgDHJBAmxqLwEAQQR2IQ8gASAPai0AAEUEQCADIA9qLQAAIRMgEUEBayATQQNPBH9BAgUgE0EBTwR/QQEFQQALC2shEiASQQBKIAQgDCANIA4QNiASSXEEQCAEIAwgDSAOIBIQNyAIQYCAwABJBEAgBiAIQQRsaiANQQx0IA5BCHRyIAxyIBJBFHRyNgIAIAhBAWohCAsLCwsgF0EBaiEXDAALAAsLDAALAAtBACEHQQAhCEEAIRQCQANAIBRBEE8NAUEAIRYCQANAIBZBgCBPDQEgAiAAIBRBgCBsIBZqQQJsai8BAEEEdmotAAAhFSAVQQBLBEAgFEEEdCAWQQh2ciEKIBZBBHZBD3EhCyAWQQ9xIQkgBSAJIAogCyAVEDcgBiAIQQRsaiAKQQx0IAtBCHRyIAlyIBVBFHRyNgIAIAhBAWohCAsgFkEBaiEWDAALAAsgFEEBaiEUDAALAAsCQANAIAcgCE8NASAGIAdBBGxqKAIAIRAgB0EBaiEHIBBBFHYhESARQQFLBEAgEEEPcSEJIBBBCHZBD3EhCyAQQQx2Qf8BcSEKQQAhFwJAA0AgF0EGTw0BIAlB+AAgF0EDbGosAABqIQwgCkH5ACAXQQNsaiwAAGohDSALQfoAIBdBA2xqLAAAaiEOIAxBEEkgDkEQSXEgDUGAAklxBEAgACANQQh0IA5BBHRyIAxyQQJsai8BAEEEdiEPIAEgD2otAABFBEAgAyAPai0AACETIBFBAWsgE0EBTwR/QQEFQQALayESIBJBAEogBSAMIA0gDhA2IBJJcQRAIAUgDCANIA4gEhA3IAhBgIDAAEkEQCAGIAhBBGxqIA1BDHQgDkEIdHIgDHIgEkEUdHI2AgAgCEEBaiEICwsLCyAXQQFqIRcMAAsACwsMAAsAC0EACz0BAn9BACECQQAhAwJAA0AgAyABTw0BIAAgA0ECbGovAQBBAEcEQCACQQFqIQILIANBAWohAwwACwALIAILBABBBAvZIwQPfwJ+BHwBfUEBIQFBgBBBADYCAEGEEEEBNgIAQYgQQf8ANgIAQYwQQYABNgIAQZAQQawCNgIAQZQQQYCAATYCAEGYEEH///8ANgIAQZwQQf////8ANgIAQaAQQX82AgBBACECAkADQCACQQlPDQFBgBAgAkEEbGooAgAhAyADQagQEBEhBEGoECAEQcAQEBIhBSAFIARHQcAQKAIAIANHcgRAQQAhAQsgAkEBaiECDAALAAtBqBBBgAE6AABBqBBBAUHAEBASQX9HBEBBACEBC0GsAhATQQJHQQAQE0EBR3IEQEEAIQELIAEEQCAAQQFyIQALQgAQFyEPIA9BEEHAEBAYIQYgD0LtzLP33QB+Qgt8Qv///////z+DQiCIpyEFIAYgBUYgD0LtzLP33QBRcQRAIABBAnIhAAtByBBC5AE3AwBByBBBAUECQQRB8BAQLiEOIA5BAEZB8BAoAgBBAEZB9BAoAgBBAUZB+BAoAgBBAkZB/BAoAgBBA0ZxcXFxBEAgAEEEciEAC0HIEEIANwMAQdAQQgA3AwBBACELAkADQCALQQ1PDQFBgAQgC2otAAAhAyALQQxuIQwgC0EMcEEFbCENQcgQIAxBCGxqKQMAIRBByBAgDEEIbGogECADrSANrYaENwMAIAtBAWohCwwACwALQcgQQQJBBUENQfAQEC4hDiAOQQBGIQFBACELAkADQCALQQ1PDQFB8BAgC0EEbGooAgBBgAQgC2otAABHBEBBACEBCyALQQFqIQsMAAsACyABBEAgAEEIciEAC0HIEEIANwMAQcgQQQFBAEEBQfAQEC5Bf0YEQCAAQRByIQALQYAQQgA3AwBBiBBCATcDAEGQEEJ/NwMAQZgQQj83AwBBoBBCQDcDAEGoEEKsAjcDAEGwEELUfTcDAEG4EEKAgICAgICAEDcDAEHAEEKAgICAgICAcDcDAEHIEEL///////////8ANwMAQdAQQoCAgICAgICAgH83AwBBASEBQQAhAgJAA0AgAkELTw0BQYAQIAJBCGxqKQMAIRAgEEHwEBAUIQRB8BAgBEGAERAVIQUgBSAER0GAESkDACAQUnIgEBAWIARHcgRAQQAhAQsgAkEBaiECDAALAAtBACECAkADQCACQQpPDQFB8BAgAmpBgAE6AAAgAkEBaiECDAALAAtB8BBBCkGAERAVQX9HBEBBACEBCyABBEAgAEEgciEAC0K54AAQFyEPIA9BH0GAERAYIQZBgBEpAwAhDyAPQR9BgBEQGCEHQYARKQMAIQ8gD0EQQYAREBghCEGAESkDACEPIA9BEEGAERAZIQlBgBEpAwBBAUGAERAZIQogBkHroL7yAkYgB0GYs8ONBEZxIAhB2N0DRiAJQQ5GcSAKQQBGcXEEQCAAQcAAciEAC0EBIQFCAUICEANC/oD0n8T126vsAFIEQEEAIQELQvC989WJz5WaEkHfpxIQBUHLwQ9HBEBBACEBC0LwvfPVic+VmhJBChAeQQFHBEBBACEBC0LtvbX31d3X9t4AQceff0GykgQQBELqwtWEtsrA5t0AUgRAQQAhAQtC0A8QIUKA2MzympyInoZ/UgRAQQAhAQtCueAAQp3Y7NLzkd++nH8QIkKBmob5yO7A7xJSBEBBACEBC0K54ABBeUETEB1Cw5f/sbYDUgRAQQAhAQtBARAkQfyA9J8ERwRAQQAhAQtBueAAECVB8raZwwRHBEBBACEBCyABBEAgAEGAAXIhAAtC0glBwBFBwBUQJiEOQQEhASAOQQBHBEBBACEBC0HAFSkDAEK+mdCQ0ZmsssAAUgRAQQAhAQtByBUpAwBC246Zz9uwnLfAAFIEQEEAIQELQcARLQAAQfUARwRAQQAhAQtBwBMtAABB9QBHBEBBACEBC0HBES0AAEEyRwRAQQAhAQtBwRMtAABBMkcEQEEAIQELQcIRLQAAQeEARwRAQQAhAQtBwhMtAABB4QBHBEBBACEBC0HDES0AAEG9AUcEQEEAIQELQcMTLQAAQb0BRwRAQQAhAQtBxBEtAABBFEcEQEEAIQELQcQTLQAAQRRHBEBBACEBC0HFES0AAEGhAUcEQEEAIQELQcUTLQAAQaEBRwRAQQAhAQtBxhEtAABBNUcEQEEAIQELQcYTLQAAQTVHBEBBACEBC0HHES0AAEH+AUcEQEEAIQELQccTLQAAQf4BRwRAQQAhAQsgAQRAIABBgAJyIQALQcARRAAAAAAAgCRARAAAAAAAAA7AEChExAnyo2Ui6L9hBEAgAEGABHIhAAtCueAAQcARECchDkHAEUQAAAAAAIAkQEQAAAAAAAAOwBAsIRFCiQZB8BUQJyEFQfAVRAAAAAAAAOA/RAAAAAAAAOA/RAAAAAAAAOA/EC0hEkEBIQEgDkEARwRAQQAhAQsgBUEARwRAQQAhAQtBwBEtAABByAFHBEBBACEBC0HBES0AAEEqRwRAQQAhAQtBwhEtAABBFEcEQEEAIQELQcMRLQAAQfkARwRAQQAhAQtBwBMtAABByAFHBEBBACEBC0HBEy0AAEEqRwRAQQAhAQtBwhMtAABBFEcEQEEAIQELQcMTLQAAQfkARwRAQQAhAQsgEUQyHBhF7TDtv2IEQEEAIQELIBJEmJaWlpaW1r9iBEBBACEBCyABBEAgAEGACHIhAAtCqwRBwBFBwBUQJiEOQQAhCwJAA0AgC0EGTw0BQYAaIAtBCGxqRAAAAAAAAAAAOQMAIAtBAWohCwwACwALQcARQcAVKwMAQcgVKwMAQdAVKwMAQYAaRAAAAAAAAB5ARAAAAAAAAArAQQNBAkQAAAAAAACwP0QAAAAAAACwP0QAAAAAAAAQQBAqIQUgDkEARiAFQQBGcUGAGisDAER9CigNdt1gP2FBqBorAwBE5Z/yeAuemr9hcXEEQCAAQYAQciEAC0GAEEEANgIAQYQQQeQBNgIAQcAQQQo2AgBBxBBBFDYCAEHIEEEeNgIAQcwQQSg2AgBBgBBBAUECQcAQQQRBBEHwEBAxIQ5BASEBIA5BAEcEQEEAIQELQfAQLwEAQQpHBEBBACEBC0HyEC8BAEEURwRAQQAhAQtB9BAvAQBBHkcEQEEAIQELQfYQLwEAQShHBEBBACEBC0HAEEEHNgIAQYAQQQFBAkHAEEEBQQRB8BAQMUF+RwRAQQAhAQtB8BBBADsBAEHyEEEFOwEAQfQQQQA7AQBB9hBBCTsBAEHwEEEEEDlBAkcEQEEAIQELIAEEQCAAQYAgciEAC0LnB0LtzLP33QCFQv///////z+DIQ8gD0GAERAaIRUgD0EYQYAREBghBkGAESkDACEPIA9BGkGAERAYIQdBgBEpAwAhDyAPQRtBgBEQGCEIIAe4RAAAAAAAAKBBoiAIuKBEAAAAAAAAQEOjIRIgFSAGs0MAAIBLlVsgEkQAAAAAAAAAAGYgEkQAAAAAAADwP2NxcQRAIABBgMAAciEAC0EBIQFCqwRBwBFBwBkQJiEOIA5BAEcEQEEAIQELQcARQcAZQQFBgBpEAAAAAITXp0FEAAAAAAAABEBEAAAAAAAA4L9BAkECQQJEAAAAAAAAwD9EAAAAAAAA0D9EAAAAAAAAwD8QMyEFIAVBAEcEQEEAIQELRAAAAACE13dBIRMgEyATRAAAAAAAAHBBo51EAAAAAAAAcEGioSETIBNEAAAAABBeX0FiBEBBACEBC0EAIQsCQANAIAtBCE8NAUHAGiALQQhsakQAAAAAAAAAADkDACALQQFqIQsMAAsAC0HAEUHAGSsDAEHIGSsDAEHQGSsDAEHAGkQAAAAAEF5fQUQAAAAAAADkP0QAAAAAAACwv0ECQQJBAkQAAAAAAADAP0QAAAAAAADQP0QAAAAAAADAP0QAAAAAAADwPxArIQQgBEEARwRAQQAhAQtBACELAkADQCALQQhPDQFBgBogC0EIbGorAwBBwBogC0EIbGorAwBiBEBBACEBCyALQQFqIQsMAAsACyABBEAgAEGAgAFyIQALQQEhAUKrBEHAEUHAGRAmIQ4gDkEARwRAQQAhAQtBACELAkADQCALQYABTw0BQcAVIAtBBGxqQcARIAtBBGxqKAIANgIAIAtBAWohCwwACwALQdgZQcAZKwMAOQMAQeAZQcgZKwMAOQMAQegZQdAZKwMAOQMAQcARQcAZQQJBgBpEAAAAAAAAHkBEAAAAAAAACsBBA0ECRAAAAAAAALA/RAAAAAAAALA/EDQhBSAFQQBHBEBBACEBC0EAIQsCQANAIAtBBk8NAUHAGiALQQhsakQAAAAAAAAAADkDACALQQFqIQsMAAsAC0HAEUHAGSsDAEHIGSsDAEHQGSsDAEHAGkQAAAAAAADeP0QAAAAAAADKv0EDQQJEAAAAAAAAsD9EAAAAAAAAsD9EAAAAAAAA8D8QKiEEIARBAEcEQEEAIQELQcARQcAZKwMAQcgZKwMAQdAZKwMAQcAaRAAAAAAAAM4/RAAAAAAAALq/QQNBAkQAAAAAAACgP0QAAAAAAACgP0QAAAAAAADgPxAqIQQgBEEARwRAQQAhAQtBACELAkADQCALQQZPDQFBgBogC0EIbGorAwBBwBogC0EIbGorAwBiBEBBACEBCyALQQFqIQsMAAsAC0LSCUHAEUHAGRAmIQ4gDkEARwRAQQAhAQtBwBFBwBlByBlBAUGAG0QAAAAAAABZQEQAAAAAAABJwEECQQJEmpmZmZmZqT9EmpmZmZmZqT9EAAAAAAAA8D8QNSEFIAVBAEcEQEEAIQELQQAhCwJAA0AgC0EETw0BQaAbIAtBCGxqRAAAAAAAAAAAOQMAIAtBAWohCwwACwALQcARQcAZKwMAQcgZKwMAQaAbRAAAAAAAAFlARAAAAAAAAEnAQQJBAkSamZmZmZmpP0SamZmZmZmpP0SamZmZmZnhPxApIQQgBEEARwRAQQAhAQtBACELAkADQCALQQRPDQFBgBsgC0EIbGorAwBBoBsgC0EIbGorAwBiBEBBACEBCyALQQFqIQsMAAsACyABBEAgAEGAgAJyIQALQu29tffV3df23gBBx59/QbKSBBAEIQ9C7b2199Xd1/beAEHHn39BspIEEDIhBiAGIA9CGIhCAYOnRkIBQQJBAxAyQQFNcSEBIAEEQCAAQYCABHIhAAtBACELAkADQCALQQRPDQFBgBogC0EIbGpEAAAAAAAAHEA5AwAgC0EBaiELDAALAAtBwBFBwBlBAEGAGkQAAAAAAAAAAEQAAAAAAAAAAEQAAAAAAAAAAEECQQFBAkQAAAAAAADwP0QAAAAAAADwP0QAAAAAAADwPxAzQQBGIQFBACELAkADQCALQQRPDQFBgBogC0EIbGorAwBEAAAAAAAAAABiBEBBACEBCyALQQFqIQsMAAsACyABBEAgAEGAgAhyIQALQQAhCwJAA0AgC0GAgAJPDQFBgIDAACALQQRsakEANgIAIAtBAWohCwwACwALQQAhCwJAA0AgC0GACE8NAUGAgMgAIAtBBGxqQQA2AgBBgKDIACALQQRsakEANgIAQYDAyAAgC0EEbGpBADYCACALQQFqIQsMAAsAC0GAgMAAQYCAyABBgKDIAEGAwMgAQYDgyABBgODKAEGA4MwAEDhBAEYhAUGA4MgALQAAQf4BRwRAQQAhAQtB/9/KAC0AAEH+AUcEQEEAIQELQYDgygAtAABBAEcEQEEAIQELQf/fzAAtAABBAEcEQEEAIQELIAEEQCAAQYCAEHIhAAtBACELAkADQCALQYCAAk8NAUGAgMAAIAtBBGxqQQA2AgAgC0EBaiELDAALAAtBACELAkADQCALQYACTw0BQYCAwAAgC0ECbGpBEDsBACALQQFqIQsMAAsAC0GAgMAAQYAEakGgBjsBAEGAgMgAQQFqQQE6AABBgKDIAEEyakEOOgAAQYCAwABBgIDIAEGAoMgAQYDAyABBgODIAEGA4MoAQYDgzAAQOEEARiEBQYDgyAAtAABBAEcEQEEAIQELQYDhyAAtAABB/gFHBEBBACEBC0GA4coALQAAQd4BRwRAQQAhAQsgAQRAIABBgIAgciEACyAACwvKAQkAQQALEAH/Af8B/wH/AAAAAAEA/wAAQRALEAEB//8AAAAAAf8B/wH/Af8AQSALEAAAAAABAf//AQH//wABAP8AQTALEAH/Af8B/wH/AAAAAAEA/wAAQcAACxAAAAAAAQH//wEB//8AAQD/AEHQAAsYAQH/AQH///8BAP8AAQD/AAABAP8AAQD/AEHoAAsQAQH/AQH///8BAP8AAAEA/wBB+AALEgEAAP8AAAABAAD/AAAAAQAA/wBBgAQLDQMKERgfBg0UGwIJEBc=";
 (() => {
-  // ws:/app/js/util/jrandom.js
-  var MULT = 0x5DEECE66Dn;
-  var MASK = (1n << 48n) - 1n;
-  var M0 = 58989;
-  var M1 = 57068;
-  var M2 = 5;
-  var JavaRandom = class {
-    constructor(seed = 0) {
-      this.setSeed(seed);
-    }
-    setSeed(seed) {
-      const s48 = Number((BigInt.asIntN(64, BigInt(seed)) ^ MULT) & MASK);
-      this.s0 = s48 % 65536;
-      this.s1 = Math.floor(s48 / 65536) % 65536;
-      this.s2 = Math.floor(s48 / 4294967296);
-    }
-    next(bits) {
-      const s0 = this.s0, s1 = this.s1, s2 = this.s2;
-      const t0 = s0 * M0 + 11;
-      const r0 = t0 & 65535;
-      const c0 = t0 >>> 16;
-      const r1 = (s0 * M1 & 65535) + (s1 * M0 & 65535) + c0 & 65535;
-      const c1 = (s0 * M1 + s1 * M0 + c0) / 65536 | 0;
-      const r2 = (s0 * M2 & 65535) + (s1 * M1 & 65535) + (s2 * M0 & 65535) + c1 & 65535;
-      this.s0 = r0;
-      this.s1 = r1;
-      this.s2 = r2;
-      if (bits === 32) {
-        const v = r2 * 65536 + r1;
-        return v >= 2147483648 ? v - 4294967296 : v;
-      }
-      const sh = 48 - bits;
-      if (sh >= 32) return r2 >>> sh - 32;
-      if (sh >= 16) return r2 * (1 << 32 - sh) + (r1 / (1 << sh - 16) | 0);
-      return (r2 * 65536 + r1) * (1 << 16 - sh) + (r0 / (1 << sh) | 0);
-    }
-    nextInt(bound) {
-      if (bound === void 0) return this.next(32);
-      if ((bound & -bound) === bound) return this.next(31) >>> 31 - (31 - Math.clz32(bound));
-      let bits, val;
-      do {
-        bits = this.next(31);
-        val = bits % bound;
-      } while (bits - val + (bound - 1) < 0);
-      return val;
-    }
-    nextFloat() {
-      return this.next(24) / (1 << 24);
-    }
-    nextBoolean() {
-      return this.next(1) !== 0;
-    }
-    nextLong() {
-      return (BigInt(this.next(32)) << 32n) + BigInt(this.next(32)) & (1n << 64n) - 1n;
-    }
-    nextDouble() {
-      return (this.next(26) * 134217728 + this.next(27)) / 9007199254740992;
+  var __defProp = Object.defineProperty;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __esm = (fn, res, err2) => function __init() {
+    if (err2) throw err2[0];
+    try {
+      return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+    } catch (e) {
+      throw err2 = [e], e;
     }
   };
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+
+  // ws:/app/js/platform/platform.js
+  function platform() {
+    if (!current) throw new Error("Platform not initialised");
+    return current;
+  }
+  var current;
+  var init_platform = __esm({
+    "ws:/app/js/platform/platform.js"() {
+      current = null;
+    }
+  });
+
+  // ws:/app/js/gui/i18n.js
+  function tr(key, ...args) {
+    return translateFn(key, args);
+  }
+  function trOption(key, value) {
+    return tr(key) + ": " + value;
+  }
+  var translateFn, onOff;
+  var init_i18n = __esm({
+    "ws:/app/js/gui/i18n.js"() {
+      translateFn = (key) => key;
+      onOff = (v) => tr(v ? "options.on" : "options.off");
+    }
+  });
+
+  // ws:/app/js/gui/screens/manager.js
+  var Screen;
+  var init_manager = __esm({
+    "ws:/app/js/gui/screens/manager.js"() {
+      Screen = class {
+        constructor(game) {
+          this.game = game;
+          this.buttons = [];
+          this.fields = [];
+          this.allowsMovement = false;
+          this.pausesGame = false;
+          this.background = "world";
+        }
+        get gui() {
+          return this.game.gui;
+        }
+        get width() {
+          return this.game.gui.width;
+        }
+        get height() {
+          return this.game.gui.height;
+        }
+        init() {
+        }
+        onResize() {
+          this.buttons = [];
+          this.fields = [];
+          this.init();
+        }
+        tick() {
+          for (const f3 of this.fields) f3.tick();
+        }
+        render(gui, mx, my, partial) {
+          if (this.background === "world") gui.worldBackground();
+          else if (this.background === "dirt") gui.dirtBackground();
+          this.renderContent(gui, mx, my, partial);
+          for (const b of this.buttons) b.render(gui, mx, my);
+          for (const f3 of this.fields) f3.render(gui);
+        }
+        renderContent() {
+        }
+        mouseDown(mx, my, button) {
+          if (button === 0) {
+            for (const b of this.buttons) if (b.mouseDown(mx, my, this.game)) return true;
+          }
+          let any = false;
+          for (const f3 of this.fields) if (f3.mouseDown(mx, my, this.gui)) any = true;
+          return any;
+        }
+        mouseUp(mx, my, button) {
+          for (const b of this.buttons) if (b.mouseUp) b.mouseUp();
+        }
+        mouseMove() {
+        }
+        key(e) {
+          for (const f3 of this.fields) if (f3.key(e)) return true;
+          if (e.code === "Escape") {
+            this.close();
+            return true;
+          }
+          if (e.code === "Tab" && this.fields.length > 1) {
+            const i = this.fields.findIndex((f3) => f3.focused);
+            this.fields.forEach((f3) => {
+              f3.focused = false;
+            });
+            this.fields[(i + 1) % this.fields.length].focused = true;
+            return true;
+          }
+          return false;
+        }
+        keyUp() {
+        }
+        char(c) {
+          for (const f3 of this.fields) if (f3.char(c)) return true;
+          return false;
+        }
+        wheel() {
+        }
+        close() {
+          this.game.screens.close();
+        }
+        onClose() {
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gui/vanilla-layout.js
+  var VANILLA_UI;
+  var init_vanilla_layout = __esm({
+    "ws:/app/js/gui/vanilla-layout.js"() {
+      VANILLA_UI = {
+        "version": "1.8.9",
+        "clientJarSha1": "3870888a6c3d349d3771a3e9d16c9bf5e076b908",
+        "packFormat": 1,
+        "videoOptions": [
+          "options.graphics",
+          "options.renderDistance",
+          "options.ao",
+          "options.framerateLimit",
+          "options.anaglyph",
+          "options.viewBobbing",
+          "options.guiScale",
+          "options.gamma",
+          "options.renderClouds",
+          "options.particles",
+          "options.fullscreen",
+          "options.vsync",
+          "options.mipmapLevels",
+          "options.blockAlternatives",
+          "options.vbo",
+          "options.entityShadows"
+        ],
+        "controlOptions": [
+          "options.invertMouse",
+          "options.sensitivity",
+          "options.touchscreen"
+        ],
+        "categoryOrder": [],
+        "bindingCategories": {
+          "key.forward": "key.categories.movement",
+          "key.left": "key.categories.movement",
+          "key.back": "key.categories.movement",
+          "key.right": "key.categories.movement",
+          "key.jump": "key.categories.movement",
+          "key.sneak": "key.categories.movement",
+          "key.sprint": "key.categories.movement",
+          "key.inventory": "key.categories.inventory",
+          "key.use": "key.categories.gameplay",
+          "key.drop": "key.categories.gameplay",
+          "key.attack": "key.categories.gameplay",
+          "key.pickItem": "key.categories.gameplay",
+          "key.chat": "key.categories.multiplayer",
+          "key.playerlist": "key.categories.multiplayer",
+          "key.command": "key.categories.multiplayer",
+          "key.screenshot": "key.categories.misc",
+          "key.togglePerspective": "key.categories.misc",
+          "key.smoothCamera": "key.categories.misc",
+          "key.fullscreen": "key.categories.misc",
+          "key.spectatorOutlines": "key.categories.misc",
+          "key.streamStartStop": "key.categories.stream",
+          "key.streamPauseUnpause": "key.categories.stream",
+          "key.streamCommercial": "key.categories.stream",
+          "key.streamToggleMic": "key.categories.stream",
+          "key.hotbar.1": "key.categories.inventory",
+          "key.hotbar.2": "key.categories.inventory",
+          "key.hotbar.3": "key.categories.inventory",
+          "key.hotbar.4": "key.categories.inventory",
+          "key.hotbar.5": "key.categories.inventory",
+          "key.hotbar.6": "key.categories.inventory",
+          "key.hotbar.7": "key.categories.inventory",
+          "key.hotbar.8": "key.categories.inventory",
+          "key.hotbar.9": "key.categories.inventory"
+        },
+        "chatOptions": [
+          "options.chat.visibility",
+          "options.chat.color",
+          "options.chat.links",
+          "options.chat.opacity",
+          "options.chat.links.prompt",
+          "options.chat.scale",
+          "options.chat.height.focused",
+          "options.chat.height.unfocused",
+          "options.chat.width",
+          "options.reducedDebugInfo"
+        ],
+        "buttonText": {
+          "normal": 14737632,
+          "hover": 16777120
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gui/widgets.js
+  var Button, Slider, TextField;
+  var init_widgets = __esm({
+    "ws:/app/js/gui/widgets.js"() {
+      init_vanilla_layout();
+      init_platform();
+      Button = class {
+        constructor(id, x, y, w, h, label, onClick) {
+          this.id = id;
+          this.x = Math.floor(x);
+          this.y = Math.floor(y);
+          this.w = w;
+          this.h = h;
+          this.label = label;
+          this.onClick = onClick;
+          this.enabled = true;
+          this.visible = true;
+        }
+        hovered(mx, my) {
+          return mx >= this.x && my >= this.y && mx < this.x + this.w && my < this.y + this.h;
+        }
+        render(gui, mx, my) {
+          if (!this.visible) return;
+          gui.button(this.x, this.y, this.w, this.h, typeof this.label === "function" ? this.label() : this.label, this.enabled && this.hovered(mx, my), this.enabled);
+        }
+        mouseDown(mx, my, game) {
+          if (this.visible && this.enabled && this.hovered(mx, my)) {
+            if (this.pressSound) this.pressSound(game);
+            else game.sound.playUi("gui.button.press", 1);
+            if (this.onClick) this.onClick(this);
+            return true;
+          }
+          return false;
+        }
+      };
+      Slider = class extends Button {
+        constructor(id, x, y, w, h, labelFn, value, onChange) {
+          super(id, x, y, w, h, "", null);
+          this.labelFn = labelFn;
+          this.value = value;
+          this.onChange = onChange;
+          this.dragging = false;
+        }
+        render(gui, mx, my) {
+          if (!this.visible) return;
+          if (this.dragging) this._set(mx);
+          const v = 46;
+          gui.blit("gui/widgets.png", this.x, this.y, 0, v, this.w / 2, this.h);
+          gui.blit("gui/widgets.png", this.x + this.w / 2, this.y, 200 - this.w / 2, v, this.w / 2, this.h);
+          const kx = this.x + Math.floor(this.value * (this.w - 8));
+          gui.blit("gui/widgets.png", kx, this.y, 0, 66, 4, 20);
+          gui.blit("gui/widgets.png", kx + 4, this.y, 196, 66, 4, 20);
+          gui.textCentered(this.labelFn(this.value), this.x + this.w / 2, this.y + (this.h - 8) / 2, !this.enabled ? 10526880 : this.focused || this.hovered(mx, my) ? VANILLA_UI.buttonText.hover : VANILLA_UI.buttonText.normal);
+        }
+        key(e, game) {
+          if (this.enabled && this.visible && ["ArrowLeft", "ArrowRight"].includes(e.code)) {
+            const value = Math.max(0, Math.min(1, this.value + (e.code === "ArrowRight" ? 1 : -1) / (this.w - 8)));
+            if (value !== this.value) {
+              this.value = value;
+              this.onChange(value);
+            }
+            return true;
+          }
+          return false;
+        }
+        _set(mx) {
+          let v = (mx - (this.x + 4)) / (this.w - 8);
+          v = Math.min(1, Math.max(0, v));
+          if (v !== this.value) {
+            this.value = v;
+            this.onChange(v);
+          }
+        }
+        mouseDown(mx, my, game) {
+          if (this.visible && this.enabled && this.hovered(mx, my)) {
+            this.dragging = true;
+            this._set(mx);
+            game.sound.playUi("gui.button.press", 1);
+            return true;
+          }
+          return false;
+        }
+        mouseUp() {
+          this.dragging = false;
+        }
+      };
+      TextField = class {
+        constructor(x, y, w, h, opts = {}) {
+          this.x = Math.floor(x);
+          this.y = Math.floor(y);
+          this.w = w;
+          this.h = h;
+          this.text = opts.text || "";
+          this.maxLength = opts.maxLength || 32;
+          this.focused = !!opts.focused;
+          this.cursor = this.text.length;
+          this.selEnd = this.cursor;
+          this.scroll = 0;
+          this.drawBackground = opts.background !== false;
+          this.enabled = true;
+          this.textColor = 14737632;
+          this.cursorCounter = 0;
+          this.filter = opts.filter || null;
+          this.onEnter = opts.onEnter || null;
+          this.onChange = opts.onChange || null;
+          this.visible = opts.visible !== false;
+        }
+        setText(t) {
+          this.text = t.slice(0, this.maxLength);
+          this.cursor = this.selEnd = this.text.length;
+          if (this.onChange) this.onChange(this.text);
+        }
+        tick() {
+          this.cursorCounter++;
+        }
+        selection() {
+          return [Math.min(this.cursor, this.selEnd), Math.max(this.cursor, this.selEnd)];
+        }
+        insert(str) {
+          let s = "";
+          for (const ch of str) if (ch >= " " && ch !== "\x7F" && ch !== "\xA7") s += ch;
+          if (this.filter) s = [...s].filter(this.filter).join("");
+          const [a, b] = this.selection();
+          const room = this.maxLength - this.text.length + (b - a);
+          s = s.slice(0, Math.max(0, room));
+          this.text = this.text.slice(0, a) + s + this.text.slice(b);
+          this.cursor = this.selEnd = a + s.length;
+          if (this.onChange) this.onChange(this.text);
+        }
+        deleteChars(n) {
+          if (!this.text.length) return;
+          const [a, b] = this.selection();
+          if (a !== b) {
+            this.insert("");
+            return;
+          }
+          const from = n < 0 ? Math.max(0, this.cursor + n) : this.cursor;
+          const to = n < 0 ? this.cursor : Math.min(this.text.length, this.cursor + n);
+          this.text = this.text.slice(0, from) + this.text.slice(to);
+          this.cursor = this.selEnd = from;
+          if (this.onChange) this.onChange(this.text);
+        }
+        wordBoundary(dir) {
+          let i = this.cursor;
+          if (dir < 0) {
+            while (i > 0 && this.text[i - 1] === " ") i--;
+            while (i > 0 && this.text[i - 1] !== " ") i--;
+          } else {
+            while (i < this.text.length && this.text[i] === " ") i++;
+            while (i < this.text.length && this.text[i] !== " ") i++;
+          }
+          return i;
+        }
+        key(e) {
+          if (!this.visible || !this.focused) return false;
+          const shift = e.shift;
+          const move = (pos) => {
+            this.cursor = pos;
+            if (!shift) this.selEnd = pos;
+          };
+          if (e.ctrl && e.code === "KeyA") {
+            this.cursor = this.text.length;
+            this.selEnd = 0;
+            return true;
+          }
+          if (e.ctrl && e.code === "KeyC") {
+            const [a, b] = this.selection();
+            platform().setClipboard(this.text.slice(a, b));
+            return true;
+          }
+          if (e.ctrl && e.code === "KeyX") {
+            const [a, b] = this.selection();
+            platform().setClipboard(this.text.slice(a, b));
+            if (this.enabled) this.insert("");
+            return true;
+          }
+          if (e.ctrl && e.code === "KeyV") {
+            return true;
+          }
+          switch (e.code) {
+            case "Backspace":
+              if (!this.enabled) return true;
+              if (e.ctrl) this.deleteChars(this.wordBoundary(-1) - this.cursor);
+              else this.deleteChars(-1);
+              return true;
+            case "Delete":
+              if (!this.enabled) return true;
+              if (e.ctrl) this.deleteChars(this.wordBoundary(1) - this.cursor);
+              else this.deleteChars(1);
+              return true;
+            case "Home":
+              move(0);
+              return true;
+            case "End":
+              move(this.text.length);
+              return true;
+            case "ArrowLeft":
+              move(e.ctrl ? this.wordBoundary(-1) : Math.max(0, this.cursor - 1));
+              return true;
+            case "ArrowRight":
+              move(e.ctrl ? this.wordBoundary(1) : Math.min(this.text.length, this.cursor + 1));
+              return true;
+            case "Enter":
+            case "NumpadEnter":
+              if (this.onEnter) this.onEnter(this.text);
+              return true;
+            default:
+              return false;
+          }
+        }
+        char(c) {
+          if (!this.visible || !this.focused || !this.enabled) return false;
+          this.insert(c);
+          return true;
+        }
+        mouseDown(mx, my, gui) {
+          if (!this.visible) return false;
+          const inside = mx >= this.x && mx < this.x + this.w && my >= this.y && my < this.y + this.h;
+          this.focused = inside;
+          if (inside) {
+            let rel = mx - this.x - (this.drawBackground ? 4 : 0);
+            const visible = this.text.slice(this.scroll);
+            const t = gui.font.trimToWidth(visible, rel);
+            this.cursor = this.selEnd = this.scroll + t.length;
+          }
+          return inside;
+        }
+        render(gui) {
+          if (!this.visible) return;
+          if (this.drawBackground) {
+            gui.rect(this.x - 1, this.y - 1, this.x + this.w + 1, this.y + this.h + 1, 4288716960);
+            gui.rect(this.x, this.y, this.x + this.w, this.y + this.h, 4278190080);
+          }
+          const innerW = this.drawBackground ? this.w - 8 : this.w;
+          if (this.cursor < this.scroll) this.scroll = this.cursor;
+          while (gui.font.width(this.text.slice(this.scroll, this.cursor)) > innerW && this.scroll < this.cursor) this.scroll++;
+          const visible = gui.font.trimToWidth(this.text.slice(this.scroll), innerW);
+          const tx = this.drawBackground ? this.x + 4 : this.x;
+          const ty = this.drawBackground ? this.y + (this.h - 8) / 2 : this.y;
+          const color = this.enabled ? this.textColor : 7368816;
+          gui.text(visible, tx, ty, color, true);
+          const cpos = this.cursor - this.scroll;
+          const cx = tx + gui.font.width(visible.slice(0, cpos));
+          if (this.focused && Math.floor(this.cursorCounter / 6) % 2 === 0) {
+            if (this.cursor >= this.text.length) gui.text("_", cx, ty, color, true);
+            else gui.rect(cx, ty - 1, cx + 1, ty + 1 + 9, 4291875024);
+          }
+          if (this.selEnd !== this.cursor) {
+            const a = Math.max(0, Math.min(this.cursor, this.selEnd) - this.scroll);
+            const b = Math.min(visible.length, Math.max(this.cursor, this.selEnd) - this.scroll);
+            const x0 = tx + gui.font.width(visible.slice(0, a)), x1 = tx + gui.font.width(visible.slice(0, b));
+            gui.setBlend("invert");
+            gui.rect(x0, ty - 1, x1, ty + 9, 4294967295);
+            gui.setBlend("alpha");
+          }
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gui/chat.js
+  function styleCodes(style) {
+    let s = ["obfuscated", "bold", "strikethrough", "underlined", "italic"].some((k) => style[k] === false) ? "\xA7r" : "";
+    if (style.color && typeof COLOR_NAMES[style.color] === "string") s += "\xA7" + COLOR_NAMES[style.color];
+    if (style.obfuscated) s += "\xA7k";
+    if (style.bold) s += "\xA7l";
+    if (style.strikethrough) s += "\xA7m";
+    if (style.underlined) s += "\xA7n";
+    if (style.italic) s += "\xA7o";
+    return s;
+  }
+  function inherit(parent, c) {
+    const st3 = { ...parent };
+    for (const k of ["color", "bold", "italic", "underlined", "strikethrough", "obfuscated"]) {
+      if (c[k] !== void 0 && c[k] !== null) st3[k] = k === "color" ? c[k] : c[k] === true || c[k] === "true";
+    }
+    return st3;
+  }
+  function rootStyle(c, parent) {
+    if (Array.isArray(c)) return c.length ? rootStyle(c[0], parent) : parent;
+    return c && typeof c === "object" ? inherit(parent, c) : parent;
+  }
+  function toText(c, parentStyle) {
+    if (c === null || c === void 0) return "";
+    if (typeof c === "string" || typeof c === "number" || typeof c === "boolean") {
+      return c === "" ? "" : styleCodes(parentStyle) + String(c);
+    }
+    if (Array.isArray(c)) {
+      if (!c.length) return "";
+      const base = rootStyle(c[0], parentStyle);
+      return c.map((x, i) => toText(x, i === 0 ? parentStyle : base)).filter(Boolean).join("\xA7r");
+    }
+    const style = inherit(parentStyle, c);
+    const codes = styleCodes(style);
+    let text = "";
+    if (c.text !== void 0) text = String(c.text);
+    else if (c.translate !== void 0) {
+      const args = (c.with || []).map((w) => "\xA7r" + toText(w, style) + "\xA7r" + codes);
+      text = translateFn2(c.translate, args);
+    } else if (c.score) text = c.score.value !== void 0 ? String(c.score.value) : "";
+    else if (c.selector !== void 0) text = c.selector;
+    let out = text ? codes + text : "";
+    if (c.extra) for (const e of c.extra) {
+      const part = toText(e, style);
+      if (part) out += (out ? "\xA7r" : "") + part;
+    }
+    return out;
+  }
+  function isComponent(c) {
+    if (primitive(c)) return true;
+    if (!c || typeof c !== "object") return false;
+    if (Array.isArray(c)) return c.length > 0 && c.every(isComponent);
+    let valid = false;
+    if (c.text !== void 0) valid = primitive(c.text);
+    else if (c.translate !== void 0) valid = typeof c.translate === "string" && (c.with === void 0 || Array.isArray(c.with) && c.with.every(isComponent));
+    else if (c.score) valid = primitive(c.score.name) && primitive(c.score.objective) && (c.score.value === void 0 || primitive(c.score.value));
+    else if (c.selector !== void 0) valid = typeof c.selector === "string";
+    return valid && (c.extra === void 0 || Array.isArray(c.extra) && c.extra.every(isComponent));
+  }
+  function hasComponentObject(c) {
+    return Array.isArray(c) ? c.some(hasComponentObject) : c !== null && typeof c === "object";
+  }
+  function decodeComponent(text) {
+    try {
+      const c = JSON.parse(text);
+      return (typeof c === "string" || c !== null && typeof c === "object") && isComponent(c) ? c : text;
+    } catch (e) {
+      try {
+        const c = parseLenientJson(text);
+        return hasComponentObject(c) && isComponent(c) ? c : text;
+      } catch (err2) {
+        return text;
+      }
+    }
+  }
+  function parseLenientJson(text) {
+    let i = 0;
+    const n = text.length;
+    const fail = () => {
+      throw new Error("Bad JSON at " + i);
+    };
+    const skip = () => {
+      for (; ; ) {
+        while (i < n && /\s/.test(text[i])) i++;
+        if (text[i] === "#" || text[i] === "/" && text[i + 1] === "/") {
+          while (i < n && text[i] !== "\n") i++;
+          continue;
+        }
+        if (text[i] === "/" && text[i + 1] === "*") {
+          const e = text.indexOf("*/", i + 2);
+          if (e < 0) fail();
+          i = e + 2;
+          continue;
+        }
+        return;
+      }
+    };
+    const quoted = (q) => {
+      i++;
+      let out = "";
+      while (i < n && text[i] !== q) {
+        let c = text[i++];
+        if (c === "\\") {
+          c = text[i++];
+          if (c === "u") {
+            const hex = text.slice(i, i + 4);
+            if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail();
+            out += String.fromCharCode(parseInt(hex, 16));
+            i += 4;
+            continue;
+          }
+          if (!`"'\\/bfnrt
+`.includes(c)) fail();
+          c = { n: "\n", t: "	", r: "\r", b: "\b", f: "\f" }[c] || c;
+        }
+        out += c;
+      }
+      if (i >= n) fail();
+      i++;
+      return out;
+    };
+    const literal = () => {
+      const st3 = i;
+      while (i < n && !/[\s/\\;#={}[\]:,]/.test(text[i])) i++;
+      if (i === st3) fail();
+      return text.slice(st3, i);
+    };
+    const value = () => {
+      skip();
+      const c = text[i];
+      if (c === "{") {
+        i++;
+        const o = /* @__PURE__ */ Object.create(null);
+        for (; ; ) {
+          skip();
+          if (text[i] === "}") {
+            i++;
+            return o;
+          }
+          const k = text[i] === '"' || text[i] === "'" ? quoted(text[i]) : literal();
+          skip();
+          if (text[i] === ":") i++;
+          else if (text[i] === "=") {
+            i++;
+            if (text[i] === ">") i++;
+          } else fail();
+          o[k] = value();
+          skip();
+          if (text[i] === "," || text[i] === ";") i++;
+          else if (text[i] !== "}") fail();
+        }
+      }
+      if (c === "[") {
+        i++;
+        const a = [];
+        for (; ; ) {
+          skip();
+          if (text[i] === "]") {
+            i++;
+            return a;
+          }
+          a.push(value());
+          skip();
+          if (text[i] === "," || text[i] === ";") i++;
+          else if (text[i] !== "]") fail();
+        }
+      }
+      if (c === '"' || c === "'") return quoted(c);
+      const lit = literal();
+      if (lit === "true") return true;
+      if (lit === "false") return false;
+      if (lit === "null") return null;
+      if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(lit)) return Number(lit);
+      return lit;
+    };
+    const v = value();
+    skip();
+    if (i < n) fail();
+    return v;
+  }
+  function chatToLegacy(json, { parsed = false, style = {} } = {}) {
+    if (json === null || json === void 0) return "";
+    let obj = typeof json === "string" && !parsed ? decodeComponent(json) : json;
+    if (!isComponent(obj)) obj = typeof json === "string" ? json : JSON.stringify(json);
+    const s = toText(obj, style);
+    if (typeof obj === "object" || styleCodes(style)) {
+      if (!s.replace(/§./g, "")) return "";
+      return /§./.test(s) ? s + "\xA7r" : s;
+    }
+    return s;
+  }
+  var COLOR_NAMES, translateFn2, primitive;
+  var init_chat = __esm({
+    "ws:/app/js/gui/chat.js"() {
+      init_i18n();
+      COLOR_NAMES = {
+        black: "0",
+        dark_blue: "1",
+        dark_green: "2",
+        dark_aqua: "3",
+        dark_red: "4",
+        dark_purple: "5",
+        gold: "6",
+        gray: "7",
+        dark_gray: "8",
+        blue: "9",
+        green: "a",
+        aqua: "b",
+        red: "c",
+        light_purple: "d",
+        yellow: "e",
+        white: "f",
+        reset: "r"
+      };
+      translateFn2 = (k) => k;
+      primitive = (c) => typeof c === "string" || typeof c === "number" || typeof c === "boolean";
+    }
+  });
+
+  // ws:/app/js/modules/module-types.js
+  function extensionOf(name) {
+    const m = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(String(name || ""));
+    return m ? m[1].toLowerCase() : "";
+  }
+  function sniffManifestComment(bytes) {
+    const text = new TextDecoder().decode(bytes.subarray(0, 8192));
+    let m = /^\/\/mcjs-module\s+(\{.*\})/.exec(text);
+    if (m) return { lang: "js", json: m[1] };
+    m = /^#\s*mcjs-module\s+(\{.*\})/.exec(text);
+    if (m) return { lang: "py", json: m[1] };
+    return null;
+  }
+  function detectPack(bytes, name = "") {
+    const b = bytes || new Uint8Array(0);
+    if (b.length >= 4 && b[0] === 80 && b[1] === 75 && (b[2] === 3 || b[2] === 5 || b[2] === 7) && b[3] === 4) return "zip";
+    if (b.length >= 4 && b[0] === 0 && b[1] === 97 && b[2] === 115 && b[3] === 109) return "wasm";
+    const sniff = b.length ? sniffManifestComment(b) : null;
+    if (sniff) return sniff.lang === "py" ? "py" : "js";
+    switch (extensionOf(name)) {
+      case "zip":
+        return "zip";
+      case "wasm":
+        return "wasm";
+      case "py":
+        return "py";
+      case "js":
+      case "mjs":
+      case "cjs":
+        return "js";
+      default:
+        return "js";
+    }
+  }
+  function bad(msg) {
+    throw new Error("Bad module manifest (" + msg + ")");
+  }
+  function validateManifest(obj) {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) bad("not an object");
+    const id = obj.id;
+    if (typeof id !== "string" || !ID_RE.test(id)) bad("id must match ^[a-z0-9][a-z0-9-]*$");
+    const name = typeof obj.name === "string" && obj.name ? obj.name : id;
+    const version = obj.version == null ? "1" : String(obj.version);
+    let core = obj.core == null ? DEFAULT_CORE : String(obj.core);
+    if (!CORE_RE.test(core)) bad("bad core version: " + core);
+    if (core !== DEFAULT_CORE) bad(`needs ${core}, this build is ${DEFAULT_CORE}`);
+    let type = obj.type == null ? null : String(obj.type).toLowerCase();
+    if (type === "javascript") type = "js";
+    if (type === "python") type = "py";
+    if (type !== null && !MODULE_TYPES.includes(type)) bad("unknown type: " + type);
+    const rawEntry = typeof obj.entry === "string" && obj.entry ? obj.entry : null;
+    if (!type) {
+      const ext = extensionOf(rawEntry || "");
+      type = ext === "wasm" ? "wasm" : ext === "py" ? "py" : ext === "zip" ? "zip" : "js";
+    }
+    const entry = rawEntry ? rawEntry.replace(/^\.\//, "") : DEFAULT_ENTRY[type];
+    let assets = null;
+    if (obj.assets != null) {
+      if (!Array.isArray(obj.assets) || obj.assets.some((a) => typeof a !== "string")) bad("assets must be an array of filenames");
+      assets = obj.assets.map((a) => a.replace(/^\.\//, ""));
+    }
+    const out = {
+      id,
+      name,
+      version,
+      core,
+      type,
+      entry,
+      description: typeof obj.description === "string" ? obj.description : ""
+    };
+    if (typeof obj.main === "string" && obj.main) out.main = obj.main.replace(/^\.\//, "");
+    if (assets) out.assets = assets;
+    if (obj.capabilities !== void 0) out.capabilities = obj.capabilities;
+    for (const k of Object.keys(obj)) {
+      if (!(k in out) && k !== "main" && k !== "assets" && k !== "capabilities") out[k] = obj[k];
+    }
+    return out;
+  }
+  function parseManifestFromBytes(bytes) {
+    const b = bytes || new Uint8Array(0);
+    const sniff = b.length ? sniffManifestComment(b) : null;
+    if (!sniff) {
+      const kind = detectPack(b, "");
+      if (kind === "zip") throw new Error("Bad module manifest (zip pack: read manifest.json from inside the zip)");
+      if (kind === "wasm") throw new Error("Bad module manifest (bare wasm has no manifest: ship it in a zip pack with manifest.json)");
+      throw new Error("Not a MinecraftJS module (no //mcjs-module manifest)");
+    }
+    let j;
+    try {
+      j = JSON.parse(sniff.json);
+    } catch {
+      throw new Error("Bad module manifest (invalid JSON)");
+    }
+    if (j.type == null) j.type = sniff.lang;
+    return validateManifest(j);
+  }
+  var MODULE_TYPES, DEFAULT_CORE, ID_RE, CORE_RE, DEFAULT_ENTRY;
+  var init_module_types = __esm({
+    "ws:/app/js/modules/module-types.js"() {
+      MODULE_TYPES = ["js", "wasm", "py", "zip"];
+      DEFAULT_CORE = "core@1";
+      ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+      CORE_RE = /^core@\d+$/;
+      DEFAULT_ENTRY = { js: "main.js", wasm: "main.wasm", py: "main.py", zip: "main.js" };
+    }
+  });
+
+  // ws:/app/js/modules/zip.js
+  async function inflateRaw(data) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("This browser cannot decompress zip entries (no DecompressionStream)");
+    }
+    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+    return buf;
+  }
+  async function unzip(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (b.length > MAX_ZIP_BYTES) throw new Error(`Zip too large (${b.length} bytes, limit ${MAX_ZIP_BYTES})`);
+    if (b.length < 22 || !(b[0] === 80 && b[1] === 75)) throw new Error("Not a zip file");
+    const out = /* @__PURE__ */ new Map();
+    const entries = readCentralDirectory(b) || readLocalHeaders(b);
+    for (const e of entries) {
+      if (e.name.endsWith("/")) continue;
+      const data = b.subarray(e.dataOffset, e.dataOffset + e.compressedSize);
+      let raw;
+      if (e.method === 0) {
+        raw = new Uint8Array(data);
+      } else if (e.method === 8) {
+        try {
+          raw = await inflateRaw(data);
+        } catch (err2) {
+          throw new Error(`Cannot decompress ${e.name}: ${err2.message}`);
+        }
+      } else {
+        throw new Error(`Unsupported zip entry method ${e.method} (${e.name})`);
+      }
+      if (e.size !== void 0 && raw.length !== e.size) {
+        throw new Error(`Bad zip entry ${e.name}: size ${raw.length}, expected ${e.size}`);
+      }
+      out.set(e.name, raw);
+    }
+    return out;
+  }
+  function readCentralDirectory(b) {
+    let eocd = -1;
+    const min = Math.max(0, b.length - 22 - 65536);
+    for (let i = b.length - 22; i >= min; i--) {
+      if (b[i] === 80 && b[i + 1] === 75 && b[i + 2] === 5 && b[i + 3] === 6) {
+        eocd = i;
+        break;
+      }
+    }
+    if (eocd < 0) return null;
+    const count = u16(b, eocd + 10);
+    let off = u32(b, eocd + 16);
+    const entries = [];
+    const dec = new TextDecoder();
+    for (let n = 0; n < count; n++) {
+      if (!(b[off] === 80 && b[off + 1] === 75 && b[off + 2] === 1 && b[off + 3] === 2)) return null;
+      const method = u16(b, off + 10);
+      const crc = u32(b, off + 16);
+      const compressedSize = u32(b, off + 20);
+      const size = u32(b, off + 24);
+      const nameLen = u16(b, off + 28);
+      const extraLen = u16(b, off + 30);
+      const commentLen = u16(b, off + 32);
+      const localOff = u32(b, off + 42);
+      const name = dec.decode(b.subarray(off + 46, off + 46 + nameLen));
+      const lNameLen = u16(b, localOff + 26);
+      const lExtraLen = u16(b, localOff + 28);
+      entries.push({ name, method, crc, compressedSize, size, dataOffset: localOff + 30 + lNameLen + lExtraLen });
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+    return entries;
+  }
+  function readLocalHeaders(b) {
+    const entries = [];
+    const dec = new TextDecoder();
+    let off = 0;
+    while (off + 30 <= b.length && b[off] === 80 && b[off + 1] === 75 && b[off + 2] === 3 && b[off + 3] === 4) {
+      const flags = u16(b, off + 6);
+      const method = u16(b, off + 8);
+      const nameLen = u16(b, off + 26);
+      const extraLen = u16(b, off + 28);
+      const name = dec.decode(b.subarray(off + 30, off + 30 + nameLen));
+      const dataOffset = off + 30 + nameLen + extraLen;
+      if (flags & 8) throw new Error("Unsupported zip entry (data descriptor): " + name);
+      const compressedSize = u32(b, off + 18);
+      const size = u32(b, off + 22);
+      entries.push({ name, method, compressedSize, size, dataOffset });
+      off = dataOffset + compressedSize;
+    }
+    return entries.length ? entries : null;
+  }
+  var MAX_ZIP_BYTES, CRC_TABLE, dv, u16, u32, enc;
+  var init_zip = __esm({
+    "ws:/app/js/modules/zip.js"() {
+      MAX_ZIP_BYTES = 20 * 1024 * 1024;
+      CRC_TABLE = (() => {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+          t[n] = c >>> 0;
+        }
+        return t;
+      })();
+      dv = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+      u16 = (b, o) => dv(b).getUint16(o, true);
+      u32 = (b, o) => dv(b).getUint32(o, true);
+      enc = new TextEncoder();
+    }
+  });
+
+  // ws:/app/js/modules/bridge.js
+  function bytesToBase64(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let bin = "";
+    const CHUNK = 32768;
+    for (let i = 0; i < b.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, b.subarray(i, i + CHUNK));
+    }
+    return btoa(bin);
+  }
+  function base64ToBytes(text) {
+    const bin = atob(String(text));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function toJSONable(v) {
+    if (v instanceof Uint8Array) return { __u8: bytesToBase64(v) };
+    if (Array.isArray(v)) return v.map(toJSONable);
+    if (v && typeof v === "object") {
+      const out = {};
+      for (const k of Object.keys(v)) out[k] = toJSONable(v[k]);
+      return out;
+    }
+    return v;
+  }
+  function fromJSONable(v) {
+    if (Array.isArray(v)) return v.map(fromJSONable);
+    if (v && typeof v === "object") {
+      const keys = Object.keys(v);
+      if (keys.length === 1 && keys[0] === "__u8" && typeof v.__u8 === "string") {
+        return base64ToBytes(v.__u8);
+      }
+      const out = {};
+      for (const k of keys) out[k] = fromJSONable(v[k]);
+      return out;
+    }
+    return v;
+  }
+  function createBridge(opts = {}) {
+    const hostCallImpl = typeof opts.call === "function" ? opts.call : null;
+    const label = opts.name || "module";
+    const handlers = /* @__PURE__ */ new Map();
+    const functions = /* @__PURE__ */ new Map();
+    const bridge = {
+      async call(fnName, ...args) {
+        const fn = functions.get(fnName);
+        if (fn) return await fn(...args.map(toJSONable));
+        if (hostCallImpl) {
+          const r = await hostCallImpl(fnName, ...args);
+          return fromJSONable(r);
+        }
+        throw new Error(`${label}: no such module function: ${fnName}`);
+      },
+      on(fnName, fn) {
+        if (typeof fn !== "function") throw new Error(`${label}: handler ${fnName} is not a function`);
+        handlers.set(fnName, fn);
+        return bridge;
+      },
+      register(exports) {
+        if (!exports || typeof exports !== "object") throw new Error(`${label}: register() needs an exports object`);
+        for (const k of Object.keys(exports)) {
+          if (typeof exports[k] === "function") functions.set(k, exports[k]);
+        }
+        if (exports.activate && !exports.mc_activate) functions.set("mc_activate", exports.activate);
+        if (exports.mc_activate && !exports.activate) functions.set("activate", exports.mc_activate);
+        return bridge;
+      },
+      has(fnName) {
+        return functions.has(fnName) || !!hostCallImpl;
+      },
+      hasHandler(fnName) {
+        return handlers.has(fnName);
+      },
+      async hostCall(name, jsonText) {
+        try {
+          const fn = handlers.get(name);
+          if (!fn) return JSON.stringify({ __error: `${label}: no host handler: ${name}` });
+          let arg = null;
+          if (jsonText != null && jsonText !== "") arg = fromJSONable(JSON.parse(jsonText));
+          const result = await fn(arg);
+          return JSON.stringify(toJSONable(result === void 0 ? null : result));
+        } catch (e) {
+          return JSON.stringify({ __error: String(e && e.message || e) });
+        }
+      },
+      // The object handed to glue/Python as `host` / `mc`.
+      hostObject() {
+        const host = new Proxy({}, {
+          get(_t, prop) {
+            if (typeof prop !== "string") return void 0;
+            return (arg) => bridge.hostCall(
+              prop,
+              JSON.stringify(toJSONable(arg === void 0 ? null : arg))
+            ).then((text) => {
+              const v = JSON.parse(text);
+              if (v && typeof v === "object" && "__error" in v) throw new Error(v.__error);
+              return fromJSONable(v);
+            });
+          }
+        });
+        return host;
+      }
+    };
+    return bridge;
+  }
+  var init_bridge = __esm({
+    "ws:/app/js/modules/bridge.js"() {
+    }
+  });
+
+  // ws:/app/js/modules/wasm-host.js
+  function wasiStubs(exportsRef) {
+    const mem = () => exportsRef && exportsRef.memory || null;
+    const writeResult = (resultPtr, str) => {
+      const m = mem();
+      if (!m || !resultPtr) return 0;
+      const bytes = new TextEncoder().encode(str);
+      const dv2 = new DataView(m.buffer);
+      try {
+        dv2.setUint32(resultPtr, 0, true);
+        dv2.setUint32(resultPtr + 4, bytes.length, true);
+      } catch {
+      }
+      return 0;
+    };
+    return {
+      proc_exit: (code) => {
+        throw new Error("wasm proc_exit(" + code + ")");
+      },
+      fd_write: () => 0,
+      fd_read: () => 0,
+      fd_close: () => 0,
+      fd_seek: () => 0,
+      fd_fdstat_get: () => 0,
+      path_open: () => 0,
+      environ_sizes_get: (_a, b) => {
+        const m = mem();
+        if (m && b) new DataView(m.buffer).setUint32(b + 4, 0, true);
+        return 0;
+      },
+      environ_get: () => 0,
+      args_sizes_get: (_a, b) => {
+        const m = mem();
+        if (m && b) new DataView(m.buffer).setUint32(b + 4, 0, true);
+        return 0;
+      },
+      args_get: () => 0,
+      clock_time_get: (_id, _prec, resultPtr) => {
+        const m = mem();
+        if (m && resultPtr) {
+          const ns = BigInt(Math.round(performance.now() * 1e6));
+          new DataView(m.buffer).setBigUint64(resultPtr, ns, true);
+        }
+        return 0;
+      },
+      random_get: (bufPtr, len) => {
+        const m = mem();
+        if (!m) return 0;
+        const u8 = new Uint8Array(m.buffer, bufPtr, len);
+        crypto.getRandomValues(u8);
+        return 0;
+      },
+      sched_yield: () => 0,
+      _writeResult: writeResult
+    };
+  }
+  function makeImports(extra = {}, bridge = null) {
+    const exportsRef = {};
+    const stubs = wasiStubs(exportsRef);
+    const imports = {
+      env: {
+        memory: new WebAssembly.Memory({ initial: 256 }),
+        hostCall: bridge ? (name, json) => bridge.hostCall(name, json) : (name) => JSON.stringify({ __error: "no host handler: " + name }),
+        ...extra && extra.env || {}
+      },
+      wasi_snapshot_preview1: { ...stubs, ...extra && extra.wasi_snapshot_preview1 || {} }
+    };
+    for (const k of Object.keys(extra || {})) {
+      if (k !== "env" && k !== "wasi_snapshot_preview1") imports[k] = extra[k];
+    }
+    return { imports, exportsRef };
+  }
+  function makePtrHostCall(memoryRef, bridge, scratch) {
+    const dec = new TextDecoder();
+    const enc2 = new TextEncoder();
+    return async (namePtr, nameLen, argPtr, argLen, resultPtrPtr) => {
+      try {
+        const mem = memoryRef.memory;
+        const name = dec.decode(new Uint8Array(mem.buffer, namePtr, nameLen));
+        const argText = argLen ? dec.decode(new Uint8Array(mem.buffer, argPtr, argLen)) : "";
+        const reply = await bridge.hostCall(name, argText || "null");
+        const bytes = enc2.encode(reply);
+        const at = (scratch.offset || 0) + 8;
+        scratch.offset = at + bytes.length;
+        const need = at + bytes.length;
+        while (mem.buffer.byteLength < need) mem.grow(1);
+        new Uint8Array(mem.buffer, at, bytes.length).set(bytes);
+        const dv2 = new DataView(mem.buffer);
+        dv2.setUint32(resultPtrPtr, at, true);
+        dv2.setUint32(resultPtrPtr + 4, bytes.length, true);
+        return 0;
+      } catch {
+        return 1;
+      }
+    };
+  }
+  async function instantiate(bytes, opts = {}) {
+    const bridge = opts.bridge || createBridge({ name: "wasm" });
+    const { imports, exportsRef } = makeImports(opts.imports || {}, bridge);
+    const { instance } = await WebAssembly.instantiate(bytes, imports);
+    Object.assign(exportsRef, instance.exports);
+    const memory = instance.exports.memory || imports.env.memory;
+    return {
+      instance,
+      exports: instance.exports,
+      memory,
+      bridge,
+      async call(fnName, ...args) {
+        const fn = instance.exports[fnName];
+        if (typeof fn !== "function") throw new Error("wasm: no such export: " + fnName);
+        return fn(...args);
+      },
+      dispose() {
+        if (typeof opts.dispose === "function") opts.dispose();
+      }
+    };
+  }
+  async function evalGlue(glueSource) {
+    const url = URL.createObjectURL(new Blob([glueSource], { type: "text/javascript" }));
+    try {
+      return await import(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  async function loadWasmPack(files, manifest, bridge) {
+    const wasmName = manifest.entry || "main.wasm";
+    const glueName = manifest.main || "main.js";
+    const wasmBytes = files.get(wasmName);
+    if (!wasmBytes) throw new Error(`wasm pack ${manifest.id}: missing ${wasmName}`);
+    const glueBytes = files.get(glueName);
+    if (!glueBytes) throw new Error(`wasm pack ${manifest.id}: missing glue file ${glueName}`);
+    const host = bridge || createBridge({ name: manifest.id });
+    const decoded = await instantiate(wasmBytes, { bridge: host });
+    const scratch = { offset: 0 };
+    const ptrHostCall = makePtrHostCall(decoded.instance.exports, host, scratch);
+    const prevImports = globalThis.__mcWasmImports;
+    const prevBytes = globalThis.__mcWasmBytes;
+    const prevCall = globalThis.__mcHostCall;
+    globalThis.__mcWasmImports = { env: { memory: decoded.memory, hostCall: ptrHostCall }, wasi_snapshot_preview1: wasiStubs(decoded.instance.exports) };
+    globalThis.__mcWasmBytes = wasmBytes;
+    globalThis.__mcHostCall = (name, json) => host.hostCall(name, json);
+    let glue;
+    try {
+      glue = await evalGlue(new TextDecoder().decode(glueBytes));
+    } finally {
+      globalThis.__mcWasmImports = prevImports;
+      globalThis.__mcWasmBytes = prevBytes;
+      globalThis.__mcHostCall = prevCall;
+    }
+    host.register(glue || {});
+    const entry = glue && (glue.activate || glue.mc_activate) || null;
+    return {
+      instance: decoded.instance,
+      exports: decoded.exports,
+      memory: decoded.memory,
+      bridge: host,
+      async activate(api2) {
+        if (!entry) throw new Error(`wasm pack ${manifest.id}: glue exports no activate(api)`);
+        return entry(api2);
+      },
+      call: (fnName, ...args) => host.call(fnName, ...args),
+      dispose() {
+        decoded.dispose();
+      }
+    };
+  }
+  var init_wasm_host = __esm({
+    "ws:/app/js/modules/wasm-host.js"() {
+      init_bridge();
+    }
+  });
+
+  // ws:/app/js/modules/python-host.js
+  async function getPyodide() {
+    if (globalThis.__mcPyodide) return globalThis.__mcPyodide;
+    if (pyodidePromise) return pyodidePromise;
+    pyodidePromise = (async () => {
+      let mod;
+      try {
+        mod = await import(
+          /* @vite-ignore */
+          PYODIDE_CDN
+        );
+      } catch (e) {
+        pyodidePromise = null;
+        throw new Error("Python modules need Pyodide, and it could not be loaded (" + (e && e.message || e) + "). Connect to the internet once, or have the page set window.__mcPyodide.");
+      }
+      const loadPyodide = mod.loadPyodide || mod.default;
+      if (typeof loadPyodide !== "function") throw new Error("Pyodide CDN did not export loadPyodide");
+      const py = await loadPyodide({ indexURL: new URL("./", PYODIDE_CDN).href });
+      globalThis.__mcPyodide = py;
+      return py;
+    })();
+    return pyodidePromise;
+  }
+  async function loadPythonModule(entrySource, files, bridge) {
+    const py = await getPyodide();
+    const host = bridge || createBridge({
+      name: "python",
+      call: async (fnName, ...args) => {
+        const argJson = JSON.stringify(args.length <= 1 ? args[0] === void 0 ? null : args[0] : args);
+        return py.globals.get("mc_dispatch")(fnName, argJson);
+      }
+    });
+    const fs = py.FS;
+    const writeFile = (path, data) => {
+      const dir = path.slice(0, path.lastIndexOf("/"));
+      if (dir) {
+        try {
+          fs.mkdirTree(dir);
+        } catch {
+        }
+      }
+      fs.writeFile(path, data);
+    };
+    writeFile("/modules/mc_api.py", MC_API_SOURCE);
+    if (files) {
+      for (const [name, data] of files) {
+        if (name === "mc_api.py") continue;
+        writeFile("/modules/" + name.replace(/^\.\//, ""), data);
+      }
+    }
+    py.globals.set("__mc_host_call", (name, payload) => host.hostCall(name, payload));
+    await py.runPythonAsync(`
+import sys
+if "/modules" not in sys.path:
+    sys.path.insert(0, "/modules")
+from mc_api import mc, mc_dispatch
+mc._host_call = __mc_host_call
+`);
+    const dispatch = py.globals.get("mc_dispatch");
+    const call = async (fnName, ...args) => {
+      const argJson = JSON.stringify(args.length <= 1 ? args[0] === void 0 ? null : args[0] : args);
+      const reply = dispatch(fnName, argJson);
+      const v = JSON.parse(reply);
+      if (v && typeof v === "object" && "__error" in v) throw new Error(v.__error);
+      return v;
+    };
+    host.register({
+      mc_activate: (api2) => call("mc_activate", api2)
+      // Register python functions under their names too, when present.
+    });
+    return {
+      pyodide: py,
+      bridge: host,
+      async activate(api2) {
+        py.globals.set("__mc_entry_source", entrySource);
+        await py.runPythonAsync(`
+import builtins
+_ns = {"__name__": "__main__", "__builtins__": builtins}
+exec(compile(__mc_entry_source, "main.py", "exec"), _ns)
+`);
+        try {
+          return await call("mc_activate", api2 == null ? null : api2);
+        } catch (e) {
+          if (e && /no such module function: mc_activate/.test(String(e.message || e))) return null;
+          throw e;
+        }
+      },
+      call,
+      dispose() {
+        try {
+          py.globals.delete("mc_dispatch");
+        } catch {
+        }
+      }
+    };
+  }
+  var PYODIDE_CDN, pyodidePromise, MC_API_SOURCE;
+  var init_python_host = __esm({
+    "ws:/app/js/modules/python-host.js"() {
+      init_bridge();
+      PYODIDE_CDN = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.mjs";
+      pyodidePromise = null;
+      MC_API_SOURCE = `
+import json as _json
+
+class _MC:
+    def __init__(self):
+        self._registry = {}
+        self._host_call = None  # set by the host: fn(name, json) -> json
+
+    def register(self, name):
+        def deco(fn):
+            self._registry[name] = fn
+            return fn
+        return deco
+
+    def call_host(self, name, payload):
+        if isinstance(payload, (dict, list)):
+            payload = _json.dumps(payload)
+        if payload is None:
+            payload = "null"
+        reply = self._host_call(name, payload)
+        return reply
+
+    def host_call_json(self, name, payload):
+        reply = self.call_host(name, payload)
+        data = _json.loads(reply)
+        if isinstance(data, dict) and "__error" in data:
+            raise RuntimeError(data["__error"])
+        return data
+
+mc = _MC()
+
+def mc_dispatch(name, json_text):
+    fn = mc._registry.get(name)
+    if fn is None:
+        raise KeyError("no such module function: " + str(name))
+    return fn(json_text)
+`;
+    }
+  });
+
+  // ws:/app/js/modules/game-api.js
+  function prio(list, fn) {
+    list.push(fn);
+    return () => {
+      const i = list.indexOf(fn);
+      if (i >= 0) list.splice(i, 1);
+    };
+  }
+  function gameOf(api2) {
+    try {
+      return api2 && api2.game && api2.game() || globalThis.game || null;
+    } catch {
+      return globalThis.game || null;
+    }
+  }
+  function needWorld(api2) {
+    const g = gameOf(api2);
+    if (!g || !g.world) throw new Error("No world yet: start or join a world first");
+    return g.world;
+  }
+  function needPlayer(api2) {
+    const g = gameOf(api2);
+    if (!g || !g.player) throw new Error("No player yet: start or join a world first");
+    return g.player;
+  }
+  function worldHelper(api2) {
+    return {
+      // Raw world object (escape hatch). Throws when there is no world.
+      get raw() {
+        return needWorld(api2);
+      },
+      available() {
+        const g = gameOf(api2);
+        return !!(g && g.world);
+      },
+      getState(x, y, z) {
+        return needWorld(api2).getState(x, y, z);
+      },
+      // { id, state, name, def } — id is state >> 4, def is the block table row.
+      getBlock(x, y, z) {
+        const w = needWorld(api2);
+        const state = w.getState(x, y, z);
+        let def = null;
+        try {
+          def = w.getBlockDef ? w.getBlockDef(x, y, z) : null;
+        } catch {
+          def = null;
+        }
+        return { id: state >> 4, state, name: def ? def.name ?? null : null, def };
+      },
+      getBlockId(x, y, z) {
+        return needWorld(api2).getState(x, y, z) >> 4;
+      },
+      setBlock(x, y, z, state) {
+        needWorld(api2).setState(x, y, z, state);
+      },
+      setBlockId(x, y, z, id) {
+        needWorld(api2).setState(x, y, z, id << 4 | 0);
+      },
+      // Highest non-air block top (y+1) in the column, or -1 when empty.
+      // A plain scan: cheap enough for occasional calls, not per-frame.
+      heightAt(x, z) {
+        const w = needWorld(api2);
+        for (let y = 255; y >= 0; y--) if (w.getState(x, y, z) >> 4 !== 0) return y + 1;
+        return -1;
+      },
+      // Delegates to World.raycast; returns its hit object ({x,y,z,face,dist..}) or null.
+      raycast(ox, oy, oz, dx, dy, dz, maxDist = 6, hitLiquids = false) {
+        return needWorld(api2).raycast(ox, oy, oz, dx, dy, dz, maxDist, hitLiquids);
+      },
+      biomeAt(x, z) {
+        return needWorld(api2).getBiome(x, z);
+      },
+      lightAt(x, y, z) {
+        const w = needWorld(api2);
+        return {
+          sky: w.getSkyLight ? w.getSkyLight(x, y, z) : 0,
+          block: w.getBlockLight ? w.getBlockLight(x, y, z) : 0
+        };
+      },
+      isLoaded(x, z) {
+        const w = needWorld(api2);
+        return w.isLoaded ? w.isLoaded(x, z) : !!w.getChunk(x >> 4, z >> 4);
+      },
+      getChunk(cx, cz) {
+        return needWorld(api2).getChunk(cx, cz);
+      }
+    };
+  }
+  function playerHelper(api2) {
+    const get = () => needPlayer(api2);
+    const opt = (fn, fallback) => {
+      try {
+        return fn(get());
+      } catch {
+        return fallback;
+      }
+    };
+    return {
+      available() {
+        try {
+          get();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      get pos() {
+        const p2 = get();
+        return [p2.x, p2.y, p2.z];
+      },
+      get yaw() {
+        return get().yaw;
+      },
+      get pitch() {
+        return get().pitch;
+      },
+      get velocity() {
+        const p2 = get();
+        return [p2.motionX || 0, p2.motionY || 0, p2.motionZ || 0];
+      },
+      get onGround() {
+        return !!get().onGround;
+      },
+      get sneaking() {
+        return !!get().sneaking;
+      },
+      get sprinting() {
+        return !!get().sprinting;
+      },
+      // Move instantly (also snaps the previous position so no swoop renders).
+      teleport(x, y, z, yaw, pitch) {
+        const p2 = get();
+        if (typeof p2.setPosition === "function") p2.setPosition(x, y, z);
+        else {
+          p2.x = x;
+          p2.y = y;
+          p2.z = z;
+        }
+        if ("prevX" in p2) {
+          p2.prevX = x;
+          p2.prevY = y;
+          p2.prevZ = z;
+        }
+        if (yaw !== void 0) {
+          p2.yaw = yaw;
+          if ("prevYaw" in p2) p2.prevYaw = yaw;
+        }
+        if (pitch !== void 0) {
+          p2.pitch = pitch;
+          if ("prevPitch" in p2) p2.prevPitch = pitch;
+        }
+      },
+      setVelocity(vx, vy, vz) {
+        const p2 = get();
+        p2.motionX = vx;
+        p2.motionY = vy;
+        p2.motionZ = vz;
+      },
+      addVelocity(vx, vy, vz) {
+        const p2 = get();
+        p2.motionX = (p2.motionX || 0) + vx;
+        p2.motionY = (p2.motionY || 0) + vy;
+        p2.motionZ = (p2.motionZ || 0) + vz;
+      },
+      // Best effort: the held stack via the inventory, or null.
+      heldItem() {
+        return opt((p2) => {
+          const g = gameOf(api2);
+          const inv = g && g.inventory;
+          if (!inv) return null;
+          if (typeof inv.held === "function") return inv.held();
+          if (typeof inv.selected === "function") return inv.selected();
+          return null;
+        }, null);
+      },
+      // Escape hatch: the real LocalPlayer object.
+      get raw() {
+        return get();
+      }
+    };
+  }
+  function augmentApi(api2, deps = {}) {
+    if (!api2 || typeof api2 !== "object") throw new Error("augmentApi: base api object required");
+    const id = deps.id || "mod";
+    const sharedTable = () => deps.shared || (typeof window !== "undefined" ? window.__mcShared || null : null);
+    api2.apiLevel = 2;
+    boundApi = api2;
+    if (typeof api2.game !== "function") api2.game = () => globalThis.game || null;
+    if (typeof api2.platform !== "function") api2.platform = () => platform();
+    if (typeof api2.registerScreen !== "function") {
+      api2.registerScreen = (name, factory) => {
+        (api2._screens ||= {})[name] = factory;
+      };
+    }
+    if (typeof api2.openScreen !== "function") {
+      api2.openScreen = (name, ...args) => {
+        const f3 = api2._screens && api2._screens[name];
+        if (!f3) throw new Error("No such module screen: " + name);
+        const g = gameOf(api2);
+        if (!g) throw new Error("Game is not running yet");
+        g.screens.open(f3(g, ...args));
+      };
+    }
+    api2.closeScreen = () => {
+      const g = gameOf(api2);
+      if (g && g.screens) g.screens.close();
+    };
+    api2.shared = () => sharedTable();
+    Object.defineProperty(api2, "blocks", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const s = sharedTable();
+        return s ? s.blocks ?? null : null;
+      }
+    });
+    api2.world = () => worldHelper(api2);
+    api2.player = () => playerHelper(api2);
+    api2.camera = () => {
+      const g = gameOf(api2);
+      if (!g) return null;
+      const pl = g.player || { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, prevYaw: 0, prevPitch: 0 };
+      const partial = Number.isFinite(g.partial) ? g.partial : 0;
+      let eye = null;
+      try {
+        eye = typeof g.eyePosition === "function" ? g.eyePosition(partial) : null;
+      } catch {
+        eye = null;
+      }
+      if (!eye) eye = [pl.x, pl.y + 1.62, pl.z];
+      let look = null;
+      try {
+        look = typeof g.lookVector === "function" ? g.lookVector(partial) : null;
+      } catch {
+        look = null;
+      }
+      return {
+        eye,
+        yaw: (pl.prevYaw ?? pl.yaw ?? 0) + ((pl.yaw ?? 0) - (pl.prevYaw ?? pl.yaw ?? 0)) * partial,
+        pitch: (pl.prevPitch ?? pl.pitch ?? 0) + ((pl.pitch ?? 0) - (pl.prevPitch ?? pl.pitch ?? 0)) * partial,
+        roll: 0,
+        fov: g.settings && Number.isFinite(g.settings.fov) ? g.settings.fov : 70,
+        partial,
+        look
+      };
+    };
+    api2.input = () => {
+      const g = gameOf(api2);
+      if (!g || !g.input) return null;
+      const inp = g.input;
+      return {
+        isDown: (bind) => {
+          try {
+            return !!inp.isDown(bind);
+          } catch {
+            return false;
+          }
+        },
+        isKeyHeld: (code) => {
+          try {
+            return !!inp.isKeyHeld(code);
+          } catch {
+            return false;
+          }
+        },
+        raw: inp
+      };
+    };
+    api2.renderer = () => {
+      const g = gameOf(api2);
+      return g ? g.renderer || null : null;
+    };
+    let originalRenderer = null;
+    api2.setRenderer = (custom) => {
+      if (typeof deps.setRenderer === "function") return deps.setRenderer(custom);
+      const g = gameOf(api2);
+      if (!g) throw new Error("Game is not running yet");
+      if (custom === null || custom === void 0) {
+        if (originalRenderer) g.renderer = originalRenderer;
+        return g.renderer;
+      }
+      if (!originalRenderer) originalRenderer = g.renderer;
+      g.renderer = custom;
+      return custom;
+    };
+    api2.onFrame = (fn) => prio(registry.frame, fn);
+    api2.onTick = (fn) => prio(registry.tick, fn);
+    api2.onKey = (fn) => prio(registry.key, fn);
+    api2.onChat = (fn) => prio(registry.chat, fn);
+    api2.onBlockBreak = (fn) => prio(registry.blockBreak, fn);
+    api2.onBlockPlace = (fn) => prio(registry.blockPlace, fn);
+    const baseStart = typeof api2.onWorldStart === "function" ? api2.onWorldStart.bind(api2) : null;
+    const baseStop = typeof api2.onWorldStop === "function" ? api2.onWorldStop.bind(api2) : null;
+    api2.onWorldStart = (fn) => {
+      if (baseStart) return baseStart(fn);
+      return prio(registry.worldStart, fn);
+    };
+    api2.onWorldStop = (fn) => {
+      if (baseStop) return baseStop(fn);
+      return prio(registry.worldStop, fn);
+    };
+    api2.chat = (text) => {
+      const g = gameOf(api2);
+      const s = String(text);
+      if (g && g.hud && typeof g.hud.addChat === "function") g.hud.addChat(s, null, true);
+      else console.log("[chat]", s);
+    };
+    api2.say = api2.chat;
+    api2.actionBar = (text) => {
+      const g = gameOf(api2);
+      if (g && g.hud && typeof g.hud.setActionBar === "function") g.hud.setActionBar(String(text));
+      else api2.chat(text);
+    };
+    api2.sound = (name, opts = {}) => {
+      const g = gameOf(api2);
+      if (!g || !g.sound) return false;
+      const volume = opts.volume ?? 1, pitch = opts.pitch ?? 1;
+      try {
+        if (typeof g.sound.playAtPlayer === "function") {
+          g.sound.playAtPlayer(name, volume, pitch);
+          return true;
+        }
+        if (typeof g.sound.play === "function") {
+          const p2 = g.player || { x: 0, y: 0, z: 0 };
+          g.sound.play(name, p2.x, p2.y, p2.z, volume, pitch, {});
+          return true;
+        }
+      } catch {
+      }
+      return false;
+    };
+    api2.soundAt = (name, x, y, z, volume = 1, pitch = 1) => {
+      const g = gameOf(api2);
+      if (!g || !g.sound || typeof g.sound.play !== "function") return false;
+      try {
+        g.sound.play(name, x, y, z, volume, pitch, {});
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const prefix = "mcjs.mod." + id + ".";
+    const store2 = () => {
+      try {
+        return platform();
+      } catch {
+        return null;
+      }
+    };
+    api2.storage = {
+      get(key, fallback = null) {
+        const p2 = store2();
+        if (!p2) return fallback;
+        let raw = null;
+        try {
+          raw = p2.loadSetting(prefix + key);
+        } catch {
+          return fallback;
+        }
+        if (raw === null || raw === void 0 || raw === "") return fallback;
+        try {
+          return JSON.parse(raw);
+        } catch {
+          return raw;
+        }
+      },
+      set(key, value) {
+        const p2 = store2();
+        if (!p2) return false;
+        try {
+          return p2.saveSetting(prefix + key, JSON.stringify(value)) !== false;
+        } catch {
+          return false;
+        }
+      },
+      remove(key) {
+        const p2 = store2();
+        if (!p2) return false;
+        try {
+          return p2.saveSetting(prefix + key, "") !== false;
+        } catch {
+          return false;
+        }
+      }
+    };
+    api2.log = (...a) => console.log("[mod " + id + "]", ...a);
+    api2.warn = (...a) => console.warn("[mod " + id + "]", ...a);
+    api2.error = (...a) => console.error("[mod " + id + "]", ...a);
+    api2.once = (fn) => {
+      let done = false;
+      return (...args) => {
+        if (!done) {
+          done = true;
+          return fn(...args);
+        }
+        return void 0;
+      };
+    };
+    api2.every = (ms, fn) => {
+      if (typeof setInterval !== "function") return () => {
+      };
+      const t = setInterval(() => {
+        try {
+          fn(api2, gameOf(api2));
+        } catch (e) {
+          console.warn("[mod " + id + "]", e);
+        }
+      }, Math.max(1, ms | 0));
+      return () => clearInterval(t);
+    };
+    api2.after = (ms, fn) => {
+      if (typeof setTimeout !== "function") return () => {
+      };
+      const t = setTimeout(() => {
+        try {
+          fn(api2, gameOf(api2));
+        } catch (e) {
+          console.warn("[mod " + id + "]", e);
+        }
+      }, Math.max(0, ms | 0));
+      return () => clearTimeout(t);
+    };
+    api2.now = () => {
+      try {
+        return platform().now();
+      } catch {
+        return typeof performance !== "undefined" ? performance.now() : Date.now();
+      }
+    };
+    return api2;
+  }
+  var registry, boundApi;
+  var init_game_api = __esm({
+    "ws:/app/js/modules/game-api.js"() {
+      init_platform();
+      registry = {
+        frame: [],
+        tick: [],
+        key: [],
+        chat: [],
+        blockBreak: [],
+        blockPlace: [],
+        worldStart: [],
+        worldStop: []
+      };
+      boundApi = null;
+    }
+  });
+
+  // ws:/app/js/render/visibility-cache.js
+  var VisibilityCache;
+  var init_visibility_cache = __esm({
+    "ws:/app/js/render/visibility-cache.js"() {
+      VisibilityCache = class {
+        constructor() {
+          this.inputs = null;
+          this.revision = -1;
+          this.stats = { walks: 0, hits: 0, sorts: 0 };
+        }
+        invalidate() {
+          this.inputs = null;
+        }
+        get(inputs, revision, build) {
+          if (this.inputs && revision === this.revision && inputs.length === this.inputs.length && inputs.every((v, i) => Object.is(v, this.inputs[i]))) {
+            this.stats.hits++;
+            return this.list;
+          }
+          this.inputs = null;
+          const list = build();
+          this.inputs = Float64Array.from(inputs);
+          this.revision = revision;
+          this.list = list;
+          this.stats.walks++;
+          this.stats.sorts++;
+          return this.list;
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gfx/dynamic-lighting.js
+  var EMPTY_DYNAMIC_LIGHTS;
+  var init_dynamic_lighting = __esm({
+    "ws:/app/js/gfx/dynamic-lighting.js"() {
+      EMPTY_DYNAMIC_LIGHTS = new Float32Array(24);
+    }
+  });
+
+  // ws:/app/js/gfx/device.js
+  function terrainParams(alphaTest = 0, opacity = 1, out = new Float32Array(16), mipBias = 0) {
+    out[0] = alphaTest;
+    out[1] = opacity;
+    out[2] = mipBias;
+    return out;
+  }
+  function litParams(alphaTest = 0.1, out = new Float32Array(16)) {
+    out[0] = alphaTest;
+    return out;
+  }
+  function colorParams(r = 1, g = 1, b = 1, a = 1, alphaTest = 0, useFog = 0, out = new Float32Array(16)) {
+    out[0] = r;
+    out[1] = g;
+    out[2] = b;
+    out[3] = a;
+    out[4] = alphaTest;
+    out[5] = useFog;
+    return out;
+  }
+  var FORMAT, PIPELINE_FORMAT, EntityParams, DEFAULT_PARAMS;
+  var init_device = __esm({
+    "ws:/app/js/gfx/device.js"() {
+      FORMAT = {
+        // Section meshes, 20 bytes/vertex (like Sodium's compact format):
+        //   pos  unorm16 x4: (p + 8) * 2048 (1/2048 block grid, integer positions exact), w = state ID + top-vertex bit (optional pack animation)
+        //   uv   unorm16 x2: atlas uv * 65535
+        //   col  unorm8 x4:  r g b (a unused)
+        //   light unorm8 x2: sky / 15, block / 15
+        terrain: { name: "terrain", packed: true, byteStride: 20, attrs: [["pos", 4, 0, "unorm16"], ["uv", 2, 8, "unorm16"], ["col", 4, 12, "unorm8"], ["light", 2, 16, "unorm8"]] },
+        lit: { name: "lit", stride: 11, attrs: [["pos", 3, 0], ["uv", 2, 3], ["col", 4, 5], ["light", 2, 9]] },
+        entity: { name: "entity", stride: 11, attrs: [["pos", 3, 0], ["uv", 2, 3], ["nrm", 3, 5], ["col", 3, 8]] },
+        color: { name: "color", stride: 9, attrs: [["pos", 3, 0], ["uv", 2, 3], ["col", 4, 5]] }
+      };
+      PIPELINE_FORMAT = { terrain: FORMAT.terrain, lit: FORMAT.lit, entity: FORMAT.entity, color: FORMAT.color, endportal: FORMAT.color, post: FORMAT.color };
+      EntityParams = class {
+        constructor() {
+          this.p = new Float32Array(16);
+          this.setTint(1, 1, 1, 1);
+          this.setLight(15, 15);
+          this.p[12] = 0.1;
+        }
+        setTint(r, g, b, a = 1) {
+          this.p[0] = r;
+          this.p[1] = g;
+          this.p[2] = b;
+          this.p[3] = a;
+          return this;
+        }
+        setOverlay(r, g, b, a) {
+          this.p[4] = r;
+          this.p[5] = g;
+          this.p[6] = b;
+          this.p[7] = a;
+          return this;
+        }
+        setLight(sky, block) {
+          this.p[8] = sky;
+          this.p[9] = block;
+          return this;
+        }
+        setFullBright(v) {
+          this.p[10] = v ? 1 : 0;
+          return this;
+        }
+        setNoLighting(v) {
+          this.p[11] = v ? 1 : 0;
+          return this;
+        }
+        setGuiLighting(v) {
+          this.p[11] = v ? 2 : 0;
+          return this;
+        }
+        // RenderHelper.enableGUIStandardItemLighting
+        setInventoryLighting(v) {
+          this.p[11] = v ? 3 : 0;
+          return this;
+        }
+        setAlphaTest(v) {
+          this.p[12] = v;
+          return this;
+        }
+        setUvTransform(du, dv2, scale = 0) {
+          this.p[13] = du;
+          this.p[14] = dv2;
+          this.p[15] = scale;
+          return this;
+        }
+      };
+      DEFAULT_PARAMS = {
+        terrain: terrainParams(0, 1),
+        lit: litParams(0),
+        entity: new EntityParams().setAlphaTest(0).p,
+        color: colorParams(1, 1, 1, 1),
+        endportal: new Float32Array(16),
+        post: new Float32Array([0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+      };
+    }
+  });
+
+  // ws:/app/js/gfx/math.js
+  function frustumPlanes(m) {
+    const p2 = [
+      [m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12]],
+      [m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12]],
+      [m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13]],
+      [m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13]],
+      [m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]],
+      [m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]]
+    ];
+    for (const q of p2) {
+      const l = Math.hypot(q[0], q[1], q[2]) || 1;
+      q[0] /= l;
+      q[1] /= l;
+      q[2] /= l;
+      q[3] /= l;
+    }
+    return p2;
+  }
+  function aabbInFrustum(planes, x0, y0, z0, x1, y1, z1) {
+    for (const p2 of planes) {
+      const x = p2[0] >= 0 ? x1 : x0, y = p2[1] >= 0 ? y1 : y0, z = p2[2] >= 0 ? z1 : z0;
+      if (p2[0] * x + p2[1] * y + p2[2] * z + p2[3] < 0) return false;
+    }
+    return true;
+  }
+  var mat4, TMP_R, D2R;
+  var init_math = __esm({
+    "ws:/app/js/gfx/math.js"() {
+      mat4 = {
+        create() {
+          const m = new Float32Array(16);
+          m[0] = m[5] = m[10] = m[15] = 1;
+          return m;
+        },
+        identity(out) {
+          out.fill(0);
+          out[0] = out[5] = out[10] = out[15] = 1;
+          return out;
+        },
+        copy(out, a) {
+          out.set(a);
+          return out;
+        },
+        multiply(out, a, b) {
+          const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+          const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+          const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+          const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+          for (let i = 0; i < 4; i++) {
+            const b0 = b[i * 4], b1 = b[i * 4 + 1], b2 = b[i * 4 + 2], b3 = b[i * 4 + 3];
+            out[i * 4] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+            out[i * 4 + 1] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+            out[i * 4 + 2] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+            out[i * 4 + 3] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+          }
+          return out;
+        },
+        translate(out, a, x, y, z) {
+          if (out !== a) out.set(a);
+          out[12] = a[0] * x + a[4] * y + a[8] * z + a[12];
+          out[13] = a[1] * x + a[5] * y + a[9] * z + a[13];
+          out[14] = a[2] * x + a[6] * y + a[10] * z + a[14];
+          out[15] = a[3] * x + a[7] * y + a[11] * z + a[15];
+          return out;
+        },
+        scale(out, a, x, y, z) {
+          for (let i = 0; i < 4; i++) {
+            out[i] = a[i] * x;
+            out[4 + i] = a[4 + i] * y;
+            out[8 + i] = a[8 + i] * z;
+            out[12 + i] = a[12 + i];
+          }
+          return out;
+        },
+        // Rotate about an arbitrary axis (radians), like glRotate
+        rotate(out, a, rad, x, y, z) {
+          let len = Math.hypot(x, y, z);
+          if (len < 1e-8) {
+            if (out !== a) out.set(a);
+            return out;
+          }
+          x /= len;
+          y /= len;
+          z /= len;
+          const s = Math.sin(rad), c = Math.cos(rad), t = 1 - c;
+          const r = TMP_R;
+          r[0] = x * x * t + c;
+          r[1] = y * x * t + z * s;
+          r[2] = z * x * t - y * s;
+          r[3] = 0;
+          r[4] = x * y * t - z * s;
+          r[5] = y * y * t + c;
+          r[6] = z * y * t + x * s;
+          r[7] = 0;
+          r[8] = x * z * t + y * s;
+          r[9] = y * z * t - x * s;
+          r[10] = z * z * t + c;
+          r[11] = 0;
+          r[12] = 0;
+          r[13] = 0;
+          r[14] = 0;
+          r[15] = 1;
+          return mat4.multiply(out, a, r);
+        },
+        rotateX(out, a, rad) {
+          return mat4.rotate(out, a, rad, 1, 0, 0);
+        },
+        rotateY(out, a, rad) {
+          return mat4.rotate(out, a, rad, 0, 1, 0);
+        },
+        rotateZ(out, a, rad) {
+          return mat4.rotate(out, a, rad, 0, 0, 1);
+        },
+        perspective(out, fovyRad, aspect, near, far) {
+          const f3 = 1 / Math.tan(fovyRad / 2);
+          out.fill(0);
+          out[0] = f3 / aspect;
+          out[5] = f3;
+          out[10] = (far + near) / (near - far);
+          out[11] = -1;
+          out[14] = 2 * far * near / (near - far);
+          return out;
+        },
+        ortho(out, left, right, bottom, top, near, far) {
+          out.fill(0);
+          out[0] = 2 / (right - left);
+          out[5] = 2 / (top - bottom);
+          out[10] = -2 / (far - near);
+          out[12] = -(right + left) / (right - left);
+          out[13] = -(top + bottom) / (top - bottom);
+          out[14] = -(far + near) / (far - near);
+          out[15] = 1;
+          return out;
+        },
+        invert(out, a) {
+          const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3], a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+          const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11], a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+          const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11;
+          const b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12, b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30;
+          const b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+          let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+          if (!det) return null;
+          det = 1 / det;
+          out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+          out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+          out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+          out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+          out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+          out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+          out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+          out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+          out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+          out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+          out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+          out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+          out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+          out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+          out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+          out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+          return out;
+        },
+        transformPoint(m, x, y, z) {
+          return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+        },
+        transformDir(m, x, y, z) {
+          return [m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z];
+        }
+      };
+      TMP_R = new Float32Array(16);
+      D2R = Math.PI / 180;
+    }
+  });
+
+  // ws:/app/js/world/blocks.js
+  function patchShapes(s) {
+    if (!s || s._patched18) return;
+    s._patched18 = true;
+    const add = (boxes) => {
+      const id = "mk" + Object.keys(s.shapes).length;
+      s.shapes[id] = boxes;
+      return id;
+    };
+    const f3 = 0.125;
+    const n = add([[0, 0, 1 - f3, 1, 1, 1]]), so = add([[0, 0, 0, 1, 1, f3]]), w = add([[1 - f3, 0, 0, 1, 1, 1]]), e = add([[0, 0, 0, f3, 1, 1]]);
+    s.blocks.ladder = [n, n, n, so, w, e, n, n, n, so, w, e, n, n, n, so];
+    s.blocks.farmland = add([[0, 0, 0, 1, 1, 1]]);
+    s.blocks.waterlily = add([[0, 0, 0, 1, 0.015625, 1]]);
+  }
+  function initBlocks(blocksJson, shapesJson) {
+    patchShapes(shapesJson);
+    shapesData = shapesJson;
+    if (shapesJson?.modelOffsets && shapesJson.modelOffsets.source.blockCount > blocksJson.length) throw Error("Incomplete native model offset data");
+    for (const b of blocksJson) {
+      const name = b.name;
+      const def = {
+        id: b.id,
+        name,
+        displayName: b.displayName,
+        hardness: b.hardness === null || b.hardness === void 0 ? -1 : b.hardness,
+        material: b.material || null,
+        harvestTools: b.harvestTools || null,
+        variations: b.variations || null,
+        emitLight: b.emitLight || 0,
+        filterLight: b.filterLight === void 0 ? 15 : b.filterLight,
+        boundingBox: b.boundingBox,
+        opaque: b.boundingBox === "block" && !NOT_OPAQUE.has(name) && b.id !== 0,
+        translucent: TRANSLUCENT.has(name),
+        hasModel: !NO_MODEL.has(name),
+        isStairs: STAIRS.has(name),
+        isFence: FENCES.has(name),
+        isFenceGate: FENCE_GATES.has(name),
+        isPane: PANES.has(name),
+        isWall: name === "cobblestone_wall",
+        isDoor: DOORS.has(name),
+        isLiquid: name === "water" || name === "flowing_water" || name === "lava" || name === "flowing_lava" || name === "bubble_column",
+        isWater: name === "water" || name === "flowing_water" || name === "bubble_column",
+        isLava: name === "lava" || name === "flowing_lava",
+        replaceable: REPLACEABLE.has(name) || b.material === "plant" && b.boundingBox === "empty" && name !== "reeds" && name !== "cactus" && name !== "waterlily" && !/sapling|wheat|carrots|potatoes|beetroots|stem|wart|flower|mushroom/.test(name),
+        slipperiness: name === "ice" || name === "packed_ice" || name === "frosted_ice" ? 0.98 : name === "slime" ? 0.8 : 0.6,
+        modelOffset: shapesJson?.modelOffsets?.blocks[name],
+        // post-1.8 stairs/slabs reuse the 1.8 collision shapes (same meta layout)
+        shapes: shapesJson ? shapesJson.blocks[name] || slabStairShapeAlias(shapesJson, name) : null,
+        // AO: opaque full cubes darken neighbours
+        aoLight: 0
+      };
+      def.aoLight = def.opaque ? 0.2 : 1;
+      blocks[b.id] = def;
+      blocksByName[name] = def;
+    }
+    for (const def of Object.values(blocksByName)) {
+      if (!def.opaque && def.boundingBox === "empty" && !def.isLiquid) def.filterLight = 0;
+    }
+    for (const n of ["leaves", "leaves2", "web"]) if (blocksByName[n]) blocksByName[n].filterLight = 1;
+    for (const n of ["water", "flowing_water", "ice", "bubble_column"]) if (blocksByName[n]) blocksByName[n].filterLight = 3;
+    for (const n of ["stone_slab", "wooden_slab", "stone_slab2", "farmland", ...STAIRS]) {
+      if (blocksByName[n]) {
+        blocksByName[n].filterLight = 15;
+        blocksByName[n].useNeighborBrightness = true;
+      }
+    }
+    if (blocksByName.grass_path) blocksByName.grass_path.useNeighborBrightness = true;
+  }
+  function slabStairShapeAlias(shapesJson, name) {
+    if (!shapesJson || !shapesJson.blocks) return null;
+    if (STAIRS.has(name)) return shapesJson.blocks["oak_stairs"] || null;
+    if (name === "purpur_slab") return shapesJson.blocks["stone_slab"] || null;
+    if (name === "double_purpur_slab") return shapesJson.blocks["double_stone_slab"] || null;
+    if (name === "prismarine_slab") return shapesJson.blocks["stone_slab"] || null;
+    if (name === "double_prismarine_slab") return shapesJson.blocks["double_stone_slab"] || null;
+    if (name.endsWith("_trapdoor")) return shapesJson.blocks["trapdoor"] || null;
+    if (name.endsWith("_pressure_plate")) return shapesJson.blocks["stone_pressure_plate"] || null;
+    if (name.endsWith("_button")) return shapesJson.blocks["stone_button"] || null;
+    return null;
+  }
+  function nativeModelOffset(name, x, y, z) {
+    if (!shapesData?.modelOffsets) return null;
+    const policy = blocksByName[name]?.modelOffset;
+    if (!policy) return NO_MODEL_OFFSET;
+    const seed = Math.imul(x, 3129871) ^ Math.imul(z, 116129781) ^ (shapesData.modelOffsets.source.seedY ? y : 0), r = Math.imul(Math.imul(seed, seed), 42317861) + Math.imul(seed, 11) | 0, h = policy.horizontal;
+    return [Math.max(-h, Math.min(h, (Math.fround((r >>> 16 & 15) / 15) - 0.5) * 0.5)), policy.type === 2 ? (Math.fround((r >>> 20 & 15) / 15) - 1) * policy.vertical : 0, Math.max(-h, Math.min(h, (Math.fround((r >>> 24 & 15) / 15) - 0.5) * 0.5))];
+  }
+  var DIR_OFFSETS, OPPOSITE, blocks, blocksByName, STAIRS, NOT_OPAQUE, TRANSLUCENT, NO_MODEL, FENCES, FENCE_GATES, PANES, DOORS, REPLACEABLE, shapesData, NO_MODEL_OFFSET;
+  var init_blocks = __esm({
+    "ws:/app/js/world/blocks.js"() {
+      DIR_OFFSETS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+      OPPOSITE = [1, 0, 3, 2, 5, 4];
+      blocks = new Array(4096).fill(null);
+      blocksByName = {};
+      STAIRS = /* @__PURE__ */ new Set([
+        "oak_stairs",
+        "stone_stairs",
+        "brick_stairs",
+        "stone_brick_stairs",
+        "nether_brick_stairs",
+        "sandstone_stairs",
+        "spruce_stairs",
+        "birch_stairs",
+        "jungle_stairs",
+        "quartz_stairs",
+        "acacia_stairs",
+        "dark_oak_stairs",
+        "red_sandstone_stairs",
+        "purpur_stairs",
+        "prismarine_stairs"
+      ]);
+      NOT_OPAQUE = /* @__PURE__ */ new Set([
+        "leaves",
+        "leaves2",
+        "glass",
+        "stained_glass",
+        "ice",
+        "stone_slab",
+        "wooden_slab",
+        "stone_slab2",
+        "chest",
+        "trapped_chest",
+        "ender_chest",
+        "wooden_door",
+        "iron_door",
+        "spruce_door",
+        "birch_door",
+        "jungle_door",
+        "acacia_door",
+        "dark_oak_door",
+        "fence",
+        "nether_brick_fence",
+        "spruce_fence",
+        "birch_fence",
+        "jungle_fence",
+        "dark_oak_fence",
+        "acacia_fence",
+        "fence_gate",
+        "spruce_fence_gate",
+        "birch_fence_gate",
+        "jungle_fence_gate",
+        "dark_oak_fence_gate",
+        "acacia_fence_gate",
+        "glass_pane",
+        "stained_glass_pane",
+        "iron_bars",
+        "cobblestone_wall",
+        "slime",
+        "barrier",
+        "beacon",
+        "mob_spawner",
+        "cactus",
+        "cake",
+        "bed",
+        "white_bed",
+        "orange_bed",
+        "magenta_bed",
+        "light_blue_bed",
+        "yellow_bed",
+        "lime_bed",
+        "pink_bed",
+        "gray_bed",
+        "light_gray_bed",
+        "cyan_bed",
+        "purple_bed",
+        "blue_bed",
+        "brown_bed",
+        "green_bed",
+        "red_bed",
+        "black_bed",
+        "snow_layer",
+        "farmland",
+        "enchanting_table",
+        "end_portal_frame",
+        "brewing_stand",
+        "cauldron",
+        "hopper",
+        "anvil",
+        "daylight_detector",
+        "daylight_detector_inverted",
+        "carpet",
+        "skull",
+        "flower_pot",
+        "trapdoor",
+        "iron_trapdoor",
+        "spruce_trapdoor",
+        "birch_trapdoor",
+        "jungle_trapdoor",
+        "acacia_trapdoor",
+        "dark_oak_trapdoor",
+        "ladder",
+        "piston_head",
+        "dragon_egg",
+        "cocoa",
+        "unpowered_repeater",
+        "powered_repeater",
+        "unpowered_comparator",
+        "powered_comparator",
+        "waterlily",
+        "web",
+        "end_portal",
+        "portal",
+        "tripwire",
+        "tripwire_hook",
+        "vine",
+        "redstone_wire",
+        "piston",
+        "sticky_piston",
+        "chorus_plant",
+        "end_rod",
+        "end_gateway",
+        "shulker_box",
+        ...STAIRS
+      ]);
+      TRANSLUCENT = /* @__PURE__ */ new Set(["water", "flowing_water", "ice", "frosted_ice", "stained_glass", "stained_glass_pane", "slime", "portal"]);
+      NO_MODEL = /* @__PURE__ */ new Set([
+        "air",
+        "water",
+        "flowing_water",
+        "lava",
+        "flowing_lava",
+        "chest",
+        "trapped_chest",
+        "ender_chest",
+        "standing_sign",
+        "wall_sign",
+        "skull",
+        "standing_banner",
+        "wall_banner",
+        "piston_extension",
+        "barrier",
+        "end_portal",
+        "shulker_box"
+      ]);
+      FENCES = /* @__PURE__ */ new Set(["fence", "nether_brick_fence", "spruce_fence", "birch_fence", "jungle_fence", "dark_oak_fence", "acacia_fence"]);
+      FENCE_GATES = /* @__PURE__ */ new Set(["fence_gate", "spruce_fence_gate", "birch_fence_gate", "jungle_fence_gate", "dark_oak_fence_gate", "acacia_fence_gate"]);
+      PANES = /* @__PURE__ */ new Set(["glass_pane", "stained_glass_pane", "iron_bars"]);
+      DOORS = /* @__PURE__ */ new Set(["wooden_door", "iron_door", "spruce_door", "birch_door", "jungle_door", "acacia_door", "dark_oak_door"]);
+      REPLACEABLE = /* @__PURE__ */ new Set([
+        "air",
+        "water",
+        "flowing_water",
+        "lava",
+        "flowing_lava",
+        "tallgrass",
+        "deadbush",
+        "vine",
+        "fire",
+        "snow_layer",
+        "double_plant",
+        "chorus_flower"
+      ]);
+      shapesData = null;
+      NO_MODEL_OFFSET = Object.freeze([0, 0, 0]);
+    }
+  });
+
+  // ws:/app/js/world/blockstates.js
+  function logAxis(m) {
+    return ["y", "x", "z", "none"][m >> 2 & 3];
+  }
+  function stairsFacing(meta) {
+    return ["east", "west", "south", "north"][meta & 3];
+  }
+  function stairsHalf(meta) {
+    return meta & 4 ? "top" : "bottom";
+  }
+  function stairsShape(get, x, y, z, meta) {
+    const facing = stairsFacing(meta);
+    const half = stairsHalf(meta);
+    const isStairsSameHalf = (s) => bDef(s).isStairs && stairsHalf(s & 15) === half;
+    const differentStairs = (dir) => {
+      const o2 = OFFS[dir];
+      const s = get(x + o2[0], y + o2[1], z + o2[2]);
+      return !bDef(s).isStairs || stairsFacing(s & 15) !== facing || stairsHalf(s & 15) !== half;
+    };
+    let o = OFFS[facing];
+    const back = get(x + o[0], y, z + o[2]);
+    if (isStairsSameHalf(back)) {
+      const f1 = stairsFacing(back & 15);
+      if (axisOf(f1) !== axisOf(facing) && differentStairs(OPP[f1])) {
+        return f1 === ROT_CCW[facing] ? "outer_left" : "outer_right";
+      }
+    }
+    o = OFFS[OPP[facing]];
+    const front = get(x + o[0], y, z + o[2]);
+    if (isStairsSameHalf(front)) {
+      const f22 = stairsFacing(front & 15);
+      if (axisOf(f22) !== axisOf(facing) && differentStairs(f22)) {
+        return f22 === ROT_CCW[facing] ? "inner_left" : "inner_right";
+      }
+    }
+    return "straight";
+  }
+  function isOpaqueFull(state) {
+    return bDef(state).opaque;
+  }
+  function fenceConnects(selfName, s) {
+    const d = bDef(s);
+    if (d.id === 0) return false;
+    if (d.isFence) {
+      const selfNether = selfName === "nether_brick_fence";
+      return d.name === "nether_brick_fence" === selfNether;
+    }
+    if (d.isFenceGate) return true;
+    return d.opaque && d.name !== "pumpkin" && d.name !== "lit_pumpkin" && d.name !== "melon_block";
+  }
+  function paneConnects(s) {
+    const d = bDef(s);
+    return d.opaque || d.isPane || d.name === "glass" || d.name === "stained_glass";
+  }
+  function wallConnects(s) {
+    const d = bDef(s);
+    if (d.id === 0) return false;
+    if (d.isWall || d.isFenceGate) return true;
+    return d.opaque && d.name !== "pumpkin" && d.name !== "lit_pumpkin" && d.name !== "melon_block";
+  }
+  function connections(get, x, y, z, fn) {
+    return {
+      north: fn(get(x, y, z - 1)),
+      south: fn(get(x, y, z + 1)),
+      west: fn(get(x - 1, y, z)),
+      east: fn(get(x + 1, y, z))
+    };
+  }
+  function redstoneConn(get, x, y, z, dir) {
+    const o = OFFS[dir];
+    const nx = x + o[0], nz = z + o[2];
+    const side = get(nx, y, nz);
+    const canConnect = (s, d) => {
+      const n = bName(s);
+      if (n === "redstone_wire") return true;
+      if (n === "unpowered_repeater" || n === "powered_repeater") {
+        const f3 = HORIZ[s & 3];
+        return f3 === d || f3 === OPP[d];
+      }
+      const def = bDef(s);
+      if (/redstone_torch|lever|button|pressure_plate|redstone_block|daylight_detector|comparator|tripwire_hook|detector_rail|trapped_chest|observer/.test(n)) return true;
+      return false;
+    };
+    const above = get(x, y + 1, z);
+    if (!isOpaqueFull(above) && isOpaqueFull(side) && bName(get(nx, y + 1, nz)) === "redstone_wire") return "up";
+    if (canConnect(side, dir)) return "side";
+    if (!isOpaqueFull(side) && bName(get(nx, y - 1, nz)) === "redstone_wire") return "side";
+    return "none";
+  }
+  function doorProps(get, x, y, z, meta) {
+    let lower, upper;
+    if (meta & 8) {
+      upper = meta;
+      lower = get(x, y - 1, z) & 15;
+    } else {
+      lower = meta;
+      upper = get(x, y + 1, z) & 15;
+    }
+    const facing = ["east", "south", "west", "north"][lower & 3];
+    return {
+      facing,
+      open: !!(lower & 4),
+      hinge: upper & 1 ? "right" : "left",
+      powered: !!(upper & 2),
+      half: meta & 8 ? "upper" : "lower"
+    };
+  }
+  function resolveState(state, get, x, y, z) {
+    const id = state >> 4;
+    const m = state & 15;
+    const b = blocks[id];
+    if (!b || !b.hasModel) return null;
+    const n = b.name;
+    const P = {};
+    const R = (file, props = P, variant) => ({ file, props, variant });
+    if (n.endsWith("_glazed_terracotta")) {
+      P.facing = FACING6[m & 7] || "north";
+      return R(n);
+    }
+    if (n.endsWith("_bed")) {
+      P.facing = HORIZ[m & 3];
+      P.part = m & 8 ? "head" : "foot";
+      return R(n);
+    }
+    if (n === "kelp") {
+      P.age = Math.min(m, 15);
+      return R("kelp");
+    }
+    if (n === "kelp_plant" || n === "seagrass") return R(n);
+    if (n === "tall_seagrass") {
+      P.half = m & 8 ? "upper" : "lower";
+      return R(n);
+    }
+    if (n === "sea_pickle") {
+      P.pickles = 1 + (m & 3);
+      return R("sea_pickle");
+    }
+    if (n === "turtle_egg") {
+      P.eggs = String(1 + (m & 3));
+      P.hatch = "0";
+      return R(n);
+    }
+    if (n === "tube_coral" || n === "brain_coral" || n === "bubble_coral" || n === "fire_coral" || n === "horn_coral" || n === "dead_tube_coral" || n === "dead_brain_coral" || n === "dead_bubble_coral" || n === "dead_fire_coral" || n === "dead_horn_coral") return R(n);
+    if (n.endsWith("_coral_fan")) return R(n);
+    if (n.endsWith("_coral_wall_fan")) {
+      P.facing = { 2: "north", 3: "south", 4: "west", 5: "east" }[m] || "north";
+      return R(n);
+    }
+    if (n.startsWith("stripped_") && n.endsWith("_log")) {
+      P.axis = logAxis(m);
+      return R(n);
+    }
+    if (n.endsWith("_trapdoor")) {
+      P.facing = ["north", "south", "west", "east"][m & 3];
+      P.open = !!(m & 4);
+      P.half = m & 8 ? "top" : "bottom";
+      return R(n);
+    }
+    if (n.endsWith("_pressure_plate")) {
+      P.powered = !!(m & 1);
+      return R(n);
+    }
+    if (n.endsWith("_button")) {
+      P.facing = ["down", "east", "west", "south", "north", "up", "up", "up"][m & 7];
+      P.powered = !!(m & 8);
+      return R(n);
+    }
+    switch (n) {
+      case "stone":
+        return R(["stone", "granite", "smooth_granite", "diorite", "smooth_diorite", "andesite", "smooth_andesite"][m] || "stone");
+      case "grass":
+      case "mycelium": {
+        const up = bName(get(x, y + 1, z));
+        P.snowy = up === "snow" || up === "snow_layer";
+        return R(n);
+      }
+      case "dirt": {
+        if (m === 2) {
+          const up = bName(get(x, y + 1, z));
+          P.snowy = up === "snow" || up === "snow_layer";
+          return R("podzol");
+        }
+        return R(m === 1 ? "coarse_dirt" : "dirt");
+      }
+      case "planks":
+        return R((WOODS[m] || "oak") + "_planks");
+      case "sapling":
+        P.stage = m >> 3 & 1;
+        return R((WOODS[m & 7] || "oak") + "_sapling");
+      case "sand":
+        return R(m === 1 ? "red_sand" : "sand");
+      case "log":
+        P.axis = logAxis(m);
+        return R(WOODS[m & 3] + "_log");
+      case "log2":
+        P.axis = logAxis(m);
+        return R(WOODS[4 + (m & 1)] + "_log");
+      case "leaves":
+        return R(WOODS[m & 3] + "_leaves");
+      case "leaves2":
+        return R(WOODS[4 + (m & 1)] + "_leaves");
+      case "sponge":
+        P.wet = !!(m & 1);
+        return R("sponge");
+      case "dispenser":
+      case "dropper":
+        P.facing = FACING6[m & 7] || "north";
+        P.triggered = !!(m & 8);
+        return R(n);
+      case "sandstone":
+        return R(["sandstone", "chiseled_sandstone", "smooth_sandstone"][m] || "sandstone");
+      case "red_sandstone":
+        return R(["red_sandstone", "chiseled_red_sandstone", "smooth_red_sandstone"][m] || "red_sandstone");
+      case "bed":
+        P.facing = HORIZ[m & 3];
+        P.part = m & 8 ? "head" : "foot";
+        P.occupied = !!(m & 4);
+        return R("bed");
+      case "golden_rail":
+      case "detector_rail":
+      case "activator_rail":
+        P.shape = RAIL_SHAPES[m & 7] || "north_south";
+        P.powered = !!(m & 8);
+        return R(n);
+      case "rail":
+        P.shape = RAIL_SHAPES[m] || "north_south";
+        return R("rail");
+      case "piston":
+      case "sticky_piston":
+        P.facing = FACING6[m & 7] || "up";
+        P.extended = !!(m & 8);
+        return R(n);
+      case "piston_head":
+        P.facing = FACING6[m & 7] || "up";
+        P.type = m & 8 ? "sticky" : "normal";
+        P.short = false;
+        return R("piston_head");
+      case "web":
+        return R("web");
+      case "tallgrass":
+        return R(["dead_bush", "short_grass", "fern"][m] || "short_grass");
+      case "deadbush":
+        return R("dead_bush");
+      case "wool":
+        return R(COLORS[m] + "_wool");
+      case "concrete":
+        return R(COLORS[m] + "_concrete");
+      case "concrete_powder":
+        return R(COLORS[m] + "_concrete_powder");
+      case "chorus_plant": {
+        const ch = (s) => {
+          const n2 = bName(s);
+          return n2 === "chorus_plant" || n2 === "chorus_flower" || n2 === "end_stone";
+        };
+        Object.assign(P, connections(get, x, y, z, ch));
+        P.up = ch(get(x, y + 1, z));
+        P.down = ch(get(x, y - 1, z));
+        return R("chorus_plant");
+      }
+      case "chorus_flower":
+        return R("chorus_flower");
+      case "purpur_block":
+        return R("purpur_block");
+      case "purpur_pillar":
+        P.axis = logAxis(m);
+        return R("purpur_pillar");
+      case "purpur_slab":
+        P.half = m & 8 ? "top" : "bottom";
+        return R("purpur_slab");
+      case "double_purpur_slab":
+        return R("purpur_double_slab", P, m & 8 ? "all" : "normal");
+      case "prismarine_slab":
+        P.half = m & 8 ? "top" : "bottom";
+        return R("prismarine_slab");
+      case "double_prismarine_slab":
+        return R("prismarine_double_slab", P, m & 8 ? "all" : "normal");
+      case "end_bricks":
+        return R("end_stone_bricks");
+      case "grass_path":
+        return R("dirt_path");
+      case "end_gateway":
+        return R("end_gateway");
+      case "frosted_ice":
+        P.age = m & 3;
+        return R("frosted_ice");
+      case "end_rod":
+        P.facing = FACING6[m & 7] || "up";
+        return R("end_rod");
+      case "beetroots":
+        P.age = m & 3;
+        return R("beetroots");
+      case "magma":
+        return R("magma_block");
+      case "nether_wart_block":
+        return R("nether_wart_block");
+      case "red_nether_bricks":
+        return R("red_nether_bricks");
+      case "bone_block":
+        P.axis = logAxis(m);
+        return R("bone_block");
+      case "observer":
+        P.facing = FACING6[m & 7] || "north";
+        P.powered = !!(m & 8);
+        return R("observer");
+      case "structure_block":
+        P.mode = ["save", "load", "corner", "data"][m & 3] || "save";
+        return R("structure_block");
+      case "shulker_box":
+        return R(COLORS[m] + "_shulker_box");
+      case "carpet":
+        return R(COLORS[m] + "_carpet");
+      case "stained_glass":
+        return R(COLORS[m] + "_stained_glass");
+      case "stained_hardened_clay":
+        return R(COLORS[m] + "_stained_hardened_clay");
+      case "stained_glass_pane":
+        Object.assign(P, connections(get, x, y, z, paneConnects));
+        return R(COLORS[m] + "_stained_glass_pane");
+      case "glass_pane":
+      case "iron_bars":
+        Object.assign(P, connections(get, x, y, z, paneConnects));
+        return R(n);
+      case "yellow_flower":
+        return R("dandelion");
+      case "red_flower":
+        return R(FLOWERS_RED[m] || "poppy");
+      case "double_stone_slab":
+        return R(SLAB_STONE[m & 7] + "_double_slab", P, m & 8 ? "all" : "normal");
+      case "stone_slab":
+        P.half = m & 8 ? "top" : "bottom";
+        return R(SLAB_STONE[m & 7] + "_slab");
+      case "double_stone_slab2":
+        return R("red_sandstone_double_slab", P, m & 8 ? "all" : "normal");
+      case "stone_slab2":
+        P.half = m & 8 ? "top" : "bottom";
+        return R("red_sandstone_slab");
+      case "double_wooden_slab":
+        return R((WOODS[m & 7] || "oak") + "_double_slab");
+      case "wooden_slab":
+        P.half = m & 8 ? "top" : "bottom";
+        return R((WOODS[m & 7] || "oak") + "_slab");
+      case "torch":
+      case "redstone_torch":
+      case "unlit_redstone_torch":
+        P.facing = TORCH_FACING[m] || "up";
+        return R(n);
+      case "fire": {
+        const below = get(x, y - 1, z);
+        const flam = (s) => {
+          const d = bDef(s);
+          return d.material === "wood" || d.material === "leaves" || d.material === "wool" || d.name === "tnt" || d.name === "bookshelf" || d.name === "vine" || d.name === "tallgrass" || d.name === "coal_block" || d.name === "hay_block" || d.name === "carpet";
+        };
+        if (isOpaqueFull(below) || flam(below)) {
+          P.north = P.south = P.east = P.west = false;
+        } else {
+          Object.assign(P, connections(get, x, y, z, flam));
+        }
+        P.upper = 0;
+        P.up = flam(get(x, y + 1, z));
+        P.alt = (x + y + z & 1) === 1;
+        P.flip = ((x ^ z) & 1) === 1;
+        return R("fire");
+      }
+      case "redstone_wire":
+        P.north = redstoneConn(get, x, y, z, "north");
+        P.south = redstoneConn(get, x, y, z, "south");
+        P.east = redstoneConn(get, x, y, z, "east");
+        P.west = redstoneConn(get, x, y, z, "west");
+        P.power = m;
+        return R("redstone_wire");
+      case "wheat":
+      case "carrots":
+      case "potatoes":
+        P.age = m & 7;
+        return R(n);
+      case "nether_wart":
+        P.age = m & 3;
+        return R("nether_wart");
+      case "farmland":
+        P.moisture = m & 7;
+        return R("farmland");
+      case "furnace":
+      case "lit_furnace":
+      case "ladder":
+        P.facing = FACING6[m] && m >= 2 ? FACING6[m] : "north";
+        return R(n);
+      case "wall_sign":
+      case "standing_sign":
+        return null;
+      case "lever": {
+        P.facing = ["down_x", "east", "west", "south", "north", "up_z", "up_x", "down_z"][m & 7];
+        P.powered = !!(m & 8);
+        return R("lever");
+      }
+      case "stone_pressure_plate":
+      case "wooden_pressure_plate":
+        P.powered = !!(m & 1);
+        return R(n);
+      case "light_weighted_pressure_plate":
+      case "heavy_weighted_pressure_plate":
+        P.power = m;
+        return R(n);
+      case "stone_button":
+      case "wooden_button":
+        P.facing = ["down", "east", "west", "south", "north", "up", "up", "up"][m & 7];
+        P.powered = !!(m & 8);
+        return R(n);
+      case "snow_layer":
+        P.layers = (m & 7) + 1;
+        return R("snow_layer");
+      case "cactus":
+      case "reeds":
+        return R(n);
+      case "pumpkin":
+      case "lit_pumpkin":
+        P.facing = HORIZ[m & 3];
+        return R(n);
+      case "portal":
+        P.axis = (m & 3) === 2 ? "z" : "x";
+        return R("portal");
+      case "cake":
+        P.bites = m & 7;
+        return R("cake");
+      case "unpowered_repeater":
+      case "powered_repeater":
+        P.facing = HORIZ[m & 3];
+        P.delay = (m >> 2) + 1;
+        P.locked = false;
+        return R(n);
+      case "unpowered_comparator":
+      case "powered_comparator":
+        P.facing = HORIZ[m & 3];
+        P.mode = m & 4 ? "subtract" : "compare";
+        P.powered = !!(m & 8);
+        return R(n);
+      case "trapdoor":
+      case "iron_trapdoor":
+        P.facing = ["north", "south", "west", "east"][m & 3];
+        P.open = !!(m & 4);
+        P.half = m & 8 ? "top" : "bottom";
+        return R(n);
+      case "monster_egg":
+        return R([
+          "stone_monster_egg",
+          "cobblestone_monster_egg",
+          "stone_brick_monster_egg",
+          "mossy_brick_monster_egg",
+          "cracked_brick_monster_egg",
+          "chiseled_brick_monster_egg"
+        ][m] || "stone_monster_egg");
+      case "stonebrick":
+        return R(["stonebrick", "mossy_stonebrick", "cracked_stonebrick", "chiseled_stonebrick"][m] || "stonebrick");
+      case "brown_mushroom_block":
+      case "red_mushroom_block": {
+        const same = (s) => s >> 4 === id;
+        P.north = !same(get(x, y, z - 1));
+        P.south = !same(get(x, y, z + 1));
+        P.west = !same(get(x - 1, y, z));
+        P.east = !same(get(x + 1, y, z));
+        P.up = !same(get(x, y + 1, z));
+        P.down = !same(get(x, y - 1, z));
+        return R(n);
+      }
+      case "pumpkin_stem":
+      case "melon_stem": {
+        P.age = m & 7;
+        P.facing = "up";
+        if (P.age === 7) {
+          const fruit = n === "pumpkin_stem" ? "pumpkin" : "melon_block";
+          for (const d of ["north", "south", "west", "east"]) {
+            const o = OFFS[d];
+            if (bName(get(x + o[0], y, z + o[2])) === fruit) {
+              P.facing = d;
+              break;
+            }
+          }
+        }
+        return R(n);
+      }
+      case "vine": {
+        P.south = !!(m & 1);
+        P.west = !!(m & 2);
+        P.north = !!(m & 4);
+        P.east = !!(m & 8);
+        P.up = isOpaqueFull(get(x, y + 1, z));
+        return R("vine");
+      }
+      case "cocoa":
+        P.facing = HORIZ[m & 3];
+        P.age = m >> 2 & 3;
+        return R("cocoa");
+      case "brewing_stand":
+        P.has_bottle_0 = !!(m & 1);
+        P.has_bottle_1 = !!(m & 2);
+        P.has_bottle_2 = !!(m & 4);
+        return R(n);
+      case "cauldron":
+        P.level = m & 3;
+        return R("cauldron");
+      case "end_portal_frame":
+        P.facing = HORIZ[m & 3];
+        P.eye = !!(m & 4);
+        return R(n);
+      case "tripwire_hook": {
+        P.facing = HORIZ[m & 3];
+        P.attached = !!(m & 4);
+        P.powered = !!(m & 8);
+        P.suspended = !isOpaqueFull(get(x, y - 1, z));
+        return R(n);
+      }
+      case "tripwire": {
+        P.powered = !!(m & 1);
+        P.suspended = !!(m & 2);
+        P.attached = !!(m & 4);
+        P.disarmed = !!(m & 8);
+        Object.assign(P, connections(get, x, y, z, (s) => {
+          const nn = bName(s);
+          return nn === "tripwire" || nn === "tripwire_hook";
+        }));
+        return R(n);
+      }
+      case "cobblestone_wall": {
+        Object.assign(P, connections(get, x, y, z, wallConnects));
+        P.up = !(P.north && P.south && !P.east && !P.west || P.east && P.west && !P.north && !P.south) || bDef(get(x, y + 1, z)).id !== 0;
+        return R(m === 1 ? "mossy_cobblestone_wall" : "cobblestone_wall");
+      }
+      case "flower_pot":
+        P.contents = "empty";
+        return R("flower_pot");
+      case "anvil":
+        P.facing = HORIZ[m & 3];
+        P.damage = m >> 2 & 3;
+        return R("anvil");
+      case "daylight_detector":
+      case "daylight_detector_inverted":
+        P.power = m;
+        return R(n);
+      case "hopper":
+        P.facing = FACING6[m & 7] || "down";
+        P.enabled = !(m & 8);
+        return R("hopper");
+      case "quartz_block":
+        if (m === 1) return R("chiseled_quartz_block");
+        if (m >= 2) {
+          P.axis = ["y", "x", "z"][Math.min(m - 2, 2)];
+          return R("quartz_column");
+        }
+        return R("quartz_block");
+      case "prismarine":
+        return R(["prismarine", "prismarine_bricks", "dark_prismarine"][m] || "prismarine");
+      case "hay_block":
+        P.axis = ["y", "x", "z", "y"][m >> 2 & 3];
+        return R("hay_block");
+      case "double_plant": {
+        let lowerMeta = m;
+        if (m & 8) lowerMeta = get(x, y - 1, z) >> 4 === id ? get(x, y - 1, z) & 15 : 0;
+        P.half = m & 8 ? "upper" : "lower";
+        return R(DOUBLE_PLANTS[lowerMeta & 7] || "tall_grass");
+      }
+      case "end_portal":
+        return null;
+      case "command_block":
+      case "beacon":
+      case "mob_spawner":
+      case "dragon_egg":
+        return R(n);
+      default:
+        break;
+    }
+    if (b.isStairs) {
+      P.facing = stairsFacing(m);
+      P.half = stairsHalf(m);
+      P.shape = stairsShape(get, x, y, z, m);
+      return R(n === "stone_stairs" ? "stone_stairs" : n);
+    }
+    if (b.isFence) {
+      Object.assign(P, connections(get, x, y, z, (s) => fenceConnects(n, s)));
+      return R(n === "fence" ? "fence" : n);
+    }
+    if (b.isFenceGate) {
+      P.facing = HORIZ[m & 3];
+      P.open = !!(m & 4);
+      const f3 = P.facing;
+      const side = f3 === "north" || f3 === "south" ? [[-1, 0], [1, 0]] : [[0, -1], [0, 1]];
+      P.in_wall = side.some(([dx, dz]) => bDef(get(x + dx, y, z + dz)).isWall);
+      return R(n);
+    }
+    if (b.isDoor) {
+      Object.assign(P, doorProps(get, x, y, z, m));
+      return R(n);
+    }
+    return R(n);
+  }
+  var COLORS, WOODS, HORIZ, FACING6, SLAB_STONE, FLOWERS_RED, DOUBLE_PLANTS, RAIL_SHAPES, TORCH_FACING, OFFS, ROT_CCW, OPP, axisOf, bName, bDef, ITEM_VARIANTS, SPAWN_EGGS;
+  var init_blockstates = __esm({
+    "ws:/app/js/world/blockstates.js"() {
+      init_blocks();
+      COLORS = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "silver",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black"
+      ];
+      WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak"];
+      HORIZ = ["south", "west", "north", "east"];
+      FACING6 = ["down", "up", "north", "south", "west", "east"];
+      SLAB_STONE = ["stone", "sandstone", "petrified_oak", "cobblestone", "brick", "stone_brick", "nether_brick", "quartz"];
+      FLOWERS_RED = ["poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy"];
+      DOUBLE_PLANTS = ["sunflower", "lilac", "tall_grass", "large_fern", "rose_bush", "peony"];
+      RAIL_SHAPES = [
+        "north_south",
+        "east_west",
+        "ascending_east",
+        "ascending_west",
+        "ascending_north",
+        "ascending_south",
+        "south_east",
+        "south_west",
+        "north_west",
+        "north_east"
+      ];
+      TORCH_FACING = [null, "east", "west", "south", "north", "up"];
+      OFFS = { north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0], up: [0, 1, 0], down: [0, -1, 0] };
+      ROT_CCW = { north: "west", west: "south", south: "east", east: "north" };
+      OPP = { north: "south", south: "north", east: "west", west: "east", up: "down", down: "up" };
+      axisOf = (f3) => f3 === "north" || f3 === "south" ? "z" : f3 === "east" || f3 === "west" ? "x" : "y";
+      bName = (state) => {
+        const b = blocks[state >> 4];
+        return b ? b.name : "air";
+      };
+      bDef = (state) => blocks[state >> 4] || blocks[0];
+      ITEM_VARIANTS = {
+        stone: ["stone", "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite"],
+        dirt: ["dirt", "coarse_dirt", "podzol"],
+        planks: WOODS.map((w) => w + "_planks"),
+        sapling: WOODS.map((w) => w + "_sapling"),
+        sand: ["sand", "red_sand"],
+        log: WOODS.slice(0, 4).map((w) => w + "_log"),
+        log2: ["acacia_log", "dark_oak_log"],
+        leaves: WOODS.slice(0, 4).map((w) => w + "_leaves"),
+        leaves2: ["acacia_leaves", "dark_oak_leaves"],
+        sponge: ["sponge", "wet_sponge"],
+        sandstone: ["sandstone", "chiseled_sandstone", "smooth_sandstone"],
+        red_sandstone: ["red_sandstone", "chiseled_red_sandstone", "smooth_red_sandstone"],
+        tallgrass: ["dead_bush", "tall_grass", "fern"],
+        wool: COLORS.map((c) => c + "_wool"),
+        concrete: COLORS.map((c) => c + "_concrete"),
+        concrete_powder: COLORS.map((c) => c + "_concrete_powder"),
+        carpet: COLORS.map((c) => c + "_carpet"),
+        stained_glass: COLORS.map((c) => c + "_stained_glass"),
+        stained_glass_pane: COLORS.map((c) => c + "_stained_glass_pane"),
+        stained_hardened_clay: COLORS.map((c) => c + "_stained_hardened_clay"),
+        red_flower: FLOWERS_RED,
+        yellow_flower: ["dandelion"],
+        stone_slab: ["smooth_stone_slab", "sandstone_slab", "petrified_oak_slab", "cobblestone_slab", "brick_slab", "stone_brick_slab", "nether_brick_slab", "quartz_slab"],
+        double_stone_slab: ["smooth_stone_slab", "cut_sandstone_slab", "petrified_oak_slab", "cobblestone_slab", "brick_slab", "stone_brick_slab", "nether_brick_slab", "quartz_slab"],
+        double_stone_slab2: ["smooth_red_sandstone_slab"],
+        double_wooden_slab: WOODS.map((w) => w + "_slab"),
+        stone_slab2: ["red_sandstone_slab"],
+        wooden_slab: WOODS.map((w) => w + "_slab"),
+        monster_egg: ["infested_stone", "infested_cobblestone", "infested_stone_bricks", "infested_mossy_stone_bricks", "infested_cracked_stone_bricks", "infested_chiseled_stone_bricks"],
+        stonebrick: ["stonebrick", "mossy_stonebrick", "cracked_stonebrick", "chiseled_stonebrick"],
+        cobblestone_wall: ["cobblestone_wall", "mossy_cobblestone_wall"],
+        quartz_block: ["quartz_block", "chiseled_quartz_block", "quartz_column"],
+        anvil: ["anvil_intact", "anvil_slightly_damaged", "anvil_very_damaged"],
+        prismarine: ["prismarine", "prismarine_bricks", "dark_prismarine"],
+        double_plant: DOUBLE_PLANTS,
+        dye: [
+          "black_dye",
+          "red_dye",
+          "green_dye",
+          "brown_dye",
+          "blue_dye",
+          "purple_dye",
+          "cyan_dye",
+          "light_gray_dye",
+          "gray_dye",
+          "pink_dye",
+          "lime_dye",
+          "yellow_dye",
+          "light_blue_dye",
+          "magenta_dye",
+          "orange_dye",
+          "white_dye"
+        ],
+        coal: ["coal", "charcoal"],
+        golden_apple: ["golden_apple", "enchanted_golden_apple"],
+        fish: ["cod", "salmon", "tropical_fish", "pufferfish"],
+        cooked_fish: ["cooked_cod", "cooked_salmon"],
+        skull: ["skull_skeleton", "skull_wither", "skull_zombie", "skull_char", "skull_creeper"]
+      };
+      SPAWN_EGGS = {
+        50: "creeper_spawn_egg",
+        51: "skeleton_spawn_egg",
+        52: "spider_spawn_egg",
+        54: "zombie_spawn_egg",
+        55: "slime_spawn_egg",
+        56: "ghast_spawn_egg",
+        57: "zombified_piglin_spawn_egg",
+        58: "enderman_spawn_egg",
+        59: "cave_spider_spawn_egg",
+        60: "silverfish_spawn_egg",
+        61: "blaze_spawn_egg",
+        62: "magma_cube_spawn_egg",
+        65: "bat_spawn_egg",
+        66: "witch_spawn_egg",
+        67: "endermite_spawn_egg",
+        68: "guardian_spawn_egg",
+        90: "pig_spawn_egg",
+        91: "sheep_spawn_egg",
+        92: "cow_spawn_egg",
+        93: "chicken_spawn_egg",
+        94: "squid_spawn_egg",
+        95: "wolf_spawn_egg",
+        96: "mooshroom_spawn_egg",
+        98: "ocelot_spawn_egg",
+        100: "horse_spawn_egg",
+        120: "villager_spawn_egg",
+        102: "turtle_spawn_egg",
+        103: "drowned_spawn_egg"
+      };
+      Object.assign(SPAWN_EGGS, {
+        104: "phantom_spawn_egg",
+        105: "cod_spawn_egg",
+        106: "salmon_spawn_egg",
+        107: "pufferfish_spawn_egg",
+        108: "tropical_fish_spawn_egg",
+        109: "dolphin_spawn_egg"
+      });
+      Object.assign(SPAWN_EGGS, {
+        110: "husk_spawn_egg",
+        111: "stray_spawn_egg",
+        112: "polar_bear_spawn_egg"
+      });
+      Object.assign(SPAWN_EGGS, {
+        113: "vindicator_spawn_egg",
+        114: "evoker_spawn_egg",
+        115: "vex_spawn_egg",
+        116: "llama_spawn_egg"
+      });
+      Object.assign(SPAWN_EGGS, { 117: "parrot_spawn_egg" });
+    }
+  });
+
+  // ws:/app/js/util/jrandom.js
+  var MULT, MASK, M0, M1, M2, JavaRandom;
+  var init_jrandom = __esm({
+    "ws:/app/js/util/jrandom.js"() {
+      MULT = 0x5DEECE66Dn;
+      MASK = (1n << 48n) - 1n;
+      M0 = 58989;
+      M1 = 57068;
+      M2 = 5;
+      JavaRandom = class {
+        constructor(seed = 0) {
+          this.setSeed(seed);
+        }
+        setSeed(seed) {
+          const s48 = Number((BigInt.asIntN(64, BigInt(seed)) ^ MULT) & MASK);
+          this.s0 = s48 % 65536;
+          this.s1 = Math.floor(s48 / 65536) % 65536;
+          this.s2 = Math.floor(s48 / 4294967296);
+        }
+        next(bits) {
+          const s0 = this.s0, s1 = this.s1, s2 = this.s2;
+          const t0 = s0 * M0 + 11;
+          const r0 = t0 & 65535;
+          const c0 = t0 >>> 16;
+          const r1 = (s0 * M1 & 65535) + (s1 * M0 & 65535) + c0 & 65535;
+          const c1 = (s0 * M1 + s1 * M0 + c0) / 65536 | 0;
+          const r2 = (s0 * M2 & 65535) + (s1 * M1 & 65535) + (s2 * M0 & 65535) + c1 & 65535;
+          this.s0 = r0;
+          this.s1 = r1;
+          this.s2 = r2;
+          if (bits === 32) {
+            const v = r2 * 65536 + r1;
+            return v >= 2147483648 ? v - 4294967296 : v;
+          }
+          const sh = 48 - bits;
+          if (sh >= 32) return r2 >>> sh - 32;
+          if (sh >= 16) return r2 * (1 << 32 - sh) + (r1 / (1 << sh - 16) | 0);
+          return (r2 * 65536 + r1) * (1 << 16 - sh) + (r0 / (1 << sh) | 0);
+        }
+        nextInt(bound) {
+          if (bound === void 0) return this.next(32);
+          if ((bound & -bound) === bound) return this.next(31) >>> 31 - (31 - Math.clz32(bound));
+          let bits, val;
+          do {
+            bits = this.next(31);
+            val = bits % bound;
+          } while (bits - val + (bound - 1) < 0);
+          return val;
+        }
+        nextFloat() {
+          return this.next(24) / (1 << 24);
+        }
+        nextBoolean() {
+          return this.next(1) !== 0;
+        }
+        nextLong() {
+          return (BigInt(this.next(32)) << 32n) + BigInt(this.next(32)) & (1n << 64n) - 1n;
+        }
+        nextDouble() {
+          return (this.next(26) * 134217728 + this.next(27)) / 9007199254740992;
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/world/biome-info-noise.js
+  function corner(index, x, y) {
+    let t = 0.5 - x * x - y * y;
+    if (t < 0) return 0;
+    t *= t;
+    const g = gradients[index];
+    return t * t * (g[0] * x + g[1] * y);
+  }
+  function biomeInfoNoise(x, z) {
+    const skew = (x + z) * F2, i = Math.floor(x + skew), j = Math.floor(z + skew), unskew = (i + j) * G2;
+    const a = x - (i - unskew), b = z - (j - unskew), di = a > b ? 1 : 0, dj = a > b ? 0 : 1;
+    return 70 * (corner(p(i + p(j)) % 12, a, b) + corner(p(i + di + p(j + dj)) % 12, a - di + G2, b - dj + G2) + corner(p(i + 1 + p(j + 1)) % 12, a - 1 + 2 * G2, b - 1 + 2 * G2));
+  }
+  var random, permutation, F2, G2, gradients, p;
+  var init_biome_info_noise = __esm({
+    "ws:/app/js/world/biome-info-noise.js"() {
+      init_jrandom();
+      random = new JavaRandom(2345);
+      random.nextDouble();
+      random.nextDouble();
+      random.nextDouble();
+      permutation = Uint8Array.from({ length: 256 }, (_, i) => i);
+      for (let i = 0; i < 256; i++) {
+        const j = i + random.nextInt(256 - i), v = permutation[i];
+        permutation[i] = permutation[j];
+        permutation[j] = v;
+      }
+      F2 = 0.5 * (Math.sqrt(3) - 1);
+      G2 = (3 - Math.sqrt(3)) / 6;
+      gradients = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0, 1], [0, -1]];
+      p = (i) => permutation[i & 255];
+    }
+  });
+
+  // ws:/app/js/world/biomes.js
+  function biomeInfo(id) {
+    return biomeTable[id] || biomeTable[1] || { temperature: 0.8, rainfall: 0.4, name: "plains" };
+  }
+  function sample(map, temp, rain) {
+    if (!map) return 8368696;
+    temp = Math.min(1, Math.max(0, Math.fround(temp)));
+    rain = Math.min(1, Math.max(0, Math.fround(rain))) * temp;
+    const i = (1 - temp) * 255 | 0;
+    const j = (1 - rain) * 255 | 0;
+    const k = (j << 8 | i) * 4;
+    return map[k] << 16 | map[k + 1] << 8 | map[k + 2];
+  }
+  function tempAt(b, y) {
+    let t = b.temperature;
+    if (y > 64) t -= (y - 64) * 0.05 / 30;
+    return t;
+  }
+  function grassColor(id, y, x = 0, z = 0) {
+    const b = biomeInfo(id);
+    const n = b.name;
+    if (isSwamp(n)) return biomeInfoNoise(x * 0.0225, z * 0.0225) < -0.1 ? 5011004 : 6975545;
+    if (isMesa(n)) return 9470285;
+    const c = sample(grassMap, tempAt(b, y), b.rainfall);
+    if (isRoofed(n)) return (c & 16711422) + 2634762 >> 1;
+    return c;
+  }
+  function foliageColor(id, y) {
+    const b = biomeInfo(id);
+    const n = b.name;
+    if (isSwamp(n)) return 6975545;
+    if (isMesa(n)) return 10387789;
+    return sample(foliageMap, tempAt(b, y), b.rainfall);
+  }
+  function waterColor(id) {
+    const b = biomeInfo(id);
+    if (isSwamp(b.name)) return 6388580;
+    return 4159204;
+  }
+  var biomeTable, grassMap, foliageMap, isSwamp, isRoofed, isMesa;
+  var init_biomes = __esm({
+    "ws:/app/js/world/biomes.js"() {
+      init_biome_info_noise();
+      biomeTable = [];
+      grassMap = null;
+      foliageMap = null;
+      isSwamp = (n) => n === "swamp" || n === "swamp_hills";
+      isRoofed = (n) => n === "dark_forest" || n === "dark_forest_hills";
+      isMesa = (n) => !!n && n.includes("badlands");
+    }
+  });
+
+  // ws:/app/js/render/visgraph.js
+  function allVisible() {
+    return ALL.slice();
+  }
+  function computeVisibility(blocksArr, fancyLeaves) {
+    seen.fill(0);
+    let opaqueCount = 0;
+    for (let i = 0; i < 4096; i++) {
+      const b = blocks[blocksArr[i] >> 4];
+      if (b && b.opaque && !(fancyLeaves && (b.name === "leaves" || b.name === "leaves2"))) {
+        seen[i] = 1;
+        opaqueCount++;
+      }
+    }
+    if (opaqueCount < 256) return allVisible();
+    const vis = new Uint8Array(6);
+    if (opaqueCount === 4096) return vis;
+    for (let i = 0; i < 4096; i++) {
+      if (seen[i]) continue;
+      const x = i & 15, z = i >> 4 & 15, y = i >> 8;
+      if (x !== 0 && x !== 15 && y !== 0 && y !== 15 && z !== 0 && z !== 15) continue;
+      let faces2 = 0, sp = 0;
+      stack[sp++] = i;
+      seen[i] = 1;
+      while (sp > 0) {
+        const j = stack[--sp];
+        const jx = j & 15, jz = j >> 4 & 15, jy = j >> 8;
+        if (jy === 0) faces2 |= 1;
+        else if (!seen[j - 256]) {
+          seen[j - 256] = 1;
+          stack[sp++] = j - 256;
+        }
+        if (jy === 15) faces2 |= 2;
+        else if (!seen[j + 256]) {
+          seen[j + 256] = 1;
+          stack[sp++] = j + 256;
+        }
+        if (jz === 0) faces2 |= 4;
+        else if (!seen[j - 16]) {
+          seen[j - 16] = 1;
+          stack[sp++] = j - 16;
+        }
+        if (jz === 15) faces2 |= 8;
+        else if (!seen[j + 16]) {
+          seen[j + 16] = 1;
+          stack[sp++] = j + 16;
+        }
+        if (jx === 0) faces2 |= 16;
+        else if (!seen[j - 1]) {
+          seen[j - 1] = 1;
+          stack[sp++] = j - 1;
+        }
+        if (jx === 15) faces2 |= 32;
+        else if (!seen[j + 1]) {
+          seen[j + 1] = 1;
+          stack[sp++] = j + 1;
+        }
+      }
+      for (let a = 0; a < 6; a++) if (faces2 & 1 << a) vis[a] |= faces2;
+    }
+    return vis;
+  }
+  var ALL, stack, seen;
+  var init_visgraph = __esm({
+    "ws:/app/js/render/visgraph.js"() {
+      init_blocks();
+      ALL = new Uint8Array([63, 63, 63, 63, 63, 63]);
+      stack = new Int32Array(4096);
+      seen = new Uint8Array(4096);
+    }
+  });
+
+  // ws:/app/js/world/slice.js
+  var SLICE, SLICE_AREA, SLICE_VOLUME;
+  var init_slice = __esm({
+    "ws:/app/js/world/slice.js"() {
+      SLICE = 20;
+      SLICE_AREA = SLICE * SLICE;
+      SLICE_VOLUME = SLICE_AREA * SLICE;
+    }
+  });
+
+  // ws:/app/js/render/mesher.js
+  function positionRandom(x, y, z) {
+    const i = Math.imul(x, 3129871) ^ Math.imul(z, 116129781) ^ y;
+    return Math.imul(Math.imul(i, i), 42317861) + Math.imul(i, 11) | 0;
+  }
+  function faceFlags() {
+    if (FACE_FLAGS && FACE_FLAGS.length === blocks.length) return FACE_FLAGS;
+    FACE_FLAGS = new Uint8Array(blocks.length);
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (!b) continue;
+      const n = b.name;
+      let f3 = 0;
+      if (n === "leaves" || n === "leaves2") f3 |= 1;
+      if (n === "glass" || n === "stained_glass" || n === "ice" || n === "slime" || n === "portal") f3 |= 2;
+      if (n === "stained_glass") f3 |= 4;
+      FACE_FLAGS[i] = f3;
+    }
+    return FACE_FLAGS;
+  }
+  function blockModelOffset(name, x, y, z) {
+    const native = nativeModelOffset(name, x, y, z);
+    if (native) return native;
+    const type = OFFSET_TYPES[name];
+    if (!type) return ZERO_OFFSET;
+    const r = positionRandom(x, y, z);
+    return [((r >>> 16 & 15) / 15 - 0.5) * 0.5, type === 2 ? ((r >>> 20 & 15) / 15 - 1) * 0.2 : 0, ((r >>> 24 & 15) / 15 - 0.5) * 0.5];
+  }
+  var BYTES_PER_VERTEX, OFFSET_TYPES, FACE_SHADE, VBuf, AO_AXES, FACE_FLAGS, LOD_SKIP, ZERO_OFFSET, Mesher;
+  var init_mesher = __esm({
+    "ws:/app/js/render/mesher.js"() {
+      init_blocks();
+      init_blockstates();
+      init_biomes();
+      init_visgraph();
+      init_slice();
+      BYTES_PER_VERTEX = 20;
+      OFFSET_TYPES = { yellow_flower: 1, red_flower: 1, tallgrass: 2 };
+      FACE_SHADE = [0.5, 1, 0.8, 0.8, 0.6, 0.6];
+      VBuf = class {
+        constructor() {
+          this._alloc(1024);
+          this.n = 0;
+        }
+        _alloc(verts) {
+          const buf = new ArrayBuffer(verts * BYTES_PER_VERTEX);
+          if (this.u8) new Uint8Array(buf).set(this.u8);
+          this.u16 = new Uint16Array(buf);
+          this.u8 = new Uint8Array(buf);
+          this.cap = verts;
+        }
+        push10(x, y, z, u, v, r, g, b, sky, blk, animation = 0) {
+          if (this.n >= this.cap) this._alloc(this.cap * 2);
+          const w = this.n * 10, by = this.n * 20, U = this.u16, B = this.u8;
+          U[w] = (x + 8) * 2048 + 0.5;
+          U[w + 1] = (y + 8) * 2048 + 0.5;
+          U[w + 2] = (z + 8) * 2048 + 0.5;
+          U[w + 3] = animation;
+          U[w + 4] = u * 65535 + 0.5;
+          U[w + 5] = v * 65535 + 0.5;
+          B[by + 12] = (r > 1 ? 1 : r) * 255 + 0.5;
+          B[by + 13] = (g > 1 ? 1 : g) * 255 + 0.5;
+          B[by + 14] = (b > 1 ? 1 : b) * 255 + 0.5;
+          B[by + 15] = 255;
+          B[by + 16] = sky * 17 + 0.5;
+          B[by + 17] = blk * 17 + 0.5;
+          this.n++;
+        }
+        result() {
+          return this.u8.slice(0, this.n * BYTES_PER_VERTEX);
+        }
+        reset() {
+          this.n = 0;
+          return this;
+        }
+      };
+      AO_AXES = [
+        [[1, 0, 0], [0, 0, 1]],
+        // down
+        [[1, 0, 0], [0, 0, 1]],
+        // up
+        [[1, 0, 0], [0, 1, 0]],
+        // north
+        [[1, 0, 0], [0, 1, 0]],
+        // south
+        [[0, 0, 1], [0, 1, 0]],
+        // west
+        [[0, 0, 1], [0, 1, 0]]
+        // east
+      ];
+      FACE_FLAGS = null;
+      LOD_SKIP = /* @__PURE__ */ new Set([
+        "tallgrass",
+        "double_plant",
+        "yellow_flower",
+        "red_flower",
+        "deadbush",
+        "brown_mushroom",
+        "red_mushroom",
+        "waterlily",
+        "web",
+        // Far thin parts: sub-pixel past 128 blocks, no light, no silhouette.
+        // Skipped only in LOD sections; full geometry returns on approach.
+        "rail",
+        "golden_rail",
+        "detector_rail",
+        "activator_rail",
+        "redstone_wire",
+        "lever",
+        "stone_button",
+        "wooden_button",
+        "stone_pressure_plate",
+        "wooden_pressure_plate",
+        "light_weighted_pressure_plate",
+        "heavy_weighted_pressure_plate",
+        "tripwire_hook",
+        "tripwire",
+        "unlit_redstone_torch"
+      ]);
+      ZERO_OFFSET = Object.freeze([0, 0, 0]);
+      Mesher = class {
+        constructor(world, store2) {
+          const water = blocks.find((b) => b && b.isWater);
+          this.waterVisualState = water?.defaultState ?? (water?.id || 0) << 4;
+          this.world = world;
+          this.store = store2;
+          this.cache = /* @__PURE__ */ new Map();
+          this.atlas = store2.atlas;
+          this.waterStill = this.atlas.uv("block/water_still") || this.atlas.uv("blocks/water_still");
+          this.waterFlow = this.atlas.uv("block/water_flow") || this.atlas.uv("blocks/water_flow");
+          this.lavaStill = this.atlas.uv("block/lava_still") || this.atlas.uv("blocks/lava_still");
+          this.lavaFlow = this.atlas.uv("block/lava_flow") || this.atlas.uv("blocks/lava_flow");
+          this.options = { fancy: true, smooth: 2, alt: true };
+          this.stateModels = new Array((blocks.length || 4096) * 16).fill(void 0);
+          this.dynamicStates = /* @__PURE__ */ new Set();
+          this._reads = 0;
+          this._countingGet = (a, b, c) => {
+            this._reads++;
+            return this.world.getState(a, b, c);
+          };
+          this._neighbors = new Int32Array(6);
+          this._visible = new Uint8Array(6);
+          this._corners = [];
+          for (let i = 0; i < 12; i++) this._corners.push([new Float32Array(3), new Float32Array(3), new Float32Array(3), new Float32Array(3)]);
+          this._cornerValid = new Uint8Array(12);
+          this._tintCache = [];
+        }
+        isLeaves(b) {
+          return b.name === "leaves" || b.name === "leaves2";
+        }
+        getModel(state, x, y, z) {
+          const w = this.world;
+          let tp;
+          if (w.tileProps && w.tileProps.size) tp = w.tileProps.get(x + "," + y + "," + z);
+          const hasTp = tp !== void 0;
+          if (!hasTp) {
+            const cached = this.stateModels[state];
+            if (cached !== void 0) return this._pick(cached, x, y, z);
+          }
+          this._reads = 0;
+          const rs = resolveState(state, this._countingGet, x, y, z);
+          const staticState = this._reads === 0 && !hasTp;
+          if (!rs) {
+            if (staticState) this.stateModels[state] = null;
+            return null;
+          }
+          if (tp) rs.props = { ...rs.props, ...tp };
+          let key = rs.file + "|" + (rs.variant || "");
+          for (const k in rs.props) key += k + "=" + rs.props[k] + ",";
+          let m = this.cache.get(key);
+          if (m === void 0) {
+            const file = this.store.resolveFile(rs.file);
+            const bs = file && this.store.blockstates[file] || null;
+            if (!bs) {
+              m = null;
+            } else if (bs.multipart) {
+              m = this.store.bakeMultipartMerged(file, this.store.aliasState(file, rs.props, rs.variant).props, positionRandom(x, y, z));
+            } else {
+              const variants = bs.variants && this.store.findVariant(file, rs.props, rs.variant);
+              if (Array.isArray(variants)) {
+                m = { multi: variants.map((v, i) => this.store.bakeVariant(rs.file, rs.props, rs.variant, i)), weights: variants.map((v) => v.weight || 1) };
+              } else {
+                m = this.store.bakeVariant(rs.file, rs.props, rs.variant, 0);
+              }
+            }
+            this.cache.set(key, m);
+          }
+          if (staticState) this.stateModels[state] = m;
+          return this._pick(m, x, y, z);
+        }
+        _pick(m, x, y, z) {
+          if (m && m.multi) {
+            if (this.options.alt === false) return m.multi[0];
+            const total = m.weights.reduce((a, b) => a + b, 0);
+            let r = Math.abs(positionRandom(x, y, z) >> 16) % total;
+            for (let i = 0; i < m.multi.length; i++) {
+              r -= m.weights[i];
+              if (r < 0) return m.multi[i];
+            }
+            return m.multi[0];
+          }
+          return m;
+        }
+        tintFor(state, tint, x, y, z) {
+          if (tint < 0) return 16777215;
+          const b = blocks[state >> 4];
+          const n = b.name;
+          const meta = state & 15;
+          switch (n) {
+            case "grass":
+            case "tallgrass":
+            case "reeds":
+            case "double_plant":
+              return this.biomeBlend(x, y, z, grassColor);
+            case "leaves": {
+              const t = meta & 3;
+              if (t === 1) return 6396257;
+              if (t === 2) return 8431445;
+              return this.biomeBlend(x, y, z, foliageColor);
+            }
+            case "leaves2":
+            case "vine":
+              return this.biomeBlend(x, y, z, foliageColor);
+            case "waterlily":
+              return 2129968;
+            case "pumpkin_stem":
+            case "melon_stem": {
+              const age = meta & 7;
+              return age * 32 << 16 | 255 - age * 8 << 8 | age * 4;
+            }
+            case "redstone_wire": {
+              const f3 = meta / 15;
+              let r = f3 * 0.6 + 0.4;
+              if (meta === 0) r = 0.3;
+              const g = Math.max(0, f3 * f3 * 0.7 - 0.5);
+              const bl = Math.max(0, f3 * f3 * 0.6 - 0.7);
+              return r * 255 << 16 | g * 255 << 8 | bl * 255;
+            }
+            default:
+              return 16777215;
+          }
+        }
+        biomeBlend(x, y, z, fn) {
+          let r = 0, g = 0, b = 0;
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const c = fn(this.world.getBiome(x + dx, z + dz), y, x + dx, z + dz);
+              r += c >> 16 & 255;
+              g += c >> 8 & 255;
+              b += c & 255;
+            }
+          }
+          return (r / 9 | 0) << 16 | (g / 9 | 0) << 8 | (b / 9 | 0);
+        }
+        // Combined light used for AO sampling: returns [sky, block] or null if position is opaque
+        lightAt(x, y, z) {
+          const s = this.world.getState(x, y, z);
+          const b = blocks[s >> 4];
+          if (b && b.opaque) return null;
+          const l = this.world.getLight(x, y, z);
+          if (b && b.useNeighborBrightness) {
+            let best = l;
+            for (const o of DIR_OFFSETS) {
+              const nl = this.world.getLight(x + o[0], y + o[1], z + o[2]);
+              if (nl >> 4 > best >> 4) best = nl & 240 | best & 15;
+              if ((nl & 15) > (best & 15)) best = best & 240 | nl & 15;
+            }
+            return best;
+          }
+          return l;
+        }
+        aoValue(x, y, z) {
+          const b = blocks[this.world.getState(x, y, z) >> 4];
+          return b ? b.aoLight : 1;
+        }
+        isTranslucentForAO(x, y, z) {
+          const b = blocks[this.world.getState(x, y, z) >> 4];
+          return !b || !b.opaque;
+        }
+        // Compute per-corner light+AO for a face whose plane is at block (px,py,pz) looking in dir.
+        // Returns array of 4 corners [(-,-),(+,-),(+,+),(-,+)] each [ao, sky, block] in tangent space.
+        // lightAt with the block state already read
+        _lightOf(state, x, y, z) {
+          const b = blocks[state >> 4];
+          if (b && b.opaque) return null;
+          if (b && b.useNeighborBrightness) return this.lightAt(x, y, z);
+          return this.world.getLight(x, y, z);
+        }
+        faceCorners(px, py, pz, dir, out) {
+          const [e1, e2] = AO_AXES[dir];
+          const w = this.world;
+          const sP = w.getState(px, py, pz), bP = blocks[sP >> 4];
+          const center = this._lightOf(sP, px, py, pz);
+          const cAO = bP ? bP.aoLight : 1;
+          const cSky = center === null ? 0 : center >> 4, cBlk = center === null ? 0 : center & 15;
+          for (let k = 0; k < 4; k++) {
+            const s1 = k === 0 || k === 3 ? -1 : 1;
+            const s2 = k < 2 ? -1 : 1;
+            const ax = px + e1[0] * s1, ay = py + e1[1] * s1, az = pz + e1[2] * s1;
+            const bx = px + e2[0] * s2, by = py + e2[1] * s2, bz = pz + e2[2] * s2;
+            const cx = ax + e2[0] * s2, cy = ay + e2[1] * s2, cz = az + e2[2] * s2;
+            const sA = w.getState(ax, ay, az), sB = w.getState(bx, by, bz);
+            const bA = blocks[sA >> 4], bB = blocks[sB >> 4];
+            const aoA = bA ? bA.aoLight : 1;
+            const aoB = bB ? bB.aoLight : 1;
+            const tA = !bA || !bA.opaque;
+            const tB = !bB || !bB.opaque;
+            const lA = this._lightOf(sA, ax, ay, az);
+            const lB = this._lightOf(sB, bx, by, bz);
+            let aoC, lC;
+            if (tA || tB) {
+              const sC = w.getState(cx, cy, cz), bC = blocks[sC >> 4];
+              aoC = bC ? bC.aoLight : 1;
+              lC = this._lightOf(sC, cx, cy, cz);
+            } else {
+              aoC = aoA;
+              lC = lA;
+            }
+            const ao = (aoA + aoB + aoC + cAO) * 0.25;
+            const sky = ((lA === null || lA === 0 ? cSky : lA >> 4) + (lB === null || lB === 0 ? cSky : lB >> 4) + (lC === null || lC === 0 ? cSky : lC >> 4) + cSky) / 4;
+            const blk = ((lA === null || lA === 0 ? cBlk : lA & 15) + (lB === null || lB === 0 ? cBlk : lB & 15) + (lC === null || lC === 0 ? cBlk : lC & 15) + cBlk) / 4;
+            const c = out[k];
+            c[0] = ao;
+            c[1] = sky;
+            c[2] = blk;
+          }
+          return out;
+        }
+        shouldRenderFace(state, nState, dir) {
+          const nid = nState >> 4;
+          const nb = blocks[nid];
+          if (!nb || nb.id === 0) return true;
+          if (nb.opaque) return false;
+          const F3 = this._flags;
+          if (!this.options.fancy && F3[nid] & 1) return false;
+          const f3 = F3[state >> 4];
+          if (nState === state && f3 & 2) return false;
+          if (f3 & 4 && F3[nid] & 4 && (state & 15) === (nState & 15)) return false;
+          return true;
+        }
+        // Fully-buried test for the fast path above: all 16^3 cells opaque and
+        // all six ±1 shell faces opaque (same `opaque` predicate the face culler
+        // uses, so anything rejected here is meshed exactly as before).
+        _buriedSection(w) {
+          const sl = w.sl;
+          if (!sl || !sl.states) return false;
+          const st3 = sl.states, A2 = SLICE * SLICE;
+          const opq = (i) => {
+            const b = blocks[st3[i] >> 4];
+            return !!b && b.opaque;
+          };
+          for (let y = 0; y < 16; y++) {
+            const ly = y + 2;
+            for (let z = 0; z < 16; z++) {
+              const row = ly * A2 + (z + 2) * SLICE + 2;
+              for (let x = 0; x < 16; x++) if (!opq(row + x)) return false;
+            }
+          }
+          for (let i = 0; i < 16; i++) {
+            const a = i + 2;
+            for (let x = 0; x < 16; x++) {
+              const lx = x + 2;
+              if (!opq(A2 + a * SLICE + lx)) return false;
+              if (!opq(18 * A2 + a * SLICE + lx)) return false;
+            }
+            for (let y = 0; y < 16; y++) {
+              const ly = y + 2;
+              if (!opq(ly * A2 + a * SLICE + 1)) return false;
+              if (!opq(ly * A2 + a * SLICE + 18)) return false;
+              if (!opq(ly * A2 + 1 * SLICE + a)) return false;
+              if (!opq(ly * A2 + 18 * SLICE + a)) return false;
+            }
+          }
+          return true;
+        }
+        // world: a SliceWorld around the section
+        // lod (MinecraftJS level of detail, far sections): flat lighting, optional fast leaves, no small plants
+        buildSection(world, cx, sy, cz, lod = false) {
+          if (lod) {
+            const saved = this.options;
+            this.options = { ...saved, fancy: saved.lodFastLeaves ? false : saved.fancy, smooth: 0, lod: true };
+            try {
+              return this.buildSection(world, cx, sy, cz, false);
+            } finally {
+              this.options = saved;
+            }
+          }
+          this.world = world;
+          this._flags = faceFlags();
+          const buried = this._buriedSection(world);
+          if (buried) {
+            const blocksArr2 = world.getSectionBlocks();
+            if (!blocksArr2) return null;
+            return {
+              solid: new Uint8Array(0),
+              cutout: new Uint8Array(0),
+              translucent: new Uint8Array(0),
+              vis: computeVisibility(blocksArr2, this.options.fancy),
+              lod: !!this.options.lod
+            };
+          }
+          const bufs = this._bufs || (this._bufs = [new VBuf(), new VBuf(), new VBuf()]);
+          const solid = bufs[0].reset(), cutout = bufs[1].reset(), trans = bufs[2].reset();
+          const w = world;
+          const bx0 = cx * 16, by0 = sy * 16, bz0 = cz * 16;
+          const blocksArr = w.getSectionBlocks();
+          if (!blocksArr) return null;
+          for (let i = 0; i < 4096; i++) {
+            const state = blocksArr[i];
+            const id = state >> 4;
+            if (id === 0) continue;
+            const lx = i & 15, lz = i >> 4 & 15, ly = i >> 8;
+            const x = bx0 + lx, y = by0 + ly, z = bz0 + lz;
+            const b = blocks[id];
+            if (!b) continue;
+            if (b.isLiquid) {
+              this.renderFluid(state, b, x, y, z, trans, lx, ly, lz);
+              continue;
+            }
+            if (!b.hasModel) continue;
+            if (this.options.lod && LOD_SKIP.has(b.name)) continue;
+            const model = this.getModel(state, x, y, z);
+            if (!model || !model.quads.length) continue;
+            let ox = 0, oy = 0, oz = 0;
+            if (b.modelOffset || OFFSET_TYPES[b.name]) [ox, oy, oz] = blockModelOffset(b.name, x, y, z);
+            const useAO = this.options.smooth && model.ao && b.emitLight === 0;
+            const fastLeaves = !this.options.fancy && this.isLeaves(b);
+            const visible = this._visible;
+            for (let d = 0; d < 6; d++) {
+              const o = DIR_OFFSETS[d];
+              visible[d] = this.shouldRenderFace(state, w.getState(x + o[0], y + o[1], z + o[2]), d) ? 1 : 0;
+            }
+            this._cornerValid.fill(0);
+            const ownLight = this.lightAt(x, y, z);
+            const tintCache = this._tintCache;
+            tintCache.length = 0;
+            const quads = model.quads;
+            for (let qi = 0; qi < quads.length; qi++) {
+              const q = quads[qi];
+              if (q.cull >= 0 && !visible[q.cull]) continue;
+              let buf;
+              if (b.translucent) buf = trans;
+              else if (q.alpha && !fastLeaves) buf = cutout;
+              else buf = solid;
+              let tint = q.tint < 0 ? 16777215 : tintCache[q.tint];
+              if (tint === void 0) tint = tintCache[q.tint] = this.tintFor(state, q.tint, x, y, z);
+              const tr3 = (tint >> 16 & 255) / 255, tg = (tint >> 8 & 255) / 255, tb = (tint & 255) / 255;
+              const shade = q.shade ? FACE_SHADE[q.dir] : 1;
+              const p2 = q.pos, uv = q.uv;
+              const middleV = (Math.min(uv[1], uv[3], uv[5], uv[7]) + Math.max(uv[1], uv[3], uv[5], uv[7])) * 0.5;
+              const axis = q.dir >> 1;
+              const ci = axis === 0 ? 1 : axis === 1 ? 2 : 0;
+              const planeVal = p2[ci];
+              const aligned = Math.abs(p2[3 + ci] - planeVal) < 1e-4 && Math.abs(p2[6 + ci] - planeVal) < 1e-4 && Math.abs(p2[9 + ci] - planeVal) < 1e-4;
+              if (useAO && aligned) {
+                const flush = q.dir & 1 ? planeVal > 0.9999 : planeVal < 1e-4;
+                const o = DIR_OFFSETS[q.dir];
+                const px = flush ? x + o[0] : x, py = flush ? y + o[1] : y, pz = flush ? z + o[2] : z;
+                const ck = q.dir * 2 + (flush ? 1 : 0);
+                const corners = this._corners[ck];
+                if (!this._cornerValid[ck]) {
+                  this.faceCorners(px, py, pz, q.dir, corners);
+                  this._cornerValid[ck] = 1;
+                }
+                const [e1, e2] = AO_AXES[q.dir];
+                for (let v = 0; v < 4; v++) {
+                  const vx = p2[v * 3], vy = p2[v * 3 + 1], vz = p2[v * 3 + 2];
+                  const t1 = vx * e1[0] + vy * e1[1] + vz * e1[2];
+                  const t2 = vx * e2[0] + vy * e2[1] + vz * e2[2];
+                  const w0 = (1 - t1) * (1 - t2), w1 = t1 * (1 - t2), w2 = t1 * t2, w3 = (1 - t1) * t2;
+                  const ao = corners[0][0] * w0 + corners[1][0] * w1 + corners[2][0] * w2 + corners[3][0] * w3;
+                  const sky = corners[0][1] * w0 + corners[1][1] * w1 + corners[2][1] * w2 + corners[3][1] * w3;
+                  const blk = corners[0][2] * w0 + corners[1][2] * w1 + corners[2][2] * w2 + corners[3][2] * w3;
+                  const f3 = shade * ao;
+                  buf.push10(lx + vx + ox, ly + vy + oy, lz + vz + oz, uv[v * 2], uv[v * 2 + 1], tr3 * f3, tg * f3, tb * f3, sky, blk, state | (uv[v * 2 + 1] < middleV ? 32768 : 0));
+                }
+              } else {
+                let l = ownLight;
+                if (q.cull >= 0) {
+                  const o = DIR_OFFSETS[q.cull];
+                  const nl = this.lightAt(x + o[0], y + o[1], z + o[2]);
+                  if (nl !== null) l = nl;
+                }
+                if (l === null) l = w.getLight(x, y, z);
+                const sky = l >> 4, blk = l & 15;
+                for (let v = 0; v < 4; v++) {
+                  buf.push10(lx + p2[v * 3] + ox, ly + p2[v * 3 + 1] + oy, lz + p2[v * 3 + 2] + oz, uv[v * 2], uv[v * 2 + 1], tr3 * shade, tg * shade, tb * shade, sky, blk, state | (uv[v * 2 + 1] < middleV ? 32768 : 0));
+                }
+              }
+            }
+          }
+          const sRes = solid.result(), cRes = cutout.result();
+          let sOut = sRes, cOut = cRes;
+          if (this.options.fancy && sRes.length && cRes.length) {
+            cOut = new Uint8Array(sRes.length + cRes.length);
+            cOut.set(sRes, 0);
+            cOut.set(cRes, sRes.length);
+            sOut = sRes.subarray(0, 0);
+          }
+          return { solid: sOut, cutout: cOut, translucent: trans.result(), vis: computeVisibility(blocksArr, this.options.fancy), lod: !!this.options.lod };
+        }
+        // ---- Fluids (port of BlockFluidRenderer) ----
+        fluidMatches(state, lava) {
+          const b = blocks[state >> 4];
+          return b && b.isLiquid && b.isLava === lava;
+        }
+        fluidHeight(x, y, z, lava) {
+          let count = 0;
+          let sum = 0;
+          for (let j = 0; j < 4; j++) {
+            const bx = x - (j & 1), bz = z - (j >> 1 & 1);
+            if (this.fluidMatches(this.world.getState(bx, y + 1, bz), lava)) return 1;
+            const s = this.world.getState(bx, y, bz);
+            if (!this.fluidMatches(s, lava)) {
+              const b = blocks[s >> 4];
+              const solid = b && b.boundingBox === "block" && b.id !== 0;
+              if (!solid) {
+                sum += 1;
+                count++;
+              }
+            } else {
+              const k = s & 15;
+              const pct = ((k >= 8 ? 0 : k) + 1) / 9;
+              if (k >= 8 || k === 0) {
+                sum += pct * 10;
+                count += 10;
+              }
+              sum += pct;
+              count++;
+            }
+          }
+          return 1 - sum / count;
+        }
+        flowDecay(x, y, z, lava) {
+          const s = this.world.getState(x, y, z);
+          if (!this.fluidMatches(s, lava)) return -1;
+          const l = s & 15;
+          return l >= 8 ? 0 : l;
+        }
+        flowDirection(x, y, z, lava) {
+          let vx = 0, vz = 0;
+          const i = this.flowDecay(x, y, z, lava);
+          for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+            let j = this.flowDecay(x + dx, y, z + dz, lava);
+            if (j < 0) {
+              const s = this.world.getState(x + dx, y, z + dz);
+              const b = blocks[s >> 4];
+              const blocksMovement = b && b.boundingBox === "block" && b.id !== 0;
+              if (!blocksMovement) {
+                j = this.flowDecay(x + dx, y - 1, z + dz, lava);
+                if (j >= 0) {
+                  const k = j - (i - 8);
+                  vx += dx * k;
+                  vz += dz * k;
+                }
+              }
+            } else {
+              const k = j - i;
+              vx += dx * k;
+              vz += dz * k;
+            }
+          }
+          if (vx === 0 && vz === 0) return -1e3;
+          return Math.atan2(vz, vx) - Math.PI / 2;
+        }
+        renderFluid(state, b, x, y, z, buf, lx, ly, lz) {
+          const lava = b.isLava;
+          const w = this.world;
+          const still = lava ? this.lavaStill : this.waterStill;
+          const flow = lava ? this.lavaFlow : this.waterFlow;
+          if (!still || !flow) return;
+          const col = lava ? 16777215 : this.biomeBlend(x, y, z, (bio) => waterColor(bio));
+          const cr = (col >> 16 & 255) / 255, cg = (col >> 8 & 255) / 255, cb = (col & 255) / 255;
+          const up = w.getState(x, y + 1, z);
+          const renderTop = !this.fluidMatches(up, lava);
+          const down = w.getState(x, y - 1, z);
+          const renderBottom = !this.fluidMatches(down, lava) && !(blocks[down >> 4] && blocks[down >> 4].opaque);
+          const sideStates = [w.getState(x, y, z - 1), w.getState(x, y, z + 1), w.getState(x - 1, y, z), w.getState(x + 1, y, z)];
+          const sides = sideStates.map((s) => !this.fluidMatches(s, lava) && !(blocks[s >> 4] && blocks[s >> 4].opaque));
+          if (!renderTop && !renderBottom && !sides.some((v) => v)) return;
+          let h00 = this.fluidHeight(x, y, z, lava);
+          let h01 = this.fluidHeight(x, y, z + 1, lava);
+          let h11 = this.fluidHeight(x + 1, y, z + 1, lava);
+          let h10 = this.fluidHeight(x + 1, y, z, lava);
+          const U = (uv, t) => uv[0] + (uv[2] - uv[0]) * t / 16;
+          const V = (uv, t) => uv[1] + (uv[3] - uv[1]) * t / 16;
+          const light = (lx2, ly2, lz2) => {
+            const a = w.getLight(lx2, ly2, lz2);
+            return a;
+          };
+          const lt = Math.max(light(x, y, z) >> 4, light(x, y + 1, z) >> 4);
+          const lb = Math.max(light(x, y, z) & 15, light(x, y + 1, z) & 15);
+          const emitL = lava ? 15 : 0;
+          const visualState = lava ? state : this.waterVisualState;
+          const material = (v) => visualState | (!lava && renderTop && v[1] > 1e-3 ? 32768 : 0);
+          const quad = (verts, shade, sky, blk) => {
+            for (const v of verts) buf.push10(lx + v[0], ly + v[1], lz + v[2], v[3], v[4], cr * shade, cg * shade, cb * shade, sky, Math.max(blk, emitL), material(v));
+            for (let k = 3; k >= 0; k--) {
+              const v = verts[k];
+              buf.push10(lx + v[0], ly + v[1], lz + v[2], v[3], v[4], cr * shade, cg * shade, cb * shade, sky, Math.max(blk, emitL), material(v));
+            }
+          };
+          if (renderTop) {
+            h00 -= 1e-3;
+            h01 -= 1e-3;
+            h11 -= 1e-3;
+            h10 -= 1e-3;
+            const dirA = this.flowDirection(x, y, z, lava);
+            let uvs;
+            if (dirA < -999) {
+              uvs = [[U(still, 0), V(still, 0)], [U(still, 0), V(still, 16)], [U(still, 16), V(still, 16)], [U(still, 16), V(still, 0)]];
+            } else {
+              const s = Math.sin(dirA) * 0.25, c = Math.cos(dirA) * 0.25;
+              uvs = [
+                [U(flow, 8 + (-c - s) * 16), V(flow, 8 + (-c + s) * 16)],
+                [U(flow, 8 + (-c + s) * 16), V(flow, 8 + (c + s) * 16)],
+                [U(flow, 8 + (c + s) * 16), V(flow, 8 + (c - s) * 16)],
+                [U(flow, 8 + (c - s) * 16), V(flow, 8 + (-c - s) * 16)]
+              ];
+            }
+            quad([
+              [0, h00, 0, uvs[0][0], uvs[0][1]],
+              [0, h01, 1, uvs[1][0], uvs[1][1]],
+              [1, h11, 1, uvs[2][0], uvs[2][1]],
+              [1, h10, 0, uvs[3][0], uvs[3][1]]
+            ], 1, lt, lb);
+          }
+          if (renderBottom) {
+            const l = w.getLight(x, y - 1, z);
+            quad([
+              [0, 0, 1, U(still, 0), V(still, 16)],
+              [0, 0, 0, U(still, 0), V(still, 0)],
+              [1, 0, 0, U(still, 16), V(still, 0)],
+              [1, 0, 1, U(still, 16), V(still, 16)]
+            ], 0.5, l >> 4, l & 15);
+          }
+          const sideDefs = [
+            [h00, h10, 0, 1, 1e-3, 1e-3, [0, 0, -1]],
+            [h11, h01, 1, 0, 0.999, 0.999, [0, 0, 1]],
+            [h01, h00, 1e-3, 1e-3, 1, 0, [-1, 0, 0]],
+            [h10, h11, 0.999, 0.999, 0, 1, [1, 0, 0]]
+          ];
+          for (let j = 0; j < 4; j++) {
+            if (!sides[j]) continue;
+            const [f20, f21, d3, d4, d5, d6, o] = sideDefs[j];
+            const u0 = U(flow, 0), u1 = U(flow, 8);
+            const v0 = V(flow, (1 - f20) * 16 * 0.5), v1 = V(flow, (1 - f21) * 16 * 0.5), v2 = V(flow, 8);
+            const l = w.getLight(x + o[0], y, z + o[2]);
+            const shade = j < 2 ? 0.8 : 0.6;
+            quad([
+              [d3, f20, d5, u0, v0],
+              [d4, f21, d6, u1, v1],
+              [d4, 0, d6, u1, v2],
+              [d3, 0, d5, u0, v2]
+            ], shade, l >> 4, l & 15);
+          }
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/render/breaking.js
+  function breakingVertices(model, atlas, visible = 63, offset = [0, 0, 0]) {
+    const out = [];
+    for (const q of model?.quads || []) {
+      if (q.cull >= 0 && !(visible & 1 << q.cull)) continue;
+      const uv = atlas.uv(q.tex);
+      if (!uv) continue;
+      const du = uv[2] - uv[0], dv2 = uv[3] - uv[1], shade = q.shade ? SHADE[q.dir] : 1;
+      for (let i = 0; i < 4; i++) out.push(q.pos[i * 3] + offset[0], q.pos[i * 3 + 1] + offset[1], q.pos[i * 3 + 2] + offset[2], (q.uv[i * 2] - uv[0]) / du, (q.uv[i * 2 + 1] - uv[1]) / dv2, shade, shade, shade, 1);
+    }
+    return new Float32Array(out);
+  }
+  function tileVertices(tile, pos) {
+    const out = [], draws = [];
+    tile.root.updateWorld(null);
+    tile.root.collect(draws);
+    for (const { d, world: m } of draws) {
+      const src = d.mesh.cpu;
+      if (!src || d.mat?.pipeline !== "entity") continue;
+      const size = d.mesh.textureSize || [64, 32], su = size[0] / 16, sv = tile.type === "skull" || tile.type === "sign" ? 2 : size[1] / 16;
+      const first = d.first || 0, end = d.count === void 0 ? src.length / 11 : first + d.count;
+      for (let i = first; i < end; i++) {
+        const a = i * 11, x = src[a], y = src[a + 1], z = src[a + 2], nx = src[a + 5], ny = src[a + 6], nz = src[a + 7];
+        let dx = m[0] * nx + m[4] * ny + m[8] * nz, dy = m[1] * nx + m[5] * ny + m[9] * nz, dz = m[2] * nx + m[6] * ny + m[10] * nz;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        dx /= len;
+        dy /= len;
+        dz /= len;
+        const shade = 0.6 * dx * dx + 0.8 * dz * dz + (dy < 0 ? 0.5 : 1) * dy * dy;
+        out.push(m[0] * x + m[4] * y + m[8] * z + m[12] - pos.x, m[1] * x + m[5] * y + m[9] * z + m[13] - pos.y, m[2] * x + m[6] * y + m[10] * z + m[14] - pos.z, (src[a + 3] + 0.0625) * su, (src[a + 4] + 0.0625) * sv, shade, shade, shade, 1);
+      }
+    }
+    return new Float32Array(out);
+  }
+  var SHADE, BreakingOverlay;
+  var init_breaking = __esm({
+    "ws:/app/js/render/breaking.js"() {
+      init_device();
+      init_math();
+      init_blocks();
+      init_mesher();
+      SHADE = [0.5, 1, 0.8, 0.8, 0.6, 0.6];
+      BreakingOverlay = class {
+        constructor(device, assets) {
+          this.device = device;
+          this.assets = assets;
+          this.mesh = null;
+          this.store = null;
+          this.version = -1;
+        }
+        clear() {
+          if (this.mesh) this.device.destroyMesh(this.mesh);
+          this.mesh = null;
+          this.store = null;
+          this.last = null;
+          this.mesher = null;
+        }
+        update(context, pos, state) {
+          const { world, tileRenderer, tileProps, alternatives = true, fancy = true } = context || {};
+          if (!world || !state) return null;
+          const store2 = this.assets.modelStore;
+          if (this.store !== store2 || this.version !== this.assets.version) {
+            this.clear();
+            this.store = store2;
+            this.version = this.assets.version;
+            this.mesher = new Mesher(null, store2);
+          }
+          const tile = tileRenderer?.breakingModel(pos, state);
+          let vertices;
+          if (tile) {
+            vertices = tile.root ? tileVertices(tile, pos) : new Float32Array(0);
+            this.last = null;
+          } else {
+            const b = world.getBlockDef(pos.x, pos.y, pos.z);
+            if (!b?.hasModel) return null;
+            const m = this.mesher;
+            m.world = { getState: (x, y, z) => world.getState(x, y, z), tileProps };
+            m.options.alt = alternatives;
+            m.options.fancy = fancy;
+            m._flags = faceFlags();
+            const model2 = m.getModel(state, pos.x, pos.y, pos.z);
+            if (!model2?.quads.length) return null;
+            let visible = 0;
+            for (let dir = 0; dir < 6; dir++) {
+              const d = DIR_OFFSETS[dir];
+              if (m.shouldRenderFace(state, world.getState(pos.x + d[0], pos.y + d[1], pos.z + d[2]), dir)) visible |= 1 << dir;
+            }
+            const offset = blockModelOffset(b.name, pos.x, pos.y, pos.z), key = visible + ":" + offset.join(",");
+            if (!this.mesh || this.last?.model !== model2 || this.last.key !== key) {
+              vertices = breakingVertices(model2, store2.atlas, visible, offset);
+              this.last = { model: model2, key };
+            }
+          }
+          if (vertices) {
+            if (this.mesh) this.device.updateMesh(this.mesh, vertices);
+            else this.mesh = this.device.createMesh(FORMAT.color, vertices, { quads: true, dynamic: true });
+            this.count = vertices.length / 9;
+          }
+          if (!this.count) return null;
+          const model = mat4.create();
+          mat4.translate(model, model, pos.x, pos.y, pos.z);
+          return { mesh: this.mesh, model };
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gfx/scene.js
+  function toDraw(d, world, resolve) {
+    const m = d.mat;
+    if (!m || !d.mesh) return null;
+    let tex = m.tex;
+    if (typeof tex === "string" || typeof tex === "function") {
+      tex = resolve ? resolve(tex) : null;
+      if (!tex) return null;
+    }
+    const params = m.params && m.params.p ? m.params.p : m.params;
+    return { mesh: d.mesh, pipeline: m.pipeline, textures: tex ? [tex] : null, params, model: world, state: m.state, primitive: d.primitive, first: d.first, count: d.count };
+  }
+  function equalParams(a, b) {
+    if (a === b) return true;
+    if (!a || !b || a.length === void 0 || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+    return true;
+  }
+  function equalState(a, b) {
+    if (a === b) return true;
+    if (!a || !b || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+    const keys = Reflect.ownKeys(a);
+    if (keys.length !== Reflect.ownKeys(b).length) return false;
+    for (const key of keys) if (!Object.hasOwn(b, key) || !Object.is(a[key], b[key])) return false;
+    return true;
+  }
+  function drawTree(device, root, opts = {}) {
+    root.updateWorld(opts.parentWorld || null, opts.camRot || null);
+    const list = root.collect([]);
+    list.sort((a, b) => (a.d.order || 0) - (b.d.order || 0));
+    const B = opts.batcher;
+    if (!B) {
+      for (const { d, world } of list) {
+        const dr = toDraw(d, world, opts.resolve);
+        if (dr) device.draw(dr);
+      }
+      return;
+    }
+    const cmds = [];
+    B.begin();
+    let run = null;
+    const flush = () => {
+      if (!run) return;
+      if (run.items.length === 1) cmds.push(run.dr);
+      else cmds.push(B.add(run.dr, run.items));
+      run = null;
+    };
+    for (const { d, world } of list) {
+      const dr = toDraw(d, world, opts.resolve);
+      if (!dr) continue;
+      const m = dr.mesh;
+      const batchable = m.cpu && m.quads && dr.pipeline === "entity" && !dr.primitive && dr.first === void 0 && dr.count === void 0;
+      if (!batchable) {
+        flush();
+        cmds.push(dr);
+        continue;
+      }
+      if (run && (run.lastParams === dr.params || equalParams(run.dr.params, dr.params)) && (run.lastState === dr.state || equalState(run.dr.state, dr.state)) && run.dr.textures && dr.textures && run.dr.textures[0] === dr.textures[0]) {
+        run.lastParams = dr.params;
+        run.lastState = dr.state;
+        run.items.push([m, world]);
+        continue;
+      }
+      flush();
+      run = { dr, lastParams: dr.params, lastState: dr.state, items: [[m, world]] };
+    }
+    flush();
+    B.upload();
+    for (const c of cmds) {
+      if (c.batch) c.mesh = c.batch.mesh;
+      device.draw(c);
+    }
+  }
+  var TMP, Vec3, Euler, Node, IDENTITY;
+  var init_scene = __esm({
+    "ws:/app/js/gfx/scene.js"() {
+      init_math();
+      TMP = mat4.create();
+      Vec3 = class {
+        constructor(x = 0, y = 0, z = 0) {
+          this.x = x;
+          this.y = y;
+          this.z = z;
+        }
+        set(x, y, z) {
+          this.x = x;
+          this.y = y;
+          this.z = z;
+          return this;
+        }
+        setScalar(s) {
+          this.x = this.y = this.z = s;
+          return this;
+        }
+        copy(v) {
+          this.x = v.x;
+          this.y = v.y;
+          this.z = v.z;
+          return this;
+        }
+        add(v) {
+          this.x += v.x;
+          this.y += v.y;
+          this.z += v.z;
+          return this;
+        }
+        multiplyScalar(s) {
+          this.x *= s;
+          this.y *= s;
+          this.z *= s;
+          return this;
+        }
+      };
+      Euler = class {
+        constructor(x = 0, y = 0, z = 0, order = "XYZ") {
+          this.x = x;
+          this.y = y;
+          this.z = z;
+          this.order = order;
+        }
+        set(x, y, z, order) {
+          this.x = x;
+          this.y = y;
+          this.z = z;
+          if (order) this.order = order;
+          return this;
+        }
+        copy(e) {
+          this.x = e.x;
+          this.y = e.y;
+          this.z = e.z;
+          this.order = e.order;
+          return this;
+        }
+      };
+      Node = class _Node {
+        constructor() {
+          this.position = new Vec3();
+          this.rotation = new Euler();
+          this.scale = new Vec3(1, 1, 1);
+          this.matrix = null;
+          this.billboard = false;
+          this.world = mat4.create();
+          this.children = [];
+          this.parent = null;
+          this.visible = true;
+          this.drawables = [];
+          this.userData = {};
+        }
+        add(...nodes) {
+          for (const n of nodes) {
+            if (!n) continue;
+            if (n.parent) n.parent.remove(n);
+            n.parent = this;
+            this.children.push(n);
+          }
+          return this;
+        }
+        remove(n) {
+          const i = this.children.indexOf(n);
+          if (i >= 0) this.children.splice(i, 1);
+          n.parent = null;
+          return this;
+        }
+        clear() {
+          for (const c of this.children) c.parent = null;
+          this.children.length = 0;
+          return this;
+        }
+        addDrawable(mesh, mat2, extra = {}) {
+          this.drawables.push({ mesh, mat: mat2, order: 0, ...extra });
+          return this;
+        }
+        // Assign a material to every drawable in the subtree
+        setMaterial(mat2) {
+          this.traverse((n) => {
+            for (const d of n.drawables) d.mat = mat2;
+          });
+          return this;
+        }
+        // Copy of the tree sharing meshes and materials
+        clone() {
+          const n = new _Node();
+          n.position.copy(this.position);
+          n.rotation.copy(this.rotation);
+          n.scale.copy(this.scale);
+          n.matrix = this.matrix ? new Float32Array(this.matrix) : null;
+          n.billboard = this.billboard;
+          n.visible = this.visible;
+          n.drawables = this.drawables.map((d) => ({ ...d }));
+          n.userData = { ...this.userData };
+          for (const c of this.children) n.add(c.clone());
+          return n;
+        }
+        localMatrix(out, camRot) {
+          if (this.matrix) {
+            out.set(this.matrix);
+            return out;
+          }
+          mat4.identity(out);
+          const p2 = this.position;
+          mat4.translate(out, out, p2.x, p2.y, p2.z);
+          if (this.billboard && camRot) mat4.multiply(out, out, camRot);
+          else {
+            const r = this.rotation;
+            for (const axis of r.order) {
+              const a = axis === "X" ? r.x : axis === "Y" ? r.y : r.z;
+              if (a) mat4.rotate(out, out, a, axis === "X" ? 1 : 0, axis === "Y" ? 1 : 0, axis === "Z" ? 1 : 0);
+            }
+          }
+          const s = this.scale;
+          if (s.x !== 1 || s.y !== 1 || s.z !== 1) mat4.scale(out, out, s.x, s.y, s.z);
+          return out;
+        }
+        updateWorld(parentWorld, camRot) {
+          if (!this.visible) return;
+          this.localMatrix(TMP, camRot);
+          if (this.billboard && camRot && parentWorld) {
+            const t = mat4.create();
+            t[12] = parentWorld[0] * this.position.x + parentWorld[4] * this.position.y + parentWorld[8] * this.position.z + parentWorld[12];
+            t[13] = parentWorld[1] * this.position.x + parentWorld[5] * this.position.y + parentWorld[9] * this.position.z + parentWorld[13];
+            t[14] = parentWorld[2] * this.position.x + parentWorld[6] * this.position.y + parentWorld[10] * this.position.z + parentWorld[14];
+            TMP[12] = 0;
+            TMP[13] = 0;
+            TMP[14] = 0;
+            mat4.multiply(this.world, t, TMP);
+          } else if (parentWorld) mat4.multiply(this.world, parentWorld, TMP);
+          else this.world.set(TMP);
+          for (const c of this.children) c.updateWorld(this.world, camRot);
+        }
+        // Collect visible drawables with their world matrices
+        collect(out) {
+          if (!this.visible) return out;
+          for (const d of this.drawables) out.push({ d, world: this.world });
+          for (const c of this.children) c.collect(out);
+          return out;
+        }
+        traverse(fn) {
+          fn(this);
+          for (const c of this.children) c.traverse(fn);
+        }
+      };
+      IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    }
+  });
+
+  // ws:/app/js/render/sky.js
+  function celestialAngle(worldTime, partial) {
+    const i = Number((BigInt(Math.floor(worldTime)) % 24000n + 24000n) % 24000n);
+    let f3 = (i + partial) / 24e3 - 0.25;
+    if (f3 < 0) f3 += 1;
+    if (f3 > 1) f3 -= 1;
+    const f1 = f3;
+    f3 = 1 - (Math.cos(f3 * Math.PI) + 1) / 2;
+    return f1 + (f3 - f1) / 3;
+  }
+  function sunBrightness(angle, rain, thunder) {
+    let f1 = 1 - (Math.cos(angle * Math.PI * 2) * 2 + 0.2);
+    f1 = Math.min(1, Math.max(0, f1));
+    f1 = 1 - f1;
+    f1 *= 1 - rain * 5 / 16;
+    f1 *= 1 - thunder * 5 / 16;
+    return f1 * 0.8 + 0.2;
+  }
+  function starBrightness(angle) {
+    let f1 = 1 - (Math.cos(angle * Math.PI * 2) * 2 + 0.25);
+    f1 = Math.min(1, Math.max(0, f1));
+    return f1 * f1 * 0.5;
+  }
+  function hsbToRgb(h, s, v) {
+    h = (h - Math.floor(h)) * 6;
+    const i = Math.floor(h);
+    const f3 = h - i;
+    const p2 = v * (1 - s), q = v * (1 - s * f3), t = v * (1 - s * (1 - f3));
+    const table = [[v, t, p2], [q, v, p2], [p2, v, t], [p2, q, v], [t, p2, v], [v, p2, q]];
+    return table[i % 6];
+  }
+  function skyColor(angle, temperature, rain, thunder) {
+    let f1 = Math.cos(angle * Math.PI * 2) * 2 + 0.5;
+    f1 = Math.min(1, Math.max(0, f1));
+    let t = temperature / 3;
+    t = Math.min(1, Math.max(-1, t));
+    let [r, g, b] = hsbToRgb(0.62222224 - t * 0.05, 0.5 + t * 0.1, 1);
+    r *= f1;
+    g *= f1;
+    b *= f1;
+    if (rain > 0) {
+      const f7 = (r * 0.3 + g * 0.59 + b * 0.11) * 0.6;
+      const f8 = 1 - rain * 0.75;
+      r = r * f8 + f7 * (1 - f8);
+      g = g * f8 + f7 * (1 - f8);
+      b = b * f8 + f7 * (1 - f8);
+    }
+    if (thunder > 0) {
+      const f7 = (r * 0.3 + g * 0.59 + b * 0.11) * 0.2;
+      const f8 = 1 - thunder * 0.75;
+      r = r * f8 + f7 * (1 - f8);
+      g = g * f8 + f7 * (1 - f8);
+      b = b * f8 + f7 * (1 - f8);
+    }
+    return [r, g, b];
+  }
+  function baseFogColor(angle) {
+    let f3 = Math.cos(angle * Math.PI * 2) * 2 + 0.5;
+    f3 = Math.min(1, Math.max(0, f3));
+    return [0.7529412 * (f3 * 0.94 + 0.06), 0.84705883 * (f3 * 0.94 + 0.06), 1 * (f3 * 0.91 + 0.09)];
+  }
+  function sunriseColors(angle) {
+    const f3 = 0.4;
+    const f1 = Math.cos(angle * Math.PI * 2);
+    if (f1 >= -f3 && f1 <= f3) {
+      const f33 = f1 / f3 * 0.5 + 0.5;
+      let f4 = 1 - (1 - Math.sin(f33 * Math.PI)) * 0.99;
+      f4 *= f4;
+      return [f33 * 0.3 + 0.7, f33 * f33 * 0.7 + 0.2, 0.2, f4];
+    }
+    return null;
+  }
+  function cloudColor(angle, rain, thunder) {
+    let f1 = Math.cos(angle * Math.PI * 2) * 2 + 0.5;
+    f1 = Math.min(1, Math.max(0, f1));
+    let r = f1 * 0.9 + 0.1, g = f1 * 0.9 + 0.1, b = f1 * 0.85 + 0.15;
+    if (rain > 0) {
+      const f6 = (r * 0.3 + g * 0.59 + b * 0.11) * 0.6;
+      const f7 = 1 - rain * 0.95;
+      r = r * f7 + f6 * (1 - f7);
+      g = g * f7 + f6 * (1 - f7);
+      b = b * f7 + f6 * (1 - f7);
+    }
+    r *= 1 - thunder * 0.5;
+    g *= 1 - thunder * 0.5;
+    b *= 1 - thunder * 0.5;
+    return [r, g, b];
+  }
+  function brightnessTable(dimension) {
+    const f3 = dimension === -1 ? 0.1 : 0;
+    const t = [];
+    for (let i = 0; i <= 15; i++) {
+      const f1 = 1 - i / 15;
+      t.push((1 - f1) / (f1 * 3 + 1) * (1 - f3) + f3);
+    }
+    return t;
+  }
+  function updateLightmap(data, opts) {
+    const { sun, dimension, torchFlicker, gamma, nightVision = 0, lightning = 0 } = opts;
+    const table = brightnessTable(dimension);
+    const f1 = sun * 0.95 + 0.05;
+    for (let i = 0; i < 256; i++) {
+      const skyI = i >> 4, blkI = i & 15;
+      let f22 = table[skyI] * f1;
+      const f3 = table[blkI] * (torchFlicker * 0.1 + 1.5);
+      if (lightning > 0) f22 = table[skyI];
+      const f4 = f22 * (sun * 0.65 + 0.35);
+      const f5 = f22 * (sun * 0.65 + 0.35);
+      const f6 = f3 * ((f3 * 0.6 + 0.4) * 0.6 + 0.4);
+      const f7 = f3 * (f3 * f3 * 0.6 + 0.4);
+      let r = f4 + f3, g = f5 + f6, b = f22 + f7;
+      r = r * 0.96 + 0.03;
+      g = g * 0.96 + 0.03;
+      b = b * 0.96 + 0.03;
+      if (dimension === 1) {
+        r = 0.22 + f3 * 0.75;
+        g = 0.28 + f6 * 0.75;
+        b = 0.25 + f7 * 0.75;
+      }
+      if (nightVision > 0) {
+        let f15 = 1 / Math.max(r, g, b);
+        if (!isFinite(f15)) f15 = 1;
+        r = r * (1 - nightVision) + r * f15 * nightVision;
+        g = g * (1 - nightVision) + g * f15 * nightVision;
+        b = b * (1 - nightVision) + b * f15 * nightVision;
+      }
+      r = Math.min(1, Math.max(0, r));
+      g = Math.min(1, Math.max(0, g));
+      b = Math.min(1, Math.max(0, b));
+      let rr = 1 - r, gg = 1 - g, bb = 1 - b;
+      rr = 1 - rr * rr * rr * rr;
+      gg = 1 - gg * gg * gg * gg;
+      bb = 1 - bb * bb * bb * bb;
+      r = r * (1 - gamma) + rr * gamma;
+      g = g * (1 - gamma) + gg * gamma;
+      b = b * (1 - gamma) + bb * gamma;
+      r = r * 0.96 + 0.03;
+      g = g * 0.96 + 0.03;
+      b = b * 0.96 + 0.03;
+      r = Math.min(1, Math.max(0, r));
+      g = Math.min(1, Math.max(0, g));
+      b = Math.min(1, Math.max(0, b));
+      const idx = (skyI * 16 + blkI) * 4;
+      data[idx] = r * 255;
+      data[idx + 1] = g * 255;
+      data[idx + 2] = b * 255;
+      data[idx + 3] = 255;
+    }
+  }
+  function buildStarPositions() {
+    let seed = (10842n ^ 0x5DEECE66Dn) & (1n << 48n) - 1n;
+    const next = (bits) => {
+      seed = seed * 0x5DEECE66Dn + 0xBn & (1n << 48n) - 1n;
+      return Number(BigInt.asIntN(32, seed >> BigInt(48 - bits)));
+    };
+    const nextFloat = () => (next(24) >>> 0) / (1 << 24);
+    const nextDouble = () => ((next(26) >>> 0) * 134217728 + (next(27) >>> 0)) / 9007199254740992;
+    const pos = [];
+    for (let i = 0; i < 1500; i++) {
+      let d0 = nextFloat() * 2 - 1, d1 = nextFloat() * 2 - 1, d2 = nextFloat() * 2 - 1;
+      const d3 = 0.15 + nextFloat() * 0.1;
+      let d4 = d0 * d0 + d1 * d1 + d2 * d2;
+      if (d4 < 1 && d4 > 0.01) {
+        d4 = 1 / Math.sqrt(d4);
+        d0 *= d4;
+        d1 *= d4;
+        d2 *= d4;
+        const d5 = d0 * 100, d6 = d1 * 100, d7 = d2 * 100;
+        const d8 = Math.atan2(d0, d2);
+        const d9 = Math.sin(d8), d10 = Math.cos(d8);
+        const d11 = Math.atan2(Math.sqrt(d0 * d0 + d2 * d2), d1);
+        const d12 = Math.sin(d11), d13 = Math.cos(d11);
+        const d14 = nextDouble() * Math.PI * 2;
+        const d15 = Math.sin(d14), d16 = Math.cos(d14);
+        const quad = [];
+        for (let j = 0; j < 4; j++) {
+          const d18 = ((j & 2) - 1) * d3;
+          const d19 = ((j + 1 & 2) - 1) * d3;
+          const d21 = d18 * d16 - d19 * d15;
+          const d22 = d19 * d16 + d18 * d15;
+          const d23 = d21 * d12 + 0 * d13;
+          const d24 = 0 * d12 - d21 * d13;
+          const d25 = d24 * d9 - d22 * d10;
+          const d26 = d22 * d9 + d24 * d10;
+          quad.push([d5 + d25, d6 + d23, d7 + d26]);
+        }
+        pos.push(...quad[0], ...quad[1], ...quad[2], ...quad[0], ...quad[2], ...quad[3]);
+      }
+    }
+    return pos;
+  }
+  var init_sky = __esm({
+    "ws:/app/js/render/sky.js"() {
+    }
+  });
+
+  // ws:/app/js/world/section-key.js
+  var sectionKey;
+  var init_section_key = __esm({
+    "ws:/app/js/world/section-key.js"() {
+      sectionKey = (x, y, z) => ((x + 2097152) * 4194304 + (z + 2097152)) * 256 + y + 128;
+    }
+  });
+
+  // ws:/app/js/render/culling.js
+  var SectionCuller;
+  var init_culling = __esm({
+    "ws:/app/js/render/culling.js"() {
+      init_math();
+      init_blocks();
+      init_section_key();
+      init_section_key();
+      SectionCuller = class {
+        constructor() {
+          this.enabled = true;
+          this.R = -1;
+          this.reachedCount = 0;
+        }
+        _alloc(R) {
+          this.R = R;
+          this.W = 2 * R + 1;
+          const n = this.W * this.W * 16;
+          this.state = new Uint8Array(n);
+          this.dirs = new Uint8Array(n);
+          this.queue = new Int32Array(n);
+          this.columns = new Uint8Array(this.W * this.W);
+          this.colVis = new Int8Array(this.W * this.W);
+          this.columnCache = null;
+        }
+        // sections: Map sectionKey -> { vis?: Uint8Array(6), ... }. columnLoaded(cx, cz) -> bool.
+        // Returns the reached sections that have geometry, in walk order (roughly near to far).
+        // maxDist: fog end; sections entirely beyond it render as pure fog colour and are skipped (Sodium's fog occlusion)
+        update(sections, frustum, cam, renderDistance, columnLoaded, cameraInOpaque, maxDist = Infinity, bounds = {}, columnRevision) {
+          const R = renderDistance + 1;
+          if (R !== this.R) this._alloc(R);
+          const W = this.W, state = this.state, dirs = this.dirs, queue = this.queue;
+          state.fill(0);
+          const ccx = Math.floor(cam[0] / 16), ccy = Math.floor(cam[1] / 16), ccz = Math.floor(cam[2] / 16);
+          this.ccx = ccx;
+          this.ccz = ccz;
+          const cached = this.columnCache;
+          if (columnRevision === void 0 || !cached || cached.revision !== columnRevision || cached.x !== ccx || cached.z !== ccz || cached.source !== columnLoaded) {
+            for (let i = 0; i < W; i++) for (let j = 0; j < W; j++) this.columns[i * W + j] = columnLoaded(ccx - R + j, ccz - R + i) ? 1 : 0;
+            this.columnCache = { revision: columnRevision, x: ccx, z: ccz, source: columnLoaded };
+          }
+          const idx = (cx, sy, cz) => ((cz - ccz + R) * W + (cx - ccx + R)) * 16 + sy;
+          const out = [];
+          let head = 0, tail = 0;
+          const md2 = maxDist * maxDist;
+          const colVis = this.colVis, hasDist = md2 !== Infinity;
+          for (let i = 0; i < W; i++) for (let j = 0; j < W; j++) {
+            const wx0 = (ccx - R + j) * 16, wz0 = (ccz - R + i) * 16;
+            const dx = Math.max(wx0 - cam[0], 0, cam[0] - wx0 - 16), dz = Math.max(wz0 - cam[2], 0, cam[2] - wz0 - 16);
+            let cls;
+            if (hasDist && dx * dx + dz * dz > md2) cls = -1;
+            else cls = 0;
+            if (cls === 0) {
+              let inside = true;
+              for (const p2 of frustum) {
+                const fx = p2[0] >= 0 ? wx0 + 16 : wx0, fz = p2[2] >= 0 ? wz0 + 16 : wz0;
+                const fy = p2[1] >= 0 ? 256 : 0;
+                if (p2[0] * fx + p2[1] * fy + p2[2] * fz + p2[3] < 0) {
+                  cls = -1;
+                  inside = false;
+                  break;
+                }
+                const nx = p2[0] >= 0 ? wx0 : wx0 + 16, nz = p2[2] >= 0 ? wz0 : wz0 + 16;
+                const ny = p2[1] >= 0 ? 0 : 256;
+                if (p2[0] * nx + p2[1] * ny + p2[2] * nz + p2[3] < 0) inside = false;
+              }
+              if (cls === 0) cls = inside ? 1 : 0;
+            }
+            if (cls === 1 && hasDist) {
+              const cy = cam[1];
+              const dyFar = cy < 0 ? 240 - cy : cy > 256 ? cy - 16 : Math.max(cy - 16, 240 - cy, 0);
+              if (dx * dx + dyFar * dyFar + dz * dz > md2) cls = 0;
+            }
+            colVis[i * W + j] = cls;
+          }
+          const inView = (cx, sy, cz) => {
+            const x0 = cx * 16, y0 = sy * 16, z0 = cz * 16;
+            const dx = Math.max(x0 - cam[0], 0, cam[0] - x0 - 16), dy = Math.max(y0 - cam[1], 0, cam[1] - y0 - 16), dz = Math.max(z0 - cam[2], 0, cam[2] - z0 - 16);
+            if (dx * dx + dy * dy + dz * dz > md2) return false;
+            return aabbInFrustum(frustum, x0, y0, z0, x0 + 16, y0 + 16, z0 + 16);
+          };
+          const occlude = this.enabled && !cameraInOpaque;
+          if (ccy >= 0 && ccy < 16 && this.columns[R * W + R]) {
+            const i = idx(ccx, ccy, ccz);
+            state[i] = 7;
+            dirs[i] = 0;
+            queue[tail++] = i;
+          } else {
+            const sy = ccy >= 16 ? 15 : 0, entry = ccy >= 16 ? 1 : 0;
+            for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+              const cx = ccx + dx, cz = ccz + dz;
+              const cm = colVis[(dz + R) * W + (dx + R)];
+              if (cm < 0 || cm === 0 && !inView(cx, sy, cz)) continue;
+              const i = idx(cx, sy, cz);
+              state[i] = 1 + entry;
+              dirs[i] = 0;
+              queue[tail++] = i;
+            }
+          }
+          while (head < tail) {
+            const i = queue[head++];
+            const sy = i & 15, col = i >> 4, cz = (col / W | 0) - R + ccz, cx = col % W - R + ccx;
+            const s = sections.get(sectionKey(cx, sy, cz));
+            if (s && (s.solid || s.cutout || s.translucent)) out.push(s);
+            const entry = state[i] - 1;
+            const vis = occlude && s ? s.vis : null;
+            for (let d = 0; d < 6; d++) {
+              if (occlude && dirs[i] & 1 << OPPOSITE[d]) continue;
+              if (vis && entry < 6 && !(vis[entry] & 1 << d)) continue;
+              const o = DIR_OFFSETS[d];
+              const nx = cx + o[0], ny = sy + o[1], nz = cz + o[2];
+              if (ny < 0 || ny > 15 || Math.abs(nx - ccx) > R || Math.abs(nz - ccz) > R) continue;
+              const col2 = (nz - ccz + R) * W + (nx - ccx + R);
+              const j = col2 * 16 + ny;
+              if (state[j]) continue;
+              const cm = colVis[col2];
+              if (cm < 0 || cm === 0 && !inView(nx, ny, nz)) continue;
+              state[j] = 1 + OPPOSITE[d];
+              dirs[j] = dirs[i] | 1 << d;
+              queue[tail++] = j;
+            }
+          }
+          this.reachedCount = tail;
+          return out;
+        }
+        // Was the section containing this block reached by the last walk? (entities / block entities)
+        isVisible(x, y, z) {
+          if (this.R < 0 || !this.state) return true;
+          const sy = Math.floor(y / 16);
+          if (sy < 0 || sy > 15) return true;
+          const cx = Math.floor(x / 16), cz = Math.floor(z / 16), R = this.R;
+          if (Math.abs(cx - this.ccx) > R || Math.abs(cz - this.ccz) > R) return false;
+          return this.state[((cz - this.ccz + R) * this.W + (cx - this.ccx + R)) * 16 + sy] !== 0;
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/render/renderer.js
+  function colorMesh(device, quads, opts = {}) {
+    const data = new Float32Array(quads.length * 4 * 9);
+    let o = 0;
+    for (const q of quads) for (const v of q) {
+      data.set(v, o);
+      o += 9;
+    }
+    return device.createMesh(FORMAT.color, data, { quads: true, ...opts });
+  }
+  var P_SOLID, P_CUTOUT, P_TRANSLUCENT, LOD_BIAS, P_SOLID_LOD, P_CUTOUT_LOD, P_TRANSLUCENT_LOD, P_WHITE, P_BREAK, S_OPAQUE_CULL, S_TRANSLUCENT, CUSTOM_METHODS, Renderer;
+  var init_renderer = __esm({
+    "ws:/app/js/render/renderer.js"() {
+      init_visibility_cache();
+      init_dynamic_lighting();
+      init_breaking();
+      init_device();
+      init_math();
+      init_scene();
+      init_sky();
+      init_platform();
+      init_culling();
+      P_SOLID = terrainParams(0, 1);
+      P_CUTOUT = terrainParams(0.1, 1);
+      P_TRANSLUCENT = terrainParams(4e-3, 1);
+      LOD_BIAS = 1.5;
+      P_SOLID_LOD = terrainParams(0, 1, void 0, LOD_BIAS);
+      P_CUTOUT_LOD = terrainParams(0.1, 1, void 0, LOD_BIAS);
+      P_TRANSLUCENT_LOD = terrainParams(4e-3, 1, void 0, LOD_BIAS);
+      P_WHITE = colorParams(1, 1, 1, 1);
+      P_BREAK = colorParams(1, 1, 1, 1, 0.1);
+      S_OPAQUE_CULL = { blend: "none", cull: true };
+      S_TRANSLUCENT = { blend: "alpha", cull: true, depthWrite: true };
+      CUSTOM_METHODS = [
+        "render",
+        "renderPanorama",
+        "renderBlank",
+        "setCamera",
+        "updateEnvironment",
+        "cull",
+        "tick",
+        "resize",
+        "setSectionMesh",
+        "removeSection",
+        "removeChunk",
+        "clearSections",
+        "invalidateVisibility",
+        "setOutline",
+        "setBreakProgress",
+        "setBreakProgresses"
+      ];
+      Renderer = class _Renderer {
+        static custom = null;
+        // module-supplied renderer; applied by the constructor when set
+        constructor(device, assets) {
+          this.device = device;
+          this.assets = assets;
+          this.renderDistance = 8;
+          this.visibilityCache = new VisibilityCache();
+          this.visibilityRevision = 0;
+          this.sections = /* @__PURE__ */ new Map();
+          this.culler = new SectionCuller();
+          this.columnLoaded = () => true;
+          this.opaqueAt = () => false;
+          this.entityRoot = new Node();
+          this.lightmapData = new Uint8Array(16 * 16 * 4);
+          this.lightmap = device.createTexture({ width: 16, height: 16, data: this.lightmapData, filter: "linear" });
+          this.view = mat4.create();
+          this.proj = mat4.create();
+          this.viewProj = mat4.create();
+          this.skyView = mat4.create();
+          this.skyProj = mat4.create();
+          this.camPos = [0, 0, 0];
+          this.fov = 70;
+          this.aspect = 1;
+          this.gamma = 0.5;
+          this.torchFlickerX = 0;
+          this.torchFlickerDX = 0;
+          this.cloudTicks = 0;
+          this.lightningTicks = 0;
+          this.dimension = 0;
+          this.fog = { color: [0.7, 0.8, 1], start: 96, end: 128, density: 0.1, mode: 0 };
+          this.env = { sky: [0, 0, 0], skyVisible: true };
+          this.outlineBox = null;
+          this.breakState = null;
+          this.breaking = new BreakingOverlay(device, assets);
+          this.extraDraws = [];
+          this.afterHand = [];
+          this._setupSky();
+          this._setupOutline();
+          if (_Renderer.custom) this.installCustomRenderer(_Renderer.custom);
+        }
+        // Replace delegated methods with the custom renderer's own (called with
+        // the custom object as `this`); builtins are kept on _builtin so
+        // disposeCustomRenderer can restore them. Re-installing restores first.
+        installCustomRenderer(custom) {
+          if (!custom) return;
+          if (this._builtin) this.disposeCustomRenderer();
+          const builtin = {};
+          for (const name of CUSTOM_METHODS) {
+            if (typeof custom[name] !== "function") continue;
+            builtin[name] = this[name];
+            this[name] = (...args) => custom[name](...args);
+          }
+          if (Object.keys(builtin).length) {
+            this._builtin = builtin;
+            this._custom = custom;
+          }
+        }
+        // Restore every built-in method swapped out by installCustomRenderer.
+        disposeCustomRenderer() {
+          if (!this._builtin) return;
+          for (const name of Object.keys(this._builtin)) this[name] = this._builtin[name];
+          delete this._builtin;
+          if (_Renderer.custom === this._custom) _Renderer.custom = null;
+          delete this._custom;
+        }
+        get atlasTexture() {
+          return this.assets.atlasTexture;
+        }
+        resize() {
+          this.aspect = platform().width / platform().height;
+        }
+        // ---------------------------------------------------------------- sections
+        setSectionMesh(cx, sy, cz, data) {
+          const key = sectionKey(cx, sy, cz);
+          this.removeSection(key);
+          if (!data || data.empty) return;
+          const s = { cx, sy, cz, vis: data.vis || null, lod: !!data.lod };
+          for (const layer of ["solid", "cutout", "translucent"]) {
+            const arr = data[layer];
+            if (arr && arr.length) s[layer] = this.device.createMesh(FORMAT.terrain, arr, { quads: true });
+          }
+          s.model = mat4.translate(mat4.create(), mat4.create(), cx * 16, sy * 16, cz * 16);
+          this.sections.set(key, s);
+          this.invalidateVisibility();
+        }
+        // key: sectionKey number or 'cx,sy,cz'
+        removeSection(key) {
+          if (typeof key === "string") {
+            const p2 = key.split(",");
+            key = sectionKey(+p2[0], +p2[1], +p2[2]);
+          }
+          const s = this.sections.get(key);
+          if (!s) return;
+          for (const layer of ["solid", "cutout", "translucent"]) if (s[layer]) this.device.destroyMesh(s[layer]);
+          this.sections.delete(key);
+          this.invalidateVisibility();
+        }
+        removeChunk(cx, cz) {
+          for (let y = 0; y < 16; y++) this.removeSection(sectionKey(cx, y, cz));
+        }
+        clearSections() {
+          for (const k of [...this.sections.keys()]) this.removeSection(k);
+          this.breaking.clear();
+          for (const overlay of this.breakOverlays?.values() || []) overlay.clear();
+          this.breakOverlays?.clear();
+          this.breakStates = [];
+          this.breakState = null;
+        }
+        // ---------------------------------------------------------------- sky geometry
+        _setupSky() {
+          const d = this.device;
+          const plane = (y, flip) => {
+            const q = [];
+            const n = 16, size = 768, step = size / n, h = size / 2;
+            for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+              const x0 = -h + i * step, z0 = -h + j * step, x1 = x0 + step, z1 = z0 + step;
+              const v = (x, z) => [x, y, z, 0, 0, 1, 1, 1, 1];
+              q.push(flip ? [v(x0, z0), v(x1, z0), v(x1, z1), v(x0, z1)] : [v(x0, z0), v(x0, z1), v(x1, z1), v(x1, z0)]);
+            }
+            return colorMesh(d, q);
+          };
+          const endFace = [[-100, -100, -100, 0, 0], [-100, -100, 100, 0, 16], [100, -100, 100, 16, 16], [100, -100, -100, 16, 0]];
+          const rotations = [
+            (x, y, z) => [x, y, z],
+            (x, y, z) => [x, -z, y],
+            (x, y, z) => [x, z, -y],
+            (x, y, z) => [x, -y, -z],
+            (x, y, z) => [-y, x, z],
+            (x, y, z) => [y, -x, z]
+          ];
+          this.endSky = colorMesh(d, rotations.map((rotate) => endFace.map(([x, y, z, u, v]) => [...rotate(x, y, z), u, v, 1, 1, 1, 1])));
+          this.skyPlane = plane(0, false);
+          this.voidPlane = plane(0, true);
+          const fan = [];
+          for (let j = 0; j < 16; j++) {
+            const a0 = j * Math.PI * 2 / 16, a1 = (j + 1) * Math.PI * 2 / 16;
+            fan.push(0, 100, 0, 0, 0, 1, 1, 1, 1);
+            fan.push(Math.sin(a0) * 120, Math.cos(a0) * 120, -Math.cos(a0) * 40, 0, 0, 1, 1, 1, 0);
+            fan.push(Math.sin(a1) * 120, Math.cos(a1) * 120, -Math.cos(a1) * 40, 0, 0, 1, 1, 1, 0);
+          }
+          this.sunriseMesh = d.createMesh(FORMAT.color, new Float32Array(fan));
+          const stars = buildStarPositions();
+          const sdata = new Float32Array(stars.length / 3 * 9);
+          for (let i = 0, o = 0; i < stars.length; i += 3, o += 9) sdata.set([stars[i], stars[i + 1], stars[i + 2], 0, 0, 1, 1, 1, 1], o);
+          this.starMesh = d.createMesh(FORMAT.color, sdata);
+          const sq = (s, y, flipU) => {
+            const v = (x, z, u, vv) => [x, y, z, u, vv, 1, 1, 1, 1];
+            return y > 0 ? [v(-s, -s, flipU ? 1 : 0, 0), v(s, -s, flipU ? 0 : 1, 0), v(s, s, flipU ? 0 : 1, 1), v(-s, s, flipU ? 1 : 0, 1)] : [v(-s, -s, 0, 0), v(-s, s, 0, 1), v(s, s, 1, 1), v(s, -s, 1, 0)];
+          };
+          this.sunMesh = colorMesh(d, [sq(30, 100)]);
+          this.moonMesh = colorMesh(d, [sq(20, -100)], { dynamic: true });
+          this.moonPhase = -1;
+          this.cloudMesh = colorMesh(d, [[[0, 0, 0, 0, 0, 1, 1, 1, 1], [0, 0, 1, 0, 1, 1, 1, 1, 1], [1, 0, 1, 1, 1, 1, 1, 1, 1], [1, 0, 0, 1, 0, 1, 1, 1, 1]]], { dynamic: true });
+        }
+        _setupOutline() {
+          this.outlineMesh = this.device.createMesh(FORMAT.color, new Float32Array(24 * 9), { dynamic: true });
+        }
+        setOutline(box) {
+          const key = box ? box.join(",") : null;
+          if (key === this._outlineKey) return;
+          this._outlineKey = key;
+          this.outlineBox = box;
+          if (!box) return;
+          const e = 2e-3;
+          const [x0, y0, z0, x1, y1, z1] = [box[0] - e, box[1] - e, box[2] - e, box[3] + e, box[4] + e, box[5] + e];
+          const lines = [
+            [x0, y0, z0, x1, y0, z0],
+            [x1, y0, z0, x1, y0, z1],
+            [x1, y0, z1, x0, y0, z1],
+            [x0, y0, z1, x0, y0, z0],
+            [x0, y1, z0, x1, y1, z0],
+            [x1, y1, z0, x1, y1, z1],
+            [x1, y1, z1, x0, y1, z1],
+            [x0, y1, z1, x0, y1, z0],
+            [x0, y0, z0, x0, y1, z0],
+            [x1, y0, z0, x1, y1, z0],
+            [x1, y0, z1, x1, y1, z1],
+            [x0, y0, z1, x0, y1, z1]
+          ];
+          const data = new Float32Array(24 * 9);
+          let o = 0;
+          for (const l of lines) {
+            data.set([l[0], l[1], l[2], 0, 0, 0, 0, 0, 0.4], o);
+            o += 9;
+            data.set([l[3], l[4], l[5], 0, 0, 0, 0, 0, 0.4], o);
+            o += 9;
+          }
+          this.device.updateMesh(this.outlineMesh, data);
+        }
+        setBreakTextures(paths) {
+          this.breakTextures = paths;
+        }
+        // Damage uses rendered geometry; the selection outline remains independent.
+        setBreakProgress(pos, stage, state, light = { sky: 15, block: 15 }) {
+          this.setBreakProgresses(pos && stage >= 0 ? [{ pos, stage, state, light }] : []);
+        }
+        setBreakProgresses(entries) {
+          this.breakOverlays ||= /* @__PURE__ */ new Map();
+          const used = /* @__PURE__ */ new Set(), states = [];
+          for (const { pos, stage, state, light } of entries) {
+            if (stage < 0) continue;
+            const key = `${pos.x},${pos.y},${pos.z}`;
+            used.add(key);
+            let overlay = this.breakOverlays.get(key);
+            if (!overlay) {
+              overlay = this.breakOverlays.size === 0 ? this.breaking : new BreakingOverlay(this.breaking.device, this.breaking.assets);
+              this.breakOverlays.set(key, overlay);
+            }
+            const geometry = overlay.update(this.breakContext?.(), pos, state);
+            if (geometry) states.push({ ...geometry, tex: `blocks/destroy_stage_${Math.min(9, stage)}.png`, light: light || { sky: 15, block: 15 } });
+          }
+          for (const [key, overlay] of this.breakOverlays) if (!used.has(key)) {
+            overlay.clear();
+            this.breakOverlays.delete(key);
+          }
+          this.breakStates = states;
+          this.breakState = states[0] || null;
+        }
+        // ---------------------------------------------------------------- per tick / frame
+        tick() {
+          this.torchFlickerDX += (Math.random() - Math.random()) * Math.random() * Math.random();
+          this.torchFlickerDX *= 0.9;
+          this.torchFlickerX += this.torchFlickerDX - this.torchFlickerX;
+          this.cloudTicks++;
+          if (this.lightningTicks > 0) this.lightningTicks--;
+        }
+        updateEnvironment(state) {
+          this.dynamicLights = state.dynamicLights || EMPTY_DYNAMIC_LIGHTS;
+          this.fullBright = !!state.fullBright;
+          const { worldTime, partial, rain, thunder, temperature, dimension } = state;
+          this.dimension = dimension;
+          const angle = celestialAngle(worldTime, partial);
+          const sun = sunBrightness(angle, rain, thunder);
+          updateLightmap(this.lightmapData, {
+            sun: dimension === 0 ? sun : 1,
+            dimension,
+            torchFlicker: this.torchFlickerX,
+            gamma: this.gamma,
+            nightVision: state.nightVision || 0,
+            lightning: this.lightningTicks
+          });
+          if (this.fullBright) this.lightmapData.fill(255);
+          const lmBufOk = this._lmA && this._lmA.buffer === this.lightmapData.buffer;
+          const lmA = lmBufOk ? this._lmA : this._lmA = new Uint32Array(this.lightmapData.buffer, this.lightmapData.byteOffset, 256);
+          const lmB = this._lmB || (this._lmB = new Uint32Array(256));
+          let lmDirty = false;
+          for (let i = 0; i < 256; i++) if (lmA[i] !== lmB[i]) {
+            lmDirty = true;
+            break;
+          }
+          if (lmDirty) {
+            lmB.set(lmA);
+            this.device.updateTexture(this.lightmap, this.lightmapData);
+          }
+          const renderDistBlocks = this.renderDistance * 16;
+          let fogR, fogG, fogB;
+          let sky = [0, 0, 0];
+          if (dimension === 0) {
+            sky = skyColor(angle, temperature, rain, thunder);
+            [fogR, fogG, fogB] = baseFogColor(angle);
+            if (this.renderDistance >= 4) {
+              const sunDir = Math.sin(angle * Math.PI * 2) > 0 ? -1 : 1;
+              let f5 = state.lookDir[0] * sunDir;
+              if (f5 < 0) f5 = 0;
+              if (f5 > 0) {
+                const sr = sunriseColors(angle);
+                if (sr) {
+                  f5 *= sr[3];
+                  fogR = fogR * (1 - f5) + sr[0] * f5;
+                  fogG = fogG * (1 - f5) + sr[1] * f5;
+                  fogB = fogB * (1 - f5) + sr[2] * f5;
+                }
+              }
+            }
+            let f3 = 0.25 + 0.75 * this.renderDistance / 32;
+            f3 = 1 - Math.pow(f3, 0.25);
+            fogR += (sky[0] - fogR) * f3;
+            fogG += (sky[1] - fogG) * f3;
+            fogB += (sky[2] - fogB) * f3;
+            if (rain > 0) {
+              const f4 = 1 - rain * 0.5, f10 = 1 - rain * 0.4;
+              fogR *= f4;
+              fogG *= f4;
+              fogB *= f10;
+            }
+            if (thunder > 0) {
+              const f11 = 1 - thunder * 0.5;
+              fogR *= f11;
+              fogG *= f11;
+              fogB *= f11;
+            }
+          } else if (dimension === -1) {
+            fogR = 0.2;
+            fogG = 0.03;
+            fogB = 0.03;
+          } else {
+            fogR = 0.627 * 0.15;
+            fogG = 0.5 * 0.15;
+            fogB = 0.627 * 0.15;
+          }
+          let fogMode = 0, fogStart = renderDistBlocks * 0.75, fogEnd = renderDistBlocks, fogDensity = 0.1;
+          if (state.underwater) {
+            fogR = 0.02;
+            fogG = 0.02;
+            fogB = 0.2;
+            fogMode = 1;
+            fogDensity = 0.1 - (state.respiration || 0) * 0.03;
+          } else if (state.inLava) {
+            fogR = 0.6;
+            fogG = 0.1;
+            fogB = 0;
+            fogMode = 1;
+            fogDensity = 2;
+          } else if (dimension === -1) {
+            fogStart = 0;
+            fogEnd = renderDistBlocks * 0.5;
+          }
+          if (state.blindness) {
+            fogMode = 0;
+            fogStart = 0;
+            fogEnd = 5;
+            fogR *= 0.1;
+            fogG *= 0.1;
+            fogB *= 0.1;
+          }
+          const voidFactor = state.horizon === 0 ? 1 : 0.03125;
+          if (dimension === 0 && state.camPos[1] * voidFactor < 1) {
+            let d1 = state.camPos[1] * voidFactor;
+            if (d1 < 1) {
+              if (d1 < 0) d1 = 0;
+              d1 *= d1;
+              fogR *= d1;
+              fogG *= d1;
+              fogB *= d1;
+            }
+          }
+          this.fog = { color: [fogR, fogG, fogB], start: fogStart, end: fogEnd, density: fogDensity, mode: fogMode };
+          const env = this.env;
+          env.endSkyVisible = dimension === 1;
+          env.skyVisible = dimension === 0 && !state.underwater && !state.inLava;
+          env.sky = sky;
+          env.angle = angle;
+          env.rain = rain;
+          env.horizon = state.horizon !== void 0 ? state.horizon : 63;
+          env.camPos = state.camPos;
+          env.sunrise = sunriseColors(angle);
+          env.starBrightness = starBrightness(angle) * (1 - rain);
+          const phase = Number(BigInt(Math.floor(worldTime)) / 24000n % 8n);
+          if (phase !== this.moonPhase) this._setMoonPhase(phase);
+          env.cloudColor = cloudColor(angle, rain, thunder);
+          const cloudMode = state.clouds === true ? 2 : state.clouds === false ? 0 : state.clouds | 0;
+          env.cloudMode = this.renderDistance >= 4 ? cloudMode : 0;
+          env.cloudsVisible = dimension === 0 && env.cloudMode > 0;
+          if (env.cloudMode === 2) this._updateFancyClouds(state.camPos, partial);
+          if (env.cloudMode !== 1) return;
+          const size = renderDistBlocks * 4;
+          const cam = state.camPos;
+          const scrollX = (this.cloudTicks + partial) * 0.03;
+          const u = (cam[0] + scrollX) / 12 / 256, v = cam[2] / 12 / 256, rep = size / 12 / 256;
+          const h = size / 2;
+          const cy = 128.33;
+          const cv = (x, z, uu, vv) => [cam[0] + x, cy, cam[2] + z, uu, vv, 1, 1, 1, 1];
+          const cd = new Float32Array(36);
+          [cv(-h, -h, u - rep / 2, v - rep / 2), cv(-h, h, u - rep / 2, v + rep / 2), cv(h, h, u + rep / 2, v + rep / 2), cv(h, -h, u + rep / 2, v - rep / 2)].forEach((p2, i) => cd.set(p2, i * 9));
+          this.device.updateMesh(this.cloudMesh, cd, { quads: true });
+        }
+        // RenderGlobal.renderCloudsFancy: 16x16 tiles of 8x8 cloud cells (12 blocks wide, 4 high) around the camera.
+        // Tops/bottoms are whole textured tiles, sides are one strip per cell column; the cloud texture's alpha
+        // cuts out the shapes. The mesh is rebuilt only when the camera crosses a cell or the cloud layer.
+        _updateFancyClouds(cam, partial) {
+          const d0 = this.cloudTicks + partial;
+          const d1 = (cam[0] + d0 * 0.03) / 12, d2 = cam[2] / 12 + 0.33;
+          const cellX = Math.floor(d1), cellZ = Math.floor(d2);
+          const f3 = 128.33 - cam[1];
+          const band = f3 > 5 ? 1 : f3 <= -5 ? -1 : 0;
+          const key = cellX + "," + cellZ + "," + band;
+          let fc = this.fancyClouds;
+          if (!fc || fc.key !== key) {
+            const f4 = 1 / 256, f17 = (cellX % 256 + 256) % 256 * f4, f18 = (cellZ % 256 + 256) % 256 * f4;
+            const quads = [];
+            const q = (pts, c) => quads.push(pts.map((p2) => [p2[0] * 12, p2[1], p2[2] * 12, p2[3], p2[4], c, c, c, 1]));
+            const E = 9765625e-10;
+            for (let i1 = -7; i1 <= 8; i1++) for (let j1 = -7; j1 <= 8; j1++) {
+              const fx = i1 * 8, fz = j1 * 8;
+              const U = (x) => (fx + x) * f4 + f17, V = (z) => (fz + z) * f4 + f18;
+              if (band >= 0) q([[fx, 0, fz + 8, U(0), V(8)], [fx + 8, 0, fz + 8, U(8), V(8)], [fx + 8, 0, fz, U(8), V(0)], [fx, 0, fz, U(0), V(0)]], 0.7);
+              if (band <= 0) q([[fx, 4 - E, fz + 8, U(0), V(8)], [fx + 8, 4 - E, fz + 8, U(8), V(8)], [fx + 8, 4 - E, fz, U(8), V(0)], [fx, 4 - E, fz, U(0), V(0)]], 1);
+              for (let k = 0; k < 8; k++) {
+                if (i1 > -1) q([[fx + k, 0, fz + 8, U(k + 0.5), V(8)], [fx + k, 4, fz + 8, U(k + 0.5), V(8)], [fx + k, 4, fz, U(k + 0.5), V(0)], [fx + k, 0, fz, U(k + 0.5), V(0)]], 0.9);
+                if (i1 <= 1) q([[fx + k + 1 - E, 0, fz + 8, U(k + 0.5), V(8)], [fx + k + 1 - E, 4, fz + 8, U(k + 0.5), V(8)], [fx + k + 1 - E, 4, fz, U(k + 0.5), V(0)], [fx + k + 1 - E, 0, fz, U(k + 0.5), V(0)]], 0.9);
+                if (j1 > -1) q([[fx, 4, fz + k, U(0), V(k + 0.5)], [fx + 8, 4, fz + k, U(8), V(k + 0.5)], [fx + 8, 0, fz + k, U(8), V(k + 0.5)], [fx, 0, fz + k, U(0), V(k + 0.5)]], 0.8);
+                if (j1 <= 1) q([[fx, 4, fz + k + 1 - E, U(0), V(k + 0.5)], [fx + 8, 4, fz + k + 1 - E, U(8), V(k + 0.5)], [fx + 8, 0, fz + k + 1 - E, U(8), V(k + 0.5)], [fx, 0, fz + k + 1 - E, U(0), V(k + 0.5)]], 0.8);
+              }
+            }
+            if (fc) this.device.destroyMesh(fc.mesh);
+            fc = this.fancyClouds = { key, mesh: colorMesh(this.device, quads), model: mat4.create() };
+          }
+          mat4.identity(fc.model);
+          mat4.translate(fc.model, fc.model, cellX * 12 - d0 * 0.03, 128.33, (cellZ - 0.33) * 12);
+        }
+        _setMoonPhase(phase) {
+          this.moonPhase = phase;
+          const i = phase % 4, j = Math.floor(phase / 4) % 2;
+          const u0 = i / 4, u1 = (i + 1) / 4, v0 = j / 2, v1 = (j + 1) / 2;
+          const s = 20, y = -100;
+          const v = (x, z, uu, vv) => [x, y, z, uu, vv, 1, 1, 1, 1];
+          const data = new Float32Array(36);
+          [v(-s, -s, u1, v1), v(-s, s, u1, v0), v(s, s, u0, v0), v(s, -s, u0, v1)].forEach((p2, k) => data.set(p2, k * 9));
+          this.device.updateMesh(this.moonMesh, data, { quads: true });
+        }
+        // pre: optional view-space transform applied before orienting the camera (vanilla's hurt shake / view
+        // bobbing, which are GL ops issued before orientCamera)
+        setCamera(x, y, z, yawDeg, pitchDeg, rollDeg, fov, pre = null, projectionWarp = null) {
+          this.camPos = [x, y, z];
+          this.fov = fov;
+          this.aspect = platform().width / platform().height;
+          const r = pre ? mat4.copy(mat4.create(), pre) : mat4.create();
+          if (rollDeg) mat4.rotateZ(r, r, -rollDeg * D2R);
+          mat4.rotateX(r, r, pitchDeg * D2R);
+          mat4.rotateY(r, r, (yawDeg - 180) * D2R);
+          this.skyView.set(r);
+          const inv = mat4.invert(mat4.create(), r);
+          if (inv) this.camRot = inv;
+          mat4.translate(this.view, r, -x, -y, -z);
+          const far = Math.max(256, this.renderDistance * 16 * 2);
+          mat4.perspective(this.proj, fov * D2R, this.aspect, 0.05, far);
+          mat4.perspective(this.skyProj, fov * D2R, this.aspect, 0.05, 1e3);
+          if (projectionWarp) {
+            mat4.multiply(this.proj, this.proj, projectionWarp);
+            mat4.multiply(this.skyProj, this.skyProj, projectionWarp);
+          }
+          mat4.multiply(this.viewProj, this.proj, this.view);
+          this.frustum = frustumPlanes(this.viewProj);
+        }
+        // ---------------------------------------------------------------- drawing
+        _globals(view, proj) {
+          const f3 = this.fog;
+          this.device.setGlobals({ view, proj, fogColor: f3.color, fogStart: f3.start, fogEnd: f3.end, fogDensity: f3.density, fogMode: f3.mode, lightmap: this.lightmap, dynamicLights: this.dynamicLights || EMPTY_DYNAMIC_LIGHTS });
+        }
+        _drawSky() {
+          const d = this.device;
+          const env = this.env;
+          if (env.endSkyVisible) {
+            const texture = this.assets.texture("environment/end_sky.png", { wrap: "repeat" });
+            if (texture) {
+              this._globals(this.skyView, this.skyProj);
+              d.draw({
+                mesh: this.endSky,
+                pipeline: "color",
+                textures: [texture],
+                params: colorParams(40 / 255, 40 / 255, 40 / 255, 1),
+                model: mat4.create(),
+                state: { blend: "none", depthTest: false, depthWrite: false }
+              });
+            }
+            return;
+          }
+          if (!env.skyVisible) return;
+          this._globals(this.skyView, this.skyProj);
+          const sky = env.sky;
+          const noDepth = { blend: "none", depthTest: false, depthWrite: false };
+          const m = mat4.create();
+          mat4.translate(m, m, 0, 16, 0);
+          d.draw({ mesh: this.skyPlane, pipeline: "color", params: colorParams(sky[0], sky[1], sky[2], 1, 0, 1), model: m, state: noDepth });
+          const vm = mat4.translate(mat4.create(), mat4.create(), 0, env.horizon - env.camPos[1], 0);
+          d.draw({ mesh: this.voidPlane, pipeline: "color", params: colorParams(sky[0] * 0.2 + 0.04, sky[1] * 0.2 + 0.04, sky[2] * 0.6 + 0.1, 1, 0, 1), model: vm, state: noDepth });
+          if (env.sunrise) {
+            const sr = env.sunrise;
+            const fm = mat4.create();
+            mat4.rotateX(fm, fm, Math.PI / 2);
+            mat4.rotateZ(fm, fm, Math.sin(env.angle * Math.PI * 2) < 0 ? Math.PI : 0);
+            mat4.rotateZ(fm, fm, Math.PI / 2);
+            d.draw({ mesh: this.sunriseMesh, pipeline: "color", params: colorParams(sr[0], sr[1], sr[2], sr[3]), model: fm, state: { blend: "alpha", depthTest: false, depthWrite: false } });
+          }
+          const cm = mat4.create();
+          mat4.rotateZ(cm, cm, env.angle * Math.PI * 2);
+          const alpha = 1 - env.rain;
+          const add = { blend: "add", depthTest: false, depthWrite: false };
+          if (env.starBrightness > 0) d.draw({ mesh: this.starMesh, pipeline: "color", params: colorParams(1, 1, 1, env.starBrightness), model: cm, state: { blend: "alpha", depthTest: false, depthWrite: false } });
+          const sunT = this.assets.texture("environment/sun.png");
+          const moonT = this.assets.texture("environment/moon_phases.png");
+          if (sunT) d.draw({ mesh: this.sunMesh, pipeline: "color", textures: [sunT], params: colorParams(alpha, alpha, alpha, alpha), model: cm, state: add });
+          if (moonT) d.draw({ mesh: this.moonMesh, pipeline: "color", textures: [moonT], params: colorParams(alpha, alpha, alpha, alpha), model: cm, state: add });
+        }
+        // Frustum + occlusion culling (graph walk from the camera section). Call after setCamera.
+        invalidateVisibility() {
+          this.visibilityRevision++;
+          this.visibilityCache.invalidate();
+        }
+        cull() {
+          const c = this.camPos;
+          const f3 = this.fog;
+          const fogEnd = f3.mode === 0 ? f3.end : f3.mode === 1 ? 4.6 / Math.max(1e-3, f3.density) : Infinity;
+          const opaque = this.opaqueAt(c[0], c[1], c[2]), bounds = this.verticalBounds || {};
+          const inputs = [...c, ...this.frustum.flat(), this.renderDistance, opaque ? 1 : 0, this.culler.enabled ? 1 : 0, fogEnd, bounds.minSection ?? 0, bounds.sectionCount ?? 16, this.columnRevision?.() ?? 0];
+          this.visibleList = this.visibilityCache.get(inputs, this.visibilityRevision, () => {
+            const list = this.culler.update(this.sections, this.frustum, c, this.renderDistance, this.columnLoaded, opaque, this.culler.enabled ? fogEnd : Infinity, this.verticalBounds, this.columnRevision?.());
+            const solid = [], trans = [];
+            for (const section of list) {
+              const dx = section.cx * 16 + 8 - c[0], dy = section.sy * 16 + 8 - c[1], dz = section.cz * 16 + 8 - c[2];
+              section.dist = dx * dx + dy * dy + dz * dz;
+              if (section.solid || section.cutout) solid.push(section);
+              if (section.translucent) trans.push(section);
+            }
+            trans.sort((a, b) => a.dist - b.dist);
+            return { count: list.length, solid, trans };
+          });
+          return this.visibleList;
+        }
+        // Can anything at this point be seen? (frustum + occlusion, for entities and block entities)
+        boxVisible(x0, y0, z0, x1, y1, z1) {
+          if (!aabbInFrustum(this.frustum, x0, y0, z0, x1, y1, z1)) return false;
+          const c = this.culler;
+          return c.isVisible(x0, y0, z0) || c.isVisible(x1, y1, z1) || c.isVisible((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        }
+        // Draw the world. hand: { draw(device) } optional, run after clearing depth with its own camera. post: a PostChain
+        // (post.js) to draw into instead of the screen; the caller runs it afterwards
+        render(hand, post = null) {
+          const d = this.device;
+          d.beginFrame(this.fog.color);
+          if (post) post.begin(this.fog.color);
+          this._drawSky();
+          d.clearDepth();
+          this._globals(this.view, this.proj);
+          const atlas = [this.atlasTexture];
+          const vis = this.visibleList || this.cull();
+          this.visibleList = null;
+          const solid = vis.solid || vis, trans = vis.trans;
+          this.visibleSections = vis.count ?? vis.length;
+          const solidState = S_OPAQUE_CULL;
+          for (const s of solid) if (s.solid) d.draw({ mesh: s.solid, pipeline: "terrain", textures: atlas, params: s.lod ? P_SOLID_LOD : P_SOLID, model: s.model, state: solidState });
+          const cutState = S_OPAQUE_CULL;
+          for (const s of solid) if (s.cutout) d.draw({ mesh: s.cutout, pipeline: "terrain", textures: atlas, params: s.lod ? P_CUTOUT_LOD : P_CUTOUT, model: s.model, state: cutState });
+          if (this.drawEntities) this.drawEntities(d, this.camRot);
+          else drawTree(d, this.entityRoot, { camRot: this.camRot });
+          if (this.outlineBox) d.draw({ mesh: this.outlineMesh, pipeline: "color", params: P_WHITE, primitive: "lines", state: { blend: "alpha", depthWrite: false } });
+          for (const breaking of this.breakStates || []) {
+            const t = this.assets.texture(breaking.tex, { wrap: "repeat" });
+            if (t) {
+              const { sky, block } = breaking.light;
+              const i = (sky * 16 + block) * 4, L = this.lightmapData;
+              colorParams(L[i] / 255, L[i + 1] / 255, L[i + 2] / 255, 1, 0.1, 0, P_BREAK);
+              d.draw({ mesh: breaking.mesh, pipeline: "color", textures: [t], params: P_BREAK, model: breaking.model, state: { blend: "multiply", depthWrite: false, polygonOffset: true } });
+            }
+          }
+          const extras = [...this.extraDraws].sort((a, b) => (a.order || 0) - (b.order || 0));
+          for (const e of extras) if ((e.order || 0) < 10) e(d);
+          post?.captureOpaque?.(this.proj, this.env.skyColor || this.fog.color.slice(0, 3));
+          const transState = S_TRANSLUCENT;
+          const transList = trans || [...solid].reverse();
+          for (let i = transList.length - 1; i >= 0; i--) {
+            const s = transList[i];
+            if (s.translucent) d.draw({ mesh: s.translucent, pipeline: "terrain", textures: atlas, params: s.lod ? P_TRANSLUCENT_LOD : P_TRANSLUCENT, model: s.model, state: transState });
+          }
+          if (this.env.cloudsVisible) {
+            const ct = this.assets.texture("environment/clouds.png", { wrap: "repeat" });
+            const cc = this.env.cloudColor;
+            if (ct && this.env.cloudMode === 2 && this.fancyClouds) {
+              const fc = this.fancyClouds, p2 = colorParams(cc[0], cc[1], cc[2], 0.8, 0.1, 1);
+              d.draw({ mesh: fc.mesh, pipeline: "color", textures: [ct], params: p2, model: fc.model, state: { blend: "none", colorWrite: false, cull: false } });
+              d.draw({ mesh: fc.mesh, pipeline: "color", textures: [ct], params: p2, model: fc.model, state: { blend: "alpha", depthWrite: false, cull: false } });
+            } else if (ct) d.draw({ mesh: this.cloudMesh, pipeline: "color", textures: [ct], params: colorParams(cc[0], cc[1], cc[2], 0.8, 4e-3, 1), state: { blend: "alpha", depthWrite: false } });
+          }
+          for (const e of extras) if ((e.order || 0) >= 10) e(d);
+          post?.captureDepth?.();
+          if (hand || this.afterHand.some((f3) => f3.active && f3.active())) {
+            d.clearDepth();
+            if (hand) hand.draw(d);
+            for (const f3 of this.afterHand) if (!f3.active || f3.active()) f3(d);
+          }
+        }
+        // Title screen panorama (GuiMainMenu.drawPanorama): cube of 6 images, slowly rotating
+        renderPanorama(timeMs) {
+          const d = this.device;
+          if (!this.panoMesh) {
+            const faces2 = [];
+            const corners = [
+              [[-1, 1, -1], [-1, -1, -1], [1, -1, -1], [1, 1, -1]],
+              [[1, 1, -1], [1, -1, -1], [1, -1, 1], [1, 1, 1]],
+              [[1, 1, 1], [1, -1, 1], [-1, -1, 1], [-1, 1, 1]],
+              [[-1, 1, 1], [-1, -1, 1], [-1, -1, -1], [-1, 1, -1]],
+              [[-1, 1, 1], [-1, 1, -1], [1, 1, -1], [1, 1, 1]],
+              [[-1, -1, -1], [-1, -1, 1], [1, -1, 1], [1, -1, -1]]
+            ];
+            const uv = [[0, 0], [0, 1], [1, 1], [1, 0]];
+            this.panoMeshes = corners.map((c) => colorMesh(d, [c.map((p2, k) => [p2[0], p2[1], p2[2], uv[k][0], uv[k][1], 1, 1, 1, 1])]));
+            this.panoMesh = true;
+          }
+          const t = timeMs / 50;
+          this.aspect = platform().width / platform().height;
+          if (!this.panoRT && d.createRenderTarget) this.panoRT = [d.createRenderTarget(256, 256), d.createRenderTarget(256, 256)];
+          d.beginFrame([0, 0, 0]);
+          if (!this.panoRT) return;
+          const [A2, B] = this.panoRT;
+          d.setRenderTarget(A2, [0, 0, 0, 1]);
+          const proj = mat4.perspective(mat4.create(), 120 * D2R, 1, 0.05, 10);
+          const view = mat4.create();
+          const noDepth = { blend: "alpha", depthTest: false, depthWrite: false };
+          const texs = [];
+          for (let i = 0; i < 6; i++) texs.push(this.assets.texture("gui/title/background/panorama_" + i + ".png"));
+          const passes = platform().potato ? 1 : 64;
+          for (let j = 0; j < passes; j++) {
+            mat4.identity(view);
+            mat4.translate(view, view, (j % 8 / 8 - 0.5) / 64, (Math.floor(j / 8) / 8 - 0.5) / 64, 0);
+            mat4.rotateX(view, view, (Math.sin(t / 400) * 25 + 20) * D2R);
+            mat4.rotateY(view, view, t * 0.1 * D2R);
+            d.setGlobals({ view, proj, fogMode: 2 });
+            const p2 = colorParams(1, 1, 1, Math.floor(255 / (j + 1)) / 255);
+            for (let i = 0; i < 6; i++) if (texs[i]) d.draw({ mesh: this.panoMeshes[i], pipeline: "color", textures: [texs[i]], params: p2, state: noDepth });
+          }
+          const flip = !!d.rtOriginBottom;
+          const vOf = (ty) => flip ? 1 - ty : ty;
+          const quad = (u0, t0, u1, t1) => [[-1, 1, 0, u0, vOf(t0), 1, 1, 1, 1], [-1, -1, 0, u0, vOf(t1), 1, 1, 1, 1], [1, -1, 0, u1, vOf(t1), 1, 1, 1, 1], [1, 1, 0, u1, vOf(t0), 1, 1, 1, 1]];
+          if (!this.panoBlur || this.panoBlurFlip !== flip) {
+            this.panoBlurFlip = flip;
+            this.panoBlur = [];
+            for (let axis = 0; axis < 2; axis++) {
+              for (let j = 0; j < 3; j++) {
+                const o = (j - 1) / 256;
+                this.panoBlur.push(colorMesh(d, [axis === 0 ? quad(o, 0, 1 + o, 1) : quad(0, o, 1, 1 + o)]));
+              }
+            }
+            this.panoScreen = null;
+          }
+          const ident = mat4.create();
+          d.setGlobals({ view: ident, proj: ident, fogMode: 2 });
+          let src = A2, dst = B;
+          for (let pass = 0; pass < 6; pass++) {
+            d.setRenderTarget(dst, [0, 0, 0, 1]);
+            for (let j = 0; j < 3; j++) d.draw({ mesh: this.panoBlur[(pass & 1) * 3 + j], pipeline: "color", textures: [src], params: colorParams(1, 1, 1, 1 / (j + 1)), state: noDepth });
+            [src, dst] = [dst, src];
+          }
+          d.setRenderTarget(null);
+          const W = platform().width, H2 = platform().height;
+          const f3 = W > H2 ? 120 / W : 120 / H2;
+          const fy = H2 * f3 / 256, fx = W * f3 / 256;
+          const key = fx.toFixed(5) + "," + fy.toFixed(5);
+          if (this.panoScreenKey !== key || !this.panoScreen) {
+            this.panoScreenKey = key;
+            if (this.panoScreen) d.destroyMesh(this.panoScreen);
+            this.panoScreen = colorMesh(d, [quad(0.5 - fx, 0.5 - fy, 0.5 + fx, 0.5 + fy)]);
+          }
+          d.draw({ mesh: this.panoScreen, pipeline: "color", textures: [src], params: P_WHITE, state: { blend: "none", depthTest: false, depthWrite: false } });
+        }
+        // Plain clear (menus without panorama)
+        renderBlank() {
+          this.device.beginFrame([0, 0, 0]);
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/modules/render-host.js
+  function validateRenderer(obj) {
+    if (!obj || typeof obj !== "object" && typeof obj !== "function") {
+      throw new Error("Custom renderer must be an object with renderer methods");
+    }
+    const present = [], missing = [];
+    for (const name of RENDERER_METHODS) {
+      (typeof obj[name] === "function" ? present : missing).push(name);
+    }
+    if (!present.length) {
+      throw new Error(`Custom renderer provides none of the known methods (${RENDERER_METHODS.join(", ")})`);
+    }
+    for (const name of missing) {
+      console.warn(`[render-host] custom renderer has no ${name}(); built-in will be used`);
+    }
+    return present;
+  }
+  function createRenderHost() {
+    const hooks = { frame: [], tick: [], input: [] };
+    let renderer = null;
+    let live = null;
+    const add = (kind, fn) => {
+      if (typeof fn !== "function") throw new Error(`renderHost.on${kind} expects a function`);
+      hooks[kind].push(fn);
+      return () => {
+        const i = hooks[kind].indexOf(fn);
+        if (i >= 0) hooks[kind].splice(i, 1);
+      };
+    };
+    function dispatch(kind, arg) {
+      for (const fn of [...hooks[kind]]) {
+        try {
+          if (fn(arg) === true) return true;
+        } catch (e) {
+          console.warn(`[render-host] ${kind} hook threw`, e);
+        }
+      }
+      return false;
+    }
+    return {
+      // Install a custom renderer. Sets Renderer.custom so the NEXT Renderer
+      // the game constructs picks it up, and applies it live to the current
+      // one when the game has published it as window.__mcRenderer (main agent
+      // wiring) or via attach(). Returns the custom renderer.
+      setRenderer(custom) {
+        validateRenderer(custom);
+        renderer = custom;
+        Renderer.custom = custom;
+        const target = live || (typeof window !== "undefined" ? window.__mcRenderer : null);
+        if (target && typeof target.installCustomRenderer === "function") {
+          live = target;
+          target.installCustomRenderer(custom);
+        }
+        return custom;
+      },
+      // Remove the custom renderer: restore the built-in methods on the live
+      // instance (if any) and stop applying it to future Renderer instances.
+      clearRenderer() {
+        renderer = null;
+        Renderer.custom = null;
+        if (live) {
+          try {
+            live.disposeCustomRenderer();
+          } catch {
+          }
+          live = null;
+        }
+      },
+      getRenderer() {
+        return renderer;
+      },
+      // Bind to a specific Renderer instance (game wiring: call once the game
+      // creates its renderer). Applies any already-set custom renderer.
+      attach(instance) {
+        live = instance || null;
+        if (live && renderer && typeof live.installCustomRenderer === "function") {
+          live.installCustomRenderer(renderer);
+        }
+        return live;
+      },
+      onFrame(fn) {
+        return add("frame", fn);
+      },
+      onTick(fn) {
+        return add("tick", fn);
+      },
+      onInput(fn) {
+        return add("input", fn);
+      },
+      // Game-side dispatch points (registration in this file, calls in game.js).
+      dispatchFrame(ctx) {
+        return dispatch("frame", ctx);
+      },
+      dispatchTick(ctx) {
+        return dispatch("tick", ctx);
+      },
+      dispatchInput(e) {
+        return dispatch("input", e);
+      }
+    };
+  }
+  var RENDERER_METHODS, renderHost;
+  var init_render_host = __esm({
+    "ws:/app/js/modules/render-host.js"() {
+      init_renderer();
+      RENDERER_METHODS = [
+        "render",
+        "renderPanorama",
+        "renderBlank",
+        "setCamera",
+        "updateEnvironment",
+        "cull",
+        "tick",
+        "resize",
+        "setSectionMesh",
+        "removeSection",
+        "removeChunk",
+        "clearSections",
+        "invalidateVisibility",
+        "setOutline",
+        "setBreakProgress",
+        "setBreakProgresses"
+      ];
+      renderHost = createRenderHost();
+    }
+  });
+
+  // ws:/app/js/modules/runtime.js
+  var runtime_exports = {};
+  __export(runtime_exports, {
+    BUILTIN_IDS: () => BUILTIN_IDS,
+    MODULE_PREFIX: () => MODULE_PREFIX,
+    callWorldStart: () => callWorldStart,
+    callWorldStop: () => callWorldStop,
+    clearSoundCache: () => clearSoundCache,
+    coreVersion: () => coreVersion,
+    fmtSize: () => fmtSize,
+    installBytes: () => installBytes,
+    installedBytes: () => installedBytes,
+    installedManifest: () => installedManifest,
+    isInstalled: () => isInstalled,
+    listInstalled: () => listInstalled,
+    listModules: () => listModules,
+    loadInstalledModules: () => loadInstalledModules,
+    loadModule: () => loadModule,
+    moduleApi: () => moduleApi,
+    moduleUrl: () => moduleUrl,
+    parseManifest: () => parseManifest,
+    parseManifestAsync: () => parseManifestAsync,
+    soundCacheStats: () => soundCacheStats,
+    uninstall: () => uninstall
+  });
+  function store() {
+    try {
+      return platform().files;
+    } catch {
+      return null;
+    }
+  }
+  function kvKeys() {
+    try {
+      const kv = window.MCRoot && window.MCRoot.kv;
+      return kv && kv.mcAssets ? kv.mcAssets.keys() : null;
+    } catch {
+      return null;
+    }
+  }
+  async function listInstalled() {
+    const f3 = store();
+    if (!f3) return [];
+    const names = await f3.list(MODULE_PREFIX).catch(() => []);
+    return names.map((n) => n.slice(MODULE_PREFIX.length)).filter((n) => /\.(js|py|wasm|zip)$/.test(n) && !n.includes("/"));
+  }
+  function extOfFile(file) {
+    const m = /\.([a-z0-9]+)$/.exec(file || "");
+    return m ? m[1] : "js";
+  }
+  function idOfFile(file) {
+    return String(file).replace(/\.(js|py|wasm|zip)$/, "");
+  }
+  async function storedModuleFile(id) {
+    const f3 = store();
+    if (!f3) return null;
+    const names = await listInstalled().catch(() => []);
+    const hit = names.find((n) => idOfFile(n) === id) || null;
+    if (!hit) return null;
+    const bytes = await f3.get(MODULE_PREFIX + hit).catch(() => null);
+    return bytes ? { file: hit, id, ext: extOfFile(hit), bytes, size: bytes.length } : null;
+  }
+  async function isInstalled(id) {
+    return !!await storedModuleFile(id).catch(() => null);
+  }
+  async function installedBytes(id) {
+    const hit = await storedModuleFile(id).catch(() => null);
+    return hit ? hit.size : 0;
+  }
+  async function installedManifest(id) {
+    const hit = await storedModuleFile(id).catch(() => null);
+    if (!hit) return null;
+    try {
+      return await parseManifestAsync(hit.bytes, hit.file);
+    } catch {
+      return null;
+    }
+  }
+  async function listModules() {
+    const files = await listInstalled();
+    const out = [];
+    for (const file of files) {
+      const id = idOfFile(file);
+      const [manifest, size] = await Promise.all([installedManifest(id), installedBytes(id)]);
+      out.push({ id, manifest, size, file, ext: extOfFile(file), type: manifest ? manifest.type || extOfFile(file) : extOfFile(file) });
+    }
+    return out;
+  }
+  async function fetchModuleBytes(id, onProgress) {
+    const hit = await storedModuleFile(id).catch(() => null);
+    if (hit) return hit.bytes;
+    const inline = window.__mcInlineModules && window.__mcInlineModules[id];
+    if (inline) {
+      const bin = atob(String(inline));
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    let url = moduleUrl(id);
+    if (!window.__mcModuleBase && !window.__mcInlineModules && location.protocol.startsWith("http")) {
+      try {
+        const probe = await fetch(new URL("modules/" + id + ".js", location.href).href, { method: "HEAD" }).catch(() => null);
+        if (probe && probe.ok) url = new URL("modules/" + id + ".js", location.href).href;
+      } catch {
+      }
+    }
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Module file not found (" + res.status + "): " + url);
+    const total = Number(res.headers.get("content-length") || 0);
+    const f3 = store();
+    if (res.body && res.body.getReader) {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let done = 0;
+      for (; ; ) {
+        const { done: fin, value } = await reader.read();
+        if (fin) break;
+        chunks.push(value);
+        done += value.byteLength;
+        if (onProgress) onProgress(done, total);
+      }
+      const out = new Uint8Array(done);
+      let off = 0;
+      for (const c of chunks) {
+        out.set(c, off);
+        off += c.byteLength;
+      }
+      if (f3) {
+        try {
+          await f3.put(MODULE_PREFIX + id + ".js", out);
+        } catch {
+        }
+      }
+      return out;
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (f3) {
+      try {
+        await f3.put(MODULE_PREFIX + id + ".js", buf);
+      } catch {
+      }
+    }
+    return buf;
+  }
+  function moduleUrl(id) {
+    const inlineBase = window.__mcModuleBase || "";
+    if (inlineBase) return inlineBase.replace(/\/?$/, "/") + id + ".js";
+    return new URL(id + ".js", location.href).href;
+  }
+  function parseManifest(bytes) {
+    return parseManifestFromBytes(bytes);
+  }
+  async function manifestFromZip(bytes) {
+    const files = await unzip(bytes);
+    const raw = files.get("manifest.json");
+    if (!raw) throw new Error("Zip module pack needs manifest.json at the zip root");
+    let j;
+    try {
+      j = JSON.parse(new TextDecoder().decode(raw));
+    } catch {
+      throw new Error("Bad module manifest (invalid JSON in manifest.json)");
+    }
+    return { manifest: validateManifest(j), files };
+  }
+  async function parseManifestAsync(bytes, name = "") {
+    const kind = detectPack(bytes, name);
+    if (kind === "zip") {
+      const { manifest } = await manifestFromZip(bytes);
+      if (!manifest.type || manifest.type === "zip") {
+        const ext = String(manifest.entry || "").split(".").pop().toLowerCase();
+        manifest.type = ext === "wasm" ? "wasm" : ext === "py" ? "py" : "js";
+      }
+      return manifest;
+    }
+    if (kind === "wasm") {
+      throw new Error("Wasm modules must ship as a zip pack with manifest.json, a .wasm file and JS glue");
+    }
+    return parseManifestFromBytes(bytes);
+  }
+  async function coreVersion() {
+    try {
+      const f3 = store();
+      if (f3) {
+        const b = await f3.get("core-version.txt").catch(() => null);
+        if (b) return new TextDecoder().decode(b).trim();
+      }
+    } catch {
+    }
+    return "core@1";
+  }
+  function checkCore(manifest) {
+    return coreVersion().then((core) => {
+      if (manifest.core && manifest.core !== core) {
+        throw new Error("Module " + manifest.id + " needs " + manifest.core + ", this build is " + core);
+      }
+    });
+  }
+  async function installBytes(id, bytes, name = "") {
+    const manifest = await parseManifestAsync(bytes, name);
+    if (id && manifest.id !== id) throw new Error("Module id mismatch: file says " + manifest.id + ", expected " + id);
+    await checkCore(manifest);
+    const f3 = store();
+    if (!f3) throw new Error("Module storage unavailable");
+    const kind = detectPack(bytes, name);
+    const ext = EXT_BY_KIND[kind] || "js";
+    for (const old of await listInstalled().catch(() => [])) {
+      if (idOfFile(old) === manifest.id && old !== manifest.id + "." + ext) {
+        await f3.delete(MODULE_PREFIX + old).catch(() => {
+        });
+      }
+    }
+    await f3.put(MODULE_PREFIX + manifest.id + "." + ext, bytes);
+    cache.delete(manifest.id);
+    return manifest;
+  }
+  async function uninstall(id) {
+    const f3 = store();
+    if (!f3) return false;
+    const had = await isInstalled(id);
+    for (const old of await listInstalled().catch(() => [])) {
+      if (idOfFile(old) === id) await f3.delete(MODULE_PREFIX + old).catch(() => {
+      });
+    }
+    cache.delete(id);
+    return had;
+  }
+  async function clearSoundCache() {
+    let n = 0;
+    try {
+      const keysFn = kvKeys();
+      if (keysFn) {
+        const keys = await keysFn || [];
+        const snd = keys.filter((k) => typeof k === "string" && k.startsWith("snd:"));
+        const kv = window.MCRoot.kv.mcSounds;
+        for (const k of snd) {
+          await kv.delete(k).catch(() => {
+          });
+          n++;
+        }
+      }
+    } catch {
+    }
+    try {
+      if (typeof caches !== "undefined") await caches.delete("mcjs-sounds");
+    } catch {
+    }
+    return n;
+  }
+  async function soundCacheStats() {
+    let count = 0, bytes = 0;
+    try {
+      const keysFn = kvKeys();
+      if (keysFn) {
+        const keys = await keysFn || [];
+        const kv = window.MCRoot.kv.mcSounds;
+        for (const k of keys) {
+          if (typeof k !== "string" || !k.startsWith("snd:")) continue;
+          count++;
+          const v = await kv.get(k).catch(() => null);
+          if (v) bytes += v.length || v.byteLength || 0;
+        }
+      }
+    } catch {
+    }
+    return { count, bytes };
+  }
+  function sharedBlobUrl() {
+    if (_sharedBlobUrl) return _sharedBlobUrl;
+    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs;\n";
+    _sharedBlobUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+    return _sharedBlobUrl;
+  }
+  function rewriteSharedImports(text) {
+    if (!text.includes("__mc_shared__")) return text;
+    return text.split("__mc_shared__").join(sharedBlobUrl());
+  }
+  async function importJsText(text) {
+    const rewritten = rewriteSharedImports(text);
+    const url = URL.createObjectURL(new Blob([rewritten], { type: "text/javascript" }));
+    try {
+      return await import(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  function makeBridge(id, api2) {
+    const bridge = createBridge({ name: id });
+    const on = (name, fn) => bridge.on(name, fn);
+    const argText = (a) => typeof a === "string" ? a : a && typeof a.text === "string" ? a.text : a && typeof a.message === "string" ? a.message : "";
+    on("chat", (a) => {
+      api2.chat(argText(a));
+      return true;
+    });
+    on("say", (a) => {
+      api2.chat(argText(a));
+      return true;
+    });
+    on("actionBar", (a) => {
+      api2.actionBar(argText(a));
+      return true;
+    });
+    on("log", (a) => {
+      api2.log(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      return true;
+    });
+    on("warn", (a) => {
+      api2.warn(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      return true;
+    });
+    on("error", (a) => {
+      api2.error(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      return true;
+    });
+    on("sound", (a) => api2.sound(typeof a === "string" ? a : a && a.name || "", a && typeof a === "object" ? a : {}));
+    on("soundAt", (a) => Array.isArray(a) ? api2.soundAt(a[0], a[1], a[2], a[3], a[4], a[5]) : api2.soundAt(a.name, a.x, a.y, a.z, a.volume, a.pitch));
+    on("storage.get", (a) => api2.storage.get(typeof a === "string" ? a : a.key, null));
+    on("storage.set", (a) => {
+      api2.storage.set(a.key, a.value);
+      return true;
+    });
+    on("storage.remove", (a) => {
+      api2.storage.remove(typeof a === "string" ? a : a.key);
+      return true;
+    });
+    on("world.getBlock", (a) => api2.world().getBlock(a.x, a.y, a.z));
+    on("world.getBlockId", (a) => api2.world().getBlockId(a.x, a.y, a.z));
+    on("world.heightAt", (a) => api2.world().heightAt(a.x, a.z));
+    on("world.biomeAt", (a) => api2.world().biomeAt(a.x, a.z));
+    on("player.pos", () => api2.player().pos);
+    on("player.teleport", (a) => {
+      api2.player().teleport(a.x, a.y, a.z, a.yaw, a.pitch);
+      return true;
+    });
+    on("now", () => api2.now());
+    on("game", () => {
+      const g = api2.game();
+      if (!g) return null;
+      return {
+        inWorld: !!g.inWorld,
+        ticks: g.ticks || 0,
+        player: g.player ? { x: g.player.x, y: g.player.y, z: g.player.z, yaw: g.player.yaw, pitch: g.player.pitch } : null
+      };
+    });
+    return bridge;
+  }
+  function setRendererForApi(custom) {
+    if (custom === null || custom === void 0) {
+      renderHost.clearRenderer();
+      return null;
+    }
+    return renderHost.setRenderer(custom);
+  }
+  async function loadModule(id, onProgress) {
+    if (cache.has(id)) return cache.get(id);
+    const task = (async () => {
+      const bytes = await fetchModuleBytes(id, onProgress);
+      const kind = detectPack(bytes, id + ".js");
+      let manifest;
+      let files = null;
+      if (kind === "zip") {
+        const got = await manifestFromZip(bytes);
+        manifest = got.manifest;
+        files = got.files;
+        if (!manifest.type || manifest.type === "zip") {
+          const ext = String(manifest.entry || "").split(".").pop().toLowerCase();
+          manifest.type = ext === "wasm" ? "wasm" : ext === "py" ? "py" : "js";
+        }
+      } else if (kind === "wasm") {
+        throw new Error("Wasm modules must ship as a zip pack with manifest.json, a .wasm file and JS glue");
+      } else {
+        manifest = parseManifestFromBytes(bytes);
+      }
+      await checkCore(manifest);
+      const api2 = BUILTIN_IDS.has(manifest.id) ? moduleApi() : perModuleApi(manifest.id);
+      if (kind === "zip") {
+        const type = manifest.type;
+        if (type === "wasm") {
+          const bridge = makeBridge(manifest.id, api2);
+          const pack = await loadWasmPack(files, manifest, bridge);
+          await pack.activate(api2);
+          return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge, instance: pack.instance }, manifest, bytes, api: api2, bridge: pack.bridge };
+        }
+        const prevPackFiles = globalThis.__mcPackFiles;
+        const prevLoadPy = api2.loadPythonModule || globalThis.__mcLoadPythonModule || null;
+        globalThis.__mcPackFiles = files;
+        api2.loadPythonModule = async (entrySource, packFiles, bridge) => loadPythonModule(entrySource, packFiles || files, bridge || makeBridge(manifest.id, api2));
+        api2.packFiles = () => files;
+        let prevWasmBytes;
+        let prevWasmImports;
+        try {
+          const entryName = files.has(manifest.entry) ? manifest.entry : files.has(manifest.id + ".js") ? manifest.id + ".js" : files.has(manifest.id + ".py") ? manifest.id + ".py" : files.has("main.js") ? "main.js" : manifest.entry;
+          const entryBytes = files.get(entryName);
+          if (!entryBytes) throw new Error("Module pack " + manifest.id + ": missing entry file " + entryName);
+          if (type === "py" || /\.py$/i.test(entryName)) {
+            const bridge = makeBridge(manifest.id, api2);
+            const pack = await loadPythonModule(new TextDecoder().decode(entryBytes), files, bridge);
+            await pack.activate(api2);
+            return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api2, bridge: pack.bridge };
+          }
+          const wasmName = [...files.keys()].find((k) => /\.wasm$/i.test(k));
+          prevWasmBytes = globalThis.__mcWasmBytes;
+          prevWasmImports = globalThis.__mcWasmImports;
+          if (wasmName && !prevWasmBytes) globalThis.__mcWasmBytes = files.get(wasmName);
+          const mod2 = await importJsText(new TextDecoder().decode(entryBytes));
+          if (mod2 && typeof mod2.activate === "function") await mod2.activate(api2);
+          return { mod: mod2, manifest, bytes, api: api2 };
+        } finally {
+          globalThis.__mcPackFiles = prevPackFiles;
+          if (!prevWasmBytes) delete globalThis.__mcWasmBytes;
+          if (prevWasmBytes) globalThis.__mcWasmBytes = prevWasmBytes;
+          if (prevLoadPy) api2.loadPythonModule = prevLoadPy;
+          else delete api2.loadPythonModule;
+          delete api2.packFiles;
+        }
+      }
+      if (kind === "py") {
+        const bridge = makeBridge(manifest.id, api2);
+        const pack = await loadPythonModule(new TextDecoder().decode(bytes), null, bridge);
+        await pack.activate(api2);
+        return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api2, bridge: pack.bridge };
+      }
+      const mod = await importJsText(new TextDecoder().decode(bytes));
+      if (mod && typeof mod.activate === "function") await mod.activate(api2);
+      return { mod, manifest, bytes, api: api2 };
+    })();
+    cache.set(id, task);
+    task.catch(() => cache.delete(id));
+    return task;
+  }
+  async function loadInstalledModules() {
+    const mods = await listModules().catch(() => []);
+    const started = [];
+    for (const m of mods) {
+      if (BUILTIN_IDS.has(m.id)) continue;
+      try {
+        await loadModule(m.id);
+        started.push(m.id);
+      } catch (e) {
+        console.warn("[mcjs-mod] could not start installed module " + m.id + ":", e && e.message ? e.message : e);
+      }
+    }
+    return started;
+  }
+  function moduleApi() {
+    if (apiSingleton) return apiSingleton;
+    const api2 = baseApiObject();
+    apiSingleton = api2;
+    augmentApi(api2, {
+      id: "core",
+      shared: typeof window !== "undefined" && window.__mcShared || null,
+      setRenderer: setRendererForApi
+    });
+    return api2;
+  }
+  function baseApiObject() {
+    const api2 = {
+      version: 1,
+      game: () => globalThis.game || null,
+      platform: () => platform(),
+      // Announce a new screen factory: api.registerScreen('my-screen', (game, parent) => ...)
+      registerScreen(name, factory) {
+        (api2._screens ||= {})[name] = factory;
+      },
+      openScreen(name, ...args) {
+        const f3 = api2._screens && api2._screens[name];
+        if (!f3) throw new Error("No such module screen: " + name);
+        const g = globalThis.game;
+        if (!g) throw new Error("Game is not running yet");
+        g.screens.open(f3(g, ...args));
+      },
+      // Run code when the game world starts / stops.
+      onWorldStart(fn) {
+        (api2._worldStart ||= []).push(fn);
+      },
+      onWorldStop(fn) {
+        (api2._worldStop ||= []).push(fn);
+      }
+    };
+    return api2;
+  }
+  function perModuleApi(id) {
+    const single = moduleApi();
+    const api2 = baseApiObject();
+    api2._screens = single._screens ||= {};
+    api2._worldStart = single._worldStart ||= [];
+    api2._worldStop = single._worldStop ||= [];
+    augmentApi(api2, {
+      id,
+      shared: typeof window !== "undefined" && window.__mcShared || null,
+      setRenderer: setRendererForApi
+    });
+    return api2;
+  }
+  function callWorldStart() {
+    const api2 = apiSingleton;
+    if (api2 && api2._worldStart) for (const fn of api2._worldStart) {
+      try {
+        fn(api2);
+      } catch (e) {
+        console.warn("module world-start hook", e);
+      }
+    }
+  }
+  function callWorldStop() {
+    const api2 = apiSingleton;
+    if (api2 && api2._worldStop) for (const fn of api2._worldStop) {
+      try {
+        fn(api2);
+      } catch (e) {
+        console.warn("module world-stop hook", e);
+      }
+    }
+  }
+  function fmtSize(n) {
+    if (!n) return "0 B";
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return Math.round(n / 1024) + " KB";
+    return (n / 1048576).toFixed(1) + " MB";
+  }
+  var MODULE_PREFIX, BUILTIN_IDS, EXT_BY_KIND, cache, _sharedBlobUrl, apiSingleton;
+  var init_runtime = __esm({
+    "ws:/app/js/modules/runtime.js"() {
+      init_platform();
+      init_module_types();
+      init_zip();
+      init_bridge();
+      init_wasm_host();
+      init_python_host();
+      init_game_api();
+      init_render_host();
+      MODULE_PREFIX = "mods/";
+      BUILTIN_IDS = /* @__PURE__ */ new Set(["singleplayer", "multiplayer"]);
+      EXT_BY_KIND = { js: "js", py: "py", wasm: "wasm", zip: "zip" };
+      cache = /* @__PURE__ */ new Map();
+      _sharedBlobUrl = null;
+      apiSingleton = null;
+    }
+  });
+
+  // ws:/app/js/util/base64.js
+  function decodeBase64(s) {
+    const out = new Uint8Array(Math.floor(s.length * 3 / 4) + 3);
+    let buf = 0, bits = 0, n = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      const v = c < 128 ? LUT[c] : -1;
+      if (v < 0) continue;
+      buf = (buf << 6 | v) & 16777215;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        out[n++] = buf >> bits & 255;
+      }
+    }
+    return out.subarray(0, n);
+  }
+  var A, LUT;
+  var init_base64 = __esm({
+    "ws:/app/js/util/base64.js"() {
+      A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      LUT = new Int16Array(128).fill(-1);
+      for (let i = 0; i < 64; i++) LUT[A.charCodeAt(i)] = i;
+    }
+  });
+
+  // ws:/app/js/lib/pako.esm.mjs
+  function zero$1(buf) {
+    let len = buf.length;
+    while (--len >= 0) {
+      buf[len] = 0;
+    }
+  }
+  function StaticTreeDesc(static_tree, extra_bits, extra_base, elems, max_length) {
+    this.static_tree = static_tree;
+    this.extra_bits = extra_bits;
+    this.extra_base = extra_base;
+    this.elems = elems;
+    this.max_length = max_length;
+    this.has_stree = static_tree && static_tree.length;
+  }
+  function TreeDesc(dyn_tree, stat_desc) {
+    this.dyn_tree = dyn_tree;
+    this.max_code = 0;
+    this.stat_desc = stat_desc;
+  }
+  function Config(good_length, max_lazy, nice_length, max_chain, func) {
+    this.good_length = good_length;
+    this.max_lazy = max_lazy;
+    this.nice_length = nice_length;
+    this.max_chain = max_chain;
+    this.func = func;
+  }
+  function DeflateState() {
+    this.strm = null;
+    this.status = 0;
+    this.pending_buf = null;
+    this.pending_buf_size = 0;
+    this.pending_out = 0;
+    this.pending = 0;
+    this.wrap = 0;
+    this.gzhead = null;
+    this.gzindex = 0;
+    this.method = Z_DEFLATED$2;
+    this.last_flush = -1;
+    this.w_size = 0;
+    this.w_bits = 0;
+    this.w_mask = 0;
+    this.window = null;
+    this.window_size = 0;
+    this.prev = null;
+    this.head = null;
+    this.ins_h = 0;
+    this.legacy_hash = 0;
+    this.hash_size = 0;
+    this.hash_bits = 0;
+    this.hash_mask = 0;
+    this.hash_shift = 0;
+    this.block_start = 0;
+    this.match_length = 0;
+    this.prev_match = 0;
+    this.match_available = 0;
+    this.strstart = 0;
+    this.match_start = 0;
+    this.lookahead = 0;
+    this.prev_length = 0;
+    this.max_chain_length = 0;
+    this.max_lazy_match = 0;
+    this.level = 0;
+    this.strategy = 0;
+    this.good_match = 0;
+    this.nice_match = 0;
+    this.dyn_ltree = new Uint16Array(HEAP_SIZE * 2);
+    this.dyn_dtree = new Uint16Array((2 * D_CODES + 1) * 2);
+    this.bl_tree = new Uint16Array((2 * BL_CODES + 1) * 2);
+    zero(this.dyn_ltree);
+    zero(this.dyn_dtree);
+    zero(this.bl_tree);
+    this.l_desc = null;
+    this.d_desc = null;
+    this.bl_desc = null;
+    this.bl_count = new Uint16Array(MAX_BITS + 1);
+    this.heap = new Uint16Array(2 * L_CODES + 1);
+    zero(this.heap);
+    this.heap_len = 0;
+    this.heap_max = 0;
+    this.depth = new Uint16Array(2 * L_CODES + 1);
+    zero(this.depth);
+    this.sym_buf = 0;
+    this.lit_bufsize = 0;
+    this.sym_next = 0;
+    this.sym_end = 0;
+    this.opt_len = 0;
+    this.static_len = 0;
+    this.matches = 0;
+    this.insert = 0;
+    this.bi_buf = 0;
+    this.bi_valid = 0;
+  }
+  function ZStream() {
+    this.input = null;
+    this.next_in = 0;
+    this.avail_in = 0;
+    this.total_in = 0;
+    this.output = null;
+    this.next_out = 0;
+    this.avail_out = 0;
+    this.total_out = 0;
+    this.msg = "";
+    this.state = null;
+    this.data_type = 2;
+    this.adler = 0;
+  }
+  function Deflate$1(options) {
+    this.options = common.assign({}, defaultOptions$1, options || {});
+    let opt = this.options;
+    if (opt.raw && opt.windowBits > 0) {
+      opt.windowBits = -opt.windowBits;
+    } else if (opt.gzip && opt.windowBits > 0 && opt.windowBits < 16) {
+      opt.windowBits += 16;
+    }
+    this.err = 0;
+    this.msg = "";
+    this.ended = false;
+    this.chunks = [];
+    this.strm = new zstream();
+    this.strm.avail_out = 0;
+    let status = deflate_1$2.deflateInit2(
+      this.strm,
+      opt.level,
+      opt.method,
+      opt.windowBits,
+      opt.memLevel,
+      opt.strategy,
+      opt.legacyHash
+    );
+    if (status !== Z_OK$2) {
+      throw new Error(messages[status]);
+    }
+    if (opt.header) {
+      deflate_1$2.deflateSetHeader(this.strm, opt.header);
+    }
+    if (opt.dictionary) {
+      let dict;
+      if (typeof opt.dictionary === "string") {
+        dict = strings.string2buf(opt.dictionary);
+      } else if (toString$1.call(opt.dictionary) === "[object ArrayBuffer]") {
+        dict = new Uint8Array(opt.dictionary);
+      } else {
+        dict = opt.dictionary;
+      }
+      status = deflate_1$2.deflateSetDictionary(this.strm, dict);
+      if (status !== Z_OK$2) {
+        throw new Error(messages[status]);
+      }
+      this._dict_set = true;
+    }
+  }
+  function deflate$1(input, options) {
+    const deflator = new Deflate$1(options);
+    deflator.push(input, true);
+    if (deflator.err) {
+      throw deflator.msg || messages[deflator.err];
+    }
+    return deflator.result;
+  }
+  function deflateRaw$1(input, options) {
+    options = options || {};
+    options.raw = true;
+    return deflate$1(input, options);
+  }
+  function gzip$1(input, options) {
+    options = options || {};
+    options.gzip = true;
+    return deflate$1(input, options);
+  }
+  function InflateState() {
+    this.strm = null;
+    this.mode = 0;
+    this.last = false;
+    this.wrap = 0;
+    this.havedict = false;
+    this.flags = 0;
+    this.dmax = 0;
+    this.check = 0;
+    this.total = 0;
+    this.head = null;
+    this.wbits = 0;
+    this.wsize = 0;
+    this.whave = 0;
+    this.wnext = 0;
+    this.window = null;
+    this.hold = 0;
+    this.bits = 0;
+    this.length = 0;
+    this.offset = 0;
+    this.extra = 0;
+    this.lencode = null;
+    this.distcode = null;
+    this.lenbits = 0;
+    this.distbits = 0;
+    this.ncode = 0;
+    this.nlen = 0;
+    this.ndist = 0;
+    this.have = 0;
+    this.next = null;
+    this.lens = new Uint16Array(320);
+    this.work = new Uint16Array(288);
+    this.lendyn = null;
+    this.distdyn = null;
+    this.sane = 0;
+    this.back = 0;
+    this.was = 0;
+  }
+  function GZheader() {
+    this.text = 0;
+    this.time = 0;
+    this.xflags = 0;
+    this.os = 0;
+    this.extra = null;
+    this.extra_len = 0;
+    this.name = "";
+    this.comment = "";
+    this.hcrc = 0;
+    this.done = false;
+  }
+  function Inflate$1(options) {
+    this.options = common.assign({}, defaultOptions, options || {});
+    const opt = this.options;
+    if (opt.raw && opt.windowBits >= 0 && opt.windowBits < 16) {
+      opt.windowBits = -opt.windowBits;
+      if (opt.windowBits === 0) {
+        opt.windowBits = -15;
+      }
+    }
+    if (opt.windowBits >= 0 && opt.windowBits < 16 && !(options && options.windowBits)) {
+      opt.windowBits += 32;
+    }
+    if (opt.windowBits > 15 && opt.windowBits < 48) {
+      if ((opt.windowBits & 15) === 0) {
+        opt.windowBits |= 15;
+      }
+    }
+    this.err = 0;
+    this.msg = "";
+    this.ended = false;
+    this.chunks = [];
+    this.strm = new zstream();
+    this.strm.avail_out = 0;
+    let status = inflate_1$2.inflateInit2(
+      this.strm,
+      opt.windowBits
+    );
+    if (status !== Z_OK) {
+      throw new Error(messages[status]);
+    }
+    this.header = new gzheader();
+    inflate_1$2.inflateGetHeader(this.strm, this.header);
+    if (opt.dictionary) {
+      if (typeof opt.dictionary === "string") {
+        opt.dictionary = strings.string2buf(opt.dictionary);
+      } else if (toString.call(opt.dictionary) === "[object ArrayBuffer]") {
+        opt.dictionary = new Uint8Array(opt.dictionary);
+      }
+      if (opt.raw) {
+        status = inflate_1$2.inflateSetDictionary(this.strm, opt.dictionary);
+        if (status !== Z_OK) {
+          throw new Error(messages[status]);
+        }
+      }
+    }
+  }
+  function inflate$1(input, options) {
+    const inflator = new Inflate$1(options);
+    inflator.push(input, true);
+    if (inflator.err) throw inflator.msg || messages[inflator.err];
+    return inflator.result;
+  }
+  function inflateRaw$1(input, options) {
+    options = options || {};
+    options.raw = true;
+    return inflate$1(input, options);
+  }
+  var Z_FIXED$1, Z_BINARY, Z_TEXT, Z_UNKNOWN$1, STORED_BLOCK, STATIC_TREES, DYN_TREES, MIN_MATCH$1, MAX_MATCH$1, LENGTH_CODES$1, LITERALS$1, L_CODES$1, D_CODES$1, BL_CODES$1, HEAP_SIZE$1, MAX_BITS$1, Buf_size, MAX_BL_BITS, END_BLOCK, REP_3_6, REPZ_3_10, REPZ_11_138, extra_lbits, extra_dbits, extra_blbits, bl_order, DIST_CODE_LEN, static_ltree, static_dtree, _dist_code, _length_code, base_length, base_dist, static_l_desc, static_d_desc, static_bl_desc, d_code, put_short, send_bits, send_code, bi_reverse, bi_flush, gen_bitlen, gen_codes, tr_static_init, init_block, bi_windup, smaller, pqdownheap, compress_block, build_tree, scan_tree, send_tree, build_bl_tree, send_all_trees, detect_data_type, static_init_done, _tr_init$1, _tr_stored_block$1, _tr_align$1, _tr_flush_block$1, _tr_tally$1, _tr_init_1, _tr_stored_block_1, _tr_flush_block_1, _tr_tally_1, _tr_align_1, trees, adler32, adler32_1, makeTable, crcTable, crc32, crc32_1, messages, constants$2, _tr_init, _tr_stored_block, _tr_flush_block, _tr_tally, _tr_align, Z_NO_FLUSH$2, Z_PARTIAL_FLUSH, Z_FULL_FLUSH$1, Z_FINISH$3, Z_BLOCK$1, Z_OK$3, Z_STREAM_END$3, Z_STREAM_ERROR$2, Z_DATA_ERROR$2, Z_BUF_ERROR$2, Z_DEFAULT_COMPRESSION$1, Z_FILTERED, Z_HUFFMAN_ONLY, Z_RLE, Z_FIXED, Z_DEFAULT_STRATEGY$1, Z_UNKNOWN, Z_DEFLATED$2, MAX_MEM_LEVEL, MAX_WBITS$1, DEF_MEM_LEVEL, LENGTH_CODES, LITERALS, L_CODES, D_CODES, BL_CODES, HEAP_SIZE, MAX_BITS, MIN_MATCH, MAX_MATCH, MIN_LOOKAHEAD, PRESET_DICT, INIT_STATE, GZIP_STATE, EXTRA_STATE, NAME_STATE, COMMENT_STATE, HCRC_STATE, BUSY_STATE, FINISH_STATE, BS_NEED_MORE, BS_BLOCK_DONE, BS_FINISH_STARTED, BS_FINISH_DONE, OS_CODE, err, rank, zero, slide_hash, HASH, INSERT_STRING, flush_pending, flush_block_only, put_byte, putShortMSB, read_buf, longest_match, fill_window, deflate_stored, deflate_fast, deflate_slow, deflate_rle, deflate_huff, configuration_table, lm_init, deflateStateCheck, deflateResetKeep, deflateReset, deflateSetHeader, deflateInit2, deflateInit, deflate$2, deflateEnd, deflateSetDictionary, deflateInit_1, deflateInit2_1, deflateReset_1, deflateResetKeep_1, deflateSetHeader_1, deflate_2$1, deflateEnd_1, deflateSetDictionary_1, deflateInfo, deflate_1$2, _has, assign, flattenChunks, common, STR_APPLY_UIA_OK, _utf8len, string2buf, buf2binstring, buf2string, utf8border, strings, zstream, toString$1, Z_NO_FLUSH$1, Z_SYNC_FLUSH, Z_FULL_FLUSH, Z_FINISH$2, Z_OK$2, Z_STREAM_END$2, Z_DEFAULT_COMPRESSION, Z_DEFAULT_STRATEGY, Z_DEFLATED$1, defaultOptions$1, Deflate_1$1, deflate_2, deflateRaw_1$1, gzip_1$1, constants$1, deflate_1$1, BAD$1, TYPE$1, inffast, MAXBITS, ENOUGH_LENS$1, ENOUGH_DISTS$1, CODES$1, LENS$1, DISTS$1, lbase, lext, dbase, dext, inflate_table, inftrees, CODES, LENS, DISTS, Z_FINISH$1, Z_BLOCK, Z_TREES, Z_OK$1, Z_STREAM_END$1, Z_NEED_DICT$1, Z_STREAM_ERROR$1, Z_DATA_ERROR$1, Z_MEM_ERROR$1, Z_BUF_ERROR$1, Z_DEFLATED, HEAD, FLAGS, TIME, OS, EXLEN, EXTRA, NAME, COMMENT, HCRC, DICTID, DICT, TYPE, TYPEDO, STORED, COPY_, COPY, TABLE, LENLENS, CODELENS, LEN_, LEN, LENEXT, DIST, DISTEXT, MATCH, LIT, CHECK, LENGTH, DONE, BAD, MEM, SYNC, ENOUGH_LENS, ENOUGH_DISTS, MAX_WBITS, DEF_WBITS, zswap32, inflateStateCheck, inflateResetKeep, inflateReset, inflateReset2, inflateInit2, inflateInit, virgin, lenfix, distfix, fixedtables, updatewindow, inflate$2, inflateEnd, inflateGetHeader, inflateSetDictionary, inflateReset_1, inflateReset2_1, inflateResetKeep_1, inflateInit_1, inflateInit2_1, inflate_2$1, inflateEnd_1, inflateGetHeader_1, inflateSetDictionary_1, inflateInfo, inflate_1$2, gzheader, toString, Z_NO_FLUSH, Z_FINISH, Z_OK, Z_STREAM_END, Z_NEED_DICT, Z_STREAM_ERROR, Z_DATA_ERROR, Z_MEM_ERROR, Z_BUF_ERROR, defaultOptions, Inflate_1$1, inflate_2, inflateRaw_1$1, ungzip$1, constants, inflate_1$1, Deflate, deflate, deflateRaw, gzip, Inflate, inflate, inflateRaw2, ungzip, deflate_1, inflate_1, inflateRaw_1;
+  var init_pako_esm = __esm({
+    "ws:/app/js/lib/pako.esm.mjs"() {
+      Z_FIXED$1 = 4;
+      Z_BINARY = 0;
+      Z_TEXT = 1;
+      Z_UNKNOWN$1 = 2;
+      STORED_BLOCK = 0;
+      STATIC_TREES = 1;
+      DYN_TREES = 2;
+      MIN_MATCH$1 = 3;
+      MAX_MATCH$1 = 258;
+      LENGTH_CODES$1 = 29;
+      LITERALS$1 = 256;
+      L_CODES$1 = LITERALS$1 + 1 + LENGTH_CODES$1;
+      D_CODES$1 = 30;
+      BL_CODES$1 = 19;
+      HEAP_SIZE$1 = 2 * L_CODES$1 + 1;
+      MAX_BITS$1 = 15;
+      Buf_size = 16;
+      MAX_BL_BITS = 7;
+      END_BLOCK = 256;
+      REP_3_6 = 16;
+      REPZ_3_10 = 17;
+      REPZ_11_138 = 18;
+      extra_lbits = /* extra bits for each length code */
+      new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]);
+      extra_dbits = /* extra bits for each distance code */
+      new Uint8Array([0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]);
+      extra_blbits = /* extra bits for each bit length code */
+      new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 7]);
+      bl_order = new Uint8Array([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);
+      DIST_CODE_LEN = 512;
+      static_ltree = new Array((L_CODES$1 + 2) * 2);
+      zero$1(static_ltree);
+      static_dtree = new Array(D_CODES$1 * 2);
+      zero$1(static_dtree);
+      _dist_code = new Array(DIST_CODE_LEN);
+      zero$1(_dist_code);
+      _length_code = new Array(MAX_MATCH$1 - MIN_MATCH$1 + 1);
+      zero$1(_length_code);
+      base_length = new Array(LENGTH_CODES$1);
+      zero$1(base_length);
+      base_dist = new Array(D_CODES$1);
+      zero$1(base_dist);
+      d_code = (dist) => {
+        return dist < 256 ? _dist_code[dist] : _dist_code[256 + (dist >>> 7)];
+      };
+      put_short = (s, w) => {
+        s.pending_buf[s.pending++] = w & 255;
+        s.pending_buf[s.pending++] = w >>> 8 & 255;
+      };
+      send_bits = (s, value, length) => {
+        if (s.bi_valid > Buf_size - length) {
+          s.bi_buf |= value << s.bi_valid & 65535;
+          put_short(s, s.bi_buf);
+          s.bi_buf = value >> Buf_size - s.bi_valid;
+          s.bi_valid += length - Buf_size;
+        } else {
+          s.bi_buf |= value << s.bi_valid & 65535;
+          s.bi_valid += length;
+        }
+      };
+      send_code = (s, c, tree) => {
+        send_bits(
+          s,
+          tree[c * 2],
+          tree[c * 2 + 1]
+          /*.Len*/
+        );
+      };
+      bi_reverse = (code, len) => {
+        let res = 0;
+        do {
+          res |= code & 1;
+          code >>>= 1;
+          res <<= 1;
+        } while (--len > 0);
+        return res >>> 1;
+      };
+      bi_flush = (s) => {
+        if (s.bi_valid === 16) {
+          put_short(s, s.bi_buf);
+          s.bi_buf = 0;
+          s.bi_valid = 0;
+        } else if (s.bi_valid >= 8) {
+          s.pending_buf[s.pending++] = s.bi_buf & 255;
+          s.bi_buf >>= 8;
+          s.bi_valid -= 8;
+        }
+      };
+      gen_bitlen = (s, desc) => {
+        const tree = desc.dyn_tree;
+        const max_code = desc.max_code;
+        const stree = desc.stat_desc.static_tree;
+        const has_stree = desc.stat_desc.has_stree;
+        const extra = desc.stat_desc.extra_bits;
+        const base = desc.stat_desc.extra_base;
+        const max_length = desc.stat_desc.max_length;
+        let h;
+        let n, m;
+        let bits;
+        let xbits;
+        let f3;
+        let overflow = 0;
+        for (bits = 0; bits <= MAX_BITS$1; bits++) {
+          s.bl_count[bits] = 0;
+        }
+        tree[s.heap[s.heap_max] * 2 + 1] = 0;
+        for (h = s.heap_max + 1; h < HEAP_SIZE$1; h++) {
+          n = s.heap[h];
+          bits = tree[tree[n * 2 + 1] * 2 + 1] + 1;
+          if (bits > max_length) {
+            bits = max_length;
+            overflow++;
+          }
+          tree[n * 2 + 1] = bits;
+          if (n > max_code) {
+            continue;
+          }
+          s.bl_count[bits]++;
+          xbits = 0;
+          if (n >= base) {
+            xbits = extra[n - base];
+          }
+          f3 = tree[n * 2];
+          s.opt_len += f3 * (bits + xbits);
+          if (has_stree) {
+            s.static_len += f3 * (stree[n * 2 + 1] + xbits);
+          }
+        }
+        if (overflow === 0) {
+          return;
+        }
+        do {
+          bits = max_length - 1;
+          while (s.bl_count[bits] === 0) {
+            bits--;
+          }
+          s.bl_count[bits]--;
+          s.bl_count[bits + 1] += 2;
+          s.bl_count[max_length]--;
+          overflow -= 2;
+        } while (overflow > 0);
+        for (bits = max_length; bits !== 0; bits--) {
+          n = s.bl_count[bits];
+          while (n !== 0) {
+            m = s.heap[--h];
+            if (m > max_code) {
+              continue;
+            }
+            if (tree[m * 2 + 1] !== bits) {
+              s.opt_len += (bits - tree[m * 2 + 1]) * tree[m * 2];
+              tree[m * 2 + 1] = bits;
+            }
+            n--;
+          }
+        }
+      };
+      gen_codes = (tree, max_code, bl_count) => {
+        const next_code = new Array(MAX_BITS$1 + 1);
+        let code = 0;
+        let bits;
+        let n;
+        for (bits = 1; bits <= MAX_BITS$1; bits++) {
+          code = code + bl_count[bits - 1] << 1;
+          next_code[bits] = code;
+        }
+        for (n = 0; n <= max_code; n++) {
+          let len = tree[n * 2 + 1];
+          if (len === 0) {
+            continue;
+          }
+          tree[n * 2] = bi_reverse(next_code[len]++, len);
+        }
+      };
+      tr_static_init = () => {
+        let n;
+        let bits;
+        let length;
+        let code;
+        let dist;
+        const bl_count = new Array(MAX_BITS$1 + 1);
+        length = 0;
+        for (code = 0; code < LENGTH_CODES$1 - 1; code++) {
+          base_length[code] = length;
+          for (n = 0; n < 1 << extra_lbits[code]; n++) {
+            _length_code[length++] = code;
+          }
+        }
+        _length_code[length - 1] = code;
+        dist = 0;
+        for (code = 0; code < 16; code++) {
+          base_dist[code] = dist;
+          for (n = 0; n < 1 << extra_dbits[code]; n++) {
+            _dist_code[dist++] = code;
+          }
+        }
+        dist >>= 7;
+        for (; code < D_CODES$1; code++) {
+          base_dist[code] = dist << 7;
+          for (n = 0; n < 1 << extra_dbits[code] - 7; n++) {
+            _dist_code[256 + dist++] = code;
+          }
+        }
+        for (bits = 0; bits <= MAX_BITS$1; bits++) {
+          bl_count[bits] = 0;
+        }
+        n = 0;
+        while (n <= 143) {
+          static_ltree[n * 2 + 1] = 8;
+          n++;
+          bl_count[8]++;
+        }
+        while (n <= 255) {
+          static_ltree[n * 2 + 1] = 9;
+          n++;
+          bl_count[9]++;
+        }
+        while (n <= 279) {
+          static_ltree[n * 2 + 1] = 7;
+          n++;
+          bl_count[7]++;
+        }
+        while (n <= 287) {
+          static_ltree[n * 2 + 1] = 8;
+          n++;
+          bl_count[8]++;
+        }
+        gen_codes(static_ltree, L_CODES$1 + 1, bl_count);
+        for (n = 0; n < D_CODES$1; n++) {
+          static_dtree[n * 2 + 1] = 5;
+          static_dtree[n * 2] = bi_reverse(n, 5);
+        }
+        static_l_desc = new StaticTreeDesc(static_ltree, extra_lbits, LITERALS$1 + 1, L_CODES$1, MAX_BITS$1);
+        static_d_desc = new StaticTreeDesc(static_dtree, extra_dbits, 0, D_CODES$1, MAX_BITS$1);
+        static_bl_desc = new StaticTreeDesc(new Array(0), extra_blbits, 0, BL_CODES$1, MAX_BL_BITS);
+      };
+      init_block = (s) => {
+        let n;
+        for (n = 0; n < L_CODES$1; n++) {
+          s.dyn_ltree[n * 2] = 0;
+        }
+        for (n = 0; n < D_CODES$1; n++) {
+          s.dyn_dtree[n * 2] = 0;
+        }
+        for (n = 0; n < BL_CODES$1; n++) {
+          s.bl_tree[n * 2] = 0;
+        }
+        s.dyn_ltree[END_BLOCK * 2] = 1;
+        s.opt_len = s.static_len = 0;
+        s.sym_next = s.matches = 0;
+      };
+      bi_windup = (s) => {
+        if (s.bi_valid > 8) {
+          put_short(s, s.bi_buf);
+        } else if (s.bi_valid > 0) {
+          s.pending_buf[s.pending++] = s.bi_buf;
+        }
+        s.bi_buf = 0;
+        s.bi_valid = 0;
+      };
+      smaller = (tree, n, m, depth) => {
+        const _n2 = n * 2;
+        const _m2 = m * 2;
+        return tree[_n2] < tree[_m2] || tree[_n2] === tree[_m2] && depth[n] <= depth[m];
+      };
+      pqdownheap = (s, tree, k) => {
+        const v = s.heap[k];
+        let j = k << 1;
+        while (j <= s.heap_len) {
+          if (j < s.heap_len && smaller(tree, s.heap[j + 1], s.heap[j], s.depth)) {
+            j++;
+          }
+          if (smaller(tree, v, s.heap[j], s.depth)) {
+            break;
+          }
+          s.heap[k] = s.heap[j];
+          k = j;
+          j <<= 1;
+        }
+        s.heap[k] = v;
+      };
+      compress_block = (s, ltree, dtree) => {
+        let dist;
+        let lc;
+        let sx = 0;
+        let code;
+        let extra;
+        if (s.sym_next !== 0) {
+          do {
+            dist = s.pending_buf[s.sym_buf + sx++] & 255;
+            dist += (s.pending_buf[s.sym_buf + sx++] & 255) << 8;
+            lc = s.pending_buf[s.sym_buf + sx++];
+            if (dist === 0) {
+              send_code(s, lc, ltree);
+            } else {
+              code = _length_code[lc];
+              send_code(s, code + LITERALS$1 + 1, ltree);
+              extra = extra_lbits[code];
+              if (extra !== 0) {
+                lc -= base_length[code];
+                send_bits(s, lc, extra);
+              }
+              dist--;
+              code = d_code(dist);
+              send_code(s, code, dtree);
+              extra = extra_dbits[code];
+              if (extra !== 0) {
+                dist -= base_dist[code];
+                send_bits(s, dist, extra);
+              }
+            }
+          } while (sx < s.sym_next);
+        }
+        send_code(s, END_BLOCK, ltree);
+      };
+      build_tree = (s, desc) => {
+        const tree = desc.dyn_tree;
+        const stree = desc.stat_desc.static_tree;
+        const has_stree = desc.stat_desc.has_stree;
+        const elems = desc.stat_desc.elems;
+        let n, m;
+        let max_code = -1;
+        let node;
+        s.heap_len = 0;
+        s.heap_max = HEAP_SIZE$1;
+        for (n = 0; n < elems; n++) {
+          if (tree[n * 2] !== 0) {
+            s.heap[++s.heap_len] = max_code = n;
+            s.depth[n] = 0;
+          } else {
+            tree[n * 2 + 1] = 0;
+          }
+        }
+        while (s.heap_len < 2) {
+          node = s.heap[++s.heap_len] = max_code < 2 ? ++max_code : 0;
+          tree[node * 2] = 1;
+          s.depth[node] = 0;
+          s.opt_len--;
+          if (has_stree) {
+            s.static_len -= stree[node * 2 + 1];
+          }
+        }
+        desc.max_code = max_code;
+        for (n = s.heap_len >> 1; n >= 1; n--) {
+          pqdownheap(s, tree, n);
+        }
+        node = elems;
+        do {
+          n = s.heap[
+            1
+            /*SMALLEST*/
+          ];
+          s.heap[
+            1
+            /*SMALLEST*/
+          ] = s.heap[s.heap_len--];
+          pqdownheap(
+            s,
+            tree,
+            1
+            /*SMALLEST*/
+          );
+          m = s.heap[
+            1
+            /*SMALLEST*/
+          ];
+          s.heap[--s.heap_max] = n;
+          s.heap[--s.heap_max] = m;
+          tree[node * 2] = tree[n * 2] + tree[m * 2];
+          s.depth[node] = (s.depth[n] >= s.depth[m] ? s.depth[n] : s.depth[m]) + 1;
+          tree[n * 2 + 1] = tree[m * 2 + 1] = node;
+          s.heap[
+            1
+            /*SMALLEST*/
+          ] = node++;
+          pqdownheap(
+            s,
+            tree,
+            1
+            /*SMALLEST*/
+          );
+        } while (s.heap_len >= 2);
+        s.heap[--s.heap_max] = s.heap[
+          1
+          /*SMALLEST*/
+        ];
+        gen_bitlen(s, desc);
+        gen_codes(tree, max_code, s.bl_count);
+      };
+      scan_tree = (s, tree, max_code) => {
+        let n;
+        let prevlen = -1;
+        let curlen;
+        let nextlen = tree[0 * 2 + 1];
+        let count = 0;
+        let max_count = 7;
+        let min_count = 4;
+        if (nextlen === 0) {
+          max_count = 138;
+          min_count = 3;
+        }
+        tree[(max_code + 1) * 2 + 1] = 65535;
+        for (n = 0; n <= max_code; n++) {
+          curlen = nextlen;
+          nextlen = tree[(n + 1) * 2 + 1];
+          if (++count < max_count && curlen === nextlen) {
+            continue;
+          } else if (count < min_count) {
+            s.bl_tree[curlen * 2] += count;
+          } else if (curlen !== 0) {
+            if (curlen !== prevlen) {
+              s.bl_tree[curlen * 2]++;
+            }
+            s.bl_tree[REP_3_6 * 2]++;
+          } else if (count <= 10) {
+            s.bl_tree[REPZ_3_10 * 2]++;
+          } else {
+            s.bl_tree[REPZ_11_138 * 2]++;
+          }
+          count = 0;
+          prevlen = curlen;
+          if (nextlen === 0) {
+            max_count = 138;
+            min_count = 3;
+          } else if (curlen === nextlen) {
+            max_count = 6;
+            min_count = 3;
+          } else {
+            max_count = 7;
+            min_count = 4;
+          }
+        }
+      };
+      send_tree = (s, tree, max_code) => {
+        let n;
+        let prevlen = -1;
+        let curlen;
+        let nextlen = tree[0 * 2 + 1];
+        let count = 0;
+        let max_count = 7;
+        let min_count = 4;
+        if (nextlen === 0) {
+          max_count = 138;
+          min_count = 3;
+        }
+        for (n = 0; n <= max_code; n++) {
+          curlen = nextlen;
+          nextlen = tree[(n + 1) * 2 + 1];
+          if (++count < max_count && curlen === nextlen) {
+            continue;
+          } else if (count < min_count) {
+            do {
+              send_code(s, curlen, s.bl_tree);
+            } while (--count !== 0);
+          } else if (curlen !== 0) {
+            if (curlen !== prevlen) {
+              send_code(s, curlen, s.bl_tree);
+              count--;
+            }
+            send_code(s, REP_3_6, s.bl_tree);
+            send_bits(s, count - 3, 2);
+          } else if (count <= 10) {
+            send_code(s, REPZ_3_10, s.bl_tree);
+            send_bits(s, count - 3, 3);
+          } else {
+            send_code(s, REPZ_11_138, s.bl_tree);
+            send_bits(s, count - 11, 7);
+          }
+          count = 0;
+          prevlen = curlen;
+          if (nextlen === 0) {
+            max_count = 138;
+            min_count = 3;
+          } else if (curlen === nextlen) {
+            max_count = 6;
+            min_count = 3;
+          } else {
+            max_count = 7;
+            min_count = 4;
+          }
+        }
+      };
+      build_bl_tree = (s) => {
+        let max_blindex;
+        scan_tree(s, s.dyn_ltree, s.l_desc.max_code);
+        scan_tree(s, s.dyn_dtree, s.d_desc.max_code);
+        build_tree(s, s.bl_desc);
+        for (max_blindex = BL_CODES$1 - 1; max_blindex >= 3; max_blindex--) {
+          if (s.bl_tree[bl_order[max_blindex] * 2 + 1] !== 0) {
+            break;
+          }
+        }
+        s.opt_len += 3 * (max_blindex + 1) + 5 + 5 + 4;
+        return max_blindex;
+      };
+      send_all_trees = (s, lcodes, dcodes, blcodes) => {
+        let rank2;
+        send_bits(s, lcodes - 257, 5);
+        send_bits(s, dcodes - 1, 5);
+        send_bits(s, blcodes - 4, 4);
+        for (rank2 = 0; rank2 < blcodes; rank2++) {
+          send_bits(s, s.bl_tree[bl_order[rank2] * 2 + 1], 3);
+        }
+        send_tree(s, s.dyn_ltree, lcodes - 1);
+        send_tree(s, s.dyn_dtree, dcodes - 1);
+      };
+      detect_data_type = (s) => {
+        let block_mask = 4093624447;
+        let n;
+        for (n = 0; n <= 31; n++, block_mask >>>= 1) {
+          if (block_mask & 1 && s.dyn_ltree[n * 2] !== 0) {
+            return Z_BINARY;
+          }
+        }
+        if (s.dyn_ltree[9 * 2] !== 0 || s.dyn_ltree[10 * 2] !== 0 || s.dyn_ltree[13 * 2] !== 0) {
+          return Z_TEXT;
+        }
+        for (n = 32; n < LITERALS$1; n++) {
+          if (s.dyn_ltree[n * 2] !== 0) {
+            return Z_TEXT;
+          }
+        }
+        return Z_BINARY;
+      };
+      static_init_done = false;
+      _tr_init$1 = (s) => {
+        if (!static_init_done) {
+          tr_static_init();
+          static_init_done = true;
+        }
+        s.l_desc = new TreeDesc(s.dyn_ltree, static_l_desc);
+        s.d_desc = new TreeDesc(s.dyn_dtree, static_d_desc);
+        s.bl_desc = new TreeDesc(s.bl_tree, static_bl_desc);
+        s.bi_buf = 0;
+        s.bi_valid = 0;
+        init_block(s);
+      };
+      _tr_stored_block$1 = (s, buf, stored_len, last) => {
+        send_bits(s, (STORED_BLOCK << 1) + (last ? 1 : 0), 3);
+        bi_windup(s);
+        put_short(s, stored_len);
+        put_short(s, ~stored_len);
+        if (stored_len) {
+          s.pending_buf.set(s.window.subarray(buf, buf + stored_len), s.pending);
+        }
+        s.pending += stored_len;
+      };
+      _tr_align$1 = (s) => {
+        send_bits(s, STATIC_TREES << 1, 3);
+        send_code(s, END_BLOCK, static_ltree);
+        bi_flush(s);
+      };
+      _tr_flush_block$1 = (s, buf, stored_len, last) => {
+        let opt_lenb, static_lenb;
+        let max_blindex = 0;
+        if (s.level > 0) {
+          if (s.strm.data_type === Z_UNKNOWN$1) {
+            s.strm.data_type = detect_data_type(s);
+          }
+          build_tree(s, s.l_desc);
+          build_tree(s, s.d_desc);
+          max_blindex = build_bl_tree(s);
+          opt_lenb = s.opt_len + 3 + 7 >>> 3;
+          static_lenb = s.static_len + 3 + 7 >>> 3;
+          if (static_lenb <= opt_lenb) {
+            opt_lenb = static_lenb;
+          }
+        } else {
+          opt_lenb = static_lenb = stored_len + 5;
+        }
+        if (stored_len + 4 <= opt_lenb && buf !== -1) {
+          _tr_stored_block$1(s, buf, stored_len, last);
+        } else if (s.strategy === Z_FIXED$1 || static_lenb === opt_lenb) {
+          send_bits(s, (STATIC_TREES << 1) + (last ? 1 : 0), 3);
+          compress_block(s, static_ltree, static_dtree);
+        } else {
+          send_bits(s, (DYN_TREES << 1) + (last ? 1 : 0), 3);
+          send_all_trees(s, s.l_desc.max_code + 1, s.d_desc.max_code + 1, max_blindex + 1);
+          compress_block(s, s.dyn_ltree, s.dyn_dtree);
+        }
+        init_block(s);
+        if (last) {
+          bi_windup(s);
+        }
+      };
+      _tr_tally$1 = (s, dist, lc) => {
+        s.pending_buf[s.sym_buf + s.sym_next++] = dist;
+        s.pending_buf[s.sym_buf + s.sym_next++] = dist >> 8;
+        s.pending_buf[s.sym_buf + s.sym_next++] = lc;
+        if (dist === 0) {
+          s.dyn_ltree[lc * 2]++;
+        } else {
+          s.matches++;
+          dist--;
+          s.dyn_ltree[(_length_code[lc] + LITERALS$1 + 1) * 2]++;
+          s.dyn_dtree[d_code(dist) * 2]++;
+        }
+        return s.sym_next === s.sym_end;
+      };
+      _tr_init_1 = _tr_init$1;
+      _tr_stored_block_1 = _tr_stored_block$1;
+      _tr_flush_block_1 = _tr_flush_block$1;
+      _tr_tally_1 = _tr_tally$1;
+      _tr_align_1 = _tr_align$1;
+      trees = {
+        _tr_init: _tr_init_1,
+        _tr_stored_block: _tr_stored_block_1,
+        _tr_flush_block: _tr_flush_block_1,
+        _tr_tally: _tr_tally_1,
+        _tr_align: _tr_align_1
+      };
+      adler32 = (adler, buf, len, pos) => {
+        let s1 = adler & 65535 | 0, s2 = adler >>> 16 & 65535 | 0, n = 0;
+        while (len !== 0) {
+          n = len > 2e3 ? 2e3 : len;
+          len -= n;
+          do {
+            s1 = s1 + buf[pos++] | 0;
+            s2 = s2 + s1 | 0;
+          } while (--n);
+          s1 %= 65521;
+          s2 %= 65521;
+        }
+        return s1 | s2 << 16 | 0;
+      };
+      adler32_1 = adler32;
+      makeTable = () => {
+        let c, table = [];
+        for (var n = 0; n < 256; n++) {
+          c = n;
+          for (var k = 0; k < 8; k++) {
+            c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+          }
+          table[n] = c;
+        }
+        return table;
+      };
+      crcTable = new Uint32Array(makeTable());
+      crc32 = (crc, buf, len, pos) => {
+        const t = crcTable;
+        const end = pos + len;
+        crc ^= -1;
+        for (let i = pos; i < end; i++) {
+          crc = crc >>> 8 ^ t[(crc ^ buf[i]) & 255];
+        }
+        return crc ^ -1;
+      };
+      crc32_1 = crc32;
+      messages = {
+        2: "need dictionary",
+        /* Z_NEED_DICT       2  */
+        1: "stream end",
+        /* Z_STREAM_END      1  */
+        0: "",
+        /* Z_OK              0  */
+        "-1": "file error",
+        /* Z_ERRNO         (-1) */
+        "-2": "stream error",
+        /* Z_STREAM_ERROR  (-2) */
+        "-3": "data error",
+        /* Z_DATA_ERROR    (-3) */
+        "-4": "insufficient memory",
+        /* Z_MEM_ERROR     (-4) */
+        "-5": "buffer error",
+        /* Z_BUF_ERROR     (-5) */
+        "-6": "incompatible version"
+        /* Z_VERSION_ERROR (-6) */
+      };
+      constants$2 = {
+        /* Allowed flush values; see deflate() and inflate() below for details */
+        Z_NO_FLUSH: 0,
+        Z_PARTIAL_FLUSH: 1,
+        Z_SYNC_FLUSH: 2,
+        Z_FULL_FLUSH: 3,
+        Z_FINISH: 4,
+        Z_BLOCK: 5,
+        Z_TREES: 6,
+        /* Return codes for the compression/decompression functions. Negative values
+        * are errors, positive values are used for special but normal events.
+        */
+        Z_OK: 0,
+        Z_STREAM_END: 1,
+        Z_NEED_DICT: 2,
+        Z_ERRNO: -1,
+        Z_STREAM_ERROR: -2,
+        Z_DATA_ERROR: -3,
+        Z_MEM_ERROR: -4,
+        Z_BUF_ERROR: -5,
+        //Z_VERSION_ERROR: -6,
+        /* compression levels */
+        Z_NO_COMPRESSION: 0,
+        Z_BEST_SPEED: 1,
+        Z_BEST_COMPRESSION: 9,
+        Z_DEFAULT_COMPRESSION: -1,
+        Z_FILTERED: 1,
+        Z_HUFFMAN_ONLY: 2,
+        Z_RLE: 3,
+        Z_FIXED: 4,
+        Z_DEFAULT_STRATEGY: 0,
+        /* Possible values of the data_type field (though see inflate()) */
+        Z_BINARY: 0,
+        Z_TEXT: 1,
+        //Z_ASCII:                1, // = Z_TEXT (deprecated)
+        Z_UNKNOWN: 2,
+        /* The deflate compression method */
+        Z_DEFLATED: 8
+        //Z_NULL:                 null // Use -1 or null inline, depending on var type
+      };
+      ({ _tr_init, _tr_stored_block, _tr_flush_block, _tr_tally, _tr_align } = trees);
+      ({
+        Z_NO_FLUSH: Z_NO_FLUSH$2,
+        Z_PARTIAL_FLUSH,
+        Z_FULL_FLUSH: Z_FULL_FLUSH$1,
+        Z_FINISH: Z_FINISH$3,
+        Z_BLOCK: Z_BLOCK$1,
+        Z_OK: Z_OK$3,
+        Z_STREAM_END: Z_STREAM_END$3,
+        Z_STREAM_ERROR: Z_STREAM_ERROR$2,
+        Z_DATA_ERROR: Z_DATA_ERROR$2,
+        Z_BUF_ERROR: Z_BUF_ERROR$2,
+        Z_DEFAULT_COMPRESSION: Z_DEFAULT_COMPRESSION$1,
+        Z_FILTERED,
+        Z_HUFFMAN_ONLY,
+        Z_RLE,
+        Z_FIXED,
+        Z_DEFAULT_STRATEGY: Z_DEFAULT_STRATEGY$1,
+        Z_UNKNOWN,
+        Z_DEFLATED: Z_DEFLATED$2
+      } = constants$2);
+      MAX_MEM_LEVEL = 9;
+      MAX_WBITS$1 = 15;
+      DEF_MEM_LEVEL = 8;
+      LENGTH_CODES = 29;
+      LITERALS = 256;
+      L_CODES = LITERALS + 1 + LENGTH_CODES;
+      D_CODES = 30;
+      BL_CODES = 19;
+      HEAP_SIZE = 2 * L_CODES + 1;
+      MAX_BITS = 15;
+      MIN_MATCH = 3;
+      MAX_MATCH = 258;
+      MIN_LOOKAHEAD = MAX_MATCH + MIN_MATCH + 1;
+      PRESET_DICT = 32;
+      INIT_STATE = 42;
+      GZIP_STATE = 57;
+      EXTRA_STATE = 69;
+      NAME_STATE = 73;
+      COMMENT_STATE = 91;
+      HCRC_STATE = 103;
+      BUSY_STATE = 113;
+      FINISH_STATE = 666;
+      BS_NEED_MORE = 1;
+      BS_BLOCK_DONE = 2;
+      BS_FINISH_STARTED = 3;
+      BS_FINISH_DONE = 4;
+      OS_CODE = 3;
+      err = (strm, errorCode) => {
+        strm.msg = messages[errorCode];
+        return errorCode;
+      };
+      rank = (f3) => {
+        return f3 * 2 - (f3 > 4 ? 9 : 0);
+      };
+      zero = (buf) => {
+        let len = buf.length;
+        while (--len >= 0) {
+          buf[len] = 0;
+        }
+      };
+      slide_hash = (s) => {
+        let n, m;
+        let p2;
+        let wsize = s.w_size;
+        n = s.hash_size;
+        p2 = n;
+        do {
+          m = s.head[--p2];
+          s.head[p2] = m >= wsize ? m - wsize : 0;
+        } while (--n);
+        n = wsize;
+        p2 = n;
+        do {
+          m = s.prev[--p2];
+          s.prev[p2] = m >= wsize ? m - wsize : 0;
+        } while (--n);
+      };
+      HASH = (s, prev, data) => (prev << s.hash_shift ^ data) & s.hash_mask;
+      INSERT_STRING = (s, str) => {
+        let h;
+        if (s.legacy_hash) {
+          h = s.ins_h = HASH(s, s.ins_h, s.window[str + MIN_MATCH - 1]);
+        } else {
+          const w = s.window;
+          const value = w[str] | w[str + 1] << 8 | w[str + 2] << 16 | w[str + 3] << 24;
+          h = s.ins_h = Math.imul(value, 66521) + 66521 >>> 16 & s.hash_mask;
+        }
+        const hash_head = s.prev[str & s.w_mask] = s.head[h];
+        s.head[h] = str;
+        return hash_head;
+      };
+      flush_pending = (strm) => {
+        const s = strm.state;
+        let len = s.pending;
+        if (len > strm.avail_out) {
+          len = strm.avail_out;
+        }
+        if (len === 0) {
+          return;
+        }
+        strm.output.set(s.pending_buf.subarray(s.pending_out, s.pending_out + len), strm.next_out);
+        strm.next_out += len;
+        s.pending_out += len;
+        strm.total_out += len;
+        strm.avail_out -= len;
+        s.pending -= len;
+        if (s.pending === 0) {
+          s.pending_out = 0;
+        }
+      };
+      flush_block_only = (s, last) => {
+        _tr_flush_block(s, s.block_start >= 0 ? s.block_start : -1, s.strstart - s.block_start, last);
+        s.block_start = s.strstart;
+        flush_pending(s.strm);
+      };
+      put_byte = (s, b) => {
+        s.pending_buf[s.pending++] = b;
+      };
+      putShortMSB = (s, b) => {
+        s.pending_buf[s.pending++] = b >>> 8 & 255;
+        s.pending_buf[s.pending++] = b & 255;
+      };
+      read_buf = (strm, buf, start, size) => {
+        let len = strm.avail_in;
+        if (len > size) {
+          len = size;
+        }
+        if (len === 0) {
+          return 0;
+        }
+        strm.avail_in -= len;
+        buf.set(strm.input.subarray(strm.next_in, strm.next_in + len), start);
+        if (strm.state.wrap === 1) {
+          strm.adler = adler32_1(strm.adler, buf, len, start);
+        } else if (strm.state.wrap === 2) {
+          strm.adler = crc32_1(strm.adler, buf, len, start);
+        }
+        strm.next_in += len;
+        strm.total_in += len;
+        return len;
+      };
+      longest_match = (s, cur_match) => {
+        let chain_length = s.max_chain_length;
+        let scan = s.strstart;
+        let match;
+        let len;
+        let best_len = s.prev_length;
+        let nice_match = s.nice_match;
+        const limit = s.strstart > s.w_size - MIN_LOOKAHEAD ? s.strstart - (s.w_size - MIN_LOOKAHEAD) : 0;
+        const _win = s.window;
+        const wmask = s.w_mask;
+        const prev = s.prev;
+        const strend = s.strstart + MAX_MATCH;
+        let scan_end1 = _win[scan + best_len - 1];
+        let scan_end = _win[scan + best_len];
+        if (s.prev_length >= s.good_match) {
+          chain_length >>= 2;
+        }
+        if (nice_match > s.lookahead) {
+          nice_match = s.lookahead;
+        }
+        do {
+          match = cur_match;
+          if (_win[match + best_len] !== scan_end || _win[match + best_len - 1] !== scan_end1 || _win[match] !== _win[scan] || _win[++match] !== _win[scan + 1]) {
+            continue;
+          }
+          scan += 2;
+          match++;
+          do {
+          } while (_win[++scan] === _win[++match] && _win[++scan] === _win[++match] && _win[++scan] === _win[++match] && _win[++scan] === _win[++match] && _win[++scan] === _win[++match] && _win[++scan] === _win[++match] && _win[++scan] === _win[++match] && _win[++scan] === _win[++match] && scan < strend);
+          len = MAX_MATCH - (strend - scan);
+          scan = strend - MAX_MATCH;
+          if (len > best_len) {
+            s.match_start = cur_match;
+            best_len = len;
+            if (len >= nice_match) {
+              break;
+            }
+            scan_end1 = _win[scan + best_len - 1];
+            scan_end = _win[scan + best_len];
+          }
+        } while ((cur_match = prev[cur_match & wmask]) > limit && --chain_length !== 0);
+        if (best_len <= s.lookahead) {
+          return best_len;
+        }
+        return s.lookahead;
+      };
+      fill_window = (s) => {
+        const _w_size = s.w_size;
+        let n, more, str;
+        do {
+          more = s.window_size - s.lookahead - s.strstart;
+          if (s.strstart >= _w_size + (_w_size - MIN_LOOKAHEAD)) {
+            s.window.set(s.window.subarray(_w_size, _w_size + _w_size - more), 0);
+            s.match_start -= _w_size;
+            s.strstart -= _w_size;
+            s.block_start -= _w_size;
+            if (s.insert > s.strstart) {
+              s.insert = s.strstart;
+            }
+            slide_hash(s);
+            more += _w_size;
+          }
+          if (s.strm.avail_in === 0) {
+            break;
+          }
+          n = read_buf(s.strm, s.window, s.strstart + s.lookahead, more);
+          s.lookahead += n;
+          if (!s.legacy_hash) {
+            if (s.lookahead + s.insert > MIN_MATCH) {
+              str = s.strstart - s.insert;
+              while (s.insert) {
+                INSERT_STRING(s, str);
+                str++;
+                s.insert--;
+                if (s.lookahead + s.insert <= MIN_MATCH) {
+                  break;
+                }
+              }
+            }
+          } else if (s.lookahead + s.insert >= MIN_MATCH) {
+            str = s.strstart - s.insert;
+            s.ins_h = s.window[str];
+            s.ins_h = HASH(s, s.ins_h, s.window[str + 1]);
+            while (s.insert) {
+              INSERT_STRING(s, str);
+              str++;
+              s.insert--;
+              if (s.lookahead + s.insert < MIN_MATCH) {
+                break;
+              }
+            }
+          }
+        } while (s.lookahead < MIN_LOOKAHEAD && s.strm.avail_in !== 0);
+      };
+      deflate_stored = (s, flush) => {
+        let min_block = s.pending_buf_size - 5 > s.w_size ? s.w_size : s.pending_buf_size - 5;
+        let len, left, have, last = 0;
+        let used = s.strm.avail_in;
+        do {
+          len = 65535;
+          have = s.bi_valid + 42 >> 3;
+          if (s.strm.avail_out < have) {
+            break;
+          }
+          have = s.strm.avail_out - have;
+          left = s.strstart - s.block_start;
+          if (len > left + s.strm.avail_in) {
+            len = left + s.strm.avail_in;
+          }
+          if (len > have) {
+            len = have;
+          }
+          if (len < min_block && (len === 0 && flush !== Z_FINISH$3 || flush === Z_NO_FLUSH$2 || len !== left + s.strm.avail_in)) {
+            break;
+          }
+          last = flush === Z_FINISH$3 && len === left + s.strm.avail_in ? 1 : 0;
+          _tr_stored_block(s, 0, 0, last);
+          s.pending_buf[s.pending - 4] = len;
+          s.pending_buf[s.pending - 3] = len >> 8;
+          s.pending_buf[s.pending - 2] = ~len;
+          s.pending_buf[s.pending - 1] = ~len >> 8;
+          flush_pending(s.strm);
+          if (left) {
+            if (left > len) {
+              left = len;
+            }
+            s.strm.output.set(s.window.subarray(s.block_start, s.block_start + left), s.strm.next_out);
+            s.strm.next_out += left;
+            s.strm.avail_out -= left;
+            s.strm.total_out += left;
+            s.block_start += left;
+            len -= left;
+          }
+          if (len) {
+            read_buf(s.strm, s.strm.output, s.strm.next_out, len);
+            s.strm.next_out += len;
+            s.strm.avail_out -= len;
+            s.strm.total_out += len;
+          }
+        } while (last === 0);
+        used -= s.strm.avail_in;
+        if (used) {
+          if (used >= s.w_size) {
+            s.matches = 2;
+            s.window.set(s.strm.input.subarray(s.strm.next_in - s.w_size, s.strm.next_in), 0);
+            s.strstart = s.w_size;
+            s.insert = s.strstart;
+          } else {
+            if (s.window_size - s.strstart <= used) {
+              s.strstart -= s.w_size;
+              s.window.set(s.window.subarray(s.w_size, s.w_size + s.strstart), 0);
+              if (s.matches < 2) {
+                s.matches++;
+              }
+              if (s.insert > s.strstart) {
+                s.insert = s.strstart;
+              }
+            }
+            s.window.set(s.strm.input.subarray(s.strm.next_in - used, s.strm.next_in), s.strstart);
+            s.strstart += used;
+            s.insert += used > s.w_size - s.insert ? s.w_size - s.insert : used;
+          }
+          s.block_start = s.strstart;
+        }
+        if (s.high_water < s.strstart) {
+          s.high_water = s.strstart;
+        }
+        if (last) {
+          return BS_FINISH_DONE;
+        }
+        if (flush !== Z_NO_FLUSH$2 && flush !== Z_FINISH$3 && s.strm.avail_in === 0 && s.strstart === s.block_start) {
+          return BS_BLOCK_DONE;
+        }
+        have = s.window_size - s.strstart;
+        if (s.strm.avail_in > have && s.block_start >= s.w_size) {
+          s.block_start -= s.w_size;
+          s.strstart -= s.w_size;
+          s.window.set(s.window.subarray(s.w_size, s.w_size + s.strstart), 0);
+          if (s.matches < 2) {
+            s.matches++;
+          }
+          have += s.w_size;
+          if (s.insert > s.strstart) {
+            s.insert = s.strstart;
+          }
+        }
+        if (have > s.strm.avail_in) {
+          have = s.strm.avail_in;
+        }
+        if (have) {
+          read_buf(s.strm, s.window, s.strstart, have);
+          s.strstart += have;
+          s.insert += have > s.w_size - s.insert ? s.w_size - s.insert : have;
+        }
+        if (s.high_water < s.strstart) {
+          s.high_water = s.strstart;
+        }
+        have = s.bi_valid + 42 >> 3;
+        have = s.pending_buf_size - have > 65535 ? 65535 : s.pending_buf_size - have;
+        min_block = have > s.w_size ? s.w_size : have;
+        left = s.strstart - s.block_start;
+        if (left >= min_block || (left || flush === Z_FINISH$3) && flush !== Z_NO_FLUSH$2 && s.strm.avail_in === 0 && left <= have) {
+          len = left > have ? have : left;
+          last = flush === Z_FINISH$3 && s.strm.avail_in === 0 && len === left ? 1 : 0;
+          _tr_stored_block(s, s.block_start, len, last);
+          s.block_start += len;
+          flush_pending(s.strm);
+        }
+        return last ? BS_FINISH_STARTED : BS_NEED_MORE;
+      };
+      deflate_fast = (s, flush) => {
+        let hash_head;
+        let bflush;
+        for (; ; ) {
+          if (s.lookahead < MIN_LOOKAHEAD) {
+            fill_window(s);
+            if (s.lookahead < MIN_LOOKAHEAD && flush === Z_NO_FLUSH$2) {
+              return BS_NEED_MORE;
+            }
+            if (s.lookahead === 0) {
+              break;
+            }
+          }
+          hash_head = 0;
+          if (s.lookahead >= MIN_MATCH) {
+            hash_head = INSERT_STRING(s, s.strstart);
+          }
+          if (hash_head !== 0 && s.strstart - hash_head <= s.w_size - MIN_LOOKAHEAD) {
+            s.match_length = longest_match(s, hash_head);
+          }
+          if (s.match_length >= MIN_MATCH) {
+            bflush = _tr_tally(s, s.strstart - s.match_start, s.match_length - MIN_MATCH);
+            s.lookahead -= s.match_length;
+            if (s.match_length <= s.max_lazy_match && s.lookahead >= MIN_MATCH) {
+              s.match_length--;
+              do {
+                s.strstart++;
+                hash_head = INSERT_STRING(s, s.strstart);
+              } while (--s.match_length !== 0);
+              s.strstart++;
+            } else {
+              s.strstart += s.match_length;
+              s.match_length = 0;
+              if (s.legacy_hash) {
+                s.ins_h = s.window[s.strstart];
+                s.ins_h = HASH(s, s.ins_h, s.window[s.strstart + 1]);
+              }
+            }
+          } else {
+            bflush = _tr_tally(s, 0, s.window[s.strstart]);
+            s.lookahead--;
+            s.strstart++;
+          }
+          if (bflush) {
+            flush_block_only(s, false);
+            if (s.strm.avail_out === 0) {
+              return BS_NEED_MORE;
+            }
+          }
+        }
+        s.insert = s.strstart < MIN_MATCH - 1 ? s.strstart : MIN_MATCH - 1;
+        if (flush === Z_FINISH$3) {
+          flush_block_only(s, true);
+          if (s.strm.avail_out === 0) {
+            return BS_FINISH_STARTED;
+          }
+          return BS_FINISH_DONE;
+        }
+        if (s.sym_next) {
+          flush_block_only(s, false);
+          if (s.strm.avail_out === 0) {
+            return BS_NEED_MORE;
+          }
+        }
+        return BS_BLOCK_DONE;
+      };
+      deflate_slow = (s, flush) => {
+        let hash_head;
+        let bflush;
+        let max_insert;
+        for (; ; ) {
+          if (s.lookahead < MIN_LOOKAHEAD) {
+            fill_window(s);
+            if (s.lookahead < MIN_LOOKAHEAD && flush === Z_NO_FLUSH$2) {
+              return BS_NEED_MORE;
+            }
+            if (s.lookahead === 0) {
+              break;
+            }
+          }
+          hash_head = 0;
+          if (s.lookahead >= MIN_MATCH) {
+            hash_head = INSERT_STRING(s, s.strstart);
+          }
+          s.prev_length = s.match_length;
+          s.prev_match = s.match_start;
+          s.match_length = MIN_MATCH - 1;
+          if (hash_head !== 0 && s.prev_length < s.max_lazy_match && s.strstart - hash_head <= s.w_size - MIN_LOOKAHEAD) {
+            s.match_length = longest_match(s, hash_head);
+            if (s.match_length <= 5 && (s.strategy === Z_FILTERED || s.match_length === MIN_MATCH && s.strstart - s.match_start > 4096)) {
+              s.match_length = MIN_MATCH - 1;
+            }
+          }
+          if (s.prev_length >= MIN_MATCH && s.match_length <= s.prev_length) {
+            max_insert = s.strstart + s.lookahead - MIN_MATCH;
+            bflush = _tr_tally(s, s.strstart - 1 - s.prev_match, s.prev_length - MIN_MATCH);
+            s.lookahead -= s.prev_length - 1;
+            s.prev_length -= 2;
+            do {
+              if (++s.strstart <= max_insert) {
+                hash_head = INSERT_STRING(s, s.strstart);
+              }
+            } while (--s.prev_length !== 0);
+            s.match_available = 0;
+            s.match_length = MIN_MATCH - 1;
+            s.strstart++;
+            if (bflush) {
+              flush_block_only(s, false);
+              if (s.strm.avail_out === 0) {
+                return BS_NEED_MORE;
+              }
+            }
+          } else if (s.match_available) {
+            bflush = _tr_tally(s, 0, s.window[s.strstart - 1]);
+            if (bflush) {
+              flush_block_only(s, false);
+            }
+            s.strstart++;
+            s.lookahead--;
+            if (s.strm.avail_out === 0) {
+              return BS_NEED_MORE;
+            }
+          } else {
+            s.match_available = 1;
+            s.strstart++;
+            s.lookahead--;
+          }
+        }
+        if (s.match_available) {
+          bflush = _tr_tally(s, 0, s.window[s.strstart - 1]);
+          s.match_available = 0;
+        }
+        s.insert = s.strstart < MIN_MATCH - 1 ? s.strstart : MIN_MATCH - 1;
+        if (flush === Z_FINISH$3) {
+          flush_block_only(s, true);
+          if (s.strm.avail_out === 0) {
+            return BS_FINISH_STARTED;
+          }
+          return BS_FINISH_DONE;
+        }
+        if (s.sym_next) {
+          flush_block_only(s, false);
+          if (s.strm.avail_out === 0) {
+            return BS_NEED_MORE;
+          }
+        }
+        return BS_BLOCK_DONE;
+      };
+      deflate_rle = (s, flush) => {
+        let bflush;
+        let prev;
+        let scan, strend;
+        const _win = s.window;
+        for (; ; ) {
+          if (s.lookahead <= MAX_MATCH) {
+            fill_window(s);
+            if (s.lookahead <= MAX_MATCH && flush === Z_NO_FLUSH$2) {
+              return BS_NEED_MORE;
+            }
+            if (s.lookahead === 0) {
+              break;
+            }
+          }
+          s.match_length = 0;
+          if (s.lookahead >= MIN_MATCH && s.strstart > 0) {
+            scan = s.strstart - 1;
+            prev = _win[scan];
+            if (prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan]) {
+              strend = s.strstart + MAX_MATCH;
+              do {
+              } while (prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan] && scan < strend);
+              s.match_length = MAX_MATCH - (strend - scan);
+              if (s.match_length > s.lookahead) {
+                s.match_length = s.lookahead;
+              }
+            }
+          }
+          if (s.match_length >= MIN_MATCH) {
+            bflush = _tr_tally(s, 1, s.match_length - MIN_MATCH);
+            s.lookahead -= s.match_length;
+            s.strstart += s.match_length;
+            s.match_length = 0;
+          } else {
+            bflush = _tr_tally(s, 0, s.window[s.strstart]);
+            s.lookahead--;
+            s.strstart++;
+          }
+          if (bflush) {
+            flush_block_only(s, false);
+            if (s.strm.avail_out === 0) {
+              return BS_NEED_MORE;
+            }
+          }
+        }
+        s.insert = 0;
+        if (flush === Z_FINISH$3) {
+          flush_block_only(s, true);
+          if (s.strm.avail_out === 0) {
+            return BS_FINISH_STARTED;
+          }
+          return BS_FINISH_DONE;
+        }
+        if (s.sym_next) {
+          flush_block_only(s, false);
+          if (s.strm.avail_out === 0) {
+            return BS_NEED_MORE;
+          }
+        }
+        return BS_BLOCK_DONE;
+      };
+      deflate_huff = (s, flush) => {
+        let bflush;
+        for (; ; ) {
+          if (s.lookahead === 0) {
+            fill_window(s);
+            if (s.lookahead === 0) {
+              if (flush === Z_NO_FLUSH$2) {
+                return BS_NEED_MORE;
+              }
+              break;
+            }
+          }
+          s.match_length = 0;
+          bflush = _tr_tally(s, 0, s.window[s.strstart]);
+          s.lookahead--;
+          s.strstart++;
+          if (bflush) {
+            flush_block_only(s, false);
+            if (s.strm.avail_out === 0) {
+              return BS_NEED_MORE;
+            }
+          }
+        }
+        s.insert = 0;
+        if (flush === Z_FINISH$3) {
+          flush_block_only(s, true);
+          if (s.strm.avail_out === 0) {
+            return BS_FINISH_STARTED;
+          }
+          return BS_FINISH_DONE;
+        }
+        if (s.sym_next) {
+          flush_block_only(s, false);
+          if (s.strm.avail_out === 0) {
+            return BS_NEED_MORE;
+          }
+        }
+        return BS_BLOCK_DONE;
+      };
+      configuration_table = [
+        /*      good lazy nice chain */
+        new Config(0, 0, 0, 0, deflate_stored),
+        /* 0 store only */
+        new Config(4, 4, 8, 4, deflate_fast),
+        /* 1 max speed, no lazy matches */
+        new Config(4, 5, 16, 8, deflate_fast),
+        /* 2 */
+        new Config(4, 6, 32, 32, deflate_fast),
+        /* 3 */
+        new Config(4, 4, 16, 16, deflate_slow),
+        /* 4 lazy matches */
+        new Config(8, 16, 32, 32, deflate_slow),
+        /* 5 */
+        new Config(8, 16, 128, 128, deflate_slow),
+        /* 6 */
+        new Config(8, 32, 128, 256, deflate_slow),
+        /* 7 */
+        new Config(32, 128, 258, 1024, deflate_slow),
+        /* 8 */
+        new Config(32, 258, 258, 4096, deflate_slow)
+        /* 9 max compression */
+      ];
+      lm_init = (s) => {
+        s.window_size = 2 * s.w_size;
+        zero(s.head);
+        s.max_lazy_match = configuration_table[s.level].max_lazy;
+        s.good_match = configuration_table[s.level].good_length;
+        s.nice_match = configuration_table[s.level].nice_length;
+        s.max_chain_length = configuration_table[s.level].max_chain;
+        s.strstart = 0;
+        s.block_start = 0;
+        s.lookahead = 0;
+        s.insert = 0;
+        s.match_length = s.prev_length = MIN_MATCH - 1;
+        s.match_available = 0;
+        s.ins_h = 0;
+      };
+      deflateStateCheck = (strm) => {
+        if (!strm) {
+          return 1;
+        }
+        const s = strm.state;
+        if (!s || s.strm !== strm || s.status !== INIT_STATE && //#ifdef GZIP
+        s.status !== GZIP_STATE && //#endif
+        s.status !== EXTRA_STATE && s.status !== NAME_STATE && s.status !== COMMENT_STATE && s.status !== HCRC_STATE && s.status !== BUSY_STATE && s.status !== FINISH_STATE) {
+          return 1;
+        }
+        return 0;
+      };
+      deflateResetKeep = (strm) => {
+        if (deflateStateCheck(strm)) {
+          return err(strm, Z_STREAM_ERROR$2);
+        }
+        strm.total_in = strm.total_out = 0;
+        strm.data_type = Z_UNKNOWN;
+        const s = strm.state;
+        s.pending = 0;
+        s.pending_out = 0;
+        if (s.wrap < 0) {
+          s.wrap = -s.wrap;
+        }
+        s.status = //#ifdef GZIP
+        s.wrap === 2 ? GZIP_STATE : (
+          //#endif
+          s.wrap ? INIT_STATE : BUSY_STATE
+        );
+        strm.adler = s.wrap === 2 ? 0 : 1;
+        s.last_flush = -2;
+        _tr_init(s);
+        return Z_OK$3;
+      };
+      deflateReset = (strm) => {
+        const ret = deflateResetKeep(strm);
+        if (ret === Z_OK$3) {
+          lm_init(strm.state);
+        }
+        return ret;
+      };
+      deflateSetHeader = (strm, head) => {
+        if (deflateStateCheck(strm) || strm.state.wrap !== 2) {
+          return Z_STREAM_ERROR$2;
+        }
+        strm.state.gzhead = head;
+        return Z_OK$3;
+      };
+      deflateInit2 = (strm, level, method, windowBits, memLevel, strategy, legacyHash) => {
+        if (!strm) {
+          return Z_STREAM_ERROR$2;
+        }
+        let wrap = 1;
+        if (level === Z_DEFAULT_COMPRESSION$1) {
+          level = 6;
+        }
+        if (windowBits < 0) {
+          wrap = 0;
+          windowBits = -windowBits;
+        } else if (windowBits > 15) {
+          wrap = 2;
+          windowBits -= 16;
+        }
+        if (memLevel < 1 || memLevel > MAX_MEM_LEVEL || method !== Z_DEFLATED$2 || windowBits < 8 || windowBits > 15 || level < 0 || level > 9 || strategy < 0 || strategy > Z_FIXED || windowBits === 8 && wrap !== 1) {
+          return err(strm, Z_STREAM_ERROR$2);
+        }
+        if (windowBits === 8) {
+          windowBits = 9;
+        }
+        const s = new DeflateState();
+        strm.state = s;
+        s.strm = strm;
+        s.status = INIT_STATE;
+        s.wrap = wrap;
+        s.gzhead = null;
+        s.w_bits = windowBits;
+        s.w_size = 1 << s.w_bits;
+        s.w_mask = s.w_size - 1;
+        s.legacy_hash = legacyHash ? 1 : 0;
+        s.hash_bits = memLevel + 7;
+        if (!s.legacy_hash && s.hash_bits < 15) {
+          s.hash_bits = 15;
+        }
+        s.hash_size = 1 << s.hash_bits;
+        s.hash_mask = s.hash_size - 1;
+        s.hash_shift = ~~((s.hash_bits + MIN_MATCH - 1) / MIN_MATCH);
+        s.window = new Uint8Array(s.w_size * 2);
+        s.head = new Uint16Array(s.hash_size);
+        s.prev = new Uint16Array(s.w_size);
+        s.lit_bufsize = 1 << memLevel + 6;
+        s.pending_buf_size = s.lit_bufsize * 4;
+        s.pending_buf = new Uint8Array(s.pending_buf_size);
+        s.sym_buf = s.lit_bufsize;
+        s.sym_end = (s.lit_bufsize - 1) * 3;
+        s.level = level;
+        s.strategy = strategy;
+        s.method = method;
+        return deflateReset(strm);
+      };
+      deflateInit = (strm, level) => {
+        return deflateInit2(strm, level, Z_DEFLATED$2, MAX_WBITS$1, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY$1);
+      };
+      deflate$2 = (strm, flush) => {
+        if (deflateStateCheck(strm) || flush > Z_BLOCK$1 || flush < 0) {
+          return strm ? err(strm, Z_STREAM_ERROR$2) : Z_STREAM_ERROR$2;
+        }
+        const s = strm.state;
+        if (!strm.output || strm.avail_in !== 0 && !strm.input || s.status === FINISH_STATE && flush !== Z_FINISH$3) {
+          return err(strm, strm.avail_out === 0 ? Z_BUF_ERROR$2 : Z_STREAM_ERROR$2);
+        }
+        const old_flush = s.last_flush;
+        s.last_flush = flush;
+        if (s.pending !== 0) {
+          flush_pending(strm);
+          if (strm.avail_out === 0) {
+            s.last_flush = -1;
+            return Z_OK$3;
+          }
+        } else if (strm.avail_in === 0 && rank(flush) <= rank(old_flush) && flush !== Z_FINISH$3) {
+          return err(strm, Z_BUF_ERROR$2);
+        }
+        if (s.status === FINISH_STATE && strm.avail_in !== 0) {
+          return err(strm, Z_BUF_ERROR$2);
+        }
+        if (s.status === INIT_STATE && s.wrap === 0) {
+          s.status = BUSY_STATE;
+        }
+        if (s.status === INIT_STATE) {
+          let header = Z_DEFLATED$2 + (s.w_bits - 8 << 4) << 8;
+          let level_flags = -1;
+          if (s.strategy >= Z_HUFFMAN_ONLY || s.level < 2) {
+            level_flags = 0;
+          } else if (s.level < 6) {
+            level_flags = 1;
+          } else if (s.level === 6) {
+            level_flags = 2;
+          } else {
+            level_flags = 3;
+          }
+          header |= level_flags << 6;
+          if (s.strstart !== 0) {
+            header |= PRESET_DICT;
+          }
+          header += 31 - header % 31;
+          putShortMSB(s, header);
+          if (s.strstart !== 0) {
+            putShortMSB(s, strm.adler >>> 16);
+            putShortMSB(s, strm.adler & 65535);
+          }
+          strm.adler = 1;
+          s.status = BUSY_STATE;
+          flush_pending(strm);
+          if (s.pending !== 0) {
+            s.last_flush = -1;
+            return Z_OK$3;
+          }
+        }
+        if (s.status === GZIP_STATE) {
+          strm.adler = 0;
+          put_byte(s, 31);
+          put_byte(s, 139);
+          put_byte(s, 8);
+          if (!s.gzhead) {
+            put_byte(s, 0);
+            put_byte(s, 0);
+            put_byte(s, 0);
+            put_byte(s, 0);
+            put_byte(s, 0);
+            put_byte(s, s.level === 9 ? 2 : s.strategy >= Z_HUFFMAN_ONLY || s.level < 2 ? 4 : 0);
+            put_byte(s, OS_CODE);
+            s.status = BUSY_STATE;
+            flush_pending(strm);
+            if (s.pending !== 0) {
+              s.last_flush = -1;
+              return Z_OK$3;
+            }
+          } else {
+            put_byte(
+              s,
+              (s.gzhead.text ? 1 : 0) + (s.gzhead.hcrc ? 2 : 0) + (!s.gzhead.extra ? 0 : 4) + (!s.gzhead.name ? 0 : 8) + (!s.gzhead.comment ? 0 : 16)
+            );
+            put_byte(s, s.gzhead.time & 255);
+            put_byte(s, s.gzhead.time >> 8 & 255);
+            put_byte(s, s.gzhead.time >> 16 & 255);
+            put_byte(s, s.gzhead.time >> 24 & 255);
+            put_byte(s, s.level === 9 ? 2 : s.strategy >= Z_HUFFMAN_ONLY || s.level < 2 ? 4 : 0);
+            put_byte(s, s.gzhead.os & 255);
+            if (s.gzhead.extra && s.gzhead.extra.length) {
+              put_byte(s, s.gzhead.extra.length & 255);
+              put_byte(s, s.gzhead.extra.length >> 8 & 255);
+            }
+            if (s.gzhead.hcrc) {
+              strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending, 0);
+            }
+            s.gzindex = 0;
+            s.status = EXTRA_STATE;
+          }
+        }
+        if (s.status === EXTRA_STATE) {
+          if (s.gzhead.extra) {
+            let beg = s.pending;
+            let left = (s.gzhead.extra.length & 65535) - s.gzindex;
+            while (s.pending + left > s.pending_buf_size) {
+              let copy3 = s.pending_buf_size - s.pending;
+              s.pending_buf.set(s.gzhead.extra.subarray(s.gzindex, s.gzindex + copy3), s.pending);
+              s.pending = s.pending_buf_size;
+              if (s.gzhead.hcrc && s.pending > beg) {
+                strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
+              }
+              s.gzindex += copy3;
+              flush_pending(strm);
+              if (s.pending !== 0) {
+                s.last_flush = -1;
+                return Z_OK$3;
+              }
+              beg = 0;
+              left -= copy3;
+            }
+            let gzhead_extra = new Uint8Array(s.gzhead.extra);
+            s.pending_buf.set(gzhead_extra.subarray(s.gzindex, s.gzindex + left), s.pending);
+            s.pending += left;
+            if (s.gzhead.hcrc && s.pending > beg) {
+              strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
+            }
+            s.gzindex = 0;
+          }
+          s.status = NAME_STATE;
+        }
+        if (s.status === NAME_STATE) {
+          if (s.gzhead.name) {
+            let beg = s.pending;
+            let val;
+            do {
+              if (s.pending === s.pending_buf_size) {
+                if (s.gzhead.hcrc && s.pending > beg) {
+                  strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
+                }
+                flush_pending(strm);
+                if (s.pending !== 0) {
+                  s.last_flush = -1;
+                  return Z_OK$3;
+                }
+                beg = 0;
+              }
+              if (s.gzindex < s.gzhead.name.length) {
+                val = s.gzhead.name.charCodeAt(s.gzindex++) & 255;
+              } else {
+                val = 0;
+              }
+              put_byte(s, val);
+            } while (val !== 0);
+            if (s.gzhead.hcrc && s.pending > beg) {
+              strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
+            }
+            s.gzindex = 0;
+          }
+          s.status = COMMENT_STATE;
+        }
+        if (s.status === COMMENT_STATE) {
+          if (s.gzhead.comment) {
+            let beg = s.pending;
+            let val;
+            do {
+              if (s.pending === s.pending_buf_size) {
+                if (s.gzhead.hcrc && s.pending > beg) {
+                  strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
+                }
+                flush_pending(strm);
+                if (s.pending !== 0) {
+                  s.last_flush = -1;
+                  return Z_OK$3;
+                }
+                beg = 0;
+              }
+              if (s.gzindex < s.gzhead.comment.length) {
+                val = s.gzhead.comment.charCodeAt(s.gzindex++) & 255;
+              } else {
+                val = 0;
+              }
+              put_byte(s, val);
+            } while (val !== 0);
+            if (s.gzhead.hcrc && s.pending > beg) {
+              strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
+            }
+          }
+          s.status = HCRC_STATE;
+        }
+        if (s.status === HCRC_STATE) {
+          if (s.gzhead.hcrc) {
+            if (s.pending + 2 > s.pending_buf_size) {
+              flush_pending(strm);
+              if (s.pending !== 0) {
+                s.last_flush = -1;
+                return Z_OK$3;
+              }
+            }
+            put_byte(s, strm.adler & 255);
+            put_byte(s, strm.adler >> 8 & 255);
+            strm.adler = 0;
+          }
+          s.status = BUSY_STATE;
+          flush_pending(strm);
+          if (s.pending !== 0) {
+            s.last_flush = -1;
+            return Z_OK$3;
+          }
+        }
+        if (strm.avail_in !== 0 || s.lookahead !== 0 || flush !== Z_NO_FLUSH$2 && s.status !== FINISH_STATE) {
+          let bstate = s.level === 0 ? deflate_stored(s, flush) : s.strategy === Z_HUFFMAN_ONLY ? deflate_huff(s, flush) : s.strategy === Z_RLE ? deflate_rle(s, flush) : configuration_table[s.level].func(s, flush);
+          if (bstate === BS_FINISH_STARTED || bstate === BS_FINISH_DONE) {
+            s.status = FINISH_STATE;
+          }
+          if (bstate === BS_NEED_MORE || bstate === BS_FINISH_STARTED) {
+            if (strm.avail_out === 0) {
+              s.last_flush = -1;
+            }
+            return Z_OK$3;
+          }
+          if (bstate === BS_BLOCK_DONE) {
+            if (flush === Z_PARTIAL_FLUSH) {
+              _tr_align(s);
+            } else if (flush !== Z_BLOCK$1) {
+              _tr_stored_block(s, 0, 0, false);
+              if (flush === Z_FULL_FLUSH$1) {
+                zero(s.head);
+                if (s.lookahead === 0) {
+                  s.strstart = 0;
+                  s.block_start = 0;
+                  s.insert = 0;
+                }
+              }
+            }
+            flush_pending(strm);
+            if (strm.avail_out === 0) {
+              s.last_flush = -1;
+              return Z_OK$3;
+            }
+          }
+        }
+        if (flush !== Z_FINISH$3) {
+          return Z_OK$3;
+        }
+        if (s.wrap <= 0) {
+          return Z_STREAM_END$3;
+        }
+        if (s.wrap === 2) {
+          put_byte(s, strm.adler & 255);
+          put_byte(s, strm.adler >> 8 & 255);
+          put_byte(s, strm.adler >> 16 & 255);
+          put_byte(s, strm.adler >> 24 & 255);
+          put_byte(s, strm.total_in & 255);
+          put_byte(s, strm.total_in >> 8 & 255);
+          put_byte(s, strm.total_in >> 16 & 255);
+          put_byte(s, strm.total_in >> 24 & 255);
+        } else {
+          putShortMSB(s, strm.adler >>> 16);
+          putShortMSB(s, strm.adler & 65535);
+        }
+        flush_pending(strm);
+        if (s.wrap > 0) {
+          s.wrap = -s.wrap;
+        }
+        return s.pending !== 0 ? Z_OK$3 : Z_STREAM_END$3;
+      };
+      deflateEnd = (strm) => {
+        if (deflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$2;
+        }
+        const status = strm.state.status;
+        strm.state = null;
+        return status === BUSY_STATE ? err(strm, Z_DATA_ERROR$2) : Z_OK$3;
+      };
+      deflateSetDictionary = (strm, dictionary) => {
+        let dictLength = dictionary.length;
+        if (deflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$2;
+        }
+        const s = strm.state;
+        const wrap = s.wrap;
+        if (wrap === 2 || wrap === 1 && s.status !== INIT_STATE || s.lookahead) {
+          return Z_STREAM_ERROR$2;
+        }
+        if (wrap === 1) {
+          strm.adler = adler32_1(strm.adler, dictionary, dictLength, 0);
+        }
+        s.wrap = 0;
+        if (dictLength >= s.w_size) {
+          if (wrap === 0) {
+            zero(s.head);
+            s.strstart = 0;
+            s.block_start = 0;
+            s.insert = 0;
+          }
+          let tmpDict = new Uint8Array(s.w_size);
+          tmpDict.set(dictionary.subarray(dictLength - s.w_size, dictLength), 0);
+          dictionary = tmpDict;
+          dictLength = s.w_size;
+        }
+        const avail = strm.avail_in;
+        const next = strm.next_in;
+        const input = strm.input;
+        strm.avail_in = dictLength;
+        strm.next_in = 0;
+        strm.input = dictionary;
+        fill_window(s);
+        while (s.lookahead >= MIN_MATCH) {
+          let str = s.strstart;
+          let n = s.lookahead - (MIN_MATCH - 1);
+          do {
+            INSERT_STRING(s, str);
+            str++;
+          } while (--n);
+          s.strstart = str;
+          s.lookahead = MIN_MATCH - 1;
+          fill_window(s);
+        }
+        s.strstart += s.lookahead;
+        s.block_start = s.strstart;
+        s.insert = s.lookahead;
+        s.lookahead = 0;
+        s.match_length = s.prev_length = MIN_MATCH - 1;
+        s.match_available = 0;
+        strm.next_in = next;
+        strm.input = input;
+        strm.avail_in = avail;
+        s.wrap = wrap;
+        return Z_OK$3;
+      };
+      deflateInit_1 = deflateInit;
+      deflateInit2_1 = deflateInit2;
+      deflateReset_1 = deflateReset;
+      deflateResetKeep_1 = deflateResetKeep;
+      deflateSetHeader_1 = deflateSetHeader;
+      deflate_2$1 = deflate$2;
+      deflateEnd_1 = deflateEnd;
+      deflateSetDictionary_1 = deflateSetDictionary;
+      deflateInfo = "pako deflate (from Nodeca project)";
+      deflate_1$2 = {
+        deflateInit: deflateInit_1,
+        deflateInit2: deflateInit2_1,
+        deflateReset: deflateReset_1,
+        deflateResetKeep: deflateResetKeep_1,
+        deflateSetHeader: deflateSetHeader_1,
+        deflate: deflate_2$1,
+        deflateEnd: deflateEnd_1,
+        deflateSetDictionary: deflateSetDictionary_1,
+        deflateInfo
+      };
+      _has = (obj, key) => {
+        return Object.prototype.hasOwnProperty.call(obj, key);
+      };
+      assign = function(obj) {
+        const sources = Array.prototype.slice.call(arguments, 1);
+        while (sources.length) {
+          const source = sources.shift();
+          if (!source) {
+            continue;
+          }
+          if (typeof source !== "object") {
+            throw new TypeError(source + "must be non-object");
+          }
+          for (const p2 in source) {
+            if (_has(source, p2)) {
+              obj[p2] = source[p2];
+            }
+          }
+        }
+        return obj;
+      };
+      flattenChunks = (chunks) => {
+        let len = 0;
+        for (let i = 0, l = chunks.length; i < l; i++) {
+          len += chunks[i].length;
+        }
+        const result = new Uint8Array(len);
+        for (let i = 0, pos = 0, l = chunks.length; i < l; i++) {
+          let chunk = chunks[i];
+          result.set(chunk, pos);
+          pos += chunk.length;
+        }
+        return result;
+      };
+      common = {
+        assign,
+        flattenChunks
+      };
+      STR_APPLY_UIA_OK = true;
+      try {
+        String.fromCharCode.apply(null, new Uint8Array(1));
+      } catch (__) {
+        STR_APPLY_UIA_OK = false;
+      }
+      _utf8len = new Uint8Array(256);
+      for (let q = 0; q < 256; q++) {
+        _utf8len[q] = q >= 252 ? 6 : q >= 248 ? 5 : q >= 240 ? 4 : q >= 224 ? 3 : q >= 192 ? 2 : 1;
+      }
+      _utf8len[254] = _utf8len[255] = 1;
+      string2buf = (str) => {
+        if (typeof TextEncoder === "function" && TextEncoder.prototype.encode) {
+          return new TextEncoder().encode(str);
+        }
+        let buf, c, c2, m_pos, i, str_len = str.length, buf_len = 0;
+        for (m_pos = 0; m_pos < str_len; m_pos++) {
+          c = str.charCodeAt(m_pos);
+          if ((c & 64512) === 55296 && m_pos + 1 < str_len) {
+            c2 = str.charCodeAt(m_pos + 1);
+            if ((c2 & 64512) === 56320) {
+              c = 65536 + (c - 55296 << 10) + (c2 - 56320);
+              m_pos++;
+            }
+          }
+          buf_len += c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4;
+        }
+        buf = new Uint8Array(buf_len);
+        for (i = 0, m_pos = 0; i < buf_len; m_pos++) {
+          c = str.charCodeAt(m_pos);
+          if ((c & 64512) === 55296 && m_pos + 1 < str_len) {
+            c2 = str.charCodeAt(m_pos + 1);
+            if ((c2 & 64512) === 56320) {
+              c = 65536 + (c - 55296 << 10) + (c2 - 56320);
+              m_pos++;
+            }
+          }
+          if (c < 128) {
+            buf[i++] = c;
+          } else if (c < 2048) {
+            buf[i++] = 192 | c >>> 6;
+            buf[i++] = 128 | c & 63;
+          } else if (c < 65536) {
+            buf[i++] = 224 | c >>> 12;
+            buf[i++] = 128 | c >>> 6 & 63;
+            buf[i++] = 128 | c & 63;
+          } else {
+            buf[i++] = 240 | c >>> 18;
+            buf[i++] = 128 | c >>> 12 & 63;
+            buf[i++] = 128 | c >>> 6 & 63;
+            buf[i++] = 128 | c & 63;
+          }
+        }
+        return buf;
+      };
+      buf2binstring = (buf, len) => {
+        if (len < 65534) {
+          if (buf.subarray && STR_APPLY_UIA_OK) {
+            return String.fromCharCode.apply(null, buf.length === len ? buf : buf.subarray(0, len));
+          }
+        }
+        let result = "";
+        for (let i = 0; i < len; i++) {
+          result += String.fromCharCode(buf[i]);
+        }
+        return result;
+      };
+      buf2string = (buf, max) => {
+        const len = max || buf.length;
+        if (typeof TextDecoder === "function" && TextDecoder.prototype.decode) {
+          return new TextDecoder().decode(buf.subarray(0, max));
+        }
+        let i, out;
+        const utf16buf = new Array(len * 2);
+        for (out = 0, i = 0; i < len; ) {
+          let c = buf[i++];
+          if (c < 128) {
+            utf16buf[out++] = c;
+            continue;
+          }
+          let c_len = _utf8len[c];
+          if (c_len > 4) {
+            utf16buf[out++] = 65533;
+            i += c_len - 1;
+            continue;
+          }
+          c &= c_len === 2 ? 31 : c_len === 3 ? 15 : 7;
+          while (c_len > 1 && i < len) {
+            c = c << 6 | buf[i++] & 63;
+            c_len--;
+          }
+          if (c_len > 1) {
+            utf16buf[out++] = 65533;
+            continue;
+          }
+          if (c < 65536) {
+            utf16buf[out++] = c;
+          } else {
+            c -= 65536;
+            utf16buf[out++] = 55296 | c >> 10 & 1023;
+            utf16buf[out++] = 56320 | c & 1023;
+          }
+        }
+        return buf2binstring(utf16buf, out);
+      };
+      utf8border = (buf, max) => {
+        max = max || buf.length;
+        if (max > buf.length) {
+          max = buf.length;
+        }
+        let pos = max - 1;
+        while (pos >= 0 && (buf[pos] & 192) === 128) {
+          pos--;
+        }
+        if (pos < 0) {
+          return max;
+        }
+        if (pos === 0) {
+          return max;
+        }
+        return pos + _utf8len[buf[pos]] > max ? pos : max;
+      };
+      strings = {
+        string2buf,
+        buf2string,
+        utf8border
+      };
+      zstream = ZStream;
+      toString$1 = Object.prototype.toString;
+      ({
+        Z_NO_FLUSH: Z_NO_FLUSH$1,
+        Z_SYNC_FLUSH,
+        Z_FULL_FLUSH,
+        Z_FINISH: Z_FINISH$2,
+        Z_OK: Z_OK$2,
+        Z_STREAM_END: Z_STREAM_END$2,
+        Z_DEFAULT_COMPRESSION,
+        Z_DEFAULT_STRATEGY,
+        Z_DEFLATED: Z_DEFLATED$1
+      } = constants$2);
+      defaultOptions$1 = {
+        level: Z_DEFAULT_COMPRESSION,
+        method: Z_DEFLATED$1,
+        chunkSize: 16384,
+        windowBits: 15,
+        memLevel: 8,
+        strategy: Z_DEFAULT_STRATEGY,
+        legacyHash: true
+      };
+      Deflate$1.prototype.push = function(data, flush_mode) {
+        const strm = this.strm;
+        const chunkSize = this.options.chunkSize;
+        let status, _flush_mode;
+        if (this.ended) {
+          return false;
+        }
+        if (flush_mode === ~~flush_mode) _flush_mode = flush_mode;
+        else _flush_mode = flush_mode === true ? Z_FINISH$2 : Z_NO_FLUSH$1;
+        if (typeof data === "string") {
+          strm.input = strings.string2buf(data);
+        } else if (toString$1.call(data) === "[object ArrayBuffer]") {
+          strm.input = new Uint8Array(data);
+        } else {
+          strm.input = data;
+        }
+        strm.next_in = 0;
+        strm.avail_in = strm.input.length;
+        for (; ; ) {
+          if (strm.avail_out === 0) {
+            strm.output = new Uint8Array(chunkSize);
+            strm.next_out = 0;
+            strm.avail_out = chunkSize;
+          }
+          if ((_flush_mode === Z_SYNC_FLUSH || _flush_mode === Z_FULL_FLUSH) && strm.avail_out <= 6) {
+            this.onData(strm.output.subarray(0, strm.next_out));
+            strm.avail_out = 0;
+            continue;
+          }
+          status = deflate_1$2.deflate(strm, _flush_mode);
+          if (status === Z_STREAM_END$2) {
+            if (strm.next_out > 0) {
+              this.onData(strm.output.subarray(0, strm.next_out));
+            }
+            status = deflate_1$2.deflateEnd(this.strm);
+            this.onEnd(status);
+            this.ended = true;
+            return status === Z_OK$2;
+          }
+          if (strm.avail_out === 0) {
+            this.onData(strm.output);
+            continue;
+          }
+          if (_flush_mode > 0 && strm.next_out > 0) {
+            this.onData(strm.output.subarray(0, strm.next_out));
+            strm.avail_out = 0;
+            continue;
+          }
+          if (strm.avail_in === 0) break;
+        }
+        return true;
+      };
+      Deflate$1.prototype.onData = function(chunk) {
+        this.chunks.push(chunk);
+      };
+      Deflate$1.prototype.onEnd = function(status) {
+        if (status === Z_OK$2) {
+          this.result = common.flattenChunks(this.chunks);
+        }
+        this.chunks = [];
+        this.err = status;
+        this.msg = this.strm.msg;
+      };
+      Deflate_1$1 = Deflate$1;
+      deflate_2 = deflate$1;
+      deflateRaw_1$1 = deflateRaw$1;
+      gzip_1$1 = gzip$1;
+      constants$1 = constants$2;
+      deflate_1$1 = {
+        Deflate: Deflate_1$1,
+        deflate: deflate_2,
+        deflateRaw: deflateRaw_1$1,
+        gzip: gzip_1$1,
+        constants: constants$1
+      };
+      BAD$1 = 16209;
+      TYPE$1 = 16191;
+      inffast = function inflate_fast(strm, start) {
+        let _in;
+        let last;
+        let _out;
+        let beg;
+        let end;
+        let dmax;
+        let wsize;
+        let whave;
+        let wnext;
+        let s_window;
+        let hold;
+        let bits;
+        let lcode;
+        let dcode;
+        let lmask;
+        let dmask;
+        let here;
+        let op;
+        let len;
+        let dist;
+        let from;
+        let from_source;
+        let input, output;
+        const state = strm.state;
+        _in = strm.next_in;
+        input = strm.input;
+        last = _in + (strm.avail_in - 5);
+        _out = strm.next_out;
+        output = strm.output;
+        beg = _out - (start - strm.avail_out);
+        end = _out + (strm.avail_out - 257);
+        dmax = state.dmax;
+        wsize = state.wsize;
+        whave = state.whave;
+        wnext = state.wnext;
+        s_window = state.window;
+        hold = state.hold;
+        bits = state.bits;
+        lcode = state.lencode;
+        dcode = state.distcode;
+        lmask = (1 << state.lenbits) - 1;
+        dmask = (1 << state.distbits) - 1;
+        top:
+          do {
+            if (bits < 15) {
+              hold += input[_in++] << bits;
+              bits += 8;
+              hold += input[_in++] << bits;
+              bits += 8;
+            }
+            here = lcode[hold & lmask];
+            dolen:
+              for (; ; ) {
+                op = here >>> 24;
+                hold >>>= op;
+                bits -= op;
+                op = here >>> 16 & 255;
+                if (op === 0) {
+                  output[_out++] = here & 65535;
+                } else if (op & 16) {
+                  len = here & 65535;
+                  op &= 15;
+                  if (op) {
+                    if (bits < op) {
+                      hold += input[_in++] << bits;
+                      bits += 8;
+                    }
+                    len += hold & (1 << op) - 1;
+                    hold >>>= op;
+                    bits -= op;
+                  }
+                  if (bits < 15) {
+                    hold += input[_in++] << bits;
+                    bits += 8;
+                    hold += input[_in++] << bits;
+                    bits += 8;
+                  }
+                  here = dcode[hold & dmask];
+                  dodist:
+                    for (; ; ) {
+                      op = here >>> 24;
+                      hold >>>= op;
+                      bits -= op;
+                      op = here >>> 16 & 255;
+                      if (op & 16) {
+                        dist = here & 65535;
+                        op &= 15;
+                        if (bits < op) {
+                          hold += input[_in++] << bits;
+                          bits += 8;
+                          if (bits < op) {
+                            hold += input[_in++] << bits;
+                            bits += 8;
+                          }
+                        }
+                        dist += hold & (1 << op) - 1;
+                        if (dist > dmax) {
+                          strm.msg = "invalid distance too far back";
+                          state.mode = BAD$1;
+                          break top;
+                        }
+                        hold >>>= op;
+                        bits -= op;
+                        op = _out - beg;
+                        if (dist > op) {
+                          op = dist - op;
+                          if (op > whave) {
+                            if (state.sane) {
+                              strm.msg = "invalid distance too far back";
+                              state.mode = BAD$1;
+                              break top;
+                            }
+                          }
+                          from = 0;
+                          from_source = s_window;
+                          if (wnext === 0) {
+                            from += wsize - op;
+                            if (op < len) {
+                              len -= op;
+                              do {
+                                output[_out++] = s_window[from++];
+                              } while (--op);
+                              from = _out - dist;
+                              from_source = output;
+                            }
+                          } else if (wnext < op) {
+                            from += wsize + wnext - op;
+                            op -= wnext;
+                            if (op < len) {
+                              len -= op;
+                              do {
+                                output[_out++] = s_window[from++];
+                              } while (--op);
+                              from = 0;
+                              if (wnext < len) {
+                                op = wnext;
+                                len -= op;
+                                do {
+                                  output[_out++] = s_window[from++];
+                                } while (--op);
+                                from = _out - dist;
+                                from_source = output;
+                              }
+                            }
+                          } else {
+                            from += wnext - op;
+                            if (op < len) {
+                              len -= op;
+                              do {
+                                output[_out++] = s_window[from++];
+                              } while (--op);
+                              from = _out - dist;
+                              from_source = output;
+                            }
+                          }
+                          while (len > 2) {
+                            output[_out++] = from_source[from++];
+                            output[_out++] = from_source[from++];
+                            output[_out++] = from_source[from++];
+                            len -= 3;
+                          }
+                          if (len) {
+                            output[_out++] = from_source[from++];
+                            if (len > 1) {
+                              output[_out++] = from_source[from++];
+                            }
+                          }
+                        } else {
+                          from = _out - dist;
+                          do {
+                            output[_out++] = output[from++];
+                            output[_out++] = output[from++];
+                            output[_out++] = output[from++];
+                            len -= 3;
+                          } while (len > 2);
+                          if (len) {
+                            output[_out++] = output[from++];
+                            if (len > 1) {
+                              output[_out++] = output[from++];
+                            }
+                          }
+                        }
+                      } else if ((op & 64) === 0) {
+                        here = dcode[(here & 65535) + (hold & (1 << op) - 1)];
+                        continue dodist;
+                      } else {
+                        strm.msg = "invalid distance code";
+                        state.mode = BAD$1;
+                        break top;
+                      }
+                      break;
+                    }
+                } else if ((op & 64) === 0) {
+                  here = lcode[(here & 65535) + (hold & (1 << op) - 1)];
+                  continue dolen;
+                } else if (op & 32) {
+                  state.mode = TYPE$1;
+                  break top;
+                } else {
+                  strm.msg = "invalid literal/length code";
+                  state.mode = BAD$1;
+                  break top;
+                }
+                break;
+              }
+          } while (_in < last && _out < end);
+        len = bits >> 3;
+        _in -= len;
+        bits -= len << 3;
+        hold &= (1 << bits) - 1;
+        strm.next_in = _in;
+        strm.next_out = _out;
+        strm.avail_in = _in < last ? 5 + (last - _in) : 5 - (_in - last);
+        strm.avail_out = _out < end ? 257 + (end - _out) : 257 - (_out - end);
+        state.hold = hold;
+        state.bits = bits;
+        return;
+      };
+      MAXBITS = 15;
+      ENOUGH_LENS$1 = 852;
+      ENOUGH_DISTS$1 = 592;
+      CODES$1 = 0;
+      LENS$1 = 1;
+      DISTS$1 = 2;
+      lbase = new Uint16Array([
+        /* Length codes 257..285 base */
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        13,
+        15,
+        17,
+        19,
+        23,
+        27,
+        31,
+        35,
+        43,
+        51,
+        59,
+        67,
+        83,
+        99,
+        115,
+        131,
+        163,
+        195,
+        227,
+        258,
+        0,
+        0
+      ]);
+      lext = new Uint8Array([
+        /* Length codes 257..285 extra */
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        17,
+        17,
+        17,
+        17,
+        18,
+        18,
+        18,
+        18,
+        19,
+        19,
+        19,
+        19,
+        20,
+        20,
+        20,
+        20,
+        21,
+        21,
+        21,
+        21,
+        16,
+        199,
+        75
+      ]);
+      dbase = new Uint16Array([
+        /* Distance codes 0..29 base */
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        9,
+        13,
+        17,
+        25,
+        33,
+        49,
+        65,
+        97,
+        129,
+        193,
+        257,
+        385,
+        513,
+        769,
+        1025,
+        1537,
+        2049,
+        3073,
+        4097,
+        6145,
+        8193,
+        12289,
+        16385,
+        24577,
+        0,
+        0
+      ]);
+      dext = new Uint8Array([
+        /* Distance codes 0..29 extra */
+        16,
+        16,
+        16,
+        16,
+        17,
+        17,
+        18,
+        18,
+        19,
+        19,
+        20,
+        20,
+        21,
+        21,
+        22,
+        22,
+        23,
+        23,
+        24,
+        24,
+        25,
+        25,
+        26,
+        26,
+        27,
+        27,
+        28,
+        28,
+        29,
+        29,
+        64,
+        64
+      ]);
+      inflate_table = (type, lens, lens_index, codes, table, table_index, work, opts) => {
+        const bits = opts.bits;
+        let len = 0;
+        let sym = 0;
+        let min = 0, max = 0;
+        let root = 0;
+        let curr = 0;
+        let drop = 0;
+        let left = 0;
+        let used = 0;
+        let huff = 0;
+        let incr;
+        let fill;
+        let low;
+        let mask;
+        let next;
+        let base = null;
+        let match;
+        const count = new Uint16Array(MAXBITS + 1);
+        const offs = new Uint16Array(MAXBITS + 1);
+        let extra = null;
+        let here_bits, here_op, here_val;
+        for (len = 0; len <= MAXBITS; len++) {
+          count[len] = 0;
+        }
+        for (sym = 0; sym < codes; sym++) {
+          count[lens[lens_index + sym]]++;
+        }
+        root = bits;
+        for (max = MAXBITS; max >= 1; max--) {
+          if (count[max] !== 0) {
+            break;
+          }
+        }
+        if (root > max) {
+          root = max;
+        }
+        if (max === 0) {
+          table[table_index++] = 1 << 24 | 64 << 16 | 0;
+          table[table_index++] = 1 << 24 | 64 << 16 | 0;
+          opts.bits = 1;
+          return 0;
+        }
+        for (min = 1; min < max; min++) {
+          if (count[min] !== 0) {
+            break;
+          }
+        }
+        if (root < min) {
+          root = min;
+        }
+        left = 1;
+        for (len = 1; len <= MAXBITS; len++) {
+          left <<= 1;
+          left -= count[len];
+          if (left < 0) {
+            return -1;
+          }
+        }
+        if (left > 0 && (type === CODES$1 || max !== 1)) {
+          return -1;
+        }
+        offs[1] = 0;
+        for (len = 1; len < MAXBITS; len++) {
+          offs[len + 1] = offs[len] + count[len];
+        }
+        for (sym = 0; sym < codes; sym++) {
+          if (lens[lens_index + sym] !== 0) {
+            work[offs[lens[lens_index + sym]]++] = sym;
+          }
+        }
+        if (type === CODES$1) {
+          base = extra = work;
+          match = 20;
+        } else if (type === LENS$1) {
+          base = lbase;
+          extra = lext;
+          match = 257;
+        } else {
+          base = dbase;
+          extra = dext;
+          match = 0;
+        }
+        huff = 0;
+        sym = 0;
+        len = min;
+        next = table_index;
+        curr = root;
+        drop = 0;
+        low = -1;
+        used = 1 << root;
+        mask = used - 1;
+        if (type === LENS$1 && used > ENOUGH_LENS$1 || type === DISTS$1 && used > ENOUGH_DISTS$1) {
+          return 1;
+        }
+        for (; ; ) {
+          here_bits = len - drop;
+          if (work[sym] + 1 < match) {
+            here_op = 0;
+            here_val = work[sym];
+          } else if (work[sym] >= match) {
+            here_op = extra[work[sym] - match];
+            here_val = base[work[sym] - match];
+          } else {
+            here_op = 32 + 64;
+            here_val = 0;
+          }
+          incr = 1 << len - drop;
+          fill = 1 << curr;
+          min = fill;
+          do {
+            fill -= incr;
+            table[next + (huff >> drop) + fill] = here_bits << 24 | here_op << 16 | here_val | 0;
+          } while (fill !== 0);
+          incr = 1 << len - 1;
+          while (huff & incr) {
+            incr >>= 1;
+          }
+          if (incr !== 0) {
+            huff &= incr - 1;
+            huff += incr;
+          } else {
+            huff = 0;
+          }
+          sym++;
+          if (--count[len] === 0) {
+            if (len === max) {
+              break;
+            }
+            len = lens[lens_index + work[sym]];
+          }
+          if (len > root && (huff & mask) !== low) {
+            if (drop === 0) {
+              drop = root;
+            }
+            next += min;
+            curr = len - drop;
+            left = 1 << curr;
+            while (curr + drop < max) {
+              left -= count[curr + drop];
+              if (left <= 0) {
+                break;
+              }
+              curr++;
+              left <<= 1;
+            }
+            used += 1 << curr;
+            if (type === LENS$1 && used > ENOUGH_LENS$1 || type === DISTS$1 && used > ENOUGH_DISTS$1) {
+              return 1;
+            }
+            low = huff & mask;
+            table[low] = root << 24 | curr << 16 | next - table_index | 0;
+          }
+        }
+        if (huff !== 0) {
+          table[next + huff] = len - drop << 24 | 64 << 16 | 0;
+        }
+        opts.bits = root;
+        return 0;
+      };
+      inftrees = inflate_table;
+      CODES = 0;
+      LENS = 1;
+      DISTS = 2;
+      ({
+        Z_FINISH: Z_FINISH$1,
+        Z_BLOCK,
+        Z_TREES,
+        Z_OK: Z_OK$1,
+        Z_STREAM_END: Z_STREAM_END$1,
+        Z_NEED_DICT: Z_NEED_DICT$1,
+        Z_STREAM_ERROR: Z_STREAM_ERROR$1,
+        Z_DATA_ERROR: Z_DATA_ERROR$1,
+        Z_MEM_ERROR: Z_MEM_ERROR$1,
+        Z_BUF_ERROR: Z_BUF_ERROR$1,
+        Z_DEFLATED
+      } = constants$2);
+      HEAD = 16180;
+      FLAGS = 16181;
+      TIME = 16182;
+      OS = 16183;
+      EXLEN = 16184;
+      EXTRA = 16185;
+      NAME = 16186;
+      COMMENT = 16187;
+      HCRC = 16188;
+      DICTID = 16189;
+      DICT = 16190;
+      TYPE = 16191;
+      TYPEDO = 16192;
+      STORED = 16193;
+      COPY_ = 16194;
+      COPY = 16195;
+      TABLE = 16196;
+      LENLENS = 16197;
+      CODELENS = 16198;
+      LEN_ = 16199;
+      LEN = 16200;
+      LENEXT = 16201;
+      DIST = 16202;
+      DISTEXT = 16203;
+      MATCH = 16204;
+      LIT = 16205;
+      CHECK = 16206;
+      LENGTH = 16207;
+      DONE = 16208;
+      BAD = 16209;
+      MEM = 16210;
+      SYNC = 16211;
+      ENOUGH_LENS = 852;
+      ENOUGH_DISTS = 592;
+      MAX_WBITS = 15;
+      DEF_WBITS = MAX_WBITS;
+      zswap32 = (q) => {
+        return (q >>> 24 & 255) + (q >>> 8 & 65280) + ((q & 65280) << 8) + ((q & 255) << 24);
+      };
+      inflateStateCheck = (strm) => {
+        if (!strm) {
+          return 1;
+        }
+        const state = strm.state;
+        if (!state || state.strm !== strm || state.mode < HEAD || state.mode > SYNC) {
+          return 1;
+        }
+        return 0;
+      };
+      inflateResetKeep = (strm) => {
+        if (inflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$1;
+        }
+        const state = strm.state;
+        strm.total_in = strm.total_out = state.total = 0;
+        strm.msg = "";
+        if (state.wrap) {
+          strm.adler = state.wrap & 1;
+        }
+        state.mode = HEAD;
+        state.last = 0;
+        state.havedict = 0;
+        state.flags = -1;
+        state.dmax = 32768;
+        state.head = null;
+        state.hold = 0;
+        state.bits = 0;
+        state.lencode = state.lendyn = new Int32Array(ENOUGH_LENS);
+        state.distcode = state.distdyn = new Int32Array(ENOUGH_DISTS);
+        state.sane = 1;
+        state.back = -1;
+        return Z_OK$1;
+      };
+      inflateReset = (strm) => {
+        if (inflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$1;
+        }
+        const state = strm.state;
+        state.wsize = 0;
+        state.whave = 0;
+        state.wnext = 0;
+        return inflateResetKeep(strm);
+      };
+      inflateReset2 = (strm, windowBits) => {
+        let wrap;
+        if (inflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$1;
+        }
+        const state = strm.state;
+        if (windowBits < 0) {
+          wrap = 0;
+          windowBits = -windowBits;
+        } else {
+          wrap = (windowBits >> 4) + 5;
+          if (windowBits < 48) {
+            windowBits &= 15;
+          }
+        }
+        if (windowBits && (windowBits < 8 || windowBits > 15)) {
+          return Z_STREAM_ERROR$1;
+        }
+        if (state.window !== null && state.wbits !== windowBits) {
+          state.window = null;
+        }
+        state.wrap = wrap;
+        state.wbits = windowBits;
+        return inflateReset(strm);
+      };
+      inflateInit2 = (strm, windowBits) => {
+        if (!strm) {
+          return Z_STREAM_ERROR$1;
+        }
+        const state = new InflateState();
+        strm.state = state;
+        state.strm = strm;
+        state.window = null;
+        state.mode = HEAD;
+        const ret = inflateReset2(strm, windowBits);
+        if (ret !== Z_OK$1) {
+          strm.state = null;
+        }
+        return ret;
+      };
+      inflateInit = (strm) => {
+        return inflateInit2(strm, DEF_WBITS);
+      };
+      virgin = true;
+      fixedtables = (state) => {
+        if (virgin) {
+          lenfix = new Int32Array(512);
+          distfix = new Int32Array(32);
+          let sym = 0;
+          while (sym < 144) {
+            state.lens[sym++] = 8;
+          }
+          while (sym < 256) {
+            state.lens[sym++] = 9;
+          }
+          while (sym < 280) {
+            state.lens[sym++] = 7;
+          }
+          while (sym < 288) {
+            state.lens[sym++] = 8;
+          }
+          inftrees(LENS, state.lens, 0, 288, lenfix, 0, state.work, { bits: 9 });
+          sym = 0;
+          while (sym < 32) {
+            state.lens[sym++] = 5;
+          }
+          inftrees(DISTS, state.lens, 0, 32, distfix, 0, state.work, { bits: 5 });
+          virgin = false;
+        }
+        state.lencode = lenfix;
+        state.lenbits = 9;
+        state.distcode = distfix;
+        state.distbits = 5;
+      };
+      updatewindow = (strm, src, end, copy3) => {
+        let dist;
+        const state = strm.state;
+        if (state.window === null) {
+          state.window = new Uint8Array(1 << state.wbits);
+        }
+        if (state.wsize === 0) {
+          state.wsize = 1 << state.wbits;
+          state.wnext = 0;
+          state.whave = 0;
+        }
+        if (copy3 >= state.wsize) {
+          state.window.set(src.subarray(end - state.wsize, end), 0);
+          state.wnext = 0;
+          state.whave = state.wsize;
+        } else {
+          dist = state.wsize - state.wnext;
+          if (dist > copy3) {
+            dist = copy3;
+          }
+          state.window.set(src.subarray(end - copy3, end - copy3 + dist), state.wnext);
+          copy3 -= dist;
+          if (copy3) {
+            state.window.set(src.subarray(end - copy3, end), 0);
+            state.wnext = copy3;
+            state.whave = state.wsize;
+          } else {
+            state.wnext += dist;
+            if (state.wnext === state.wsize) {
+              state.wnext = 0;
+            }
+            if (state.whave < state.wsize) {
+              state.whave += dist;
+            }
+          }
+        }
+        return 0;
+      };
+      inflate$2 = (strm, flush) => {
+        let state;
+        let input, output;
+        let next;
+        let put;
+        let have, left;
+        let hold;
+        let bits;
+        let _in, _out;
+        let copy3;
+        let from;
+        let from_source;
+        let here = 0;
+        let here_bits, here_op, here_val;
+        let last_bits, last_op, last_val;
+        let len;
+        let ret;
+        const hbuf = new Uint8Array(4);
+        let opts;
+        let n;
+        const order = (
+          /* permutation of code lengths */
+          new Uint8Array([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15])
+        );
+        if (inflateStateCheck(strm) || !strm.output || !strm.input && strm.avail_in !== 0) {
+          return Z_STREAM_ERROR$1;
+        }
+        state = strm.state;
+        if (state.mode === TYPE) {
+          state.mode = TYPEDO;
+        }
+        put = strm.next_out;
+        output = strm.output;
+        left = strm.avail_out;
+        next = strm.next_in;
+        input = strm.input;
+        have = strm.avail_in;
+        hold = state.hold;
+        bits = state.bits;
+        _in = have;
+        _out = left;
+        ret = Z_OK$1;
+        inf_leave:
+          for (; ; ) {
+            switch (state.mode) {
+              case HEAD:
+                if (state.wrap === 0) {
+                  state.mode = TYPEDO;
+                  break;
+                }
+                while (bits < 16) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                if (state.wrap & 2 && hold === 35615) {
+                  if (state.wbits === 0) {
+                    state.wbits = 15;
+                  }
+                  state.check = 0;
+                  hbuf[0] = hold & 255;
+                  hbuf[1] = hold >>> 8 & 255;
+                  state.check = crc32_1(state.check, hbuf, 2, 0);
+                  hold = 0;
+                  bits = 0;
+                  state.mode = FLAGS;
+                  break;
+                }
+                if (state.head) {
+                  state.head.done = false;
+                }
+                if (!(state.wrap & 1) || /* check if zlib header allowed */
+                (((hold & 255) << 8) + (hold >> 8)) % 31) {
+                  strm.msg = "incorrect header check";
+                  state.mode = BAD;
+                  break;
+                }
+                if ((hold & 15) !== Z_DEFLATED) {
+                  strm.msg = "unknown compression method";
+                  state.mode = BAD;
+                  break;
+                }
+                hold >>>= 4;
+                bits -= 4;
+                len = (hold & 15) + 8;
+                if (state.wbits === 0) {
+                  state.wbits = len;
+                }
+                if (len > 15 || len > state.wbits) {
+                  strm.msg = "invalid window size";
+                  state.mode = BAD;
+                  break;
+                }
+                state.dmax = 1 << state.wbits;
+                state.flags = 0;
+                strm.adler = state.check = 1;
+                state.mode = hold & 512 ? DICTID : TYPE;
+                hold = 0;
+                bits = 0;
+                break;
+              case FLAGS:
+                while (bits < 16) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                state.flags = hold;
+                if ((state.flags & 255) !== Z_DEFLATED) {
+                  strm.msg = "unknown compression method";
+                  state.mode = BAD;
+                  break;
+                }
+                if (state.flags & 57344) {
+                  strm.msg = "unknown header flags set";
+                  state.mode = BAD;
+                  break;
+                }
+                if (state.head) {
+                  state.head.text = hold >> 8 & 1;
+                }
+                if (state.flags & 512 && state.wrap & 4) {
+                  hbuf[0] = hold & 255;
+                  hbuf[1] = hold >>> 8 & 255;
+                  state.check = crc32_1(state.check, hbuf, 2, 0);
+                }
+                hold = 0;
+                bits = 0;
+                state.mode = TIME;
+              /* falls through */
+              case TIME:
+                while (bits < 32) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                if (state.head) {
+                  state.head.time = hold;
+                }
+                if (state.flags & 512 && state.wrap & 4) {
+                  hbuf[0] = hold & 255;
+                  hbuf[1] = hold >>> 8 & 255;
+                  hbuf[2] = hold >>> 16 & 255;
+                  hbuf[3] = hold >>> 24 & 255;
+                  state.check = crc32_1(state.check, hbuf, 4, 0);
+                }
+                hold = 0;
+                bits = 0;
+                state.mode = OS;
+              /* falls through */
+              case OS:
+                while (bits < 16) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                if (state.head) {
+                  state.head.xflags = hold & 255;
+                  state.head.os = hold >> 8;
+                }
+                if (state.flags & 512 && state.wrap & 4) {
+                  hbuf[0] = hold & 255;
+                  hbuf[1] = hold >>> 8 & 255;
+                  state.check = crc32_1(state.check, hbuf, 2, 0);
+                }
+                hold = 0;
+                bits = 0;
+                state.mode = EXLEN;
+              /* falls through */
+              case EXLEN:
+                if (state.flags & 1024) {
+                  while (bits < 16) {
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  state.length = hold;
+                  if (state.head) {
+                    state.head.extra_len = hold;
+                  }
+                  if (state.flags & 512 && state.wrap & 4) {
+                    hbuf[0] = hold & 255;
+                    hbuf[1] = hold >>> 8 & 255;
+                    state.check = crc32_1(state.check, hbuf, 2, 0);
+                  }
+                  hold = 0;
+                  bits = 0;
+                } else if (state.head) {
+                  state.head.extra = null;
+                }
+                state.mode = EXTRA;
+              /* falls through */
+              case EXTRA:
+                if (state.flags & 1024) {
+                  copy3 = state.length;
+                  if (copy3 > have) {
+                    copy3 = have;
+                  }
+                  if (copy3) {
+                    if (state.head) {
+                      len = state.head.extra_len - state.length;
+                      if (!state.head.extra) {
+                        state.head.extra = new Uint8Array(state.head.extra_len);
+                      }
+                      state.head.extra.set(
+                        input.subarray(
+                          next,
+                          // extra field is limited to 65536 bytes
+                          // - no need for additional size check
+                          next + copy3
+                        ),
+                        /*len + copy > state.head.extra_max - len ? state.head.extra_max : copy,*/
+                        len
+                      );
+                    }
+                    if (state.flags & 512 && state.wrap & 4) {
+                      state.check = crc32_1(state.check, input, copy3, next);
+                    }
+                    have -= copy3;
+                    next += copy3;
+                    state.length -= copy3;
+                  }
+                  if (state.length) {
+                    break inf_leave;
+                  }
+                }
+                state.length = 0;
+                state.mode = NAME;
+              /* falls through */
+              case NAME:
+                if (state.flags & 2048) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  copy3 = 0;
+                  do {
+                    len = input[next + copy3++];
+                    if (state.head && len && state.length < 65536) {
+                      state.head.name += String.fromCharCode(len);
+                    }
+                  } while (len && copy3 < have);
+                  if (state.flags & 512 && state.wrap & 4) {
+                    state.check = crc32_1(state.check, input, copy3, next);
+                  }
+                  have -= copy3;
+                  next += copy3;
+                  if (len) {
+                    break inf_leave;
+                  }
+                } else if (state.head) {
+                  state.head.name = null;
+                }
+                state.length = 0;
+                state.mode = COMMENT;
+              /* falls through */
+              case COMMENT:
+                if (state.flags & 4096) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  copy3 = 0;
+                  do {
+                    len = input[next + copy3++];
+                    if (state.head && len && state.length < 65536) {
+                      state.head.comment += String.fromCharCode(len);
+                    }
+                  } while (len && copy3 < have);
+                  if (state.flags & 512 && state.wrap & 4) {
+                    state.check = crc32_1(state.check, input, copy3, next);
+                  }
+                  have -= copy3;
+                  next += copy3;
+                  if (len) {
+                    break inf_leave;
+                  }
+                } else if (state.head) {
+                  state.head.comment = null;
+                }
+                state.mode = HCRC;
+              /* falls through */
+              case HCRC:
+                if (state.flags & 512) {
+                  while (bits < 16) {
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  if (state.wrap & 4 && hold !== (state.check & 65535)) {
+                    strm.msg = "header crc mismatch";
+                    state.mode = BAD;
+                    break;
+                  }
+                  hold = 0;
+                  bits = 0;
+                }
+                if (state.head) {
+                  state.head.hcrc = state.flags >> 9 & 1;
+                  state.head.done = true;
+                }
+                strm.adler = state.check = 0;
+                state.mode = TYPE;
+                break;
+              case DICTID:
+                while (bits < 32) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                strm.adler = state.check = zswap32(hold);
+                hold = 0;
+                bits = 0;
+                state.mode = DICT;
+              /* falls through */
+              case DICT:
+                if (state.havedict === 0) {
+                  strm.next_out = put;
+                  strm.avail_out = left;
+                  strm.next_in = next;
+                  strm.avail_in = have;
+                  state.hold = hold;
+                  state.bits = bits;
+                  return Z_NEED_DICT$1;
+                }
+                strm.adler = state.check = 1;
+                state.mode = TYPE;
+              /* falls through */
+              case TYPE:
+                if (flush === Z_BLOCK || flush === Z_TREES) {
+                  break inf_leave;
+                }
+              /* falls through */
+              case TYPEDO:
+                if (state.last) {
+                  hold >>>= bits & 7;
+                  bits -= bits & 7;
+                  state.mode = CHECK;
+                  break;
+                }
+                while (bits < 3) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                state.last = hold & 1;
+                hold >>>= 1;
+                bits -= 1;
+                switch (hold & 3) {
+                  case 0:
+                    state.mode = STORED;
+                    break;
+                  case 1:
+                    fixedtables(state);
+                    state.mode = LEN_;
+                    if (flush === Z_TREES) {
+                      hold >>>= 2;
+                      bits -= 2;
+                      break inf_leave;
+                    }
+                    break;
+                  case 2:
+                    state.mode = TABLE;
+                    break;
+                  case 3:
+                    strm.msg = "invalid block type";
+                    state.mode = BAD;
+                }
+                hold >>>= 2;
+                bits -= 2;
+                break;
+              case STORED:
+                hold >>>= bits & 7;
+                bits -= bits & 7;
+                while (bits < 32) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                if ((hold & 65535) !== (hold >>> 16 ^ 65535)) {
+                  strm.msg = "invalid stored block lengths";
+                  state.mode = BAD;
+                  break;
+                }
+                state.length = hold & 65535;
+                hold = 0;
+                bits = 0;
+                state.mode = COPY_;
+                if (flush === Z_TREES) {
+                  break inf_leave;
+                }
+              /* falls through */
+              case COPY_:
+                state.mode = COPY;
+              /* falls through */
+              case COPY:
+                copy3 = state.length;
+                if (copy3) {
+                  if (copy3 > have) {
+                    copy3 = have;
+                  }
+                  if (copy3 > left) {
+                    copy3 = left;
+                  }
+                  if (copy3 === 0) {
+                    break inf_leave;
+                  }
+                  output.set(input.subarray(next, next + copy3), put);
+                  have -= copy3;
+                  next += copy3;
+                  left -= copy3;
+                  put += copy3;
+                  state.length -= copy3;
+                  break;
+                }
+                state.mode = TYPE;
+                break;
+              case TABLE:
+                while (bits < 14) {
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                state.nlen = (hold & 31) + 257;
+                hold >>>= 5;
+                bits -= 5;
+                state.ndist = (hold & 31) + 1;
+                hold >>>= 5;
+                bits -= 5;
+                state.ncode = (hold & 15) + 4;
+                hold >>>= 4;
+                bits -= 4;
+                if (state.nlen > 286 || state.ndist > 30) {
+                  strm.msg = "too many length or distance symbols";
+                  state.mode = BAD;
+                  break;
+                }
+                state.have = 0;
+                state.mode = LENLENS;
+              /* falls through */
+              case LENLENS:
+                while (state.have < state.ncode) {
+                  while (bits < 3) {
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  state.lens[order[state.have++]] = hold & 7;
+                  hold >>>= 3;
+                  bits -= 3;
+                }
+                while (state.have < 19) {
+                  state.lens[order[state.have++]] = 0;
+                }
+                state.lencode = state.lendyn;
+                state.lenbits = 7;
+                opts = { bits: state.lenbits };
+                ret = inftrees(CODES, state.lens, 0, 19, state.lencode, 0, state.work, opts);
+                state.lenbits = opts.bits;
+                if (ret) {
+                  strm.msg = "invalid code lengths set";
+                  state.mode = BAD;
+                  break;
+                }
+                state.have = 0;
+                state.mode = CODELENS;
+              /* falls through */
+              case CODELENS:
+                while (state.have < state.nlen + state.ndist) {
+                  for (; ; ) {
+                    here = state.lencode[hold & (1 << state.lenbits) - 1];
+                    here_bits = here >>> 24;
+                    here_op = here >>> 16 & 255;
+                    here_val = here & 65535;
+                    if (here_bits <= bits) {
+                      break;
+                    }
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  if (here_val < 16) {
+                    hold >>>= here_bits;
+                    bits -= here_bits;
+                    state.lens[state.have++] = here_val;
+                  } else {
+                    if (here_val === 16) {
+                      n = here_bits + 2;
+                      while (bits < n) {
+                        if (have === 0) {
+                          break inf_leave;
+                        }
+                        have--;
+                        hold += input[next++] << bits;
+                        bits += 8;
+                      }
+                      hold >>>= here_bits;
+                      bits -= here_bits;
+                      if (state.have === 0) {
+                        strm.msg = "invalid bit length repeat";
+                        state.mode = BAD;
+                        break;
+                      }
+                      len = state.lens[state.have - 1];
+                      copy3 = 3 + (hold & 3);
+                      hold >>>= 2;
+                      bits -= 2;
+                    } else if (here_val === 17) {
+                      n = here_bits + 3;
+                      while (bits < n) {
+                        if (have === 0) {
+                          break inf_leave;
+                        }
+                        have--;
+                        hold += input[next++] << bits;
+                        bits += 8;
+                      }
+                      hold >>>= here_bits;
+                      bits -= here_bits;
+                      len = 0;
+                      copy3 = 3 + (hold & 7);
+                      hold >>>= 3;
+                      bits -= 3;
+                    } else {
+                      n = here_bits + 7;
+                      while (bits < n) {
+                        if (have === 0) {
+                          break inf_leave;
+                        }
+                        have--;
+                        hold += input[next++] << bits;
+                        bits += 8;
+                      }
+                      hold >>>= here_bits;
+                      bits -= here_bits;
+                      len = 0;
+                      copy3 = 11 + (hold & 127);
+                      hold >>>= 7;
+                      bits -= 7;
+                    }
+                    if (state.have + copy3 > state.nlen + state.ndist) {
+                      strm.msg = "invalid bit length repeat";
+                      state.mode = BAD;
+                      break;
+                    }
+                    while (copy3--) {
+                      state.lens[state.have++] = len;
+                    }
+                  }
+                }
+                if (state.mode === BAD) {
+                  break;
+                }
+                if (state.lens[256] === 0) {
+                  strm.msg = "invalid code -- missing end-of-block";
+                  state.mode = BAD;
+                  break;
+                }
+                state.lenbits = 9;
+                opts = { bits: state.lenbits };
+                ret = inftrees(LENS, state.lens, 0, state.nlen, state.lencode, 0, state.work, opts);
+                state.lenbits = opts.bits;
+                if (ret) {
+                  strm.msg = "invalid literal/lengths set";
+                  state.mode = BAD;
+                  break;
+                }
+                state.distbits = 6;
+                state.distcode = state.distdyn;
+                opts = { bits: state.distbits };
+                ret = inftrees(DISTS, state.lens, state.nlen, state.ndist, state.distcode, 0, state.work, opts);
+                state.distbits = opts.bits;
+                if (ret) {
+                  strm.msg = "invalid distances set";
+                  state.mode = BAD;
+                  break;
+                }
+                state.mode = LEN_;
+                if (flush === Z_TREES) {
+                  break inf_leave;
+                }
+              /* falls through */
+              case LEN_:
+                state.mode = LEN;
+              /* falls through */
+              case LEN:
+                if (have >= 6 && left >= 258) {
+                  strm.next_out = put;
+                  strm.avail_out = left;
+                  strm.next_in = next;
+                  strm.avail_in = have;
+                  state.hold = hold;
+                  state.bits = bits;
+                  inffast(strm, _out);
+                  put = strm.next_out;
+                  output = strm.output;
+                  left = strm.avail_out;
+                  next = strm.next_in;
+                  input = strm.input;
+                  have = strm.avail_in;
+                  hold = state.hold;
+                  bits = state.bits;
+                  if (state.mode === TYPE) {
+                    state.back = -1;
+                  }
+                  break;
+                }
+                state.back = 0;
+                for (; ; ) {
+                  here = state.lencode[hold & (1 << state.lenbits) - 1];
+                  here_bits = here >>> 24;
+                  here_op = here >>> 16 & 255;
+                  here_val = here & 65535;
+                  if (here_bits <= bits) {
+                    break;
+                  }
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                if (here_op && (here_op & 240) === 0) {
+                  last_bits = here_bits;
+                  last_op = here_op;
+                  last_val = here_val;
+                  for (; ; ) {
+                    here = state.lencode[last_val + ((hold & (1 << last_bits + last_op) - 1) >> last_bits)];
+                    here_bits = here >>> 24;
+                    here_op = here >>> 16 & 255;
+                    here_val = here & 65535;
+                    if (last_bits + here_bits <= bits) {
+                      break;
+                    }
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  hold >>>= last_bits;
+                  bits -= last_bits;
+                  state.back += last_bits;
+                }
+                hold >>>= here_bits;
+                bits -= here_bits;
+                state.back += here_bits;
+                state.length = here_val;
+                if (here_op === 0) {
+                  state.mode = LIT;
+                  break;
+                }
+                if (here_op & 32) {
+                  state.back = -1;
+                  state.mode = TYPE;
+                  break;
+                }
+                if (here_op & 64) {
+                  strm.msg = "invalid literal/length code";
+                  state.mode = BAD;
+                  break;
+                }
+                state.extra = here_op & 15;
+                state.mode = LENEXT;
+              /* falls through */
+              case LENEXT:
+                if (state.extra) {
+                  n = state.extra;
+                  while (bits < n) {
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  state.length += hold & (1 << state.extra) - 1;
+                  hold >>>= state.extra;
+                  bits -= state.extra;
+                  state.back += state.extra;
+                }
+                state.was = state.length;
+                state.mode = DIST;
+              /* falls through */
+              case DIST:
+                for (; ; ) {
+                  here = state.distcode[hold & (1 << state.distbits) - 1];
+                  here_bits = here >>> 24;
+                  here_op = here >>> 16 & 255;
+                  here_val = here & 65535;
+                  if (here_bits <= bits) {
+                    break;
+                  }
+                  if (have === 0) {
+                    break inf_leave;
+                  }
+                  have--;
+                  hold += input[next++] << bits;
+                  bits += 8;
+                }
+                if ((here_op & 240) === 0) {
+                  last_bits = here_bits;
+                  last_op = here_op;
+                  last_val = here_val;
+                  for (; ; ) {
+                    here = state.distcode[last_val + ((hold & (1 << last_bits + last_op) - 1) >> last_bits)];
+                    here_bits = here >>> 24;
+                    here_op = here >>> 16 & 255;
+                    here_val = here & 65535;
+                    if (last_bits + here_bits <= bits) {
+                      break;
+                    }
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  hold >>>= last_bits;
+                  bits -= last_bits;
+                  state.back += last_bits;
+                }
+                hold >>>= here_bits;
+                bits -= here_bits;
+                state.back += here_bits;
+                if (here_op & 64) {
+                  strm.msg = "invalid distance code";
+                  state.mode = BAD;
+                  break;
+                }
+                state.offset = here_val;
+                state.extra = here_op & 15;
+                state.mode = DISTEXT;
+              /* falls through */
+              case DISTEXT:
+                if (state.extra) {
+                  n = state.extra;
+                  while (bits < n) {
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  state.offset += hold & (1 << state.extra) - 1;
+                  hold >>>= state.extra;
+                  bits -= state.extra;
+                  state.back += state.extra;
+                }
+                if (state.offset > state.dmax) {
+                  strm.msg = "invalid distance too far back";
+                  state.mode = BAD;
+                  break;
+                }
+                state.mode = MATCH;
+              /* falls through */
+              case MATCH:
+                if (left === 0) {
+                  break inf_leave;
+                }
+                copy3 = _out - left;
+                if (state.offset > copy3) {
+                  copy3 = state.offset - copy3;
+                  if (copy3 > state.whave) {
+                    if (state.sane) {
+                      strm.msg = "invalid distance too far back";
+                      state.mode = BAD;
+                      break;
+                    }
+                  }
+                  if (copy3 > state.wnext) {
+                    copy3 -= state.wnext;
+                    from = state.wsize - copy3;
+                  } else {
+                    from = state.wnext - copy3;
+                  }
+                  if (copy3 > state.length) {
+                    copy3 = state.length;
+                  }
+                  from_source = state.window;
+                } else {
+                  from_source = output;
+                  from = put - state.offset;
+                  copy3 = state.length;
+                }
+                if (copy3 > left) {
+                  copy3 = left;
+                }
+                left -= copy3;
+                state.length -= copy3;
+                do {
+                  output[put++] = from_source[from++];
+                } while (--copy3);
+                if (state.length === 0) {
+                  state.mode = LEN;
+                }
+                break;
+              case LIT:
+                if (left === 0) {
+                  break inf_leave;
+                }
+                output[put++] = state.length;
+                left--;
+                state.mode = LEN;
+                break;
+              case CHECK:
+                if (state.wrap) {
+                  while (bits < 32) {
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold |= input[next++] << bits;
+                    bits += 8;
+                  }
+                  _out -= left;
+                  strm.total_out += _out;
+                  state.total += _out;
+                  if (state.wrap & 4 && _out) {
+                    strm.adler = state.check = /*UPDATE_CHECK(state.check, put - _out, _out);*/
+                    state.flags ? crc32_1(state.check, output, _out, put - _out) : adler32_1(state.check, output, _out, put - _out);
+                  }
+                  _out = left;
+                  if (state.wrap & 4 && (state.flags ? hold : zswap32(hold)) !== state.check) {
+                    strm.msg = "incorrect data check";
+                    state.mode = BAD;
+                    break;
+                  }
+                  hold = 0;
+                  bits = 0;
+                }
+                state.mode = LENGTH;
+              /* falls through */
+              case LENGTH:
+                if (state.wrap && state.flags) {
+                  while (bits < 32) {
+                    if (have === 0) {
+                      break inf_leave;
+                    }
+                    have--;
+                    hold += input[next++] << bits;
+                    bits += 8;
+                  }
+                  if (state.wrap & 4 && hold !== (state.total & 4294967295)) {
+                    strm.msg = "incorrect length check";
+                    state.mode = BAD;
+                    break;
+                  }
+                  hold = 0;
+                  bits = 0;
+                }
+                state.mode = DONE;
+              /* falls through */
+              case DONE:
+                ret = Z_STREAM_END$1;
+                break inf_leave;
+              case BAD:
+                ret = Z_DATA_ERROR$1;
+                break inf_leave;
+              case MEM:
+                return Z_MEM_ERROR$1;
+              case SYNC:
+              /* falls through */
+              default:
+                return Z_STREAM_ERROR$1;
+            }
+          }
+        strm.next_out = put;
+        strm.avail_out = left;
+        strm.next_in = next;
+        strm.avail_in = have;
+        state.hold = hold;
+        state.bits = bits;
+        if (state.wsize || _out !== strm.avail_out && state.mode < BAD && (state.mode < CHECK || flush !== Z_FINISH$1)) {
+          if (updatewindow(strm, strm.output, strm.next_out, _out - strm.avail_out)) ;
+        }
+        _in -= strm.avail_in;
+        _out -= strm.avail_out;
+        strm.total_in += _in;
+        strm.total_out += _out;
+        state.total += _out;
+        if (state.wrap & 4 && _out) {
+          strm.adler = state.check = /*UPDATE_CHECK(state.check, strm.next_out - _out, _out);*/
+          state.flags ? crc32_1(state.check, output, _out, strm.next_out - _out) : adler32_1(state.check, output, _out, strm.next_out - _out);
+        }
+        strm.data_type = state.bits + (state.last ? 64 : 0) + (state.mode === TYPE ? 128 : 0) + (state.mode === LEN_ || state.mode === COPY_ ? 256 : 0);
+        if ((_in === 0 && _out === 0 || flush === Z_FINISH$1) && ret === Z_OK$1) {
+          ret = Z_BUF_ERROR$1;
+        }
+        return ret;
+      };
+      inflateEnd = (strm) => {
+        if (inflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$1;
+        }
+        let state = strm.state;
+        if (state.window) {
+          state.window = null;
+        }
+        strm.state = null;
+        return Z_OK$1;
+      };
+      inflateGetHeader = (strm, head) => {
+        if (inflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$1;
+        }
+        const state = strm.state;
+        if ((state.wrap & 2) === 0) {
+          return Z_STREAM_ERROR$1;
+        }
+        state.head = head;
+        head.done = false;
+        return Z_OK$1;
+      };
+      inflateSetDictionary = (strm, dictionary) => {
+        const dictLength = dictionary.length;
+        let state;
+        let dictid;
+        let ret;
+        if (inflateStateCheck(strm)) {
+          return Z_STREAM_ERROR$1;
+        }
+        state = strm.state;
+        if (state.wrap !== 0 && state.mode !== DICT) {
+          return Z_STREAM_ERROR$1;
+        }
+        if (state.mode === DICT) {
+          dictid = 1;
+          dictid = adler32_1(dictid, dictionary, dictLength, 0);
+          if (dictid !== state.check) {
+            return Z_DATA_ERROR$1;
+          }
+        }
+        ret = updatewindow(strm, dictionary, dictLength, dictLength);
+        if (ret) {
+          state.mode = MEM;
+          return Z_MEM_ERROR$1;
+        }
+        state.havedict = 1;
+        return Z_OK$1;
+      };
+      inflateReset_1 = inflateReset;
+      inflateReset2_1 = inflateReset2;
+      inflateResetKeep_1 = inflateResetKeep;
+      inflateInit_1 = inflateInit;
+      inflateInit2_1 = inflateInit2;
+      inflate_2$1 = inflate$2;
+      inflateEnd_1 = inflateEnd;
+      inflateGetHeader_1 = inflateGetHeader;
+      inflateSetDictionary_1 = inflateSetDictionary;
+      inflateInfo = "pako inflate (from Nodeca project)";
+      inflate_1$2 = {
+        inflateReset: inflateReset_1,
+        inflateReset2: inflateReset2_1,
+        inflateResetKeep: inflateResetKeep_1,
+        inflateInit: inflateInit_1,
+        inflateInit2: inflateInit2_1,
+        inflate: inflate_2$1,
+        inflateEnd: inflateEnd_1,
+        inflateGetHeader: inflateGetHeader_1,
+        inflateSetDictionary: inflateSetDictionary_1,
+        inflateInfo
+      };
+      gzheader = GZheader;
+      toString = Object.prototype.toString;
+      ({
+        Z_NO_FLUSH,
+        Z_FINISH,
+        Z_OK,
+        Z_STREAM_END,
+        Z_NEED_DICT,
+        Z_STREAM_ERROR,
+        Z_DATA_ERROR,
+        Z_MEM_ERROR,
+        Z_BUF_ERROR
+      } = constants$2);
+      defaultOptions = {
+        chunkSize: 1024 * 64,
+        windowBits: 15,
+        to: ""
+      };
+      Inflate$1.prototype.push = function(data, flush_mode) {
+        const strm = this.strm;
+        const chunkSize = this.options.chunkSize;
+        const dictionary = this.options.dictionary;
+        let status, _flush_mode, last_avail_out;
+        if (this.ended) return false;
+        if (flush_mode === ~~flush_mode) _flush_mode = flush_mode;
+        else _flush_mode = flush_mode === true ? Z_FINISH : Z_NO_FLUSH;
+        if (toString.call(data) === "[object ArrayBuffer]") {
+          strm.input = new Uint8Array(data);
+        } else {
+          strm.input = data;
+        }
+        strm.next_in = 0;
+        strm.avail_in = strm.input.length;
+        for (; ; ) {
+          if (strm.avail_out === 0) {
+            strm.output = new Uint8Array(chunkSize);
+            strm.next_out = 0;
+            strm.avail_out = chunkSize;
+          }
+          status = inflate_1$2.inflate(strm, _flush_mode);
+          if (status === Z_NEED_DICT && dictionary) {
+            status = inflate_1$2.inflateSetDictionary(strm, dictionary);
+            if (status === Z_OK) {
+              status = inflate_1$2.inflate(strm, _flush_mode);
+            } else if (status === Z_DATA_ERROR) {
+              status = Z_NEED_DICT;
+            }
+          }
+          while (strm.avail_in > 0 && status === Z_STREAM_END && strm.state.wrap & 2 && strm.state.flags !== 0 && strm.input[strm.next_in] !== 0) {
+            inflate_1$2.inflateReset(strm);
+            status = inflate_1$2.inflate(strm, _flush_mode);
+          }
+          switch (status) {
+            case Z_STREAM_ERROR:
+            case Z_DATA_ERROR:
+            case Z_NEED_DICT:
+            case Z_MEM_ERROR:
+              this.onEnd(status);
+              this.ended = true;
+              return false;
+          }
+          last_avail_out = strm.avail_out;
+          if (strm.next_out) {
+            if (strm.avail_out === 0 || status === Z_STREAM_END || _flush_mode > 0) {
+              if (this.options.to === "string") {
+                let next_out_utf8 = strings.utf8border(strm.output, strm.next_out);
+                let tail = strm.next_out - next_out_utf8;
+                let utf8str = strings.buf2string(strm.output, next_out_utf8);
+                strm.next_out = tail;
+                strm.avail_out = chunkSize - tail;
+                if (tail) strm.output.set(strm.output.subarray(next_out_utf8, next_out_utf8 + tail), 0);
+                this.onData(utf8str);
+              } else {
+                this.onData(strm.output.length === strm.next_out ? strm.output : strm.output.subarray(0, strm.next_out));
+                strm.avail_out = 0;
+                strm.next_out = 0;
+              }
+            }
+          }
+          if ((status === Z_OK || status === Z_BUF_ERROR) && last_avail_out === 0) continue;
+          if (status === Z_STREAM_END) {
+            status = inflate_1$2.inflateEnd(this.strm);
+            this.onEnd(status);
+            this.ended = true;
+            return true;
+          }
+          if (strm.avail_in === 0) {
+            if (_flush_mode === Z_FINISH) {
+              status = inflate_1$2.inflateEnd(this.strm);
+              this.onEnd(status === Z_OK ? Z_BUF_ERROR : status);
+              this.ended = true;
+              return false;
+            }
+            break;
+          }
+        }
+        return true;
+      };
+      Inflate$1.prototype.onData = function(chunk) {
+        this.chunks.push(chunk);
+      };
+      Inflate$1.prototype.onEnd = function(status) {
+        if (status === Z_OK) {
+          if (this.options.to === "string") {
+            this.result = this.chunks.join("");
+          } else {
+            this.result = common.flattenChunks(this.chunks);
+          }
+        }
+        this.chunks = [];
+        this.err = status;
+        this.msg = this.strm.msg;
+      };
+      Inflate_1$1 = Inflate$1;
+      inflate_2 = inflate$1;
+      inflateRaw_1$1 = inflateRaw$1;
+      ungzip$1 = inflate$1;
+      constants = constants$2;
+      inflate_1$1 = {
+        Inflate: Inflate_1$1,
+        inflate: inflate_2,
+        inflateRaw: inflateRaw_1$1,
+        ungzip: ungzip$1,
+        constants
+      };
+      ({ Deflate, deflate, deflateRaw, gzip } = deflate_1$1);
+      ({ Inflate, inflate, inflateRaw: inflateRaw2, ungzip } = inflate_1$1);
+      deflate_1 = deflate;
+      inflate_1 = inflate;
+      inflateRaw_1 = inflateRaw2;
+    }
+  });
+
+  // ws:/app/js/util/png.js
+  function decodePng(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    for (let i = 0; i < 8; i++) if (b[i] !== SIG[i]) throw new Error("Not a PNG");
+    const dv2 = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let pos = 8;
+    let width = 0, height = 0, depth = 8, ctype = 6, interlace = 0;
+    let palette = null, trns = null;
+    const idat = [];
+    while (pos < b.length) {
+      const len = dv2.getUint32(pos);
+      const type = String.fromCharCode(b[pos + 4], b[pos + 5], b[pos + 6], b[pos + 7]);
+      const data = b.subarray(pos + 8, pos + 8 + len);
+      if (type === "IHDR") {
+        width = dv2.getUint32(pos + 8);
+        height = dv2.getUint32(pos + 12);
+        depth = data[8];
+        ctype = data[9];
+        interlace = data[12];
+      } else if (type === "PLTE") palette = data;
+      else if (type === "tRNS") trns = data;
+      else if (type === "IDAT") idat.push(data);
+      else if (type === "IEND") break;
+      pos += 12 + len;
+    }
+    let total = 0;
+    for (const c of idat) total += c.length;
+    const comp = new Uint8Array(total);
+    let o = 0;
+    for (const c of idat) {
+      comp.set(c, o);
+      o += c.length;
+    }
+    const raw = inflate_1(comp);
+    const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[ctype];
+    const bpp = Math.max(1, channels * depth >> 3);
+    const out = new Uint8Array(width * height * 4);
+    const decodePass = (rawOff, pw, ph, mapX, mapY) => {
+      const stride = Math.ceil(pw * channels * depth / 8);
+      let prev = new Uint8Array(stride);
+      let cur = new Uint8Array(stride);
+      let p2 = rawOff;
+      for (let y = 0; y < ph; y++) {
+        const ft = raw[p2++];
+        for (let i = 0; i < stride; i++) {
+          const x = raw[p2++];
+          const a = i >= bpp ? cur[i - bpp] : 0;
+          const up = prev[i];
+          const c = i >= bpp ? prev[i - bpp] : 0;
+          let v;
+          switch (ft) {
+            case 0:
+              v = x;
+              break;
+            case 1:
+              v = x + a;
+              break;
+            case 2:
+              v = x + up;
+              break;
+            case 3:
+              v = x + (a + up >> 1);
+              break;
+            case 4: {
+              const pp = a + up - c;
+              const pa = Math.abs(pp - a), pb = Math.abs(pp - up), pc = Math.abs(pp - c);
+              v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c);
+              break;
+            }
+            default:
+              v = x;
+          }
+          cur[i] = v & 255;
+        }
+        for (let xpix = 0; xpix < pw; xpix++) writePixel(cur, xpix, mapX(xpix), mapY(y));
+        const t = prev;
+        prev = cur;
+        cur = t;
+      }
+      return p2;
+    };
+    const sample2 = (row, idx) => {
+      if (depth === 8) return row[idx];
+      if (depth === 16) return row[idx * 2];
+      const perByte = 8 / depth;
+      const byte = row[Math.floor(idx / perByte)];
+      const shift = 8 - depth * (idx % perByte + 1);
+      return byte >> shift & (1 << depth) - 1;
+    };
+    const scale = depth < 8 && ctype !== 3 ? 255 / ((1 << depth) - 1) : 1;
+    function writePixel(row, x, ox, oy) {
+      const o2 = (oy * width + ox) * 4;
+      switch (ctype) {
+        case 0: {
+          const g = sample2(row, x) * scale;
+          out[o2] = out[o2 + 1] = out[o2 + 2] = g;
+          out[o2 + 3] = trns && (trns[0] << 8 | trns[1]) === sample2(row, x) ? 0 : 255;
+          break;
+        }
+        case 2: {
+          out[o2] = sample2(row, x * 3);
+          out[o2 + 1] = sample2(row, x * 3 + 1);
+          out[o2 + 2] = sample2(row, x * 3 + 2);
+          out[o2 + 3] = 255;
+          break;
+        }
+        case 3: {
+          const i = sample2(row, x);
+          out[o2] = palette[i * 3];
+          out[o2 + 1] = palette[i * 3 + 1];
+          out[o2 + 2] = palette[i * 3 + 2];
+          out[o2 + 3] = trns && i < trns.length ? trns[i] : 255;
+          break;
+        }
+        case 4: {
+          const g = sample2(row, x * 2);
+          out[o2] = out[o2 + 1] = out[o2 + 2] = g;
+          out[o2 + 3] = sample2(row, x * 2 + 1);
+          break;
+        }
+        default: {
+          out[o2] = sample2(row, x * 4);
+          out[o2 + 1] = sample2(row, x * 4 + 1);
+          out[o2 + 2] = sample2(row, x * 4 + 2);
+          out[o2 + 3] = sample2(row, x * 4 + 3);
+        }
+      }
+    }
+    if (!interlace) decodePass(0, width, height, (x) => x, (y) => y);
+    else {
+      const passes = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+      let off = 0;
+      for (const [x0, y0, dx, dy] of passes) {
+        const pw = Math.ceil((width - x0) / dx), ph = Math.ceil((height - y0) / dy);
+        if (pw <= 0 || ph <= 0) continue;
+        off = decodePass(off, pw, ph, (x) => x0 + x * dx, (y) => y0 + y * dy);
+      }
+    }
+    return { width, height, data: out };
+  }
+  var SIG, CRC_TABLE2;
+  var init_png = __esm({
+    "ws:/app/js/util/png.js"() {
+      init_pako_esm();
+      SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+      CRC_TABLE2 = (() => {
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+          t[n] = c >>> 0;
+        }
+        return t;
+      })();
+    }
+  });
+
+  // ws:/app/js/gui/slot-list.js
+  var SlotList, ListOf;
+  var init_slot_list = __esm({
+    "ws:/app/js/gui/slot-list.js"() {
+      init_platform();
+      SlotList = class {
+        constructor(screen, top, bottom, slotHeight, opts = {}) {
+          this.screen = screen;
+          this.top = top;
+          this.bottom = bottom;
+          this.slotHeight = slotHeight;
+          this.left = 0;
+          this.right = screen.width;
+          this.headerPadding = opts.header || 0;
+          this.showSelectionBox = opts.selectionBox !== false;
+          this.listWidth = opts.listWidth || 220;
+          this.scrollBarOffset = opts.scrollBarOffset || 0;
+          if (opts.left !== void 0) {
+            this.left = opts.left;
+            this.right = opts.left + opts.width;
+          }
+          if (opts.scrollBarRight) this.scrollBarX = () => this.right - 6;
+          this.amountScrolled = 0;
+          this.initialClickY = -1;
+          this.scrollMultiplier = 1;
+          this.lastClicked = -1;
+          this.lastClickTime = 0;
+        }
+        get width() {
+          return this.right - this.left;
+        }
+        size() {
+          return 0;
+        }
+        isSelected() {
+          return false;
+        }
+        clicked() {
+          return false;
+        }
+        drawSlot() {
+        }
+        drawHeader() {
+        }
+        headerClicked() {
+        }
+        decorations() {
+        }
+        contentHeight() {
+          return this.size() * this.slotHeight + this.headerPadding;
+        }
+        maxScroll() {
+          return Math.max(0, this.contentHeight() - (this.bottom - this.top - 4));
+        }
+        scrollBarX() {
+          return this.left + Math.floor(this.width / 2) + 124 + this.scrollBarOffset;
+        }
+        slotLeft() {
+          return this.left + Math.floor(this.width / 2) - Math.floor(this.listWidth / 2) + 2;
+        }
+        slotTop(i) {
+          return this.top + 4 - Math.floor(this.amountScrolled) + i * this.slotHeight + this.headerPadding;
+        }
+        clamp() {
+          this.amountScrolled = Math.max(0, Math.min(this.maxScroll(), this.amountScrolled));
+        }
+        slotAt(x, y) {
+          if (!this.inside(y, x)) return -1;
+          const i0 = this.left + Math.floor(this.width / 2) - Math.floor(this.listWidth / 2), i1 = this.left + Math.floor(this.width / 2) + Math.floor(this.listWidth / 2);
+          const k = y - this.top - this.headerPadding + Math.floor(this.amountScrolled) - 4;
+          const l = Math.floor(k / this.slotHeight);
+          return x < this.scrollBarX() && x >= i0 && x <= i1 && l >= 0 && k >= 0 && l < this.size() ? l : -1;
+        }
+        // GuiSlot.overlayBackground: options_background.png tinted, scrolling with the content where asked
+        _dirt(gui, y0, y1, tint, scroll = 0) {
+          const tex = this.screen.game.assets.texture("gui/options_background.png", { wrap: "repeat" });
+          if (!tex) {
+            gui.rect(this.left, y0, this.right, y1, 4278190080 | tint * 65793);
+            return;
+          }
+          const k = tint / 255;
+          gui.quad(tex, this.left, y0, this.right, y1, this.left / 32, (y0 + scroll) / 32, this.right / 32, (y1 + scroll) / 32, [k, k, k, 1]);
+        }
+        render(gui, mx, my) {
+          this.clamp();
+          const sb = this.scrollBarX(), sbr = sb + 6;
+          this._dirt(gui, this.top, this.bottom, 32, Math.floor(this.amountScrolled));
+          const x = this.slotLeft(), y = this.top + 4 - Math.floor(this.amountScrolled);
+          gui.scissor(this.left, this.top, this.width, this.bottom - this.top);
+          if (this.headerPadding) this.drawHeader(gui, x, y, mx, my);
+          const lw = this.listWidth;
+          for (let i = 0; i < this.size(); i++) {
+            const k1 = y + i * this.slotHeight + this.headerPadding, l1 = this.slotHeight - 4;
+            if (k1 > this.bottom || k1 + l1 < this.top) continue;
+            if (this.showSelectionBox && this.isSelected(i)) {
+              const i1 = this.left + (Math.floor(this.width / 2) - Math.floor(lw / 2)), j1 = this.left + Math.floor(this.width / 2) + Math.floor(lw / 2);
+              gui.rect(i1, k1 - 2, j1, k1 + l1 + 2, 4286611584);
+              gui.rect(i1 + 1, k1 - 1, j1 - 1, k1 + l1 + 1, 4278190080);
+            }
+            this.drawSlot(gui, i, x, k1, l1, mx, my);
+          }
+          gui.clearScissor();
+          this._dirt(gui, 0, this.top, 64);
+          this._dirt(gui, this.bottom, this.screen.height, 64);
+          gui.gradient(this.left, this.top, this.right, this.top + 4, 4278190080, 0);
+          gui.gradient(this.left, this.bottom - 4, this.right, this.bottom, 0, 4278190080);
+          const max = this.maxScroll();
+          if (max > 0) {
+            const h = this.bottom - this.top;
+            const k1 = Math.max(32, Math.min(h - 8, Math.floor(h * h / this.contentHeight())));
+            const l1 = Math.max(this.top, Math.floor(Math.floor(this.amountScrolled) * (h - k1) / max) + this.top);
+            gui.rect(sb, this.top, sbr, this.bottom, 4278190080);
+            gui.rect(sb, l1, sbr, l1 + k1, 4286611584);
+            gui.rect(sb, l1, sbr - 1, l1 + k1 - 1, 4290822336);
+          }
+          this.decorations(gui, mx, my);
+        }
+        // GuiSlot.isMouseYWithinSlotBounds (also checks x against the list's left / right)
+        inside(my, mx) {
+          return my >= this.top && my <= this.bottom && (mx === void 0 || mx >= this.left && mx <= this.right);
+        }
+        // GuiSlot.handleMouseInput (press): click a slot or the header, then start a drag. Dragging the list moves the
+        // content with the mouse; dragging the scrollbar moves the thumb with it (scrollMultiplier < 0).
+        mouseDown(mx, my, button, e) {
+          if (button !== 0) return false;
+          if (!this.inside(my, mx)) {
+            this.initialClickY = -2;
+            return false;
+          }
+          const i0 = this.left + Math.floor(this.width / 2) - Math.floor(this.listWidth / 2), i1 = this.left + Math.floor(this.width / 2) + Math.floor(this.listWidth / 2);
+          const k = my - this.top - this.headerPadding + Math.floor(this.amountScrolled) - 4;
+          let handled = false, drag = true;
+          const i = this.slotAt(mx, my);
+          if (i >= 0) {
+            const now = platform().now();
+            const dbl = i === this.lastClicked && now - this.lastClickTime < 250;
+            this.lastClicked = i;
+            this.lastClickTime = now;
+            if (this.clicked(i, dbl, mx, my, mx - this.slotLeft(), my - this.slotTop(i), e) === true) drag = false;
+            handled = true;
+          } else if (mx >= i0 && mx <= i1 && k < 0) {
+            if (this.headerPadding) this.headerClicked(mx - i0, my - this.top + Math.floor(this.amountScrolled) - 4);
+            drag = false;
+            handled = true;
+          }
+          const sb = this.scrollBarX();
+          if (mx >= sb && mx <= sb + 6) {
+            const max = Math.max(1, this.maxScroll()), h = this.bottom - this.top;
+            const thumb = Math.max(32, Math.min(h - 8, Math.floor(h * h / Math.max(1, this.contentHeight()))));
+            this.scrollMultiplier = -1 / ((h - thumb) / max);
+            handled = true;
+          } else this.scrollMultiplier = 1;
+          this.initialClickY = drag ? my : -2;
+          return handled || this.maxScroll() > 0;
+        }
+        // GuiSlot.drawScreen while the button is held
+        mouseMove(mx, my) {
+          if (this.initialClickY < 0) return;
+          this.amountScrolled -= (my - this.initialClickY) * this.scrollMultiplier;
+          this.initialClickY = my;
+          this.clamp();
+        }
+        mouseUp() {
+          this.initialClickY = -1;
+        }
+        get dragging() {
+          return this.initialClickY >= 0;
+        }
+        wheel(d) {
+          this.amountScrolled += d * this.slotHeight / 2;
+          this.clamp();
+        }
+      };
+      ListOf = class extends SlotList {
+        constructor(screen, top, bottom, slotHeight, fns, opts = {}) {
+          super(screen, top, bottom, slotHeight, opts);
+          this.fns = fns;
+        }
+        size() {
+          return this.fns.size();
+        }
+        isSelected(i) {
+          return this.fns.selected ? this.fns.selected(i) : false;
+        }
+        drawSlot(gui, i, x, y, h, mx, my) {
+          const inList = this.inside(my, mx);
+          this.fns.draw(gui, i, x, y, h, inList ? mx : -9999, inList ? my : -9999, mx, my);
+        }
+        clicked(i, dbl, mx, my, rx, ry, e) {
+          return this.fns.click ? this.fns.click(i, dbl, mx, my, rx, ry, e) : false;
+        }
+        drawHeader(gui, x, y) {
+          if (this.fns.header) this.fns.header(gui, x, y);
+        }
+        headerClicked(rx, ry) {
+          if (this.fns.headerClick) this.fns.headerClick(rx, ry);
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gui/screens/accounts.js
+  function accountFace(game, acc) {
+    const fallback = acc && acc.slim ? "entity/alex.png" : "entity/steve.png";
+    if (!acc || !acc.skinUrl && !acc.uuid) return fallback;
+    const key = acc.skinUrl + "@" + acc.uuid + "@" + (game.settings?.skinProxy || "") + "@" + game.assets.version;
+    const cur = faces.get(key);
+    if (cur) return cur.tex || fallback;
+    const entry = { tex: null };
+    faces.set(key, entry);
+    Promise.resolve().then(() => (init_runtime(), runtime_exports)).then(({ loadModule: loadModule2 }) => loadModule2("multiplayer")).then(({ mod }) => mod.fetchSkin(acc.skinUrl, acc.uuid)).then((bytes) => {
+      if (!bytes) return;
+      const img = decodePng(bytes);
+      entry.tex = game.assets.makeTexture("accountskin:" + acc.skinUrl, img.width, img.height, img.data);
+    }).catch(() => {
+    });
+    return fallback;
+  }
+  function drawFace(gui, game, acc, x, y, size) {
+    const t = gui.tex(accountFace(game, acc));
+    if (!t) return;
+    const k = t.width / 64;
+    gui.drawImage(t, 8 * k, 8 * k, 8 * k, 8 * k, x, y, size, size);
+    gui.drawImage(t, 40 * k, 8 * k, 8 * k, 8 * k, x, y, size, size);
+  }
+  var ROW_H, faces, AccountsScreen, MicrosoftLoginScreen, OfflineAccountScreen;
+  var init_accounts = __esm({
+    "ws:/app/js/gui/screens/accounts.js"() {
+      init_i18n();
+      init_manager();
+      init_slot_list();
+      init_widgets();
+      init_platform();
+      init_png();
+      ROW_H = 36;
+      faces = /* @__PURE__ */ new Map();
+      AccountsScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent;
+          this.background = "dirt";
+          const a = game.accounts.active();
+          this.selected = Math.max(0, game.accounts.list.indexOf(a));
+        }
+        get list() {
+          return this.game.accounts.list;
+        }
+        init() {
+          const g = this.game, cx = this.width / 2;
+          this.useBtn = new Button(1, cx - 154, this.height - 52, 150, 20, tr("minecraftjs.accounts.use"), () => this.use());
+          this.buttons.push(this.useBtn);
+          this.buttons.push(new Button(2, cx + 4, this.height - 52, 150, 20, tr("minecraftjs.accounts.addMicrosoft"), () => g.screens.open(new MicrosoftLoginScreen(g, this))));
+          this.removeBtn = new Button(3, cx - 154, this.height - 28, 100, 20, tr("minecraftjs.accounts.remove"), () => this.removeSelected());
+          this.buttons.push(this.removeBtn);
+          this.buttons.push(new Button(4, cx - 50, this.height - 28, 100, 20, tr("minecraftjs.accounts.addOffline"), () => g.screens.open(new OfflineAccountScreen(g, this))));
+          this.buttons.push(new Button(0, cx + 54, this.height - 28, 100, 20, tr("gui.done"), () => this.close()));
+          const old = this.slots;
+          this.slots = new ListOf(this, 32, this.height - 64, ROW_H, {
+            size: () => this.list.length,
+            selected: (i) => i === this.selected,
+            draw: (gui, i, x, y) => this._row(gui, this.list[i], x, y),
+            click: (i, dbl) => {
+              this.selected = i;
+              if (dbl) this.use();
+            }
+          });
+          if (old) {
+            this.slots.amountScrolled = old.amountScrolled;
+            this.slots.clamp();
+          }
+        }
+        close() {
+          this.game.screens.open(this.parent);
+        }
+        use() {
+          const a = this.list[this.selected];
+          if (a) this.game.accounts.setActive(a.id);
+        }
+        removeSelected() {
+          const a = this.list[this.selected];
+          if (!a) return;
+          this.game.accounts.remove(a.id);
+          this.selected = Math.min(this.selected, this.list.length - 1);
+        }
+        render(gui, mx, my) {
+          const g = this.game;
+          this.useBtn.enabled = !!this.list[this.selected] && this.list[this.selected] !== g.accounts.active();
+          this.removeBtn.enabled = !!this.list[this.selected];
+          this.slots.render(gui, mx, my);
+          gui.textCentered(tr("minecraftjs.accounts.title"), this.width / 2, 12, 16777215);
+          for (const b of this.buttons) b.render(gui, mx, my);
+        }
+        _row(gui, a, x, y) {
+          const g = this.game, active = g.accounts.active();
+          drawFace(gui, g, a, x, y, 32);
+          gui.text(a.name + (a === active ? " \xA7a" + tr("minecraftjs.accounts.inUse") : ""), x + 35, y + 1, 16777215);
+          let line;
+          if (a.type === "microsoft") line = "\xA77" + tr(a.expiresAt > Date.now() ? "minecraftjs.accounts.microsoft" : "minecraftjs.accounts.microsoftRefresh");
+          else line = "\xA77" + tr("minecraftjs.accounts.offline");
+          gui.text(line, x + 35, y + 12, 8421504, false);
+        }
+        mouseDown(mx, my, button, e) {
+          return super.mouseDown(mx, my, button) || this.slots.mouseDown(mx, my, button, e);
+        }
+        mouseUp(mx, my, button) {
+          super.mouseUp(mx, my, button);
+          this.slots.mouseUp();
+        }
+        mouseMove(mx, my) {
+          this.slots.mouseMove(mx, my);
+        }
+        wheel(d) {
+          this.slots.wheel(d);
+        }
+      };
+      MicrosoftLoginScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent;
+          this.background = "dirt";
+          this.state = "starting";
+          this.message = tr("minecraftjs.login.contacting");
+          this.code = null;
+          this.cancelled = false;
+          this.begin();
+        }
+        async begin() {
+          this.state = "starting";
+          this.message = tr("minecraftjs.login.contacting");
+          try {
+            this.code = await this.game.accounts.startDeviceLogin();
+            if (this.cancelled) return;
+            this.state = "waiting";
+            this.expires = Date.now() + this.code.expiresIn * 1e3;
+            this.poll();
+          } catch (e) {
+            this.fail(e.message);
+          }
+        }
+        poll() {
+          if (this.cancelled || this.state !== "waiting") return;
+          setTimeout(async () => {
+            if (this.cancelled || this.state !== "waiting") return;
+            try {
+              const acc = await this.game.accounts.pollDeviceLogin(this.code.deviceCode);
+              if (this.cancelled) return;
+              if (acc) {
+                this.game.accounts.setActive(acc.id);
+                this.state = "done";
+                this.message = "\xA7a" + tr("minecraftjs.login.signedIn", acc.name);
+                setTimeout(() => {
+                  if (!this.cancelled) this.game.screens.open(this.parent);
+                }, 1200);
+                return;
+              }
+              if (Date.now() > this.expires) {
+                this.fail(tr("minecraftjs.login.expired"));
+                return;
+              }
+              this.poll();
+            } catch (e) {
+              this.fail(e.message);
+            }
+          }, (this.code.interval || 5) * 1e3);
+        }
+        fail(msg) {
+          this.state = "error";
+          this.message = "\xA7c" + msg;
+        }
+        init() {
+          const cx = this.width / 2, y = this.height / 2 + 40;
+          this.openBtn = new Button(1, cx - 154, y, 150, 20, tr("minecraftjs.login.openLink"), () => this.code && platform().openUrl(this.code.verificationUri));
+          this.copyBtn = new Button(2, cx + 4, y, 150, 20, tr("minecraftjs.login.copyCode"), () => {
+            if (this.code) {
+              platform().setClipboard(this.code.userCode);
+              this.copied = true;
+            }
+          });
+          this.retryBtn = new Button(3, cx - 154, y + 24, 150, 20, tr("minecraftjs.login.retry"), () => this.begin());
+          this.buttons.push(this.openBtn, this.copyBtn, this.retryBtn);
+          this.buttons.push(new Button(0, cx + 4, y + 24, 150, 20, tr("gui.cancel"), () => this.close()));
+        }
+        close() {
+          this.cancelled = true;
+          this.game.screens.open(this.parent);
+        }
+        renderContent(gui) {
+          const cx = this.width / 2;
+          const waiting = this.state === "waiting";
+          this.openBtn.enabled = this.copyBtn.enabled = waiting;
+          this.retryBtn.enabled = this.state === "error";
+          gui.textCentered(tr("minecraftjs.login.title"), cx, 20, 16777215);
+          if (waiting) {
+            gui.textCentered(tr("minecraftjs.login.step1", "\xA7b" + this.code.verificationUri + "\xA7r"), cx, this.height / 2 - 60, 16777215);
+            gui.textCentered(tr("minecraftjs.login.step2"), cx, this.height / 2 - 46, 16777215);
+            gui.pushMatrix();
+            gui.translate(cx, this.height / 2 - 28);
+            gui.scaleBy(3, 3);
+            gui.textCentered("\xA7e" + this.code.userCode, 0, 0, 16777215);
+            gui.popMatrix();
+            const left = Math.max(0, Math.round((this.expires - Date.now()) / 1e3));
+            const dots = ".".repeat(1 + Math.floor(Date.now() / 500) % 3);
+            gui.textCentered("\xA77" + tr("minecraftjs.login.waiting") + dots + " \xA78(" + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + ")", cx, this.height / 2 + 4, 16777215);
+            if (this.copied) gui.textCentered("\xA7a" + tr("minecraftjs.login.copied"), cx, this.height / 2 + 18, 16777215);
+          } else {
+            gui.textCentered(this.message, cx, this.height / 2 - 20, 16777215);
+          }
+          gui.textCentered("\xA78" + tr("minecraftjs.login.privacy"), cx, this.height - 14, 16777215);
+        }
+      };
+      OfflineAccountScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent;
+          this.background = "dirt";
+        }
+        init() {
+          const cx = this.width / 2;
+          this.nameField = new TextField(cx - 100, this.height / 2 - 20, 200, 20, { text: "", maxLength: 16, focused: true, filter: (c) => /[A-Za-z0-9_]/.test(c) });
+          this.fields.push(this.nameField);
+          this.doneBtn = new Button(1, cx - 154, this.height / 2 + 20, 150, 20, tr("minecraftjs.offline.add"), () => this.done());
+          this.buttons.push(this.doneBtn);
+          this.buttons.push(new Button(0, cx + 4, this.height / 2 + 20, 150, 20, tr("gui.cancel"), () => this.close()));
+        }
+        done() {
+          const name = this.nameField.text.trim();
+          if (name.length < 3) return;
+          const a = this.game.accounts.addOffline(name);
+          this.game.accounts.setActive(a.id);
+          this.close();
+        }
+        close() {
+          this.game.screens.open(this.parent);
+        }
+        key(e) {
+          if (e.code === "Enter" || e.code === "NumpadEnter") {
+            this.done();
+            return true;
+          }
+          return super.key(e);
+        }
+        renderContent(gui) {
+          const cx = this.width / 2;
+          this.doneBtn.enabled = this.nameField.text.trim().length >= 3;
+          gui.textCentered(tr("minecraftjs.offline.title"), cx, 20, 16777215);
+          gui.text(tr("minecraftjs.offline.username"), cx - 100, this.height / 2 - 32, 10526880);
+          gui.textCentered("\xA77" + tr("minecraftjs.offline.info"), cx, this.height / 2 + 50, 16777215);
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/util/address.js
+  function decode(s) {
+    try {
+      return decodeURIComponent(s);
+    } catch (e) {
+      return s;
+    }
+  }
+  function userInfo(s) {
+    const i = s.indexOf(":");
+    return i < 0 ? { user: decode(s) || null, pass: null } : { user: decode(s.slice(0, i)) || null, pass: decode(s.slice(i + 1)) };
+  }
+  function hostPort(s) {
+    if (!s) return null;
+    if (s[0] === "[") {
+      const end = s.indexOf("]");
+      if (end < 0) return null;
+      const rest = s.slice(end + 1);
+      if (rest && !/^:\d+$/.test(rest)) return null;
+      return { host: s.slice(1, end), port: rest ? parseInt(rest.slice(1), 10) : null, v6: true };
+    }
+    const colons = s.split(":").length - 1;
+    if (colons > 1) return { host: s, port: null, v6: true };
+    if (colons === 1) {
+      const i = s.indexOf(":");
+      const p2 = s.slice(i + 1);
+      if (!/^\d+$/.test(p2)) return null;
+      return { host: s.slice(0, i), port: parseInt(p2, 10), v6: false };
+    }
+    return { host: s, port: null, v6: false };
+  }
+  function parseAddress(text) {
+    let t = String(text == null ? "" : text).trim();
+    if (!t) return null;
+    let user = null, pass = null;
+    const pre = t.match(/^([^@/]*)@(wss?:.*)$/i);
+    if (pre) {
+      ({ user, pass } = userInfo(pre[1]));
+      t = pre[2];
+    }
+    const m = t.match(/^(wss?):\/*(.*)$/i);
+    if (!m) {
+      if (pre || /[/@\s]/.test(t)) return null;
+      const hp2 = hostPort(t);
+      if (!hp2 || !hp2.host || !validPort(hp2.port)) return null;
+      return { kind: "tcp", host: hp2.host, port: hp2.port || 25565 };
+    }
+    const scheme = m[1].toLowerCase();
+    const rest = m[2];
+    const cut = rest.search(/[/?#]/);
+    let authority = cut < 0 ? rest : rest.slice(0, cut);
+    let path = cut < 0 ? "" : rest.slice(cut);
+    if (path && path[0] !== "/") path = "/" + path;
+    const at = authority.lastIndexOf("@");
+    if (at >= 0) {
+      ({ user, pass } = userInfo(authority.slice(0, at)));
+      authority = authority.slice(at + 1);
+    }
+    const hp = hostPort(authority);
+    if (!hp || !hp.host || /\s/.test(hp.host) || !validPort(hp.port)) return null;
+    const host = hp.host.toLowerCase();
+    const url = `${scheme}://${hp.v6 ? "[" + host + "]" : host}${hp.port ? ":" + hp.port : ""}${path || "/"}`;
+    return { kind: "eagler", scheme, host, port: hp.port, path: path || "/", user, pass, url };
+  }
+  function formatAddress(host, port) {
+    if (isEaglerAddress(host)) return host;
+    const h = host.includes(":") ? `[${host}]` : host;
+    return port && port !== 25565 ? `${h}:${port}` : h;
+  }
+  function parseProxyUrl(text) {
+    let t = String(text == null ? "" : text).trim();
+    if (!t) return null;
+    const m = t.match(/^(wss?|https?):\/*(.*)$/i);
+    let scheme = "wss";
+    if (m) {
+      scheme = { http: "ws", https: "wss" }[m[1].toLowerCase()] || m[1].toLowerCase();
+      t = m[2];
+    }
+    const cut = t.search(/[/?#]/);
+    const authority = cut < 0 ? t : t.slice(0, cut);
+    let path = cut < 0 ? "/" : t.slice(cut);
+    if (path[0] !== "/") path = "/" + path;
+    const hp = hostPort(authority);
+    if (!hp || !hp.host || /[\s@]/.test(hp.host) || !validPort(hp.port)) return null;
+    if (!m && /^(localhost|127\.|10\.|192\.168\.|\[?::1)/i.test(hp.host)) scheme = "ws";
+    return `${scheme}://${hp.v6 ? "[" + hp.host + "]" : hp.host}${hp.port ? ":" + hp.port : ""}${path}`;
+  }
+  function proxyHttpBase(wsUrl) {
+    if (!wsUrl) return null;
+    return wsUrl.replace(/^ws(s?):/i, "http$1:").replace(/\/+$/, "");
+  }
+  var validPort, isEaglerAddress;
+  var init_address = __esm({
+    "ws:/app/js/util/address.js"() {
+      validPort = (p2) => p2 === null || p2 >= 1 && p2 <= 65535;
+      isEaglerAddress = (text) => {
+        const a = parseAddress(text);
+        return !!a && a.kind === "eagler";
+      };
+    }
+  });
+
+  // ws:/app/js/gui/chat-options.js
+  function chatOption(game, key) {
+    const s = game.settings;
+    const fields = { "options.chat.color": "chatColors", "options.chat.links": "chatLinks", "options.chat.links.prompt": "chatLinksPrompt", "options.reducedDebugInfo": "reducedDebugInfo", "options.autoSuggestCommands": "autoSuggestCommands" };
+    const field = fields[key];
+    if (field) return { label: () => trOption(key, onOff(s[field])), click: () => s[field] = !s[field] };
+    if (key === "options.narrator") return { label: () => game.narrator.label(), enabled: game.narrator.active, click: () => game.narrator.cycle() };
+    if (key === "options.chat.visibility") return { label: () => trOption(key, tr("options.chat.visibility." + ["full", "system", "hidden"][s.chatVisibility])), click: () => s.chatVisibility = (s.chatVisibility + 1) % 3 };
+    const sliders = { "options.chat.opacity": ["chatOpacity", (v) => Math.round((v * 0.9 + 0.1) * 100) + "%"], "options.accessibility.text_background_opacity": ["textBackgroundOpacity", (v) => Math.round(v * 100) + "%"], "options.chat.scale": ["chatScale", (v) => Math.round(v * 100) + "%"], "options.chat.width": ["chatWidth", (v) => Math.floor(v * 280 + 40) + "px"], "options.chat.height.focused": ["chatHeightFocused", (v) => Math.floor(v * 160 + 20) + "px"], "options.chat.height.unfocused": ["chatHeightUnfocused", (v) => Math.floor(v * 160 + 20) + "px"] };
+    const entry = sliders[key];
+    if (!entry) throw Error("Unknown native chat option " + key);
+    return { slider: true, label: (v) => trOption(key, entry[1](v)), value: () => s[entry[0]], set: (v) => s[entry[0]] = v };
+  }
+  var init_chat_options = __esm({
+    "ws:/app/js/gui/chat-options.js"() {
+      init_i18n();
+    }
+  });
+
+  // ws:/app/js/game/settings.js
+  var DEFAULT_KEYS, GRAPHICS_PRESET_VERSION, DEFAULTS;
+  var init_settings = __esm({
+    "ws:/app/js/game/settings.js"() {
+      init_platform();
+      init_address();
+      DEFAULT_KEYS = {
+        forward: "KeyW",
+        left: "KeyA",
+        back: "KeyS",
+        right: "KeyD",
+        jump: "Space",
+        sneak: "ShiftLeft",
+        sprint: "ControlLeft",
+        inventory: "KeyE",
+        drop: "KeyQ",
+        chat: "KeyT",
+        command: "Slash",
+        playerlist: "Tab",
+        pickItem: "mouse1",
+        attack: "mouse0",
+        use: "mouse2",
+        perspective: "F5",
+        zoom: "KeyC",
+        smoothCamera: "",
+        screenshot: "F2",
+        hideGui: "F1",
+        hotbar1: "Digit1",
+        hotbar2: "Digit2",
+        hotbar3: "Digit3",
+        hotbar4: "Digit4",
+        hotbar5: "Digit5",
+        hotbar6: "Digit6",
+        hotbar7: "Digit7",
+        hotbar8: "Digit8",
+        hotbar9: "Digit9",
+        fullscreen: "F11",
+        spectatorOutlines: "",
+        streamStartStop: "F6",
+        streamPauseUnpause: "F7",
+        streamCommercial: "",
+        streamToggleMic: ""
+      };
+      GRAPHICS_PRESET_VERSION = 1;
+      DEFAULTS = {
+        preloadTextures: true,
+        functionKeyChords: true,
+        zoomEnabled: true,
+        dynamicLights: true,
+        dynamicLightsOthers: true,
+        fullBright: true,
+        fov: 70,
+        sensitivity: 0.5,
+        invertMouse: false,
+        renderDistance: 32,
+        guiScale: 0,
+        gamma: 1,
+        viewBobbing: true,
+        clouds: 2,
+        // 0 off, 1 fast, 2 fancy
+        fancyGraphics: true,
+        smoothLighting: 2,
+        // ambient occlusion: 0 off, 1 minimum, 2 maximum
+        enableVsync: true,
+        mipmapLevels: 4,
+        blockAlternatives: true,
+        useVbo: true,
+        touchscreen: false,
+        snooperEnabled: true,
+        pauseOnLostFocus: true,
+        chatHeightFocused: 1,
+        chatHeightUnfocused: 0.44366196,
+        particles: 0,
+        // 0 all, 1 decreased, 2 minimal
+        chatOpacity: 1,
+        chatScale: 1,
+        chatWidth: 1,
+        chatVisibility: 0,
+        // 0 shown, 1 commands only, 2 hidden
+        chatColors: true,
+        chatLinks: true,
+        chatLinksPrompt: true,
+        masterVolume: 1,
+        soundVolumes: { music: 0, record: 1, weather: 1, block: 1, hostile: 1, neutral: 1, player: 1, ambient: 1 },
+        showDebugInfo: false,
+        reducedDebugInfo: false,
+        advancedItemTooltips: false,
+        skinParts: 127,
+        mainHand: "right",
+        maxFps: 0,
+        graphicsApi: "webgpu",
+        // 'webgl2' | 'webgpu' | 'software'
+        superPotato: false,
+        // lower internal resolution, single-pass menu panorama (always on with the CPU rasteriser)
+        skinProxy: "",
+        // Optional HTTP/CORS proxy template for public skin/profile URLs.
+        resourcePacks: [],
+        // active pack ids, highest priority first
+        entityShadows: true,
+        lodFastLeaves: false,
+        // Opt-in opaque foliage in distant simplified terrain.
+        reduceDistantAnimations: false,
+        animateDistantTextures: true,
+        lodDistance: 0,
+        // World blocks from the camera; 0 disables terrain and entity LOD (full detail).
+        graphicsPresetVersion: GRAPHICS_PRESET_VERSION,
+        language: "en_US",
+        forceUnicodeFont: false,
+        keys: { ...DEFAULT_KEYS },
+        lastServer: { host: "localhost", port: 25565 },
+        username: "WebPlayer",
+        servers: [{ name: "Local Server", host: "localhost", port: 25565 }],
+        proxies: null,
+        // [{ name, url }]; null until first use, then filled from config.json (net/proxies.js)
+        proxy: 0
+        // selected proxy
+      };
+    }
+  });
+
+  // ws:/app/js/gui/screens/packs.js
+  var ENTRY_W, ENTRY_H, ARROWS, ResourcePacksScreen, ReloadingScreen;
+  var init_packs = __esm({
+    "ws:/app/js/gui/screens/packs.js"() {
+      init_vanilla_layout();
+      init_menus();
+      init_i18n();
+      init_manager();
+      init_widgets();
+      init_platform();
+      init_png();
+      init_slot_list();
+      ENTRY_W = 200;
+      ENTRY_H = 36;
+      ARROWS = "gui/resource_packs.png";
+      ResourcePacksScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent;
+          this.background = "dirt";
+          this.available = [];
+          this.selected = [];
+          this.loaded = false;
+          this.message = "";
+          this.icons = /* @__PURE__ */ new Map();
+          this._load();
+        }
+        async _load() {
+          const A2 = this.game.assets;
+          const all = await A2.listPacks();
+          const active = this.game.settings.resourcePacks || [];
+          this.selected = active.map((id) => all.find((p2) => p2.id === id)).filter(Boolean);
+          this.available = all.filter((p2) => !active.includes(p2.id));
+          this.initial = this.selected.map((p2) => p2.id).join("\n");
+          this.loaded = true;
+        }
+        init() {
+          const cx = this.width / 2;
+          this.buttons.push(new Button(2, cx - 154, this.height - 48, 150, 20, tr("resourcePack.openFolder"), () => this._add()));
+          this.buttons.push(new Button(1, cx + 4, this.height - 48, 150, 20, tr("gui.done"), () => this.done()));
+          const old = this.lists;
+          this.lists = [0, 1].map((side) => {
+            const items = () => side ? [...this.selected, null] : this.available;
+            const L = { side, title: tr(side ? "resourcePack.selected.title" : "resourcePack.available.title") };
+            L.list = new ListOf(this, 32, this.height - 55 + 4, ENTRY_H, {
+              size: () => this.loaded ? items().length : 0,
+              draw: (gui, i, x, y, h, mx, my) => this._entry(gui, L, items()[i], i, x, y, mx, my),
+              click: (i, dbl, mx, my, rx, ry, e) => this._click(L, items()[i], i, rx, ry, e),
+              header: (gui, x, y) => {
+                const t = "\xA7n\xA7l" + L.title;
+                gui.text(t, L.list.left + ENTRY_W / 2 - gui.textWidth(t) / 2, Math.min(L.list.top + 3, y), 16777215, false);
+              }
+            }, { left: side ? cx + 4 : cx - 4 - ENTRY_W, width: ENTRY_W, listWidth: ENTRY_W, scrollBarRight: true, header: 13, selectionBox: false });
+            if (old) {
+              L.list.amountScrolled = old[side].list.amountScrolled;
+              L.list.clamp();
+            }
+            return L;
+          });
+        }
+        async _add() {
+          const files = await platform().pickFiles({ accept: ".zip", multiple: true });
+          for (const f3 of files) {
+            try {
+              const pack = await this.game.assets.addPack(f3.name, f3.bytes);
+              this.available = this.available.filter((p2) => p2.id !== pack.id);
+              this.selected = this.selected.filter((p2) => p2.id !== pack.id);
+              this.available.unshift(pack);
+              this.message = "\xA7a" + tr("minecraftjs.packs.added", pack.name);
+            } catch (e) {
+              this.message = "\xA7c" + f3.name + ": " + e.message;
+            }
+          }
+        }
+        async done() {
+          const ids = this.selected.map((p2) => p2.id);
+          const g = this.game;
+          if (ids.join("\n") === this.initial) {
+            g.screens.open(this.parent);
+            return;
+          }
+          g.settings.resourcePacks = ids;
+          g.settings.save();
+          const loading = new ReloadingScreen(g);
+          g.screens.open(loading);
+          try {
+            await g.assets.activatePacks(ids);
+            await g.reloadResources((msg, pct) => {
+              loading.status = msg;
+              loading.pct = pct;
+            });
+          } catch (e) {
+            console.error(e);
+            this.message = "\xA7c" + tr("minecraftjs.packs.failed", e.message);
+          }
+          g.screens.open(this.parent);
+        }
+        close() {
+          this.done();
+        }
+        // Default pack: vanilla shows pack.png from the root of the game jar
+        _defaultIcon() {
+          const A2 = this.game.assets;
+          const k = "default@" + A2.version;
+          if (!this.icons.has(k)) {
+            this.icons.set(k, null);
+            A2.source.bytes("pack.png").then((bytes) => {
+              if (!bytes) return;
+              const img = decodePng(bytes);
+              this.icons.set(k, A2.makeTexture("packicon:default", img.width, img.height, img.data, { filter: "linear" }));
+            }).catch(() => {
+            });
+          }
+          return this.icons.get(k) || "misc/unknown_pack.png";
+        }
+        _icon(pack) {
+          const A2 = this.game.assets;
+          if (!pack) return this._defaultIcon();
+          const k = pack.id + "@" + A2.version;
+          if (!this.icons.has(k)) {
+            this.icons.set(k, pack.icon ? A2.makeTexture("packicon:" + pack.id, pack.icon.width, pack.icon.height, pack.icon.data, { filter: "linear" }) : null);
+          }
+          return this.icons.get(k) || "misc/unknown_pack.png";
+        }
+        render(gui, mx, my) {
+          gui.dirtBackground();
+          for (const L of this.lists) L.list.render(gui, mx, my);
+          gui.textCentered(tr("resourcePack.title"), this.width / 2, 16, 16777215);
+          if (!this.loaded) gui.textCentered(tr("minecraftjs.loading"), this.width / 2, this.height / 2, 10526880);
+          if (this.message) gui.textCentered(this.message, this.width / 2, this.height - 60, 16777215);
+          gui.textCentered(tr("resourcePack.folderInfo"), this.width / 2 - 77, this.height - 26, 8421504);
+          for (const b of this.buttons) b.render(gui, mx, my);
+        }
+        _entry(gui, L, pack, idx, x, y, mx, my) {
+          const name = pack ? pack.name : tr("minecraftjs.packs.defaultName");
+          const desc = pack ? pack.description || "" : tr("minecraftjs.packs.defaultDescription");
+          const incompatible = pack && pack.format !== VANILLA_UI.packFormat;
+          if (incompatible) gui.rect(x - 1, y - 1, x + ENTRY_W - 9, y + ENTRY_H - 3, 4285988864);
+          const icon = gui.tex(this._icon(pack));
+          if (icon) gui.drawImage(icon, 0, 0, icon.width, icon.height, x, y, 32, 32);
+          const overEntry = (!L.list || L.list.inside(my, mx)) && mx >= x && mx < x + ENTRY_W && my >= y && my < y + ENTRY_H;
+          const overIcon = overEntry && mx < x + 32 && my < y + 32;
+          if (pack && (overEntry || this.game.settings.touchscreen)) {
+            gui.rect(x, y, x + 32, y + 32, 2693828752);
+            const rx = mx - x, ry = my - y;
+            if (L.side === 0) gui.blit(ARROWS, x, y, 0, overIcon ? 32 : 0, 32, 32);
+            else {
+              gui.blit(ARROWS, x, y, 32, overIcon && rx < 16 ? 32 : 0, 32, 32);
+              if (idx > 0) gui.blit(ARROWS, x, y, 96, overIcon && rx > 16 && ry < 16 ? 32 : 0, 32, 32);
+              if (idx < this.selected.length - 1) gui.blit(ARROWS, x, y, 64, overIcon && rx > 16 && ry > 16 ? 32 : 0, 32, 32);
+            }
+          }
+          const warning = incompatible && (overEntry || this.game.settings.touchscreen);
+          let title = warning ? tr("resourcePack.incompatible") : name;
+          if (gui.textWidth(title) > 157) title = gui.font.trimToWidth(title, 157 - gui.textWidth("...")) + "...";
+          gui.text(title, x + 32 + 2, y + 1, 16777215, true);
+          const lines = gui.font.wrap(warning ? tr(pack.format > VANILLA_UI.packFormat ? "resourcePack.incompatible.new" : "resourcePack.incompatible.old") : desc, 157);
+          for (let i = 0; i < Math.min(2, lines.length); i++) gui.text(lines[i], x + 32 + 2, y + 12 + 10 * i, 8421504, true);
+        }
+        // ResourcePackListEntry.mousePressed: the icon's arrows move packs between / within the lists
+        _click(L, pack, idx, rx, ry, e) {
+          if (!pack) return false;
+          if (L.side === 0) {
+            if (e && e.shift) {
+              this._delete(pack);
+              return true;
+            }
+            if (rx >= 32) return false;
+            const add = () => {
+              const index = this.available.findIndex((p2) => p2.id === pack.id);
+              if (index >= 0) {
+                this.available.splice(index, 1);
+                this.selected.unshift(pack);
+              }
+            };
+            if (pack.format !== VANILLA_UI.packFormat) {
+              this.game.screens.open(new ConfirmScreen(this.game, (yes) => {
+                if (yes) add();
+                this.game.screens.open(this);
+              }, tr("resourcePack.incompatible.confirm.title"), tr("resourcePack.incompatible.confirm." + (pack.format > VANILLA_UI.packFormat ? "new" : "old"))));
+            } else add();
+          } else {
+            if (rx >= 32) return false;
+            if (rx < 16) {
+              this.selected.splice(idx, 1);
+              this.available.unshift(pack);
+            } else if (ry < 16 && idx > 0) {
+              this.selected.splice(idx, 1);
+              this.selected.splice(idx - 1, 0, pack);
+            } else if (ry >= 16 && idx < this.selected.length - 1) {
+              this.selected.splice(idx, 1);
+              this.selected.splice(idx + 1, 0, pack);
+            } else return false;
+          }
+          this.game.sound.playUi("gui.button.press", 1);
+          return true;
+        }
+        mouseDown(mx, my, button, e) {
+          if (super.mouseDown(mx, my, button)) return true;
+          if (!this.loaded) return false;
+          for (const L of this.lists) if (L.list.mouseDown(mx, my, button, e)) return true;
+          return false;
+        }
+        mouseUp(mx, my, button) {
+          super.mouseUp(mx, my, button);
+          for (const L of this.lists) L.list.mouseUp();
+        }
+        mouseMove(mx, my) {
+          for (const L of this.lists) L.list.mouseMove(mx, my);
+        }
+        async _delete(pack) {
+          await this.game.assets.removePack(pack.id);
+          this.available = this.available.filter((p2) => p2 !== pack);
+          this.message = "\xA7e" + tr("minecraftjs.packs.deleted", pack.name);
+        }
+        wheel(d) {
+          const [mx, my] = this.game.screens._mouse();
+          for (const L of this.lists) if (L.list.inside(my, mx)) L.list.wheel(d);
+        }
+      };
+      ReloadingScreen = class extends Screen {
+        constructor(game) {
+          super(game);
+          this.background = "dirt";
+          this.status = tr("minecraftjs.packs.reloading");
+          this.pct = 0;
+        }
+        key() {
+          return true;
+        }
+        renderContent(gui) {
+          gui.textCentered(this.status, this.width / 2, this.height / 2 - 10, 16777215);
+          const w = 200, x = this.width / 2 - w / 2, y = this.height / 2 + 4;
+          gui.rect(x, y, x + w, y + 2, 4286611584);
+          gui.rect(x, y, x + w * (this.pct || 0) / 100, y + 2, 4286644096);
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/render/shader-stages.js
+  var init_shader_stages = __esm({
+    "ws:/app/js/render/shader-stages.js"() {
+    }
+  });
+
+  // ws:/app/js/render/shader-frame.js
+  var FINAL_UNIFORMS;
+  var init_shader_frame = __esm({
+    "ws:/app/js/render/shader-frame.js"() {
+      init_sky();
+      init_math();
+      init_biomes();
+      FINAL_UNIFORMS = new Set("gbufferProjection gbufferProjectionInverse cameraPosition view_res view_pixel_size near far eyeAltitude worldDay cloudHeight fogColor skyColor isElytraFlying heavyFog viewWidth viewHeight aspectRatio frameTimeCounter frameTime worldTime frameCounter isEyeInWater screenBrightness rainStrength eyeBrightnessSmooth mcjsEyeBrightness sunAngle gbufferModelView gbufferModelViewInverse blindness sprintingSmooth sneakSmooth burningSmooth rainStrengthS rainStrengthS2 biomeHasRainSmooth biomeisNotColdSmooth biomeHasHeatSmooth biomeHasHeatSmooth2 biomeHasHeatSmooth3 moonPhase wetness isEyeInCave nightVision starter touchmybody".split(" "));
+    }
+  });
+
+  // ws:/app/js/render/glsl-preprocessor.js
+  var init_glsl_preprocessor = __esm({
+    "ws:/app/js/render/glsl-preprocessor.js"() {
+    }
+  });
+
+  // ws:/app/js/render/shader-compat.js
+  var init_shader_compat = __esm({
+    "ws:/app/js/render/shader-compat.js"() {
+      init_glsl_preprocessor();
+    }
+  });
+
+  // ws:/app/js/render/shader-options.js
+  function parseShaderOptions(source) {
+    const options = /* @__PURE__ */ new Map();
+    let blockComment = false;
+    for (const raw of source.split(/\r?\n/)) {
+      let line = raw;
+      if (blockComment) {
+        const end = line.indexOf("*/");
+        if (end < 0) continue;
+        line = line.slice(end + 2);
+        blockComment = false;
+      }
+      line = line.replace(/\/\*.*?\*\//g, "");
+      if (line.includes("/*")) {
+        blockComment = true;
+        line = line.slice(0, line.indexOf("/*"));
+      }
+      if (/^\s*\/\/\s*Undefine/i.test(line)) break;
+      const m = /^\s*(\/\/\s*)?#define\s+(\w+)(?:\s+([^/]*?))?\s*(?:\/\/\s*(.*))?$/.exec(line);
+      const c = /^\s*const\s+(?:int|float)\s+(\w+)\s*=\s*([^;]+);\s*\/\/\s*(.*)$/.exec(line);
+      if (!m && !c) continue;
+      const name = c ? c[1] : m[2], value = (c ? c[2] : m[3] || "").trim(), comment = c ? c[3] : m[4] || "", range = /\[([^\]]+)\]/.exec(comment);
+      let values, initial;
+      if (range) {
+        values = range[1].trim().split(/\s+/);
+        if (!values.every((v) => token.test(v)) || !values.includes(value)) continue;
+        initial = value;
+      } else if (!value && !c) {
+        values = ["false", "true"];
+        initial = m[1] ? "false" : "true";
+      } else continue;
+      if (!options.has(name)) options.set(name, { name, values, default: initial, toggle: !value && !c, constant: !!c });
+    }
+    return [...options.values()];
+  }
+  function validateShaderOptions(options, values = {}) {
+    const out = {};
+    for (const [name, value] of Object.entries(values)) {
+      const o = options.find((o2) => o2.name === name);
+      if (!o || !o.values.includes(String(value))) throw Error("Invalid shader option: " + name);
+      out[name] = String(value);
+    }
+    return out;
+  }
+  function applyShaderOptions(source, values) {
+    if (!Object.keys(values).length) return source;
+    const options = parseShaderOptions(source), valid = validateShaderOptions(options, Object.fromEntries(Object.entries(values).filter(([name]) => options.some((o) => o.name === name))));
+    const changed = /* @__PURE__ */ new Set();
+    return source.replace(/^([^\n]*)$/gm, (line) => {
+      for (const o of options.filter((o2) => valid[o2.name] !== void 0)) {
+        if (changed.has(o.name) || valid[o.name] === void 0) continue;
+        const re = o.constant ? new RegExp("^(\\s*const\\s+(?:int|float)\\s+" + o.name + "\\s*=\\s*)[^;]+(;.*)$") : new RegExp("^\\s*(?://\\s*)?#define\\s+" + o.name + "(?:\\s|$)");
+        if (!re.test(line)) continue;
+        changed.add(o.name);
+        if (o.constant) return line.replace(re, (_, a, b) => a + valid[o.name] + b);
+        return (o.toggle && valid[o.name] === "false" ? "//" : "") + "#define " + o.name + (o.toggle ? "" : " " + valid[o.name]);
+      }
+      return line;
+    });
+  }
+  var token;
+  var init_shader_options = __esm({
+    "ws:/app/js/render/shader-options.js"() {
+      token = /^(?:[A-Za-z_]\w*|-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$/;
+    }
+  });
+
+  // ws:/app/js/render/glsl-functions.js
+  var init_glsl_functions = __esm({
+    "ws:/app/js/render/glsl-functions.js"() {
+    }
+  });
+
+  // ws:/app/js/util/utf8.js
+  function encodeUtf8(s) {
+    const out = new Uint8Array(s.length * 3);
+    let o = 0;
+    for (let i = 0; i < s.length; i++) {
+      let c = s.charCodeAt(i);
+      if (c < 128) {
+        out[o++] = c;
+        continue;
+      }
+      if (c < 2048) {
+        out[o++] = 192 | c >> 6;
+        out[o++] = 128 | c & 63;
+        continue;
+      }
+      if (c >= 55296 && c < 57344) {
+        const d = s.charCodeAt(i + 1);
+        if (c < 56320 && d >= 56320 && d < 57344) {
+          c = 65536 + (c - 55296 << 10) + (d - 56320);
+          i++;
+          out[o++] = 240 | c >> 18;
+          out[o++] = 128 | c >> 12 & 63;
+          out[o++] = 128 | c >> 6 & 63;
+          out[o++] = 128 | c & 63;
+          continue;
+        }
+        c = 65533;
+      }
+      out[o++] = 224 | c >> 12;
+      out[o++] = 128 | c >> 6 & 63;
+      out[o++] = 128 | c & 63;
+    }
+    return out.subarray(0, o);
+  }
+  function decodeUtf8(b, start = 0, end = b.length) {
+    let s = "";
+    const codes = [];
+    const push = (cp2) => {
+      if (cp2 > 65535) {
+        cp2 -= 65536;
+        codes.push(55296 + (cp2 >> 10), 56320 + (cp2 & 1023));
+      } else codes.push(cp2);
+      if (codes.length > 8e3) {
+        s += String.fromCharCode.apply(null, codes);
+        codes.length = 0;
+      }
+    };
+    let needed = 0, seen2 = 0, cp = 0, lower = 128, upper = 191;
+    for (let i = start; i < end; i++) {
+      const x = b[i];
+      if (needed === 0) {
+        if (x < 128) push(x);
+        else if (x >= 194 && x <= 223) {
+          needed = 1;
+          cp = x & 31;
+        } else if (x >= 224 && x <= 239) {
+          if (x === 224) lower = 160;
+          if (x === 237) upper = 159;
+          needed = 2;
+          cp = x & 15;
+        } else if (x >= 240 && x <= 244) {
+          if (x === 240) lower = 144;
+          if (x === 244) upper = 143;
+          needed = 3;
+          cp = x & 7;
+        } else push(65533);
+        continue;
+      }
+      if (x < lower || x > upper) {
+        needed = seen2 = cp = 0;
+        lower = 128;
+        upper = 191;
+        push(65533);
+        i--;
+        continue;
+      }
+      lower = 128;
+      upper = 191;
+      cp = cp << 6 | x & 63;
+      if (++seen2 === needed) {
+        push(cp);
+        needed = seen2 = cp = 0;
+      }
+    }
+    if (needed) push(65533);
+    return s + String.fromCharCode.apply(null, codes);
+  }
+  var init_utf8 = __esm({
+    "ws:/app/js/util/utf8.js"() {
+    }
+  });
+
+  // ws:/app/js/util/zip.js
+  var ZipArchive;
+  var init_zip2 = __esm({
+    "ws:/app/js/util/zip.js"() {
+      init_pako_esm();
+      init_utf8();
+      ZipArchive = class {
+        constructor(bytes) {
+          this.bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+          this.dv = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength);
+          this.entries = /* @__PURE__ */ new Map();
+          this._readDirectory();
+        }
+        _readDirectory() {
+          const b = this.bytes, dv2 = this.dv;
+          let eocd = -1;
+          for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) {
+            if (dv2.getUint32(i, true) === 101010256) {
+              eocd = i;
+              break;
+            }
+          }
+          if (eocd < 0) throw new Error("Not a zip file");
+          const count = dv2.getUint16(eocd + 10, true);
+          let off = dv2.getUint32(eocd + 16, true);
+          for (let i = 0; i < count; i++) {
+            if (dv2.getUint32(off, true) !== 33639248) break;
+            const method = dv2.getUint16(off + 10, true);
+            const compSize = dv2.getUint32(off + 20, true);
+            const nameLen = dv2.getUint16(off + 28, true);
+            const extraLen = dv2.getUint16(off + 30, true);
+            const commentLen = dv2.getUint16(off + 32, true);
+            const localOff = dv2.getUint32(off + 42, true);
+            const name = decodeUtf8(b.subarray(off + 46, off + 46 + nameLen)).replace(/\\/g, "/");
+            if (!name.endsWith("/")) this.entries.set(name, { method, compSize, localOff });
+            off += 46 + nameLen + extraLen + commentLen;
+          }
+        }
+        // Some packs wrap everything in a single top-level folder; find the folder containing pack.mcmeta
+        rootPrefix() {
+          if (this.entries.has("pack.mcmeta")) return "";
+          for (const n of this.entries.keys()) {
+            const m = n.match(/^([^/]+\/)pack\.mcmeta$/);
+            if (m) return m[1];
+          }
+          return "";
+        }
+        has(name) {
+          return this.entries.has(name);
+        }
+        list(prefix) {
+          const out = [];
+          for (const n of this.entries.keys()) if (n.startsWith(prefix)) out.push(n);
+          return out;
+        }
+        read(name) {
+          const e = this.entries.get(name);
+          if (!e) return null;
+          const dv2 = this.dv;
+          const nameLen = dv2.getUint16(e.localOff + 26, true);
+          const extraLen = dv2.getUint16(e.localOff + 28, true);
+          const start = e.localOff + 30 + nameLen + extraLen;
+          const raw = this.bytes.subarray(start, start + e.compSize);
+          if (e.method === 0) return raw.slice();
+          if (e.method === 8) return inflateRaw_1(raw);
+          throw new Error("Unsupported zip compression " + e.method);
+        }
+        readText(name) {
+          const b = this.read(name);
+          return b ? decodeUtf8(b) : null;
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/render/shader-pack.js
+  function normalize(path) {
+    const out = [];
+    for (const p2 of path.split("/")) {
+      if (p2 === "..") {
+        if (!out.length) throw Error("Shader include escapes shaders folder");
+        out.pop();
+      } else if (p2 && p2 !== ".") out.push(p2);
+    }
+    return out.join("/");
+  }
+  function shaderPackSources(bytes, dimension = 0, options = {}) {
+    const zip = new ZipArchive(bytes), entry = zip.list("").find((p2) => /(^|\/)shaders\/(world0\/)?final\.fsh$/.test(p2));
+    if (!entry) throw Error("Pack has no final.fsh program");
+    const root = entry.slice(0, entry.lastIndexOf("shaders/") + 8), world = dimension === -1 ? "world-1" : dimension === 1 ? "world1" : "world0";
+    const start = zip.has(root + world + "/final.fsh") ? world + "/final.fsh" : "final.fsh";
+    let expanded = 0;
+    const read = (name, chain = []) => {
+      name = normalize(name);
+      if (chain.includes(name)) throw Error("Cyclic shader include: " + [...chain, name].join(" -> "));
+      if (chain.length > 32) throw Error("Too many shader include levels");
+      let source = zip.readText(root + name);
+      if (source === null) throw Error("Missing shader include: " + name);
+      source = applyShaderOptions(source.replace(/\r\n?/g, "\n"), options);
+      expanded += source.length;
+      if (expanded > 2 * 1024 * 1024) throw Error("Expanded shader is too large");
+      return "// mcjs file:" + name + "\n" + source.replace(/^\s*#include\s+"([^"]+)"\s*$/gm, (_, path) => read(path.startsWith("/") ? path.slice(1) : name.slice(0, name.lastIndexOf("/") + 1) + path, [...chain, name])) + "\n// mcjs end:" + name + "\n";
+    };
+    return { zip, root, start, read };
+  }
+  var init_shader_pack = __esm({
+    "ws:/app/js/render/shader-pack.js"() {
+      init_shader_stages();
+      init_png();
+      init_shader_frame();
+      init_shader_compat();
+      init_shader_options();
+      init_glsl_functions();
+      init_blocks();
+      init_blockstates();
+      init_zip2();
+    }
+  });
+
+  // ws:/app/js/render/shader-menu.js
+  function shaderMenu(bytes, options) {
+    const { zip, root } = shaderPackSources(bytes), properties = /* @__PURE__ */ Object.create(null);
+    for (const line of (zip.readText(root + "shaders.properties") || "").replace(/\\\r?\n\s*/g, " ").split(/\r?\n/)) {
+      const m = /^\s*([^#!\s=]+)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m) properties[m[1]] = m[2];
+    }
+    const lang = /* @__PURE__ */ Object.create(null);
+    for (const line of (zip.readText(root + "lang/en_US.lang") || "").split(/\r?\n/)) {
+      const i = line.indexOf("=");
+      if (i > 0) lang[line.slice(0, i)] = line.slice(i + 1);
+    }
+    const names = new Set(options.map((o) => o.name)), assigned = /* @__PURE__ */ new Set();
+    for (const [key, value] of Object.entries(properties)) if (/^screen(?:\.[^.]+)?$/.test(key)) {
+      for (const name of value.split(/\s+/)) if (names.has(name)) assigned.add(name);
+    }
+    const build = (name = "", parents = /* @__PURE__ */ new Set()) => {
+      if (parents.has(name)) return null;
+      const seen2 = new Set(parents).add(name), key = "screen" + (name ? "." + name : ""), entries = [];
+      const tokens = properties[key]?.split(/\s+/) || (!name ? ["*"] : []);
+      for (const token2 of tokens) {
+        if (token2 === "<empty>") {
+          entries.push(null);
+          continue;
+        }
+        if (token2 === "*") {
+          for (const option of options) if (!assigned.has(option.name)) entries.push({ option: option.name });
+          continue;
+        }
+        if (token2.startsWith("[") && token2.endsWith("]")) {
+          const child = build(token2.slice(1, -1), seen2);
+          if (child) entries.push({ menu: child });
+        } else if (names.has(token2)) entries.push({ option: token2 });
+      }
+      if (!entries.some(Boolean)) return null;
+      while (entries.length && !entries[0]) entries.shift();
+      while (entries.length && !entries.at(-1)) entries.pop();
+      return { name, label: lang["screen." + name] || name.replace(/_/g, " "), columns: Math.max(1, Math.min(3, Number(properties[key + ".columns"]) || 2)), entries };
+    };
+    const menu = build() || { name: "", label: "", columns: 2, entries: options.map((o) => ({ option: o.name })) };
+    return { root: menu, sliders: properties.sliders ? new Set(properties.sliders.split(/\s+/)) : null };
+  }
+  var init_shader_menu = __esm({
+    "ws:/app/js/render/shader-menu.js"() {
+      init_shader_pack();
+    }
+  });
+
+  // ws:/app/js/gui/screens/shader-tooltip.js
+  function drawShaderTooltip(screen, gui, mx, my) {
+    const now = platform().now(), last = screen.tooltipMouse;
+    if (!last || Math.abs(mx - last.x) > 5 || Math.abs(my - last.y) > 5) {
+      screen.tooltipMouse = { x: mx, y: my, time: now };
+      return;
+    }
+    if (now - last.time < 700) return;
+    const hovered = screen.buttons.find((b) => b.visible && b.hovered(mx, my)), option = hovered?.option, description = option?.description || hovered?.description;
+    if (!option && !description) return;
+    const text = [option?.label || hovered.label, ...(description || "").replace(/^\/\//, "").trim().split(/\. /).filter(Boolean).map((s) => "- " + s.replace(/\.$/, ""))];
+    let lines = text.flatMap((line) => gui.font.wrap(line, 300));
+    if (lines.length > 8) {
+      lines = lines.slice(0, 8);
+      lines[7] += " ...";
+    }
+    const x = Math.floor(screen.width / 2) - 150;
+    let y = Math.floor(screen.height / 6) - 7;
+    if (my <= y + 98) y += 105;
+    gui.rect(x, y, x + 300, y + 94, 3758096384);
+    lines.forEach((line, i) => gui.text(line, x + 5, y + 5 + i * 11, line.endsWith("!") ? 16719904 : 14540253, true));
+  }
+  var init_shader_tooltip = __esm({
+    "ws:/app/js/gui/screens/shader-tooltip.js"() {
+      init_platform();
+    }
+  });
+
+  // ws:/app/js/render/shader-library.js
+  var INDEX, LEGACY, ShaderLibrary;
+  var init_shader_library = __esm({
+    "ws:/app/js/render/shader-library.js"() {
+      init_platform();
+      INDEX = "shaderpacks/library";
+      LEGACY = "shaderpacks/final-stage";
+      ShaderLibrary = class {
+        constructor(pack) {
+          this.pack = pack;
+          this.entries = [];
+          this.selected = null;
+          this.enabled = false;
+          this.revision = 0;
+        }
+        metadata() {
+          return { entries: this.entries, selected: this.selected, enabled: this.enabled };
+        }
+        saveCurrent() {
+          const entry = this.entries.find((e) => e.id === this.selected);
+          if (entry && this.pack.bytes) {
+            entry.options = { ...this.pack.options };
+            this.enabled = this.pack.enabled;
+          }
+          platform().saveSetting(INDEX, JSON.stringify(this.metadata()));
+        }
+        async load() {
+          let saved;
+          try {
+            saved = JSON.parse(platform().loadSetting(INDEX) || "null");
+          } catch {
+          }
+          if (Array.isArray(saved?.entries)) {
+            this.entries = saved.entries.filter((e) => e && typeof e.id === "string" && e.id.startsWith("shaderpacks/pack/") && typeof e.name === "string").map((e) => ({ id: e.id, name: e.name, options: e.options || {} }));
+            this.selected = saved.selected;
+            this.enabled = saved.enabled !== false;
+          } else {
+            const bytes = await platform().files.get(LEGACY);
+            if (bytes?.length) {
+              let meta = {};
+              try {
+                meta = JSON.parse(platform().loadSetting(LEGACY + ".meta") || "{}");
+              } catch {
+              }
+              const entry = { id: this.newId(), name: meta.name || "Shader pack", options: meta.options || {} };
+              await platform().files.put(entry.id, bytes);
+              this.entries = [entry];
+              this.selected = entry.id;
+              this.enabled = meta.enabled !== false;
+              this.saveCurrent();
+            }
+          }
+          if (this.selected && this.enabled) await this.select(this.selected, { enabled: this.enabled });
+        }
+        newId() {
+          return "shaderpacks/pack/" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+        }
+        async add(name, bytes) {
+          this.saveCurrent();
+          this.pack.load(name, bytes);
+          const entry = { id: this.newId(), name, options: {} };
+          await platform().files.put(entry.id, bytes);
+          this.entries.push(entry);
+          this.selected = entry.id;
+          this.enabled = true;
+          this.saveCurrent();
+          return entry;
+        }
+        async select(id, { enabled = true } = {}) {
+          if (id === null) {
+            ++this.revision;
+            this.pack.enabled = false;
+            this.enabled = false;
+            this.saveCurrent();
+            return;
+          }
+          if (id === "(internal)") {
+            ++this.revision;
+            this.saveCurrent();
+            this.pack.clear();
+            this.selected = id;
+            this.enabled = true;
+            this.saveCurrent();
+            return;
+          }
+          const entry = this.entries.find((e) => e.id === id);
+          if (!entry) throw Error("Shader pack is no longer in the library");
+          this.saveCurrent();
+          const revision = ++this.revision, bytes = await platform().files.get(entry.id);
+          if (revision !== this.revision) return;
+          if (!bytes?.length) throw Error("The saved shader ZIP is missing; import it again");
+          this.pack.load(entry.name, bytes, entry.options, { restore: true });
+          this.pack.enabled = enabled;
+          this.selected = id;
+          this.enabled = enabled;
+          this.saveCurrent();
+        }
+        async remove(id = this.selected) {
+          if (!id) return;
+          const entry = this.entries.find((e) => e.id === id);
+          if (!entry) return;
+          ++this.revision;
+          await platform().files.delete(id);
+          this.entries = this.entries.filter((e) => e.id !== id);
+          if (this.selected === id) {
+            this.selected = null;
+            this.enabled = false;
+            this.pack.clear();
+          }
+          this.saveCurrent();
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gui/screens/shaders.js
+  var shaders_exports = {};
+  __export(shaders_exports, {
+    SHADER_PACK_KEY: () => SHADER_PACK_KEY,
+    ShaderOptionsScreen: () => ShaderOptionsScreen,
+    ShaderPacksScreen: () => ShaderPacksScreen
+  });
+  var SHADER_PACK_KEY, ShaderPacksScreen, ShaderPackList, ShaderOptionsScreen, ShaderSlider;
+  var init_shaders = __esm({
+    "ws:/app/js/gui/screens/shaders.js"() {
+      init_manager();
+      init_widgets();
+      init_platform();
+      init_i18n();
+      init_shader_menu();
+      init_slot_list();
+      init_shader_tooltip();
+      init_shader_library();
+      SHADER_PACK_KEY = "shaderpacks/final-stage";
+      ShaderPacksScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent;
+          this.library = game.shaderLibrary || (game.shaderLibrary = new ShaderLibrary(game.shaderPack));
+          this.background = game.inWorld ? "world" : "dirt";
+          this.message = game.shaderPack.error || game.shaderPack.wavingError || "";
+        }
+        init() {
+          const p2 = this.game.shaderPack, width = this.width - 140, right = this.width - 130, folderWidth = Math.min(150, Math.floor(width / 2) - 10), folderX = Math.floor(width / 4) - Math.floor(folderWidth / 2);
+          this.list = new ShaderPackList(this);
+          const dev = this.game.device, gl = dev.gl;
+          this.graphicsInfo = gl ? "OpenGL: " + [gl.getParameter(gl.VERSION), gl.getParameter(gl.VENDOR), gl.getParameter(gl.RENDERER)].join(", ") : dev.name || "WebGPU";
+          const unavailable = ["Antialiasing: OFF", "Normal Map: OFF", "Specular Map: OFF", "Render Quality: 1x", "Shadow Quality: 1x", "Hand Depth: 1x", "Old Hand Light: Default", "Old Lighting: Default"];
+          unavailable.forEach((label, i) => {
+            const button = new Button(10 + i, right, 30 + i * 20, 120, 20, label);
+            button.enabled = false;
+            button.description = "This renderer setting is not implemented";
+            this.buttons.push(button);
+          });
+          const settings = new Button(4, right, this.height - 25, 120, 20, "Shader Options...", () => this.game.screens.open(new ShaderOptionsScreen(this.game, this)));
+          settings.enabled = !!p2.bytes && p2.enabled && !!p2.availableOptions.length;
+          this.buttons.push(settings);
+          this.buttons.push(new Button(0, folderX, this.height - 25, folderWidth - 21, 20, "Shaders Folder", () => this.importPack()));
+          this.buttons.at(-1).description = "Import shader ZIPs into the browser shader library";
+          this.buttons.at(-1).enabled = !!(this.game.device.createFinalShaderPass || this.game.device.withRawEncoder);
+          this.buttons.push(new Button(210, folderX + folderWidth - 23, this.height - 25, 22, 20, "\u2193", () => platform().openUrl("https://optifine.net/shaderPacks")));
+          this.buttons.at(-1).description = "Download shader packs";
+          this.buttons.push(new Button(3, Math.floor(width / 4) * 3 - Math.floor(folderWidth / 2), this.height - 25, folderWidth, 20, tr("gui.done"), () => this.game.screens.open(this.parent)));
+        }
+        render(gui, mx, my, partial) {
+          super.render(gui, mx, my, partial);
+          drawShaderTooltip(this, gui, mx, my);
+          this.pipelineTooltip(gui, mx, my);
+        }
+        mouseDown(x, y, button, e) {
+          return super.mouseDown(x, y, button) || this.list.mouseDown(x, y, button, e);
+        }
+        mouseUp(x, y, button) {
+          super.mouseUp(x, y, button);
+          this.list.mouseUp();
+        }
+        mouseMove(x, y) {
+          this.list.mouseMove(x, y);
+        }
+        wheel(d) {
+          this.list.wheel(d);
+        }
+        async persist() {
+          try {
+            this.library.saveCurrent();
+          } catch (e) {
+            this.message = "Could not save shader pack: " + e.message;
+          }
+        }
+        async importPack() {
+          try {
+            const files = await platform().pickFiles({ accept: ".zip", multiple: true });
+            if (!files.length) return;
+            for (const file of files) await this.library.add(file.name, file.bytes);
+            this.message = "";
+            this.onResize();
+          } catch (e) {
+            this.message = e.message;
+            this.onResize();
+          }
+        }
+        async removePack(id = this.library.selected) {
+          try {
+            await this.library.remove(id);
+            this.onResize();
+          } catch (e) {
+            this.message = e.message;
+          }
+        }
+        key(e) {
+          if (e.code === "Delete" && this.library.enabled && this.library.selected && this.library.selected !== "(internal)") {
+            this.removePack();
+            return true;
+          }
+          return super.key(e);
+        }
+        async selectPack(id) {
+          try {
+            await this.library.select(id);
+            this.message = "";
+            this.onResize();
+          } catch (e) {
+            this.message = e.message;
+          }
+        }
+        pipelineTooltip(gui, mx, my) {
+          const report = this.game.shaderPack.pipelineReport;
+          if (report && my >= this.height - 42 && my < this.height - 29) {
+            const lines = ["Real post stages: " + (report.running.join(", ") || "none"), ...report.warnings || [], ...report.unsupported, "Unsupported geometry stages: " + (report.geometry.join(", ") || "none"), "Unsupported shadow stages: " + (report.shadow.join(", ") || "none")];
+            const wrapped = lines.flatMap((l) => gui.font.wrap(l, Math.min(340, this.width - 20))), limit = Math.max(3, Math.floor((this.height - 24) / 10));
+            if (wrapped.length > limit) {
+              const remaining = wrapped.length - limit + 1;
+              wrapped.length = limit - 1;
+              wrapped.push("... " + remaining + " more limitation lines");
+            }
+            gui.tooltip(wrapped, mx, my);
+          }
+        }
+        renderContent(gui, mx, my) {
+          this.list.render(gui, mx, my);
+          gui.textCentered("Shaders", Math.floor(this.width / 2), 15, 16777215, true);
+          if (!this.game.device.createFinalShaderPass && !this.game.device.withRawEncoder) gui.textCentered("Shader packs need WebGL 2 or WebGPU.", this.width / 2, this.height - 40, 16755370, false);
+          else if (this.message) gui.textCentered(gui.font.trimToWidth(this.message, this.width - 20), this.width / 2, this.height - 40, 16777130, false);
+          else if (this.game.shaderPack.compatibilityNote) gui.textCentered(gui.font.trimToWidth(this.game.shaderPack.compatibilityNote, this.width - 20), this.width / 2, this.height - 40, 16777130, false);
+          else if (gui.textWidth(this.graphicsInfo) < this.width - 5) gui.textCentered(this.graphicsInfo, Math.floor(this.width / 2), this.height - 40, 8421504, false);
+          else gui.text(this.graphicsInfo, 5, this.height - 40, 8421504, false);
+        }
+      };
+      ShaderPackList = class extends SlotList {
+        constructor(screen) {
+          const width = screen.width - 140;
+          super(screen, 30, screen.height - 50, 16, { listWidth: width - 20, left: 0, width, scrollBarRight: true });
+        }
+        // Vanilla selection lists normally draw dirt in their entire area. The shader
+        // list must preserve the world behind the screen while playing.
+        _dirt(gui, y0, y1, tint, scroll) {
+          if (!this.screen.game.inWorld) super._dirt(gui, y0, y1, tint, scroll);
+        }
+        size() {
+          return this.screen.library.entries.length + 2;
+        }
+        isSelected(i) {
+          const library = this.screen.library;
+          return i === 0 ? !library.enabled : library.enabled && (i === 1 ? "(internal)" : this.screen.library.entries[i - 2]?.id) === library.selected;
+        }
+        drawSlot(gui, i, x, y) {
+          const label = i === 0 ? "OFF" : i === 1 ? "(internal)" : this.screen.library.entries[i - 2]?.name;
+          gui.textCentered(gui.font.trimToWidth(label || "", this.listWidth - 8), Math.floor(this.width / 2), y + 1, 14737632, true);
+        }
+        clicked(i, dbl, mx, my, rx, ry, event) {
+          if (i > 1 && event?.shift) this.screen.removePack(this.screen.library.entries[i - 2].id);
+          else this.screen.selectPack(i === 0 ? null : i === 1 ? "(internal)" : this.screen.library.entries[i - 2].id);
+          return true;
+        }
+        contentHeight() {
+          return this.size() * 18;
+        }
+      };
+      ShaderOptionsScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent;
+          this.background = game.inWorld ? "world" : "dirt";
+          this.values = { ...game.shaderPack.options };
+          this.page = 0;
+          this.message = "";
+          this.path = [];
+          this.menuData = game.shaderPack.bytes ? shaderMenu(game.shaderPack.bytes, game.shaderPack.availableOptions) : null;
+        }
+        init() {
+          const pack = this.game.shaderPack;
+          this.menu = this.path.at(-1) || this.menuData?.root;
+          const entries = this.menu?.entries || pack.availableOptions.map((o) => ({ option: o.name })), columns = Math.max(this.menu?.columns || 2, Math.ceil(entries.length / 9)), cellWidth = Math.min(Math.floor(this.width / columns), 200), left = Math.floor((this.width - cellWidth * columns) / 2);
+          this.pages = 1;
+          this.page = 0;
+          this.perPage = entries.length;
+          entries.slice(this.page * this.perPage, (this.page + 1) * this.perPage).forEach((entry, i) => {
+            if (!entry) return;
+            const x = left + i % columns * cellWidth + 5, y2 = 30 + Math.floor(i / columns) * 20;
+            if (entry.menu) {
+              this.buttons.push(new Button(i, x, y2, cellWidth - 10, 20, entry.menu.label + "...", () => {
+                this.path.push(entry.menu);
+                this.page = 0;
+                this.onResize();
+              }));
+              return;
+            }
+            const o = pack.availableOptions.find((o2) => o2.name === entry.option);
+            if (!o) return;
+            const current3 = () => this.values[o.name] ?? o.default, label = () => {
+              const value = o.toggle ? current3() === "true" ? "ON" : "OFF" : current3(), width = this.gui.font?.width(": OFF") || 35, name = this.gui.font?.trimToWidth(o.label, cellWidth - 15 - width) || o.label;
+              return name + ": " + (current3() !== o.default ? "\xA7a" : "") + value;
+            };
+            let button;
+            if (this.menuData?.sliders ? this.menuData.sliders.has(o.name) : o.values.length > 8) {
+              button = new ShaderSlider(i, x, y2, cellWidth - 10, 20, label, Math.max(0, o.values.indexOf(current3())) / (o.values.length - 1), (v) => {
+                this.values[o.name] = o.values[Math.round(v * (o.values.length - 1))];
+              });
+            } else button = new Button(i, x, y2, cellWidth - 10, 20, label, () => {
+              this.values[o.name] = o.values[(o.values.indexOf(current3()) + 1) % o.values.length];
+            });
+            button.option = o;
+            this.buttons.push(button);
+          });
+          const y = Math.floor(this.height / 6) + 179, cx = Math.floor(this.width / 2);
+          this.buttons.push(new Button(102, cx - 140, y, 120, 20, tr("controls.reset"), () => {
+            this.values = {};
+            this.onResize();
+          }));
+          this.buttons.push(new Button(104, cx + 20, y, 120, 20, tr("gui.done"), () => this.close()));
+        }
+        mouseDown(mx, my, button, event) {
+          const target = this.buttons.find((b) => b.option && b.hovered(mx, my));
+          if (target && (button === 2 || event?.shift)) {
+            const o = target.option, current3 = this.values[o.name] ?? o.default;
+            this.values[o.name] = event?.shift ? o.default : o.values[(o.values.indexOf(current3) + o.values.length - 1) % o.values.length];
+            this.onResize();
+            return true;
+          }
+          return super.mouseDown(mx, my, button, event);
+        }
+        async close() {
+          const pack = this.game.shaderPack;
+          try {
+            const enabled = pack.enabled;
+            pack.load(pack.name, pack.bytes, this.values);
+            pack.enabled = enabled;
+            await this.parent.persist();
+            if (this.path.length) {
+              this.path.pop();
+              this.onResize();
+            } else this.game.screens.open(this.parent);
+          } catch (e) {
+            this.message = e.message;
+          }
+        }
+        wheel(d) {
+          this.page = (this.page + (d > 0 ? 1 : this.pages - 1)) % this.pages;
+          this.onResize();
+        }
+        render(gui, mx, my, partial) {
+          super.render(gui, mx, my, partial);
+          drawShaderTooltip(this, gui, mx, my);
+        }
+        renderContent(gui) {
+          gui.textCentered(this.menu?.label || "Shader Options", Math.floor(this.width / 2), 15, 16777215, true);
+          if (this.message) gui.textCentered(gui.font.wrap(this.message, this.width - 20)[0], Math.floor(this.width / 2), this.height - 40, 16755370, false);
+        }
+      };
+      ShaderSlider = class extends Slider {
+        render(gui, mx, my) {
+          if (!this.visible) return;
+          if (this.dragging) this._set(mx);
+          gui.blit("gui/widgets.png", this.x, this.y, 0, 46, this.w / 2, this.h);
+          gui.blit("gui/widgets.png", this.x + this.w / 2, this.y, 200 - this.w / 2, 46, this.w / 2, this.h);
+          const x = this.x + Math.floor(this.value * (this.w - 8)), row = this.hovered(mx, my) ? 86 : 66;
+          gui.blit("gui/widgets.png", x, this.y, 0, row, 4, 20);
+          gui.blit("gui/widgets.png", x + 4, this.y, 196, row, 4, 20);
+          gui.textCentered(this.labelFn(this.value), this.x + this.w / 2, this.y + (this.h - 8) / 2, this.hovered(mx, my) ? 16777120 : 14737632);
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gui/screens/options.js
+  var options_exports = {};
+  __export(options_exports, {
+    ChatOptionsScreen: () => ChatOptionsScreen,
+    ControlsScreen: () => ControlsScreen,
+    LanguageScreen: () => LanguageScreen,
+    MinecraftJSExtrasScreen: () => MinecraftJSExtrasScreen,
+    OptionsScreen: () => OptionsScreen,
+    VideoScreen: () => VideoScreen
+  });
+  function makeOption(id, x, y, it) {
+    const w = it.wide ? 310 : 150;
+    const b = it.slider ? new Slider(id, x, y, w, 20, it.label, it.value(), it.set) : new Button(id, x, y, w, 20, it.label, it.click);
+    b.tip = it.tip;
+    if (it.enabled === false) b.enabled = false;
+    return b;
+  }
+  var OptionsBase, OptionsScreen, LanguageScreen, MinecraftJSExtrasScreen, VideoScreen, SoundScreen, ChatOptionsScreen, SkinScreen, KEY_BINDINGS, compareText, ControlsScreen, SnooperScreen, StreamUnavailableScreen;
+  var init_options = __esm({
+    "ws:/app/js/gui/screens/options.js"() {
+      init_chat_options();
+      init_vanilla_layout();
+      init_manager();
+      init_widgets();
+      init_slot_list();
+      init_settings();
+      init_platform();
+      init_packs();
+      init_i18n();
+      OptionsBase = class extends Screen {
+        constructor(game, parent, titleKey) {
+          super(game);
+          this.parent = parent;
+          this.titleKey = titleKey;
+          this.background = game.inWorld ? "world" : "dirt";
+        }
+        get s() {
+          return this.game.settings;
+        }
+        done() {
+          this.s.save();
+          this.game.screens.open(this.parent);
+        }
+        close() {
+          this.done();
+        }
+        renderContent(gui) {
+          gui.textCentered(tr(this.titleKey), this.width / 2, 15, 16777215);
+        }
+        // Two-column layout helper (fixed rows, e.g. sounds / chat / skin)
+        grid(items, y0 = this.height / 6 - 12) {
+          let i = 0;
+          for (const it of items) {
+            const x = this.width / 2 - 155 + i % 2 * 160;
+            const y = y0 + 24 * (i >> 1);
+            if (it) this.buttons.push(makeOption(i, x, y, it));
+            i++;
+          }
+        }
+        doneButton(y) {
+          this.buttons.push(new Button(200, this.width / 2 - 100, y ?? this.height / 6 + 168, 200, 20, tr("gui.done"), () => this.done()));
+        }
+      };
+      OptionsScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "options.title");
+        }
+        init() {
+          const g = this.game, s = this.s;
+          const cx = this.width / 2, h6 = this.height / 6;
+          const fovLabel = (v) => {
+            const f3 = Math.round(30 + v * 80);
+            return trOption("options.fov", f3 === 70 ? tr("options.fov.min") : f3 === 110 ? tr("options.fov.max") : f3);
+          };
+          this.buttons.push(new Slider(0, cx - 155, h6 - 12, 150, 20, fovLabel, (s.fov - 30) / 80, (v) => {
+            s.fov = Math.round(30 + v * 80);
+          }));
+          if (g.inWorld) {
+            const diff = ["peaceful", "easy", "normal", "hard"][g.difficulty] || "normal";
+            const b = new Button(108, cx + 5, h6 - 12, 150, 20, trOption("options.difficulty", tr(g.hardcore ? "options.difficulty.hardcore" : "options.difficulty." + diff)), null);
+            b.enabled = false;
+            this.buttons.push(b);
+          }
+          const btn = (id, col, row, key, fn) => this.buttons.push(new Button(id, cx + (col ? 5 : -155), h6 + 48 - 6 + 24 * row, 150, 20, typeof key === "function" ? key : tr(key), fn));
+          const open = (Cls) => () => g.screens.open(new Cls(g, this));
+          btn(110, 0, 0, "options.skinCustomisation", open(SkinScreen));
+          btn(8675309, 1, 0, "Super Secret Settings...", () => g.cycleSuperSecret());
+          this.buttons[this.buttons.length - 1].pressSound = (game) => {
+            const name = game.sound.randomEvent(["neutral", "block", "hostile", "player", "weather"]);
+            if (name) game.sound.playUi(name, 0.5);
+          };
+          btn(106, 0, 1, "options.sounds", open(SoundScreen));
+          btn(107, 1, 1, "options.stream", open(StreamUnavailableScreen));
+          btn(101, 0, 2, "options.video", open(VideoScreen));
+          btn(100, 1, 2, "options.controls", open(ControlsScreen));
+          btn(102, 0, 3, "options.language", open(LanguageScreen));
+          btn(103, 1, 3, "options.chat.title", open(ChatOptionsScreen));
+          btn(105, 0, 4, "options.resourcepack", open(ResourcePacksScreen));
+          btn(104, 1, 4, "options.snooper.view", open(SnooperScreen));
+          this.doneButton();
+        }
+      };
+      LanguageScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "options.language");
+          this.busy = false;
+        }
+        get codes() {
+          const L = this.game.assets.languages;
+          return Object.keys(L).sort((a, b) => (L[a].name + L[a].region).localeCompare(L[b].name + L[b].region));
+        }
+        init() {
+          const s = this.s, cx = this.width / 2;
+          this.buttons.push(new Button(100, cx - 155, this.height - 38, 150, 20, () => trOption("options.forceUnicodeFont", onOff(s.forceUnicodeFont)), () => {
+            s.forceUnicodeFont = !s.forceUnicodeFont;
+            s.save();
+            this.game.applyLanguage();
+          }));
+          this.buttons.push(new Button(6, cx - 155 + 160, this.height - 38, 150, 20, tr("gui.done"), () => this.done()));
+          const codes = this.codes;
+          const old = this.list;
+          this.list = new ListOf(this, 32, this.height - 65 + 4, 18, {
+            size: () => codes.length,
+            selected: (i) => codes[i] === this.game.assets.language,
+            draw: (gui, i, x, y) => {
+              const l = this.game.assets.languages[codes[i]];
+              gui.textCentered(l.name + " (" + l.region + ")", this.width / 2, y + 1, 16777215, true);
+            },
+            click: (i) => this._pick(codes[i])
+          });
+          if (old) this.list.amountScrolled = old.amountScrolled;
+          else this.list.amountScrolled = codes.indexOf(this.game.assets.language) * 18 - (this.list.bottom - this.list.top) / 2;
+          this.list.clamp();
+        }
+        _pick(code) {
+          if (!code || this.busy || code === this.game.assets.language) return;
+          this.busy = true;
+          this.game.sound.playUi("gui.button.press", 1);
+          this.game.setLanguage(code).finally(() => {
+            this.busy = false;
+            this.buttons = [];
+            this.fields = [];
+            this.init();
+          });
+        }
+        render(gui, mx, my) {
+          this.list.render(gui, mx, my);
+          gui.textCentered(tr("options.language"), this.width / 2, 16, 16777215);
+          gui.textCentered("(" + tr("options.languageWarning") + ")", this.width / 2, this.height - 56, 8421504);
+          for (const b of this.buttons) b.render(gui, mx, my);
+        }
+        mouseDown(mx, my, button, e) {
+          return super.mouseDown(mx, my, button) || this.list.mouseDown(mx, my, button, e);
+        }
+        mouseUp(mx, my, button) {
+          super.mouseUp(mx, my, button);
+          this.list.mouseUp();
+        }
+        mouseMove(mx, my) {
+          this.list.mouseMove(mx, my);
+        }
+        wheel(d) {
+          this.list.wheel(d);
+        }
+      };
+      MinecraftJSExtrasScreen = class extends OptionsBase {
+        constructor(game, parent, options) {
+          super(game, parent, "minecraftjs.extras.title");
+          this.options = options || [];
+        }
+        init() {
+          const g = this.game, s = this.s, toggle = (key, field) => ({ label: () => trOption(key, onOff(!!s[field])), click: () => {
+            s[field] = !s[field];
+          } });
+          const items = this.options.map((it) => it.extra === "shaders" ? { ...it, click: () => Promise.resolve().then(() => (init_shaders(), shaders_exports)).then((m) => g.screens.open(new m.ShaderPacksScreen(g, this))) } : it);
+          items.push(toggle("minecraftjs.extras.lodFastLeaves", "lodFastLeaves"), toggle("minecraftjs.extras.reduceDistantAnimations", "reduceDistantAnimations"), toggle("minecraftjs.extras.animateDistantTextures", "animateDistantTextures"), toggle("minecraftjs.extras.preloadTextures", "preloadTextures"), toggle("minecraftjs.extras.functionKeys", "functionKeyChords"), toggle("minecraftjs.extras.zoom", "zoomEnabled"), toggle("minecraftjs.extras.dynamicLights", "dynamicLights"), toggle("minecraftjs.extras.otherLights", "dynamicLightsOthers"), toggle("minecraftjs.extras.fullBright", "fullBright"));
+          this.grid(items);
+          this.doneButton();
+        }
+        done() {
+          this.game.applyGraphicsSettings?.();
+          super.done();
+        }
+      };
+      VideoScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "options.videoTitle");
+        }
+        init() {
+          const g = this.game, s = this.s;
+          this.mipsBefore = s.mipmapLevels;
+          const items = [
+            { key: "options.graphics", label: () => trOption("options.graphics", tr(s.fancyGraphics ? "options.graphics.fancy" : "options.graphics.fast")), click: () => {
+              s.fancyGraphics = !s.fancyGraphics;
+            } },
+            { key: "options.renderDistance", slider: true, label: (v) => trOption("options.renderDistance", Math.round(2 + v * 30) + " chunks"), value: () => (s.renderDistance - 2) / 30, set: (v) => {
+              s.renderDistance = Math.round(2 + v * 30);
+            } },
+            { key: "options.ao", label: () => trOption("options.ao", tr("options.ao." + ["off", "min", "max"][s.smoothLighting | 0])), click: () => {
+              s.smoothLighting = ((s.smoothLighting | 0) + 1) % 3;
+            } },
+            { key: "options.framerateLimit", slider: true, label: (v) => {
+              const f3 = Math.round(10 + v * 250);
+              return trOption("options.framerateLimit", f3 >= 260 ? tr("options.framerateLimit.max") : f3 + " fps");
+            }, value: () => s.maxFps ? (s.maxFps - 10) / 250 : 1, set: (v) => {
+              const f3 = Math.round(10 + v * 250);
+              s.maxFps = f3 >= 260 ? 0 : f3;
+            } },
+            { key: "options.anaglyph", label: () => trOption("options.anaglyph", onOff(false)), click: () => {
+            } },
+            { key: "options.viewBobbing", label: () => trOption("options.viewBobbing", onOff(s.viewBobbing)), click: () => {
+              s.viewBobbing = !s.viewBobbing;
+            } },
+            { key: "options.guiScale", label: () => trOption("options.guiScale", tr("options.guiScale." + ["auto", "small", "normal", "large"][s.guiScale])), click: () => {
+              s.guiScale = (s.guiScale + 1) % 4;
+              g.gui.guiScaleSetting = s.guiScale;
+              g.gui.resize();
+            } },
+            { key: "options.gamma", slider: true, label: (v) => trOption("options.gamma", v === 0 ? tr("options.gamma.min") : v === 1 ? tr("options.gamma.max") : "+" + Math.round(v * 100) + "%"), value: () => s.gamma, set: (v) => {
+              s.gamma = v;
+              g.renderer.gamma = v;
+            } },
+            { key: "options.renderClouds", label: () => trOption("options.renderClouds", s.clouds === 0 ? tr("options.off") : tr(s.clouds === 1 ? "options.graphics.fast" : "options.graphics.fancy")), click: () => {
+              s.clouds = ((s.clouds | 0) + 2) % 3;
+            } },
+            { key: "options.particles", label: () => trOption("options.particles", tr("options.particles." + ["all", "decreased", "minimal"][s.particles])), click: () => {
+              s.particles = (s.particles + 1) % 3;
+            } },
+            { key: "options.fullscreen", label: () => trOption("options.fullscreen", onOff(platform().isFullscreen())), click: () => platform().toggleFullscreen() },
+            { key: "options.vsync", label: () => trOption("options.vsync", onOff(s.enableVsync)), click: () => {
+              s.enableVsync = !s.enableVsync;
+              platform().vsync = s.enableVsync;
+            } },
+            { key: "options.mipmapLevels", slider: true, label: (v) => {
+              const n = Math.round(v * 4);
+              return trOption("options.mipmapLevels", n === 0 ? tr("options.off") : n);
+            }, value: () => s.mipmapLevels / 4, set: (v) => {
+              s.mipmapLevels = Math.round(v * 4);
+            } },
+            { key: "options.blockAlternatives", label: () => trOption("options.blockAlternatives", onOff(s.blockAlternatives)), click: () => {
+              s.blockAlternatives = !s.blockAlternatives;
+            } },
+            { key: "options.vbo", label: () => trOption("options.vbo", onOff(s.useVbo)), click: () => {
+              s.useVbo = !s.useVbo;
+            } },
+            { key: "options.entityShadows", label: () => trOption("options.entityShadows", onOff(s.entityShadows)), click: () => {
+              s.entityShadows = !s.entityShadows;
+            } },
+            // Distance from the camera in world blocks; the slider's maximum disables LOD.
+            {
+              slider: true,
+              label: (v) => {
+                const k = Math.round(v * 31);
+                return tr("minecraftjs.options.lodDistance") + ": " + (k >= 31 ? tr("options.off") : 16 + k * 16 + " blocks");
+              },
+              value: () => s.lodDistance <= 0 ? 1 : Math.min(30, Math.max(0, (s.lodDistance - 16) / 16)) / 31,
+              set: (v) => {
+                const k = Math.round(v * 31);
+                s.lodDistance = k >= 31 ? 0 : 16 + k * 16;
+              }
+            },
+            { extra: "shaders", label: () => "Shader Packs\u2026", click: () => Promise.resolve().then(() => (init_shaders(), shaders_exports)).then((m) => g.screens.open(new m.ShaderPacksScreen(g, this))) },
+            // MinecraftJS: which graphics API the renderer uses
+            {
+              label: () => {
+                const names = { webgl2: "WebGL 2", webgpu: "WebGPU", software: tr("minecraftjs.options.graphicsApi.software") };
+                const cur = g.device.name === "WebGPU" ? "webgpu" : g.device.name === "Software" ? "software" : "webgl2";
+                return trOption("minecraftjs.options.graphicsApi", (names[s.graphicsApi] || "WebGL 2") + (s.graphicsApi !== cur ? g.device.graphicsSelection?.requested === s.graphicsApi ? " (using " + names[cur] + ")" : " " + tr("minecraftjs.options.restart") : ""));
+              },
+              tip: () => g.device.graphicsSelection?.requested === s.graphicsApi ? g.device.graphicsSelection.errors.map((error) => "\xA7c" + error.replace(/^[a-z0-9_-]+:\s*/i, "")).join("\n") : "",
+              click: () => {
+                const order = ["webgl2", "webgpu", "software"];
+                s.graphicsApi = order[(order.indexOf(s.graphicsApi) + 1) % order.length];
+                if (s.graphicsApi === "webgpu") platform().clearWebgpuFallback?.();
+              }
+            },
+            // MinecraftJS: Super Potato Mode trades quality for speed on any graphics API (lower internal resolution, a
+            // single-pass menu panorama); always on with the CPU rasteriser
+            {
+              label: () => trOption("minecraftjs.options.superPotato", onOff(!!s.superPotato || g.device.name === "Software")),
+              enabled: g.device.name !== "Software",
+              // greyed out while the CPU rasteriser forces it on
+              click: () => {
+                if (g.device.name === "Software") return;
+                s.superPotato = !s.superPotato;
+                platform().setPotato && platform().setPotato(s.superPotato);
+              }
+            }
+          ];
+          const vanillaItems = VANILLA_UI.videoOptions.map((key) => {
+            const item = items.find((it) => it.key === key);
+            if (!item) throw new Error("Missing video option: " + key);
+            return item;
+          });
+          this.extraOptions = items.filter((it) => !it.key);
+          const orderedItems = [...vanillaItems, { label: () => tr("minecraftjs.extras.title") + "\u2026", click: () => g.screens.open(new MinecraftJSExtrasScreen(g, this, this.extraOptions)) }];
+          this.rows = [];
+          let col = 0;
+          orderedItems.forEach((it, i) => {
+            if (it.wide && col === 1) col = 0;
+            const b = makeOption(i, this.width / 2 - 155 + col * 160, 0, it);
+            b.optionKey = it.key || null;
+            if (col === 0) this.rows.push([b]);
+            else this.rows[this.rows.length - 1].push(b);
+            col = it.wide ? 0 : 1 - col;
+          });
+          this.buttons.push(new Button(200, this.width / 2 - 100, this.height - 27, 200, 20, tr("gui.done"), () => this.done()));
+          const old = this.list;
+          this.list = new ListOf(this, 32, this.height - 32, 25, {
+            size: () => this.rows.length,
+            draw: (gui, i, x, y, h, mx, my, rmx, rmy) => {
+              for (const b of this.rows[i]) {
+                b.y = y;
+                b.render(gui, b.dragging ? rmx : mx, b.dragging ? rmy : my);
+              }
+            },
+            click: (i, dbl, mx, my) => this.rows[i].some((b) => b.mouseDown(mx, my, this.game))
+          }, { listWidth: 400, scrollBarOffset: 32, selectionBox: false });
+          if (old) {
+            this.list.amountScrolled = old.amountScrolled;
+            this.list.clamp();
+          }
+        }
+        render(gui, mx, my) {
+          this.list.render(gui, mx, my);
+          gui.textCentered(tr(this.titleKey), this.width / 2, 5, 16777215);
+          for (const b of this.buttons) b.render(gui, mx, my);
+          if (my >= 32 && my < this.height - 32) {
+            const b = this.rows.flat().find((b2) => b2.tip && b2.hovered(mx, my)), tip = b?.tip();
+            if (tip) gui.tooltip(gui.font.wrap(tip, Math.min(300, this.width - 20)), mx, my);
+          }
+        }
+        mouseDown(mx, my, button, e) {
+          return super.mouseDown(mx, my, button) || this.list.mouseDown(mx, my, button, e);
+        }
+        mouseUp(mx, my, button) {
+          super.mouseUp(mx, my, button);
+          for (const r of this.rows) for (const b of r) if (b.mouseUp) b.mouseUp();
+          this.list.mouseUp();
+        }
+        mouseMove(mx, my) {
+          this.list.mouseMove(mx, my);
+        }
+        wheel(d) {
+          this.list.wheel(d);
+        }
+        done() {
+          const g = this.game;
+          g.renderer.renderDistance = this.s.renderDistance;
+          g.applyGraphicsSettings();
+          if (g.inWorld) g.sendSettings();
+          super.done();
+        }
+      };
+      SoundScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "options.sounds.title");
+        }
+        init() {
+          const s = this.s;
+          const pct = (key) => (v) => trOption(key, v === 0 ? tr("options.off") : Math.round(v * 100) + "%");
+          const items = [{ slider: true, wide: true, label: pct("soundCategory.master"), value: () => s.masterVolume, set: (v) => {
+            s.masterVolume = v;
+          } }, null];
+          for (const k of ["music", "record", "weather", "block", "hostile", "neutral", "player", "ambient"]) {
+            items.push({ slider: true, label: pct("soundCategory." + k), value: () => s.soundVolumes[k], set: (v) => {
+              s.soundVolumes[k] = v;
+            } });
+          }
+          this.grid(items);
+          this.doneButton();
+        }
+      };
+      ChatOptionsScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "options.chat.title");
+        }
+        init() {
+          const options = VANILLA_UI.chatOptions;
+          this.grid(options.map((key) => chatOption(this.game, key)), Math.floor(this.height / 6));
+          this.buttons.forEach((b, i) => b.optionKey = options[i]);
+          this.doneButton(Math.floor(this.height / 6) + 144);
+        }
+        renderContent(gui) {
+          gui.textCentered(tr(this.titleKey), Math.floor(this.width / 2), 20, 16777215);
+        }
+        done() {
+          if (this.game.inWorld) this.game.sendSettings();
+          super.done();
+        }
+      };
+      SkinScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "options.skinCustomisation.title");
+        }
+        init() {
+          const s = this.s;
+          const parts = [["cape", 1], ["jacket", 2], ["left_sleeve", 4], ["right_sleeve", 8], ["left_pants_leg", 16], ["right_pants_leg", 32], ["hat", 64]];
+          const items = parts.map(([n, bit]) => ({ label: () => trOption("options.modelPart." + n, onOff(s.skinParts & bit)), click: () => {
+            s.skinParts ^= bit;
+          } }));
+          this.grid(items, this.height / 6);
+          let i = items.length;
+          if (i % 2 === 1) i++;
+          this.doneButton(this.height / 6 + 24 * (i >> 1));
+        }
+        done() {
+          if (this.game.inWorld) this.game.sendSettings();
+          super.done();
+        }
+      };
+      KEY_BINDINGS = {
+        attack: ["key.attack", "key.categories.gameplay"],
+        use: ["key.use", "key.categories.gameplay"],
+        forward: ["key.forward", "key.categories.movement"],
+        left: ["key.left", "key.categories.movement"],
+        back: ["key.back", "key.categories.movement"],
+        right: ["key.right", "key.categories.movement"],
+        jump: ["key.jump", "key.categories.movement"],
+        sneak: ["key.sneak", "key.categories.movement"],
+        sprint: ["key.sprint", "key.categories.movement"],
+        drop: ["key.drop", "key.categories.gameplay"],
+        inventory: ["key.inventory", "key.categories.inventory"],
+        chat: ["key.chat", "key.categories.multiplayer"],
+        playerlist: ["key.playerlist", "key.categories.multiplayer"],
+        pickItem: ["key.pickItem", "key.categories.gameplay"],
+        command: ["key.command", "key.categories.multiplayer"],
+        screenshot: ["key.screenshot", "key.categories.misc"],
+        perspective: ["key.togglePerspective", "key.categories.misc"],
+        zoom: ["minecraftjs.key.zoom", "minecraftjs.extras.title"],
+        smoothCamera: ["key.smoothCamera", "key.categories.misc"],
+        streamStartStop: ["key.streamStartStop", "key.categories.stream"],
+        streamPauseUnpause: ["key.streamPauseUnpause", "key.categories.stream"],
+        streamCommercial: ["key.streamCommercial", "key.categories.stream"],
+        streamToggleMic: ["key.streamToggleMic", "key.categories.stream"],
+        fullscreen: ["key.fullscreen", "key.categories.misc"],
+        spectatorOutlines: ["key.spectatorOutlines", "key.categories.misc"]
+      };
+      for (let i = 1; i <= 9; i++) KEY_BINDINGS["hotbar" + i] = ["key.hotbar." + i, "key.categories.inventory"];
+      for (const binding of Object.values(KEY_BINDINGS)) binding[1] = VANILLA_UI.bindingCategories[binding[0]] || binding[1];
+      compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+      ControlsScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "controls.title");
+          this.binding = null;
+        }
+        init() {
+          const s = this.s;
+          const cx = this.width / 2;
+          this.buttons.push(new Button(200, cx - 155 + 160, this.height - 29, 150, 20, tr("gui.done"), () => this.done()));
+          this.resetAll = new Button(201, cx - 155, this.height - 29, 150, 20, tr("controls.resetAll"), () => {
+            s.keys = { ...DEFAULT_KEYS };
+          });
+          this.buttons.push(this.resetAll);
+          this.grid([
+            { label: () => trOption("options.invertMouse", onOff(s.invertMouse)), click: () => {
+              s.invertMouse = !s.invertMouse;
+            } },
+            { slider: true, label: (v) => trOption("options.sensitivity", v === 0 ? tr("options.sensitivity.min") : v === 1 ? tr("options.sensitivity.max") : Math.round(v * 200) + "%"), value: () => s.sensitivity, set: (v) => {
+              s.sensitivity = v;
+            } },
+            { label: () => trOption("options.touchscreen", onOff(s.touchscreen)), click: () => {
+              s.touchscreen = !s.touchscreen;
+            } }
+          ], 18);
+          const keys = Object.keys(KEY_BINDINGS).sort((a, b) => {
+            const ca = KEY_BINDINGS[a][1], cb = KEY_BINDINGS[b][1];
+            const order = VANILLA_UI.categoryOrder;
+            const index = (c2) => {
+              const i = order.indexOf(c2);
+              return i < 0 ? order.length : i;
+            };
+            const c = order.length ? index(ca) - index(cb) : compareText(tr(ca), tr(cb));
+            return c || compareText(tr(KEY_BINDINGS[a][0]), tr(KEY_BINDINGS[b][0]));
+          });
+          this.entries = [];
+          let cat = null;
+          for (const k of keys) {
+            if (KEY_BINDINGS[k][1] !== cat) {
+              cat = KEY_BINDINGS[k][1];
+              this.entries.push({ header: cat });
+            }
+            this.entries.push({ key: k });
+          }
+          const gui = this.game.gui;
+          this.maxLabel = Math.max(...keys.map((k) => gui.textWidth(tr(KEY_BINDINGS[k][0]))));
+          const old = this.list;
+          this.list = new ListOf(this, 63, this.height - 32, 20, {
+            size: () => this.entries.length,
+            draw: (g2, i, x, y, h, mx, my) => this._drawEntry(g2, this.entries[i], x, y, h, mx, my),
+            click: (i, dbl, mx, my) => this._clickEntry(this.entries[i], mx, my)
+          }, { left: 0, width: this.width + 45, listWidth: 252, scrollBarOffset: 15 });
+          if (old) {
+            this.list.amountScrolled = old.amountScrolled;
+            this.list.clamp();
+          }
+        }
+        _drawEntry(gui, e, x, y, h, mx, my) {
+          if (e.header) {
+            const label2 = tr(e.header);
+            gui.text(label2, this.width / 2 - gui.textWidth(label2) / 2, y + h - 9 - 1, 16777215, false);
+            return;
+          }
+          const k = e.key, s = this.s;
+          gui.text(tr(KEY_BINDINGS[k][0]), x + 90 - this.maxLabel, y + h / 2 - 9 / 2, 16777215, false);
+          const code = s.keys[k];
+          const dup = !!code && Object.keys(KEY_BINDINGS).some((o) => o !== k && s.keys[o] === code);
+          let label = s.keyName(code);
+          if (this.binding === k) label = "\xA7f> \xA7e" + label + "\xA7f <";
+          else if (dup) label = "\xA7c" + label;
+          const isDefault = code === DEFAULT_KEYS[k];
+          e.kx = x + 105;
+          e.rx = x + 190;
+          e.y = y;
+          gui.button(e.rx, y, 50, 20, tr("controls.reset"), !isDefault && mx >= e.rx && mx < e.rx + 50 && my >= y && my < y + 20, !isDefault);
+          gui.button(e.kx, y, 75, 20, label, mx >= e.kx && mx < e.kx + 75 && my >= y && my < y + 20);
+        }
+        _clickEntry(e, mx, my) {
+          if (!e || e.header || e.y === void 0 || my < e.y || my >= e.y + 20) return false;
+          const s = this.s;
+          if (mx >= e.kx && mx < e.kx + 75) {
+            this.binding = e.key;
+            this.game.sound.playUi("gui.button.press", 1);
+            return true;
+          }
+          if (mx >= e.rx && mx < e.rx + 50 && s.keys[e.key] !== DEFAULT_KEYS[e.key]) {
+            s.keys[e.key] = DEFAULT_KEYS[e.key];
+            this.game.sound.playUi("gui.button.press", 1);
+            return true;
+          }
+          return false;
+        }
+        render(gui, mx, my) {
+          if (this.background === "world") gui.worldBackground();
+          else gui.dirtBackground();
+          this.list.render(gui, mx, my);
+          gui.textCentered(tr(this.titleKey), this.width / 2, 8, 16777215);
+          this.resetAll.enabled = Object.keys(KEY_BINDINGS).some((k) => this.s.keys[k] !== DEFAULT_KEYS[k]);
+          for (const b of this.buttons) b.render(gui, mx, my);
+        }
+        mouseDown(mx, my, button, e) {
+          if (this.binding) {
+            this.s.keys[this.binding] = "mouse" + button;
+            this.binding = null;
+            return true;
+          }
+          if (this.list.mouseDown(mx, my, button, e)) return true;
+          return super.mouseDown(mx, my, button, e);
+        }
+        mouseUp(mx, my, button) {
+          super.mouseUp(mx, my, button);
+          this.list.mouseUp();
+        }
+        mouseMove(mx, my) {
+          this.list.mouseMove(mx, my);
+        }
+        key(e) {
+          if (this.binding) {
+            this.s.keys[this.binding] = e.code === "Escape" ? "" : e.code;
+            this.binding = null;
+            return true;
+          }
+          return super.key(e);
+        }
+        wheel(d) {
+          this.list.wheel(d);
+        }
+      };
+      SnooperScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "options.snooper.title");
+        }
+        init() {
+          const s = this.s, cx = this.width / 2;
+          this.buttons.push(new Button(1, cx - 152, this.height - 30, 150, 20, () => trOption("options.snooper", onOff(s.snooperEnabled)), () => {
+            s.snooperEnabled = !s.snooperEnabled;
+          }));
+          this.buttons.push(new Button(2, cx + 2, this.height - 30, 150, 20, tr("gui.done"), () => this.done()));
+          const P = platform();
+          this.data = [
+            ["version", "1.8.9"],
+            ["client_brand", "vanilla"],
+            ["display_type", P.isFullscreen() ? "fullscreen" : "windowed"],
+            ["display_frequency", "-"],
+            ["gl_version", this.game.device.name],
+            ["cpu_cores", String(P.cpuCount || "?")],
+            ["opengl_version", this.game.device.name],
+            ["render_distance", String(s.renderDistance)]
+          ];
+        }
+        renderContent(gui) {
+          super.renderContent(gui);
+          const lines = gui.font.wrap(tr("options.snooper.desc"), this.width - 30);
+          let y = 23;
+          for (const l of lines) {
+            gui.textCentered(l, this.width / 2, y, 8421504);
+            y += 9;
+          }
+          const top = y + 6;
+          gui.rect(0, top, this.width, this.height - 40, 2147483648);
+          let ry = top + 4;
+          for (const [k, v] of this.data) {
+            gui.text(k, 10, ry, 16777215);
+            gui.text(v, 220, ry, 16777215);
+            ry += 10;
+          }
+        }
+      };
+      StreamUnavailableScreen = class extends OptionsBase {
+        constructor(game, parent) {
+          super(game, parent, "stream.unavailable.title");
+        }
+        init() {
+          this.buttons.push(new Button(1, this.width / 2 - 155 + 80, this.height / 4 + 120 + 12, 150, 20, tr("gui.back"), () => this.done()));
+        }
+        renderContent(gui) {
+          gui.textCentered(tr(this.titleKey), this.width / 2, this.height / 4 - 20, 16777215);
+          let y = this.height / 4 + 10;
+          for (const l of gui.font.wrap(tr("stream.unavailable.not_supported.other"), this.width - 60)) {
+            gui.textCentered(l, this.width / 2, y, 10526880);
+            y += 9;
+          }
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/modules/prompt.js
+  function buildSystemPrompt(opts = {}) {
+    const apiSummary = opts && typeof opts.apiSummary === "string" && opts.apiSummary.trim() ? opts.apiSummary.trim() : API_SUMMARY;
+    return [
+      "You write modules for MinecraftJS, a Minecraft client that runs in a web browser.",
+      "A module is ONE self-contained JavaScript file, an ES module.",
+      "",
+      "HARD RULES (a file that breaks any of these is rejected before it runs):",
+      "1. Output ONLY the complete module file. No explanation before or after. No markdown fences needed, plain code is fine.",
+      "2. The FIRST line must be the manifest comment, exactly:",
+      '   //mcjs-module {"id":"my-mod","name":"My Mod","version":"1","core":"core@1","entry":"my-mod","description":"One short sentence"}',
+      '3. id is a slug: lowercase letters, numbers and hyphens only, starting with a letter. entry must equal id. core must be "core@1".',
+      "4. The file must contain `export function activate(api) { ... }`. The game calls activate(api) once when the module loads.",
+      "5. Keep the file under about 400 lines. Prefer small, correct code over feature creep.",
+      "6. No top-level await. Use normal function calls, or dynamic import() inside functions.",
+      "7. Never fetch, eval, or load remote code. No eval(), no new Function(), no remote <script>. Everything the module needs must be in the file or in the api below.",
+      "8. Use the api helpers (api.world(), api.player(), ...) instead of reaching into game internals ad hoc. game internals are a last resort, not the default.",
+      "9. Guard every world/player/renderer access: the game or world may not exist when a hook fires. Reading a value off api.world()/api.player() throws a clear error when absent \u2014 check available() or catch it.",
+      "10. Hooks must be cheap. onFrame runs every rendered frame; do not scan the world there.",
+      "",
+      "## The api (api v2)",
+      apiSummary,
+      "",
+      "## Core classes via __mc_shared__",
+      "Import the exact core objects (the same class instances the game uses) from the specifier '__mc_shared__':",
+      "  import { Screen, TitleScreen, Button, TextField, Slider, tr, platform, blocks, pairs } from '__mc_shared__';",
+      "Available names include: platform, tr, Screen, TitleScreen, ConfirmScreen, DownloadingTerrainScreen, Button, TextField, Slider, SlotList, ListOf, Reader, Writer, TAG, nbt, simplify, C, decodePacket, MODERN_PROTOCOL, createModernSession, handleModernLoginPacket, handleModernConfigPacket, parseAddress, isEaglerAddress, formatAddress, parseProxyUrl, proxyHttpBase, decodeBase64, JavaRandom, Cfb8, serverHash, rsaEncrypt, decodePng, decodeUtf8, encodeUtf8, nameUuid, md5Bytes, Inventory, ContainerWindow, copy, craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf, getPotionEffects, pairs, blocks, initBlocks, getBiome263, getBiome263ByName, blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, inflate, deflate, mcrsSync, blockDefs, regBlocks, SLAB_PAIRS.",
+      "Screens: subclass Screen (constructor(game)), override init() to push Buttons/fields, and renderContent(gui, mx, my) to draw. Register the factory with api.registerScreen(name, (game, parent) => new MyScreen(game, parent)). TextField is single-line; for big text use api.platform().saveFile / loadSetting instead of a giant field.",
+      "",
+      "## Example 1: chat logger",
+      EXAMPLE_CHAT_LOG,
+      "",
+      "## Example 2: renderer hook",
+      EXAMPLE_RENDERER_TINT,
+      "",
+      EXAMPLE_MODEL_INDEX,
+      "",
+      "Now write the module the user asks for. Output only the file, starting with the //mcjs-module line."
+    ].join("\n");
+  }
+  var API_SUMMARY, EXAMPLE_CHAT_LOG, EXAMPLE_RENDERER_TINT, EXAMPLE_HELLO_JS, EXAMPLE_HELLO_PYTHON, EXAMPLE_WASM_ADD, EXAMPLE_LOD, EXAMPLE_RAYTRACER, EXAMPLE_TERRAIN_RT, EXAMPLE_MODEL_INDEX;
+  var init_prompt = __esm({
+    "ws:/app/js/modules/prompt.js"() {
+      API_SUMMARY = [
+        "api.game() -> the running game object or null (renderer, world, player, input, settings, assets, screens, hud, sound, interaction, entities, inventory).",
+        "api.platform() -> host platform: files.put/get/list/delete, loadSetting/saveSetting, pickFiles, saveFile, fetchBytes/fetchText/postJson, now(), requestFrame, setClipboard, openUrl.",
+        "api.world() -> { getBlock(x,y,z)->{id,state,name,def}, getState, setBlock(x,y,z,state), setBlockId, heightAt(x,z), raycast(ox,oy,oz,dx,dy,dz,max), biomeAt(x,z), lightAt(x,y,z)->{sky,block}, isLoaded(x,z), getChunk(cx,cz), raw, available() }. Throws when no world is loaded.",
+        "api.player() -> { pos:[x,y,z], yaw, pitch, velocity:[vx,vy,vz], onGround, sneaking, sprinting, teleport(x,y,z,yaw,pitch), setVelocity(vx,vy,vz), addVelocity, heldItem(), raw }. Throws when no player exists.",
+        "api.camera() -> { eye:[x,y,z], yaw, pitch, roll, fov, partial, look } or null.",
+        "api.input() -> { isDown(bind), isKeyHeld(code), raw } or null. bind names: forward, back, left, right, jump, sneak, sprint, inventory, drop, chat, command, screenshot, perspective.",
+        "api.renderer() -> the real renderer object (device, sections Map, setCamera, updateEnvironment, cull, render, renderPanorama, renderBlank, tick, resize, setSectionMesh, removeSection, clearSections, invalidateVisibility, setOutline, setBreakProgress).",
+        "api.setRenderer(customOrNull) -> replace game.renderer wholesale (null restores the original). A custom renderer must provide: render, renderBlank, renderPanorama, setCamera, updateEnvironment, cull, tick, resize, setSectionMesh, removeSection, removeChunk, clearSections, invalidateVisibility, and the properties the game sets on it (renderDistance, gamma, camPos, sections, columnLoaded, columnRevision, opaqueAt, drawEntities, breakContext).",
+        "api.registerScreen(name, factory) / api.openScreen(name, parent) / api.closeScreen().",
+        "api.onFrame(fn) every rendered frame; api.onTick(fn) every game tick (20 Hz); api.onKey(fn) return true to consume; api.onChat(fn) return true to swallow the line; api.onBlockBreak(fn) / api.onBlockPlace(fn) return true to cancel; api.onWorldStart(fn) / api.onWorldStop(fn). Hooks receive (api, game, ...). Each on* returns an unsubscribe function.",
+        "api.chat(text) posts a chat line for the player; api.say is an alias; api.actionBar(text) shows a temporary line above the hotbar.",
+        "api.sound(name, {volume, pitch}) plays at the player; api.soundAt(name, x, y, z, volume, pitch) plays at a position.",
+        "api.storage.get(key, fallback) / api.storage.set(key, value) / api.storage.remove(key) \u2014 JSON, namespaced per module.",
+        "api.log(...)/api.warn(...)/api.error(...), api.once(fn), api.every(ms, fn) -> cancel fn, api.after(ms, fn) -> cancel fn, api.now().",
+        "api.shared() -> the core table (window.__mcShared) or null; api.blocks -> the shared block table or null."
+      ].join("\n");
+      EXAMPLE_CHAT_LOG = [
+        '//mcjs-module {"id":"chat-log","name":"Chat Log","version":"1","core":"core@1","entry":"chat-log","description":"Saves incoming chat lines to a file"}',
+        "import { Screen, Button } from '__mc_shared__';",
+        "",
+        "export function activate(api) {",
+        "  const seen = [];",
+        "  api.onChat((api, game, text) => {",
+        "    seen.push(text);",
+        "    api.log('heard:', text);",
+        "  });",
+        "  api.registerScreen('chat-log', (game, parent) => {",
+        "    const s = new Screen(game);",
+        "    s.buttons.push(new Button(0, 100, 100, 120, 20, 'Back', () => game.screens.open(parent)));",
+        "    return s;",
+        "  });",
+        "}"
+      ].join("\n");
+      EXAMPLE_RENDERER_TINT = [
+        '//mcjs-module {"id":"warm-tint","name":"Warm Tint","version":"1","core":"core@1","entry":"warm-tint","description":"Warms the fog colour every frame"}',
+        "",
+        "export function activate(api) {",
+        "  api.onFrame((api) => {",
+        "    const r = api.renderer();",
+        "    if (!r || !r.fog || !r.fog.color) return;",
+        "    r.fog.color[0] = Math.min(1, r.fog.color[0] + 0.05);",
+        "  });",
+        "  api.onWorldStop(() => {",
+        "    const r = api.renderer();",
+        "    if (r && r.fog && r.fog.color) r.fog.color[0] = Math.max(0, r.fog.color[0] - 0.05);",
+        "  });",
+        "}"
+      ].join("\n");
+      EXAMPLE_HELLO_JS = [
+        "// File: hello-js.js  (single JavaScript file, the normal shape)",
+        '//mcjs-module {"id":"hello-js","name":"Hello JS","version":"1","core":"core@1","entry":"hello-js.js","type":"js","description":"Says hello in chat when a world starts."}',
+        "",
+        "export function activate(api) {",
+        "  api.onWorldStart(() => {",
+        "    api.chat('Hello from the hello-js module.');",
+        "  });",
+        "}"
+      ].join("\n");
+      EXAMPLE_HELLO_PYTHON = [
+        "# File: hello-python.py  (single Python file; runs through Pyodide)",
+        '# mcjs-module {"id":"hello-python","name":"Hello Python","version":"1","core":"core@1","entry":"hello-python.py","type":"py","description":"Says hello in chat when a world starts. Python runs through Pyodide."}',
+        "",
+        "import json",
+        "",
+        "from mc_api import mc",
+        "",
+        "",
+        '@mc.register("mc_activate")',
+        "def activate(api_json):",
+        "    # api_json is JSON text. To call the game from Python:",
+        '    #   mc.call_host("chat", json.dumps({"text": "Hello from Python"}))',
+        "    # mc.call_host returns JSON text. A failed call returns",
+        '    # {"__error": "..."} instead of raising an error.',
+        '    mc.call_host("log", json.dumps("hello-python loaded"))',
+        '    return "ok"'
+      ].join("\n");
+      EXAMPLE_WASM_ADD = [
+        "// File: wasm-add.zip  (one zip: manifest.json + main.js glue + main.wasm)",
+        "// manifest.json:",
+        '// {"id":"wasm-add","name":"WASM Add","version":"1","core":"core@1",',
+        '//  "type":"wasm","entry":"main.wasm","main":"main.js",',
+        '//  "description":"Adds two numbers in WebAssembly and says the answer in chat."}',
+        "// main.js (glue the game runs; the game sets the __mcWasm* globals",
+        "// before it runs, and the first .wasm file in a zip pack is exposed too):",
+        "const imports = window.__mcWasmImports;",
+        "const bytes = window.__mcWasmBytes;",
+        "",
+        "let wasm = null;",
+        "async function start() {",
+        "  if (!wasm) {",
+        "    const { instance } = await WebAssembly.instantiate(bytes, imports);",
+        "    wasm = instance.exports;",
+        "  }",
+        "  return wasm;",
+        "}",
+        "",
+        "export async function activate(api) {",
+        "  const core = await start();",
+        "  const answer = core.add(20, 22);",
+        "  api.log('wasm-add: add(20, 22) = ' + answer);",
+        "  api.onWorldStart(() => {",
+        "    api.chat('WASM Add: 20 + 22 = ' + answer);",
+        "  });",
+        "}",
+        "// main.wasm exports one function: add(a, b) -> a + b."
+      ].join("\n");
+      EXAMPLE_LOD = [
+        "// File: lod-levels.zip  (one zip, FOUR languages in one pack)",
+        "// Zip layout:",
+        "//   manifest.json            name card (id lod-levels, entry main.js, type js)",
+        "//   main.js                  JavaScript glue: api, screens, drawing, budgets",
+        "//   lod_core.wasm            Rust core: lod_version(), alloc(len), avg_top(ptr,len), in_band(x,z,cell,px,pz,inner,outer)",
+        "//   python/lod_plan.py       Python planner: py_plan, py_color, py_stats (JSON text in/out)",
+        "//   kotlin/LodPlan.kt        Kotlin planner: SOURCE ONLY, not loaded (compile to JS/WASM to run it)",
+        "// manifest.json:",
+        '// {"id":"lod-levels","name":"LOD Levels","version":"1","core":"core@1","type":"js","entry":"main.js",',
+        '//  "description":"Multi-language distance terrain (LOD). ... Open with /lod in chat."}',
+        "// What it does: real chunks stay full detail. Past the chunk edge the mod draws",
+        "// flat-shaded columns: 2 blocks per cell, then 4, then 8. Distances scale with",
+        "// the render distance. /lod on|off turns it off and restores fog/far plane.",
+        "//",
+        "// JavaScript glue calls Rust with plain numbers (memory in/out):",
+        "function avgTopRust(tops) {",
+        "  const core = state.rustCore;",
+        "  if (!core || !core.memory) return null;",
+        "  const ptr = core.exports.alloc(tops.length);",
+        "  if (!ptr) return null;",
+        "  new Int32Array(core.memory.buffer, ptr, tops.length).set(tops);",
+        "  return core.exports.avg_top(ptr, tops.length);",
+        "}",
+        "// Every Rust function has an identical JS twin (avgTopJs), so the pack works",
+        "// with or without the .wasm core. That fallback rule applies to ALL languages.",
+        "//",
+        "// JavaScript glue loads the Python planner from the pack files and calls it",
+        "// with JSON text (JSON text back). Shown in activate():",
+        "  const loadPy = api.loadPythonModule || globalThis.__mcLoadPythonModule || null;",
+        "  let files = null;",
+        "  try { files = typeof api.packFiles === 'function' ? api.packFiles() : globalThis.__mcPackFiles || null; } catch { files = null; }",
+        "  if (typeof loadPy === 'function' && files && files.get('python/lod_plan.py')) {",
+        "    const src = new TextDecoder().decode(files.get('python/lod_plan.py'));",
+        "    const pack = await loadPy(src, files, null);",
+        "    if (pack && typeof pack.activate === 'function') { try { await pack.activate(api); } catch { /* helper without mc_activate stays usable */ } }",
+        "    state.pyMod = pack;",
+        "  }",
+        "// Then (same pattern everywhere):",
+        "  const reply = await py.call('py_plan', JSON.stringify({ cam: [px, pz], rings: defs }));",
+        "  const data = typeof reply === 'string' ? JSON.parse(reply) : reply; // data.cells ...",
+        "//",
+        "// python/lod_plan.py (the planner shape every pack copies):",
+        "import json",
+        "from mc_api import mc",
+        "",
+        '@mc.register("py_plan")',
+        "def py_plan(json_text):",
+        "    data = json.loads(json_text) if json_text else {}",
+        "    # ... pure maths over the data the glue passed in ...",
+        '    return json.dumps({"cells": cells, "counts": counts})',
+        "",
+        '@mc.register("py_color")',
+        "def py_color(json_text):",
+        "    data = json.loads(json_text) if json_text else {}",
+        '    return json.dumps({"rgb": _colour_for_name(data.get("name"))})',
+        "",
+        '@mc.register("mc_activate")',
+        "def activate(api_json):",
+        '    mc.call_host("log", json.dumps("lod-levels: Python planner ready"))',
+        '    return "ok"'
+      ].join("\n");
+      EXAMPLE_RAYTRACER = [
+        "// File: raytracer.zip  (one zip, pure software ray tracing)",
+        "// Zip layout:",
+        "//   manifest.json      name card (id raytracer, entry main.js, type js)",
+        "//   main.js            JavaScript glue: grid copy, tracing budget, screens, drawing",
+        "//   rt_core.wasm       Rust core: rt_version(), alloc(len), trace_batch(...)",
+        "//   python/rt_plan.py  Python planner: py_sun, py_plan, py_material, py_stats",
+        "//   kotlin/RtPlan.kt   Kotlin planner: SOURCE ONLY, not loaded",
+        "// What it does: copies the blocks around the player into a small grid, traces",
+        "// one jittered ray per pixel (sun light, one shadow ray per hit, one reflection",
+        "// bounce on water/glass/ice), and shows the picture in a corner window.",
+        "// Commands: /rt, /rt on|off, /rt rebuild, /rt stats, /rt debug.",
+        "//",
+        "// JavaScript calls Rust with plain numbers. The glue writes the grid, ray",
+        "// origins and directions into the core memory and reads colour triples back:",
+        "function traceRust(core, grid, rays, count, sun, exposure, flags, out) {",
+        "  const cells = grid.w * grid.h * grid.d;",
+        "  const gPtr = rustReserve(core, 'grid', cells + 64);",
+        "  const rPtr = rustReserve(core, 'rays', Math.max(24, rays.length * 4));",
+        "  new Uint8Array(core.memory.buffer, gPtr, cells).set(grid.occ);",
+        "  new Float32Array(core.memory.buffer, rPtr, count * 6).set(rays.subarray(0, count * 6));",
+        "  const n = core.exports.trace_batch(gPtr, mPtr, grid.w, grid.h, grid.d,",
+        "    grid.ox, grid.oy, grid.oz, rPtr, count, sun[0], sun[1], sun[2], exposure, flags, oPtr, sPtr);",
+        "  out.set(new Float32Array(core.memory.buffer, oPtr, count * 3));",
+        "  return { n, hits: s[0], shadowed: s[1], refl: s[2], misses: s[3] };",
+        "}",
+        "// The same tracing maths exists in JavaScript (traceJs/shadeRayJs) with the",
+        "// same rounding, so the pack works with or without the .wasm core.",
+        "//",
+        "// python/rt_plan.py: the same planner pattern as lod-levels, plus the sun.",
+        '// py_sun({"worldTime": ticks}) -> {"dir":[x,y,z],"exposure":f,"name":"day"}',
+        "//   IMPORTANT: follow the game clock. Wrap the tick count into one day",
+        "//   ((t % 24000) + 24000) % 24000, then the game easing, and let exposure",
+        "//   follow the game sun brightness (1.0 at noon, 0.2 at night bottom).",
+        '// py_plan({"cam":[x,y,z],"grid":[w,h,d],"budgetMs":f,"image":[w,h]})',
+        '//   -> {"bands":[[y0,y1],...],"rows":n}  (which image rows to trace now)',
+        '// py_material({"name":"grass_block"}) -> {"id":n,"reflect":f,"rgb":[r,g,b]}',
+        '// py_stats({"rays":n,"hits":n,"ms":n}) -> {"line":"..."}'
+      ].join("\n");
+      EXAMPLE_TERRAIN_RT = [
+        "// File: terrain-rt.zip  (THE FLAGSHIP: LOD + ray tracing in ONE mod, one scene)",
+        "// Zip layout:",
+        "//   manifest.json              name card (id terrain-rt, entry main.js, type js)",
+        "//   main.js                    JavaScript glue: api, screens, drawing, budgets",
+        "//   terrain_rt_core.wasm       Rust core: terrain_rt_version(), alloc(len), avg_top(ptr,len),",
+        "//                              in_band(...), cell_ao(...), shadow_heightfield(...), trace_batch(run,len)",
+        "//   python/terrain_plan.py     Python planner: plans BOTH jobs + shared material table",
+        "//   kotlin/TerrainPlan.kt      Kotlin planner: SOURCE ONLY, not loaded",
+        "// The ONE shared scene (this is the pattern to copy for big mods):",
+        "//   near zone  a full 3D voxel grid around the camera (48x32x48 default). Exact blocks.",
+        "//   far zone   LOD heightfield cells (rings 2 / 4 / 8 blocks per cell past the chunk edge).",
+        "//   Both views rebuild from the same source reads under ONE sector version stamp,",
+        "//   so the distance mesh and the traced picture can never disagree about the world.",
+        "// How the two halves feed each other:",
+        "//   1. LOD cells turn OFF inside the near zone (the voxel grid there is exact).",
+        "//   2. Every far cell is shaded by the ray tracer: albedo from the shared Python",
+        "//      material table, times (sky ambient + sun diffuse x heightfield shadow",
+        "//      visibility marched in Rust over the very cell tops the LOD builder built).",
+        "//   3. The traced picture traces the COMBINED scene: primary rays in the near",
+        "//      voxels, rays that leave the grid continue over the far heightfield.",
+        "//   4. ONE tick budget manager splits milliseconds between LOD builds and traced",
+        "//      image rows (settings slider, 50/50 default). ONE Python planner plans both jobs.",
+        "// Commands: /terrainrt (alias /trt), /terrainrt on|off, /terrainrt clear, /terrainrt stats, /terrainrt debug.",
+        "//",
+        "// python/terrain_plan.py calls (JSON text in/out, same bridge as lod-levels):",
+        '// py_plan({"cam":[x,z],"yaw":deg,"rings":[...],"rt_rows":h,"rt_band":rows,"day":0..1})',
+        '//   -> {"cells":[...] sorted in-view first, "counts":{ring:n}, "rows":[[y0,y1],...], "sun":[x,y,z]}',
+        '// py_material({"name":"water"}) -> {"rgb":[r,g,b],"reflect":0..100,"water":0..100}',
+        '//   (also accepts {"names":[...]})',
+        '// py_stats({"lod_built":n,"lod_queued":n,"rays":n,"shadow_hits":n,"ms":n}) -> {"line":"..."}',
+        "//",
+        "// Rules this flagship proves (copy them):",
+        "//  - Every Rust function has an identical JS twin (same rounding, same march",
+        "//    order), so either engine gives the same result row for row.",
+        "//  - Python planner results are applied in the BACKGROUND; the JS twin answers",
+        "//    inline so a tick never waits on Pyodide.",
+        "//  - Fog and the far plane are stretched while the mod is on and restored on off.",
+        "//  - One tick lock with a 2 second stale release, so a stuck tick can never",
+        "//    freeze the mod forever."
+      ].join("\n");
+      EXAMPLE_MODEL_INDEX = [
+        "## Real working example packs (MODELS - copy these shapes)",
+        "The game ships these packs. When the user asks for a shape like one of",
+        "them, copy that pack's pattern. Full files are on the site under /examples/.",
+        "",
+        "All of them follow the same rules. Learn these first:",
+        "- Single file: first line is the manifest comment, then export function activate(api).",
+        "- Zip pack: manifest.json at the zip root + the entry file + any extra files.",
+        "- JavaScript glue gets the real api in activate(api). It owns screens,",
+        "  commands, hooks, budgets and drawing.",
+        "- Rust/WASM: plain numbers in and numbers out. The glue writes arrays into",
+        "  the core memory with alloc() and reads answers back. No host calls from Rust.",
+        "- Python: runs in Pyodide. The glue loads it with api.loadPythonModule(src,",
+        "  packFiles, bridge), then calls the registered functions with JSON text and",
+        "  reads JSON text back. Python can call the game with mc.call_host(name, json);",
+        '  a failed call returns {"__error": ...} data, never an exception.',
+        "- Kotlin/Java/C# have no runtime in the page. Ship their source only as a",
+        "  model, or compile them to JavaScript/WASM first and ship that output.",
+        "- EVERY helper language needs a full JavaScript fallback with identical",
+        '  maths. The debug/stats screen must say which path ran ("rust wasm v1",',
+        '  "python", or "js fallback").',
+        "- Guard every world/player/renderer access. Hooks must be cheap and",
+        "  budgeted: work in small slices per tick/frame, never one huge scan.",
+        "",
+        "### Model 1: hello-js.js - smallest JavaScript module (full file)",
+        EXAMPLE_HELLO_JS,
+        "",
+        "### Model 2: hello-python.py - smallest Python module (full file)",
+        EXAMPLE_HELLO_PYTHON,
+        "",
+        "### Model 3: wasm-add.zip - WASM with JS glue (manifest + glue, full)",
+        EXAMPLE_WASM_ADD,
+        "",
+        "### Model 4: lod-levels.zip - multi-language pack (map + key code)",
+        EXAMPLE_LOD,
+        "",
+        "### Model 5: raytracer.zip - pure ray tracing pack (map + key code)",
+        EXAMPLE_RAYTRACER,
+        "",
+        "### Model 6: terrain-rt.zip - the flagship combined pack (map + rules)",
+        EXAMPLE_TERRAIN_RT
+      ].join("\n");
+    }
+  });
+
+  // ws:/app/js/modules/ai-maker.js
+  function defaultParseManifest(bytes) {
+    const text = new TextDecoder().decode(bytes.subarray(0, 8192));
+    const js = /^\/\/mcjs-module\s+(\{.*\})/.exec(text);
+    const py = /^#\s*mcjs-module\s+(\{.*\})/.exec(text);
+    const m = js || py;
+    if (!m) throw new Error("Not a MinecraftJS module (no //mcjs-module manifest)");
+    let j;
+    try {
+      j = JSON.parse(m[1]);
+    } catch {
+      throw new Error("Bad module manifest (invalid JSON)");
+    }
+    if (!j.id || typeof j.id !== "string") throw new Error("Bad module manifest (no id)");
+    return {
+      id: j.id,
+      name: j.name || j.id,
+      version: String(j.version || "1"),
+      core: j.core || null,
+      type: j.type || (py ? "py" : "js"),
+      entry: j.entry || j.id,
+      description: j.description || ""
+    };
+  }
+  function isSlug(s) {
+    return typeof s === "string" && /^[a-z][a-z0-9-]*$/.test(s) && !s.endsWith("-") && !s.includes("--");
+  }
+  function buildCopyPastePrompt(opts = {}) {
+    const idea = String(opts.idea || opts.prompt || "").trim();
+    if (!idea) throw new Error("Type your idea first, then press Copy Prompt.");
+    const pasted = String(opts.pasted || "").trim();
+    const parts = [
+      buildSystemPrompt(),
+      "",
+      "## Build this module",
+      "",
+      idea
+    ];
+    if (pasted) {
+      parts.push(
+        "",
+        "## Extra text or code the user pasted for reference",
+        "",
+        "Use it, but the result must still be one module file:",
+        "",
+        pasted.slice(0, 12e3)
+      );
+    }
+    return parts.join("\n");
+  }
+  function extractModuleCode(text) {
+    const raw = String(text || "");
+    const fence = /```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)```/g;
+    let m;
+    let best = null;
+    while ((m = fence.exec(raw)) !== null) {
+      const body = m[1];
+      if (body.includes("//mcjs-module") && body.includes("function activate")) {
+        best = body;
+        break;
+      }
+      if (!best && (body.includes("//mcjs-module") || body.includes("# mcjs-module"))) best = body;
+    }
+    let code = best !== null ? best : raw;
+    const jsAt = code.indexOf("//mcjs-module");
+    const pyAt = code.indexOf("# mcjs-module");
+    const starts = [jsAt, pyAt].filter((n) => n >= 0);
+    if (starts.length) {
+      const start = Math.min(...starts);
+      if (start > 0) code = code.slice(start);
+    }
+    code = code.replace(/```\s*$/, "").trim();
+    if (code.endsWith("```")) code = code.slice(0, -3).trimEnd();
+    return code;
+  }
+  function validateModule(code, parseManifest2) {
+    const isJs = code.startsWith("//mcjs-module");
+    const isPy = code.startsWith("# mcjs-module") || code.startsWith("#mcjs-module");
+    if (!isJs && !isPy) {
+      throw new Error("The pasted reply does not start with a //mcjs-module manifest line. Paste the full AI reply, code block included.");
+    }
+    if (isJs && !code.includes("function activate")) {
+      throw new Error("The pasted reply has no activate(api) function. Ask the AI again and paste the full reply.");
+    }
+    const manifest = parseManifest2(new TextEncoder().encode(code));
+    if (!isSlug(manifest.id)) throw new Error('The AI picked an invalid module id "' + manifest.id + '". Ids use lowercase letters, numbers and hyphens, starting with a letter.');
+    if (manifest.entry && manifest.entry !== manifest.id && !String(manifest.entry).includes(".")) manifest.entry = manifest.id;
+    return manifest;
+  }
+  function parseAiReply(text, parseManifest2) {
+    const parse2 = typeof parseManifest2 === "function" ? parseManifest2 : defaultParseManifest;
+    if (!String(text || "").trim()) throw new Error("Paste the AI reply first, then press Install.");
+    const code = extractModuleCode(text);
+    const manifest = validateModule(code, parse2);
+    return { code, manifest };
+  }
+  var init_ai_maker = __esm({
+    "ws:/app/js/modules/ai-maker.js"() {
+      init_prompt();
+    }
+  });
+
+  // ws:/app/js/gui/screens/modules.js
+  var modules_exports = {};
+  __export(modules_exports, {
+    AiMakerScreen: () => AiMakerScreen,
+    BUILTIN_MODULES: () => BUILTIN_MODULES,
+    ModuleGuideScreen: () => ModuleGuideScreen,
+    ModulesScreen: () => ModulesScreen
+  });
+  var BUILTIN_MODULES, ModulesScreen, AiMakerScreen, ImportConfirmScreen, ModuleGuideScreen;
+  var init_modules = __esm({
+    "ws:/app/js/gui/screens/modules.js"() {
+      init_manager();
+      init_widgets();
+      init_platform();
+      init_menus();
+      init_runtime();
+      init_ai_maker();
+      BUILTIN_MODULES = [
+        { id: "singleplayer", name: "Singleplayer", desc: "Worlds, world generation, mobs" },
+        { id: "multiplayer", name: "Multiplayer", desc: "Server connections, proxies, skins" }
+      ];
+      ModulesScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent || null;
+          this.background = "dirt";
+          this.loading = "Loading modules\u2026";
+          this.status = "";
+          this.rows = [];
+          this.builtin = new Map(BUILTIN_MODULES.map((m) => [m.id, m]));
+          this.refresh();
+        }
+        init() {
+          this.rebuild();
+          this.refresh();
+        }
+        async refresh() {
+          try {
+            const stored = await listModules().catch(() => []);
+            const sounds = await soundCacheStats().catch(() => ({ count: 0, bytes: 0 }));
+            const rows = [];
+            for (const b of BUILTIN_MODULES) {
+              const size = await installedBytes(b.id).catch(() => 0);
+              rows.push({ id: b.id, name: b.name, desc: b.desc, size, installed: size > 0, builtin: true });
+            }
+            rows.push({ id: "sounds", name: "Sounds", desc: "Downloaded sound files", size: sounds.bytes, installed: sounds.count > 0, sounds: true });
+            for (const s of stored) {
+              if (this.builtin.has(s.id)) continue;
+              rows.push({ id: s.id, name: s.manifest && s.manifest.name || s.id, desc: s.manifest && s.manifest.description || "Imported module", size: s.size, installed: true, version: s.manifest && s.manifest.version });
+            }
+            this.rows = rows;
+            this.loading = "";
+            this.rebuild();
+          } catch (e) {
+            this.loading = "Could not list modules: " + e.message;
+            this.rebuild();
+          }
+        }
+        rebuild() {
+          this.buttons = [];
+          this.fields = [];
+          const g = this.game, cx = Math.floor(this.width / 2);
+          let y = 44;
+          for (let i = 0; i < this.rows.length; i++) {
+            const r = this.rows[i];
+            let label;
+            if (r.sounds) label = window.__mcSoundsEnabled === false ? "Download" : "Delete";
+            else label = r.installed ? "Delete" : "Download";
+            const act = new Button(100 + i * 2, cx + 118, y, 84, 20, label, () => this.toggle(r));
+            act.enabled = !r.busy && !this.loading;
+            this.buttons.push(act);
+            y += 26;
+          }
+          const by = this.height - 78;
+          this.buttons.push(new Button(1, cx - 206, by, 100, 20, "Import Module", () => this.importModule()));
+          this.buttons.push(new Button(2, cx - 102, by, 100, 20, "Make with AI", () => this.game.screens.open(new AiMakerScreen(this.game, this))));
+          this.buttons.push(new Button(3, cx + 2, by, 100, 20, "Guide", () => this.openGuide()));
+          this.buttons.push(new Button(0, cx + 106, by, 100, 20, "Done", () => g.screens.open(this.parent || new TitleScreen(g))));
+        }
+        isEnabledRow(row) {
+          if (row.sounds) return window.__mcSoundsEnabled !== false;
+          return row.installed || void 0;
+        }
+        async toggle(row) {
+          if (row.busy) return;
+          row.busy = true;
+          this.status = row.installed ? `Deleting ${row.name}\u2026` : `Downloading ${row.name}\u2026`;
+          this.rebuild();
+          try {
+            if (row.sounds) {
+              if (window.__mcSoundsEnabled === false) {
+                window.__mcSoundsEnabled = true;
+                try {
+                  this.game.sound?.preload?.();
+                } catch {
+                }
+                this.status = "Sounds on. They download as the game uses them.";
+              } else {
+                await clearSoundCache();
+                window.__mcSoundsEnabled = false;
+                try {
+                  this.game.sound?.buffers?.clear?.();
+                } catch {
+                }
+                try {
+                  this.game.sound?.stopAll?.();
+                } catch {
+                }
+                this.status = "Sounds deleted. The game runs silent now.";
+              }
+            } else if (row.installed) {
+              await uninstall(row.id);
+              this.status = `${row.name} deleted. It downloads again on first use.`;
+            } else {
+              await loadModule(row.id, (done, total) => {
+                this.status = total ? `Downloading ${row.name}\u2026 ${Math.round(done / total * 100)}%` : `Downloading ${row.name}\u2026`;
+                this.rebuild();
+              });
+              this.status = `${row.name} installed.`;
+            }
+          } catch (e) {
+            this.status = "Failed: " + e.message;
+          }
+          row.busy = false;
+          await this.refresh();
+        }
+        async importModule() {
+          const picked = await platform().pickFiles({ accept: ".js,.py,.wasm,.zip", multiple: false }).catch(() => []);
+          if (!picked || !picked.length) return;
+          const file = picked[0];
+          this.status = "Checking module\u2026";
+          this.rebuild();
+          try {
+            const manifest = await parseManifestAsync(file.bytes, file.name || "");
+            const trusted = await this.confirmImport(manifest);
+            if (!trusted) {
+              this.status = "Import cancelled.";
+              this.rebuild();
+              return;
+            }
+            await installBytes(manifest.id, file.bytes, file.name || "");
+            this.status = `Imported ${manifest.name} (${manifest.id}). Starting it now\u2026`;
+            try {
+              await loadModule(manifest.id);
+              this.status = `Imported ${manifest.name} (${manifest.id}), and started it.`;
+            } catch (loadErr) {
+              this.status = `Imported ${manifest.name} (${manifest.id}). It starts on next use. (${loadErr.message})`;
+            }
+          } catch (e) {
+            this.status = "Import failed: " + e.message;
+          }
+          await this.refresh();
+        }
+        confirmImport(manifest) {
+          const g = this.game;
+          return new Promise((resolve) => {
+            const scr = new ImportConfirmScreen(g, manifest, (yes) => {
+              g.screens.open(this);
+              resolve(yes);
+            });
+            g.screens.open(scr);
+          });
+        }
+        openGuide() {
+          this.game.screens.open(new ModuleGuideScreen(this.game, this));
+        }
+        renderContent(gui, mx, my) {
+          const cx = this.width / 2;
+          gui.textCentered("Modules", cx, 8, 16777215, true);
+          if (this.loading) {
+            gui.textCentered(this.loading, cx, 60, 16777215, true);
+            return;
+          }
+          gui.textCentered("Download parts when you need them. Delete parts to save space.", cx, 22, 10526880, false);
+          let y = 44;
+          for (const r of this.rows) {
+            const x = Math.floor(cx) - 202;
+            gui.text(r.name + (r.version ? "  v" + r.version : ""), x, y + 5, 16777215, true);
+            gui.text(r.desc, x, y + 15, 8421504, false);
+            gui.text(r.installed ? fmtSize(r.size) : "Not downloaded", x + 330, y + 5, 10526880, false);
+            y += 26;
+          }
+          if (this.status) gui.textCentered(gui.font.trimToWidth(this.status, this.width - 40), cx, this.height - 104, 16777120, false);
+          gui.textCentered("Warning: a module runs code in this tab. Only import modules from people you trust.", cx, this.height - 94, 16733525, false);
+        }
+        close() {
+          this.game.screens.open(this.parent || new TitleScreen(this.game));
+        }
+      };
+      AiMakerScreen = class extends Screen {
+        constructor(game, parent, idea = "") {
+          super(game);
+          this.parent = parent || null;
+          this.background = "dirt";
+          this.initialIdea = idea || "";
+          this.status = "";
+          this.pending = null;
+        }
+        init() {
+          const g = this.game, cx = Math.floor(this.width / 2);
+          const w = Math.min(340, this.width - 40);
+          const x = cx - Math.floor(w / 2);
+          this.ideaField = new TextField(x, 44, w, 14, { maxLength: 4e3, text: this.initialIdea });
+          this.pasteField = new TextField(x, 92, w, 14, { maxLength: 12e3 });
+          this.replyField = new TextField(x, 140, w, 14, { maxLength: 12e3 });
+          this.ideaField.focused = true;
+          this.fields.push(this.ideaField, this.pasteField, this.replyField);
+          const by = this.height - 28;
+          this.copyBtn = new Button(1, cx - 206, by, 100, 20, "Copy Prompt", () => this.copyPrompt());
+          this.checkBtn = new Button(2, cx - 102, by, 100, 20, "Check Reply", () => this.checkReply());
+          this.installBtn = new Button(3, cx + 2, by, 100, 20, "Install", () => this.installReply());
+          this.installBtn.enabled = false;
+          this.buttons.push(this.copyBtn, this.checkBtn, this.installBtn);
+          this.buttons.push(new Button(0, cx + 106, by, 100, 20, "Back", () => g.screens.open(this.parent || new TitleScreen(g))));
+        }
+        copyPrompt() {
+          let prompt;
+          try {
+            prompt = buildCopyPastePrompt({ idea: this.ideaField.text, pasted: this.pasteField.text });
+          } catch (e) {
+            this.status = e.message;
+            return;
+          }
+          let copied = false;
+          try {
+            copied = !!platform().setClipboard(prompt);
+          } catch {
+          }
+          this.status = copied ? "Prompt copied. Paste it into your AI chat, then paste the reply below." : "Copy failed. Your browser blocked clipboard access. Press Ctrl+A in the idea box and Ctrl+C, or check the console.";
+          if (!copied) console.log("[ai-maker] Prompt:\n" + prompt);
+        }
+        checkReply() {
+          this.pending = null;
+          try {
+            const { code, manifest } = parseAiReply(this.replyField.text, (bytes) => parseManifest(bytes));
+            this.pending = { code, manifest };
+            this.status = "Ready: " + manifest.name + " (" + manifest.id + "). Press Install to add it.";
+          } catch (e) {
+            this.status = "Check failed: " + e.message;
+          }
+          if (this.installBtn) this.installBtn.enabled = !!this.pending;
+        }
+        async installReply() {
+          if (!this.pending) {
+            this.checkReply();
+            if (!this.pending) return;
+          }
+          const { code, manifest } = this.pending;
+          try {
+            await installBytes(manifest.id, new TextEncoder().encode(code));
+            this.status = "Installed " + manifest.name + ". It starts now; if it adds hooks, they run in the next world.";
+            this.pending = null;
+            if (this.installBtn) this.installBtn.enabled = false;
+          } catch (e) {
+            this.status = "Install failed: " + e.message;
+          }
+        }
+        renderContent(gui) {
+          const cx = this.width / 2;
+          gui.textCentered("Make a Module with AI", cx, 8, 16777215, true);
+          gui.textCentered("The game does not call AI. You use the AI you like.", cx, 22, 10526880, false);
+          const lx = cx - 170;
+          gui.text("1. Your idea:", lx, 32, 16777215, true);
+          gui.text("2. Paste extra text or code (optional, Ctrl+V):", lx, 80, 16777215, true);
+          gui.text("3. Paste the AI reply here (Ctrl+V):", lx, 128, 16777215, true);
+          if (this.status) {
+            const lines = gui.font.wrap ? gui.font.wrap(this.status, Math.min(420, this.width - 40)) : [this.status];
+            let y = this.height - 66;
+            for (const line of lines) {
+              gui.textCentered(line, cx, y, 16777120, false);
+              y += 11;
+            }
+          }
+        }
+        close() {
+          this.game.screens.open(this.parent || new TitleScreen(this.game));
+        }
+      };
+      ImportConfirmScreen = class extends Screen {
+        constructor(game, manifest, callback) {
+          super(game);
+          this.background = "dirt";
+          this.manifest = manifest;
+          this.callback = callback;
+        }
+        init() {
+          const cx = Math.floor(this.width / 2);
+          this.buttons.push(new Button(0, cx - 155, this.height / 6 + 96, 150, 20, "Import", () => this.callback(true)));
+          this.buttons.push(new Button(1, cx + 5, this.height / 6 + 96, 150, 20, "Cancel", () => this.callback(false)));
+        }
+        renderContent(gui) {
+          gui.textCentered("Import this module?", this.width / 2, 70, 16777215, true);
+          const m = this.manifest;
+          gui.textCentered(`${m.name} (${m.id})  version ${m.version}`, this.width / 2, 88, 16777215, false);
+          if (m.description) gui.textCentered(m.description, this.width / 2, 100, 10526880, false);
+          const lines = [
+            "A module runs code in this tab.",
+            "Only import it if you trust its author.",
+            "This check reads the manifest only. It cannot stop bad code."
+          ];
+          let y = 126;
+          for (const l of lines) {
+            gui.textCentered(l, this.width / 2, y, 16777120, false);
+            y += 12;
+          }
+          gui.textCentered("Built-in modules from the game site are trusted.", this.width / 2, y + 6, 8421504, false);
+        }
+        close() {
+          this.callback(false);
+        }
+      };
+      ModuleGuideScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent || null;
+          this.background = "dirt";
+          this.scroll = 0;
+        }
+        init() {
+          const cx = Math.floor(this.width / 2);
+          this.buttons.push(new Button(0, cx - 50, this.height - 28, 100, 20, "Back", () => this.game.screens.open(this.parent || new TitleScreen(this.game))));
+        }
+        guideLines() {
+          return [
+            "How to make a module",
+            "",
+            "Fastest way: use Make with AI below.",
+            "Type your idea. Press Copy Prompt.",
+            "Paste the prompt into any AI chat you like.",
+            "Copy the AI reply. Paste it here. Press Install.",
+            "The game never calls AI and needs no AI key.",
+            "",
+            "A module pack is one of four shapes:",
+            "  .js   one JavaScript file (most modules)",
+            "  .py   one Python file; runs through Pyodide",
+            "  .zip  manifest.json + entry file + extra files",
+            "  wasm  inside a .zip pack, with small JS glue",
+            "",
+            "TypeScript, Rust, C, C++ and Java can join this way:",
+            "compile them to JavaScript or WASM first (TypeScript to JS;",
+            "Rust, C and C++ to WASM with a JS glue file), then pack as .zip.",
+            "",
+            "All-powerful api (api v2):",
+            "api.world() / api.player() / api.camera() / api.input()",
+            "api.onFrame / onTick / onKey / onChat / onBlockBreak / onBlockPlace",
+            "api.onWorldStart / onWorldStop, api.chat, api.actionBar",
+            "api.sound, api.soundAt, api.storage, api.log",
+            "api.shared() and api.blocks give the core tables.",
+            "api.setRenderer(custom) can replace the whole renderer.",
+            "A custom renderer gives any of: render, renderBlank,",
+            "renderPanorama, setCamera, updateEnvironment, cull, tick,",
+            "resize, setSectionMesh, removeSection, removeChunk,",
+            "clearSections, invalidateVisibility, setOutline,",
+            "setBreakProgress, setBreakProgresses. Missing methods",
+            "keep the built-in behaviour. Pass null to restore.",
+            "",
+            "The first line names the module:",
+            '//mcjs-module {"id":"my-mod","name":"My Mod","version":"1","core":"core@1","entry":"my-mod"}',
+            "",
+            "The id uses letters, numbers and -.",
+            "The entry is the file name without .js.",
+            "",
+            "When a module loads, the game calls activate(api).",
+            "Use the api to add screens and hooks:",
+            "",
+            "export function activate(api) {",
+            "  api.registerScreen('my-screen', (game, parent) => new MyScreen(game, parent));",
+            "  api.onWorldStart(() => {});",
+            "}",
+            "",
+            "api.game() returns the running game or null.",
+            "api.platform() returns the platform (files, audio, sockets).",
+            "api.openScreen(name) opens a screen from a module.",
+            "",
+            "Example module (saves chat lines to a file):",
+            '//mcjs-module {"id":"chat-log","name":"Chat Log","version":"1","core":"core@1","entry":"chat-log"}',
+            "export function activate(api) {",
+            "  api.onWorldStart(() => {",
+            "    const g = api.game();",
+            "    if (g) api.platform().saveFile('chat.txt', new TextEncoder().encode('started\\n'));",
+            "  });",
+            "}",
+            "",
+            "Package steps:",
+            "1. Write the file.  2. Test it.  3. Send the .js file.",
+            "Players install it with Import Module on the Modules screen.",
+            "",
+            "Safety: a module runs code in the tab.",
+            "The manifest check cannot stop bad code.",
+            "Share the source. Check it before you import."
+          ];
+        }
+        renderContent(gui) {
+          gui.textCentered("Module Guide", this.width / 2, 8, 16777215, true);
+          const lines = this.guideLines();
+          const top = 26, bottom = this.height - 36;
+          const per = Math.max(1, Math.floor((bottom - top) / 11));
+          const maxScroll = Math.max(0, lines.length - per);
+          if (this.scroll > maxScroll) this.scroll = maxScroll;
+          let y = top;
+          for (let i = this.scroll; i < Math.min(lines.length, this.scroll + per); i++, y += 11) {
+            gui.text(lines[i], 24, y, i === 0 ? 16777120 : 16777215, i === 0);
+          }
+          gui.textCentered(maxScroll > 0 ? `Scroll: ${this.scroll + 1}-${Math.min(lines.length, this.scroll + per)} of ${lines.length}` : "", this.width / 2, bottom + 4, 8421504, false);
+        }
+        wheel(d) {
+          const lines = this.guideLines();
+          const per = Math.max(1, Math.floor((this.height - 62) / 11));
+          this.scroll = Math.max(0, Math.min(Math.max(0, lines.length - per), this.scroll + (d > 0 ? -3 : 3)));
+          return true;
+        }
+        key(e) {
+          if (e.code === "ArrowDown" || e.code === "PageDown") {
+            this.wheel(-1);
+            return true;
+          }
+          if (e.code === "ArrowUp" || e.code === "PageUp") {
+            this.wheel(1);
+            return true;
+          }
+          return super.key(e);
+        }
+        close() {
+          this.game.screens.open(this.parent || new TitleScreen(this.game));
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/gui/screens/menus.js
+  var TitleScreen, MultiplayerScreen, ServerList, ConfirmScreen, ServerEditScreen, DownloadingTerrainScreen, ModuleLoadScreen;
+  var init_menus = __esm({
+    "ws:/app/js/gui/screens/menus.js"() {
+      init_i18n();
+      init_manager();
+      init_widgets();
+      init_chat();
+      init_platform();
+      init_runtime();
+      init_base64();
+      init_png();
+      init_accounts();
+      init_slot_list();
+      init_address();
+      TitleScreen = class extends Screen {
+        constructor(game, reason) {
+          super(game);
+          this.background = "none";
+          this.panorama = true;
+          this.splash = null;
+          this.reason = reason;
+          this.minceraftRoll = Math.random();
+        }
+        init() {
+          const g = this.game;
+          const splashes = g.assets.splashes;
+          if (!this.splash && splashes && splashes.length) {
+            const d = /* @__PURE__ */ new Date();
+            if (d.getMonth() === 11 && d.getDate() === 24) this.splash = "Merry X-mas!";
+            else if (d.getMonth() === 0 && d.getDate() === 1) this.splash = "Happy new year!";
+            else this.splash = splashes[Math.floor(Math.random() * splashes.length)];
+          }
+          const cx = Math.floor(this.width / 2);
+          const y = this.height / 4 + 48;
+          const sp = new Button(1, cx - 100, y, 200, 20, tr("menu.singleplayer"), () => {
+            this.openModule("singleplayer", () => moduleApi().openScreen("singleplayer", this));
+          });
+          this.buttons.push(sp);
+          this.buttons.push(new Button(2, cx - 100, y + 24, 200, 20, tr("menu.multiplayer"), () => {
+            this.openModule("multiplayer", () => g.screens.open(new MultiplayerScreen(g, this)));
+          }));
+          const realms = new Button(14, cx - 100, y + 48, 200, 20, tr("menu.online"), () => {
+            this.openModule("singleplayer", () => moduleApi().openScreen("realms", this));
+          });
+          this.buttons.push(realms);
+          this.buttons.push(new Button(0, cx - 100, y + 72 + 12, 64, 20, tr("menu.options"), () => {
+            Promise.resolve().then(() => (init_options(), options_exports)).then((m) => g.screens.open(new m.OptionsScreen(g, this)));
+          }));
+          const mods = new Button(15, cx - 34, y + 72 + 12, 66, 20, "Modules", () => {
+            Promise.resolve().then(() => (init_modules(), modules_exports)).then((m) => g.screens.open(new m.ModulesScreen(g, this)));
+          });
+          this.buttons.push(mods);
+          const quit = new Button(4, cx + 34, y + 72 + 12, 66, 20, tr("menu.quit"), () => {
+            if (platform().quit) platform().quit();
+          });
+          this.buttons.push(quit);
+          const lang = new Button(5, cx - 124, y + 72 + 12, 20, 20, "", () => {
+            Promise.resolve().then(() => (init_options(), options_exports)).then((m) => g.screens.open(new m.LanguageScreen(g, this)));
+          });
+          lang.render = (gui, mx, my) => gui.blit("gui/widgets.png", lang.x, lang.y, 0, lang.hovered(mx, my) ? 126 : 106, 20, 20);
+          this.buttons.push(lang);
+          const acct = new Button(20, this.width - 104, 4, 100, 20, "", () => g.screens.open(new AccountsScreen(g, this)));
+          acct.render = (gui, mx, my) => {
+            const a = g.accounts.active();
+            const hov = acct.hovered(mx, my);
+            gui.button(acct.x, acct.y, acct.w, acct.h, "", hov);
+            drawFace(gui, g, a, acct.x + 4, acct.y + 4, 12);
+            const name = gui.font.trimToWidth(a.name, acct.w - 24);
+            gui.text(name, acct.x + 20, acct.y + 6, hov ? 16777120 : 14737632, true);
+          };
+          this.buttons.push(acct);
+          const prox = new Button(21, this.width - 104, 28, 100, 20, "", () => this.openModule("multiplayer", () => moduleApi().openScreen("proxies", this)));
+          prox.render = (gui, mx, my) => {
+            const p2 = g.proxies.current();
+            const r = p2 ? this._proxyTest(p2) : { error: "none" };
+            const hov = prox.hovered(mx, my);
+            gui.button(prox.x, prox.y, prox.w, prox.h, "", hov);
+            gui.textCentered(tr("minecraftjs.proxies.title"), prox.x + 14 + (prox.w - 14) / 2 - 2, prox.y + 6, hov ? 16777120 : 14737632, true);
+            let k = 0, l, hover;
+            if (r.pending) {
+              k = 1;
+              l = Math.floor(platform().now() / 100) & 7;
+              if (l > 4) l = 8 - l;
+              hover = "Pinging...";
+            } else if (r.error) {
+              l = 5;
+              hover = p2 ? "(no connection)" : tr("minecraftjs.proxies.noneShort");
+            } else {
+              l = r.ping < 150 ? 0 : r.ping < 300 ? 1 : r.ping < 600 ? 2 : r.ping < 1e3 ? 3 : 4;
+              hover = r.ping + "ms";
+            }
+            gui.blit("gui/icons.png", prox.x + 4, prox.y + 6, k * 10, 176 + l * 8, 10, 8);
+            if (hov) this.hoverText = p2 ? p2.name + ": " + hover : hover;
+          };
+          this.buttons.push(prox);
+        }
+        // Load a module bundle once, then run the callback. Shows a short
+        // "Downloading..." status on the title screen while it fetches.
+        openModule(id, next) {
+          const g = this.game;
+          g.screens.open(new ModuleLoadScreen(g, this, id, next));
+        }
+        _proxyTest(p2) {
+          if (!this._proxyTests) this._proxyTests = /* @__PURE__ */ new Map();
+          const key = p2.url;
+          let t = this._proxyTests.get(key);
+          if (!t) {
+            t = { pending: true };
+            this._proxyTests.set(key, t);
+            loadModule("multiplayer").then(({ mod }) => {
+              const ensureTested = mod.ensureTested;
+              const r = ensureTested(p2);
+              this._proxyTests.set(key, r);
+            }).catch((e) => this._proxyTests.set(key, { error: e.message }));
+          }
+          return t;
+        }
+        render(gui, mx, my, partial) {
+          gui.gradient(0, 0, this.width, this.height, 2164260863, 16777215);
+          gui.gradient(0, 0, this.width, this.height, 0, 2147483648);
+          const logo = "gui/title/minecraft.png";
+          const lw = 274, lh = Math.round(lw / 4);
+          const lx = this.width / 2 - lw / 2, ly = 30;
+          if (this.minceraftRoll < 1e-4) {
+            gui.drawImage(logo, 0, 0, 396, 256, lx, ly, 106, lh);
+            gui.drawImage(logo, 516, 0, 108, 256, lx + 106, ly, 29, lh);
+            gui.drawImage(logo, 504, 0, 12, 256, lx + 106 + 28, ly, 3, lh);
+            gui.drawImage(logo, 396, 0, 104, 256, lx + 106 + 28 + 3, ly, 28, lh);
+            gui.drawImage(logo, 620, 0, 404, 256, lx + 168, ly, 106, lh);
+          } else {
+            gui.drawImage(logo, 0, 0, 1024, 256, lx, ly, lw, lh);
+          }
+          if (this.splash) {
+            gui.pushMatrix();
+            gui.translate(this.width / 2 + 90, 70);
+            gui.rotate(-20 * Math.PI / 180);
+            let f3 = 1.8 - Math.abs(Math.sin(platform().now() % 1e3 / 1e3 * Math.PI * 2) * 0.1);
+            f3 = f3 * 100 / (gui.textWidth(this.splash) + 32);
+            gui.scaleBy(f3, f3);
+            gui.textCentered(this.splash, 0, -8, 16776960, true);
+            gui.popMatrix();
+          }
+          gui.text(tr("minecraftjs.version"), 2, this.height - 10, 16777215, true);
+          const legal = tr("minecraftjs.notAffiliated");
+          gui.text(legal, this.width - gui.textWidth(legal) - 2, this.height - 10, 16777215, true);
+          if (this.reason) gui.textCentered(this.reason, this.width / 2, this.height / 4 + 30, 16733525, true);
+          this.hoverText = null;
+          for (const b of this.buttons) b.render(gui, mx, my);
+          if (this.hoverText) gui.tooltip([this.hoverText], mx, my);
+        }
+        key(e) {
+          return false;
+        }
+      };
+      MultiplayerScreen = class extends Screen {
+        constructor(game, parent) {
+          super(game);
+          this.parent = parent;
+          this.background = "dirt";
+          this.selected = -1;
+          this.pings = /* @__PURE__ */ new Map();
+          this.hoverText = null;
+        }
+        init() {
+          const g = this.game;
+          const cx = Math.floor(this.width / 2);
+          this.servers = g.settings.servers;
+          const prevScroll = this.list ? this.list.amountScrolled : 0;
+          this.list = new ServerList(this);
+          this.list.amountScrolled = prevScroll;
+          this.joinBtn = new Button(1, cx - 154, this.height - 52, 100, 20, tr("selectServer.select"), () => this.join());
+          this.buttons.push(this.joinBtn);
+          this.buttons.push(new Button(4, cx - 50, this.height - 52, 100, 20, tr("selectServer.direct"), () => g.screens.open(new ServerEditScreen(g, this, null, true))));
+          this.buttons.push(new Button(3, cx + 4 + 50, this.height - 52, 100, 20, tr("selectServer.add"), () => g.screens.open(new ServerEditScreen(g, this, null, false))));
+          this.editBtn = new Button(7, cx - 154, this.height - 28, 70, 20, tr("selectServer.edit"), () => this.selected >= 0 && g.screens.open(new ServerEditScreen(g, this, this.selected, false)));
+          this.buttons.push(this.editBtn);
+          this.delBtn = new Button(2, cx - 74, this.height - 28, 70, 20, tr("selectServer.delete"), () => {
+            const srv = this.servers[this.selected];
+            if (!srv) return;
+            g.screens.open(new ConfirmScreen(g, (yes) => {
+              if (yes) {
+                this.servers.splice(this.selected, 1);
+                this.selected = -1;
+                g.settings.save();
+              }
+              g.screens.open(this);
+            }, tr("selectServer.deleteQuestion"), "'" + srv.name + "' " + tr("selectServer.deleteWarning"), tr("selectServer.deleteButton"), tr("gui.cancel")));
+          });
+          this.buttons.push(this.delBtn);
+          this.buttons.push(new Button(8, cx + 4, this.height - 28, 70, 20, tr("selectServer.refresh"), () => this.refresh()));
+          this.buttons.push(new Button(0, cx + 4 + 76, this.height - 28, 75, 20, tr("gui.cancel"), () => g.screens.open(this.parent || null)));
+        }
+        refresh() {
+          this.pings.clear();
+        }
+        pingAll() {
+          for (const srv of this.servers) {
+            const key = srv.host + ":" + srv.port;
+            if (this.pings.has(key)) continue;
+            this.pings.set(key, { pending: true });
+            loadModule("multiplayer").then(({ mod }) => new mod.Connection().ping(srv.host, srv.port)).then((r) => {
+              this.pings.set(key, r.error ? { error: r.error } : { status: r.status });
+            }).catch((e) => {
+              this.pings.set(key, { error: e.message });
+            });
+          }
+        }
+        select(i) {
+          this.selected = i;
+        }
+        join() {
+          const srv = this.servers[this.selected];
+          if (!srv) return;
+          this.game.settings.lastServer = { host: srv.host, port: srv.port };
+          this.game.settings.save();
+          this.game.connect(srv.host, srv.port);
+        }
+        // func_175391_a / func_175393_b: swap with the neighbour (shift: with the first / last server)
+        moveUp(i, shift) {
+          const j = shift ? 0 : i - 1;
+          this._swap(i, j);
+        }
+        moveDown(i, shift) {
+          const j = shift ? this.servers.length - 1 : i + 1;
+          this._swap(i, j);
+        }
+        _swap(i, j) {
+          if (i === j || j < 0 || j >= this.servers.length) return;
+          const s = this.servers;
+          [s[i], s[j]] = [s[j], s[i]];
+          if (this.selected === i) this.selected = j;
+          this.game.settings.save();
+        }
+        render(gui, mx, my, partial) {
+          this.pingAll();
+          this.hoverText = null;
+          const ok = this.selected >= 0 && this.selected < this.servers.length;
+          this.joinBtn.enabled = this.editBtn.enabled = this.delBtn.enabled = ok;
+          gui.dirtBackground();
+          this.list.render(gui, mx, my);
+          gui.textCentered(tr("multiplayer.title"), this.width / 2, 20, 16777215, true);
+          for (const b of this.buttons) b.render(gui, mx, my);
+          if (this.hoverText) gui.tooltip(this.hoverText.split("\n"), mx, my);
+        }
+        mouseDown(mx, my, button, e) {
+          if (super.mouseDown(mx, my, button)) return true;
+          return this.list.mouseDown(mx, my, button, e);
+        }
+        mouseUp(mx, my, button) {
+          super.mouseUp(mx, my, button);
+          this.list.mouseUp();
+        }
+        mouseMove(mx, my) {
+          this.list.mouseMove(mx, my);
+        }
+        wheel(d) {
+          this.list.wheel(d);
+        }
+        key(e) {
+          const n = this.servers.length;
+          if (e.code === "F5") {
+            this.refresh();
+            return true;
+          }
+          if (this.selected >= 0) {
+            const i = this.selected;
+            if (e.code === "ArrowUp") {
+              if (e.shift) {
+                if (i > 0) {
+                  this._swap(i, i - 1);
+                  this.list.amountScrolled -= this.list.slotHeight;
+                }
+              } else if (i > 0) {
+                this.select(i - 1);
+                this.list.amountScrolled -= this.list.slotHeight;
+              } else this.select(-1);
+              return true;
+            }
+            if (e.code === "ArrowDown") {
+              if (e.shift) {
+                if (i < n - 1) {
+                  this._swap(i, i + 1);
+                  this.list.amountScrolled += this.list.slotHeight;
+                }
+              } else if (i < n - 1) {
+                this.select(i + 1);
+                this.list.amountScrolled += this.list.slotHeight;
+              } else this.select(-1);
+              return true;
+            }
+            if (e.code === "Enter" || e.code === "NumpadEnter") {
+              this.join();
+              return true;
+            }
+          }
+          return super.key(e);
+        }
+        close() {
+          this.game.screens.open(this.parent || new TitleScreen(this.game));
+        }
+      };
+      ServerList = class extends SlotList {
+        constructor(screen) {
+          super(screen, 32, screen.height - 64, 36, { listWidth: 220 + 85, scrollBarOffset: 30 });
+        }
+        size() {
+          return this.screen.servers.length + 1;
+        }
+        // + the LAN scan row
+        isSelected(i) {
+          return i === this.screen.selected;
+        }
+        drawSlot(gui, i, x, y, h, mx, my) {
+          const s = this.screen;
+          if (i >= s.servers.length) {
+            this._drawLanScan(gui, y, h);
+            return;
+          }
+          const srv = s.servers[i];
+          const key = srv.host + ":" + srv.port;
+          const pr = s.pings.get(key);
+          const g = s.game, lw = this.listWidth;
+          let motd = "\xA78" + tr("minecraftjs.multiplayer.pinging");
+          let population = "", playerList = null, ms = -2, version = null;
+          if (pr && pr.status) {
+            const st3 = pr.status;
+            motd = typeof st3.description === "string" ? st3.description : chatToLegacy(st3.description);
+            population = st3.players ? `\xA77${st3.players.online}\xA78/\xA77${st3.players.max}` : "";
+            if (st3.players && st3.players.sample && st3.players.sample.length) playerList = st3.players.sample.map((p2) => p2.name).join("\n");
+            ms = st3.ping;
+            if (st3.version && st3.version.protocol !== 47) version = st3.version;
+            if (st3.favicon && srv._iconSrc !== st3.favicon) srv._iconSrc = st3.favicon;
+            if (st3.iconPixels && srv._iconPx !== st3.iconPixels) {
+              srv._iconPx = st3.iconPixels;
+              srv._icon = g.assets.makeTexture("favicon:" + key, 64, 64, st3.iconPixels, { filter: "linear" });
+            }
+          } else if (pr && pr.error) {
+            motd = "\xA74" + tr("minecraftjs.multiplayer.cantConnect");
+            ms = -1;
+          }
+          gui.text(srv.name, x + 32 + 3, y + 1, 16777215, false);
+          const lines = gui.font.wrap(motd, lw - 32 - 2);
+          for (let l2 = 0; l2 < Math.min(2, lines.length); l2++) gui.text(lines[l2], x + 32 + 3, y + 12 + 9 * l2, 8421504, false);
+          const right = version ? "\xA74" + (version.name || "") : population;
+          const rw = gui.textWidth(right);
+          gui.text(right, x + lw - rw - 15 - 2, y + 1, 8421504, false);
+          let k = 0, l, hover, hoverPlayers = null;
+          if (version) {
+            l = 5;
+            hover = version.protocol > 47 ? "Client out of date!" : "Server out of date!";
+            hoverPlayers = playerList;
+          } else if (pr && !pr.pending && ms !== -2) {
+            l = ms < 0 ? 5 : ms < 150 ? 0 : ms < 300 ? 1 : ms < 600 ? 2 : ms < 1e3 ? 3 : 4;
+            if (ms < 0) hover = "(no connection)";
+            else {
+              hover = ms + "ms";
+              hoverPlayers = playerList;
+            }
+          } else {
+            k = 1;
+            l = Math.floor(platform().now() / 100) + i * 2 & 7;
+            if (l > 4) l = 8 - l;
+            hover = "Pinging...";
+          }
+          gui.blit("gui/icons.png", x + lw - 15, y, k * 10, 176 + l * 8, 10, 8);
+          if (srv._iconSrc && srv._iconFor !== srv._iconSrc && !srv._iconPx) {
+            srv._iconFor = srv._iconSrc;
+            try {
+              const img = decodePng(decodeBase64(srv._iconSrc.replace(/^data:image\/png;base64,/, "")));
+              srv._icon = g.assets.makeTexture("favicon:" + key + ":" + srv._iconSrc.length, img.width, img.height, img.data, { filter: "linear" });
+            } catch (e) {
+              srv._icon = null;
+            }
+          }
+          if (srv._icon) gui.drawImage(srv._icon, 0, 0, srv._icon.width, srv._icon.height, x, y, 32, 32);
+          else gui.blit("misc/unknown_server.png", x, y, 0, 0, 32, 32, 32, 32);
+          const rx = mx - x, ry = my - y;
+          if (my >= this.top && my <= this.bottom) {
+            if (rx >= lw - 15 && rx <= lw - 5 && ry >= 0 && ry <= 8) s.hoverText = hover;
+            else if (rx >= lw - rw - 15 - 2 && rx <= lw - 15 - 2 && ry >= 0 && ry <= 8) s.hoverText = hoverPlayers;
+          }
+          if (g.settings.touchscreen || this.slotAt(mx, my) === i) {
+            const SEL = "gui/server_selection.png";
+            gui.rect(x, y, x + 32, y + 32, 2693828752);
+            const over = my >= this.top && my <= this.bottom;
+            gui.blit(SEL, x, y, 0, over && rx < 32 && rx > 16 && ry >= 0 && ry < 32 ? 32 : 0, 32, 32);
+            if (i > 0) gui.blit(SEL, x, y, 96, over && rx >= 0 && rx < 16 && ry >= 0 && ry < 16 ? 32 : 0, 32, 32);
+            if (i < s.servers.length - 1) gui.blit(SEL, x, y, 64, over && rx >= 0 && rx < 16 && ry > 16 && ry < 32 ? 32 : 0, 32, 32);
+          }
+        }
+        _drawLanScan(gui, y, h) {
+          const s = this.screen;
+          const ty = y + h / 2 - 9 / 2;
+          const t = tr("lanServer.scanning");
+          gui.text(t, s.width / 2 - gui.textWidth(t) / 2, ty, 16777215, false);
+          const dots = ["O o o", "o O o", "o o O", "o O o"][Math.floor(platform().now() / 300) % 4];
+          gui.text(dots, s.width / 2 - gui.textWidth(dots) / 2, ty + 9, 8421504, false);
+        }
+        // ServerListEntryNormal.mousePressed
+        clicked(i, dbl, mx, my, rx, ry, e) {
+          const s = this.screen;
+          if (i >= s.servers.length) {
+            s.select(-1);
+            return;
+          }
+          const shift = !!(e && e.shift);
+          if (rx <= 32) {
+            if (rx < 32 && rx > 16) {
+              s.select(i);
+              s.join();
+              return;
+            }
+            if (rx < 16 && ry < 16 && i > 0) {
+              s.moveUp(i, shift);
+              return;
+            }
+            if (rx < 16 && ry > 16 && i < s.servers.length - 1) {
+              s.moveDown(i, shift);
+              return;
+            }
+          }
+          s.select(i);
+          if (dbl) s.join();
+        }
+      };
+      ConfirmScreen = class extends Screen {
+        constructor(game, callback, line1, line2, yes = tr("gui.yes"), no = tr("gui.no")) {
+          super(game);
+          this.background = game.inWorld ? "world" : "dirt";
+          this.callback = callback;
+          this.line1 = line1;
+          this.line2 = line2;
+          this.yes = yes;
+          this.no = no;
+        }
+        init() {
+          this.buttons.push(new Button(0, this.width / 2 - 155, this.height / 6 + 96, 150, 20, this.yes, () => this.callback(true)));
+          this.buttons.push(new Button(1, this.width / 2 - 155 + 160, this.height / 6 + 96, 150, 20, this.no, () => this.callback(false)));
+        }
+        renderContent(gui) {
+          gui.textCentered(this.line1, this.width / 2, 70, 16777215, true);
+          let y = 90;
+          for (const l of gui.font.wrap(this.line2 || "", this.width - 50)) {
+            gui.textCentered(l, this.width / 2, y, 16777215, true);
+            y += 9;
+          }
+        }
+        close() {
+          this.callback(false);
+        }
+      };
+      ServerEditScreen = class extends Screen {
+        constructor(game, parent, index, direct) {
+          super(game);
+          this.parent = parent;
+          this.index = index;
+          this.direct = direct;
+          this.background = "dirt";
+        }
+        init() {
+          const g = this.game;
+          const cx = Math.floor(this.width / 2);
+          const srv = this.index !== null ? g.settings.servers[this.index] : null;
+          const last = g.settings.lastServer;
+          if (!this.direct) {
+            this.nameField = new TextField(cx - 100, 66, 200, 20, { text: srv ? srv.name : tr("selectServer.defaultName"), maxLength: 32, focused: true });
+            this.fields.push(this.nameField);
+          }
+          const addr = srv ? formatAddress(srv.host, srv.port) : this.direct && last ? formatAddress(last.host, last.port) : "";
+          this.addrField = new TextField(cx - 100, this.direct ? 116 : 106, 200, 20, { text: addr, maxLength: 256, focused: this.direct, onEnter: () => this.done() });
+          this.fields.push(this.addrField);
+          if (!this.direct) {
+            if (!this.resourceMode) this.resourceMode = srv && srv.resourceMode || "prompt";
+            this.buttons.push(new Button(2, cx - 100, this.height / 4 + 72, 200, 20, () => tr("addServer.resourcePack") + ": " + tr("addServer.resourcePack." + this.resourceMode), () => {
+              const modes = ["enabled", "disabled", "prompt"];
+              this.resourceMode = modes[(modes.indexOf(this.resourceMode) + 1) % modes.length];
+            }));
+          }
+          this.doneBtn = new Button(0, cx - 100, this.height / 4 + 96 + (this.direct ? 12 : 18), 200, 20, this.direct ? tr("selectServer.select") : tr("addServer.add"), () => this.done());
+          this.buttons.push(this.doneBtn);
+          this.buttons.push(new Button(1, cx - 100, this.height / 4 + 120 + (this.direct ? 12 : 18), 200, 20, tr("gui.cancel"), () => g.screens.open(this.parent)));
+        }
+        // Vanilla "host[:port]", or an Eaglercraft ws:// / wss:// address (stored as typed, port 0)
+        parse() {
+          const a = parseAddress(this.addrField.text);
+          if (!a) return null;
+          return a.kind === "eagler" ? { host: this.addrField.text.trim(), port: 0 } : { host: a.host, port: a.port };
+        }
+        done() {
+          const a = this.parse();
+          if (!a) return;
+          const g = this.game;
+          if (this.direct) {
+            g.settings.lastServer = a;
+            g.settings.save();
+            g.connect(a.host, a.port);
+            return;
+          }
+          const entry = { name: this.nameField.text || tr("selectServer.defaultName"), host: a.host, port: a.port, resourceMode: this.resourceMode };
+          if (this.index !== null) g.settings.servers[this.index] = entry;
+          else g.settings.servers.push(entry);
+          g.settings.save();
+          this.parent.pings.clear();
+          g.screens.open(this.parent);
+        }
+        renderContent(gui) {
+          this.doneBtn.enabled = !!this.parse();
+          gui.textCentered(this.direct ? tr("selectServer.direct") : tr("addServer.title"), this.width / 2, this.direct ? 20 : 17, 16777215);
+          if (!this.direct) gui.text(tr("addServer.enterName"), this.width / 2 - 100, 53, 10526880);
+          gui.text(tr("addServer.enterIp"), this.width / 2 - 100, this.direct ? 100 : 94, 10526880);
+          const a = parseAddress(this.addrField.text);
+          if (a && a.kind === "eagler") gui.text("\xA78" + gui.font.trimToWidth(tr("minecraftjs.multiplayer.eagler") + " " + a.url, 200), this.width / 2 - 100, (this.direct ? 116 : 106) + 24, 8421504, false);
+        }
+        close() {
+          this.game.screens.open(this.parent);
+        }
+      };
+      DownloadingTerrainScreen = class extends Screen {
+        constructor(game) {
+          super(game);
+          this.background = "dirt";
+          this.terrainReady = false;
+          this.ticks = 0;
+        }
+        tick() {
+          this.ticks++;
+          const g = this.game;
+          if (this.terrainReady) {
+            const loaded = g.world.isLoaded(Math.floor(g.player.x), Math.floor(g.player.z));
+            if (loaded || this.ticks > 200) g.screens.close();
+          }
+        }
+        renderContent(gui) {
+          gui.textCentered(tr("multiplayer.downloadingTerrain"), this.width / 2, this.height / 2 - 50, 16777215);
+        }
+        key(e) {
+          return true;
+        }
+      };
+      ModuleLoadScreen = class extends Screen {
+        constructor(game, parent, moduleId, next) {
+          super(game);
+          this.parent = parent || null;
+          this.moduleId = moduleId;
+          this.next = next;
+          this.background = "dirt";
+          this.status = "Downloading " + moduleId + "\u2026";
+          this.started = false;
+        }
+        init() {
+          this.buttons.push(new Button(0, this.width / 2 - 50, this.height / 4 + 120, 100, 20, tr("gui.cancel"), () => {
+            this.cancelled = true;
+            this.game.screens.open(this.parent || new TitleScreen(this.game));
+          }));
+          if (!this.started) {
+            this.started = true;
+            loadModule(this.moduleId, (done, total) => {
+              this.status = total ? `Downloading ${this.moduleId}\u2026 ${Math.round(done / total * 100)}%` : `Downloading ${this.moduleId}\u2026`;
+            }).then(() => {
+              if (this.cancelled) return;
+              if (this.game.screens.current === this) this.next();
+            }).catch((e) => {
+              if (this.cancelled) return;
+              this.status = "Download failed: " + e.message;
+              this.error = e.message;
+            });
+          }
+        }
+        renderContent(gui) {
+          gui.textCentered(this.status, this.width / 2, this.height / 2 - 50, 16777215);
+          if (this.error) gui.textCentered("Check your connection, then click the button again.", this.width / 2, this.height / 2 - 32, 10526880);
+        }
+        key(e) {
+          return true;
+        }
+      };
+    }
+  });
+
+  // ws:/app/js/modules/shared.js
+  init_platform();
+  init_i18n();
+  init_manager();
+  init_menus();
+  init_widgets();
+  init_slot_list();
+
+  // ws:/app/js/protocol/nbt.js
+  init_utf8();
+  var TAG = {
+    END: 0,
+    BYTE: 1,
+    SHORT: 2,
+    INT: 3,
+    LONG: 4,
+    FLOAT: 5,
+    DOUBLE: 6,
+    BYTE_ARRAY: 7,
+    STRING: 8,
+    LIST: 9,
+    COMPOUND: 10,
+    INT_ARRAY: 11
+  };
+  function readPayload(r, t, depth) {
+    if (depth > 512) throw new Error("NBT too deep");
+    switch (t) {
+      case TAG.BYTE:
+        return r.i8();
+      case TAG.SHORT:
+        return r.i16();
+      case TAG.INT:
+        return r.i32();
+      case TAG.LONG:
+        return r.i64();
+      case TAG.FLOAT:
+        return r.f32();
+      case TAG.DOUBLE:
+        return r.f64();
+      case TAG.BYTE_ARRAY: {
+        const n = r.i32();
+        return Int8Array.from(r.bytesN(n));
+      }
+      case TAG.STRING:
+        return readUtf(r);
+      case TAG.LIST: {
+        const et = r.u8();
+        const n = r.i32();
+        if (n < 0) throw new Error("NBT list length");
+        r._check(n);
+        const items = [];
+        for (let i = 0; i < n; i++) items.push(readPayload(r, et, depth + 1));
+        return { et, items };
+      }
+      case TAG.COMPOUND: {
+        const obj = {};
+        for (; ; ) {
+          const ct = r.u8();
+          if (ct === TAG.END) break;
+          const name = readUtf(r);
+          obj[name] = { t: ct, v: readPayload(r, ct, depth + 1) };
+        }
+        return obj;
+      }
+      case TAG.INT_ARRAY: {
+        const n = r.i32();
+        if (n < 0) throw new Error("NBT int-array length");
+        r._check(n * 4);
+        const a = new Int32Array(n);
+        for (let i = 0; i < n; i++) a[i] = r.i32();
+        return a;
+      }
+      default:
+        throw new Error("Unknown NBT tag " + t);
+    }
+  }
+  function readUtf(r) {
+    const len = r.u16();
+    const b = r.bytesN(len);
+    return decodeUtf8(b);
+  }
+  function readNbtRoot(r) {
+    const t = r.u8();
+    if (t === TAG.END) return null;
+    const name = readUtf(r);
+    return { t, name, v: readPayload(r, t, 0) };
+  }
+  function readNbtAnonymous(r) {
+    const t = r.u8();
+    if (t === TAG.END) return null;
+    return { t, name: "", v: readPayload(r, t, 0) };
+  }
+  function writeUtf(w, s) {
+    const b = encodeUtf8(s);
+    w.u16(b.length);
+    w.raw(b);
+  }
+  function writePayload(w, t, v) {
+    switch (t) {
+      case TAG.BYTE:
+        w.i8(v);
+        break;
+      case TAG.SHORT:
+        w.i16(v);
+        break;
+      case TAG.INT:
+        w.i32(v);
+        break;
+      case TAG.LONG:
+        w.i64(v);
+        break;
+      case TAG.FLOAT:
+        w.f32(v);
+        break;
+      case TAG.DOUBLE:
+        w.f64(v);
+        break;
+      case TAG.BYTE_ARRAY:
+        w.i32(v.length);
+        for (const b of v) w.i8(b);
+        break;
+      case TAG.STRING:
+        writeUtf(w, v);
+        break;
+      case TAG.LIST:
+        w.u8(v.items.length ? v.et : 0);
+        w.i32(v.items.length);
+        for (const it of v.items) writePayload(w, v.et, it);
+        break;
+      case TAG.COMPOUND:
+        for (const [k, tag] of Object.entries(v)) {
+          w.u8(tag.t);
+          writeUtf(w, k);
+          writePayload(w, tag.t, tag.v);
+        }
+        w.u8(0);
+        break;
+      case TAG.INT_ARRAY:
+        w.i32(v.length);
+        for (const x of v) w.i32(x);
+        break;
+      default:
+        throw new Error("Unknown NBT tag " + t);
+    }
+  }
+  function writeNbtRoot(w, root) {
+    if (!root) return w.u8(0);
+    w.u8(root.t);
+    writeUtf(w, root.name || "");
+    writePayload(w, root.t, root.v);
+    return w;
+  }
+  function simplify(tag) {
+    if (!tag) return null;
+    return simplifyValue(tag.t, tag.v);
+  }
+  function simplifyValue(t, v) {
+    if (t === TAG.COMPOUND) {
+      const o = {};
+      for (const [k, c] of Object.entries(v)) o[k] = simplifyValue(c.t, c.v);
+      return o;
+    }
+    if (t === TAG.LIST) return v.items.map((it) => simplifyValue(v.et, it));
+    if (t === TAG.LONG) return Number(v);
+    return v;
+  }
+  var nbt = {
+    compound: (obj) => ({ t: TAG.COMPOUND, v: obj }),
+    string: (s) => ({ t: TAG.STRING, v: s }),
+    int: (n) => ({ t: TAG.INT, v: n }),
+    short: (n) => ({ t: TAG.SHORT, v: n }),
+    byte: (n) => ({ t: TAG.BYTE, v: n }),
+    list: (et, items) => ({ t: TAG.LIST, v: { et, items } })
+  };
+
+  // ws:/app/js/protocol/buffer.js
+  init_utf8();
+  var Reader = class {
+    constructor(bytes, offset = 0) {
+      this.bytes = bytes;
+      this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      this.offset = offset;
+    }
+    remaining() {
+      return this.bytes.length - this.offset;
+    }
+    _check(n) {
+      if (this.offset + n > this.bytes.length) throw new RangeError("Packet underflow");
+    }
+    i8() {
+      this._check(1);
+      return this.view.getInt8(this.offset++);
+    }
+    u8() {
+      this._check(1);
+      return this.bytes[this.offset++];
+    }
+    bool() {
+      return this.u8() !== 0;
+    }
+    i16() {
+      this._check(2);
+      const v = this.view.getInt16(this.offset);
+      this.offset += 2;
+      return v;
+    }
+    u16() {
+      this._check(2);
+      const v = this.view.getUint16(this.offset);
+      this.offset += 2;
+      return v;
+    }
+    i32() {
+      this._check(4);
+      const v = this.view.getInt32(this.offset);
+      this.offset += 4;
+      return v;
+    }
+    i64() {
+      this._check(8);
+      const v = this.view.getBigInt64(this.offset);
+      this.offset += 8;
+      return v;
+    }
+    f32() {
+      this._check(4);
+      const v = this.view.getFloat32(this.offset);
+      this.offset += 4;
+      return v;
+    }
+    f64() {
+      this._check(8);
+      const v = this.view.getFloat64(this.offset);
+      this.offset += 8;
+      return v;
+    }
+    varint() {
+      let value = 0;
+      let shift = 0;
+      let b;
+      do {
+        b = this.u8();
+        value |= (b & 127) << shift;
+        shift += 7;
+        if (shift > 35) throw new Error("VarInt too big");
+      } while (b & 128);
+      return value | 0;
+    }
+    varlong() {
+      let value = 0n;
+      let shift = 0n;
+      let b;
+      do {
+        b = this.u8();
+        value |= BigInt(b & 127) << shift;
+        shift += 7n;
+        if (shift > 63n) throw new Error("VarLong too big");
+      } while (b & 128);
+      return BigInt.asIntN(64, value);
+    }
+    string() {
+      const len = this.varint();
+      this._check(len);
+      const s = decodeUtf8(this.bytes.subarray(this.offset, this.offset + len));
+      this.offset += len;
+      return s;
+    }
+    bytesN(n) {
+      this._check(n);
+      const b = this.bytes.subarray(this.offset, this.offset + n);
+      this.offset += n;
+      return b;
+    }
+    rest() {
+      return this.bytesN(this.remaining());
+    }
+    uuid() {
+      const b = this.bytesN(16);
+      let hex = "";
+      for (let i = 0; i < 16; i++) hex += b[i].toString(16).padStart(2, "0");
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+    position() {
+      const v = this.i64();
+      const x = Number(BigInt.asIntN(26, v >> 38n));
+      const y = Number(BigInt.asIntN(12, v >> 26n & 0xfffn));
+      const z = Number(BigInt.asIntN(26, v & 0x3ffffffn));
+      return { x, y, z };
+    }
+    angle() {
+      return this.i8() * 360 / 256;
+    }
+    // Slot: { id, count, damage, nbt, nbtRaw } or null
+    slot() {
+      const id = this.i16();
+      if (id < 0) return null;
+      const count = this.i8();
+      const damage = this.i16();
+      const start = this.offset;
+      const tag = this.u8();
+      let nbt3 = null;
+      let nbtRaw = null;
+      if (tag !== 0) {
+        this.offset = start;
+        nbt3 = readNbtRoot(this);
+        nbtRaw = this.bytes.slice(start, this.offset);
+      }
+      return { id, count, damage, nbt: nbt3, nbtRaw };
+    }
+    optionalNbt() {
+      const start = this.offset;
+      const tag = this.u8();
+      if (tag === 0) return null;
+      this.offset = start;
+      return readNbtRoot(this);
+    }
+    metadata() {
+      const meta = {};
+      for (; ; ) {
+        const item = this.u8();
+        if (item === 127) break;
+        const index = item & 31;
+        const type = item >> 5;
+        switch (type) {
+          case 0:
+            meta[index] = this.i8();
+            break;
+          case 1:
+            meta[index] = this.i16();
+            break;
+          case 2:
+            meta[index] = this.i32();
+            break;
+          case 3:
+            meta[index] = this.f32();
+            break;
+          case 4:
+            meta[index] = this.string();
+            break;
+          case 5:
+            meta[index] = this.slot();
+            break;
+          case 6:
+            meta[index] = { x: this.i32(), y: this.i32(), z: this.i32() };
+            break;
+          case 7:
+            meta[index] = { pitch: this.f32(), yaw: this.f32(), roll: this.f32() };
+            break;
+          default:
+            throw new Error("Unknown metadata type " + type);
+        }
+      }
+      return meta;
+    }
+  };
+  var Writer = class {
+    constructor(size = 64) {
+      this.bytes = new Uint8Array(size);
+      this.view = new DataView(this.bytes.buffer);
+      this.offset = 0;
+    }
+    _ensure(n) {
+      if (this.offset + n <= this.bytes.length) return;
+      let size = this.bytes.length * 2;
+      while (size < this.offset + n) size *= 2;
+      const nb = new Uint8Array(size);
+      nb.set(this.bytes);
+      this.bytes = nb;
+      this.view = new DataView(nb.buffer);
+    }
+    i8(v) {
+      this._ensure(1);
+      this.view.setInt8(this.offset++, v);
+      return this;
+    }
+    u8(v) {
+      this._ensure(1);
+      this.bytes[this.offset++] = v & 255;
+      return this;
+    }
+    bool(v) {
+      return this.u8(v ? 1 : 0);
+    }
+    i16(v) {
+      this._ensure(2);
+      this.view.setInt16(this.offset, v);
+      this.offset += 2;
+      return this;
+    }
+    u16(v) {
+      this._ensure(2);
+      this.view.setUint16(this.offset, v);
+      this.offset += 2;
+      return this;
+    }
+    i32(v) {
+      this._ensure(4);
+      this.view.setInt32(this.offset, v);
+      this.offset += 4;
+      return this;
+    }
+    i64(v) {
+      this._ensure(8);
+      this.view.setBigInt64(this.offset, BigInt(v));
+      this.offset += 8;
+      return this;
+    }
+    f32(v) {
+      this._ensure(4);
+      this.view.setFloat32(this.offset, v);
+      this.offset += 4;
+      return this;
+    }
+    f64(v) {
+      this._ensure(8);
+      this.view.setFloat64(this.offset, v);
+      this.offset += 8;
+      return this;
+    }
+    varint(v) {
+      v >>>= 0;
+      do {
+        let b = v & 127;
+        v >>>= 7;
+        if (v !== 0) b |= 128;
+        this.u8(b);
+      } while (v !== 0);
+      return this;
+    }
+    string(s) {
+      const b = encodeUtf8(s);
+      this.varint(b.length);
+      return this.raw(b);
+    }
+    raw(b) {
+      this._ensure(b.length);
+      this.bytes.set(b, this.offset);
+      this.offset += b.length;
+      return this;
+    }
+    uuid(str) {
+      const hex = str.replace(/-/g, "");
+      for (let i = 0; i < 16; i++) this.u8(parseInt(hex.substr(i * 2, 2), 16));
+      return this;
+    }
+    position(x, y, z) {
+      const v = (BigInt(x) & 0x3ffffffn) << 38n | (BigInt(y) & 0xfffn) << 26n | BigInt(z) & 0x3ffffffn;
+      return this.i64(BigInt.asIntN(64, v));
+    }
+    slot(item) {
+      if (!item || item.id < 0) return this.i16(-1);
+      this.i16(item.id).i8(item.count).i16(item.damage || 0);
+      if (item.nbtRaw) return this.raw(item.nbtRaw);
+      if (item.nbt) return writeNbtRoot(this, item.nbt);
+      return this.u8(0);
+    }
+    build() {
+      return this.bytes.slice(0, this.offset);
+    }
+  };
+
+  // ws:/app/js/protocol/packets.js
+  var vec3i16 = (r) => ({ x: r.i16(), y: r.i16(), z: r.i16() });
+  var decoders = {
+    0: (r) => ({ name: "keep_alive", keepAliveId: r.varint() }),
+    1: (r) => ({
+      name: "login",
+      entityId: r.i32(),
+      gameMode: r.u8(),
+      dimension: r.i8(),
+      difficulty: r.u8(),
+      maxPlayers: r.u8(),
+      levelType: r.string(),
+      reducedDebugInfo: r.bool()
+    }),
+    2: (r) => ({ name: "chat", message: r.string(), position: r.i8() }),
+    3: (r) => ({ name: "update_time", age: r.i64(), time: r.i64() }),
+    4: (r) => ({ name: "entity_equipment", entityId: r.varint(), slot: r.i16(), item: r.slot() }),
+    5: (r) => ({ name: "spawn_position", location: r.position() }),
+    6: (r) => ({ name: "update_health", health: r.f32(), food: r.varint(), foodSaturation: r.f32() }),
+    7: (r) => ({ name: "respawn", dimension: r.i32(), difficulty: r.u8(), gamemode: r.u8(), levelType: r.string() }),
+    8: (r) => ({ name: "position", x: r.f64(), y: r.f64(), z: r.f64(), yaw: r.f32(), pitch: r.f32(), flags: r.i8() }),
+    9: (r) => ({ name: "held_item_slot", slot: r.i8() }),
+    10: (r) => ({ name: "bed", entityId: r.varint(), location: r.position() }),
+    11: (r) => ({ name: "animation", entityId: r.varint(), animation: r.u8() }),
+    12: (r) => ({
+      name: "named_entity_spawn",
+      entityId: r.varint(),
+      playerUUID: r.uuid(),
+      x: r.i32() / 32,
+      y: r.i32() / 32,
+      z: r.i32() / 32,
+      yaw: r.angle(),
+      pitch: r.angle(),
+      currentItem: r.i16(),
+      metadata: r.metadata()
+    }),
+    13: (r) => ({ name: "collect", collectedEntityId: r.varint(), collectorEntityId: r.varint() }),
+    14: (r) => {
+      const p2 = {
+        name: "spawn_entity",
+        entityId: r.varint(),
+        type: r.i8(),
+        x: r.i32() / 32,
+        y: r.i32() / 32,
+        z: r.i32() / 32,
+        pitch: r.angle(),
+        yaw: r.angle(),
+        objectData: r.i32(),
+        velocity: null
+      };
+      if (p2.objectData !== 0) p2.velocity = vec3i16(r);
+      return p2;
+    },
+    15: (r) => ({
+      name: "spawn_entity_living",
+      entityId: r.varint(),
+      type: r.u8(),
+      x: r.i32() / 32,
+      y: r.i32() / 32,
+      z: r.i32() / 32,
+      yaw: r.angle(),
+      pitch: r.angle(),
+      headPitch: r.angle(),
+      velocity: vec3i16(r),
+      metadata: r.metadata()
+    }),
+    16: (r) => ({ name: "spawn_entity_painting", entityId: r.varint(), title: r.string(), location: r.position(), direction: r.u8() }),
+    17: (r) => ({ name: "spawn_entity_experience_orb", entityId: r.varint(), x: r.i32() / 32, y: r.i32() / 32, z: r.i32() / 32, count: r.i16() }),
+    18: (r) => ({ name: "entity_velocity", entityId: r.varint(), velocity: vec3i16(r) }),
+    19: (r) => {
+      const n = r.varint();
+      const ids = [];
+      for (let i = 0; i < n; i++) ids.push(r.varint());
+      return { name: "entity_destroy", entityIds: ids };
+    },
+    20: (r) => ({ name: "entity", entityId: r.varint() }),
+    21: (r) => ({ name: "rel_entity_move", entityId: r.varint(), dX: r.i8() / 32, dY: r.i8() / 32, dZ: r.i8() / 32, onGround: r.bool() }),
+    22: (r) => ({ name: "entity_look", entityId: r.varint(), yaw: r.angle(), pitch: r.angle(), onGround: r.bool() }),
+    23: (r) => ({
+      name: "entity_move_look",
+      entityId: r.varint(),
+      dX: r.i8() / 32,
+      dY: r.i8() / 32,
+      dZ: r.i8() / 32,
+      yaw: r.angle(),
+      pitch: r.angle(),
+      onGround: r.bool()
+    }),
+    24: (r) => ({
+      name: "entity_teleport",
+      entityId: r.varint(),
+      x: r.i32() / 32,
+      y: r.i32() / 32,
+      z: r.i32() / 32,
+      yaw: r.angle(),
+      pitch: r.angle(),
+      onGround: r.bool()
+    }),
+    25: (r) => ({ name: "entity_head_rotation", entityId: r.varint(), headYaw: r.angle() }),
+    26: (r) => ({ name: "entity_status", entityId: r.i32(), entityStatus: r.i8() }),
+    27: (r) => ({ name: "attach_entity", entityId: r.i32(), vehicleId: r.i32(), leash: r.bool() }),
+    28: (r) => ({ name: "entity_metadata", entityId: r.varint(), metadata: r.metadata() }),
+    29: (r) => ({ name: "entity_effect", entityId: r.varint(), effectId: r.i8(), amplifier: r.i8(), duration: r.varint(), hideParticles: r.bool() }),
+    30: (r) => ({ name: "remove_entity_effect", entityId: r.varint(), effectId: r.i8() }),
+    31: (r) => ({ name: "experience", experienceBar: r.f32(), level: r.varint(), totalExperience: r.varint() }),
+    32: (r) => {
+      const entityId = r.varint();
+      const n = r.i32();
+      const properties = [];
+      for (let i = 0; i < n; i++) {
+        const key = r.string();
+        const value = r.f64();
+        const m = r.varint();
+        const modifiers = [];
+        for (let j = 0; j < m; j++) modifiers.push({ uuid: r.uuid(), amount: r.f64(), operation: r.i8() });
+        properties.push({ key, value, modifiers });
+      }
+      return { name: "update_attributes", entityId, properties };
+    },
+    33: (r) => {
+      const p2 = { name: "map_chunk", x: r.i32(), z: r.i32(), groundUp: r.bool(), bitMap: r.u16() };
+      p2.chunkData = r.bytesN(r.varint());
+      return p2;
+    },
+    34: (r) => {
+      const chunkX = r.i32();
+      const chunkZ = r.i32();
+      const n = r.varint();
+      const records = [];
+      for (let i = 0; i < n; i++) {
+        const h = r.u8();
+        const y = r.u8();
+        records.push({ x: h >> 4, z: h & 15, y, state: r.varint() });
+      }
+      return { name: "multi_block_change", chunkX, chunkZ, records };
+    },
+    35: (r) => ({ name: "block_change", location: r.position(), state: r.varint() }),
+    36: (r) => ({ name: "block_action", location: r.position(), byte1: r.u8(), byte2: r.u8(), blockId: r.varint() }),
+    37: (r) => ({ name: "block_break_animation", entityId: r.varint(), location: r.position(), destroyStage: r.i8() }),
+    38: (r) => {
+      const skyLightSent = r.bool();
+      const n = r.varint();
+      const meta = [];
+      for (let i = 0; i < n; i++) meta.push({ x: r.i32(), z: r.i32(), bitMap: r.u16() });
+      return { name: "map_chunk_bulk", skyLightSent, meta, data: r.rest() };
+    },
+    39: (r) => {
+      const p2 = { name: "explosion", x: r.f32(), y: r.f32(), z: r.f32(), radius: r.f32(), records: [] };
+      const n = r.i32();
+      for (let i = 0; i < n; i++) p2.records.push({ x: r.i8(), y: r.i8(), z: r.i8() });
+      p2.motionX = r.f32();
+      p2.motionY = r.f32();
+      p2.motionZ = r.f32();
+      return p2;
+    },
+    40: (r) => ({ name: "world_event", effectId: r.i32(), location: r.position(), data: r.i32(), global: r.bool() }),
+    41: (r) => ({
+      name: "named_sound_effect",
+      soundName: r.string(),
+      x: r.i32() / 8,
+      y: r.i32() / 8,
+      z: r.i32() / 8,
+      volume: r.f32(),
+      pitch: r.u8() / 63
+    }),
+    42: (r) => {
+      const p2 = {
+        name: "world_particles",
+        particleId: r.i32(),
+        longDistance: r.bool(),
+        x: r.f32(),
+        y: r.f32(),
+        z: r.f32(),
+        offsetX: r.f32(),
+        offsetY: r.f32(),
+        offsetZ: r.f32(),
+        particleData: r.f32(),
+        particles: r.i32(),
+        data: []
+      };
+      const n = p2.particleId === 36 ? 2 : p2.particleId === 37 || p2.particleId === 38 ? 1 : 0;
+      for (let i = 0; i < n; i++) p2.data.push(r.varint());
+      return p2;
+    },
+    43: (r) => ({ name: "game_state_change", reason: r.u8(), value: r.f32() }),
+    44: (r) => ({ name: "spawn_entity_weather", entityId: r.varint(), type: r.i8(), x: r.i32() / 32, y: r.i32() / 32, z: r.i32() / 32 }),
+    45: (r) => {
+      const p2 = { name: "open_window", windowId: r.u8(), inventoryType: r.string(), windowTitle: r.string(), slotCount: r.u8() };
+      if (p2.inventoryType === "EntityHorse") p2.entityId = r.i32();
+      return p2;
+    },
+    46: (r) => ({ name: "close_window", windowId: r.u8() }),
+    47: (r) => ({ name: "set_slot", windowId: r.i8(), slot: r.i16(), item: r.slot() }),
+    48: (r) => {
+      const windowId = r.u8();
+      const n = r.i16();
+      const items = [];
+      for (let i = 0; i < n; i++) items.push(r.slot());
+      return { name: "window_items", windowId, items };
+    },
+    49: (r) => ({ name: "craft_progress_bar", windowId: r.u8(), property: r.i16(), value: r.i16() }),
+    50: (r) => ({ name: "transaction", windowId: r.i8(), action: r.i16(), accepted: r.bool() }),
+    51: (r) => ({ name: "update_sign", location: r.position(), lines: [r.string(), r.string(), r.string(), r.string()] }),
+    52: (r) => {
+      const p2 = { name: "map", itemDamage: r.varint(), scale: r.i8(), icons: [] };
+      const n = r.varint();
+      for (let i = 0; i < n; i++) {
+        const dt = r.i8();
+        p2.icons.push({ type: dt >> 4 & 15, direction: dt & 15, x: r.i8(), z: r.i8() });
+      }
+      p2.columns = r.u8();
+      if (p2.columns > 0) {
+        p2.rows = r.u8();
+        p2.x = r.u8();
+        p2.y = r.u8();
+        p2.data = r.bytesN(r.varint());
+      }
+      return p2;
+    },
+    53: (r) => ({ name: "tile_entity_data", location: r.position(), action: r.u8(), nbtData: r.optionalNbt() }),
+    54: (r) => ({ name: "open_sign_entity", location: r.position() }),
+    55: (r) => {
+      const n = r.varint();
+      const entries = [];
+      for (let i = 0; i < n; i++) entries.push({ name: r.string(), value: r.varint() });
+      return { name: "statistics", entries };
+    },
+    56: (r) => {
+      const action = r.varint();
+      const n = r.varint();
+      const data = [];
+      for (let i = 0; i < n; i++) {
+        const e = { uuid: r.uuid() };
+        if (action === 0) {
+          e.name = r.string();
+          const pc = r.varint();
+          e.properties = [];
+          for (let j = 0; j < pc; j++) {
+            const prop = { name: r.string(), value: r.string() };
+            if (r.bool()) prop.signature = r.string();
+            e.properties.push(prop);
+          }
+          e.gamemode = r.varint();
+          e.ping = r.varint();
+          if (r.bool()) e.displayName = r.string();
+        } else if (action === 1) {
+          e.gamemode = r.varint();
+        } else if (action === 2) {
+          e.ping = r.varint();
+        } else if (action === 3) {
+          e.displayName = r.bool() ? r.string() : null;
+        }
+        data.push(e);
+      }
+      return { name: "player_info", action, data };
+    },
+    57: (r) => ({ name: "abilities", flags: r.i8(), flyingSpeed: r.f32(), walkingSpeed: r.f32() }),
+    58: (r) => {
+      const n = r.varint();
+      const matches = [];
+      for (let i = 0; i < n; i++) matches.push(r.string());
+      return { name: "tab_complete", matches };
+    },
+    59: (r) => {
+      const p2 = { name: "scoreboard_objective", objective: r.string(), action: r.i8() };
+      if (p2.action === 0 || p2.action === 2) {
+        p2.displayText = r.string();
+        p2.type = r.string();
+      }
+      return p2;
+    },
+    60: (r) => {
+      const p2 = { name: "scoreboard_score", itemName: r.string(), action: r.varint(), scoreName: r.string() };
+      if (p2.action !== 1) p2.value = r.varint();
+      return p2;
+    },
+    61: (r) => ({ name: "scoreboard_display_objective", position: r.i8(), objective: r.string() }),
+    62: (r) => {
+      const p2 = { name: "scoreboard_team", team: r.string(), mode: r.i8() };
+      if (p2.mode === 0 || p2.mode === 2) {
+        p2.displayName = r.string();
+        p2.prefix = r.string();
+        p2.suffix = r.string();
+        p2.friendlyFire = r.i8();
+        p2.nameTagVisibility = r.string();
+        p2.color = r.i8();
+      }
+      if (p2.mode === 0 || p2.mode === 3 || p2.mode === 4) {
+        const n = r.varint();
+        p2.players = [];
+        for (let i = 0; i < n; i++) p2.players.push(r.string());
+      }
+      return p2;
+    },
+    63: (r) => ({ name: "custom_payload", channel: r.string(), data: r.rest() }),
+    64: (r) => ({ name: "kick_disconnect", reason: r.string() }),
+    65: (r) => ({ name: "difficulty", difficulty: r.u8() }),
+    66: (r) => {
+      const p2 = { name: "combat_event", event: r.varint() };
+      if (p2.event === 1) {
+        p2.duration = r.varint();
+        p2.entityId = r.i32();
+      }
+      if (p2.event === 2) {
+        p2.playerId = r.varint();
+        p2.entityId = r.i32();
+        p2.message = r.string();
+      }
+      return p2;
+    },
+    67: (r) => ({ name: "camera", cameraId: r.varint() }),
+    68: (r) => {
+      const p2 = { name: "world_border", action: r.varint() };
+      switch (p2.action) {
+        case 0:
+          p2.radius = r.f64();
+          break;
+        case 1:
+          p2.oldRadius = r.f64();
+          p2.newRadius = r.f64();
+          p2.speed = Number(r.varlong());
+          break;
+        case 2:
+          p2.x = r.f64();
+          p2.z = r.f64();
+          break;
+        case 3:
+          p2.x = r.f64();
+          p2.z = r.f64();
+          p2.oldRadius = r.f64();
+          p2.newRadius = r.f64();
+          p2.speed = Number(r.varlong());
+          p2.portalBoundary = r.varint();
+          p2.warningBlocks = r.varint();
+          p2.warningTime = r.varint();
+          break;
+        case 4:
+          p2.warningTime = r.varint();
+          break;
+        case 5:
+          p2.warningBlocks = r.varint();
+          break;
+        default:
+          break;
+      }
+      return p2;
+    },
+    69: (r) => {
+      const p2 = { name: "title", action: r.varint() };
+      if (p2.action === 0 || p2.action === 1) p2.text = r.string();
+      if (p2.action === 2) {
+        p2.fadeIn = r.i32();
+        p2.stay = r.i32();
+        p2.fadeOut = r.i32();
+      }
+      return p2;
+    },
+    70: (r) => ({ name: "set_compression", threshold: r.varint() }),
+    71: (r) => ({ name: "playerlist_header", header: r.string(), footer: r.string() }),
+    72: (r) => ({ name: "resource_pack_send", url: r.string(), hash: r.string() }),
+    73: (r) => ({ name: "update_entity_nbt", entityId: r.varint(), tag: r.optionalNbt() })
+  };
+  function decodePacket(bytes) {
+    const r = new Reader(bytes);
+    const id = r.varint();
+    const dec = decoders[id];
+    if (!dec) return { name: "unknown", id };
+    const p2 = dec(r);
+    p2.id = id;
+    if (r.remaining() > 0 && p2.name !== "custom_payload") {
+      p2._extra = r.remaining();
+    }
+    return p2;
+  }
+  function pkt(id) {
+    return new Writer().varint(id);
+  }
+  var C = {
+    keepAlive: (id) => pkt(0).varint(id).build(),
+    // C01PacketChatMessage truncates to 100 characters (longer kicks the client)
+    chat: (msg) => pkt(1).string(msg.length > 100 ? msg.slice(0, 100) : msg).build(),
+    // mouse: 0 interact, 1 attack, 2 interact_at
+    useEntity: (target, mouse, x, y, z) => {
+      const w = pkt(2).varint(target).varint(mouse);
+      if (mouse === 2) w.f32(x).f32(y).f32(z);
+      return w.build();
+    },
+    flying: (onGround) => pkt(3).bool(onGround).build(),
+    position: (x, y, z, onGround) => pkt(4).f64(x).f64(y).f64(z).bool(onGround).build(),
+    look: (yaw, pitch, onGround) => pkt(5).f32(yaw).f32(pitch).bool(onGround).build(),
+    positionLook: (x, y, z, yaw, pitch, onGround) => pkt(6).f64(x).f64(y).f64(z).f32(yaw).f32(pitch).bool(onGround).build(),
+    // status: 0 start, 1 cancel, 2 finish, 3 drop stack, 4 drop item, 5 release use item
+    blockDig: (status, x, y, z, face) => pkt(7).u8(status).position(x, y, z).i8(face).build(),
+    blockPlace: (x, y, z, face, item, cx, cy, cz) => pkt(8).position(x, y, z).i8(face).slot(item).i8(cx).i8(cy).i8(cz).build(),
+    heldItemSlot: (slot) => pkt(9).i16(slot).build(),
+    armAnimation: () => pkt(10).build(),
+    // action: 0 start sneak, 1 stop sneak, 2 leave bed, 3 start sprint, 4 stop sprint, 5 horse jump, 6 open horse inv
+    entityAction: (eid, action, jumpBoost = 0) => pkt(11).varint(eid).varint(action).varint(jumpBoost).build(),
+    steerVehicle: (sideways, forward, flags) => pkt(12).f32(sideways).f32(forward).u8(flags).build(),
+    closeWindow: (windowId) => pkt(13).u8(windowId).build(),
+    windowClick: (windowId, slot, button, action, mode, item) => pkt(14).u8(windowId).i16(slot).i8(button).i16(action).i8(mode).slot(item).build(),
+    transaction: (windowId, action, accepted) => pkt(15).i8(windowId).i16(action).bool(accepted).build(),
+    creativeSlot: (slot, item) => pkt(16).i16(slot).slot(item).build(),
+    enchantItem: (windowId, enchantment) => pkt(17).i8(windowId).i8(enchantment).build(),
+    updateSign: (x, y, z, lines) => {
+      const w = pkt(18).position(x, y, z);
+      for (let i = 0; i < 4; i++) w.string(JSON.stringify({ text: lines[i] || "" }));
+      return w.build();
+    },
+    abilities: (flags, flySpeed, walkSpeed) => pkt(19).i8(flags).f32(flySpeed).f32(walkSpeed).build(),
+    tabComplete: (text, block) => {
+      const w = pkt(20).string(text).bool(!!block);
+      if (block) w.position(block.x, block.y, block.z);
+      return w.build();
+    },
+    settings: (locale, viewDistance, chatFlags, chatColors, skinParts) => pkt(21).string(locale).i8(viewDistance).i8(chatFlags).bool(chatColors).u8(skinParts).build(),
+    // 0 respawn, 1 request stats, 2 open inventory achievement
+    clientCommand: (action) => pkt(22).varint(action).build(),
+    customPayload: (channel, data) => pkt(23).string(channel).raw(data).build(),
+    spectate: (uuid) => pkt(24).uuid(uuid).build(),
+    resourcePackStatus: (hash, result) => pkt(25).string(hash).varint(result).build()
+  };
+
+  // ws:/app/adapter/mc-versions.js
+  var MC_VERSIONS = {
+    "1.8.9": {
+      version: "1.8.9",
+      protocol: 47,
+      dataVersion: 74,
+      jarUrl: "https://launcher.mojang.com/v1/objects/3870888a6c3d349d3771a3e9d16c9bf5e076b908/client.jar",
+      jarSha1: "3870888a6c3d349d3771a3e9d16c9bf5e076b908",
+      jarSize: 8461484,
+      assetIndexUrl: "https://launchermeta.mojang.com/v1/packages/f6ad102bcaa53b1a58358f16e376d548d44933ec/1.8.json",
+      assetIndexId: "1.8",
+      // jar-layout notes for the asset source
+      textureDirs: ["assets/minecraft/textures/blocks/", "assets/minecraft/textures/items/"],
+      hasBlockIds: true,
+      // numeric block/item ids (data/*.json vendored)
+      worldHeight: { minY: 0, height: 256, sections: 16 },
+      status: "base-only"
+      // scaffolding the modern client is built on; never boots
+    },
+    "26.3": {
+      version: "26.3",
+      protocol: 777,
+      dataVersion: 5023,
+      jarUrl: "https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar",
+      jarSha1: "e877b6a07acd633fb3bb475002175cec036e7b87",
+      jarSize: 41483720,
+      assetIndexUrl: "https://piston-meta.mojang.com/v1/packages/52621d6c5cb22c73d3f4203b931ce8e5a1dbdf5d/34.json",
+      assetIndexId: "34",
+      // modern jar layout: block/item textures live under textures/block/,
+      // textures/item/; entity models are data-driven (no JVM extraction needed)
+      textureDirs: ["assets/minecraft/textures/block/", "assets/minecraft/textures/item/"],
+      entityTextureDir: "assets/minecraft/textures/entity/",
+      hasBlockIds: false,
+      // flattened: block states, min/max/defaultState tables
+      worldHeight: { minY: -64, height: 384, sections: 24 },
+      status: "playable"
+      // single-mode target: this is what boots
+    }
+  };
+  var LATEST_VERSION = "26.3";
+
+  // ws:/app/js/protocol/config-modern.js
+  function readList(r, fn) {
+    const n = r.varint();
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = fn(r);
+    return out;
+  }
+  function writeList(w, arr, fn) {
+    w.varint(arr.length);
+    for (const v of arr) fn(w, v);
+    return w;
+  }
+  function readByteArray(r) {
+    return r.bytesN(r.varint());
+  }
+  function readOpt(r, fn) {
+    return r.bool() ? fn(r) : null;
+  }
+  function readNbt(r) {
+    return readNbtAnonymous(r);
+  }
+  function decodeRegistryData(r) {
+    const registry2 = r.string();
+    const entries = readList(r, (rr) => ({ id: rr.string(), data: readOpt(rr, readNbt) }));
+    return { name: "registry_data", registry: registry2, entries };
+  }
+  function decodeUpdateTags(r) {
+    const registries = readList(r, (rr) => ({
+      registry: rr.string(),
+      tags: readList(rr, (rrr) => ({ name: rrr.string(), ids: readList(rrr, (x) => x.varint()) }))
+    }));
+    return { name: "update_tags", registries };
+  }
+  function decodeSelectKnownPacks(r) {
+    const packs = readList(r, (rr) => ({ namespace: rr.string(), id: rr.string(), version: rr.string() }));
+    return { name: "select_known_packs", packs };
+  }
+  function decodeConfigDisconnect(r) {
+    return { name: "disconnect", reason: readNbt(r) };
+  }
+  function decodeConfigCustomPayload(r) {
+    return { name: "custom_payload", channel: r.string(), data: r.rest() };
+  }
+  function decodeResourcePackPush(r) {
+    return {
+      name: "resource_pack_push",
+      id: r.uuid(),
+      url: r.string(),
+      hash: r.string(),
+      required: r.bool(),
+      prompt: readOpt(r, readNbt)
+    };
+  }
+  function decodeResourcePackPop(r) {
+    const has = r.bool();
+    return { name: "resource_pack_pop", id: has ? r.uuid() : null };
+  }
+  function decodeStoreCookie(r) {
+    return { name: "store_cookie", key: r.string(), payload: readByteArray(r) };
+  }
+  function decodeTransfer(r) {
+    return { name: "transfer", host: r.string(), port: r.varint() };
+  }
+  function buildClientInformation(viewDistance = 12) {
+    const w = new Writer();
+    w.string("en_us").i8(viewDistance).varint(0).bool(true).u8(127).varint(1).bool(false).bool(true).varint(0);
+    return framePacket(CONFIG_SERVER_IDS.CLIENT_INFORMATION, w.build());
+  }
+  function buildSelectKnownPacks(packs = [{ namespace: "minecraft", id: "core", version: "26.3" }]) {
+    const w = new Writer();
+    writeList(w, packs, (ww, p2) => {
+      ww.string(p2.namespace).string(p2.id).string(p2.version);
+    });
+    return framePacket(CONFIG_SERVER_IDS.SELECT_KNOWN_PACKS, w.build());
+  }
+  function buildConfigKeepAlive(id) {
+    return framePacket(CONFIG_SERVER_IDS.KEEP_ALIVE, new Writer().i64(BigInt(id)).build());
+  }
+  function buildPong(id) {
+    return framePacket(CONFIG_SERVER_IDS.PONG, new Writer().i32(id).build());
+  }
+  function buildResourcePackResponse(uuid, action) {
+    const w = new Writer().uuid(uuid).varint(action);
+    return framePacket(CONFIG_SERVER_IDS.RESOURCE_PACK, w.build());
+  }
 
   // ws:/app/mcrs/loader.js
   var JAVA_MULT = 0x5DEECE66Dn;
@@ -631,14 +15825,14 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
     return out;
   }
-  function paletteUnpackFused(pairs, bpe, count, palette) {
+  function paletteUnpackFused(pairs3, bpe, count, palette) {
     if (bpe <= 0 || bpe > 32) throw new RangeError("bad bpe " + bpe);
     const out = new Uint16Array(count);
     const per = Math.floor(64 / bpe);
     const mask = bpe === 32 ? 4294967295 : (1 << bpe) - 1;
     for (let i = 0; i < count; i++) {
       const L = i / per | 0, o = i % per * bpe;
-      const h = pairs[2 * L], l = pairs[2 * L + 1];
+      const h = pairs3[2 * L], l = pairs3[2 * L + 1];
       let v;
       if (o + bpe <= 32) v = l >>> o & mask;
       else if (o >= 32) v = h >>> o - 32 & mask;
@@ -650,9 +15844,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
     return out;
   }
-  function paletteMapChecked(pairs, bpe, count, palette) {
+  function paletteMapChecked(pairs3, bpe, count, palette) {
     if (bpe <= 0 || bpe > 32 || !palette || !palette.length) throw new RangeError("bad palette_map_checked args");
-    const raw = paletteUnpackFused(pairs, bpe, count, null);
+    const raw = paletteUnpackFused(pairs3, bpe, count, null);
     const out = new Uint16Array(count);
     for (let i = 0; i < count; i++) {
       if (raw[i] >= palette.length) throw new Error("palette index out of range");
@@ -921,9 +16115,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         check(O, n * 24);
         for (let i = 0; i < n; i++) {
           const g = gens[i];
-          const p = g.perm || g.permutations;
+          const p2 = g.perm || g.permutations;
           check(P + i * 512, 512);
-          u8().set(p.length === 512 ? p : Uint8Array.from(p), P + i * 512);
+          u8().set(p2.length === 512 ? p2 : Uint8Array.from(p2), P + i * 512);
           const f3 = new Float64Array(mem.buffer, O + i * 24, 3);
           f3[0] = g.xc !== void 0 ? g.xc : g.xCoord;
           f3[1] = g.yc !== void 0 ? g.yc : g.yCoord;
@@ -954,9 +16148,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         check(O, n * 24);
         for (let i = 0; i < n; i++) {
           const g = gens[i];
-          const p = g.perm || g.permutations;
+          const p2 = g.perm || g.permutations;
           check(P + i * 512, 512);
-          u8().set(p.length === 512 ? p : Uint8Array.from(p), P + i * 512);
+          u8().set(p2.length === 512 ? p2 : Uint8Array.from(p2), P + i * 512);
           const f3 = new Float64Array(mem.buffer, O + i * 24, 3);
           f3[0] = g.xc !== void 0 ? g.xc : g.xCoord;
           f3[1] = g.yc !== void 0 ? g.yc : g.yCoord;
@@ -1022,31 +16216,31 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         if (rc !== 0) throw new Error("wasm palette_unpack failed");
         return new Uint32Array(mem.buffer.slice(O, O + count * 4));
       },
-      paletteUnpackFused(pairs, bpe, count, palette) {
+      paletteUnpackFused(pairs3, bpe, count, palette) {
         if (bpe <= 0 || bpe > 32) throw new RangeError("bad bpe " + bpe);
         const nlongs = Math.ceil(count / Math.floor(64 / bpe));
-        const L = 32768 + 64, P = L + pairs.length * 4, O = 32768 + 8192;
-        new Uint32Array(mem.buffer, L, pairs.length).set(pairs);
+        const L = 32768 + 64, P = L + pairs3.length * 4, O = 32768 + 8192;
+        new Uint32Array(mem.buffer, L, pairs3.length).set(pairs3);
         let palLen = 0;
         if (palette) {
-          const p = Uint32Array.from(palette, (x) => (x | 0) >>> 0);
-          new Uint32Array(mem.buffer, P, p.length).set(p);
-          palLen = p.length;
-          if (P + p.length * 4 > O) throw new Error("wasm fused scratch overflow");
+          const p2 = Uint32Array.from(palette, (x) => (x | 0) >>> 0);
+          new Uint32Array(mem.buffer, P, p2.length).set(p2);
+          palLen = p2.length;
+          if (P + p2.length * 4 > O) throw new Error("wasm fused scratch overflow");
         }
         const rc = exports.palette_unpack_fused(L, nlongs, bpe, palette ? P : 0, palLen, count, O);
         if (rc !== 0) throw new RangeError("wasm palette_unpack_fused failed");
         return new Uint16Array(mem.buffer.slice(O, O + count * 2));
       },
-      paletteMapChecked(pairs, bpe, count, palette) {
+      paletteMapChecked(pairs3, bpe, count, palette) {
         if (bpe <= 0 || bpe > 32 || !palette || !palette.length) throw new RangeError("bad palette_map_checked args");
         const nlongs = Math.ceil(count / Math.floor(64 / bpe));
-        const L = IN_PTR, P = L + pairs.length * 4, O = OUT_PTR;
-        copyInU32(pairs, L);
-        const p = Uint32Array.from(palette, (x) => (x | 0) >>> 0);
-        check(P, p.length * 4 + count * 2);
-        new Uint32Array(mem.buffer, P, p.length).set(p);
-        const rc = exports.palette_map_checked(L, nlongs, bpe, P, p.length, count, O);
+        const L = IN_PTR, P = L + pairs3.length * 4, O = OUT_PTR;
+        copyInU32(pairs3, L);
+        const p2 = Uint32Array.from(palette, (x) => (x | 0) >>> 0);
+        check(P, p2.length * 4 + count * 2);
+        new Uint32Array(mem.buffer, P, p2.length).set(p2);
+        const rc = exports.palette_map_checked(L, nlongs, bpe, P, p2.length, count, O);
         if (rc === -2) throw new Error("palette index out of range");
         if (rc !== 0) throw new Error("wasm palette_map_checked failed");
         return new Uint16Array(mem.buffer.slice(O, O + count * 2));
@@ -1111,27 +16305,2092 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
   }
   async function loadMcrs() {
-    const api = await loadMcrsImpl();
+    const api2 = await loadMcrsImpl();
     loadStarted = true;
-    current = api;
-    return api;
+    current2 = api2;
+    return api2;
   }
-  var current = mcrsJs;
+  var current2 = mcrsJs;
   var loadStarted = false;
   function mcrsSync() {
     if (!loadStarted) {
       loadStarted = true;
       loadMcrs().then((a) => {
-        current = a;
+        current2 = a;
       }).catch(() => {
       });
     }
-    return current;
+    return current2;
   }
 
+  // ws:/app/js/protocol/proto-modern.js
+  var MODERN_PROTOCOL = MC_VERSIONS[LATEST_VERSION].protocol;
+  var LOGIN_CLIENT_IDS = {
+    // toClient
+    DISCONNECT: 0,
+    HELLO: 1,
+    LOGIN_FINISHED: 2,
+    LOGIN_COMPRESSION: 3,
+    CUSTOM_QUERY: 4,
+    COOKIE_REQUEST: 5
+  };
+  var LOGIN_SERVER_IDS = {
+    // toServer
+    HELLO: 0,
+    KEY: 1,
+    CUSTOM_QUERY_ANSWER: 2,
+    LOGIN_ACKNOWLEDGED: 3,
+    COOKIE_RESPONSE: 4
+  };
+  var CONFIG_CLIENT_IDS = {
+    // toClient
+    COOKIE_REQUEST: 0,
+    CUSTOM_PAYLOAD: 1,
+    DISCONNECT: 2,
+    FINISH_CONFIGURATION: 3,
+    KEEP_ALIVE: 4,
+    PING: 5,
+    RESET_CHAT: 6,
+    REGISTRY_DATA: 7,
+    RESOURCE_PACK_POP: 8,
+    RESOURCE_PACK_PUSH: 9,
+    POST_EFFECTS: 10,
+    STORE_COOKIE: 11,
+    TRANSFER: 12,
+    UPDATE_ENABLED_FEATURES: 13,
+    UPDATE_TAGS: 14,
+    SELECT_KNOWN_PACKS: 15,
+    CUSTOM_REPORT_DETAILS: 16,
+    SERVER_LINKS: 17,
+    CLEAR_DIALOG: 18,
+    SHOW_DIALOG: 19,
+    CODE_OF_CONDUCT: 20
+  };
+  var CONFIG_SERVER_IDS = {
+    // toServer
+    CLIENT_INFORMATION: 0,
+    COOKIE_RESPONSE: 1,
+    CUSTOM_PAYLOAD: 2,
+    FINISH_CONFIGURATION: 3,
+    KEEP_ALIVE: 4,
+    PONG: 5,
+    RESOURCE_PACK: 6,
+    SELECT_KNOWN_PACKS: 7
+  };
+  function framePacket(packetId, bodyBytes) {
+    const id = new Writer().varint(packetId).build();
+    const total = id.length + (bodyBytes ? bodyBytes.length : 0);
+    const head = new Writer().varint(total).build();
+    const out = new Uint8Array(head.length + total);
+    out.set(head, 0);
+    out.set(id, head.length);
+    if (bodyBytes) out.set(bodyBytes, head.length + id.length);
+    return out;
+  }
+  function buildLoginAcknowledged() {
+    return framePacket(LOGIN_SERVER_IDS.LOGIN_ACKNOWLEDGED, new Uint8Array(0));
+  }
+  function buildConfigFinish() {
+    return framePacket(CONFIG_SERVER_IDS.FINISH_CONFIGURATION, new Uint8Array(0));
+  }
+
+  // ws:/app/js/protocol/session-modern.js
+  var MODERN_SECTIONS_DEFAULT = 24;
+  function createModernSession(opts = {}) {
+    const s = {
+      phase: "login",
+      // login -> config -> play
+      socket: opts.socket || null,
+      sectionCount: opts.sectionCount || MODERN_SECTIONS_DEFAULT,
+      registries: /* @__PURE__ */ new Map(),
+      tags: null,
+      chunks: /* @__PURE__ */ new Map(),
+      // "x,z" -> {sections, blockEntities}
+      entityId: -1,
+      position: null,
+      onEvent: opts.onEvent || (() => {
+      }),
+      send: (bytes) => {
+        if (s.socket) s.socket._send ? s.socket._send(stripFrame(bytes)) : s.socket.sendBinary?.(bytes);
+      }
+    };
+    return s;
+  }
+  function stripFrame(framed) {
+    let o = 0, shift = 0;
+    for (; ; ) {
+      const b = framed[o++];
+      shift += 7;
+      if (!(b & 128)) break;
+      if (shift > 35) break;
+    }
+    return framed.subarray(o);
+  }
+  function handleModernLoginPacket(s, packetId, bytes) {
+    const r = new Reader(bytes);
+    if (packetId === LOGIN_CLIENT_IDS.LOGIN_FINISHED) {
+      let uuid = null, username = null;
+      try {
+        uuid = r.uuid();
+        username = r.string();
+      } catch {
+      }
+      s.phase = "config";
+      s.onEvent({ type: "login_finished" });
+      return { name: "login_finished", uuid, username, next: [buildLoginAcknowledged()] };
+    }
+    if (packetId === LOGIN_CLIENT_IDS.LOGIN_COMPRESSION) {
+      const threshold = r.varint();
+      if (s.socket?.split) s.socket.split.threshold = threshold;
+      return { name: "login_compression", threshold };
+    }
+    if (packetId === LOGIN_CLIENT_IDS.LOGIN_DISCONNECT) {
+      return { name: "disconnect", phase: "login" };
+    }
+    return { name: "unknown_login", packetId };
+  }
+  function handleModernConfigPacket(s, packetId, bytes) {
+    const r = new Reader(bytes);
+    switch (packetId) {
+      case CONFIG_CLIENT_IDS.REGISTRY_DATA: {
+        const reg = decodeRegistryData(r);
+        s.registries.set(reg.registry, reg.entries);
+        s.onEvent({ type: "registry", id: reg.registry, count: reg.entries.length });
+        return reg;
+      }
+      case CONFIG_CLIENT_IDS.UPDATE_TAGS: {
+        s.tags = decodeUpdateTags(r);
+        return s.tags;
+      }
+      case CONFIG_CLIENT_IDS.SELECT_KNOWN_PACKS: {
+        decodeSelectKnownPacks(r);
+        return { name: "select_known_packs", next: [buildSelectKnownPacks()] };
+      }
+      case CONFIG_CLIENT_IDS.FINISH_CONFIGURATION: {
+        s.phase = "play";
+        s.onEvent({ type: "config_finished" });
+        return { name: "finish_configuration", next: [buildConfigFinish(), buildClientInformation()] };
+      }
+      case CONFIG_CLIENT_IDS.KEEP_ALIVE: {
+        const id = Number(r.i64());
+        return { name: "keep_alive", next: [buildConfigKeepAlive(id)] };
+      }
+      case CONFIG_CLIENT_IDS.PING: {
+        const id = r.i32();
+        return { name: "ping", next: [buildPong(id)] };
+      }
+      // Rung 1 (ported 1.20.6 lifecycle): remember + answer instead of
+      // stalling the server in configuration. Cookie store is capped at the
+      // native 5 KiB; resource packs are accepted-but-not-applied (download/
+      // apply is its own rung); transfer/disconnect/custom payloads are
+      // recorded and emitted for the UI layer.
+      case CONFIG_CLIENT_IDS.STORE_COOKIE: {
+        const c = decodeStoreCookie(r);
+        if (c.payload.length > 5120) throw new Error("Cookie exceeds native limit");
+        (s.cookies ||= /* @__PURE__ */ new Map()).set(c.key, c.payload.slice());
+        s.onEvent({ type: "cookie", key: c.key });
+        return c;
+      }
+      case CONFIG_CLIENT_IDS.COOKIE_REQUEST: {
+        const key = r.string();
+        const v = s.cookies?.get(key) ?? null;
+        const w = new Writer();
+        w.string(key).bool(!!v);
+        if (v) {
+          w.varint(v.length);
+          w.raw(v);
+        }
+        return { name: "cookie_request", key, next: [framePacket(CONFIG_SERVER_IDS.COOKIE_RESPONSE, w.build())] };
+      }
+      case CONFIG_CLIENT_IDS.RESOURCE_PACK_PUSH: {
+        const p2 = decodeResourcePackPush(r);
+        (s.resourcePacks ||= /* @__PURE__ */ new Map()).set(p2.id, p2);
+        s.onEvent({ type: "resource_pack", id: p2.id });
+        return { name: "resource_pack_push", next: [buildResourcePackResponse(p2.id, 3), buildResourcePackResponse(p2.id, 4)] };
+      }
+      case CONFIG_CLIENT_IDS.RESOURCE_PACK_POP: {
+        const p2 = decodeResourcePackPop(r);
+        if (p2.id) s.resourcePacks?.delete(p2.id);
+        return p2;
+      }
+      case CONFIG_CLIENT_IDS.TRANSFER: {
+        const p2 = decodeTransfer(r);
+        if (!Number.isInteger(p2.port) || p2.port < 1 || p2.port > 65535) throw new Error("Invalid transfer port");
+        s.transfer = p2;
+        s.onEvent({ type: "transfer", ...p2 });
+        return p2;
+      }
+      case CONFIG_CLIENT_IDS.CUSTOM_PAYLOAD: {
+        const p2 = decodeConfigCustomPayload(r);
+        (s.customPayloads ||= []).push(p2);
+        return p2;
+      }
+      case CONFIG_CLIENT_IDS.DISCONNECT: {
+        const p2 = decodeConfigDisconnect(r);
+        s.disconnectReason = p2.reason;
+        return p2;
+      }
+      case CONFIG_CLIENT_IDS.RESET_CHAT:
+        return { name: "reset_chat" };
+      default:
+        return { name: "unknown_config", packetId };
+    }
+  }
+
+  // ws:/app/js/modules/shared.js
+  init_address();
+  init_base64();
+  init_jrandom();
+
+  // ws:/app/js/util/mccrypto.js
+  var SBOX = new Uint8Array(256);
+  var T0 = new Uint32Array(256);
+  var T1 = new Uint32Array(256);
+  var T2 = new Uint32Array(256);
+  var T3 = new Uint32Array(256);
+  (() => {
+    const exp = new Uint8Array(512), log = new Uint8Array(256);
+    let x = 1;
+    for (let i = 0; i < 255; i++) {
+      exp[i] = x;
+      log[x] = i;
+      x ^= x << 1 ^ (x & 128 ? 27 : 0);
+      x &= 255;
+    }
+    for (let i = 255; i < 512; i++) exp[i] = exp[i - 255];
+    for (let i = 0; i < 256; i++) {
+      let s = i === 0 ? 0 : exp[255 - log[i]];
+      s = s ^ (s << 1 | s >> 7) ^ (s << 2 | s >> 6) ^ (s << 3 | s >> 5) ^ (s << 4 | s >> 4) ^ 99;
+      SBOX[i] = s & 255;
+    }
+    for (let i = 0; i < 256; i++) {
+      const s = SBOX[i], s2 = (s << 1 ^ (s & 128 ? 27 : 0)) & 255, s3 = s2 ^ s;
+      T0[i] = (s2 << 24 | s << 16 | s << 8 | s3) >>> 0;
+      T1[i] = (s3 << 24 | s2 << 16 | s << 8 | s) >>> 0;
+      T2[i] = (s << 24 | s3 << 16 | s2 << 8 | s) >>> 0;
+      T3[i] = (s << 24 | s << 16 | s3 << 8 | s2) >>> 0;
+    }
+  })();
+  function expandKey(key) {
+    const w = new Uint32Array(44);
+    for (let i = 0; i < 4; i++) w[i] = (key[i * 4] << 24 | key[i * 4 + 1] << 16 | key[i * 4 + 2] << 8 | key[i * 4 + 3]) >>> 0;
+    let rcon = 1;
+    for (let i = 4; i < 44; i++) {
+      let t = w[i - 1];
+      if (i % 4 === 0) {
+        t = (SBOX[t >>> 16 & 255] << 24 | SBOX[t >>> 8 & 255] << 16 | SBOX[t & 255] << 8 | SBOX[t >>> 24]) ^ rcon << 24;
+        rcon = (rcon << 1 ^ (rcon & 128 ? 27 : 0)) & 255;
+      }
+      w[i] = (w[i - 4] ^ t) >>> 0;
+    }
+    return w;
+  }
+  function encryptBlock(w, src, out) {
+    let s0 = ((src[0] << 24 | src[1] << 16 | src[2] << 8 | src[3]) ^ w[0]) >>> 0;
+    let s1 = ((src[4] << 24 | src[5] << 16 | src[6] << 8 | src[7]) ^ w[1]) >>> 0;
+    let s2 = ((src[8] << 24 | src[9] << 16 | src[10] << 8 | src[11]) ^ w[2]) >>> 0;
+    let s3 = ((src[12] << 24 | src[13] << 16 | src[14] << 8 | src[15]) ^ w[3]) >>> 0;
+    let k = 4;
+    for (let r = 1; r < 10; r++, k += 4) {
+      const t0 = T0[s0 >>> 24] ^ T1[s1 >>> 16 & 255] ^ T2[s2 >>> 8 & 255] ^ T3[s3 & 255] ^ w[k];
+      const t1 = T0[s1 >>> 24] ^ T1[s2 >>> 16 & 255] ^ T2[s3 >>> 8 & 255] ^ T3[s0 & 255] ^ w[k + 1];
+      const t2 = T0[s2 >>> 24] ^ T1[s3 >>> 16 & 255] ^ T2[s0 >>> 8 & 255] ^ T3[s1 & 255] ^ w[k + 2];
+      const t3 = T0[s3 >>> 24] ^ T1[s0 >>> 16 & 255] ^ T2[s1 >>> 8 & 255] ^ T3[s2 & 255] ^ w[k + 3];
+      s0 = t0 >>> 0;
+      s1 = t1 >>> 0;
+      s2 = t2 >>> 0;
+      s3 = t3 >>> 0;
+    }
+    const last = (a, b, c, d, kw) => ((SBOX[a >>> 24] << 24 | SBOX[b >>> 16 & 255] << 16 | SBOX[c >>> 8 & 255] << 8 | SBOX[d & 255]) ^ kw) >>> 0;
+    const o = [last(s0, s1, s2, s3, w[40]), last(s1, s2, s3, s0, w[41]), last(s2, s3, s0, s1, w[42]), last(s3, s0, s1, s2, w[43])];
+    for (let i = 0; i < 4; i++) {
+      out[i * 4] = o[i] >>> 24;
+      out[i * 4 + 1] = o[i] >>> 16 & 255;
+      out[i * 4 + 2] = o[i] >>> 8 & 255;
+      out[i * 4 + 3] = o[i] & 255;
+    }
+  }
+  var Cfb8 = class {
+    constructor(secret, decrypt) {
+      this.w = expandKey(secret);
+      this.iv = new Uint8Array(secret);
+      this.tmp = new Uint8Array(16);
+      this.decrypt = decrypt;
+    }
+    update(data) {
+      const out = new Uint8Array(data.length), iv = this.iv, tmp = this.tmp;
+      for (let i = 0; i < data.length; i++) {
+        encryptBlock(this.w, iv, tmp);
+        const c = this.decrypt ? data[i] : data[i] ^ tmp[0];
+        out[i] = this.decrypt ? data[i] ^ tmp[0] : c;
+        iv.copyWithin(0, 1);
+        iv[15] = c;
+      }
+      return out;
+    }
+  };
+  function sha1(...parts) {
+    let len = 0;
+    for (const p2 of parts) len += p2.length;
+    const total = len + 9 + 63 >> 6 << 6;
+    const m = new Uint8Array(total);
+    let o = 0;
+    for (const p2 of parts) {
+      m.set(p2, o);
+      o += p2.length;
+    }
+    m[len] = 128;
+    const bits = len * 8;
+    const dv2 = new DataView(m.buffer);
+    dv2.setUint32(total - 8, Math.floor(bits / 4294967296));
+    dv2.setUint32(total - 4, bits >>> 0);
+    let h0 = 1732584193, h1 = 4023233417, h2 = 2562383102, h3 = 271733878, h4 = 3285377520;
+    const w = new Uint32Array(80);
+    for (let b = 0; b < total; b += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv2.getUint32(b + i * 4);
+      for (let i = 16; i < 80; i++) {
+        const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+        w[i] = x << 1 | x >>> 31;
+      }
+      let a = h0, bb = h1, c = h2, d = h3, e = h4;
+      for (let i = 0; i < 80; i++) {
+        let f3, k;
+        if (i < 20) {
+          f3 = bb & c | ~bb & d;
+          k = 1518500249;
+        } else if (i < 40) {
+          f3 = bb ^ c ^ d;
+          k = 1859775393;
+        } else if (i < 60) {
+          f3 = bb & c | bb & d | c & d;
+          k = 2400959708;
+        } else {
+          f3 = bb ^ c ^ d;
+          k = 3395469782;
+        }
+        const t = (a << 5 | a >>> 27) + f3 + e + k + w[i] >>> 0;
+        e = d;
+        d = c;
+        c = bb << 30 | bb >>> 2;
+        bb = a;
+        a = t;
+      }
+      h0 = h0 + a >>> 0;
+      h1 = h1 + bb >>> 0;
+      h2 = h2 + c >>> 0;
+      h3 = h3 + d >>> 0;
+      h4 = h4 + e >>> 0;
+    }
+    const out = new Uint8Array(20), ov = new DataView(out.buffer);
+    [h0, h1, h2, h3, h4].forEach((h, i) => ov.setUint32(i * 4, h));
+    return out;
+  }
+  function serverHash(serverId, secret, publicKey) {
+    const d = sha1(new Uint8Array([...serverId].map((c) => c.charCodeAt(0) & 255)), secret, publicKey);
+    const negative = (d[0] & 128) !== 0;
+    if (negative) {
+      let carry = 1;
+      for (let i = d.length - 1; i >= 0; i--) {
+        const v = (~d[i] & 255) + carry;
+        d[i] = v & 255;
+        carry = v >> 8;
+      }
+    }
+    const hex = Array.from(d, (v) => v.toString(16).padStart(2, "0")).join("").replace(/^0+/, "");
+    return (negative ? "-" : "") + (hex || "0");
+  }
+  function derRead(b, o) {
+    const tag = b[o++];
+    let len = b[o++];
+    if (len & 128) {
+      const n = len & 127;
+      len = 0;
+      for (let i = 0; i < n; i++) len = len * 256 + b[o++];
+    }
+    return { tag, start: o, end: o + len };
+  }
+  function parseSpki(der) {
+    const outer = derRead(der, 0);
+    const alg = derRead(der, outer.start);
+    const bits = derRead(der, alg.end);
+    const rsa = derRead(der, bits.start + 1);
+    const nI = derRead(der, rsa.start);
+    const eI = derRead(der, nI.end);
+    const big = (s, e) => {
+      let v = 0n;
+      for (let i = s; i < e; i++) v = v << 8n | BigInt(der[i]);
+      return v;
+    };
+    return { n: big(nI.start, nI.end), e: big(eI.start, eI.end) };
+  }
+  function modPow(b, e, m) {
+    let r = 1n;
+    b %= m;
+    while (e > 0n) {
+      if (e & 1n) r = r * b % m;
+      b = b * b % m;
+      e >>= 1n;
+    }
+    return r;
+  }
+  function rsaEncrypt(spki, data, random2) {
+    const { n, e } = parseSpki(spki);
+    const k = n.toString(16).length + 1 >> 1;
+    if (data.length > k - 11) throw new Error("RSA message too long");
+    const em = new Uint8Array(k);
+    em[1] = 2;
+    const pad = k - data.length - 3;
+    const rnd = random2(pad);
+    for (let i = 0; i < pad; i++) {
+      let r = rnd[i];
+      while (r === 0) r = random2(1)[0];
+      em[2 + i] = r;
+    }
+    em.set(data, k - data.length);
+    let m = 0n;
+    for (const v of em) m = m << 8n | BigInt(v);
+    let c = modPow(m, e, n);
+    const out = new Uint8Array(k);
+    for (let i = k - 1; i >= 0; i--) {
+      out[i] = Number(c & 255n);
+      c >>= 8n;
+    }
+    return out;
+  }
+
+  // ws:/app/js/modules/shared.js
+  init_png();
+  init_utf8();
+
+  // ws:/app/js/util/uuid-md5.js
+  var shifts = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  var constants2 = Int32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296));
+  function md5Bytes(bytes) {
+    const size = Math.ceil((bytes.length + 9) / 64) * 64, data = new Uint8Array(size);
+    data.set(bytes);
+    data[bytes.length] = 128;
+    const view = new DataView(data.buffer);
+    view.setUint32(size - 8, bytes.length * 8, true);
+    view.setUint32(size - 4, Math.floor(bytes.length / 536870912), true);
+    let a = 1732584193, b = 4023233417 | 0, c = 2562383102 | 0, d = 271733878;
+    for (let offset = 0; offset < size; offset += 64) {
+      let A2 = a, B = b, C3 = c, D = d;
+      for (let i = 0; i < 64; i++) {
+        const round = i >> 4, g = round === 0 ? i : round === 1 ? (5 * i + 1) % 16 : round === 2 ? (3 * i + 5) % 16 : 7 * i % 16;
+        const f3 = round === 0 ? B & C3 | ~B & D : round === 1 ? D & B | ~D & C3 : round === 2 ? B ^ C3 ^ D : C3 ^ (B | ~D), shift = shifts[round * 4 + i % 4];
+        const sum = A2 + f3 + constants2[i] + view.getInt32(offset + g * 4, true) | 0;
+        A2 = D;
+        D = C3;
+        C3 = B;
+        B = B + (sum << shift | sum >>> 32 - shift) | 0;
+      }
+      a = a + A2 | 0;
+      b = b + B | 0;
+      c = c + C3 | 0;
+      d = d + D | 0;
+    }
+    const result = new Uint8Array(16), out = new DataView(result.buffer);
+    [a, b, c, d].forEach((v, i) => out.setInt32(i * 4, v, true));
+    return result;
+  }
+  function nameUuid(bytes) {
+    const digest = md5Bytes(bytes);
+    const size = Math.ceil((bytes.length + 9) / 64) * 64, data = new Uint8Array(size);
+    data.set(bytes);
+    data[bytes.length] = 128;
+    const view = new DataView(data.buffer);
+    view.setUint32(size - 8, bytes.length * 8, true);
+    view.setUint32(size - 4, Math.floor(bytes.length / 536870912), true);
+    let a = 1732584193, b = 4023233417 | 0, c = 2562383102 | 0, d = 271733878;
+    for (let offset = 0; offset < size; offset += 64) {
+      let A2 = a, B = b, C3 = c, D = d;
+      for (let i = 0; i < 64; i++) {
+        const round = i >> 4, g = round === 0 ? i : round === 1 ? (5 * i + 1) % 16 : round === 2 ? (3 * i + 5) % 16 : 7 * i % 16;
+        const f3 = round === 0 ? B & C3 | ~B & D : round === 1 ? D & B | ~D & C3 : round === 2 ? B ^ C3 ^ D : C3 ^ (B | ~D), shift = shifts[round * 4 + i % 4];
+        const sum = A2 + f3 + constants2[i] + view.getInt32(offset + g * 4, true) | 0;
+        A2 = D;
+        D = C3;
+        C3 = B;
+        B = B + (sum << shift | sum >>> 32 - shift) | 0;
+      }
+      a = a + A2 | 0;
+      b = b + B | 0;
+      c = c + C3 | 0;
+      d = d + D | 0;
+    }
+    const result = digest.slice();
+    result[6] = result[6] & 15 | 48;
+    result[8] = result[8] & 63 | 128;
+    const hex = Array.from(result, (v) => v.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  // ws:/app/js/game/crafting.js
+  var allShaped = [];
+  var allShapeless = [];
+  var BANNER_TEMPLATES = [
+    ["bs", ["   ", "   ", "###"]],
+    ["ts", ["###", "   ", "   "]],
+    ["ms", ["   ", "###", "   "]],
+    ["hh", ["###", "###", "   "]],
+    ["hhb", ["   ", "###", "###"]],
+    ["ls", ["#  ", "#  ", "#  "]],
+    ["rs", ["  #", "  #", "  #"]],
+    ["cs", [" # ", " # ", " # "]],
+    ["vh", ["## ", "## ", "## "]],
+    ["vhr", [" ##", " ##", " ##"]],
+    ["drs", ["#  ", " # ", "  #"]],
+    ["dls", ["  #", " # ", "#  "]],
+    ["ld", ["## ", "#  ", "   "]],
+    ["rd", [" ##", "  #", "   "]],
+    ["lud", ["   ", "#  ", "## "]],
+    ["rud", ["   ", "  #", " ##"]],
+    ["ss", ["# #", "# #", "   "]],
+    ["cr", ["# #", " # ", "# #"]],
+    ["sc", [" # ", "###", " # "]],
+    ["bt", ["# #", " # ", "   "]],
+    ["tt", ["   ", " # ", "# #"]],
+    ["bts", ["   ", "# #", " # "]],
+    ["tts", [" # ", "# #", "   "]],
+    ["mc", ["   ", " # ", "   "]],
+    ["mr", [" # ", "# #", " # "]],
+    ["bo", ["###", "# #", "###"]],
+    ["bl", ["   ", "   ", "#  "]],
+    ["br", ["   ", "   ", "  #"]],
+    ["tl", ["#  ", "   ", "   "]],
+    ["tr", ["  #", "   ", "   "]],
+    ["gra", ["# #", " # ", " # "]],
+    ["gru", [" # ", " # ", "# #"]]
+  ];
+  var BANNER_SPECIALS = [
+    [397, 4, "cre"],
+    [397, 1, "sku"],
+    [38, 8, "flo"],
+    [322, 1, "moj"],
+    [45, -1, "bri"],
+    [106, -1, "cbo"]
+  ];
+  var DYE_COLORS = [1973019, 11743532, 3887386, 5320730, 2437522, 8073150, 2651799, 11250603, 4408131, 14188952, 4312372, 14602026, 6719955, 12801229, 15435844, 15790320];
+  function fwExplosionNbt(ex) {
+    const v = {
+      Type: { t: 1, v: ex.Type | 0 },
+      Colors: { t: 11, v: (ex.Colors || []).slice() }
+    };
+    if (ex.Trail) v.Trail = { t: 1, v: 1 };
+    if (ex.Flicker) v.Flicker = { t: 1, v: 1 };
+    if (ex.FadeColors && ex.FadeColors.length) v.FadeColors = { t: 11, v: ex.FadeColors.slice() };
+    return { t: 10, v };
+  }
+  function fwFlightOf(item) {
+    try {
+      const f3 = item && item.nbt && item.nbt.v && item.nbt.v.Fireworks && item.nbt.v.Fireworks.v;
+      const fl = f3 && f3.Flight;
+      if (fl && (fl.t === 1 || fl.t === 2)) return fl.v | 0;
+    } catch {
+    }
+    return 1;
+  }
+  function fwCraft(grid, n) {
+    const cells = [];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const it = grid[y * n + x];
+      if (it) cells.push(it);
+    }
+    if (!cells.length) return null;
+    const count = (id, dmg = -1) => cells.filter((it) => it.id === id && (dmg < 0 || (it.damage | 0) === dmg));
+    const powder = count(289).length, paper = count(339).length;
+    const dyes = cells.filter((it) => it.id === 351);
+    const stars = count(401);
+    const other = cells.filter((it) => ![289, 339, 351, 401, 264, 348, 377, 371, 397, 288].includes(it.id));
+    if (other.length) return null;
+    if (stars.length === 1 && powder === 0 && paper === 0 && dyes.length >= 1 && dyes.length + 1 === cells.length) {
+      const prev = fwExplosionOf(stars[0]);
+      if (!prev) return null;
+      const fades = dyes.map((d) => DYE_COLORS[(d.damage | 0) & 15]);
+      return { id: 401, count: 1, damage: 0, nbt: { t: 10, v: { Explosion: fwExplosionNbt({ ...prev, FadeColors: (prev.FadeColors || []).concat(fades) }) } } };
+    }
+    if (stars.length > 1) return null;
+    if (paper === 1) {
+      if (powder < 1 || powder > 3) return null;
+      if (powder + paper + dyes.length + stars.length + count(264).length + count(348).length + count(377).length + count(371).length + count(397).length + count(288).length !== cells.length) return null;
+      if (dyes.length) return null;
+      const exs = [];
+      for (const st3 of stars) {
+        const ex = fwExplosionOf(st3);
+        if (ex) exs.push(ex);
+      }
+      return {
+        id: 402,
+        count: 1,
+        damage: 0,
+        nbt: { t: 10, v: { Fireworks: { t: 10, v: { Flight: { t: 1, v: powder }, Explosions: { t: 9, v: { et: 10, items: exs.map(fwExplosionNbt) } } } } } }
+      };
+    }
+    if (powder !== 1 || !dyes.length) return null;
+    const shape = [377, 371, 397, 288].map((id) => count(id).length);
+    if (shape.some((c) => c > 1) || shape.reduce((a, b) => a + b, 0) > 1) return null;
+    if (count(264).length > 1 || count(348).length > 1) return null;
+    if (powder + dyes.length + shape.reduce((a, b) => a + b, 0) + count(264).length + count(348).length !== cells.length) return null;
+    const shapeId = [377, 371, 397, 288].find((id) => count(id).length === 1);
+    const Type = !shapeId ? 0 : shapeId === 377 ? 1 : shapeId === 371 ? 2 : shapeId === 397 ? 3 : 4;
+    return {
+      id: 401,
+      count: 1,
+      damage: 0,
+      nbt: { t: 10, v: { Explosion: fwExplosionNbt({ Type, Trail: count(264).length === 1, Flicker: count(348).length === 1, Colors: dyes.map((d) => DYE_COLORS[(d.damage | 0) & 15]) }) } }
+    };
+  }
+  function fwExplosionOf(item) {
+    try {
+      const ex = item && item.nbt && item.nbt.v && item.nbt.v.Explosion;
+      if (!ex) return null;
+      const s = (c) => c && (c.t === 11 || c.t === 9) && Array.isArray(c.v) ? [...c.v] : c && c.t === 9 ? (c.v.items || []).map((x) => x.v | 0) : [];
+      return {
+        Type: ex.v.Type ? ex.v.Type.v | 0 : 0,
+        Trail: !!(ex.v.Trail && ex.v.Trail.v),
+        Flicker: !!(ex.v.Flicker && ex.v.Flicker.v),
+        Colors: s(ex.v.Colors),
+        FadeColors: s(ex.v.FadeColors)
+      };
+    } catch {
+      return null;
+    }
+  }
+  function bannerBaseOf(item) {
+    return (item.damage | 0) & 15;
+  }
+  function bannerPatternsOf(item) {
+    try {
+      const bet = item && item.nbt && item.nbt.v && item.nbt.v.BlockEntityTag;
+      const pats = bet && bet.v && bet.v.Patterns && bet.v.Patterns.v;
+      if (!pats || !Array.isArray(pats.items)) return [];
+      return pats.items.map((p2) => ({ Color: (p2.Color.v | 0) & 15, Pattern: String(p2.Pattern.v) }));
+    } catch {
+      return [];
+    }
+  }
+  function bannerNbt(base, patterns) {
+    return {
+      t: 10,
+      v: {
+        BlockEntityTag: {
+          t: 10,
+          v: {
+            Base: { t: 4, v: base & 15 },
+            Patterns: {
+              t: 9,
+              v: {
+                et: 10,
+                items: (patterns || []).map((p2) => ({
+                  Color: { t: 4, v: (p2.Color | 0) & 15 },
+                  Pattern: { t: 8, v: String(p2.Pattern) }
+                }))
+              }
+            }
+          }
+        }
+      }
+    };
+  }
+  function bannerItem(base, patterns) {
+    return { id: 425, count: 1, damage: (base | 0) & 15, nbt: bannerNbt(base, patterns) };
+  }
+  function shulkerSlotsOf(item) {
+    try {
+      const bet = item && item.nbt && item.nbt.v && item.nbt.v.BlockEntityTag;
+      const list = bet && bet.v && bet.v.Items && bet.v.Items.v && bet.v.Items.v.items;
+      if (!list || !Array.isArray(list)) return [];
+      const slots = new Array(27).fill(null);
+      for (const e of list) {
+        const s = e.Slot && e.Slot.v | 0 || 0;
+        if (s < 0 || s > 26) continue;
+        slots[s] = { id: e.id && e.id.v | 0 || 0, count: e.Count && e.Count.v | 0 || 1, damage: e.Damage && e.Damage.v | 0 || 0, nbt: e.tag || null };
+      }
+      return slots;
+    } catch {
+      return [];
+    }
+  }
+  function shulkerItem(color, slots) {
+    const items = [];
+    (slots || []).forEach((s, i) => {
+      if (!s || !(s.id | 0)) return;
+      const e = { Slot: { t: 1, v: i }, id: { t: 4, v: s.id | 0 }, Count: { t: 1, v: s.count || 1 }, Damage: { t: 2, v: s.damage | 0 } };
+      if (s.nbt) e.tag = s.nbt;
+      items.push(e);
+    });
+    return {
+      id: 2319,
+      count: 1,
+      damage: (color | 0) & 15,
+      nbt: { t: 10, v: { BlockEntityTag: { t: 10, v: { Items: { t: 9, v: { et: 10, items } } } } } }
+    };
+  }
+  function bannerCraft(grid, n) {
+    const cells = [];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const it = grid[y * n + x];
+      if (it) cells.push({ x, y, it });
+    }
+    if (!cells.length) return null;
+    const banners = cells.filter((c) => c.it.id === 425);
+    const at = (x, y) => x < 0 || y < 0 || x >= n || y >= n ? null : grid[y * n + x];
+    if (cells.length === 7 && n === 3) {
+      const stick = at(1, 2);
+      if (stick && stick.id === 280) {
+        let wool = -1, ok = true;
+        for (let y = 0; y < 2 && ok; y++) for (let x = 0; x < 3 && ok; x++) {
+          const it = at(x, y);
+          if (!it || it.id !== 35) {
+            ok = false;
+            break;
+          }
+          const d = it.damage | 0;
+          if (wool < 0) wool = d;
+          else if (d !== wool) ok = false;
+        }
+        if (ok && at(0, 2) === null && at(2, 2) === null) return bannerItem(15 - (wool & 15), []);
+      }
+    }
+    if (!banners.length || banners.length > 2) return null;
+    const first = banners[0].it;
+    const base = bannerBaseOf(first);
+    const pats = bannerPatternsOf(first);
+    if (pats.length > 6) return null;
+    if (banners.length === 2) {
+      if (cells.length !== 2) return null;
+      const other = banners[1].it;
+      if (bannerBaseOf(other) !== base) return null;
+      const opats = bannerPatternsOf(other);
+      if (pats.length === 0 && opats.length >= 1 && opats.length <= 6) return bannerItem(base, opats);
+      if (opats.length === 0 && pats.length >= 1 && pats.length <= 6) return bannerItem(base, pats);
+      return null;
+    }
+    if (cells.length < 2 || pats.length >= 6) return null;
+    const rest = cells.filter((c) => c.it.id !== 425);
+    const dyes = rest.filter((c) => c.it.id === 351);
+    const weird = rest.filter((c) => c.it.id !== 351);
+    if (weird.length === 1) {
+      if (dyes.length > 1 || cells.length > 3) return null;
+      const c = weird[0];
+      const hit = BANNER_SPECIALS.find(([id, dmg2]) => c.it.id === id && (dmg2 < 0 || (c.it.damage | 0) === dmg2));
+      if (!hit) return null;
+      const color = dyes.length ? (dyes[0].it.damage | 0) & 15 : 0;
+      return bannerItem(base, [...pats, { Color: color, Pattern: hit[2] }]);
+    }
+    if (weird.length > 1) return null;
+    if (!dyes.length || dyes.length !== rest.length) return null;
+    const dmg = (rest[0].it.damage | 0) & 15;
+    if (rest.some((c) => ((c.it.damage | 0) & 15) !== dmg)) return null;
+    for (const [code, rows] of BANNER_TEMPLATES) {
+      let ok = true;
+      for (let y = 0; y < 3 && ok; y++) for (let x = 0; x < 3 && ok; x++) {
+        const it = at(x, y);
+        const dye = !!(it && it.id === 351);
+        if (rows[y][x] === "#") {
+          if (!dye) ok = false;
+        } else if (dye) ok = false;
+      }
+      if (ok) return bannerItem(base, [...pats, { Color: dmg, Pattern: code }]);
+    }
+    return null;
+  }
+  var matchIng = (ing, item) => {
+    if (!ing) return !item;
+    if (!item) return false;
+    return item.id === ing.id && (ing.meta === -1 || ing.meta === 32767 || ing.meta === item.damage);
+  };
+  function craftResult(grid, n, items) {
+    let minX = n, minY = n, maxX = -1, maxY = -1, count = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (grid[y * n + x]) {
+        count++;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    if (!count) return null;
+    const w = maxX - minX + 1, h = maxY - minY + 1;
+    const at = (x, y) => grid[(y + minY) * n + (x + minX)];
+    if (count === 2 && items) {
+      const list = grid.filter(Boolean);
+      const a = list[0], b = list[1];
+      const maxD = items.maxDurability(a.id);
+      if (a.id === b.id && a.count === 1 && b.count === 1 && maxD > 0) {
+        const da = maxD - a.damage, db = maxD - b.damage;
+        const total = da + db + Math.floor(maxD * 5 / 100);
+        let dmg = maxD - total;
+        if (dmg < 0) dmg = 0;
+        return { id: a.id, count: 1, damage: dmg, nbt: null };
+      }
+    }
+    const cells = grid.filter(Boolean);
+    const srcMaps = cells.filter((it) => it.id === 358);
+    if (srcMaps.length === 1 && cells.length >= 2 && cells.every((it) => it.id === 358 || it.id === 395 || it.id === 339)) {
+      const empties = cells.filter((it) => it.id === 395).length;
+      const papers = cells.filter((it) => it.id === 339).length;
+      if (empties >= 1 && papers === 0 && empties + 1 === cells.length) return { id: 358, count: empties + 1, damage: srcMaps[0].damage, nbt: null };
+      if (papers === 8 && empties === 0 && cells.length === 9 && grid[4] && grid[4].id === 358) return { id: 358, count: 1, damage: srcMaps[0].damage, nbt: null };
+    }
+    const bannerOut = bannerCraft(grid, n);
+    if (bannerOut) return bannerOut;
+    const fwOut = fwCraft(grid, n);
+    if (fwOut) return fwOut;
+    for (const r of allShaped) {
+      if (r.w !== w || r.h !== h) continue;
+      for (const mirror of [false, true]) {
+        let ok = true;
+        for (let y = 0; y < h && ok; y++) {
+          for (let x = 0; x < w && ok; x++) {
+            const ing = r.shape[y][mirror ? w - 1 - x : x];
+            if (!matchIng(ing, at(x, y))) ok = false;
+          }
+        }
+        if (ok) return { id: r.result.id, count: r.result.count, damage: r.result.damage, nbt: null };
+      }
+    }
+    const present = grid.filter(Boolean);
+    for (const r of allShapeless) {
+      if (r.ingredients.length !== present.length) continue;
+      const used = new Array(present.length).fill(false);
+      let ok = true;
+      for (const ing of r.ingredients) {
+        let found = false;
+        for (let i = 0; i < present.length; i++) {
+          if (!used[i] && matchIng(ing, present[i])) {
+            used[i] = true;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return { id: r.result.id, count: r.result.count, damage: r.result.damage, nbt: null };
+    }
+    return null;
+  }
+  function containerItem(item) {
+    if (!item) return null;
+    if (item.id === 326 || item.id === 327 || item.id === 335) return { id: 325, count: 1, damage: 0, nbt: null };
+    if (item.id === 373 && false) return { id: 374, count: 1, damage: 0, nbt: null };
+    return null;
+  }
+
+  // ws:/app/js/game/container.js
+  var copy = (it) => it ? {
+    id: it.id,
+    count: it.count,
+    damage: it.damage,
+    nbt: it.nbt ? structuredClone(it.nbt) : it.nbt,
+    nbtRaw: it.nbtRaw ? it.nbtRaw.slice() : it.nbtRaw
+  } : null;
+  function sameItem(a, b) {
+    return !!a && !!b && a.id === b.id && a.damage === b.damage;
+  }
+  function nbtPayloadEqual(type, a, b) {
+    if (a === b) return true;
+    if (type === TAG.COMPOUND) {
+      const keys = Object.keys(a);
+      return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && nbtEqual(a[k], b[k]));
+    }
+    if (type === TAG.LIST) {
+      return a.items.length === b.items.length && (!a.items.length || a.et === b.et && a.items.every((v, i) => nbtPayloadEqual(a.et, v, b.items[i])));
+    }
+    if (type === TAG.BYTE_ARRAY || type === TAG.INT_ARRAY || type === TAG.LONG_ARRAY) {
+      return a.length === b.length && a.every((v, i) => v === b[i]);
+    }
+    return false;
+  }
+  function nbtEqual(a, b) {
+    return a === b || !!a && !!b && a.t === b.t && nbtPayloadEqual(a.t, a.v, b.v);
+  }
+  function stackTag(item) {
+    return item.nbt || (item.nbtRaw ? new Reader(item.nbtRaw).optionalNbt() : null);
+  }
+  function tagsEqual(a, b) {
+    return nbtEqual(stackTag(a), stackTag(b));
+  }
+  function stackable(a, b) {
+    return sameItem(a, b) && tagsEqual(a, b);
+  }
+  var ARMOR = {
+    helmet: /* @__PURE__ */ new Set([298, 302, 306, 310, 314]),
+    chest: /* @__PURE__ */ new Set([299, 303, 307, 311, 315]),
+    legs: /* @__PURE__ */ new Set([300, 304, 308, 312, 316]),
+    boots: /* @__PURE__ */ new Set([301, 305, 309, 313, 317])
+  };
+  function armorType(item) {
+    if (!item) return -1;
+    if (ARMOR.helmet.has(item.id)) return 0;
+    if (ARMOR.chest.has(item.id)) return 1;
+    if (ARMOR.legs.has(item.id)) return 2;
+    if (ARMOR.boots.has(item.id)) return 3;
+    return -1;
+  }
+  var SMELTABLE = /* @__PURE__ */ new Set([15, 14, 12, 4, 17, 162, 81, 337, 87, 82, 98, 319, 363, 365, 349, 423, 411, 392, 16, 73, 74, 21, 56, 129, 153, 19, 24, 2352]);
+  var FUEL = /* @__PURE__ */ new Set([
+    5,
+    6,
+    17,
+    162,
+    47,
+    53,
+    54,
+    58,
+    65,
+    72,
+    84,
+    85,
+    96,
+    107,
+    126,
+    134,
+    135,
+    136,
+    143,
+    146,
+    151,
+    163,
+    164,
+    173,
+    183,
+    184,
+    185,
+    186,
+    187,
+    188,
+    189,
+    190,
+    191,
+    192,
+    263,
+    268,
+    269,
+    270,
+    271,
+    290,
+    280,
+    327,
+    369,
+    346,
+    281,
+    323,
+    324,
+    333,
+    427,
+    428,
+    429,
+    430,
+    431,
+    425,
+    25,
+    308
+  ]);
+  var BREWING_INGREDIENTS = /* @__PURE__ */ new Set([372, 348, 331, 289, 376, 353, 370, 382, 377, 378, 396, 375, 349, 414]);
+  var BEACON_PAYMENT = /* @__PURE__ */ new Set([388, 264, 266, 265]);
+  var ContainerBase = class {
+    constructor(game) {
+      this.game = game;
+      this.slots = [];
+      this.properties = {};
+      this.dragEvent = 0;
+      this.dragMode = -1;
+      this.dragSlots = /* @__PURE__ */ new Set();
+    }
+    get items() {
+      return this.game.items;
+    }
+    get inv() {
+      return this.game.inventory;
+    }
+    maxStack(item) {
+      return item ? this.items.maxStack(item.id) : 64;
+    }
+    slotLimit(i, item) {
+      const s = this.slots[i];
+      let lim = s.limit !== void 0 ? s.limit : 64;
+      if (item) lim = Math.min(lim, 64);
+      return lim;
+    }
+    isValid(i, item) {
+      const s = this.slots[i];
+      return s.valid ? s.valid(item) : true;
+    }
+    canTake(i) {
+      const s = this.slots[i];
+      return s.canTake ? s.canTake() : true;
+    }
+    get(i) {
+      return this.slots[i] ? this.slots[i].item : null;
+    }
+    put(i, item) {
+      if (!this.slots[i]) return;
+      this.slots[i].item = item && item.count > 0 ? item : null;
+      this.onSlotChanged(i);
+    }
+    decr(i, n) {
+      const it = this.get(i);
+      if (!it) return null;
+      if (it.count <= n) {
+        this.put(i, null);
+        return it;
+      }
+      const out = copy(it);
+      out.count = n;
+      it.count -= n;
+      this.onSlotChanged(i);
+      return out;
+    }
+    onSlotChanged(i) {
+    }
+    onPickupFromSlot(i, taken) {
+    }
+    canMergeSlot(i) {
+      return !this.slots[i].output;
+    }
+    canDragIntoSlot(i) {
+      return !this.slots[i].output;
+    }
+    mergeItemStack(stack2, start, end, reverse) {
+      let flag = false;
+      let i = reverse ? end - 1 : start;
+      const max = this.maxStack(stack2);
+      if (max > 1) {
+        while (stack2.count > 0 && (!reverse && i < end || reverse && i >= start)) {
+          const it = this.get(i);
+          if (it && this.isValid(i, stack2) && stackable(it, stack2)) {
+            const moved = Math.min(stack2.count, this.slotLimit(i, stack2) - it.count);
+            if (moved > 0) {
+              stack2.count -= moved;
+              it.count += moved;
+              this.onSlotChanged(i);
+              flag = true;
+            }
+          }
+          i += reverse ? -1 : 1;
+        }
+      }
+      if (stack2.count > 0) {
+        i = reverse ? end - 1 : start;
+        while (!reverse && i < end || reverse && i >= start) {
+          if (!this.get(i) && this.isValid(i, stack2)) {
+            const moved = Math.min(stack2.count, this.slotLimit(i, stack2));
+            if (moved > 0) {
+              const part = copy(stack2);
+              part.count = moved;
+              stack2.count -= moved;
+              this.put(i, part);
+              flag = true;
+              break;
+            }
+          }
+          i += reverse ? -1 : 1;
+        }
+      }
+      return flag;
+    }
+    transferStackInSlot(i) {
+      return null;
+    }
+    // Generic transfer helper: run a merge plan, then do vanilla bookkeeping
+    _transfer(i, plan) {
+      const it = this.get(i);
+      if (!it) return null;
+      const original = copy(it);
+      const ok = plan(it);
+      if (ok === false) return null;
+      if (it.count === 0) this.put(i, null);
+      else this.onSlotChanged(i);
+      if (it.count === original.count) return null;
+      this.onPickupFromSlot(i, it);
+      return original;
+    }
+    // Returns the "clicked item" vanilla would return
+    slotClick(slotId, button, mode) {
+      const inv = this.inv;
+      let result = null;
+      if (mode === 5) {
+        const prev = this.dragEvent;
+        this.dragEvent = button & 3;
+        if ((prev !== 1 || this.dragEvent !== 2) && prev !== this.dragEvent) this._resetDrag();
+        else if (!inv.cursor) this._resetDrag();
+        else if (this.dragEvent === 0) {
+          this.dragMode = button >> 2 & 3;
+          if (this.dragMode === 0 || this.dragMode === 1 || this.dragMode === 2 && this.game.player.creative) {
+            this.dragEvent = 1;
+            this.dragSlots.clear();
+          } else this._resetDrag();
+        } else if (this.dragEvent === 1) {
+          const c = inv.cursor;
+          if (slotId >= 0 && this.slots[slotId] && this._canAdd(slotId, c, true) && this.isValid(slotId, c) && c.count > this.dragSlots.size && this.canDragIntoSlot(slotId)) {
+            this.dragSlots.add(slotId);
+          }
+        } else if (this.dragEvent === 2) {
+          if (this.dragSlots.size) {
+            const c = inv.cursor;
+            const base = copy(c);
+            let remaining = c.count;
+            for (const s of this.dragSlots) {
+              if (this._canAdd(s, c, true) && this.isValid(s, c) && c.count >= this.dragSlots.size && this.canDragIntoSlot(s)) {
+                const st3 = copy(base);
+                const k = this.get(s) ? this.get(s).count : 0;
+                if (this.dragMode === 0) st3.count = Math.floor(st3.count / this.dragSlots.size);
+                else if (this.dragMode === 1) st3.count = 1;
+                else st3.count = this.maxStack(st3);
+                st3.count += k;
+                if (st3.count > this.maxStack(st3)) st3.count = this.maxStack(st3);
+                if (st3.count > this.slotLimit(s, st3)) st3.count = this.slotLimit(s, st3);
+                remaining -= st3.count - k;
+                this.put(s, st3);
+              }
+            }
+            base.count = remaining;
+            inv.cursor = remaining > 0 ? base : null;
+          }
+          this._resetDrag();
+        } else this._resetDrag();
+        return null;
+      }
+      if (this.dragEvent !== 0) {
+        this._resetDrag();
+        return null;
+      }
+      if ((mode === 0 || mode === 1) && (button === 0 || button === 1)) {
+        if (slotId === -999) {
+          if (inv.cursor) {
+            if (button === 0) inv.cursor = null;
+            else {
+              inv.cursor.count--;
+              if (inv.cursor.count <= 0) inv.cursor = null;
+            }
+          }
+        } else if (mode === 1) {
+          if (slotId < 0) return null;
+          if (this.slots[slotId] && this.canTake(slotId)) {
+            const moved = this.transferStackInSlot(slotId);
+            if (moved) {
+              result = copy(moved);
+              const now = this.get(slotId);
+              if (now && now.id === moved.id) this.slotClick(slotId, button, 1);
+            }
+          }
+        } else {
+          if (slotId < 0) return null;
+          const slot = this.slots[slotId];
+          if (!slot) return null;
+          const st3 = slot.item;
+          const cur = inv.cursor;
+          if (st3) result = copy(st3);
+          if (!st3) {
+            if (cur && this.isValid(slotId, cur)) {
+              let k = button === 0 ? cur.count : 1;
+              if (k > this.slotLimit(slotId, cur)) k = this.slotLimit(slotId, cur);
+              if (cur.count >= k) {
+                const part = copy(cur);
+                part.count = k;
+                cur.count -= k;
+                this.put(slotId, part);
+              }
+              if (cur.count === 0) inv.cursor = null;
+            }
+          } else if (this.canTake(slotId)) {
+            if (!cur) {
+              const j = button === 0 ? st3.count : Math.floor((st3.count + 1) / 2);
+              const taken = this.decr(slotId, j);
+              inv.cursor = taken;
+              this.onPickupFromSlot(slotId, taken);
+            } else if (this.isValid(slotId, cur)) {
+              if (stackable(st3, cur)) {
+                let n = button === 0 ? cur.count : 1;
+                if (n > this.slotLimit(slotId, cur) - st3.count) n = this.slotLimit(slotId, cur) - st3.count;
+                if (n > this.maxStack(cur) - st3.count) n = this.maxStack(cur) - st3.count;
+                cur.count -= n;
+                if (cur.count === 0) inv.cursor = null;
+                st3.count += n;
+                this.onSlotChanged(slotId);
+              } else if (cur.count <= this.slotLimit(slotId, cur)) {
+                this.put(slotId, cur);
+                inv.cursor = st3;
+              }
+            } else if (st3.id === cur.id && this.maxStack(cur) > 1 && st3.damage === cur.damage && tagsEqual(st3, cur)) {
+              const l = st3.count;
+              if (l > 0 && l + cur.count <= this.maxStack(cur)) {
+                cur.count += l;
+                const taken = this.decr(slotId, l);
+                this.onPickupFromSlot(slotId, taken);
+              }
+            }
+            this.onSlotChanged(slotId);
+          }
+        }
+      } else if (mode === 2 && button >= 0 && button < 9) {
+        const slot = this.slots[slotId];
+        if (slot && this.canTake(slotId)) {
+          const hot = inv.main[button];
+          const slotIsPlayerInv = slot.playerIndex !== void 0;
+          let flag = !hot || slotIsPlayerInv && this.isValid(slotId, hot);
+          let k1 = -1;
+          if (!flag) {
+            k1 = inv.firstEmpty();
+            flag = flag || k1 > -1;
+          }
+          if (slot.item && flag) {
+            const st3 = slot.item;
+            inv.main[button] = copy(st3);
+            if ((!slotIsPlayerInv || !this.isValid(slotId, hot)) && hot) {
+              if (k1 > -1) {
+                inv.addToInventory(hot);
+                this.decr(slotId, st3.count);
+                this.put(slotId, null);
+                this.onPickupFromSlot(slotId, st3);
+              }
+            } else {
+              this.decr(slotId, st3.count);
+              this.put(slotId, hot);
+              this.onPickupFromSlot(slotId, st3);
+            }
+          } else if (!slot.item && hot && this.isValid(slotId, hot)) {
+            inv.main[button] = null;
+            this.put(slotId, hot);
+          }
+          inv.syncWindowSlots();
+        }
+      } else if (mode === 3 && this.game.player.creative && !inv.cursor && slotId >= 0) {
+        const st3 = this.get(slotId);
+        if (st3) {
+          const c = copy(st3);
+          c.count = this.maxStack(c);
+          inv.cursor = c;
+        }
+      } else if (mode === 4 && !inv.cursor && slotId >= 0) {
+        const st3 = this.get(slotId);
+        if (st3 && this.canTake(slotId)) {
+          const taken = this.decr(slotId, button === 0 ? 1 : st3.count);
+          this.onPickupFromSlot(slotId, taken);
+        }
+      } else if (mode === 6 && slotId >= 0) {
+        const cur = inv.cursor;
+        const slot = this.slots[slotId];
+        if (cur && (!slot || !slot.item || !this.canTake(slotId))) {
+          const start = button === 0 ? 0 : this.slots.length - 1;
+          const step = button === 0 ? 1 : -1;
+          for (let pass = 0; pass < 2; pass++) {
+            for (let i = start; i >= 0 && i < this.slots.length && cur.count < this.maxStack(cur); i += step) {
+              const s = this.get(i);
+              if (s && this._canAdd(i, cur, true) && this.canTake(i) && this.canMergeSlot(i) && (pass !== 0 || s.count !== this.maxStack(s))) {
+                const l = Math.min(this.maxStack(cur) - cur.count, s.count);
+                const taken = this.decr(i, l);
+                cur.count += l;
+                this.onPickupFromSlot(i, taken);
+              }
+            }
+          }
+        }
+      }
+      return result;
+    }
+    _canAdd(i, stack2, sizeMatters) {
+      const st3 = this.get(i);
+      let flag = !st3;
+      if (st3 && stack2 && sameItem(st3, stack2) && tagsEqual(st3, stack2)) {
+        flag = flag || st3.count + (sizeMatters ? 0 : stack2.count) <= this.maxStack(stack2);
+      }
+      return flag;
+    }
+    _resetDrag() {
+      this.dragEvent = 0;
+      this.dragSlots.clear();
+    }
+    // Perform a click and send it to the server
+    click(slotId, button, mode) {
+      const clicked = this.slotClick(slotId, button, mode);
+      const action = this.inv.nextAction();
+      this.game.send(C.windowClick(this.windowId, slotId, button, action, mode, clicked));
+      if (this.afterClick) this.afterClick();
+      return clicked;
+    }
+    setSlot(i, item) {
+      if (this.slots[i]) this.slots[i].item = item;
+    }
+    setAll(items) {
+      for (let i = 0; i < items.length && i < this.slots.length; i++) this.slots[i].item = items[i];
+    }
+  };
+  var Inventory = class extends ContainerBase {
+    constructor(game) {
+      super(game);
+      this.windowId = 0;
+      this.reset();
+    }
+    reset() {
+      this.main = new Array(36).fill(null);
+      this.armor = new Array(4).fill(null);
+      this.craft = new Array(4).fill(null);
+      this.craftResult = null;
+      this.cursor = null;
+      this.actionCounter = 0;
+      this._buildSlots();
+    }
+    nextAction() {
+      this.actionCounter = this.actionCounter + 1 & 32767;
+      return this.actionCounter;
+    }
+    _buildSlots() {
+      const self2 = this;
+      const s = [];
+      s.push({ get item() {
+        return self2.craftResult;
+      }, set item(v) {
+        self2.craftResult = v;
+      }, output: true, valid: () => false });
+      for (let i = 0; i < 4; i++) s.push({ get item() {
+        return self2.craft[i];
+      }, set item(v) {
+        self2.craft[i] = v;
+      } });
+      for (let i = 0; i < 4; i++) {
+        const at = i;
+        s.push({
+          get item() {
+            return self2.armor[3 - at];
+          },
+          set item(v) {
+            self2.armor[3 - at] = v;
+          },
+          limit: 1,
+          valid: (it) => !!it && (armorType(it) === at || at === 0 && (it.id === 86 || it.id === 397))
+        });
+      }
+      for (let i = 9; i < 36; i++) s.push({ get item() {
+        return self2.main[i];
+      }, set item(v) {
+        self2.main[i] = v;
+      }, playerIndex: i });
+      for (let i = 0; i < 9; i++) s.push({ get item() {
+        return self2.main[i];
+      }, set item(v) {
+        self2.main[i] = v;
+      }, playerIndex: i });
+      this.slots = s;
+    }
+    // Window 0 slot index -> set
+    setSlot(i, item) {
+      if (!this.slots[i]) return;
+      this.slots[i].item = item;
+    }
+    setAll(items) {
+      for (let i = 0; i < items.length && i < 45; i++) this.slots[i].item = items[i];
+    }
+    // windowId -2 in 1.8 isn't used, kept for safety (index into main inventory)
+    setPlayerSlotByInventoryIndex(i, item) {
+      if (i >= 0 && i < 36) this.main[i] = item;
+    }
+    held() {
+      return this.main[this.game.heldSlot];
+    }
+    setHeld(item) {
+      this.main[this.game.heldSlot] = item;
+    }
+    firstEmpty() {
+      for (let i = 0; i < 36; i++) if (!this.main[i]) return i;
+      return -1;
+    }
+    addToInventory(item) {
+      const max = this.maxStack(item);
+      for (let i = 0; i < 36 && item.count > 0; i++) {
+        const s = this.main[i];
+        if (s && stackable(s, item) && s.count < max) {
+          const n = Math.min(max - s.count, item.count);
+          s.count += n;
+          item.count -= n;
+        }
+      }
+      if (item.count > 0) {
+        const e = this.firstEmpty();
+        if (e >= 0) {
+          this.main[e] = copy(item);
+          item.count = 0;
+        }
+      }
+      return item.count === 0;
+    }
+    syncWindowSlots() {
+    }
+    onSlotChanged(i) {
+      if (i >= 1 && i <= 4) this.updateCraftResult();
+    }
+    updateCraftResult() {
+      this.craftResult = craftResult(this.craft, 2, this.items);
+    }
+    onPickupFromSlot(i, taken) {
+      if (i === 0) consumeGrid(this, 1, 4);
+    }
+    transferStackInSlot(i) {
+      return this._transfer(i, (it) => {
+        if (i === 0) {
+          if (!this.mergeItemStack(it, 9, 45, true)) return false;
+        } else if (i >= 1 && i < 5) {
+          if (!this.mergeItemStack(it, 9, 45, false)) return false;
+        } else if (i >= 5 && i < 9) {
+          if (!this.mergeItemStack(it, 9, 45, false)) return false;
+        } else if (armorType(it) >= 0 && !this.get(5 + armorType(it))) {
+          const t = 5 + armorType(it);
+          if (!this.mergeItemStack(it, t, t + 1, false)) return false;
+        } else if (i >= 9 && i < 36) {
+          if (!this.mergeItemStack(it, 36, 45, false)) return false;
+        } else if (i >= 36 && i < 45) {
+          if (!this.mergeItemStack(it, 9, 36, false)) return false;
+        } else if (!this.mergeItemStack(it, 9, 45, false)) return false;
+        return true;
+      });
+    }
+    // Armor points (for the HUD)
+    armorPoints() {
+      const pts = {
+        298: 1,
+        299: 3,
+        300: 2,
+        301: 1,
+        302: 2,
+        303: 5,
+        304: 4,
+        305: 1,
+        306: 2,
+        307: 6,
+        308: 5,
+        309: 2,
+        310: 3,
+        311: 8,
+        312: 6,
+        313: 3,
+        314: 2,
+        315: 5,
+        316: 3,
+        317: 1
+      };
+      let n = 0;
+      for (const a of this.armor) if (a && pts[a.id]) n += pts[a.id];
+      return n;
+    }
+  };
+  function consumeGrid(container, from, to) {
+    for (let s = from; s <= to; s++) {
+      const it = container.get(s);
+      if (!it) continue;
+      const cont = containerItem(it);
+      container.decr(s, 1);
+      if (cont) {
+        if (!container.get(s)) container.put(s, cont);
+        else container.inv.addToInventory(cont);
+      }
+    }
+  }
+  var ContainerWindow = class extends ContainerBase {
+    constructor(game, id, type, title, slotCount, entityId) {
+      super(game);
+      this.windowId = id;
+      this.id = id;
+      this.type = type;
+      this.title = title;
+      this.entityId = entityId;
+      const fixed = { "minecraft:crafting_table": 10, "minecraft:enchanting_table": 2, "minecraft:anvil": 3, "minecraft:villager": 3, "minecraft:beacon": 1 };
+      this.size = fixed[type] !== void 0 ? fixed[type] : slotCount;
+      if (type === "EntityHorse") this.size = slotCount;
+      this.container = new Array(this.size).fill(null);
+      this._buildSlots();
+    }
+    _buildSlots() {
+      const self2 = this;
+      const inv = this.game.inventory;
+      const s = [];
+      for (let i = 0; i < this.size; i++) {
+        const slot = { get item() {
+          return self2.container[i];
+        }, set item(v) {
+          self2.container[i] = v;
+        } };
+        this._configureSlot(i, slot);
+        s.push(slot);
+      }
+      for (let i = 9; i < 36; i++) s.push({ get item() {
+        return inv.main[i];
+      }, set item(v) {
+        inv.main[i] = v;
+      }, playerIndex: i });
+      for (let i = 0; i < 9; i++) s.push({ get item() {
+        return inv.main[i];
+      }, set item(v) {
+        inv.main[i] = v;
+      }, playerIndex: i });
+      this.slots = s;
+    }
+    _configureSlot(i, slot) {
+      switch (this.type) {
+        case "minecraft:crafting_table":
+          if (i === 0) {
+            slot.output = true;
+            slot.valid = () => false;
+          }
+          break;
+        case "minecraft:furnace":
+          if (i === 2) {
+            slot.output = true;
+            slot.valid = () => false;
+          }
+          if (i === 1) slot.valid = (it) => !!it && (FUEL.has(it.id) || it.id === 325);
+          break;
+        case "minecraft:brewing_stand":
+          if (i < 3) {
+            slot.valid = (it) => !!it && (it.id === 373 || it.id === 374);
+            slot.limit = 1;
+          } else slot.valid = (it) => !!it && BREWING_INGREDIENTS.has(it.id);
+          break;
+        case "minecraft:enchanting_table":
+          if (i === 0) {
+            slot.limit = 1;
+          } else slot.valid = (it) => !!it && it.id === 351 && it.damage === 4;
+          break;
+        case "minecraft:anvil":
+          if (i === 2) {
+            slot.output = true;
+            slot.valid = () => false;
+          }
+          break;
+        case "minecraft:villager":
+          if (i === 2) {
+            slot.output = true;
+            slot.valid = () => false;
+          }
+          break;
+        case "minecraft:beacon":
+          slot.limit = 1;
+          slot.valid = (it) => !!it && BEACON_PAYMENT.has(it.id);
+          break;
+        case "EntityHorse":
+          if (i === 0) {
+            slot.valid = (it) => !!it && it.id === 329;
+            slot.limit = 1;
+          }
+          if (i === 1) {
+            slot.valid = (it) => !!it && it.id >= 417 && it.id <= 419;
+            slot.limit = 1;
+          }
+          break;
+        default:
+          break;
+      }
+    }
+    onSlotChanged(i) {
+      if (this.type === "minecraft:crafting_table" && i >= 1 && i <= 9) {
+        this.container[0] = craftResult(this.container.slice(1, 10), 3, this.items);
+      }
+    }
+    onPickupFromSlot(i, taken) {
+      if (this.type === "minecraft:crafting_table" && i === 0) consumeGrid(this, 1, 9);
+    }
+    canMergeSlot(i) {
+      return !this.slots[i].output;
+    }
+    transferStackInSlot(i) {
+      const n = this.size;
+      const total = this.slots.length;
+      const t = this.type;
+      return this._transfer(i, (it) => {
+        const m = (a, b, r) => this.mergeItemStack(it, a, b, r);
+        if (t === "minecraft:crafting_table") {
+          if (i === 0) {
+            if (!m(10, 46, true)) return false;
+          } else if (i >= 10 && i < 37) {
+            if (!m(37, 46, false)) return false;
+          } else if (i >= 37 && i < 46) {
+            if (!m(10, 37, false)) return false;
+          } else if (!m(10, 46, false)) return false;
+          return true;
+        }
+        if (t === "minecraft:furnace") {
+          if (i === 2) {
+            if (!m(3, 39, true)) return false;
+          } else if (i !== 1 && i !== 0) {
+            if (SMELTABLE.has(it.id)) {
+              if (!m(0, 1, false)) return false;
+            } else if (FUEL.has(it.id) || it.id === 325) {
+              if (!m(1, 2, false)) return false;
+            } else if (i >= 3 && i < 30) {
+              if (!m(30, 39, false)) return false;
+            } else if (i >= 30 && i < 39 && !m(3, 30, false)) return false;
+          } else if (!m(3, 39, false)) return false;
+          return true;
+        }
+        if (t === "minecraft:brewing_stand") {
+          if ((i < 0 || i > 2) && i !== 3) {
+            if (BREWING_INGREDIENTS.has(it.id) && !this.get(3)) {
+              if (!m(3, 4, false)) return false;
+            } else if (it.id === 373 || it.id === 374) {
+              if (!m(0, 3, false)) return false;
+            } else if (i >= 4 && i < 31) {
+              if (!m(31, 40, false)) return false;
+            } else if (i >= 31 && i < 40) {
+              if (!m(4, 31, false)) return false;
+            } else if (!m(4, 40, false)) return false;
+          } else if (!m(4, 40, true)) return false;
+          return true;
+        }
+        if (t === "minecraft:enchanting_table") {
+          if (i === 0 || i === 1) {
+            if (!m(2, 38, true)) return false;
+          } else if (it.id === 351 && it.damage === 4) {
+            if (!m(1, 2, true)) return false;
+          } else {
+            if (this.get(0)) return false;
+            const one = copy(it);
+            one.count = 1;
+            this.put(0, one);
+            it.count--;
+          }
+          return true;
+        }
+        if (t === "minecraft:anvil" || t === "minecraft:villager") {
+          if (i === 2) {
+            if (!m(3, 39, true)) return false;
+          } else if (i !== 0 && i !== 1) {
+            if (t === "minecraft:anvil") {
+              if (i >= 3 && i < 39 && !m(0, 2, false)) return false;
+            } else if (i >= 3 && i < 30) {
+              if (!m(30, 39, false)) return false;
+            } else if (i >= 30 && i < 39 && !m(3, 30, false)) return false;
+          } else if (!m(3, 39, false)) return false;
+          return true;
+        }
+        if (t === "minecraft:beacon") {
+          if (i === 0) {
+            if (!m(1, 37, true)) return false;
+          } else if (!this.get(0) && BEACON_PAYMENT.has(it.id) && it.count === 1) {
+            if (!m(0, 1, false)) return false;
+          } else if (i >= 1 && i < 28) {
+            if (!m(28, 37, false)) return false;
+          } else if (i >= 28 && i < 37) {
+            if (!m(1, 28, false)) return false;
+          } else if (!m(1, 37, false)) return false;
+          return true;
+        }
+        if (t === "EntityHorse") {
+          if (i < n) {
+            if (!m(n, total, true)) return false;
+          } else if (this.slots[1] && this.isValid(1, it) && !this.get(1)) {
+            if (!m(1, 2, false)) return false;
+          } else if (this.isValid(0, it) && !this.get(0)) {
+            if (!m(0, 1, false)) return false;
+          } else if (n <= 2 || !m(2, n, false)) return false;
+          return true;
+        }
+        if (i < n) {
+          if (!m(n, total, true)) return false;
+        } else if (!m(0, n, false)) return false;
+        return true;
+      });
+    }
+    setAll(items) {
+      for (let i = 0; i < items.length && i < this.slots.length; i++) this.slots[i].item = items[i];
+    }
+    // Closing the window returns grid items in vanilla server-side; mirror locally
+    onClose() {
+      if (this.type === "minecraft:crafting_table") for (let i = 0; i <= 9; i++) this.container[i] = null;
+    }
+  };
+
+  // ws:/app/js/game/potionhelper.js
+  var f32 = Math.fround;
+  var POTIONS = {
+    1: { name: "potion.moveSpeed", bad: false, color: 8171462, eff: 1, mods: [["generic.movementSpeed", f32(0.2), 2]] },
+    2: { name: "potion.moveSlowdown", bad: true, color: 5926017, eff: 0.5, mods: [["generic.movementSpeed", f32(-0.15), 2]] },
+    3: { name: "potion.digSpeed", bad: false, color: 14270531, eff: 1.5 },
+    4: { name: "potion.digSlowDown", bad: true, color: 4866583, eff: 0.5 },
+    5: { name: "potion.damageBoost", bad: false, color: 9643043, eff: 1, mods: [["generic.attackDamage", 2.5, 2]], attackDamage: true },
+    6: { name: "potion.heal", bad: false, color: 16262179, eff: 1, instant: true },
+    7: { name: "potion.harm", bad: true, color: 4393481, eff: 0.5, instant: true },
+    8: { name: "potion.jump", bad: false, color: 2293580, eff: 1 },
+    9: { name: "potion.confusion", bad: true, color: 5578058, eff: 0.25 },
+    10: { name: "potion.regeneration", bad: false, color: 13458603, eff: 0.25 },
+    11: { name: "potion.resistance", bad: false, color: 10044730, eff: 1 },
+    12: { name: "potion.fireResistance", bad: false, color: 14981690, eff: 1 },
+    13: { name: "potion.waterBreathing", bad: false, color: 3035801, eff: 1 },
+    14: { name: "potion.invisibility", bad: false, color: 8356754, eff: 1 },
+    15: { name: "potion.blindness", bad: true, color: 2039587, eff: 0.25 },
+    16: { name: "potion.nightVision", bad: false, color: 2039713, eff: 1 },
+    17: { name: "potion.hunger", bad: true, color: 5797459, eff: 0.5 },
+    18: { name: "potion.weakness", bad: true, color: 4738376, eff: 0.5, mods: [["generic.attackDamage", 2, 0]], attackDamage: true },
+    19: { name: "potion.poison", bad: true, color: 5149489, eff: 0.25 },
+    20: { name: "potion.wither", bad: true, color: 3484199, eff: 0.25 },
+    21: { name: "potion.healthBoost", bad: false, color: 16284963, eff: 1, mods: [["generic.maxHealth", 4, 0]] },
+    22: { name: "potion.absorption", bad: false, color: 2445989, eff: 1 },
+    23: { name: "potion.saturation", bad: false, color: 16262179, eff: 1, instant: true },
+    29: { name: "potion.conduitPower", bad: false, color: 1951185, eff: 1 },
+    30: { name: "potion.dolphinsGrace", bad: false, color: 8246527, eff: 1 }
+  };
+  var REQUIREMENTS = {
+    10: "0 & !1 & !2 & !3 & 0+6",
+    1: "!0 & 1 & !2 & !3 & 1+6",
+    12: "0 & 1 & !2 & !3 & 0+6",
+    6: "0 & !1 & 2 & !3",
+    19: "!0 & !1 & 2 & !3 & 2+6",
+    18: "!0 & !1 & !2 & 3 & 3+6",
+    7: "!0 & !1 & 2 & 3",
+    2: "!0 & 1 & !2 & 3 & 3+6",
+    5: "0 & !1 & !2 & 3 & 3+6",
+    16: "!0 & 1 & 2 & !3 & 2+6",
+    14: "!0 & 1 & 2 & 3 & 2+6",
+    13: "0 & !1 & 2 & 3 & 2+6",
+    8: "0 & 1 & !2 & 3 & 3+6"
+  };
+  var AMPLIFIERS = { 1: "5", 3: "5", 5: "5", 10: "5", 7: "5", 6: "5", 11: "5", 19: "5", 8: "5" };
+  var checkFlag = (n, bit) => (n & 1 << bit) !== 0;
+  function countSetFlags(n) {
+    let c = 0;
+    while (n > 0) {
+      n &= n - 1;
+      c++;
+    }
+    return c;
+  }
+  function term(not, hasMult, negative, comparison, number, mult, damage) {
+    let v = 0;
+    if (not) v = checkFlag(damage, number) ? 0 : 1;
+    else if (comparison !== -1) {
+      const c = countSetFlags(damage);
+      if (comparison === 0 && c === number || comparison === 1 && c > number || comparison === 2 && c < number) v = 1;
+    } else v = checkFlag(damage, number) ? 1 : 0;
+    if (hasMult) v *= mult;
+    if (negative) v *= -1;
+    return v;
+  }
+  function parse(s, start, end, damage) {
+    if (start >= s.length || end < 0 || start >= end) return 0;
+    let i = s.indexOf("|", start);
+    if (i >= 0 && i < end) {
+      const a = parse(s, start, i - 1, damage);
+      if (a > 0) return a;
+      const b = parse(s, i + 1, end, damage);
+      return b > 0 ? b : 0;
+    }
+    i = s.indexOf("&", start);
+    if (i >= 0 && i < end) {
+      const a = parse(s, start, i - 1, damage);
+      if (a <= 0) return 0;
+      const b = parse(s, i + 1, end, damage);
+      if (b <= 0) return 0;
+      return a > b ? a : b;
+    }
+    let afterStar = false, hasMult = false, hasNumber = false, not = false, negative = false;
+    let comparison = -1, number = 0, mult = 0, total = 0;
+    const flush = () => {
+      total += term(not, hasMult, negative, comparison, number, mult, damage);
+      not = false;
+      negative = false;
+      afterStar = false;
+      hasMult = false;
+      hasNumber = false;
+      mult = 0;
+      number = 0;
+      comparison = -1;
+    };
+    for (let k = start; k < end; k++) {
+      const c = s[k];
+      if (c >= "0" && c <= "9") {
+        if (afterStar) {
+          mult = c.charCodeAt(0) - 48;
+          hasMult = true;
+        } else {
+          number = number * 10 + (c.charCodeAt(0) - 48);
+          hasNumber = true;
+        }
+      } else if (c === "*") afterStar = true;
+      else if (c === "!") {
+        if (hasNumber) flush();
+        not = true;
+      } else if (c === "-") {
+        if (hasNumber) flush();
+        negative = true;
+      } else if (c === "=" || c === "<" || c === ">") {
+        if (hasNumber) flush();
+        comparison = c === "=" ? 0 : c === "<" ? 2 : 1;
+      } else if (c === "+" && hasNumber) flush();
+    }
+    if (hasNumber) total += term(not, hasMult, negative, comparison, number, mult, damage);
+    return total;
+  }
+  var cache2 = /* @__PURE__ */ new Map();
+  function getPotionEffects(damage) {
+    let list = cache2.get(damage);
+    if (list) return list;
+    list = [];
+    for (let id = 1; id < 32; id++) {
+      const p2 = POTIONS[id], req = REQUIREMENTS[id];
+      if (!p2 || !req) continue;
+      const level = parse(req, 0, req.length, damage);
+      if (level <= 0) continue;
+      let amp = 0;
+      const as = AMPLIFIERS[id];
+      if (as !== void 0 && (amp = parse(as, 0, as.length, damage)) < 0) amp = 0;
+      let duration;
+      if (p2.instant) duration = 1;
+      else {
+        duration = 1200 * (level * 3 + (level - 1) * 2);
+        duration >>= amp;
+        duration = Math.round(duration * p2.eff);
+        if (damage & 16384) duration = Math.round(duration * 0.75 + 0.5);
+      }
+      list.push({ id, duration, amplifier: amp, particles: true });
+    }
+    cache2.set(damage, list);
+    return list;
+  }
+
+  // ws:/app/js/game/slab-placement.js
+  init_blocks();
+  var pairs = { stone_slab: "double_stone_slab", wooden_slab: "double_wooden_slab", stone_slab2: "double_stone_slab2", purpur_slab: "double_purpur_slab", prismarine_slab: "double_prismarine_slab" };
+
+  // ws:/app/js/modules/shared.js
+  init_blocks();
+
+  // ws:/app/js/world/biomes263.js
+  var biomes = [];
+  var byName = /* @__PURE__ */ new Map();
+  function getBiome263(id) {
+    return biomes[id] || null;
+  }
+  function getBiome263ByName(name) {
+    return byName.get(name) || null;
+  }
+
+  // ws:/app/js/world/blocks263.js
+  var blockList = [];
+  var byName2 = /* @__PURE__ */ new Map();
+  var stateToBlock = null;
+  var airStates = null;
+  var stateCount = 0;
+  function initBlocks263(data) {
+    const src = Array.isArray(data) ? data : data?.blocks;
+    if (!Array.isArray(src) || src.length !== 1286) {
+      throw new Error("mc263 blocks: expected 1,286 entries, got " + (src ? src.length : "none"));
+    }
+    blockList = new Array(1286);
+    byName2 = /* @__PURE__ */ new Map();
+    stateCount = 0;
+    let maxState = -1;
+    for (const b of src) {
+      if (!Number.isInteger(b.id) || b.id < 0 || b.id >= 1286) throw new Error("bad block id " + b.id);
+      if (blockList[b.id]) throw new Error("duplicate block id " + b.id);
+      blockList[b.id] = b;
+      byName2.set(b.name, b);
+      if (!Number.isInteger(b.minStateId) || !Number.isInteger(b.maxStateId) || b.maxStateId < b.minStateId) {
+        throw new Error("bad state range for " + b.name);
+      }
+      stateCount = Math.max(stateCount, b.maxStateId + 1);
+      maxState = Math.max(maxState, b.maxStateId);
+    }
+    for (let i = 0; i < blockList.length; i++) if (!blockList[i]) throw new Error("missing block id " + i);
+    stateToBlock = new Uint16Array(stateCount);
+    const seen2 = new Uint8Array(stateCount);
+    for (const b of blockList) {
+      for (let s = b.minStateId; s <= b.maxStateId; s++) {
+        if (seen2[s]) throw new Error("overlapping state " + s);
+        seen2[s] = 1;
+        stateToBlock[s] = b.id;
+      }
+    }
+    for (let s = 0; s < stateCount; s++) if (!seen2[s]) throw new Error("unowned state " + s);
+    airStates = /* @__PURE__ */ new Set();
+    for (const name of ["air", "cave_air", "void_air"]) {
+      const b = byName2.get(name);
+      if (!b) throw new Error("missing air block " + name);
+      for (let s = b.minStateId; s <= b.maxStateId; s++) airStates.add(s);
+    }
+    return api;
+  }
+  function getBlock263(id) {
+    return blockList[id] || null;
+  }
+  function getBlock263ByName(name) {
+    return byName2.get(name) || null;
+  }
+  function blockForState(state) {
+    return stateToBlock ? blockList[stateToBlock[state] ?? 0] : null;
+  }
+  function blockIdForState(state) {
+    return stateToBlock ? stateToBlock[state] : 0;
+  }
+  function isAir263(state) {
+    return !!airStates && airStates.has(state);
+  }
+  function airStateSet263() {
+    return airStates;
+  }
+  function stateCount263() {
+    return stateCount;
+  }
+  function stateRange263(name) {
+    const b = byName2.get(name);
+    return b ? { start: b.minStateId, count: b.maxStateId - b.minStateId + 1, def: b.defaultState } : null;
+  }
+  function defaultState263(name) {
+    const b = byName2.get(name);
+    if (!b) throw new Error("unknown 26.3 block: " + name);
+    return b.defaultState;
+  }
+  var SOLID_RENDER_B64 = "/v//PwAAAAAAAAABAAAA/v//////+f//////////////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANj//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AMA+AEAAP7/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAYhmEYhmEYhmEYhgEAAMD//////////////////////////////////////////w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg/38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACABwD4BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAcAAAAAUAAAAQAGAAAA+A9A/gEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////////////////////////////////8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAQAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAaAAAAAAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAHwAAAAAAAAAAAAAAACA////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAYfgCAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAQAAAAAAAAAAAGAYhmEYhmEYhmEYhmEYhmEYhsMHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgPABAAAAAAAAAAAAAgDA//8//P4fAAAAAAAAAAAAAAAA+P///////////wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAYRiGYRiGYRiGYRj+/wcAAEAAAAAAAMD/AAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhmEYhmEYhmEYBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA/////wEAACAAAAAAAAAAAAAAAAAAAAAAAMD/l/8vAAAAAAAAYBgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA//8H4P/////////ffxgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOCHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQAAAAAAwgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgGEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPjDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAABvj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIZhGIZhGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD///8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAA+AEAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwP/8FAPj//////wcAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  var solidRenderBits = null;
+  function isSolidRender263(state) {
+    if (solidRenderBits === null) {
+      const raw = atob(SOLID_RENDER_B64);
+      solidRenderBits = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) solidRenderBits[i] = raw.charCodeAt(i);
+    }
+    return (solidRenderBits[state >> 3] >> (state & 7) & 1) === 1;
+  }
+  function properties263(name) {
+    const b = byName2.get(name);
+    return b ? b.states || [] : null;
+  }
+  function stateWith263(name, props = {}) {
+    const b = byName2.get(name);
+    if (!b) throw new Error("unknown 26.3 block: " + name);
+    const schema = b.states || [];
+    if (!schema.length) return b.defaultState;
+    let index = 0;
+    for (let i = 0; i < schema.length; i++) {
+      const p2 = schema[i];
+      let stride = 1;
+      for (let j = i + 1; j < schema.length; j++) stride *= schema[j].num_values;
+      let pos = 0;
+      if (p2.type === "bool") {
+        let v = props[p2.name];
+        if (v === void 0) v = valueOfState263(b.defaultState, p2.name);
+        pos = v === true || v === "true" ? 0 : 1;
+      } else {
+        const values = p2.values || [];
+        let v = props[p2.name];
+        if (v === void 0) {
+          v = valueOfState263(b.defaultState, p2.name);
+        }
+        pos = values.indexOf(String(v));
+        if (pos < 0) throw new Error("bad " + name + "." + p2.name + " = " + v);
+      }
+      index += pos * stride;
+    }
+    const state = b.minStateId + index;
+    if (state > b.maxStateId) throw new Error("state out of range for " + name);
+    return state;
+  }
+  function valueOfState263(state, propName) {
+    const b = blockForState(state);
+    if (!b) return void 0;
+    let index = state - b.minStateId;
+    const schema = b.states || [];
+    for (let i = 0; i < schema.length; i++) {
+      const p2 = schema[i];
+      let stride = 1;
+      for (let j = i + 1; j < schema.length; j++) stride *= schema[j].num_values;
+      const pos = Math.floor(index / stride) % p2.num_values;
+      if (p2.name === propName) {
+        if (p2.type === "bool") return pos === 0 ? "true" : "false";
+        return p2.values ? p2.values[pos] : String(pos);
+      }
+    }
+    return void 0;
+  }
+  var api = {
+    initBlocks263,
+    getBlock263,
+    getBlock263ByName,
+    blockForState,
+    blockIdForState,
+    isAir263,
+    airStateSet263,
+    stateCount263,
+    stateRange263,
+    defaultState263,
+    properties263,
+    stateWith263,
+    valueOfState263
+  };
+
+  // ws:/app/js/modules/shared.js
+  init_pako_esm();
+  var S = typeof window !== "undefined" && window.__mcShared || null;
+  var pick = (name, local) => S && S[name] !== void 0 ? S[name] : local;
+  var platform2 = pick("platform", platform);
+  var tr2 = pick("tr", tr);
+  var Screen2 = pick("Screen", Screen);
+  var TitleScreen2 = pick("TitleScreen", TitleScreen);
+  var ConfirmScreen2 = pick("ConfirmScreen", ConfirmScreen);
+  var DownloadingTerrainScreen2 = pick("DownloadingTerrainScreen", DownloadingTerrainScreen);
+  var Button2 = pick("Button", Button);
+  var TextField2 = pick("TextField", TextField);
+  var Slider2 = pick("Slider", Slider);
+  var SlotList2 = pick("SlotList", SlotList);
+  var ListOf2 = pick("ListOf", ListOf);
+  var Reader2 = pick("Reader", Reader);
+  var Writer2 = pick("Writer", Writer);
+  var TAG2 = pick("TAG", TAG);
+  var nbt2 = pick("nbt", nbt);
+  var simplify2 = pick("simplify", simplify);
+  var C2 = pick("C", C);
+  var decodePacket2 = pick("decodePacket", decodePacket);
+  var MODERN_PROTOCOL2 = pick("MODERN_PROTOCOL", MODERN_PROTOCOL);
+  var createModernSession2 = pick("createModernSession", createModernSession);
+  var handleModernLoginPacket2 = pick("handleModernLoginPacket", handleModernLoginPacket);
+  var handleModernConfigPacket2 = pick("handleModernConfigPacket", handleModernConfigPacket);
+  var parseAddress2 = pick("parseAddress", parseAddress);
+  var isEaglerAddress2 = pick("isEaglerAddress", isEaglerAddress);
+  var formatAddress2 = pick("formatAddress", formatAddress);
+  var parseProxyUrl2 = pick("parseProxyUrl", parseProxyUrl);
+  var proxyHttpBase2 = pick("proxyHttpBase", proxyHttpBase);
+  var decodeBase642 = pick("decodeBase64", decodeBase64);
+  var JavaRandom2 = pick("JavaRandom", JavaRandom);
+  var Cfb82 = pick("Cfb8", Cfb8);
+  var serverHash2 = pick("serverHash", serverHash);
+  var rsaEncrypt2 = pick("rsaEncrypt", rsaEncrypt);
+  var decodePng2 = pick("decodePng", decodePng);
+  var decodeUtf82 = pick("decodeUtf8", decodeUtf8);
+  var encodeUtf82 = pick("encodeUtf8", encodeUtf8);
+  var nameUuid2 = pick("nameUuid", nameUuid);
+  var md5Bytes2 = pick("md5Bytes", md5Bytes);
+  var Inventory2 = pick("Inventory", Inventory);
+  var ContainerWindow2 = pick("ContainerWindow", ContainerWindow);
+  var copy2 = pick("copy", copy);
+  var craftResult2 = pick("craftResult", craftResult);
+  var bannerItem2 = pick("bannerItem", bannerItem);
+  var bannerBaseOf2 = pick("bannerBaseOf", bannerBaseOf);
+  var bannerPatternsOf2 = pick("bannerPatternsOf", bannerPatternsOf);
+  var fwFlightOf2 = pick("fwFlightOf", fwFlightOf);
+  var shulkerItem2 = pick("shulkerItem", shulkerItem);
+  var shulkerSlotsOf2 = pick("shulkerSlotsOf", shulkerSlotsOf);
+  var getPotionEffects2 = pick("getPotionEffects", getPotionEffects);
+  var pairs2 = pick("pairs", pairs);
+  var blocks2 = pick("blocks", blocks);
+  var initBlocks2 = pick("initBlocks", initBlocks);
+  var getBiome2632 = pick("getBiome263", getBiome263);
+  var getBiome263ByName2 = pick("getBiome263ByName", getBiome263ByName);
+  var blockForState2 = pick("blockForState", blockForState);
+  var defaultState2632 = pick("defaultState263", defaultState263);
+  var initBlocks2632 = pick("initBlocks263", initBlocks263);
+  var isAir2632 = pick("isAir263", isAir263);
+  var isSolidRender2632 = pick("isSolidRender263", isSolidRender263);
+  var properties2632 = pick("properties263", properties263);
+  var stateWith2632 = pick("stateWith263", stateWith263);
+  var valueOfState2632 = pick("valueOfState263", valueOfState263);
+  var inflate2 = pick("inflate", inflate_1);
+  var deflate2 = pick("deflate", deflate_1);
+  var mcrsSync2 = pick("mcrsSync", mcrsSync);
+
   // ws:/app/js/local/noise.js
-  var G2 = (3 - Math.sqrt(3)) / 6;
-  var F2 = 0.5 * (Math.sqrt(3) - 1);
+  var G22 = (3 - Math.sqrt(3)) / 6;
+  var F22 = 0.5 * (Math.sqrt(3) - 1);
 
   // ws:/app/js/local/biomes.js
   var SEA = 63;
@@ -1145,7 +18404,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function stepSeed(s, salt) {
     try {
-      const m = mcrsSync();
+      const m = mcrsSync2();
       if (m && m.impl === "wasm") return BigInt.asUintN(64, m.seedStep(s, salt));
     } catch {
     }
@@ -1155,7 +18414,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function firstInt(s, mod) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return mc.seedFirstInt(s, mod);
     } catch {
     }
@@ -1166,7 +18425,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function firstIsZero(s, mod) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return mc.seedFirstIsZero(s, mod);
     } catch {
     }
@@ -1174,7 +18433,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function chunkSeed(ss, x, z) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return BigInt.asUintN(64, mc.seedChunk(ss, x, z));
     } catch {
     }
@@ -1186,7 +18445,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function layerSaltFromBase(saltbase) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return BigInt.asUintN(64, mc.seedLayerSalt(saltbase));
     } catch {
     }
@@ -1197,7 +18456,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function startSaltFor(worldSeed, ls) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return BigInt.asUintN(64, mc.seedStartSalt(worldSeed, ls));
     } catch {
     }
@@ -1209,7 +18468,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function startSeedFor(worldSeed, ls) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return BigInt.asUintN(64, mc.seedStartSeed(worldSeed, ls));
     } catch {
     }
@@ -1479,7 +18738,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
     return getCategory(id1) === getCategory(id2) ? 1 : 0;
   }
-  function isMesa(id) {
+  function isMesa2(id) {
     return id === badlands || id === erodedBadlands || id === modifiedMesaPlateauF || id === modifiedMesaPlateau || id === wooded_badlands_plateau || id === badlands_plateau ? 1 : 0;
   }
   function isShallowOcean(id) {
@@ -1517,7 +18776,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   var ZB = 4150755663;
   function zstep(cs) {
     try {
-      const m = mcrsSync();
+      const m = mcrsSync2();
       if (m && m.impl === "wasm") return m.zoomStep(cs >>> 0) >>> 0;
     } catch {
     }
@@ -1525,7 +18784,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function fusedFirstInt(ss, x, z, m) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return mc.seedChunkFirstInt(ss, x, z, m);
     } catch {
     }
@@ -1533,7 +18792,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function fusedIsZero(ss, x, z, m) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return mc.seedChunkFirstIsZero(ss, x, z, m);
     } catch {
     }
@@ -1541,7 +18800,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function fusedBit24(ss, x, z) {
     try {
-      const mc = mcrsSync();
+      const mc = mcrsSync2();
       if (mc && mc.impl === "wasm") return mc.seedChunkBit24(ss, x, z);
     } catch {
     }
@@ -2116,7 +19375,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           replaceOcean(out, idx, v10, v21, v01, v12, v11, snowy_beach);
         } else if (v11 === badlands || v11 === wooded_badlands_plateau) {
           if (!isOceanic(v10) && !isOceanic(v21) && !isOceanic(v01) && !isOceanic(v12)) {
-            out[idx] = isMesa(v10) && isMesa(v21) && isMesa(v01) && isMesa(v12) ? v11 : desert;
+            out[idx] = isMesa2(v10) && isMesa2(v21) && isMesa2(v01) && isMesa2(v12) ? v11 : desert;
           } else out[idx] = v11;
         } else {
           if (v11 !== ocean && v11 !== deep_ocean && v11 !== river && v11 !== swamp) {
@@ -2213,7 +19472,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
     for (let k = 0; k < w * h; k++) out[o + k] = out[b + k];
   }
-  function makeLayer(fn, zoom, edge, saltbase, p, p2) {
+  function makeLayer(fn, zoom, edge, saltbase, p2, p22) {
     const L = {
       getMap: null,
       zoom,
@@ -2224,8 +19483,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       layerSalt: saltbase === 0 ? 0n : layerSaltFromBase(BigInt(saltbase)),
       startSalt: 0n,
       startSeed: 0n,
-      p,
-      p2,
+      p: p2,
+      p2: p22,
       _seeded: null
     };
     L.getMap = (l, out, o, x, z, w, h) => fn(l, out, o, x, z, w, h);
@@ -2252,42 +19511,42 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     if (!(i >= 0)) i = 4;
     if (!(j >= 0)) j = 4;
     const fixed = opts && typeof opts.fixedBiome === "number" && isFinite(opts.fixedBiome) ? Math.trunc(opts.fixedBiome) : -1;
-    const S = {};
-    S.continent = makeLayer(mapContinent, 1, 0, 1, null, null);
-    S.zoomFuzzy = makeLayer(mapZoomFuzzy, 2, 3, 2e3, S.continent, null);
-    S.land2048 = makeLayer(mapLand, 1, 2, 1, S.zoomFuzzy, null);
-    S.zoom1024 = makeLayer(mapZoom, 2, 3, 2001, S.land2048, null);
-    S.landA = makeLayer(mapLand, 1, 2, 2, S.zoom1024, null);
-    S.landB = makeLayer(mapLand, 1, 2, 50, S.landA, null);
-    S.landC = makeLayer(mapLand, 1, 2, 70, S.landB, null);
-    S.island = makeLayer(mapIsland, 1, 2, 2, S.landC, null);
-    S.snow = makeLayer(mapSnow, 1, 2, 2, S.island, null);
-    S.landD = makeLayer(mapLand, 1, 2, 3, S.snow, null);
-    S.cool = makeLayer(mapCool, 1, 2, 2, S.landD, null);
-    S.heat = makeLayer(mapHeat, 1, 2, 2, S.cool, null);
-    S.special = makeLayer(mapSpecial, 1, 2, 3, S.heat, null);
-    S.zoom512 = makeLayer(mapZoom, 2, 3, 2002, S.special, null);
-    S.zoom256 = makeLayer(mapZoom, 2, 3, 2003, S.zoom512, null);
-    S.land256 = makeLayer(mapLand, 1, 2, 4, S.zoom256, null);
-    S.mushroom = makeLayer(mapMushroom, 1, 2, 5, S.land256, null);
-    S.deepOcean = makeLayer(mapDeepOcean, 1, 2, 4, S.mushroom, null);
-    S.biome256 = makeLayer(mapBiome, 1, 0, 200, S.deepOcean, null);
-    if (fixed >= 0) S.biome256.fixed = fixed;
-    S.zoom128 = makeLayer(mapZoom, 2, 3, 1e3, S.biome256, null);
-    S.zoom64 = makeLayer(mapZoom, 2, 3, 1001, S.zoom128, null);
-    S.biomeEdge = makeLayer(mapBiomeEdge, 1, 2, 1e3, S.zoom64, null);
-    S.riverInit = makeLayer(mapNoise, 1, 0, 100, S.deepOcean, null);
-    let rcur = S.riverInit;
+    const S2 = {};
+    S2.continent = makeLayer(mapContinent, 1, 0, 1, null, null);
+    S2.zoomFuzzy = makeLayer(mapZoomFuzzy, 2, 3, 2e3, S2.continent, null);
+    S2.land2048 = makeLayer(mapLand, 1, 2, 1, S2.zoomFuzzy, null);
+    S2.zoom1024 = makeLayer(mapZoom, 2, 3, 2001, S2.land2048, null);
+    S2.landA = makeLayer(mapLand, 1, 2, 2, S2.zoom1024, null);
+    S2.landB = makeLayer(mapLand, 1, 2, 50, S2.landA, null);
+    S2.landC = makeLayer(mapLand, 1, 2, 70, S2.landB, null);
+    S2.island = makeLayer(mapIsland, 1, 2, 2, S2.landC, null);
+    S2.snow = makeLayer(mapSnow, 1, 2, 2, S2.island, null);
+    S2.landD = makeLayer(mapLand, 1, 2, 3, S2.snow, null);
+    S2.cool = makeLayer(mapCool, 1, 2, 2, S2.landD, null);
+    S2.heat = makeLayer(mapHeat, 1, 2, 2, S2.cool, null);
+    S2.special = makeLayer(mapSpecial, 1, 2, 3, S2.heat, null);
+    S2.zoom512 = makeLayer(mapZoom, 2, 3, 2002, S2.special, null);
+    S2.zoom256 = makeLayer(mapZoom, 2, 3, 2003, S2.zoom512, null);
+    S2.land256 = makeLayer(mapLand, 1, 2, 4, S2.zoom256, null);
+    S2.mushroom = makeLayer(mapMushroom, 1, 2, 5, S2.land256, null);
+    S2.deepOcean = makeLayer(mapDeepOcean, 1, 2, 4, S2.mushroom, null);
+    S2.biome256 = makeLayer(mapBiome, 1, 0, 200, S2.deepOcean, null);
+    if (fixed >= 0) S2.biome256.fixed = fixed;
+    S2.zoom128 = makeLayer(mapZoom, 2, 3, 1e3, S2.biome256, null);
+    S2.zoom64 = makeLayer(mapZoom, 2, 3, 1001, S2.zoom128, null);
+    S2.biomeEdge = makeLayer(mapBiomeEdge, 1, 2, 1e3, S2.zoom64, null);
+    S2.riverInit = makeLayer(mapNoise, 1, 0, 100, S2.deepOcean, null);
+    let rcur = S2.riverInit;
     rcur = makeLayer(mapZoom, 2, 3, 1e3, rcur, null);
     rcur = makeLayer(mapZoom, 2, 3, 1001, rcur, null);
     for (let k = 0; k < j; ++k) rcur = makeLayer(mapZoom, 2, 3, 1e3 + k, rcur, null);
-    S.river4 = makeLayer(mapRiver, 1, 2, 1, rcur, null);
-    S.smoothRiver = makeLayer(mapSmooth, 1, 2, 1e3, S.river4, null);
-    S.zoom128h = makeLayer(mapZoom, 2, 3, 1e3, S.riverInit, null);
-    S.zoom64h = makeLayer(mapZoom, 2, 3, 1001, S.zoom128h, null);
-    S.hills = makeLayer(mapHills, 1, 2, 1e3, S.biomeEdge, S.zoom64h);
-    S.sunflower = makeLayer(mapSunflower, 1, 0, 1001, S.hills, null);
-    let preSmooth = S.sunflower, shoreLayer = null;
+    S2.river4 = makeLayer(mapRiver, 1, 2, 1, rcur, null);
+    S2.smoothRiver = makeLayer(mapSmooth, 1, 2, 1e3, S2.river4, null);
+    S2.zoom128h = makeLayer(mapZoom, 2, 3, 1e3, S2.riverInit, null);
+    S2.zoom64h = makeLayer(mapZoom, 2, 3, 1001, S2.zoom128h, null);
+    S2.hills = makeLayer(mapHills, 1, 2, 1e3, S2.biomeEdge, S2.zoom64h);
+    S2.sunflower = makeLayer(mapSunflower, 1, 0, 1001, S2.hills, null);
+    let preSmooth = S2.sunflower, shoreLayer = null;
     for (let k = 0; k < i; ++k) {
       preSmooth = makeLayer(mapZoom, 2, 3, 1e3 + k, preSmooth, null);
       if (k === 0) preSmooth = makeLayer(mapLand, 1, 2, 3, preSmooth, null);
@@ -2296,26 +19555,26 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         shoreLayer = preSmooth;
       }
     }
-    S.shore = shoreLayer;
-    S.smooth = makeLayer(mapSmooth, 1, 2, 1e3, preSmooth, null);
-    S.riverMix = makeLayer(mapRiverMix, 1, 0, 100, S.smooth, S.smoothRiver);
-    S.voronoi = makeLayer(mapVoronoi114, 4, 3, 10, S.riverMix, null);
-    S.entry_1 = S.voronoi;
-    S.entry_4 = S.riverMix;
-    S.entry_16 = S.shore;
-    S.entry_64 = S.sunflower;
-    S.entry_256 = S.biome256;
-    return S;
+    S2.shore = shoreLayer;
+    S2.smooth = makeLayer(mapSmooth, 1, 2, 1e3, preSmooth, null);
+    S2.riverMix = makeLayer(mapRiverMix, 1, 0, 100, S2.smooth, S2.smoothRiver);
+    S2.voronoi = makeLayer(mapVoronoi114, 4, 3, 10, S2.riverMix, null);
+    S2.entry_1 = S2.voronoi;
+    S2.entry_4 = S2.riverMix;
+    S2.entry_16 = S2.shore;
+    S2.entry_64 = S2.sunflower;
+    S2.entry_256 = S2.biome256;
+    return S2;
   }
-  function entryForScale(S, scale) {
-    if (scale === 1) return S.entry_1;
-    if (scale === 4) return S.entry_4;
-    if (scale === 16) return S.entry_16;
-    if (scale === 64) return S.entry_64;
-    return S.entry_256;
+  function entryForScale(S2, scale) {
+    if (scale === 1) return S2.entry_1;
+    if (scale === 4) return S2.entry_4;
+    if (scale === 16) return S2.entry_16;
+    if (scale === 64) return S2.entry_64;
+    return S2.entry_256;
   }
-  function applySeed18(S, worldSeed) {
-    setLayerSeed(S.entry_1, BigInt(worldSeed) & M643);
+  function applySeed18(S2, worldSeed) {
+    setLayerSeed(S2.entry_1, BigInt(worldSeed) & M643);
   }
   function getMaxArea(layer, areaX, areaZ, m) {
     if (!layer) return;
@@ -2392,7 +19651,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
     populateNoiseArray(a, xOff, yOff, zOff, xSize, ySize, zSize, xScale, yScale, zScale, noiseScale) {
       try {
-        const m = mcrsSync();
+        const m = mcrsSync2();
         if (m && m.impl === "wasm" && a && typeof a.set === "function" && a instanceof Float64Array) {
           let rc = -1;
           if (ySize === 1) {
@@ -2547,7 +19806,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     generateNoiseOctaves(a, xOff, yOff, zOff, xSize, ySize, zSize, xScale, yScale, zScale) {
       if (a == null) a = new Float64Array(xSize * ySize * zSize);
       try {
-        const m = mcrsSync();
+        const m = mcrsSync2();
         if (m && m.impl === "wasm" && a instanceof Float64Array) {
           let rc = -1;
           if (ySize === 1) {
@@ -2665,7 +19924,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     // func_151605_a
     single(xin, zin) {
       try {
-        const m = mcrsSync();
+        const m = mcrsSync2();
         if (m && m.impl === "wasm") return m.sxSingle(this.perm, xin, zin);
       } catch {
       }
@@ -2713,7 +19972,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     // func_151606_a: accumulate the grid (xOff,zOff is the corner, xSize*zSize)
     addGrid(a, xOff, zOff, xSize, zSize, xScale, zScale, amp) {
       try {
-        const m = mcrsSync();
+        const m = mcrsSync2();
         if (m && m.impl === "wasm" && a && typeof a.set === "function" && a instanceof Float64Array) {
           const rc = m.sxAddgrid(
             this.perm,
@@ -2799,7 +20058,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       const e = exp === void 0 ? 1 : exp;
       if (a == null || a.length < xSize * zSize) a = new Float64Array(xSize * zSize);
       try {
-        const m = mcrsSync();
+        const m = mcrsSync2();
         if (m && m.impl === "wasm" && a instanceof Float64Array) {
           const rc = m.sxPerlinRegion(
             this.simps,
@@ -2946,8 +20205,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   var ST_SNOW = 78 << 4;
   var ST_LILY = 111 << 4;
   var ST_MYCEL = 110 << 4;
-  var temperatureNoise = new NoiseGeneratorPerlin(new JavaRandom(1234), 1);
-  var grassNoise = new NoiseGeneratorPerlin(new JavaRandom(2345), 1);
+  var temperatureNoise = new NoiseGeneratorPerlin(new JavaRandom2(1234), 1);
+  var grassNoise = new NoiseGeneratorPerlin(new JavaRandom2(2345), 1);
   var TEMP_COLD = /* @__PURE__ */ new Map([
     [10, 0],
     [11, 0],
@@ -3019,7 +20278,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   var SAVANNAM_SET = /* @__PURE__ */ new Set([163, 164]);
   var MESA_SET = /* @__PURE__ */ new Set([37, 38, 39, 165]);
   function buildMesa(seedBig) {
-    const rb = new JavaRandom(seedBig);
+    const rb = new JavaRandom2(seedBig);
     const pg = new NoiseGeneratorPerlin(rb, 1);
     const bands = new Array(64).fill(ST_HARD_CLAY);
     for (let l1 = 0; l1 < 64; ) {
@@ -3051,7 +20310,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         if (j4 + k < 63 && rb.nextBoolean()) bands[j4 + k + 1] = ST_CLAY_SILVER;
       }
     }
-    const re = new JavaRandom(seedBig);
+    const re = new JavaRandom2(seedBig);
     return {
       bands,
       pg,
@@ -3475,13 +20734,13 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function carveChunk(out, cx, cz, seedBig, biomeColAt, kind, widths) {
     const topOfBiome = (wx, wz) => topOf(biomeColAt(wx, wz)) >> 4 << 4;
-    const base = new JavaRandom(seedBig);
+    const base = new JavaRandom2(seedBig);
     const j = base.nextLong(), k = base.nextLong();
     const R = 8;
     for (let l = cx - R; l <= cx + R; ++l) {
       for (let i1 = cz - R; i1 <= cz + R; ++i1) {
         const s = seed64((BigInt(l) & M64B) * (j & M64B) ^ (BigInt(i1) & M64B) * (k & M64B) ^ seedBig & M64B);
-        const rnd = new JavaRandom(s);
+        const rnd = new JavaRandom2(s);
         if (kind === 0) {
           let n = rnd.nextInt(rnd.nextInt(rnd.nextInt(15) + 1) + 1);
           if (rnd.nextInt(7) !== 0) n = 0;
@@ -3493,7 +20752,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
             if (rnd.nextInt(4) === 0) {
               caveDig(
                 out,
-                new JavaRandom(rnd.nextLong()),
+                new JavaRandom2(rnd.nextLong()),
                 cx,
                 cz,
                 d0,
@@ -3514,7 +20773,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
               let pitch = f(f(f(rnd.nextFloat() - f(0.5)) * f(2)) / f(8));
               let w = f(f(rnd.nextFloat() * f(2)) + rnd.nextFloat());
               if (rnd.nextInt(10) === 0) w = f(w * f(f(f(rnd.nextFloat() * rnd.nextFloat()) * f(3)) + f(1)));
-              caveDig(out, new JavaRandom(rnd.nextLong()), cx, cz, d0, d1, d2, w, yaw, pitch, 0, 0, 1, topOfBiome);
+              caveDig(out, new JavaRandom2(rnd.nextLong()), cx, cz, d0, d1, d2, w, yaw, pitch, 0, 0, 1, topOfBiome);
             }
           }
         } else if (rnd.nextInt(50) === 0) {
@@ -3524,7 +20783,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           const yaw = f(f(rnd.nextFloat() * f(Math.PI)) * f(2));
           const pitch = f(f(f(rnd.nextFloat() - f(0.5)) * f(2)) / f(8));
           const w = f(f(f(rnd.nextFloat() * f(2)) + rnd.nextFloat()) * f(2));
-          ravineDig(out, new JavaRandom(rnd.nextLong()), widths, cx, cz, d0, d1, d2, w, yaw, pitch, 0, 0, topOfBiome);
+          ravineDig(out, new JavaRandom2(rnd.nextLong()), widths, cx, cz, d0, d1, d2, w, yaw, pitch, 0, 0, topOfBiome);
         }
       }
     }
@@ -3620,11 +20879,11 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
   }
   function createTerrain(seed, settings, worldType) {
-    const S = settings || defaultSettings();
+    const S2 = settings || defaultSettings();
     const amplified = worldType === "amplified";
-    const seaLevel = typeof S.seaLevel === "number" && isFinite(S.seaLevel) ? Math.trunc(S.seaLevel) : 63;
-    const seedBig = typeof seed === "bigint" ? seed : BigInt(Math.trunc(Number(seed)));
-    const rand = new JavaRandom(seedBig);
+    const seaLevel = typeof S2.seaLevel === "number" && isFinite(S2.seaLevel) ? Math.trunc(S2.seaLevel) : 63;
+    const seedBig = typeof seed === "bigint" ? seed : BigInt(typeof seed === "string" ? seed : Math.trunc(Number(seed)));
+    const rand = new JavaRandom2(seedBig);
     const minNoise = new NoiseGeneratorOctaves(rand, 16);
     const maxNoise = new NoiseGeneratorOctaves(rand, 16);
     const mainNoise = new NoiseGeneratorOctaves(rand, 8);
@@ -3657,10 +20916,10 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         cz4,
         5,
         5,
-        S.depthNoiseScaleX,
-        S.depthNoiseScaleZ
+        S2.depthNoiseScaleX,
+        S2.depthNoiseScaleZ
       );
-      const coord = S.coordinateScale, height = S.heightScale;
+      const coord = S2.coordinateScale, height = S2.heightScale;
       g.d = mainNoise.generateNoiseOctaves(
         g.d,
         cx4,
@@ -3669,9 +20928,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         5,
         33,
         5,
-        f(coord / S.mainNoiseScaleX),
-        f(height / S.mainNoiseScaleY),
-        f(coord / S.mainNoiseScaleZ)
+        f(coord / S2.mainNoiseScaleX),
+        f(height / S2.mainNoiseScaleY),
+        f(coord / S2.mainNoiseScaleZ)
       );
       g.e = minNoise.generateNoiseOctaves(
         g.e,
@@ -3707,8 +20966,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           for (let j1 = -2; j1 <= 2; ++j1) {
             for (let k1 = -2; k1 <= 2; ++k1) {
               const hgt = biomeHeight(bio[k + j1 + 2 + (l + k1 + 2) * 10]);
-              let f5 = f(S.biomeDepthOffset + f(hgt[0] * S.biomeDepthWeight));
-              let f6 = f(S.biomeScaleOffset + f(hgt[1] * S.biomeScaleWeight));
+              let f5 = f(S2.biomeDepthOffset + f(hgt[0] * S2.biomeDepthWeight));
+              let f6 = f(S2.biomeScaleOffset + f(hgt[1] * S2.biomeScaleWeight));
               if (amplified && f5 > f(0)) {
                 f5 = f(f(1) + f(f5 * f(2)));
                 f6 = f(f(1) + f(f6 * f(4)));
@@ -3739,13 +20998,13 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           ++jj;
           const d8 = f3, d9 = f22;
           let dd = d8 + d7 * 0.2;
-          dd = dd * S.baseSize / 8;
-          const d0 = S.baseSize + dd * 4;
+          dd = dd * S2.baseSize / 8;
+          const d0 = S2.baseSize + dd * 4;
           for (let l1 = 0; l1 < 33; ++l1) {
-            let d1 = (l1 - d0) * S.stretchY * 128 / 256 / d9;
+            let d1 = (l1 - d0) * S2.stretchY * 128 / 256 / d9;
             if (d1 < 0) d1 *= 4;
-            const d2 = g.e[i] / S.lowerLimitScale;
-            const d3 = g.ff[i] / S.upperLimitScale;
+            const d2 = g.e[i] / S2.lowerLimitScale;
+            const d3 = g.ff[i] / S2.upperLimitScale;
             const d4 = (g.d[i] / 10 + 1) / 2;
             let d5 = denormalizeClamp(d2, d3, d4) - d1;
             if (l1 > 29) {
@@ -3763,7 +21022,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       const dens = genDensities(cx * 4, cz * 4, biomeQuarterAt);
       const out = new Uint16Array(16 * 256 * 16);
       const sea = seaLevel;
-      const oceanState = S.useLavaOceans ? ST_LAVA : ST_WATER;
+      const oceanState = S2.useLavaOceans ? ST_LAVA : ST_WATER;
       for (let ci = 0; ci < 4; ++ci) {
         const j = ci * 5, kk = (ci + 1) * 5;
         for (let cl = 0; cl < 4; ++cl) {
@@ -3805,13 +21064,13 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       }
       stoneScratch = stonePerlin.region(stoneScratch, cx * 16, cz * 16, 16, 16, 0.0625, 0.0625);
       const cseed = seed64(BigInt(cx) * 341873128712n + BigInt(cz) * 132897987541n);
-      const crand = new JavaRandom(cseed);
+      const crand = new JavaRandom2(cseed);
       out.topY = replaceSurface(out, cx, cz, biomeColAt, stoneScratch, crand, getMesa(), seaLevel);
-      if (S.useCaves !== false) carveChunk(out, cx, cz, seedBig, biomeColAt, 0, ravWidths);
-      if (S.useRavines !== false) carveChunk(out, cx, cz, seedBig, biomeColAt, 1, ravWidths);
+      if (S2.useCaves !== false) carveChunk(out, cx, cz, seedBig, biomeColAt, 0, ravWidths);
+      if (S2.useRavines !== false) carveChunk(out, cx, cz, seedBig, biomeColAt, 1, ravWidths);
       return out;
     }
-    return { settings: S, genBaseChunk, genDensities, biomeHeight, parabolic };
+    return { settings: S2, genBaseChunk, genDensities, biomeHeight, parabolic };
   }
 
   // ws:/app/js/local/vanilla/blocks.js
@@ -4065,23 +21324,23 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     for (let i = 0; i < 8; ++i) {
       let tot = 0;
       for (const c of table) tot += c.wt;
-      let r = rand.nextInt(tot), pick = table[table.length - 1];
+      let r = rand.nextInt(tot), pick2 = table[table.length - 1];
       for (const c of table) {
         r -= c.wt;
         if (r < 0) {
-          pick = c;
+          pick2 = c;
           break;
         }
       }
-      if (pick.book) {
+      if (pick2.book) {
         loot[rand.nextInt(27)] = bookStack(rand);
         continue;
       }
-      const j = pick.mn + rand.nextInt(pick.mx - pick.mn + 1);
-      if (pick.ms >= j) {
-        loot[rand.nextInt(27)] = { id: pick.id, count: j, damage: 0, nbt: null };
+      const j = pick2.mn + rand.nextInt(pick2.mx - pick2.mn + 1);
+      if (pick2.ms >= j) {
+        loot[rand.nextInt(27)] = { id: pick2.id, count: j, damage: 0, nbt: null };
       } else {
-        for (let q = 0; q < j; ++q) loot[rand.nextInt(27)] = { id: pick.id, count: 1, damage: 0, nbt: null };
+        for (let q = 0; q < j; ++q) loot[rand.nextInt(27)] = { id: pick2.id, count: 1, damage: 0, nbt: null };
       }
     }
     return loot;
@@ -4093,24 +21352,24 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     for (let i = 0; i < rolls; ++i) {
       let tot = 0;
       for (const c of table) tot += c.wt;
-      let r = rand.nextInt(tot), pick = table[table.length - 1];
+      let r = rand.nextInt(tot), pick2 = table[table.length - 1];
       for (const c of table) {
         r -= c.wt;
         if (r < 0) {
-          pick = c;
+          pick2 = c;
           break;
         }
       }
-      if (pick.book) {
-        const n = pick.mn + (pick.mx > pick.mn ? rand.nextInt(pick.mx - pick.mn + 1) : 0);
-        for (let q = 0; q < n; ++q) loot[rand.nextInt(loot.length)] = pick.stack;
+      if (pick2.book) {
+        const n = pick2.mn + (pick2.mx > pick2.mn ? rand.nextInt(pick2.mx - pick2.mn + 1) : 0);
+        for (let q = 0; q < n; ++q) loot[rand.nextInt(loot.length)] = pick2.stack;
         continue;
       }
-      const j = pick.mn + rand.nextInt(pick.mx - pick.mn + 1);
-      if (pick.ms >= j) {
-        loot[rand.nextInt(loot.length)] = { id: pick.id, count: j, damage: pick.dmg || 0, nbt: null };
+      const j = pick2.mn + rand.nextInt(pick2.mx - pick2.mn + 1);
+      if (pick2.ms >= j) {
+        loot[rand.nextInt(loot.length)] = { id: pick2.id, count: j, damage: pick2.dmg || 0, nbt: null };
       } else {
-        for (let q = 0; q < j; ++q) loot[rand.nextInt(loot.length)] = { id: pick.id, count: 1, damage: pick.dmg || 0, nbt: null };
+        for (let q = 0; q < j; ++q) loot[rand.nextInt(loot.length)] = { id: pick2.id, count: 1, damage: pick2.dmg || 0, nbt: null };
       }
     }
     return loot;
@@ -4142,7 +21401,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     [418, 1, 1, 1, 1],
     [419, 1, 1, 1, 1]
   ];
-  var ARROWS = [[262, 2, 7, 30, 64]];
+  var ARROWS2 = [[262, 2, 7, 30, 64]];
   var VILLAGE_SMITH = [
     [264, 1, 3, 3, 64],
     [265, 1, 5, 10, 64],
@@ -4201,7 +21460,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   // ws:/app/js/local/vanilla/structures.js
   var F = { DOWN: 0, UP: 1, NORTH: 2, SOUTH: 3, WEST: 4, EAST: 5 };
   var horizIndex = (f3) => f3 === 3 ? 0 : f3 === 4 ? 1 : f3 === 2 ? 2 : f3 === 5 ? 3 : -1;
-  var OPP = [1, 0, 3, 2, 5, 4];
+  var OPP2 = [1, 0, 3, 2, 5, 4];
   var M64B2 = (1n << 64n) - 1n;
   function seed642(v) {
     const r = BigInt.asUintN(64, v) & M64B2;
@@ -4210,7 +21469,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function setChunkSeed(chunkX, chunkZ, seedBig, salt) {
     const sb = typeof seedBig === "bigint" ? seedBig : BigInt(Math.trunc(Number(seedBig)));
     const s = seed642(BigInt(chunkX) * 341873128712n + BigInt(chunkZ) * 132897987541n + sb + BigInt(salt));
-    return new JavaRandom(s);
+    return new JavaRandom2(s);
   }
   var jkCache = /* @__PURE__ */ new Map();
   function baseJK(seedBig) {
@@ -4218,7 +21477,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     let e = jkCache.get(key);
     if (!e) {
       const sb = typeof seedBig === "bigint" ? seedBig : BigInt(Math.trunc(Number(seedBig)));
-      const r = new JavaRandom(sb);
+      const r = new JavaRandom2(sb);
       e = { j: r.nextLong(), k: r.nextLong() };
       if (jkCache.size > 8) jkCache.delete(jkCache.keys().next().value);
       jkCache.set(key, e);
@@ -4366,39 +21625,39 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     return rand.nextDouble() < 4e-3 && rand.nextInt(80) < Math.max(Math.abs(chunkX), Math.abs(chunkZ));
   }
   function canSpawnVillage(ctx, seedBig, chunkX, chunkZ) {
-    const G = 32, S = 8;
+    const G = 32, S2 = 8;
     let cx = chunkX, cz = chunkZ;
     if (cx < 0) cx -= G - 1;
     if (cz < 0) cz -= G - 1;
     let k = Math.trunc(cx / G), l = Math.trunc(cz / G);
     const r = setChunkSeed(k, l, seedBig, 10387312);
-    k = k * G + r.nextInt(G - S);
-    l = l * G + r.nextInt(G - S);
+    k = k * G + r.nextInt(G - S2);
+    l = l * G + r.nextInt(G - S2);
     if (chunkX !== k || chunkZ !== l) return false;
     return areBiomesViable(ctx, chunkX * 16 + 8, chunkZ * 16 + 8, 0, VILLAGE_BIOMES);
   }
   function canSpawnScattered(ctx, seedBig, chunkX, chunkZ) {
-    const G = 32, S = 8;
+    const G = 32, S2 = 8;
     let cx = chunkX, cz = chunkZ;
     if (cx < 0) cx -= G - 1;
     if (cz < 0) cz -= G - 1;
     let k = Math.trunc(cx / G), l = Math.trunc(cz / G);
     const r = setChunkSeed(k, l, seedBig, 14357617);
-    k = k * G + r.nextInt(G - S);
-    l = l * G + r.nextInt(G - S);
+    k = k * G + r.nextInt(G - S2);
+    l = l * G + r.nextInt(G - S2);
     if (chunkX !== k || chunkZ !== l) return false;
     const b = ctx.bio1(chunkX * 16 + 8, chunkZ * 16 + 8);
     return SCATTERED_BIOMES.includes(b);
   }
   function canSpawnMonument(ctx, seedBig, chunkX, chunkZ) {
-    const G = 32, S = 5;
+    const G = 32, S2 = 5;
     let cx = chunkX, cz = chunkZ;
     if (cx < 0) cx -= G - 1;
     if (cz < 0) cz -= G - 1;
     let k = Math.trunc(cx / G), l = Math.trunc(cz / G);
     const r = setChunkSeed(k, l, seedBig, 10387313);
-    k = k * G + (r.nextInt(G - S) + r.nextInt(G - S) >> 1);
-    l = l * G + (r.nextInt(G - S) + r.nextInt(G - S) >> 1);
+    k = k * G + (r.nextInt(G - S2) + r.nextInt(G - S2) >> 1);
+    l = l * G + (r.nextInt(G - S2) + r.nextInt(G - S2) >> 1);
     if (chunkX !== k || chunkZ !== l) return false;
     if (ctx.bio1(chunkX * 16 + 8, chunkZ * 16 + 8) !== 24) return false;
     return areBiomesViable(ctx, chunkX * 16 + 8, chunkZ * 16 + 8, 29, MONUMENT_BIOMES);
@@ -4409,7 +21668,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     let e = strongholdCache.get(key);
     if (!e) {
       const sb = typeof seedBig === "bigint" ? seedBig : BigInt(Math.trunc(Number(seedBig)));
-      const rand = new JavaRandom(sb);
+      const rand = new JavaRandom2(sb);
       const d0 = rand.nextDouble() * Math.PI * 2;
       let d = d0, i = 1, spread = 3;
       const coords = [null, null, null];
@@ -4576,13 +21835,13 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       return this.bb.minZ + x;
     }
     setS(w, sbb, x, y, z, s) {
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (sbb.isVecInside(p)) w.set(p.x, p.y, p.z, s);
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (sbb.isVecInside(p2)) w.set(p2.x, p2.y, p2.z, s);
     }
     getS(w, x, y, z, sbb) {
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (sbb && !sbb.isVecInside(p)) return 0;
-      const v = w.get(p.x, p.y, p.z);
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (sbb && !sbb.isVecInside(p2)) return 0;
+      const v = w.get(p2.x, p2.y, p2.z);
       return v > 0 ? v : 0;
     }
     fillAir(w, sbb, x0, y0, z0, x1, y1, z1) {
@@ -4654,16 +21913,16 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     if (rand.nextInt(100) !== 0) return;
     const book = bookStack(rand);
     const rolls = 3 + rand.nextInt(4);
-    const p = { x: comp.xO(x, z), y: comp.yO(y), z: comp.zO(x, z) };
-    if (!sbb.isVecInside(p)) return;
-    const cur = w.get(p.x, p.y, p.z);
+    const p2 = { x: comp.xO(x, z), y: comp.yO(y), z: comp.zO(x, z) };
+    if (!sbb.isVecInside(p2)) return;
+    const cur = w.get(p2.x, p2.y, p2.z);
     if (cur > 0) return;
-    w.set(p.x, p.y, p.z, ST_RAIL | metaOffset(66, rand.nextBoolean() ? 1 : 0, comp.face === null ? F.NORTH : comp.face));
+    w.set(p2.x, p2.y, p2.z, ST_RAIL | metaOffset(66, rand.nextBoolean() ? 1 : 0, comp.face === null ? F.NORTH : comp.face));
     rec.spawns.push({
       t: "chestcart",
-      x: p.x + 0.5,
-      y: p.y + 0.5,
-      z: p.z + 0.5,
+      x: p2.x + 0.5,
+      y: p2.y + 0.5,
+      z: p2.z + 0.5,
       loot: genChestLoot(rand, MINESHAFT_CHEST, rolls, book)
     });
   }
@@ -4703,16 +21962,16 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     build(parent, list, rand) {
       const i = this.type, j = rand.nextInt(4);
       if (this.face !== null) {
-        const F22 = this.face;
-        if (F22 === F.NORTH) {
+        const F23 = this.face;
+        if (F23 === F.NORTH) {
           if (j <= 1) mineLink(parent, list, rand, this.bb.minX, this.bb.minY - 1 + rand.nextInt(3), this.bb.minZ - 1, this.face, i);
           else if (j === 2) mineLink(parent, list, rand, this.bb.minX - 1, this.bb.minY - 1 + rand.nextInt(3), this.bb.minZ, F.WEST, i);
           else mineLink(parent, list, rand, this.bb.maxX + 1, this.bb.minY - 1 + rand.nextInt(3), this.bb.minZ, F.EAST, i);
-        } else if (F22 === F.SOUTH) {
+        } else if (F23 === F.SOUTH) {
           if (j <= 1) mineLink(parent, list, rand, this.bb.minX, this.bb.minY - 1 + rand.nextInt(3), this.bb.maxZ + 1, this.face, i);
           else if (j === 2) mineLink(parent, list, rand, this.bb.minX - 1, this.bb.minY - 1 + rand.nextInt(3), this.bb.maxZ - 3, F.WEST, i);
           else mineLink(parent, list, rand, this.bb.maxX + 1, this.bb.minY - 1 + rand.nextInt(3), this.bb.maxZ - 3, F.EAST, i);
-        } else if (F22 === F.WEST) {
+        } else if (F23 === F.WEST) {
           if (j <= 1) mineLink(parent, list, rand, this.bb.minX - 1, this.bb.minY - 1 + rand.nextInt(3), this.bb.minZ, this.face, i);
           else if (j === 2) mineLink(parent, list, rand, this.bb.minX, this.bb.minY - 1 + rand.nextInt(3), this.bb.minZ - 1, F.NORTH, i);
           else mineLink(parent, list, rand, this.bb.minX, this.bb.minY - 1 + rand.nextInt(3), this.bb.maxZ + 1, F.SOUTH, i);
@@ -4771,10 +22030,10 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           let i2 = k1 - 1 + rand.nextInt(3);
           const j2 = this.xO(1, i2);
           i2 = this.zO(1, i2);
-          const p = { x: j2, y: l1, z: i2 };
-          if (sbb.isVecInside(p)) {
+          const p2 = { x: j2, y: l1, z: i2 };
+          if (sbb.isVecInside(p2)) {
             this.spawnerPlaced = true;
-            w.set(p.x, p.y, p.z, ST_SPAWNER);
+            w.set(p2.x, p2.y, p2.z, ST_SPAWNER);
           }
         }
       }
@@ -4876,8 +22135,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const v = w.get(x, y, z);
         if (!existingOnly || v > 0) {
           const isEdge = y === y0 || y === y1 || x === x0 || x === x1 || z === z0 || z === z1;
-          const p = { x, y, z };
-          if (sbb.isVecInside(p)) w.set(x, y, z, isEdge ? edge : inside);
+          const p2 = { x, y, z };
+          if (sbb.isVecInside(p2)) w.set(x, y, z, isEdge ? edge : inside);
         }
       }
     }
@@ -4950,8 +22209,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const v = w.get(x, y, z);
         if (!existingOnly || v > 0) {
           const isEdge = y === y0 || y === y1 || x === x0 || x === x1 || z === z0 || z === z1;
-          const p = { x, y, z };
-          if (sbb.isVecInside(p)) w.set(x, y, z, isEdge ? edge : inside);
+          const p2 = { x, y, z };
+          if (sbb.isVecInside(p2)) w.set(x, y, z, isEdge ? edge : inside);
         }
       }
     }
@@ -4966,8 +22225,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
             const f7 = (z - cz) / (fz * 0.5);
             const v = w.get(x, y, z);
             if ((!existingOnly || v > 0) && f6 * f6 + f5 * f5 + f7 * f7 <= 1.05) {
-              const p = { x, y, z };
-              if (sbb.isVecInside(p)) w.set(x, y, z, s);
+              const p2 = { x, y, z };
+              if (sbb.isVecInside(p2)) w.set(x, y, z, s);
             }
           }
         }
@@ -5113,11 +22372,11 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     repDown(w, s, x, y, z) {
       let yy = y;
       for (; ; ) {
-        const p = { x: this.xO(x, z), y: this.yO(yy), z: this.zO(x, z) };
-        const v = w.get(p.x, p.y, p.z);
+        const p2 = { x: this.xO(x, z), y: this.yO(yy), z: this.zO(x, z) };
+        const v = w.get(p2.x, p2.y, p2.z);
         const air = v <= 0, liq = v > 0 && matIsLiquid(v >> 4);
         if (!air && !liq || yy <= 1) return;
-        w.set(p.x, p.y, p.z, s);
+        w.set(p2.x, p2.y, p2.z, s);
         --yy;
       }
     }
@@ -5129,22 +22388,22 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       if (flags[fi]) return false;
       const book = bookStack(rand);
       const rolls = 2 + rand.nextInt(5);
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (!sbb.isVecInside(p)) return false;
-      if (w.get(p.x, p.y, p.z) >> 4 === 54) return false;
-      w.set(p.x, p.y, p.z, ST_CHEST | F.NORTH);
-      rec.chests.push([p.x, p.y, p.z, genChestLoot(rand, TEMPLE_CHEST, rolls, book)]);
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (!sbb.isVecInside(p2)) return false;
+      if (w.get(p2.x, p2.y, p2.z) >> 4 === 54) return false;
+      w.set(p2.x, p2.y, p2.z, ST_CHEST | F.NORTH);
+      rec.chests.push([p2.x, p2.y, p2.z, genChestLoot(rand, TEMPLE_CHEST, rolls, book)]);
       flags[fi] = true;
       return true;
     }
     // generateDispenserContents: facing-index meta rotated, ARROWS x2, 9 slots.
     dispAt(w, sbb, rand, rec, flags, fi, x, y, z, faceIdx, rolls) {
       if (flags[fi]) return true;
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (!sbb.isVecInside(p)) return false;
-      if (w.get(p.x, p.y, p.z) >> 4 === 23) return false;
-      w.set(p.x, p.y, p.z, ST_DISPENSER | metaOffset(23, faceIdx, this.face));
-      rec.tiles.push([p.x, p.y, p.z, genChestLoot(rand, ARROWS, rolls, null, 9)]);
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (!sbb.isVecInside(p2)) return false;
+      if (w.get(p2.x, p2.y, p2.z) >> 4 === 23) return false;
+      w.set(p2.x, p2.y, p2.z, ST_DISPENSER | metaOffset(23, faceIdx, this.face));
+      rec.tiles.push([p2.x, p2.y, p2.z, genChestLoot(rand, ARROWS2, rolls, null, 9)]);
       flags[fi] = true;
       return true;
     }
@@ -5180,7 +22439,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   };
   function scatDesertPlace(c, w, sbb, rand, rec) {
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.fillBlocks(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.setS(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.setS(w, sbb, x, y, z, s);
     const SX = 21, SZ = 21;
     Fb(0, -4, 0, SX - 1, 0, SZ - 1, ST_SS, ST_SS);
     for (let i = 1; i <= 9; ++i) {
@@ -5194,25 +22453,25 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     const l = ST_SANDST_ST | metaOffset(128, 1, c.face);
     Fb(0, 0, 0, 4, 9, 4, ST_SS, 0);
     Fb(1, 10, 1, 3, 10, 3, ST_SS, ST_SS);
-    S(k2, 2, 10, 0);
-    S(l2, 2, 10, 4);
-    S(i3, 0, 10, 2);
-    S(l, 4, 10, 2);
+    S2(k2, 2, 10, 0);
+    S2(l2, 2, 10, 4);
+    S2(i3, 0, 10, 2);
+    S2(l, 4, 10, 2);
     Fb(SX - 5, 0, 0, SX - 1, 9, 4, ST_SS, 0);
     Fb(SX - 4, 10, 1, SX - 2, 10, 3, ST_SS, ST_SS);
-    S(k2, SX - 3, 10, 0);
-    S(l2, SX - 3, 10, 4);
-    S(i3, SX - 5, 10, 2);
-    S(l, SX - 1, 10, 2);
+    S2(k2, SX - 3, 10, 0);
+    S2(l2, SX - 3, 10, 4);
+    S2(i3, SX - 5, 10, 2);
+    S2(l, SX - 1, 10, 2);
     Fb(8, 0, 0, 12, 4, 4, ST_SS, 0);
     Fb(9, 1, 0, 11, 3, 4, 0, 0);
-    S(ST_SS_SM, 9, 1, 1);
-    S(ST_SS_SM, 9, 2, 1);
-    S(ST_SS_SM, 9, 3, 1);
-    S(ST_SS_SM, 10, 3, 1);
-    S(ST_SS_SM, 11, 3, 1);
-    S(ST_SS_SM, 11, 2, 1);
-    S(ST_SS_SM, 11, 1, 1);
+    S2(ST_SS_SM, 9, 1, 1);
+    S2(ST_SS_SM, 9, 2, 1);
+    S2(ST_SS_SM, 9, 3, 1);
+    S2(ST_SS_SM, 10, 3, 1);
+    S2(ST_SS_SM, 11, 3, 1);
+    S2(ST_SS_SM, 11, 2, 1);
+    S2(ST_SS_SM, 11, 1, 1);
     Fb(4, 1, 1, 8, 3, 3, ST_SS, 0);
     Fb(4, 1, 2, 8, 2, 2, 0, 0);
     Fb(12, 1, 1, 16, 3, 3, ST_SS, 0);
@@ -5229,124 +22488,124 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(SX - 7, 7, 9, SX - 7, 7, 11, ST_SS, ST_SS);
     Fb(5, 5, 9, 5, 7, 11, ST_SS_SM, ST_SS_SM);
     Fb(SX - 6, 5, 9, SX - 6, 7, 11, ST_SS_SM, ST_SS_SM);
-    S(0, 5, 5, 10);
-    S(0, 5, 6, 10);
-    S(0, 6, 6, 10);
-    S(0, SX - 6, 5, 10);
-    S(0, SX - 6, 6, 10);
-    S(0, SX - 7, 6, 10);
+    S2(0, 5, 5, 10);
+    S2(0, 5, 6, 10);
+    S2(0, 6, 6, 10);
+    S2(0, SX - 6, 5, 10);
+    S2(0, SX - 6, 6, 10);
+    S2(0, SX - 7, 6, 10);
     Fb(2, 4, 4, 2, 6, 4, 0, 0);
     Fb(SX - 3, 4, 4, SX - 3, 6, 4, 0, 0);
-    S(k2, 2, 4, 5);
-    S(k2, 2, 3, 4);
-    S(k2, SX - 3, 4, 5);
-    S(k2, SX - 3, 3, 4);
+    S2(k2, 2, 4, 5);
+    S2(k2, 2, 3, 4);
+    S2(k2, SX - 3, 4, 5);
+    S2(k2, SX - 3, 3, 4);
     Fb(1, 1, 3, 2, 2, 3, ST_SS, ST_SS);
     Fb(SX - 3, 1, 3, SX - 2, 2, 3, ST_SS, ST_SS);
-    S(128 << 4, 1, 1, 2);
-    S(128 << 4, SX - 2, 1, 2);
-    S(ST_SLAB_SAND, 1, 2, 2);
-    S(ST_SLAB_SAND, SX - 2, 2, 2);
-    S(l, 2, 1, 2);
-    S(i3, SX - 3, 1, 2);
+    S2(128 << 4, 1, 1, 2);
+    S2(128 << 4, SX - 2, 1, 2);
+    S2(ST_SLAB_SAND, 1, 2, 2);
+    S2(ST_SLAB_SAND, SX - 2, 2, 2);
+    S2(l, 2, 1, 2);
+    S2(i3, SX - 3, 1, 2);
     Fb(4, 3, 5, 4, 3, 18, ST_SS, ST_SS);
     Fb(SX - 5, 3, 5, SX - 5, 3, 17, ST_SS, ST_SS);
     Fb(3, 1, 5, 4, 2, 16, 0, 0);
     Fb(SX - 6, 1, 5, SX - 5, 2, 16, 0, 0);
     for (let k1 = 5; k1 <= 17; k1 += 2) {
-      S(ST_SS_SM, 4, 1, k1);
-      S(ST_SS_CH, 4, 2, k1);
-      S(ST_SS_SM, SX - 5, 1, k1);
-      S(ST_SS_CH, SX - 5, 2, k1);
+      S2(ST_SS_SM, 4, 1, k1);
+      S2(ST_SS_CH, 4, 2, k1);
+      S2(ST_SS_SM, SX - 5, 1, k1);
+      S2(ST_SS_CH, SX - 5, 2, k1);
     }
-    S(ST_CLAY_O, 10, 0, 7);
-    S(ST_CLAY_O, 10, 0, 8);
-    S(ST_CLAY_O, 9, 0, 9);
-    S(ST_CLAY_O, 11, 0, 9);
-    S(ST_CLAY_O, 8, 0, 10);
-    S(ST_CLAY_O, 12, 0, 10);
-    S(ST_CLAY_O, 7, 0, 10);
-    S(ST_CLAY_O, 13, 0, 10);
-    S(ST_CLAY_O, 9, 0, 11);
-    S(ST_CLAY_O, 11, 0, 11);
-    S(ST_CLAY_O, 10, 0, 12);
-    S(ST_CLAY_O, 10, 0, 13);
-    S(ST_CLAY_B, 10, 0, 10);
+    S2(ST_CLAY_O, 10, 0, 7);
+    S2(ST_CLAY_O, 10, 0, 8);
+    S2(ST_CLAY_O, 9, 0, 9);
+    S2(ST_CLAY_O, 11, 0, 9);
+    S2(ST_CLAY_O, 8, 0, 10);
+    S2(ST_CLAY_O, 12, 0, 10);
+    S2(ST_CLAY_O, 7, 0, 10);
+    S2(ST_CLAY_O, 13, 0, 10);
+    S2(ST_CLAY_O, 9, 0, 11);
+    S2(ST_CLAY_O, 11, 0, 11);
+    S2(ST_CLAY_O, 10, 0, 12);
+    S2(ST_CLAY_O, 10, 0, 13);
+    S2(ST_CLAY_B, 10, 0, 10);
     for (let j3 = 0; j3 <= SX - 1; j3 += SX - 1) {
-      S(ST_SS_SM, j3, 2, 1);
-      S(ST_CLAY_O, j3, 2, 2);
-      S(ST_SS_SM, j3, 2, 3);
-      S(ST_SS_SM, j3, 3, 1);
-      S(ST_CLAY_O, j3, 3, 2);
-      S(ST_SS_SM, j3, 3, 3);
-      S(ST_CLAY_O, j3, 4, 1);
-      S(ST_SS_CH, j3, 4, 2);
-      S(ST_CLAY_O, j3, 4, 3);
-      S(ST_SS_SM, j3, 5, 1);
-      S(ST_CLAY_O, j3, 5, 2);
-      S(ST_SS_SM, j3, 5, 3);
-      S(ST_CLAY_O, j3, 6, 1);
-      S(ST_SS_CH, j3, 6, 2);
-      S(ST_CLAY_O, j3, 6, 3);
-      S(ST_CLAY_O, j3, 7, 1);
-      S(ST_CLAY_O, j3, 7, 2);
-      S(ST_CLAY_O, j3, 7, 3);
-      S(ST_SS_SM, j3, 8, 1);
-      S(ST_SS_SM, j3, 8, 2);
-      S(ST_SS_SM, j3, 8, 3);
+      S2(ST_SS_SM, j3, 2, 1);
+      S2(ST_CLAY_O, j3, 2, 2);
+      S2(ST_SS_SM, j3, 2, 3);
+      S2(ST_SS_SM, j3, 3, 1);
+      S2(ST_CLAY_O, j3, 3, 2);
+      S2(ST_SS_SM, j3, 3, 3);
+      S2(ST_CLAY_O, j3, 4, 1);
+      S2(ST_SS_CH, j3, 4, 2);
+      S2(ST_CLAY_O, j3, 4, 3);
+      S2(ST_SS_SM, j3, 5, 1);
+      S2(ST_CLAY_O, j3, 5, 2);
+      S2(ST_SS_SM, j3, 5, 3);
+      S2(ST_CLAY_O, j3, 6, 1);
+      S2(ST_SS_CH, j3, 6, 2);
+      S2(ST_CLAY_O, j3, 6, 3);
+      S2(ST_CLAY_O, j3, 7, 1);
+      S2(ST_CLAY_O, j3, 7, 2);
+      S2(ST_CLAY_O, j3, 7, 3);
+      S2(ST_SS_SM, j3, 8, 1);
+      S2(ST_SS_SM, j3, 8, 2);
+      S2(ST_SS_SM, j3, 8, 3);
     }
     for (let k3 = 2; k3 <= SX - 3; k3 += SX - 3 - 2) {
-      S(ST_SS_SM, k3 - 1, 2, 0);
-      S(ST_CLAY_O, k3, 2, 0);
-      S(ST_SS_SM, k3 + 1, 2, 0);
-      S(ST_SS_SM, k3 - 1, 3, 0);
-      S(ST_CLAY_O, k3, 3, 0);
-      S(ST_SS_SM, k3 + 1, 3, 0);
-      S(ST_CLAY_O, k3 - 1, 4, 0);
-      S(ST_SS_CH, k3, 4, 0);
-      S(ST_CLAY_O, k3 + 1, 4, 0);
-      S(ST_SS_SM, k3 - 1, 5, 0);
-      S(ST_CLAY_O, k3, 5, 0);
-      S(ST_SS_SM, k3 + 1, 5, 0);
-      S(ST_CLAY_O, k3 - 1, 6, 0);
-      S(ST_SS_CH, k3, 6, 0);
-      S(ST_CLAY_O, k3 + 1, 6, 0);
-      S(ST_CLAY_O, k3 - 1, 7, 0);
-      S(ST_CLAY_O, k3, 7, 0);
-      S(ST_CLAY_O, k3 + 1, 7, 0);
-      S(ST_SS_SM, k3 - 1, 8, 0);
-      S(ST_SS_SM, k3, 8, 0);
-      S(ST_SS_SM, k3 + 1, 8, 0);
+      S2(ST_SS_SM, k3 - 1, 2, 0);
+      S2(ST_CLAY_O, k3, 2, 0);
+      S2(ST_SS_SM, k3 + 1, 2, 0);
+      S2(ST_SS_SM, k3 - 1, 3, 0);
+      S2(ST_CLAY_O, k3, 3, 0);
+      S2(ST_SS_SM, k3 + 1, 3, 0);
+      S2(ST_CLAY_O, k3 - 1, 4, 0);
+      S2(ST_SS_CH, k3, 4, 0);
+      S2(ST_CLAY_O, k3 + 1, 4, 0);
+      S2(ST_SS_SM, k3 - 1, 5, 0);
+      S2(ST_CLAY_O, k3, 5, 0);
+      S2(ST_SS_SM, k3 + 1, 5, 0);
+      S2(ST_CLAY_O, k3 - 1, 6, 0);
+      S2(ST_SS_CH, k3, 6, 0);
+      S2(ST_CLAY_O, k3 + 1, 6, 0);
+      S2(ST_CLAY_O, k3 - 1, 7, 0);
+      S2(ST_CLAY_O, k3, 7, 0);
+      S2(ST_CLAY_O, k3 + 1, 7, 0);
+      S2(ST_SS_SM, k3 - 1, 8, 0);
+      S2(ST_SS_SM, k3, 8, 0);
+      S2(ST_SS_SM, k3 + 1, 8, 0);
     }
     Fb(8, 4, 0, 12, 6, 0, ST_SS_SM, ST_SS_SM);
-    S(0, 8, 6, 0);
-    S(0, 12, 6, 0);
-    S(ST_CLAY_O, 9, 5, 0);
-    S(ST_SS_CH, 10, 5, 0);
-    S(ST_CLAY_O, 11, 5, 0);
+    S2(0, 8, 6, 0);
+    S2(0, 12, 6, 0);
+    S2(ST_CLAY_O, 9, 5, 0);
+    S2(ST_SS_CH, 10, 5, 0);
+    S2(ST_CLAY_O, 11, 5, 0);
     Fb(8, -14, 8, 12, -11, 12, ST_SS_SM, ST_SS_SM);
     Fb(8, -10, 8, 12, -10, 12, ST_SS_CH, ST_SS_CH);
     Fb(8, -9, 8, 12, -9, 12, ST_SS_SM, ST_SS_SM);
     Fb(8, -8, 8, 12, -1, 12, ST_SS, ST_SS);
     Fb(9, -11, 9, 11, -1, 11, 0, 0);
-    S(ST_PLATE, 10, -11, 10);
+    S2(ST_PLATE, 10, -11, 10);
     Fb(9, -13, 9, 11, -13, 11, ST_TNT, 0);
-    S(0, 8, -11, 10);
-    S(0, 8, -10, 10);
-    S(ST_SS_CH, 7, -10, 10);
-    S(ST_SS_SM, 7, -11, 10);
-    S(0, 12, -11, 10);
-    S(0, 12, -10, 10);
-    S(ST_SS_CH, 13, -10, 10);
-    S(ST_SS_SM, 13, -11, 10);
-    S(0, 10, -11, 8);
-    S(0, 10, -10, 8);
-    S(ST_SS_CH, 10, -10, 7);
-    S(ST_SS_SM, 10, -11, 7);
-    S(0, 10, -11, 12);
-    S(0, 10, -10, 12);
-    S(ST_SS_CH, 10, -10, 13);
-    S(ST_SS_SM, 10, -11, 13);
+    S2(0, 8, -11, 10);
+    S2(0, 8, -10, 10);
+    S2(ST_SS_CH, 7, -10, 10);
+    S2(ST_SS_SM, 7, -11, 10);
+    S2(0, 12, -11, 10);
+    S2(0, 12, -10, 10);
+    S2(ST_SS_CH, 13, -10, 10);
+    S2(ST_SS_SM, 13, -11, 10);
+    S2(0, 10, -11, 8);
+    S2(0, 10, -10, 8);
+    S2(ST_SS_CH, 10, -10, 7);
+    S2(ST_SS_SM, 10, -11, 7);
+    S2(0, 10, -11, 12);
+    S2(0, 10, -10, 12);
+    S2(ST_SS_CH, 10, -10, 13);
+    S2(ST_SS_SM, 10, -11, 13);
     const order = [F.NORTH, F.EAST, F.SOUTH, F.WEST];
     const offs = { [F.NORTH]: [0, -1], [F.EAST]: [1, 0], [F.SOUTH]: [0, 1], [F.WEST]: [-1, 0] };
     for (const f3 of order) {
@@ -5359,7 +22618,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     const Fr = (x0, y0, z0, x1, y1, z1) => c.fillStones(w, sbb, rand, x0, y0, z0, x1, y1, z1);
     const Fb = (x0, y0, z0, x1, y1, z1, e, i2) => c.fillBlocks(w, sbb, x0, y0, z0, x1, y1, z1, e, i2, false);
     const Fa = (x0, y0, z0, x1, y1, z1) => c.fillAir(w, sbb, x0, y0, z0, x1, y1, z1);
-    const S = (s, x, y, z) => c.setS(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.setS(w, sbb, x, y, z, s);
     const i = ST_STONE_ST | metaOffset(67, 3, c.face);
     const j = ST_STONE_ST | metaOffset(67, 2, c.face);
     const k = ST_STONE_ST | metaOffset(67, 0, c.face);
@@ -5386,10 +22645,10 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fa(5, 2, 12, 6, 2, 12);
     Fa(5, 5, 1, 6, 5, 1);
     Fa(5, 5, 13, 6, 5, 13);
-    S(0, 1, 5, 5);
-    S(0, 10, 5, 5);
-    S(0, 1, 5, 9);
-    S(0, 10, 5, 9);
+    S2(0, 1, 5, 5);
+    S2(0, 10, 5, 5);
+    S2(0, 1, 5, 9);
+    S2(0, 10, 5, 9);
     for (let i1 = 0; i1 <= 14; i1 += 14) {
       Fr(2, 4, i1, 2, 5, i1);
       Fr(4, 4, i1, 4, 5, i1);
@@ -5411,29 +22670,29 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fr(4, 9, 10, 4, 9, 10);
     Fr(7, 9, 10, 7, 9, 10);
     Fr(5, 9, 7, 6, 9, 7);
-    S(i, 5, 9, 6);
-    S(i, 6, 9, 6);
-    S(j, 5, 9, 8);
-    S(j, 6, 9, 8);
-    S(i, 4, 0, 0);
-    S(i, 5, 0, 0);
-    S(i, 6, 0, 0);
-    S(i, 7, 0, 0);
-    S(i, 4, 1, 8);
-    S(i, 4, 2, 9);
-    S(i, 4, 3, 10);
-    S(i, 7, 1, 8);
-    S(i, 7, 2, 9);
-    S(i, 7, 3, 10);
+    S2(i, 5, 9, 6);
+    S2(i, 6, 9, 6);
+    S2(j, 5, 9, 8);
+    S2(j, 6, 9, 8);
+    S2(i, 4, 0, 0);
+    S2(i, 5, 0, 0);
+    S2(i, 6, 0, 0);
+    S2(i, 7, 0, 0);
+    S2(i, 4, 1, 8);
+    S2(i, 4, 2, 9);
+    S2(i, 4, 3, 10);
+    S2(i, 7, 1, 8);
+    S2(i, 7, 2, 9);
+    S2(i, 7, 3, 10);
     Fr(4, 1, 9, 4, 1, 9);
     Fr(7, 1, 9, 7, 1, 9);
     Fr(4, 1, 10, 7, 2, 10);
     Fr(5, 4, 5, 6, 4, 5);
-    S(k, 4, 4, 5);
-    S(l, 7, 4, 5);
+    S2(k, 4, 4, 5);
+    S2(l, 7, 4, 5);
     for (let l1 = 0; l1 < 4; ++l1) {
-      S(j, 5, -l1, 6 + l1);
-      S(j, 6, -l1, 6 + l1);
+      S2(j, 5, -l1, 6 + l1);
+      S2(j, 6, -l1, 6 + l1);
       Fa(5, -l1, 7 + l1, 6, -l1, 9 + l1);
     }
     Fa(1, -3, 12, 10, -1, 13);
@@ -5445,71 +22704,71 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fr(7, -2, 1, 9, -2, 1);
     Fr(6, -3, 1, 6, -3, 1);
     Fr(6, -1, 1, 6, -1, 1);
-    S(ST_HOOK | (metaOffset(131, 3, c.face) | 4), 1, -3, 8);
-    S(ST_HOOK | (metaOffset(131, 1, c.face) | 4), 4, -3, 8);
-    S(132 << 4 | 1, 2, -3, 8);
-    S(132 << 4 | 1, 3, -3, 8);
-    S(ST_WIRE, 5, -3, 7);
-    S(ST_WIRE, 5, -3, 6);
-    S(ST_WIRE, 5, -3, 5);
-    S(ST_WIRE, 5, -3, 4);
-    S(ST_WIRE, 5, -3, 3);
-    S(ST_WIRE, 5, -3, 2);
-    S(ST_WIRE, 5, -3, 1);
-    S(ST_WIRE, 4, -3, 1);
-    S(ST_MOSSY, 3, -3, 1);
+    S2(ST_HOOK | (metaOffset(131, 3, c.face) | 4), 1, -3, 8);
+    S2(ST_HOOK | (metaOffset(131, 1, c.face) | 4), 4, -3, 8);
+    S2(132 << 4 | 1, 2, -3, 8);
+    S2(132 << 4 | 1, 3, -3, 8);
+    S2(ST_WIRE, 5, -3, 7);
+    S2(ST_WIRE, 5, -3, 6);
+    S2(ST_WIRE, 5, -3, 5);
+    S2(ST_WIRE, 5, -3, 4);
+    S2(ST_WIRE, 5, -3, 3);
+    S2(ST_WIRE, 5, -3, 2);
+    S2(ST_WIRE, 5, -3, 1);
+    S2(ST_WIRE, 4, -3, 1);
+    S2(ST_MOSSY, 3, -3, 1);
     c.dispAt(w, sbb, rand, rec, c.flags, "t1", 3, -2, 1, F.NORTH, 2);
-    S(ST_VINE, 3, -2, 2);
-    S(ST_HOOK | (metaOffset(131, 2, c.face) | 4), 7, -3, 1);
-    S(ST_HOOK | (metaOffset(131, 0, c.face) | 4), 7, -3, 5);
-    S(132 << 4 | 1, 7, -3, 2);
-    S(132 << 4 | 1, 7, -3, 3);
-    S(132 << 4 | 1, 7, -3, 4);
-    S(ST_WIRE, 8, -3, 6);
-    S(ST_WIRE, 9, -3, 6);
-    S(ST_WIRE, 9, -3, 5);
-    S(ST_MOSSY, 9, -3, 4);
-    S(ST_WIRE, 9, -2, 4);
+    S2(ST_VINE, 3, -2, 2);
+    S2(ST_HOOK | (metaOffset(131, 2, c.face) | 4), 7, -3, 1);
+    S2(ST_HOOK | (metaOffset(131, 0, c.face) | 4), 7, -3, 5);
+    S2(132 << 4 | 1, 7, -3, 2);
+    S2(132 << 4 | 1, 7, -3, 3);
+    S2(132 << 4 | 1, 7, -3, 4);
+    S2(ST_WIRE, 8, -3, 6);
+    S2(ST_WIRE, 9, -3, 6);
+    S2(ST_WIRE, 9, -3, 5);
+    S2(ST_MOSSY, 9, -3, 4);
+    S2(ST_WIRE, 9, -2, 4);
     c.dispAt(w, sbb, rand, rec, c.flags, "t2", 9, -2, 3, F.WEST, 2);
-    S(ST_VINE, 8, -1, 3);
-    S(ST_VINE, 8, -2, 3);
+    S2(ST_VINE, 8, -1, 3);
+    S2(ST_VINE, 8, -2, 3);
     c.chestAt(w, sbb, rand, rec, c.flags, "m", 8, -3, 3);
-    S(ST_MOSSY, 9, -3, 2);
-    S(ST_MOSSY, 8, -3, 1);
-    S(ST_MOSSY, 4, -3, 5);
-    S(ST_MOSSY, 5, -2, 5);
-    S(ST_MOSSY, 5, -1, 5);
-    S(ST_MOSSY, 6, -3, 5);
-    S(ST_MOSSY, 7, -2, 5);
-    S(ST_MOSSY, 7, -1, 5);
-    S(ST_MOSSY, 8, -3, 5);
+    S2(ST_MOSSY, 9, -3, 2);
+    S2(ST_MOSSY, 8, -3, 1);
+    S2(ST_MOSSY, 4, -3, 5);
+    S2(ST_MOSSY, 5, -2, 5);
+    S2(ST_MOSSY, 5, -1, 5);
+    S2(ST_MOSSY, 6, -3, 5);
+    S2(ST_MOSSY, 7, -2, 5);
+    S2(ST_MOSSY, 7, -1, 5);
+    S2(ST_MOSSY, 8, -3, 5);
     Fr(9, -1, 1, 9, -1, 5);
     Fa(8, -3, 8, 10, -1, 10);
-    S(ST_SBRICK_CH, 8, -2, 11);
-    S(ST_SBRICK_CH, 9, -2, 11);
-    S(ST_SBRICK_CH, 10, -2, 11);
+    S2(ST_SBRICK_CH, 8, -2, 11);
+    S2(ST_SBRICK_CH, 9, -2, 11);
+    S2(ST_SBRICK_CH, 10, -2, 11);
     const lm = 69 << 4 | leverMetaForFacing((() => {
       const r = metaOffset(69, F.NORTH, c.face);
       return r;
     })());
-    S(lm, 8, -2, 12);
-    S(lm, 9, -2, 12);
-    S(lm, 10, -2, 12);
+    S2(lm, 8, -2, 12);
+    S2(lm, 9, -2, 12);
+    S2(lm, 10, -2, 12);
     Fr(8, -3, 8, 8, -3, 10);
     Fr(10, -3, 8, 10, -3, 10);
-    S(ST_MOSSY, 10, -2, 9);
-    S(ST_WIRE, 8, -2, 9);
-    S(ST_WIRE, 8, -2, 10);
-    S(ST_WIRE, 10, -1, 9);
-    S(ST_STICKY | F.UP, 9, -2, 8);
-    S(ST_STICKY | metaOffset(29, F.WEST, c.face), 10, -2, 8);
-    S(ST_STICKY | metaOffset(29, F.WEST, c.face), 10, -1, 8);
-    S(93 << 4 | metaOffset(93, 2, c.face), 10, -2, 10);
+    S2(ST_MOSSY, 10, -2, 9);
+    S2(ST_WIRE, 8, -2, 9);
+    S2(ST_WIRE, 8, -2, 10);
+    S2(ST_WIRE, 10, -1, 9);
+    S2(ST_STICKY | F.UP, 9, -2, 8);
+    S2(ST_STICKY | metaOffset(29, F.WEST, c.face), 10, -2, 8);
+    S2(ST_STICKY | metaOffset(29, F.WEST, c.face), 10, -1, 8);
+    S2(93 << 4 | metaOffset(93, 2, c.face), 10, -2, 10);
     c.chestAt(w, sbb, rand, rec, c.flags, "h", 9, -3, 10);
   }
   function scatSwampPlace(c, w, sbb, rand, rec) {
     const Fb = (x0, y0, z0, x1, y1, z1, e, i2) => c.fillBlocks(w, sbb, x0, y0, z0, x1, y1, z1, e, i2, false);
-    const S = (s, x, y, z) => c.setS(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.setS(w, sbb, x, y, z, s);
     Fb(1, 1, 1, 5, 1, 7, ST_PLANKS_SP, ST_PLANKS_SP);
     Fb(1, 4, 2, 5, 4, 7, ST_PLANKS_SP, ST_PLANKS_SP);
     Fb(2, 1, 0, 4, 1, 0, ST_PLANKS_SP, ST_PLANKS_SP);
@@ -5521,16 +22780,16 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(5, 0, 2, 5, 3, 2, ST_LOG, ST_LOG);
     Fb(1, 0, 7, 1, 3, 7, ST_LOG, ST_LOG);
     Fb(5, 0, 7, 5, 3, 7, ST_LOG, ST_LOG);
-    S(85 << 4, 2, 3, 2);
-    S(85 << 4, 3, 3, 7);
-    S(0, 1, 3, 4);
-    S(0, 5, 3, 4);
-    S(0, 5, 3, 5);
-    S(ST_POT, 1, 3, 5);
-    S(ST_CRAFT, 3, 2, 6);
-    S(ST_CAULDRON, 4, 2, 6);
-    S(85 << 4, 1, 2, 1);
-    S(85 << 4, 5, 2, 1);
+    S2(85 << 4, 2, 3, 2);
+    S2(85 << 4, 3, 3, 7);
+    S2(0, 1, 3, 4);
+    S2(0, 5, 3, 4);
+    S2(0, 5, 3, 5);
+    S2(ST_POT, 1, 3, 5);
+    S2(ST_CRAFT, 3, 2, 6);
+    S2(ST_CAULDRON, 4, 2, 6);
+    S2(85 << 4, 1, 2, 1);
+    S2(85 << 4, 5, 2, 1);
     const i = ST_SPRUCE_ST | metaOffset(134, 3, c.face);
     const j = ST_SPRUCE_ST | metaOffset(134, 1, c.face);
     const k = ST_SPRUCE_ST | metaOffset(134, 0, c.face);
@@ -5541,10 +22800,10 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(0, 4, 8, 6, 4, 8, l, l);
     for (let i1 = 2; i1 <= 7; i1 += 5) for (let j1 = 1; j1 <= 5; j1 += 4) c.repDown(w, ST_LOG, j1, -1, i1);
     if (!c.flags.witch) {
-      const p = { x: c.xO(2, 5), y: c.yO(2), z: c.zO(2, 5) };
-      if (sbb.isVecInside(p)) {
+      const p2 = { x: c.xO(2, 5), y: c.yO(2), z: c.zO(2, 5) };
+      if (sbb.isVecInside(p2)) {
         c.flags.witch = true;
-        rec.spawns.push({ t: "witch", x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
+        rec.spawns.push({ t: "witch", x: p2.x + 0.5, y: p2.y, z: p2.z + 0.5 });
       }
     }
   }
@@ -5576,7 +22835,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const ck = String(seedBig) + ":scat:" + l + "," + i1 + "|" + ctxTag(ctx);
         let st3 = scatStartCache.get(ck);
         if (st3 === void 0) {
-          const r = new JavaRandom(seed642(
+          const r = new JavaRandom2(seed642(
             (BigInt(l) & M64B2) * (j & M64B2) ^ (BigInt(i1) & M64B2) * (k & M64B2) ^ sb & M64B2
           ));
           r.nextInt();
@@ -5632,28 +22891,28 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     for (let i = -2; i <= 2; ++i) for (let j = -2; j <= 2; ++j) {
       if (get(bx + i, by - 1, bz + j) <= 0 && get(bx + i, by - 2, bz + j) <= 0) return;
     }
-    const S = (x, y, z, s) => set(x, y, z, s);
+    const S2 = (x, y, z, s) => set(x, y, z, s);
     for (let l = -1; l <= 0; ++l) for (let l1 = -2; l1 <= 2; ++l1) for (let k1 = -2; k1 <= 2; ++k1)
-      S(bx + l1, by + l, bz + k1, ST_SS);
-    S(bx, by, bz, ST_WATER2);
-    S(bx + 1, by, bz, ST_WATER2);
-    S(bx - 1, by, bz, ST_WATER2);
-    S(bx, by, bz + 1, ST_WATER2);
-    S(bx, by, bz - 1, ST_WATER2);
+      S2(bx + l1, by + l, bz + k1, ST_SS);
+    S2(bx, by, bz, ST_WATER2);
+    S2(bx + 1, by, bz, ST_WATER2);
+    S2(bx - 1, by, bz, ST_WATER2);
+    S2(bx, by, bz + 1, ST_WATER2);
+    S2(bx, by, bz - 1, ST_WATER2);
     for (let i1 = -2; i1 <= 2; ++i1) for (let i2 = -2; i2 <= 2; ++i2) {
-      if (i1 === -2 || i1 === 2 || i2 === -2 || i2 === 2) S(bx + i1, by + 1, bz + i2, ST_SS);
+      if (i1 === -2 || i1 === 2 || i2 === -2 || i2 === 2) S2(bx + i1, by + 1, bz + i2, ST_SS);
     }
-    S(bx + 2, by + 1, bz, ST_SLAB_SAND);
-    S(bx - 2, by + 1, bz, ST_SLAB_SAND);
-    S(bx, by + 1, bz + 2, ST_SLAB_SAND);
-    S(bx, by + 1, bz - 2, ST_SLAB_SAND);
+    S2(bx + 2, by + 1, bz, ST_SLAB_SAND);
+    S2(bx - 2, by + 1, bz, ST_SLAB_SAND);
+    S2(bx, by + 1, bz + 2, ST_SLAB_SAND);
+    S2(bx, by + 1, bz - 2, ST_SLAB_SAND);
     for (let j1 = -1; j1 <= 1; ++j1) for (let j2 = -1; j2 <= 1; ++j2)
-      S(bx + j1, by + 4, bz + j2, j1 === 0 && j2 === 0 ? ST_SS : ST_SLAB_SAND);
+      S2(bx + j1, by + 4, bz + j2, j1 === 0 && j2 === 0 ? ST_SS : ST_SLAB_SAND);
     for (let k1 = 1; k1 <= 3; ++k1) {
-      S(bx - 1, by + k1, bz - 1, ST_SS);
-      S(bx - 1, by + k1, bz + 1, ST_SS);
-      S(bx + 1, by + k1, bz - 1, ST_SS);
-      S(bx + 1, by + k1, bz + 1, ST_SS);
+      S2(bx - 1, by + k1, bz - 1, ST_SS);
+      S2(bx - 1, by + k1, bz + 1, ST_SS);
+      S2(bx + 1, by + k1, bz - 1, ST_SS);
+      S2(bx + 1, by + k1, bz + 1, ST_SS);
     }
   }
   var getHorizontal = (h) => h === 0 ? F.SOUTH : h === 1 ? F.WEST : h === 2 ? F.NORTH : F.EAST;
@@ -5730,9 +22989,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
     // getBlockStateFromPos (air default outside the box).
     gstate(w, sbb, x, y, z) {
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (!sbb.isVecInside(p)) return 0;
-      const v = w.get(p.x, p.y, p.z);
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (!sbb.isVecInside(p2)) return 0;
+      const v = w.get(p2.x, p2.y, p2.z);
       return v > 0 ? v : 0;
     }
     // getAverageGroundLevel over (component bbox ∩ chunk box), max(top,64).
@@ -5793,12 +23052,12 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     smithChest(w, sbb, rand, rec, x, y, z) {
       const flags = this.flags;
       if (flags.chest) return;
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (!sbb.isVecInside(p)) return;
-      if (w.get(p.x, p.y, p.z) >> 4 === 54) return;
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (!sbb.isVecInside(p2)) return;
+      if (w.get(p2.x, p2.y, p2.z) >> 4 === 54) return;
       flags.chest = true;
-      w.set(p.x, p.y, p.z, ST_CHESTN);
-      rec.chests.push([p.x, p.y, p.z, genChestLoot(rand, VILLAGE_SMITH, 3 + rand.nextInt(6), null)]);
+      w.set(p2.x, p2.y, p2.z, ST_CHESTN);
+      rec.chests.push([p2.x, p2.y, p2.z, genChestLoot(rand, VILLAGE_SMITH, 3 + rand.nextInt(6), null)]);
     }
   };
   function vilWeights(rand) {
@@ -5845,21 +23104,21 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         bb = box(13, 4, 9);
         if (!free(bb)) return null;
         {
-          const pick = () => {
+          const pick2 = () => {
             const r = rand.nextInt(5);
             return r === 0 ? ST_CARROT : r === 1 ? ST_POTATO : ST_WHEAT;
           };
-          return new VComp("field1", start, depth, bb, face, { crops: [pick(), pick(), pick(), pick()] });
+          return new VComp("field1", start, depth, bb, face, { crops: [pick2(), pick2(), pick2(), pick2()] });
         }
       case "field2":
         bb = box(7, 4, 9);
         if (!free(bb)) return null;
         {
-          const pick = () => {
+          const pick2 = () => {
             const r = rand.nextInt(5);
             return r === 0 ? ST_CARROT : r === 1 ? ST_POTATO : ST_WHEAT;
           };
-          return new VComp("field2", start, depth, bb, face, { crops: [pick(), pick()] });
+          return new VComp("field2", start, depth, bb, face, { crops: [pick2(), pick2()] });
         }
       case "house2":
         bb = box(10, 6, 7);
@@ -6046,17 +23305,17 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceTorch(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 4)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(0, 0, 0, 2, 3, 1, 0, 0);
-    S(ST_FENCE, 1, 0, 0);
-    S(ST_FENCE, 1, 1, 0);
-    S(ST_FENCE, 1, 2, 0);
-    S(ST_WOOL, 1, 3, 0);
+    S2(ST_FENCE, 1, 0, 0);
+    S2(ST_FENCE, 1, 1, 0);
+    S2(ST_FENCE, 1, 2, 0);
+    S2(ST_WOOL, 1, 3, 0);
     const fl = c.face === F.EAST || c.face === F.NORTH;
-    S(50 << 4 | torchMeta(vilRotY(c.face)), fl ? 2 : 0, 3, 0);
-    S(50 << 4 | torchMeta(c.face), 1, 3, 1);
-    S(50 << 4 | torchMeta(rotYCCW(c.face)), fl ? 0 : 2, 3, 0);
-    S(50 << 4 | torchMeta(vilOpp(c.face)), 1, 3, -1);
+    S2(50 << 4 | torchMeta(vilRotY(c.face)), fl ? 2 : 0, 3, 0);
+    S2(50 << 4 | torchMeta(c.face), 1, 3, 1);
+    S2(50 << 4 | torchMeta(rotYCCW(c.face)), fl ? 0 : 2, 3, 0);
+    S2(50 << 4 | torchMeta(vilOpp(c.face)), 1, 3, -1);
   }
   function vilPlacePath(c, w, sbb, rand, rec) {
     const top = c.map(ST_GRAVEL2), below = c.map(ST_COBBLE);
@@ -6082,24 +23341,24 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceWell(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 3)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(1, 0, 1, 4, 12, 4, ST_COBBLE, ST_FLOW_WATER);
-    S(0, 2, 12, 2);
-    S(0, 3, 12, 2);
-    S(0, 2, 12, 3);
-    S(0, 3, 12, 3);
-    S(ST_FENCE, 1, 13, 1);
-    S(ST_FENCE, 1, 14, 1);
-    S(ST_FENCE, 4, 13, 1);
-    S(ST_FENCE, 4, 14, 1);
-    S(ST_FENCE, 1, 13, 4);
-    S(ST_FENCE, 1, 14, 4);
-    S(ST_FENCE, 4, 13, 4);
-    S(ST_FENCE, 4, 14, 4);
+    S2(0, 2, 12, 2);
+    S2(0, 3, 12, 2);
+    S2(0, 2, 12, 3);
+    S2(0, 3, 12, 3);
+    S2(ST_FENCE, 1, 13, 1);
+    S2(ST_FENCE, 1, 14, 1);
+    S2(ST_FENCE, 4, 13, 1);
+    S2(ST_FENCE, 4, 14, 1);
+    S2(ST_FENCE, 1, 13, 4);
+    S2(ST_FENCE, 1, 14, 4);
+    S2(ST_FENCE, 4, 13, 4);
+    S2(ST_FENCE, 4, 14, 4);
     Fb(1, 15, 1, 4, 15, 4, ST_COBBLE, ST_COBBLE);
     for (let i = 0; i <= 5; ++i) for (let j = 0; j <= 5; ++j) {
       if (j === 0 || j === 5 || i === 0 || i === 5) {
-        S(ST_GRAVEL2, j, 11, i);
+        S2(ST_GRAVEL2, j, 11, i);
         c.clearUp(w, sbb, j, 12, i);
       }
     }
@@ -6107,7 +23366,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceChurch(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 12)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(1, 1, 1, 3, 3, 7, 0, 0);
     Fb(1, 5, 1, 3, 9, 3, 0, 0);
     Fb(1, 0, 0, 3, 0, 8, ST_COBBLE, ST_COBBLE);
@@ -6121,45 +23380,45 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(1, 5, 5, 3, 5, 7, ST_COBBLE, ST_COBBLE);
     Fb(0, 9, 0, 4, 9, 4, ST_COBBLE, ST_COBBLE);
     Fb(0, 4, 0, 4, 4, 4, ST_COBBLE, ST_COBBLE);
-    S(ST_COBBLE, 0, 11, 2);
-    S(ST_COBBLE, 4, 11, 2);
-    S(ST_COBBLE, 2, 11, 0);
-    S(ST_COBBLE, 2, 11, 4);
-    S(ST_COBBLE, 1, 1, 6);
-    S(ST_COBBLE, 1, 1, 7);
-    S(ST_COBBLE, 2, 1, 7);
-    S(ST_COBBLE, 3, 1, 6);
-    S(ST_COBBLE, 3, 1, 7);
-    S(ST_STONE_ST | metaOffset(67, 3, c.face), 1, 1, 5);
-    S(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 1, 6);
-    S(ST_STONE_ST | metaOffset(67, 3, c.face), 3, 1, 5);
-    S(ST_STONE_ST | metaOffset(67, 1, c.face), 1, 2, 7);
-    S(ST_STONE_ST | metaOffset(67, 0, c.face), 3, 2, 7);
-    S(ST_PANE, 0, 2, 2);
-    S(ST_PANE, 0, 3, 2);
-    S(ST_PANE, 4, 2, 2);
-    S(ST_PANE, 4, 3, 2);
-    S(ST_PANE, 0, 6, 2);
-    S(ST_PANE, 0, 7, 2);
-    S(ST_PANE, 4, 6, 2);
-    S(ST_PANE, 4, 7, 2);
-    S(ST_PANE, 2, 6, 0);
-    S(ST_PANE, 2, 7, 0);
-    S(ST_PANE, 2, 6, 4);
-    S(ST_PANE, 2, 7, 4);
-    S(ST_PANE, 0, 3, 6);
-    S(ST_PANE, 4, 3, 6);
-    S(ST_PANE, 2, 3, 8);
-    S(50 << 4 | torchMeta(vilOpp(c.face)), 2, 4, 7);
-    S(50 << 4 | torchMeta(vilRotY(c.face)), 1, 4, 6);
-    S(50 << 4 | torchMeta(rotYCCW(c.face)), 3, 4, 6);
-    S(50 << 4 | torchMeta(c.face), 2, 4, 5);
-    for (let j = 1; j <= 9; ++j) S(ST_LADDER | metaOffset(65, 4, c.face), 3, j, 3);
-    S(0, 2, 1, 0);
-    S(0, 2, 2, 0);
+    S2(ST_COBBLE, 0, 11, 2);
+    S2(ST_COBBLE, 4, 11, 2);
+    S2(ST_COBBLE, 2, 11, 0);
+    S2(ST_COBBLE, 2, 11, 4);
+    S2(ST_COBBLE, 1, 1, 6);
+    S2(ST_COBBLE, 1, 1, 7);
+    S2(ST_COBBLE, 2, 1, 7);
+    S2(ST_COBBLE, 3, 1, 6);
+    S2(ST_COBBLE, 3, 1, 7);
+    S2(ST_STONE_ST | metaOffset(67, 3, c.face), 1, 1, 5);
+    S2(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 1, 6);
+    S2(ST_STONE_ST | metaOffset(67, 3, c.face), 3, 1, 5);
+    S2(ST_STONE_ST | metaOffset(67, 1, c.face), 1, 2, 7);
+    S2(ST_STONE_ST | metaOffset(67, 0, c.face), 3, 2, 7);
+    S2(ST_PANE, 0, 2, 2);
+    S2(ST_PANE, 0, 3, 2);
+    S2(ST_PANE, 4, 2, 2);
+    S2(ST_PANE, 4, 3, 2);
+    S2(ST_PANE, 0, 6, 2);
+    S2(ST_PANE, 0, 7, 2);
+    S2(ST_PANE, 4, 6, 2);
+    S2(ST_PANE, 4, 7, 2);
+    S2(ST_PANE, 2, 6, 0);
+    S2(ST_PANE, 2, 7, 0);
+    S2(ST_PANE, 2, 6, 4);
+    S2(ST_PANE, 2, 7, 4);
+    S2(ST_PANE, 0, 3, 6);
+    S2(ST_PANE, 4, 3, 6);
+    S2(ST_PANE, 2, 3, 8);
+    S2(50 << 4 | torchMeta(vilOpp(c.face)), 2, 4, 7);
+    S2(50 << 4 | torchMeta(vilRotY(c.face)), 1, 4, 6);
+    S2(50 << 4 | torchMeta(rotYCCW(c.face)), 3, 4, 6);
+    S2(50 << 4 | torchMeta(c.face), 2, 4, 5);
+    for (let j = 1; j <= 9; ++j) S2(ST_LADDER | metaOffset(65, 4, c.face), 3, j, 3);
+    S2(0, 2, 1, 0);
+    S2(0, 2, 2, 0);
     c.placeDoor(w, sbb, 2, 1, 0);
     if (c.gstate(w, sbb, 2, 0, -1) === 0 && c.gstate(w, sbb, 2, -1, -1) !== 0)
-      S(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
+      S2(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
     for (let l = 0; l < 9; ++l) for (let k = 0; k < 5; ++k) {
       c.clearUp(w, sbb, k, 12, l);
       c.replaceDown(w, sbb, ST_COBBLE, k, -1, l);
@@ -6169,7 +23428,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceField1(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 4)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(0, 1, 0, 12, 4, 8, 0, 0);
     Fb(1, 0, 1, 2, 0, 7, ST_FARM, ST_FARM);
     Fb(4, 0, 1, 5, 0, 7, ST_FARM, ST_FARM);
@@ -6184,14 +23443,14 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(9, 0, 1, 9, 0, 7, ST_FLOW_WATER, ST_FLOW_WATER);
     const cr = c.extra.crops;
     for (let i = 1; i <= 7; ++i) {
-      S(cr[0] | 2 + rand.nextInt(6), 1, 1, i);
-      S(cr[0] | 2 + rand.nextInt(6), 2, 1, i);
-      S(cr[1] | 2 + rand.nextInt(6), 4, 1, i);
-      S(cr[1] | 2 + rand.nextInt(6), 5, 1, i);
-      S(cr[2] | 2 + rand.nextInt(6), 7, 1, i);
-      S(cr[2] | 2 + rand.nextInt(6), 8, 1, i);
-      S(cr[3] | 2 + rand.nextInt(6), 10, 1, i);
-      S(cr[3] | 2 + rand.nextInt(6), 11, 1, i);
+      S2(cr[0] | 2 + rand.nextInt(6), 1, 1, i);
+      S2(cr[0] | 2 + rand.nextInt(6), 2, 1, i);
+      S2(cr[1] | 2 + rand.nextInt(6), 4, 1, i);
+      S2(cr[1] | 2 + rand.nextInt(6), 5, 1, i);
+      S2(cr[2] | 2 + rand.nextInt(6), 7, 1, i);
+      S2(cr[2] | 2 + rand.nextInt(6), 8, 1, i);
+      S2(cr[3] | 2 + rand.nextInt(6), 10, 1, i);
+      S2(cr[3] | 2 + rand.nextInt(6), 11, 1, i);
     }
     for (let k = 0; k < 9; ++k) for (let j = 0; j < 13; ++j) {
       c.clearUp(w, sbb, j, 4, k);
@@ -6201,7 +23460,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceField2(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 4)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(0, 1, 0, 6, 4, 8, 0, 0);
     Fb(1, 0, 1, 2, 0, 7, ST_FARM, ST_FARM);
     Fb(4, 0, 1, 5, 0, 7, ST_FARM, ST_FARM);
@@ -6212,10 +23471,10 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(3, 0, 1, 3, 0, 7, ST_FLOW_WATER, ST_FLOW_WATER);
     const cr = c.extra.crops;
     for (let i = 1; i <= 7; ++i) {
-      S(cr[0] | 2 + rand.nextInt(6), 1, 1, i);
-      S(cr[0] | 2 + rand.nextInt(6), 2, 1, i);
-      S(cr[1] | 2 + rand.nextInt(6), 4, 1, i);
-      S(cr[1] | 2 + rand.nextInt(6), 5, 1, i);
+      S2(cr[0] | 2 + rand.nextInt(6), 1, 1, i);
+      S2(cr[0] | 2 + rand.nextInt(6), 2, 1, i);
+      S2(cr[1] | 2 + rand.nextInt(6), 4, 1, i);
+      S2(cr[1] | 2 + rand.nextInt(6), 5, 1, i);
     }
     for (let k = 0; k < 9; ++k) for (let j = 0; j < 7; ++j) {
       c.clearUp(w, sbb, j, 4, k);
@@ -6225,11 +23484,11 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceHall(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 7)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(1, 1, 1, 7, 4, 4, 0, 0);
     Fb(2, 1, 6, 8, 4, 10, 0, 0);
     Fb(2, 0, 6, 8, 0, 10, ST_DIRT2, ST_DIRT2);
-    S(ST_COBBLE, 6, 0, 6);
+    S2(ST_COBBLE, 6, 0, 6);
     Fb(2, 1, 6, 2, 1, 10, ST_FENCE, ST_FENCE);
     Fb(8, 1, 6, 8, 1, 10, ST_FENCE, ST_FENCE);
     Fb(3, 1, 10, 7, 1, 10, ST_FENCE, ST_FENCE);
@@ -6243,44 +23502,44 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(0, 4, 1, 8, 4, 1, ST_PLANKS, ST_PLANKS);
     Fb(0, 4, 4, 8, 4, 4, ST_PLANKS, ST_PLANKS);
     Fb(0, 5, 2, 8, 5, 3, ST_PLANKS, ST_PLANKS);
-    S(ST_PLANKS, 0, 4, 2);
-    S(ST_PLANKS, 0, 4, 3);
-    S(ST_PLANKS, 8, 4, 2);
-    S(ST_PLANKS, 8, 4, 3);
+    S2(ST_PLANKS, 0, 4, 2);
+    S2(ST_PLANKS, 0, 4, 3);
+    S2(ST_PLANKS, 8, 4, 2);
+    S2(ST_PLANKS, 8, 4, 3);
     const stI = ST_OAK_ST | metaOffset(53, 3, c.face), stJ = ST_OAK_ST | metaOffset(53, 2, c.face);
     for (let k = -1; k <= 2; ++k) for (let l = 0; l <= 8; ++l) {
-      S(stI, l, 4 + k, k);
-      S(stJ, l, 4 + k, 5 - k);
+      S2(stI, l, 4 + k, k);
+      S2(stJ, l, 4 + k, 5 - k);
     }
-    S(ST_LOG, 0, 2, 1);
-    S(ST_LOG, 0, 2, 4);
-    S(ST_LOG, 8, 2, 1);
-    S(ST_LOG, 8, 2, 4);
-    S(ST_PANE, 0, 2, 2);
-    S(ST_PANE, 0, 2, 3);
-    S(ST_PANE, 8, 2, 2);
-    S(ST_PANE, 8, 2, 3);
-    S(ST_PANE, 2, 2, 5);
-    S(ST_PANE, 3, 2, 5);
-    S(ST_PANE, 5, 2, 0);
-    S(ST_PANE, 6, 2, 5);
-    S(ST_FENCE, 2, 1, 3);
-    S(ST_WPLATE, 2, 2, 3);
-    S(ST_PLANKS, 1, 1, 4);
-    S(ST_OAK_ST | metaOffset(53, 3, c.face), 2, 1, 4);
-    S(ST_OAK_ST | metaOffset(53, 1, c.face), 1, 1, 3);
+    S2(ST_LOG, 0, 2, 1);
+    S2(ST_LOG, 0, 2, 4);
+    S2(ST_LOG, 8, 2, 1);
+    S2(ST_LOG, 8, 2, 4);
+    S2(ST_PANE, 0, 2, 2);
+    S2(ST_PANE, 0, 2, 3);
+    S2(ST_PANE, 8, 2, 2);
+    S2(ST_PANE, 8, 2, 3);
+    S2(ST_PANE, 2, 2, 5);
+    S2(ST_PANE, 3, 2, 5);
+    S2(ST_PANE, 5, 2, 0);
+    S2(ST_PANE, 6, 2, 5);
+    S2(ST_FENCE, 2, 1, 3);
+    S2(ST_WPLATE, 2, 2, 3);
+    S2(ST_PLANKS, 1, 1, 4);
+    S2(ST_OAK_ST | metaOffset(53, 3, c.face), 2, 1, 4);
+    S2(ST_OAK_ST | metaOffset(53, 1, c.face), 1, 1, 3);
     Fb(5, 0, 1, 7, 0, 3, ST_DSLAB, ST_DSLAB);
-    S(ST_DSLAB, 6, 1, 1);
-    S(ST_DSLAB, 6, 1, 2);
-    S(0, 2, 1, 0);
-    S(0, 2, 2, 0);
-    S(50 << 4 | torchMeta(c.face), 2, 3, 1);
+    S2(ST_DSLAB, 6, 1, 1);
+    S2(ST_DSLAB, 6, 1, 2);
+    S2(0, 2, 1, 0);
+    S2(0, 2, 2, 0);
+    S2(50 << 4 | torchMeta(c.face), 2, 3, 1);
     c.placeDoor(w, sbb, 2, 1, 0);
     if (c.gstate(w, sbb, 2, 0, -1) === 0 && c.gstate(w, sbb, 2, -1, -1) !== 0)
-      S(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
-    S(0, 6, 1, 5);
-    S(0, 6, 2, 5);
-    S(50 << 4 | torchMeta(vilOpp(c.face)), 6, 3, 4);
+      S2(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
+    S2(0, 6, 1, 5);
+    S2(0, 6, 2, 5);
+    S2(50 << 4 | torchMeta(vilOpp(c.face)), 6, 3, 4);
     c.placeDoor(w, sbb, 6, 1, 5);
     for (let i1 = 0; i1 < 5; ++i1) for (let j1 = 0; j1 < 9; ++j1) {
       c.clearUp(w, sbb, j1, 7, i1);
@@ -6291,7 +23550,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceHouse1(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 9)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(1, 1, 1, 7, 5, 4, 0, 0);
     Fb(0, 0, 0, 8, 0, 5, ST_COBBLE, ST_COBBLE);
     Fb(0, 5, 0, 8, 5, 5, ST_COBBLE, ST_COBBLE);
@@ -6299,8 +23558,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(0, 7, 2, 8, 7, 3, ST_COBBLE, ST_COBBLE);
     const stI = ST_OAK_ST | metaOffset(53, 3, c.face), stJ = ST_OAK_ST | metaOffset(53, 2, c.face);
     for (let k = -1; k <= 2; ++k) for (let l = 0; l <= 8; ++l) {
-      S(stI, l, 6 + k, k);
-      S(stJ, l, 6 + k, 5 - k);
+      S2(stI, l, 6 + k, k);
+      S2(stJ, l, 6 + k, 5 - k);
     }
     Fb(0, 1, 0, 0, 1, 5, ST_COBBLE, ST_COBBLE);
     Fb(1, 1, 5, 8, 1, 5, ST_COBBLE, ST_COBBLE);
@@ -6314,44 +23573,44 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(1, 2, 5, 7, 4, 5, ST_PLANKS, ST_PLANKS);
     Fb(8, 2, 1, 8, 4, 4, ST_PLANKS, ST_PLANKS);
     Fb(1, 2, 0, 7, 4, 0, ST_PLANKS, ST_PLANKS);
-    S(ST_PANE, 4, 2, 0);
-    S(ST_PANE, 5, 2, 0);
-    S(ST_PANE, 6, 2, 0);
-    S(ST_PANE, 4, 3, 0);
-    S(ST_PANE, 5, 3, 0);
-    S(ST_PANE, 6, 3, 0);
-    S(ST_PANE, 0, 2, 2);
-    S(ST_PANE, 0, 2, 3);
-    S(ST_PANE, 0, 3, 2);
-    S(ST_PANE, 0, 3, 3);
-    S(ST_PANE, 8, 2, 2);
-    S(ST_PANE, 8, 2, 3);
-    S(ST_PANE, 8, 3, 2);
-    S(ST_PANE, 8, 3, 3);
-    S(ST_PANE, 2, 2, 5);
-    S(ST_PANE, 3, 2, 5);
-    S(ST_PANE, 5, 2, 5);
-    S(ST_PANE, 6, 2, 5);
+    S2(ST_PANE, 4, 2, 0);
+    S2(ST_PANE, 5, 2, 0);
+    S2(ST_PANE, 6, 2, 0);
+    S2(ST_PANE, 4, 3, 0);
+    S2(ST_PANE, 5, 3, 0);
+    S2(ST_PANE, 6, 3, 0);
+    S2(ST_PANE, 0, 2, 2);
+    S2(ST_PANE, 0, 2, 3);
+    S2(ST_PANE, 0, 3, 2);
+    S2(ST_PANE, 0, 3, 3);
+    S2(ST_PANE, 8, 2, 2);
+    S2(ST_PANE, 8, 2, 3);
+    S2(ST_PANE, 8, 3, 2);
+    S2(ST_PANE, 8, 3, 3);
+    S2(ST_PANE, 2, 2, 5);
+    S2(ST_PANE, 3, 2, 5);
+    S2(ST_PANE, 5, 2, 5);
+    S2(ST_PANE, 6, 2, 5);
     Fb(1, 4, 1, 7, 4, 1, ST_PLANKS, ST_PLANKS);
     Fb(1, 4, 4, 7, 4, 4, ST_PLANKS, ST_PLANKS);
     Fb(1, 3, 4, 7, 3, 4, ST_BOOK, ST_BOOK);
-    S(ST_PLANKS, 7, 1, 4);
-    S(ST_OAK_ST | metaOffset(53, 0, c.face), 7, 1, 3);
+    S2(ST_PLANKS, 7, 1, 4);
+    S2(ST_OAK_ST | metaOffset(53, 0, c.face), 7, 1, 3);
     const st1 = ST_OAK_ST | metaOffset(53, 3, c.face);
-    S(st1, 6, 1, 4);
-    S(st1, 5, 1, 4);
-    S(st1, 4, 1, 4);
-    S(st1, 3, 1, 4);
-    S(ST_FENCE, 6, 1, 3);
-    S(ST_WPLATE, 6, 2, 3);
-    S(ST_FENCE, 4, 1, 3);
-    S(ST_WPLATE, 4, 2, 3);
-    S(ST_CRAFT, 7, 1, 1);
-    S(0, 1, 1, 0);
-    S(0, 1, 2, 0);
+    S2(st1, 6, 1, 4);
+    S2(st1, 5, 1, 4);
+    S2(st1, 4, 1, 4);
+    S2(st1, 3, 1, 4);
+    S2(ST_FENCE, 6, 1, 3);
+    S2(ST_WPLATE, 6, 2, 3);
+    S2(ST_FENCE, 4, 1, 3);
+    S2(ST_WPLATE, 4, 2, 3);
+    S2(ST_CRAFT, 7, 1, 1);
+    S2(0, 1, 1, 0);
+    S2(0, 1, 2, 0);
     c.placeDoor(w, sbb, 1, 1, 0);
     if (c.gstate(w, sbb, 1, 0, -1) === 0 && c.gstate(w, sbb, 1, -1, -1) !== 0)
-      S(ST_STONE_ST | metaOffset(67, 3, c.face), 1, 0, -1);
+      S2(ST_STONE_ST | metaOffset(67, 3, c.face), 1, 0, -1);
     for (let k1 = 0; k1 < 6; ++k1) for (let i1 = 0; i1 < 9; ++i1) {
       c.clearUp(w, sbb, i1, 9, k1);
       c.replaceDown(w, sbb, ST_COBBLE, i1, -1, k1);
@@ -6361,7 +23620,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceHouse2(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 6)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(0, 1, 0, 9, 4, 6, 0, 0);
     Fb(0, 0, 0, 9, 0, 6, ST_COBBLE, ST_COBBLE);
     Fb(0, 4, 0, 9, 4, 6, ST_COBBLE, ST_COBBLE);
@@ -6371,7 +23630,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(0, 1, 0, 0, 4, 0, ST_LOG, ST_LOG);
     Fb(3, 1, 0, 3, 4, 0, ST_LOG, ST_LOG);
     Fb(0, 1, 6, 0, 4, 6, ST_LOG, ST_LOG);
-    S(ST_PLANKS, 3, 3, 1);
+    S2(ST_PLANKS, 3, 3, 1);
     Fb(3, 1, 2, 3, 3, 2, ST_PLANKS, ST_PLANKS);
     Fb(4, 1, 3, 5, 3, 3, ST_PLANKS, ST_PLANKS);
     Fb(0, 1, 1, 0, 3, 5, ST_PLANKS, ST_PLANKS);
@@ -6379,28 +23638,28 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(5, 1, 0, 5, 3, 0, ST_FENCE, ST_FENCE);
     Fb(9, 1, 0, 9, 3, 0, ST_FENCE, ST_FENCE);
     Fb(6, 1, 4, 9, 4, 6, ST_COBBLE, ST_COBBLE);
-    S(ST_FLOW_LAVA, 7, 1, 5);
-    S(ST_FLOW_LAVA, 8, 1, 5);
-    S(ST_BARS, 9, 2, 5);
-    S(ST_BARS, 9, 2, 4);
+    S2(ST_FLOW_LAVA, 7, 1, 5);
+    S2(ST_FLOW_LAVA, 8, 1, 5);
+    S2(ST_BARS, 9, 2, 5);
+    S2(ST_BARS, 9, 2, 4);
     Fb(7, 2, 4, 8, 2, 5, 0, 0);
-    S(ST_COBBLE, 6, 1, 3);
-    S(ST_FURN, 6, 2, 3);
-    S(ST_FURN, 6, 3, 3);
-    S(ST_DSLAB, 8, 1, 1);
-    S(ST_PANE, 0, 2, 2);
-    S(ST_PANE, 0, 2, 4);
-    S(ST_PANE, 2, 2, 6);
-    S(ST_PANE, 4, 2, 6);
-    S(ST_FENCE, 2, 1, 4);
-    S(ST_WPLATE, 2, 2, 4);
-    S(ST_PLANKS, 1, 1, 5);
-    S(ST_OAK_ST | metaOffset(53, 3, c.face), 2, 1, 5);
-    S(ST_OAK_ST | metaOffset(53, 1, c.face), 1, 1, 4);
+    S2(ST_COBBLE, 6, 1, 3);
+    S2(ST_FURN, 6, 2, 3);
+    S2(ST_FURN, 6, 3, 3);
+    S2(ST_DSLAB, 8, 1, 1);
+    S2(ST_PANE, 0, 2, 2);
+    S2(ST_PANE, 0, 2, 4);
+    S2(ST_PANE, 2, 2, 6);
+    S2(ST_PANE, 4, 2, 6);
+    S2(ST_FENCE, 2, 1, 4);
+    S2(ST_WPLATE, 2, 2, 4);
+    S2(ST_PLANKS, 1, 1, 5);
+    S2(ST_OAK_ST | metaOffset(53, 3, c.face), 2, 1, 5);
+    S2(ST_OAK_ST | metaOffset(53, 1, c.face), 1, 1, 4);
     c.smithChest(w, sbb, rand, rec, 5, 1, 5);
     for (let i = 6; i <= 8; ++i) {
       if (c.gstate(w, sbb, i, 0, -1) === 0 && c.gstate(w, sbb, i, -1, -1) !== 0)
-        S(ST_STONE_ST | metaOffset(67, 3, c.face), i, 0, -1);
+        S2(ST_STONE_ST | metaOffset(67, 3, c.face), i, 0, -1);
     }
     for (let k = 0; k < 7; ++k) for (let j = 0; j < 10; ++j) {
       c.clearUp(w, sbb, j, 6, k);
@@ -6411,7 +23670,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceHouse3(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 7)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(1, 1, 1, 7, 4, 4, 0, 0);
     Fb(2, 1, 6, 8, 4, 10, 0, 0);
     Fb(2, 0, 5, 8, 0, 10, ST_PLANKS, ST_PLANKS);
@@ -6427,15 +23686,15 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(0, 4, 1, 8, 4, 1, ST_PLANKS, ST_PLANKS);
     Fb(0, 4, 4, 3, 4, 4, ST_PLANKS, ST_PLANKS);
     Fb(0, 5, 2, 8, 5, 3, ST_PLANKS, ST_PLANKS);
-    S(ST_PLANKS, 0, 4, 2);
-    S(ST_PLANKS, 0, 4, 3);
-    S(ST_PLANKS, 8, 4, 2);
-    S(ST_PLANKS, 8, 4, 3);
-    S(ST_PLANKS, 8, 4, 4);
+    S2(ST_PLANKS, 0, 4, 2);
+    S2(ST_PLANKS, 0, 4, 3);
+    S2(ST_PLANKS, 8, 4, 2);
+    S2(ST_PLANKS, 8, 4, 3);
+    S2(ST_PLANKS, 8, 4, 4);
     const stI = ST_OAK_ST | metaOffset(53, 3, c.face), stJ = ST_OAK_ST | metaOffset(53, 2, c.face);
     for (let k = -1; k <= 2; ++k) for (let l = 0; l <= 8; ++l) {
-      S(stI, l, 4 + k, k);
-      if ((k > -1 || l <= 1) && (k > 0 || l <= 3) && (k > 1 || l <= 4 || l >= 6)) S(stJ, l, 4 + k, 5 - k);
+      S2(stI, l, 4 + k, k);
+      if ((k > -1 || l <= 1) && (k > 0 || l <= 3) && (k > 1 || l <= 4 || l >= 6)) S2(stJ, l, 4 + k, 5 - k);
     }
     Fb(3, 4, 5, 3, 4, 10, ST_PLANKS, ST_PLANKS);
     Fb(7, 4, 2, 7, 4, 10, ST_PLANKS, ST_PLANKS);
@@ -6444,45 +23703,45 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(5, 6, 3, 5, 6, 10, ST_PLANKS, ST_PLANKS);
     const stK = ST_OAK_ST | metaOffset(53, 0, c.face);
     for (let l1 = 4; l1 >= 1; --l1) {
-      S(ST_PLANKS, l1, 2 + l1, 7 - l1);
-      for (let i1 = 8 - l1; i1 <= 10; ++i1) S(stK, l1, 2 + l1, i1);
+      S2(ST_PLANKS, l1, 2 + l1, 7 - l1);
+      for (let i1 = 8 - l1; i1 <= 10; ++i1) S2(stK, l1, 2 + l1, i1);
     }
     const st22 = ST_OAK_ST | metaOffset(53, 1, c.face);
-    S(ST_PLANKS, 6, 6, 3);
-    S(ST_PLANKS, 7, 5, 4);
-    S(st22, 6, 6, 4);
-    for (let j2 = 6; j2 <= 8; ++j2) for (let j1 = 5; j1 <= 10; ++j1) S(st22, j2, 12 - j2, j1);
-    S(ST_LOG, 0, 2, 1);
-    S(ST_LOG, 0, 2, 4);
-    S(ST_PANE, 0, 2, 2);
-    S(ST_PANE, 0, 2, 3);
-    S(ST_LOG, 4, 2, 0);
-    S(ST_PANE, 5, 2, 0);
-    S(ST_LOG, 6, 2, 0);
-    S(ST_LOG, 8, 2, 1);
-    S(ST_PANE, 8, 2, 2);
-    S(ST_PANE, 8, 2, 3);
-    S(ST_LOG, 8, 2, 4);
-    S(ST_PLANKS, 8, 2, 5);
-    S(ST_LOG, 8, 2, 6);
-    S(ST_PANE, 8, 2, 7);
-    S(ST_PANE, 8, 2, 8);
-    S(ST_LOG, 8, 2, 9);
-    S(ST_LOG, 2, 2, 6);
-    S(ST_PANE, 2, 2, 7);
-    S(ST_PANE, 2, 2, 8);
-    S(ST_LOG, 2, 2, 9);
-    S(ST_LOG, 4, 4, 10);
-    S(ST_PANE, 5, 4, 10);
-    S(ST_LOG, 6, 4, 10);
-    S(ST_PLANKS, 5, 5, 10);
-    S(0, 2, 1, 0);
-    S(0, 2, 2, 0);
-    S(50 << 4 | torchMeta(c.face), 2, 3, 1);
+    S2(ST_PLANKS, 6, 6, 3);
+    S2(ST_PLANKS, 7, 5, 4);
+    S2(st22, 6, 6, 4);
+    for (let j2 = 6; j2 <= 8; ++j2) for (let j1 = 5; j1 <= 10; ++j1) S2(st22, j2, 12 - j2, j1);
+    S2(ST_LOG, 0, 2, 1);
+    S2(ST_LOG, 0, 2, 4);
+    S2(ST_PANE, 0, 2, 2);
+    S2(ST_PANE, 0, 2, 3);
+    S2(ST_LOG, 4, 2, 0);
+    S2(ST_PANE, 5, 2, 0);
+    S2(ST_LOG, 6, 2, 0);
+    S2(ST_LOG, 8, 2, 1);
+    S2(ST_PANE, 8, 2, 2);
+    S2(ST_PANE, 8, 2, 3);
+    S2(ST_LOG, 8, 2, 4);
+    S2(ST_PLANKS, 8, 2, 5);
+    S2(ST_LOG, 8, 2, 6);
+    S2(ST_PANE, 8, 2, 7);
+    S2(ST_PANE, 8, 2, 8);
+    S2(ST_LOG, 8, 2, 9);
+    S2(ST_LOG, 2, 2, 6);
+    S2(ST_PANE, 2, 2, 7);
+    S2(ST_PANE, 2, 2, 8);
+    S2(ST_LOG, 2, 2, 9);
+    S2(ST_LOG, 4, 4, 10);
+    S2(ST_PANE, 5, 4, 10);
+    S2(ST_LOG, 6, 4, 10);
+    S2(ST_PLANKS, 5, 5, 10);
+    S2(0, 2, 1, 0);
+    S2(0, 2, 2, 0);
+    S2(50 << 4 | torchMeta(c.face), 2, 3, 1);
     c.placeDoor(w, sbb, 2, 1, 0);
     Fb(1, 0, -1, 3, 2, -1, 0, 0);
     if (c.gstate(w, sbb, 2, 0, -1) === 0 && c.gstate(w, sbb, 2, -1, -1) !== 0)
-      S(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
+      S2(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
     for (let k2 = 0; k2 < 5; ++k2) for (let i3 = 0; i3 < 9; ++i3) {
       c.clearUp(w, sbb, i3, 7, k2);
       c.replaceDown(w, sbb, ST_COBBLE, i3, -1, k2);
@@ -6496,64 +23755,64 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceGarden(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 6)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(0, 0, 0, 4, 0, 4, ST_COBBLE, ST_COBBLE);
     Fb(0, 4, 0, 4, 4, 4, ST_LOG, ST_LOG);
     Fb(1, 4, 1, 3, 4, 3, ST_PLANKS, ST_PLANKS);
-    S(ST_COBBLE, 0, 1, 0);
-    S(ST_COBBLE, 0, 2, 0);
-    S(ST_COBBLE, 0, 3, 0);
-    S(ST_COBBLE, 4, 1, 0);
-    S(ST_COBBLE, 4, 2, 0);
-    S(ST_COBBLE, 4, 3, 0);
-    S(ST_COBBLE, 0, 1, 4);
-    S(ST_COBBLE, 0, 2, 4);
-    S(ST_COBBLE, 0, 3, 4);
-    S(ST_COBBLE, 4, 1, 4);
-    S(ST_COBBLE, 4, 2, 4);
-    S(ST_COBBLE, 4, 3, 4);
+    S2(ST_COBBLE, 0, 1, 0);
+    S2(ST_COBBLE, 0, 2, 0);
+    S2(ST_COBBLE, 0, 3, 0);
+    S2(ST_COBBLE, 4, 1, 0);
+    S2(ST_COBBLE, 4, 2, 0);
+    S2(ST_COBBLE, 4, 3, 0);
+    S2(ST_COBBLE, 0, 1, 4);
+    S2(ST_COBBLE, 0, 2, 4);
+    S2(ST_COBBLE, 0, 3, 4);
+    S2(ST_COBBLE, 4, 1, 4);
+    S2(ST_COBBLE, 4, 2, 4);
+    S2(ST_COBBLE, 4, 3, 4);
     Fb(0, 1, 1, 0, 3, 3, ST_PLANKS, ST_PLANKS);
     Fb(4, 1, 1, 4, 3, 3, ST_PLANKS, ST_PLANKS);
     Fb(1, 1, 4, 3, 3, 4, ST_PLANKS, ST_PLANKS);
-    S(ST_PANE, 0, 2, 2);
-    S(ST_PANE, 2, 2, 4);
-    S(ST_PANE, 4, 2, 2);
-    S(ST_PLANKS, 1, 1, 0);
-    S(ST_PLANKS, 1, 2, 0);
-    S(ST_PLANKS, 1, 3, 0);
-    S(ST_PLANKS, 2, 3, 0);
-    S(ST_PLANKS, 3, 3, 0);
-    S(ST_PLANKS, 3, 2, 0);
-    S(ST_PLANKS, 3, 1, 0);
+    S2(ST_PANE, 0, 2, 2);
+    S2(ST_PANE, 2, 2, 4);
+    S2(ST_PANE, 4, 2, 2);
+    S2(ST_PLANKS, 1, 1, 0);
+    S2(ST_PLANKS, 1, 2, 0);
+    S2(ST_PLANKS, 1, 3, 0);
+    S2(ST_PLANKS, 2, 3, 0);
+    S2(ST_PLANKS, 3, 3, 0);
+    S2(ST_PLANKS, 3, 2, 0);
+    S2(ST_PLANKS, 3, 1, 0);
     if (c.gstate(w, sbb, 2, 0, -1) === 0 && c.gstate(w, sbb, 2, -1, -1) !== 0)
-      S(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
+      S2(ST_STONE_ST | metaOffset(67, 3, c.face), 2, 0, -1);
     Fb(1, 1, 1, 3, 3, 3, 0, 0);
     if (c.extra.roof) {
-      S(ST_FENCE, 0, 5, 0);
-      S(ST_FENCE, 1, 5, 0);
-      S(ST_FENCE, 2, 5, 0);
-      S(ST_FENCE, 3, 5, 0);
-      S(ST_FENCE, 4, 5, 0);
-      S(ST_FENCE, 0, 5, 4);
-      S(ST_FENCE, 1, 5, 4);
-      S(ST_FENCE, 2, 5, 4);
-      S(ST_FENCE, 3, 5, 4);
-      S(ST_FENCE, 4, 5, 4);
-      S(ST_FENCE, 4, 5, 1);
-      S(ST_FENCE, 4, 5, 2);
-      S(ST_FENCE, 4, 5, 3);
-      S(ST_FENCE, 0, 5, 1);
-      S(ST_FENCE, 0, 5, 2);
-      S(ST_FENCE, 0, 5, 3);
+      S2(ST_FENCE, 0, 5, 0);
+      S2(ST_FENCE, 1, 5, 0);
+      S2(ST_FENCE, 2, 5, 0);
+      S2(ST_FENCE, 3, 5, 0);
+      S2(ST_FENCE, 4, 5, 0);
+      S2(ST_FENCE, 0, 5, 4);
+      S2(ST_FENCE, 1, 5, 4);
+      S2(ST_FENCE, 2, 5, 4);
+      S2(ST_FENCE, 3, 5, 4);
+      S2(ST_FENCE, 4, 5, 4);
+      S2(ST_FENCE, 4, 5, 1);
+      S2(ST_FENCE, 4, 5, 2);
+      S2(ST_FENCE, 4, 5, 3);
+      S2(ST_FENCE, 0, 5, 1);
+      S2(ST_FENCE, 0, 5, 2);
+      S2(ST_FENCE, 0, 5, 3);
     }
     if (c.extra.roof) {
       const li = ST_LADDER | metaOffset(65, 3, c.face);
-      S(li, 3, 1, 3);
-      S(li, 3, 2, 3);
-      S(li, 3, 3, 3);
-      S(li, 3, 4, 3);
+      S2(li, 3, 1, 3);
+      S2(li, 3, 2, 3);
+      S2(li, 3, 3, 3);
+      S2(li, 3, 4, 3);
     }
-    S(50 << 4 | torchMeta(c.face), 2, 3, 1);
+    S2(50 << 4 | torchMeta(c.face), 2, 3, 1);
     for (let k = 0; k < 5; ++k) for (let j = 0; j < 5; ++j) {
       c.clearUp(w, sbb, j, 6, k);
       c.replaceDown(w, sbb, ST_COBBLE, j, -1, k);
@@ -6563,22 +23822,22 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function vilPlaceHut(c, w, sbb, rand, rec) {
     if (!vilGround(c, w, sbb, 6)) return;
     const Fb = (x0, y0, z0, x1, y1, z1, e, i) => c.vfill(w, sbb, x0, y0, z0, x1, y1, z1, e, i, false);
-    const S = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
+    const S2 = (s, x, y, z) => c.vset(w, sbb, x, y, z, s);
     Fb(1, 1, 1, 3, 5, 4, 0, 0);
     Fb(0, 0, 0, 3, 0, 4, ST_COBBLE, ST_COBBLE);
     Fb(1, 0, 1, 2, 0, 3, ST_DIRT2, ST_DIRT2);
     if (c.extra.tall) Fb(1, 4, 1, 2, 4, 3, ST_LOG, ST_LOG);
     else Fb(1, 5, 1, 2, 5, 3, ST_LOG, ST_LOG);
-    S(ST_LOG, 1, 4, 0);
-    S(ST_LOG, 2, 4, 0);
-    S(ST_LOG, 1, 4, 4);
-    S(ST_LOG, 2, 4, 4);
-    S(ST_LOG, 0, 4, 1);
-    S(ST_LOG, 0, 4, 2);
-    S(ST_LOG, 0, 4, 3);
-    S(ST_LOG, 3, 4, 1);
-    S(ST_LOG, 3, 4, 2);
-    S(ST_LOG, 3, 4, 3);
+    S2(ST_LOG, 1, 4, 0);
+    S2(ST_LOG, 2, 4, 0);
+    S2(ST_LOG, 1, 4, 4);
+    S2(ST_LOG, 2, 4, 4);
+    S2(ST_LOG, 0, 4, 1);
+    S2(ST_LOG, 0, 4, 2);
+    S2(ST_LOG, 0, 4, 3);
+    S2(ST_LOG, 3, 4, 1);
+    S2(ST_LOG, 3, 4, 2);
+    S2(ST_LOG, 3, 4, 3);
     Fb(0, 1, 0, 0, 3, 0, ST_LOG, ST_LOG);
     Fb(3, 1, 0, 3, 3, 0, ST_LOG, ST_LOG);
     Fb(0, 1, 4, 0, 3, 4, ST_LOG, ST_LOG);
@@ -6587,17 +23846,17 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     Fb(3, 1, 1, 3, 3, 3, ST_PLANKS, ST_PLANKS);
     Fb(1, 1, 0, 2, 3, 0, ST_PLANKS, ST_PLANKS);
     Fb(1, 1, 4, 2, 3, 4, ST_PLANKS, ST_PLANKS);
-    S(ST_PANE, 0, 2, 2);
-    S(ST_PANE, 3, 2, 2);
+    S2(ST_PANE, 0, 2, 2);
+    S2(ST_PANE, 3, 2, 2);
     if (c.extra.table > 0) {
-      S(ST_FENCE, c.extra.table, 1, 3);
-      S(ST_WPLATE, c.extra.table, 2, 3);
+      S2(ST_FENCE, c.extra.table, 1, 3);
+      S2(ST_WPLATE, c.extra.table, 2, 3);
     }
-    S(0, 1, 1, 0);
-    S(0, 1, 2, 0);
+    S2(0, 1, 1, 0);
+    S2(0, 1, 2, 0);
     c.placeDoor(w, sbb, 1, 1, 0);
     if (c.gstate(w, sbb, 1, 0, -1) === 0 && c.gstate(w, sbb, 1, -1, -1) !== 0)
-      S(ST_STONE_ST | metaOffset(67, 3, c.face), 1, 0, -1);
+      S2(ST_STONE_ST | metaOffset(67, 3, c.face), 1, 0, -1);
     for (let i = 0; i < 5; ++i) for (let j = 0; j < 4; ++j) {
       c.clearUp(w, sbb, j, 6, i);
       c.replaceDown(w, sbb, ST_COBBLE, j, -1, i);
@@ -6644,7 +23903,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const ck = String(seedBig) + ":vil:" + l + "," + i1 + "|" + ctxTag(ctx);
         let st3 = vilStartCache.get(ck);
         if (st3 === void 0) {
-          const r = new JavaRandom(seed642(
+          const r = new JavaRandom2(seed642(
             (BigInt(l) & M64B2) * (j & M64B2) ^ (BigInt(i1) & M64B2) * (k & M64B2) ^ sb & M64B2
           ));
           r.nextInt();
@@ -6676,7 +23935,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const ck = String(seedBig) + ":mine:" + l + "," + i1;
         let st3 = mineStartCache.get(ck);
         if (st3 === void 0) {
-          const r = new JavaRandom(seed642(
+          const r = new JavaRandom2(seed642(
             (BigInt(l) & M64B2) * (j & M64B2) ^ (BigInt(i1) & M64B2) * (k & M64B2) ^ sb & M64B2
           ));
           r.nextInt();
@@ -6737,13 +23996,13 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     // reads air outside the box); alwaysReplace=true skips air cells.
     fillStones(w, sbb, rand, x0, y0, z0, x1, y1, z1, alwaysReplace) {
       for (let y = y0; y <= y1; ++y) for (let x = x0; x <= x1; ++x) for (let z = z0; z <= z1; ++z) {
-        const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-        const inside = sbb.isVecInside(p);
-        const cur = inside ? w.get(p.x, p.y, p.z) : 0;
+        const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+        const inside = sbb.isVecInside(p2);
+        const cur = inside ? w.get(p2.x, p2.y, p2.z) : 0;
         if (alwaysReplace && cur <= 0) continue;
         const f3 = rand.nextFloat();
         const isEdge = y === y0 || y === y1 || x === x0 || x === x1 || z === z0 || z === z1;
-        if (inside) w.set(p.x, p.y, p.z, isEdge ? f3 < 0.2 ? ST_SBR_C : f3 < 0.5 ? ST_SBR_M : f3 < 0.55 ? ST_INF_SBR : ST_SBRICK : 0);
+        if (inside) w.set(p2.x, p2.y, p2.z, isEdge ? f3 < 0.2 ? ST_SBR_C : f3 < 0.5 ? ST_SBR_M : f3 < 0.55 ? ST_INF_SBR : ST_SBRICK : 0);
       }
     }
     // randomlyPlaceBlock (vanilla <=): exactly one draw per call.
@@ -6754,45 +24013,45 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     // default-meta doors (oak unrotated, prison iron rotated); IRON adds two
     // rotated stone buttons.
     strongDoor(w, sbb, kind, x, y, z) {
-      const S = (s, dx, dy, dz) => this.setS(w, sbb, x + dx, y + dy, z + dz, s);
+      const S2 = (s, dx, dy, dz) => this.setS(w, sbb, x + dx, y + dy, z + dz, s);
       if (kind === SD_OPEN) {
         this.fillAir(w, sbb, x, y, z, x + 2, y + 2, z);
       } else if (kind === SD_GRATE) {
-        S(0, 1, 0, 0);
-        S(0, 1, 1, 0);
-        S(ST_BARS, 0, 0, 0);
-        S(ST_BARS, 0, 1, 0);
-        S(ST_BARS, 0, 2, 0);
-        S(ST_BARS, 1, 2, 0);
-        S(ST_BARS, 2, 2, 0);
-        S(ST_BARS, 2, 1, 0);
-        S(ST_BARS, 2, 0, 0);
+        S2(0, 1, 0, 0);
+        S2(0, 1, 1, 0);
+        S2(ST_BARS, 0, 0, 0);
+        S2(ST_BARS, 0, 1, 0);
+        S2(ST_BARS, 0, 2, 0);
+        S2(ST_BARS, 1, 2, 0);
+        S2(ST_BARS, 2, 2, 0);
+        S2(ST_BARS, 2, 1, 0);
+        S2(ST_BARS, 2, 0, 0);
       } else {
         const iron = kind === SD_IRON;
         const dst = iron ? ST_IRON_D : ST_DOOR;
-        S(ST_SBRICK, 0, 0, 0);
-        S(ST_SBRICK, 0, 1, 0);
-        S(ST_SBRICK, 0, 2, 0);
-        S(ST_SBRICK, 1, 2, 0);
-        S(ST_SBRICK, 2, 2, 0);
-        S(ST_SBRICK, 2, 1, 0);
-        S(ST_SBRICK, 2, 0, 0);
-        S(dst, 1, 0, 0);
-        S(dst | 8, 1, 1, 0);
+        S2(ST_SBRICK, 0, 0, 0);
+        S2(ST_SBRICK, 0, 1, 0);
+        S2(ST_SBRICK, 0, 2, 0);
+        S2(ST_SBRICK, 1, 2, 0);
+        S2(ST_SBRICK, 2, 2, 0);
+        S2(ST_SBRICK, 2, 1, 0);
+        S2(ST_SBRICK, 2, 0, 0);
+        S2(dst, 1, 0, 0);
+        S2(dst | 8, 1, 1, 0);
         if (iron) {
-          S(ST_BTN | metaOffset(77, 4, this.face), 2, 1, 1);
-          S(ST_BTN | metaOffset(77, 3, this.face), 2, 1, -1);
+          S2(ST_BTN | metaOffset(77, 4, this.face), 2, 1, 1);
+          S2(ST_BTN | metaOffset(77, 3, this.face), 2, 1, -1);
         }
       }
     }
     // generateChestContents (vanilla order: book/count rolls inline at call
     // sites; NORTH default facing, same owned simplification as S3/S4).
     strongChest(w, sbb, rand, rec, x, y, z, rows, rolls, book) {
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (!sbb.isVecInside(p)) return;
-      if (w.get(p.x, p.y, p.z) >> 4 === 54) return;
-      w.set(p.x, p.y, p.z, ST_CHESTN);
-      rec.chests.push([p.x, p.y, p.z, genChestLoot(rand, rows, rolls, book)]);
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (!sbb.isVecInside(p2)) return;
+      if (w.get(p2.x, p2.y, p2.z) >> 4 === 54) return;
+      w.set(p2.x, p2.y, p2.z, ST_CHESTN);
+      rec.chests.push([p2.x, p2.y, p2.z, genChestLoot(rand, rows, rolls, book)]);
     }
   };
   function strongWeights() {
@@ -6986,12 +24245,12 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     this.setS(w, sbb, 3, 2, 4, ST_SLAB_BR);
     for (let i = 2; i <= 4; ++i) this.setS(w, sbb, 2, 1, i, ST_SLAB_BR);
     if (!this.flags.chest) {
-      const p = { x: this.xO(3, 3), y: this.yO(2), z: this.zO(3, 3) };
-      if (sbb.isVecInside(p) && w.get(p.x, p.y, p.z) >> 4 !== 54) {
+      const p2 = { x: this.xO(3, 3), y: this.yO(2), z: this.zO(3, 3) };
+      if (sbb.isVecInside(p2) && w.get(p2.x, p2.y, p2.z) >> 4 !== 54) {
         this.flags.chest = true;
         const book = bookStack(rand), rolls = 2 + rand.nextInt(2);
-        w.set(p.x, p.y, p.z, ST_CHESTN);
-        rec.chests.push([p.x, p.y, p.z, genChestLoot(rand, STRONGHOLD_CORR, rolls, book)]);
+        w.set(p2.x, p2.y, p2.z, ST_CHESTN);
+        rec.chests.push([p2.x, p2.y, p2.z, genChestLoot(rand, STRONGHOLD_CORR, rolls, book)]);
       }
     }
   };
@@ -7137,12 +24396,12 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       this.setS(w, sbb, 9, 2, 3, lm);
       this.setS(w, sbb, 9, 3, 3, lm);
       if (!this.flags.chest) {
-        const p = { x: this.xO(3, 8), y: this.yO(4), z: this.zO(3, 8) };
-        if (sbb.isVecInside(p) && w.get(p.x, p.y, p.z) >> 4 !== 54) {
+        const p2 = { x: this.xO(3, 8), y: this.yO(4), z: this.zO(3, 8) };
+        if (sbb.isVecInside(p2) && w.get(p2.x, p2.y, p2.z) >> 4 !== 54) {
           this.flags.chest = true;
           const book = bookStack(rand), rolls = 1 + rand.nextInt(4);
-          w.set(p.x, p.y, p.z, ST_CHESTN);
-          rec.chests.push([p.x, p.y, p.z, genChestLoot(rand, STRONGHOLD_XING, rolls, book)]);
+          w.set(p2.x, p2.y, p2.z, ST_CHESTN);
+          rec.chests.push([p2.x, p2.y, p2.z, genChestLoot(rand, STRONGHOLD_XING, rolls, book)]);
         }
       }
     }
@@ -7307,11 +24566,11 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     frame(7, 3, 10, j1);
     frame(7, 3, 11, j1);
     if (!this.flags.sp) {
-      const p = { x: this.xO(5, 6), y: this.yO(3), z: this.zO(5, 6) };
-      if (sbb.isVecInside(p)) {
+      const p2 = { x: this.xO(5, 6), y: this.yO(3), z: this.zO(5, 6) };
+      if (sbb.isVecInside(p2)) {
         this.flags.sp = true;
-        w.set(p.x, p.y, p.z, ST_SPAWNER);
-        rec.spawners.push([p.x, p.y, p.z]);
+        w.set(p2.x, p2.y, p2.z, ST_SPAWNER);
+        rec.spawners.push([p2.x, p2.y, p2.z]);
       }
     }
   };
@@ -7414,7 +24673,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const ck = String(seedBig) + ":strong:" + l + "," + i1;
         let st3 = strongStartCache.get(ck);
         if (st3 === void 0) {
-          const r = new JavaRandom(seed642(
+          const r = new JavaRandom2(seed642(
             (BigInt(l) & M64B2) * (j & M64B2) ^ (BigInt(i1) & M64B2) * (k & M64B2) ^ sb & M64B2
           ));
           r.nextInt();
@@ -7502,37 +24761,37 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function monLink(a, f3, b) {
     a.n[f3] = b;
-    b.n[OPP[f3]] = a;
+    b.n[OPP2[f3]] = a;
   }
   function monGraph(R) {
-    const A = new Array(75).fill(null);
+    const A2 = new Array(75).fill(null);
     const idx = (x, y, z) => y * 25 + z * 5 + x;
-    for (let i = 0; i < 5; ++i) for (let j = 0; j < 4; ++j) A[idx(i, 0, j)] = monRoomDef(idx(i, 0, j));
-    for (let i = 0; i < 5; ++i) for (let j = 0; j < 4; ++j) A[idx(i, 1, j)] = monRoomDef(idx(i, 1, j));
-    for (let j = 1; j < 4; ++j) for (let i = 0; i < 2; ++i) A[idx(j, 2, i)] = monRoomDef(idx(j, 2, i));
-    const entry = A[2];
+    for (let i = 0; i < 5; ++i) for (let j = 0; j < 4; ++j) A2[idx(i, 0, j)] = monRoomDef(idx(i, 0, j));
+    for (let i = 0; i < 5; ++i) for (let j = 0; j < 4; ++j) A2[idx(i, 1, j)] = monRoomDef(idx(i, 1, j));
+    for (let j = 1; j < 4; ++j) for (let i = 0; i < 2; ++i) A2[idx(j, 2, i)] = monRoomDef(idx(j, 2, i));
+    const entry = A2[2];
     const DX = [0, 0, 0, 0, -1, 1], DY = [-1, 1, 0, 0, 0, 0], DZ = [0, 0, -1, 1, 0, 0];
     for (let x = 0; x < 5; ++x) for (let z = 0; z < 5; ++z) for (let y = 0; y < 3; ++y) {
       const l4 = idx(x, y, z);
-      if (!A[l4]) continue;
+      if (!A2[l4]) continue;
       for (let f3 = 0; f3 < 6; ++f3) {
         const nx = x + DX[f3], ny = y + DY[f3], nz = z + DZ[f3];
         if (nx < 0 || nx >= 5 || nz < 0 || nz >= 5 || ny < 0 || ny >= 3) continue;
         const l1 = idx(nx, ny, nz);
-        if (!A[l1]) continue;
-        if (nz !== z) monLink(A[l4], OPP[f3], A[l1]);
-        else monLink(A[l4], f3, A[l1]);
+        if (!A2[l1]) continue;
+        if (nz !== z) monLink(A2[l4], OPP2[f3], A2[l1]);
+        else monLink(A2[l4], f3, A2[l1]);
       }
     }
     const stubUp = monRoomDef(1003);
-    monLink(A[52], F.UP, stubUp);
+    monLink(A2[52], F.UP, stubUp);
     const stubS1 = monRoomDef(1001);
-    monLink(A[25], F.SOUTH, stubS1);
+    monLink(A2[25], F.SOUTH, stubS1);
     const stubS2 = monRoomDef(1002);
-    monLink(A[29], F.SOUTH, stubS2);
+    monLink(A2[29], F.SOUTH, stubS2);
     stubUp.used = stubS1.used = stubS2.used = true;
     entry.src = true;
-    const core = A[idx(R.nextInt(4), 0, 2)];
+    const core = A2[idx(R.nextInt(4), 0, 2)];
     core.used = true;
     core.n[F.EAST].used = true;
     core.n[F.NORTH].used = true;
@@ -7542,7 +24801,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     core.n[F.NORTH].n[F.UP].used = true;
     core.n[F.EAST].n[F.NORTH].n[F.UP].used = true;
     const list = [];
-    for (const r of A) if (r) {
+    for (const r of A2) if (r) {
       r.connFill();
       list.push(r);
     }
@@ -7561,7 +24820,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         ++k5;
         const l5 = R.nextInt(6);
         if (r.c[l5]) {
-          const i6 = OPP[l5];
+          const i6 = OPP2[l5];
           r.c[l5] = false;
           r.n[l5].c[i6] = false;
           if (r.reach(i5++) && r.n[l5].reach(i5++)) ++j5;
@@ -7647,8 +24906,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     }
     // func_175817_a: elder guardian (rides rec.spawns; server spawnElder).
     melder(w, sbb, R, x, y, z, rec) {
-      const p = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
-      if (sbb.isVecInside(p)) rec.spawns.push({ t: "elder", x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
+      const p2 = { x: this.xO(x, z), y: this.yO(y), z: this.zO(x, z) };
+      if (sbb.isVecInside(p2)) rec.spawns.push({ t: "elder", x: p2.x + 0.5, y: p2.y, z: p2.z + 0.5 });
     }
     // replaceAirAndLiquidDownwards (vanilla sets unclipped past the first cell).
     mreplaceDown(w, sbb, s, x, y, z) {
@@ -8510,12 +25769,12 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       ];
       for (const r of g.list) {
         if (!r.used && r.idx < 75) {
-          const p = monFit(face, r, R);
-          if (p) this.pieces.push(p);
+          const p2 = monFit(face, r, R);
+          if (p2) this.pieces.push(p2);
         }
       }
       const k = this.xO(9, 22), l = this.zO(9, 22);
-      for (const p of this.pieces) p.bb.offset(k, 39, l);
+      for (const p2 of this.pieces) p2.bb.offset(k, 39, l);
       const b1 = monBBox(face, this.bb, 1, 1, 1, 23, 8, 21);
       const b2 = monBBox(face, this.bb, 34, 1, 1, 56, 8, 21);
       const b3 = monBBox(face, this.bb, 22, 13, 22, 35, 17, 35);
@@ -8840,7 +26099,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   };
   function monBuildStart(seedBig, ox, oz) {
     const sb = typeof seedBig === "bigint" ? seedBig : BigInt(Math.trunc(Number(seedBig)));
-    const R = new JavaRandom(sb);
+    const R = new JavaRandom2(sb);
     const i = R.nextLong(), j = R.nextLong();
     R.setSeed(seed642(seed642(BigInt(ox) * i) ^ seed642(BigInt(oz) * j) ^ sb & M64B2));
     const face = FHH[R.nextInt(4)];
@@ -8859,7 +26118,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const ck = String(seedBig) + ":mon:" + l + "," + i1;
         let st3 = monStartCache.get(ck);
         if (st3 === void 0) {
-          const r = new JavaRandom(seed642(
+          const r = new JavaRandom2(seed642(
             (BigInt(l) & M64B2) * (j & M64B2) ^ (BigInt(i1) & M64B2) * (k & M64B2) ^ sb & M64B2
           ));
           r.nextInt();
@@ -8884,13 +26143,13 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function populateKL(seedBig) {
     const sb = typeof seedBig === "bigint" ? seedBig : BigInt(Math.trunc(Number(seedBig)));
-    const base = new JavaRandom(sb);
+    const base = new JavaRandom2(sb);
     const odd = (v) => v / 2n * 2n + 1n;
     return [odd(base.nextLong()), odd(base.nextLong())];
   }
   function originRand(seedBig, k, l, cx, cz) {
     const sb = typeof seedBig === "bigint" ? seedBig : BigInt(Math.trunc(Number(seedBig)));
-    return new JavaRandom(seed643(
+    return new JavaRandom2(seed643(
       (BigInt(cx) & M64B3) * (k & M64B3) ^ (BigInt(cz) & M64B3) * (l & M64B3) ^ sb & M64B3
     ));
   }
@@ -8953,7 +26212,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     164: 1,
     165: 2
   };
-  var tempNoise = new NoiseGeneratorPerlin(new JavaRandom(1234n), 1);
+  var tempNoise = new NoiseGeneratorPerlin(new JavaRandom2(1234n), 1);
   function floatTempAt2(wx, y, wz, biome) {
     const t = BIOME_TEMP[biome] !== void 0 ? BIOME_TEMP[biome] : 0.5;
     if (y > 64) {
@@ -10078,7 +27337,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   }
   function genBigTree(rand, get, set, px, py, pz, leafDist) {
     const ld = leafDist || 4;
-    const r = new JavaRandom(rand.nextLong());
+    const r = new JavaRandom2(rand.nextLong());
     let heightLimit = 5 + r.nextInt(12);
     const soil = idOf(stAt(get, px, py - 1, pz));
     if (soil !== 2 && soil !== 3 && soil !== 60) return false;
@@ -10150,7 +27409,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     for (const n of nodes) {
       for (let m = 0; m < ld; ++m) leafDisc(n.x, n.y + m, n.z, leafSize(m));
     }
-    const logAxis = (x0, z0, x1, z1) => {
+    const logAxis2 = (x0, z0, x1, z1) => {
       const i = Math.abs(x1 - x0), j = Math.abs(z1 - z0);
       const k = Math.max(i, j);
       if (k > 0) {
@@ -10168,7 +27427,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         const bx = Math.floor(x0 + 0.5 + s * fx);
         const by = Math.floor(y0 + 0.5 + s * fy);
         const bz = Math.floor(z0 + 0.5 + s * fz);
-        const a = logAxis(x0, z0, bx, bz);
+        const a = logAxis2(x0, z0, bx, bz);
         set(bx, by, bz, a === 1 ? ST_BIGLOG_X : a === 2 ? ST_BIGLOG_Z : ST_LOG2);
       }
     };
@@ -11440,7 +28699,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   var ST_WATER4 = 9 << 4;
   var ST_LAVA3 = 11 << 4;
   function createFlatGenerator(seed, opts) {
-    const seedBig = typeof seed === "bigint" ? seed : BigInt(Math.trunc(Number(seed)));
+    const seedBig = typeof seed === "bigint" ? seed : BigInt(typeof seed === "string" ? seed : Math.trunc(Number(seed)));
     let F3 = parseFlatString(opts && typeof opts.settings === "string" ? opts.settings : "");
     if (!F3) F3 = defaultFlat();
     const structuresOn = !opts || opts.structures !== false;
@@ -11640,8 +28899,8 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           }
         }
       }
-      const biomes = new Uint8Array(256).fill(F3.biome);
-      return { sections: secs, biomes, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
+      const biomes2 = new Uint8Array(256).fill(F3.biome);
+      return { sections: secs, biomes: biomes2, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
     }
     function findSpawn() {
       return { x: 8.5, y: thickness, z: 8.5 };
@@ -11889,7 +29148,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     const G = buildStack18(cust ? { biomeSize: cust.biomeSize, riverSize: cust.riverSize, fixedBiome: cust.fixedBiome } : { large: opts && opts.worldType === "largeBiomes" });
     applySeed18(G, seed);
     const T = createTerrain(seed, cust || void 0, opts && opts.worldType);
-    const seedBig = typeof seed === "bigint" ? seed : BigInt(Math.trunc(Number(seed)));
+    const seedBig = typeof seed === "bigint" ? seed : BigInt(typeof seed === "string" ? seed : Math.trunc(Number(seed)));
     const custTag = cust ? "custom:" + (opts.generatorOptions || "") : "";
     const bio1Cache = /* @__PURE__ */ new Map();
     const flatCache = /* @__PURE__ */ new Map();
@@ -12091,9 +29350,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           mergedSpawners.push(sp);
         }
       }
-      const biomes = new Uint8Array(256);
-      for (let i = 0; i < 256; ++i) biomes[i] = bio1[i];
-      return { sections: secs, biomes, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
+      const biomes2 = new Uint8Array(256);
+      for (let i = 0; i < 256; ++i) biomes2[i] = bio1[i];
+      return { sections: secs, biomes: biomes2, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
     }
     function genChunkBase(cx, cz) {
       const flat = flatAt(cx, cz);
@@ -12108,9 +29367,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
         }
         if (any) secs[s] = flat.slice(off, off + 4096);
       }
-      const biomes = new Uint8Array(256);
-      for (let i = 0; i < 256; ++i) biomes[i] = bio1[i];
-      return { sections: secs, biomes, chestLoot: [], spawns: [], tileLoot: [], spawners: [], fast: true };
+      const biomes2 = new Uint8Array(256);
+      for (let i = 0; i < 256; ++i) biomes2[i] = bio1[i];
+      return { sections: secs, biomes: biomes2, chestLoot: [], spawns: [], tileLoot: [], spawners: [], fast: true };
     }
     function findSpawn() {
       const gentle = /* @__PURE__ */ new Set([1, 4, 5, 27, 35, 18]);
@@ -12358,10 +29617,10 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           for (let y = 40; y <= top; y++) set(x, y, z, st2(ENDSTONE));
           if (d < R && top >= 40) set(x, top, z, st2(ENDSTONE));
         }
-        for (const p of pillars) {
-          const dx = x - p.x, dz = z - p.z;
+        for (const p2 of pillars) {
+          const dx = x - p2.x, dz = z - p2.z;
           if (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1 && d < R) {
-            for (let y = 62; y < 62 + p.h; y++) set(x, y, z, st2(OBSIDIAN));
+            for (let y = 62; y < 62 + p2.h; y++) set(x, y, z, st2(OBSIDIAN));
           }
         }
         if (Math.abs(x - 2) + Math.abs(z - 2) <= 4 && d < R) {
@@ -12379,250 +29638,6 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     return { genChunk, seed, pillars };
   }
 
-  // ws:/app/js/world/blocks.js
-  var blocks = new Array(4096).fill(null);
-  var blocksByName = {};
-  var STAIRS = /* @__PURE__ */ new Set([
-    "oak_stairs",
-    "stone_stairs",
-    "brick_stairs",
-    "stone_brick_stairs",
-    "nether_brick_stairs",
-    "sandstone_stairs",
-    "spruce_stairs",
-    "birch_stairs",
-    "jungle_stairs",
-    "quartz_stairs",
-    "acacia_stairs",
-    "dark_oak_stairs",
-    "red_sandstone_stairs",
-    "purpur_stairs",
-    "prismarine_stairs"
-  ]);
-  var NOT_OPAQUE = /* @__PURE__ */ new Set([
-    "leaves",
-    "leaves2",
-    "glass",
-    "stained_glass",
-    "ice",
-    "stone_slab",
-    "wooden_slab",
-    "stone_slab2",
-    "chest",
-    "trapped_chest",
-    "ender_chest",
-    "wooden_door",
-    "iron_door",
-    "spruce_door",
-    "birch_door",
-    "jungle_door",
-    "acacia_door",
-    "dark_oak_door",
-    "fence",
-    "nether_brick_fence",
-    "spruce_fence",
-    "birch_fence",
-    "jungle_fence",
-    "dark_oak_fence",
-    "acacia_fence",
-    "fence_gate",
-    "spruce_fence_gate",
-    "birch_fence_gate",
-    "jungle_fence_gate",
-    "dark_oak_fence_gate",
-    "acacia_fence_gate",
-    "glass_pane",
-    "stained_glass_pane",
-    "iron_bars",
-    "cobblestone_wall",
-    "slime",
-    "barrier",
-    "beacon",
-    "mob_spawner",
-    "cactus",
-    "cake",
-    "bed",
-    "white_bed",
-    "orange_bed",
-    "magenta_bed",
-    "light_blue_bed",
-    "yellow_bed",
-    "lime_bed",
-    "pink_bed",
-    "gray_bed",
-    "light_gray_bed",
-    "cyan_bed",
-    "purple_bed",
-    "blue_bed",
-    "brown_bed",
-    "green_bed",
-    "red_bed",
-    "black_bed",
-    "snow_layer",
-    "farmland",
-    "enchanting_table",
-    "end_portal_frame",
-    "brewing_stand",
-    "cauldron",
-    "hopper",
-    "anvil",
-    "daylight_detector",
-    "daylight_detector_inverted",
-    "carpet",
-    "skull",
-    "flower_pot",
-    "trapdoor",
-    "iron_trapdoor",
-    "spruce_trapdoor",
-    "birch_trapdoor",
-    "jungle_trapdoor",
-    "acacia_trapdoor",
-    "dark_oak_trapdoor",
-    "ladder",
-    "piston_head",
-    "dragon_egg",
-    "cocoa",
-    "unpowered_repeater",
-    "powered_repeater",
-    "unpowered_comparator",
-    "powered_comparator",
-    "waterlily",
-    "web",
-    "end_portal",
-    "portal",
-    "tripwire",
-    "tripwire_hook",
-    "vine",
-    "redstone_wire",
-    "piston",
-    "sticky_piston",
-    "chorus_plant",
-    "end_rod",
-    "end_gateway",
-    "shulker_box",
-    ...STAIRS
-  ]);
-  var TRANSLUCENT = /* @__PURE__ */ new Set(["water", "flowing_water", "ice", "frosted_ice", "stained_glass", "stained_glass_pane", "slime", "portal"]);
-  var NO_MODEL = /* @__PURE__ */ new Set([
-    "air",
-    "water",
-    "flowing_water",
-    "lava",
-    "flowing_lava",
-    "chest",
-    "trapped_chest",
-    "ender_chest",
-    "standing_sign",
-    "wall_sign",
-    "skull",
-    "standing_banner",
-    "wall_banner",
-    "piston_extension",
-    "barrier",
-    "end_portal",
-    "shulker_box"
-  ]);
-  var FENCES = /* @__PURE__ */ new Set(["fence", "nether_brick_fence", "spruce_fence", "birch_fence", "jungle_fence", "dark_oak_fence", "acacia_fence"]);
-  var FENCE_GATES = /* @__PURE__ */ new Set(["fence_gate", "spruce_fence_gate", "birch_fence_gate", "jungle_fence_gate", "dark_oak_fence_gate", "acacia_fence_gate"]);
-  var PANES = /* @__PURE__ */ new Set(["glass_pane", "stained_glass_pane", "iron_bars"]);
-  var DOORS = /* @__PURE__ */ new Set(["wooden_door", "iron_door", "spruce_door", "birch_door", "jungle_door", "acacia_door", "dark_oak_door"]);
-  var REPLACEABLE = /* @__PURE__ */ new Set([
-    "air",
-    "water",
-    "flowing_water",
-    "lava",
-    "flowing_lava",
-    "tallgrass",
-    "deadbush",
-    "vine",
-    "fire",
-    "snow_layer",
-    "double_plant",
-    "chorus_flower"
-  ]);
-  var shapesData = null;
-  function patchShapes(s) {
-    if (!s || s._patched18) return;
-    s._patched18 = true;
-    const add = (boxes) => {
-      const id = "mk" + Object.keys(s.shapes).length;
-      s.shapes[id] = boxes;
-      return id;
-    };
-    const f3 = 0.125;
-    const n = add([[0, 0, 1 - f3, 1, 1, 1]]), so = add([[0, 0, 0, 1, 1, f3]]), w = add([[1 - f3, 0, 0, 1, 1, 1]]), e = add([[0, 0, 0, f3, 1, 1]]);
-    s.blocks.ladder = [n, n, n, so, w, e, n, n, n, so, w, e, n, n, n, so];
-    s.blocks.farmland = add([[0, 0, 0, 1, 1, 1]]);
-    s.blocks.waterlily = add([[0, 0, 0, 1, 0.015625, 1]]);
-  }
-  function initBlocks(blocksJson, shapesJson) {
-    patchShapes(shapesJson);
-    shapesData = shapesJson;
-    if (shapesJson?.modelOffsets && shapesJson.modelOffsets.source.blockCount > blocksJson.length) throw Error("Incomplete native model offset data");
-    for (const b of blocksJson) {
-      const name = b.name;
-      const def = {
-        id: b.id,
-        name,
-        displayName: b.displayName,
-        hardness: b.hardness === null || b.hardness === void 0 ? -1 : b.hardness,
-        material: b.material || null,
-        harvestTools: b.harvestTools || null,
-        variations: b.variations || null,
-        emitLight: b.emitLight || 0,
-        filterLight: b.filterLight === void 0 ? 15 : b.filterLight,
-        boundingBox: b.boundingBox,
-        opaque: b.boundingBox === "block" && !NOT_OPAQUE.has(name) && b.id !== 0,
-        translucent: TRANSLUCENT.has(name),
-        hasModel: !NO_MODEL.has(name),
-        isStairs: STAIRS.has(name),
-        isFence: FENCES.has(name),
-        isFenceGate: FENCE_GATES.has(name),
-        isPane: PANES.has(name),
-        isWall: name === "cobblestone_wall",
-        isDoor: DOORS.has(name),
-        isLiquid: name === "water" || name === "flowing_water" || name === "lava" || name === "flowing_lava" || name === "bubble_column",
-        isWater: name === "water" || name === "flowing_water" || name === "bubble_column",
-        isLava: name === "lava" || name === "flowing_lava",
-        replaceable: REPLACEABLE.has(name) || b.material === "plant" && b.boundingBox === "empty" && name !== "reeds" && name !== "cactus" && name !== "waterlily" && !/sapling|wheat|carrots|potatoes|beetroots|stem|wart|flower|mushroom/.test(name),
-        slipperiness: name === "ice" || name === "packed_ice" || name === "frosted_ice" ? 0.98 : name === "slime" ? 0.8 : 0.6,
-        modelOffset: shapesJson?.modelOffsets?.blocks[name],
-        // post-1.8 stairs/slabs reuse the 1.8 collision shapes (same meta layout)
-        shapes: shapesJson ? shapesJson.blocks[name] || slabStairShapeAlias(shapesJson, name) : null,
-        // AO: opaque full cubes darken neighbours
-        aoLight: 0
-      };
-      def.aoLight = def.opaque ? 0.2 : 1;
-      blocks[b.id] = def;
-      blocksByName[name] = def;
-    }
-    for (const def of Object.values(blocksByName)) {
-      if (!def.opaque && def.boundingBox === "empty" && !def.isLiquid) def.filterLight = 0;
-    }
-    for (const n of ["leaves", "leaves2", "web"]) if (blocksByName[n]) blocksByName[n].filterLight = 1;
-    for (const n of ["water", "flowing_water", "ice", "bubble_column"]) if (blocksByName[n]) blocksByName[n].filterLight = 3;
-    for (const n of ["stone_slab", "wooden_slab", "stone_slab2", "farmland", ...STAIRS]) {
-      if (blocksByName[n]) {
-        blocksByName[n].filterLight = 15;
-        blocksByName[n].useNeighborBrightness = true;
-      }
-    }
-    if (blocksByName.grass_path) blocksByName.grass_path.useNeighborBrightness = true;
-  }
-  function slabStairShapeAlias(shapesJson, name) {
-    if (!shapesJson || !shapesJson.blocks) return null;
-    if (STAIRS.has(name)) return shapesJson.blocks["oak_stairs"] || null;
-    if (name === "purpur_slab") return shapesJson.blocks["stone_slab"] || null;
-    if (name === "double_purpur_slab") return shapesJson.blocks["double_stone_slab"] || null;
-    if (name === "prismarine_slab") return shapesJson.blocks["stone_slab"] || null;
-    if (name === "double_prismarine_slab") return shapesJson.blocks["double_stone_slab"] || null;
-    if (name.endsWith("_trapdoor")) return shapesJson.blocks["trapdoor"] || null;
-    if (name.endsWith("_pressure_plate")) return shapesJson.blocks["stone_pressure_plate"] || null;
-    if (name.endsWith("_button")) return shapesJson.blocks["stone_button"] || null;
-    return null;
-  }
-  var NO_MODEL_OFFSET = Object.freeze([0, 0, 0]);
-
   // ws:/app/js/local/chunkio.js
   var OPQ = new Uint8Array(4096);
   var EMI = new Uint8Array(4096);
@@ -12635,7 +29650,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     EMI.fill(0);
     FLT.fill(15);
     for (let id = 0; id < 4096; id++) {
-      const d = blocks[id];
+      const d = blocks2[id];
       if (!d) continue;
       OPQ[id] = d.opaque ? 1 : 0;
       EMI[id] = d.emitLight || 0;
@@ -12650,7 +29665,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function computeLightsFlat(secs) {
     tables();
     try {
-      const m = mcrsSync();
+      const m = mcrsSync2();
       if (m && m.lightsComputeFlat) {
         SHARED_FLAT.fill(0);
         for (let s = 0; s < 16; s++) {
@@ -12671,7 +29686,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   function computeLights(secs) {
     tables();
     try {
-      const m = mcrsSync();
+      const m = mcrsSync2();
       if (m && m.lightsCompute) {
         SHARED_FLAT.fill(0);
         for (let s = 0; s < 16; s++) {
@@ -12767,7 +29782,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     return { sky, blk };
   }
   function serializeChunkWithLightsFlat(gen, lightsFlat) {
-    const { sections, biomes } = gen;
+    const { sections, biomes: biomes2 } = gen;
     const { skyFlat, blkFlat } = lightsFlat;
     let bitMap = 0;
     for (let s = 0; s < 16; s++) if (sections[s]) bitMap |= 1 << s;
@@ -12791,7 +29806,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
       data.set(skyFlat.subarray(s * 2048, s * 2048 + 2048), o);
       o += 2048;
     }
-    data.set(biomes, o);
+    data.set(biomes2, o);
     o += 256;
     return { data, bitMap };
   }
@@ -12818,13 +29833,13 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
     handle(msg) {
       switch (msg.type) {
         case "init": {
-          this.seed = msg.seed | 0;
+          this.seed = typeof msg.seed === "string" ? msg.seed : String(msg.seed ?? 0);
           this.structures = msg.structures !== false;
           this.worldType = typeof msg.worldType === "string" ? msg.worldType : "default";
           this.generatorOptions = typeof msg.generatorOptions === "string" ? msg.generatorOptions : "";
           if (msg.blocksJson) {
             try {
-              initBlocks(msg.blocksJson);
+              initBlocks2(msg.blocksJson);
             } catch {
             }
           }
@@ -12833,7 +29848,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           break;
         }
         case "gen": {
-          const { cx, cz, dim, token, fast } = msg;
+          const { cx, cz, dim, token: token2, fast } = msg;
           const t0 = Date.now();
           let out = null, error = null;
           try {
@@ -12853,7 +29868,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
           }
           const ms = Date.now() - t0;
           if (error || !out || !data) {
-            this.post({ type: "chunk", cx, cz, dim, token, ms, fast: !!fast, error: error || "null-chunk" });
+            this.post({ type: "chunk", cx, cz, dim, token: token2, ms, fast: !!fast, error: error || "null-chunk" });
             break;
           }
           const transfer = [];
@@ -12865,7 +29880,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
             cx,
             cz,
             dim,
-            token,
+            token: token2,
             ms,
             fast: !!fast,
             sections: out.sections,
@@ -12889,3 +29904,4 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB+wEdYAF/AXxgAn5/AX9gAX8Bf2ADfn9/AX9g
   var service = new GenService((msg, transfer) => self.postMessage(msg, transfer || []));
   self.onmessage = (e) => service.handle(e.data);
 })();
+/*! pako 2.2.0 https://github.com/nodeca/pako @license (MIT AND Zlib) */

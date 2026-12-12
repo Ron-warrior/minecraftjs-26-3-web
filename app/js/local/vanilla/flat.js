@@ -204,7 +204,7 @@ export function defaultFlat() {
 const ST_WATER = 9 << 4, ST_LAVA = 11 << 4;
 
 export function createFlatGenerator(seed, opts) {
-  const seedBig = typeof seed === 'bigint' ? seed : BigInt(Math.trunc(Number(seed)));
+  const seedBig = typeof seed === 'bigint' ? seed : BigInt(typeof seed === 'string' ? seed : Math.trunc(Number(seed))); // string seeds keep full 64 bits
   let F = parseFlatString(opts && typeof opts.settings === 'string' ? opts.settings : '');
   if (!F) F = defaultFlat();
   const structuresOn = !opts || opts.structures !== false;

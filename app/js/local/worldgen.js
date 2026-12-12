@@ -67,7 +67,7 @@ export function createGenerator(seed, opts) {
   // 'amplified' applies the AMPLIFIED density branch in terrain.js
   // (ChunkProviderGenerate.func_147423_a); all other types are inactive.
   const T = createTerrain(seed, cust || undefined, opts && opts.worldType);
-  const seedBig = typeof seed === 'bigint' ? seed : BigInt(Math.trunc(Number(seed)));
+  const seedBig = typeof seed === 'bigint' ? seed : BigInt(typeof seed === 'string' ? seed : Math.trunc(Number(seed))); // string seeds keep full 64 bits
   // settings tag for the ctx objects below: same-seed generators with
   // different settings (default vs customized vs flat) must not share
   // structure starts or stronghold rings (ctxTag in structures.js).

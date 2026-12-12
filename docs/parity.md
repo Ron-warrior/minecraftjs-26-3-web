@@ -1,0 +1,218 @@
+# Parity gap list: this build vs vanilla Minecraft Java 26.3
+
+Written 2026-12-12. This is the honest map of what exists, what partly
+exists, and what does not exist yet. Job sizes: S = hours, M = days,
+L = one to two weeks, XL = a month or more of focused work.
+
+Status key: **Exists** = works close to vanilla. **Partly** = works but
+differs from vanilla in ways a player can feel. **Missing** = not built.
+
+★ = matters most for a player being able to actually play a survival world.
+
+## The one big fact first
+
+The live singleplayer game is a vanilla **1.8.9** world: 0-255 heights,
+1.8 block ids, 1.8 biomes, 1.8 mobs. A finished **26.3** generator
+(`app/js/local/vanilla26/generator263.js`, -64 to 319, 99.91% state-exact
+against a real Java server capture) exists in the tree but **nothing in
+`app/js` imports it**. The same is true of the 26.3 block/item/biome
+registries and the protocol-777 multiplayer codec: code exists, wired
+up only in tests. Almost every gap below is one of two kinds:
+
+1. "The 1.8 game is complete but is not 26.3" — closing it means swapping
+   the world core under the game, not patching features. Job: XL.
+2. "The 1.8 game itself has holes a survival player feels today" — these
+   are fixable now, one by one. Several were fixed alongside this document
+   (see the last section).
+
+## World generation
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Live terrain/biomes | Partly ★ | XL | Live world is 1.8.9 GenLayer (40 1.8 biomes, heights 0-255). Vanilla 26.3 has 67 biomes, heights -64..319, new mountain/aquifer/cave shapes. The 26.3 generator is done and oracle-tested but unwired. |
+| Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Nothing in live play uses it. |
+| Structures | Partly ★ | L | Live: 1.8 mineshafts, villages, strongholds, scattered temples, ocean monuments. Missing even in 1.8 terms: pillager outposts, mansions, ocean ruins, shipwrecks, buried treasure, igloos, ruined portals. 26.3 adds bastions, end cities, ancient cities, trail ruins, trial chambers. The 26.3 structure code covers mineshafts only; the rest return null. |
+| Caves | Partly | M | 1.8 worm caves + ravines exist and are seed-exact. 26.3 cheese/spaghetti/pillar caves come free with the 26.3 generator swap. |
+| Ores | Partly | M | 1.8 ore sets exist (coal/iron/gold/redstone/diamond/lapis/emerald, old heights and counts). 26.3 distribution (deepslate ores below y=0, iron mountains, emerald rarity) needs the generator swap. |
+| Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
+| Spawn point | Partly | S | Current spawn find is a look-alike spiral within radius 96. Vanilla 26.3 keeps spawning until it finds a valid surface point near 0,0 with biome viability rules. Players feel this only as "spawn sometimes in an ocean". |
+| Nether / End | Partly | L | Nether is invented noise, not seed-exact (fortress placement is a hash approximation). End is a fixed disc. Vanilla-exact Nether/End generation does not exist for either version. |
+
+## Lighting and sky
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Block/sky light | Partly ★ | L | Server-side generation lighting is clamped to one chunk; the client relights across loaded chunks, so seams can show as wrong darkness at chunk borders until relight catches up. A full cross-chunk server light engine is missing. |
+| Sky, sun, moon, stars | Partly | M | Live sky uses the 1.8 formula. Stars, moon phases and clouds work. 26.3 per-biome sky/fog/water colours exist as data but the live renderer does not use them. |
+| Smooth lighting / AO | Exists | — | Client mesher does smooth light + ambient occlusion. |
+
+## Mobs and their AI
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Mob roster | Partly ★ | L | The 1.8 mob set exists with drops, breeding, taming. 26.3-only mobs (allay, warden, sniffer, breeze, bogged, armadillo, camel, frog/tadpole as grown forms, etc.) are missing. |
+| AI behaviour | Partly ★ | M | Pathfinding, targeting, fleeing, wandering exist in 1.8 form. 26.3 AI differs in details (e.g. mobs avoid powder snow, goats ram, wardens hunt by sound/vibration). |
+| Spawn rules | Partly | M | Caps are hard small numbers (<6 hostile, <8 passive) instead of vanilla density-scaled caps; there is no general light-level <= 7 spawn rule. Nights feel emptier than vanilla. |
+| Mob persistence | Missing ★ | M | Mobs are **not saved**. Named mobs, pets and farm animals vanish on world reload. This is one of the most felt survival gaps. |
+| Bosses | Partly | M | Ender dragon and wither exist in 1.8 form; 26.3 dragon fight phases, crystals perched logic and respawn differ. |
+
+## Combat and damage
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Melee / bow / armor math | Partly ★ | S-M | Damage pipeline exists (hurt resistance 10 ticks, armor points, Protection EPF random pick, Resistance, thorns, totem). Gaps: mob arrows deal a fixed 2x difficulty instead of draw-power damage (arrows feel weak/strong at wrong times); no attack-cooldown sweep for 1.9+ combat feel because the live game is 1.8 combat. |
+| Fall damage | Partly ★ | S | Server used `floor(dist-3)` and ignored landing block. Fixed with this document: slime (0 unless sneaking), hay (x0.2), water and bubble columns (0), Jump Boost reduce, ceil rounding like the client. |
+| Contact damage | Missing ★ | S | Cactus and magma block contact damage did not exist. Fixed with this document (1 damage per hurt-resistance cycle, vanilla messages). |
+| Explosions | Partly | M | TNT/creeper explosions are spheres that skip only bedrock/obsidian. Vanilla uses blast resistance per block plus exposure raycasts, so buildings break in wrong shapes and mobs behind walls take wrong damage. |
+| Fire / lava / drowning / suffocation / void / lightning / anvil | Exists | — | All present with vanilla-ish numbers. |
+
+## Health, hunger and food
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Hunger drain | Partly ★ | M | Drain is coarse (movement-based steps). Vanilla exhaustion sources (sprinting, jumping, mining, healing, swimming) each add their own amounts. Players feel "hunger goes down at odd times". |
+| Regeneration / starvation | Partly | S | Fast regen at food >= 18 (1 HP / 80 ticks) and starvation floors per difficulty (Easy stops at 10 HP, Normal at 1 HP, Hard kills) exist. 26.3 saturation-based fast regen timing differs. |
+| Food values | Partly ★ | S | The server eat table missed golden apple, spider eye, pumpkin pie, raw chicken and steak, and had wrong values for several foods (e.g. mushroom stew, cooked porkchop). Saturation was capped at 20 instead of at the food level. Golden apples gave no regeneration/absorption. Fixed with this document. |
+| XP orbs | Missing | M | Singleplayer grants XP directly; no orbs spawn, so the orb pickup sound/look and magnet behaviour are absent. Death XP loss is now implemented as a direct reset (closest real thing without orbs). |
+| Smelting XP | Missing ★ | S | Taking smelted output granted no XP. Fixed with this document (fractional bank per vanilla recipe values; output must be taken, like vanilla). |
+
+## Inventory
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Main/armor/cursor | Partly ★ | M | 36 main + 4 armor + cursor exist and persist. Death used to drop only main slots: armor and cursor items survived death for free. Fixed with this document. |
+| Ender chest, offhand | Partly | M | Ender inventory exists and persists. Offhand slot is a 1.9+ feature; the live 1.8 inventory has none, so shields/totems in offhand (26.3 combat) cannot exist yet. |
+| Death drops of XP | Missing ★ | S | Was: XP level/bar/total were **kept** through death. Fixed with this document (reset on death unless keepInventory). |
+| Item durability, enchantments, anvils | Exists | — | Present in 1.8 form, including prior-work cost and enchant merging. |
+
+## Crafting and furnaces
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe book (shaped/shapeless, banners, firework recipes). Missing: 26.3 recipe additions (smithing templates, new wood sets, decorated pots, etc.) and the recipe-book UI of modern versions. |
+| Furnace | Exists | — | Smelting/fuel tables, 200-tick cook, lit state, hopper interaction exist. |
+| Blast furnace / smoker | Missing | M | No block ids, recipes (2x speed, half XP), or GUI. Players who build a smoker in 26.3 style get nothing. |
+| Brewing / enchanting | Partly | M | Brewing stands and enchanting tables work in 1.8 form. 26.3 changes (e.g. enchantment tags, new enchantments like Swift Sneak, Mending differences) are missing. |
+| Fortune / Silk Touch | Missing ★ | M | Block drops ignore enchantments: Fortune does not multiply ore drops, Silk Touch does not preserve blocks (glass, grass block, ice). Very felt in survival mining. |
+
+## Redstone
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Core components | Partly ★ | M | Wire (strong/weak power), torches with burnout, repeaters 1-4 ticks, comparators, lamps, observer, pistons with quasi-connectivity, rails, sensors all exist in 1.8 semantics. |
+| Tick order | Partly | M | Redstone settles within the same tick instead of vanilla's scheduled tick order, so fast clocks and same-tick contraptions behave differently. |
+| Persistence | Partly | S | Diode/torch/lamp scheduled queues are not saved; a half-built clock can wake up wrong after reload. Several registries (rails, sensors, analog levels) do persist. |
+
+## Farming and growth
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Crops | Partly ★ | M | Wheat, carrots, potatoes, beetroots, reeds, cactus, vines, saplings, cocoa, nether wart, kelp and stems grow (1.8 set). Missing: 26.3 crops/heroes (sweet berries, glow berries, chorus), crop-specific light/age rules, and farmland trampling by falling entities. |
+| Random ticks | Partly | M | There is no generic random-tick engine; growth runs on per-system queues. Fine for what exists, but new growth features each need a new queue. |
+| Animals/plants interaction | Partly | S | Breeding/taming exist. Bee pollination, fox crop behaviour, turtle eggs hatching rules are 26.3-era details not built. |
+
+## Water and lava flow
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Flow | Partly ★ | M | Fluids flow in 1.8 rules (water 5 ticks/step, lava 30, levels 7/3, infinity checks) and mostly hold shapes. 26.3 changed some flow details (cauldrons, powder snow buckets, waterlogged blocks are post-1.13 systems). |
+| Waterlogging | Missing | L | Blocks cannot hold water inside them (fences, stairs, slabs underwater). Post-1.13 system; comes free only with the 26.3 state model. |
+| Bubble columns / magma | Exists | — | Bubble columns, soul sand drag and magma push exist. |
+
+## Weather
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Rain/thunder cycle | Partly ★ | M | Timers, rain rendering, lightning strikes and rain quenching fire exist. Missing: snow accumulation on the ground (snow is visual only), rain effects on crops/fire spread timing details, and 26.3 weather (powder snow, axolotl rain rules). |
+| Sleep through night | Exists | — | Singleplayer sleep works (beds, time skip, spawn set). |
+
+## Sounds and music
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Sound effects | Partly | M | 1.8 sound names are mapped to 26.3 asset names and play from Mojang CDN files. Coverage is good for blocks/breaks/steps/entities; newer 26.3 sounds (warden, sniffers, new music discs) are missing with their mobs. |
+| Music | Partly | S | Menu/creative/nether/end music rotation and jukebox records exist via the same name mapping. 26.3 added tracks (e.g. new disc "5" variants, "Creator" music) that do not exist yet. |
+
+## Particles
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Particles | Partly | S | Block break, crits, potion swirls, portal, splash and many entity particles exist. 26.3 particle types for new blocks/mobs are missing with their content. |
+
+## Chat and commands
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Chat | Partly ★ | M | Chat, death messages, achievements, `/make` mod shortcut exist. 26.3 chat signing/system messages and clickable components are partial. |
+| Commands | Partly ★ | L | A large 1.8-era command set exists (gamemode, time, weather, gamerule, give, kill, tp with selectors, scoreboard, worldborder, title...). Missing: most 26.3 commands and syntax (execute redesign, data/loot/function, tellraw JSON components as in modern, attribute, item components). Commands also use compact custom replies instead of vanilla translatable messages in places. |
+| `/seed` | Exists | — | Now prints the full 64-bit seed. |
+
+## Save format and world loading
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Save format | Missing ★ | XL | Worlds save as IndexedDB JSON edits (`spWorlds` store), not `level.dat`/NBT/Anvil. A vanilla Java 26.3 world cannot be opened here, and our worlds cannot be opened in vanilla. Loading an existing world works fine within this build. |
+| Saved state | Partly ★ | M | Saved: meta, time, player (pos/health/food/XP/inventory/stats), edits per dimension, signs, chests, furnaces/hoppers/brews/beacons/anvils/enchants, redstone registries, scoreboard, maps. **Not** saved: mobs/entities, lighting, fluid/redstone tick queues, dropped items on the ground. |
+| Seed storage | Partly ★ | S | Was: seed cut to 32 bits in the server and saved cut. Fixed with this document: the full signed 64-bit seed is kept as a string end to end (create screen, world index, save data, generator worker). Old worlds keep working: their saved 32-bit value widens to the same world. |
+
+## Survival vs creative
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Game modes | Partly ★ | M | Create-world screen offers survival (hardcore optional) and creative. Adventure and spectator exist via `/gamemode`. Creative inventory, instant break and flying work; survival hunger/damage gating works. |
+| Difficulty | Partly | S | Peaceful/Easy/Normal/Hard exist with starvation floors and Peaceful fast regen. Mob damage scaling per difficulty is only partly vanilla. |
+| Advancements | Partly | M | 1.8 achievements exist. 26.3 advancements (the full modern tree) do not; an achievements screen in modern form is missing. |
+| Death/respawn | Partly ★ | S | Death screen, hardcore spectator lock, bed/world-spawn respawn exist. Was: armor/cursor/XP kept through death. Fixed with this document. |
+
+## Two players in one world
+
+| Area | Status | Size | Note |
+|---|---|---|---|
+| Open to LAN | Missing ★ | L | "Open to LAN" today only flips local flags and chat messages; a browser client cannot bind a listening port, so **no second player can actually join** a singleplayer world. |
+| Multiplayer client | Partly | L | The connect-to-a-server path exists (eagler/wisp transports, proxies) and the protocol-777 codec exists for real Java 26.3 servers, but it is not verified against a live server with real credentials, and there is no relay a second browser tab can use to join a friend's world. |
+| What is needed | — | L | A reachable relay: host runs the world server in one tab, guests connect over WebRTC data channels (signalling via a tiny public endpoint or manual copy-paste codes), packets relayed both ways, second player gets its own entity, inventory and health on the server. The server code already speaks the packet shapes a second client needs; the transport and per-player state split are the missing work. |
+
+## Priority order for survival play
+
+1. **Mob persistence** — pets and named mobs vanishing on reload is the most felt loss after death rules. (M)
+2. **Fortune / Silk Touch drops** — mining progression feels wrong without them. (M)
+3. **Hunger drain sources** — sprint/mining/healing exhaustion per vanilla. (M)
+4. **Blast furnace / smoker** — small content, big survival QoL. (M)
+5. **Spawn caps and light rules** — nights at vanilla density. (M)
+6. **Snow accumulation + weather details.** (M)
+7. **The 26.3 world swap itself** — wire `generator263` + 26.3 states/items/biomes into live play, with save migration. Everything labelled "1.8 form" closes at once. (XL)
+8. **Two-player transport** — WebRTC relay for open-to-LAN. (L)
+9. **Vanilla save format (NBT/Anvil)** — interop with real Java worlds. (XL)
+
+## Fixed alongside this document (2026-12-12)
+
+These player-felt gaps were implemented with this document, in
+`app/js/local/server.js`, with tests in `tests/test-survival-parity.mjs`:
+
+- **Food**: complete 1.8 food table (golden apple, spider eye, pumpkin
+  pie, raw chicken, golden carrot, steak, melon slice, carrot, raw
+  potato, beetroot soup...), correct values, saturation capped by food
+  level, golden apple regeneration/absorption (and the enchanted
+  apple's resistance/fire-resistance), raw chicken hunger chance.
+- **Contact damage**: cactus (1 damage, "was pricked to death") and
+  magma block (1 damage, "was melted") when feet/head touch them.
+- **Fall damage**: landing block matters — slime block 0 (unless
+  sneaking), hay bale x0.2, water/bubble columns 0, Jump Boost reduces;
+  ceil rounding matches the client physics.
+- **Death**: armor and cursor items now drop too; XP level/bar/total
+  reset on death (unless keepInventory). XP orbs still do not exist in
+  singleplayer, so there is nothing to pick back up — the reset is the
+  closest real thing until orbs are built.
+- **Smelting XP**: taking output from a furnace grants recipe XP
+  (iron 0.7, gold 1.0, cooked foods 0.35, charcoal 0.15, glass/stone
+  0.1, ...) through a fractional bank that persists in the save.
+- **Seeds**: full signed 64-bit seeds end to end. Typed numeric seeds
+  beyond 32 bits (and within int64) now make different worlds, `/seed`
+  prints the whole value, and the world index + save store it as a
+  string so nothing is rounded.
+
+Still open from the same audit, in survival-priority order: mob
+persistence, Fortune/Silk Touch drops, hunger drain sources, blast
+furnace/smoker, spawn caps/light rules, XP orbs, mob-arrow draw damage,
+explosion blast resistance/exposure, farmland trampling, snow
+accumulation, redstone tick queues on reload.

@@ -44,7 +44,7 @@ export class GenService {
   handle(msg) {
     switch (msg.type) {
       case 'init': {
-        this.seed = msg.seed | 0;
+        this.seed = typeof msg.seed === 'string' ? msg.seed : String(msg.seed ?? 0);
         this.structures = msg.structures !== false;
         this.worldType = typeof msg.worldType === 'string' ? msg.worldType : 'default';
         this.generatorOptions = typeof msg.generatorOptions === 'string' ? msg.generatorOptions : '';
