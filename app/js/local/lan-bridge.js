@@ -90,14 +90,19 @@ export class LanHostBridge {
     this.transport = transport;
     this.guestName = 'Guest';
     this.timers = [];
-    this.session = new LanHost(transport, {
+    // one world object for the life of the host: a re-armed session uses it too
+    this.world = {
       snapshot: () => this.snapshot(),
       onGuestBlock: (b) => this.onGuestBlock(b),
       onGuestMove: (p) => this.onGuestMove(p),
       onGuestChat: (name, text) => this.onGuestChat(name, text),
       onWelcomeSent: () => { if (this.guestProfile) { try { this.session.sendProfile(this.guestProfile); } catch {} } },
+      onPeerAttached: (peer, prev) => this.onPeerAttached(peer, prev),
+      onPeerDropped: (reason) => this.onPeerDropped(reason),
       onClose: () => this.onPeerGone(),
-    });
+    };
+    this.stopped = false;
+    this.openSession(transport);
     this.meleeDamage = (mobType) => meleeDamage(heldId(this.game), heldEnch(this.game, this.server), mobType);
   }
 
@@ -178,14 +183,51 @@ export class LanHostBridge {
     try { S.chat(name + ': ' + text); } finally { S._lanInject = false; }
   }
 
+  openSession(transport) {
+    this.transport = transport;
+    this.session = new LanHost(transport, this.world);
+  }
+
+  // a HELLO arrived: clear the previous guest's state and serve this one
+  onPeerAttached(peer, prev) {
+    if (prev && prev.id !== peer.id) this.clearGuest('replaced');
+    this.guestId = peer.id;
+    this.guestSeenAt = Date.now();
+  }
+
+  // the guest went away: the session and the room stay open
+  onPeerDropped(reason) {
+    this.clearGuest(reason);
+  }
+
+  clearGuest(reason) {
+    const S = this.server;
+    this.guestPos = null;
+    this.guestSeenAt = 0;
+    removeRemotePlayer(this.game, GUEST_ID);
+    if (S && S.remotePlayers) S.remotePlayers.delete(GUEST_ID);
+    if (S) {
+      S._lanInject = true;
+      try { S.chat('§e' + this.guestName + ' left the game' + (reason ? ' (' + reason + ')' : '')); } finally { S._lanInject = false; }
+    }
+  }
+
+  // the player closed LAN: close the channel for real so a later host on the
+  // same code starts clean, and refuse any further HELLO
+  stopHosting() {
+    this.stopped = true;
+    try { this.session && this.session.dropPeer('host stopped'); } catch {}
+    try { this.session && this.session.close('host stopped'); } catch {}
+    try { this.transport && this.transport.close(); } catch {}
+    this.stop();
+  }
+
   onPeerGone() {
+    // the channel itself closed: nothing left to serve on, so stop the host
     this.stop();
     const S = this.server;
     if (!S) return;
-    S._lanInject = true;
-    try { S.chat('§e' + this.guestName + ' left the game'); } finally { S._lanInject = false; }
-    removeRemotePlayer(this.game, GUEST_ID);
-    if (S.remotePlayers) S.remotePlayers.delete(GUEST_ID);
+    try { this.session && this.session.dropPeer('channel closed'); } catch {}
   }
 
   stop() {
@@ -194,8 +236,6 @@ export class LanHostBridge {
     if (this.mobTimer) clearInterval(this.mobTimer);
     if (this.mobRaf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(this.mobRaf); } catch {} }
     if (this.raf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(this.raf); } catch {} }
-    if (this.ticker && typeof this.ticker.terminate === 'function') { try { this.ticker.terminate(); } catch {} }
-    if (typeof document !== 'undefined' && this.onVis) { try { document.removeEventListener('visibilitychange', this.onVis); } catch {} }
     const S = this.server;
     if (S) { S.lanOnBlock = null; S.lanOnChat = null; }
   }
@@ -319,16 +359,30 @@ export class LanGuestBridge {
     this.timers = [];
     for (const t of [this.invTimer, this.shotTimer]) { if (t) clearInterval(t); }
     this.invTimer = null; this.shotTimer = null;
+    // do not leave the guest in a frozen world on a dead link: close the
+    // session and go back to the join screen
+    try { this.session && this.session.close('link closed'); } catch {}
     const S = this.server;
-    if (S) S.chat('§cDisconnected from the host' + (reason ? ': ' + reason : ''));
+    if (S) { try { S.chat('§cDisconnected from the host' + (reason ? ': ' + reason : '')); } catch {} }
+    this.game.lanGuest = null;
+    try { this.game.disconnect('Disconnected from the host' + (reason ? ': ' + reason : '')); } catch {}
   }
+
+  onJoined() {}
 
   close() {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     for (const t of [this.invTimer, this.shotTimer]) { if (t) clearInterval(t); }
+    if (t) clearInterval(t);
     this.invTimer = null; this.shotTimer = null;
     try { this.session.close('left'); } catch {}
+  }
+
+  sendInv() {
+    const S = this.server;
+    if (!S || !S.pos) return;
+    try { this.session.sendInv({ main: S.main, armor: S.armor, hp: S.hp, food: S.food, level: S.level, xp: S.xp }); } catch {}
   }
 }
 
