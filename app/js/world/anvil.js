@@ -13,6 +13,7 @@
 // 256 column biomes.
 import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, plain } from './nbt.js';
 import { vanillaProperties } from './blockprops.js';
+import { biomeInfo } from './biomes.js';
 import { deflate, inflate } from '../lib/pako.esm.mjs';
 
 export const SECTOR = 4096;
@@ -165,6 +166,25 @@ export function chunkToNbt(chunk, ctx = {}) {
     }
     const bits = bitsFor(palette.length);
     const data = packLongs(values, bits, 4096);
+    // per-section biomes in the 4x4x4 form real Minecraft uses: 64 entries,
+    // one per 4x4x4 cell, sampled from the column biome map.
+    const biomeNames = [];
+    const biomeIndex = new Map();
+    const biomeValues = new Uint16Array(64);
+    for (let by = 0; by < 4; by++) {
+      for (let bz = 0; bz < 4; bz++) {
+        for (let bx = 0; bx < 4; bx++) {
+          const cell = (by << 4) | (bz << 2) | bx;
+          const col = chunk.biomes ? (chunk.biomes[(bz * 4) * 16 + (bx * 4)] & 0xff) : 1;
+          const name = 'minecraft:' + ((biomeInfo(col).name) || 'plains');
+          let pi = biomeIndex.get(name);
+          if (pi === undefined) { pi = biomeNames.length; biomeIndex.set(name, pi); biomeNames.push(name); }
+          biomeValues[cell] = pi;
+        }
+      }
+    }
+    const biomeBits = bitsFor(biomeNames.length);
+    const biomeData = biomeNames.length <= 1 ? [] : packLongs(biomeValues, biomeBits, 64);
     sections.push({
       Y: new Byte(sy),
       block_states: {
@@ -175,7 +195,10 @@ export function chunkToNbt(chunk, ctx = {}) {
         }),
         data: new ListTag(TAG.LONG, Array.from(data, (v) => new Long(v))),
       },
-      biomes: { palette: [{ Name: 'minecraft:plains' }], data: new ListTag(TAG.LONG, []) },
+      biomes: {
+        palette: biomeNames.map((n) => ({ Name: n })),
+        data: new ListTag(TAG.LONG, Array.from(biomeData, (v) => new Long(v))),
+      },
     });
     palettes.push(palette.map((p) => ({ engineId: new Int(p.id), meta: new Int(p.meta) })));
   }
@@ -183,6 +206,11 @@ export function chunkToNbt(chunk, ctx = {}) {
   const hm = heightmapLongs(chunk);
   const hmLongs = () => new ListTag(TAG.LONG, Array.from(hm, (v) => new Long(v)));
   const extras = ctx.extras ? ctx.extras(chunk) : {};
+  const blockEntities = extras.blockEntities || chunk.blockEntities || [];
+  const structures = {
+    References: (extras.structures && extras.structures.References) || (chunk.structures && chunk.structures.References) || {},
+    starts: (extras.structures && extras.structures.starts) || (chunk.structures && chunk.structures.starts) || {},
+  };
   return {
     DataVersion: new Int(ctx.dataVersion ?? 3953),
     xPos: new Int(chunk.cx | 0),
@@ -196,12 +224,12 @@ export function chunkToNbt(chunk, ctx = {}) {
       MOTION_BLOCKING: hmLongs(),
       WORLD_SURFACE: hmLongs(),
     },
-    block_entities: new ListTag(TAG.COMPOUND, extras.blockEntities || []),
+    block_entities: new ListTag(TAG.COMPOUND, blockEntities),
     entities: new ListTag(TAG.COMPOUND, extras.entities || []),
     scheduled_ticks: new ListTag(TAG.COMPOUND, extras.scheduledTicks || []),
     fluid_ticks: new ListTag(TAG.COMPOUND, extras.fluidTicks || []),
     PostProcessing: new ListTag(TAG.LIST, []),
-    structures: { References: {}, starts: {} },
+    structures: structures,
     // our own tags: engine palettes per section and the 256 column biomes
     Freebuff: {
       format: new Int(2),
@@ -327,5 +355,17 @@ function nbtToChunk(v) {
   const biomes = new Uint8Array(256);
   const bf = asArray(v.Freebuff && v.Freebuff.biomes);
   for (let i = 0; i < 256 && i < bf.length; i++) biomes[i] = bf[i] & 0xff;
-  return { cx: v.xPos | 0, cz: v.zPos | 0, sections, biomes, dim: 0 };
+  const sectionBiomes = [];
+  for (const raw of list) {
+    sectionBiomes.push(raw && raw.biomes ? raw.biomes : null);
+  }
+  return {
+    cx: v.xPos | 0, cz: v.zPos | 0, sections, biomes, dim: 0,
+    blockEntities: asArray(v.block_entities),
+    entities: asArray(v.entities),
+    scheduledTicks: asArray(v.scheduled_ticks),
+    fluidTicks: asArray(v.fluid_ticks),
+    structures: v.structures || { References: {}, starts: {} },
+    sectionBiomes,
+  };
 }
