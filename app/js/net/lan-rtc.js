@@ -62,8 +62,16 @@ function wrap(pc, channel, hooks) {
   channel.onopen = () => t._openEv();
   channel.onmessage = (ev) => t._msgEv(typeof ev.data === 'string' ? ev.data : '');
   channel.onclose = () => t._closeEv('peer closed');
+  let goneTimer = 0;
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') t._closeEv('connection ' + pc.connectionState);
+    // a data channel can report 'disconnected' for a few seconds and then
+    // recover (a throttled tab, an ICE hiccup). Only give up when it stays
+    // down, or when the connection has failed for good.
+    if (pc.connectionState === 'connected') { if (goneTimer) { clearTimeout(goneTimer); goneTimer = 0; } return; }
+    if (pc.connectionState === 'failed') { t._closeEv('connection failed'); return; }
+    if (pc.connectionState === 'disconnected' && !goneTimer) {
+      goneTimer = setTimeout(() => { goneTimer = 0; if (pc.connectionState !== 'connected') t._closeEv('connection lost'); }, 8000);
+    }
   };
   return t;
 }
@@ -134,8 +142,14 @@ export async function guestTransport(code, hooks = {}) {
     };
     ch.onclose = () => { if (!t.closed) { t.closed = true; t._close && t._close('peer closed'); hooks.onClose && hooks.onClose('peer closed'); } };
   };
+  let guestGone = 0;
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') { if (!t.closed) { t.closed = true; t._close && t._close('connection ' + pc.connectionState); hooks.onClose && hooks.onClose('connection ' + pc.connectionState); } }
+    // same grace as the host side: 'disconnected' can recover
+    if (pc.connectionState === 'connected') { if (guestGone) { clearTimeout(guestGone); guestGone = 0; } return; }
+    if (pc.connectionState === 'failed') { if (!t.closed) { t.closed = true; t._close && t._close('connection failed'); hooks.onClose && hooks.onClose('connection failed'); } return; }
+    if (pc.connectionState === 'disconnected' && !guestGone) {
+      guestGone = setTimeout(() => { guestGone = 0; if (pc.connectionState !== 'connected' && !t.closed) { t.closed = true; t._close && t._close('connection lost'); hooks.onClose && hooks.onClose('connection lost'); } }, 8000);
+    }
   };
   const cands = [];
   pc.onicecandidate = (e) => { if (e.candidate) cands.push(e.candidate.candidate); };
