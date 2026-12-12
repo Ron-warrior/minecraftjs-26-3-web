@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { T, encode, decode, PROTO_VERSION } from '../app/js/net/lan-proto.js';
 import { LanHost, LanGuest } from '../app/js/net/lan-session.js';
+import { installGuestSync, installHostSync, meleeDamage, ticksOwed } from '../app/js/local/lan-sync.js';
 import { fakePair } from '../app/js/net/lan-fake.js';
 import { LocalServer } from '../app/js/local/server.js';
 import { createGenerator } from '../app/js/local/worldgen.js';
@@ -178,6 +179,208 @@ ok(hostSrv.getBlock(4, 101, 4) >> 4 === 1, 'the host world keeps working alone')
   await tick();
   eq(hostSrv.getBlock(5, 101, 5) >> 4, 4, 'the rejoined guest can still edit the world');
   guest2.close();
+}
+
+// ---- 4. mobs, damage and the guest profile -------------------------------
+function fakeGame() {
+  const map = new Map();
+  const calls = { spawn: [], teleport: [], removed: [] };
+  const entities = {
+    map,
+    spawnMob(p) { calls.spawn.push(p); map.set(p.entityId, { ...p, kind: 'mob', x: p.x, y: p.y, z: p.z, health: 20 }); },
+    teleport(p) { calls.teleport.push(p); const e = map.get(p.entityId); if (e) { e.x = p.x; e.y = p.y; e.z = p.z; } },
+  };
+  return { entities, calls, entityRenderer: { remove(e) { calls.removed.push(e.entityId); } }, hud: { lines: [], addChat(t) { this.lines.push(t); } }, particles: { explosion() {} } };
+}
+{
+  const [cA, cB] = fakePair();
+  const g = fakeGame();
+  const guestSrv = { sinv: { main: new Array(36).fill(null), armor: new Array(4).fill(null) }, health: 20, food: 20, xpLevel: 0, xp: 0, damage(n) { this.health -= n; }, syncInventory() {}, send() {}, chat() {} };
+  const host = new LanHost(cA, { snapshot: () => ({ seed: '1', name: 'W', x: 0, y: 64, z: 0, edits: [], players: [] }) });
+  const gs = new LanGuest(cB, {});
+  const bridge = { game: g, server: guestSrv, session: gs };
+  installGuestSync(bridge);
+  installHostSync({ game: g, server: { mobs: { list: new Map(), hurt() {} }, pos: { x: 0, y: 64, z: 0 }, drops: new Map() }, session: host, guestPos: { x: 0, y: 64, z: 0 } });
+  cA.open(); cB.open();
+  await tick();
+
+  host.broadcastMobs([[7, 54, 3, 65, 4, 90, 20], [8, 90, 5, 65, 5, 0, 8]]);
+  await tick();
+  eq(g.calls.spawn.length, 2, 'two host mobs are drawn on the guest');
+  eq(g.calls.spawn[0].type, 54, 'the mob keeps its type');
+  host.broadcastMobs([[7, 54, 3.5, 65, 4.5, 180, 12]]);
+  await tick();
+  eq(g.calls.teleport.length, 1, 'a moved mob is moved on the guest');
+  eq(g.calls.teleport[0].yaw, 180, 'a moved mob keeps its yaw');
+  eq(g.calls.removed.length, 1, 'a mob the host no longer lists is removed');
+
+  // the guest held a diamond sword: 7 damage points
+  eq(meleeDamage(276), 7, 'a diamond sword does 7');
+  eq(meleeDamage(0), 1, 'an empty hand does 1');
+
+  // damage to the guest's own player
+  host.broadcastDamage(5, 'player');
+  await tick();
+  eq(guestSrv.health, 15, 'the host can damage the guest');
+
+  // the real install order: the guest bridge exists before its server does
+  {
+    const [cA2, cB2] = fakePair();
+    const srv = { sinv: { main: new Array(36).fill(null), armor: new Array(4).fill(null) }, health: 20, food: 20, xpLevel: 0, xp: 0, hurt: 0, damage(n) { this.hurt++; this.health -= n; }, syncInventory() {}, send() {}, chat() {} };
+    const late = { game: fakeGame(), server: null, session: new LanGuest(cB2, {}) };
+    installGuestSync(late);
+    cA2.open(); cB2.open();
+    await tick();
+    late.server = srv; // the world starts after the bridge is installed
+    new LanHost(cA2, { snapshot: () => ({}) }).broadcastDamage(4, 'player');
+    await tick();
+    eq(srv.health, 16, 'damage reaches a server that started after the bridge');
+    eq(srv.hurt, 1, 'the hit goes through the server damage path, not a raw subtraction');
+
+    // a profile that arrives before the world starts is kept, not dropped
+    const late2 = { game: fakeGame(), server: null, session: new LanGuest(fakePair()[1], {}) };
+    installGuestSync(late2);
+    late2.session.world.onProfile({ main: [{ id: 276, count: 1, damage: 0 }], armor: [], hp: 9, food: 8, level: 5, xp: 40 });
+    eq(late2.pendingProfile && late2.pendingProfile.hp, 9, 'an early profile is buffered while the world starts');
+  }
+
+  // the host punches the guest's player: no local mob, a DMG message instead
+  {
+    const [cA3, cB3] = fakePair();
+    const guestSrv2 = { sinv: { main: new Array(36).fill(null), armor: new Array(4).fill(null) }, health: 20, food: 20, xpLevel: 0, xp: 0, damage(n) { this.health -= n; }, syncInventory() {}, send() {}, chat() {} };
+    let used = 0;
+    const hs = { mobs: { list: new Map(), hurt() {} }, pos: { x: 0, y: 64, z: 0 }, drops: new Map(), onUseEntity() { used++; } };
+    const host2 = new LanHost(cA3, { snapshot: () => ({}) });
+    installHostSync({ game: fakeGame(), server: hs, session: host2, guestPos: { x: 0, y: 64, z: 0 }, meleeDamage: () => 6 });
+    const guest2 = { game: fakeGame(), server: guestSrv2, session: new LanGuest(cB3, {}) };
+    installGuestSync(guest2);
+    cA3.open(); cB3.open();
+    await tick();
+    hs.onUseEntity({ mouse: 1, target: -9000 }); // the guest's entity on the host
+    await tick();
+    eq(guestSrv2.health, 14, 'the host punching the guest does the held weapon damage');
+    eq(used, 0, 'the hit is not also applied to a local mob');
+  }
+
+  // the guest profile comes back on rejoin
+  host.sendProfile({ main: [{ id: 276, count: 1, damage: 0 }, ...new Array(35).fill(null)], armor: [{ id: 306, count: 1, damage: 0 }, null, null, null], hp: 12, food: 9, level: 7, xp: 120 });
+  await tick();
+  eq(guestSrv.sinv.main[0].id, 276, 'the guest gets its sword back');
+  eq(guestSrv.sinv.armor[0].id, 306, 'the guest gets its helmet back');
+  eq(guestSrv.health, 12, 'the guest health survives the rejoin');
+  eq(guestSrv.xpLevel, 7, 'the guest xp level survives the rejoin');
+  eq(guestSrv.food, 9, 'the guest hunger survives the rejoin');
+}
+
+// ---- 6. items, arrows, mob status, the hidden-tab catch-up ----------------
+{
+  const [cA, cB] = fakePair();
+  const calls = { spawnObject: [], teleport: [], status: [], metadata: [], removed: [], given: [] };
+  const ents = {
+    map: new Map(), spawn: [],
+    spawnObject(p) { calls.spawnObject.push(p); this.map.set(p.entityId, { ...p, kind: 'object' }); },
+    spawnMob(p) { this.map.set(p.entityId, { ...p, kind: 'mob', health: 20 }); },
+    teleport(p) { calls.teleport.push(p); },
+    onStatus(p) { calls.status.push(p); },
+    metadata(p) { calls.metadata.push(p); },
+  };
+  const g = { entities: ents, entityRenderer: { remove(e) { calls.removed.push(e.entityId); } }, hud: { addChat() {} }, particles: { explosion() {} } };
+  const srv = { sinv: { main: new Array(36).fill(null), armor: new Array(4).fill(null) }, health: 20, food: 20, xpLevel: 0, xp: 0, shots: new Map(),
+    damage() {}, syncInventory() {}, send() {}, chat() {}, addToPlayer(it) { calls.given.push(it); } };
+  const host = new LanHost(cA, { snapshot: () => ({}) });
+  const gs = new LanGuest(cB, {});
+  installGuestSync({ game: g, server: srv, session: gs });
+  cA.open(); cB.open();
+  await tick();
+
+  host.broadcastItems([[7, 264, 3, 0, 1, 64, 2]]);
+  await tick();
+  eq(calls.spawnObject.length, 1, 'a dropped item is drawn on the guest');
+  eq(calls.spawnObject[0].type, 2, 'the drop is an item entity');
+  eq(calls.metadata[0].metadata[10].id, 264, 'the item entity carries its stack');
+
+  host.broadcastShots([[9, 5, 64, 5, 0]]);
+  await tick();
+  eq(calls.spawnObject.length, 2, 'an arrow is drawn on the guest');
+  eq(calls.spawnObject[1].type, 60, 'the arrow is an arrow entity');
+  host.broadcastShots([[9, 6, 64, 5, 0]]);
+  await tick();
+  eq(calls.teleport[calls.teleport.length - 1].x, 6, 'a moving arrow is moved on the guest');
+
+  host.broadcastMobs([[3, 54, 1, 64, 1, 0, 10]]);
+  await tick();
+  host.broadcastMobStatus(3, 3);
+  await tick();
+  eq(calls.status.length, 1, 'a mob death is shown on the guest');
+  eq(calls.status[0].entityStatus, 3, 'the guest runs the death animation');
+
+  host.broadcastPick(7, { id: 264, count: 3, damage: 0 });
+  await tick();
+  eq(calls.given.length, 1, 'a pickup gives the guest its item');
+  eq(calls.given[0].id, 264, 'the picked item is the dropped item');
+  ok(calls.removed.includes(calls.spawnObject[0].entityId), 'the picked item disappears for the guest');
+
+  host.broadcastShots([]);
+  await tick();
+  ok(calls.removed.includes(calls.spawnObject[1].entityId), 'a finished arrow disappears for the guest');
+}
+
+{
+  const [cA, cB] = fakePair();
+  const drops = new Map([[7, { x: 1, y: 64, z: 1, age: 30, item: { id: 264, count: 2, damage: 0 } }]]);
+  const shots = new Map();
+  const mobs = { list: new Map([[3, { id: 3, type: 54, x: 1, y: 64, z: 1, health: 10 }]]), hurt(id, n) { const m = this.list.get(id); m.health -= n; } };
+  const hs = { drops, shots, mobs, pos: { x: 0, y: 64, z: 0 }, dropsTick() {}, onUseEntity() {}, health: 20 };
+  const hw = {};
+  const host = new LanHost(cA, hw);
+  const guest = new LanGuest(cB, {});
+  const bridge = { game: { entityRenderer: {}, particles: {} }, server: hs, session: host, guestPos: { x: 2, y: 64, z: 1 }, meleeDamage: () => 6 };
+  installHostSync(bridge);
+  cA.open(); cB.open();
+  await tick();
+
+  hs.dropsTick();
+  await tick();
+  eq(drops.size, 0, 'the drop is taken while the guest is the nearest player');
+
+  hs.drops.set(9, { x: 1, y: 64, z: 1, age: 30, item: { id: 264, count: 2, damage: 0 } });
+  bridge.guestPos = { x: 90, y: 64, z: 90 };
+  hs.dropsTick();
+  await tick();
+  eq(drops.size, 1, 'a far guest does not take the drop');
+
+  hw.onGuestArrow({ id: 4, x: 1, y: 64, z: 1, vx: 0.1, vy: 0, vz: 0, dmg: 5, crit: false });
+  ok(shots.has(-4), 'a guest arrow flies on the host world');
+  eq(shots.get(-4).baseDamage, 5, 'the guest arrow keeps its damage');
+
+  eq(meleeDamage(276), 7, 'a plain diamond sword does 7');
+  eq(meleeDamage(276, new Map([[16, 5]])), 10, 'Sharpness V adds 3 (0.5 + 0.5 x 5)');
+  eq(meleeDamage(276, new Map([[17, 5]]), 54), 19, 'Smite V adds 12.5 against the undead');
+  eq(meleeDamage(276, new Map([[17, 5]]), 52), 7, 'Smite does nothing to a spider');
+  eq(meleeDamage(276, new Map([[18, 5]]), 52), 19, 'Bane V adds 12.5 against an arthropod');
+  eq(meleeDamage(0, new Map([[16, 1]])), 2, 'Sharpness I on a fist: 1 + 1');
+}
+
+{
+  eq(ticksOwed(1000, 0), 20, '1 s hidden owes 20 ticks');
+  eq(ticksOwed(1000, 19), 1, 'one tick already run leaves one owed');
+  eq(ticksOwed(1000, 20), 0, 'ticks any source ran are not repeated');
+  eq(ticksOwed(100, 10), 0, 'frames that ran more than owed owe nothing');
+  eq(ticksOwed(30000, 600), 0, 'a full 30 s of ticks owes nothing');
+  eq(ticksOwed(30000, 0), 200, 'one burst is capped at 10 s of ticks');
+  eq(ticksOwed(30000, 200), 200, 'the cap holds after a partial run');
+  eq(ticksOwed(NaN, NaN), 0, 'bad input owes nothing');
+  // strict clock: a 50 ms Worker over 30 s of real time adds up to 600 ticks,
+  // with small jitter around the interval
+  for (const step of [46, 50, 53, 57, 62, 91]) {
+    let ran = 0;
+    for (let t = step; t <= 30000; t += step) ran += ticksOwed(t, ran);
+    eq(ran >= 598 && ran <= 600, true, `a Worker firing every ${step} ms runs 600 ticks in 30 s (got ${ran})`);
+  }
+  // one message after a long stall may not replay more than 200 ticks
+  let burst = 0;
+  burst = ticksOwed(30000, 0);
+  eq(burst, 200, 'a stalled Worker bursts at most 200 ticks');
 }
 
 if (fails) { console.error(fails + ' failure(s)'); process.exit(1); }
