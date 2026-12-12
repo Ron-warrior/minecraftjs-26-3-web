@@ -14,24 +14,23 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p app/js/local/vanilla26 app/js/render app/js/world
-          curl -fsSL "https://tmpfiles.org/dl/1797119281.c7b68bfd67099021/wdAmDFIWSUys/gen263-worker.js" -o app/js/local/gen263-worker.js
-          test "$(wc -c < app/js/local/gen263-worker.js)" = "2445"
-          curl -fsSL "https://tmpfiles.org/dl/1797119282.0b483b93e68e1cd0/wUAoDOIdSoX2/gen263.js" -o app/js/local/gen263.js
-          test "$(wc -c < app/js/local/gen263.js)" = "21234"
-          curl -fsSL "https://tmpfiles.org/dl/1797119283.93afc3d2317f2baf/wYAQDyI6SEvG/server.js" -o app/js/local/server.js
-          test "$(wc -c < app/js/local/server.js)" = "647322"
-          curl -fsSL "https://tmpfiles.org/dl/1797119283.5803ef003b6cb633/wAAEDdICS01Q/features263.js" -o app/js/local/vanilla26/features263.js
-          test "$(wc -c < app/js/local/vanilla26/features263.js)" = "108439"
-          curl -fsSL "https://tmpfiles.org/dl/1797119284.cf26cd62814b8efb/wyA9DtIeSKQz/generator263.js" -o app/js/local/vanilla26/generator263.js
-          test "$(wc -c < app/js/local/vanilla26/generator263.js)" = "18963"
-          curl -fsSL "https://tmpfiles.org/dl/1797119285.80a36bbc615bca3c/w9AhDOIKSsI2/structures263.js" -o app/js/local/vanilla26/structures263.js
-          test "$(wc -c < app/js/local/vanilla26/structures263.js)" = "61955"
-          curl -fsSL "https://tmpfiles.org/dl/1797119285.cb7c3c9d90f463fa/wLA9DiIxSEDF/trees263.js" -o app/js/local/vanilla26/trees263.js
-          test "$(wc -c < app/js/local/vanilla26/trees263.js)" = "61293"
-          curl -fsSL "https://tmpfiles.org/dl/1797119286.a027ab3e5b9fca86/wWAJD3IJS0CU/renderer.js" -o app/js/render/renderer.js
-          test "$(wc -c < app/js/render/renderer.js)" = "35175"
-          curl -fsSL "https://tmpfiles.org/dl/1797119287.90c66dc158d97d87/wvAcDAIyShBC/anvil.js" -o app/js/world/anvil.js
-          test "$(wc -c < app/js/world/anvil.js)" = "21671"
+          fetch() {
+            local page="$1" dest="$2" size="$3"
+            local url
+            url=$(curl -fsSL "$page" | grep -o 'https://tmpfiles.org/dl/[^"']*' | head -1)
+            test -n "$url"
+            curl -fsSL "$url" -o "$dest"
+            test "$(wc -c < "$dest")" = "$size"
+          }
+          fetch "https://tmpfiles.org/wdAmDFIWSUys/gen263-worker.js" app/js/local/gen263-worker.js 2445
+          fetch "https://tmpfiles.org/wUAoDOIdSoX2/gen263.js" app/js/local/gen263.js 21234
+          fetch "https://tmpfiles.org/wYAQDyI6SEvG/server.js" app/js/local/server.js 647322
+          fetch "https://tmpfiles.org/wAAEDdICS01Q/features263.js" app/js/local/vanilla26/features263.js 108439
+          fetch "https://tmpfiles.org/wyA9DtIeSKQz/generator263.js" app/js/local/vanilla26/generator263.js 18963
+          fetch "https://tmpfiles.org/w9AhDOIKSsI2/structures263.js" app/js/local/vanilla26/structures263.js 61955
+          fetch "https://tmpfiles.org/wLA9DiIxSEDF/trees263.js" app/js/local/vanilla26/trees263.js 61293
+          fetch "https://tmpfiles.org/wWAJD3IJS0CU/renderer.js" app/js/render/renderer.js 35175
+          fetch "https://tmpfiles.org/wvAcDAIyShBC/anvil.js" app/js/world/anvil.js 21671
       - name: commit
         run: |
           git config user.name "Buffy (Freebuff)"
