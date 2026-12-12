@@ -2,6 +2,9 @@
 // Rendering/sound/animation all happen client-side from spawn packets; this
 // module only simulates position, health, targeting and drops.
 import { chunkRandom, JavaRandom } from './random.js';
+import { newEffects, addEffect, effectAmp, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
+import { SKELETON_SPEED, skeletonUncertainty, skeletonArrowDamage, tippedDuration } from './vanilla/arrow.js';
+import { getPotionEffects } from '../modules/shared.js';
 // (S5: the custom-ring stronghold gate is retired — exact portal-room
 // spawners arrive pre-typed via rec.spawners in server getChunk.)
 
@@ -43,7 +46,6 @@ export class Mobs {
     this.s = server;
     this.HOSTILE = HOSTILE; // exposed for server-side arrow-avenge (same set as melee)
     this.list = new Map(); // id -> mob
-    this.arrows = new Map(); // id -> arrow
     this.spits = new Map(); // id -> llama spit {x,y,z,vx,vy,vz,age,by}
     this.fireballs = new Map(); // id -> fireball (ghast/blaze shots, explode on touch)
     this.spawners = new Map(); // "x,y,z" -> {type, cd}
@@ -87,7 +89,7 @@ export class Mobs {
       homeBeach: m.homeBeach ? { ...m.homeBeach } : null,
       angry: !!m.angry, anger: m.anger || 0,
       leashHolder: m.leashHolder ?? null,
-      fx: m.fx ? Object.fromEntries([...m.fx.entries()].map(([k, v]) => [k, { t: v.t, amp: v.amp }])) : null,
+      effects: packEffects(m.effects),
       persisted: !!m.persisted,
     };
     return o;
@@ -130,7 +132,7 @@ export class Mobs {
     m.anger = o.anger || 0;
     m.leashHolder = o.leashHolder ?? null;
     m.persisted = o.persisted !== undefined ? !!o.persisted : false;
-    if (o.fx) m.fx = new Map(Object.entries(o.fx).map(([k, v]) => [Number(k), { t: v.t, amp: v.amp }]));
+    m.effects = unpackEffects(o.effects || o.fx); // o.fx: pre-effects saves
     // max health: slime size drives it; saved maxHp wins over the table
     const maxHp = o.maxHp || (o.size != null && (o.type === 55 || o.type === 62) ? o.size * o.size : (MAXHP[o.type] || 10));
     if (maxHp) {
@@ -380,7 +382,7 @@ export class Mobs {
 
   spawn(type, x, y, z) {
     const id = this.s.nextEid++;
-    const m = { id, type, x, y, z, yaw: this.rnd.nextFloat() * 360, vx: 0, vy: 0, vz: 0, health: MAXHP[type] || 10, age: 0, atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0, onGround: false, uuid: this.mobUuid(), persisted: false };
+    const m = { id, type, x, y, z, yaw: this.rnd.nextFloat() * 360, vx: 0, vy: 0, vz: 0, health: MAXHP[type] || 10, age: 0, atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0, onGround: false, uuid: this.mobUuid(), persisted: false, effects: newEffects() };
     // vanilla persistence: named or leashed mobs never despawn; tames get
     // flagged in their tame helpers (wolf/ocelot/horse/parrot set it too)
     if (m.uuid) m.persisted = m.persisted; // saved by dimState regardless
@@ -418,7 +420,45 @@ export class Mobs {
     // DataWatcher index 0 bit 0 = burning (vanilla); lit while burnT runs
     try { this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 0: (m.burnT || 0) > 0 ? 1 : 0 } }); } catch { }
   }
-  hurt(id, n, fromX, fromZ, kbMul = 1, loot = 0, pk = 0) {
+  // ---- status effects (vanilla/effects.js: id -> {duration, amplifier}) ----
+  addEffect(m, id, duration, amplifier = 0) {
+    if (!m.effects) m.effects = newEffects();
+    if (id === 6) { m.health = Math.min(m.maxHp || MAXHP[m.type] || 20, m.health + (4 << amplifier)); return; } // instant health
+    if (id === 7) { // instant damage
+      m.health -= (6 << amplifier);
+      if (m.health <= 0) this.kill(m.id);
+      return;
+    }
+    addEffect(m.effects, id, duration, amplifier);
+  }
+
+  // Tipped arrow: potion duration / 8, same amplifier (vanilla)
+  applyPotionArrow(m, potionDamage) {
+    for (const e of getPotionEffects(potionDamage)) this.addEffect(m, e.id, tippedDuration(e.duration), e.amplifier || 0);
+  }
+
+  // Slowness -15% per level, Speed +20% per level (vanilla attribute modifiers)
+  effectSpeedMul(m) {
+    const slow = effectAmp(m.effects, 2) + 1;
+    const fast = effectAmp(m.effects, 1) + 1;
+    return Math.max(0, 1 - 0.15 * slow) * (1 + 0.2 * fast);
+  }
+
+  tickMobEffects(m) {
+    if (!m.effects || m.effects.size === 0) return;
+    for (const [id, e] of [...m.effects]) {
+      const period = id === 19 ? (25 >> e.amplifier) : id === 20 ? (40 >> e.amplifier) : id === 10 ? (50 >> e.amplifier) : 0;
+      if (period > 0 && e.duration % Math.max(1, period) === 0) {
+        if (id === 19) { if (m.health > 1) m.health -= 1; } // poison never kills
+        else if (id === 20) { m.health -= 1; if (m.health <= 0) { tickEffects(m.effects); this.kill(m.id); return; } }
+        else if (id === 10 && m.health < (m.maxHp || MAXHP[m.type] || 20)) m.health += 1;
+        try { this.s.send({ name: 'entity_status', entityId: m.id, entityStatus: 2 }); } catch {}
+      }
+    }
+    tickEffects(m.effects);
+  }
+
+  hurt(id, n, fromX, fromZ, kbMul = 1, loot = 0, pk = 0, kv = null) {
     const m = this.list.get(id);
     if (!m || m.health <= 0) return;
     if (m.type === 64 && (m.armorT || 0) > 0) return; // spawn armor: invulnerable while growing
@@ -443,10 +483,12 @@ export class Mobs {
         if (o.type === 60 && o !== m && o.health > 0 && Math.abs(o.x - m.x) < 11 && Math.abs(o.z - m.z) < 11 && Math.abs(o.y - m.y) < 6) o.panic = 40;
       }
     }
-    // knockback away from source (knockback ench multiplies, vanilla)
+    // knockback away from source (knockback ench multiplies, vanilla).
+    // kv overrides it: arrows pass vanilla Punch's 0.6*level push + 0.1 up.
     const dx = m.x - fromX, dz = m.z - fromZ;
     const l = Math.hypot(dx, dz) || 1;
-    m.vx += (dx / l) * 0.4 * kbMul; m.vz += (dz / l) * 0.4 * kbMul; m.vy = Math.max(m.vy, 0.3);
+    if (kv) { m.vx += kv.x; m.vz += kv.z; m.vy = Math.max(m.vy, kv.y); }
+    else { m.vx += (dx / l) * 0.4 * kbMul; m.vz += (dz / l) * 0.4 * kbMul; m.vy = Math.max(m.vy, 0.3); }
     this.s.send({ name: 'entity_status', entityId: id, entityStatus: 2 });
     // face attacker
     m.yaw = Math.atan2(-dx, dz) * 180 / Math.PI;
@@ -777,8 +819,7 @@ export class Mobs {
           dmg += 2.5 * bo;
           // vanilla EnchantmentDamage.onEntityDamaged: bane inflicts
           // Slowness IV (amp 3) for 20 + rand(10*lv) ticks
-          m.slowT = 20 + this.rnd.nextInt(10 * bo);
-          m.slowAmp = 3;
+          this.addEffect(m, 2, 20 + this.rnd.nextInt(10 * bo), 3); // Slowness IV (effect 2, amp 3)
         }
         const fa = lv(20);
         if (fa > 0) fireSecs = 4 * fa;
@@ -2880,62 +2921,22 @@ export class Mobs {
 
   shoot(m) {
     const s = this.s;
-    const dx = s.pos.x - m.x, dy = (s.pos.y + 1.2) - (m.y + 1.5), dz = s.pos.z - m.z;
-    const d = Math.hypot(dx, dy, dz) || 1;
-    const sp = 1.6;
-    const id = s.nextEid++;
-    this.arrows.set(id, { x: m.x, y: m.y + 1.5, z: m.z, vx: dx / d * sp, vy: dy / d * sp + 0.15, vz: dz / d * sp, age: 0, by: m.id, slow: m.type === 111 });
-    s.send({ name: 'spawn_entity', entityId: id, type: 60, x: m.x, y: m.y + 1.5, z: m.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    const ey = m.y + 1.5;
+    const dx = s.pos.x - m.x, dy = (s.pos.y + 1.2) - ey, dz = s.pos.z - m.z;
+    const dist = Math.hypot(dx, dy, dz);
+    // vanilla AbstractSkeleton/EntitySkeleton: launch speed 1.6, uncertainty
+    // 14 - 4*difficulty, aim raised 0.2 blocks per block of range, no crit.
+    // The arrow is the server's one arrow path (fireArrow + shotsTick).
+    s.fireArrow({
+      x: m.x, y: ey, z: m.z,
+      dx, dy: dy + dist * 0.2, dz,
+      speed: SKELETON_SPEED,
+      inaccuracy: skeletonUncertainty(s.difficulty),
+      baseDamage: skeletonArrowDamage(s.difficulty, () => this.rnd.nextFloat()),
+      fromPlayer: false, owner: m.id,
+      slow: m.type === 111, // stray arrows: Slowness I 30 s on hit
+    });
     s.send({ name: 'named_sound_effect', soundName: 'random.bow', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
-  }
-
-  arrowsTick() {
-    const s = this.s;
-    for (const [id, a] of [...this.arrows]) {
-      // P11: skeleton arrows stick in blocks too (vanilla) and are pickable by anyone
-      if (a.stuck) {
-        a.stuckAge = (a.stuckAge || 0) + 1;
-        if (a.stuckAge > 1200) { this.arrows.delete(id); s.send({ name: 'entity_destroy', entityIds: [id] }); continue; }
-        if (s.health > 0) {
-          // vanilla EntityArrow: pickup when the arrow touches the player AABB
-          // expanded by 1 in every direction (feet..feet+1.8, half-width 0.3)
-          const fy0 = s.pos.y, fy1 = s.pos.y + 1.8;
-          const ox = Math.max(0, Math.abs(a.x - s.pos.x) - 0.3);
-          const oy = a.y < fy0 ? fy0 - a.y : a.y > fy1 ? a.y - fy1 : 0;
-          const oz = Math.max(0, Math.abs(a.z - s.pos.z) - 0.3);
-          if (Math.hypot(ox, oy, oz) < 1.0) {
-            this.arrows.delete(id);
-            s.send({ name: 'entity_destroy', entityIds: [id] });
-            if (!s.isCreative()) { s.addToPlayer({ id: 262, count: 1, damage: 0, nbt: null }); s.syncInventory(); }
-            s.send({ name: 'named_sound_effect', soundName: 'random.pop', x: s.pos.x, y: s.pos.y, z: s.pos.z, volume: 0.5, pitch: 1 });
-            continue;
-          }
-        }
-        continue;
-      }
-      a.age++;
-      a.vy = Math.max(-2, a.vy - 0.05);
-      a.x += a.vx; a.y += a.vy; a.z += a.vz;
-      const hitP = Math.hypot(a.x - s.pos.x, (a.y - 0.5) - (s.pos.y + 0.9), a.z - s.pos.z) < 1.0;
-      const hitB = this.solidAt(a.x, a.y, a.z);
-      if (hitP && s.health > 0 && !s.noHarm()) {
-        const dmg = 2 * (s.difficulty === 1 ? 0.5 : s.difficulty === 3 ? 1.5 : 1);
-        s.damage(dmg, 'arrow', a.by);
-        if (a.slow) s.addFx(2, 600, 0); // stray arrows inflict Slowness I 30s (vanilla)
-        this.arrows.delete(id);
-        s.send({ name: 'entity_destroy', entityIds: [id] });
-        continue;
-      }
-      if (hitB || a.age > 200 || a.y < -64) {
-        if (hitB) { a.stuck = true; a.stuckAge = 0; continue; } // stick (vanilla)
-        this.arrows.delete(id);
-        s.send({ name: 'entity_destroy', entityIds: [id] });
-        continue;
-      }
-      if ((s.tickN + id) % 2 === 0) {
-        s.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
-      }
-    }
   }
 
   tick() {
@@ -2972,7 +2973,6 @@ export class Mobs {
       else if (s.dim === 1) this.trySpawnEnd();
       else if (s.dim === -1) this.trySpawnNether();
     }
-    this.arrowsTick();
     this.spitsTick();
     this.fireballsTick();
     const night = this.isNight();
@@ -2982,6 +2982,8 @@ export class Mobs {
     }
     for (const m of [...this.list.values()]) {
       m.age++;
+      this.tickMobEffects(m);
+      if (!this.list.has(m.id)) continue; // killed by poison/wither this tick
       // P9: Peaceful culls hostiles (vanilla 1.8 despawns them, no attacks)
       if (s.difficulty === 0 && HOSTILE.has(m.type)) { this.remove(m.id); continue; }
       // boss-bar + hurt visuals: mirror HP into metadata 6 on change only
@@ -3187,11 +3189,10 @@ export class Mobs {
         m.fuse--;
         if (m.fuse <= 0) { this.explode(m); continue; }
       } else if ((hostileNow || pigAngry || witchFoe || guardianFoe || killerFoe || bearFoe) && dist < 16 && s.health > 0 && (!s.noHarm() || (m.type === 95 && m.tame) || m.type === 99 || witchFoe || guardianFoe || killerFoe || bearFoe)) {
-        // seek (bane Slowness IV = -60% speed while slowT runs, vanilla;
-        // baby zombies/husks get +50% (vanilla EntityZombie "Baby speed boost"
-        // UUID modifier, operation 2 = x1.5 on movementSpeed))
-        if ((m.slowT || 0) > 0) m.slowT--;
-        const sp = (SPEED[m.type] || 0.2) * ((m.slowT || 0) > 0 ? 0.4 : 1) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
+        // seek (slowness/speed effects use vanilla's attribute modifiers:
+        // Slowness -15% per level, Speed +20% per level; baby zombies/husks
+        // get +50% (vanilla EntityZombie baby speed boost))
+        const sp = (SPEED[m.type] || 0.2) * this.effectSpeedMul(m) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
         // vanilla: creepers keep their distance from tamed ocelots
         const catFlee = m.type === 50 && m.fuse < 0 ? this.nearestTameCat(m.x, m.z, 6) : null;
         if (catFlee) {
@@ -3269,9 +3270,8 @@ export class Mobs {
           if (this.rnd.nextInt(3) === 0) { m.wx = 0; m.wz = 0; }
         }
         if (m.panic > 0) { m.panic--; m.wx *= 2; m.wz *= 2; }
-        if ((m.slowT || 0) > 0) m.slowT--;
         // baby zombies wander fast too (same x1.5 boost as seek)
-        const sp = (SPEED[m.type] || 0.15) * (m.panic > 0 ? 2 : 1) * ((m.slowT || 0) > 0 ? 0.4 : 1) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
+        const sp = (SPEED[m.type] || 0.15) * (m.panic > 0 ? 2 : 1) * this.effectSpeedMul(m) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
         m.vx += m.wx * sp * 0.2; m.vz += m.wz * sp * 0.2;
         if (m.wx || m.wz) m.yaw = Math.atan2(-m.wx, m.wz) * 180 / Math.PI;
         }

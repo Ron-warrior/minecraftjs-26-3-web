@@ -60,7 +60,7 @@ up only in tests. Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Melee / bow / armor math | Partly ★ | S-M | Damage pipeline exists (hurt resistance 10 ticks, armor points, Protection EPF random pick, Resistance, thorns, totem). Gaps: mob arrows deal a fixed 2x difficulty instead of draw-power damage (arrows feel weak/strong at wrong times); no attack-cooldown sweep for 1.9+ combat feel because the live game is 1.8 combat. |
+| Melee / bow / armor math | Partly ★ | S-M | Damage pipeline exists (hurt resistance 10 ticks, armor points, Protection EPF random pick, Resistance, thorns, totem). Bows and arrows now use vanilla numbers end to end: charge curve, `ceil(speed × 2.0)` damage, Power, Punch, Flame, Infinity, crits, and one flight path for bow/skeleton/dispenser arrows with 0.99 drag and 0.05 gravity. Remaining gap: no attack-cooldown sweep for 1.9+ combat feel because the live game is 1.8 combat. |
 | Fall damage | Partly ★ | S | Server used `floor(dist-3)` and ignored landing block. Fixed with this document: slime (0 unless sneaking), hay (x0.2), water and bubble columns (0), Jump Boost reduce, ceil rounding like the client. |
 | Contact damage | Missing ★ | S | Cactus and magma block contact damage did not exist. Fixed with this document (1 damage per hurt-resistance cycle, vanilla messages). |
 | Explosions | Partly | M | TNT/creeper explosions are spheres that skip only bedrock/obsidian. Vanilla uses blast resistance per block plus exposure raycasts, so buildings break in wrong shapes and mobs behind walls take wrong damage. |
@@ -223,6 +223,30 @@ at level 16 and 1,395 at level 30 (the brief's "352 for level 30" does
 not match vanilla), and orb values are 1/3/7/17/37... — built to real
 vanilla.
 
-Still open from the same audit, in survival-priority order: mob-arrow
-draw damage, explosion blast resistance/exposure, farmland trampling,
-snow accumulation, redstone tick queues on reload.
+**Bows and arrows, checked against real vanilla (2026-12-12).** The brief
+numbers were copied from memory in three places and the vanilla source
+wins each time: the base damage table is 1 / 3 / 6 by charge, not "1 to
+5" (charge 0.9 already gives 6); Power is `+0.5 per level + 0.5` (so
++50% at Power I, base damage 3.0), not "+25% per level plus 1 at full
+draw"; and Punch pushes `0.6 × level` blocks/tick horizontally plus 0.1
+up (the wiki measures about 3.5 blocks for Punch I and +3.3 per further
+level), not a flat 3 blocks per level. Everything else matched: charge
+`(t²+2t)/3` with full draw at 20 ticks and abort under 0.1, launch
+speed `3.0 × charge`, `ceil(speed × baseDamage)` at impact, crit only at
+exactly full draw with a uniform `0..damage/2+1` bonus (not a 1.5x
+multiplier), Flame 100 ticks with endermen immune, and Infinity keeping
+the last plain arrow while tipped and spectral arrows are consumed.
+Skeletons fire at 1.6 blocks/tick with the vanilla 10/6/2 uncertainty and
+mob damage roll; dispensers at 1.1 with inaccuracy 6. All three now go
+through one `fireArrow`/`shotsTick` path in `app/js/local/server.js`.
+Tipped arrows (id 440) carry a potion in their damage value, because this
+engine's potions are 1.8 damage-value potions; their effects last 1/8 of
+the potion duration. Spectral arrows (id 439) give Glowing for 10 s. The
+criterion: both work because the new generic effects map holds any 1.8
+potion id with a duration and amplifier, ticks it, saves it with the
+mob/player, and is what Slowness, Speed, Poison, Wither and Regeneration
+read.
+
+Still open from the same audit, in survival-priority order: explosion
+blast resistance/exposure, farmland trampling, snow accumulation,
+redstone tick queues on reload.

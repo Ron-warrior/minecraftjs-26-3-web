@@ -51,8 +51,8 @@ const item = (id, damage = 0) => ({ id, count: 1, damage, nbt: null });
   assert(s.eat(item(322)) === true, 'golden apple is edible (was missing)');
   assert(s.food === 14, 'golden apple +4 food');
   assert(Math.abs(s.sat - 9.6) < 1e-9, 'golden apple sat 9.6 capped by food 14');
-  assert(s.fx.has(10) && s.fx.get(10).amp === 1, 'golden apple gives Regeneration II');
-  assert(s.fx.has(22) && s.fx.get(22).amp === 0, 'golden apple gives Absorption I');
+  assert(s.effects.has(10) && s.effects.get(10).amplifier === 1, 'golden apple gives Regeneration II');
+  assert(s.effects.has(22) && s.effects.get(22).amplifier === 0, 'golden apple gives Absorption I');
 }
 {
   const s = mkServer(); s.food = 19; s.sat = 19;
@@ -111,7 +111,7 @@ function fallServer(landingId, dist, sneak = false, jbAmp = -1) {
   s.pos.y = 64; s.pos.onGround = true;
   s.fallStart = 64 + dist;
   s.sneaking = sneak;
-  if (jbAmp >= 0) s.fx.set(8, { t: 100, amp: jbAmp });
+  if (jbAmp >= 0) s.effects.set(8, { duration: 100, amplifier: jbAmp });
   s._blocks.set('0,63,0', st(landingId));
   let dmg = null;
   const origDamage = s.damage.bind(s);

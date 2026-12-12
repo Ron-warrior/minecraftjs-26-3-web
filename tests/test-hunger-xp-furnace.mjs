@@ -160,7 +160,7 @@ const randZero = () => 0;
   // food-poisoned tick: 0.01 per tick at amp 0 (0.01 * (1/2.5) = 0.004 — brief amp-1 case)
   const s7 = mkServer();
   s7.food = 20; s7.sat = 20; s7.exhaustion = 0;
-  s7.fx = new Map([[17, { t: 100, amp: 0 }]]);
+  s7.effects = new Map([[17, { duration: 100, amplifier: 0 }]]);
   s7.tickN = 1;
   s7.fxTick();
   assert(s7.exhaustion > 0 && s7.exhaustion < 0.01, 'hunger effect tick charges a small poisoned amount');

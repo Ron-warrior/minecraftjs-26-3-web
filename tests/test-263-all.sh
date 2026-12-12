@@ -96,4 +96,5 @@ node tests/test-webgpu-fallback.mjs
 echo '== survival parity (docs/parity.md) =='
 node tests/test-mob-persistence.mjs
 node tests/test-hunger-xp-furnace.mjs
+node tests/test-arrow-parity.mjs
 node tests/test-survival-parity.mjs

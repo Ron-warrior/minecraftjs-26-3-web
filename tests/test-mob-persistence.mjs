@@ -61,7 +61,7 @@ const tool = (id, ench) => ({ id, count: 1, damage: 0, nbt: ench ? { ench } : nu
   mobs.tameWolf(w);
   w.customName = 'Buddy'; w.name = 'Buddy'; w.nameVisible = false;
   w.health = 7.5; w.sitting = true; w.collar = 11;
-  w.fx = new Map([[1, { t: 600, amp: 1 }]]);
+  w.effects = new Map([[1, { duration: 600, amplifier: 1 }]]);
   w.leashHolder = 1;
   const packed = mobs.packMob(w);
   // JSON round trip (the save is JSON in IndexedDB)
@@ -75,7 +75,7 @@ const tool = (id, ench) => ({ id, count: 1, damage: 0, nbt: ench ? { ench } : nu
   assert(back.customName === 'Buddy' && back.nameVisible === false, 'wolf custom name + visibility');
   assert(back.owner === 'Test', 'wolf owner stamped at tame');
   assert(back.collar === 11, 'wolf collar colour');
-  assert(back.fx && back.fx.get(1).t === 600 && back.fx.get(1).amp === 1, 'wolf potion effect + duration');
+  assert(back.effects && back.effects.get(1).duration === 600 && back.effects.get(1).amplifier === 1, 'wolf potion effect + duration');
   assert(back.leashHolder === 1, 'wolf leash holder');
   assert(back.persisted === true, 'wolf persisted flag');
   // metadata packets went out with name/visibility

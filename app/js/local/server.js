@@ -16,6 +16,16 @@ import { chunkRandom, seedString } from './random.js';
 import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
+import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
+import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
+
+// Arrow items: plain (1.8 id), spectral + tipped (post-1.8 ids the engine
+// already uses for other newer items). Tipped arrows carry the potion in the
+// damage value because this engine's potions are 1.8 damage-value potions.
+const ARROW_ITEM = 262, SPECTRAL_ARROW_ITEM = 439, TIPPED_ARROW_ITEM = 440;
+const isArrowItem = (id) => id === ARROW_ITEM || id === SPECTRAL_ARROW_ITEM || id === TIPPED_ARROW_ITEM;
+const plainArrowItem = () => ({ id: ARROW_ITEM, count: 1, damage: 0, nbt: null });
+const ARTHROPODS = [52, 59, 60, 67];
 import { Reader, Writer } from '../modules/shared.js';
 import { TAG, nbt, simplify } from '../modules/shared.js';
 import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName } from './pistons.js';
@@ -315,7 +325,9 @@ export class LocalServer {
     this.thunderT = -12000 - ((Math.random() * 168000) | 0);
     this.air = 300; this.hurtCd = 0; this.starveT = 0; this.regenT = 0;
     this.blockT = 0; // sword-blocking timer (refreshed by each sword use, cleared on attack/release)
-    this.fx = new Map(); // effectId -> {t (ticks left), amp} (1.8 potion/beacon ids)
+    // generic status-effect map: 1.8 numeric potion id -> {duration, amplifier}.
+    // Any effect id fits; fxTick applies the ones this engine simulates.
+    this.effects = newEffects();
     this.fallStart = null;
     this.drops = new Map(); // entityId -> {x,y,z,motion,item,age}
     this.orbs = new Map(); // entityId -> {x,y,z,vx,vy,vz,value,age} experience orbs (persisted)
@@ -430,7 +442,7 @@ export class LocalServer {
     this.dimState[this.dim].stands = (this.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, gear: (st.gear || []).map((g) => (g ? { ...g } : null)), name: st.name || null }));
     // stuck arrows persist per-dimension (vanilla EntityArrow inGround saves
     // with the chunk); flying arrows are transient and die on swap
-    this.dimState[this.dim].arrows = [...(this.shots || [])].filter(([, a]) => a && a.stuck).map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, creative: !!a.creative }));
+    this.dimState[this.dim].arrows = [...(this.shots || [])].filter(([, a]) => a && a.stuck).map(([id, a]) => this.packArrow(id, a));
     // live mobs of the old dim return to its saved list (chunk lists);
     // pending saved mobs already there stay untouched
     if (this.mobs) {
@@ -476,7 +488,7 @@ export class LocalServer {
     this.stands = st8.stands || [];
     this.arrows = st8.arrows || [];
     this.shots = new Map();
-    for (const o of this.arrows) this.shots.set(o.id, { x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0, age: 0, power: 0, punch: 0, flame: 0, crit: false, creative: !!o.creative, stuck: true, stuckAge: 0 });
+    for (const o of this.arrows) this.restoreArrow(o);
     this.crystals = (st8.crystals && st8.crystals.length) ? st8.crystals : null; // end crystals [{x,y,z,alive}] (eids transient)
     this.dragonKilled = !!st8.dragonKilled;
     this.savedMobs = st8.savedMobs || [];
@@ -2682,7 +2694,9 @@ export class LocalServer {
     this.health = p.health ?? 20; this.food = p.food ?? 20; this.sat = p.sat ?? 5;
     this.exhaustion = p.exhaustion ?? 0; this.regenT = 0; this.starveT = 0;
     this._smeltXp = p.smeltXp || 0;
-    this.fx = new Map(Object.entries(p.fx || {}).map(([k, v]) => [Number(k), v]));
+    // player effects: new saves carry `effects` ({duration, amplifier});
+    // older saves carry `fx` ({t, amp}) and still load.
+    this.effects = unpackEffects(p.effects || p.fx);
     this.xpBar = p.xpBar ?? 0; this.xpLevel = p.xpLevel ?? 0; this.xpTotal = p.xpTotal ?? 0;
     if (p.inv) {
       const v = p.inv;
@@ -2773,7 +2787,7 @@ export class LocalServer {
       Object.assign(this, this.dimState[String(this.dim)] || {});
       // stuck arrows ride dimState (ids stable); rebuild the live shots map
       this.shots = new Map();
-      for (const o of (this.arrows || [])) this.shots.set(o.id, { x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0, age: 0, power: 0, punch: 0, flame: 0, crit: false, creative: !!o.creative, stuck: true, stuckAge: 0 });
+      for (const o of (this.arrows || [])) this.restoreArrow(o);
     } else {
       this.dimState['0'] = this.packDimState();
     }
@@ -2864,7 +2878,7 @@ export class LocalServer {
       paintings: (src.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title })),
       frames: (src.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item, rotation: fr.rotation || 0 })),
       stands: (src.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, gear: (st.gear || []).map((g) => (g ? { ...g } : null)), name: st.name || null })),
-      arrows: [...(src.shots || [])].filter(([, a]) => a && a.stuck).map(([id, a]) => ({ id, x: a.x, y: a.y, z: a.z, creative: !!a.creative })),
+      arrows: (src.shots ? [...src.shots].filter(([, a]) => a && a.stuck).map(([id, a]) => this.packArrow(id, a)) : []),
       dragonKilled: !!src.dragonKilled,
       // Chunk entity lists (vanilla): live mobs of this dim + saved mobs
       // whose chunks never streamed this boot, ground items, pearl flight.
@@ -2909,7 +2923,7 @@ export class LocalServer {
       paintings: (s.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title, eid: null })),
       frames: (s.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item || null, rotation: fr.rotation || 0, eid: null })),
       stands: (s.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, vy: 0, gear: [0, 1, 2, 3, 4].map((i) => (st.gear && st.gear[i] ? { ...st.gear[i] } : null)), name: st.name || null, eid: null })),
-      arrows: (s.arrows || []).map((o) => ({ id: o.id, x: o.x, y: o.y, z: o.z, creative: !!o.creative })),
+      arrows: (s.arrows || []).map((o) => this.packArrow(o.id, o)),
       dragonKilled: !!s.dragonKilled,
       savedMobs: Array.isArray(s.mobs) ? s.mobs : [],
       savedDrops: Array.isArray(s.drops) ? s.drops : [],
@@ -2955,7 +2969,8 @@ export class LocalServer {
         .map(([d, s]) => { if (s && typeof s === 'object' && s._dimKey === undefined) s._dimKey = Number(d); return [d, this.packDimState(s)]; })),
       player: {
         pos: this.pos, health: this.health, food: this.food, sat: this.sat, exhaustion: this.exhaustion || 0, smeltXp: this._smeltXp || 0,
-        fx: Object.fromEntries(this.fx || new Map()),
+        fx: packEffects(this.effects) || {}, // legacy key name kept for old loaders
+        effects: packEffects(this.effects) || {},
         xpBar: this.xpBar, xpLevel: this.xpLevel, xpTotal: this.xpTotal, held: this.game.heldSlot,
         inv: { main: this.sinv.main, armor: this.sinv.armor, craft: this.sinv.craft, cursor: this.sinv.cursor },
         ender: this.enderInv || new Array(27).fill(null),
@@ -3507,7 +3522,7 @@ export class LocalServer {
         if (lb === 165 && !this.sneaking) { mult = 0; } // slime block
         else if (lb === B.HAY) mult = 0.2; // hay bale
         else if (lb === B.WATER || lb === B.WATER_S || lb === B.BUBBLE) safe = true;
-        const jb = this.fx && this.fx.has(8) ? (this.fx.get(8).amp + 1) : 0; // Jump Boost (fx 8)
+        const jb = this.effects && this.effects.has(8) ? (this.effects.get(8).amplifier + 1) : 0; // Jump Boost (effect 8)
         const dmg = safe ? 0 : Math.ceil((dist - 3 - jb) * mult);
         if (dmg > 0 && !this.noHarm() && !g.player.invulnerable) this.damage(dmg, 'fall');
       }
@@ -3557,7 +3572,7 @@ export class LocalServer {
     // B4d3: bubble columns refill the breath (vanilla); water breathing
     // (13) and conduit power (29) hold it otherwise
     if (head === B.BUBBLE) this.air = 300;
-    else if (inWater && (head === B.WATER || head === B.WATER_S) && !this.fx.has(13) && !this.fx.has(29)) {
+    else if (inWater && (head === B.WATER || head === B.WATER_S) && !this.effects.has(13) && !this.effects.has(29)) {
       this.air -= 1;
       if (this.air <= -20) { this.air = 0; this.damage(2, 'drown'); }
     } else this.air = Math.min(300, this.air + 10);
@@ -3583,45 +3598,45 @@ export class LocalServer {
 
   noHarm() { return this.gameMode === 1 || this.gameMode === 3; } // creative + spectator: no damage/hunger/target
 
-  addFx(id, dur, amp = 0) {
-    // vanilla merge: higher amplifier wins, longer duration wins
+  // Player status effects live in this.effects (see vanilla/effects.js).
+  // `fx` stays as an alias so older call sites and saves keep working.
+  get fx() { return this.effects; }
+  set fx(v) { this.effects = v; }
+
+  addEffect(id, dur, amp = 0) {
     if (id === 6) { this.heal(4 << amp); return; } // instant health
     if (id === 7) { this.hurtCd = 0; this.damage(6 << amp, 'magic'); return; } // instant damage
-    const cur = this.fx.get(id);
-    const e = { t: Math.max(dur, cur ? cur.t : 0), amp: Math.max(amp, cur ? cur.amp : 0) };
-    this.fx.set(id, e);
-    this.send({ name: 'entity_effect', entityId: 1, effectId: id, amplifier: e.amp, duration: e.t, hideParticles: false });
+    const e = addEffect(this.effects, id, dur, amp);
+    this.send({ name: 'entity_effect', entityId: 1, effectId: id, amplifier: e.amplifier, duration: e.duration, hideParticles: false });
   }
+  addFx(id, dur, amp = 0) { this.addEffect(id, dur, amp); } // 1.8-era name
 
   clearFx(id) {
-    if (!this.fx.has(id)) return;
-    this.fx.delete(id);
+    if (!this.effects.has(id)) return;
+    this.effects.delete(id);
     this.send({ name: 'remove_entity_effect', entityId: 1, effectId: id });
   }
 
   fxTick() {
     // ticked from playerTick: Hunger drains per-tick (vanilla
-    // Potion.hunger: 0.025 exhaustion per tick per amplifier level);
-    // poison/wither/regen apply per-second below.
-    if (this.fx.has(12)) this.burnT = 0; // fire resistance quenches
+    // Potion.hunger: 0.025 exhaustion per tick per amplifier level); the
+    // damaging effects follow vanilla's own tick periods below.
+    if (this.effects.has(12)) this.burnT = 0; // fire resistance quenches
     // food-poisoned ticks follow the brief's 0.01/tick table; saturation
     // effects keep vanilla's stronger 0.025 (amp+1) drain below.
-    for (const [id, e] of [...this.fx]) {
-      if (id === 17 && !this.isCreative()) this.addExhaustion(0.01 * (((e.amp | 0) + 1) / 2.5));
+    for (const [id, e] of [...this.effects]) {
+      if (id === 17 && !this.isCreative()) this.addExhaustion(0.01 * (((e.amplifier | 0) + 1) / 2.5));
     }
-    if (this.tickN % 20 !== 0 || this.isCreative()) {
-      // still age durations every tick even off the per-second gate
-      for (const [id, e] of [...this.fx]) {
-        if (--e.t <= 0) this.clearFx(id);
-      }
-      return;
+    // Vanilla periods: poison 25 >> amp, wither 40 >> amp, regen 50 >> amp
+    // ticks. The age of the instance is a multiple of the period.
+    const creative = this.isCreative();
+    for (const [id, e] of [...this.effects]) {
+      if (creative) break;
+      if (id === 19 && e.duration % Math.max(1, 25 >> e.amplifier) === 0 && this.health > 1) this.damage(1, 'poison');
+      else if (id === 20 && e.duration % Math.max(1, 40 >> e.amplifier) === 0) this.damage(1, 'wither');
+      else if (id === 10 && e.duration % Math.max(1, 50 >> e.amplifier) === 0 && this.health < 20 && this.health > 0) this.heal(1);
     }
-    for (const [id, e] of [...this.fx]) {
-      if (--e.t <= 0) { this.clearFx(id); continue; }
-      if (id === 19 && this.health > 1) this.damage(1, 'poison'); // poison floors at 1 (vanilla)
-      else if (id === 20) this.damage(1, 'wither'); // wither can kill
-      else if (id === 10 && this.health < 20 && this.health > 0) this.heal(1); // regeneration
-    }
+    for (const id of tickEffects(this.effects)) this.send({ name: 'remove_entity_effect', entityId: 1, effectId: id });
   }
 
   blockDef(id) { return this.blocks[id] || this.blocks[0] || {}; }
@@ -3745,8 +3760,8 @@ export class LocalServer {
     try {
       if (cause !== 'void' && cause !== 'starve' && cause !== 'drown' &&
           cause !== 'poison' && cause !== 'wither' && cause !== 'poison_food') {
-        const re = this.fx.get(11);
-        if (re) n *= Math.max(0, 1 - 0.2 * (re.amp + 1));
+        const re = this.effects.get(11);
+        if (re) n *= Math.max(0, 1 - 0.2 * (re.amplifier + 1));
       }
     } catch { }
     // worn armor takes the hit too (not from falls, hunger, magic, void...)
@@ -4809,7 +4824,61 @@ export class LocalServer {
     }
   }
 
-  // ---- player bows (RS-6l; vanilla EntityArrow, full-charge fixed) -----------
+  // ---- bows and arrows (vanilla ItemBow + EntityArrow) ----------------------
+  // Every arrow in the game -- player bow, skeleton/stray, dispenser -- is
+  // created by fireArrow() and flown by shotsTick(), so charge damage, crits,
+  // Punch, Flame, potion tips and pickup are one path.
+  arrowOrder() {
+    // vanilla consume order: hotbar slots first, then the main inventory
+    const out = [];
+    for (let i = 0; i < 9; i++) out.push(i);
+    for (let i = 9; i < this.sinv.main.length; i++) out.push(i);
+    return out;
+  }
+
+  // Stuck arrows ride the dimension state (vanilla saves inGround arrows with
+  // the chunk); the item travels with it so pickup returns the right arrow.
+  packArrow(id, a) {
+    return {
+      id, x: a.x, y: a.y, z: a.z, creative: !!a.creative,
+      item: a.item ? { ...a.item } : plainArrowItem(),
+      potion: a.potion === undefined ? null : a.potion,
+      spectral: !!a.spectral, slow: !!a.slow,
+    };
+  }
+
+  restoreArrow(o) {
+    this.shots.set(o.id, {
+      id: o.id, x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0, age: 0,
+      baseDamage: ARROW_BASE_DAMAGE, punch: 0, flame: 0, bane: 0,
+      crit: false, fromPlayer: false, owner: null, creative: !!o.creative,
+      potion: o.potion === undefined ? null : o.potion, spectral: !!o.spectral, slow: !!o.slow,
+      item: o.item ? { ...o.item } : plainArrowItem(),
+      stuck: true, stuckAge: 0,
+    });
+  }
+
+  fireArrow(o) {
+    const v = aimVelocity(o.dx, o.dy, o.dz, o.speed, o.inaccuracy || 0, o.rand || Math.random);
+    const id = this.nextEid++;
+    const a = {
+      id, x: o.x, y: o.y, z: o.z, vx: v.x, vy: v.y, vz: v.z,
+      age: 0,
+      baseDamage: o.baseDamage !== undefined ? o.baseDamage : ARROW_BASE_DAMAGE,
+      punch: o.punch | 0, flame: o.flame | 0, bane: o.bane | 0,
+      crit: !!o.crit, fromPlayer: !!o.fromPlayer, owner: o.owner === undefined ? null : o.owner,
+      creative: !!o.creative,
+      potion: o.potion === undefined ? null : o.potion,
+      spectral: !!o.spectral, slow: !!o.slow,
+      item: o.item ? { ...o.item } : plainArrowItem(),
+      stuck: false, stuckAge: 0,
+    };
+    this.shots.set(id, a);
+    this.send({ name: 'spawn_entity', entityId: id, type: 60, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    if (a.crit) this.send({ name: 'entity_metadata', entityId: id, metadata: { 16: 1 } }); // crit particles
+    return a;
+  }
+
   shootBow() {
     const held = this.sinv.main[this.game.heldSlot];
     if (!held || held.id !== 261) { this.bowDrawStart = 0; return; }
@@ -4824,51 +4893,46 @@ export class LocalServer {
         else if (eid === 18) bane += lv | 0;
       }
     } catch { }
-    // vanilla ItemBow.onPlayerStoppedUsing: gate (creative/infinity/has-arrow)
-    // BEFORE charge, so a too-quick release consumes nothing
-    let arrowSlot = -1;
-    if (!creative && !(inf > 0)) {
-      for (let i = 0; i < this.sinv.main.length; i++) {
-        const it = this.sinv.main[i];
-        if (it && it.id === 262 && (it.count | 0) > 0) { arrowSlot = i; break; }
-      }
-      if (arrowSlot < 0) { this.bowDrawStart = 0; return; } // no arrows: dry-fire nothing (vanilla click, no entity)
-    }
-    // vanilla charge: f = ticks/20, f = (f*f + 2f)/3, abort < 0.1, clamp 1.
-    // No recorded press (older clients/macros) falls back to full charge.
-    let ticks = 20;
-    if ((this.bowDrawStart | 0) > 0 && this.bowDrawSlot === this.game.heldSlot) ticks = Math.max(0, this.tickN - this.bowDrawStart);
+    // Vanilla charge: ticks held -> charge = (t^2 + 2t)/3, t = ticks/20.
+    // Under 0.1 the shot aborts and nothing is used. No recorded press
+    // (older clients, macros) falls back to a full draw.
+    const start = this.bowDrawStart | 0;
+    const ticks = start > 0 && this.bowDrawSlot === this.game.heldSlot ? Math.max(0, this.tickN - start) : 20;
     this.bowDrawStart = 0;
-    let f = ticks / 20;
-    f = (f * f + f * 2) / 3;
-    if (f < 0.1) return;
-    if (f > 1) f = 1;
-    if (!(inf > 0) && !creative) {
-      const ar = this.sinv.main[arrowSlot];
-      ar.count--;
-      if (ar.count <= 0) this.sinv.main[arrowSlot] = null;
+    const charge = bowCharge(ticks);
+    if (!chargeCanFire(charge)) return;
+    // Ammo: first arrow stack in the vanilla order. Infinity needs one arrow
+    // in the inventory, keeps plain arrows, and is consumed by tipped and
+    // spectral arrows (vanilla since 1.9; 1.8 had no tipped arrows).
+    let slot = -1;
+    for (const i of this.arrowOrder()) {
+      const it = this.sinv.main[i];
+      if (it && isArrowItem(it.id) && (it.count | 0) > 0) { slot = i; break; }
     }
-    // launch: velocity f*2.0 x 1.5 heading (vanilla) with crit iff full.
-    // Damage is computed at IMPACT as ceil(speed * damageField) + crit rand
-    // (vanilla EntityArrow.onHit) — see shotHit.
+    if (!creative && slot < 0) return;
+    const ammo = slot >= 0 ? this.sinv.main[slot] : null;
+    const infinite = inf > 0 && !!ammo && ammo.id === 262;
+    if (!creative && !infinite) {
+      ammo.count--;
+      if (ammo.count <= 0) this.sinv.main[slot] = null;
+    }
     const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
     const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
-    const sp = f * 3.0;
-    const crit = f === 1;
-    // vanilla damage field: 2.0 + power*0.5 + 0.5 (MCP ItemBow:53-58)
-    const dmgField = 2.0 + (power > 0 ? power * 0.5 + 0.5 : 0);
-    const id = this.nextEid++;
-    // P11: creative/infinity-shot arrows are CREATIVE_ONLY pickup (vanilla
-    // EntityArrow.canBePickedUp = 2)
-    this.shots.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * sp, vy: dy * sp + 0.15, vz: dz * sp, age: 0, dmgField, punch, flame, bane, crit, creative: creative || inf > 0 });
-    this.send({ name: 'spawn_entity', entityId: id, type: 60, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
-    if (crit) this.send({ name: 'entity_metadata', entityId: id, metadata: { 16: 1 } }); // crit particles (client entities.js:308)
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + f * 0.5 });
+    this.fireArrow({
+      x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, dx, dy, dz,
+      speed: bowArrowSpeed(charge), inaccuracy: 1.0,
+      baseDamage: powerBaseDamage(power), punch, flame, bane,
+      crit: isCritical(charge), fromPlayer: true, creative: creative || infinite,
+      potion: ammo && ammo.id === TIPPED_ARROW_ITEM ? (ammo.damage | 0) : null,
+      spectral: !!ammo && ammo.id === SPECTRAL_ARROW_ITEM,
+      // infinity/creative arrows cannot be picked up in survival (pickup 2)
+      item: ammo ? { id: ammo.id, count: 1, damage: ammo.damage | 0, nbt: ammo.nbt || null } : plainArrowItem(),
+    });
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + charge * 0.5 });
     if (!creative) {
       held.damage = (held.damage || 0) + 1;
       if (held.damage >= (this.maxDura.get(261) || 384)) this.sinv.main[this.game.heldSlot] = null;
     }
-    // bow release counts as a use (vanilla); breakage counts too
     try {
       this.stat('stat.useItem.261');
       if (held && (held.damage | 0) >= (this.maxDura.get(261) || 384)) this.stat('stat.breakItem.261');
@@ -4876,56 +4940,68 @@ export class LocalServer {
     this.syncInventory();
   }
 
+  // Arrow hit on a mob: vanilla EntityArrow.onHit damage, Punch, Flame, tips.
   shotHit(id, a) {
     this.shots.delete(id);
     this.send({ name: 'entity_destroy', entityIds: [id] });
-    if (this.mobs && a.mobId !== undefined) {
-      const m = this.mobs.list.get(a.mobId);
-      if (m && m.health > 0) {
-        // vanilla EntityArrow.onHit: l = ceil(impactSpeed * damageField),
-        // crit adds rand(l/2 + 2) (int division). Our arrows carry no drag
-        // so impact speed ~= launch speed (gravity included in |v|).
-        const dmgField = a.dmgField !== undefined ? a.dmgField : 2.0;
-        const spd = Math.hypot(a.vx || 0, a.vy || 0, a.vz || 0);
-        let dmg = Math.ceil(spd * dmgField);
-        if (a.crit) dmg += Math.floor(Math.random() * (Math.floor(dmg / 2) + 2));
-        if ((a.flame | 0) > 0 && m.type !== 58) { m.burnT = 100; this.mobs.sendBurnMeta(m); } // 5s burn (never endermen, vanilla)
-        if ((a.bane | 0) > 0 && [52, 59, 60, 67].includes(m.type)) {
-          // vanilla applyArthropodEnchantments on arrow hits (same as melee)
-          m.slowT = 20 + this.mobs.rnd.nextInt(10 * (a.bane | 0));
-          m.slowAmp = 3;
-        }
-        const kbMul = 1 + (a.punch | 0);
-        // tamed standing wolves avenge the owner's arrow target too (vanilla;
-        // same hostiles-only rule as the melee path)
-        if (m.type !== 95 && this.mobs.HOSTILE.has(m.type)) for (const o of this.mobs.list.values()) {
-          if (o.type === 95 && o.tame && !o.sitting && (!o.target || !this.mobs.list.get(o.target))) o.target = m.id;
-        }
-        // arrow damage stat + Sniper Duel (skeleton, 50m+, vanilla)
-        try {
-          this.stat('stat.damageDealt', Math.round(dmg * 10));
-          if (dmg >= 18) this.achUnlock('overkill');
-          if (m.type === 51) {
-            const d = Math.hypot(m.x - this.pos.x, m.y - this.pos.y, m.z - this.pos.z);
-            if (d >= 50) this.achUnlock('snipeSkeleton');
-          }
-        } catch {}
-        this.mobs.hurt(a.mobId, dmg, a.x - a.vx, a.z - a.vz, kbMul, 0, 1); // pk=1: bow kills can drop skulls
-      }
+    if (!this.mobs || a.mobId === undefined) return;
+    const m = this.mobs.list.get(a.mobId);
+    if (!m || m.health <= 0) return;
+    const speed = Math.hypot(a.vx || 0, a.vy || 0, a.vz || 0);
+    let dmg = arrowDamage(speed, a.baseDamage);
+    // crit: uniform extra 0..floor(dmg/2)+1, not a flat multiplier
+    if (a.crit) dmg += critBonus(dmg, (n) => this.mobs.rnd.nextInt(n));
+    const push = punchPush(a.punch, a.vx, a.vz);
+    // tamed standing wolves avenge the shot target (vanilla, hostiles only)
+    if (m.type !== 95 && this.mobs.HOSTILE.has(m.type)) for (const o of this.mobs.list.values()) {
+      if (o.type === 95 && o.tame && !o.sitting && (!o.target || !this.mobs.list.get(o.target))) o.target = m.id;
     }
+    if (a.flame && !flameIgnores(m.type)) { m.burnT = FLAME_TICKS; this.mobs.sendBurnMeta(m); }
+    if (a.spectral) this.mobs.addEffect(m, EFFECT_GLOWING, SPECTRAL_GLOWING_TICKS, 0);
+    if (a.slow) this.mobs.addEffect(m, 2, 600, 0); // stray arrow: Slowness I 30 s
+    if (a.potion !== null && a.potion !== undefined) this.mobs.applyPotionArrow(m, a.potion);
+    if (a.bane && ARTHROPODS.includes(m.type)) {
+      this.mobs.addEffect(m, 2, 20 + this.mobs.rnd.nextInt(10 * (a.bane | 0)), 3); // Slowness IV
+    }
+    try {
+      this.stat('stat.damageDealt', Math.round(dmg * 10));
+      if (dmg >= 18) this.achUnlock('overkill');
+      if (m.type === 51) {
+        const d = Math.hypot(m.x - this.pos.x, m.y - this.pos.y, m.z - this.pos.z);
+        if (d >= 50) this.achUnlock('snipeSkeleton');
+      }
+    } catch {}
+    this.mobs.hurt(a.mobId, dmg, a.x - a.vx, a.z - a.vz, 0, 0, 1, push); // pk=1: bow kills can drop skulls
+  }
+
+  // Arrow hit on the player (mob arrows; player arrows never hit their owner).
+  arrowHitPlayer(id, a) {
+    this.shots.delete(id);
+    this.send({ name: 'entity_destroy', entityIds: [id] });
+    const speed = Math.hypot(a.vx || 0, a.vy || 0, a.vz || 0);
+    let dmg = arrowDamage(speed, a.baseDamage);
+    if (a.crit) dmg += critBonus(dmg, (n) => Math.floor(Math.random() * n));
+    if (a.flame && !this.effects.has(12)) this.burnT = Math.max(this.burnT || 0, FLAME_TICKS);
+    if (a.spectral) this.addEffect(EFFECT_GLOWING, SPECTRAL_GLOWING_TICKS, 0);
+    if (a.slow) this.addEffect(2, 600, 0); // stray arrow: Slowness I 30 s
+    if (a.potion !== null && a.potion !== undefined) {
+      for (const e of getPotionEffects(a.potion)) this.addEffect(e.id, tippedDuration(e.duration), e.amplifier || 0);
+    }
+    this.damage(dmg, 'arrow', a.owner);
   }
 
   shotsTick() {
     if (!this.shots || !this.shots.size) return;
     for (const [id, a] of [...this.shots]) {
-      // P11: stuck arrows (vanilla EntityArrow.inGround): lie still up to 1200t,
-      // picked up on walk-over (survival-shot: anyone; creative-shot: creative only)
+      // stuck arrows (vanilla EntityArrow.inGround): lie still 1200 ticks and
+      // can be picked up; a stuck tipped arrow reverts to a plain arrow after
+      // 600 ticks so pickup gives the right item.
       if (a.stuck) {
         a.stuckAge = (a.stuckAge || 0) + 1;
-        if (a.stuckAge > 1200) { this.shots.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); continue; }
+        if (a.stuckAge > ARROW_STUCK_TICKS) { this.shots.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); continue; }
+        if (a.item && a.item.id === TIPPED_ARROW_ITEM && a.stuckAge > TIPPED_REVERT_TICKS) a.item = plainArrowItem();
         if (this.health > 0 && (!a.creative || this.isCreative())) {
-          // vanilla EntityArrow: pickup when the arrow touches the player AABB
-          // expanded by 1 in every direction (feet..feet+1.8, half-width 0.3)
+          // vanilla pickup shape: player AABB expanded by 1 in every direction
           const fy0 = this.pos.y, fy1 = this.pos.y + 1.8;
           const ox = Math.max(0, Math.abs(a.x - this.pos.x) - 0.3);
           const oy = a.y < fy0 ? fy0 - a.y : a.y > fy1 ? a.y - fy1 : 0;
@@ -4933,7 +5009,9 @@ export class LocalServer {
           if (Math.hypot(ox, oy, oz) < 1.0) {
             this.shots.delete(id);
             this.send({ name: 'entity_destroy', entityIds: [id] });
-            if (!this.isCreative()) { this.addToPlayer({ id: 262, count: 1, damage: 0, nbt: null }); this.syncInventory(); }
+            const give = a.item || plainArrowItem();
+            this.addToPlayer({ id: give.id, count: 1, damage: give.damage | 0, nbt: give.nbt || null });
+            this.syncInventory();
             this.send({ name: 'named_sound_effect', soundName: 'random.pop', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1 });
             continue;
           }
@@ -4941,9 +5019,19 @@ export class LocalServer {
         continue;
       }
       a.age++;
-      a.vy = Math.max(-2, a.vy - 0.05);
-      a.x += a.vx; a.y += a.vy; a.z += a.vz;
-      // mob collision first (1.2-block radius, closest one — snowsTick shape)
+      const inWater = idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z))) === B.WATER ||
+        idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z))) === B.WATER_S;
+      // vanilla order: move, drag, gravity
+      arrowStep(a, inWater);
+      // mob arrows hit the player first (player AABB, feet..feet+1.8)
+      if (!a.fromPlayer && this.health > 0 && !this.noHarm()) {
+        const fy0 = this.pos.y, fy1 = this.pos.y + 1.8;
+        const ox = Math.max(0, Math.abs(a.x - this.pos.x) - 0.3);
+        const oy = a.y < fy0 ? fy0 - a.y : a.y > fy1 ? a.y - fy1 : 0;
+        const oz = Math.max(0, Math.abs(a.z - this.pos.z) - 0.3);
+        if (Math.hypot(ox, oy, oz) < 1.0) { this.arrowHitPlayer(id, a); continue; }
+      }
+      // then mobs (closest hit within the arrow's 0.6-block reach)
       if (this.mobs) {
         let best = null, bd = 1.44;
         for (const [mid, m] of this.mobs.list) {
@@ -4955,11 +5043,8 @@ export class LocalServer {
       }
       const solid = this.mobs ? this.mobs.solidAt(a.x, a.y, a.z)
         : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))); return d && d.boundingBox === 'block'; })();
-      if (solid || a.age > 200 || a.y < -64) {
-        if (solid) { a.stuck = true; a.stuckAge = 0; continue; } // stick in the block (vanilla EntityArrow.inGround)
-        else { this.shots.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); }
-        continue;
-      }
+      if (solid) { a.stuck = true; a.stuckAge = 0; continue; } // stick in the block
+      if (a.age > 200 || a.y < -64) { this.shots.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); continue; }
       if ((this.tickN + id) % 2 === 0) {
         this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
       }
@@ -10088,8 +10173,21 @@ export class LocalServer {
       eject(it);
       return;
     }
-    // dispenser special behaviors (vanilla); arrows/projectiles eject as drops
-    // until the combat-projectiles rung (no ballistic sim yet)
+    // dispenser special behaviors (vanilla)
+    // arrows (262 / 439 / 440) leave as real arrows: vanilla dispenser launch
+    // speed 1.1, inaccuracy 6, no crit, base damage 2.0 -- same flight as bows
+    if (isArrowItem(it.id)) {
+      this.fireArrow({
+        x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, dx, dy, dz,
+        speed: DISPENSER_SPEED, inaccuracy: DISPENSER_INACCURACY,
+        baseDamage: ARROW_BASE_DAMAGE, fromPlayer: false,
+        potion: it.id === TIPPED_ARROW_ITEM ? (it.damage | 0) : null,
+        spectral: it.id === SPECTRAL_ARROW_ITEM,
+        item: { id: it.id, count: 1, damage: it.damage | 0, nbt: it.nbt || null },
+      });
+      this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 1 });
+      after(); return;
+    }
     if (it.id === B.TNT) { this.spawnPrimedTNT(tx + 0.5, ty + 0.5, tz + 0.5); after(); return; }
     // firework rockets (402): launch along facing with an upward bias
     // (vanilla BehaviorDispenseFireworks arcs side shots skyward)
