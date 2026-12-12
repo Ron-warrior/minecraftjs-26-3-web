@@ -1,5 +1,3 @@
-// NBT, level.dat, Anvil region files and the world zip: write, read, compare.
-// Run: node tests/test-nbt-save.mjs
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
@@ -162,21 +160,21 @@ const save = {
 
 // ---- 5. Anvil region ------------------------------------------------------
 function makeChunk(cx, cz) {
-  const sections = new Array(16).fill(null);
-  for (let sy = 0; sy < 16; sy++) {
+  const sections = new Array(24).fill(null);
+  for (let sy = 0; sy < 24; sy++) {
     const sec = new Uint16Array(4096);
     for (let i = 0; i < 4096; i++) {
-      const y = (sy << 4) | (i >> 8);
+      const y = (sy << 4) + (i >> 8) - 64;
       const id = y < 60 ? 1 : 0; // stone below y=60, air above
       sec[i] = id << 4;
     }
     sections[sy] = sec;
   }
   // ore cells, including a 26.3-only id with no 1.8 shape
-  sections[2][5 * 256 + 3] = (340 << 4) | 0; // copper ore
-  sections[2][6 * 256 + 4] = (341 << 4) | 0; // deepslate copper ore
-  sections[1][1 * 256 + 1] = (15 << 4) | 0;  // iron ore
-  sections[0][0] = (7 << 4) | 0;             // bedrock
+  sections[6][5 * 256 + 3] = (340 << 4) | 0; // copper ore
+  sections[6][6 * 256 + 4] = (341 << 4) | 0; // deepslate copper ore
+  sections[5][1 * 256 + 1] = (15 << 4) | 0;  // iron ore
+  sections[4][0] = (7 << 4) | 0;             // bedrock
   const biomes = new Uint8Array(256);
   for (let i = 0; i < 256; i++) biomes[i] = i % 5 === 0 ? 12 : 1;
   return { cx, cz, sections, biomes };
@@ -207,8 +205,8 @@ const chunkHash = (c) => {
   const byKey = new Map(back.map((c) => [c.cx + ',' + c.cz, c]));
   ok(chunkHash(byKey.get('0,0')) === chunkHash(a), 'chunk (0,0) is byte-identical after the region round trip');
   ok(chunkHash(byKey.get('1,0')) === chunkHash(b), 'chunk (1,0) is byte-identical after the region round trip');
-  eq(byKey.get('0,0').sections[2][5 * 256 + 3] >> 4, 340, 'copper ore keeps its own id through the palette');
-  eq(byKey.get('0,0').sections[2][6 * 256 + 4] >> 4, 341, 'deepslate copper keeps its own id');
+  eq(byKey.get('0,0').sections[6][5 * 256 + 3] >> 4, 340, 'copper ore keeps its own id through the palette');
+  eq(byKey.get('0,0').sections[6][6 * 256 + 4] >> 4, 341, 'deepslate copper keeps its own id');
   eq(byKey.get('0,0').biomes[0], 12, 'column biomes come back');
 }
 
@@ -249,7 +247,7 @@ const chunkHash = (c) => {
 // ---- 6b. full vanilla chunk shape ----------------------------------------
 function chunkWith(edits) {
   const c = makeChunk(0, 0);
-  for (const [x, y, z, id, meta] of edits) c.sections[y >> 4][((y & 15) << 8) | (z << 4) | x] = (id << 4) | (meta & 15);
+  for (const [x, y, z, id, meta] of edits) c.sections[(y + 64) >> 4][(((y + 64) & 15) << 8) | (z << 4) | x] = (id << 4) | (meta & 15);
   return c;
 }
 {
@@ -283,7 +281,7 @@ function chunkWith(edits) {
   eq(worldSurface[1 * 16 + 1], 71, 'heightmap column (1,1) is the block above y=70');
   eq(worldSurface[0], 60, 'heightmap keeps the untouched column (0,0) at y=60');
   // properties in the section palette
-  const pal = v.sections[4].block_states.palette;
+  const pal = v.sections[8].block_states.palette;
   const rep = instead(byName2(pal, 'repeater', 'false'));
   eq(rep.facing, 'north', 'repeater facing');
   eq(rep.delay, '1', 'repeater delay');
@@ -300,17 +298,18 @@ function chunkWith(edits) {
   eq(door.half, 'upper', 'door half');
   eq(door.open, 'false', 'door open');
   const chest = instead(pal.find((p) => p.Name === 'minecraft:chest'));
+  console.log('NAMES', pal.map(p=>p.Name).filter((n,i,a)=>a.indexOf(n)===i).join(','));
   eq(chest.facing, 'west', 'chest facing');
   eq(chest.type, 'single', 'chest type');
   const furnace = instead(pal.find((p) => p.Name === 'minecraft:furnace'));
   eq(furnace.lit, 'true', 'furnace lit');
   eq(furnace.facing, 'south', 'furnace facing');
   // our own palette still sits beside the vanilla one
-  ok(Array.isArray(v.Freebuff.palettes[4].entries) && v.Freebuff.palettes[4].entries.length === pal.length, 'our palette entry follows every vanilla entry');
+  ok(Array.isArray(v.Freebuff.palettes[8].entries) && v.Freebuff.palettes[8].entries.length === pal.length, 'our palette entry follows every vanilla entry');
   // and the properties survive a read back into engine states
   const back = readRegion(raw)[0];
-  eq(back.sections[4][((70 & 15) << 8) | (1 << 4) | 3] >> 4, 53, 'stairs read back by engine id');
-  eq(back.sections[4][((70 & 15) << 8) | (1 << 4) | 3] & 15, 5, 'stairs meta read back');
+  eq(back.sections[8][(((70 + 64) & 15) << 8) | (1 << 4) | 3] >> 4, 53, 'stairs read back by engine id');
+  eq(back.sections[8][(((70 + 64) & 15) << 8) | (1 << 4) | 3] & 15, 5, 'stairs meta read back');
 }
 
 // helper: a palette entry's Properties, and a specific duplicate
