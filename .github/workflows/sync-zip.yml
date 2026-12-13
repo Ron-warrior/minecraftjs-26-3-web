@@ -1,0 +1,52 @@
+name: sync-zip
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-zip.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: fetch and unpack
+        run: |
+          set -e
+          curl -sL "https://tmpfiles.org/wiAHStwgHwZk/freebuff-26.3-save.zip" -o page.html
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*freebuff-26.3-save.zip' page.html | head -1)
+          echo "dl=$DL"
+          test -n "$DL"
+          curl -sL "$DL" -o /tmp/s.zip
+          echo "c20ec133e78da157a731d5d4bb2d3f3bbdbe31f15a203a0e247521d63727828a  /tmp/s.zip" | sha256sum -c -
+          unzip -o -q /tmp/s.zip -d .
+      - name: verify bytes
+        run: |
+          set -e
+          cat > /tmp/sums.txt <<'EOFSUM'
+          15493f2cd49ad133021079b0adc820a59b0bd1ac484d2f21725fa82406a41cd4  app/js/local/server.js
+          912509c9fa602aece7f162217e042bb4339a47008e7f35eaaf6dd7fac8bdbb58  app/js/modules/publish.js
+          b8010adee4ffda16f01b3ae43edd7855458e22ee949221c9b33ad8c29e793f0d  app/js/modules/runtime.js
+          b2d1a348610cdfab969b4887b8371d8c4f572308b1ea9e7c87561ea0851d1764  app/js/modules/shared.js
+          034b445fa0bafdf09e4ee53f5f2e74a252f487e7d3b7126a823b2d04b2155cda  app/js/world/anvil.js
+          543567dabb8266473a31fb916c546080de6150d81f1a3081befb5dcf90671aa7  app/js/world/itemnbt.js
+          d22c2e2a128680cf1dbe276c8c204460bdca02fb30c1ac49f50aa515c74b4ca3  app/js/world/leveldat.js
+          24f906e1a157d44f2a086c6de8a01e3c7714dab2d00f02f259cdbda6e7a0b9c2  app/js/world/worlddata.js
+          b4c01bd07dd8265b1776f008bc8eb634feb573a8b337386df9e0ea9afab992e5  app/js/world/worldzip.js
+          e3bba871f924708cb71c3c5e0900fd5932d6a16aa32d333d657d11553208e2ca  tests/test-263-all.sh
+          63a3e68625288217985b43d6305a9f1884d2976b269104970c07dfa50baf43e8  tests/test-item-nbt.mjs
+          bef3213bc962b9103de5909b24d964201180e1be26ab28689a1b012faf7f4079  tests/test-save-complete.mjs
+          f071bb72309e2cf25a18c50a5a51a0c04c341c3fd83538b146d3e16c4037f45c  tests/test-vanilla26.mjs
+          eaa31f5c74c9554ac037294fd07875bef0c5c695d04140ed56a9db3938ae3a43  tests/test-worlddata.mjs
+          EOFSUM
+          sha256sum -c /tmp/sums.txt
+      - name: commit
+        run: |
+          git config user.name "buffy-sync"
+          git config user.email "sync@users.noreply.github.com"
+          git add -A
+          git commit -m "Sync 26.3 save files: DataVersion 5023, component items, placed shulker boxes, team sidebars"
+          git push origin HEAD:main
