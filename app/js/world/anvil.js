@@ -19,6 +19,9 @@ import { deflate, inflate } from '../lib/pako.esm.mjs';
 export const SECTOR = 4096;
 const HEADER = 2 * SECTOR;
 
+// The generated 26.3 block name + Properties table (vanilla 26.3 data).
+import { blockStateFor } from '../lib/blocktable263.js';
+
 // 1.8 registry names -> the modern names a 26.3 reader knows.
 const RENAME_263 = {
   grass: 'grass_block', tallgrass: 'short_grass', double_plant: 'tall_grass',
@@ -124,13 +127,38 @@ function stateAt(chunk, x, y, z) {
 // one value per column, most significant bit first, `bits` bits each.
 const HEIGHT_BITS = 9; // 0..384 with a 384-block world
 
-export function heightmapLongs(chunk) {
+// Block-name classes the vanilla heightmaps care about. Names come from the
+// generated table, so they are 26.3 names (`short_grass`, not `tallgrass`).
+const FLUID = new Set(['water', 'lava', 'bubble_column', 'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant']);
+const NON_BLOCKING = /(_sapling|_flower|_torch|_sign|_banner|_carpet|_button|_pressure_plate|_rail|_vine|_grass|^short_grass$|^tall_grass$|^fern$|^large_fern$|^dandelion$|^poppy$|^dead_bush$|^brown_mushroom$|^red_mushroom$|^sugar_cane$|^lily_pad$|^snow$|^redstone_wire$|^tripwire$|^lever$|^structure_void$|^air$|^cave_air$|^void_air$|^light$)/;
+
+function stateName(id, ctx) {
+  const t = blockStateFor(id, 0);
+  if (t) return t.name.replace('minecraft:', '');
+  return (ctx && ctx.nameForId ? ctx.nameForId(id) : 'stone') || 'stone';
+}
+
+// Highest block + 1 per column for one vanilla heightmap kind.
+//   WORLD_SURFACE  any non-air block
+//   MOTION_BLOCKING blocks motion: anything but plants and the like
+//   OCEAN_FLOOR    solid ground: motion blocking but not a fluid
+export function heightmapLongs(chunk, kind = 'WORLD_SURFACE', ctx = {}) {
   const values = new Uint16Array(256);
+  const names = new Map();
   for (let z = 0; z < 16; z++) {
     for (let x = 0; x < 16; x++) {
       let h = 0;
       for (let y = 319; y >= -64; y--) {
-        if (stateAt(chunk, x, y, z) >> 4) { h = y + 1; break; }
+        const id = stateAt(chunk, x, y, z) >> 4;
+        if (!id) continue;
+        let name = names.get(id);
+        if (name === undefined) { name = stateName(id, ctx); names.set(id, name); }
+        if (kind === 'WORLD_SURFACE') { h = y + 1; break; }
+        if (kind === 'MOTION_BLOCKING') {
+          if (!NON_BLOCKING.test(name)) { h = y + 1; break; }
+        } else if (kind === 'OCEAN_FLOOR') {
+          if (!NON_BLOCKING.test(name) && !FLUID.has(name)) { h = y + 1; break; }
+        }
       }
       values[z * 16 + x] = h;
     }
@@ -268,9 +296,12 @@ export function chunkToNbt(chunk, ctx = {}) {
       const st = sec ? sec[i] : 0;
       if (!st) { values[i] = 0; continue; }
       const id = st >> 4, meta = st & 15;
-      const name = modernName(id, nameForId);
-      // the engine name (not the modern rename) tells us lit/powered state
-      const props = vanillaProperties(id, meta, nameForId(id));
+      // The generated table names every state the engine has with the real
+      // 26.3 block and only properties that block declares. Older guesses
+      // stay as the fallback for the few ids the table does not cover.
+      const t = blockStateFor(id, meta);
+      const name = t ? t.name : modernName(id, nameForId);
+      const props = t ? t.properties : vanillaProperties(id, meta, nameForId(id));
       const key = name + '@' + meta + '|' + propKey(props);
       let pi = index.get(key);
       if (pi === undefined) {
@@ -338,8 +369,7 @@ export function chunkToNbt(chunk, ctx = {}) {
     palettes.push(palette.map((p) => ({ engineId: new Int(p.id), meta: new Int(p.meta) })));
   }
   const biomes = new ListTag(TAG.BYTE, Array.from(chunk.biomes || new Uint8Array(256), (b) => new Byte(b & 0xff)));
-  const hm = heightmapLongs(chunk);
-  const hmLongs = () => new ListTag(TAG.LONG, Array.from(hm, (v) => new Long(v)));
+  const hmLongs = (kind) => new ListTag(TAG.LONG, Array.from(heightmapLongs(chunk, kind), (v) => new Long(v)));
   const extras = ctx.extras ? ctx.extras(chunk) : {};
   const blockEntities = extras.blockEntities || chunk.blockEntities || [];
   const rawReferences = (extras.structures && extras.structures.References) || (chunk.structures && chunk.structures.References) || {};
@@ -367,8 +397,9 @@ export function chunkToNbt(chunk, ctx = {}) {
     InhabitedTime: new Long(BigInt(ctx.inhabitedTime ?? chunk.inhabitedTime ?? 0)),
     sections: new ListTag(TAG.COMPOUND, sections),
     Heightmaps: {
-      MOTION_BLOCKING: hmLongs(),
-      WORLD_SURFACE: hmLongs(),
+      MOTION_BLOCKING: hmLongs('MOTION_BLOCKING'),
+      WORLD_SURFACE: hmLongs('WORLD_SURFACE'),
+      OCEAN_FLOOR: hmLongs('OCEAN_FLOOR'),
     },
     block_entities: new ListTag(TAG.COMPOUND, blockEntities),
     entities: new ListTag(TAG.COMPOUND, extras.entities || []),

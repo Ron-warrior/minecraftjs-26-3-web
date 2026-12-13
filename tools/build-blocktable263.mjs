@@ -1,0 +1,274 @@
+// Generate the 26.3 block name + state table used by the region writer.
+//
+// Source of truth: the vanilla 26.3 blocks report, vendored as
+// app/data/mc263-blocks.json (version 26.3, protocol 777). That file is the
+// misode/mcmeta 26.3-data blocks report:
+//   https://github.com/misode/mcmeta/tree/26.3-data/summary/blocks
+// which is generated from Mojang's own client jar data.
+//
+// For every block the engine has (app/data/blocks.json) this picks the 26.3
+// block name and, for each of the 16 meta values, a property set that the
+// 26.3 block really declares. Properties the modern block does not have are
+// dropped, so a reader never sees an unknown property.
+//
+// Run: node tools/build-blocktable263.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const read = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
+
+// The engine's own (id, meta) -> property knowledge, already tested against
+// the game: this table only re-checks it against the real 26.3 blocks and
+// drops anything a 26.3 block does not declare.
+import { vanillaProperties } from '../app/js/world/blockprops.js';
+
+const blocks18 = read('app/data/blocks.json');
+const blocks263 = read('app/data/mc263-blocks.json');
+const SUPPORTED = new Map();
+
+for (const b of blocks263.blocks) SUPPORTED.set(b.name, b);
+SUPPORTED.set('air', { name: 'air', states: [] });
+
+// Dye order vanilla uses (0 = white).
+const COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink',
+  'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
+
+// 1.8 engine names that differ from the 26.3 name.
+const RENAME = {
+  grass: 'grass_block', tallgrass: 'short_grass', double_plant: 'tall_grass',
+  reeds: 'sugar_cane', log: 'oak_log', log2: 'dark_oak_log', leaves: 'oak_leaves',
+  leaves2: 'dark_oak_leaves', planks: 'oak_planks', wool: 'white_wool',
+  carpet: 'white_carpet', snow_layer: 'snow', water: 'water', flowing_water: 'water',
+  lava: 'lava', flowing_lava: 'lava', grass_path: 'dirt_path',
+  unpowered_repeater: 'repeater', powered_repeater: 'repeater',
+  unpowered_comparator: 'comparator', powered_comparator: 'comparator',
+  lit_redstone_ore: 'redstone_ore', lit_furnace: 'furnace',
+  unlit_redstone_torch: 'redstone_torch', redstone_torch: 'redstone_torch',
+  wooden_door: 'oak_door', wooden_pressure_plate: 'oak_pressure_plate',
+  wooden_button: 'oak_button', double_stone_slab: 'stone_slab',
+  stone_slab: 'stone_slab', double_wooden_slab: 'oak_slab', wooden_slab: 'oak_slab',
+  mob_spawner: 'spawner', brick_block: 'bricks', nether_brick: 'nether_bricks',
+  stonebrick: 'stone_bricks', skull: 'skeleton_skull', banner: 'white_banner',
+  standing_banner: 'white_banner', wall_banner: 'white_banner', fish: 'cod',
+  fence: 'oak_fence', nether_brick_fence: 'nether_brick_fence',
+  sapling: 'oak_sapling', noteblock: 'note_block', web: 'cobweb', deadbush: 'dead_bush',
+  piston_extension: 'moving_piston', yellow_flower: 'dandelion', red_flower: 'poppy',
+  standing_sign: 'oak_sign', wall_sign: 'oak_wall_sign', portal: 'nether_portal',
+  lit_pumpkin: 'jack_o_lantern', trapdoor: 'oak_trapdoor', monster_egg: 'infested_stone',
+  melon_block: 'melon', fence_gate: 'oak_fence_gate', waterlily: 'lily_pad',
+  lit_redstone_lamp: 'redstone_lamp', quartz_ore: 'nether_quartz_ore',
+  slime: 'slime_block', daylight_detector_inverted: 'daylight_detector',
+  ender_portal: 'end_portal', end_gateway: 'end_gateway', beacon: 'beacon',
+  double_stone_slab2: 'red_sandstone_slab', double_purpur_slab: 'purpur_slab',
+  end_bricks: 'end_stone_bricks', magma: 'magma_block',
+  double_prismarine_slab: 'prismarine_slab', lit_blast_furnace: 'blast_furnace',
+  lit_smoker: 'smoker',
+  stone_stairs: 'cobblestone_stairs', stone_slab2: 'red_sandstone_slab',
+  hardened_clay: 'terracotta', stained_hardened_clay: 'white_terracotta',
+  stained_glass: 'white_stained_glass', stained_glass_pane: 'white_stained_glass_pane',
+  concrete: 'white_concrete', concrete_powder: 'white_concrete_powder',
+  shulker_box: 'white_shulker_box', bed: 'red_bed', rail: 'rail',
+  golden_rail: 'powered_rail', detector_rail: 'detector_rail', activator_rail: 'activator_rail',
+};
+
+// Names whose colour lives in the meta: base name -> 26.3 name pattern.
+const COLORED = {
+  wool: (c) => c + '_wool',
+  carpet: (c) => c + '_carpet',
+  stained_glass: (c) => c + '_stained_glass',
+  stained_glass_pane: (c) => c + '_stained_glass_pane',
+  stained_hardened_clay: (c) => c + '_terracotta',
+  concrete: (c) => c + '_concrete',
+  concrete_powder: (c) => c + '_concrete_powder',
+  bed: (c) => c + '_bed',
+};
+
+const FACE_H = ['east', 'west', 'south', 'north']; // 1.8 stairs/door facing 0-3
+const DIR_8 = ['north', 'east', 'south', 'west'];
+
+function fenceProps(meta) {
+  return { north: !!(meta & 1), east: !!(meta & 2), south: !!(meta & 4), west: !!(meta & 8), waterlogged: false };
+}
+
+function stairsProps(meta) {
+  return {
+    facing: FACE_H[meta & 3] || 'north',
+    half: (meta & 4) ? 'top' : 'bottom',
+    shape: 'straight',
+    waterlogged: false,
+  };
+}
+
+function slabProps(meta) {
+  return { type: (meta & 8) ? 'top' : 'bottom', waterlogged: false };
+}
+
+// Every property set a state can want, by block family. Values are the ones
+// the engine's meta bits mean.
+function propsFor(engineName, modernName, meta) {
+  const n = engineName;
+  const m = meta & 15;
+  if (/_fence$/.test(modernName) || modernName === 'oak_fence' || modernName === 'nether_brick_fence') return fenceProps(m);
+  if (/_stairs$/.test(modernName)) return stairsProps(m);
+  if (/_slab$/.test(modernName)) return slabProps(m);
+  if (n === 'shulker_box') return {}; // the colour is in the name
+  if (/_bed$/.test(modernName)) return { facing: FACE_H[m & 3] || 'north', occupied: false, part: (m & 8) ? 'head' : 'foot' };
+  if (/_door$/.test(modernName)) {
+    const upper = (m & 8) !== 0;
+    return {
+      facing: FACE_H[m & 3] || 'north',
+      half: upper ? 'upper' : 'lower',
+      hinge: (m & 1) ? 'right' : 'left',
+      open: !upper && (m & 4) !== 0,
+      powered: false,
+    };
+  }
+  if (/_trapdoor$/.test(modernName)) {
+    return { facing: FACE_H[m & 3] || 'north', half: (m & 8) ? 'top' : 'bottom', open: (m & 4) !== 0, powered: false, waterlogged: false };
+  }
+  if (/_button$/.test(modernName)) return { face: 'wall', facing: 'north', powered: (m & 8) !== 0 };
+  if (n === 'lever') return { face: 'wall', facing: 'north', powered: (m & 8) !== 0 };
+  if (/(^|_)piston(_head)?$/.test(modernName)) return { facing: FACE_H[Math.min(3, m & 3)] || 'north', extended: false };
+  if (n === 'redstone_torch' || n === 'unlit_redstone_torch') return { lit: n === 'redstone_torch' };
+  if (n === 'repeater' || n === 'powered_repeater') return { delay: (m & 3) + 1, facing: DIR_8[m & 3] || 'north', locked: false, powered: n === 'powered_repeater' };
+  if (n === 'comparator' || n === 'powered_comparator') return { facing: DIR_8[m & 3] || 'north', mode: 'compare', powered: n === 'powered_comparator' };
+  if (n === 'rail' || n === 'golden_rail' || n === 'detector_rail' || n === 'activator_rail') {
+    const shape = ['north_south', 'east_west', 'ascending_east', 'ascending_west', 'ascending_north', 'ascending_south'][m] || 'north_south';
+    return n === 'rail' ? { shape } : { powered: m >= 2 && m <= 5, shape };
+  }
+  if (n === 'ladder') return { facing: ['north', 'south', 'west', 'east'][m & 3] || 'north', waterlogged: false };
+  if (n === 'log' || n === 'log2' || n === 'wood' || n === 'wood2') {
+    const axis = (m & 12) === 4 ? 'x' : (m & 12) === 8 ? 'z' : 'y';
+    return modernName === 'oak_log' || /_(log|wood)$/.test(modernName) ? { axis } : {};
+  }
+  if (modernName === 'water' || modernName === 'lava') return { level: '0' };
+  if (n === 'chest' || n === 'trapped_chest' || n === 'furnace' || n === 'lit_furnace') return { facing: FACE_H[m & 3] || 'north' };
+  return {};
+}
+
+function modernNames(engineName, meta) {
+  if (engineName === 'shulker_box') return ['minecraft:' + COLORS[meta & 15] + '_shulker_box'];
+  if (COLORED[engineName]) return ['minecraft:' + COLORED[engineName](COLORS[meta & 15])];
+  const base = RENAME[engineName] || engineName;
+  return ['minecraft:' + base];
+}
+
+const overrides = new Map(); // engine id -> Map(meta -> "name|k=v,...")
+const missing = [];
+let covered = 0;
+
+// Keep only properties the 26.3 block declares, and coerce the value to the
+// type that block declares (bool, int, or one of its enum values).
+const propString = (props, declared) => {
+  const out = [];
+  for (const k of Object.keys(props).sort()) {
+    const d = declared && declared.get(k);
+    if (declared && !d) continue;
+    let v = props[k];
+    if (d && d.type === 'bool') v = v === true || v === 'true' || v === 1 ? 'true' : 'false';
+    else if (d && d.type === 'int') v = String(v | 0);
+    else if (d && d.type === 'enum') v = (d.values || []).includes(String(v)) ? String(v) : (d.values || [])[0];
+    else v = v === true ? 'true' : v === false ? 'false' : String(v);
+    out.push(k + '=' + v);
+  }
+  return out.join(',');
+};
+
+for (let id = 0; id < blocks18.length; id++) {
+  const b = blocks18[id];
+  if (!b || !b.name) continue;
+  const perMeta = new Map();
+  const usedNames = new Set();
+  for (let meta = 0; meta < 16; meta++) {
+    let entry = null;
+    for (const name of modernNames(b.name, meta)) {
+      const short = name.replace('minecraft:', '');
+      const block = SUPPORTED.get(short);
+      if (!block) continue;
+      const declared = new Map((block.states || []).map((p) => [p.name, p]));
+      const props = vanillaProperties(id, meta, b.name);
+      entry = name + '|' + propString(props, declared);
+      usedNames.add(short);
+      break;
+    }
+    perMeta.set(meta, entry);
+  }
+  if (!perMeta.get(0) && usedNames.size === 0) { missing.push(id + ':' + b.name); continue; }
+  covered++;
+  // Compact form: meta 0 is the default line, other metas are overrides.
+  const base = perMeta.get(0) || perMeta.values().next().value;
+  const diffs = [];
+  for (let meta = 1; meta < 16; meta++) {
+    const e = perMeta.get(meta);
+    if (e && e !== base) diffs.push(meta + ':' + e);
+  }
+  overrides.set(id, base + (diffs.length ? ' #' + diffs.join(';') : ''));
+}
+
+const lines = [];
+for (const [id, v] of overrides) lines.push('  ' + id + ": '" + v.replace(/'/g, "\\'") + "',");
+
+const out = `// Generated by tools/build-blocktable263.mjs. Do not edit by hand.
+//
+// Engine block id -> 26.3 block name and Properties, from the vanilla 26.3
+// blocks report (misode/mcmeta 26.3-data, version 26.3, protocol 777).
+// Format: "<name>|<k=v,...>" for meta 0, then " #<meta>:<name>|<props>" for
+// each meta value whose state differs. A missing id means "use the writer's
+// old name guess".
+export const BLOCK_TABLE_SOURCE = 'misode/mcmeta 26.3-data blocks report (Mojang client jar)';
+export const BLOCK_TABLE_VERSION = '26.3';
+
+const DATA = {
+${lines.join('\n')}
+};
+
+const parsed = new Map();
+
+function entriesFor(id) {
+  let e = parsed.get(id);
+  if (e) return e;
+  const raw = DATA[id];
+  if (raw === undefined) { parsed.set(id, null); return null; }
+  const [base, extra] = raw.split(' #');
+  const list = new Array(16).fill(base);
+  for (const part of (extra ? extra.split(';') : [])) {
+    if (!part) continue;
+    const i = part.indexOf(':');
+    list[Number(part.slice(0, i)) & 15] = part.slice(i + 1);
+  }
+  const split = (s) => {
+    const bar = s.indexOf('|');
+    const name = s.slice(0, bar);
+    const props = {};
+    for (const kv of (s.slice(bar + 1) || '').split(',')) {
+      if (!kv) continue;
+      const eq = kv.indexOf('=');
+      const k = kv.slice(0, eq), v = kv.slice(eq + 1);
+      props[k] = v; // vanilla Properties values are NBT strings
+    }
+    return { name, properties: props };
+  };
+  e = list.map(split);
+  parsed.set(id, e);
+  return e;
+}
+
+// The 26.3 {Name, Properties} for one engine state, or null when this table
+// does not cover it.
+export function blockStateFor(id, meta) {
+  const e = entriesFor(id | 0);
+  return e ? e[meta & 15] : null;
+}
+
+export function blockTableSize() {
+  return Object.keys(DATA).length;
+}
+`;
+
+fs.writeFileSync(path.join(root, 'app/js/lib/blocktable263.js'), out);
+console.log('wrote app/js/lib/blocktable263.js');
+console.log('covered blocks:', covered, 'missing:', missing.length);
+if (missing.length) console.log('missing ids:', missing.slice(0, 20).join(' '));
+console.log('table bytes:', out.length);

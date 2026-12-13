@@ -49,6 +49,15 @@ export function vanillaProperties(id, meta, name) {
   if (SLAB_IDS.has(id) || /_slab$/.test(base)) {
     return { type: (m & 8) ? 'top' : 'bottom', waterlogged: 'false' };
   }
+  // 1.8 stores fence connections in the meta bits: 1 north, 2 east, 4 south,
+  // 8 west.
+  if (/(^|_)fence$/.test(base)) {
+    return {
+      north: (m & 1) ? 'true' : 'false', east: (m & 2) ? 'true' : 'false',
+      south: (m & 4) ? 'true' : 'false', west: (m & 8) ? 'true' : 'false',
+      waterlogged: 'false',
+    };
+  }
   if (LOG_IDS.has(id) || /(^|_)(log|wood|stem|hyphae)$/.test(base)) {
     return { axis: logAxis(m) };
   }

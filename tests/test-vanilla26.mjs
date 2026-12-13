@@ -15,11 +15,12 @@ import {
   offlineUuid, mapToNbt, mapFromNbt, poiToRegion, poiFromRegion,
   shulkerBoxEntity, shulkerSlotsFromEntity, DATA_VERSION,
 } from '../app/js/world/worlddata.js';
-import { writeRegions, chunkToNbt, SECTOR } from '../app/js/world/anvil.js';
+import { writeRegions, chunkToNbt, SECTOR, unpackLongs } from '../app/js/world/anvil.js';
 import { inflate } from '../app/js/lib/pako.esm.mjs';
 import { writeLevelDat, readLevelDat } from '../app/js/world/leveldat.js';
 import { buildWorldArchive, readWorldArchive, buildZip } from '../app/js/world/worldzip.js';
 import { readRegion } from '../app/js/world/anvil.js';
+import { blockStateFor, blockTableSize } from '../app/js/lib/blocktable263.js';
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail = '') {
@@ -344,6 +345,92 @@ const opts = { nameForId: (id) => NAMES[id] || null, idForName: (n) => (IDS[n] =
   // a file that only carries the newer names still reads
   const newer = scoreboardFromNbt({ DisplaySlots: { 'sidebar.team.red': 'goals', 'sidebar.team.white': 'wins' } });
   ok('a file with only sidebar.team.* names still reads', newer.teamSidebars[12] === 'goals' && newer.teamSidebars[15] === 'wins', JSON.stringify(newer.teamSidebars));
+}
+
+// ---- 10. chunk sections in vanilla 26.3 form -------------------------------
+{
+  const names = { 85: 'fence', 53: 'oak_stairs', 44: 'stone_slab', 219: 'shulker_box', 1: 'stone' };
+  const nameForId = (id) => names[id] || 'stone';
+  const sec = new Uint16Array(4096);
+  const put = (x, y, z, st) => { sec[(((y + 64) & 15) << 8) | (z << 4) | x] = st; };
+  put(0, 70, 0, (1 << 4));           // stone floor
+  put(1, 70, 0, (85 << 4) | 3);      // fence, connected north + east
+  put(2, 70, 0, (53 << 4) | 6);      // stairs, top half, facing south
+  put(3, 70, 0, (44 << 4));          // slab, bottom
+  put(4, 70, 0, (219 << 4) | 12);    // shulker, colour 12 (brown)
+  const secIndex = (70 + 64) >> 4; // engine section index for y = 70
+  const sections = new Array(24).fill(null);
+  sections[secIndex] = sec;
+  const biomes = new Uint8Array(256).fill(1);
+  const chunk = { cx: 0, cz: 0, dim: 0, sections, biomes };
+  const nbt = plain(chunkToNbt(chunk, { nameForId }));
+  const y14 = nbt.sections.find((s) => s.Y === secIndex - 4);
+  const pal = y14.block_states.palette;
+  const byName = (n) => pal.find((p) => p.Name === 'minecraft:' + n);
+  const fence = byName('oak_fence');
+  ok('a fence is written as minecraft:oak_fence', !!fence, JSON.stringify(pal.map((p) => p.Name)));
+  ok('the fence carries all five vanilla properties', fence && fence.Properties
+    && fence.Properties.north === 'true' && fence.Properties.east === 'true'
+    && fence.Properties.south === 'false' && fence.Properties.waterlogged === 'false',
+    JSON.stringify(fence && fence.Properties));
+  const stairs = byName('oak_stairs');
+  ok('stairs carry facing/half/shape/waterlogged', stairs && stairs.Properties.facing === 'south'
+    && stairs.Properties.half === 'top' && stairs.Properties.shape === 'straight'
+    && stairs.Properties.waterlogged === 'false', JSON.stringify(stairs && stairs.Properties));
+  const slab = byName('stone_slab');
+  ok('a slab carries type and waterlogged', slab && slab.Properties.type === 'bottom'
+    && slab.Properties.waterlogged === 'false', JSON.stringify(slab && slab.Properties));
+  const shulker = byName('brown_shulker_box');
+  ok('a coloured shulker box has its own 26.3 id', !!shulker, JSON.stringify(pal.map((p) => p.Name)));
+  ok('the old meta-colour shulker name is gone from the file', !byName('shulker_box'));
+  const bits = Math.max(4, Math.ceil(Math.log2(Math.max(2, pal.length))));
+  ok('section data is packed with at least 4 bits per entry', bits >= 4 && y14.block_states.data.length === Math.ceil(4096 / Math.floor(64 / bits)),
+    bits + ' bits, ' + y14.block_states.data.length + ' longs');
+  const vals = unpackLongs(y14.block_states.data.map((v) => BigInt(v)), bits, 4096);
+  const at = (x, y, z) => vals[(((y + 64) & 15) << 8) | (z << 4) | x];
+  ok('the packed data points every cell at its palette entry',
+    pal[at(1, 70, 0)].Name === 'minecraft:oak_fence'
+    && pal[at(2, 70, 0)].Name === 'minecraft:oak_stairs'
+    && pal[at(3, 70, 0)].Name === 'minecraft:stone_slab'
+    && pal[at(4, 70, 0)].Name === 'minecraft:brown_shulker_box');
+  ok('sections carry a biomes palette', y14.biomes && y14.biomes.palette.length === 1
+    && y14.biomes.palette[0].Name === 'minecraft:plains', JSON.stringify(y14.biomes));
+  ok('the chunk is minecraft:full', nbt.Status === 'minecraft:full', String(nbt.Status));
+  const hm = nbt.Heightmaps;
+  ok('the chunk has WORLD_SURFACE, MOTION_BLOCKING and OCEAN_FLOOR heightmaps',
+    !!hm.WORLD_SURFACE && !!hm.MOTION_BLOCKING && !!hm.OCEAN_FLOOR, JSON.stringify(Object.keys(hm || {})));
+  const surface = unpackLongs(hm.WORLD_SURFACE.map((v) => BigInt(v)), 9, 256);
+  ok('WORLD_SURFACE reads 71 over the built column', surface[0] === 71, String(surface[0]));
+  ok('a heightmap is 37 longs of 9 bits for 256 columns', hm.WORLD_SURFACE.length === 37, String(hm.WORLD_SURFACE.length));
+  // our own reader still gives the engine states back
+  const region = writeRegions([chunk], { nameForId }).get('region/r.0.0.mca');
+  const back = readRegion(region, 0)[0];
+  const bsec = back.sections[secIndex];
+  const bat = (x) => bsec[(((70 + 64) & 15) << 8) | x];
+  ok('our reader gets the same engine states back',
+    (bat(1) >> 4) === 85 && (bat(1) & 15) === 3 && (bat(2) >> 4) === 53 && (bat(2) & 15) === 6
+    && (bat(3) >> 4) === 44 && (bat(4) >> 4) === 219 && (bat(4) & 15) === 12,
+    [bat(1), bat(2), bat(3), bat(4)].join(','));
+  ok('the 256 column biomes come back', back.biomes[0] === 1 && back.biomes[255] === 1);
+}
+
+// ---- 11. block entities in every dimension --------------------------------
+{
+  const gems = new Array(27).fill(null);
+  gems[3] = { id: 264, count: 5, damage: 0, nbt: null };
+  const be = shulkerBoxEntity(1, 70, 1, gems, { color: 10, ...opts });
+  const sec = new Uint16Array(4096);
+  sec[(((70 + 64) & 15) << 8) | (1 << 4) | 1] = (219 << 4) | 10;
+  const sections = new Array(24).fill(null);
+  sections[(70 + 64) >> 4] = sec;
+  const chunk = { cx: 0, cz: 0, dim: -1, sections, biomes: new Uint8Array(256).fill(8) };
+  const files = writeRegions([chunk], { nameForId: () => 'shulker_box', extras: () => ({ blockEntities: [be] }) });
+  ok('a Nether chunk goes to DIM-1/region/', files.has('DIM-1/region/r.0.0.mca'), JSON.stringify([...files.keys()]));
+  const back = readRegion(files.get('DIM-1/region/r.0.0.mca'), -1)[0];
+  ok('a Nether chunk keeps its block entity', (back.blockEntities || []).length === 1);
+  ok('the Nether chunk remembers its dimension', back.dim === -1);
+  const slots = shulkerSlotsFromEntity(back.blockEntities[0], opts);
+  ok('the Nether shulker keeps its contents', slots[3] && slots[3].count === 5);
 }
 
 console.log('');

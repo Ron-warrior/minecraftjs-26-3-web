@@ -3309,7 +3309,6 @@ export class LocalServer {
   chunkExtras(chunk) {
     const cx = chunk.cx, cz = chunk.cz, dim = chunk.dim | 0;
     const out = { blockEntities: [], entities: [], scheduledTicks: [], fluidTicks: [] };
-    if (dim !== 0) return out; // our entity/container maps are overworld-keyed
     const here = (x, z) => (Math.floor(x) >> 4) === cx && (Math.floor(z) >> 4) === cz;
     const xyz = (k) => String(k).split(',').map(Number);
     const be = (id, x, y, z, extra) => {
@@ -3318,6 +3317,22 @@ export class LocalServer {
         keepPacked: new NbtByte(0), ...extra,
       });
     };
+    // placed shulker boxes go into every dimension: the box keeps its contents
+    // and its colour wherever it stands.
+    for (const [k, box] of this.shulkers || []) {
+      const [x, y, z] = xyz(k);
+      if (!here(x, z)) continue;
+      const state = this.getBlock(x, y, z);
+      if (idOf(state) !== B.SHULKER) continue;
+      out.blockEntities.push(shulkerBoxEntity(x, y, z, (box && box.slots) || [], {
+        color: metaOf(state) & 15,
+        nameForId: (id) => this.itemNameOf(id),
+        idForName: (n) => this.itemIdOf(n),
+      }));
+    }
+    // The other container maps (signs, chests, furnaces, ...) are keyed by
+    // x,y,z only, so they are overworld-only until they learn their dimension.
+    if (dim !== 0) return out;
     for (const [k, lines] of this.signs || []) {
       const [x, y, z] = xyz(k);
       if (!here(x, z)) continue;
@@ -3342,18 +3357,6 @@ export class LocalServer {
         const items = slots.map((it, i) => this.itemTag(it, i)).filter(Boolean);
         be(id, x, y, z, { Items: new NbtList(NBT_TAG.COMPOUND, items) });
       }
-    }
-    // placed shulker boxes: the block entity keeps contents and colour
-    for (const [k, box] of this.shulkers || []) {
-      const [x, y, z] = xyz(k);
-      if (!here(x, z)) continue;
-      const state = this.getBlock(x, y, z);
-      if (idOf(state) !== B.SHULKER) continue;
-      out.blockEntities.push(shulkerBoxEntity(x, y, z, (box && box.slots) || [], {
-        color: metaOf(state) & 15,
-        nameForId: (id) => this.itemNameOf(id),
-        idForName: (n) => this.itemIdOf(n),
-      }));
     }
     for (const [k, tune] of this.noteTune || []) {
       const [x, y, z] = xyz(k);
