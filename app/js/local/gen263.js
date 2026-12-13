@@ -166,6 +166,9 @@ function buildStateTable(blocks263, blocks18) {
     }
     if (NAME_ALIAS[n] !== undefined && byName.has(NAME_ALIAS[n])) return byName.get(NAME_ALIAS[n]);
     if (byName.has(n)) return byName.get(n);
+    // 26.3 spells the default wood variant out (oak_fence, oak_log, ...); the
+    // 1.8 table calls it fence, log, planks, ...
+    if (n.startsWith('oak_') && byName.has(n.slice(4))) return byName.get(n.slice(4));
     return -1;
   };
   for (const b of blocks263.blocks) {
@@ -372,19 +375,35 @@ export function createGenerator263Adapter(opts) {
     return out;
   }
 
-  // Far-chunk path: terrain + carvers only, no feature/structure pass.
-  function genChunkBase(cx, cz) {
-    // Go through the shared terrain cache: a chunk streamed as terrain is then
-    // reused by the decoration pass (and the other way round), instead of being
-    // generated twice. Same terrain bytes either way.
+  // Terrain + carvers only (no features, no structures), converted. Height and
+  // biome lookups use this so a painted provisional chunk never changes them.
+  function terrainOut(cx, cz) {
     const out = convert(terrainFor(cx, cz));
+    out.fast = true;
+    return out;
+  }
+
+  // Provisional (fast) chunk: terrain + carvers, plus its full structure on a
+  // private copy of the chunk. A chunk that is streamed before its neighbours
+  // therefore still shows structures, whatever order chunks generate in.
+  function genChunkBase(cx, cz) {
+    let raw = terrainFor(cx, cz);
+    try {
+      // Diagnostic switch for tests: __MC263_FAST_STRUCTS=false skips it.
+      const painted = globalThis.__MC263_FAST_STRUCTS === false ? null : gen.generateStructures(cx, cz);
+      if (painted) raw = painted;
+    } catch (e) {
+      stats.featureErrors++;
+      stats.lastError = String((e && e.message) || e);
+    }
+    const out = convert(raw);
     out.fast = true;
     return out;
   }
 
   function heightAt(x, z) {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
-    const ch = genChunkBase(cx, cz); // terrain height: decorations only add on top
+    const ch = terrainOut(cx, cz); // terrain height: decorations only add on top
     const lx = x & 15, lz = z & 15;
     for (let y = ENGINE_MAX_Y; y >= GEN263_MIN_Y; y--) {
       const s = ch.sections[(y + 64) >> 4];
@@ -394,13 +413,13 @@ export function createGenerator263Adapter(opts) {
   }
 
   function biomeAt(x, z) {
-    const ch = genChunkBase(Math.floor(x / 16), Math.floor(z / 16));
+    const ch = terrainOut(Math.floor(x / 16), Math.floor(z / 16));
     return ch.biomes[(z & 15) * 16 + (x & 15)];
   }
 
   // Block id at (x,y,z) from the terrain chunk (1.8 id, water=8/9).
   function blockAt(x, y, z) {
-    const ch = genChunkBase(Math.floor(x / 16), Math.floor(z / 16));
+    const ch = terrainOut(Math.floor(x / 16), Math.floor(z / 16));
     const s = ch.sections[(y + 64) >> 4];
     if (!s) return 0;
     return (s[((y + 64) & 15) << 8 | (z & 15) << 4 | (x & 15)] >> 4) | 0;
