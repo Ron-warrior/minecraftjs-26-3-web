@@ -3,6 +3,7 @@
 // mapping, an empty jar, a real mod jar and determinism. Plain Node.
 import { existsSync, readFileSync } from 'node:fs';
 import { convertJar, readFabricMod, detectSpecial, shaderPackReport, packZip, SODIUM_PROFILE, applySodiumProfile, buildManifest } from '../app/js/modules/fabric.js';
+import { registerSmelting, modSmeltingFor, clearModState } from '../app/js/modules/mod-api.js';
 import { unzip, zipStored } from '../app/js/modules/zip.js';
 import { validateApiManifest } from '../app/js/modules/mod-api.js';
 import { buildFixtureJar, fixtureFiles } from '../tools/make-fabric-fixture.mjs';
@@ -41,7 +42,7 @@ ok('a bad id is an error', readFabricMod(badId).error.includes('no usable id'));
 // ---- 2. the fixture jar ----------------------------------------------------
 const r = await convertJar(fixture);
 ok('fixture converts', r.ok === true && r.kind === 'fabric');
-ok('fixture summary counts the content', r.summary === '1 block, 1 item, 2 recipes, 1 drop');
+ok('fixture summary counts the content', r.summary === '1 block, 1 item, 2 recipes, 1 smelting recipe, 1 drop');
 
 // block
 ok('block comes from the blockstate', r.report.blocks.length === 1 && r.report.blocks[0].name === 'ruby_block');
@@ -65,8 +66,12 @@ ok('shapeless result count is kept', shapeless && shapeless.result.count === 9);
 // unsupported
 const tagged = r.report.unsupported.find((u) => u.path.endsWith('ruby_with_logs.json'));
 ok('tag ingredient is reported, not dropped', !!tagged && has(tagged.reason, 'minecraft:logs'));
-const smelting = r.report.unsupported.find((u) => u.path.endsWith('ruby_smelting.json'));
-ok('a non-crafting recipe type is reported', !!smelting && has(smelting.reason, 'not a crafting recipe'));
+const smelting = r.report.smelting.find((s) => s.path.endsWith('ruby_smelting.json'));
+ok('a smelting recipe goes to the furnace list', !!smelting);
+ok('smelting input is the converted item', smelting && smelting.input.expr === 'i_ruby.id');
+ok('smelting result and count are kept', smelting && smelting.result.expr === 'i_ruby.id' && smelting.result.count === 1);
+ok('smelting cook time comes from the jar', smelting && smelting.cookTime === 140);
+ok('smelting is not also reported as unsupported', !r.report.unsupported.some((u) => u.path.endsWith('ruby_smelting.json')));
 const mixin = r.report.unsupported.find((u) => u.path === 'fixturemod.mixins.json');
 ok('mixin config is reported with its path', !!mixin && has(mixin.reason, 'mixin'));
 const entry = r.report.unsupported.find((u) => u.path === 'example.fixture.FixtureMod');
@@ -88,6 +93,7 @@ ok('report names at least one ignored file', named.size > 0);
 ok('source registers the block', has(r.source, 'api.registerBlock({'));
 ok('source registers the item', has(r.source, 'api.registerItem({'));
 ok('source registers both recipes', (r.source.match(/api\.registerRecipe\(/g) || []).length === 2);
+ok('source registers the smelting recipe', has(r.source, 'api.registerSmelting({ input: { id: i_ruby.id }, result: { id: i_ruby.id, count: 1 }, cookTime: 140 })'));
 ok('source registers the drop', has(r.source, 'api.registerLoot({ block: b_ruby_block.id'));
 ok('source carries the texture as a PNG data URL', has(r.source, "texture: 'data:image/png;base64,iVBOR"));
 ok('manifest id is the mod id', r.manifest.id === 'fixture-mod');
@@ -106,7 +112,16 @@ const reportText = new TextDecoder().decode(out.get('report.txt'));
 ok('export report names the tag recipe', has(reportText, 'ruby_with_logs.json'));
 ok('export report names the mixin', has(reportText, 'fixturemod.mixins.json'));
 ok('export report lists the drop', has(reportText, 'ruby_block x1'));
+ok('export report lists the smelting recipe', has(reportText, 'Smelting (1):') && has(reportText, '140 ticks'));
 ok('export pack file starts with the module line', new TextDecoder().decode(out.get('fixture-mod.js')).startsWith('//mcjs-module {'));
+
+// ---- 3b. the API smelting list -------------------------------------------
+clearModState();
+registerSmelting({ id: 'furnacetest', permissions: ['content'] }, { input: { id: 15 }, result: { id: 265, count: 1 }, cookTime: 120 });
+ok('API: a smelting recipe is stored', modSmeltingFor({ id: 15, damage: 0 }) !== null);
+ok('API: the cook time is stored', modSmeltingFor({ id: 15, damage: 0 }).cookTime === 120);
+ok('API: another input has no recipe', modSmeltingFor({ id: 16, damage: 0 }) === null);
+clearModState();
 
 // ---- 4. determinism -------------------------------------------------------
 const r2 = await convertJar(fixture);

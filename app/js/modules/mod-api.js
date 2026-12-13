@@ -47,6 +47,7 @@ export const API_PERMISSION = {
   registerBlock: 'content',
   registerItem: 'content',
   registerRecipe: 'content',
+  registerSmelting: 'content',
   registerBlockEntity: 'content',
   registerLoot: 'content',
   on: '*',
@@ -86,6 +87,7 @@ function emptyRegistry() {
     blocks: [],           // { id, name, qualified, modId, displayName, hardness, light, opaque, textureKey }
     items: [],            // { id, name, qualified, modId, displayName, stackSize, textureKey }
     recipes: [],          // { modId, result, shape, keys, ingredients }
+    smelting: [],         // { modId, input: { id, meta }, result: { id, count, damage }, cookTime }
     blockEntities: [],    // { name, blockId, modId, onTick, onCreate, onDestroy }
     loot: [],             // { blockId, modId, fn }
     textures: new Map(),  // 'block/<flat>' | 'item/<flat>' -> { bytes, modId }
@@ -105,6 +107,7 @@ function resetRegistry() {
   registry.blocks = fresh.blocks;
   registry.items = fresh.items;
   registry.recipes = fresh.recipes;
+  registry.smelting = fresh.smelting;
   registry.blockEntities = fresh.blockEntities;
   registry.loot = fresh.loot;
   registry.textures = fresh.textures;
@@ -349,6 +352,40 @@ export function registerRecipe(manifest, opts = {}) {
   return entry;
 }
 
+// A furnace recipe: { input: { id, meta? }, result: { id, count?, damage? }, cookTime? }.
+// meta -1 (the default) matches any damage value, like a vanilla ingredient.
+export function registerSmelting(manifest, opts = {}) {
+  const m = manifestOf(manifest);
+  const inp = opts.input;
+  if (!inp || typeof inp.id !== 'number' || !Number.isFinite(inp.id)) {
+    throw new Error('A smelting recipe needs an input id (a number): { input: { id } }');
+  }
+  const res = opts.result;
+  if (!res || typeof res.id !== 'number' || !Number.isFinite(res.id)) {
+    throw new Error('A smelting recipe needs a result id (a number): { result: { id, count } }');
+  }
+  const entry = {
+    modId: m.id,
+    input: { id: inp.id | 0, meta: Number.isFinite(inp.meta) ? inp.meta | 0 : -1 },
+    result: {
+      id: res.id | 0,
+      count: Number.isFinite(res.count) ? Math.max(1, Math.min(64, res.count | 0)) : 1,
+      damage: Number.isFinite(res.damage) ? res.damage | 0 : 0,
+    },
+    cookTime: Number.isFinite(opts.cookTime) ? Math.max(1, opts.cookTime | 0) : 200,
+  };
+  registry.smelting.push(entry);
+  return entry;
+}
+
+// The smelting recipe for an input stack, or null. A recipe with a meta value
+// only matches that damage value; -1 matches any.
+export function modSmeltingFor(item) {
+  if (!item || !Number.isFinite(item.id)) return null;
+  const meta = item.damage | 0;
+  return registry.smelting.find((r) => r.input.id === (item.id | 0) && (r.input.meta < 0 || r.input.meta === meta)) || null;
+}
+
 // ---------------------------------------------------------------- entities, loot
 
 export function registerBlockEntity(manifest, opts = {}) {
@@ -519,10 +556,11 @@ export function attachContentApi(api, manifest) {
 
   api.manifest = m;
   api.apiVersion = MOD_API_VERSION;
-  api.content = { blocks: [], items: [], recipes: [], blockEntities: [], loot: [] };
+  api.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [] };
   api.registerBlock = (opts) => { checkPermission(m, 'content'); const e = registerBlock(m, opts); api.content.blocks.push(e); return e; };
   api.registerItem = (opts) => { checkPermission(m, 'content'); const e = registerItem(m, opts); api.content.items.push(e); return e; };
   api.registerRecipe = (opts) => { checkPermission(m, 'content'); const e = registerRecipe(m, opts); api.content.recipes.push(e); return e; };
+  api.registerSmelting = (opts) => { checkPermission(m, 'content'); const e = registerSmelting(m, opts); api.content.smelting.push(e); return e; };
   api.registerBlockEntity = (opts) => { checkPermission(m, 'content'); const e = registerBlockEntity(m, opts); api.content.blockEntities.push(e); return e; };
   api.registerLoot = (opts) => { checkPermission(m, 'content'); const e = registerLoot(m, opts); api.content.loot.push(e); return e; };
 
@@ -689,6 +727,6 @@ export function clearModState() {
 
 export default {
   MOD_API_VERSION, MOD_BLOCK_BASE, MOD_ITEM_BASE, PERMISSIONS, registry,
-  validateApiManifest, attachContentApi, registerBlock, registerItem, registerRecipe,
-  registerBlockEntity, registerLoot, modContent, emitModEvent, setDataHost, clearModState,
+  validateApiManifest, attachContentApi, registerBlock, registerItem, registerRecipe, registerSmelting,
+  registerBlockEntity, registerLoot, modContent, modSmeltingFor, emitModEvent, setDataHost, clearModState,
 };

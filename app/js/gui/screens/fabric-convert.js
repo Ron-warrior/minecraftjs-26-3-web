@@ -130,6 +130,11 @@ export class FabricConvertScreen extends Screen {
       L.push('Recipes (' + rep.recipes.length + '):');
       for (const x of rep.recipes) L.push('  ' + x.path + ' -> ' + (x.result.name || x.result.id) + ' x' + x.result.count);
     }
+    if (rep.smelting && rep.smelting.length) {
+      L.push('');
+      L.push('Smelting (' + rep.smelting.length + ') — put these in a furnace:');
+      for (const x of rep.smelting) L.push('  ' + x.path + ' -> ' + (x.result.name || x.result.id) + ' x' + x.result.count + ' (' + x.cookTime + ' ticks)');
+    }
     if (rep.loot && rep.loot.length) {
       L.push('');
       L.push('Drops (' + rep.loot.length + '):');

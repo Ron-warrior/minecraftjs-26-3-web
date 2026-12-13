@@ -17,7 +17,7 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom, seedString } from './random.js';
-import { emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName } from '../modules/shared.js';
+import { emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor } from '../modules/shared.js';
 import {
   writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64,
   NbtByte, NbtInt, NbtFloat, NbtDouble, NbtList, NBT_TAG,
@@ -360,7 +360,10 @@ export class LocalServer {
     }
     this.assertIds();
     // server-side copy of the player inventory (drives predictions)
-    const stub = { player: { creative: this.gameMode === 1 }, items: { maxStack: (id) => this.stackSize.get(id) || 64 }, inventory: null };
+    // The real item registry, not a cut-down copy: container code calls more
+    // than maxStack (craftResult asks maxDurability), and a missing method
+    // threw in the middle of a click and lost the stack.
+    const stub = { player: { creative: this.gameMode === 1 }, items: this.game.items, inventory: null };
     this.sinv = new Inventory(stub);
     stub.inventory = this.sinv;
     this.sinv.game = stub;
@@ -8131,7 +8134,7 @@ export class LocalServer {
     const items = [];
     for (let i = 0; i < w.slots.length; i++) items.push(w.get(i));
     this.send({ name: 'window_items', windowId: this.openWin.id, items });
-    if (this.sinv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: this.sinv.cursor });
+    this.send({ name: 'set_slot', windowId: -1, slot: -1, item: (this.sinv.cursor && this.sinv.cursor.count > 0 ? this.sinv.cursor : null) });
     this.syncInventory();
     this.mapSendFull(id);
     this.markDirty();
@@ -8166,7 +8169,7 @@ export class LocalServer {
     for (let i = 9; i < 36; i++) items.push(inv.main[i]);
     for (let i = 0; i < 9; i++) items.push(inv.main[i]);
     this.send({ name: 'window_items', windowId: 0, items });
-    if (inv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: inv.cursor });
+    this.send({ name: 'set_slot', windowId: -1, slot: -1, item: (inv.cursor && inv.cursor.count > 0 ? inv.cursor : null) });
   }
 
   chat(text) {
@@ -10991,7 +10994,7 @@ export class LocalServer {
     const items = [];
     for (let i = 0; i < o.win.slots.length; i++) items.push(o.win.get(i));
     this.send({ name: 'window_items', windowId: o.id, items });
-    if (this.sinv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: this.sinv.cursor });
+    this.send({ name: 'set_slot', windowId: -1, slot: -1, item: (this.sinv.cursor && this.sinv.cursor.count > 0 ? this.sinv.cursor : null) });
     this.syncInventory();
     // talking + trading stats (vanilla)
     try { this.stat('stat.tradedWithVillager'); } catch {}
@@ -11648,6 +11651,13 @@ export class LocalServer {
     // -> {result, meta, cookTotal, xpMul} or null. Blast: ores + metal gear
     // only, 100 ticks, 2x XP. Smoker: food only, 100 ticks. Furnace: 200.
     if (!input) return null;
+    // A converted Fabric smelting recipe wins over the vanilla table: the mod
+    // jar said exactly what this input turns into.
+    const mod = modSmeltingFor(input);
+    if (mod) {
+      const cookTotal = kind === 'furnace' ? mod.cookTime : Math.max(1, Math.round(mod.cookTime / 2));
+      return { result: mod.result.id, meta: mod.result.damage || 0, count: mod.result.count || 1, cookTotal, xpMul: kind === 'furnace' ? 1 : 2 };
+    }
     const gearResult = LocalServer.GEAR_TO_INGOT[input.id];
     const isFood = LocalServer.SMELTABLE_FOOD.has(input.id);
     const isOre = LocalServer.SMELT_ORE.has(input.id);
@@ -11690,19 +11700,20 @@ export class LocalServer {
       const cookTotal = rec ? rec.cookTotal : (kind === 'furnace' ? 200 : 100);
       if (f.burn > 0) f.burn--;
       if (f.burn <= 0) this.setFurnaceLit(key, false);
-      if (f.burn <= 0 && result !== undefined && fuel && (LocalServer.FUEL[fuel.id] || 0) > 0 && (!out || (out.id === result && out.count < 64))) {
+      const resultCount = rec && rec.count ? rec.count : 1;
+      if (f.burn <= 0 && result !== undefined && fuel && (LocalServer.FUEL[fuel.id] || 0) > 0 && (!out || (out.id === result && out.count + resultCount <= 64))) {
         f.burn = f.burnMax = LocalServer.FUEL[fuel.id];
         if (fuel.id === 327) fuel.id = 325; // lava bucket -> bucket
         else { fuel.count--; if (fuel.count <= 0) f.slots[1] = null; }
         this.setFurnaceLit(key, true);
       }
-      if (f.burn > 0 && result !== undefined && (!out || (out.id === result && out.count < 64))) {
+      if (f.burn > 0 && result !== undefined && (!out || (out.id === result && out.count + resultCount <= 64))) {
         f.cook++;
         if (f.cook >= cookTotal) {
           f.cook = 0;
           const meta = rec.meta;
-          if (out) { if ((out.damage || 0) !== meta) { f.cook = 0; continue; } out.count++; }
-          else f.slots[2] = { id: result, count: 1, damage: meta, nbt: null };
+          if (out) { if ((out.damage || 0) !== meta) { f.cook = 0; continue; } out.count += resultCount; }
+          else f.slots[2] = { id: result, count: resultCount, damage: meta, nbt: null };
           input.count--;
           if (input.count <= 0) f.slots[0] = null;
           if (this.openWin && this.openWin.furnaceKey === key) this.syncFurnace(key);
@@ -13028,7 +13039,7 @@ export class LocalServer {
           const items = [];
           for (let i = 0; i < w.slots.length; i++) items.push(w.get(i));
           this.send({ name: 'window_items', windowId: p.windowId, items });
-          if (this.sinv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: this.sinv.cursor });
+          this.send({ name: 'set_slot', windowId: -1, slot: -1, item: (this.sinv.cursor && this.sinv.cursor.count > 0 ? this.sinv.cursor : null) });
           this.syncInventory();
           this.send({ name: 'craft_progress_bar', windowId: p.windowId, property: 0, value: 0 });
           // anvil degrades on use (vanilla 12% per use -> damage state)
@@ -13080,7 +13091,7 @@ export class LocalServer {
       const items = [];
       for (let i = 0; i < this.openWin.win.slots.length; i++) items.push(this.openWin.win.get(i));
       this.send({ name: 'window_items', windowId: p.windowId, items });
-      if (inv.cursor) this.send({ name: 'set_slot', windowId: -1, slot: -1, item: inv.cursor });
+      this.send({ name: 'set_slot', windowId: -1, slot: -1, item: (inv.cursor && inv.cursor.count > 0 ? inv.cursor : null) });
       this.syncInventory();
       // live container write-back: chest contents + comparator re-evaluate
       if (this.openWin.chestKey) {

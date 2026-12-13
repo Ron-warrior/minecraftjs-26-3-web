@@ -1,7 +1,7 @@
 // Local-SP transport: a fake Connection the client talks to as if it were a
 // socket, plus a decoder for serverbound (client->server) play packets that
 // mirrors the C encoders in net/packets.js.
-import { Reader } from '../modules/shared.js';
+import { Reader, copy } from '../modules/shared.js';
 
 const decoders = {
   0x00: (r) => ({ name: 'keep_alive', keepAliveId: r.varint() }),
@@ -80,10 +80,14 @@ export class FakeConn {
     this.packetsIn++;
     this.emit('serverbound', p);
   }
-  // server -> game (already-decoded clientbound packet object)
+  // server -> game (already-decoded clientbound packet object). A real socket
+  // would hand over fresh objects; this one must too, or the client and the
+  // server would share one item stack and one click would change both.
   toClient(p) {
     if (this.closed) return;
     this.bytesIn += 1;
+    if (p && p.name === 'window_items' && Array.isArray(p.items)) p = { ...p, items: p.items.map(copy) };
+    else if (p && p.name === 'set_slot') p = { ...p, item: copy(p.item) };
     this.emit('packet', p);
   }
   control(m) { if (!this.closed) this.emit('control', m); }

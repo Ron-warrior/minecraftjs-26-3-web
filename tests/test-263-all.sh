@@ -133,3 +133,6 @@ node tests/test-generator.mjs
 
 echo '== fabric converter: jar -> pack, sodium, iris, shader packs =='
 node tests/test-fabric-convert.mjs
+
+echo '== containers: crafting table, furnace, chests (save round trip) =='
+node tests/test-containers.mjs

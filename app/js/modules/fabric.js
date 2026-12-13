@@ -190,6 +190,24 @@ function readRecipe(file, data, ctx) {
   return { kind: 'unsupported', path: file, reason: 'recipe type ' + (type || '(none)') + ' is not a crafting recipe' };
 }
 
+// minecraft:smelting -> the game's furnace list. `cookingtime` is the real
+// cook length; the furnace default is 200 ticks.
+function readSmelting(file, data, ctx) {
+  const ing = data.ingredient;
+  if (!ing || typeof ing !== 'object') return { kind: 'unsupported', path: file, reason: 'smelting recipe without an ingredient' };
+  if (ing.tag) return { kind: 'unsupported', path: file, reason: 'ingredient uses the tag "' + ing.tag + '"; this game has no item tags' };
+  const inRef = itemRefId(ing.item || ing.id, ctx);
+  if (!inRef) return { kind: 'unsupported', path: file, reason: 'ingredient "' + (ing.item || ing.id) + '" is not an item this game has or the jar adds' };
+  const resRaw = data.result;
+  const res = resRaw && typeof resRaw === 'object' ? resRaw : null;
+  const resId = res ? (res.item || res.id) : (typeof resRaw === 'string' ? resRaw : null);
+  const resRef = resId ? itemRefId(resId, ctx) : null;
+  if (!resRef) return { kind: 'unsupported', path: file, reason: 'result "' + (res ? res.item || res.id : typeof resRaw === 'string' ? resRaw : 'none') + '" is not an item this game has or the jar adds' };
+  const count = res ? Math.max(1, Math.min(64, res.count | 0 || 1)) : 1;
+  const cook = Number.isFinite(data.cookingtime) ? Math.max(1, Math.min(72000, data.cookingtime | 0)) : 200;
+  return { kind: 'smelting', path: file, input: inRef, result: { ...resRef, count }, cookTime: cook };
+}
+
 function readLoot(file, data, ctx) {
   const pools = Array.isArray(data && data.pools) ? data.pools : [];
   if (!pools.length) return { kind: 'unsupported', path: file, reason: 'loot table has no pools' };
@@ -231,7 +249,7 @@ export async function convertJar(bytes, opts = {}) {
   const report = {
     jar: mod,
     error,
-    blocks: [], items: [], recipes: [], loot: [],
+    blocks: [], items: [], recipes: [], smelting: [], loot: [],
     unsupported: [], ignored: [], notes: [],
   };
   if (special.sodium) {
@@ -332,6 +350,18 @@ export async function convertJar(bytes, opts = {}) {
   for (const path of paths.filter((p) => /^data\/[^/]+\/recipes\/.*\.json$/.test(p))) {
     const data = parseJson(files.get(path));
     if (!data) { report.unsupported.push({ path, reason: 'recipe file is not valid JSON' }); continue; }
+    const type = String(data.type || '');
+    // smelting goes to the furnace; every other cooking block is named, not hidden
+    if (type === 'minecraft:smelting') {
+      const s = readSmelting(path, data, ctx);
+      if (s.kind === 'smelting') report.smelting.push(s);
+      else report.unsupported.push({ path: s.path, reason: s.reason });
+      continue;
+    }
+    if (type === 'minecraft:blasting' || type === 'minecraft:smoking' || type === 'minecraft:campfire_cooking') {
+      report.unsupported.push({ path, reason: 'recipe type ' + type + ' belongs to the ' + (type === 'minecraft:blasting' ? 'blast furnace' : type === 'minecraft:smoking' ? 'smoker' : 'campfire') + ', not the furnace' });
+      continue;
+    }
     const r = readRecipe(path, data, ctx);
     if (r.kind === 'recipe') report.recipes.push(r);
     else report.unsupported.push({ path: r.path, reason: r.reason });
@@ -367,7 +397,7 @@ export async function convertJar(bytes, opts = {}) {
 
   const manifest = buildManifest(mod, special, opts, report);
   let source = '';
-  if (report.blocks.length || report.items.length || report.recipes.length || report.loot.length) {
+  if (report.blocks.length || report.items.length || report.recipes.length || report.smelting.length || report.loot.length) {
     source = buildSource(mod, report, manifest);
     try { validateApiManifest(manifest, { installed: [] }); } catch (e) { report.error = e.message; }
   }
@@ -392,6 +422,7 @@ function summaryOf(report) {
   if (report.blocks.length) bits.push(report.blocks.length + (report.blocks.length === 1 ? ' block' : ' blocks'));
   if (report.items.length) bits.push(report.items.length + (report.items.length === 1 ? ' item' : ' items'));
   if (report.recipes.length) bits.push(report.recipes.length + (report.recipes.length === 1 ? ' recipe' : ' recipes'));
+  if (report.smelting.length) bits.push(report.smelting.length + (report.smelting.length === 1 ? ' smelting recipe' : ' smelting recipes'));
   if (report.loot.length) bits.push(report.loot.length + (report.loot.length === 1 ? ' drop' : ' drops'));
   return bits.length ? bits.join(', ') : 'nothing this game can run';
 }
@@ -411,7 +442,7 @@ export function buildManifest(mod, special, opts, report) {
   const id = opts.id || (special.sodium ? baseId + '-profile' : special.iris ? baseId + '-pack' : baseId);
   const name = opts.name || (mod ? mod.name : 'Fabric mod');
   const perms = ['content'];
-  if (report && report.recipes.length && !report.blocks.length && !report.items.length) perms.push('commands');
+  if (report && (report.recipes.length || report.smelting.length) && !report.blocks.length && !report.items.length) perms.push('commands');
   const desc = (mod && mod.description ? mod.description : 'Converted from a Fabric jar').slice(0, 160);
   return {
     id, name, version: (mod && mod.version) || '1.0.0', apiVersion: 1, core: 'core@1', type: 'js',
@@ -425,7 +456,7 @@ export function buildSource(mod, report, manifest) {
   const L = [];
   const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n') + "'";
   L.push('// Converted from Fabric jar ' + (mod ? mod.id + ' ' + mod.version : '(no id)') + ' by the mcjs Fabric converter.');
-  L.push('// Blocks: ' + report.blocks.length + ', items: ' + report.items.length + ', recipes: ' + report.recipes.length + ', drops: ' + report.loot.length + '.');
+  L.push('// Blocks: ' + report.blocks.length + ', items: ' + report.items.length + ', recipes: ' + report.recipes.length + ', smelting: ' + report.smelting.length + ', drops: ' + report.loot.length + '.');
   L.push('export function activate(api) {');
   const vars = new Map();
   for (const b of report.blocks) {
@@ -453,6 +484,11 @@ export function buildSource(mod, report, manifest) {
     if (!blockRef) continue;
     const dropRef = l.drop.expr || String(l.drop.id);
     L.push('  api.registerLoot({ block: ' + blockRef + '.id, fn: () => [{ id: ' + dropRef + ', count: ' + l.drop.count + ' }] });');
+  }
+  for (const s of report.smelting) {
+    const inp = s.input.expr || String(s.input.id);
+    const res = s.result.expr || String(s.result.id);
+    L.push('  api.registerSmelting({ input: { id: ' + inp + ' }, result: { id: ' + res + ', count: ' + s.result.count + ' }, cookTime: ' + s.cookTime + ' });');
   }
   for (const r of report.recipes) {
     const res = r.result.expr || String(r.result.id);
@@ -484,6 +520,8 @@ export function buildExport(mod, report, manifest, source) {
   for (const i of report.items) lines.push('  ' + i.ns + ':' + i.name + '  <- ' + i.path + '  texture ' + i.texture);
   lines.push('Recipes (' + report.recipes.length + '):');
   for (const r of report.recipes) lines.push('  ' + r.path);
+  lines.push('Smelting (' + report.smelting.length + '):');
+  for (const s of report.smelting) lines.push('  ' + s.path + ' -> ' + (s.result.name || s.result.id) + ' x' + s.result.count + ' (' + s.cookTime + ' ticks)');
   lines.push('Drops (' + report.loot.length + '):');
   for (const l of report.loot) lines.push('  ' + l.path + ' -> ' + (l.drop.name || l.drop.id) + ' x' + l.drop.count);
   lines.push('');

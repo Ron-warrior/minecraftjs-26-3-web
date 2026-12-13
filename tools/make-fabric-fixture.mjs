@@ -86,6 +86,8 @@ export function fixtureFiles() {
     type: 'minecraft:smelting',
     ingredient: { item: 'fixturemod:ruby' },
     result: 'fixturemod:ruby',
+    cookingtime: 140,
+    experience: 0.4,
   }, null, 2));
   add('data/fixturemod/loot_tables/blocks/ruby_block.json', JSON.stringify({
     type: 'minecraft:block',

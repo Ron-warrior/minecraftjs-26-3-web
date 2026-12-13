@@ -156,6 +156,9 @@ class ContainerBase {
   // Returns the "clicked item" vanilla would return
   slotClick(slotId, button, mode) {
     const inv = this.inv;
+    // A stack with nothing in it is no stack: a zero count on the cursor would
+    // otherwise be copied to the other side and swallow the next click.
+    if (inv.cursor && !(inv.cursor.count > 0)) inv.cursor = null;
     let result = null;
     if (mode === 5) {
       const prev = this.dragEvent;

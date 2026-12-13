@@ -46,6 +46,7 @@ import {
   tickModBlockEntities as _tickModBlockEntities, spawnModBlockEntity as _spawnModBlockEntity,
   removeModBlockEntity as _removeModBlockEntity, modBlockEntityFor as _modBlockEntityFor,
   modLootDrops as _modLootDrops, modQualifiedName as _modQualifiedName, modContent as _modContent,
+  modSmeltingFor as _modSmeltingFor,
 } from './mod-api.js';
 
 const S = (typeof window !== 'undefined' && window.__mcShared) || null;
@@ -125,6 +126,7 @@ export const modBlockEntityFor = pick('modBlockEntityFor', _modBlockEntityFor);
 export const modLootDrops = pick('modLootDrops', _modLootDrops);
 export const modQualifiedName = pick('modQualifiedName', _modQualifiedName);
 export const modContent = pick('modContent', _modContent);
+export const modSmeltingFor = pick('modSmeltingFor', _modSmeltingFor);
 // Aliases used by the module code under its old import names.
 export const blockDefs = blocks;
 export const regBlocks = blocks;

@@ -21,6 +21,7 @@ import { decodeUtf8, encodeUtf8 } from '../util/utf8.js';
 import {
   emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
   removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent,
+  modSmeltingFor,
 } from './mod-api.js';
 import { nameUuid, md5Bytes } from '../util/uuid-md5.js';
 import { Inventory, ContainerWindow, copy } from '../game/container.js';
@@ -62,7 +63,7 @@ export function publishShared() {
     craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf,
     getPotionEffects, pairs, blocks, initBlocks,
     emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
-    removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent,
+    removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent, modSmeltingFor,
     getBiome263, getBiome263ByName, initBiomes263,
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
     inflate, deflate, mcrsSync,

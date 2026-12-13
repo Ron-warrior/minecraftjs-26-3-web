@@ -241,6 +241,18 @@ api.registerRecipe({ result: { id: block.id, count: 1 }, shape: ['GGG', 'GGG', '
 - Shapeless: `ingredients` up to 9, same `{ id, meta }` shape.
 - `result`: `{ id, count, damage }`.
 
+### `api.registerSmelting(opts)`
+
+```js
+api.registerSmelting({ input: { id: 15 }, result: { id: gem.id, count: 1 }, cookTime: 200 });
+```
+
+- `input`: `{ id, meta }` — the item a furnace takes; `meta` `-1` (default) matches any damage.
+- `result`: `{ id, count, damage }` — what the furnace puts out.
+- `cookTime`: ticks for one item, default 200.
+- The recipe joins the furnace list; a mod recipe for the same input wins over the
+  vanilla ore-to-ingot table. The furnace screen, the burn timer and saving all use it.
+
 ### `api.registerBlockEntity(opts)` and `api.registerLoot(opts)`
 
 ```js
