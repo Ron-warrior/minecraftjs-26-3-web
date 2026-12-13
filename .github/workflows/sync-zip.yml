@@ -1,0 +1,23 @@
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch zip
+        run: curl -sSL -o /tmp/modapi11.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi11.zip
+      - name: Check hash
+        run: echo "bbe3bfe57466e111abb4b8c7ff4006aa692c58535bfb59dfa5d3fa8f540c784f  /tmp/modapi11.zip" | sha256sum -c -
+      - name: Unzip over tree
+        run: unzip -o /tmp/modapi11.zip -d .
+      - name: Commit
+        run: |
+          git config user.name "Ron-warrior"
+          git config user.email "ron-warrior@users.noreply.github.com"
+          git add -A
+          git commit -m "Block machines: hopper, dispenser, dropper, anvil, enchanting table; Mojang asset proxy" || echo nothing
+          git push
