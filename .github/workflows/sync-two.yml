@@ -1,6 +1,8 @@
 name: sync-two
 on:
-  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-two.yml'
 permissions:
   contents: write
 jobs:
