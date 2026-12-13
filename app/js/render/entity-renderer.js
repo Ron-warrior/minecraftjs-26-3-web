@@ -26,6 +26,7 @@ import { decodeBase64 } from '../util/base64.js';
 import { platform } from '../platform/platform.js';
 // Skin downloads come from the multiplayer module (see _skinApi).
 import { EntityFire } from './entity-fire.js';
+import { GLOW_COLOR, glowVisible, makeGlowShell, syncTransforms } from './glow-outline.js';
 import { decodeUtf8 } from '../util/utf8.js';
 
 const ARMOR_MATS = ['leather', 'chainmail', 'iron', 'diamond', 'gold'];
@@ -144,7 +145,39 @@ export class EntityRenderer {
     this.effects = new EntityEffects(game);
     this.meshCache = new Map();
     this.atlasTex = () => game.assets.atlasTexture;
+    this._glowMat = null; // shared outline material (made on first glowing entity)
+  }
 
+  // Shared material for the Glowing outline shell: flat colour, additive, no
+  // depth test (so it shows through walls), front faces culled (rim only).
+  _glowMaterial() {
+    if (this._glowMat) return this._glowMat;
+    const tex = this.device.white;
+    if (!tex) return null;
+    const m = entityMaterial(tex, { alphaTest: 0, fullBright: true, noLighting: true, cull: 'front', depthWrite: false });
+    m.params.setTint(GLOW_COLOR[0], GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3]);
+    m.state = { blend: 'add', depthTest: false, depthWrite: false, cull: 'front' };
+    m.order = -1;
+    this._glowMat = m;
+    return m;
+  }
+
+  // Glowing (effect 24): keep an inverted-hull copy of the posed model in sync
+  // and show it only while the effect lasts. Non-living visuals have no body
+  // model to outline and keep the tint only.
+  _updateGlow(e, v) {
+    const on = glowVisible(e);
+    if (!v.yawGroup) { if (v.glow) v.glow.holder.visible = false; return; }
+    if (!v.glow) {
+      const mat = this._glowMaterial();
+      if (!mat) return;
+      const shell = makeGlowShell(v.yawGroup, mat);
+      if (!shell) return;
+      v.root.add(shell.holder);
+      v.glow = shell;
+    }
+    syncTransforms(v.yawGroup, v.glow.mirror);
+    v.glow.holder.visible = on;
   }
 
   // Drop everything (resource reload / world change)
@@ -1219,6 +1252,7 @@ export class EntityRenderer {
     }
     v.mainMat.params.p[3] = 1;
     v.mainMat.state = { ...STATE_OPAQUE, cull: v.mainMat.state.cull };
+    this._updateGlow(e, v);
     // Held item
     this._updateHeld(e, v, held, args);
     this._updateHeadItem(e, v);

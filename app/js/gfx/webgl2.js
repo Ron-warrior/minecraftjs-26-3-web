@@ -620,7 +620,8 @@ vec3 mcjsWave(vec3 p){
   _applyState(s) {
     if (s === this.curStateObj) return;
     this.curStateObj = s;
-    const key = (s.blend || 'none') + (s.depthTest === false ? 0 : 1) + (s.depthWrite === false ? 0 : 1) + (s.cull ? 1 : 0) + (s.polygonOffset ? 1 : 0) + (s.depthFunc === 'equal' ? 'e' : '') + (s.colorWrite === false ? 'n' : '');
+    const cullKey = s.cull === 'front' ? 2 : (s.cull ? 1 : 0);
+    const key = (s.blend || 'none') + (s.depthTest === false ? 0 : 1) + (s.depthWrite === false ? 0 : 1) + cullKey + (s.polygonOffset ? 1 : 0) + (s.depthFunc === 'equal' ? 'e' : '') + (s.colorWrite === false ? 'n' : '');
     if (key === this.curState) return;
     this.curState = key;
     const gl = this.gl;
@@ -643,6 +644,7 @@ vec3 mcjsWave(vec3 p){
     const cw = s.colorWrite !== false;
     gl.colorMask(cw, cw, cw, cw);
     if (s.cull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+    gl.cullFace(s.cull === 'front' ? gl.FRONT : gl.BACK);
     if (s.polygonOffset) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1); } else gl.disable(gl.POLYGON_OFFSET_FILL);
   }
 

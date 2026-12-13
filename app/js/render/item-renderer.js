@@ -63,6 +63,18 @@ export class ItemRenderer {
   modelFor(item) {
     const g = this.game;
     const name = g.items.name(item.id);
+    // Lingering potion (26.3): its own sprite (item/lingering_potion) under the
+    // tinted potion_overlay. The pack has no lingering model, so it is built
+    // here instead of falling back to the splash image.
+    if (item.id === 441) {
+      const key = 'lingering_potion';
+      let lm = this.models.get(key);
+      if (lm) return lm;
+      lm = { kind: 'generated', layers: ['item/potion_overlay', 'item/lingering_potion'], display: {}, name: 'lingering_potion' };
+      lm.path = 'item/lingering_potion';
+      this.models.set(key, lm);
+      return lm;
+    }
     let mname = itemModelName(name, item.damage);
     if (item.id === 261 && g.interaction && g.player.usingItem && g.inventory.held() === item) {
       const t = g.interaction.useTicks;
@@ -138,7 +150,7 @@ export class ItemRenderer {
       const tag = g.items.nbt(item);
       return tag && tag.display && tag.display.color !== undefined ? tag.display.color : 10511680;
     }
-    if (id === 373 && layer === 0) return g.items.potionColor(item);
+    if ((id === 373 || id === 441) && layer === 0) return g.items.potionColor(item);
     if (id === 383) { const c = EGG_COLORS[item.damage]; return c ? c[layer] : 0xffffff; }
     if (id === 402 && layer === 1) {
       const tag = g.items.nbt(item);
@@ -158,6 +170,10 @@ export class ItemRenderer {
     if (item.id >= 298 && item.id <= 301 || item.id === 402) {
       const tag = this.game.items.nbt(item);
       k += ':' + JSON.stringify(tag && (tag.display || tag.Explosion) || null);
+    }
+    if (item.id === 441) {
+      const tag = this.game.items.nbt(item);
+      k += ':' + JSON.stringify(tag ? (tag.CustomPotionEffects || tag.Potion || tag.CustomPotionColor || null) : null);
     }
     if (item.id === 261 || item.id === 346) k += ':' + this.modelFor(item).name;
     if (item.id === 425) {

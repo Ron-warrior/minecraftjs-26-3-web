@@ -396,7 +396,7 @@ export class SoftwareDevice {
     if (lines) { this._lines(m, first, count, ctx); return; }
     const idx = m.indices;
     const tv = this.tv;
-    const cull = !!st.cull;
+    const cull = st.cull === 'front' ? 'front' : (st.cull ? 'back' : 'none');
     for (let k = first; k + 2 < first + count; k += 3) {
       let a, b, c;
       if (m.quads) { const q = (k / 6) | 0, r = k % 6, base = q * 4; if (r === 0) { a = base; b = base + 1; c = base + 2; } else { a = base; b = base + 2; c = base + 3; } }
@@ -532,7 +532,8 @@ export class SoftwareDevice {
     // signed area (screen y down: counter-clockwise in GL becomes clockwise here)
     const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
     if (area === 0) return;
-    if (cull && area > 0) return; // back face (GL front face CCW)
+    if (cull === 'back' && area > 0) return; // back face (GL front face CCW)
+    if (cull === 'front' && area < 0) return; // front face: draw the far side (glow outline)
     let minX = Math.max(ctx.minX, Math.floor(Math.min(x0, x1, x2))), maxX = Math.min(ctx.maxX - 1, Math.ceil(Math.max(x0, x1, x2)));
     let minY = Math.max(ctx.minY, Math.floor(Math.min(y0, y1, y2))), maxY = Math.min(ctx.maxY - 1, Math.ceil(Math.max(y0, y1, y2)));
     if (minX > maxX || minY > maxY) return;

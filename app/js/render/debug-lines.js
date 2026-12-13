@@ -47,12 +47,8 @@ export class DebugLines {
     const draw = (d) => this.boxes.draw(d, { blend: 'alpha', depthWrite: false, cull: false });
     draw.order = 20;
     game.renderer.extraDraws.push(draw);
-    // Spectral-arrow Glowing: a bright box that stays visible through walls,
-    // like vanilla's glow outline. Always on (not gated on F3+B).
-    this.glow = new LineBatch(game.device);
-    const glow = (d) => this.glow.draw(d, { blend: 'add', depthTest: false, depthWrite: false, cull: false });
-    glow.order = 21;
-    game.renderer.extraDraws.push(glow);
+    // Glowing (effect 24) is drawn by the entity renderer as a real inverted
+    // hull outline (app/js/render/glow-outline.js), not as a box here.
     // EntityRenderer.renderWorldDirections: after the hand, with the hand's projection and an unbobbed camera
     this.axesCam = null; // { view, proj } set by the game each frame, or null
     const axes = (d) => {
@@ -68,17 +64,6 @@ export class DebugLines {
     const g = this.game;
     this.boxes.begin();
     this.axes.begin();
-    this.glow.begin();
-    // Glowing (effect 24) outline box: real geometry, drawn without depth test
-    // so it reads through blocks, the way the vanilla glow outline does.
-    for (const e of g.entities.all()) {
-      if (!e.effects || !e.effects.has(24) || e.invisible) continue;
-      const v = g.entityRenderer.visuals.get(e.id);
-      if (!v || !v.root.visible) continue;
-      const p = g.entities.interp(e, partial);
-      const hw = (e.width || 0) / 2 + 0.03, h = (e.height || 0) + 0.06;
-      this.glow.box(p.x - hw, p.y - 0.03, p.z - hw, p.x + hw, p.y + h, p.z + hw, 0.55, 0.8, 1, 0.9);
-    }
     if (g.showHitboxes) {
       const er = g.entityRenderer;
       const list = [...g.entities.all()];

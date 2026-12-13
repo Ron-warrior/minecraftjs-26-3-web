@@ -82,8 +82,17 @@ export class Items {
     return getPotionEffects(item.damage || 0);
   }
 
-  // ItemPotion.getColorFromItemStack: PotionHelper.getLiquidColor(damage) (custom effects do not colour the bottle)
-  potionColor(item) { return liquidColor(getPotionEffects(item.damage || 0)); }
+  // ItemPotion.getColorFromItemStack: PotionHelper.getLiquidColor(damage); a
+  // custom colour (CustomPotionColor) wins, and a lingering potion carries its
+  // effects in the tag, so use those when the damage value has none.
+  potionColor(item) {
+    const tag = this.nbt(item);
+    if (tag && tag.CustomPotionColor !== undefined) return tag.CustomPotionColor | 0;
+    let effs = getPotionEffects(item.damage || 0);
+    if (!effs.length) effs = this.potionEffects(item);
+    if (!effs.length) return 0x385dc6; // PotionHelper water colour
+    return liquidColor(effs);
+  }
 
   // ItemPotion.addInformation (water bottles show nothing)
   potionTooltip(item, lines) {

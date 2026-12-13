@@ -608,7 +608,8 @@ export class WebGPUDevice {
     // replace the per-draw string build; the field snapshot also catches the
     // few callers that mutate a shared state object in place.
     if (s === this._lastState && this._lastPipeName === name && this._lastPrim === primitive && this._lastFmtOut === fmtOut && this._lastSnap && snapMatches(this._lastSnap, s)) return this._lastPipe;
-    const key = fmtOut + name + '|' + (s.blend || 'none') + (s.depthTest === false ? 0 : 1) + (s.depthWrite === false ? 0 : 1) + (s.cull ? 1 : 0) + (s.polygonOffset ? 1 : 0) + (s.depthFunc === 'equal' ? 'e' : '') + (s.colorWrite === false ? 'n' : '') + primitive;
+    const cullKey = s.cull === 'front' ? 2 : (s.cull ? 1 : 0);
+    const key = fmtOut + name + '|' + (s.blend || 'none') + (s.depthTest === false ? 0 : 1) + (s.depthWrite === false ? 0 : 1) + cullKey + (s.polygonOffset ? 1 : 0) + (s.depthFunc === 'equal' ? 'e' : '') + (s.colorWrite === false ? 'n' : '') + primitive;
     let p = this.pipelines.get(key);
     if (p) { this._lastState = s; this._lastPipeName = name; this._lastPrim = primitive; this._lastFmtOut = fmtOut; this._lastSnap = snapOf(s); this._lastPipe = p; return p; }
     const fmt = PIPELINE_FORMAT[name];
@@ -628,7 +629,7 @@ export class WebGPUDevice {
         })()],
       },
       fragment: { module: mod, entryPoint: 'fs', targets: [target] },
-      primitive: { topology: tri ? 'triangle-list' : 'line-list', cullMode: s.cull && tri ? 'back' : 'none', frontFace: 'ccw' },
+      primitive: { topology: tri ? 'triangle-list' : 'line-list', cullMode: !tri ? 'none' : s.cull === 'front' ? 'front' : s.cull ? 'back' : 'none', frontFace: 'ccw' },
       depthStencil: {
         format: 'depth24plus', depthWriteEnabled: s.depthWrite !== false, depthCompare: s.depthTest === false ? 'always' : s.depthFunc === 'equal' ? 'equal' : 'less-equal',
         depthBias: s.polygonOffset && tri ? -1 : 0, depthBiasSlopeScale: s.polygonOffset && tri ? -1 : 0,
@@ -859,8 +860,10 @@ function same16(ring, off, src) {
 }
 // Snapshot of the pipeline-relevant state fields (see _pipeline's key).
 function snapOf(s) {
-  return { blend: s.blend || 'none', dt: s.depthTest !== false, dw: s.depthWrite !== false, cull: !!s.cull, po: !!s.polygonOffset, df: s.depthFunc === 'equal', cw: s.colorWrite !== false };
+  const cull = s.cull === 'front' ? 2 : (s.cull ? 1 : 0);
+  return { blend: s.blend || 'none', dt: s.depthTest !== false, dw: s.depthWrite !== false, cull, po: !!s.polygonOffset, df: s.depthFunc === 'equal', cw: s.colorWrite !== false };
 }
 function snapMatches(snap, s) {
-  return (s.blend || 'none') === snap.blend && (s.depthTest !== false) === snap.dt && (s.depthWrite !== false) === snap.dw && !!s.cull === snap.cull && !!s.polygonOffset === snap.po && (s.depthFunc === 'equal') === snap.df && (s.colorWrite !== false) === snap.cw;
+  const cull = s.cull === 'front' ? 2 : (s.cull ? 1 : 0);
+  return (s.blend || 'none') === snap.blend && (s.depthTest !== false) === snap.dt && (s.depthWrite !== false) === snap.dw && cull === snap.cull && !!s.polygonOffset === snap.po && (s.depthFunc === 'equal') === snap.df && (s.colorWrite !== false) === snap.cw;
 }

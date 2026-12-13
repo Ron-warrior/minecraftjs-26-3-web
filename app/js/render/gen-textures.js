@@ -78,6 +78,56 @@ function rawCopperItem() {
   return { width: SIZE, height: SIZE, data };
 }
 
+// Lingering potion: the 26.3 sprite is a round bottle with a dotted halo of
+// dragon's breath around the neck. The pack carries splash_potion.png but no
+// lingering sprite, so the real shape is drawn here. Greyscale pixels let the
+// potion colour tint them (the overlay layer carries the colour).
+function lingeringPotionItem() {
+  const data = new Uint8Array(SIZE * SIZE * 4);
+  const put = (x, y, v, a = 255) => {
+    if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
+    const i = (y * SIZE + x) * 4;
+    data[i] = v; data[i + 1] = v; data[i + 2] = v; data[i + 3] = a;
+  };
+  // cork
+  for (let y = 1; y <= 3; y++) for (let x = 7; x <= 8; x++) put(x, y, y === 1 ? 150 : 210);
+  // neck
+  for (let y = 4; y <= 6; y++) for (let x = 6; x <= 9; x++) put(x, y, x === 6 || x === 9 ? 120 : 190);
+  // round body (radius 4 around 7.5, 10.5), outline darker
+  for (let y = 6; y < SIZE; y++) {
+    for (let x = 1; x < SIZE - 1; x++) {
+      const dx = x - 7.5, dy = y - 10.5;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > 4.6 || y < 7) continue;
+      if (d > 3.6) put(x, y, 110);
+      else put(x, y, 235);
+    }
+  }
+  // halo: dotted ring of breath around the neck, clearly not the splash spikes
+  const ring = [
+    [3, 5], [4, 3], [6, 2], [10, 2], [12, 4], [13, 6],
+    [2, 8], [1, 10], [2, 12], [13, 9], [14, 11], [12, 13],
+  ];
+  for (const [x, y] of ring) put(x, y, 250);
+  // a bottom shine so it reads as glass, not a blob
+  for (let x = 6; x <= 9; x++) put(x, 13, 255);
+  return { width: SIZE, height: SIZE, data };
+}
+
+// potion overlay: a plain liquid fill used when the pack has no potion_overlay
+function potionOverlayItem() {
+  const data = new Uint8Array(SIZE * SIZE * 4);
+  for (let y = 8; y < 14; y++) {
+    for (let x = 3; x < 13; x++) {
+      const dx = x - 7.5, dy = y - 10.5;
+      if (Math.sqrt(dx * dx + dy * dy) > 3.4) continue;
+      const i = (y * SIZE + x) * 4;
+      data[i] = 255; data[i + 1] = 255; data[i + 2] = 255; data[i + 3] = 255;
+    }
+  }
+  return { width: SIZE, height: SIZE, data };
+}
+
 // name -> texture; the atlas asks for these when the pack has nothing.
 export const GENERATED = {
   'block/copper_ore': () => copperOre(false),
@@ -86,6 +136,10 @@ export const GENERATED = {
   'blocks/deepslate_copper_ore': () => copperOre(true),
   'item/raw_copper': rawCopperItem,
   'items/raw_copper': rawCopperItem,
+  'item/lingering_potion': lingeringPotionItem,
+  'items/lingering_potion': lingeringPotionItem,
+  'item/potion_overlay': potionOverlayItem,
+  'items/potion_overlay': potionOverlayItem,
 };
 
 export function generatedTexture(name) {

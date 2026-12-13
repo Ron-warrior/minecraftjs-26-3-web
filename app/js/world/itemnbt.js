@@ -169,9 +169,11 @@ function tagToComponents(tag, opts = {}) {
     }
     if (Object.keys(left).length) custom.display = left;
   }
-  if (tag.Potion !== undefined || Array.isArray(tag.CustomPotionEffects)) {
+  if (tag.Potion !== undefined || Array.isArray(tag.CustomPotionEffects) || tag.CustomPotionColor !== undefined) {
     const pc = {};
     if (tag.Potion !== undefined) pc.potion = ns(bare(take('Potion')));
+    // the colour a lingering or custom potion tinted the bottle and the cloud
+    if (tag.CustomPotionColor !== undefined) pc.custom_color = new Int(intOr(take('CustomPotionColor'), 0) & 0xffffff);
     if (Array.isArray(tag.CustomPotionEffects)) {
       const list = take('CustomPotionEffects');
       pc.custom_effects = list.map((e) => {
@@ -285,6 +287,7 @@ function componentsToTag(comp, opts = {}) {
   if (g('potion_contents')) {
     const pc = g('potion_contents');
     if (pc.potion) out.Potion = ns(bare(pc.potion));
+    if (pc.custom_color !== undefined) out.CustomPotionColor = intOr(pc.custom_color, 0) & 0xffffff;
     if (Array.isArray(pc.custom_effects)) {
       out.CustomPotionEffects = pc.custom_effects.map((e) => ({
         Id: e.id !== undefined ? (EFFECT_IDS[bare(e.id)] ?? 0) : 0,

@@ -57,6 +57,16 @@ import { blastBlocks, blockExposure, blastDamage, blastKnockback, entityBox } fr
 // damage value because this engine's potions are 1.8 damage-value potions.
 const ARROW_ITEM = 262, SPECTRAL_ARROW_ITEM = 439, TIPPED_ARROW_ITEM = 440;
 const isArrowItem = (id) => id === ARROW_ITEM || id === SPECTRAL_ARROW_ITEM || id === TIPPED_ARROW_ITEM;
+// Lingering potion item (brewed from a splash potion + dragon's breath). It
+// carries its potion in the damage value like the splash potion, so the same
+// payload reader serves both.
+const LINGERING_POTION_ITEM = 441;
+// The spectral enchant has no vanilla numeric id; this project models it as
+// enchant id 200. A bow that carries it makes every arrow spectral.
+const SPECTRAL_ENCH_ID = 200;
+// Area-effect cloud: radius 3 blocks, effect tick every second (vanilla
+// AreaEffectCloud radius and re-application cadence).
+const LINGER_RADIUS = 3, LINGER_APPLY_TICKS = 20;
 const plainArrowItem = () => ({ id: ARROW_ITEM, count: 1, damage: 0, nbt: null });
 const ARTHROPODS = [52, 59, 60, 67];
 import { Reader, Writer } from '../modules/shared.js';
@@ -78,6 +88,8 @@ const WATERLOG_IDS = new Set([43, 44, 125, 126, 205, 206, 281, 282,
   ...STAIR_LIKE_IDS, ...FENCE_LIKE_IDS, ...WALL_IDS, ...PANE_IDS, ...TRAPDOOR_IDS]);
 // blocks a fence or wall connects to: fences, walls, panes and full cubes
 const FENCE_CONNECT_IDS = new Set([...FENCE_LIKE_IDS, ...WALL_IDS, ...PANE_IDS, 1, 2, 3, 4, 5, 7, 17, 18, 19, 20, 24, 35, 41, 42, 45, 46, 48, 49, 52, 54, 57, 58, 61, 62, 73, 74, 79, 80, 82, 84, 87, 89, 98, 103, 110, 112, 121, 125, 126, 133, 137, 152, 155, 159, 162, 168, 169, 172, 173, 174, 179, 181, 206]);
+
+const EFFECT_COLORS = {1: 0x7cafc6, 2: 0x5a6c81, 3: 0xd9c043, 4: 0x4a4217, 5: 0x932423, 6: 0xf82423, 7: 0x430a09, 8: 0x22ff4c, 9: 0x551d4a, 10: 0xcd5cab, 11: 0x99453a, 12: 0xe49a3a, 13: 0x2e5299, 14: 0x7f8392, 15: 0x1f1f23, 16: 0x1f1fa1, 17: 0x587653, 18: 0x484d48, 19: 0x4e9331, 20: 0x352a27, 21: 0xf87d23, 22: 0x2552a5, 23: 0xf82423, 29: 0x1dc5d1, 30: 0x7dd4ff};
 
 const B = {
   AIR: 0, STONE: 1, GRASS: 2, DIRT: 3, COBBLE: 4, BEDROCK: 7,
@@ -384,7 +396,8 @@ export class LocalServer {
     this.fallStart = null;
     this.drops = new Map(); // entityId -> {x,y,z,motion,item,age}
     this.orbs = new Map(); // entityId -> {x,y,z,vx,vy,vz,value,age} experience orbs (persisted)
-    this.potions = new Map(); // entityId -> thrown splash potion {x,y,z,vx,vy,vz,age,dmg}
+    this.potions = new Map(); // entityId -> thrown splash potion {x,y,z,vx,vy,vz,age,dmg,lingering}
+    this.lingered = new Map(); // entityId -> area-effect cloud {x,y,z,r,age,duration,color,effects} (transient)
     this.pearls = new Map(); // entityId -> thrown ender pearl {x,y,z,vx,vy,vz,age}
     this.eyes = new Map(); // entityId -> eye of ender {x,y,z,vx,vy,vz,tx,tz,age} (transient, never persisted)
     this.rockets = new Map(); // entityId -> firework rocket {x,y,z,vx,vy,vz,age,life,item} (transient, never persisted)
@@ -5091,6 +5104,7 @@ export class LocalServer {
     this.hoppersTick();
     this.brewsTick();
     this.potionsTick();
+    this.lingeredTick();
     this.beaconsTick();
     this.conduitsTick();
     this.bubblesTick();
@@ -5497,13 +5511,64 @@ export class LocalServer {
     return true;
   }
 
-  throwSplash(dmg) {
+  // Effects + liquid colour of any potion stack (drink, splash, lingering).
+  // CustomPotionEffects wins, as in vanilla ItemPotion.getEffects; otherwise the
+  // 1.8 potion damage value decides. One reader for every potion path.
+  potionPayload(item) {
+    // see localLiquidColor below
+    const tag = item && item.nbt;
+    let effs = null;
+    if (tag && Array.isArray(tag.CustomPotionEffects) && tag.CustomPotionEffects.length) {
+      effs = tag.CustomPotionEffects
+        .map((e) => ({ id: ((e.Id !== undefined ? e.Id : e.id) | 0) & 255, amplifier: ((e.Amplifier !== undefined ? e.Amplifier : e.amplifier) | 0), duration: ((e.Duration !== undefined ? e.Duration : e.duration) | 0), particles: true }))
+        .filter((e) => e.id > 0);
+    }
+    if (!effs || !effs.length) {
+      const dmg = (item && item.damage) | 0;
+      effs = getPotionEffects(dmg & 0x3fff).map((e) => ({ id: e.id, amplifier: e.amplifier | 0, duration: e.duration | 0, particles: true }));
+    }
+    // PotionHelper.calcPotionLiquidColor weights only effects that show
+    // particles, so the payload keeps that flag and the cloud holds the same
+    // colour as the bottle. The table is the vanilla effect colour list; the
+    // shared module does not export liquidColor, so it stays here.
+    const tagColor = item && item.nbt && item.nbt.CustomPotionColor;
+    return { effects: effs, color: tagColor !== undefined ? (tagColor | 0) : this.localLiquidColor(effs) };
+  }
+
+  // Two stacks merge only when the whole payload matches: id, damage and nbt.
+  // A lingering potion of poison never merges with one of healing.
+  sameStackData(a, b) {
+    if (!a || !b) return false;
+    if ((a.id | 0) !== (b.id | 0)) return false;
+    if ((a.damage | 0) !== (b.damage | 0)) return false;
+    const na = a.nbt ? JSON.stringify(a.nbt) : '';
+    const nb = b.nbt ? JSON.stringify(b.nbt) : '';
+    return na === nb;
+  }
+
+  // PotionHelper.calcPotionLiquidColor: average of the effect colours, each
+  // amplifier level counted once. Same colours as POTIONS in potionhelper.js.
+  localLiquidColor(effects) {
+    if (!effects || !effects.length) return 3694022;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (const e of effects) {
+      if (!e.particles) continue;
+      const c = EFFECT_COLORS[e.id] || 0;
+      for (let k = 0; k <= (e.amplifier | 0); k++) {
+        r += ((c >> 16) & 255) / 255; g += ((c >> 8) & 255) / 255; b += (c & 255) / 255; n += 1;
+      }
+    }
+    if (n === 0) return 0;
+    return ((Math.trunc((r / n) * 255) << 16) | (Math.trunc((g / n) * 255) << 8) | Math.trunc((b / n) * 255));
+  }
+
+  throwSplash(dmg, lingering = null) {
     // vanilla 1.8 EntityPotion throw: eye-height launch along look, gravity arc
     const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
     const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
     const sp = 1.5;
     const id = this.nextEid++;
-    this.potions.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * sp, vy: dy * sp + 0.15, vz: dz * sp, age: 0, dmg });
+    this.potions.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * sp, vy: dy * sp + 0.15, vz: dz * sp, age: 0, dmg, lingering });
     this.send({ name: 'spawn_entity', entityId: id, type: 73, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: dmg, velocity: { x: 0, y: 0, z: 0 } });
     this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
   }
@@ -5532,6 +5597,74 @@ export class LocalServer {
     this.send({ name: 'named_sound_effect', soundName: 'random.glass', x, y, z, volume: 1, pitch: 1 });
   }
 
+  // ---- lingering potion cloud (vanilla AreaEffectCloud shape) -------------
+  // A lingering potion does not splash on impact: it leaves a cloud that runs
+  // for a quarter of the drink duration (at least 5 s = 100 ticks), colours its
+  // particles with the potion, and re-applies its effects to every living
+  // entity inside the radius once a second.
+  lingeringDuration(payload) {
+    let base = 0;
+    for (const e of payload.effects || []) base = Math.max(base, e.duration | 0);
+    return Math.max(100, Math.round(base / 4));
+  }
+
+  spawnLingeringCloud(x, y, z, payload) {
+    if (!this.lingered) this.lingered = new Map();
+    const id = this.nextEid++;
+    const cloud = {
+      id, x, y, z, r: LINGER_RADIUS, age: 0,
+      duration: this.lingeringDuration(payload),
+      color: payload.color | 0,
+      effects: (payload.effects || []).map((e) => ({ ...e })),
+    };
+    this.lingered.set(id, cloud);
+    this.lingeredPuff(cloud, 24);
+    this.send({ name: 'named_sound_effect', soundName: 'random.glass', x, y, z, volume: 1, pitch: 0.8 });
+    return cloud;
+  }
+
+  // Coloured potion swirls. particleId 15 (mobSpell) reads offsetX/Y/Z as the
+  // particle colour in 0..1 on the client, so the cloud keeps the potion colour.
+  lingeredPuff(c, count) {
+    const r = ((c.color >> 16) & 255) / 255, g = ((c.color >> 8) & 255) / 255, b = (c.color & 255) / 255;
+    const ring = Math.min(1, Math.max(0, c.r * 0.6));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + c.age * 0.05;
+      this.send({
+        name: 'world_particles', particleId: 15, particles: Math.max(1, Math.round(count / 6)),
+        x: c.x + Math.cos(a) * ring, y: c.y + 0.15, z: c.z + Math.sin(a) * ring,
+        offsetX: r, offsetY: g, offsetZ: b, particleData: 0.15, data: [],
+      });
+    }
+  }
+
+  lingeredTick() {
+    if (!this.lingered || !this.lingered.size) return;
+    for (const [id, c] of [...this.lingered]) {
+      c.age++;
+      if (c.age > c.duration) {
+        this.lingered.delete(id);
+        this.lingeredPuff(c, 12); // the last puff
+        continue;
+      }
+      if (c.age % 5 === 0) this.lingeredPuff(c, 4);
+      if (c.age % LINGER_APPLY_TICKS !== 0) continue;
+      const dur = Math.max(20, c.duration);
+      // mobs inside
+      if (this.mobs) for (const [mid, m] of this.mobs.list) {
+        if (!m || m.health <= 0) continue;
+        const d = Math.hypot(m.x - c.x, (m.y + (m.height || 1.8) * 0.5) - c.y, m.z - c.z);
+        if (d > c.r) continue;
+        for (const e of c.effects) this.mobs.addEffect(m, e.id, dur, e.amplifier);
+      }
+      // the thrower and any player standing in it (creative included, vanilla)
+      if (this.health > 0) {
+        const d = Math.hypot(this.pos.x - c.x, (this.pos.y + 0.9) - c.y, this.pos.z - c.z);
+        if (d <= c.r) for (const e of c.effects) this.addEffect(e.id, dur, e.amplifier);
+      }
+    }
+  }
+
   potionsTick() {
     if (!this.potions || !this.potions.size) return;
     for (const [id, a] of [...this.potions]) {
@@ -5544,7 +5677,10 @@ export class LocalServer {
       if (solid || hitP || a.age > 200 || a.y < -64) {
         this.potions.delete(id);
         this.send({ name: 'entity_destroy', entityIds: [id] });
-        if (solid || hitP) this.splashApply(a.x, a.y, a.z, a.dmg);
+        if (solid || hitP) {
+          if (a.lingering) this.spawnLingeringCloud(a.x, a.y, a.z, a.lingering);
+          else this.splashApply(a.x, a.y, a.z, a.dmg);
+        }
         continue;
       }
       if ((this.tickN + id) % 2 === 0) {
@@ -6508,7 +6644,7 @@ export class LocalServer {
     const held = this.sinv.main[this.game.heldSlot];
     if (!held || held.id !== 261) { this.bowDrawStart = 0; return; }
     const creative = this.isCreative();
-    let power = 0, punch = 0, flame = 0, inf = 0, bane = 0;
+    let power = 0, punch = 0, flame = 0, inf = 0, bane = 0, spectral = false;
     try {
       for (const [eid, lv] of this.anvilEnchPairs(held)) {
         if (eid === 48) power += lv | 0;
@@ -6516,6 +6652,7 @@ export class LocalServer {
         else if (eid === 50) flame += lv | 0;
         else if (eid === 51) inf += lv | 0;
         else if (eid === 18) bane += lv | 0;
+        else if (eid === SPECTRAL_ENCH_ID) spectral = true;
       }
     } catch { }
     // Vanilla charge: ticks held -> charge = (t^2 + 2t)/3, t = ticks/20.
@@ -6549,7 +6686,9 @@ export class LocalServer {
       baseDamage: powerBaseDamage(power), punch, flame, bane,
       crit: isCritical(charge), fromPlayer: true, creative: creative || infinite,
       potion: ammo && ammo.id === TIPPED_ARROW_ITEM ? (ammo.damage | 0) : null,
-      spectral: !!ammo && ammo.id === SPECTRAL_ARROW_ITEM,
+      // a spectral arrow carries the type; the spectral enchant makes any
+      // arrow spectral, and a normal bow with a plain arrow never does
+      spectral: spectral || (!!ammo && ammo.id === SPECTRAL_ARROW_ITEM),
       // infinity/creative arrows cannot be picked up in survival (pickup 2)
       item: ammo ? { id: ammo.id, count: 1, damage: ammo.damage | 0, nbt: ammo.nbt || null } : plainArrowItem(),
     });
@@ -10180,6 +10319,18 @@ export class LocalServer {
       if (!this.bowDrawStart) { this.bowDrawStart = this.tickN; this.bowDrawSlot = this.game.heldSlot; }
       return;
     }
+    // lingering potions: thrown like a splash potion, but the impact leaves
+    // an area-effect cloud instead of a one-shot splash (vanilla)
+    if (held.id === LINGERING_POTION_ITEM) {
+      this.throwSplash(held.damage || 0, this.potionPayload(held));
+      try { this.stat('stat.useItem.' + LINGERING_POTION_ITEM); } catch {}
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      }
+      this.syncInventory();
+      return;
+    }
     // splash potions (bit 16384): thrown, shatter on impact (no bottle back)
     if (held.id === 373 && ((held.damage || 0) & 16384)) {
       this.throwSplash(held.damage || 0);
@@ -12667,6 +12818,7 @@ export class LocalServer {
       for (const [eid] of this.drops) this.send({ name: 'entity_destroy', entityIds: [eid] });
       this.drops.clear();
       if (this.potions) { for (const [eid] of this.potions) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.potions.clear(); }
+      if (this.lingered) this.lingered.clear(); // clouds belong to the dim they were made in
       if (this.boats) { for (const [eid] of this.boats) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.boats.clear(); this.ridingBoat = -1; }
       if (this.carts) { for (const [eid] of this.carts) this.send({ name: 'entity_destroy', entityIds: [eid] }); }
       if (this.ridingCart >= 0) { this.ridingCart = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
@@ -12971,7 +13123,7 @@ export class LocalServer {
     const max = this.stackSize.get(item.id) || 64;
     for (let i = 0; i < 36 && item.count > 0; i++) {
       const s = this.sinv.main[i];
-      if (s && s.id === item.id && s.damage === item.damage && s.count < max) {
+      if (s && this.sameStackData(s, item) && s.count < max) {
         const n = Math.min(max - s.count, item.count);
         s.count += n; item.count -= n;
       }
