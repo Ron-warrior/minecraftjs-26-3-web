@@ -1247,8 +1247,7 @@ export class EntityRenderer {
     for (const m of v.materials) {
       if (m === v.atlasMat) continue;
       if (v.flash > 0) m.params.setOverlay(1, 1, 1, v.flash);
-      else if (glowing && !overlay) m.params.setOverlay(0.6, 0.85, 1, 0.35); // spectral shade
-      else m.params.setOverlay(1, 0, 0, overlay);
+      else m.params.setOverlay(1, 0, 0, overlay); // Glowing draws a real outline, never a tint
     }
     v.mainMat.params.p[3] = 1;
     v.mainMat.state = { ...STATE_OPAQUE, cull: v.mainMat.state.cull };

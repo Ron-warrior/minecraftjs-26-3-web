@@ -9,9 +9,11 @@
 // box would not follow the model, so the copy follows the posed nodes.
 import { Node } from '../gfx/scene.js';
 
-// Vanilla spectral Glowing colour (pale blue-cyan).
-export const GLOW_COLOR = [0.62, 0.85, 1.0, 0.85];
-export const GLOW_SCALE = 1.05;
+// Vanilla spectral Glowing colour (pale blue-cyan), bright enough to read as
+// an outline rather than a tint.
+export const GLOW_COLOR = [0.56, 0.84, 1.0, 1.0];
+// A thin rim: 2% of the model size, about one pixel at a few blocks away.
+export const GLOW_SCALE = 1.02;
 // The shell draws before the body (order -1) so the real model hides the fill.
 export const GLOW_ORDER = -1;
 
