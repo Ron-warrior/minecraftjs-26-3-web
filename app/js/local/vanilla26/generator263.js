@@ -8,7 +8,7 @@
 import { loadDensityContext263 } from './density263.js';
 import { Aquifer263 } from './aquifer263.js';
 import { MaterialContext263 } from './material263.js';
-import { createStructureContext263 } from './structures263.js';
+import { createStructureContext263, StructureRandom } from './structures263.js';
 import { carveChunk263, applyCarvingMask263 } from './carver263.js';
 import { BiomeSource263 } from './biomesource263.js';
 import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './features263.js';
@@ -148,29 +148,48 @@ export function createGenerator263(opts) {
     return name;
   };
 
-  let structureCtx = null;
-  if (opts.structures) {
-    structureCtx = createStructureContext263({
-      seed, minY, height, seaLevel, biomeAtQuart,
-      biomeTags: opts.structures.biomeTags,
-      heightAt: (x, z, mode) => {
-        const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
-        const tf = opts.terrainProvider || null;
-        if (!tf) return 64;
-        const raw = tf(cx, cz);
-        const base = (x & 15) + ((z & 15) << 4);
-        const waterState = defaultState263('water');
-        let top = raw.height - 1;
-        while (top >= 0) {
-          const s = raw.blocks[base + (top << 8)] | 0;
-          if (isAir263(s)) { top--; continue; }
-          if (mode === 'ocean' && s === waterState) { top--; continue; }
-          break;
-        }
-        return raw.minY + (top < 0 ? 0 : top + 1);
-      },
-    });
-  }
+  // Terrain source for structure height lookups. With no provider (a plain
+  // createGenerator263 caller, e.g. an offline check) generate the real
+  // terrain instead of falling back to a fixed y=64, so offline and the live
+  // adapter put a structure at the same height.
+  const heightCache = new Map();
+  const heightTerrain = (cx, cz) => {
+    if (opts.terrainProvider) return opts.terrainProvider(cx, cz);
+    const k = cx + ',' + cz;
+    let c = heightCache.get(k);
+    if (!c) {
+      c = generateTerrainChunk(cx, cz);
+      heightCache.set(k, c);
+      if (heightCache.size > 8) heightCache.delete(heightCache.keys().next().value);
+    }
+    return c;
+  };
+
+  const makeStructureCtx = () => createStructureContext263({
+    seed, minY, height, seaLevel, biomeAtQuart,
+    biomeTags: opts.structures.biomeTags,
+    heightAt: (x, z, mode) => {
+      const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+      const raw = heightTerrain(cx, cz);
+      const base = (x & 15) + ((z & 15) << 4);
+      const waterState = defaultState263('water');
+      let top = raw.height - 1;
+      while (top >= 0) {
+        const s = raw.blocks[base + (top << 8)] | 0;
+        if (isAir263(s)) { top--; continue; }
+        if (mode === 'ocean' && s === waterState) { top--; continue; }
+        break;
+      }
+      return raw.minY + (top < 0 ? 0 : top + 1);
+    },
+  });
+
+  const structureCtx = opts.structures ? makeStructureCtx() : null;
+  // Separate context for the provisional (streamed terrain) chunk: its memoized
+  // starts and rng stay out of the decoration pass, so decorating a warm chunk
+  // still gives the exact same bytes as a cold one.
+  const fastStructureCtx = opts.structures ? makeStructureCtx() : null;
+  const fastStructureRng = fastStructureCtx ? new StructureRandom(0) : null;
 
   // Feature pipeline. Only built when the caller supplies the jar's feature
   // registries; terrain generation alone stays on the fast path.
@@ -201,12 +220,10 @@ export function createGenerator263(opts) {
     return 'minecraft:' + (getBiome263(id)?.name || 'plains');
   };
 
-  return {
-    seed, ctx, settings, biomeSource, minY, height, seaLevel, biomeAtQuart,
-    structureCtx,
-    /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
-    generateChunk(cx, cz) {
-      ctx.epoch = (ctx.epoch | 0) + 1;
+  // Terrain + caves for one chunk. Hoisted so generateStructures' height
+  // lookup can build real terrain when the caller supplied no provider.
+    const generateTerrainChunk = (cx, cz) => {
+    ctx.epoch = (ctx.epoch | 0) + 1;
       ctx.chunkX = cx; ctx.chunkZ = cz; ctx.minY = minY; ctx.height = height;
       const sectionCount = height >> 4;
       const blocksOut = new Uint16Array(16 * height * 16);
@@ -285,6 +302,47 @@ export function createGenerator263(opts) {
         });
       }
       return { blocks: blocksOut, biomes: biomesOut, minY, height, structures: { starts: {}, References: {} } };
+  };
+
+  return {
+    seed, ctx, settings, biomeSource, minY, height, seaLevel, biomeAtQuart,
+    structureCtx,
+    /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
+    generateChunk(cx, cz) {
+      return generateTerrainChunk(cx, cz);
+    },
+
+    /**
+     * Structures only for one chunk (no feature pass). The provisional streamed
+     * chunk calls this so it always gets its full structure, whatever order the
+     * surrounding chunks generate in. Writes go to a private copy of the target
+     * chunk, never the shared terrain cache.
+     */
+    generateStructures(cx, cz) {
+      if (!fastStructureCtx || !featureCtx) return null;
+      const base = heightTerrain(cx, cz);
+      const target = {
+        blocks: base.blocks.slice(), biomes: base.biomes,
+        minY: base.minY, height: base.height, cx, cz,
+      };
+      const chunks = new Map([[cx + ',' + cz, target]]);
+      const world = new FeatureWorld263({
+        chunks, minY, height, tags: blockTags, providers,
+        biomeTags: opts.structures ? opts.structures.biomeTags : null,
+        biomeZoomSeed: featureCtx.biomeZoomSeed,
+      });
+      const write = world.setState.bind(world);
+      world.setState = (x, y, z, state) =>
+        (floorDiv(x, 16) === cx && floorDiv(z, 16) === cz) ? write(x, y, z, state) : false;
+      fastStructureCtx.placeStructureStep(world, cx, cz, featureCtx.decorationSeedFor(cx, cz), fastStructureRng);
+      fastStructureCtx.finishShapes(world);
+      const structureStarts = {};
+      for (const sid of fastStructureCtx.structureIds()) {
+        const st = fastStructureCtx.startForChunk(sid, cx, cz);
+        if (st) structureStarts[sid] = fastStructureCtx.serializeStart(st);
+      }
+      target.structures = { starts: structureStarts, References: {} };
+      return target;
     },
 
     /**
