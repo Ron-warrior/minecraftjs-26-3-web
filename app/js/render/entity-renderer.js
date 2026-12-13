@@ -150,13 +150,16 @@ export class EntityRenderer {
 
   // Shared material for the Glowing outline shell: flat colour, additive, no
   // depth test (so it shows through walls), front faces culled (rim only).
+  // Shared material for the Glowing outline shell: flat colour, alpha blended
+  // (additive washed out to white against a bright sky), no depth test (so it
+  // shows through walls), front faces culled (rim only).
   _glowMaterial() {
     if (this._glowMat) return this._glowMat;
     const tex = this.device.white;
     if (!tex) return null;
     const m = entityMaterial(tex, { alphaTest: 0, fullBright: true, noLighting: true, cull: 'front', depthWrite: false });
     m.params.setTint(GLOW_COLOR[0], GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3]);
-    m.state = { blend: 'add', depthTest: false, depthWrite: false, cull: 'front' };
+    m.state = { blend: 'alpha', depthTest: false, depthWrite: false, cull: 'front' };
     m.order = -1;
     this._glowMat = m;
     return m;
@@ -977,9 +980,11 @@ export class EntityRenderer {
       const floatingTag = e.kind === 'armorstand' && e.customName && e.nameVisible;
       const living = e.kind === 'mob' && e.type !== 63 || e.kind === 'player' || e.kind === 'armorstand';
       if (dx * dx + dz * dz > far || (e.invisible && !living)) { if (v) v.root.visible = false; continue; }
-      // Entity culling: frustum + sections hidden behind terrain (never the camera's own entity)
+      // Entity culling: frustum + sections hidden behind terrain (never the camera's own entity).
+      // A glowing entity is never section-culled: its outline must show through the wall,
+      // and the mask pass (glow-outline.js) is what keeps the body itself hidden.
       let tagOnly = false;
-      if (CULLABLE.has(e.kind) && e.id !== -1 && !e.pickupVisual) {
+      if (CULLABLE.has(e.kind) && e.id !== -1 && !e.pickupVisual && !glowVisible(e)) {
         const hw = (e.width || 0.6) / 2 + 0.5, h = (e.height || 1.8) * (e.type === 56 ? 4.5 : 1) + 0.5;
         const visible = this.r.boxVisible(p.x - hw, p.y - 0.5, p.z - hw, p.x + hw, p.y + h, p.z + hw);
         if (!visible) {

@@ -3,7 +3,7 @@
 // Vanilla draws the glow through an outline post pass. This renderer has no
 // stencil pass, so it uses the classic inverted hull: a copy of the entity
 // model, scaled up a little, drawn with back faces only (state.cull 'front'),
-// additive and with the depth test off. The body is drawn afterwards and
+// alpha blended and with the depth test off. The body is drawn afterwards and
 // covers the middle, so the visible result is a rim around the whole model,
 // and the depth test off keeps that rim visible through walls. A per-part
 // box would not follow the model, so the copy follows the posed nodes.

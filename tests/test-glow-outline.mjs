@@ -80,8 +80,10 @@ ok('WebGL2 sets gl.FRONT for front culling', /gl\.cullFace\(s\.cull === 'front' 
 const soft = src('app/js/gfx/software.js');
 ok('software rasteriser has a front-cull branch', /cull === 'front' && area < 0/.test(soft));
 const er = src('app/js/render/entity-renderer.js');
-ok('entity renderer builds the shell and syncs it', /makeGlowShell\(/.test(er) && /syncTransforms\(/.test(er));
+ok('entity renderer builds the shell and syncs it', /makeGlowShell\(/.test(er) && /syncTransforms\(v\.yawGroup, v\.glow\.mirror\)/.test(er));
 ok('outline material has the depth test off', /depthTest: false, depthWrite: false, cull: 'front'/.test(er));
+ok('outline material is alpha blended, not additive', /blend: 'alpha', depthTest: false, depthWrite: false, cull: 'front'/.test(er));
+ok('a glowing entity is never section-culled', /!e\.pickupVisual && !glowVisible\(e\)/.test(er));
 const dl = src('app/js/render/debug-lines.js');
 ok('debug lines no longer draws a glow box', !/this\.glow\b/.test(dl) && !/effects\.has\(24\)/.test(dl));
 
