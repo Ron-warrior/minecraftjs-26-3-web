@@ -106,13 +106,24 @@ export function buildWorldArchive(save, chunks, ctx = {}) {
     regions: [...regions.keys()],
     blocks: ctx.blockCount ?? null,
   };
+  // ctx.extraFiles carries the data/*.dat, advancements/ and poi/ files the
+  // server keeps beside the regions (scoreboard, maps, advancements, POI).
+  const extra = ctx.extraFiles ? [...ctx.extraFiles] : [];
+  if (extra.length) manifest.files = extra.map(([name]) => name);
   const entries = [
     { name: 'level.dat', data: levelDat },
     ...([...regions].map(([name, bytes]) => ({ name, data: bytes }))),
+    ...extra.map(([name, data]) => ({ name, data })),
     { name: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) },
   ];
   return { bytes: buildZip(entries), manifest, levelDat, regions };
 }
+
+// Files a vanilla world keeps beside its regions that we can read or carry:
+// data/*.dat (scoreboard, maps, raids, ...), advancements/<uuid>.json and
+// poi/*.mca. `level.dat`, the chunk regions and our own manifest are not here.
+const EXTRA_RE = /^(data\/[^/]+\.dat|advancements\/[^/]+\.json|poi\/[^/]+\.mca)$/;
+const isChunkRegion = (name) => name.endsWith('.mca') && !name.startsWith('poi/') && !name.startsWith('entities/');
 
 // Read an archive back into a save object plus its chunks.
 export function readWorldArchive(bytes) {
@@ -121,18 +132,32 @@ export function readWorldArchive(bytes) {
   if (!levelBytes) throw new Error('world archive: no level.dat');
   const save = readLevelDat(levelBytes);
   const regions = new Map();
+  const extraFiles = new Map();
   const chunks = [];
   for (const name of zip.list('')) {
-    if (!name.endsWith('.mca')) continue;
+    if (name === 'level.dat' || name === 'manifest.json') continue;
+    if (EXTRA_RE.test(name)) {
+      const raw = zip.read(name);
+      if (raw) extraFiles.set(name, raw);
+      continue;
+    }
+    if (!isChunkRegion(name)) continue;
     const raw = zip.read(name);
     const dim = name.startsWith('DIM-1/') ? -1 : (name.startsWith('DIM1/') ? 1 : 0);
     regions.set(name, raw);
     for (const c of readRegion(raw, dim)) chunks.push(c);
   }
+  // playerdata/ and stats/ (a signed-in player's profile) are carried as they
+  // are, so a foreign folder keeps them after a round trip.
+  for (const name of zip.list('')) {
+    if (!/^(playerdata|stats)\//.test(name)) continue;
+    const raw = zip.read(name);
+    if (raw) extraFiles.set(name, raw);
+  }
   let manifest = null;
   const manText = zip.readText('manifest.json');
   if (manText) { try { manifest = JSON.parse(manText); } catch { manifest = null; } }
-  return { save, chunks, regions, manifest, levelDat: levelBytes };
+  return { save, chunks, regions, manifest, levelDat: levelBytes, extraFiles };
 }
 
 export { inflateRaw };

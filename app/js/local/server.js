@@ -21,6 +21,30 @@ import {
   writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64,
   NbtByte, NbtInt, NbtFloat, NbtDouble, NbtList, NBT_TAG,
 } from '../modules/shared.js';
+import {
+  itemToNbt, itemFromNbt, scoreboardToNbt, scoreboardFromNbt,
+  advancementsToJson, advancementsFromJson, mapToNbt, mapFromNbt,
+  poiToRegion, poiFromRegion, offlineUuid, writeNbt, readNbt, plain,
+  shulkerBoxEntity, shulkerSlotsFromEntity,
+} from '../modules/shared.js';
+
+// Points of interest a vanilla world records, and the vanilla type each block
+// gets. Workstation types are the job-site names vanilla uses (armorer for a
+// blast furnace, and so on); beds carry no colour in a POI record, so every
+// bed colour maps to minecraft:bed. A crafting table, a plain furnace and an
+// enchanting table are not vanilla POI blocks, so they are not written.
+const POI_WORKSTATIONS = {
+  blast_furnace: 'minecraft:armorer', smoker: 'minecraft:butcher',
+  cartography_table: 'minecraft:cartographer', fletching_table: 'minecraft:fletcher',
+  composter: 'minecraft:farmer', barrel: 'minecraft:fisherman',
+  lectern: 'minecraft:librarian', cauldron: 'minecraft:leatherworker',
+  loom: 'minecraft:shepherd', stonecutter: 'minecraft:mason',
+  smithing_table: 'minecraft:toolsmith', grindstone: 'minecraft:weaponsmith',
+  brewing_stand: 'minecraft:cleric', bell: 'minecraft:meeting',
+  beehive: 'minecraft:beehive', bee_nest: 'minecraft:bee_nest',
+  lodestone: 'minecraft:lodestone', lightning_rod: 'minecraft:lightning_rod',
+  nether_portal: 'minecraft:nether_portal', respawn_anchor: 'minecraft:respawn_anchor',
+};
 import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
@@ -2732,7 +2756,7 @@ export class LocalServer {
         sc.scores.get(obj).set(player, val);
       }
      sc.display = { list: null, sidebar: null, below: null, ...(saved.score.display || {}) };
-      for (const t of saved.score.teams || []) sc.teams.set(t.name, { display: t.display, prefix: t.prefix || '', suffix: t.suffix || '', ff: t.ff ?? 1, nv: t.nv || 'always', color: t.color ?? -1, players: new Set(t.players || []) });
+      for (const t of saved.score.teams || []) sc.teams.set(t.name, { display: t.display, prefix: t.prefix || '', suffix: t.suffix || '', ff: t.ff ?? 1, nv: t.nv || 'always', color: t.color ?? -1, players: new Set(t.players || []), collisionRule: t.collisionRule || 'always', seeInvis: t.seeInvis ?? 1 });
     }
     if (saved.maps) {
       // map registry (global, top-level like score)
@@ -2795,6 +2819,9 @@ export class LocalServer {
     let restored = 0;
     try { restored = this.restoreNbtChunks(saved); } catch { restored = 0; }
     this.restoredChunks = restored;
+    // world data files (scoreboard, maps, advancements). Absent in old saves.
+    try { this.applyWorldDat(saved.dat); } catch {}
+    if (saved.datErrors) this.datErrors = saved.datErrors;
     this.saveFormat = (saved.levelDat || saved.regions) ? 2 : 1;
     if (saved.signs) this.signs = new Map(Object.entries(saved.signs));
     if (saved.pots) this.pots = new Map(Object.entries(saved.pots));
@@ -3086,7 +3113,7 @@ export class LocalServer {
        objectives: [...this.score.objectives.entries()].map(([name, o]) => ({ name, display: o.display, criteria: o.criteria })),
        scores: [...this.score.scores.entries()].flatMap(([obj, m]) => [...m.entries()].map(([player, val]) => [obj, player, val])),
        display: { ...this.score.display },
-        teams: [...this.score.teams.entries()].map(([name, t]) => ({ name, display: t.display, prefix: t.prefix, suffix: t.suffix, ff: t.ff, nv: t.nv, color: t.color, players: [...t.players] })),
+        teams: [...this.score.teams.entries()].map(([name, t]) => ({ name, display: t.display, prefix: t.prefix, suffix: t.suffix, ff: t.ff, nv: t.nv, color: t.color, players: [...t.players], collisionRule: t.collisionRule || 'always', seeInvis: t.seeInvis ?? 1 })),
      } : null,
       hardcore: !!this.hardcore, deadHardcore: !!this.deadHardcore,
       raining: !!this.raining, thundering: !!this.thundering,
@@ -3208,6 +3235,7 @@ export class LocalServer {
         || (this.blocks && this.blocks[id] && this.blocks[id].name)
         || 'stone',
       itemName: (id) => this.itemNameOf(id),
+      itemId: (name) => this.itemIdOf(name),
       worldBorder: this.borderInfo ? this.borderInfo() : undefined,
       extras: (chunk) => this.chunkExtras(chunk),
     };
@@ -3232,15 +3260,32 @@ export class LocalServer {
   }
 
   // One inventory item as vanilla item NBT. `slot` omitted for entity items.
+  // The whole stack rides through (enchants, name, lore, potion, book, shulker,
+  // firework, attribute modifiers); see world/itemnbt.js.
   itemTag(item, slot) {
     if (!item) return null;
-    const t = {
-      id: String(this.itemNameOf(item.id) || ('minecraft:unknown_' + item.id)),
-      Count: new NbtByte(Math.max(1, Math.min(127, item.count | 0 || 1))),
-    };
-    if (slot !== undefined) t.Slot = new NbtByte(slot & 127);
-    if (item.damage) t.tag = { Damage: new NbtInt(item.damage | 0) };
-    return t;
+    return itemToNbt(item, { slot, nameForId: (id) => this.itemNameOf(id), idForName: (n) => this.itemIdOf(n) });
+  }
+
+  // Vanilla item compound -> this engine's stack (inverse of itemTag).
+  itemFromTag(tag) {
+    if (!tag) return null;
+    try { return itemFromNbt(tag, { idForName: (n) => this.itemIdOf(n) }); } catch { return null; }
+  }
+
+  // 'minecraft:oak_planks' -> engine item id, using the same rename table as
+  // itemNameOf so a stack never loses its id in a save.
+  itemIdOf(name) {
+    if (!this._idByItemName) {
+      this._idByItemName = new Map();
+      for (const it of this.itemsData || []) {
+        if (!it || it.id === undefined) continue;
+        const n = this.itemNameOf(it.id);
+        if (n && !this._idByItemName.has(n)) this._idByItemName.set(n, it.id);
+      }
+    }
+    const v = this._idByItemName.get(String(name));
+    return v === undefined ? null : v;
   }
 
   // Vanilla entity id for a 1.8 mob/object type id.
@@ -3297,6 +3342,18 @@ export class LocalServer {
         const items = slots.map((it, i) => this.itemTag(it, i)).filter(Boolean);
         be(id, x, y, z, { Items: new NbtList(NBT_TAG.COMPOUND, items) });
       }
+    }
+    // placed shulker boxes: the block entity keeps contents and colour
+    for (const [k, box] of this.shulkers || []) {
+      const [x, y, z] = xyz(k);
+      if (!here(x, z)) continue;
+      const state = this.getBlock(x, y, z);
+      if (idOf(state) !== B.SHULKER) continue;
+      out.blockEntities.push(shulkerBoxEntity(x, y, z, (box && box.slots) || [], {
+        color: metaOf(state) & 15,
+        nameForId: (id) => this.itemNameOf(id),
+        idForName: (n) => this.itemIdOf(n),
+      }));
     }
     for (const [k, tune] of this.noteTune || []) {
       const [x, y, z] = xyz(k);
@@ -3431,6 +3488,315 @@ export class LocalServer {
     return out;
   }
 
+  // ---- world data files (scoreboard, maps, advancements, POI) ----------------
+  // Vanilla keeps these beside the regions: data/scoreboard.dat,
+  // data/map_<id>.dat, advancements/<player>.json and poi/*.mca. They are
+  // written as real NBT/JSON bytes and stored base64 in the save (and as plain
+  // files in the exported world folder).
+  scoreboardForNbt() {
+    const s = this.score;
+    if (!s) return null;
+    const objectives = new Map();
+    for (const [name, o] of s.objectives || []) {
+      objectives.set(name, { displayName: o && o.display, type: (o && o.criteria) || 'dummy', scores: new Map() });
+    }
+    for (const [obj, m] of s.scores || []) {
+      const o = objectives.get(obj);
+      if (!o) continue;
+      for (const [holder, val] of m) o.scores.set(holder, val);
+    }
+    const teams = new Map();
+    const playerTeam = new Map();
+    for (const [name, t] of s.teams || []) {
+      if (!t) continue;
+      teams.set(name, {
+        displayName: t.display, prefix: t.prefix, suffix: t.suffix, color: t.color,
+        friendlyFire: t.ff, nameTagVisibility: t.nv, players: new Set(t.players || []),
+        collisionRule: t.collisionRule || 'always',
+        seeFriendlyInvisibles: t.seeInvis === undefined ? 1 : t.seeInvis,
+      });
+      for (const p of t.players || []) playerTeam.set(p, name);
+    }
+    const d = s.display || {};
+    return {
+      objectives, teams, playerTeam,
+      list: d.list ?? null, sidebar: d.sidebar ?? null, belowName: d.below ?? null,
+      teamSidebars: d.teamSidebars || Array(16).fill(null),
+    };
+  }
+
+  applyScoreboard(sb) {
+    if (!sb) return;
+    const s = this.score || (this.score = { objectives: new Map(), scores: new Map(), display: { list: null, sidebar: null, below: null } });
+    s.objectives = new Map([...sb.objectives].map(([n, o]) => [n, { display: o.displayName, criteria: o.type || 'dummy' }]));
+    s.scores = new Map([...sb.objectives].map(([n, o]) => [n, new Map(o.scores)]));
+    s.teams = new Map([...sb.teams].map(([n, t]) => [n, {
+      display: t.displayName, prefix: t.prefix, suffix: t.suffix,
+      ff: t.friendlyFire ?? 1, nv: t.nameTagVisibility || 'always',
+      color: t.color ?? -1, players: new Set(t.players || []),
+      collisionRule: t.collisionRule || 'always',
+      seeInvis: t.seeFriendlyInvisibles === undefined ? 1 : (t.seeFriendlyInvisibles ? 1 : 0),
+    }]));
+    s.display = { ...s.display, list: sb.list, sidebar: sb.sidebar, below: sb.belowName };
+  }
+
+  // Block id -> vanilla POI type for the world's block id family. A 26.3
+  // world uses the modern block ids; a legacy world uses the 1.8 ids.
+  poiTable() {
+    if (this._poiTable) return this._poiTable;
+    const t = new Map();
+    const add = (id, type) => { if (Number.isFinite(id)) t.set(id, type); };
+    const modern = this.blocks263 && Array.isArray(this.blocks263.blocks) ? this.blocks263.blocks : null;
+    if (modern && this.gen && this.gen.kind === '263') {
+      const ids = new Map(modern.map((b) => [b.name, b.id]));
+      for (const [name, type] of Object.entries(POI_WORKSTATIONS)) add(ids.get(name), type);
+      for (const b of modern) if (/_bed$/.test(b.name)) add(b.id, 'minecraft:bed');
+    } else {
+      const legacy = {
+        26: 'minecraft:bed', 90: 'minecraft:nether_portal',
+        117: 'minecraft:cleric', 118: 'minecraft:leatherworker',
+        334: 'minecraft:armorer', 335: 'minecraft:armorer',
+        336: 'minecraft:butcher', 337: 'minecraft:butcher',
+      };
+      for (let i = 0; i < 16; i++) legacy[236 + i] = 'minecraft:bed';
+      for (const [id, type] of Object.entries(legacy)) add(Number(id), type);
+    }
+    this._poiTable = t;
+    return t;
+  }
+
+  // Points of interest for the chunks this save writes: every bed colour,
+  // every workstation, nether portals, bells, beehives and lodestone. Scanned
+  // from the chunk records being saved, so the cost is bounded.
+  poiPoints(chunks) {
+    const TYPES = this.poiTable();
+    const out = [];
+    const seen = new Set();
+    const push = (x, y, z, type) => {
+      const k = x + ',' + y + ',' + z + ',' + type;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ x, y, z, type });
+    };
+    for (const c of chunks || []) {
+      if ((c.dim | 0) !== 0 || !c.sections) continue;
+      for (let sy = 0; sy < c.sections.length; sy++) {
+        const sec = c.sections[sy];
+        if (!sec) continue;
+        for (let i = 0; i < 4096; i++) {
+          const type = TYPES.get(sec[i] >> 4);
+          if (!type) continue;
+          push(
+            (c.cx << 4) + (i & 15),
+            (sy << 4) - 64 + ((i >> 8) & 15),
+            (c.cz << 4) + ((i >> 4) & 15),
+            type,
+          );
+        }
+      }
+    }
+    // records read from a foreign world's poi/ files ride along (our chunks
+    // cover only the part of the world this save holds)
+    for (const p of this.poiImported || []) push(p.x, p.y, p.z, p.type);
+    return out;
+  }
+
+  // The player name this save belongs to (used for the advancements file).
+  playerName() {
+    return String((this.game && this.game.username) || 'Player');
+  }
+
+  // Markers on one map: item frames that hold it, and banner blocks inside it.
+  // x/z are world block positions; worlddata.js turns them into map pixels.
+  mapDecorations(id, m) {
+    // markers read from a file stay (a vanilla world keeps its own markers)
+    const out = [...(m.decorations || [])];
+    const have = new Set(out.map((d) => String(d.id)));
+    const step = 1 << (m.scale | 0);
+    const half = 64 * step;
+    const inside = (x, z) => Math.abs(x - (m.cx | 0)) <= half && Math.abs(z - (m.cz | 0)) <= half;
+    const add = (d) => { if (!have.has(String(d.id))) { have.add(String(d.id)); out.push(d); } };
+    for (const fr of this.frames || []) {
+      const it = fr && fr.item;
+      if (!it || (it.id | 0) !== 358 || (it.damage | 0) !== (id | 0)) continue;
+      if (!inside(fr.x, fr.z)) continue;
+      add({ id: 'frame-' + fr.x + '-' + fr.y + '-' + fr.z, type: 'frame', x: fr.x, z: fr.z, rot: Number(fr.rotation) || 0 });
+    }
+    for (const [k, v] of this.banners || []) {
+      const [x, y, z] = String(k).split(',').map(Number);
+      if (!inside(x, z)) continue;
+      const base = (v && v.base != null ? v.base : 0) & 15;
+      add({ id: 'banner-' + k, type: 20 + base, x, z, rot: 0 });
+    }
+    return out;
+  }
+
+  // path -> bytes for every world data file this world has.
+  worldDatBytes(chunks) {
+    const out = new Map();
+    this.datErrors = [];
+    try {
+      const sb = this.scoreboardForNbt();
+      if (sb) out.set('data/scoreboard.dat', writeNbt('', scoreboardToNbt(sb), { gzip: true }));
+    } catch (e) { this.datErrors.push('scoreboard: ' + ((e && e.message) || e)); }
+    try {
+      this.mapInit();
+      for (const [id, m] of this.mapData) {
+        const nbt = mapToNbt({
+          scale: m.scale, colors: m.colors,
+          dimension: (m.dim | 0) === -1 ? 'minecraft:the_nether' : (m.dim | 0) === 1 ? 'minecraft:the_end' : 'minecraft:overworld',
+          // xCenter is the centre in blocks (vanilla). FreebuffCenter marks the
+          // file as written this way; older files stored centre x 128.
+          xCenter: (m.cx | 0), zCenter: (m.cz | 0),
+          locked: !!m.locked,
+          decorations: this.mapDecorations(id, m),
+        });
+        nbt.Data.FreebuffCenter = new NbtByte(1);
+        out.set('data/map_' + id + '.dat', writeNbt('', nbt, { gzip: true }));
+      }
+    } catch (e) { this.datErrors.push('maps: ' + ((e && e.message) || e)); }
+    try {
+      // one file per player UUID, with per-criterion progress
+      const progress = new Map(this.advProgress || []);
+      for (const id of this.achs || new Set()) {
+        const cur = progress.get(id) || { criteria: {}, done: true };
+        progress.set(id, { ...cur, done: true });
+      }
+      const body = JSON.stringify(advancementsToJson(progress));
+      out.set('advancements/' + offlineUuid(this.playerName()) + '.json', new TextEncoder().encode(body));
+    } catch (e) { this.datErrors.push('advancements: ' + ((e && e.message) || e)); }
+    try {
+      const files = poiToRegion(this.poiPoints(chunks || this.saveChunks()));
+      for (const [name, bytes] of files) out.set(name, bytes);
+    } catch (e) { this.datErrors.push('poi: ' + ((e && e.message) || e)); }
+    // files we do not model (directory files such as data/raids.dat, playerdata
+    // and stats) are carried through unchanged
+    for (const [name, bytes] of this.foreignDat || []) if (!out.has(name)) out.set(name, bytes);
+    return out;
+  }
+
+  // The same files as base64 for the JSON save.
+  worldDatFiles(chunks) {
+    const out = {};
+    for (const [name, bytes] of this.worldDatBytes(chunks)) out[name] = encodeBase64(bytes);
+    return out;
+  }
+
+  // Read the world data files back. Old saves have no `dat`: nothing happens.
+  applyWorldDat(dat) {
+    if (!dat || typeof dat !== 'object') return 0;
+    const bytesOf = (path) => {
+      const v = dat[path];
+      if (!v) return null;
+      return v instanceof Uint8Array ? v : decodeBase64(String(v));
+    };
+    let n = 0;
+    const scoreBytes = bytesOf('data/scoreboard.dat');
+    if (scoreBytes) {
+      try { this.applyScoreboard(scoreboardFromNbt(plain(readNbt(scoreBytes).value))); n++; }
+      catch (e) { this.datErrors = (this.datErrors || []).concat('read scoreboard: ' + ((e && e.message) || e)); }
+    }
+    this.foreignDat = this.foreignDat || new Map();
+    this.poiImported = this.poiImported || [];
+    for (const path of Object.keys(dat)) {
+      const m = /^data\/map_(\d+)\.dat$/.exec(path);
+      if (!m) continue;
+      const raw = bytesOf(path);
+      if (!raw) continue;
+      try {
+        const v = plain(readNbt(raw).value) || {};
+        const map = mapFromNbt(v);
+        const modernCenter = !!(v.Data && v.Data.FreebuffCenter);
+        this.mapInit();
+        this.mapData.set(Number(m[1]), {
+          scale: map.scale | 0,
+          cx: modernCenter ? (map.xCenter | 0) : Math.floor((map.xCenter | 0) / 128),
+          cz: modernCenter ? (map.zCenter | 0) : Math.floor((map.zCenter | 0) / 128),
+          dim: map.dimension === 'minecraft:the_nether' ? -1 : map.dimension === 'minecraft:the_end' ? 1 : 0,
+          colors: map.colors, h: new Int16Array(128 * 128), ver: 1,
+          locked: !!map.locked,
+          decorations: map.decorations || [],
+        });
+        n++;
+      } catch (e) { this.datErrors = (this.datErrors || []).concat('read map: ' + ((e && e.message) || e)); }
+    }
+    // advancements: one file per player (any file name), old or new shape
+    const advAll = new Map();
+    for (const path of Object.keys(dat)) {
+      if (!/^advancements\/[^/]+\.json$/.test(path)) continue;
+      const bytes = bytesOf(path);
+      if (!bytes) continue;
+      try {
+        const got = advancementsFromJson(JSON.parse(new TextDecoder().decode(bytes)));
+        for (const [id, e] of got) {
+          const cur = advAll.get(id) || { criteria: {}, done: false };
+          advAll.set(id, { criteria: { ...cur.criteria, ...e.criteria }, done: cur.done || e.done });
+        }
+        n++;
+      } catch (e) { this.datErrors = (this.datErrors || []).concat('read advancements: ' + ((e && e.message) || e)); }
+    }
+    if (advAll.size) {
+      this.advProgress = advAll;
+      this.achs = new Set([...advAll].filter(([, e]) => e.done).map(([id]) => id));
+    }
+    // points of interest read from a foreign world
+    for (const path of Object.keys(dat)) {
+      if (!/^poi\/[^/]+\.mca$/.test(path)) continue;
+      const bytes = bytesOf(path);
+      if (!bytes) continue;
+      try {
+        for (const p of poiFromRegion(bytes)) this.poiImported.push(p);
+        n++;
+      } catch (e) { this.datErrors = (this.datErrors || []).concat('read poi: ' + ((e && e.message) || e)); }
+    }
+    // anything else (data/raids.dat, playerdata/, stats/) travels unchanged
+    for (const path of Object.keys(dat)) {
+      if (path === 'data/scoreboard.dat' || /^data\/map_\d+\.dat$/.test(path)) continue;
+      if (/^advancements\/[^/]+\.json$/.test(path) || /^poi\/[^/]+\.mca$/.test(path)) continue;
+      const raw = bytesOf(path);
+      if (raw) this.foreignDat.set(path, raw);
+    }
+    return n;
+  }
+
+  // Put container contents read from a region file back in their maps, so a
+  // reloaded world keeps the items a chest/furnace/hopper held.
+  restoreBlockEntities(chunk) {
+    const list = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.value) ? v.value : []));
+    for (const be of list(chunk.blockEntities)) {
+      if (!be) continue;
+      const name = String(be.id || '').replace('minecraft:', '');
+      const key = (be.x | 0) + ',' + (be.y | 0) + ',' + (be.z | 0);
+      // a shulker box restores even when it is empty
+      if (/shulker_box$/.test(name)) {
+        this.shulkers = this.shulkers || new Map();
+        this.shulkers.set(key, { slots: shulkerSlotsFromEntity(be, { idForName: (n) => this.itemIdOf(n) }) });
+        continue;
+      }
+      const rawItems = list(be.Items);
+      if (!rawItems.length) continue;
+      const slots = [];
+      let next = 0;
+      for (const raw of rawItems) {
+        if (!raw) continue;
+        const it = this.itemFromTag(raw);
+        if (!it) continue;
+        const s = raw.Slot !== undefined ? Number(raw.Slot.value ?? raw.Slot) : next;
+        if (s >= 0) slots[s] = it;
+        next++;
+      }
+      const pad = (n) => { const a = new Array(n).fill(null); for (let i = 0; i < Math.min(n, slots.length); i++) a[i] = slots[i] || null; return a; };
+      if (name === 'chest' || name === 'barrel') this.chestLoot.set(key, pad(27));
+      else if (name === 'furnace' || name === 'lit_furnace') {
+        const cur = this.furnaces.get(key) || { slots: [null, null, null], burn: 0, burnMax: 0, cook: 0, kind: 'furnace' };
+        cur.slots = pad(3);
+        this.furnaces.set(key, cur);
+      } else if (name === 'hopper') this.hoppers.set(key, { slots: pad(5), cd: 0 });
+      else if (name === 'dispenser' || name === 'dropper') this.disp.set(key, { slots: pad(9) });
+      else if (name === 'brewing_stand') this.brews.set(key, { slots: pad(4) });
+    }
+  }
+
   // level.dat + region payloads, as base64 strings inside the JSON save. Every
   // dirty chunk goes to disk, in as many region files as it needs.
   writeNbtSave(data) {
@@ -3438,7 +3804,10 @@ export class LocalServer {
     const ctx = this.saveCtx();
     const regions = writeRegions(chunks, ctx);
     data.saveFormat = 2;
-    data.levelDat = encodeBase64(writeLevelDat(data, { now: Date.now(), itemName: ctx.itemName, worldBorder: ctx.worldBorder }));
+    data.levelDat = encodeBase64(writeLevelDat(data, { now: Date.now(), itemName: ctx.itemName, itemId: ctx.itemId, worldBorder: ctx.worldBorder }));
+    // world data files: scoreboard, maps, advancements and POI regions
+    try { data.dat = this.worldDatFiles(chunks); } catch (e) { data.dat = data.dat || {}; }
+    if (this.datErrors && this.datErrors.length) data.datErrors = this.datErrors.slice(0, 8);
     data.regions = {};
     for (const [name, bytes] of regions) data.regions[name] = encodeBase64(bytes);
     data.savedChunks = chunks.length;
@@ -3469,6 +3838,7 @@ export class LocalServer {
       for (const c of chunks) {
         try {
           this.storeChunk(c.cx, c.cz, dim, { sections: c.sections, biomes: c.biomes, structures: c.structures || { starts: {}, References: {} }, fast: false });
+          try { this.restoreBlockEntities(c); } catch {}
           this.markChunkDirty(dim + ':' + c.cx + ',' + c.cz);
           n++;
         } catch {}
@@ -3483,6 +3853,7 @@ export class LocalServer {
     const chunks = this.allChunks();
     const ctx = this.saveCtx();
     ctx.blockCount = chunks.length;
+    ctx.extraFiles = this.worldDatBytes(chunks);
     return buildWorldArchive(data, chunks, ctx);
   }
 
@@ -3493,6 +3864,12 @@ export class LocalServer {
     const regions = {};
     for (const [name, raw] of read.regions) regions[name] = encodeBase64(raw);
     const save = { ...read.save, saveFormat: 2, levelDat: encodeBase64(read.levelDat), regions, savedChunks: chunks.length };
+    // data/*.dat, advancements/, poi/, playerdata/ and stats/ come along, so a
+    // vanilla world keeps its scores, maps and progress when it is loaded here
+    if (read.extraFiles && read.extraFiles.size) {
+      save.dat = {};
+      for (const [name, raw] of read.extraFiles) save.dat[name] = encodeBase64(raw);
+    }
     return { save, chunks, manifest: read.manifest };
   }
 
@@ -3946,7 +4323,12 @@ export class LocalServer {
         return r.json();
       };
       this._gen263Promise = Promise.all([get('gen263.json'), get('mc263-blocks.json'), get('mc263-biomes.json')])
-        .then(([data, blocks263, biomes263]) => ({ data, blocks263, biomes263 }));
+        .then(([data, blocks263, biomes263]) => {
+          // the POI table reads the modern block ids from here
+          this.blocks263 = blocks263;
+          this._poiTable = null;
+          return { data, blocks263, biomes263 };
+        });
     }
     return this._gen263Promise;
   }

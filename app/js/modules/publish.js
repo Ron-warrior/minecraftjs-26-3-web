@@ -33,7 +33,13 @@ import { mcrsSync } from '../../mcrs/loader.js';
 import { writeLevelDat, readLevelDat } from '../world/leveldat.js';
 import { writeRegions, readRegion } from '../world/anvil.js';
 import { buildWorldArchive, readWorldArchive } from '../world/worldzip.js';
-import { writeNbt, readNbt, Byte as NbtByte, Short as NbtShort, Int as NbtInt, Long as NbtLong, Float as NbtFloat, Double as NbtDouble, ListTag as NbtList, TAG as NBT_TAG } from '../world/nbt.js';
+import { writeNbt, readNbt, plain, Byte as NbtByte, Short as NbtShort, Int as NbtInt, Long as NbtLong, Float as NbtFloat, Double as NbtDouble, ListTag as NbtList, TAG as NBT_TAG } from '../world/nbt.js';
+import { itemToNbt, itemFromNbt, canonItemNbt } from '../world/itemnbt.js';
+import {
+  scoreboardToNbt, scoreboardFromNbt, advancementsToJson, advancementsFromJson,
+  offlineUuid, mapToNbt, mapFromNbt, poiToRegion, poiFromRegion,
+  shulkerBoxEntity, shulkerSlotsFromEntity,
+} from '../world/worlddata.js';
 import { encodeBase64 } from '../util/base64.js';
 import { generatedTexture } from '../render/gen-textures.js';
 
@@ -55,7 +61,11 @@ export function publishShared() {
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
     inflate, deflate, mcrsSync,
     FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
-    writeNbt, readNbt, writeLevelDat, readLevelDat, writeRegions, readRegion,
+    writeNbt, readNbt, plain, writeLevelDat, readLevelDat, writeRegions, readRegion,
+    itemToNbt, itemFromNbt, canonItemNbt,
+    scoreboardToNbt, scoreboardFromNbt, advancementsToJson, advancementsFromJson,
+    offlineUuid, mapToNbt, mapFromNbt, poiToRegion, poiFromRegion,
+    shulkerBoxEntity, shulkerSlotsFromEntity,
     buildWorldArchive, readWorldArchive, encodeBase64, generatedTexture,
     NbtByte, NbtShort, NbtInt, NbtLong, NbtFloat, NbtDouble, NbtList, NBT_TAG,
   };

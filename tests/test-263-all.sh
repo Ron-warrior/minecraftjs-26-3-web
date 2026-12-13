@@ -107,4 +107,8 @@ node tests/test-nbt-save.mjs
 node tests/test-gen263-harness.mjs
 
 node tests/test-structures263.mjs
+node tests/test-item-nbt.mjs
+node tests/test-worlddata.mjs
+node tests/test-save-complete.mjs
+node tests/test-vanilla26.mjs
 node tests/test-lan.mjs

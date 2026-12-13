@@ -114,10 +114,12 @@ export const SLAB_PAIRS = pairs;
 
 // Real save files: NBT codec, level.dat, Anvil regions, world zip. Re-exported
 // so the singleplayer module reaches one copy of each, not a second one.
-export { writeNbt, readNbt } from '../world/nbt.js';
+export { writeNbt, readNbt, plain } from '../world/nbt.js';
 export { Byte as NbtByte, Short as NbtShort, Int as NbtInt, Long as NbtLong, Float as NbtFloat, Double as NbtDouble, ListTag as NbtList, TAG as NBT_TAG } from '../world/nbt.js';
 export { writeLevelDat, readLevelDat } from '../world/leveldat.js';
 export { writeRegions, readRegion } from '../world/anvil.js';
+export { itemToNbt, itemFromNbt, canonItemNbt } from '../world/itemnbt.js';
+export { scoreboardToNbt, scoreboardFromNbt, advancementsToJson, advancementsFromJson, offlineUuid, mapToNbt, mapFromNbt, poiToRegion, poiFromRegion, shulkerBoxEntity, shulkerSlotsFromEntity } from '../world/worlddata.js';
 export { buildWorldArchive, readWorldArchive } from '../world/worldzip.js';
 
 export { encodeBase64 } from '../util/base64.js';

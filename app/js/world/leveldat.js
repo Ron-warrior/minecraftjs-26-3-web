@@ -6,6 +6,7 @@
 // `Freebuff` compound: the whole world save as JSON, so nothing the browser
 // save holds is lost in the round trip.
 import { Byte, Int, Long, Float, Double, ByteArray, ListTag, TAG, writeNbt, readNbt, plain } from './nbt.js';
+import { itemToNbt } from './itemnbt.js';
 import { gzip, ungzip } from '../lib/pako.esm.mjs';
 
 // Our own state does not fit in an NBT string (16-bit length): it goes in a
@@ -14,7 +15,9 @@ const MAX_STRING = 60000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export const DATA_VERSION = 3953; // 26.3 world format generation
+// The world version Minecraft Java 26.3 writes (Mojang version.json: 5023,
+// protocol 777). Older files we wrote with 3953 still read.
+export const DATA_VERSION = 5023;
 export const GAME_VERSION = '26.3';
 
 const S = (v) => String(v);
@@ -43,22 +46,17 @@ function seedBigInt(seed) {
 
 // One inventory entry: { id: <engine item id>, count, damage, nbt } -> vanilla
 // { Slot, id, Count, tag } with a modern item name from opts.itemName.
-function itemTag(item, slot, itemName) {
+// Player inventory entries use the same complete item NBT as containers, so
+// enchantments, names, lore, potions and books survive in level.dat too.
+function itemTag(item, slot, itemName, itemId) {
   if (!item) return null;
-  const name = itemName ? itemName(item.id) : null;
-  const tag = {
-    Slot: new Byte(slot),
-    id: S(name || ('minecraft:unknown_' + item.id)),
-    Count: new Byte(Math.max(1, Math.min(127, item.count | 0 || 1))),
-  };
-  if (item.damage) tag.tag = { Damage: new Int(item.damage | 0) };
-  return tag;
+  return itemToNbt(item, { slot, nameForId: itemName, idForName: itemId || (() => null) });
 }
 
-function listOfItems(items, slots, itemName) {
+function listOfItems(items, slots, itemName, itemId) {
   const out = [];
   for (let i = 0; i < items.length; i++) {
-    const t = itemTag(items[i], slots ? slots(i) : i, itemName);
+    const t = itemTag(items[i], slots ? slots(i) : i, itemName, itemId);
     if (t) out.push(t);
   }
   return new ListTag(TAG.COMPOUND, out);
@@ -90,6 +88,7 @@ export function buildLevelDat(save, opts = {}) {
   const generator = save.generator === '263' ? 'default' : (save.worldType || 'default');
   const extra = JSON.stringify(save);
   const itemName = opts.itemName || (() => null);
+  const itemId = opts.itemId || (() => null);
   const inv = player.inv || {};
   const main = Array.isArray(inv.main) ? inv.main : [];
   const armor = Array.isArray(inv.armor) ? inv.armor : [];
@@ -190,8 +189,8 @@ export function buildLevelDat(save, opts = {}) {
       SpawnZ: new Int(Math.floor(spawn.z)),
       SpawnForced: new Byte(0),
       OnGround: new Byte(pos.onGround ? 1 : 0),
-      Inventory: listOfItems(main, (i) => i, itemName),
-      EnderItems: listOfItems(ender, (i) => i, itemName),
+      Inventory: listOfItems(main, (i) => i, itemName, itemId),
+      EnderItems: listOfItems(ender, (i) => i, itemName, itemId),
       ActiveEffects: new ListTag(TAG.COMPOUND, effects.map((e) => ({
         Id: new Byte(e.id | 0),
         Amplifier: new Byte(e.amp | 0),

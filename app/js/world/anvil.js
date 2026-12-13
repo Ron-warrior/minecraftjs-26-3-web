@@ -358,7 +358,7 @@ export function chunkToNbt(chunk, ctx = {}) {
   }
   const structures = { References: references, starts: starts };
   return {
-    DataVersion: new Int(ctx.dataVersion ?? 3953),
+    DataVersion: new Int(ctx.dataVersion ?? 5023),
     xPos: new Int(chunk.cx | 0),
     zPos: new Int(chunk.cz | 0),
     yPos: new Int(0),
