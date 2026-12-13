@@ -61,7 +61,7 @@ Before this change the manifest had **no** `apiVersion`, **no** `dependencies` a
 
 - `api.game()`, `api.platform()`, `api.registerScreen(name, factory)`, `api.openScreen(name, ...)`, `api.closeScreen()`, `api.onWorldStart(fn)`, `api.onWorldStop(fn)`
 - `api.world()` — `getState`, `getBlock`, `getBlockId`, `setBlock`, `setBlockId`, `heightAt`, `raycast`, `biomeAt`, `lightAt`, `isLoaded`, `getChunk`, `raw`
-- `api.player()` — `pos`, `yaw`, `pitch`, `velocity`, `onGround`, `sneaking`, `sprinting`, `teleport`, `setVelocity`, `addVelocity`, `heldItem`, `raw`
+- `api.player()` — `pos`, `yaw`, `pitch`, `velocity`, `onGround`, `sneaking`, `sprinting`, `teleport`, `setVelocity`, `addVelocity`, `heldItem`, `effect`, `clearEffect`, `raw`
 - `api.camera()`, `api.input()`, `api.renderer()`, `api.setRenderer(custom|null)`
 - `api.onFrame`, `api.onTick`, `api.onKey`, `api.onChat`, `api.onBlockBreak`, `api.onBlockPlace` — each returns an unsubscribe function; returning `true` from a key/chat/break/place hook consumes or cancels
 - `api.chat`, `api.actionBar`, `api.sound`, `api.soundAt`
@@ -301,7 +301,7 @@ Needs the `storage` permission.
 | --- | --- | --- |
 | `content` | add blocks, items, recipes, block entities, loot | `registerBlock`, `registerItem`, `registerRecipe`, `registerBlockEntity`, `registerLoot` |
 | `world` | read and write blocks, chunks, light, biomes | `api.world()` |
-| `player` | read and move the player | `api.player()` |
+| `player` | read and move the player, apply a status effect to it | `api.player()` including `effect` and `clearEffect` |
 | `storage` | keep save data | `api.data.*` |
 | `chat` | print to chat and the action bar | `api.chat`, `api.actionBar` |
 | `commands` | add chat commands | `api.command` |
@@ -316,6 +316,50 @@ api.command('apitest', ({ args, reply }) => reply('hello'));
 ```
 
 Kept in `mod-api.js` (`listModCommands()`, `runModCommand(name, args, reply)`), returns `true` when a mod handled the name. The chat screen does not call `runModCommand` yet — see "What is left".
+
+## 2.9.1 Status effects a mod can apply
+
+```js
+const p = api.player();
+p.effect('jump_boost', 1, 1);   // name, seconds, amplifier (0 = level I)
+p.clearEffect('jump_boost');    // remove it again
+```
+
+The effect goes through the local server, so the client's own physics sees it: a jump boost really raises the jump, a speed effect really makes the player faster. It is a normal vanilla effect, so it shows in the effect list with its own timer.
+
+- `effect(name, seconds = 5, amplifier = 0)` returns `false` when there is no local server (a LAN client), so a mod can tell the player instead of doing nothing. An unknown name throws.
+- `clearEffect(name)` removes the effect and returns `false` without a local server.
+- Names: `speed`, `slowness`, `haste`, `mining_fatigue`, `strength`, `instant_health`, `instant_damage`, `jump_boost`, `nausea`, `regeneration`, `resistance`, `fire_resistance`, `water_breathing`, `invisibility`, `blindness`, `night_vision`, `hunger`, `weakness`, `poison`, `wither`, `health_boost`, `absorption`, `saturation`, `glowing`, `levitation`, `luck`, `unluck`.
+- Needs the `player` permission.
+
+## 2.9.2 The Mod Generator (local, offline)
+
+Modules screen -> **Generate**. The user types a plain description, the app builds a real pack from it and installs it. No AI service, no network call, no key, no cost.
+
+`app/js/modules/generator.js` is pure JavaScript (no DOM), so the tests import it in Node:
+
+- `parseDescription(text)` -> a spec: `kind`, `colour`, `light`, `hardness`, `drops`, `effect`, `recipe`, `events`, `command`, `config`, `unsupported`, `understood`.
+- `parseClause(clause)` -> the features of one clause plus `residue` (the words no construct used).
+- `generateMod(text, opts)` -> `{ ok, manifest, source, pixels, dataUrl, unsupported, summary, notes }`, or `{ ok: false, nothing: true, unsupported }` when no part of the text can be expressed. Only empty text throws.
+- `packBytes(result)` -> the pack file: the `//mcjs-module {...}` manifest line, then the module source.
+- `pixelsToPng(pixels)`, `dataUrlFor(pixels)` -> the 16x16 texture as a PNG data URL (stored-deflate IDAT with correct CRC and Adler-32).
+
+Vocabulary: colours (`COLOURS`), block words (`block`, `cube`), item words (`gem`, `crystal`, `shard`, `ingot`, `item`, `orb`, `charm`, `amulet`, `ring`, `token`, `pearl`), light words (`glow`, `glowing`, `shines`, `lamp`, ...), hardness (`hard`, `soft`, ...), effects (`jump`, `higher`, `speed`, `faster`, ...), `command <name>`, `config <key> <value>`, drops (`drops`, `breaks into`, `gives`), `when broken`, `when placed`, recipes (`turns 4 stone into a gold ingot`, `crafted from 4 stone`), and the vanilla item and block names in `VANILLA`.
+
+Rule: every part of the description the grammar cannot express is returned verbatim in `unsupported` and shown on the screen in the "Makes:" line. A clause is only silent when a construct used all of its words. Examples from the tests:
+
+| Description | `unsupported` |
+| --- | --- |
+| `a purple block that sets you on fire` | `["sets you on fire"]` |
+| `a block that gives you 5 diamonds` | `["gives you 5 diamonds"]` |
+| `a blue block that flies and shoots lasers` | `["flies", "shoots lasers"]` |
+| `make a rocket that flies to the moon` | `["rocket that flies to the moon"]`, and nothing is built |
+
+The manifest is checked with `validateApiManifest` before it is returned, so a generated pack can never fail to install. A block mod asks for `content`; an effect mod also asks for `player` and `chat`; a command mod asks for `commands` and `chat`; a config mod asks for `storage`.
+
+`app/js/gui/screens/mod-generator.js` (`ModGeneratorScreen`) shows the idea field, the editable name, a 3x preview of the generated texture, the "Makes:" line, and a scrollable source viewer. **Install** writes the pack through `installBytes()` and reloads the page.
+
+`tests/test-generator.mjs` covers it: 84 checks (vocabulary, every template, the unsupported rule, a bad manifest, PNG/zlib, determinism).
 
 ## 2.10 How the game uses the registry
 
@@ -392,6 +436,7 @@ export function activate(api) {
 - `tests/test-mod-api.mjs` — 75 checks: manifest version, dependencies, permissions, id allocation above 342 and 441, no id reuse, flat names, blockstate/model/texture records, item models, recipe validation, event delivery and listener isolation, per-mod data namespaces, permission denial, `clearModState`.
 - `tests/test-mod-regression.mjs` — 91 checks: every shipped example pack (`hello-js.js`, `hello-python.py`, `wasm-add.zip`, `lod-levels.zip`, `raytracer.zip`, `terrain-rt.zip`) still detects and parses the same (id, name, version, type, entry, zip contents and `assets` list), still passes the old `validateManifest`, and passes the new v1 validator with `apiVersion` defaulting to 1.
 - `tools/make-api-test.mjs` — builds `examples/api-test.zip` (2,785 bytes) from source, with its own PNG writer and the game's own zip writer.
+- `tests/test-generator.mjs` — 84 checks: the vocabulary, every generator template, the "every part reported" rule (unknown verbs, adjectives and whole clauses), a bad manifest, the PNG writer and determinism.
 
 ## 2.13 What is left for the next pieces
 

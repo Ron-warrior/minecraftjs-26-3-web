@@ -62,7 +62,17 @@ const EVENT_PLACE = ['when placed', 'on place', 'when you place'];
 const EFFECT_WORDS = ['jump', 'jumps', 'jumping', 'leap', 'leaps', 'higher', 'boost', 'speed', 'fast', 'faster', 'swift', 'quick'];
 const CONFIG_WORDS = ['config', 'setting', 'settings', 'option', 'value'];
 
-const STOP_WORDS = new Set(['a', 'an', 'the', 'one', 'some', 'of', 'and', 'it', 'that', 'which', 'with', 'when', 'into', 'to', 'makes', 'make', 'gives', 'give', 'drops', 'drop', 'breaks', 'break', 'broken', 'is', 'are', 'you', 'your', 'my']);
+// Filler words that carry no meaning of their own. Verbs that a construct
+// uses (gives, drops, breaks) are NOT here: a clause that says "gives you 5
+// diamonds" must report that phrase, so the verb stays part of the leftover.
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'one', 'some', 'of', 'and', 'then', 'it', 'its', 'that', 'which',
+  'with', 'when', 'while', 'into', 'to', 'from', 'on', 'in', 'at', 'by', 'for', 'so',
+  'makes', 'make', 'made', 'broken', 'mined', 'destroyed', 'placed', 'level',
+  'is', 'are', 'you', 'your', 'my', 'me', 'us', 'any', 'all', 'this', 'holds',
+  'should', 'would', 'will', 'can', 'could', 'must', 'may', 'might', 'please',
+  'held', 'holding', 'hand', 'use', 'uses', 'used', 'called', 'named', 'it',
+]);
 
 const normalise = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9_\- ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const has = (words, w) => words.includes(w);
@@ -124,7 +134,35 @@ export function parseClause(clause) {
   const c = normalise(clause);
   if (!c) return null;
   const words = c.split(' ');
-  const out = { text: clause.trim(), features: [] };
+  const out = { text: clause.trim(), features: [], residue: [] };
+
+  // Word positions in the clause as written, so a part this grammar cannot
+  // express is reported with its own words instead of being dropped.
+  const raw = String(clause == null ? '' : clause);
+  const toks = [...raw.matchAll(/[A-Za-z0-9_-]+/g)].map((m) => ({ w: m[0].toLowerCase(), at: m.index }));
+  const used = new Array(toks.length).fill(false);
+  const useWords = (pred) => { for (let i = 0; i < toks.length; i++) if (pred(toks[i].w)) used[i] = true; };
+  const useText = (phrase) => {
+    const p = String(phrase == null ? '' : phrase).toLowerCase();
+    if (!p) return;
+    const at = raw.toLowerCase().indexOf(p);
+    if (at < 0) return;
+    const end = at + p.length;
+    for (let i = 0; i < toks.length; i++) if (toks[i].at >= at && toks[i].at < end) used[i] = true;
+  };
+  // Leftover = the runs of words no construct used. Filler words inside a run
+  // stay with it, so "sets you on fire" comes back whole.
+  const finish = () => {
+    for (let i = 0; i < toks.length; i++) {
+      if (used[i] || STOP_WORDS.has(toks[i].w) || /^-?\d+(?:\.\d+)?$/.test(toks[i].w)) continue;
+      let end = i;
+      for (let j = i; j < toks.length; j++) { if (used[j]) break; end = j; }
+      const phrase = raw.slice(toks[i].at, toks[end].at + toks[end].w.length).replace(/\s+/g, ' ').trim();
+      if (phrase) out.residue.push(phrase);
+      i = end;
+    }
+    return out.features.length || out.residue.length ? out : null;
+  };
 
   // recipe: "turns 4 stone into a gold ingot", "4 stone makes a gold ingot"
   if (RECIPE_SPLIT.test(c)) {
@@ -142,7 +180,8 @@ export function parseClause(clause) {
           result: res,
           resultCount: Math.max(1, Math.min(64, parseInt(right[1] || '1', 10))),
         };
-        return out;
+        used.fill(true); // a matched recipe accounts for the whole clause
+        return finish();
       }
     }
   }
@@ -164,7 +203,8 @@ export function parseClause(clause) {
         result: null,
         resultCount: 1,
       };
-      return out;
+      used.fill(true);
+      return finish();
     }
   }
 
@@ -175,21 +215,31 @@ export function parseClause(clause) {
     if (item) {
       out.features.push('drops');
       out.drops = { item, count: Math.max(1, Math.min(64, parseInt(dm[1] || '1', 10))) };
+      useText(dm[0]);
     }
   }
 
-  if (/when broken|on break|when mined|when destroyed/.test(c)) out.features.push('event:break');
-  if (/when placed|on place/.test(c)) out.features.push('event:place');
+  const evb = /when broken|on break|when mined|when destroyed/.exec(c);
+  if (evb) { out.features.push('event:break'); useText(evb[0]); useWords((w) => w === 'broken' || w === 'mined' || w === 'destroyed'); }
+  const evp = /when placed|on place/.exec(c);
+  if (evp) { out.features.push('event:place'); useText(evp[0]); }
 
   // command: "command fireball", "a command called sparkle"
   const cm = /\bcommand\s+(?:called\s+|named\s+)?([a-z0-9_-]+)/.exec(c);
-  if (cm && cm[1] !== 'that' && cm[1] !== 'which') { out.features.push('command'); out.command = cm[1]; }
+  if (cm && cm[1] !== 'that' && cm[1] !== 'which') {
+    out.features.push('command');
+    out.command = cm[1];
+    useText(cm[0]);
+    useWords((w) => w === 'command' || w === 'called' || w === 'named' || w === cm[1]);
+  }
 
   // config: "config speed = 2", "setting power 3"
   const fm = /\b(?:config|setting|option|value)\s+([a-z0-9_-]+)(?:\s*(?:=|is|of)\s*|\s+)(-?\d+(?:\.\d+)?)/.exec(c);
   if (fm) {
     out.features.push('config');
     out.config = { key: fm[1], value: Number(fm[2]) };
+    useText(fm[0]);
+    useWords((w) => CONFIG_WORDS.includes(w) || w === fm[1]);
   } else if (words.some((w) => CONFIG_WORDS.includes(w)) && /-?\d/.test(c)) {
     const num = /(-?\d+(?:\.\d+)?)/.exec(c);
     const key = words.filter((w) => !CONFIG_WORDS.includes(w) && !/^-?\d/.test(w) && !STOP_WORDS.has(w))[0] || 'value';
@@ -198,21 +248,24 @@ export function parseClause(clause) {
   }
 
   const colour = colourOf(c);
-  if (colour) { out.features.push('colour'); out.colour = colour; }
-  if (words.some((w) => LIGHT_WORDS.includes(w))) { out.features.push('light'); out.light = true; }
+  if (colour) { out.features.push('colour'); out.colour = colour; useText(colour.name); }
+  if (words.some((w) => LIGHT_WORDS.includes(w))) { out.features.push('light'); out.light = true; useWords((w) => LIGHT_WORDS.includes(w)); }
   const lm = /light\s*level\s*(\d+)/.exec(c) || /(?:glow|light|shines?)\s*(\d+)/.exec(c);
-  if (lm && !out.light) { out.features.push('light'); out.light = true; }
+  if (lm && !out.light) { out.features.push('light'); out.light = true; useText(lm[0]); }
   if (lm) out.lightLevel = Math.max(0, Math.min(15, parseInt(lm[1], 10)));
-  if (words.some((w) => HARD_WORDS.includes(w))) { out.features.push('hardness'); out.hardness = 'hard'; }
-  if (words.some((w) => SOFT_WORDS.includes(w))) { out.features.push('hardness'); out.hardness = 'soft'; }
+  if (words.some((w) => HARD_WORDS.includes(w))) { out.features.push('hardness'); out.hardness = 'hard'; useWords((w) => HARD_WORDS.includes(w)); }
+  if (words.some((w) => SOFT_WORDS.includes(w))) { out.features.push('hardness'); out.hardness = 'soft'; useWords((w) => SOFT_WORDS.includes(w)); }
   if (words.some((w) => EFFECT_WORDS.includes(w))) {
     const jump = /\b(jump|jumps|jumping|leap|leaps|higher)\b/.test(c);
     out.features.push('effect');
-    out.effect = { type: jump ? 'jump' : 'speed', jump }; 
+    out.effect = { type: jump ? 'jump' : 'speed', jump };
+    useWords((w) => EFFECT_WORDS.includes(w));
+    // "when held" / "while you hold it" belongs to the effect.
+    useWords((w) => w === 'held' || w === 'holding' || w === 'hold' || w === 'hand');
   }
   const k = kindOf(c);
-  if (k) { out.features.push('kind'); out.kind = k; }
-  return out.features.length ? out : null;
+  if (k) { out.features.push('kind'); out.kind = k; useWords((w) => BLOCK_WORDS.includes(w) || ITEM_WORDS.includes(w)); }
+  return finish();
 }
 
 // Full description -> spec. `unsupported` names every clause that was dropped.
@@ -223,11 +276,15 @@ export function parseDescription(text) {
     kind: null, colour: null, light: 0, hardness: 1.5, drops: null,
     effect: null, recipe: null, events: [], command: null, config: null,
     unsupported: [],
+    understood: false,
   };
   const seen = new Set();
   for (const clause of clauses) {
     const p = parseClause(clause);
     if (!p) { spec.unsupported.push(clause.trim()); continue; }
+    // Every part of the clause the grammar could not express, verbatim.
+    if (p.residue) for (const part of p.residue) if (part && !spec.unsupported.includes(part)) spec.unsupported.push(part);
+    if (p.features.length) spec.understood = true;
     for (const f of p.features) {
       if (seen.has(f) && !/^(colour|light|hardness|effect)$/.test(f)) continue;
       seen.add(f);
@@ -574,12 +631,15 @@ export function buildSource(spec, manifest, opts = {}) {
 // The whole job: description -> installable pack (one .js file).
 // opts: { name, id, seed }
 export function generateMod(description, opts = {}) {
+  const text = String(description == null ? '' : description).trim();
   const spec = parseDescription(description);
+  // Empty text is the only input that throws. Text the grammar cannot express
+  // comes back with every part listed in `unsupported`, never silently.
+  if (!text) {
+    throw new Error('Nothing to generate. The description is empty. Say what you want, for example "a purple block that glows".');
+  }
   if (!spec.kind && !spec.recipe) {
-    const why = spec.unsupported.length
-      ? 'I could not understand: ' + spec.unsupported.map((s) => '"' + s + '"').join(', ')
-      : 'The description is empty. Say what you want, for example "a purple block that glows".';
-    throw new Error('Nothing to generate. ' + why);
+    return { ok: false, nothing: true, spec, unsupported: spec.unsupported.slice(), summary: '', notes: spec.unsupported.length ? ['Could not do: ' + spec.unsupported.join('; ')] : [] };
   }
   const manifest = buildManifest(spec, opts);
   // The API's own check: a bad id or permission fails here, not at install time.

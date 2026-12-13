@@ -90,14 +90,42 @@ ok('the rest is still generated', partial.ok === true && partial.manifest.name =
 ok('the unsupported part is named', partial.unsupported.length === 1 && /fly/.test(partial.unsupported[0]));
 ok('the report says what it could not do', partial.notes.some((n) => /Could not do/.test(n) && /fly/.test(n)));
 const clause = parseClause('it should fly');
-ok('an unknown clause parses to null', clause === null);
+ok('an unknown clause comes back as its own words', clause && clause.residue.join('|') === 'fly');
+ok('an unknown clause has no features', clause && clause.features.length === 0);
 const parsed = parseDescription('a purple block, and it should fly');
-ok('parseDescription keeps the unknown clause', parsed.unsupported[0] === 'it should fly');
+ok('parseDescription keeps the unknown part', parsed.unsupported[0] === 'fly');
+
+// Every part must be reported verbatim, even when the rest of the clause is
+// understood (this is the bug these checks exist for).
+const onFire = gen('a purple block that sets you on fire');
+ok('an unknown verb phrase is not dropped', onFire.unsupported.length === 1 && onFire.unsupported[0] === 'sets you on fire');
+ok('the block around it is still built', onFire.manifest.name === 'Purple Block');
+ok('the makes line carries the unsupported part', onFire.notes.some((n) => n.includes('sets you on fire')));
+const diamonds = gen('a block that gives you 5 diamonds');
+ok('an unknown give phrase is not dropped', diamonds.unsupported.length === 1 && diamonds.unsupported[0] === 'gives you 5 diamonds');
+ok('that block is still built', diamonds.manifest.name === 'Block');
+const flying = gen('a blue block that flies and shoots lasers');
+ok('an unknown adjective is reported', flying.unsupported.includes('flies'));
+ok('an unknown verb phrase in its own clause is reported', flying.unsupported.includes('shoots lasers'));
+ok('the flying block is still built', flying.manifest.name === 'Blue Block');
+ok('the reported parts keep their order', flying.unsupported.join('|') === 'flies|shoots lasers');
+const shine = gen('a shiny purple block');
+ok('a single unknown adjective is reported alone', shine.unsupported.join('|') === 'shiny');
+const onlyUnknown = gen('make a rocket that flies to the moon');
+ok('a fully unknown description does not throw', onlyUnknown.nothing === true && !onlyUnknown.manifest);
+ok('a fully unknown description reports its words', onlyUnknown.unsupported.join('|') === 'rocket that flies to the moon');
+const manyUnknown = gen('it should set you on fire and then explode');
+ok('every unknown clause is listed', manyUnknown.nothing === true && manyUnknown.unsupported.join('|') === 'set you on fire|explode');
+const mixedUnknown = parseDescription('a purple block that sets you on fire, a block that gives you 5 diamonds');
+ok('two clauses each report their own part', mixedUnknown.unsupported.join('|') === 'sets you on fire|gives you 5 diamonds');
 
 // ---- 7. empty and unknown descriptions ------------------------------------
 throws('empty description throws', () => gen(''), /Nothing to generate/);
 throws('a spaces-only description throws', () => gen('   '), /Nothing to generate/);
-throws('an unknown description throws with the words', () => gen('make a rocket that flies to the moon'), /could not understand.*rocket/s);
+// A description with nothing this grammar can express returns a report, it
+// does not throw: only empty text throws.
+const unknown = gen('make a rocket that flies to the moon');
+ok('an unknown description reports instead of throwing', unknown.ok === false && unknown.nothing === true);
 
 // ---- 8. manifest and pack bytes ------------------------------------------
 ok('the manifest validates with the API', (() => { try { validateApiManifest(block.manifest); return true; } catch { return false; } })());

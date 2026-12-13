@@ -32,6 +32,7 @@ export class ModGeneratorScreen extends Screen {
     this.scroll = 0;
     this.installing = false;
     this.showExamples = false;
+    this.nothing = null;
   }
 
   init() {
@@ -64,6 +65,21 @@ export class ModGeneratorScreen extends Screen {
     this.status = '';
     try {
       const r = generateMod(this.text);
+      if (r.nothing) {
+        // Text was understood in no part: say which parts, build nothing.
+        this.result = null;
+        this.error = '';
+        this.nothing = r.unsupported;
+        this.status = r.unsupported.length
+          ? 'Nothing I can build. I could not do: ' + r.unsupported.map((s) => '"' + s + '"').join(', ')
+          : 'Nothing I can build from that.';
+        if (this.installBtn) this.installBtn.enabled = false;
+        // No pack means no name to edit: hide that field.
+        this.fields = this.fields.filter((f) => f !== this.nameField);
+        return;
+      }
+      this.nothing = null;
+      if (this.fields.indexOf(this.nameField) < 0) this.fields.push(this.nameField);
       this.result = r;
       this.error = '';
       this.name = r.manifest.name;
@@ -73,6 +89,7 @@ export class ModGeneratorScreen extends Screen {
         : 'Ready: ' + r.summary;
     } catch (e) {
       this.result = null;
+      this.nothing = null;
       this.error = e.message;
     }
     if (this.installBtn) this.installBtn.enabled = !!this.result && !this.installing;
@@ -134,7 +151,16 @@ export class ModGeneratorScreen extends Screen {
       for (const line of lines) { gui.textCentered(line, cx, y, 0xff5555, false); y += 11; }
       return;
     }
-    if (!this.result) {
+    if (!this.result && this.nothing) {
+      let y = 118; // below the idea field and the name field
+      gui.textCentered('Nothing I can build from that description.', cx, y, 0xff5555, false);
+      y += 14;
+      const msg = 'Could not do: ' + this.nothing.map((s) => '"' + s + '"').join(', ');
+      const lines = gui.font.wrap ? gui.font.wrap(msg, this.width - 40) : [msg];
+      for (const line of lines.slice(0, 4)) { gui.textCentered(line, cx, y, 0xffaa33, false); y += 11; }
+      y += 4;
+      gui.textCentered('Try a block, a gem, a recipe, a command or a config value.', cx, y, 0x808080, false);
+    } else if (!this.result) {
       gui.textCentered('Press Generate to see the mod before you install it.', cx, 78, 0x808080, false);
     } else {
       const r = this.result;
@@ -154,15 +180,14 @@ export class ModGeneratorScreen extends Screen {
       const rx = ix + 16 * s + 10;
       gui.text('Name:', rx, 78, 0xffffff, true);
       gui.text(r.manifest.id + '  v1.0.0', rx, 106, 0x808080, false);
-      gui.text(gui.font.trimToWidth('Makes: ' + r.summary, this.width - rx - 12), rx, 116, 0xffffa0, false);
-      if (r.unsupported.length) {
-        const msg = 'Could not do: ' + r.unsupported.join('; ');
-        const lines = gui.font.wrap ? gui.font.wrap(msg, this.width - 40) : [msg];
-        let y = 128;
-        for (const line of lines) { gui.textCentered(line, cx, y, 0xffaa33, false); y += 11; }
-      }
+      // The "Makes" line also names every part that could not be done, so
+      // nothing is lost from the description without the user seeing it.
+      const makes = 'Makes: ' + r.summary + (r.unsupported.length ? '  (could not do: ' + r.unsupported.join('; ') + ')' : '');
+      const mLines = gui.font.wrap ? gui.font.wrap(makes, this.width - rx - 12) : [makes];
+      let my = 116;
+      for (const line of mLines.slice(0, 3)) { gui.text(line, rx, my, 0xffffa0, false); my += 11; }
       // source viewer
-      const top = 150, bottom = this.height - 40;
+      const top = Math.max(150, my + 8), bottom = this.height - 40;
       const per = Math.max(1, Math.floor((bottom - top) / 9));
       const lines = this.sourceLines();
       const maxScroll = Math.max(0, lines.length - per);
