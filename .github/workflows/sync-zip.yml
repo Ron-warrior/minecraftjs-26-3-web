@@ -1,0 +1,22 @@
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch zip
+        run: |
+          curl -sSL -o /tmp/pack.zip 'https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi9.zip'
+          echo 'e63753fcdb0d8cb9e476a5604b84c554e451ad17c17fc061c4fc0ed4be4cd862  /tmp/pack.zip' | sha256sum -c -
+          unzip -q -o /tmp/pack.zip -d .
+      - name: commit
+        run: |
+          git config user.name 'sync'
+          git config user.email 'sync@example.com'
+          git add -A
+          git commit -m 'Fabric converter with Sodium and Iris handling' || echo nothing
+          git push
