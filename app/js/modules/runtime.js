@@ -103,7 +103,12 @@ export async function listModules() {
 // in-file inline registry (embedded modules in one html file).
 async function fetchModuleBytes(id, onProgress) {
   const hit = await storedModuleFile(id).catch(() => null);
-  if (hit) return hit.bytes;
+  // Third-party modules load from their stored copy. Built-in modules ship
+  // with the page, so take the current network copy when there is one and keep
+  // the stored copy as the offline fallback: a new deploy then reaches a
+  // returning player without clearing browser storage.
+  const builtin = BUILTIN_IDS.has(id);
+  if (hit && !builtin) return hit.bytes;
   const inline = window.__mcInlineModules && window.__mcInlineModules[id];
   if (inline) {
     const bin = atob(String(inline));
@@ -120,8 +125,12 @@ async function fetchModuleBytes(id, onProgress) {
       if (probe && probe.ok) url = new URL('modules/' + id + '.js', location.href).href;
     } catch {}
   }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Module file not found (' + res.status + '): ' + url);
+  let res;
+  try { res = await fetch(url); } catch (e) { if (hit) return hit.bytes; throw e; }
+  if (!res.ok) {
+    if (hit) return hit.bytes;
+    throw new Error('Module file not found (' + res.status + '): ' + url);
+  }
   const total = Number(res.headers.get('content-length') || 0);
   const f = store();
   if (res.body && res.body.getReader) {

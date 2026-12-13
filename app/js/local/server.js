@@ -4010,6 +4010,11 @@ export class LocalServer {
       const key = String(name).replace('minecraft:', '').replace(/ /g, '_').toLowerCase();
       const list = s.blocks || [];
       for (let i = 0; i < list.length; i++) if (list[i] && list[i].name === key) return i;
+      // 26.3 wood names (oak_log, oak_fence, ...) map to the 1.8 base names
+      if (key.startsWith('oak_')) {
+        const base = key.slice(4);
+        for (let i = 0; i < list.length; i++) if (list[i] && list[i].name === base) return i;
+      }
       return -1;
     };
     const api = {
