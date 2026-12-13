@@ -145,19 +145,26 @@ function stateName(id, ctx) {
 export function heightmapLongs(chunk, kind = 'WORLD_SURFACE', ctx = {}) {
   const values = new Uint16Array(256);
   const names = new Map();
+  const flags = ctx.blockFlags || null;
+  const flagged = new Map();
   for (let z = 0; z < 16; z++) {
     for (let x = 0; x < 16; x++) {
       let h = 0;
       for (let y = 319; y >= -64; y--) {
         const id = stateAt(chunk, x, y, z) >> 4;
         if (!id) continue;
-        let name = names.get(id);
-        if (name === undefined) { name = stateName(id, ctx); names.set(id, name); }
+        let f = flags ? flagged.get(id) : null;
+        if (flags && f === undefined) { f = flags(id) || { motion: true, fluid: false }; flagged.set(id, f); }
         if (kind === 'WORLD_SURFACE') { h = y + 1; break; }
+        if (!f) {
+          let name = names.get(id);
+          if (name === undefined) { name = stateName(id, ctx); names.set(id, name); }
+          f = { motion: !NON_BLOCKING.test(name), fluid: FLUID.has(name) };
+        }
         if (kind === 'MOTION_BLOCKING') {
-          if (!NON_BLOCKING.test(name)) { h = y + 1; break; }
+          if (f.motion) { h = y + 1; break; }
         } else if (kind === 'OCEAN_FLOOR') {
-          if (!NON_BLOCKING.test(name) && !FLUID.has(name)) { h = y + 1; break; }
+          if (f.motion && !f.fluid) { h = y + 1; break; }
         }
       }
       values[z * 16 + x] = h;
@@ -286,6 +293,9 @@ export function chunkToNbt(chunk, ctx = {}) {
   const sections = [];
   const palettes = [];
   const lights = computeLights(chunk, ctx);
+  // per-chunk extras (block entities and the state the engine keeps outside
+  // the meta: waterlogging, stair shape) are computed once
+  const extras = ctx.extras ? ctx.extras(chunk) : {};
   for (let sy = -4; sy <= 19; sy++) {
     const sec = chunk.sections && chunk.sections[sy + 4];
     // air is palette[0] by construction, so an all-air section is one entry
@@ -301,7 +311,9 @@ export function chunkToNbt(chunk, ctx = {}) {
       // stay as the fallback for the few ids the table does not cover.
       const t = blockStateFor(id, meta);
       const name = t ? t.name : modernName(id, nameForId);
-      const props = t ? t.properties : vanillaProperties(id, meta, nameForId(id));
+      const props = t ? { ...t.properties } : vanillaProperties(id, meta, nameForId(id));
+      const ex = extras.props && extras.props.get(((sy + 4) * 4096) + i);
+      if (ex) Object.assign(props, ex);
       const key = name + '@' + meta + '|' + propKey(props);
       let pi = index.get(key);
       if (pi === undefined) {
@@ -354,7 +366,12 @@ export function chunkToNbt(chunk, ctx = {}) {
       block_states: {
         palette: palette.map((p) => {
           const e = { Name: p.name };
-          if (Object.keys(p.props).length) e.Properties = { ...p.props };
+          // vanilla Properties values are NBT strings, so true/false become
+          // the strings "true"/"false"
+          const vals = Object.entries(p.props || {})
+            .filter(([, v]) => v !== undefined && v !== null)
+            .map(([k, v]) => [k, v === true ? 'true' : v === false ? 'false' : String(v)]);
+          if (vals.length) e.Properties = Object.fromEntries(vals);
           return e;
         }),
         data: new ListTag(TAG.LONG, Array.from(data, (v) => new Long(v))),
@@ -370,7 +387,6 @@ export function chunkToNbt(chunk, ctx = {}) {
   }
   const biomes = new ListTag(TAG.BYTE, Array.from(chunk.biomes || new Uint8Array(256), (b) => new Byte(b & 0xff)));
   const hmLongs = (kind) => new ListTag(TAG.LONG, Array.from(heightmapLongs(chunk, kind), (v) => new Long(v)));
-  const extras = ctx.extras ? ctx.extras(chunk) : {};
   const blockEntities = extras.blockEntities || chunk.blockEntities || [];
   const rawReferences = (extras.structures && extras.structures.References) || (chunk.structures && chunk.structures.References) || {};
   const rawStarts = (extras.structures && extras.structures.starts) || (chunk.structures && chunk.structures.starts) || {};
@@ -506,6 +522,7 @@ const asArray = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.value) ? v.
 
 function nbtToChunk(v) {
   const sections = new Array(24).fill(null);
+  let chunkProps = null;
   const palettes = asArray(v.Freebuff && v.Freebuff.palettes);
   const list = asArray(v.sections);
   for (const raw of list) {
@@ -523,10 +540,21 @@ function nbtToChunk(v) {
     for (let i = 0; i < 4096; i++) { if (values[i]) { any = true; break; } }
     if (!any) { sections[sy + 4] = null; continue; }
     const sec = new Uint16Array(4096);
+    // extra state carried by the palette properties (waterlogging, shape)
+    const myProps = new Map();
+    for (let pi = 0; pi < pal.length; pi++) {
+      const pr = pal[pi] && pal[pi].Properties;
+      if (!pr) continue;
+      const wl = String(pr.waterlogged) === 'true';
+      const shape = typeof pr.shape === 'string' ? pr.shape : null;
+      if (wl || shape) myProps.set(pi, { waterlogged: wl, shape });
+    }
     for (let i = 0; i < 4096; i++) {
       const pi = values[i] | 0;
       const mine = ours[pi];
       sec[i] = mine ? (((mine.engineId | 0) << 4) | ((mine.meta | 0) & 15)) : 0;
+      const mp = myProps.get(pi);
+      if (mp) { if (!chunkProps) chunkProps = new Map(); chunkProps.set(((sy + 4) * 4096) + i, mp); }
     }
     sections[sy + 4] = sec;
   }
@@ -539,6 +567,7 @@ function nbtToChunk(v) {
   }
   return {
     cx: v.xPos | 0, cz: v.zPos | 0, sections, biomes, dim: 0,
+    props: chunkProps,
     blockEntities: asArray(v.block_entities),
     entities: asArray(v.entities),
     scheduledTicks: asArray(v.scheduled_ticks),

@@ -68,6 +68,17 @@ const SEA = 63;
 const SAVE_INTERVAL = 20 * 10; // ticks
 
 // Block ids (vanilla 1.8; asserted against data/blocks.json at boot).
+// Block ids the save needs extra state for (engine ids from app/data/blocks.json).
+const STAIR_LIKE_IDS = new Set([53, 67, 108, 109, 114, 128, 134, 135, 136, 156, 163, 164, 180, 204, 280]);
+const FENCE_LIKE_IDS = new Set([85, 113, 188, 189, 190, 191, 192]);
+const WALL_IDS = new Set([139]);
+const PANE_IDS = new Set([101, 102, 160]);
+const TRAPDOOR_IDS = new Set([96, 167, 293, 294, 295, 296, 297]);
+const WATERLOG_IDS = new Set([43, 44, 125, 126, 205, 206, 281, 282,
+  ...STAIR_LIKE_IDS, ...FENCE_LIKE_IDS, ...WALL_IDS, ...PANE_IDS, ...TRAPDOOR_IDS]);
+// blocks a fence or wall connects to: fences, walls, panes and full cubes
+const FENCE_CONNECT_IDS = new Set([...FENCE_LIKE_IDS, ...WALL_IDS, ...PANE_IDS, 1, 2, 3, 4, 5, 7, 17, 18, 19, 20, 24, 35, 41, 42, 45, 46, 48, 49, 52, 54, 57, 58, 61, 62, 73, 74, 79, 80, 82, 84, 87, 89, 98, 103, 110, 112, 121, 125, 126, 133, 137, 152, 155, 159, 162, 168, 169, 172, 173, 174, 179, 181, 206]);
+
 const B = {
   AIR: 0, STONE: 1, GRASS: 2, DIRT: 3, COBBLE: 4, BEDROCK: 7,
   WATER: 8, WATER_S: 9, LAVA_S: 11, SAND: 12, GRAVEL: 13,
@@ -121,7 +132,7 @@ const B = {
   MAGMA: 213, WARTBLOCK: 214, RNBRICK: 215, BONE: 216,
   // B2: 1.10 technical + 1.11 (observer input faces the player-look dir —
   // Pumpkin observer.rs: facing = player facing, NOT opposite like piston)
-  STRUCTURE: 217, OBSERVER: 218, SHULKER: 219,
+  STRUCTURE: 217, OBSERVER: 218, SHULKER: 219, SHULKER_PLAIN: 342,
   // B3a: 1.12 glazed terracotta (one id per color, meta 2-5 = facing)
   GLAZED0: 220, GLAZED1: 235,
   // B3b: 1.12 colored beds (one id per color, 1.8-style head/foot meta)
@@ -310,6 +321,10 @@ export class LocalServer {
     this.edits = new Map();  // "cx,cz" -> Map "x,y,z" -> state
     this._editsCache = new Map(); // chunkKey -> serialized [[x,y,z,s]] (persist fast-path; invalidated on edit)
     this.signs = new Map();  // "x,y,z" -> [l1..l4]
+    // State the engine keeps outside the 4-bit meta, per dimension:
+    // "dim:x,y,z" -> 1 (waterlogged) or a stair shape name.
+    this.waterlogged = new Map();
+    this.stairShape = new Map();
     this.pots = new Map(); // "x,y,z" -> {item, data} flower-pot contents (tile action 5)
     this.banners = new Map(); // "x,y,z" -> {base, patterns:[{Color,Pattern}]} banner contents (tile action 6)
     this.jukes = new Map(); // "x,y,z" -> record item id 2256-2267 (playing disc)
@@ -1171,6 +1186,10 @@ export class LocalServer {
     if (prev === state) return true; // no-op: avoids packet spam
     const prevId = idOf(prev), nextId = idOf(state);
     this.rawSet(c, x, y, z, state);
+    // breaking or replacing a block takes its extra state with it
+    const extraKey = this.dim + ':' + x + ',' + y + ',' + z;
+    if (this.waterlogged && !WATERLOG_IDS.has(nextId)) this.waterlogged.delete(extraKey);
+    if (this.stairShape && !STAIR_LIKE_IDS.has(nextId)) this.stairShape.delete(extraKey);
     let e = this.edits.get(k);
     if (!e) { e = new Map(); this.edits.set(k, e); }
     // compare against freshly generated value to keep the edit set minimal
@@ -3238,6 +3257,15 @@ export class LocalServer {
       itemId: (name) => this.itemIdOf(name),
       worldBorder: this.borderInfo ? this.borderInfo() : undefined,
       extras: (chunk) => this.chunkExtras(chunk),
+      // real per-state flags for the heightmaps (does it block motion, is it
+      // a fluid) straight from the block table, not from its name
+      blockFlags: (id) => {
+        const b = (this.blocks && this.blocks[id]) || {};
+        const fluid = b.material === 'water' || b.material === 'lava' || b.name === 'water' || b.name === 'lava' || b.name === 'flowing_water' || b.name === 'flowing_lava';
+        const box = b.boundingBox;
+        return { motion: fluid || (box !== undefined && box !== 'empty' && box !== 'none'), fluid };
+      },
+      waterloggedAt: (x, y, z) => !!(this.waterlogged && this.waterlogged.has(this.dim + ':' + x + ',' + y + ',' + z)),
     };
   }
 
@@ -3306,9 +3334,117 @@ export class LocalServer {
   // The vanilla tags a chunk carries beside its sections: block entities,
   // entities, scheduled block ticks and fluid ticks. Every list is returned
   // (possibly empty) so a strict reader sees the full shape.
+  // The container maps a dimension owns. The live dimension uses `this`,
+  // every other one uses its packed state object.
+  containerState(dim) {
+    if ((dim | 0) === this.dim) return this;
+    if (!this.dimState) this.dimState = {};
+    const st = this.dimState[dim] || (this.dimState[dim] = {});
+    for (const k of ['signs', 'chestLoot', 'furnaces', 'hoppers', 'disp', 'brews', 'beacons', 'conduits', 'anvils', 'enchants', 'shulkers']) {
+      if (!st[k]) st[k] = new Map();
+    }
+    return st;
+  }
+
+  // Every 4-bit state the vanilla file needs but the engine keeps elsewhere:
+  // waterlogging, stair shape, fence/wall/pane connections, wall `up`.
+  statePropsAt(x, y, z) {
+    const id = idOf(this.getBlock(x, y, z));
+    const p = {};
+    const key = this.dim + ':' + x + ',' + y + ',' + z;
+    if (this.waterlogged && this.waterlogged.has(key)) p.waterlogged = true;
+    if (STAIR_LIKE_IDS.has(id)) p.shape = this.stairShape && this.stairShape.get(key) || this.stairShapeAt(x, y, z, id);
+    if (FENCE_LIKE_IDS.has(id)) {
+      const solid = (nid) => nid !== 0 && FENCE_CONNECT_IDS.has(nid);
+      const n = idOf(this.getBlock(x, y - 1, z)); // fences connect to solid below? no: same level
+      p.north = solid(idOf(this.getBlock(x, y, z - 1)));
+      p.east = solid(idOf(this.getBlock(x + 1, y, z)));
+      p.south = solid(idOf(this.getBlock(x, y, z + 1)));
+      p.west = solid(idOf(this.getBlock(x - 1, y, z)));
+      p.waterlogged = !!p.waterlogged;
+    }
+    if (WALL_IDS.has(id)) {
+      const upId = idOf(this.getBlock(x, y + 1, z));
+      p.up = WALL_IDS.has(upId) || FENCE_CONNECT_IDS.has(upId);
+      p.north = WALL_IDS.has(idOf(this.getBlock(x, y, z - 1)));
+      p.east = WALL_IDS.has(idOf(this.getBlock(x + 1, y, z)));
+      p.south = WALL_IDS.has(idOf(this.getBlock(x, y, z + 1)));
+      p.west = WALL_IDS.has(idOf(this.getBlock(x - 1, y, z)));
+      p.waterlogged = !!p.waterlogged;
+    }
+    if (PANE_IDS.has(id)) {
+      p.north = PANE_IDS.has(idOf(this.getBlock(x, y, z - 1)));
+      p.east = PANE_IDS.has(idOf(this.getBlock(x + 1, y, z)));
+      p.south = PANE_IDS.has(idOf(this.getBlock(x, y, z + 1)));
+      p.west = PANE_IDS.has(idOf(this.getBlock(x - 1, y, z)));
+      p.waterlogged = !!p.waterlogged;
+    }
+    const here = this.getBlock(x, y, z);
+    if (idOf(here) === B.CHEST || idOf(here) === B.TRAP_CHEST) {
+      const cid = idOf(here);
+      const same = (s) => idOf(s) === cid;
+      const west = same(this.getBlock(x - 1, y, z)) || same(this.getBlock(x, y, z - 1));
+      const east = same(this.getBlock(x + 1, y, z)) || same(this.getBlock(x, y, z + 1));
+      p.type = west ? 'right' : east ? 'left' : 'single';
+    }
+    if (idOf(this.getBlock(x, y, z)) === B.HOPPER) {
+      const meta = metaOf(this.getBlock(x, y, z));
+      p.facing = meta === 0 ? 'down' : ['down', 'north', 'south', 'west', 'east'][meta & 7] || 'down';
+      p.enabled = !(this.rsPow && this.rsPow.get(x + ',' + y + ',' + z));
+    }
+    return p;
+  }
+
+  // stair shape from the four horizontal neighbours (vanilla rules)
+  stairShapeAt(x, y, z, id) {
+    const mine = this.getBlock(x, y, z);
+    const meta = metaOf(mine);
+    const facing = meta & 3; // 0 east, 1 west, 2 south, 3 north
+    const half = (meta & 4) ? 'top' : 'bottom';
+    const dir = [[1, 0], [-1, 0], [0, 1], [0, -1]][facing];
+    const same = (dx, dz) => {
+      const s = this.getBlock(x + dx, y, z + dz);
+      return idOf(s) === id && ((metaOf(s) & 4) === (meta & 4));
+    };
+    const front = same(dir[0], dir[1]);
+    const back = same(-dir[0], -dir[1]);
+    const left = same(dir[1], -dir[0]);
+    const right = same(-dir[1], dir[0]);
+    if (front) {
+      const l = same(dir[0] + dir[1], dir[1] - dir[0]);
+      const r = same(dir[0] - dir[1], dir[1] + dir[0]);
+      if (l && !r) return 'inner_left';
+      if (r && !l) return 'inner_right';
+      return 'straight';
+    }
+    if (left && right) return 'outer_left';
+    if (left) return 'outer_left';
+    if (right) return 'outer_right';
+    return half === 'top' ? 'straight' : 'straight';
+  }
+
+  // Tell the client the visual state changed (waterlogging and shape).
+  sendBlockStateProps(x, y, z) {
+    this.send({ name: 'block_change', location: { x, y, z }, state: this.getBlock(x, y, z) });
+    this.markChunkDirty(this.dim + ':' + (Math.floor(x / 16)) + ',' + (Math.floor(z / 16)));
+  }
+
+  // Write the extras of a chunk of any dimension. For a dimension that is not
+  // loaded right now, its container maps are swapped in for the call, so a
+  // Nether chest and an End furnace land in their own files.
   chunkExtras(chunk) {
+    const dim = chunk.dim | 0;
+    if (dim === this.dim) return this.chunkExtrasNow(chunk, false);
+    const st = this.containerState(dim);
+    const keys = ['signs', 'chestLoot', 'furnaces', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes', 'skulls', 'conduits', 'anvils', 'enchants'];
+    const saved = {};
+    for (const k of keys) { saved[k] = this[k]; this[k] = st[k]; }
+    try { return this.chunkExtrasNow(chunk, true); } finally { for (const k of keys) this[k] = saved[k]; }
+  }
+
+  chunkExtrasNow(chunk, containersOnly) {
     const cx = chunk.cx, cz = chunk.cz, dim = chunk.dim | 0;
-    const out = { blockEntities: [], entities: [], scheduledTicks: [], fluidTicks: [] };
+    const out = { blockEntities: [], entities: [], scheduledTicks: [], fluidTicks: [], props: null };
     const here = (x, z) => (Math.floor(x) >> 4) === cx && (Math.floor(z) >> 4) === cz;
     const xyz = (k) => String(k).split(',').map(Number);
     const be = (id, x, y, z, extra) => {
@@ -3323,16 +3459,47 @@ export class LocalServer {
       const [x, y, z] = xyz(k);
       if (!here(x, z)) continue;
       const state = this.getBlock(x, y, z);
-      if (idOf(state) !== B.SHULKER) continue;
+      const sid = idOf(state);
+      if (sid !== B.SHULKER && sid !== B.SHULKER_PLAIN) continue;
       out.blockEntities.push(shulkerBoxEntity(x, y, z, (box && box.slots) || [], {
-        color: metaOf(state) & 15,
+        color: sid === B.SHULKER_PLAIN ? -1 : (metaOf(state) & 15),
         nameForId: (id) => this.itemNameOf(id),
         idForName: (n) => this.itemIdOf(n),
       }));
     }
-    // The other container maps (signs, chests, furnaces, ...) are keyed by
-    // x,y,z only, so they are overworld-only until they learn their dimension.
-    if (dim !== 0) return out;
+    // the extra 4-bit state (waterlogging, stair shape) this chunk holds
+    {
+      const props = new Map();
+      const prefix = dim + ':';
+      for (const [k, v] of this.waterlogged || []) {
+        if (!k.startsWith(prefix)) continue;
+        const [x, y, z] = xyz(k.slice(prefix.length));
+        if (!here(x, z)) continue;
+        const sec = (y + 64) >> 4;
+        props.set(sec * 4096 + ((((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)), { waterlogged: true });
+      }
+      for (const [k, shape] of this.stairShape || []) {
+        if (!k.startsWith(prefix)) continue;
+        const [x, y, z] = xyz(k.slice(prefix.length));
+        if (!here(x, z)) continue;
+        const sec = (y + 64) >> 4;
+        const idx = sec * 4096 + ((((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15));
+        props.set(idx, { ...(props.get(idx) || {}), shape });
+      }
+      // states the engine computes from neighbours: chest type, wall `up` and
+      // connections, fence and pane connections, hopper facing/enabled
+      const INTEREST = new Set([...FENCE_LIKE_IDS, ...WALL_IDS, ...PANE_IDS, B.CHEST, B.TRAP_CHEST, B.HOPPER]);
+      const edited = this.edits && this.edits.get(dim + ':' + cx + ',' + cz);
+      if (edited) for (const [kk, state] of edited) {
+        if (!INTEREST.has(state >> 4)) continue;
+        const [x, y, z] = kk.split(',').map(Number);
+        const sec = (y + 64) >> 4;
+        if (sec < 0 || sec > 23) continue;
+        const idx = sec * 4096 + ((((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15));
+        props.set(idx, { ...(props.get(idx) || {}), ...this.statePropsAt(x, y, z) });
+      }
+      if (props.size) out.props = props;
+    }
     for (const [k, lines] of this.signs || []) {
       const [x, y, z] = xyz(k);
       if (!here(x, z)) continue;
@@ -3358,6 +3525,9 @@ export class LocalServer {
         be(id, x, y, z, { Items: new NbtList(NBT_TAG.COMPOUND, items) });
       }
     }
+    // a Nether or End chunk carries containers only; the entity maps hold the
+    // dimension the player is in right now
+    if (containersOnly) return out;
     for (const [k, tune] of this.noteTune || []) {
       const [x, y, z] = xyz(k);
       if (!here(x, z)) continue;
@@ -3762,9 +3932,11 @@ export class LocalServer {
     return n;
   }
 
-  // Put container contents read from a region file back in their maps, so a
-  // reloaded world keeps the items a chest/furnace/hopper held.
-  restoreBlockEntities(chunk) {
+  // Put container contents read from a region file back in the maps of the
+  // dimension the chunk belongs to, so a reloaded world keeps the items a
+  // chest/furnace/hopper held in any dimension.
+  restoreBlockEntities(chunk, dim = this.dim) {
+    const tgt = this.containerState(dim);
     const list = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.value) ? v.value : []));
     for (const be of list(chunk.blockEntities)) {
       if (!be) continue;
@@ -3772,8 +3944,8 @@ export class LocalServer {
       const key = (be.x | 0) + ',' + (be.y | 0) + ',' + (be.z | 0);
       // a shulker box restores even when it is empty
       if (/shulker_box$/.test(name)) {
-        this.shulkers = this.shulkers || new Map();
-        this.shulkers.set(key, { slots: shulkerSlotsFromEntity(be, { idForName: (n) => this.itemIdOf(n) }) });
+        tgt.shulkers = tgt.shulkers || new Map();
+        tgt.shulkers.set(key, { slots: shulkerSlotsFromEntity(be, { idForName: (n) => this.itemIdOf(n) }) });
         continue;
       }
       const rawItems = list(be.Items);
@@ -3789,14 +3961,14 @@ export class LocalServer {
         next++;
       }
       const pad = (n) => { const a = new Array(n).fill(null); for (let i = 0; i < Math.min(n, slots.length); i++) a[i] = slots[i] || null; return a; };
-      if (name === 'chest' || name === 'barrel') this.chestLoot.set(key, pad(27));
+      if (name === 'chest' || name === 'barrel') tgt.chestLoot.set(key, pad(27));
       else if (name === 'furnace' || name === 'lit_furnace') {
-        const cur = this.furnaces.get(key) || { slots: [null, null, null], burn: 0, burnMax: 0, cook: 0, kind: 'furnace' };
+        const cur = tgt.furnaces.get(key) || { slots: [null, null, null], burn: 0, burnMax: 0, cook: 0, kind: 'furnace' };
         cur.slots = pad(3);
-        this.furnaces.set(key, cur);
-      } else if (name === 'hopper') this.hoppers.set(key, { slots: pad(5), cd: 0 });
-      else if (name === 'dispenser' || name === 'dropper') this.disp.set(key, { slots: pad(9) });
-      else if (name === 'brewing_stand') this.brews.set(key, { slots: pad(4) });
+        tgt.furnaces.set(key, cur);
+      } else if (name === 'hopper') tgt.hoppers.set(key, { slots: pad(5), cd: 0 });
+      else if (name === 'dispenser' || name === 'dropper') tgt.disp.set(key, { slots: pad(9) });
+      else if (name === 'brewing_stand') tgt.brews.set(key, { slots: pad(4) });
     }
   }
 
@@ -3841,7 +4013,19 @@ export class LocalServer {
       for (const c of chunks) {
         try {
           this.storeChunk(c.cx, c.cz, dim, { sections: c.sections, biomes: c.biomes, structures: c.structures || { starts: {}, References: {} }, fast: false });
-          try { this.restoreBlockEntities(c); } catch {}
+          try { this.restoreBlockEntities(c, dim); } catch {}
+          // waterlogging and stair shapes read from the file
+          if (c.props && c.props.size) {
+            for (const [idx, p] of c.props) {
+              const sec = Math.floor(idx / 4096), cell = idx % 4096;
+              const x = c.cx * 16 + (cell & 15);
+              const z = c.cz * 16 + ((cell >> 4) & 15);
+              const y = sec * 16 - 64 + (cell >> 8);
+              const key = dim + ':' + x + ',' + y + ',' + z;
+              if (p.waterlogged) (this.waterlogged || (this.waterlogged = new Map())).set(key, 1);
+              if (p.shape) (this.stairShape || (this.stairShape = new Map())).set(key, p.shape);
+            }
+          }
           this.markChunkDirty(dim + ':' + c.cx + ',' + c.cz);
           n++;
         } catch {}
@@ -9876,6 +10060,16 @@ export class LocalServer {
   useBucket(held, p) {
     if (held.id === 325) {
       const t = this.rayTarget();
+      // an empty bucket on a waterloggable block fills that block instead of
+      // replacing it with a full water block (vanilla) 
+      if (t && WATERLOG_IDS.has(t.id) && !this.waterlogged.has(this.dim + ':' + t.x + ',' + t.y + ',' + t.z)) {
+        this.waterlogged.set(this.dim + ':' + t.x + ',' + t.y + ',' + t.z, 1);
+        this.markDirty();
+        this.sendBlockStateProps(t.x, t.y, t.z);
+        if (!this.isCreative()) held.id = 326; else held.id = 326;
+        this.syncInventory();
+        return true;
+      }
       if (t && (t.id === B.WATER_S || t.id === 10)) {
         this.setBlock(t.x, t.y, t.z, 0);
         try { this.stat('stat.useItem.325'); } catch {}

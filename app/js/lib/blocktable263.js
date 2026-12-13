@@ -347,8 +347,9 @@ const DATA = {
   335: 'minecraft:blast_furnace|',
   336: 'minecraft:smoker|',
   337: 'minecraft:smoker|',
-  338: 'minecraft:copper_ore|',
-  339: 'minecraft:deepslate_copper_ore|',
+  340: 'minecraft:copper_ore|',
+  341: 'minecraft:deepslate_copper_ore|',
+  342: 'minecraft:shulker_box|',
 };
 
 const parsed = new Map();

@@ -21,6 +21,7 @@ import { writeLevelDat, readLevelDat } from '../app/js/world/leveldat.js';
 import { buildWorldArchive, readWorldArchive, buildZip } from '../app/js/world/worldzip.js';
 import { readRegion } from '../app/js/world/anvil.js';
 import { blockStateFor, blockTableSize } from '../app/js/lib/blocktable263.js';
+import { LocalServer } from '../app/js/local/server.js';
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail = '') {
@@ -431,6 +432,79 @@ const opts = { nameForId: (id) => NAMES[id] || null, idForName: (n) => (IDS[n] =
   ok('the Nether chunk remembers its dimension', back.dim === -1);
   const slots = shulkerSlotsFromEntity(back.blockEntities[0], opts);
   ok('the Nether shulker keeps its contents', slots[3] && slots[3].count === 5);
+}
+
+// ---- 12. real states: waterlogging, shapes, undyed box, heightmap flags -----
+{
+  const names = { 44: 'stone_slab', 53: 'oak_stairs', 85: 'fence', 219: 'shulker_box', 342: 'undyed_shulker_box' };
+  const nameForId = (id) => names[id] || 'stone';
+  const sec = new Uint16Array(4096);
+  const put = (x, y, z, st) => { sec[(((y + 64) & 15) << 8) | (z << 4) | x] = st; };
+  put(0, 70, 0, (44 << 4));
+  put(1, 70, 0, (53 << 4) | 2);
+  put(2, 70, 0, (85 << 4) | 3);
+  put(3, 70, 0, (342 << 4));
+  const secIndex = (70 + 64) >> 4;
+  const sections = new Array(24).fill(null);
+  sections[secIndex] = sec;
+  const props = new Map();
+  const cell = (x) => secIndex * 4096 + ((((70 + 64) & 15) << 8) | x);
+  props.set(cell(0), { waterlogged: true });
+  props.set(cell(1), { shape: 'inner_left' });
+  props.set(cell(2), { waterlogged: true, north: true, east: true });
+  const chunk = { cx: 0, cz: 0, dim: 0, sections, biomes: new Uint8Array(256).fill(1) };
+  const region = writeRegions([chunk], { nameForId, extras: () => ({ props }) }).get('region/r.0.0.mca');
+  const back = readRegion(region, 0)[0];
+  const nbt = plain(chunkToNbt(chunk, { nameForId, extras: () => ({ props }) }));
+  const pal = nbt.sections.find((s) => s.Y === secIndex - 4).block_states.palette;
+  const slabP = pal.find((p) => p.Name === 'minecraft:stone_slab');
+  const stairP = pal.find((p) => p.Name === 'minecraft:oak_stairs');
+  const fenceP = pal.find((p) => p.Name === 'minecraft:oak_fence');
+  const boxP = pal.find((p) => p.Name === 'minecraft:shulker_box');
+  ok('a waterlogged slab saves waterlogged:true', slabP && slabP.Properties.waterlogged === 'true', JSON.stringify(slabP && slabP.Properties));
+  ok('a stair saves its real shape', stairP && stairP.Properties.shape === 'inner_left', JSON.stringify(stairP && stairP.Properties));
+  ok('a waterlogged fence saves waterlogged and its connections', fenceP && fenceP.Properties.waterlogged === 'true' && fenceP.Properties.north === 'true', JSON.stringify(fenceP && fenceP.Properties));
+  ok('the undyed shulker box saves as minecraft:shulker_box', !!boxP, JSON.stringify(pal.map((p) => p.Name)));
+  ok('the 16 colours still save as colour names', blockStateFor(219, 12).name === 'minecraft:brown_shulker_box');
+  const rp = (back.props || new Map()).get(cell(0));
+  const rs = (back.props || new Map()).get(cell(1));
+  ok('waterlogging reads back from the file', rp && rp.waterlogged === true, JSON.stringify(rp));
+  ok('the stair shape reads back from the file', rs && rs.shape === 'inner_left', JSON.stringify(rs));
+
+  // heightmaps use real per-state flags: motion blocking and fluid
+  const flags = { 18: { motion: true, fluid: false }, 9: { motion: true, fluid: true }, 171: { motion: false, fluid: false }, 85: { motion: true, fluid: false }, 1: { motion: true, fluid: false } };
+  const ch2 = { cx: 0, cz: 0, dim: 0, sections: new Array(24).fill(null), biomes: new Uint8Array(256).fill(1) };
+  const putc = (y, id) => {
+    const si = (y + 64) >> 4;
+    if (!ch2.sections[si]) ch2.sections[si] = new Uint16Array(4096);
+    ch2.sections[si][(((y + 64) & 15) << 8)] = (id << 4);
+  };
+  putc(60, 1); putc(68, 18); putc(70, 171); putc(71, 85); putc(73, 9);
+  const h2 = plain(chunkToNbt(ch2, { nameForId: () => 'stone', blockFlags: (id) => flags[id] || { motion: true, fluid: false } })).Heightmaps;
+  const ws = unpackLongs(h2.WORLD_SURFACE.map((v) => BigInt(v)), 9, 256);
+  const mb = unpackLongs(h2.MOTION_BLOCKING.map((v) => BigInt(v)), 9, 256);
+  const of = unpackLongs(h2.OCEAN_FLOOR.map((v) => BigInt(v)), 9, 256);
+  ok('WORLD_SURFACE tops the water column at 74', ws[0] === 74, String(ws[0]));
+  ok('MOTION_BLOCKING is 74 (water blocks motion)', mb[0] === 74, String(mb[0]));
+  ok('OCEAN_FLOOR stops at the fence, under the carpet and water (72)', of[0] === 72, String(of[0]));
+}
+
+// ---- 13. a container in another dimension ----------------------------------
+{
+  const fake = Object.create(LocalServer.prototype);
+  fake.dim = 0;
+  fake.dimState = { '-1': {} };
+  fake.chunkExtras = LocalServer.prototype.chunkExtras;
+  fake.chunkExtrasNow = LocalServer.prototype.chunkExtrasNow;
+  fake.containerState = LocalServer.prototype.containerState;
+  fake.getBlock = () => 0;
+  fake.itemTag = () => null;
+  const st = fake.containerState(-1);
+  st.chestLoot.set('1,70,1', new Array(27).fill(null));
+  const out = fake.chunkExtras({ cx: 0, cz: 0, dim: -1, sections: [], biomes: new Uint8Array(256) });
+  ok('a Nether chest is written in its own dimension', out.blockEntities.some((b) => b.id === 'minecraft:chest'), JSON.stringify(out.blockEntities.map((b) => b.id)));
+  const endOut = fake.chunkExtras({ cx: 0, cz: 0, dim: 1, sections: [], biomes: new Uint8Array(256) });
+  ok('the overworld maps do not leak into the End', endOut.blockEntities.length === 0, String(endOut.blockEntities.length));
 }
 
 console.log('');

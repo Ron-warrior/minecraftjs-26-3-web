@@ -64,6 +64,7 @@ const RENAME = {
   double_stone_slab2: 'red_sandstone_slab', double_purpur_slab: 'purpur_slab',
   end_bricks: 'end_stone_bricks', magma: 'magma_block',
   double_prismarine_slab: 'prismarine_slab', lit_blast_furnace: 'blast_furnace',
+  undyed_shulker_box: 'shulker_box',
   lit_smoker: 'smoker',
   stone_stairs: 'cobblestone_stairs', stone_slab2: 'red_sandstone_slab',
   hardened_clay: 'terracotta', stained_hardened_clay: 'white_terracotta',
@@ -176,9 +177,11 @@ const propString = (props, declared) => {
   return out.join(',');
 };
 
-for (let id = 0; id < blocks18.length; id++) {
-  const b = blocks18[id];
+for (let index = 0; index < blocks18.length; index++) {
+  const b = blocks18[index];
   if (!b || !b.name) continue;
+  // appended 26.3 blocks carry their own id (copper 340/341, undyed box 342)
+  const id = b.id !== undefined ? b.id : index;
   const perMeta = new Map();
   const usedNames = new Set();
   for (let meta = 0; meta < 16; meta++) {
