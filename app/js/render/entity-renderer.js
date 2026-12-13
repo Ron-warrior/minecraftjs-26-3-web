@@ -150,28 +150,33 @@ export class EntityRenderer {
 
   // Material for the outline mask pass: the posed model drawn flat, no shading,
   // no texture detail, depth on inside the mask target only (the pass clears its
-  // own depth, so nothing is tested against the world).
-  _glowMaterial() {
-    if (this._glowMat) return this._glowMat;
+  // own depth, so nothing is tested against the world). One material per colour:
+  // the mask stores the entity's team colour, so two teams get two rings in one
+  // pass.
+  _glowMaterial(color) {
     const tex = this.device.white;
     if (!tex) return null;
-    const m = entityMaterial(tex, { alphaTest: 0, fullBright: true, noLighting: true, cull: true, depthWrite: true });
-    m.params.setTint(1, 1, 1, 1);
+    const key = color.map((v) => v.toFixed(3)).join(',');
+    this._glowMats = this._glowMats || new Map();
+    let m = this._glowMats.get(key);
+    if (m) return m;
+    m = entityMaterial(tex, { alphaTest: 0, fullBright: true, noLighting: true, cull: true, depthWrite: true });
+    m.params.setTint(color[0], color[1], color[2], 1);
     m.params.setOverlay(0, 0, 0, 0);
     m.params.setAlphaTest(0);
     m.state = { blend: 'none', depthTest: true, depthWrite: true, cull: true };
-    this._glowMat = m;
+    this._glowMats.set(key, m);
     return m;
   }
 
   // Draw every glowing entity into the outline mask target. Only those entities,
   // in a flat colour, with depth inside the target so each hides its own far side.
   drawGlowMask(device) {
-    const mat = this._glowMaterial();
-    if (!mat) return 0;
     let n = 0;
     for (const v of this.visuals.values()) {
       if (!v.glow || !v.glow.on || !v.root.visible) continue;
+      const mat = v.glow.mat;
+      if (!mat) continue;
       v.glow.holder.visible = true;
       v.root.updateWorld(null, null);
       const parts = [];
@@ -192,9 +197,9 @@ export class EntityRenderer {
   // full-screen edge detect over that target, drawn over the scene with alpha
   // blend and no depth test. A ring of GLOW_WIDTH_PX pixels, closed and hollow.
   drawGlowOutline(device) {
-    let col = null;
-    for (const v of this.visuals.values()) if (v.glow && v.glow.on && v.root.visible) { col = v.glow.color || null; break; }
-    if (!col) { this._glowEmpty = true; return; }
+    let any = false;
+    for (const v of this.visuals.values()) if (v.glow && v.glow.on && v.root.visible) { any = true; break; }
+    if (!any) { this._glowEmpty = true; return; }
     this._glowEmpty = false;
     const w = device.width, h = device.height;
     let t = this._glowTarget;
@@ -202,15 +207,13 @@ export class EntityRenderer {
       if (t) device.destroyTexture(t);
       t = this._glowTarget = device.createRenderTarget(w, h);
     }
-    const c = col;
     device.setRenderTarget(t, [0, 0, 0, 0]);
     this.drawGlowMask(device);
     device.setRenderTarget(null);
     if (!this._glowQuad) this._glowQuad = device.createMesh(FORMAT.color, glowQuadVertices());
     const p = this._glowParams || (this._glowParams = new Float32Array(16));
     p[0] = 17;                     // program: glow edge detect
-    p[1] = c[0]; p[2] = c[1]; p[3] = c[2];
-    p[4] = c[3];                   // ring alpha
+    p[1] = 1; p[2] = 0; p[3] = 0; p[4] = 1;  // ring alpha (colour comes from the mask)
     p[5] = GLOW_WIDTH_PX;          // ring width in pixels
     device.draw({ mesh: this._glowQuad, pipeline: 'post', textures: [t], params: p, state: { blend: 'alpha', depthTest: false, depthWrite: false } });
   }
@@ -222,19 +225,22 @@ export class EntityRenderer {
     const on = glowVisible(e);
     if (!v.yawGroup) { if (v.glow) v.glow.holder.visible = false; return; }
     if (!v.glow) {
-      const mat = this._glowMaterial();
-      if (!mat) return;
-      const shell = makeGlowShell(v.yawGroup, mat);
+      const shell = makeGlowShell(v.yawGroup, null);
       if (!shell) return;
       v.root.add(shell.holder);
       v.glow = shell;
     }
+    // per-entity colour: white without a team, the team colour with one
+    const col = glowColor(e, v.glow.color || [1, 1, 1, 1]);
+    const mat = this._glowMaterial(col);
+    if (!mat) return;
+    if (v.glow.mat !== mat) { v.glow.mirror.setMaterial(mat); v.glow.mat = mat; }
+    v.glow.color = col;
     syncTransforms(v.yawGroup, v.glow.mirror);
     // The mask copy is never part of the scene draw: drawGlowMask turns it on
     // only while the outline target is bound.
     v.glow.holder.visible = false;
     v.glow.on = on;
-    if (on) v.glow.color = glowColor(e, v.glow.color || [1, 1, 1, 1]);
   }
 
   // Drop everything (resource reload / world change)

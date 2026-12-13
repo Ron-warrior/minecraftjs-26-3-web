@@ -38,9 +38,11 @@ export function glowColor(e, out = [1, 1, 1, 1]) {
   return out;
 }
 
-// A copy of `source` (the posed model) with one shared mask material. The mask
-// pass draws this into the outline target: flat white, depth on inside the
-// target, so the entity hides its own far side and the model's holes stay holes.
+// A copy of `source` (the posed model) with the mask material. The mask pass
+// draws this into the outline target: flat tint in the target's rgb (the entity's
+// team colour, white without a team), alpha 1, depth on inside the target, so the
+// entity hides its own far side and the model's holes stay holes. The edge pass
+// then takes its colour from those pixels, so each entity keeps its own colour.
 export function makeGlowShell(source, mat, scale = GLOW_SCALE) {
   if (!source) return null;
   const mirror = source.clone();

@@ -132,21 +132,21 @@ fn fetchAux(c: vec2f) -> vec4f {
     let one = 1.0 / inSize;
     if (fetchIn(tc).a > 0.5) { discard; }
     let R = max(1.0, D.p[5]);
-    var w = 0.0;
-    w = max(w, fetchIn(tc + vec2f(one.x, 0.0) * R).a);
-    w = max(w, fetchIn(tc - vec2f(one.x, 0.0) * R).a);
-    w = max(w, fetchIn(tc + vec2f(0.0, one.y) * R).a);
-    w = max(w, fetchIn(tc - vec2f(0.0, one.y) * R).a);
-    w = max(w, 0.75 * fetchIn(tc + vec2f(one.x, one.y) * R).a);
-    w = max(w, 0.75 * fetchIn(tc + vec2f(one.x, -one.y) * R).a);
-    w = max(w, 0.75 * fetchIn(tc + vec2f(-one.x, one.y) * R).a);
-    w = max(w, 0.75 * fetchIn(tc + vec2f(-one.x, -one.y) * R).a);
-    w = max(w, 0.45 * fetchIn(tc + vec2f(one.x, 0.0) * (R * 2.0)).a);
-    w = max(w, 0.45 * fetchIn(tc - vec2f(one.x, 0.0) * (R * 2.0)).a);
-    w = max(w, 0.45 * fetchIn(tc + vec2f(0.0, one.y) * (R * 2.0)).a);
-    w = max(w, 0.45 * fetchIn(tc - vec2f(0.0, one.y) * (R * 2.0)).a);
-    if (w < 0.02) { discard; }
-    return vec4f(D.p[1], D.p[2], D.p[3], D.p[4] * w);
+    var cc = vec3f(0.0);
+    var sw = 0.0;
+    var off = array<vec2f, 12>(
+      vec2f(1.0, 0.0), vec2f(-1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, -1.0),
+      vec2f(1.0, 1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, -1.0),
+      vec2f(2.0, 0.0), vec2f(-2.0, 0.0), vec2f(0.0, 2.0), vec2f(0.0, -2.0));
+    var wt = array<f32, 12>(1.0, 1.0, 1.0, 1.0, 0.75, 0.75, 0.75, 0.75, 0.45, 0.45, 0.45, 0.45);
+    for (var i = 0; i < 12; i = i + 1) {
+      let s = fetchIn(tc + off[i] * one * R);
+      let k = s.a * wt[i];
+      cc = cc + s.rgb * k;
+      sw = sw + k;
+    }
+    if (sw < 0.02) { discard; }
+    return vec4f(cc / sw, D.p[1] * min(1.0, sw));
   }
   if (m == 0) { return fetchIn(tc) * D.p[1]; }
   if (m == 1) { let d = fetchIn(tc); return vec4f(mix(d, 1.0 - d, D.p[0].y).rgb, 1.0); }

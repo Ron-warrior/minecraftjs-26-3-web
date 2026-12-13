@@ -142,28 +142,29 @@ void main() {
   vec2 inSize = vec2(textureSize(uTex0, 0));
 
   if (m == 17) {
-    // Glowing outline (see glow-outline.js). uTex0 is the silhouette mask:
-    // alpha 1 where the glowing model covers, 0 elsewhere. Keep a ring around it
-    // of uP[5] pixels, hollow inside, coloured uP[1..4].
+    // Glowing outline (see glow-outline.js). uTex0 is the mask: the entity's
+    // team colour, alpha 1 where the glowing model covers, 0 elsewhere. Keep a
+    // ring around it of uP[1].y pixels, hollow inside, in the colour of the mask
+    // pixels the taps hit, so two teams get two colours in one pass. Every tap
+    // is a texelFetch, so a tap never reads past the target edge.
     vec2 one = 1.0 / inSize;
-    float w = 0.0;
+    vec3 cc = vec3(0.0);
+    float sw = 0.0;
     if (fetch(uTex0, tc).a <= 0.5) {
       float R = max(1.0, uP[1].y);
-      w = max(w, fetch(uTex0, tc + vec2(one.x, 0.0) * R).a);
-      w = max(w, fetch(uTex0, tc - vec2(one.x, 0.0) * R).a);
-      w = max(w, fetch(uTex0, tc + vec2(0.0, one.y) * R).a);
-      w = max(w, fetch(uTex0, tc - vec2(0.0, one.y) * R).a);
-      w = max(w, 0.75 * fetch(uTex0, tc + vec2(one.x, one.y) * R).a);
-      w = max(w, 0.75 * fetch(uTex0, tc + vec2(one.x, -one.y) * R).a);
-      w = max(w, 0.75 * fetch(uTex0, tc + vec2(-one.x, one.y) * R).a);
-      w = max(w, 0.75 * fetch(uTex0, tc + vec2(-one.x, -one.y) * R).a);
-      // a soft outer tap so the ring does not stop dead at one pixel
-      w = max(w, 0.45 * fetch(uTex0, tc + vec2(one.x, 0.0) * (R * 2.0)).a);
-      w = max(w, 0.45 * fetch(uTex0, tc - vec2(one.x, 0.0) * (R * 2.0)).a);
-      w = max(w, 0.45 * fetch(uTex0, tc + vec2(0.0, one.y) * (R * 2.0)).a);
-      w = max(w, 0.45 * fetch(uTex0, tc - vec2(0.0, one.y) * (R * 2.0)).a);
+      vec2 off[12] = vec2[12](
+        vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+        vec2(1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(-1.0, -1.0),
+        vec2(2.0, 0.0), vec2(-2.0, 0.0), vec2(0.0, 2.0), vec2(0.0, -2.0));
+      float wt[12] = float[12](1.0, 1.0, 1.0, 1.0, 0.75, 0.75, 0.75, 0.75, 0.45, 0.45, 0.45, 0.45);
+      for (int i = 0; i < 12; i++) {
+        vec4 s = fetch(uTex0, tc + off[i] * one * R);
+        float k = s.a * wt[i];
+        cc += s.rgb * k;
+        sw += k;
+      }
     }
-    o = w < 0.02 ? vec4(0.0) : vec4(uP[0].yzw, uP[1].x * w);
+    o = sw < 0.02 ? vec4(0.0) : vec4(cc / sw, uP[1].x * min(1.0, sw));
   } else if (m == 0) { o = fetch(uTex0, tc) * uP[1]; }
   else if (m == 1) { vec4 d = fetch(uTex0, tc); o = vec4(mix(d, 1.0 - d, uP[0].y).rgb, 1.0); }
   else if (m == 2) {

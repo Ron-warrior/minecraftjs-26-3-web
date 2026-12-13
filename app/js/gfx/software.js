@@ -349,19 +349,26 @@ export class SoftwareDevice {
           if (!c) continue; // discarded: the target keeps its clear colour
           r = c[0]; g = c[1]; b = c[2];
         } else if (mode === 17) {
-          // Glowing outline (see glow-outline.js): tex0 is the silhouette mask, alpha 1
-          // where the glowing model covers. Keep a ring of P[5] pixels around it and
-          // leave the inside alone, so the ring is hollow. P[1..4] = colour.
+          // Glowing outline (see glow-outline.js): tex0 is the mask, the entity's team
+          // colour with alpha 1 where the glowing model covers. Keep a ring of P[5]
+          // pixels around it and leave the inside alone, so the ring is hollow. The
+          // ring takes the colour of the mask pixels the taps hit, so two teams get
+          // two colours. P[4] = ring alpha.
           fetch(px, sp, sw, sh, tx, ty);
           if (px[3] > 0.5) continue;
           const R = Math.max(1, P[5]) / sw, Ry = Math.max(1, P[5]) / sh;
-          let w = 0;
-          for (const [kx, ky] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { fetch(px, sp, sw, sh, tx + kx * R, ty + ky * Ry); if (px[3] > w) w = px[3]; }
-          for (const [kx, ky] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { fetch(px, sp, sw, sh, tx + kx * R * 0.75, ty + ky * Ry * 0.75); if (px[3] * 0.75 > w) w = px[3] * 0.75; }
-          for (const [kx, ky] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) { fetch(px, sp, sw, sh, tx + kx * R, ty + ky * Ry); if (px[3] * 0.45 > w) w = px[3] * 0.45; }
-          if (w < 0.02) continue;
-          const al = P[4] * w, o = dst[y * W + x], k = 1 - al;
-          dst[y * W + x] = packColor(P[1] * al + (o & 255) / 255 * k, P[2] * al + ((o >>> 8) & 255) / 255 * k, P[3] * al + ((o >>> 16) & 255) / 255 * k, 1);
+          let sm = 0, cr = 0, cg = 0, cb = 0;
+          const tap = (kx, ky, wt) => {
+            fetch(px, sp, sw, sh, tx + kx * R, ty + ky * Ry);
+            const k = px[3] * wt;
+            if (k > 0) { cr += px[0] * k; cg += px[1] * k; cb += px[2] * k; sm += k; }
+          };
+          for (const [kx, ky] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) tap(kx, ky, 1);
+          for (const [kx, ky] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) tap(kx, ky, 0.75);
+          for (const [kx, ky] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) tap(kx, ky, 0.45);
+          if (sm < 0.02) continue;
+          const al = P[4] * Math.min(1, sm), o = dst[y * W + x], k = 1 - al;
+          dst[y * W + x] = packColor(cr / sm * al + (o & 255) / 255 * k, cg / sm * al + ((o >>> 8) & 255) / 255 * k, cb / sm * al + ((o >>> 16) & 255) / 255 * k, 1);
           continue;
         } else {
           const sx = (tx * cs - ty * sn) * P[4] + P[6], sy = (ty * cs + tx * sn) * P[5] + P[7];
