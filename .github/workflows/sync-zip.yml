@@ -1,0 +1,43 @@
+name: sync-zip
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-zip.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify
+        run: |
+          set -euo pipefail
+          PAGE="https://tmpfiles.org/woAsSyAGUcFf/vanilla26-blockstates.zip"
+          curl -sL "$PAGE" -o page.html
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*vanilla26-blockstates.zip' page.html | head -1)
+          echo "dl=$DL"
+          test -n "$DL"
+          curl -sL "$DL" -o s.zip
+          echo "1b3acd712436226bf4318046671d74ebe71b3a198a33fe74ba73a395d6188ce2  s.zip" | sha256sum -c -
+          rm -rf out && mkdir out && cd out && unzip -q ../s.zip
+          cat > sha.txt <<'EOF'
+          7a748c62e4dd39c02cffc761143aa40946ef71411ffdfe3f600d638a9985dd38  app/js/lib/blocktable263.js
+          2623b9e5272ab44b7cbfe91cf9c894821ef9818fb7a5363a78f7e7bece98a973  app/js/local/server.js
+          d8efb10da7a53514c531d6ce9603bdacbba1f361dfd14be18a99c6533f92572a  app/js/world/anvil.js
+          c7b46f9f6451ae5edb7bec0a256a90543103959f03e94a617fda553ba3e8ca29  app/js/world/blockprops.js
+          99ec86adb08a2476bb4430c5700849574eca80fa1432bb09b6c2a020e6abca7b  tests/test-vanilla26.mjs
+          c8c1dc1fe737ef2a3b5f5ae7fa79c5ce032d2fdbb07bbef619a036ccd8fafab1  tools/build-blocktable263.mjs
+          EOF
+          sha256sum -c sha.txt --strict
+          cd ..
+          cp -r out/app out/tests out/tools .
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name "freebuff-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A app tests tools
+          git diff --cached --stat
+          git commit -m "Sync 26.3 block states, chunk sections, block table"
+          git push origin HEAD:main
