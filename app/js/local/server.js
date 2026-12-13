@@ -17,7 +17,7 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom, seedString } from './random.js';
-import { emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor } from '../modules/shared.js';
+import { emitModEvent, runModCommand, runModDispenser, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor } from '../modules/shared.js';
 import {
   writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64,
   NbtByte, NbtInt, NbtFloat, NbtDouble, NbtList, NBT_TAG,
@@ -1967,6 +1967,24 @@ export class LocalServer {
     }
   }
 
+  // Fire the dispensers/droppers whose 2-redstone-tick delay has run out.
+  dispensersTick() {
+    if (!this.rsDisp) return;
+    for (const [k, q] of this.rsDisp) {
+      if (this.tickN < q.until) continue;
+      this.rsDisp.delete(k);
+      try {
+        const s = this.getBlock(q.x, q.y, q.z), did = idOf(s);
+        if ((did === B.DISPENSER || did === B.DROPPER) && (metaOf(s) & 8)) {
+          this.dispense(q.x, q.y, q.z, did, metaOf(s) & 7);
+          if (!this.poweredAt(q.x, q.y, q.z))
+            this.setBlock(q.x, q.y, q.z, st(did, metaOf(s) & 7), { noGravity: true, noRS: true });
+        }
+      } catch {}
+    }
+    if (!this.rsDisp.size) this.rsDisp = null;
+  }
+
   queueDiode(x, y, z, on, delay) {
     if (!this.rsQueue) this.rsQueue = new Map();
     const k = x + ',' + y + ',' + z;
@@ -2270,13 +2288,13 @@ export class LocalServer {
     }
     if (id === B.DISPENSER || id === B.DROPPER) {
       // edge-triggered: power sets the triggered bit + schedules a dispense
-      // 8 game ticks later (vanilla 4 redstone ticks); power loss clears it
+      // 4 game ticks later (vanilla 2 redstone ticks); power loss clears it
       const powered = this.poweredAt(x, y, z);
       const trig = (m & 8) !== 0;
       if (powered && !trig) {
         this.setBlock(x, y, z, st(id, (m & 7) | 8), { noGravity: true, noRS: true });
         if (!this.rsDisp) this.rsDisp = new Map();
-        this.rsDisp.set(x + ',' + y + ',' + z, { x, y, z, until: this.tickN + 8 });
+        this.rsDisp.set(x + ',' + y + ',' + z, { x, y, z, until: this.tickN + 4 });
       } else if (!powered && trig) {
         this.setBlock(x, y, z, st(id, m & 7), { noGravity: true, noRS: true });
       }
@@ -2504,22 +2522,7 @@ export class LocalServer {
       }
       if (!this.rsButtons.size) this.rsButtons = null;
     }
-    if (this.rsDisp) {
-      for (const [k, q] of this.rsDisp) {
-        if (this.tickN >= q.until) {
-          this.rsDisp.delete(k);
-          try {
-            const s = this.getBlock(q.x, q.y, q.z), did = idOf(s);
-            if ((did === B.DISPENSER || did === B.DROPPER) && (metaOf(s) & 8)) {
-              this.dispense(q.x, q.y, q.z, did, metaOf(s) & 7);
-              if (!this.poweredAt(q.x, q.y, q.z))
-                this.setBlock(q.x, q.y, q.z, st(did, metaOf(s) & 7), { noGravity: true, noRS: true });
-            }
-          } catch {}
-        }
-      }
-      if (!this.rsDisp.size) this.rsDisp = null;
-    }
+    this.dispensersTick();
     if (!this.rsDirty || !this.rsDirty.size) return;
     // event-driven settle: repeat passes until stable or cap (vanilla ticks
     // over several ticks; we settle fast, max 8 passes x N).
@@ -6593,10 +6596,19 @@ export class LocalServer {
     // same launch as pearls; snow = entity 61, egg = entity 62
     const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
     const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    this.spawnThrowable(kind, this.pos.x, this.pos.y + 1.5, this.pos.z, dx, dy, dz, [this.pos.x, this.pos.y, this.pos.z]);
+  }
+
+  // One thrown snowball or egg from a point in a direction (a player hand or
+  // a dispenser mouth). at is only the sound position; it defaults to the
+  // spawn point.
+  spawnThrowable(kind, x, y, z, dx, dy, dz, at) {
     const id = this.nextEid++;
-    this.snows.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0, kind });
-    this.send({ name: 'spawn_entity', entityId: id, type: kind === 'snow' ? 61 : 62, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+    if (!this.snows) this.snows = new Map();
+    this.snows.set(id, { x, y, z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0, kind });
+    this.send({ name: 'spawn_entity', entityId: id, type: kind === 'snow' ? 61 : 62, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    const [sx, sy, sz] = at || [x, y, z];
+    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: sx, y: sy, z: sz, volume: 0.7, pitch: 1 });
   }
 
   snowHit(id, a) {
@@ -7285,6 +7297,58 @@ export class LocalServer {
     } catch { return; }
     av.name = (text || '').slice(0, 30);
     this.updateAnvil(key);
+  }
+
+  // Take the anvil output: cost-gated (a player without the levels is
+  // refused), inputs consumed, the result given, and 12% wear on the anvil.
+  // Returns true when the player got the item.
+  takeAnvilOutput(p) {
+    const key = this.openWin.anvilKey;
+    const av = this.anvils && this.anvils.get(key);
+    const out = av && av.slots[2];
+    const ok = !!(out && (this.isCreative() || (this.xpLevel >= av.cost && av.cost < 40)));
+    if (!ok) {
+      this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
+      return false;
+    }
+    if (!this.isCreative()) this.spendLevels(av.cost);
+    // vanilla consume: left always gone; right loses mat units (material
+    // repair) or the whole stack (combine). RepairCost rides the output.
+    av.slots[0] = null;
+    if ((av.mat | 0) > 0 && av.slots[1]) {
+      av.slots[1].count -= av.mat;
+      if (av.slots[1].count <= 0) av.slots[1] = null;
+    } else av.slots[1] = null;
+    av.slots[2] = null;
+    av.cost = 0; av.mat = 0; av.name = '';
+    const w = this.openWin.win;
+    w.container[0] = null; w.container[1] = av.slots[1]; w.container[2] = null;
+    // give the result (cursor or inventory)
+    if (!this.sinv.cursor) this.sinv.cursor = out;
+    else this.addToPlayer(out);
+    this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
+    const items = [];
+    for (let i = 0; i < w.slots.length; i++) items.push(w.get(i));
+    this.send({ name: 'window_items', windowId: p.windowId, items });
+    this.send({ name: 'set_slot', windowId: -1, slot: -1, item: (this.sinv.cursor && this.sinv.cursor.count > 0 ? this.sinv.cursor : null) });
+    this.syncInventory();
+    this.send({ name: 'craft_progress_bar', windowId: p.windowId, property: 0, value: 0 });
+    // anvil degrades on use (vanilla 12% per use -> damage state)
+    const [ax, ay, az] = key.split(',').map(Number);
+    if (Math.random() < 0.12) this.wearAnvil(ax, ay, az);
+    return true;
+  }
+
+  // One step down the anvil wear chain: anvil -> chipped -> damaged -> gone.
+  // The damage level rides meta bits 2-3, like vanilla. Returns the new level
+  // (0 anvil, 1 chipped, 2 damaged) or -1 when the anvil broke.
+  wearAnvil(x, y, z) {
+    if (idOf(this.getBlock(x, y, z)) !== B.ANVIL) return -1;
+    const cur = metaOf(this.getBlock(x, y, z));
+    const dmg = ((cur >> 2) & 3) + 1;
+    if (dmg >= 3) { this.setBlock(x, y, z, 0); return -1; }
+    this.setBlock(x, y, z, st(B.ANVIL, (cur & 3) | (dmg << 2)));
+    return dmg;
   }
 
   anvilCustomName(it) {
@@ -11867,6 +11931,22 @@ export class LocalServer {
     }
   }
 
+  // A hopper for a mod to read: contents as copies, the way it points, and
+  // whether redstone has locked it. Null when there is no hopper there.
+  getHopperContents(x, y, z) {
+    const h = this.hoppers && this.hoppers.get(x + ',' + y + ',' + z);
+    if (!h) return null;
+    const m = metaOf(this.getBlock(x, y, z));
+    const [fdx, fdy, fdz] = FACE[m & 7] || [0, -1, 0];
+    return {
+      slots: h.slots.map((it) => (it ? { id: it.id, count: it.count, damage: it.damage || 0, nbt: it.nbt || null } : null)),
+      facing: { x: fdx, y: fdy, z: fdz },
+      facingIndex: m & 7,
+      locked: this.poweredAt(x, y, z),
+      cooldown: h.cd | 0,
+    };
+  }
+
   hopperInv(x, y, z) {
     // live slot array of the container at (x,y,z), or null
     const id = idOf(this.getBlock(x, y, z));
@@ -12072,6 +12152,19 @@ export class LocalServer {
     };
     const it = takeOne();
     const tid = idOf(this.getBlock(tx, ty, tz));
+    if (id === B.DISPENSER) {
+      // A mod behaviour runs first: it owns the item it registered. Returning
+      // true means the mod used it, so the engine behaviours are skipped.
+      const handled = runModDispenser(it.id, {
+        x, y, z, facing,
+        item: { ...it },
+        direction: { x: dx, y: dy, z: dz },
+        target: { x: tx, y: ty, z: tz },
+        targetBlock: tid,
+        drop: eject,
+      });
+      if (handled) { after(); return; }
+    }
     if (id === B.DROPPER) {
       // dropper: deposit one item into the faced container, else eject
       const dst = this.hopperInv(tx, ty, tz);
@@ -12095,6 +12188,12 @@ export class LocalServer {
         item: { id: it.id, count: 1, damage: it.damage | 0, nbt: it.nbt || null },
       });
       this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 1 });
+      after(); return;
+    }
+    // snowballs (332) and eggs (344) leave as real projectiles (vanilla)
+    if (it.id === 332 || it.id === 344) {
+      this.spawnThrowable(it.id === 332 ? 'snow' : 'egg',
+        tx + 0.5, ty + 0.5, tz + 0.5, dx, dy, dz, [x + 0.5, y + 0.5, z + 0.5]);
       after(); return;
     }
     if (it.id === B.TNT) { this.spawnPrimedTNT(tx + 0.5, ty + 0.5, tz + 0.5); after(); return; }
@@ -13016,44 +13115,8 @@ export class LocalServer {
       // in E-2c2b; rename-only rung here). Intercept before the generic
       // slotClick so output can never be taken for free.
       if (this.openWin.anvilKey && p.slot === 2) {
-        const key = this.openWin.anvilKey;
-        const av = this.anvils && this.anvils.get(key);
-        const out = av && av.slots[2];
-        if (out && (this.isCreative() || (this.xpLevel >= av.cost && av.cost < 40))) {
-          if (!this.isCreative()) this.spendLevels(av.cost);
-          // vanilla consume: left always gone; right loses mat units (material
-          // repair) or the whole stack (combine). RepairCost rides the output.
-          av.slots[0] = null;
-          if ((av.mat | 0) > 0 && av.slots[1]) {
-            av.slots[1].count -= av.mat;
-            if (av.slots[1].count <= 0) av.slots[1] = null;
-          } else av.slots[1] = null;
-          av.slots[2] = null;
-          av.cost = 0; av.mat = 0; av.name = '';
-          const w = this.openWin.win;
-          w.container[0] = null; w.container[1] = av.slots[1]; w.container[2] = null;
-          // give the result (cursor or inventory)
-          if (!this.sinv.cursor) this.sinv.cursor = out;
-          else this.addToPlayer(out);
-          this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
-          const items = [];
-          for (let i = 0; i < w.slots.length; i++) items.push(w.get(i));
-          this.send({ name: 'window_items', windowId: p.windowId, items });
-          this.send({ name: 'set_slot', windowId: -1, slot: -1, item: (this.sinv.cursor && this.sinv.cursor.count > 0 ? this.sinv.cursor : null) });
-          this.syncInventory();
-          this.send({ name: 'craft_progress_bar', windowId: p.windowId, property: 0, value: 0 });
-          // anvil degrades on use (vanilla 12% per use -> damage state)
-          const [ax, ay, az] = key.split(',').map(Number);
-          if (Math.random() < 0.12) {
-            const cur = metaOf(this.getBlock(ax, ay, az));
-            const dmg = (cur >> 2) + 1;
-            if (dmg >= 3) this.setBlock(ax, ay, az, 0);
-            else this.setBlock(ax, ay, az, st(B.ANVIL, (cur & 3) | (dmg << 2)));
-          }
-        } else {
-          this.send({ name: 'transaction', windowId: p.windowId, action: p.action, accepted: true });
-        }
-      return;
+        this.takeAnvilOutput(p);
+        return;
       }
       // map zoom-out (8 paper + 1 filled): mint a NEW scaled map id (vanilla);
       // intercepted like the anvil output — the shared craftResult can only

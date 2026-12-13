@@ -253,6 +253,50 @@ api.registerSmelting({ input: { id: 15 }, result: { id: gem.id, count: 1 }, cook
 - The recipe joins the furnace list; a mod recipe for the same input wins over the
   vanilla ore-to-ingot table. The furnace screen, the burn timer and saving all use it.
 
+### `api.registerDispenserBehavior(opts)`
+
+```js
+api.registerDispenserBehavior({
+  item: gem.id,              // one id, or items: [gem.id, 264], or a mod name 'api-test:api_gem'
+  fn(ctx) {
+    ctx.drop({ id: 264, count: 1, damage: 0, nbt: null }); // throw an item into the world
+    return true;             // true: the mod used the item
+  },
+});
+```
+
+When a dispenser points at open air and fires, the game takes one item from a random
+filled slot. If a mod owns that item id, its `fn` runs first.
+
+- `ctx.itemId` and `ctx.item`: the item that was taken.
+- `ctx.x, y, z`: the dispenser block. `ctx.facing`: the facing number.
+- `ctx.direction`: `{ x, y, z }`, the way the item must go.
+- `ctx.target`: the block in front; `ctx.targetBlock`: that block's id (0 = air).
+- `ctx.drop(item)`: throw an item out of the dispenser mouth.
+- Return `true` only when the mod used the item. Return `false` and the game runs
+  its own behaviour with the same item.
+- It runs once per rising redstone edge, 2 redstone ticks later, and only for
+  dispensers. Droppers ignore it. A throw inside `fn` is logged and the game's
+  own behaviour runs.
+- The registry entry is `registry.dispensers`; it needs the `content` permission.
+
+### `api.world().hopper(x, y, z)`
+
+Read a hopper without changing it. Returns `null` when no hopper is there, else:
+
+```js
+{
+  slots: [null, { id: 264, count: 32, damage: 0, nbt: null }, null, null, null], // 5 copies
+  facing: { x: 0, y: -1, z: 0 },  // the way it pushes
+  facingIndex: 0,                 // 0 down, 2 north, 3 south, 4 west, 5 east
+  locked: false,                  // true while redstone power holds it
+  cooldown: 0,                    // ticks left before its next move
+}
+```
+
+The stacks are copies, so changing them does not change the real hopper. This needs
+the `world` permission.
+
 ### `api.registerBlockEntity(opts)` and `api.registerLoot(opts)`
 
 ```js

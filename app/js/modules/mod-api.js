@@ -50,6 +50,7 @@ export const API_PERMISSION = {
   registerSmelting: 'content',
   registerBlockEntity: 'content',
   registerLoot: 'content',
+  registerDispenserBehavior: 'content',
   on: '*',
   off: '*',
   data: 'storage',
@@ -90,6 +91,7 @@ function emptyRegistry() {
     smelting: [],         // { modId, input: { id, meta }, result: { id, count, damage }, cookTime }
     blockEntities: [],    // { name, blockId, modId, onTick, onCreate, onDestroy }
     loot: [],             // { blockId, modId, fn }
+    dispensers: [],       // { modId, items: [id], fn(ctx) }
     textures: new Map(),  // 'block/<flat>' | 'item/<flat>' -> { bytes, modId }
     models: {},           // model name -> model JSON
     blockstates: {},      // flat block name -> blockstate JSON
@@ -110,6 +112,7 @@ function resetRegistry() {
   registry.smelting = fresh.smelting;
   registry.blockEntities = fresh.blockEntities;
   registry.loot = fresh.loot;
+  registry.dispensers = fresh.dispensers;
   registry.textures = fresh.textures;
   registry.models = fresh.models;
   registry.blockstates = fresh.blockstates;
@@ -425,6 +428,45 @@ export function registerLoot(manifest, opts = {}) {
   return entry;
 }
 
+// A dispenser behaviour for one or more items. opts: { item | items: ids or
+// mod names, fn(ctx) } where fn returns true when it used the item. ctx has
+// { itemId, x, y, z, facing, direction, target, drop(item) }: direction is
+// the way the dispenser points, target is the block in front, and drop()
+// throws an item into the world from that block.
+export function registerDispenserBehavior(manifest, opts = {}) {
+  const m = manifestOf(manifest);
+  const raw = [];
+  if (opts.item != null) raw.push(opts.item);
+  if (Array.isArray(opts.items)) raw.push(...opts.items);
+  const items = raw.map((v) => {
+    if (typeof v === 'number' && Number.isFinite(v)) return v | 0;
+    const found = registry.items.find((i) => i.qualified === v || i.name === v)
+      || registry.blocks.find((b) => b.qualified === v || b.name === v);
+    if (!found) throw new Error('Dispenser behaviour item "' + v + '" is not a registered mod item or block');
+    return found.id | 0;
+  });
+  if (!items.length) throw new Error('A dispenser behaviour needs item or items (ids or mod names)');
+  if (typeof opts.fn !== 'function') throw new Error('A dispenser behaviour needs a fn(ctx) that returns true when it handled the item');
+  const entry = { modId: m.id, items, fn: opts.fn };
+  registry.dispensers.push(entry);
+  return entry;
+}
+
+// The mod behaviour that owns an item id, or null (the engine handles it then).
+export function modDispenserFor(itemId) {
+  const id = itemId | 0;
+  return registry.dispensers.find((d) => d.items.includes(id)) || null;
+}
+
+// Run the mod behaviour for an item. Returns true only when the mod used it;
+// a throw is logged and the engine's own behaviour runs instead.
+export function runModDispenser(itemId, ctx = {}) {
+  const reg = modDispenserFor(itemId);
+  if (!reg) return false;
+  try { return reg.fn({ itemId: itemId | 0, ...ctx }) === true; }
+  catch (e) { logModError(reg.modId, 'dispenser behaviour', e); return false; }
+}
+
 // ---------------------------------------------------------------- event bus
 
 // modId -> Map<event, Set<fn>>. Kept on globalThis: the core bundle and the
@@ -556,13 +598,14 @@ export function attachContentApi(api, manifest) {
 
   api.manifest = m;
   api.apiVersion = MOD_API_VERSION;
-  api.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [] };
+  api.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [] };
   api.registerBlock = (opts) => { checkPermission(m, 'content'); const e = registerBlock(m, opts); api.content.blocks.push(e); return e; };
   api.registerItem = (opts) => { checkPermission(m, 'content'); const e = registerItem(m, opts); api.content.items.push(e); return e; };
   api.registerRecipe = (opts) => { checkPermission(m, 'content'); const e = registerRecipe(m, opts); api.content.recipes.push(e); return e; };
   api.registerSmelting = (opts) => { checkPermission(m, 'content'); const e = registerSmelting(m, opts); api.content.smelting.push(e); return e; };
   api.registerBlockEntity = (opts) => { checkPermission(m, 'content'); const e = registerBlockEntity(m, opts); api.content.blockEntities.push(e); return e; };
   api.registerLoot = (opts) => { checkPermission(m, 'content'); const e = registerLoot(m, opts); api.content.loot.push(e); return e; };
+  api.registerDispenserBehavior = (opts) => { checkPermission(m, 'content'); const e = registerDispenserBehavior(m, opts); api.content.dispensers.push(e); return e; };
 
   api.on = (name, fn) => bus.on(name, fn);
   api.off = (name, fn) => bus.off(name, fn);
@@ -728,5 +771,6 @@ export function clearModState() {
 export default {
   MOD_API_VERSION, MOD_BLOCK_BASE, MOD_ITEM_BASE, PERMISSIONS, registry,
   validateApiManifest, attachContentApi, registerBlock, registerItem, registerRecipe, registerSmelting,
-  registerBlockEntity, registerLoot, modContent, modSmeltingFor, emitModEvent, setDataHost, clearModState,
+  registerBlockEntity, registerLoot, registerDispenserBehavior, modDispenserFor, runModDispenser,
+  modContent, modSmeltingFor, emitModEvent, setDataHost, clearModState,
 };

@@ -1469,6 +1469,8 @@ def mc_dispatch(name, json_text):
       // { name, blockId, modId, onTick, onCreate, onDestroy }
       loot: [],
       // { blockId, modId, fn }
+      dispensers: [],
+      // { modId, items: [id], fn(ctx) }
       textures: /* @__PURE__ */ new Map(),
       // 'block/<flat>' | 'item/<flat>' -> { bytes, modId }
       models: {},
@@ -1491,6 +1493,7 @@ def mc_dispatch(name, json_text):
     registry.smelting = fresh.smelting;
     registry.blockEntities = fresh.blockEntities;
     registry.loot = fresh.loot;
+    registry.dispensers = fresh.dispensers;
     registry.textures = fresh.textures;
     registry.models = fresh.models;
     registry.blockstates = fresh.blockstates;
@@ -1751,6 +1754,37 @@ def mc_dispatch(name, json_text):
     registry.loot.push(entry);
     return entry;
   }
+  function registerDispenserBehavior(manifest, opts = {}) {
+    const m = manifestOf(manifest);
+    const raw = [];
+    if (opts.item != null) raw.push(opts.item);
+    if (Array.isArray(opts.items)) raw.push(...opts.items);
+    const items = raw.map((v) => {
+      if (typeof v === "number" && Number.isFinite(v)) return v | 0;
+      const found = registry.items.find((i) => i.qualified === v || i.name === v) || registry.blocks.find((b) => b.qualified === v || b.name === v);
+      if (!found) throw new Error('Dispenser behaviour item "' + v + '" is not a registered mod item or block');
+      return found.id | 0;
+    });
+    if (!items.length) throw new Error("A dispenser behaviour needs item or items (ids or mod names)");
+    if (typeof opts.fn !== "function") throw new Error("A dispenser behaviour needs a fn(ctx) that returns true when it handled the item");
+    const entry = { modId: m.id, items, fn: opts.fn };
+    registry.dispensers.push(entry);
+    return entry;
+  }
+  function modDispenserFor(itemId) {
+    const id = itemId | 0;
+    return registry.dispensers.find((d) => d.items.includes(id)) || null;
+  }
+  function runModDispenser(itemId, ctx = {}) {
+    const reg = modDispenserFor(itemId);
+    if (!reg) return false;
+    try {
+      return reg.fn({ itemId: itemId | 0, ...ctx }) === true;
+    } catch (e) {
+      logModError(reg.modId, "dispenser behaviour", e);
+      return false;
+    }
+  }
   function createEventBus(modId) {
     let bus = buses.get(modId);
     if (!bus) {
@@ -1855,7 +1889,7 @@ def mc_dispatch(name, json_text):
     const bus = createEventBus(m.id);
     api3.manifest = m;
     api3.apiVersion = MOD_API_VERSION;
-    api3.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [] };
+    api3.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [] };
     api3.registerBlock = (opts) => {
       checkPermission(m, "content");
       const e = registerBlock(m, opts);
@@ -1890,6 +1924,12 @@ def mc_dispatch(name, json_text):
       checkPermission(m, "content");
       const e = registerLoot(m, opts);
       api3.content.loot.push(e);
+      return e;
+    };
+    api3.registerDispenserBehavior = (opts) => {
+      checkPermission(m, "content");
+      const e = registerDispenserBehavior(m, opts);
+      api3.content.dispensers.push(e);
       return e;
     };
     api3.on = (name, fn) => bus.on(name, fn);
@@ -2161,6 +2201,13 @@ def mc_dispatch(name, json_text):
       },
       getChunk(cx, cz) {
         return needWorld(api3).getChunk(cx, cz);
+      },
+      // A hopper at (x,y,z): { slots, facing, facingIndex, locked, cooldown },
+      // or null when there is no hopper there. The item stacks are copies, so a
+      // mod can read them without changing the real inventory.
+      hopper(x, y, z) {
+        const s = localServer();
+        return s && typeof s.getHopperContents === "function" ? s.getHopperContents(x, y, z) : null;
       }
     };
   }
@@ -6713,7 +6760,7 @@ def mc_dispatch(name, json_text):
   }
   function sharedBlobUrl() {
     if (_sharedBlobUrl) return _sharedBlobUrl;
-    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor;\n";
+    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,runModDispenser=S.runModDispenser;\n";
     _sharedBlobUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     return _sharedBlobUrl;
   }
@@ -21444,6 +21491,7 @@ def mc_dispatch(name, json_text):
   var modQualifiedName2 = pick("modQualifiedName", modQualifiedName);
   var modContent2 = pick("modContent", modContent);
   var modSmeltingFor2 = pick("modSmeltingFor", modSmeltingFor);
+  var runModDispenser2 = pick("runModDispenser", runModDispenser);
 
   // ws:/app/js/local/noise.js
   var G22 = (3 - Math.sqrt(3)) / 6;

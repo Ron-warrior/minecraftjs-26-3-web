@@ -128,6 +128,13 @@ function worldHelper(api) {
     },
     isLoaded(x, z) { const w = needWorld(api); return w.isLoaded ? w.isLoaded(x, z) : !!w.getChunk(x >> 4, z >> 4); },
     getChunk(cx, cz) { return needWorld(api).getChunk(cx, cz); },
+    // A hopper at (x,y,z): { slots, facing, facingIndex, locked, cooldown },
+    // or null when there is no hopper there. The item stacks are copies, so a
+    // mod can read them without changing the real inventory.
+    hopper(x, y, z) {
+      const s = localServer();
+      return s && typeof s.getHopperContents === 'function' ? s.getHopperContents(x, y, z) : null;
+    },
   };
 }
 

@@ -185,6 +185,15 @@ const build = async () => {
     kv: { mcAssets: store("mcAssets"), mcSounds: store("mcSounds"), spWorlds: store("spWorlds"), mcFiles: store("mcFiles") },
     superFetch: function (url) {
       var u = (url && typeof url === "object") ? (url.url || url.href) : url;
+      // Mojang's asset CDN no longer sends CORS headers. On a host that has
+      // the /cdn route (the Sites worker) ask it; browsers on a plain static
+      // host get a 404 and the caller falls back to a direct fetch.
+      if (String(u).indexOf("https://resources.download.minecraft.net/") === 0) {
+        return nativeFetch("/cdn?u=" + encodeURIComponent(String(u))).then(function (r) {
+          if (r && r.ok) return r;
+          return nativeFetch(String(u));
+        }, function () { return nativeFetch(String(u)); });
+      }
       return nativeFetch(String(u));
     }
   };
