@@ -1,0 +1,55 @@
+name: sync-zip
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-zip.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch and verify
+        run: |-
+          set -euo pipefail
+          PAGE="https://tmpfiles.org/wPAaS36vzHbW/vanilla26-lingering-spectral.zip"
+          curl -sL "$PAGE" -o page.html
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*vanilla26-lingering-spectral.zip' page.html | head -1)
+          echo "dl=$DL"
+          test -n "$DL"
+          curl -sL "$DL" -o s.zip
+          echo "69577d94de4d57ab63a341e0a7bb88cb0fc0f43201beca14a13e677d1852e529  s.zip" | sha256sum -c -
+          rm -rf out && mkdir out && cd out && unzip -q ../s.zip
+          cat > sha.txt <<'EOF'
+          56f1c2e31ddea2cb60f401dac097d5607508781477fe98bef1e9fb5d13cbf8a9  app/js/game/items.js
+          0b85e9ca6e69615026dc59e1680296571aea726b9fa3dd09507e5ca103aecad5  app/js/gfx/software.js
+          d06a98164184a1d94aa08e0a1c27476e3d54d4b06ec3fe1576e017e20b47f5db  app/js/gfx/webgl2.js
+          540021fb2ea7be25a9eb89942a483037aa90eba7a751b514ef5e122f8aefa0b0  app/js/gfx/webgpu.js
+          f3e5205fbd9d7c1f8a1c7a6eecc31314a566b854599110d539446b289e0936d6  app/js/local/server.js
+          0951b35b0ef15db6b2feb3868a30933aa1dfce753cec54fe7cba97aa9de560cc  app/js/render/boxmodel.js
+          ff933de103c7a234f289786f9ca85311338852212fd939fb37f020c79bd7d372  app/js/render/debug-lines.js
+          a94fc80f9d04ed260df2800d0f891081b4834f0f9b01354633e703497f3a66df  app/js/render/entity-renderer.js
+          ac01b4814bcd8f17eb1385ec79bf81c30008d7e4e7563e1ab085f598efc5cc80  app/js/render/gen-textures.js
+          7cc8131baf01b14c848b2021e627c318853855c944ce3d92df72214b125be789  app/js/render/glow-outline.js
+          db2d43a29b2872c2a3b8f605bf680cde003968bf366133de81b57665b6228d30  app/js/render/item-renderer.js
+          3da0812281545a3a5e716a2aa47257ea7a4bd9808f4aa334ba1c2d9c0cf0eedc  app/js/world/itemnbt.js
+          0360bfc9e46465bc3550c2478ebc377e27d786a1afaee8548766a915f584fe29  tests/test-glow-outline.mjs
+          8969eb393cbbac6be481b9fb40368b56cf4cecadd5eb3f6b3de1106dc2fe7340  tests/test-lingering-cloud.mjs
+          977adb664a1b8a1a79379d8ae3ff4678d1ec19c7cd70a0cc1653bd212cb6db2b  tests/test-lingering-item.mjs
+          EOF
+          sha256sum -c sha.txt --strict
+          cd ..
+          cp -r out/app out/tests .
+      - name: Commit
+        run: |-
+          set -euo pipefail
+          git config user.name "buffy-sync"
+          git config user.email "sync@users.noreply.github.com"
+          git add -A app tests
+          git diff --cached --stat
+          git commit -m "Add lingering potion item and spectral glow outline"
+          git push origin HEAD:main
