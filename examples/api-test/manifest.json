@@ -1,0 +1,19 @@
+{
+  "id": "api-test",
+  "name": "API Test",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "core": "core@1",
+  "type": "js",
+  "entry": "main.js",
+  "description": "Adds one block, one item, one recipe and a tick counter.",
+  "permissions": [
+    "content",
+    "world",
+    "player",
+    "storage",
+    "chat",
+    "commands",
+    "render"
+  ]
+}

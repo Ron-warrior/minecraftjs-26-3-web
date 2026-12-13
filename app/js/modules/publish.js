@@ -18,6 +18,10 @@ import { JavaRandom } from '../util/jrandom.js';
 import { Cfb8, serverHash, rsaEncrypt } from '../util/mccrypto.js';
 import { decodePng } from '../util/png.js';
 import { decodeUtf8, encodeUtf8 } from '../util/utf8.js';
+import {
+  emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
+  removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent,
+} from './mod-api.js';
 import { nameUuid, md5Bytes } from '../util/uuid-md5.js';
 import { Inventory, ContainerWindow, copy } from '../game/container.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../game/crafting.js';
@@ -57,6 +61,8 @@ export function publishShared() {
     Inventory, ContainerWindow, copy,
     craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf,
     getPotionEffects, pairs, blocks, initBlocks,
+    emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
+    removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent,
     getBiome263, getBiome263ByName, initBiomes263,
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
     inflate, deflate, mcrsSync,

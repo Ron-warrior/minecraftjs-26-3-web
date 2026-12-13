@@ -38,6 +38,15 @@ import { getBiome263 as _getBiome263, getBiome263ByName as _getBiome263ByName, i
 import { blockForState as _blockForState, defaultState263 as _defaultState263, initBlocks263 as _initBlocks263, isAir263 as _isAir263, isSolidRender263 as _isSolidRender263, properties263 as _properties263, stateWith263 as _stateWith263, valueOfState263 as _valueOfState263 } from '../world/blocks263.js';
 import { inflate as _inflate, deflate as _deflate } from '../lib/pako.esm.mjs';
 import { mcrsSync as _mcrsSync } from '../../mcrs/loader.js';
+// Mod API v1 dispatch. The singleplayer module needs these, and a module
+// bundle may only reach the core through this file (build-share.mjs checks
+// it), so they are bridged like every other shared symbol.
+import {
+  emitModEvent as _emitModEvent, runModCommand as _runModCommand,
+  tickModBlockEntities as _tickModBlockEntities, spawnModBlockEntity as _spawnModBlockEntity,
+  removeModBlockEntity as _removeModBlockEntity, modBlockEntityFor as _modBlockEntityFor,
+  modLootDrops as _modLootDrops, modQualifiedName as _modQualifiedName, modContent as _modContent,
+} from './mod-api.js';
 
 const S = (typeof window !== 'undefined' && window.__mcShared) || null;
 const pick = (name, local) => (S && S[name] !== undefined ? S[name] : local);
@@ -107,6 +116,15 @@ export const valueOfState263 = pick('valueOfState263', _valueOfState263);
 export const inflate = pick('inflate', _inflate);
 export const deflate = pick('deflate', _deflate);
 export const mcrsSync = pick('mcrsSync', _mcrsSync);
+export const emitModEvent = pick('emitModEvent', _emitModEvent);
+export const runModCommand = pick('runModCommand', _runModCommand);
+export const tickModBlockEntities = pick('tickModBlockEntities', _tickModBlockEntities);
+export const spawnModBlockEntity = pick('spawnModBlockEntity', _spawnModBlockEntity);
+export const removeModBlockEntity = pick('removeModBlockEntity', _removeModBlockEntity);
+export const modBlockEntityFor = pick('modBlockEntityFor', _modBlockEntityFor);
+export const modLootDrops = pick('modLootDrops', _modLootDrops);
+export const modQualifiedName = pick('modQualifiedName', _modQualifiedName);
+export const modContent = pick('modContent', _modContent);
 // Aliases used by the module code under its old import names.
 export const blockDefs = blocks;
 export const regBlocks = blocks;

@@ -17,6 +17,7 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom, seedString } from './random.js';
+import { emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName } from '../modules/shared.js';
 import {
   writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64,
   NbtByte, NbtInt, NbtFloat, NbtDouble, NbtList, NBT_TAG,
@@ -1244,6 +1245,15 @@ export class LocalServer {
     if (!c) return false;
     const prev = this.rawGet(c, x, y, z);
     if (prev === state) return true; // no-op: avoids packet spam
+    // mod block entities follow their block: created when the block appears,
+    // destroyed when it goes (place, dig, setblock, fill, world writes)
+    try {
+      const nid = (state >> 4) | 0, pid = (prev >> 4) | 0;
+      if (nid !== pid) {
+        if (modBlockEntityFor(pid)) removeModBlockEntity(this, x, y, z);
+        if (modBlockEntityFor(nid)) spawnModBlockEntity(this, x, y, z, nid);
+      }
+    } catch {}
     const prevId = idOf(prev), nextId = idOf(state);
     this.rawSet(c, x, y, z, state);
     // breaking or replacing a block takes its extra state with it
@@ -2693,6 +2703,19 @@ export class LocalServer {
     conn.on('close', () => { if (g.conn === conn) g.onConnectionClosed(); });
     g.conn = conn; // installed directly (no network)
     this.mobs = new Mobs(this);
+    // entity:hurt for mobs: the mob manager owns hurt(), so wrap it here rather
+    // than change mobs.js. A hook never changes the damage.
+    try {
+      if (this.mobs && typeof this.mobs.hurt === 'function') {
+        const origHurt = this.mobs.hurt.bind(this.mobs);
+        this.mobs.hurt = (id, n, fx, fz, ...rest) => {
+          let m = null;
+          try { m = this.mobs.list && this.mobs.list.get ? this.mobs.list.get(id) : null; } catch {}
+          try { emitModEvent('entity:hurt', { id, type: m ? m.type : null, amount: n, source: 'mob', x: m ? m.x : fx, y: m ? m.y : 0, z: m ? m.z : fz }); } catch {}
+          return origHurt(id, n, fx, fz, ...rest);
+        };
+      }
+    } catch {}
     this.loadSaved(saved);
     // New worlds run the 26.3 generator; a save without the field keeps the
     // 1.8 generator (same seed, same biomes) and is never changed.
@@ -2781,6 +2804,7 @@ export class LocalServer {
   }
 
   stop(save = true) {
+    try { emitModEvent('player:leave', { name: this.game && this.game.username, entityId: -1 }); } catch {}
     this.running = false;
     this.runId++; // cancel any suspended start()/travelTo()
     try { this.stat('stat.leaveGame'); } catch {}
@@ -4716,10 +4740,35 @@ export class LocalServer {
           raining: !!s.raining, time: Math.floor(s.time),
         };
       },
+      // Read or write one block. Reading is `mcjsserver.block(x,y,z).name`;
+      // writing is `mcjsserver.block(x,y,z).name = 'stone'` (or .id/.state/
+      // .meta). The setters place the block, so a console reader can also be
+      // used as a writer — a plain snapshot here made the write a silent no-op.
       block(x, y, z) {
-        const st = s.getBlock(x | 0, y | 0, z | 0);
-        const id = idOf(st);
-        return { id, name: (s.blocks && s.blocks[id]) ? s.blocks[id].name : null, meta: metaOf(st), state: st };
+        const bx = x | 0, by = y | 0, bz = z | 0;
+        const read = () => {
+          const state = s.getBlock(bx, by, bz);
+          const id = idOf(state);
+          return { id, name: (s.blocks && s.blocks[id]) ? s.blocks[id].name : null, meta: metaOf(state), state };
+        };
+        const put = (id, meta) => {
+          if (!(id > 0)) throw new Error('block(): bad block id ' + id);
+          s.setBlock(bx, by, bz, st(id, meta & 15), { noGravity: true });
+        };
+        return {
+          get id() { return read().id; },
+          get name() { return read().name; },
+          get meta() { return read().meta; },
+          get state() { return read().state; },
+          set name(v) {
+            const id = idByName(v);
+            if (id < 0) throw new Error('block(): unknown block ' + v);
+            put(id, 0);
+          },
+          set id(v) { put(v | 0, 0); },
+          set state(v) { const id = idOf(v | 0); put(id, metaOf(v | 0)); },
+          set meta(v) { put(idOf(s.getBlock(bx, by, bz)), v); },
+        };
       },
       testplace(x, y, z, name, meta = 0) {
         const id = idByName(name);
@@ -4753,7 +4802,8 @@ export class LocalServer {
         return s.gameMode;
       },
       give(name, count = 1, damage = 0) {
-        const id = idByName(name);
+        // same lookup as /give: mod items answer by id, flat name or qualified id
+        const id = s.itemIdByName ? s.itemIdByName(name) : idByName(name);
         if (id < 0) return { ok: false, error: 'unknown item ' + name };
         const it = { id, count: count | 0, damage: damage | 0, nbt: null };
         s.sinv.main[s.game.heldSlot] = it;
@@ -5115,6 +5165,9 @@ export class LocalServer {
     this.redstoneTick();
     this.cmdbTick();
     if (this.mobs) this.mobs.tick();
+    // mod block entities tick with the world (each mod's tick runs in its own try)
+    try { tickModBlockEntities(this); } catch {}
+    if (this.tickN === 1) { try { emitModEvent('player:join', { name: this.game && this.game.username, entityId: -1 }); } catch {} }
     this.dropsTick();
     this.orbsTick();
     this.sleepTick();
@@ -5365,6 +5418,8 @@ export class LocalServer {
     if (this.testNoHarm) return; // dev console god mode
     if (this.noHarm() || this.health <= 0) return;
     if (this.hurtCd > 0 && cause !== 'void') return;
+    // entity:hurt for the host player (the entity id -1 is the local player)
+    try { emitModEvent('entity:hurt', { id: -1, type: 'player', amount: n, source: String(cause || ''), x: this.pos.x, y: this.pos.y, z: this.pos.z }); } catch {}
     this.hurtCd = 10;
     // sword blocking (vanilla: (n+1)/2 on blockable sources — melee,
     // arrows, explosions, fire; magic/fall/void/hunger/drown/poison bypass)
@@ -8521,6 +8576,37 @@ export class LocalServer {
     return out; // caller falls back to "drop itself" for empty tables
   }
 
+  // One item lookup for /give and the test api: a number, a vanilla name, a
+  // flat mod name (api_gem) or a qualified mod id (api-test:api_gem).
+  itemIdByName(name) {
+    const raw = String(name == null ? '' : name).trim();
+    if (!raw) return -1;
+    if (/^-?\d+$/.test(raw)) return parseInt(raw);
+    const key = raw.replace(/^minecraft:/, '').toLowerCase();
+    const blocks = this.blocks || [];
+    for (let i = 0; i < blocks.length; i++) if (blocks[i] && blocks[i].name === key) return i;
+    const assets = (this.game && this.game.assets) || (globalThis.game && globalThis.game.assets) || null;
+    if (assets && assets.itemsByName) {
+      for (const k of [raw, key, key.replace(':', '_'), raw.replace('-', '_')]) {
+        const hit = assets.itemsByName.get(k);
+        if (hit) return hit.id | 0;
+      }
+    }
+    return -1;
+  }
+
+  // Display name for a /give line: a mod item shows its qualified id
+  // (api-test:api_gem), everything else its engine name.
+  itemLabel(id) {
+    const mod = modQualifiedName(id);
+    if (mod) return mod;
+    const assets = (this.game && this.game.assets) || (globalThis.game && globalThis.game.assets) || null;
+    const def = assets && assets.itemsById && assets.itemsById.get(id | 0);
+    if (def && def.name) return def.name;
+    const b = (this.blocks || [])[id | 0];
+    return b ? b.name : String(id);
+  }
+
   dropForBlock(id, meta, x, y, z, tool = undefined) {
     // tool: undefined = read the held item (player dig); null = no tool
     // (explosion / command path); object = explicit tool stack.
@@ -8530,6 +8616,11 @@ export class LocalServer {
     };
     const heldTool = tool === undefined ? (this.sinv && this.sinv.main ? this.sinv.main[this.game.heldSlot] : null) : tool;
     const randInt = (n) => Math.floor(Math.random() * n);
+    // a mod loot rule owns this block's drops (it may override a vanilla id)
+    try {
+      const modDrops = modLootDrops(id, { x, y, z, meta, tool: heldTool });
+      if (modDrops) { for (const d of modDrops) put(d.id, d.count, d.damage); return; }
+    } catch {}
     // ancient debris bloom (vanilla 1.16+: mining it without Silk Touch has a
     // 1-in-5 chance to explode instead of dropping scrap; Silk Touch is safe)
     if (id === B.ANCIENT_DEBRIS && tool !== null) {
@@ -10942,6 +11033,9 @@ export class LocalServer {
       return;
     }
     const arg = rest.join(' ');
+    // A mod command runs before the built-in switch. true means the mod
+    // answered, so the game does not print "Unknown command".
+    try { if (runModCommand(cmd.toLowerCase(), rest, (t) => this.chat(String(t)))) return; } catch {}
     switch (cmd.toLowerCase()) {
      case 'help':
         this.chat('§e/gamemode · /time · /weather · /toggledownfall · /gamerule · /setblock · /fill · /clone · /testfor(block) · /effect · /enchant · /clear · /xp · /achievement · /testforblocks · /spawnpoint · /setworldspawn · /summon · /spreadplayers · /particle · /playsound · /execute · /scoreboard · /say · /me · /tellraw · /title · /worldborder · /list · /tp · /seed · /difficulty · /give · /kill · /save');
@@ -11044,10 +11138,12 @@ export class LocalServer {
         const sp = arg.indexOf('{');
         const head = (sp < 0 ? arg : arg.slice(0, sp)).trim().split(' ');
         const [idS, nS, dmgS] = head;
-        const id = parseInt(idS);
+        // a number, a vanilla name, a flat mod name (api_gem) or a qualified
+        // mod id (api-test:api_gem) all resolve through one lookup
+        const id = this.itemIdByName(idS);
         const n = Math.min(64, parseInt(nS) || 1);
         const dmg = parseInt(dmgS) || 0;
-        if (!isFinite(id)) { this.chat('§e/give <id> [n] [damage] [{nbt}]'); break; }
+        if (!isFinite(id) || id < 0) { this.chat('§e/give <id|name> [n] [damage] [{nbt}]'); break; }
         let nbt = null;
         if (sp >= 0) { try { nbt = JSON.parse(arg.slice(sp)); } catch { this.chat('§cBad NBT JSON.'); break; } }
         const item = { id, count: n, damage: dmg, nbt };
@@ -11067,6 +11163,7 @@ export class LocalServer {
         }
         this.syncInventory();
         void item;
+        this.chat('§eGave ' + (n - left) + ' ' + this.itemLabel(id) + ' to ' + (this.game.username || 'player'));
         break;
       }
       case 'kill': {

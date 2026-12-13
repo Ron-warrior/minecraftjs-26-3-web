@@ -21,6 +21,10 @@ import { loadWasmPack } from './wasm-host.js';
 import { loadPythonModule } from './python-host.js';
 import { augmentApi } from './game-api.js';
 import { renderHost } from './render-host.js';
+// Mod API v1 (mod-api.js): manifest checks (apiVersion, dependencies), the
+// content registry hookup (blocks/items/recipes/block entities/loot), the mod
+// event bus (world:load, world:save) and the per-mod save-data host.
+import { MOD_API_VERSION, attachContentApi, emitModEvent, setDataHost, validateApiManifest } from './mod-api.js';
 
 export const MODULE_PREFIX = 'mods/';
 export const BUILTIN_IDS = new Set(['singleplayer', 'multiplayer']);
@@ -31,6 +35,103 @@ const cache = new Map(); // id -> Promise<{ mod, bytes, manifest, api }>
 function store() {
   try { return platform().files; } catch { return null; }
 }
+
+// Per-mod save data host (mod-api.js). One key per mod under mod-data/, JSON
+// text, in the same browser file store that holds installed modules and
+// worlds. Installed once; every failure is silent (a mod without storage
+// keeps working, it just cannot save).
+// The v1 data API is synchronous (api.data.get), so the files are read into
+// memory once at boot, before any mod activates (preloadModData). An async
+// load() here handed mod-api a Promise, which made every get() miss and every
+// flush() overwrite the saved file with {} — the mod counter restarted and a
+// stored probe value was lost on reload.
+const modDataCache = new Map(); // modId -> plain object
+
+// A tiny mirror in localStorage. The file store is the main home, but a browser
+// whose IndexedDB connection stalls (open() resolves, transactions never finish)
+// would otherwise lose the data silently. Mod data is a small JSON object, so a
+// synchronous mirror costs nothing and always answers.
+const LS_PREFIX = 'mcjs-mod-data:';
+function lsRead(id) {
+  try {
+    const t = localStorage.getItem(LS_PREFIX + id);
+    if (!t) return null;
+    const obj = JSON.parse(t);
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+  } catch { return null; }
+}
+function lsWrite(id, obj) {
+  try { localStorage.setItem(LS_PREFIX + id, JSON.stringify(obj)); return true; } catch { return false; }
+}
+function lsIds() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LS_PREFIX)) out.push(k.slice(LS_PREFIX.length));
+    }
+  } catch {}
+  return out;
+}
+const timed = (p, ms, fallback) => Promise.race([p, new Promise((r) => setTimeout(() => r(fallback), ms))]);
+
+export async function preloadModData() {
+  const f = store();
+  let n = 0;
+  // localStorage first: it is the freshest copy when both exist, and the only
+  // copy when the file store does not answer.
+  for (const id of lsIds()) {
+    const obj = lsRead(id);
+    if (obj) { modDataCache.set(id, obj); n++; }
+  }
+  if (!f) return n;
+  let names = [];
+  try { names = await timed(f.list('mod-data/'), 2500, []); } catch { names = []; }
+  for (const name of names || []) {
+    const m = /^mod-data\/([^/]+)\.json$/.exec(String(name));
+    if (!m) continue;
+    if (modDataCache.has(m[1])) continue; // the mirror is newer
+    try {
+      const bytes = await timed(f.get(name), 2500, null);
+      if (!bytes || !bytes.length) continue;
+      const obj = JSON.parse(new TextDecoder().decode(bytes));
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) { modDataCache.set(m[1], obj); n++; }
+    } catch {}
+  }
+  return n;
+}
+
+let dataHostInstalled = false;
+export function installModDataHost() {
+  if (dataHostInstalled) return;
+  dataHostInstalled = true;
+  try {
+    setDataHost({
+      load(modId) {
+        if (!modId) return null;
+        const hit = modDataCache.get(String(modId));
+        return hit && typeof hit === 'object' ? hit : null;
+      },
+      save(modId, obj) {
+        const f = store();
+        if (!f || !modId) return false;
+        const id = String(modId);
+        let copy = {};
+        try { copy = JSON.parse(JSON.stringify(obj == null ? {} : obj)); } catch { copy = {}; }
+        modDataCache.set(id, copy);
+        const mirrored = lsWrite(id, copy);
+        try {
+          const text = JSON.stringify(copy);
+          f.put('mod-data/' + id + '.json', new TextEncoder().encode(text)).catch(() => {});
+          return true;
+        } catch { return mirrored; }
+      },
+    });
+  } catch (e) {
+    console.warn('[mcjs-mod] save-data host unavailable:', e && e.message ? e.message : e);
+  }
+}
+try { installModDataHost(); } catch {}
 
 function kvKeys() {
   try {
@@ -296,7 +397,7 @@ let _sharedBlobUrl = null;
 function sharedBlobUrl() {
   if (_sharedBlobUrl) return _sharedBlobUrl;
   const src = 'const S = window.__mcShared || {};\n' +
-    'export const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity;\n';
+    'export const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent;\n';
   _sharedBlobUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
   return _sharedBlobUrl;
 }
@@ -386,7 +487,29 @@ export async function loadModule(id, onProgress) {
       manifest = parseManifestFromBytes(bytes);
     }
     await checkCore(manifest);
-    const api = BUILTIN_IDS.has(manifest.id) ? moduleApi() : perModuleApi(manifest.id);
+    const builtin = BUILTIN_IDS.has(manifest.id);
+    // Mod API v1 checks run before any pack code: apiVersion must be known to
+    // this build and every dependency must be installed. A bad manifest throws
+    // here, so the Modules screen shows the message and the pack never runs.
+    // Packs without apiVersion (every pack that ships today) get 1. The
+    // shipped singleplayer/multiplayer parts keep the exact path they had: the
+    // v1 checks reserve their ids, so they are not mods and skip both steps.
+    if (!builtin) {
+      await validateApiManifest(manifest, {
+        installed: await listInstalled().catch(() => []).then((names) => names.map(idOfFile)),
+      });
+    }
+    const api = builtin ? moduleApi() : perModuleApi(manifest.id);
+    // Read-only view of this module's own manifest and the API level, before
+    // activate() runs. The content API adds registerBlock/registerItem/... .
+    api.apiVersion = MOD_API_VERSION;
+    try { api.manifest = Object.freeze({ ...manifest }); } catch { api.manifest = manifest; }
+    if (!builtin) {
+      try { attachContentApi(api, manifest); } catch (e) { console.warn('[mcjs-mod] content api:', e && e.message ? e.message : e); }
+      // attachContentApi exposes the manifest object; make it read-only so a
+      // pack cannot rewrite its own id/version/permissions at run time.
+      try { if (api.manifest && !Object.isFrozen(api.manifest)) Object.freeze(api.manifest); } catch {}
+    }
 
     if (kind === 'zip') {
       const type = manifest.type;
@@ -531,11 +654,15 @@ function perModuleApi(id) {
 export function callWorldStart() {
   const api = apiSingleton;
   if (api && api._worldStart) for (const fn of api._worldStart) { try { fn(api); } catch (e) { console.warn('module world-start hook', e); } }
+  // Mod API v1 event, from the one place a world start is announced.
+  try { emitModEvent('world:load', { game: globalThis.game || null, world: (globalThis.game && globalThis.game.world) || null }); } catch {}
 }
 
 export function callWorldStop() {
   const api = apiSingleton;
   if (api && api._worldStop) for (const fn of api._worldStop) { try { fn(api); } catch (e) { console.warn('module world-stop hook', e); } }
+  // Mod API v1 event, from the one place a world stop is announced.
+  try { emitModEvent('world:save', { game: globalThis.game || null, world: (globalThis.game && globalThis.game.world) || null }); } catch {}
 }
 
 // Human size for the Modules screen ('1.2 MB', '0 B').

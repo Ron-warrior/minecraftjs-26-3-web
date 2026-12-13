@@ -5,6 +5,8 @@
 // its own arrows (they fly on its terrain and are mirrored to the host, which
 // is where they can hit a mob or the host player). Every call is guarded: a
 // sync failure must never break single-player.
+import { emitModEvent } from '../modules/shared.js';
+
 const GUEST_MOB_BASE = -30000;
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const isUuid = (v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -83,7 +85,15 @@ export function installHostSync(bridge) {
     return dist2(x, y, z, p.x, p.y, p.z) <= rad * rad;
   };
 
-  w.onGuestInv = (m) => { bridge.guestSeenAt = Date.now(); bridge.guestProfile = m; };
+  w.onGuestInv = (m) => {
+    bridge.guestSeenAt = Date.now();
+    bridge.guestProfile = m;
+    // a guest joins the host's world once per join, not once per packet
+    if (!bridge.guestJoined) {
+      bridge.guestJoined = true;
+      try { emitModEvent('player:join', { name: (m && (m.name || m.username)) || 'guest', entityId: -9000, lan: true }); } catch {}
+    }
+  };
   {
     // every guest move says the channel is alive
     const origMove = w.onGuestMove;
@@ -126,6 +136,10 @@ export function installHostSync(bridge) {
       if (session.closed) { clearInterval(bridge.guestWatch); bridge.guestWatch = 0; return; }
       if (!guestSilent(Date.now(), bridge.guestSeenAt)) return;
       bridge.guestSeenAt = 0;
+      if (bridge.guestJoined) {
+        bridge.guestJoined = false;
+        try { emitModEvent('player:leave', { name: (bridge.guestProfile && (bridge.guestProfile.name || bridge.guestProfile.username)) || 'guest', entityId: -9000, lan: true }); } catch {}
+      }
       // drop the peer, keep the session and the room open for the next guest
       if (bridge.session && typeof bridge.session.dropPeer === 'function') bridge.session.dropPeer('guest silent');
       else session.close('guest silent');

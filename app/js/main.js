@@ -11,7 +11,7 @@ import { TitleScreen } from './gui/screens/menus.js';
 import { Splash } from './render/splash.js';
 import { parseAddress, parseProxyUrl } from './util/address.js';
 import './modules/publish.js';
-import { loadInstalledModules } from './modules/runtime.js';
+import { loadInstalledModules, preloadModData } from './modules/runtime.js';
 
 
 async function boot() {
@@ -72,7 +72,25 @@ async function boot() {
     game.sound.preload().catch(()=>{});
     try { await game.shaderLibrary.load(); } catch(e) { game.shaderPack.error=e.message; console.warn('Shader pack unavailable',e.message); }
     // Start installed third-party modules (JS / Python / WASM zip packs).
-    loadInstalledModules().catch(() => {});
+    // A mod can add blocks, items, textures and recipes when it activates,
+    // which happens after the first resource load. Rebuild the atlas and the
+    // model store with the mod content merged in, then add its recipes. The
+    // reload is skipped when no mod added content, so the boot is unchanged.
+    // Mod save data must be in memory first: api.data.get() is synchronous.
+    await preloadModData().catch(() => 0);
+    loadInstalledModules().then(async () => {
+      try {
+        const [{ modContent }, craft] = await Promise.all([import('./modules/mod-api.js'), import('./game/crafting.js')]);
+        const c = modContent();
+        if ((c.blocks && c.blocks.length) || (c.items && c.items.length) || (c.textures && c.textures.size)) await game.reloadResources();
+        for (const r of c.recipes || []) {
+          if (r._added) continue;
+          r._added = true;
+          if (r.shape) craft.addShapedRecipe({ result: r.result, shape: r.shape, keys: r.keys });
+          else if (r.ingredients) craft.addShapelessRecipe({ result: r.result, ingredients: r.ingredients });
+        }
+      } catch (e) { console.warn('mod content load failed', e && e.message ? e.message : e); }
+    }).catch(() => {});
     splash.stop();game.lastFrame=P.now();P.requestFrame(t=>game.frame(t));
     globalThis.game = game; // debugging handle
     globalThis.__mcPlatform = P; // test handle, same reason as above

@@ -9,6 +9,30 @@ export const OPPOSITE = [1, 0, 3, 2, 5, 4];
 export const blocks = new Array(4096).fill(null);
 export const blocksByName = {};
 
+// Highest block id the engine data file carries (1.8.9 plus this build's
+// post-1.8 blocks). Mod blocks sit above it, so an engine update can never
+// hand a new block an id that a mod already uses.
+let engineMaxId = 342;
+export function engineMaxBlockId() { return engineMaxId; }
+
+// Register a block that does not come from the engine data file (modding API
+// v1, see modules/mod-api.js). The id must sit above the engine range: engine
+// ids are fixed and a mod id inside that range could collide with a future
+// engine block. A second registration of the same id and name is a resource
+// reload and replaces the def; the same id with another name is a collision
+// and throws, so two mods can never take each other's block.
+export function registerBlockDef(def) {
+  if (!def || typeof def.id !== 'number' || !Number.isFinite(def.id)) throw new Error('registerBlockDef needs a numeric id');
+  if (def.id < 343) throw new Error('Block id ' + def.id + ' is inside the engine range (343 and up only)');
+  if (def.id >= blocks.length) throw new Error('Block id ' + def.id + ' is above the block table (' + (blocks.length - 1) + ')');
+  if (typeof def.name !== 'string' || !def.name) throw new Error('registerBlockDef needs a name');
+  const prev = blocks[def.id];
+  if (prev && prev.name !== def.name) throw new Error('Block id ' + def.id + ' already holds ' + prev.name + ', cannot register ' + def.name);
+  blocks[def.id] = def;
+  blocksByName[def.name] = def;
+  return def;
+}
+
 const STAIRS = new Set(['oak_stairs', 'stone_stairs', 'brick_stairs', 'stone_brick_stairs', 'nether_brick_stairs',
   'sandstone_stairs', 'spruce_stairs', 'birch_stairs', 'jungle_stairs', 'quartz_stairs', 'acacia_stairs',
   'dark_oak_stairs', 'red_sandstone_stairs', 'purpur_stairs', 'prismarine_stairs']);
@@ -71,6 +95,8 @@ export function initBlocks(blocksJson, shapesJson) {
   shapesData = shapesJson;
   if(shapesJson?.modelOffsets&&shapesJson.modelOffsets.source.blockCount>blocksJson.length)throw Error("Incomplete native model offset data");
   for (const b of blocksJson) {
+    // Track the engine range, so the mod table can start above it.
+    if (b && b.id > engineMaxId) engineMaxId = b.id;
     const name = b.name;
     const def = {
       id: b.id,

@@ -3,6 +3,11 @@
 let recipesByResult = null;
 let allShaped = [];
 let allShapeless = [];
+// Modding API v1 recipes live here, because initRecipes() rebuilds the engine
+// lists from the data tables (and runs again on a resource reload). Keeping our
+// own copy means a mod recipe survives every rebuild without touching the data.
+const modShaped = [];
+const modShapeless = [];
 
 // ---- banners (vanilla 1.8 hardcodes these in RecipesBanners, not in the
 // data tables: recipes.json only carries shape templates with metadata 0,
@@ -301,7 +306,56 @@ export function initRecipes(json) {
       }
     }
   }
+  // Mod recipes come after the engine ones: same arrays, same matching, so a
+  // mod recipe can never shadow a vanilla recipe with the same grid.
+  for (const r of modShaped) allShaped.push(r);
+  for (const r of modShapeless) allShapeless.push(r);
 }
+
+// Add a shaped mod recipe: { result:{id,count,damage}, shape:['XXX','X X','XXX'],
+// keys:{X:{id,meta}} }. Missing shape characters become null cells, exactly as
+// initRecipes builds them, so craftResult needs no change.
+export function addShapedRecipe(opts = {}) {
+  const res = opts.result;
+  if (!res || typeof res.id !== 'number' || !Number.isFinite(res.id)) throw new Error('addShapedRecipe needs result.id');
+  if (!Array.isArray(opts.shape) || !opts.shape.length) throw new Error('addShapedRecipe needs shape rows');
+  const rows = opts.shape.map((r) => String(r));
+  const w = rows[0].length;
+  if (!w || rows.some((r) => r.length !== w)) throw new Error('addShapedRecipe rows must all be the same length');
+  if (w > 3 || rows.length > 3) throw new Error('addShapedRecipe fits a 3x3 grid at most');
+  const keys = opts.keys || {};
+  const shape = rows.map((row) => row.split('').map((ch) => {
+    if (ch === ' ') return null;
+    const k = keys[ch];
+    if (!k || typeof k.id !== 'number') throw new Error('addShapedRecipe: no key for "' + ch + '"');
+    return { id: k.id | 0, meta: Number.isFinite(k.meta) ? k.meta | 0 : -1 };
+  }));
+  const result = { id: res.id | 0, count: Number.isFinite(res.count) ? Math.max(1, res.count | 0) : 1, damage: Number.isFinite(res.damage) ? res.damage | 0 : 0 };
+  const entry = { shape, w, h: shape.length, result };
+  modShaped.push(entry);
+  allShaped.push(entry);
+  return entry;
+}
+
+// Add a shapeless mod recipe: { result:{id,count,damage}, ingredients:[{id,meta}] }.
+export function addShapelessRecipe(opts = {}) {
+  const res = opts.result;
+  if (!res || typeof res.id !== 'number' || !Number.isFinite(res.id)) throw new Error('addShapelessRecipe needs result.id');
+  if (!Array.isArray(opts.ingredients) || !opts.ingredients.length) throw new Error('addShapelessRecipe needs ingredients');
+  if (opts.ingredients.length > 9) throw new Error('addShapelessRecipe fits 9 ingredients at most');
+  const ingredients = opts.ingredients.map((i) => {
+    if (!i || typeof i.id !== 'number') throw new Error('addShapelessRecipe: each ingredient needs a numeric id');
+    return { id: i.id | 0, meta: Number.isFinite(i.meta) ? i.meta | 0 : -1 };
+  });
+  const result = { id: res.id | 0, count: Number.isFinite(res.count) ? Math.max(1, res.count | 0) : 1, damage: Number.isFinite(res.damage) ? res.damage | 0 : 0 };
+  const entry = { ingredients, result };
+  modShapeless.push(entry);
+  allShapeless.push(entry);
+  return entry;
+}
+
+// Test hook: how many recipes the table holds right now.
+export function modRecipeCount() { return modShaped.length + modShapeless.length; }
 
 const matchIng = (ing, item) => {
   if (!ing) return !item;

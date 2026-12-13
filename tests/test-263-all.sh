@@ -112,3 +112,18 @@ node tests/test-worlddata.mjs
 node tests/test-save-complete.mjs
 node tests/test-vanilla26.mjs
 node tests/test-lan.mjs
+
+echo '== glow outline post pass =='
+node tests/test-glow-outline.mjs
+
+echo '== shared facade: the built page can link every module import =='
+node tests/test-shared-facade.mjs
+
+echo '== mod api v1 =='
+node tests/test-mod-api.mjs
+
+echo '== shipped mod packs unchanged =='
+node tests/test-mod-regression.mjs
+
+echo '== resume path: console block writes + loading screen dismissal =='
+node tests/test-resume-path.mjs

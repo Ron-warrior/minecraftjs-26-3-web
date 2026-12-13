@@ -20,12 +20,19 @@
 // (runtime.js already fires those from game.js); runWorldStartHooks below
 // only drives hooks registered in this file's own registry.
 import { platform } from '../platform/platform.js';
+import { emitModEvent } from './mod-api.js';
 
 const registry = {
   frame: [], tick: [], key: [], chat: [],
   blockBreak: [], blockPlace: [], worldStart: [], worldStop: [],
 };
 let boundApi = null; // set by augmentApi; runners hand it to every hook
+
+// Mod API v1 event bus bridge. A listener never changes what the game does:
+// events fire after the legacy hooks, and their return value is ignored.
+function emitEvent(name, payload) {
+  try { emitModEvent(name, payload); } catch (e) { console.warn('[mcjs-mod] event failed:', e && e.message ? e.message : e); }
+}
 
 function safeCall(list, args) {
   let consumed = false;
@@ -361,6 +368,7 @@ export function runTickHooks() {
   const api = boundApi;
   const g = gameOf(api);
   safeCall(registry.tick, [api, g, g ? g.ticks : 0]);
+  emitEvent('server:tick', { tick: g ? g.ticks || 0 : 0, game: g });
 }
 
 export function runKeyHooks(e) {
@@ -375,12 +383,31 @@ export function runChatHooks(text) {
 
 export function runBlockBreakHooks(x, y, z, state) {
   const api = boundApi;
-  return safeCall(registry.blockBreak, [api, gameOf(api), x, y, z, state]);
+  const cancelled = safeCall(registry.blockBreak, [api, gameOf(api), x, y, z, state]);
+  emitEvent('block:break', { x, y, z, state, cancelled });
+  return cancelled;
 }
 
 export function runBlockPlaceHooks(x, y, z, state) {
   const api = boundApi;
-  return safeCall(registry.blockPlace, [api, gameOf(api), x, y, z, state]);
+  const cancelled = safeCall(registry.blockPlace, [api, gameOf(api), x, y, z, state]);
+  emitEvent('block:place', { x, y, z, state, cancelled });
+  return cancelled;
+}
+
+// entity:hurt. A listener cannot change the damage; it only observes. The
+// host (the damage path in game.js) may call this where it applies damage.
+export function runEntityHurtHooks(entity, amount, source) {
+  const e = entity || {};
+  emitEvent('entity:hurt', {
+    id: e.id === undefined ? null : e.id,
+    type: e.type === undefined ? null : e.type,
+    amount: Number(amount) || 0,
+    source: source === undefined ? null : source,
+    x: Number.isFinite(e.x) ? e.x : null,
+    y: Number.isFinite(e.y) ? e.y : null,
+    z: Number.isFinite(e.z) ? e.z : null,
+  });
 }
 
 // Only fires hooks kept in this file's registry (when the base api had no

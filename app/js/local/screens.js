@@ -91,10 +91,20 @@ export async function playWorld(game, root, entry) {
   };
 }
 
+// A screen that only makes sense before the world is on screen. Once the
+// world is live these are dismissed (see dismissLoadingScreens), so a slow or
+// resumed boot can never leave a menu covering a running game.
+function dismissLoadingScreens(game) {
+  if (!game || !game.inWorld) return;
+  const cur = game.screens.current;
+  if (cur && (cur.loadingScreen || cur.noWorldScreen)) game.screens.open(null);
+}
+
 // Vanilla GuiScreenWorking: "Loading world" + "Working... N%" on dirt.
 export class WorkingScreen extends Screen {
   constructor(game, message) {
     super(game);
+    this.loadingScreen = true;
     this.background = 'dirt';
     this.msg = message || tr('menu.loadingLevel');
     this.progress = 0;
@@ -111,6 +121,7 @@ export class SingleplayerScreen extends Screen {
     this.parent = parent;
     this.root = root;
     this.background = 'dirt';
+    this.noWorldScreen = true; // a menu: dismissed once the world is live
     this.worlds = null;
     this.selected = -1;
   }
@@ -242,6 +253,10 @@ export class SingleplayerScreen extends Screen {
     this.game.screens.open(new WorkingScreen(this.game));
     try {
       await playWorld(this.game, this.root, w);
+      // The world is running now: drop the loading screen and this list, even
+      // if a late step re-opened one. The old code relied on the loading
+      // screen closing itself, so a resume could sit on Select World forever.
+      dismissLoadingScreens(this.game);
     } catch (e) {
       console.error(e);
       this.game.screens.open(new SingleplayerScreen(this.game, this.parent, this.root));
@@ -582,6 +597,7 @@ export class CreateWorldScreen extends Screen {
     this.game.screens.open(new WorkingScreen(this.game));
     try {
       await playWorld(this.game, this.root, entry);
+      dismissLoadingScreens(this.game);
     } catch (e) {
       console.error(e);
       this.game.screens.open(this.parent);

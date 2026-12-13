@@ -524,17 +524,28 @@ export class DownloadingTerrainScreen extends Screen {
   constructor(game) {
     super(game);
     this.background = 'dirt';
+    this.loadingScreen = true;
     this.terrainReady = false;
     this.ticks = 0;
   }
+  // Close as soon as the world is there. The old code only closed when
+  // `terrainReady` had been set while this screen was current, so a resumed
+  // world (where the position packet can land before or without that flag)
+  // kept the screen on top of a running game forever. Now the client's own
+  // doneLoadingTerrain flag is enough, and a hard tick cap covers the rest.
   tick() {
     this.ticks++;
     const g = this.game;
-    if (this.terrainReady) {
-      // Wait until the chunk the player stands in exists (vanilla closes as soon as position is received)
-      const loaded = g.world.isLoaded(Math.floor(g.player.x), Math.floor(g.player.z));
-      if (loaded || this.ticks > 200) g.screens.close();
+    if (g.screens.current !== this) return; // already dismissed
+    if (!g.inWorld) return;
+    if (g.doneLoadingTerrain) {
+      const pl = g.player;
+      let loaded = true;
+      try { loaded = pl ? g.world.isLoaded(Math.floor(pl.x), Math.floor(pl.z)) : true; } catch { loaded = true; }
+      if (loaded || this.terrainReady || this.ticks > 200) g.screens.close();
+      return;
     }
+    if (this.ticks > 1200) g.screens.close(); // never leave a dead loading screen
   }
   renderContent(gui) {
     gui.textCentered(tr('multiplayer.downloadingTerrain'), this.width / 2, this.height / 2 - 50, 0xffffff);

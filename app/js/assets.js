@@ -10,6 +10,8 @@ import { decodePng } from './util/png.js';
 import { composeLegacyGuiAtlases } from './gui/gui-compat.js';
 import { composeLegacyParticleAtlases } from './render/particle-compat.js';
 import { composeLegacySkyAtlases } from './render/sky-compat.js';
+import { modContent } from './modules/mod-api.js';
+import { registerBlockDef } from './world/blocks.js';
 
 // Moved/renamed texture paths (1.8 -> 26.3 jar layout).
 function legacyTextureAlias(rel) {
@@ -288,10 +290,18 @@ export class Assets {
     this.models = models.models;
     this.blockstates = models.blockstates;
     applyPackModels(packsLowFirst,this.models,this.blockstates,this);
+    // Mod models and blockstates layer like a pack: they name models the engine
+    // data never had, so they can only add entries, never replace one.
+    Object.assign(this.models, modContent().models);
+    Object.assign(this.blockstates, modContent().blockstates);
 
     step('Loading textures...', 35);
     const { files, mcmeta } = await this.source.blockTextures();
     applyPackTextures(packsLowFirst,files,mcmeta,this.models,this);
+    // Mod textures join the list before the atlas decodes it. The key
+    // ('block/<flat>') is exactly what the mod model refers to, so the ordinary
+    // model -> texture -> atlas path builds the block faces.
+    for (const [key, entry] of modContent().textures) files.set(key, () => entry.bytes);
     step('Building texture atlas...', 50);
     const textures = [];
     for (const [name, get] of files) {
@@ -306,7 +316,13 @@ export class Assets {
     const [grass, foliage] = await Promise.all([this.imageAsync('colormap/grass.png'), this.imageAsync('colormap/foliage.png')]);
     this.grassPixels = grass.data;
     this.foliagePixels = foliage.data;
+    // Mod blocks join the engine data table before initBlocks walks it, and get
+    // their renderer fields right after; mod items join the item maps after.
+    // Every step is guarded, because loadResources runs again on a pack change.
+    pushModBlockRows(this);
     initBlocks(this.data.blocks, this.data.blockCollisionShapes);
+    registerModBlocks();
+    mergeModItems(this);
     initBiomes(this.data.biomes, this.grassPixels, this.foliagePixels);
     this.modelStore = new ModelStore(this.models, this.blockstates, this.atlas);
 
@@ -508,5 +524,97 @@ export class Assets {
       return args[idx] !== undefined ? args[idx] : '';
     });
     return s;
+  }
+}
+
+// ---------------------------------------------------------------- mod content
+// Modding API v1 content (app/js/modules/mod-api.js) becomes ordinary engine
+// rows here, so the block table, the atlas, the model store and the mesh
+// workers need no special case. loadResources runs again on a pack change or a
+// mod reload, so every step skips rows that already exist instead of stacking
+// duplicates.
+
+// A mod block joins the engine data table as a plain full cube, so initBlocks
+// builds it exactly like an engine block.
+function pushModBlockRows(assets) {
+  const m = modContent();
+  if (!m || !m.blocks || !m.blocks.length) return;
+  for (const b of m.blocks) {
+    if (assets.data.blocks.some((r) => r && r.id === b.id)) continue;
+    assets.data.blocks.push({
+      id: b.id,
+      name: b.name,
+      displayName: b.displayName,
+      hardness: b.hardness,
+      material: 'rock',
+      harvestTools: null,
+      variations: null,
+      emitLight: b.light | 0,
+      filterLight: b.opaque === false ? 0 : 15,
+      boundingBox: 'block',
+    });
+  }
+}
+
+// The def initBlocks builds is engine-shaped; a registered mod block also needs
+// the renderer fields a full opaque cube would get (opaque, hasModel, ...), so
+// the mesher, the light pass and the selection box work unchanged. An optional
+// block (opaque:false) keeps full-cube collision but stops shading its
+// neighbours, which is what a glass-like mod block wants.
+function registerModBlocks() {
+  const m = modContent();
+  if (!m || !m.blocks || !m.blocks.length) return;
+  for (const b of m.blocks) {
+    const opaque = b.opaque !== false;
+    registerBlockDef({
+      id: b.id,
+      name: b.name,
+      displayName: b.displayName,
+      hardness: b.hardness,
+      material: 'rock',
+      harvestTools: null,
+      variations: null,
+      emitLight: b.light | 0,
+      filterLight: opaque ? 15 : 0,
+      boundingBox: 'block',
+      opaque,
+      hasModel: true,
+      translucent: false,
+      isStairs: false,
+      isFence: false,
+      isFenceGate: false,
+      isPane: false,
+      isWall: false,
+      isDoor: false,
+      isLiquid: false,
+      isWater: false,
+      isLava: false,
+      replaceable: false,
+      slipperiness: 0.6,
+      modelOffset: null,
+      // No extracted shape data for a mod id: staticCollisionBoxes and
+      // jarSelectionBox both fall back to the full cube for boundingBox 'block'.
+      shapes: null,
+      aoLight: opaque ? 0.2 : 1.0,
+    });
+  }
+}
+
+// Mod items and mod blocks reach the maps load() filled from the engine data,
+// so names, stack sizes and icons resolve through the ordinary item path.
+function mergeModItems(assets) {
+  const m = modContent();
+  if (!m) return;
+  for (const b of m.blocks || []) {
+    if (assets.itemsById.has(b.id)) continue;
+    const row = { id: b.id, name: b.name, displayName: b.displayName, hardness: b.hardness, variations: null };
+    assets.itemsById.set(b.id, row);
+    assets.itemsByName.set(b.name, row);
+  }
+  for (const it of m.items || []) {
+    if (assets.itemsById.has(it.id)) continue;
+    const row = { id: it.id, name: it.name, displayName: it.displayName, stackSize: it.stackSize, variations: null };
+    assets.itemsById.set(it.id, row);
+    assets.itemsByName.set(it.name, row);
   }
 }
