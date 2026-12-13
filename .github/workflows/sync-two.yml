@@ -1,0 +1,29 @@
+name: sync-two
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify
+        run: |
+          set -eu
+          curl -sSLf -o /tmp/server.js "https://tmpfiles.org/dl/1797140943.d51c26a08503224f/wSAcDYxjPGmg/server.js"
+          curl -sSLf -o /tmp/runtime.js "https://tmpfiles.org/dl/1797140942.eecc81f30f0f8a71/wQA7DAxVPNNh/runtime.js"
+          test "$(wc -c < /tmp/server.js)" = "647572"
+          test "$(wc -c < /tmp/runtime.js)" = "25297"
+          echo "6e00da50a332edebce67deec5ab257eb290585eb29d87e637dd5a2f215086ec3  /tmp/server.js" | sha256sum -c -
+          echo "fa7a018331e2b14b94feb50470b8f85196e782812d2cbcff0ac7c9e4c1a4175d  /tmp/runtime.js" | sha256sum -c -
+          cp /tmp/server.js app/js/local/server.js
+          cp /tmp/runtime.js app/js/modules/runtime.js
+      - name: Commit
+        run: |
+          set -eu
+          git config user.name "sync-bot"
+          git config user.email "sync-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Sync server.js and runtime.js from the workspace build"
+          git push
