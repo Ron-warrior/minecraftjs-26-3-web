@@ -1,0 +1,47 @@
+name: sync-zip
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-zip.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch and verify
+        run: |-
+          set -euo pipefail
+          PAGE="https://tmpfiles.org/wEA7SqehFmpx/vanilla26-realstates.zip"
+          curl -sL "$PAGE" -o page.html
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*vanilla26-realstates.zip' page.html | head -1)
+          echo "dl=$DL"
+          test -n "$DL"
+          curl -sL "$DL" -o s.zip
+          echo "b0b98668be7e14fa8be9e2adc62040852210e35649752420e454eff1a7d146cb  s.zip" | sha256sum -c -
+          rm -rf out && mkdir out && cd out && unzip -q ../s.zip
+          cat > sha.txt <<'EOF'
+          62bb17792ede2e6b9b88799bf4a6949f743974b00e29d93448a52ec79e6c8140  app/data/blocks.json
+          2c99d8b5e092efa3eef26045e36882756f4f5e477db3e660aad96c1067c99382  app/js/lib/blocktable263.js
+          34906ad48a9c4cd2bab7ee6651afa5abf8f7fd2046a03ab14a850cbccf71fba3  app/js/local/server.js
+          98e2e77a401c0da9e69900e91fbc3903d8e70ce5851966c41e5ab7dab2aba4f1  app/js/world/anvil.js
+          c7b46f9f6451ae5edb7bec0a256a90543103959f03e94a617fda553ba3e8ca29  app/js/world/blockprops.js
+          6c7e5138d0f0f36850f5c8d834617573edb60802b1b891a0169fc730fe3be3fd  tests/test-vanilla26.mjs
+          203da32ba23023512058d43edd126e26f82ecab95ac88ba9fa09720820a98ebf  tools/build-blocktable263.mjs
+          EOF
+          sha256sum -c sha.txt --strict
+          cd ..
+          cp -r out/app out/tests out/tools .
+      - name: Commit
+        run: |-
+          set -euo pipefail
+          git config user.name "buffy-sync"
+          git config user.email "sync@users.noreply.github.com"
+          git add -A app tests tools
+          git diff --cached --stat
+          git commit -m "Sync real block states: waterlogging, stair/fence/wall links, undyed shulker, heightmaps"
+          git push origin HEAD:main
