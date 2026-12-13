@@ -348,6 +348,21 @@ export class SoftwareDevice {
           const c = progs(mode, tx, ty);
           if (!c) continue; // discarded: the target keeps its clear colour
           r = c[0]; g = c[1]; b = c[2];
+        } else if (mode === 17) {
+          // Glowing outline (see glow-outline.js): tex0 is the silhouette mask, alpha 1
+          // where the glowing model covers. Keep a ring of P[5] pixels around it and
+          // leave the inside alone, so the ring is hollow. P[1..4] = colour.
+          fetch(px, sp, sw, sh, tx, ty);
+          if (px[3] > 0.5) continue;
+          const R = Math.max(1, P[5]) / sw, Ry = Math.max(1, P[5]) / sh;
+          let w = 0;
+          for (const [kx, ky] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { fetch(px, sp, sw, sh, tx + kx * R, ty + ky * Ry); if (px[3] > w) w = px[3]; }
+          for (const [kx, ky] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { fetch(px, sp, sw, sh, tx + kx * R * 0.75, ty + ky * Ry * 0.75); if (px[3] * 0.75 > w) w = px[3] * 0.75; }
+          for (const [kx, ky] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) { fetch(px, sp, sw, sh, tx + kx * R, ty + ky * Ry); if (px[3] * 0.45 > w) w = px[3] * 0.45; }
+          if (w < 0.02) continue;
+          const al = P[4] * w, o = dst[y * W + x], k = 1 - al;
+          dst[y * W + x] = packColor(P[1] * al + (o & 255) / 255 * k, P[2] * al + ((o >>> 8) & 255) / 255 * k, P[3] * al + ((o >>> 16) & 255) / 255 * k, 1);
+          continue;
         } else {
           const sx = (tx * cs - ty * sn) * P[4] + P[6], sy = (ty * cs + tx * sn) * P[5] + P[7];
           fetch(bx, ap, aw, ah, tx, ty);
@@ -465,15 +480,6 @@ export class SoftwareDevice {
         mr = er * src[s + 5] * k * lr; mg = eg * src[s + 6] * k * lg; mb = eb * src[s + 7] * k * lb;
         ar = oR * oA * shade * lr; ag = oG * oA * shade * lg; ab = oB * oA * shade * lb;
         am = ea;
-        // glow rim (P[15] < 0): keep the grazing silhouette band, drop the interior
-        if (P[15] < 0) {
-          const vx = MV[0] * x + MV[4] * y + MV[8] * z + MV[12], vy = MV[1] * x + MV[5] * y + MV[9] * z + MV[13], vz = MV[2] * x + MV[6] * y + MV[10] * z + MV[14];
-          const vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
-          const vnx = MV[0] * nx + MV[4] * ny + MV[8] * nz, vny = MV[1] * nx + MV[5] * ny + MV[9] * nz, vnz = MV[2] * nx + MV[6] * ny + MV[10] * nz;
-          const vnl = Math.sqrt(vnx * vnx + vny * vny + vnz * vnz) || 1;
-          const edge = Math.abs((vnx * -vx + vny * -vy + vnz * -vz) / (vnl * vl));
-          if (edge > -P[15]) am = 0;
-        }
       } else if (pipe === 'color') {
         mr = src[s + 5] * P[0]; mg = src[s + 6] * P[1]; mb = src[s + 7] * P[2]; am = src[s + 8] * P[3];
       } else { // endportal: colour from params, the uv from the surface position

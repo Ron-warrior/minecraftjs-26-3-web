@@ -64,17 +64,12 @@ const SHADERS = {
   let l1 = select(select(normalize(vec3f(-0.2, 1.0, 0.7)), vec3f(0.028667, -0.927375, -0.373034), gui), vec3f(${INVENTORY_LIGHT1.join(", ")}), D.p[2].w > 2.5);
   let d = 0.4 + 0.6 * (max(dot(n, l0), 0.0) + max(dot(n, l1), 0.0));
   let us = select(1.0, D.p[3].w, D.p[3].w > 0.0);
-  // col.w carries |dot(view normal, view dir)| for the glow rim (p[3].w < 0): grazing
-  // fragments are the silhouette edge, facing ones are the interior.
-  let nv = normalize((G.view * vec4f(n, 0.0)).xyz);
-  o.pos = project(mv); o.uv = uv * us + D.p[3].yz; o.col = vec4f(col, abs(dot(nv, normalize(-mv.xyz)))); o.light = vec2f(D.p[2].x,select(D.p[2].y,dynamicBlockLight((D.model*vec4f(p,1.0)).xyz,D.p[2].y),D.p[2].w<1.5)); o.depth = length(mv.xyz);
+  o.pos = project(mv); o.uv = uv * us + D.p[3].yz; o.col = vec4f(col, 1.0); o.light = vec2f(D.p[2].x,select(D.p[2].y,dynamicBlockLight((D.model*vec4f(p,1.0)).xyz,D.p[2].y),D.p[2].w<1.5)); o.depth = length(mv.xyz);
   o.shade = select(min(1.0, d), 1.0, D.p[2].w > 0.5 && !gui); return o;
 }
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   let t = textureSample(tex0, samp0, i.uv);
   if (t.a < D.p[3].x) { discard; }
-  // glow rim: p[3].w is the negative edge threshold, col.w the grazing factor
-  if (D.p[3].w < 0.0 && i.col.w > -D.p[3].w) { discard; }
   var lm = vec3f(1.0);
   if (D.p[2].z < 0.5) { lm = lightmap(i.light); }
   var c = t.rgb * D.p[0].rgb * i.col.rgb;
@@ -130,6 +125,29 @@ fn fetchAux(c: vec2f) -> vec4f {
   let m = i32(D.p[0].x + 0.5);
   let tc = i.uv;
   let inSize = vec2f(textureDimensions(tex0, 0));
+  // 17: Glowing outline (see glow-outline.js). tex0 is the silhouette mask:
+  // alpha 1 where the glowing model covers, 0 elsewhere. Keep a ring around it
+  // of D.p[5] pixels, hollow inside, coloured D.p[1..4].
+  if (m == 17) {
+    let one = 1.0 / inSize;
+    if (fetchIn(tc).a > 0.5) { discard; }
+    let R = max(1.0, D.p[5]);
+    var w = 0.0;
+    w = max(w, fetchIn(tc + vec2f(one.x, 0.0) * R).a);
+    w = max(w, fetchIn(tc - vec2f(one.x, 0.0) * R).a);
+    w = max(w, fetchIn(tc + vec2f(0.0, one.y) * R).a);
+    w = max(w, fetchIn(tc - vec2f(0.0, one.y) * R).a);
+    w = max(w, 0.75 * fetchIn(tc + vec2f(one.x, one.y) * R).a);
+    w = max(w, 0.75 * fetchIn(tc + vec2f(one.x, -one.y) * R).a);
+    w = max(w, 0.75 * fetchIn(tc + vec2f(-one.x, one.y) * R).a);
+    w = max(w, 0.75 * fetchIn(tc + vec2f(-one.x, -one.y) * R).a);
+    w = max(w, 0.45 * fetchIn(tc + vec2f(one.x, 0.0) * (R * 2.0)).a);
+    w = max(w, 0.45 * fetchIn(tc - vec2f(one.x, 0.0) * (R * 2.0)).a);
+    w = max(w, 0.45 * fetchIn(tc + vec2f(0.0, one.y) * (R * 2.0)).a);
+    w = max(w, 0.45 * fetchIn(tc - vec2f(0.0, one.y) * (R * 2.0)).a);
+    if (w < 0.02) { discard; }
+    return vec4f(D.p[1], D.p[2], D.p[3], D.p[4] * w);
+  }
   if (m == 0) { return fetchIn(tc) * D.p[1]; }
   if (m == 1) { let d = fetchIn(tc); return vec4f(mix(d, 1.0 - d, D.p[0].y).rgb, 1.0); }
   if (m == 2) {

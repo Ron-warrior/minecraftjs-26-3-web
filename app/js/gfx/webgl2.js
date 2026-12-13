@@ -65,14 +65,11 @@ void main() {
   entity: {
     vs: `
 layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUv; layout(location=2) in vec3 aNrm; layout(location=3) in vec3 aCol;
-out vec2 vUv; out vec3 vCol; out float vShade; out float vDepth; out float vDynamicLight; out float vEdge;
+out vec2 vUv; out vec3 vCol; out float vShade; out float vDepth; out float vDynamicLight;
 void main() {
   vDynamicLight=uP[2].w<1.5?dynamicBlockLight((uModel*vec4(aPos,1.0)).xyz,uP[2].y):uP[2].y;
   vUv = aUv * (uP[3].w > 0.0 ? uP[3].w : 1.0) + uP[3].yz; vCol = aCol;
   vec3 n = normalize(mat3(uModel) * aNrm);
-  // glow rim: |dot(view normal, view dir)|; grazing fragments are the silhouette edge
-  vec4 mvE = uView * uModel * vec4(aPos, 1.0);
-  vEdge = abs(dot(normalize(mat3(uView) * n), normalize(-mvE.xyz)));
   // lighting mode uP[2].w: 0 world item lighting, 1 none, 2 GUI item lighting, 3 inventory player (RenderHelper.enableGUIStandardItemLighting:
   // the same two lights turned -30 degrees about Y and 165 about X, in the y-down GUI space)
   bool gui = uP[2].w > 1.5;
@@ -83,11 +80,10 @@ void main() {
   vec4 mv = uView * uModel * vec4(aPos, 1.0); vDepth = length(mv.xyz); gl_Position = uProj * mv;
 }`,
     fs: `
-in vec2 vUv; in vec3 vCol; in float vShade; in float vDepth; in float vDynamicLight; in float vEdge; out vec4 o;
+in vec2 vUv; in vec3 vCol; in float vShade; in float vDepth; in float vDynamicLight; out vec4 o;
 void main() {
   vec4 t = texture(uTex0, vUv);
   if (t.a < uP[3].x) discard;
-  if (uP[3].w < 0.0 && vEdge > -uP[3].w) discard;
   vec3 lm = uP[2].z > 0.5 ? vec3(1.0) : lightmap(vec2(uP[2].x,vDynamicLight));
   vec3 c = t.rgb * uP[0].rgb * vCol;
   c = mix(c, uP[1].rgb, uP[1].a);
@@ -144,7 +140,31 @@ void main() {
   int m = int(uP[0].x + 0.5);
   vec2 tc = vTc;
   vec2 inSize = vec2(textureSize(uTex0, 0));
-  if (m == 0) { o = fetch(uTex0, tc) * uP[1]; }
+
+  if (m == 17) {
+    // Glowing outline (see glow-outline.js). uTex0 is the silhouette mask:
+    // alpha 1 where the glowing model covers, 0 elsewhere. Keep a ring around it
+    // of uP[5] pixels, hollow inside, coloured uP[1..4].
+    vec2 one = 1.0 / inSize;
+    float w = 0.0;
+    if (fetch(uTex0, tc).a <= 0.5) {
+      float R = max(1.0, uP[1].y);
+      w = max(w, fetch(uTex0, tc + vec2(one.x, 0.0) * R).a);
+      w = max(w, fetch(uTex0, tc - vec2(one.x, 0.0) * R).a);
+      w = max(w, fetch(uTex0, tc + vec2(0.0, one.y) * R).a);
+      w = max(w, fetch(uTex0, tc - vec2(0.0, one.y) * R).a);
+      w = max(w, 0.75 * fetch(uTex0, tc + vec2(one.x, one.y) * R).a);
+      w = max(w, 0.75 * fetch(uTex0, tc + vec2(one.x, -one.y) * R).a);
+      w = max(w, 0.75 * fetch(uTex0, tc + vec2(-one.x, one.y) * R).a);
+      w = max(w, 0.75 * fetch(uTex0, tc + vec2(-one.x, -one.y) * R).a);
+      // a soft outer tap so the ring does not stop dead at one pixel
+      w = max(w, 0.45 * fetch(uTex0, tc + vec2(one.x, 0.0) * (R * 2.0)).a);
+      w = max(w, 0.45 * fetch(uTex0, tc - vec2(one.x, 0.0) * (R * 2.0)).a);
+      w = max(w, 0.45 * fetch(uTex0, tc + vec2(0.0, one.y) * (R * 2.0)).a);
+      w = max(w, 0.45 * fetch(uTex0, tc - vec2(0.0, one.y) * (R * 2.0)).a);
+    }
+    o = w < 0.02 ? vec4(0.0) : vec4(uP[0].yzw, uP[1].x * w);
+  } else if (m == 0) { o = fetch(uTex0, tc) * uP[1]; }
   else if (m == 1) { vec4 d = fetch(uTex0, tc); o = vec4(mix(d, 1.0 - d, uP[0].y).rgb, 1.0); }
   else if (m == 2) {
     vec3 t = fetch(uTex0, tc).rgb;

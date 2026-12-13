@@ -26,7 +26,7 @@ import { decodeBase64 } from '../util/base64.js';
 import { platform } from '../platform/platform.js';
 // Skin downloads come from the multiplayer module (see _skinApi).
 import { EntityFire } from './entity-fire.js';
-import { GLOW_COLOR, GLOW_EDGE, glowVisible, makeGlowShell, syncTransforms } from './glow-outline.js';
+import { GLOW_WIDTH_PX, glowColor, glowQuadVertices, glowVisible, makeGlowShell, syncTransforms } from './glow-outline.js';
 import { decodeUtf8 } from '../util/utf8.js';
 
 const ARMOR_MATS = ['leather', 'chainmail', 'iron', 'diamond', 'gold'];
@@ -148,25 +148,71 @@ export class EntityRenderer {
     this._glowMat = null; // shared outline material (made on first glowing entity)
   }
 
-  // Shared material for the Glowing outline shell: flat colour, additive, no
-  // depth test (so it shows through walls), front faces culled (rim only).
-  // Shared material for the Glowing outline shell: flat colour, alpha blended
-  // (additive washed out to white against a bright sky), no depth test (so it
-  // shows through walls), front faces culled (rim only).
+  // Material for the outline mask pass: the posed model drawn flat, no shading,
+  // no texture detail, depth on inside the mask target only (the pass clears its
+  // own depth, so nothing is tested against the world).
   _glowMaterial() {
     if (this._glowMat) return this._glowMat;
     const tex = this.device.white;
     if (!tex) return null;
-    const m = entityMaterial(tex, { alphaTest: 0, fullBright: true, noLighting: true, cull: 'front', depthWrite: false });
-    m.params.setTint(GLOW_COLOR[0], GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3]);
-    // Negative uv scale = rim mode: the shader discards every hull fragment that
-    // faces the eye and keeps the grazing band, so the result is a thin ring (not
-    // a filled silhouette) and it still shows through a wall. |threshold| = 0.25.
-    m.params.setUvTransform(0, 0, -GLOW_EDGE);
-    m.state = { blend: 'alpha', depthTest: false, depthWrite: false, cull: 'front' };
-    m.order = -1;
+    const m = entityMaterial(tex, { alphaTest: 0, fullBright: true, noLighting: true, cull: true, depthWrite: true });
+    m.params.setTint(1, 1, 1, 1);
+    m.params.setOverlay(0, 0, 0, 0);
+    m.params.setAlphaTest(0);
+    m.state = { blend: 'none', depthTest: true, depthWrite: true, cull: true };
     this._glowMat = m;
     return m;
+  }
+
+  // Draw every glowing entity into the outline mask target. Only those entities,
+  // in a flat colour, with depth inside the target so each hides its own far side.
+  drawGlowMask(device) {
+    const mat = this._glowMaterial();
+    if (!mat) return 0;
+    let n = 0;
+    for (const v of this.visuals.values()) {
+      if (!v.glow || !v.glow.on || !v.root.visible) continue;
+      v.glow.holder.visible = true;
+      v.root.updateWorld(null, null);
+      const parts = [];
+      v.glow.holder.traverse((node) => {
+        if (!node.visible) return;
+        for (const d of node.drawables) if (d.mesh && d.mesh.vertexCount) parts.push({ mesh: d.mesh, world: node.world });
+      });
+      for (const part of parts) {
+        device.draw({ mesh: part.mesh, pipeline: 'entity', textures: [device.white], params: mat.params.p, model: part.world, state: mat.state });
+      }
+      v.glow.holder.visible = false;
+      if (parts.length) n++;
+    }
+    return n;
+  }
+
+  // The outline post pass: entity silhouettes into an offscreen target, then a
+  // full-screen edge detect over that target, drawn over the scene with alpha
+  // blend and no depth test. A ring of GLOW_WIDTH_PX pixels, closed and hollow.
+  drawGlowOutline(device) {
+    let col = null;
+    for (const v of this.visuals.values()) if (v.glow && v.glow.on && v.root.visible) { col = v.glow.color || null; break; }
+    if (!col) { this._glowEmpty = true; return; }
+    this._glowEmpty = false;
+    const w = device.width, h = device.height;
+    let t = this._glowTarget;
+    if (!t || t.width !== w || t.height !== h) {
+      if (t) device.destroyTexture(t);
+      t = this._glowTarget = device.createRenderTarget(w, h);
+    }
+    const c = col;
+    device.setRenderTarget(t, [0, 0, 0, 0]);
+    this.drawGlowMask(device);
+    device.setRenderTarget(null);
+    if (!this._glowQuad) this._glowQuad = device.createMesh(FORMAT.color, glowQuadVertices());
+    const p = this._glowParams || (this._glowParams = new Float32Array(16));
+    p[0] = 17;                     // program: glow edge detect
+    p[1] = c[0]; p[2] = c[1]; p[3] = c[2];
+    p[4] = c[3];                   // ring alpha
+    p[5] = GLOW_WIDTH_PX;          // ring width in pixels
+    device.draw({ mesh: this._glowQuad, pipeline: 'post', textures: [t], params: p, state: { blend: 'alpha', depthTest: false, depthWrite: false } });
   }
 
   // Glowing (effect 24): keep an inverted-hull copy of the posed model in sync
@@ -184,7 +230,11 @@ export class EntityRenderer {
       v.glow = shell;
     }
     syncTransforms(v.yawGroup, v.glow.mirror);
-    v.glow.holder.visible = on;
+    // The mask copy is never part of the scene draw: drawGlowMask turns it on
+    // only while the outline target is bound.
+    v.glow.holder.visible = false;
+    v.glow.on = on;
+    if (on) v.glow.color = glowColor(e, v.glow.color || [1, 1, 1, 1]);
   }
 
   // Drop everything (resource reload / world change)
@@ -1049,6 +1099,8 @@ export class EntityRenderer {
     if (!this.batcher) this.batcher = new Batcher(device, FORMAT.entity);
     drawTree(device, this.group, { camRot, resolve: this.resolve, batcher: this.noBatch ? null : this.batcher });
     for (const node of this.glints || []) this.drawGlint(device, node, null);
+    // Glowing outline, after the entity pass (vanilla's outline post pass)
+    this.drawGlowOutline(device);
   }
 
   // Enchantment glint (RenderItem.renderEffect): redraw the item meshes with the scrolling glint texture,

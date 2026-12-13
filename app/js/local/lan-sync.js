@@ -136,6 +136,26 @@ export function installHostSync(bridge) {
   // the host punches the guest's player: damage goes to the guest's own server
   // so its armour, effects and death handling run where it lives
   const GUEST_EID = -9000;
+  // The host's arrow can hit the guest player. The server only tests mobs and
+  // arrows coming from mobs, so the guest's AABB is tested here, after the
+  // arrow has moved. A spectral hit glows the guest for the host's client.
+  S.lanGuestShot = (id, a) => {
+    const p = bridge.guestPos;
+    if (!p) return false;
+    const fy0 = p.y, fy1 = p.y + 1.8;
+    const ox = Math.max(0, Math.abs(a.x - p.x) - 0.3);
+    const oy = a.y < fy0 ? fy0 - a.y : a.y > fy1 ? a.y - fy1 : 0;
+    const oz = Math.max(0, Math.abs(a.z - p.z) - 0.3);
+    if (Math.hypot(ox, oy, oz) >= 1.0) return false;
+    try { S.shots.delete(id); } catch {}
+    try { S.send({ name: 'entity_destroy', entityIds: [id] }); } catch {}
+    try { session.broadcastDamage(Math.max(0, a.baseDamage || 2), 'player'); } catch {}
+    try { bridge.guestSeenAt = Date.now(); } catch {}
+    if (a.spectral) {
+      try { S.send({ name: 'entity_effect', entityId: GUEST_EID, effectId: 24, amplifier: 0, duration: 200, hideParticles: false }); } catch {}
+    }
+    return true;
+  };
   if (typeof S.onUseEntity === 'function') {
     const origUse = S.onUseEntity.bind(S);
     S.onUseEntity = (p) => {

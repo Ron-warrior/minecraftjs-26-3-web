@@ -6801,6 +6801,8 @@ export class LocalServer {
         const oz = Math.max(0, Math.abs(a.z - this.pos.z) - 0.3);
         if (Math.hypot(ox, oy, oz) < 1.0) { this.arrowHitPlayer(id, a); continue; }
       }
+      // a player's arrow can also hit the LAN guest player (see lan-sync.js)
+      if (a.fromPlayer && this.lanGuestShot && this.lanGuestShot(id, a)) continue;
       // then mobs (closest hit within the arrow's 0.6-block reach)
       if (this.mobs) {
         let best = null, bd = 1.44;
