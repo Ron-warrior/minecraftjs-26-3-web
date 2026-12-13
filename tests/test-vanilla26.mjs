@@ -507,6 +507,61 @@ const opts = { nameForId: (id) => NAMES[id] || null, idForName: (n) => (IDS[n] =
   ok('the overworld maps do not leak into the End', endOut.blockEntities.length === 0, String(endOut.blockEntities.length));
 }
 
+// ---- 14. one chunk store per dimension, and a save that walks all three -----
+{
+  const mkChunk = (dim, cx, cz) => ({ sections: new Array(24).fill(null), biomes: new Uint8Array(256).fill(1), x: cx, z: cz, d: dim, structures: { starts: {}, References: {} } });
+  const fake = Object.create(LocalServer.prototype);
+  fake.dim = 0;
+  fake.tickN = 1;
+  fake.fastKeys = new Set();
+  fake.edits = new Map();
+  fake.dirtyChunks = new Set();
+  fake.evictedChunks = new Map();
+  fake.dimChunks = new Map();
+  fake.chunks = new Map();
+  fake.storeChunk = LocalServer.prototype.storeChunk;
+  fake.chunkMapFor = LocalServer.prototype.chunkMapFor;
+  fake.chunkRecord = LocalServer.prototype.chunkRecord;
+  fake.saveChunks = LocalServer.prototype.saveChunks;
+  fake.allChunks = LocalServer.prototype.allChunks;
+  // an overworld chunk in the live store, a Nether chunk in its own store
+  fake.storeChunk(0, 0, 0, { sections: new Array(24).fill(null), biomes: new Uint8Array(256).fill(1) });
+  fake.dirtyChunks.add('0:0,0'); // an edit (a chest) marks the live chunk dirty
+  fake.storeChunk(0, 0, -1, { sections: new Array(24).fill(null), biomes: new Uint8Array(256).fill(8) });
+  ok('the overworld chunk is in the live store', fake.chunks.has('0:0,0'), [...fake.chunks.keys()].join(','));
+  ok('the Nether chunk is in the Nether store, not the live one', fake.dimChunks.get(-1).has('-1:0,0') && !fake.chunks.has('-1:0,0'), [...(fake.dimChunks.get(-1) || new Map()).keys()].join(','));
+  // an End chunk goes to its own store too
+  fake.storeChunk(0, 0, 1, { sections: new Array(24).fill(null), biomes: new Uint8Array(256).fill(9) });
+  ok('the End has its own store', fake.dimChunks.get(1).has('1:0,0'));
+  const recs = fake.saveChunks();
+  ok('a save collects chunks from all three dimensions', recs.length === 3 && new Set(recs.map((r) => r.dim)).size === 3, JSON.stringify(recs.map((r) => r.dim)));
+  const files = writeRegions(recs, { nameForId: () => 'stone' });
+  const names = [...files.keys()].sort();
+  ok('the Nether chunk lands in DIM-1/region/', names.includes('DIM-1/region/r.0.0.mca'), names.join(','));
+  ok('the End chunk lands in DIM1/region/', names.includes('DIM1/region/r.0.0.mca'), names.join(','));
+  ok('the overworld keeps region/', names.includes('region/r.0.0.mca'));
+  ok('no region file is written twice', new Set(names).size === names.length);
+  // reading it back puts each chunk into its own store again
+  const again = Object.create(LocalServer.prototype);
+  Object.assign(again, { dim: 0, tickN: 1, fastKeys: new Set(), edits: new Map(), dirtyChunks: new Set(), evictedChunks: new Map(), dimChunks: new Map(), chunks: new Map() });
+  again.storeChunk = LocalServer.prototype.storeChunk;
+  again.chunkMapFor = LocalServer.prototype.chunkMapFor;
+  for (const name of names) {
+    const dim = name.startsWith('DIM-1/') ? -1 : name.startsWith('DIM1/') ? 1 : 0;
+    for (const c of readRegion(files.get(name), dim)) again.storeChunk(c.cx, c.cz, dim, { sections: c.sections, biomes: c.biomes });
+  }
+  ok('a reload puts the overworld chunk in the live store', again.chunks.has('0:0,0'));
+  ok('a reload puts the Nether chunk in the Nether store', again.dimChunks.get(-1).has('-1:0,0'));
+  ok('a reload puts the End chunk in the End store', again.dimChunks.get(1).has('1:0,0'));
+  ok('nothing leaks between the stores', !again.chunks.has('-1:0,0') && !again.chunks.has('1:0,0'));
+  // a dimension with no chunks writes nothing
+  const empty = Object.create(LocalServer.prototype);
+  Object.assign(empty, { dim: 0, tickN: 1, fastKeys: new Set(), edits: new Map(), dirtyChunks: new Set(), evictedChunks: new Map(), dimChunks: new Map(), chunks: new Map() });
+  empty.saveChunks = LocalServer.prototype.saveChunks;
+  empty.chunkRecord = LocalServer.prototype.chunkRecord;
+  ok('a world with no chunks writes no region file', writeRegions(empty.saveChunks(), { nameForId: () => 'stone' }).size === 0);
+}
+
 console.log('');
 console.log(fail ? ('vanilla 26.3 world: ' + fail + ' FAILED, ' + pass + ' passed') : ('vanilla 26.3 world: all ' + pass + ' checks passed'));
 if (fail) process.exitCode = 1;

@@ -314,7 +314,9 @@ export class LocalServer {
     this.netherGen = null; // lazy: createNetherGenerator on first travel
     this.endGen = null; // lazy: createEndGenerator on first travel
     this.returnPos = null; // overworld portal exit for the trip back
-    this.chunks = new Map(); // "cx,cz" -> {secs, biomes, lastUse}
+    this.chunks = new Map(); // this dimension's store: "dim:cx,cz" -> {secs, biomes, lastUse}
+    // one store per dimension; the current dimension's Map is `this.chunks`
+    this.dimChunks = new Map(); // dim -> Map
     this.chunkVer = 0; // bumped on every chunk add/remove/replace; validates the getBlock cache
     this._gc = null; this._gcx = 0; this._gcz = 0; this._gcd = 0; this._gcv = -1;
     this._bcBatch = null; // tick-scoped block-change batch (flushed as multi_block_change)
@@ -982,6 +984,16 @@ export class LocalServer {
     return this.chunks.has(this.key(Math.floor(x / 16), Math.floor(z / 16)));
   }
 
+  // The chunk store a dimension owns. The dimension the player is in uses
+  // `this.chunks`; the others keep their own Map so nothing is lost on travel.
+  chunkMapFor(dim) {
+    dim = dim | 0;
+    if (dim === this.dim) return this.chunks;
+    let m = this.dimChunks.get(dim);
+    if (!m) { m = new Map(); this.dimChunks.set(dim, m); }
+    return m;
+  }
+
   getChunk(cx, cz) {
     const k = this.key(cx, cz);
     let c = this.chunks.get(k);
@@ -1019,11 +1031,12 @@ export class LocalServer {
   // Keyed by explicit dim so late worker completions file correctly.
   storeChunk(cx, cz, dim, g) {
     const k = dim + ':' + cx + ',' + cz;
-    let c = this.chunks.get(k);
+    const map = this.chunkMapFor(dim);
+    let c = map.get(k);
     if (c) return c;
     c = { secs: g.sections, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, structures: g.structures || { starts: {}, References: {} } };
     if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
-      this.chunks.set(k, c);
+      map.set(k, c);
       this.chunkVer++;
       // overlay persisted edits
       const e = this.edits.get(k);
@@ -3207,9 +3220,17 @@ export class LocalServer {
 
   saveChunks() {
     const out = [];
+    const seen = new Set();
+    // every loaded chunk of a dimension the player is not in (a Nether chest
+    // must reach DIM-1 even when the player is back in the overworld)
+    for (const [dim, map] of this.dimChunks || []) {
+      if (dim === this.dim) continue;
+      for (const [k, c] of map) { seen.add(k); out.push(this.chunkRecord(c)); }
+    }
     if (!this.dirtyChunks) return out;
     let rebuilt = 0;
     for (const k of this.dirtyChunks) {
+      if (seen.has(k)) continue;
       const c = this.chunks.get(k) || (this.evictedChunks && this.evictedChunks.get(k));
       if (c) { out.push(this.chunkRecord(c)); continue; }
       // last resort: regenerate from the seed and overlay the edits
@@ -3242,7 +3263,22 @@ export class LocalServer {
   allChunks() {
     const out = [];
     for (const [, c] of this.chunks) out.push(this.chunkRecord(c));
+    for (const [dim, map] of this.dimChunks || []) {
+      if (dim === this.dim) continue;
+      for (const [, c] of map) out.push(this.chunkRecord(c));
+    }
     return out;
+  }
+
+  // Does a chunk hold a container or a placed shulker box? Such a chunk is
+  // never thrown away while its dimension is not loaded.
+  chunkHasContainers(cx, cz) {
+    const here = (k) => { const [x, , z] = k.split(',').map(Number); return (Math.floor(x) >> 4) === cx && (Math.floor(z) >> 4) === cz; };
+    for (const m of [this.signs, this.chestLoot, this.furnaces, this.hoppers, this.disp, this.brews, this.beacons, this.shulkers, this.anvils, this.enchants]) {
+      if (!m) continue;
+      for (const k of m.keys()) if (here(String(k))) return true;
+    }
+    return false;
   }
 
   // Name for a block id in a region palette. The shared registry carries the
@@ -4369,6 +4405,9 @@ export class LocalServer {
     this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap: 0, chunkData: new Uint8Array(0) });
     const gone = this.chunks.get(this.key(cx, cz));
     if (gone) this.rememberEvicted(this.key(cx, cz), gone);
+    // a chunk that holds containers or items stays in memory even when the
+    // player walks away, so its contents are never lost
+    if (gone && this.chunkHasContainers(cx, cz)) { this.chunkVer++; this.clientChunks.delete(this.key(cx, cz)); return; }
     this.chunks.delete(this.key(cx, cz));
     this.chunkVer++;
     this.clientChunks.delete(this.key(cx, cz));
@@ -12595,16 +12634,17 @@ export class LocalServer {
       if (this.boats) { for (const [eid] of this.boats) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.boats.clear(); this.ridingBoat = -1; }
       if (this.carts) { for (const [eid] of this.carts) this.send({ name: 'entity_destroy', entityIds: [eid] }); }
       if (this.ridingCart >= 0) { this.ridingCart = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
-      // clear the old dimension client-side (new chunks overwrite by coord)
+      // clear the old dimension client-side, but keep its chunks in the
+      // dimension's own store (new chunks overwrite by coord on the client)
       for (const k of [...this.chunks.keys()]) {
-        if (!k.startsWith(from + ':')) continue;
         const [cx, cz] = k.split(':')[1].split(',').map(Number);
         this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap: 0, chunkData: new Uint8Array(0) });
-        const gone = this.chunks.get(k);
-        if (gone) this.rememberEvicted(k, gone);
-        this.chunks.delete(k);
         this.clientChunks.delete(k);
       }
+      this.dimChunks.set(from, this.chunks);
+      let next = this.dimChunks.get(dim);
+      if (!next || next === this.chunks) { next = new Map(); this.dimChunks.set(dim, next); }
+      this.chunks = next;
       this.chunkVer++;
       this.swapDimState(dim);
     }
