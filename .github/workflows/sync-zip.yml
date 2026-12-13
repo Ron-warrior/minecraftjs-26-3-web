@@ -1,0 +1,24 @@
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch and commit
+        run: |
+          set -e
+          curl -sL -A "Mozilla/5.0" "https://tmpfiles.org/wKAMSRolA4D6" -o page.html
+          URL=$(grep -o 'https://tmpfiles.org/dl/[^"]*glowpost.zip' page.html | head -1)
+          echo "URL=$URL"
+          curl -sL -A "Mozilla/5.0" "$URL" -o z.zip
+          echo "4585915bfb91ad0e8016b3946223cbea91d91bf5628b577621531dc3af253f7d  z.zip" | sha256sum -c -
+          unzip -o -q z.zip
+          git config user.name "buffy"
+          git config user.email "buffy@local"
+          git add app/js/render/glow-outline.js app/js/render/entity-renderer.js app/js/gfx/webgpu.js app/js/gfx/webgl2.js app/js/gfx/software.js app/js/local/server.js app/js/local/lan-sync.js tests/test-glow-outline.mjs out/glow-mob.png out/glow-far.png out/glow-wall.png out/glow-lan.png
+          git commit -m "Sync vanilla-style Glowing outline post pass and player arrow hits"
+          git push
