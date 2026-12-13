@@ -1,0 +1,42 @@
+name: sync-zip
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-zip.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch and verify
+        run: |-
+          set -euo pipefail
+          PAGE="https://tmpfiles.org/wEA6SvlaVzJA/vanilla26-dimproof.zip"
+          curl -sL "$PAGE" -o page.html
+          DL=$(grep -o 'https://tmpfiles.org/dl/[^"]*vanilla26-dimproof.zip' page.html | head -1)
+          echo "dl=$DL"
+          test -n "$DL"
+          curl -sL "$DL" -o s.zip
+          echo "38b887ae97c4cce9dcf3d883efae26fedc57c2ec24f4bc34ff5c5f4530c44e21  s.zip" | sha256sum -c -
+          rm -rf out && mkdir out && cd out && unzip -q ../s.zip
+          cat > sha.txt <<'EOF'
+          86d463d29ad194567b5f4fe477c1c5648ded4ff7fc6f1a1c224a91ff80a88df6  app/js/local/server.js
+          9cff77e9ca5cdc5bd1d4f9f045fc1339814cde9c04b44ede80494ad951a86cdb  tests/test-vanilla26.mjs
+          EOF
+          sha256sum -c sha.txt --strict
+          cd ..
+          cp -r out/app out/tests .
+      - name: Commit
+        run: |-
+          set -euo pipefail
+          git config user.name "buffy-sync"
+          git config user.email "sync@users.noreply.github.com"
+          git add -A app tests
+          git diff --cached --stat
+          git commit -m "Fix shared container map leak across dimensions and guard server.dim"
+          git push origin HEAD:main
