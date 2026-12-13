@@ -42,7 +42,7 @@ ok('a bad id is an error', readFabricMod(badId).error.includes('no usable id'));
 // ---- 2. the fixture jar ----------------------------------------------------
 const r = await convertJar(fixture);
 ok('fixture converts', r.ok === true && r.kind === 'fabric');
-ok('fixture summary counts the content', r.summary === '1 block, 1 item, 2 recipes, 1 smelting recipe, 1 drop');
+ok('fixture summary counts the content', r.summary === '1 block, 1 item, 3 recipes, 1 smelting recipe, 1 drop');
 
 // block
 ok('block comes from the blockstate', r.report.blocks.length === 1 && r.report.blocks[0].name === 'ruby_block');
@@ -63,9 +63,11 @@ const shapeless = r.report.recipes.find((x) => x.path.endsWith('ruby_from_block.
 ok('shapeless recipe is converted', !!shapeless && shapeless.ingredients.length === 1);
 ok('shapeless result count is kept', shapeless && shapeless.result.count === 9);
 
-// unsupported
-const tagged = r.report.unsupported.find((u) => u.path.endsWith('ruby_with_logs.json'));
-ok('tag ingredient is reported, not dropped', !!tagged && has(tagged.reason, 'minecraft:logs'));
+// tags
+const tagged = r.report.recipes.find((u) => u.path.endsWith('ruby_with_logs.json'));
+ok('a tag ingredient becomes a tag recipe', !!tagged && tagged.keys.S.tag === 'minecraft:logs');
+ok('the tag expands to the game\'s own log ids', tagged && tagged.keys.S.ids.includes(17) && tagged.keys.S.ids.includes(162));
+ok('a tag recipe is not reported as unsupported', !r.report.unsupported.some((u) => u.path.endsWith('ruby_with_logs.json')));
 const smelting = r.report.smelting.find((s) => s.path.endsWith('ruby_smelting.json'));
 ok('a smelting recipe goes to the furnace list', !!smelting);
 ok('smelting input is the converted item', smelting && smelting.input.expr === 'i_ruby.id');
@@ -92,7 +94,8 @@ ok('report names at least one ignored file', named.size > 0);
 // ---- 3. the generated pack ------------------------------------------------
 ok('source registers the block', has(r.source, 'api.registerBlock({'));
 ok('source registers the item', has(r.source, 'api.registerItem({'));
-ok('source registers both recipes', (r.source.match(/api\.registerRecipe\(/g) || []).length === 2);
+ok('source registers all three recipes', (r.source.match(/api\.registerRecipe\(/g) || []).length === 3);
+ok('source emits the tag ingredient with its ids', has(r.source, "{ tag: \"minecraft:logs\", ids: [17, 162] }"));
 ok('source registers the smelting recipe', has(r.source, 'api.registerSmelting({ input: { id: i_ruby.id }, result: { id: i_ruby.id, count: 1 }, cookTime: 140 })'));
 ok('source registers the drop', has(r.source, 'api.registerLoot({ block: b_ruby_block.id'));
 ok('source carries the texture as a PNG data URL', has(r.source, "texture: 'data:image/png;base64,iVBOR"));
@@ -193,10 +196,10 @@ const realJar = 'out/jars/hammers.jar';
 if (existsSync(realJar)) {
   const real = await convertJar(new Uint8Array(readFileSync(realJar)));
   ok('real jar: items convert', real.report.items.length === 19);
-  ok('real jar: shapeless/shaped recipes convert', real.report.recipes.length === 21);
+  ok('real jar: shapeless/shaped/tag recipes convert', real.report.recipes.length === 23);
   ok('real jar: item names come from its lang file', real.report.items.some((x) => x.name === 'wooden_hammer' && x.displayName === 'Wooden Hammer'));
-  ok('real jar: the tag recipe is reported', real.report.unsupported.some((u) => has(u.reason, 'minecraft:logs')));
-  ok('real jar: the smithing recipe is reported', real.report.unsupported.some((u) => has(u.reason, 'smithing_transform')));
+  ok('real jar: the tag recipes now convert', real.report.recipes.some((x) => JSON.stringify(x).includes('"tag"')));
+  ok('real jar: the smithing refusal names its block', real.report.unsupported.some((u) => has(u.reason, 'Smithing Table')));
   ok('real jar: its mixin is reported', real.report.unsupported.some((u) => u.path === 'fabrichammers.mixins.json'));
 } else {
   console.log('skip real jar checks (out/jars/hammers.jar is not here)');

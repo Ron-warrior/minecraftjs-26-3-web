@@ -1,15 +1,21 @@
 // Minimal ZIP reader + writer. Pure helpers, no imports.
 //
-// Reader: handles stored and deflated entries (DecompressionStream
-// 'deflate-raw' when available; otherwise stored-only). Central directory
-// is preferred; local headers are the fallback for odd archives.
-// Writer: stored entries only, with CRC32. Total size guard: 20 MB.
+// Reader: parses the central directory once and can list every entry without
+// touching entry data. `openZip` decompresses one entry at a time, on demand,
+// and caches the result, so a 300 MB jar never has to be inflated up front.
+// Handles stored and deflated entries (DecompressionStream 'deflate-raw').
 //
-// unzip(bytes) -> Promise<Map<path, Uint8Array>>
+// openZip(bytes) -> { names, count, has(name), size(name), read(name), stats() }
+// unzip(bytes)   -> Promise<Map<path, Uint8Array>>   (all entries, kept for
+//                   small archives and older callers)
 // zipStored(files: Map<path, Uint8Array|string>) -> Uint8Array
 // crc32(bytes) -> unsigned 32-bit number
+//
+// Total size guard: 400 MB (a real large mod jar such as Cobblemon is 140 MB).
 
-export const MAX_ZIP_BYTES = 20 * 1024 * 1024;
+import { inflateRaw as pakoInflateRaw } from '../lib/pako.esm.mjs';
+
+export const MAX_ZIP_BYTES = 400 * 1024 * 1024;
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -31,41 +37,105 @@ const dv = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const u16 = (b, o) => dv(b).getUint16(o, true);
 const u32 = (b, o) => dv(b).getUint32(o, true);
 
+export function hasInflate() { return true; }
+
+// pako's inflateRaw is used first: one DecompressionStream per zip entry costs
+// hundreds of ms in a browser, and a jar has thousands of entries. The
+// platform stream stays as a fallback if pako is missing.
 async function inflateRaw(data) {
+  try {
+    const out = pakoInflateRaw(data);
+    if (out instanceof Uint8Array) return out;
+  } catch (err) {
+    if (!(typeof DecompressionStream !== 'undefined')) {
+      throw new Error('Cannot decompress a zip entry: ' + (err && err.message ? err.message : err));
+    }
+  }
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('This browser cannot decompress zip entries (no DecompressionStream)');
   }
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  const buf = new Uint8Array(await new Response(stream).arrayBuffer());
-  return buf;
+  let stream;
+  try {
+    stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  } catch (err) {
+    throw new Error('Cannot start decompression: ' + (err && err.message ? err.message : err));
+  }
+  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
+
+const tooLarge = (len) => new Error(
+  'Jar too large: ' + (len / (1024 * 1024)).toFixed(1) + ' MB; this converter reads jars up to ' +
+  (MAX_ZIP_BYTES / (1024 * 1024)) + ' MB. Use a smaller build of the mod, or raise the limit.');
 
 // ------------------------------------------------------------------ reader
 
-export async function unzip(bytes) {
+function checkHeader(b) {
+  if (b.length > MAX_ZIP_BYTES) throw tooLarge(b.length);
+  if (b.length < 22 || !(b[0] === 0x50 && b[1] === 0x4b)) throw new Error('Not a zip or jar file');
+}
+
+export function zipInfo(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (b.length > MAX_ZIP_BYTES) throw new Error(`Zip too large (${b.length} bytes, limit ${MAX_ZIP_BYTES})`);
-  if (b.length < 22 || !(b[0] === 0x50 && b[1] === 0x4b)) throw new Error('Not a zip file');
-
-  const out = new Map();
+  checkHeader(b);
   const entries = readCentralDirectory(b) || readLocalHeaders(b);
+  if (!entries) throw new Error('Zip central directory is missing or damaged');
+  let total = 0, packed = 0;
+  for (const e of entries) { total += e.size || 0; packed += e.compressedSize || 0; }
+  return { count: entries.length, bytes: b.length, inflatedBytes: total, packedBytes: packed };
+}
 
-  for (const e of entries) {
-    if (e.name.endsWith('/')) continue; // directory entry
-    const data = b.subarray(e.dataOffset, e.dataOffset + e.compressedSize);
-    let raw;
-    if (e.method === 0) {
-      raw = new Uint8Array(data);
-    } else if (e.method === 8) {
-      try { raw = await inflateRaw(data); }
-      catch (err) { throw new Error(`Cannot decompress ${e.name}: ${err.message}`); }
-    } else {
-      throw new Error(`Unsupported zip entry method ${e.method} (${e.name})`);
-    }
-    if (e.size !== undefined && raw.length !== e.size) {
-      throw new Error(`Bad zip entry ${e.name}: size ${raw.length}, expected ${e.size}`);
-    }
-    out.set(e.name, raw);
+export async function openZip(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  checkHeader(b);
+  const entries = readCentralDirectory(b) || readLocalHeaders(b);
+  if (!entries || !entries.length) throw new Error('Zip central directory is missing or damaged');
+  const byName = new Map();
+  for (const e of entries) byName.set(e.name, e);
+  const cache = new Map();
+  let inflated = 0, reads = 0;
+
+  return {
+    names: [...byName.keys()],
+    count: byName.size,
+    bytes: b.length,
+    has(name) { return byName.has(name); },
+    size(name) { const e = byName.get(name); return e ? e.size || 0 : 0; },
+    entry(name) { return byName.get(name) || null; },
+    // Decompress one entry (cached). Directories and missing paths return null.
+    async read(name) {
+      if (cache.has(name)) return cache.get(name);
+      const e = byName.get(name);
+      if (!e) return null;
+      if (e.name.endsWith('/')) return null;
+      const data = b.subarray(e.dataOffset, e.dataOffset + e.compressedSize);
+      let raw;
+      if (e.method === 0) {
+        raw = new Uint8Array(data);
+      } else if (e.method === 8) {
+        try { raw = await inflateRaw(data); }
+        catch (err) { throw new Error('Cannot decompress ' + e.name + ': ' + (err && err.message ? err.message : err)); }
+      } else {
+        throw new Error('Unsupported zip entry method ' + e.method + ' (' + e.name + ')');
+      }
+      if (e.size !== undefined && raw.length !== e.size) {
+        throw new Error('Bad zip entry ' + e.name + ': size ' + raw.length + ', expected ' + e.size);
+      }
+      cache.set(name, raw);
+      inflated += raw.length;
+      reads++;
+      return raw;
+    },
+    stats() { return { entries: byName.size, jarBytes: b.length, inflatedBytes: inflated, reads }; },
+  };
+}
+
+// All entries, decompressed. Kept for small archives and older callers.
+export async function unzip(bytes) {
+  const zip = await openZip(bytes);
+  const out = new Map();
+  for (const name of zip.names) {
+    if (name.endsWith('/')) continue;
+    out.set(name, await zip.read(name));
   }
   return out;
 }
@@ -83,6 +153,7 @@ function readCentralDirectory(b) {
   const entries = [];
   const dec = new TextDecoder();
   for (let n = 0; n < count; n++) {
+    if (off + 46 > b.length) return null;
     if (!(b[off] === 0x50 && b[off + 1] === 0x4b && b[off + 2] === 0x01 && b[off + 3] === 0x02)) return null;
     const method = u16(b, off + 10);
     const crc = u32(b, off + 16);
@@ -94,6 +165,7 @@ function readCentralDirectory(b) {
     const localOff = u32(b, off + 42);
     const name = dec.decode(b.subarray(off + 46, off + 46 + nameLen));
     // Local header: skip its name/extra to reach the data.
+    if (localOff + 30 > b.length) return null;
     const lNameLen = u16(b, localOff + 26);
     const lExtraLen = u16(b, localOff + 28);
     entries.push({ name, method, crc, compressedSize, size, dataOffset: localOff + 30 + lNameLen + lExtraLen });

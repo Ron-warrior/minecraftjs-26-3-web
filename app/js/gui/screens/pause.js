@@ -25,9 +25,13 @@ export class PauseScreen extends Screen {
       import('../../modules/runtime.js').then(({ loadModule, moduleApi }) => loadModule('singleplayer').then(() => moduleApi().openScreen('lan', this))).catch(() => {});
     });
     this.buttons.push(lan);
+    // Schematic import belongs in the world too: paste happens at your feet.
+    this.buttons.push(new Button(8, cx - 100, y + 72 - 16, 200, 20, 'Schematics', () => {
+      import('./schematic-import.js').then((m) => g.screens.open(new m.SchematicImportScreen(g, this)));
+    }));
     // GuiIngameMenu: singleplayer (integrated server) saves and quits to the
     // title; remote servers just disconnect.
-    this.buttons.push(new Button(1, cx - 100, y + 120 - 16, 200, 20, g.localServer ? tr('menu.returnToMenu') : tr('menu.disconnect'), () => g.disconnect(false)));
+    this.buttons.push(new Button(1, cx - 100, y + 144 - 16, 200, 20, g.localServer ? tr('menu.returnToMenu') : tr('menu.disconnect'), () => g.disconnect(false)));
   }
 
   renderContent(gui) {

@@ -74,7 +74,16 @@ export class FabricConvertScreen extends Screen {
       this.status = 'Converting ' + this.fileName + '…';
       await new Promise((r) => setTimeout(r, 30));
       this.resultBytes = file.bytes;
-      const result = await convertJar(file.bytes);
+      const sizeMb = (file.bytes.length / (1024 * 1024)).toFixed(1);
+      this.status = 'Reading ' + this.fileName + ' (' + sizeMb + ' MB)…';
+      let lastRepaint = 0;
+      const result = await convertJar(file.bytes, {
+        onProgress: (label, pct) => {
+          this.status = label + (pct ? ' (' + Math.round(pct * 100) + '%)' : '');
+          const now = Date.now();
+          if (now - lastRepaint > 120) { lastRepaint = now; this.rebuild(); }
+        },
+      });
       this.result = result;
       this.lines = this.buildLines(result);
       this.status = result.ok
@@ -88,6 +97,15 @@ export class FabricConvertScreen extends Screen {
     }
     this.busy = false;
     this.rebuild();
+  }
+
+  // Show the first `max` detail lines of a big list, then a count. The Export
+  // report always names every file; the screen stays light for 1,000-entry jars.
+  pushCapped(L, title, list, render, max = 60) {
+    L.push('');
+    L.push(title + ' (' + list.length + '):');
+    for (const item of list.slice(0, max)) L.push('  ' + render(item));
+    if (list.length > max) L.push('  … and ' + (list.length - max) + ' more; Export keeps every one in report.txt');
   }
 
   buildLines(r) {
@@ -115,35 +133,32 @@ export class FabricConvertScreen extends Screen {
     }
     L.push('');
     L.push('Came across: ' + (r.summary || 'nothing') + '.');
-    if (rep.blocks && rep.blocks.length) {
+    if (r.summarySections && r.summarySections.length) {
       L.push('');
-      L.push('Blocks (' + rep.blocks.length + '):');
-      for (const b of rep.blocks) L.push('  ' + b.ns + ':' + b.name + '  (' + b.displayName + ')  <- ' + b.path);
+      L.push('What this jar cannot do here:');
+      for (const sec of r.summarySections) L.push('  ' + sec.line);
+    }
+    if (rep.blocks && rep.blocks.length) {
+      this.pushCapped(L, 'Blocks', rep.blocks, (b) => b.ns + ':' + b.name + '  (' + b.displayName + ')  <- ' + b.path);
     }
     if (rep.items && rep.items.length) {
+      this.pushCapped(L, 'Items', rep.items, (i) => i.ns + ':' + i.name + '  (' + i.displayName + ')  <- ' + i.path);
+    }
+    if (rep.tags && rep.tags.files) {
       L.push('');
-      L.push('Items (' + rep.items.length + '):');
-      for (const i of rep.items) L.push('  ' + i.ns + ':' + i.name + '  (' + i.displayName + ')  <- ' + i.path);
+      L.push('Tags: ' + rep.tags.item + ' item tag files, ' + rep.tags.block + ' block tag files. Tag ingredients accept any item in the tag.');
     }
     if (rep.recipes && rep.recipes.length) {
-      L.push('');
-      L.push('Recipes (' + rep.recipes.length + '):');
-      for (const x of rep.recipes) L.push('  ' + x.path + ' -> ' + (x.result.name || x.result.id) + ' x' + x.result.count);
+      this.pushCapped(L, 'Recipes', rep.recipes, (x) => x.path + ' -> ' + (x.result.name || x.result.id) + ' x' + x.result.count);
     }
     if (rep.smelting && rep.smelting.length) {
-      L.push('');
-      L.push('Smelting (' + rep.smelting.length + ') — put these in a furnace:');
-      for (const x of rep.smelting) L.push('  ' + x.path + ' -> ' + (x.result.name || x.result.id) + ' x' + x.result.count + ' (' + x.cookTime + ' ticks)');
+      this.pushCapped(L, 'Smelting — put these in a furnace', rep.smelting, (x) => x.path + ' -> ' + (x.result.name || x.result.id) + ' x' + x.result.count + ' (' + x.cookTime + ' ticks)');
     }
     if (rep.loot && rep.loot.length) {
-      L.push('');
-      L.push('Drops (' + rep.loot.length + '):');
-      for (const x of rep.loot) L.push('  ' + x.path + ' -> ' + (x.drop.name || x.drop.id) + ' x' + x.drop.count);
+      this.pushCapped(L, 'Drops', rep.loot, (x) => x.path + ' -> ' + (x.drop.name || x.drop.id) + ' x' + x.drop.count);
     }
     if (rep.unsupported && rep.unsupported.length) {
-      L.push('');
-      L.push('Not converted (' + rep.unsupported.length + '):');
-      for (const u of rep.unsupported) L.push('  ' + u.path + ' — ' + u.reason);
+      this.pushCapped(L, 'Not converted', rep.unsupported, (u) => u.path + ' — ' + u.reason, 100);
     }
     if (rep.ignored && rep.ignored.length) {
       L.push('');

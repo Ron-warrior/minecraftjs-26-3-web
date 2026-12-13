@@ -139,3 +139,9 @@ node tests/test-containers.mjs
 
 echo '== block machines: hopper, dispenser/dropper, anvil, enchanting table =='
 node tests/test-machines.mjs
+
+echo '== fabric converter: big real jars (skips when the jars are absent) =='
+node tests/test-fabric-big.mjs
+
+echo '== schematic import: .schem, .schematic, .litematic =='
+node tests/test-schematic.mjs

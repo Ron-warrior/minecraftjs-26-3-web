@@ -314,6 +314,17 @@ export function registerItem(manifest, opts = {}) {
 
 // Shaped: { result:{id,count,damage}, shape:['XXX','X X','XXX'], keys:{X:{id,meta}} }
 // Shapeless: { result:{...}, ingredients:[{id,meta}, ...] }
+// A tag ingredient is { ids:[...] , tag:'ns:name' } and matches any listed id.
+const checkIng = (i, where) => {
+  if (!i || typeof i !== 'object') throw new Error(where + ' needs an ingredient object');
+  if (Array.isArray(i.ids)) {
+    const ids = i.ids.map((n) => n | 0).filter((n) => Number.isFinite(n) && n > 0);
+    if (!ids.length) throw new Error(where + ' has an empty tag id list');
+    return { ids, tag: typeof i.tag === 'string' ? i.tag : null };
+  }
+  if (typeof i.id !== 'number' || !Number.isFinite(i.id)) throw new Error(where + ' needs a numeric id');
+  return { id: i.id | 0, meta: Number.isFinite(i.meta) ? i.meta | 0 : -1 };
+};
 export function registerRecipe(manifest, opts = {}) {
   const m = manifestOf(manifest);
   const res = opts.result;
@@ -337,15 +348,12 @@ export function registerRecipe(manifest, opts = {}) {
     const used = new Set(shape.join('').replace(/ /g, '').split(''));
     for (const ch of used) {
       const k = kw[ch];
-      if (!k || typeof k.id !== 'number') throw new Error('Recipe shape uses "' + ch + '" but keys has no entry for it');
-      keys[ch] = { id: k.id | 0, meta: Number.isFinite(k.meta) ? k.meta | 0 : -1 };
+      if (!k) throw new Error('Recipe shape uses "' + ch + '" but keys has no entry for it');
+      keys[ch] = checkIng(k, 'Recipe key "' + ch + '"');
     }
   } else if (opts.ingredients != null) {
     if (!Array.isArray(opts.ingredients) || !opts.ingredients.length) throw new Error('A shapeless recipe needs ingredients');
-    ingredients = opts.ingredients.map((i) => {
-      if (!i || typeof i.id !== 'number') throw new Error('Each ingredient needs a numeric id');
-      return { id: i.id | 0, meta: Number.isFinite(i.meta) ? i.meta | 0 : -1 };
-    });
+    ingredients = opts.ingredients.map((i) => checkIng(i, 'Each ingredient'));
     if (ingredients.length > 9) throw new Error('A shapeless recipe fits 9 ingredients at most');
   } else {
     throw new Error('A recipe needs a shape (shaped) or ingredients (shapeless)');

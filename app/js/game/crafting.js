@@ -325,11 +325,20 @@ export function addShapedRecipe(opts = {}) {
   if (!w || rows.some((r) => r.length !== w)) throw new Error('addShapedRecipe rows must all be the same length');
   if (w > 3 || rows.length > 3) throw new Error('addShapedRecipe fits a 3x3 grid at most');
   const keys = opts.keys || {};
+  const ingOf = (k) => {
+    if (Array.isArray(k.ids)) {
+      const ids = k.ids.map((n) => n | 0).filter((n) => Number.isFinite(n) && n > 0);
+      if (!ids.length) throw new Error('addShapedRecipe: empty tag id list');
+      return { ids };
+    }
+    if (typeof k.id !== 'number') throw new Error('addShapedRecipe: no numeric key id');
+    return { id: k.id | 0, meta: Number.isFinite(k.meta) ? k.meta | 0 : -1 };
+  };
   const shape = rows.map((row) => row.split('').map((ch) => {
     if (ch === ' ') return null;
     const k = keys[ch];
-    if (!k || typeof k.id !== 'number') throw new Error('addShapedRecipe: no key for "' + ch + '"');
-    return { id: k.id | 0, meta: Number.isFinite(k.meta) ? k.meta | 0 : -1 };
+    if (!k) throw new Error('addShapedRecipe: no key for "' + ch + '"');
+    return ingOf(k);
   }));
   const result = { id: res.id | 0, count: Number.isFinite(res.count) ? Math.max(1, res.count | 0) : 1, damage: Number.isFinite(res.damage) ? res.damage | 0 : 0 };
   const entry = { shape, w, h: shape.length, result };
@@ -345,7 +354,13 @@ export function addShapelessRecipe(opts = {}) {
   if (!Array.isArray(opts.ingredients) || !opts.ingredients.length) throw new Error('addShapelessRecipe needs ingredients');
   if (opts.ingredients.length > 9) throw new Error('addShapelessRecipe fits 9 ingredients at most');
   const ingredients = opts.ingredients.map((i) => {
-    if (!i || typeof i.id !== 'number') throw new Error('addShapelessRecipe: each ingredient needs a numeric id');
+    if (!i || typeof i !== 'object') throw new Error('addShapelessRecipe: each ingredient needs an object');
+    if (Array.isArray(i.ids)) {
+      const ids = i.ids.map((n) => n | 0).filter((n) => Number.isFinite(n) && n > 0);
+      if (!ids.length) throw new Error('addShapelessRecipe: empty tag id list');
+      return { ids };
+    }
+    if (typeof i.id !== 'number') throw new Error('addShapelessRecipe: each ingredient needs a numeric id');
     return { id: i.id | 0, meta: Number.isFinite(i.meta) ? i.meta | 0 : -1 };
   });
   const result = { id: res.id | 0, count: Number.isFinite(res.count) ? Math.max(1, res.count | 0) : 1, damage: Number.isFinite(res.damage) ? res.damage | 0 : 0 };
@@ -361,6 +376,8 @@ export function modRecipeCount() { return modShaped.length + modShapeless.length
 const matchIng = (ing, item) => {
   if (!ing) return !item;
   if (!item) return false;
+  // A tag ingredient (converted from a jar's data tag) matches any listed id.
+  if (Array.isArray(ing.ids)) return ing.ids.includes(item.id);
   return item.id === ing.id && (ing.meta === -1 || ing.meta === 32767 || ing.meta === item.damage);
 };
 
