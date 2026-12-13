@@ -15,6 +15,7 @@ import {
   soundCacheStats, fmtSize,
 } from '../../modules/runtime.js';
 import { buildCopyPastePrompt, parseAiReply } from '../../modules/ai-maker.js';
+import { ModGeneratorScreen } from './mod-generator.js';
 
 export const BUILTIN_MODULES = [
   { id: 'singleplayer', name: 'Singleplayer', desc: 'Worlds, world generation, mobs' },
@@ -77,10 +78,11 @@ export class ModulesScreen extends Screen {
       y += 26;
     }
     const by = this.height - 78;
-    this.buttons.push(new Button(1, cx - 206, by, 100, 20, 'Import Module', () => this.importModule()));
-    this.buttons.push(new Button(2, cx - 102, by, 100, 20, 'Make with AI', () => this.game.screens.open(new AiMakerScreen(this.game, this))));
-    this.buttons.push(new Button(3, cx + 2, by, 100, 20, 'Guide', () => this.openGuide()));
-    this.buttons.push(new Button(0, cx + 106, by, 100, 20, 'Done', () => g.screens.open(this.parent || new TitleScreen(g))));
+    this.buttons.push(new Button(1, cx - 206, by, 80, 20, 'Generate', () => this.openGenerator()));
+    this.buttons.push(new Button(2, cx - 124, by, 80, 20, 'Import', () => this.importModule()));
+    this.buttons.push(new Button(3, cx - 42, by, 80, 20, 'Make with AI', () => this.game.screens.open(new AiMakerScreen(this.game, this))));
+    this.buttons.push(new Button(4, cx + 40, by, 80, 20, 'Guide', () => this.openGuide()));
+    this.buttons.push(new Button(0, cx + 122, by, 84, 20, 'Done', () => g.screens.open(this.parent || new TitleScreen(g))));
   }
 
   isEnabledRow(row) {
@@ -161,6 +163,10 @@ export class ModulesScreen extends Screen {
 
   openGuide() {
     this.game.screens.open(new ModuleGuideScreen(this.game, this));
+  }
+
+  openGenerator() {
+    this.game.screens.open(new ModGeneratorScreen(this.game, this));
   }
 
   renderContent(gui, mx, my) {

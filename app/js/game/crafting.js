@@ -306,10 +306,11 @@ export function initRecipes(json) {
       }
     }
   }
-  // Mod recipes come after the engine ones: same arrays, same matching, so a
-  // mod recipe can never shadow a vanilla recipe with the same grid.
-  for (const r of modShaped) allShaped.push(r);
-  for (const r of modShapeless) allShapeless.push(r);
+  // Mod recipes come first: same arrays, same matching, but an explicit mod
+  // recipe wins over a vanilla one for the same grid (a generated "4 stone ->
+  // gold ingot" must not lose to vanilla stone bricks).
+  allShaped = modShaped.concat(allShaped);
+  allShapeless = modShapeless.concat(allShapeless);
 }
 
 // Add a shaped mod recipe: { result:{id,count,damage}, shape:['XXX','X X','XXX'],
@@ -333,7 +334,7 @@ export function addShapedRecipe(opts = {}) {
   const result = { id: res.id | 0, count: Number.isFinite(res.count) ? Math.max(1, res.count | 0) : 1, damage: Number.isFinite(res.damage) ? res.damage | 0 : 0 };
   const entry = { shape, w, h: shape.length, result };
   modShaped.push(entry);
-  allShaped.push(entry);
+  allShaped.unshift(entry); // mod recipes match before vanilla ones
   return entry;
 }
 
@@ -350,7 +351,7 @@ export function addShapelessRecipe(opts = {}) {
   const result = { id: res.id | 0, count: Number.isFinite(res.count) ? Math.max(1, res.count | 0) : 1, damage: Number.isFinite(res.damage) ? res.damage | 0 : 0 };
   const entry = { ingredients, result };
   modShapeless.push(entry);
-  allShapeless.push(entry);
+  allShapeless.unshift(entry); // mod recipes match before vanilla ones
   return entry;
 }
 

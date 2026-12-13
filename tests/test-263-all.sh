@@ -127,3 +127,6 @@ node tests/test-mod-regression.mjs
 
 echo '== resume path: console block writes + loading screen dismissal =='
 node tests/test-resume-path.mjs
+
+echo '== mod generator: vocabulary, templates, bad input =='
+node tests/test-generator.mjs

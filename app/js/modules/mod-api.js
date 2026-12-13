@@ -390,7 +390,12 @@ export function registerLoot(manifest, opts = {}) {
 
 // ---------------------------------------------------------------- event bus
 
-const buses = new Map(); // modId -> Map<event, Set<fn>>
+// modId -> Map<event, Set<fn>>. Kept on globalThis: the core bundle and the
+// modules bundle each carry a copy of this file, and a mod registers its
+// listeners through one copy while the game loop emits through the other.
+// One shared table means api.on() fires no matter which copy loaded the mod.
+const BUS_KEY = '__mcjsModBuses';
+const buses = globalThis[BUS_KEY] || (globalThis[BUS_KEY] = new Map());
 
 export function createEventBus(modId) {
   let bus = buses.get(modId);

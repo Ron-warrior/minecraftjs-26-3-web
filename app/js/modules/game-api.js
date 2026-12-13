@@ -54,6 +54,23 @@ function prio(list, fn) {
   };
 }
 
+// Status effect ids a mod can apply by name (vanilla 1.8 numbering).
+const EFFECT_IDS = {
+  speed: 1, slowness: 2, haste: 3, mining_fatigue: 4, strength: 5,
+  instant_health: 6, instant_damage: 7, jump_boost: 8, nausea: 9,
+  regeneration: 10, resistance: 11, fire_resistance: 12, water_breathing: 13,
+  invisibility: 14, blindness: 15, night_vision: 16, hunger: 17, weakness: 18,
+  poison: 19, wither: 20, health_boost: 21, absorption: 22, saturation: 23,
+  glowing: 24, levitation: 25, luck: 26, unluck: 27,
+};
+
+// The local (singleplayer) server, which owns the player's effects. A LAN
+// client has none: effect() then returns false instead of pretending.
+function localServer() {
+  const s = typeof globalThis !== 'undefined' ? globalThis.mcjsserver : null;
+  return s && s.server && typeof s.server.addEffect === 'function' ? s.server : null;
+}
+
 function gameOf(api) {
   try { return (api && api.game && api.game()) || globalThis.game || null; }
   catch { return globalThis.game || null; }
@@ -152,6 +169,25 @@ function playerHelper(api) {
         if (typeof inv.selected === 'function') return inv.selected();
         return null;
       }, null);
+    },
+    // Apply a real status effect through the local server, so the client
+    // gets the vanilla effect (jump boost, speed, ...). false = no local
+    // server (a LAN client), so a mod can say so instead of doing nothing.
+    effect(name, seconds = 5, amplifier = 0) {
+      const id = EFFECT_IDS[String(name).toLowerCase().replace(/[\s-]+/g, '_')];
+      if (!id) throw new Error('Unknown effect "' + name + '"');
+      const s = localServer();
+      if (!s) return false;
+      s.addEffect(id, Math.max(1, Math.round(seconds * 20)), Math.max(0, amplifier | 0));
+      return true;
+    },
+    clearEffect(name) {
+      const id = EFFECT_IDS[String(name).toLowerCase().replace(/[\s-]+/g, '_')];
+      if (!id) throw new Error('Unknown effect "' + name + '"');
+      const s = localServer();
+      if (!s) return false;
+      s.clearFx(id);
+      return true;
     },
     // Escape hatch: the real LocalPlayer object.
     get raw() { return get(); },
