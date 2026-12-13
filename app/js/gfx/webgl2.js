@@ -65,11 +65,14 @@ void main() {
   entity: {
     vs: `
 layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUv; layout(location=2) in vec3 aNrm; layout(location=3) in vec3 aCol;
-out vec2 vUv; out vec3 vCol; out float vShade; out float vDepth; out float vDynamicLight;
+out vec2 vUv; out vec3 vCol; out float vShade; out float vDepth; out float vDynamicLight; out float vEdge;
 void main() {
   vDynamicLight=uP[2].w<1.5?dynamicBlockLight((uModel*vec4(aPos,1.0)).xyz,uP[2].y):uP[2].y;
   vUv = aUv * (uP[3].w > 0.0 ? uP[3].w : 1.0) + uP[3].yz; vCol = aCol;
   vec3 n = normalize(mat3(uModel) * aNrm);
+  // glow rim: |dot(view normal, view dir)|; grazing fragments are the silhouette edge
+  vec4 mvE = uView * uModel * vec4(aPos, 1.0);
+  vEdge = abs(dot(normalize(mat3(uView) * n), normalize(-mvE.xyz)));
   // lighting mode uP[2].w: 0 world item lighting, 1 none, 2 GUI item lighting, 3 inventory player (RenderHelper.enableGUIStandardItemLighting:
   // the same two lights turned -30 degrees about Y and 165 about X, in the y-down GUI space)
   bool gui = uP[2].w > 1.5;
@@ -80,10 +83,11 @@ void main() {
   vec4 mv = uView * uModel * vec4(aPos, 1.0); vDepth = length(mv.xyz); gl_Position = uProj * mv;
 }`,
     fs: `
-in vec2 vUv; in vec3 vCol; in float vShade; in float vDepth; in float vDynamicLight; out vec4 o;
+in vec2 vUv; in vec3 vCol; in float vShade; in float vDepth; in float vDynamicLight; in float vEdge; out vec4 o;
 void main() {
   vec4 t = texture(uTex0, vUv);
   if (t.a < uP[3].x) discard;
+  if (uP[3].w < 0.0 && vEdge > -uP[3].w) discard;
   vec3 lm = uP[2].z > 0.5 ? vec3(1.0) : lightmap(vec2(uP[2].x,vDynamicLight));
   vec3 c = t.rgb * uP[0].rgb * vCol;
   c = mix(c, uP[1].rgb, uP[1].a);

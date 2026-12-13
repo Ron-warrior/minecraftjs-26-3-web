@@ -26,7 +26,7 @@ import { decodeBase64 } from '../util/base64.js';
 import { platform } from '../platform/platform.js';
 // Skin downloads come from the multiplayer module (see _skinApi).
 import { EntityFire } from './entity-fire.js';
-import { GLOW_COLOR, glowVisible, makeGlowShell, syncTransforms } from './glow-outline.js';
+import { GLOW_COLOR, GLOW_EDGE, glowVisible, makeGlowShell, syncTransforms } from './glow-outline.js';
 import { decodeUtf8 } from '../util/utf8.js';
 
 const ARMOR_MATS = ['leather', 'chainmail', 'iron', 'diamond', 'gold'];
@@ -159,6 +159,10 @@ export class EntityRenderer {
     if (!tex) return null;
     const m = entityMaterial(tex, { alphaTest: 0, fullBright: true, noLighting: true, cull: 'front', depthWrite: false });
     m.params.setTint(GLOW_COLOR[0], GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3]);
+    // Negative uv scale = rim mode: the shader discards every hull fragment that
+    // faces the eye and keeps the grazing band, so the result is a thin ring (not
+    // a filled silhouette) and it still shows through a wall. |threshold| = 0.25.
+    m.params.setUvTransform(0, 0, -GLOW_EDGE);
     m.state = { blend: 'alpha', depthTest: false, depthWrite: false, cull: 'front' };
     m.order = -1;
     this._glowMat = m;

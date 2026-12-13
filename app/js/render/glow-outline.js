@@ -11,9 +11,14 @@ import { Node } from '../gfx/scene.js';
 
 // Vanilla spectral Glowing colour (pale blue-cyan), bright enough to read as
 // an outline rather than a tint.
-export const GLOW_COLOR = [0.56, 0.84, 1.0, 1.0];
-// A thin rim: 2% of the model size, about one pixel at a few blocks away.
-export const GLOW_SCALE = 1.02;
+export const GLOW_COLOR = [0.35, 0.85, 1.0, 1.0];
+// A rim about 7% of the model size, roughly two pixels at six blocks. The
+// fragment discard below is what makes it hollow, not this scale.
+export const GLOW_SCALE = 1.07;
+// Screen-space edge: a hull fragment is part of the rim only while its normal is
+// nearly perpendicular to the view direction. 0.5 keeps the grazing band and
+// drops the interior, so a wall shows a ring, not a body.
+export const GLOW_EDGE = 0.5;
 // The shell draws before the body (order -1) so the real model hides the fill.
 export const GLOW_ORDER = -1;
 

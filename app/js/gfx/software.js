@@ -465,6 +465,15 @@ export class SoftwareDevice {
         mr = er * src[s + 5] * k * lr; mg = eg * src[s + 6] * k * lg; mb = eb * src[s + 7] * k * lb;
         ar = oR * oA * shade * lr; ag = oG * oA * shade * lg; ab = oB * oA * shade * lb;
         am = ea;
+        // glow rim (P[15] < 0): keep the grazing silhouette band, drop the interior
+        if (P[15] < 0) {
+          const vx = MV[0] * x + MV[4] * y + MV[8] * z + MV[12], vy = MV[1] * x + MV[5] * y + MV[9] * z + MV[13], vz = MV[2] * x + MV[6] * y + MV[10] * z + MV[14];
+          const vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+          const vnx = MV[0] * nx + MV[4] * ny + MV[8] * nz, vny = MV[1] * nx + MV[5] * ny + MV[9] * nz, vnz = MV[2] * nx + MV[6] * ny + MV[10] * nz;
+          const vnl = Math.sqrt(vnx * vnx + vny * vny + vnz * vnz) || 1;
+          const edge = Math.abs((vnx * -vx + vny * -vy + vnz * -vz) / (vnl * vl));
+          if (edge > -P[15]) am = 0;
+        }
       } else if (pipe === 'color') {
         mr = src[s + 5] * P[0]; mg = src[s + 6] * P[1]; mb = src[s + 7] * P[2]; am = src[s + 8] * P[3];
       } else { // endportal: colour from params, the uv from the surface position

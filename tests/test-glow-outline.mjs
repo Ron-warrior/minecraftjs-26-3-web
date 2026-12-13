@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Node } from '../app/js/gfx/scene.js';
 import { entityMaterial } from '../app/js/render/boxmodel.js';
 import {
-  GLOW_COLOR, GLOW_ORDER, GLOW_SCALE, glowVisible, makeGlowShell, syncTransforms,
+  GLOW_COLOR, GLOW_EDGE, GLOW_ORDER, GLOW_SCALE, glowVisible, makeGlowShell, syncTransforms,
 } from '../app/js/render/glow-outline.js';
 
 let pass = 0;
@@ -23,6 +23,7 @@ ok('entityMaterial default cull is off', none.state.cull === false);
 
 // ---- 2. the outline colour is the vanilla glow blue -----------------------
 ok('glow colour is pale blue-cyan', GLOW_COLOR[2] >= GLOW_COLOR[1] && GLOW_COLOR[1] > GLOW_COLOR[0]);
+ok('the rim keeps only grazing hull fragments', GLOW_EDGE > 0 && GLOW_EDGE < 0.6);
 
 // ---- 3. the shell is a bigger copy that draws before the body --------------
 const mat = entityMaterial({}, { cull: 'front' });
@@ -79,10 +80,15 @@ const webgl2 = src('app/js/gfx/webgl2.js');
 ok('WebGL2 sets gl.FRONT for front culling', /gl\.cullFace\(s\.cull === 'front' \? gl\.FRONT : gl\.BACK\)/.test(webgl2));
 const soft = src('app/js/gfx/software.js');
 ok('software rasteriser has a front-cull branch', /cull === 'front' && area < 0/.test(soft));
+ok('software rasteriser drops the rim interior', /if \(P\[15\] < 0\)/.test(soft) && /edge > -P\[15\]/.test(soft));
+ok('WebGPU feeds the grazing factor through col.w', /abs\(dot\(nv, normalize\(-mv\.xyz\)\)\)/.test(webgpu));
+ok('WebGPU discards the rim interior', /i\.col\.w > -D\.p\[3\]\.w/.test(webgpu));
+ok('WebGL2 discards the rim interior', /vEdge > -uP\[3\]\.w/.test(webgl2));
 const er = src('app/js/render/entity-renderer.js');
 ok('entity renderer builds the shell and syncs it', /makeGlowShell\(/.test(er) && /syncTransforms\(v\.yawGroup, v\.glow\.mirror\)/.test(er));
 ok('outline material has the depth test off', /depthTest: false, depthWrite: false, cull: 'front'/.test(er));
 ok('outline material is alpha blended, not additive', /blend: 'alpha', depthTest: false, depthWrite: false, cull: 'front'/.test(er));
+ok('outline material asks the shader for the rim band', /setUvTransform\(0, 0, -GLOW_EDGE\)/.test(er));
 ok('a glowing entity is never section-culled', /!e\.pickupVisual && !glowVisible\(e\)/.test(er));
 const dl = src('app/js/render/debug-lines.js');
 ok('debug lines no longer draws a glow box', !/this\.glow\b/.test(dl) && !/effects\.has\(24\)/.test(dl));
