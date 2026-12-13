@@ -309,7 +309,10 @@ export class LocalServer {
     this.hardcore = !!opts.meta.hardcore; // world-create locked; death => permanent spectator
     this.deadHardcore = false;
     this.gen = createGenerator(this.seed, { structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions });
-    this.dim = 0; // 0 overworld, -1 nether (1 end, later rung)
+    this.installDimGuard();
+    this._dimSwitch = true;
+    this.dim = 0; // 0 overworld, -1 nether, 1 end
+    this._dimSwitch = false;
     this.dimState = {}; // per-dimension sim state, see swapDimState
     this.netherGen = null; // lazy: createNetherGenerator on first travel
     this.endGen = null; // lazy: createEndGenerator on first travel
@@ -480,6 +483,8 @@ export class LocalServer {
       savedOrbs: this.savedOrbs || [],
       _dimKey: this.dim,
     };
+    // The packed state must own fresh Map objects (see packContainerMaps).
+    this.packContainerMaps(this.dimState[this.dim]);
     this.dimState[this.dim].carts = this.carts;
     this.dimState[this.dim].rsDetect = this.rsDetect;
     this.dimState[this.dim].skulls = this.skulls;
@@ -545,7 +550,9 @@ export class LocalServer {
     this.savedDrops = st8.savedDrops || [];
     this.savedPearls = st8.savedPearls || [];
     this.savedOrbs = st8.savedOrbs || [];
+    this._dimSwitch = true;
     this.dim = dim;
+    this._dimSwitch = false;
     // hand this dim's pending saved mobs to the mob system
     if (this.mobs) {
       if (!this.mobs.savedMobs) this.mobs.savedMobs = new Map();
@@ -982,6 +989,33 @@ export class LocalServer {
     // registry sweeps must skip entries in unstreamed chunks: getBlock
     // returns 0 there, which is indistinguishable from "dug away"
     return this.chunks.has(this.key(Math.floor(x / 16), Math.floor(z / 16)));
+  }
+
+  // Give a packed dimension state its own Map objects. Sharing a live Map
+  // would let one dimension's chest appear in another dimension's file (the
+  // Nether chest leaking into the overworld), so every container map is copied.
+  packContainerMaps(st) {
+    for (const key of ['signs', 'chestLoot', 'furnaces', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'conduits', 'anvils', 'enchants', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes']) {
+      const v = st[key];
+      st[key] = (v instanceof Map) ? new Map(v) : new Map(Object.entries(v || {}));
+    }
+    return st;
+  }
+
+  // `dim` may only change through the dimension switch (travelTo / load), never
+  // by hand. A test or a console script that sets it directly gets a loud error
+  // instead of a world whose containers belong to the wrong dimension.
+  installDimGuard() {
+    let now = 0;
+    Object.defineProperty(this, 'dim', {
+      configurable: true,
+      enumerable: true,
+      get: () => now,
+      set: (v) => {
+        if (!this._dimSwitch) throw new Error('server.dim set by hand: use travelTo(dim)');
+        now = v | 0;
+      },
+    });
   }
 
   // The chunk store a dimension owns. The dimension the player is in uses
@@ -2909,7 +2943,9 @@ export class LocalServer {
     if (!this.rsRails.size) this.rsRails = null;
     if (!this.rsDetect.size) this.rsDetect = null;
     if (!this.rsHooks.size) this.rsHooks = null;
+    this._dimSwitch = true;
     this.dim = saved.dim ?? 0;
+    this._dimSwitch = false;
     this.returnPos = saved.returnPos || null;
     // per-dimension sim states (new saves); old saves keep flat top-level
     // maps as dimension 0's state (migration handled here, once)

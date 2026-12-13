@@ -562,6 +562,25 @@ const opts = { nameForId: (id) => NAMES[id] || null, idForName: (n) => (IDS[n] =
   ok('a world with no chunks writes no region file', writeRegions(empty.saveChunks(), { nameForId: () => 'stone' }).size === 0);
 }
 
+// ---- 15. dim may only change through the dimension switch -------------------
+{
+  const g = {};
+  LocalServer.prototype.installDimGuard.call(g);
+  let threw = false;
+  try { g.dim = -1; } catch { threw = true; }
+  ok('setting server.dim by hand throws', threw && g.dim === 0, String(g.dim));
+  g._dimSwitch = true; g.dim = -1; g._dimSwitch = false;
+  ok('the dimension switch may set dim', g.dim === -1, String(g.dim));
+  // a packed dimension state owns copies, so two dimensions can never share a
+  // chest map (that leak put the Nether chest in the overworld file)
+  const live = new Map([['5,63,5', ['diamond']]]);
+  const st = { chestLoot: live, furnaces: new Map(), hoppers: new Map() };
+  LocalServer.prototype.packContainerMaps.call({}, st);
+  ok('packing a dimension copies its chest map', st.chestLoot !== live && st.chestLoot.get('5,63,5')[0] === 'diamond');
+  live.set('9,9,9', ['coal']);
+  ok('a later live change does not reach the packed copy', !st.chestLoot.has('9,9,9'));
+}
+
 console.log('');
 console.log(fail ? ('vanilla 26.3 world: ' + fail + ' FAILED, ' + pass + ' passed') : ('vanilla 26.3 world: all ' + pass + ' checks passed'));
 if (fail) process.exitCode = 1;
