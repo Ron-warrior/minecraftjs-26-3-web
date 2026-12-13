@@ -130,3 +130,6 @@ node tests/test-resume-path.mjs
 
 echo '== mod generator: vocabulary, templates, bad input =='
 node tests/test-generator.mjs
+
+echo '== fabric converter: jar -> pack, sodium, iris, shader packs =='
+node tests/test-fabric-convert.mjs

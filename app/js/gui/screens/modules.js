@@ -16,6 +16,7 @@ import {
 } from '../../modules/runtime.js';
 import { buildCopyPastePrompt, parseAiReply } from '../../modules/ai-maker.js';
 import { ModGeneratorScreen } from './mod-generator.js';
+import { FabricConvertScreen } from './fabric-convert.js';
 
 export const BUILTIN_MODULES = [
   { id: 'singleplayer', name: 'Singleplayer', desc: 'Worlds, world generation, mobs' },
@@ -77,12 +78,25 @@ export class ModulesScreen extends Screen {
       this.buttons.push(act);
       y += 26;
     }
-    const by = this.height - 78;
-    this.buttons.push(new Button(1, cx - 206, by, 80, 20, 'Generate', () => this.openGenerator()));
-    this.buttons.push(new Button(2, cx - 124, by, 80, 20, 'Import', () => this.importModule()));
-    this.buttons.push(new Button(3, cx - 42, by, 80, 20, 'Make with AI', () => this.game.screens.open(new AiMakerScreen(this.game, this))));
-    this.buttons.push(new Button(4, cx + 40, by, 80, 20, 'Guide', () => this.openGuide()));
-    this.buttons.push(new Button(0, cx + 122, by, 84, 20, 'Done', () => g.screens.open(this.parent || new TitleScreen(g))));
+    // Two rows of three, sized from the screen so phones keep every button visible.
+    const by = this.height - 78, by2 = by + 26;
+    const narrow = this.width < 460;
+    if (narrow) {
+      const bw = Math.floor((this.width - 24) / 3), step = bw + 6;
+      this.buttons.push(new Button(1, 6, by, bw, 20, 'Generate', () => this.openGenerator()));
+      this.buttons.push(new Button(5, 6 + step, by, bw, 20, 'Convert', () => this.game.screens.open(new FabricConvertScreen(this.game, this))));
+      this.buttons.push(new Button(2, 6 + step * 2, by, bw, 20, 'Import', () => this.importModule()));
+      this.buttons.push(new Button(3, 6, by2, bw, 20, 'Make with AI', () => this.game.screens.open(new AiMakerScreen(this.game, this))));
+      this.buttons.push(new Button(4, 6 + step, by2, bw, 20, 'Guide', () => this.openGuide()));
+      this.buttons.push(new Button(0, 6 + step * 2, by2, bw, 20, 'Done', () => g.screens.open(this.parent || new TitleScreen(g))));
+    } else {
+      this.buttons.push(new Button(1, cx - 206, by, 80, 20, 'Generate', () => this.openGenerator()));
+      this.buttons.push(new Button(5, cx - 124, by, 80, 20, 'Convert', () => this.game.screens.open(new FabricConvertScreen(this.game, this))));
+      this.buttons.push(new Button(2, cx - 42, by, 80, 20, 'Import', () => this.importModule()));
+      this.buttons.push(new Button(3, cx - 206, by2, 124, 20, 'Make with AI', () => this.game.screens.open(new AiMakerScreen(this.game, this))));
+      this.buttons.push(new Button(4, cx - 78, by2, 124, 20, 'Guide', () => this.openGuide()));
+      this.buttons.push(new Button(0, cx + 50, by2, 156, 20, 'Done', () => g.screens.open(this.parent || new TitleScreen(g))));
+    }
   }
 
   isEnabledRow(row) {
