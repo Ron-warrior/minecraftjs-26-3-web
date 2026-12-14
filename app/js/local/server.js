@@ -17,7 +17,8 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom, seedString } from './random.js';
-import { emitModEvent, runModCommand, runModDispenser, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor, modPlacementOf } from '../modules/shared.js';
+import { emitModEvent, runModCommand, runModDispenser, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor, modPlacementOf, modBlockEntityData, setModBlockEntityData } from '../modules/shared.js';
+import { pasteMapped, undoPaste } from './schematic-paste.js';
 import {
   writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64,
   NbtByte, NbtInt, NbtFloat, NbtDouble, NbtList, NBT_TAG,
@@ -1217,6 +1218,131 @@ export class LocalServer {
   rawGet(c, x, y, z) {
     const s = c.secs[(y + 64) >> 4];
     return s ? s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+  }
+
+  // ------------------------------------------------ schematic paste and undo
+  // The extra state of a block (container slots, sign lines, banner pattern,
+  // disc) as a plain object, so one paste can record it and put it back.
+  blockEntitySnapshot(x, y, z) {
+    const key = x + ',' + y + ',' + z;
+    const id = idOf(this.getBlock(x, y, z));
+    const slotsOf = (map, n) => {
+      const v = map && map.get(key);
+      if (!v) return null;
+      const src = Array.isArray(v) ? v : (v.slots || []);
+      const out = new Array(n).fill(null);
+      for (let i = 0; i < n && i < src.length; i++) out[i] = src[i] ? { ...src[i], nbt: src[i].nbt || null } : null;
+      return out;
+    };
+    if (id === B.SIGN_STAND || id === B.SIGN_WALL) {
+      const lines = this.signs && this.signs.get(key);
+      return lines ? { kind: 'sign', lines: lines.slice(0, 4) } : null;
+    }
+    if (id === B.BAN_STAND || id === B.BAN_WALL) {
+      const b = this.banners && this.banners.get(key);
+      return b ? { kind: 'banner', base: b.base | 0, patterns: (b.patterns || []).map((p) => ({ Pattern: String(p.Pattern), Color: p.Color | 0 })) } : null;
+    }
+    if (id === B.JUKEBOX) {
+      const r = this.jukes && this.jukes.get(key);
+      return r != null ? { kind: 'jukebox', record: r } : null;
+    }
+    if (id === B.CHEST || id === B.TRAPPED) { const s = slotsOf(this.chestLoot, 27); return s ? { kind: 'chest', slots: s } : null; }
+    if (id === B.SHULKER || id === B.SHULKER_PLAIN) { const s = slotsOf(this.shulkers, 27); return s ? { kind: 'shulker', slots: s } : null; }
+    if (id === 61 || id === 62 || id === 334 || id === 335) {
+      const s = slotsOf(this.furnaces, 3);
+      if (!s) return null;
+      const f = this.furnaces.get(key);
+      return { kind: 'furnace', slots: s, variant: (f && f.kind) || 'furnace' };
+    }
+    if (id === B.HOPPER) { const s = slotsOf(this.hoppers, 5); return s ? { kind: 'hopper', slots: s } : null; }
+    if (id === B.DISPENSER || id === B.DROPPER) { const s = slotsOf(this.disp, 9); return s ? { kind: 'disp', slots: s } : null; }
+    if (id === B.BREWING) { const s = slotsOf(this.brews, 4); return s ? { kind: 'brew', slots: s } : null; }
+    if (modBlockEntityFor(id)) {
+      const mod = modBlockEntityData(this, x, y, z);
+      return mod ? { kind: 'mod', modData: mod.data || {} } : null;
+    }
+    return null;
+  }
+
+  applyBlockEntity(x, y, z, data) {
+    if (!data || typeof data !== 'object') return false;
+    const key = x + ',' + y + ',' + z;
+    const id = idOf(this.getBlock(x, y, z));
+    const items = (n) => {
+      const out = new Array(n).fill(null);
+      const src = data.slots || [];
+      for (let i = 0; i < n && i < src.length; i++) {
+        const it = src[i];
+        if (it && Number.isFinite(it.id | 0) && it.id >= 0) out[i] = { id: it.id | 0, count: Math.max(1, it.count | 0), damage: it.damage | 0, nbt: it.nbt || null };
+      }
+      return out;
+    };
+    if (data.kind === 'chest' && (id === B.CHEST || id === B.TRAPPED)) {
+      this.chestLoot.set(key, items(27));
+    } else if (data.kind === 'shulker' && (id === B.SHULKER || id === B.SHULKER_PLAIN)) {
+      if (!this.shulkers) this.shulkers = new Map();
+      this.shulkers.set(key, { slots: items(27) });
+    } else if (data.kind === 'furnace' && (id === 61 || id === 62 || id === 334 || id === 335)) {
+      if (!this.furnaces) this.furnaces = new Map();
+      this.furnaces.set(key, { slots: items(3), burn: 0, burnMax: 0, cook: 0, kind: (data.variant === 'blast' || id === 334 || id === 335) ? 'blast' : 'furnace' });
+    } else if (data.kind === 'hopper' && id === B.HOPPER) {
+      if (!this.hoppers) this.hoppers = new Map();
+      this.hoppers.set(key, { slots: items(5), cd: 0 });
+    } else if (data.kind === 'disp' && (id === B.DISPENSER || id === B.DROPPER)) {
+      if (!this.disp) this.disp = new Map();
+      this.disp.set(key, { slots: items(9) });
+    } else if (data.kind === 'brew' && id === B.BREWING) {
+      if (!this.brews) this.brews = new Map();
+      this.brews.set(key, { slots: items(4), time: 0, ing: null });
+    } else if (data.kind === 'sign' && (id === B.SIGN_STAND || id === B.SIGN_WALL)) {
+      const lines = (data.lines || []).slice(0, 4).map((s) => String(s == null ? '' : s));
+      while (lines.length < 4) lines.push('');
+      if (!this.signs) this.signs = new Map();
+      this.signs.set(key, lines);
+      this.send({ name: 'update_sign', location: { x, y, z }, lines });
+    } else if (data.kind === 'banner' && (id === B.BAN_STAND || id === B.BAN_WALL)) {
+      if (!this.banners) this.banners = new Map();
+      this.banners.set(key, { base: data.base | 0, patterns: (data.patterns || []).map((p) => ({ Pattern: String(p.Pattern), Color: p.Color | 0 })) });
+      this.sendBanner(x, y, z);
+    } else if (data.kind === 'jukebox' && id === B.JUKEBOX) {
+      if (!this.jukes) this.jukes = new Map();
+      this.jukes.set(key, data.record | 0);
+      this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: data.record | 0, global: false });
+    } else if (data.kind === 'mod' && modBlockEntityFor(id)) {
+      return setModBlockEntityData(this, x, y, z, data.modData || {});
+    } else return false;
+    this.markDirty();
+    return true;
+  }
+
+  // Drop the extra state at one cell. setBlock already does this on a block
+  // change; undo calls it first so no stale container entry survives.
+  clearBlockEntityAt(x, y, z) {
+    const key = x + ',' + y + ',' + z;
+    for (const m of [this.signs, this.chestLoot, this.furnaces, this.hoppers, this.disp, this.brews,
+      this.beacons, this.shulkers, this.anvils, this.enchants, this.jukes, this.banners, this.skulls, this.pots]) {
+      if (m && m.delete) m.delete(key);
+    }
+    if (modBlockEntityFor(idOf(this.getBlock(x, y, z)))) removeModBlockEntity(this, x, y, z);
+    return true;
+  }
+
+  // One paste, one undo. The record lives on the server so both the import
+  // screen and the pause menu can undo the same paste.
+  pasteSchematic(mapped, origin, opts = {}) {
+    const res = pasteMapped(this, mapped, origin, opts);
+    this.lastPasteUndo = res.record;
+    this.markDirty();
+    return res;
+  }
+
+  undoSchematicPaste() {
+    if (!this.lastPasteUndo) return null;
+    const cells = undoPaste(this, this.lastPasteUndo);
+    const name = this.lastPasteUndo.name;
+    this.lastPasteUndo = null;
+    this.markDirty();
+    return { cells, name };
   }
 
   // Cached chunk lookup for the hot block accessors. The fluid/fire/redstone

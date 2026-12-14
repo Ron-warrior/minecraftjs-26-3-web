@@ -899,6 +899,40 @@ export function removeModBlockEntity(world, x, y, z) {
   return !!found;
 }
 
+// Read the mod block entity data at one cell as a plain object (a deep copy,
+// so a caller cannot edit the mod's saved state by accident).
+export function modBlockEntityData(world, x, y, z) {
+  const key = beKey(x, y, z);
+  for (const reg of registry.blockEntities) {
+    let d;
+    try { d = dataOf(reg.modId); } catch (e) { continue; }
+    const rec = d[key];
+    if (!rec) continue;
+    let copy;
+    try { copy = JSON.parse(JSON.stringify(rec.data || {})); } catch (e) { copy = {}; }
+    return { blockId: rec.blockId | 0, modId: reg.modId, data: copy };
+  }
+  return null;
+}
+
+// Merge data into an existing mod block entity (a schematic paste, an undo).
+// Unknown keys are kept; the mod owns what it reads. Returns true when the
+// cell holds a mod block entity.
+export function setModBlockEntityData(world, x, y, z, data) {
+  if (!data || typeof data !== 'object') return false;
+  const key = beKey(x, y, z);
+  for (const reg of registry.blockEntities) {
+    let d;
+    try { d = dataOf(reg.modId); } catch (e) { continue; }
+    const rec = d[key];
+    if (!rec) continue;
+    rec.data = { ...(rec.data || {}), ...data };
+    try { saveData(reg.modId); } catch (e) { logModError(reg.modId, 'block entity data', e); }
+    return true;
+  }
+  return false;
+}
+
 // Tick every registered block entity once. The server calls this in its tick.
 export function tickModBlockEntities() {
   for (const reg of registry.blockEntities) {

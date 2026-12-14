@@ -1,5 +1,7 @@
-// Schematic importer: reads Sponge .schem (v1, v2, v3), MCEdit .schematic and
-// Litematica .litematic, and maps the build onto this game's block table.
+// Schematic importer: reads Sponge .schem (v1, v2, v3), MCEdit .schematic,
+// Litematica .litematic and vanilla structure .nbt, and maps the build onto
+// this game's block table. Also mirrors/rotates a build and reads the block
+// entity contents (chest items, sign text, banner patterns, discs).
 //
 // Pure JS (no DOM) so tests use it in Node. The game's table is the legacy
 // 1.8-shaped registry in world/blocks.js: state = (blockId << 4) | meta.
@@ -78,6 +80,87 @@ function readVarInt(bytes, state) {
   return value >>> 0;
 }
 
+// ------------------------------------------------------------- block entities
+// A schematic block entity becomes a plain object. `items` use names, not ids,
+// because the paste side is the only place that knows this world's item table.
+function nbtMessages(list) {
+  const out = [];
+  for (const m of Array.isArray(list) ? list : []) {
+    if (typeof m === 'string') {
+      const s = m.trim();
+      if (s.startsWith('{') || s.startsWith('"')) {
+        try {
+          const j = JSON.parse(s.startsWith('"') ? s : s);
+          out.push(typeof j === 'string' ? j : String(j && j.text != null ? j.text : (j && j.extra ? j.extra.map((e) => e && e.text || '').join('') : '')));
+        } catch { out.push(s); }
+      } else out.push(s);
+    } else if (m && typeof m === 'object') out.push(String(m.text != null ? m.text : ''));
+  }
+  return out;
+}
+
+function readItems(list) {
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  let next = 0;
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue;
+    const name = localName(it.id || it.Id || it.name);
+    if (!name) continue;
+    const slot = it.Slot != null ? num(it.Slot) : next;
+    next = slot + 1;
+    out.push({
+      slot: slot & 0xff,
+      id: name,
+      count: Math.max(1, num(it.Count != null ? it.Count : (it.count != null ? it.count : 1))),
+      damage: num(it.Damage != null ? it.Damage : (it.damage || 0)) | 0,
+      tag: it.tag || it.Tag || null,
+    });
+  }
+  return out;
+}
+
+// One raw NBT block-entity compound -> { x, y, z, id, items?, lines?, ... }
+// Coordinates are the caller's space (local block coords).
+function readBlockEntity(be, x, y, z, warnings) {
+  if (!be || typeof be !== 'object') return null;
+  const id = localName(be.id || be.Id || '');
+  const out = { x, y, z, id };
+  if (!id) warnings.push('a block entity has no id');
+  const items = readItems(be.Items);
+  if (items.length || Array.isArray(be.Items)) out.items = items;
+  // 1.20+ signs keep the lines here; older files keep Text1..Text4.
+  const front = be.front_text && be.front_text.messages;
+  if (front) out.lines = nbtMessages(front).slice(0, 4);
+  else {
+    const legacy = [be.Text1, be.Text2, be.Text3, be.Text4];
+    if (legacy.some((t) => t != null)) out.lines = nbtMessages(legacy).slice(0, 4);
+  }
+  if (be.Patterns) out.patterns = (be.Patterns || []).map((p) => ({ Pattern: String(p && p.Pattern), Color: num(p && p.Color) | 0 }));
+  if (be.Base != null) out.base = num(be.Base) | 0;
+  const rec = be.RecordItem && (be.RecordItem.id || be.RecordItem.Id);
+  if (rec) out.record = localName(rec);
+  else if (be.Record != null) out.record = num(be.Record) | 0;
+  out.raw = be;
+  return out;
+}
+
+function spongeEntities(root, warnings) {
+  const list = root.BlockEntities || root.TileEntities;
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  for (const be of list) {
+    let x, y, z;
+    const p = be && (be.Pos || be.pos);
+    if (p && typeof p.length === 'number' && p.length >= 3) { x = num(p[0]); y = num(p[1]); z = num(p[2]); }
+    else if (be && (be.x != null || be.y != null || be.z != null)) { x = num(be.x); y = num(be.y); z = num(be.z); }
+    else { warnings.push('a block entity has no position'); continue; }
+    const e = readBlockEntity(be, x, y, z, warnings);
+    if (e) out.push(e);
+  }
+  return out;
+}
+
 function parseSponge(root, warnings) {
   const size = dims(root);
   const version = num(root.Version || 1);
@@ -103,7 +186,7 @@ function parseSponge(root, warnings) {
       if (b.name === 'air') continue;
       blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: b.name, props: {}, meta });
     }
-    return { size, blocks: blocksOut, warnings };
+    return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
   }
   if (!palette) throw new Error('The file has no palette and no legacy Blocks array');
   if (!data || !data.length) throw new Error('The file has no BlockData');
@@ -116,7 +199,7 @@ function parseSponge(root, warnings) {
       if (p.name === 'air') continue;
       blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: p.name, props: p.props });
     }
-    return { size, blocks: blocksOut, warnings };
+    return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
   }
   // v2: one byte per block
   for (let i = 0; i < Math.min(total, data.length); i++) {
@@ -125,7 +208,44 @@ function parseSponge(root, warnings) {
     if (p.name === 'air') continue;
     blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: p.name, props: p.props });
   }
-  return { size, blocks: blocksOut, warnings };
+  return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
+}
+
+// Vanilla structure .nbt (a structure block file or a data pack worldgen
+// structure): root { size:[x,y,z], palette:[{Name,Properties}], blocks:[{pos:[x,y,z], state, nbt}] }
+// A file with `palettes` (a list of palettes) uses the first one.
+function parseStructure(root, warnings) {
+  const palettes = Array.isArray(root.palettes) ? root.palettes : (Array.isArray(root.palette) ? [root.palette] : null);
+  if (!palettes || !palettes.length) throw new Error('The structure file has no palette');
+  const palette = palettes[0];
+  const list = Array.isArray(root.blocks) ? root.blocks : [];
+  if (!list.length) throw new Error('The structure file has no blocks');
+  const out = [];
+  const air = [];
+  const entities = [];
+  let maxX = 0, maxY = 0, maxZ = 0;
+  for (const e of list) {
+    const p = e && (e.pos || e.Pos);
+    if (!Array.isArray(p) || p.length < 3) continue;
+    const x = num(p[0]), y = num(p[1]), z = num(p[2]);
+    maxX = Math.max(maxX, x + 1); maxY = Math.max(maxY, y + 1); maxZ = Math.max(maxZ, z + 1);
+    const pal = palette[num(e.state != null ? e.state : e.State)];
+    if (!pal) { warnings.push('palette index ' + num(e.state) + ' is out of range'); continue; }
+    const name = localName(pal.Name || pal.name);
+    const props = { ...((pal.Properties || pal.properties) || {}) };
+    if (name === 'air' || name === 'cave_air' || name === 'void_air') {
+      air.push({ x, y, z });
+      if (!e.nbt) continue;
+    }
+    if (name !== 'air' && name !== 'cave_air' && name !== 'void_air') out.push({ x, y, z, name, props });
+    if (e.nbt) { const be = readBlockEntity(e.nbt, x, y, z, warnings); if (be) entities.push(be); }
+  }
+  let size;
+  if (Array.isArray(root.size) && root.size.length >= 3) {
+    size = { x: Math.abs(num(root.size[0])), y: Math.abs(num(root.size[1])), z: Math.abs(num(root.size[2])) };
+  } else size = { x: maxX, y: maxY, z: maxZ };
+  if (!size.x || !size.y || !size.z) throw new Error('The structure file has no size');
+  return { size, blocks: out, air, blockEntities: entities, warnings };
 }
 
 function litematicRegion(name, region, warnings) {
@@ -147,6 +267,13 @@ function litematicRegion(name, region, warnings) {
   const mask = (1n << BigInt(bits)) - 1n;
   const longs = states.map((v) => BigInt(v));
   const out = [];
+  const entities = [];
+  for (const be of Array.isArray(region.TileEntities) ? region.TileEntities : []) {
+    const p = be && (be.Pos || be.pos);
+    if (!p || typeof p.length !== 'number' || p.length < 3) continue;
+    const e = readBlockEntity(be, num(p[0]), num(p[1]), num(p[2]), warnings);
+    if (e) entities.push(e);
+  }
   for (let y = 0; y < ay; y++) {
     for (let z = 0; z < az; z++) {
       for (let x = 0; x < ax; x++) {
@@ -165,28 +292,31 @@ function litematicRegion(name, region, warnings) {
       }
     }
   }
-  return out;
+  return { blocks: out, entities };
 }
 
 function parseLitematic(root, warnings) {
   const regions = root.Regions;
   if (!regions || typeof regions !== 'object') throw new Error('Litematic has no Regions');
   let all = [];
+  let entities = [];
   let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (const [regionName, region] of Object.entries(regions)) {
     if (!region || typeof region !== 'object') continue;
     if (!region.BlockStates || !region.BlockStates.length) { warnings.push('region ' + regionName + ' has no blocks'); continue; }
-    const list = litematicRegion(regionName, region, warnings);
-    for (const b of list) {
+    const part = litematicRegion(regionName, region, warnings);
+    for (const b of part.blocks) {
       minX = Math.min(minX, b.x); minY = Math.min(minY, b.y); minZ = Math.min(minZ, b.z);
       maxX = Math.max(maxX, b.x); maxY = Math.max(maxY, b.y); maxZ = Math.max(maxZ, b.z);
     }
-    all = all.concat(list);
+    all = all.concat(part.blocks);
+    entities = entities.concat(part.entities);
   }
   if (!all.length) throw new Error('Litematic has no blocks');
   const size = { x: maxX - minX + 1, y: maxY - minY + 1, z: maxZ - minZ + 1 };
   for (const b of all) { b.x -= minX; b.y -= minY; b.z -= minZ; }
-  return { size, blocks: all, warnings };
+  for (const e of entities) { e.x -= minX; e.y -= minY; e.z -= minZ; }
+  return { size, blocks: all, blockEntities: entities, warnings };
 }
 
 // parseSchematic(bytes, fileName) -> { kind, size, blocks, paletteCounts, warnings }
@@ -202,11 +332,15 @@ export async function parseSchematic(bytes, fileName = '') {
   if (root.Regions) {
     kind = 'litematic';
     result = parseLitematic(root, warnings);
-  } else if (root.Blocks || root.BlockData || root.Palette) {
+  } else if (root.blocks && (root.palette || root.palettes)) {
+    // lowercase palette + blocks: the vanilla structure file, gzip or plain
+    kind = 'structure';
+    result = parseStructure(root, warnings);
+  } else if (root.Blocks || root.BlockData || root.Palette || root.palette) {
     kind = 'schem';
     result = parseSponge(root, warnings);
   } else {
-    throw new Error('Unknown schematic format (no Regions, no Blocks/BlockData)');
+    throw new Error('Unknown schematic format (no Regions, no palette/blocks, no Blocks/BlockData)');
   }
   const counts = new Map();
   for (const b of result.blocks) {
@@ -218,6 +352,8 @@ export async function parseSchematic(bytes, fileName = '') {
     file: fileName,
     size: result.size,
     blocks: result.blocks,
+    air: result.air || [],
+    blockEntities: result.blockEntities || [],
     paletteCounts: [...counts.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count),
     warnings,
   };
@@ -234,6 +370,20 @@ function stairMeta(props, warnings) {
   if (props.half === 'top') meta |= 4;
   if (props.waterlogged === 'true' || props.waterlogged === true) warnings.push('waterlogged stairs placed dry');
   return meta;
+}
+
+const FACE_META = { down: 0, up: 1, north: 2, south: 3, west: 4, east: 5 };
+const REPEATER_META = { south: 0, west: 1, north: 2, east: 3 };
+
+// Lever and button orientation: 1.8 keeps the mount side in meta 0..5, with
+// bit 8 for on. The modern `facing` points away from the wall, so the mount
+// side is the opposite one (see LocalServer.placeState).
+function leverMeta(props) {
+  if (props.face === 'floor') return 0;
+  if (props.face === 'ceiling') return 5;
+  if (props.face === 'wall') return { north: 4, south: 3, west: 2, east: 1 }[props.facing] ?? null;
+  if (props.facing) return { north: 4, south: 3, west: 2, east: 1 }[props.facing] ?? null;
+  return null;
 }
 
 function logMeta(name, props) {
@@ -298,7 +448,8 @@ export function mapEntry(name, props = {}, warnings = []) {
 
   if (/_slab$/.test(n) && !/double/.test(n)) {
     const base = n.replace(/_slab$/, '');
-    const top = props.half === 'top' ? 8 : 0;
+    // 1.13+ files say type=top; older ones say half=top
+    const top = (props.half === 'top' || props.type === 'top') ? 8 : 0;
     const double = props.type === 'double';
     if (base in WOOD) {
       const m = WOOD[base] + top;
@@ -308,6 +459,78 @@ export function mapEntry(name, props = {}, warnings = []) {
     if (base in stoneSlabs) return { block: double ? 'double_stone_slab' : 'stone_slab', meta: stoneSlabs[base] + top };
     if (base === 'red_sandstone') return { block: 'stone_slab2', meta: 0 + top };
     if (has(n)) return { block: n, meta: top };
+  }
+
+  // ---- blocks with a direction that the legacy table stores in meta ----
+  // FACE index order used by the server's placement code: 0 down, 1 up,
+  // 2 north, 3 south, 4 west, 5 east.
+  if (n === 'ladder') {
+    const m = { north: 2, south: 3, west: 4, east: 5 }[props.facing];
+    return { block: 'ladder', meta: m == null ? 3 : m };
+  }
+  if (n === 'lever') {
+    const m = leverMeta(props);
+    if (m != null) return { block: 'lever', meta: m | (props.powered === 'true' ? 8 : 0) };
+  }
+  if (/_button$/.test(n)) {
+    const b = n === 'stone_button' ? 'stone_button' : n === 'oak_button' ? 'wooden_button' : (has(n) ? n : 'stone_button');
+    const m = leverMeta(props);
+    if (m != null) return { block: b, meta: m | (props.powered === 'true' ? 8 : 0) };
+    return { block: b, meta: 0 };
+  }
+  if (n === 'piston' || n === 'sticky_piston' || n === 'piston_head') {
+    const base = n === 'piston_head' ? 'piston_head' : n;
+    if (!has(base)) return null;
+    return { block: base, meta: FACE_META[props.facing] ?? 0 };
+  }
+  if (n === 'repeater' || n === 'comparator') {
+    const on = props.powered === 'true';
+    const b = n === 'repeater' ? (on ? 'powered_repeater' : 'unpowered_repeater') : (on ? 'powered_comparator' : 'unpowered_comparator');
+    let meta = REPEATER_META[props.facing] ?? 0;
+    if (n === 'repeater') meta |= Math.max(0, Math.min(3, (num(props.delay) || 1) - 1)) << 2;
+    if (n === 'comparator' && props.mode === 'subtract') meta |= 4;
+    return { block: b, meta };
+  }
+  if (n === 'hopper') return { block: 'hopper', meta: FACE_META[props.facing] ?? 0 };
+  if (n === 'dispenser' || n === 'dropper') return { block: n, meta: FACE_META[props.facing] ?? 3 };
+  if (n === 'jukebox') return { block: 'jukebox', meta: 0 };
+  if (n === 'barrel') {
+    // no barrel block in this table: a chest holds the same 27 slots
+    warnings.push('barrel placed as chest; its contents are kept');
+    const m = { north: 2, south: 3, west: 4, east: 5 }[props.facing] ?? 2;
+    return { block: 'chest', meta: m };
+  }
+  if (n === 'trapped_chest' || n === 'chest') {
+    // handled below with the other containers
+  }
+  if (/_shulker_box$/.test(n) || n === 'shulker_box') {
+    const color = n === 'shulker_box' ? -1 : COLORS[n.replace(/_shulker_box$/, '')];
+    if (color == null || color < 0) return { block: 'undyed_shulker_box', meta: 0 };
+    return { block: 'shulker_box', meta: color };
+  }
+  // signs: standing and wall forms, every wood type
+  if (/_wall_sign$/.test(n) || n === 'wall_sign') {
+    const wood = n === 'wall_sign' ? '' : n.replace(/_wall_sign$/, '');
+    const b = wood in WOOD || wood === '' ? 'wall_sign' : (has(wood + '_wall_sign') ? wood + '_wall_sign' : 'wall_sign');
+    if (!has(b)) return null;
+    const m = { north: 2, south: 3, west: 4, east: 5 }[props.facing] ?? 2;
+    return { block: b, meta: m };
+  }
+  if (/_sign$/.test(n) || n === 'sign') {
+    const wood = n === 'sign' ? '' : n.replace(/_sign$/, '');
+    const b = wood in WOOD || wood === '' ? 'standing_sign' : (has(wood + '_sign') ? wood + '_sign' : 'standing_sign');
+    if (!has(b)) return null;
+    return { block: b, meta: num(props.rotation) & 15 };
+  }
+  // banners: base colour rides meta (15 - colour) in the legacy table
+  if (/_wall_banner$/.test(n)) {
+    const c = COLORS[n.replace(/_wall_banner$/, '')];
+    const m = { north: 2, south: 3, west: 4, east: 5 }[props.facing] ?? 2;
+    return { block: 'wall_banner', meta: m, bannerColor: c };
+  }
+  if (/_banner$/.test(n)) {
+    const c = COLORS[n.replace(/_banner$/, '')];
+    return { block: 'standing_banner', meta: num(props.rotation) & 15, bannerColor: c };
   }
 
   if (n === 'torch') return { block: 'torch', meta: 5 };
@@ -349,6 +572,11 @@ export function mapEntry(name, props = {}, warnings = []) {
     if (props.part === 'head' || props.occupied === 'true') meta |= 8;
     return { block: 'bed', meta };
   }
+  if (/^(redstone|soul)_wall_torch$/.test(n)) {
+    const b = n.startsWith('soul') ? (has('soul_torch') ? 'soul_torch' : 'torch_rs') : 'torch_rs';
+    return { block: b, meta: TORCH_META[props.facing] ?? 3 };
+  }
+  if (/^(redstone|soul)_torch$/.test(n)) return { block: n.startsWith('soul') && has('soul_torch') ? 'soul_torch' : 'torch_rs', meta: 5 };
   if (n === 'waterlogged') {
     // not a block; handled by callers
     return null;
@@ -386,29 +614,138 @@ export function rotateBlocks(list, size, degrees) {
   return { blocks: out, size: r % 180 === 0 ? size : { x: size.z, y: size.y, z: size.x } };
 }
 
-// mapPalette(blocks) -> { placeable, unmapped, warnings, mapped }
-export function mapPalette(list) {
+// mapPalette(blocks, opts) -> { placeable, unmapped, warnings, mapped }
+// opts.modBlocks: Map of a mod's qualified block name ("create:cogwheel") to
+// its block id in this world. A build made of converted mod blocks pastes
+// when its names are in that map, and is named plainly when they are not.
+export function mapPalette(list, opts = {}) {
   const warnings = [];
   const unmapped = new Map();
   const placeable = [];
+  const mods = opts.modBlocks instanceof Map ? opts.modBlocks : null;
   let mapped = 0;
+  let modMapped = 0;
   for (const b of list) {
-    if (b.name === 'air') continue;
+    const raw = str(b.name);
+    if (localName(raw) === 'air') continue;
+    // A qualified name that is not minecraft: belongs to a mod. It can only
+    // paste when this world has that mod block loaded.
+    if (raw.includes(':') && !raw.startsWith('minecraft:')) {
+      const id = mods ? mods.get(raw) : undefined;
+      if (id == null) { unmapped.set(raw, (unmapped.get(raw) || 0) + 1); continue; }
+      mapped++; modMapped++;
+      placeable.push({ x: b.x, y: b.y, z: b.z, state: ((id << 4) | 0) >>> 0, name: raw, meta: 0, mod: true });
+      continue;
+    }
     // A legacy MCEdit entry already carries its own meta from the file; keep it
     // when the block name is one this table has.
     const direct = b.meta !== undefined && blockTable().has(localName(b.name)) ? blockTable().get(localName(b.name)) : null;
     const hit = direct ? { block: localName(b.name), meta: b.meta } : mapEntry(b.name, b.props || {}, warnings);
-    if (!hit) { unmapped.set(b.name, (unmapped.get(b.name) || 0) + 1); continue; }
+    if (!hit) { unmapped.set(localName(raw), (unmapped.get(localName(raw)) || 0) + 1); continue; }
     const def = blockTable().get(hit.block);
-    if (!def) { unmapped.set(b.name, (unmapped.get(b.name) || 0) + 1); continue; }
+    if (!def) { unmapped.set(localName(raw), (unmapped.get(localName(raw)) || 0) + 1); continue; }
     mapped++;
-    placeable.push({ x: b.x, y: b.y, z: b.z, state: ((def.id << 4) | (hit.meta & 15)) >>> 0, name: hit.block, meta: hit.meta });
+    const entry = { x: b.x, y: b.y, z: b.z, state: ((def.id << 4) | (hit.meta & 15)) >>> 0, name: hit.block, meta: hit.meta };
+    if (hit.bannerColor != null && hit.bannerColor >= 0) entry.bannerColor = hit.bannerColor;
+    placeable.push(entry);
+  }
+  if (unmapped.size && mods === null) {
+    for (const name of unmapped.keys()) if (name.includes(':')) warnings.push('mod block ' + name + ' needs its mod loaded in this world');
   }
   return {
-    placeable, mapped,
+    placeable, mapped, modMapped,
     unmapped: [...unmapped.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     warnings: [...new Set(warnings)],
   };
 }
 
-export default { parseSchematic, mapPalette, mapEntry, rotateBlocks, blockTable };
+// ---------------------------------------------------------------- mirror
+// Mirror across X (east<->west) or Z (north<->south), around the build's own
+// centre. Props that name a direction flip; delays, power, halves, top/bottom
+// slabs and open stay. A door's upper half keeps its facing and flips its
+// hinge with the lower half, so the two halves stay in step.
+const MIRROR_TOKEN = {
+  x: { east: 'west', west: 'east' },
+  z: { north: 'south', south: 'north' },
+};
+const MIRROR_SHAPE = {
+  outer_left: 'outer_right', outer_right: 'outer_left',
+  inner_left: 'inner_right', inner_right: 'inner_left',
+};
+
+function mirrorToken(tok, axis) {
+  const t = MIRROR_TOKEN[axis];
+  if (tok == null) return tok;
+  return String(tok).split('_').map((part) => t[part] || part).join('_');
+}
+
+export function mirrorProps(props, axis) {
+  const out = { ...props };
+  if (out.facing) out.facing = mirrorToken(out.facing, axis);
+  if (out.axis === 'x' || out.axis === 'z') out.axis = out.axis === 'x' ? 'z' : 'x';
+  // the hinge lives on a door's upper half; the lower half has none to flip
+  if ((out.hinge === 'left' || out.hinge === 'right') && out.half !== 'lower') out.hinge = out.hinge === 'left' ? 'right' : 'left';
+  if (out.rotation != null) out.rotation = String((16 - (Math.abs(num(out.rotation)) % 16)) % 16);
+  if (out.shape) out.shape = MIRROR_SHAPE[out.shape] || mirrorToken(out.shape, axis);
+  if (out.orientation) out.orientation = mirrorToken(out.orientation, axis);
+  // connection flags (fences, panes, walls, redstone wire)
+  const [a, b] = axis === 'x' ? ['east', 'west'] : ['north', 'south'];
+  if (a in out && b in out) { const t = out[a]; out[a] = out[b]; out[b] = t; }
+  return out;
+}
+
+// mirrorBlocks(list, size, axis) -> { blocks, size } mirrored around Y.
+// The footprint stays the same size; the coordinates flip in place.
+export function mirrorBlocks(list, size, axis = 'x') {
+  if (axis !== 'x' && axis !== 'z') throw new Error('mirror axis must be x or z');
+  const span = axis === 'x' ? size.x : size.z;
+  const out = [];
+  for (const b of list) {
+    const props = mirrorProps(b.props || {}, axis);
+    const x = axis === 'x' ? span - 1 - b.x : b.x;
+    const z = axis === 'z' ? span - 1 - b.z : b.z;
+    out.push({ ...b, x, z, props });
+  }
+  return { blocks: out, size: { ...size } };
+}
+
+// Block entity and air-cell coordinates follow the same rotation and mirror as
+// the blocks, or a chest's items would land in the wrong cell.
+export function transformEntities(list, size, degrees = 0, axis = null) {
+  const r = ((degrees % 360) + 360) % 360;
+  const out = (list || []).map((e) => ({ ...e }));
+  for (const e of out) {
+    let x = e.x, z = e.z;
+    if (r === 90) { x = size.z - 1 - e.z; z = e.x; }
+    else if (r === 180) { x = size.x - 1 - e.x; z = size.z - 1 - e.z; }
+    else if (r === 270) { x = e.z; z = size.x - 1 - e.x; }
+    e.x = x; e.z = z;
+  }
+  if (axis === 'x' || axis === 'z') {
+    const span = axis === 'x' ? size.x : size.z;
+    for (const e of out) { if (axis === 'x') e.x = span - 1 - e.x; else e.z = span - 1 - e.z; }
+  }
+  return out;
+}
+
+// Top-down preview data: the highest block of each column and the height of
+// the column. The screen draws these as small coloured squares; a phone user
+// sees the footprint before anything goes into the world.
+export function previewColumns(mapped, size) {
+  const w = size.x, h = size.z;
+  const cells = new Array(w * h).fill(null);
+  const heights = new Array(w * h).fill(0);
+  for (const b of mapped.placeable) {
+    if (b.x < 0 || b.z < 0 || b.x >= w || b.z >= h) continue;
+    const i = b.z * w + b.x;
+    if (b.y + 1 >= heights[i]) { heights[i] = b.y + 1; cells[i] = b; }
+  }
+  const counts = new Map();
+  for (const b of mapped.placeable) counts.set(b.name, (counts.get(b.name) || 0) + 1);
+  return {
+    width: w, height: h, cells, heights,
+    counts: [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+  };
+}
+
+export default { parseSchematic, mapPalette, mapEntry, rotateBlocks, mirrorBlocks, mirrorProps, transformEntities, previewColumns, blockTable };

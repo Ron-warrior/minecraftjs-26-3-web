@@ -29,6 +29,18 @@ export class PauseScreen extends Screen {
     this.buttons.push(new Button(8, cx - 100, y + 72 - 16, 200, 20, 'Schematics', () => {
       import('./schematic-import.js').then((m) => g.screens.open(new m.SchematicImportScreen(g, this)));
     }));
+    // One paste, one undo: the same record the import screen uses.
+    if (g.localServer && g.localServer.lastPasteUndo) {
+      this.buttons.push(new Button(9, cx - 100, y + 120 - 16, 200, 20, 'Undo paste', () => {
+        const res = g.localServer.undoSchematicPaste();
+        this.buttons = [];
+        this.init();
+        // after init(), which clears it: keep the result on screen
+        this.status = res ? 'Undo done: ' + res.cells + ' cells put back.' : 'Nothing to undo.';
+      }));
+    } else if (!this.status) {
+      this.status = '';
+    }
     // GuiIngameMenu: singleplayer (integrated server) saves and quits to the
     // title; remote servers just disconnect.
     this.buttons.push(new Button(1, cx - 100, y + 144 - 16, 200, 20, g.localServer ? tr('menu.returnToMenu') : tr('menu.disconnect'), () => g.disconnect(false)));
@@ -36,5 +48,6 @@ export class PauseScreen extends Screen {
 
   renderContent(gui) {
     gui.textCentered(tr('menu.game'), this.width / 2, 40, 0xffffff);
+    if (this.status) gui.textCentered(this.status, this.width / 2, 50, 0xffffa0, false);
   }
 }

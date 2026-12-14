@@ -22,6 +22,7 @@ import {
   emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
   removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent,
   modSmeltingFor, modPlacementOf, runModDispenser,
+  modBlockEntityData as _modBlockEntityData, setModBlockEntityData as _setModBlockEntityData,
 } from './mod-api.js';
 import { nameUuid, md5Bytes } from '../util/uuid-md5.js';
 import { Inventory, ContainerWindow, copy } from '../game/container.js';
@@ -65,6 +66,7 @@ export function publishShared() {
     emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
     removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent, modSmeltingFor,
     modPlacementOf, runModDispenser,
+    modBlockEntityData: _modBlockEntityData, setModBlockEntityData: _setModBlockEntityData,
     getBiome263, getBiome263ByName, initBiomes263,
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
     inflate, deflate, mcrsSync,

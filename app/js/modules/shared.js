@@ -48,6 +48,7 @@ import {
   modLootDrops as _modLootDrops, modQualifiedName as _modQualifiedName, modContent as _modContent,
   modSmeltingFor as _modSmeltingFor, modPlacementOf as _modPlacementOf,
   runModDispenser as _runModDispenser,
+  modBlockEntityData as _modBlockEntityData, setModBlockEntityData as _setModBlockEntityData,
 } from './mod-api.js';
 
 const S = (typeof window !== 'undefined' && window.__mcShared) || null;
@@ -131,6 +132,8 @@ export const modContent = pick('modContent', _modContent);
 export const modSmeltingFor = pick('modSmeltingFor', _modSmeltingFor);
 export const modPlacementOf = pick('modPlacementOf', _modPlacementOf);
 export const runModDispenser = pick('runModDispenser', _runModDispenser);
+export const modBlockEntityData = pick('modBlockEntityData', _modBlockEntityData);
+export const setModBlockEntityData = pick('setModBlockEntityData', _setModBlockEntityData);
 // Aliases used by the module code under its old import names.
 export const blockDefs = blocks;
 export const regBlocks = blocks;

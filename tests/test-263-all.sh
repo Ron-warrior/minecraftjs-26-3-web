@@ -146,6 +146,12 @@ node tests/test-fabric-big.mjs
 echo '== schematic import: .schem, .schematic, .litematic =='
 node tests/test-schematic.mjs
 
+echo '== schematic mirror: X and Z, every directed block =='
+node tests/test-schematic-mirror.mjs
+
+echo '== schematic structure .nbt, block entity contents, paste and undo =='
+node tests/test-schematic-paste.mjs
+
 echo '== select world: fallback keys and default selection =='
 node tests/test-select-world.mjs
 
