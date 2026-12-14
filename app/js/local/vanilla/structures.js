@@ -1207,6 +1207,20 @@ function scatSwampPlace(c, w, sbb, rand, rec) {
   }
 }
 
+// Record a placed structure start for the save (chunk NBT structures.starts).
+// Vanilla keeps one start per type in the chunk it starts in; the worldgen
+// merge keeps only the starts whose own chunk is the chunk being built.
+function noteStart(rec, id, cx, cz, bb) {
+  if (!rec) return;
+  if (!rec.starts) rec.starts = [];
+  rec.starts.push({
+    id,
+    cx: cx | 0,
+    cz: cz | 0,
+    bb: [bb.minX | 0, bb.minY | 0, bb.minZ | 0, bb.maxX | 0, bb.maxY | 0, bb.maxZ | 0],
+  });
+}
+
 // Scattered start cache: facing + bbox + ground shift only (all pure
 // functions of seed/candidate/base terrain — safe to persist). One-shot
 // placed-flags are deliberately NOT cached: vanilla persists them in the
@@ -1282,12 +1296,15 @@ export function structScattered(ox, oz, seedBig, rnd, get, set, rec, ctx) {
     if (st.kind === 'desert') scatDesertPlace(c, w, chunkBox, rnd, rec);
     else if (st.kind === 'jungle') scatJunglePlace(c, w, chunkBox, rnd, rec);
     else scatSwampPlace(c, w, chunkBox, rnd, rec);
+    noteStart(rec, st.kind === 'desert' ? 'minecraft:desert_pyramid'
+      : st.kind === 'jungle' ? 'minecraft:jungle_pyramid' : 'minecraft:swamp_hut',
+      st.ox, st.oz, c.bb);
   }
 }
 
 // Desert wells (WorldGenDesertWells + BiomeGenDesert.decorate tail): 1/1000
 // on the populate stream AFTER the flora post-hook; rand-free build.
-export function structDesertWell(ox, oz, seedBig, rnd, get, set, biomeAt) {
+export function structDesertWell(ox, oz, seedBig, rnd, get, set, biomeAt, rec) {
   const center = biomeAt(ox * 16 + 8, oz * 16 + 8);
   if (center !== 2 && center !== 17) return;
   if (rnd.nextInt(1000) !== 0) return;
@@ -1321,6 +1338,8 @@ export function structDesertWell(ox, oz, seedBig, rnd, get, set, biomeAt) {
     S(bx - 1, by + k1, bz - 1, ST_SS); S(bx - 1, by + k1, bz + 1, ST_SS);
     S(bx + 1, by + k1, bz - 1, ST_SS); S(bx + 1, by + k1, bz + 1, ST_SS);
   }
+  noteStart(rec, 'minecraft:desert_well', bx >> 4, bz >> 4,
+    new BBox(bx - 2, by - 2, bz - 2, bx + 2, by + 4, bz + 2));
 }
 
 // ---------------------------------------------------------------------------
@@ -2154,6 +2173,7 @@ export function structVillage(ox, oz, seedBig, rnd, get, set, rec, ctx) {
     }
   }
   starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+  for (const st of starts) noteStart(rec, 'minecraft:village', st.ox, st.oz, st.bb);
   let flag = false;
   for (const st of starts) {
     if (st.sizeable && st.ox === ox && st.oz === oz && st.bb.intersectsWith(chunkBox)) flag = true;
@@ -2194,6 +2214,7 @@ export function structMineshaft(ox, oz, seedBig, rnd, get, set, rec) {
     }
   }
   starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+  for (const st of starts) noteStart(rec, 'minecraft:mineshaft', st.ox, st.oz, st.bb);
   for (const st of starts) {
     for (const c of st.comps) {
       // Fresh spawner one-shot per populate call (same standing rule as S3/S4
@@ -2878,6 +2899,7 @@ export function structStronghold(ox, oz, seedBig, rnd, get, set, rec, ctx) {
     }
   }
   starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+  for (const st of starts) noteStart(rec, 'minecraft:stronghold', st.ox, st.oz, st.bb);
   for (const st of starts) {
     for (const c of st.comps) {
       if (c.bb.intersectsWith(chunkBox)) { c.flags = {}; strongPlace(c, w, rnd, chunkBox, rec); }
@@ -4430,5 +4452,6 @@ export function structMonument(ox, oz, seedBig, rnd, get, set, rec, ctx) {
     }
   }
   starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+  for (const st of starts) noteStart(rec, 'minecraft:monument', st.ox, st.oz, st.bb);
   for (const st of starts) st.shell(w, chunkBox, rnd, rec);
 }

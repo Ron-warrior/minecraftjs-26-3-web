@@ -46,6 +46,7 @@ export function createNetherGenerator(seed, opts) {
   // opts.structures === false mirrors mapFeatures=false: no fortresses.
   function genChunk(cx, cz) {
     const secs = new Array(16).fill(null);
+    const starts = {};
     const set = (x, y, z, s2) => {
       let s = secs[y >> 4];
       if (!s) { if ((s2 >> 4) === 0) return; s = secs[y >> 4] = new Uint16Array(4096); }
@@ -132,6 +133,15 @@ export function createNetherGenerator(seed, opts) {
         if (sx >= cx * 16 && sx < cx * 16 + 16 && sz >= cz * 16 && sz < cz * 16 + 16)
           set(sx, sy, sz, st(SPAWNER));
       }
+      // Fortress start: the chunk that holds the origin records it once, in
+      // the vanilla structures.starts shape (the deck box the fortress covers).
+      if (Math.floor(ox / 16) === cx && Math.floor(oz / 16) === cz) {
+        starts['minecraft:fortress'] = {
+          id: 'minecraft:fortress', ChunkX: cx, ChunkZ: cz,
+          BB: [ox - 21, deckY, oz - 21, ox + 21, deckY + 4, oz + 21],
+          Children: [], pieces: [], reference: { x: ox, y: deckY, z: oz },
+        };
+      }
       // nether-wart patch: 3x3 soulsand + stage-3 wart
       for (let dx = 0; dx < 3; dx++) for (let dz = 0; dz < 3; dz++) {
         const x = ox + 14 + dx, z = oz + 4 + dz;
@@ -141,7 +151,7 @@ export function createNetherGenerator(seed, opts) {
       }
     }
     }
-    return { sections: secs, biomes: new Uint8Array(256).fill(8) }; // 8 = hell
+    return { sections: secs, biomes: new Uint8Array(256).fill(8), structures: { starts, References: {} } }; // 8 = hell
   }
   return { genChunk, seed, fortressOriginFor: (fx, fz) => fortressOriginFor(fx, fz, seed), fortLattice: FORT_LATTICE };
 }

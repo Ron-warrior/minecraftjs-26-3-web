@@ -29241,6 +29241,16 @@ def mc_dispatch(name, json_text):
       }
     }
   }
+  function noteStart(rec, id, cx, cz, bb) {
+    if (!rec) return;
+    if (!rec.starts) rec.starts = [];
+    rec.starts.push({
+      id,
+      cx: cx | 0,
+      cz: cz | 0,
+      bb: [bb.minX | 0, bb.minY | 0, bb.minZ | 0, bb.maxX | 0, bb.maxY | 0, bb.maxZ | 0]
+    });
+  }
   var scatStartCache = /* @__PURE__ */ new Map();
   function scatBuildStart(seedBig, r, l, i1, bio, tag) {
     const ck = String(seedBig) + ":scat:" + l + "," + i1 + "|" + (tag || "");
@@ -29303,9 +29313,16 @@ def mc_dispatch(name, json_text):
       if (st3.kind === "desert") scatDesertPlace(c, w, chunkBox, rnd, rec);
       else if (st3.kind === "jungle") scatJunglePlace(c, w, chunkBox, rnd, rec);
       else scatSwampPlace(c, w, chunkBox, rnd, rec);
+      noteStart(
+        rec,
+        st3.kind === "desert" ? "minecraft:desert_pyramid" : st3.kind === "jungle" ? "minecraft:jungle_pyramid" : "minecraft:swamp_hut",
+        st3.ox,
+        st3.oz,
+        c.bb
+      );
     }
   }
-  function structDesertWell(ox, oz, seedBig, rnd, get, set, biomeAt) {
+  function structDesertWell(ox, oz, seedBig, rnd, get, set, biomeAt, rec) {
     const center = biomeAt(ox * 16 + 8, oz * 16 + 8);
     if (center !== 2 && center !== 17) return;
     if (rnd.nextInt(1e3) !== 0) return;
@@ -29348,6 +29365,13 @@ def mc_dispatch(name, json_text):
       S2(bx + 1, by + k1, bz - 1, ST_SS);
       S2(bx + 1, by + k1, bz + 1, ST_SS);
     }
+    noteStart(
+      rec,
+      "minecraft:desert_well",
+      bx >> 4,
+      bz >> 4,
+      new BBox(bx - 2, by - 2, bz - 2, bx + 2, by + 4, bz + 2)
+    );
   }
   var getHorizontal = (h) => h === 0 ? F.SOUTH : h === 1 ? F.WEST : h === 2 ? F.NORTH : F.EAST;
   var rotYCCW = (f3) => f3 === F.NORTH ? F.WEST : f3 === F.WEST ? F.SOUTH : f3 === F.SOUTH ? F.EAST : f3 === F.EAST ? F.NORTH : f3;
@@ -30349,6 +30373,7 @@ def mc_dispatch(name, json_text):
       }
     }
     starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+    for (const st3 of starts) noteStart(rec, "minecraft:village", st3.ox, st3.oz, st3.bb);
     let flag = false;
     for (const st3 of starts) {
       if (st3.sizeable && st3.ox === ox && st3.oz === oz && st3.bb.intersectsWith(chunkBox)) flag = true;
@@ -30385,6 +30410,7 @@ def mc_dispatch(name, json_text):
       }
     }
     starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+    for (const st3 of starts) noteStart(rec, "minecraft:mineshaft", st3.ox, st3.oz, st3.bb);
     for (const st3 of starts) {
       for (const c of st3.comps) {
         if (c.bb.intersectsWith(chunkBox)) {
@@ -31119,6 +31145,7 @@ def mc_dispatch(name, json_text):
       }
     }
     starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+    for (const st3 of starts) noteStart(rec, "minecraft:stronghold", st3.ox, st3.oz, st3.bb);
     for (const st3 of starts) {
       for (const c of st3.comps) {
         if (c.bb.intersectsWith(chunkBox)) {
@@ -32564,6 +32591,7 @@ def mc_dispatch(name, json_text):
       }
     }
     starts.sort((a, b) => a.ox - b.ox || a.oz - b.oz);
+    for (const st3 of starts) noteStart(rec, "minecraft:monument", st3.ox, st3.oz, st3.bb);
     for (const st3 of starts) st3.shell(w, chunkBox, rnd, rec);
   }
 
@@ -32875,7 +32903,7 @@ def mc_dispatch(name, json_text):
       overlay.set(kk, s);
       if (structPhase) structKeys.add(kk);
     };
-    const rec = { chests: [], spawns: [], tiles: [], spawners: [] };
+    const rec = { chests: [], spawns: [], tiles: [], spawners: [], starts: [] };
     structPhase = true;
     const flag = structCtx ? structPopulate(ox, oz, seedBig, rnd, get, set, rec, structCtx).village : false;
     structPhase = false;
@@ -32889,7 +32917,7 @@ def mc_dispatch(name, json_text):
     populateTrees(ox, oz, rnd, get, set, biomeAt);
     populateFlora(ox, oz, rnd, get, set, biomeAt);
     populatePostHook(ox, oz, rnd, get, set, biomeAt, direct);
-    if (structCtx) structDesertWell(ox, oz, seedBig, rnd, get, set, (x, z) => biomeAt(x, z));
+    if (structCtx) structDesertWell(ox, oz, seedBig, rnd, get, set, (x, z) => biomeAt(x, z), rec);
     if (fast && fast.flatAt) freezeFast(ox, oz, set, biomeAt, fast.flatAt, overlay);
     else populateFreeze(ox, oz, get, set, biomeAt);
     const writes = new Array(9).fill(null);
@@ -32906,7 +32934,7 @@ def mc_dispatch(name, json_text):
       if (structKeys.has(kk)) (structFinal[bi] || (structFinal[bi] = [])).push(x, y, z, s);
       else (writes[bi] || (writes[bi] = [])).push(x, y, z, s);
     }
-    return { ox, oz, writes, structWrites: structFinal, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners };
+    return { ox, oz, writes, structWrites: structFinal, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners, starts: rec.starts };
   }
   function genLake(rand, get, set, px, py, pz, lakeState, biomeAt) {
     let x = px - 8, y = py, z = pz - 8;
@@ -34805,6 +34833,28 @@ def mc_dispatch(name, json_text):
     }
   }
 
+  // ws:/app/js/local/structure-starts.js
+  function makeStructureStart(id, chunkX, chunkZ, box, children = []) {
+    const bb = [
+      box[0] | 0,
+      box[1] | 0,
+      box[2] | 0,
+      box[3] | 0,
+      box[4] | 0,
+      box[5] | 0
+    ];
+    const cx = chunkX | 0, cz = chunkZ | 0;
+    return {
+      id: String(id),
+      ChunkX: cx,
+      ChunkZ: cz,
+      BB: bb,
+      Children: children,
+      pieces: children,
+      reference: { x: cx * 16 + 8, y: 0, z: cz * 16 + 8 }
+    };
+  }
+
   // ws:/app/js/local/vanilla/flatblocks.js
   var FLAT_BLOCKS = {
     "minecraft:air": 0,
@@ -35195,7 +35245,7 @@ def mc_dispatch(name, json_text):
         overlay.set(kk, s);
         if (structPhase) structKeys.add(kk);
       };
-      const rec = { chests: [], spawns: [], tiles: [], spawners: [] };
+      const rec = { chests: [], spawns: [], tiles: [], spawners: [], starts: [] };
       structPhase = true;
       let villageFlag = false;
       if (structuresOn) {
@@ -35250,7 +35300,7 @@ def mc_dispatch(name, json_text):
         const [x, y, z] = kk.split(",").map(Number);
         (structKeys.has(kk) ? structWrites : writes).push([x, y, z, s]);
       }
-      return { writes, structWrites, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners };
+      return { writes, structWrites, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners, starts: rec.starts };
     }
     function genChunk(cx, cz) {
       const secs = new Array(16).fill(null);
@@ -35340,8 +35390,19 @@ def mc_dispatch(name, json_text):
           }
         }
       }
+      const starts = {};
+      const seenStart = /* @__PURE__ */ new Set();
+      for (const o of origins) {
+        for (const s2 of o.starts || []) {
+          if ((s2.cx | 0) !== cx || (s2.cz | 0) !== cz) continue;
+          const sk = s2.id + "|" + s2.cx + "," + s2.cz;
+          if (seenStart.has(sk)) continue;
+          seenStart.add(sk);
+          starts[s2.id] = makeStructureStart(s2.id, s2.cx, s2.cz, s2.bb);
+        }
+      }
       const biomes2 = new Uint8Array(256).fill(F3.biome);
-      return { sections: secs, biomes: biomes2, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
+      return { sections: secs, biomes: biomes2, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners, structures: { starts, References: {} } };
     }
     function findSpawn() {
       return { x: 8.5, y: thickness, z: 8.5 };
@@ -35791,9 +35852,20 @@ def mc_dispatch(name, json_text):
           mergedSpawners.push(sp);
         }
       }
+      const starts = {};
+      const seenStart = /* @__PURE__ */ new Set();
+      for (const o of origins) {
+        for (const s of o.starts || []) {
+          if ((s.cx | 0) !== cx || (s.cz | 0) !== cz) continue;
+          const sk = s.id + "|" + s.cx + "," + s.cz;
+          if (seenStart.has(sk)) continue;
+          seenStart.add(sk);
+          starts[s.id] = makeStructureStart(s.id, s.cx, s.cz, s.bb);
+        }
+      }
       const biomes2 = new Uint8Array(256);
       for (let i = 0; i < 256; ++i) biomes2[i] = bio1[i];
-      return { sections: secs, biomes: biomes2, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
+      return { sections: secs, biomes: biomes2, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners, structures: { starts, References: {} } };
     }
     function genChunkBase(cx, cz) {
       const flat = flatAt(cx, cz);
@@ -35928,6 +36000,7 @@ def mc_dispatch(name, json_text):
   function createNetherGenerator(seed, opts) {
     function genChunk(cx, cz) {
       const secs = new Array(16).fill(null);
+      const starts = {};
       const set = (x, y, z, s2) => {
         let s = secs[y >> 4];
         if (!s) {
@@ -36007,6 +36080,17 @@ def mc_dispatch(name, json_text):
             if (sx >= cx * 16 && sx < cx * 16 + 16 && sz >= cz * 16 && sz < cz * 16 + 16)
               set(sx, sy, sz, st(SPAWNER));
           }
+          if (Math.floor(ox / 16) === cx && Math.floor(oz / 16) === cz) {
+            starts["minecraft:fortress"] = {
+              id: "minecraft:fortress",
+              ChunkX: cx,
+              ChunkZ: cz,
+              BB: [ox - 21, deckY, oz - 21, ox + 21, deckY + 4, oz + 21],
+              Children: [],
+              pieces: [],
+              reference: { x: ox, y: deckY, z: oz }
+            };
+          }
           for (let dx = 0; dx < 3; dx++) for (let dz = 0; dz < 3; dz++) {
             const x = ox + 14 + dx, z = oz + 4 + dz;
             if (x < cx * 16 || x >= cx * 16 + 16 || z < cz * 16 || z >= cz * 16 + 16) continue;
@@ -36015,7 +36099,7 @@ def mc_dispatch(name, json_text):
           }
         }
       }
-      return { sections: secs, biomes: new Uint8Array(256).fill(8) };
+      return { sections: secs, biomes: new Uint8Array(256).fill(8), structures: { starts, References: {} } };
     }
     return { genChunk, seed, fortressOriginFor: (fx, fz) => fortressOriginFor(fx, fz, seed), fortLattice: FORT_LATTICE };
   }

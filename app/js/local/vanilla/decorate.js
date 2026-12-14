@@ -344,7 +344,7 @@ export function computeOrigin(ox, oz, seedBig, biomeAt, getBase, structCtx, cust
     // the overlay partition below; only struct membership is needed.)
     if (structPhase) structKeys.add(kk);
   };
-  const rec = { chests: [], spawns: [], tiles: [], spawners: [] };
+  const rec = { chests: [], spawns: [], tiles: [], spawners: [], starts: [] };
   // Structures draw FIRST (vanilla populate 405-428); S1 hook is
   // stream-neutral (own rand, no writes); village flag gates lakes.
   structPhase = true;
@@ -371,7 +371,7 @@ export function computeOrigin(ox, oz, seedBig, biomeAt, getBase, structCtx, cust
   populateFlora(ox, oz, rnd, get, set, biomeAt);
   populatePostHook(ox, oz, rnd, get, set, biomeAt, direct);
   // Desert wells run at the END of BiomeGenDesert.decorate (after all flora).
-  if (structCtx) structDesertWell(ox, oz, seedBig, rnd, get, set, (x, z) => biomeAt(x, z));
+  if (structCtx) structDesertWell(ox, oz, seedBig, rnd, get, set, (x, z) => biomeAt(x, z), rec);
   if (fast && fast.flatAt) freezeFast(ox, oz, set, biomeAt, fast.flatAt, overlay);
   else populateFreeze(ox, oz, get, set, biomeAt);
   // Partition the FINAL overlay values: same-origin main-over-struct overwrites
@@ -400,7 +400,7 @@ export function computeOrigin(ox, oz, seedBig, biomeAt, getBase, structCtx, cust
     if (structKeys.has(kk)) (structFinal[bi] || (structFinal[bi] = [])).push(x, y, z, s);
     else (writes[bi] || (writes[bi] = [])).push(x, y, z, s);
   }
-  return { ox, oz, writes, structWrites: structFinal, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners };
+  return { ox, oz, writes, structWrites: structFinal, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners, starts: rec.starts };
 }
 
 export function genLake(rand, get, set, px, py, pz, lakeState, biomeAt) {

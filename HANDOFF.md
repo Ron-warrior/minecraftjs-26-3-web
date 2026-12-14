@@ -64,12 +64,18 @@ Two players: Open to LAN in two tabs, one host session with a swappable peer so 
 
 ## Still missing, in priority order
 
-1. Real structure starts in world generation. structures.starts is passed through to the save, but the engine tracks no structure starts at all.
-2. Full item NBT, then scoreboard, advancements, maps and POI data in the save format.
-3. Two texture gaps: the lingering potion icon, and a true glowing silhouette for spectral arrows (the renderer has no stencil pass).
-4. Play across different devices. This needs a hosted signalling room plus a relay. It cannot work on a static site alone, and the owner has not chosen a host or paid for one. Do not fake it.
-5. The mod API rebuild.
-6. A Fabric mod converter, with a real attempt at Sodium and Iris.
+1. Full item NBT, then scoreboard, advancements, maps and POI data in the save format.
+2. Two texture gaps: the lingering potion icon, and a true glowing silhouette for spectral arrows (the renderer has no stencil pass).
+3. Play across different devices. This needs a hosted signalling room plus a relay. It cannot work on a static site alone, and the owner has not chosen a host or paid for one. Do not fake it.
+4. The mod API rebuild.
+5. A Fabric mod converter, with a real attempt at Sodium and Iris.
+
+Done since: real structure starts in world generation. The 26.3 and 1.8
+generators keep a `structureStarts` map per chunk (type name, id, chunk x/z,
+bounding box), the region writer saves it in the vanilla `structures.starts`
+shape, and `structuresAt(cx, cz)` lists it after save and reload.
+`tests/test-structure-starts.mjs` holds 34 checks; see section 4a of
+`docs/vanilla-gaps-26.3.md`.
 
 ## Tried and rejected - do not redo these
 

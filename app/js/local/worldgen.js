@@ -16,6 +16,7 @@ import { buildStack18, applySeed18, entryForScale, genArea } from './vanilla/gen
 import { createTerrain } from './vanilla/terrain.js';
 import { computeOrigin } from './vanilla/decorate.js';
 import { setChunkSeed, areBiomesViable, MONUMENT_BIOMES, strongholdCoords } from './vanilla/structures.js';
+import { makeStructureStart } from './structure-starts.js';
 import { createFlatGenerator } from './vanilla/flat.js';
 import { parseCustomSettings } from './vanilla/custom.js';
 
@@ -298,9 +299,23 @@ export function createGenerator(seed, opts) {
         mergedSpawners.push(sp);
       }
     }
+    // Structure starts this chunk owns, keyed by type. A start belongs to the
+    // chunk it starts in (vanilla structures.starts), so keep only that chunk;
+    // the nine origins above all see it, hence the dedupe.
+    const starts = {};
+    const seenStart = new Set();
+    for (const o of origins) {
+      for (const s of (o.starts || [])) {
+        if ((s.cx | 0) !== cx || (s.cz | 0) !== cz) continue;
+        const sk = s.id + '|' + s.cx + ',' + s.cz;
+        if (seenStart.has(sk)) continue;
+        seenStart.add(sk);
+        starts[s.id] = makeStructureStart(s.id, s.cx, s.cz, s.bb);
+      }
+    }
     const biomes = new Uint8Array(256);
     for (let i = 0; i < 256; ++i) biomes[i] = bio1[i];
-    return { sections: secs, biomes, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
+    return { sections: secs, biomes, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners, structures: { starts, References: {} } };
   }
 
   // Fast far path: base terrain (density + surface + carvers) + biomes only.

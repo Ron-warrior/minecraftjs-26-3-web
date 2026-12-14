@@ -3497,7 +3497,7 @@ export class LocalServer {
       const [x, y, z] = kk.split(',').map(Number);
       this.rawSet(tmp, x, y, z, state);
     }
-    return { cx, cz, dim, sections: tmp.secs, biomes: tmp.biomes };
+    return { cx, cz, dim, sections: tmp.secs, biomes: tmp.biomes, structures: g.structures || { starts: {}, References: {} } };
   }
 
   // Chunks to write on export: everything the world has stored.

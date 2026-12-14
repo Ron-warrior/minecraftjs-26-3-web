@@ -15,6 +15,7 @@ import {
   structVillage, structMineshaft, structStronghold, structScattered,
   structMonument, strongholdCoords,
 } from './structures.js';
+import { makeStructureStart } from '../structure-starts.js';
 
 // Java Integer.parseInt semantics (no whitespace/0x/float tolerance).
 function parseStrict(s, def) {
@@ -257,7 +258,7 @@ export function createFlatGenerator(seed, opts) {
       overlay.set(kk, s);
       if (structPhase) structKeys.add(kk);
     };
-    const rec = { chests: [], spawns: [], tiles: [], spawners: [] };
+    const rec = { chests: [], spawns: [], tiles: [], spawners: [], starts: [] };
     // Structures draw FIRST (ChunkProviderFlat.populate order mirrors
     // ChunkProviderGenerate: mineshaft, village, stronghold, scattered,
     // monuments), each gated by the flat feature flags.
@@ -305,7 +306,7 @@ export function createFlatGenerator(seed, opts) {
       const [x, y, z] = kk.split(',').map(Number);
       (structKeys.has(kk) ? structWrites : writes).push([x, y, z, s]);
     }
-    return { writes, structWrites, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners };
+    return { writes, structWrites, chests: rec.chests, spawns: rec.spawns, tiles: rec.tiles, spawners: rec.spawners, starts: rec.starts };
   }
 
   function genChunk(cx, cz) {
@@ -393,8 +394,20 @@ export function createFlatGenerator(seed, opts) {
         }
       }
     }
+    // Starts this chunk owns, keyed by type (vanilla structures.starts).
+    const starts = {};
+    const seenStart = new Set();
+    for (const o of origins) {
+      for (const s2 of (o.starts || [])) {
+        if ((s2.cx | 0) !== cx || (s2.cz | 0) !== cz) continue;
+        const sk = s2.id + '|' + s2.cx + ',' + s2.cz;
+        if (seenStart.has(sk)) continue;
+        seenStart.add(sk);
+        starts[s2.id] = makeStructureStart(s2.id, s2.cx, s2.cz, s2.bb);
+      }
+    }
     const biomes = new Uint8Array(256).fill(F.biome);
-    return { sections: secs, biomes, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners };
+    return { sections: secs, biomes, chestLoot: mergedChests, spawns: mergedSpawns, tileLoot: mergedTiles, spawners: mergedSpawners, structures: { starts, References: {} } };
   }
 
   function findSpawn() {
