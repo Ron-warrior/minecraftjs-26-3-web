@@ -9,6 +9,7 @@ import {
   setDataHost, attachContentApi, runModCommand, listModCommands, modDataSnapshot,
   setModData, flushModData, clearModState, spawnModBlockEntity, removeModBlockEntity,
   tickModBlockEntities, modBlockEntityFor, modLootFor, modLootDrops, modQualifiedName,
+  registerCreativeItem, modCreativeEntries, getService, listServices,
 } from '../app/js/modules/mod-api.js';
 
 let fails = 0, checks = 0;
@@ -223,6 +224,50 @@ const noCmd = attachContentApi({}, { id: 'mod-i', permissions: ['content'] });
 throws('a mod without the commands permission cannot add one', () => noCmd.command('nope', () => {}), /not allowed to use commands/);
 clearModState();
 ok('clearModState drops the dispatch tables', modBlockEntityFor(beBlock.id) === null && modLootFor(beBlock.id) === null && listModCommands().length === 0);
+
+// ---- 9. machines: multi-state models, creative entries, services -----------
+clearModState();
+const apiV = attachContentApi({}, { id: 'mod-v', permissions: ['content'] });
+const machineBlock = apiV.registerBlock({
+  name: 'machine',
+  texture: PNG,
+  variants: [
+    { textures: { all: PNG }, elements: [{ from: [7, 0, 7], to: [9, 16, 9], faces: {} }] },
+    { textures: { top: PNG, all: PNG }, elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { up: { texture: 'top' }, all: { texture: 'all' } } }] },
+    { textures: { all: PNG, side: PNG }, model: 'block/cube' },
+  ],
+});
+const machineState = registry.blockstates['mod_v_machine'];
+ok('a block with variants is marked as a mod block', machineBlock.modBlock === true && machineBlock.metaStates === 3);
+ok('one blockstate variant per meta value', Object.keys(machineState.variants).join(',') === 'meta=0,meta=1,meta=2');
+ok('a variant with boxes keeps its model boxes', Array.isArray(registry.models['block/mod_v_machine_0'].elements));
+ok('a variant with a parent uses it', registry.models['block/mod_v_machine_2'].parent === 'block/cube');
+const allFaces = registry.models['block/mod_v_machine_1'].elements[0].faces;
+ok('a face named all is expanded to the other five faces', Object.keys(allFaces).length === 6 && allFaces.up.texture === 'top' && allFaces.down.texture === 'all' && allFaces.north.texture === 'all');
+ok('each variant texture is in the atlas', ['block/mod_v_machine_0_all', 'block/mod_v_machine_1_top', 'block/mod_v_machine_1_all', 'block/mod_v_machine_2_all', 'block/mod_v_machine_2_side'].every((k) => registry.textures.has(k)));
+throws('a variant without a texture throws', () => apiV.registerBlock({ name: 'broken', variants: [{}] }), /needs a texture/);
+const manyBlock = apiV.registerBlock({ name: 'many', texture: PNG, variants: new Array(20).fill(null).map(() => ({ texture: PNG })) });
+ok('a block keeps at most 16 variants (one per meta value)', manyBlock.metaStates === 16 && Object.keys(registry.blockstates['mod_v_many'].variants).length === 16);
+
+const sheetItem = apiV.registerItem({ name: 'sheet', texture: PNG });
+const creativeEntry = apiV.registerCreativeItem({ item: sheetItem.id, tab: 'redstone' });
+ok('a creative entry keeps its tab and item', creativeEntry.tab === 'redstone' && creativeEntry.id === sheetItem.id);
+ok('the creative list has the entry', modCreativeEntries().length === 1);
+apiV.registerCreativeItem({ item: 'mod-v:machine', tab: 'misc' });
+ok('a qualified name also adds a creative entry', modCreativeEntries().length === 2 && modCreativeEntries()[1].id === machineBlock.id);
+throws('a creative entry for an unknown item throws', () => apiV.registerCreativeItem({ item: 999999 }), /not a registered mod/);
+throws('an unknown creative tab throws', () => apiV.registerCreativeItem({ item: sheetItem.id, tab: 'nope' }), /Unknown creative tab/);
+const noContent = attachContentApi({}, { id: 'mod-w', permissions: ['world'] });
+throws('a creative entry needs the content permission', () => noContent.registerCreativeItem({ item: 1 }), /not allowed to use content/);
+
+const rotationImpl = { speedAt: () => 4, setSpeed: () => 8 };
+const dropService = apiV.provide('rotation', rotationImpl);
+ok('a mod provides a service another mod reads by name', getService('rotation') === rotationImpl && listServices().includes('rotation'));
+dropService();
+ok('dropping a service removes it', getService('rotation') === null && !listServices().includes('rotation'));
+throws('a service needs a name', () => apiV.provide('', {}), /needs a name/);
+clearModState();
+ok('clearModState clears creative entries and services', modCreativeEntries().length === 0 && listServices().length === 0);
 
 console.log(fails ? `mod api: ${fails} FAILED of ${checks}` : `mod api: all ${checks} checks passed`);
 process.exit(fails ? 1 : 0);

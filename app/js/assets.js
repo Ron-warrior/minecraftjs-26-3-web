@@ -323,6 +323,7 @@ export class Assets {
     initBlocks(this.data.blocks, this.data.blockCollisionShapes);
     registerModBlocks();
     mergeModItems(this);
+    applyModCreative(this);
     initBiomes(this.data.biomes, this.grassPixels, this.foliagePixels);
     this.modelStore = new ModelStore(this.models, this.blockstates, this.atlas);
 
@@ -546,6 +547,7 @@ function pushModBlockRows(assets) {
       name: b.name,
       displayName: b.displayName,
       hardness: b.hardness,
+      modBlock: true,
       material: 'rock',
       harvestTools: null,
       variations: null,
@@ -571,6 +573,7 @@ function registerModBlocks() {
       name: b.name,
       displayName: b.displayName,
       hardness: b.hardness,
+      modBlock: true,
       material: 'rock',
       harvestTools: null,
       variations: null,
@@ -597,6 +600,27 @@ function registerModBlocks() {
       shapes: null,
       aoLight: opaque ? 0.2 : 1.0,
     });
+  }
+}
+
+// Creative tabs come from client/data/creative.json. A mod that calls
+// api.registerCreativeItem() puts its block or item into one tab (and into the
+// search list), so a player can pick it without a recipe.
+function applyModCreative(assets) {
+  const m = modContent();
+  const entries = (m && m.creative) || [];
+  if (!entries.length) return;
+  const tabs = assets.data && assets.data.creative && assets.data.creative.tabs;
+  if (!Array.isArray(tabs)) return;
+  for (const e of entries) {
+    for (const label of [e.tab, 'search']) {
+      const t = tabs.find((x) => x && x.label === label);
+      if (!t) continue;
+      if (!Array.isArray(t.items)) t.items = [];
+      const has = t.items.some((it) => (Array.isArray(it) ? it[0] | 0 : it && it.id | 0) === e.id &&
+        ((Array.isArray(it) ? it[1] : it && it.damage) | 0) === (e.damage | 0));
+      if (!has) t.items.push([e.id, e.damage | 0, null]);
+    }
   }
 }
 

@@ -51,6 +51,9 @@ export const API_PERMISSION = {
   registerBlockEntity: 'content',
   registerLoot: 'content',
   registerDispenserBehavior: 'content',
+  registerCreativeItem: 'content',
+  provide: '*',
+  service: '*',
   on: '*',
   off: '*',
   data: 'storage',
@@ -92,6 +95,7 @@ function emptyRegistry() {
     blockEntities: [],    // { name, blockId, modId, onTick, onCreate, onDestroy }
     loot: [],             // { blockId, modId, fn }
     dispensers: [],       // { modId, items: [id], fn(ctx) }
+    creative: [],         // { modId, id, damage, tab } — items a mod adds to a creative tab
     textures: new Map(),  // 'block/<flat>' | 'item/<flat>' -> { bytes, modId }
     models: {},           // model name -> model JSON
     blockstates: {},      // flat block name -> blockstate JSON
@@ -113,6 +117,7 @@ function resetRegistry() {
   registry.blockEntities = fresh.blockEntities;
   registry.loot = fresh.loot;
   registry.dispensers = fresh.dispensers;
+  registry.creative = fresh.creative;
   registry.textures = fresh.textures;
   registry.models = fresh.models;
   registry.blockstates = fresh.blockstates;
@@ -258,6 +263,32 @@ function findBlockByQualified(q) {
 
 // Register a full cube block with its own texture. The block is also its own
 // item (vanilla shape: block items reuse the block id), so it can be placed.
+//
+// Machines need more than one look per block: a shaft turns along three axes,
+// a cogwheel spins, a press head moves. `variants` gives one model per meta
+// value (index = meta 0..15), so the block state itself — which the world save
+// keeps — decides the look. Each variant is:
+//
+//   { textures: { all | top | bottom | side | north | south | east | west | <any key>: pngBytes },
+//     model: 'block/cube_all',      // parent model, default cube_all / cube
+//     elements: [ ... ] }           // optional model boxes; faces use "#<key>"
+//
+// A mod block resolves its look through the blockstate property `meta`, which
+// app/js/world/blockstates.js fills in for every block registered here.
+// A mod element may say { up: 'top', all: 'side' }: 'all' is a shorthand for
+// every other face, which the model baker does not know. Expand it here so a
+// cube is textured on all six faces instead of only the one that was named.
+const MODEL_FACES = ['down', 'up', 'north', 'south', 'west', 'east'];
+function expandAllFaces(elements) {
+  return elements.map((el) => {
+    const f = el && el.faces;
+    if (!f || f.all == null) return el;
+    const faces = {};
+    for (const name of MODEL_FACES) faces[name] = f[name] || f.all;
+    return { ...el, faces };
+  });
+}
+
 export function registerBlock(manifest, opts = {}) {
   const m = manifestOf(manifest);
   const name = String(opts.name == null ? '' : opts.name);
@@ -277,14 +308,97 @@ export function registerBlock(manifest, opts = {}) {
     light: Number.isFinite(opts.light) ? Math.max(0, Math.min(15, opts.light | 0)) : 0,
     opaque: opts.opaque === undefined ? true : !!opts.opaque,
     textureKey: 'block/' + flat,
+    // Marks the block for the renderer: resolveState() gives it a `meta`
+    // property, so a blockstate can hold one variant per meta value.
+    modBlock: true,
+    metaStates: 1,
   };
-  const tex = bytesOf(opts.texture);
-  registry.textures.set(entry.textureKey, { bytes: tex, modId: m.id });
-  registry.blockstates[flat] = { variants: { normal: { model: 'block/' + flat } } };
-  registry.models['block/' + flat] = { parent: 'block/cube_all', textures: { all: 'block/' + flat } };
+  const variants = Array.isArray(opts.variants) ? opts.variants.slice(0, 16) : null;
+  if (variants && variants.length) {
+    const states = {};
+    for (let i = 0; i < variants.length; i++) {
+      const v = variants[i] || {};
+      const raw = v.textures || (v.texture != null ? { all: v.texture } : null);
+      if (!raw) throw new Error('Block ' + qualified + ' variant ' + i + ' needs a texture or textures');
+      const sprite = {};
+      for (const [key, bytes] of Object.entries(raw)) {
+        const texKey = 'block/' + flat + '_' + i + '_' + key;
+        registry.textures.set(texKey, { bytes: bytesOf(bytes), modId: m.id });
+        sprite[key] = texKey;
+      }
+      const modelName = 'block/' + flat + '_' + i;
+      const model = {};
+      if (Array.isArray(v.elements)) {
+        model.textures = sprite;
+        model.elements = expandAllFaces(v.elements);
+      } else {
+        model.parent = v.model || opts.model || (sprite.all ? 'block/cube_all' : 'block/cube');
+        model.textures = sprite;
+      }
+      registry.models[modelName] = model;
+      const meta = v.meta === undefined ? i : (v.meta | 0) & 15;
+      states['meta=' + meta] = { model: modelName };
+    }
+    registry.blockstates[flat] = { variants: states };
+    entry.metaStates = variants.length;
+  } else {
+    const tex = bytesOf(opts.texture);
+    registry.textures.set(entry.textureKey, { bytes: tex, modId: m.id });
+    registry.blockstates[flat] = { variants: { normal: { model: 'block/' + flat } } };
+    registry.models['block/' + flat] = { parent: 'block/cube_all', textures: { all: 'block/' + flat } };
+  }
   registry.blocks.push(entry);
   return { ...entry, itemId: entry.id };
 }
+
+// The creative tabs a mod may add to (the vanilla tab labels).
+const CREATIVE_TABS = ['buildingBlocks', 'decorations', 'redstone', 'transportation', 'misc', 'search', 'food', 'tools', 'combat', 'brewing', 'materials'];
+
+// Put a registered mod block or item into a creative tab, so a player can take
+// it without crafting. `item` is an id or a qualified name; `tab` defaults to
+// 'misc'. A 'search' entry also makes the item findable by its name.
+export function registerCreativeItem(manifest, opts = {}) {
+  const m = manifestOf(manifest);
+  const raw = opts.item != null ? opts.item : opts.id;
+  const found = typeof raw === 'number'
+    ? (registry.blocks.find((b) => b.id === (raw | 0)) || registry.items.find((i) => i.id === (raw | 0)) || null)
+    : (registry.blocks.find((b) => b.qualified === raw) || registry.items.find((i) => i.qualified === raw) || null);
+  if (!found) throw new Error('Creative entry ' + raw + ' is not a registered mod block or item');
+  const tab = String(opts.tab || 'misc');
+  if (!CREATIVE_TABS.includes(tab)) throw new Error('Unknown creative tab "' + tab + '" (use: ' + CREATIVE_TABS.join(', ') + ')');
+  const entry = { modId: m.id, id: found.id | 0, damage: Number.isFinite(opts.damage) ? opts.damage | 0 : 0, tab };
+  registry.creative.push(entry);
+  return entry;
+}
+
+// Every creative entry a mod added (app/js/assets.js merges them into the tabs).
+export function modCreativeEntries() { return registry.creative; }
+
+// ---------------------------------------------------------------- services
+//
+// A tiny named service table, so one mod can call another: the machines mod
+// provides 'rotation' and any mod reads or sets a speed through it. Kept on
+// globalThis like the event buses, because the core bundle and the modules
+// bundle each carry a copy of this file.
+const SERVICES_KEY = '__mcjsModServices';
+const services = globalThis[SERVICES_KEY] || (globalThis[SERVICES_KEY] = new Map());
+
+export function provideService(modId, name, impl) {
+  const key = String(name == null ? '' : name);
+  if (!key) throw new Error('A service needs a name');
+  if (impl === undefined || impl === null) throw new Error('Service ' + key + ' needs an object to provide');
+  services.set(key, { modId, impl });
+  return () => { if (services.get(key) && services.get(key).modId === modId) services.delete(key); };
+}
+
+export function getService(name) {
+  const hit = services.get(String(name == null ? '' : name));
+  return hit ? hit.impl : null;
+}
+
+export function listServices() { return [...services.keys()]; }
+
+export function clearServices() { services.clear(); }
 
 // A plain item (not a block) with its own texture.
 export function registerItem(manifest, opts = {}) {
@@ -606,7 +720,7 @@ export function attachContentApi(api, manifest) {
 
   api.manifest = m;
   api.apiVersion = MOD_API_VERSION;
-  api.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [] };
+  api.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [], creative: [] };
   api.registerBlock = (opts) => { checkPermission(m, 'content'); const e = registerBlock(m, opts); api.content.blocks.push(e); return e; };
   api.registerItem = (opts) => { checkPermission(m, 'content'); const e = registerItem(m, opts); api.content.items.push(e); return e; };
   api.registerRecipe = (opts) => { checkPermission(m, 'content'); const e = registerRecipe(m, opts); api.content.recipes.push(e); return e; };
@@ -614,6 +728,12 @@ export function attachContentApi(api, manifest) {
   api.registerBlockEntity = (opts) => { checkPermission(m, 'content'); const e = registerBlockEntity(m, opts); api.content.blockEntities.push(e); return e; };
   api.registerLoot = (opts) => { checkPermission(m, 'content'); const e = registerLoot(m, opts); api.content.loot.push(e); return e; };
   api.registerDispenserBehavior = (opts) => { checkPermission(m, 'content'); const e = registerDispenserBehavior(m, opts); api.content.dispensers.push(e); return e; };
+  api.registerCreativeItem = (opts) => { checkPermission(m, 'content'); const e = registerCreativeItem(m, opts); api.content.creative.push(e); return e; };
+
+  // Cross-mod services: provide one, or call another mod's.
+  api.provide = (name, impl) => provideService(m.id, name, impl);
+  api.service = (name) => getService(name);
+  api.services = () => listServices();
 
   api.on = (name, fn) => bus.on(name, fn);
   api.off = (name, fn) => bus.off(name, fn);
@@ -773,6 +893,7 @@ export function clearModState() {
   buses.clear();
   commands.clear();
   dataByMod.clear();
+  services.clear();
   dataHost = null;
 }
 
@@ -780,5 +901,6 @@ export default {
   MOD_API_VERSION, MOD_BLOCK_BASE, MOD_ITEM_BASE, PERMISSIONS, registry,
   validateApiManifest, attachContentApi, registerBlock, registerItem, registerRecipe, registerSmelting,
   registerBlockEntity, registerLoot, registerDispenserBehavior, modDispenserFor, runModDispenser,
+  registerCreativeItem, modCreativeEntries, provideService, getService, listServices, clearServices,
   modContent, modSmeltingFor, emitModEvent, setDataHost, clearModState,
 };

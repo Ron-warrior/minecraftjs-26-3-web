@@ -102,6 +102,8 @@ export function initBlocks(blocksJson, shapesJson) {
       id: b.id,
       name,
       displayName: b.displayName,
+      // A mod block: the renderer looks its look up by the state meta.
+      modBlock: b.modBlock === true,
       hardness: b.hardness === null || b.hardness === undefined ? -1 : b.hardness,
       material: b.material || null,
       harvestTools: b.harvestTools || null,

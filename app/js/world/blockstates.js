@@ -134,6 +134,9 @@ export function resolveState(state, get, x, y, z) {
   const n = b.name;
   const P = {};
   const R = (file, props = P, variant) => ({ file, props, variant });
+  // Mod blocks (modding API v1) keep their look in the block state meta: the
+  // mod registers one blockstate variant per meta value, keyed meta=<n>.
+  if (b.modBlock) { P.meta = String(m); return R(n); }
 
   // B3a: 1.12 glazed terracotta — one block id per color, meta 2-5 facing
   if (n.endsWith('_glazed_terracotta')) { P.facing = FACING6[m & 7] || 'north'; return R(n); }

@@ -466,7 +466,11 @@ export class World {
       if (state >> 4) {
         const b = blocks[state >> 4];
         let box = null;
-        if (b.isLiquid) {
+        // No def for this id: a mod block whose mod has not loaded yet (or was
+        // removed) still sits in the save. Nothing to select, so skip it
+        // instead of throwing inside the frame loop.
+        if (!b) box = null;
+        else if (b.isLiquid) {
           if (hitLiquids && (state & 15) === 0) box = [0, 0, 0, 1, 0.875, 1];
         } else box = this.selectionBox(state, x, y, z);
         if (box) {

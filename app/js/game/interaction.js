@@ -10,6 +10,7 @@ import { C } from '../protocol/packets.js';
 import { blocks, blocksByName } from '../world/blocks.js';
 import { rayBox } from '../world/world.js';
 import { copy } from './container.js';
+import { runUseBlockHooks } from '../modules/game-api.js';
 
 const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_table', 'furnace', 'lit_furnace', 'dispenser', 'dropper',
   'hopper', 'brewing_stand', 'enchanting_table', 'anvil', 'beacon', 'wooden_door', 'spruce_door', 'birch_door', 'jungle_door',
@@ -450,7 +451,11 @@ export class Interaction {
       const b = blocks[g.world.getState(t.x, t.y, t.z) >> 4];
       if (b && b.id !== 0) {
         const before = held ? held.count : 0;
-        if (this.onPlayerRightClick(t)) { useItem = false; this.swing(); }
+        // Modding API: a mod block handles its own right-click (a machine
+        // starts, shows its speed, takes an item). A true return consumes the
+        // click, so no block is placed and no use packet is sent.
+        if (runUseBlockHooks(t.x, t.y, t.z, g.world.getState(t.x, t.y, t.z), { face: t.face, sneaking: !!this.player.sneaking })) { useItem = false; this.swing(); }
+        else if (this.onPlayerRightClick(t)) { useItem = false; this.swing(); }
         if (!held) return;
         if (held.count <= 0) g.inventory.setHeld(null);
         else if (held.count !== before || g.gameMode === 1) this.resetEquipped();

@@ -24,7 +24,7 @@ import { emitModEvent } from './mod-api.js';
 
 const registry = {
   frame: [], tick: [], key: [], chat: [],
-  blockBreak: [], blockPlace: [], worldStart: [], worldStop: [],
+  blockBreak: [], blockPlace: [], worldStart: [], worldStop: [], useBlock: [],
 };
 let boundApi = null; // set by augmentApi; runners hand it to every hook
 
@@ -105,8 +105,57 @@ function worldHelper(api) {
       return { id: state >> 4, state, name: def ? (def.name ?? null) : null, def };
     },
     getBlockId(x, y, z) { return needWorld(api).getState(x, y, z) >> 4; },
-    setBlock(x, y, z, state) { needWorld(api).setState(x, y, z, state); },
-    setBlockId(x, y, z, id) { needWorld(api).setState(x, y, z, (id << 4) | 0); },
+    // Write a block state. In singleplayer this goes through the local server,
+    // so the change is authoritative (it reaches the save and the client).
+    // A LAN client has no local server, so the write lands in the client world.
+    setBlock(x, y, z, state) {
+      const s = localServer();
+      if (s && typeof s.setBlock === 'function') { s.setBlock(x | 0, y | 0, z | 0, state | 0); return; }
+      needWorld(api).setState(x, y, z, state);
+    },
+    // Client-side only: for a look that needs no save (an animation frame).
+    setBlockClient(x, y, z, state) { needWorld(api).setState(x, y, z, state); },
+    setBlockId(x, y, z, id) { this.setBlock(x, y, z, (id << 4) | 0); },
+    // Items lying on the ground near a point: [{ id, x, y, z, item }] or [].
+    // `id` is the drop id; the stacks are copies.
+    drops(x, y, z, r = 2) {
+      const s = localServer();
+      if (!s || !s.drops || typeof s.drops.forEach !== 'function') return [];
+      const out = [];
+      const r2 = r * r;
+      s.drops.forEach((d, id) => {
+        const dx = d.x - x, dy = d.y - y, dz = d.z - z;
+        if (dx * dx + dy * dy + dz * dz <= r2) out.push({ id, x: d.x, y: d.y, z: d.z, item: d.item ? { ...d.item } : null });
+      });
+      return out;
+    },
+    // Move a drop to an exact spot (a belt pushing its cargo). The client sees
+    // the new position at once. Returns false when the drop is gone.
+    moveDrop(id, x, y, z) {
+      const s = localServer();
+      if (!s || !s.drops || !s.drops.has(id)) return false;
+      const d = s.drops.get(id);
+      d.x = x; d.y = y; d.z = z; d.vy = 0; d.vx = 0; d.vz = 0;
+      try { s.send({ name: 'entity_teleport', entityId: id, x, y, z, yaw: 0, pitch: 0, onGround: false }); } catch {}
+      return true;
+    },
+    // Replace the stack a drop carries (a press turns one item into another).
+    // The client gets the new stack at once. Returns false when the drop is gone.
+    setDropItem(id, item) {
+      const s = localServer();
+      if (!s || !s.drops || !s.drops.has(id) || !item || !Number.isFinite(item.id)) return false;
+      const d = s.drops.get(id);
+      d.item = { id: item.id | 0, count: Math.max(1, item.count | 0 || 1), damage: item.damage | 0, nbt: item.nbt || null };
+      try { s.send({ name: 'entity_metadata', entityId: id, metadata: { 8: d.item } }); } catch {}
+      return true;
+    },
+    // Throw an item into the world: { id, count, damage }. Returns the drop id.
+    dropItem(x, y, z, item, motion) {
+      const s = localServer();
+      if (!s || typeof s.spawnDrop !== 'function') return null;
+      if (!item || !Number.isFinite(item.id)) throw new Error('dropItem needs an item { id, count }');
+      return s.spawnDrop(x, y, z, { id: item.id | 0, count: Math.max(1, item.count | 0 || 1), damage: item.damage | 0, nbt: item.nbt || null }, motion);
+    },
     // Highest non-air block top (y+1) in the column, or -1 when empty.
     // A plain scan: cheap enough for occasional calls, not per-frame.
     heightAt(x, z) {
@@ -304,6 +353,9 @@ export function augmentApi(api, deps = {}) {
   api.onChat = (fn) => prio(registry.chat, fn);
   api.onBlockBreak = (fn) => prio(registry.blockBreak, fn);
   api.onBlockPlace = (fn) => prio(registry.blockPlace, fn);
+  // A right-click on a block, before the game uses or places anything.
+  // fn(api, game, x, y, z, state, ctx) -> true consumes the click.
+  api.onUseBlock = (fn) => prio(registry.useBlock, fn);
   const baseStart = typeof api.onWorldStart === 'function' ? api.onWorldStart.bind(api) : null;
   const baseStop = typeof api.onWorldStop === 'function' ? api.onWorldStop.bind(api) : null;
   api.onWorldStart = (fn) => {
@@ -436,6 +488,14 @@ export function runBlockPlaceHooks(x, y, z, state) {
   const cancelled = safeCall(registry.blockPlace, [api, gameOf(api), x, y, z, state]);
   emitEvent('block:place', { x, y, z, state, cancelled });
   return cancelled;
+}
+
+// A block right-click (machines, custom controls). Called by interaction.js
+// before the vanilla use and the block_place packet. Returns true when a mod
+// consumed the click.
+export function runUseBlockHooks(x, y, z, state, ctx = {}) {
+  const api = boundApi;
+  return safeCall(registry.useBlock, [api, gameOf(api), x, y, z, state, ctx]);
 }
 
 // entity:hurt. A listener cannot change the damage; it only observes. The

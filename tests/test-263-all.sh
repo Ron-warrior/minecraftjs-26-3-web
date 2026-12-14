@@ -151,3 +151,6 @@ node tests/test-select-world.mjs
 
 echo '== touch + controller mapping, icons, options and wiring =='
 node tests/test-touch.mjs
+
+echo '== create-machines mod: shafts, cogwheels, belts, press, save and resume =='
+node tests/test-machines-mod.mjs

@@ -489,10 +489,94 @@ export function activate(api) {
 
 ## 2.12 Tests
 
-- `tests/test-mod-api.mjs` — 75 checks: manifest version, dependencies, permissions, id allocation above 342 and 441, no id reuse, flat names, blockstate/model/texture records, item models, recipe validation, event delivery and listener isolation, per-mod data namespaces, permission denial, `clearModState`.
+- `tests/test-mod-api.mjs` — 115 checks: manifest version, dependencies, permissions, id allocation above 342 and 441, no id reuse, flat names, blockstate/model/texture records, item models, recipe validation, event delivery and listener isolation, per-mod data namespaces, permission denial, `clearModState`, the multi-state `variants` block models, creative entries and cross-mod services.
+- `tests/test-machines-mod.mjs` — 59 checks: the real `examples/create-machines.js` pack on the real registry with a fake world — shaft chains along the axis, the 90 degree cogwheel turn, belt item movement at the rotation speed, the press conversions, save and resume of the block states and block entity data, the rotation service, and no work with no player near.
 - `tests/test-mod-regression.mjs` — 91 checks: every shipped example pack (`hello-js.js`, `hello-python.py`, `wasm-add.zip`, `lod-levels.zip`, `raytracer.zip`, `terrain-rt.zip`) still detects and parses the same (id, name, version, type, entry, zip contents and `assets` list), still passes the old `validateManifest`, and passes the new v1 validator with `apiVersion` defaulting to 1.
 - `tools/make-api-test.mjs` — builds `examples/api-test.zip` (2,785 bytes) from source, with its own PNG writer and the game's own zip writer.
 - `tests/test-generator.mjs` — 84 checks: the vocabulary, every generator template, the "every part reported" rule (unknown verbs, adjectives and whole clauses), a bad manifest, the PNG writer and determinism.
+
+## 2.12.1 Machines: multi-state blocks, creative entries, services
+
+The Create Machines example (`examples/create-machines.js`) needed four small
+things the v1 api did not have. Each one is additive: a pack that does not use
+it behaves exactly as before.
+
+### Multi-state block models
+
+`api.registerBlock` takes an optional `variants` array: one entry per block
+state meta value, index = meta `0..15` (a 17th entry is ignored). Each entry is
+`{ textures, model?, elements?, meta? }`.
+
+- `textures`: a map of the face keys the model names (`all`, `top`, `bottom`,
+  `side`, `north`, `south`, `east`, `west`, or any key of your own) to PNG
+  bytes. Each key becomes its own atlas sprite `block/<flat>_<i>_<key>`.
+- `model`: the parent model, e.g. `block/cube_all` or `block/cube`.
+- `elements`: model boxes, the same JSON a resource pack model uses. Face
+  textures refer to the keys as `#side`. With `elements` the model has no
+  parent. A face named `all` in an element is expanded to the other five
+  faces, so `{ up: { texture: 'top' }, all: { texture: 'side' } }` textures a
+  whole cube.
+
+The blockstate gets one variant per entry, keyed `meta=0`, `meta=1`, ... The
+renderer fills in a `meta` property for every block registered here
+(`app/js/world/blockstates.js`), so the block state itself — which the world
+save keeps — decides the look. A plain `texture` still makes the old full cube
+with the `normal` variant.
+
+```js
+api.registerBlock({
+  name: 'shaft', displayName: 'Shaft', opaque: false,
+  variants: [
+    { textures: { side: sidePng, end: endPng },
+      elements: [{ from: [7,0,7], to: [9,16,9], faces: {
+        up: { texture: '#end' }, down: { texture: '#end' },
+        north: { texture: '#side' }, south: { texture: '#side' },
+        west: { texture: '#side' }, east: { texture: '#side' } } }] },
+  ],
+});
+```
+
+### Creative entries
+
+`api.registerCreativeItem({ item, tab?, damage? })` puts a registered mod block
+or item into a creative tab (`buildingBlocks`, `decorations`, `redstone`,
+`transportation`, `misc`, `search`, `food`, `tools`, `combat`, `brewing`,
+`materials`; default `misc`). The entry also joins the search tab. It needs the
+`content` permission and works on a name (`'my-mod:gem'`) or an id.
+
+### Services between mods
+
+One mod can offer a named object and another can use it:
+
+```js
+api.provide('rotation', { speedAt, setSpeed, networkSize });
+const rotation = api.service('rotation');   // null when nobody provides it
+api.services();                             // names on offer
+```
+
+`api.provide` returns a function that withdraws the service. Services need no
+permission and are cleared with the rest of the mod state.
+
+### Block right-click, and items in the world
+
+`api.onUseBlock(fn)` runs on a right-click on a block before the game uses or
+places anything. `fn(api, game, x, y, z, state, ctx)` gets `ctx.face` and
+`ctx.sneaking`; return `true` to consume the click (no use packet, no block
+placed). This is how the hand crank starts and a machine reports its speed.
+
+`api.world()` gained four calls for machines that move items:
+
+| Call | What it does |
+| --- | --- |
+| `drops(x, y, z, r)` | copies of the items lying within `r` blocks: `{ id, x, y, z, item }` |
+| `moveDrop(id, x, y, z)` | move a drop to a spot; the client sees it at once |
+| `setDropItem(id, item)` | replace the stack a drop carries |
+| `dropItem(x, y, z, item, motion)` | throw an item into the world; returns the drop id |
+
+`setBlock` now writes through the local server in singleplayer, so the change
+is saved and reaches the client; `setBlockClient` writes the client world only
+(a look that needs no save). On a LAN client there is no local server, so both
+write the client world and say so in the docs.
 
 ## 2.13 What is left for the next pieces
 
