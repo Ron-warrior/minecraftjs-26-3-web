@@ -1,4 +1,4 @@
-//mcjs-module {"id":"create-machines","name":"Create Machines","version":"1.1.0","apiVersion":1,"core":"core@1","type":"js","entry":"create-machines.js","description":"Shafts, cogwheels, belts and a mechanical press: Create-style machines built on our own modding API.","permissions":["content","world","player","storage","chat","commands"]}
+//mcjs-module {"id":"create-machines","name":"Create Machines","version":"1.2.0","apiVersion":1,"core":"core@1","type":"js","entry":"create-machines.js","description":"Shafts, cogwheels, belts and a mechanical press: Create-style machines built on our own modding API.","permissions":["content","world","player","storage","chat","commands"]}
 //
 // Create Machines — a native answer to the Create jar.
 //
@@ -122,12 +122,13 @@ const IRON_LIGHT = [198, 200, 210, 255];
 const WOOD_DARK = [90, 62, 36, 255];
 const WOOD_MID = [124, 88, 52, 255];
 const WOOD_LIGHT = [156, 116, 72, 255];
-const BELT_TOP = [172, 174, 182, 255];
-const BELT_TOP_DARK = [136, 138, 146, 255];
-const BELT_STRIPE = [92, 94, 102, 255];
-const BELT_EDGE = [212, 214, 222, 255];
-const BELT_SIDE = [150, 152, 160, 255];
-const BELT_SIDE_DARK = [112, 114, 122, 255];
+const BELT_RUBBER = [38, 38, 44, 255];
+const BELT_RUBBER_HI = [58, 58, 66, 255];
+const BELT_RUBBER_MID = [66, 66, 74, 255];
+const BELT_CLEAT = [138, 142, 154, 255];
+const BELT_RAIL = [190, 192, 200, 255];
+const BELT_RAIL_MID = [150, 152, 160, 255];
+const BELT_RAIL_EDGE = [96, 98, 106, 255];
 const GOLD_MID = [214, 168, 52, 255];
 const GOLD_LIGHT = [246, 214, 118, 255];
 const CLEAR = [0, 0, 0, 0];
@@ -155,15 +156,20 @@ function sheet(base, light) {
   });
 }
 
-// Belt top: a light rubber surface with dark stripes across it. `phase` shifts
-// the stripes by 3 pixels, so a running belt visibly moves.
+// Belt top: a near-black rubber body between two light grey side rails, with
+// bright cleats across it. `along` runs along the belt, `across` is the width,
+// so the cleats always run the right way. `phase` moves the cleats by 3 of the
+// 6 pixels of their spacing, so a running belt visibly moves and still looks
+// like a belt from a few blocks away.
 function beltTop(dir, phase) {
   return png16((x, y) => {
-    if (x === 0 || x === 15 || y === 0 || y === 15) return BELT_EDGE;
-    const t = dir === 0 ? x : dir === 1 ? 15 - x : dir === 2 ? y : 15 - y;
-    const band = (t + phase * 3) % 6;
-    if (band < 2) return BELT_STRIPE;
-    return band === 2 ? BELT_TOP_DARK : BELT_TOP;
+    const along = dir === 0 ? x : dir === 1 ? 15 - x : dir === 2 ? y : 15 - y;
+    const across = dir === 2 || dir === 3 ? x : y;
+    if (across === 0 || across === 15) return BELT_RAIL_EDGE;    // dark rim
+    if (across === 1 || across === 14) return BELT_RAIL;         // light side rails
+    if (across === 2 || across === 13) return BELT_RAIL_MID;     // rail shadow
+    if ((along + phase * 3) % 6 < 2) return BELT_CLEAT;          // moving cleats
+    return (along * 5 + across * 3) % 11 === 0 ? BELT_RUBBER_HI : BELT_RUBBER;
   });
 }
 
@@ -189,13 +195,16 @@ const TEX = {
   cogB: gear(1),
   cogRim: png16((x, y) => (x < 2 || y < 2) ? IRON_LIGHT : IRON_MID),
   beltTops: BELT_TOPS,
+  // The side shows the belt's thickness: a light rail strip along the top
+  // edge, then the dark rubber band with a few cleat bumps.
   beltSide: png16((x, y) => {
-    if (y < 2) return BELT_EDGE;          // light top edge, same as the top face
-    if (y < 4) return BELT_TOP_DARK;
-    if (y > 13) return BELT_SIDE_DARK;    // shadow at the bottom
-    return y % 4 === 0 ? BELT_SIDE_DARK : BELT_SIDE;
+    if (y < 2) return BELT_RAIL;
+    if (y === 2) return BELT_RAIL_MID;
+    if (y === 15) return BELT_RUBBER_HI;
+    return y % 6 === 3 ? BELT_RUBBER_MID : BELT_RUBBER;
   }),
   pressFrame: png16((x, y) => (x === 0 || y === 0 || x === 15 || y === 15) ? IRON_DARK : ((x + y) % 6 === 0 ? IRON_LIGHT : IRON_MID)),
+  pressPipe: png16((x, y) => (y === 0 || x === 0 ? IRON_DARK : (y % 4 === 0 ? IRON_LIGHT : IRON_MID))),
   pressHead: png16((x, y) => (y > 12 ? IRON_LIGHT : (x % 5 === 0 ? IRON_DARK : IRON_MID))),
   pressBase: png16((x, y) => (y < 4 ? IRON_LIGHT : (x === 0 || x === 15 ? IRON_DARK : IRON_MID))),
   crankBody: png16((x, y) => {
@@ -270,20 +279,31 @@ function beltVariants() {
   return out;
 }
 
-// Mechanical press: a base, a frame and a head. meta 0 = head up, 1..3 = head
-// coming down, so a running press looks like a piston.
+// Mechanical press: a base, a frame, a head and a pipe on the side it faces.
+// meta = facing * 4 + head phase, facing 0..3 = +X, -X, +Z, -Z and phase 0 =
+// head up, 1..3 = head coming down. So a placed press keeps the way the player
+// looked, and a running press looks like a piston.
 function pressVariants() {
   const out = [];
-  const tex = { frame: TEX.pressFrame, head: TEX.pressHead, base: TEX.pressBase };
+  const tex = { frame: TEX.pressFrame, head: TEX.pressHead, base: TEX.pressBase, pipe: TEX.pressPipe };
   const heights = [[9, 12], [7, 10], [5, 8], [2, 5]];
-  for (const [lo, hi] of heights) {
-    out.push({
-      textures: tex,
-      elements: [
-        box([2, 13, 2], [14, 16, 14], 'frame'),
-        box([4, lo, 4], [12, hi, 12], 'head'),
-      ],
-    });
+  const pipes = [
+    [[13, 3, 6], [16, 11, 10]],  // +X
+    [[0, 3, 6], [3, 11, 10]],    // -X
+    [[6, 3, 13], [10, 11, 16]],  // +Z
+    [[6, 3, 0], [10, 11, 3]],    // -Z
+  ];
+  for (let facing = 0; facing < 4; facing++) {
+    for (const [lo, hi] of heights) {
+      out.push({
+        textures: tex,
+        elements: [
+          box([2, 13, 2], [14, 16, 14], 'frame'),
+          box([4, lo, 4], [12, hi, 12], 'head'),
+          box(pipes[facing][0], pipes[facing][1], 'pipe'),
+        ],
+      });
+    }
   }
   return out;
 }
@@ -422,16 +442,30 @@ export function activate(api) {
     for (let x = cx - 12; x <= cx + 12; x++) {
       for (let z = cz - 12; z <= cz + 12; z++) {
         for (let y = cy - 12; y <= cy + 12; y++) {
-          const id = world().getState(x, y, z) >> 4;
+          const state = world().getState(x, y, z);
+          const id = state >> 4;
           if (!kindOf.has(id)) continue;
           const k = 'be:' + x + ',' + y + ',' + z;
-          if (api.data.get(k)) continue;
           // A crank saved while it was running (meta 1) keeps turning after a
           // reload: its block state is the record of that. A saved stopped
           // crank (meta 0) stays stopped until a player turns it.
-          const running = id === crank.id && (world().getState(x, y, z) & 15) === 1;
-          api.data.set(k, { blockId: id, data: running ? { run: CRANK_TICKS, speed: CRANK_SPEED } : {} });
-          n++;
+          const running = id === crank.id && (state & 15) === 1;
+          const rec = api.data.get(k);
+          if (!rec || (rec.blockId | 0) !== id) {
+            api.data.set(k, { blockId: id, data: running ? { run: CRANK_TICKS, speed: CRANK_SPEED } : {} });
+            n++;
+            continue;
+          }
+          // The record can be older than the block state: a crank whose run
+          // time reached 0 in the save but whose state still says running (the
+          // save landed between two writes) is started again from the state.
+          if (running && !((((rec.data || {}).run) | 0) > 0)) {
+            rec.data = rec.data || {};
+            rec.data.run = CRANK_TICKS;
+            rec.data.speed = CRANK_SPEED;
+            api.data.set(k, rec);
+            n++;
+          }
         }
       }
     }
@@ -536,9 +570,10 @@ export function activate(api) {
     const bY = be.y - 1;
     if (!beltAt(be.x, bY, be.z)) return;
     const meta = metaAt(be.x, be.y, be.z);
-    const phase = ((meta + 1) % 4);
-    if ((tickCount & 3) === 0) setMeta(be.x, be.y, be.z, press.id, phase);
-    if (meta !== 3) return; // only the lowest frame presses
+    const facing = meta >> 2;          // the way the press was placed
+    const phase = meta & 3;
+    if ((tickCount & 3) === 0) setMeta(be.x, be.y, be.z, press.id, (facing << 2) | ((phase + 1) & 3));
+    if (phase !== 3) return; // only the lowest frame presses
     const drops = world().drops(be.x + 0.5, bY + 1, be.z + 0.5, 0.75);
     for (const d of drops) {
       if (!d.item) continue;
@@ -597,31 +632,35 @@ export function activate(api) {
   }
 
   // Placement picks the look from the way the player faces: a shaft lies along
-  // that axis, a belt runs that way, a cogwheel sits on that axis.
-  api.on('block:place', ({ x, y, z, state }) => {
-    if (!state) return;
-    const id = (state >> 4) | 0;
+  // that axis, a cogwheel sits on that axis, a belt runs that way and a press
+  // faces that way. The host fires block:place after the block is in the world,
+  // so the meta written here is the meta the save keeps.
+  api.on('block:place', ({ x, y, z }) => {
+    // Read the block that is really there: the event's state is the item, and
+    // an earlier mod may have written the cell already.
+    const id = stateAt(x, y, z) >> 4;
     const kind = kindOf.get(id);
-    if (!kind || kind === 'press') return;
+    if (!kind) return;
     let yaw = 0, pitch = 0;
     try { yaw = api.player().yaw; pitch = api.player().pitch; } catch { return; }
     const rad = yaw * Math.PI / 180;
     const dx = -Math.sin(rad), dz = Math.cos(rad);
-    const horizontalX = Math.abs(dx) >= Math.abs(dz);
-    const dir = (d) => (d === 'x' ? (dx > 0 ? 0 : 1) : (dz > 0 ? 2 : 3));
+    const alongX = Math.abs(dx) >= Math.abs(dz);
+    const facing = alongX ? (dx > 0 ? 0 : 1) : (dz > 0 ? 2 : 3); // +X, -X, +Z, -Z
     let meta = 0;
     if (kind === 'shaft') {
       if (Math.abs(pitch) > 60) meta = 0;            // looking up or down: along Y
-      else meta = horizontalX ? 1 : 2;               // along X or Z
+      else meta = alongX ? 1 : 2;                    // along X or Z
     } else if (kind === 'cog') {
-      const axis = Math.abs(pitch) > 60 ? 0 : horizontalX ? 1 : 2;
-      meta = axis * 2;
+      const axis = Math.abs(pitch) > 60 ? 0 : alongX ? 1 : 2;
+      meta = axis * 2;                               // axis, frame 0
     } else if (kind === 'belt') {
-      meta = dir(horizontalX ? 'x' : 'z');
-    } else if (kind === 'crank') {
-      meta = 0;
+      meta = facing;                                 // runs the way you look
+    } else if (kind === 'press') {
+      meta = facing * 4;                             // faces you, head up
     }
     setMeta(x, y, z, id, meta);
+    api.data.set('be:' + key(x, y, z), { blockId: id, data: {} });
     rebuild();
   });
 
@@ -661,21 +700,34 @@ export function activate(api) {
     if (kind === 'shaft') extra = ' axis ' + ['X', 'Y', 'Z'][meta === 0 ? 1 : meta === 1 ? 0 : 2];
     else if (kind === 'cog') extra = ' axis ' + ['X', 'Y', 'Z'][(meta >> 1) & 3] + ' frame ' + (meta & 1);
     else if (kind === 'belt') extra = ' direction ' + ['+X', '-X', '+Z', '-Z'][meta & 3];
-    else if (kind === 'press') extra = ' head ' + (meta + 1) + '/4';
+    else if (kind === 'press') extra = ' facing ' + ['+X', '-X', '+Z', '-Z'][meta >> 2] + ' head ' + ((meta & 3) + 1) + '/4';
     api.chat(({ crank: 'Hand Crank', shaft: 'Shaft', cog: 'Cogwheel', belt: 'Belt', press: 'Mechanical Press' })[kind] +
       extra + ': rotation ' + s + (s > 0 ? ' (' + networkSize + ' machines)' : ' (no rotation)'));
     return true;
   });
 
+  // Ticks since this world loaded. The mod can be active long before a world
+  // (title screen, module install), so the resume scan is timed on this and
+  // not on tickCount: after a reload the machines must come back on their own.
+  let worldTicks = 0;
+  api.on('world:load', () => { worldTicks = 0; });
+
   api.on('server:tick', () => {
     tickCount++;
+    worldTicks++;
     if ((tickCount & 15) === 0) {
       lastPlayer = player();
       playerNear = !!lastPlayer;
     }
-    // Pick up machines that came back from a save (chunks stream in a while).
-    if (tickCount === 20 || tickCount === 80 || tickCount === 200) { adoptNearby(); rebuild(); }
-    if ((tickCount % 40) === 0) rebuild();
+    // Pick up machines that came back from a save. Chunks stream in over the
+    // first seconds, so try again a few times, then once every 200 ticks.
+    if (worldTicks === 1 || worldTicks === 20 || worldTicks === 60 || worldTicks === 120 ||
+        worldTicks === 240 || (worldTicks > 0 && (worldTicks % 200) === 0)) {
+      adoptNearby();
+      rebuild();
+    } else if ((tickCount % 40) === 0) {
+      rebuild();
+    }
     if ((tickCount % 200) === 0) {
       api.data.set('machines', { tick: tickCount, pressed: stats.pressed, moved: stats.moved, network: networkSize });
       api.data.flush();

@@ -223,21 +223,43 @@ ok('every machine block has one meta variant per look', modContent().blocks.ever
   const iron = modContent().items.find((i) => i.name === 'create_machines_iron_sheet');
   ok('the iron sheet has its own sprite', !!iron && modContent().textures.has('item/create_machines_iron_sheet'));
 
-  // The belt reads as a belt: a light top with stripes, and a lighter side.
+  // The belt reads as a rubber belt from a few blocks away: a dark body, light
+  // grey side rails and bright cleats across it that move.
   const beltBlock = modContent().blocks.find((b) => b.name === 'create_machines_belt');
   const beltBs = modContent().blockstates[beltBlock.name];
   ok('the belt has a stripe frame for each of its four directions (8 looks)', beltBlock.metaStates === 8, beltBlock.metaStates);
-  const beltModel = modContent().models[beltBs.variants['meta=2'].model];
+  const beltModel = modContent().models[beltBs.variants['meta=4'].model];
   const topPx = pngPixels(modContent().textures.get(beltModel.textures.top));
   const sidePx = pngPixels(modContent().textures.get(beltModel.textures.side));
   const top = brightness(topPx), side = brightness(sidePx);
-  ok('the belt top is a light surface, not a dark band', top.avg > 110, top.avg.toFixed(1));
-  ok('the belt top has dark stripes on the light surface', top.hi - top.lo > 50, `${top.lo.toFixed(0)}..${top.hi.toFixed(0)}`);
-  ok('the belt side is lighter than a dark band', side.avg > 90, side.avg.toFixed(1));
-  const topB = modContent().models[beltBs.variants['meta=6'].model].textures.top;
+  const colAvg = (px, x) => px.reduce((s, row) => s + (row[x][0] + row[x][1] + row[x][2]) / 3, 0) / px.length;
+  // For a +Z belt the belt runs down the columns, so the rails are on x = 0..2
+  // and x = 13..15, and the body is the middle columns.
+  const bodyAvg = [5, 6, 7, 8, 9, 10].reduce((s, x) => s + colAvg(topPx, x), 0) / 6;
+  const railAvg = (colAvg(topPx, 1) + colAvg(topPx, 14)) / 2;
+  const railEdgeAvg = (colAvg(topPx, 0) + colAvg(topPx, 15)) / 2;
+  const bodyPx0 = topPx.flatMap((row, y) => row.filter((p, x) => x > 2 && x < 13).map((p) => (p[0] + p[1] + p[2]) / 3)).sort((a, b) => a - b);
+  const bodyMedian = bodyPx0[Math.floor(bodyPx0.length / 2)];
+  ok('the belt body is dark rubber, not light grey metal', bodyMedian < 70, `median ${bodyMedian.toFixed(0)}, mean ${bodyAvg.toFixed(0)}`);
+  ok('the belt has light grey side rails', railAvg > 150, railAvg.toFixed(1));
+  ok('the rails are far lighter than the body', railAvg - bodyAvg > 80, `${bodyAvg.toFixed(0)} vs ${railAvg.toFixed(0)}`);
+  ok('the belt rim is a dark line outside the rails', railEdgeAvg < railAvg, `${railEdgeAvg.toFixed(0)} < ${railAvg.toFixed(0)}`);
+  const bodyPx = topPx.flatMap((row, y) => row.filter((p, x) => x > 2 && x < 13).map((p) => (p[0] + p[1] + p[2]) / 3));
+  ok('bright cleats stand out on the dark body', Math.max(...bodyPx) - Math.min(...bodyPx) > 60 && Math.max(...bodyPx) > 110,
+    `${Math.min(...bodyPx).toFixed(0)}..${Math.max(...bodyPx).toFixed(0)}`);
+  ok('the belt side shows a light top edge strip', brightness(sidePx.slice(0, 2)).avg > 150, brightness(sidePx.slice(0, 2)).avg.toFixed(1));
+  ok('the belt side is a dark band below that strip', brightness(sidePx.slice(3)).avg < 90, brightness(sidePx.slice(3)).avg.toFixed(1));
+  const topB = modContent().models[beltBs.variants['meta=5'].model].textures.top;
   ok('the two stripe frames use different textures', topB !== beltModel.textures.top, topB);
   const topBPx = pngPixels(modContent().textures.get(topB));
-  ok('the stripe frame moves the stripes', topBPx.some((row, y) => row.some((p, x) => p[0] !== topPx[y][x][0])));
+  let moved = 0;
+  for (let y = 0; y < 16; y++) for (let x = 3; x < 13; x++) if (topBPx[y][x][0] !== topPx[y][x][0]) moved++;
+  ok('the stripe frame moves the cleats (a visible shift)', moved > 20, moved + ' pixels differ');
+  // All eight looks are distinct textures, so any direction and frame shows
+  // the cleats running the right way.
+  const beltTexSet = new Set();
+  for (const meta of [0, 4, 1, 5, 2, 6, 3, 7]) beltTexSet.add(modContent().models[beltBs.variants['meta=' + meta].model].textures.top);
+  ok('each belt direction and frame has its own top texture', beltTexSet.size === 8, beltTexSet.size);
 }
 
 const ids = (api1.service('rotation')).blocks();
@@ -452,6 +474,34 @@ world9.state.set('0,31,0', idOfName('shaft') << 4);
 for (let i = 0; i < 22; i++) api9.tick();
 ok('a crank saved while running keeps the line moving after a load', api9.service('rotation').speedAt(0, 31, 0) === 4);
 
+// A mod that has been running since the title screen has a large tickCount
+// when the world loads, so the resume scan must be timed from world:load.
+clearModState();
+const worldR = makeWorld();
+const apiR = makeApi(worldR, { pos: [0, 30, 0], yaw: 0, pitch: 0 }, {});
+activate(apiR);
+for (let i = 0; i < 300; i++) apiR.tick();               // no world yet
+worldR.state.set('0,30,0', (idOfName('hand_crank') << 4) | 1);
+worldR.state.set('0,31,0', idOfName('shaft') << 4);
+worldR.state.set('0,32,0', (idOfName('belt') << 4) | 2);
+apiR.emit('world:load', { game: null, world: null });
+for (let i = 0; i < 22; i++) apiR.tick();
+ok('a world loaded after a long session still rebuilds the network', apiR.service('rotation').speedAt(0, 31, 0) === 4,
+  apiR.service('rotation').speedAt(0, 31, 0));
+worldR.drops.set(1, { x: 0.5, y: 33, z: 0.5, item: { id: 265, count: 1, damage: 0 } });
+const movedBefore = apiR.service('rotation').stats().moved;
+for (let i = 0; i < 12; i++) apiR.tick();
+ok('the belt moves items with no click after the load', apiR.service('rotation').stats().moved > movedBefore,
+  apiR.service('rotation').stats().moved);
+
+// The record can be older than the block state: a crank record left with run 0
+// while the block says running is started again from the state.
+apiR.data.set('be:0,30,0', { blockId: idOfName('hand_crank'), data: { run: 0, speed: 4 } });
+apiR.emit('world:load', {});
+for (let i = 0; i < 22; i++) apiR.tick();
+ok('a stale crank record is re-armed from the block state', apiR.service('rotation').speedAt(0, 31, 0) === 4,
+  apiR.service('rotation').speedAt(0, 31, 0));
+
 // ---------------------------------------------------------------- 10. started twice
 // Install, delete, install again in one session: the module activates a second
 // time on the same registry. It must keep its ids and must not add a second
@@ -472,6 +522,50 @@ ok('a second activation keeps the same block ids',
 ok('a second activation adds no duplicate blocks', modContent().blocks.length === firstBlocks, modContent().blocks.length);
 ok('a second activation adds no duplicate block entities', modContent().blockEntities.length === firstBEs, modContent().blockEntities.length);
 ok('a second activation adds no duplicate recipes', modContent().recipes.length === 5, modContent().recipes.length);
+
+// ---------------------------------------------------------------- 1b. placement meta
+// The meta comes from the way the player looks, read from the block that is
+// really in the world (the event's state is the item, not the placed block).
+{
+  clearModState();
+  const w = makeWorld();
+  const p = { pos: [0, 30, 0], yaw: 0, pitch: 0 };
+  const api = makeApi(w, p);
+  activate(api);
+  const placeAt = (name, x, y, z) => {
+    const id = placeBlock(w, api.data.raw, name, x, y, z, 0);
+    api.emit('block:place', { x, y, z, state: id << 4 });
+    return w.state.get(x + ',' + y + ',' + z) & 15;
+  };
+  p.yaw = 90; p.pitch = 0;   // look along -X
+  ok('a belt placed looking along -X runs -X (meta 1)', placeAt('belt', 0, 30, 0) === 1, w.state.get('0,30,0') & 15);
+  ok('a shaft placed looking along X lies on X (meta 1)', placeAt('shaft', 1, 30, 0) === 1, w.state.get('1,30,0') & 15);
+  ok('a cogwheel placed looking along X sits on X (meta 2)', placeAt('cogwheel', 2, 30, 0) === 2, w.state.get('2,30,0') & 15);
+  ok('a press placed looking along -X faces -X (meta 4)', placeAt('mechanical_press', 3, 30, 0) === 4, w.state.get('3,30,0') & 15);
+  p.yaw = 0; p.pitch = 0;    // look along +Z
+  ok('a belt placed looking along +Z runs +Z (meta 2)', placeAt('belt', 4, 30, 0) === 2, w.state.get('4,30,0') & 15);
+  ok('a shaft placed looking along Z lies on Z (meta 2)', placeAt('shaft', 5, 30, 0) === 2, w.state.get('5,30,0') & 15);
+  ok('a press placed looking along +Z faces +Z (meta 8)', placeAt('mechanical_press', 6, 30, 0) === 8, w.state.get('6,30,0') & 15);
+  p.yaw = 180;               // look along -Z
+  ok('a belt placed looking along -Z runs -Z (meta 3)', placeAt('belt', 7, 30, 0) === 3, w.state.get('7,30,0') & 15);
+  ok('a press placed looking along -Z faces -Z (meta 12)', placeAt('mechanical_press', 8, 30, 0) === 12, w.state.get('8,30,0') & 15);
+  p.yaw = 270;               // look along +X
+  ok('a belt placed looking along +X runs +X (meta 0)', placeAt('belt', 9, 30, 0) === 0, w.state.get('9,30,0') & 15);
+  p.yaw = 0; p.pitch = 80;   // look down
+  ok('a shaft placed looking down lies on Y (meta 0)', placeAt('shaft', 10, 30, 0) === 0, w.state.get('10,30,0') & 15);
+  ok('a cogwheel placed looking down sits on Y (meta 0)', placeAt('cogwheel', 11, 30, 0) === 0, w.state.get('11,30,0') & 15);
+  ok('a press placed looking down still has a facing (meta 8 for +Z)', placeAt('mechanical_press', 12, 30, 0) === 8, w.state.get('12,30,0') & 15);
+  ok('the placed meta is in the block state, not only in the answer', (w.state.get('2,30,0') & 15) === 2);
+  // A running press keeps its facing while the head moves.
+  p.pitch = 0;
+  const pressFacing = w.state.get('6,30,0') >> 4;
+  placeBlock(w, api.data.raw, 'belt', 6, 29, 0, 2);
+  placeBlock(w, api.data.raw, 'hand_crank', 7, 29, 0, 0);
+  api.use(7, 29, 0, w.state.get('7,29,0'));
+  for (let i = 0; i < 12; i++) api.tick();
+  const pressMeta = w.state.get('6,30,0') & 15;
+  ok('the press keeps its facing while its head moves', (pressMeta >> 2) === 2, pressMeta);
+}
 
 // ---------------------------------------------------------------- summary
 console.log('');

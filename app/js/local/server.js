@@ -9280,6 +9280,10 @@ export class LocalServer {
       return;
     }
     this.setBlock(tx, ty, tz, placed);
+    // The modding API's block:place event. Fired here, after the block is in
+    // the world and not from setBlock, so a mod can read and rewrite the state
+    // it just placed and no mod write can start a second event.
+    try { emitModEvent('block:place', { x: tx, y: ty, z: tz, state: this.getBlock(tx, ty, tz) }); } catch {}
     this.send({ name: 'named_sound_effect', soundName: 'dig.' + this.digSound(placed >> 4), x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 0.9 });
     // placing a block counts as using the held item (vanilla)
     try { if (held) this.stat('stat.useItem.' + held.id); } catch {}
