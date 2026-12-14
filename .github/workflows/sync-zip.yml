@@ -1,0 +1,27 @@
+name: sync-zip
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch zip
+        run: curl -sSL -o /tmp/m19.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi19.zip && echo "e1e4477b92c028c7027c0ea63e31858b2a8da5c0654118b6d292eecede2bbdb5  /tmp/m19.zip" | sha256sum -c -
+      - name: extract
+        run: python3 -c "import zipfile;zipfile.ZipFile('/tmp/m19.zip').extractall('/tmp/x')"
+      - name: copy
+        run: |
+          cp /tmp/x/app/js/gui/screens/modules.js app/js/gui/screens/modules.js
+          cp /tmp/x/examples/create-machines.js examples/create-machines.js
+          cp /tmp/x/examples/create-machines/README.md examples/create-machines/README.md
+          cp /tmp/x/tests/test-machines-mod.mjs tests/test-machines-mod.mjs
+          git status --short
+      - name: commit
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Create-style machines 1.3.0: windmill bearing, sails, gearbox, mixer, basin, deployer, casing, bracket"
+          git push origin HEAD:main
