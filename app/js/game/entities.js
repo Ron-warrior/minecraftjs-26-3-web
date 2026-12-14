@@ -586,6 +586,7 @@ export class EntityManager {
     s.sleeping=!!pl.sleeping;s.bedPos=g.bedPos;s.width=pl.width;s.height=pl.height;s.eyeHeight=pl.sleeping?.2:pl.sneaking?1.54:1.62;
     s.yaw = pl.yaw; s.pitch = pl.pitch; s.headYaw = pl.yaw;
     s.sneaking = pl.sneaking && !pl.flying; s.onGround = pl.onGround;
+    s.swimming = !!pl.swimming;
     s.usingItem = pl.usingItem;
     s.riding = g.ridingEntityId;
     s.ticks++;

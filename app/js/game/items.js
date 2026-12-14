@@ -14,6 +14,27 @@ const ENCH_NAMES = {
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
+// A 26.3 text component (custom name, lore line) to plain text. Handles a plain
+// string, {text}, {translate} and {extra} lists; null when there is no text.
+export function componentText(v) {
+  if (v == null) return null;
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) {
+    const parts = v.map(componentText).filter((s) => s != null);
+    return parts.length ? parts.join('') : null;
+  }
+  if (typeof v === 'object') {
+    if (v.text !== undefined || v.extra !== undefined) {
+      const a = v.text !== undefined ? componentText(v.text) : '';
+      const b = v.extra !== undefined ? componentText(v.extra) : '';
+      return (a || '') + (b || '');
+    }
+    if (v.translate !== undefined) return v.translate;
+  }
+  return null;
+}
+
 const FOOD_IDS = new Set([260, 282, 297, 319, 320, 322, 349, 350, 357, 360, 363, 364, 365, 366, 367, 375, 391, 392, 393, 394, 396, 400, 411, 412, 413, 423, 424, 7001, 7002, 2408]);
 const SWORDS = new Set([267, 268, 272, 276, 283]);
 const RARITY_UNCOMMON = new Set([384, 399, 2256, 2257, 2258, 2259, 2260, 2261, 2262, 2263, 2264, 2265, 2266, 2267, 397, 138, 116, 322]);
@@ -44,7 +65,36 @@ export class Items {
     return d && d.maxDurability ? d.maxDurability : 0;
   }
 
-  isDamageable(item) { return this.maxDurability(item.id) > 0; }
+  // A 26.3 stack (world/itemStack263.js) carries its values as data components;
+  // a 1.8 stack carries damage + NBT. This view is what the item UI reads, so
+  // every tooltip row works for both kinds of stack.
+  stackComponents(item) {
+    if (!item || typeof item.getComponent !== 'function' || !item.components) return null;
+    const lore = item.getComponent('lore');
+    const rawName = item.getComponent('item_name');
+    const literal = rawName && (typeof rawName === 'string' || (typeof rawName === 'object' && rawName.text !== undefined));
+    return {
+      customName: componentText(item.getComponent('custom_name')),
+      // a literal item_name is usable; a translation key belongs to the 26.3
+      // language table, which this build does not carry, so fall back to the 1.8 name
+      itemName: literal ? componentText(rawName) : null,
+      lore: Array.isArray(lore) ? lore.map(componentText).filter((l) => l != null) : [],
+      damage: item.getComponent('damage') || 0,
+      maxDamage: item.getComponent('max_damage') || 0,
+    };
+  }
+
+  damageOf(item) {
+    const c = this.stackComponents(item);
+    return c ? c.damage : (item && item.damage) || 0;
+  }
+
+  maxDamageOf(item) {
+    const c = this.stackComponents(item);
+    return c ? c.maxDamage : this.maxDurability(item.id);
+  }
+
+  isDamageable(item) { return this.maxDamageOf(item) > 0; }
 
   nbt(item) {
     if (!item || !item.nbt) return null;
@@ -54,6 +104,14 @@ export class Items {
 
   // ItemStack.getDisplayName: custom name, else the translated item name
   displayName(item) {
+    const c = this.stackComponents(item);
+    if (c && c.customName) return c.customName;
+    if (c && c.itemName) return c.itemName;
+    if (c) {
+      // 26.3 name -> the 1.8 item of the same name, else the name in words
+      const d1 = this.byName && this.byName.get(item.name);
+      return d1 ? d1.displayName : String(item.name || 'unknown').replace(/_/g, ' ');
+    }
     const tag = this.nbt(item);
     if (tag && tag.display && tag.display.Name) return tag.display.Name;
     const d = this.def(item.id);
@@ -156,7 +214,8 @@ export class Items {
     const lines = [];
     let name = this.displayName(item);
     const tag = this.nbt(item);
-    const hasCustom = tag && tag.display && tag.display.Name;
+    const comp = this.stackComponents(item);
+    const hasCustom = (comp && comp.customName) || (tag && tag.display && tag.display.Name);
     let color = '';
     if (this.isEnchanted(item) && item.id !== 384) color = '§b';
     else if (RARITY_UNCOMMON.has(item.id)) color = '§e';
@@ -165,8 +224,10 @@ export class Items {
     if (hasCustom) name = '§o' + name;
     if (advanced) {
       const d = this.def(item.id);
-      const sub = item.damage || this.maxDurability(item.id) ? `/${item.damage}` : '';
-      name += ` (#${String(item.id).padStart(4, '0')}${sub})`;
+      const dmg = this.damageOf(item);
+      const sub = dmg || this.maxDamageOf(item) ? `/${dmg}` : '';
+      const idNum = item.id !== undefined ? item.id : item.itemId;
+      name += ` (#${String(idNum ?? 0).padStart(4, '0')}${sub})`;
       void d;
     }
     lines.push(color + name);
@@ -181,6 +242,7 @@ export class Items {
       const lvl = this.assets.translate('enchantment.level.' + e.lvl);
       lines.push('§7' + ename + ' ' + (lvl.startsWith('enchantment.') ? e.lvl : lvl));
     }
+    if (comp && comp.lore.length) for (const l of comp.lore) lines.push('§5§o' + l);
     if (tag && tag.display) {
       if (tag.display.color !== undefined && (item.id >= 298 && item.id <= 301)) {
         lines.push(advanced ? '§7Color: #' + tag.display.color.toString(16).toUpperCase() : '§7§o' + t('item.dyed'));
@@ -196,8 +258,8 @@ export class Items {
       lines.push('§9' + t('attribute.modifier.plus.0', String(Math.round(dmg * 100) / 100), t('attribute.name.generic.attackDamage')));
     }
     appendAdventureTooltips(this,item,lines);
-    if (advanced && this.isDamageable(item) && item.damage > 0) {
-      lines.push('Durability: ' + (this.maxDurability(item.id) - item.damage) + ' / ' + this.maxDurability(item.id));
+    if (advanced && this.isDamageable(item) && this.damageOf(item) > 0) {
+      lines.push('Durability: ' + (this.maxDamageOf(item) - this.damageOf(item)) + ' / ' + this.maxDamageOf(item));
     }
     return lines;
   }

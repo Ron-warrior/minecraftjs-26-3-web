@@ -1,5 +1,6 @@
 // Port of vanilla 1.8.9 player movement physics (EntityPlayerSP / EntityLivingBase / Entity).
 import { blocks } from '../world/blocks.js';
+import { swimState } from './swim-pose.js';
 
 const SPRINT_UUID = '662a6b8d-da3e-4c1c-8813-96ea6097278d';
 
@@ -83,6 +84,9 @@ export class LocalPlayer {
     this.fallDistance = 0;
     this.jumpTicks = 0;
     this.sneaking = false; this.sprinting = false;
+    // 1.13 swim pose: true while the eye is under the water surface (see swim-pose.js).
+    // The state changes no movement number; the water branch below is untouched.
+    this.swimming = false; this.swimEyeY = 0; this.swimSurfaceY = null;
     this.flying = false; this.allowFlying = false; this.creative = false; this.invulnerable = false;
     this.spectator = false; this.noClip = false;
     this.flySpeed = 0.05; this.walkSpeed = 0.1;
@@ -105,6 +109,16 @@ export class LocalPlayer {
     this.swimDistance = 0; this.nextSwimDistance = 1;
     this.ridingEntity = null;
     this._bb = null;
+  }
+
+  // Entity.updateSwimming (1.13): the pose starts once the eye is under the
+  // water surface. Not while riding, flying or spectating.
+  updateSwimming(world) {
+    const eye = this.sleeping ? Math.fround(0.2) : (this.sneaking ? Math.fround(1.62 - 0.08) : Math.fround(1.62));
+    const s = swimState(world, this.x, this.y + eye, this.z);
+    this.swimming = s.swimming && !this.ridingEntity && !this.flying && !this.spectator;
+    this.swimEyeY = s.eyeY; this.swimSurfaceY = s.surfaceY;
+    return this.swimming;
   }
 
   bb() {

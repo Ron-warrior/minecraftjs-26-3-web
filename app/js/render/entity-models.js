@@ -3,6 +3,7 @@
 // the animation (ports of setRotationAngles / setLivingAnimations).
 import { Part } from './boxmodel.js';
 import { animateOcelot } from './ocelot-pose.js';
+import { SWIM_POSE } from '../game/swim-pose.js';
 
 const PI = Math.PI;
 const cos = Math.cos, sin = Math.sin, abs = Math.abs, sqrt = Math.sqrt;
@@ -85,7 +86,19 @@ export function animateBiped(m, a) {
     p.rightArm.rz += sin(swing * PI) * -0.4;
   }
   const yOff = m.yOff || 0;
-  if (a.sneak) {
+  if (a.swimming) {
+    // 1.13 Pose.SWIMMING: the body stays straight (the whole model is laid flat
+    // by the renderer), arms sweep back along it, legs kick with the limb swing.
+    p.body.rx = 0;
+    p.rightArm.rx = SWIM_POSE.armPitch; p.leftArm.rx = SWIM_POSE.armPitch;
+    p.rightArm.rz = SWIM_POSE.armRoll; p.leftArm.rz = -SWIM_POSE.armRoll;
+    p.rightLeg.rx = cos(ls * 0.6662) * SWIM_POSE.legKick + SWIM_POSE.legPitch;
+    p.leftLeg.rx = cos(ls * 0.6662 + PI) * SWIM_POSE.legKick + SWIM_POSE.legPitch;
+    p.rightLeg.ry = 0; p.leftLeg.ry = 0;
+    p.rightLeg.pz = SWIM_POSE.legGap; p.leftLeg.pz = SWIM_POSE.legGap;
+    p.rightLeg.py = 12 + yOff; p.leftLeg.py = 12 + yOff;
+    p.head.py = yOff;
+  } else if (a.sneak) {
     p.body.rx = 0.5;
     p.rightArm.rx += 0.4; p.leftArm.rx += 0.4;
     p.rightLeg.pz = 4; p.leftLeg.pz = 4;

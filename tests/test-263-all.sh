@@ -165,6 +165,15 @@ node tests/test-touch.mjs
 echo '== create-machines mod: shafts, cogwheels, belts, press, save and resume =='
 node tests/test-machines-mod.mjs
 
+echo '== world border: 1.8.9 one-sided bounds (edge for edge) =='
+node tests/test-worldborder-189-bounds.mjs
+
+echo '== swim pose: eye immersion sets the pose, water numbers unchanged =='
+node tests/test-swim-pose.mjs
+
+echo '== held item: UI reads 26.3 components, 1.8 damage/nbt fallback =='
+node tests/test-item-components-ui.mjs
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"

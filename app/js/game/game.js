@@ -77,7 +77,7 @@ import { platform } from '../platform/platform.js';
 import { buildSlice } from '../world/slice.js';
 import { setModelDevice } from '../render/boxmodel.js';
 import { encodePng } from '../util/png.js';
-import { runFrameHooks, runTickHooks, runKeyHooks, runChatHooks } from '../modules/game-api.js';
+import { runFrameHooks, runTickHooks, runKeyHooks, runChatHooks, runHudHooks } from '../modules/game-api.js';
 import { renderHost } from '../modules/render-host.js';
 
 const TICK_MS = 50;
@@ -1704,6 +1704,9 @@ export class Game {
       if (res.abilitiesChanged) this.sendAbilities();
       this._sendMovement();
     }
+    // 1.13 Entity.updateSwimming: the swim pose follows the eye after the move.
+    if (world.isLoaded(Math.floor(pl.x), Math.floor(pl.z))) pl.updateSwimming(world);
+    else pl.swimming = false;
 
     this.entities.tick();
     // World.updateEntityWithOptionalForce: passengers update after their vehicle, so a server-driven vehicle
@@ -2133,6 +2136,9 @@ export class Game {
     this.profiler.endStart('gui');
     gui.begin();
     this.hud.render(gui,partial,{underwater,inLava,portal});
+    // Module HUD panels (party list and the like) sit above the HUD and
+    // below any screen. A throwing hook is isolated by the runner.
+    try { runHudHooks(gui, this); } catch {}
     if (this.touch) this.touch.render(gui);
     this.screens.render(gui, partial);
     if (this.gamepad) this.gamepad.render(gui);

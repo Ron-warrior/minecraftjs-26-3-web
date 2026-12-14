@@ -38,6 +38,45 @@ Player visibility: **high** = a survival player notices it in the first hour,
 | 11 | Item collection flight targets half eye height (`item-pickup-flight.md`) | 1.19.4+ interpolates toward feet + eyeHeight/2, squared progress, three-tick life | feet + 0.5 (the 1.14.4–1.18.2 rule) | medium — where the pickup flies | `app/js/game/item-pickup.js` |
 | 12 | "Reduce Distant Mob Animations" is on by default (`distant-rendering-controls.md`) | default on, 2/4-tick distant pose throttle | the default was off in both settings lists | medium — distant mobs animate every frame | `app/js/game/settings.js` |
 
+## 1a. The three "close but wrong" rows, closed (2026-12-14)
+
+### 1a.1 World border legacy bounds: the legacy path already is 1.8.9's
+
+The row said our legacy path clamps both sides. It does not. With
+`legacyBounds: true` (the only mode `game.js` builds) `WorldBorder.bounds()`
+raises the west/south edge only when it is below `-29999984` and lowers the
+east/north edge only when it is above `+29999984`. That is the 1.8.9 source,
+edge for edge:
+
+    minX = centerX - diameter / 2;  if (minX < -worldSize) minX = -worldSize;
+    maxX = centerX + diameter / 2;  if (maxX >  worldSize) maxX =  worldSize;
+
+The two-sided clamp (`clamp(v, -max, max)`) is the modern path, and this build
+never constructs it. `tests/test-worldborder-189-bounds.mjs` runs the 1.8.9
+formula beside our border on nine cases and prints both. The numbers, and what
+they mean for a player, are in section 5.
+
+### 1a.2 Swim pose near the surface: the pose is real now
+
+`app/js/game/swim-pose.js` decides the state from the eye and the water surface
+(the `BlockLiquid.getLiquidHeightPercent` rule), the local player sets it every
+tick (`LocalPlayer.updateSwimming`), the entity mirror carries it to the model,
+and `animateBiped` draws the 1.13 pose: the whole model lies flat along the look
+direction, the arms sweep back along the body, the legs kick with the limb swing.
+The water branch of `physics.js` is untouched, so the movement numbers stay the
+1.8 numbers. `tests/test-swim-pose.mjs` (27 checks) holds the surface numbers,
+the eye cases and an identical one-tick water move with and without the pose.
+
+### 1a.3 Held item: the tooltip reads components
+
+`Items.stackComponents(item)` reads `custom_name`, `item_name`, `lore`,
+`damage` and `max_damage` from a 26.3 stack (any stack with a `getComponent`
+method). `displayName`, the tooltip lore rows and the advanced durability row
+all go through it. A 1.8 stack has no components, so it keeps `item.damage` and
+`item.nbt` exactly as before. The 26.3 name falls back to the 1.8 item of the
+same name, because the 26.3 language table (`item.minecraft.*`) is not in this
+build. `tests/test-item-components-ui.mjs` (27 checks) locks both paths.
+
 ## 2. Behaviours the notes specify that already match (now locked by a test)
 
 | Behaviour (his doc) | His number | Our state | Visibility |
@@ -73,11 +112,11 @@ Player visibility: **high** = a survival player notices it in the first hour,
 
 ## 3. Close but wrong, left as they are
 
-| Behaviour | His rule | Ours | Why it stays | Visibility |
-|---|---|---|---|---|
-| World border legacy bounds (`world-border-look-parity.md`) | 1.8.9 has one-sided absolute bounds | the legacy path clamps both sides | the difference is only reachable near ±30,000,000 blocks, where no world generated here goes | low |
-| Swim pose near the surface (`water-chat-world-fixes`) | 1.13 sets a swim pose after eye immersion | this body has no swim pose; water movement uses the 1.8 body-box test | adding a pose means a new player model state; the movement numbers already match | low |
-| Held-item component data (`item-component-ui-1.20.6.md`) | item UI reads `minecraft:` components | the UI reads `item.damage` / `item.nbt`; components exist only in the 26.3 data layer | switching the live stack to 26.3 components is the item migration, not a gap fix | medium |
+Nothing is left in this section. All three rows closed on 2026-12-14: two are
+fixed (section 1a), and one was wrong about our code and became a number table
+in section 5. Two rows elsewhere still carry the words "close but wrong by
+target" (the fluid-preserving break and the iron golem cracks), but both live in
+section 2, each with its own reason and its own locked number.
 
 ## 4. Behaviours this engine cannot do, and why
 
@@ -134,6 +173,34 @@ box back. The new test is `tests/test-structure-starts.mjs` (34 checks).
 
 ## 5. What the numbers mean for a player
 
+### The world border: the legacy path reads 1.8.9's numbers
+The numbers of `tests/test-worldborder-189-bounds.mjs`, `[west, south, east,
+north]`, all with the world cap of 29,999,984:
+
+| centre, size | 1.8.9 source | our legacy path | our modern path |
+|---|---|---|---|
+| 0, 0, 59,999,968 | -29999984, -29999984, 29999984, 29999984 | same | same |
+| 0, 0, 60,000,000 | -29999984, -29999984, 29999984, 29999984 | same | same |
+| 10, -10, 100 | -40, -60, 60, 40 | same | same |
+| -29,999,900, 0, 1,000 | -29999984, -500, -29999400, 500 | same | same |
+| 40,000,000, 0, 100 | 39999950, -50, 29999984, 50 | same | 29999984, -50, 29999984, 50 |
+
+A player never meets a difference: the generated world is the first row, and
+there both rules give the same box. The fifth row is the only place the rules
+part, and it needs a border centred beyond the world edge — no terrain exists
+there (this generator keeps `|block| < 30,000,000`), and only a hand-typed
+`/worldborder center 40000000 0` can put a border there. At that place the
+legacy game itself draws an inside-out box; our legacy path copies it exactly.
+
+### The swim pose and the held-item tooltip
+The swim pose changes what you see, not how you move: a water tick with the pose
+on and off is `motionZ 0.016, motionY -0.02` either way. Your eye starts the
+pose at 63.5 in a source whose surface is 63.888889, and stops it at 63.95. The
+tooltip reads the stack it is given: a 26.3 diamond sword at `damage 100` shows
+`Durability: 1461 / 1561` from its `max_damage` and `damage` components, and an
+old 1.8 sword at damage 5 with a custom name still shows `Durability: 1556 /
+1561` and its NBT name.
+
 The twelve fixes are the ones a player feels: building on a top slab, Creative
 sword clicks, all 16 bed colours, standing and aiming at a turtle egg, bubble
 elevators, walking into a mob, a herd that spreads out, the sound of mining,
@@ -141,8 +208,9 @@ Creative portal travel, one explosion instead of two at the wrong volume, aiming
 at an entity's edge, where a picked-up item flies, and distant mobs that calm
 down.
 
-Everything else in his notes either already held (section 2, 30 rows) or needs
-content this engine does not have (section 4, 12 rows).
+Everything else in his notes either already held (section 2, 30 rows), was
+closed on 2026-12-14 (section 1a), or needs content this engine does not have
+(section 4, 12 rows). Nothing is left in section 3.
 
 ## 6. How to check
 

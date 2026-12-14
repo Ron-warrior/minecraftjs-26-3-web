@@ -7,6 +7,7 @@ import {nameUuid} from '../util/uuid-md5.js';
 import {shadowGeometry} from './shadows.js';
 import { EntityEffects, dragonCorpseMatrix } from './entity-effects.js';
 import { poseInterval } from './lod.js';
+import { SWIM_POSE, swimState } from '../game/swim-pose.js';
 // Entity rendering (RenderManager + Render* classes) on the gfx scene graph.
 import * as M from './entity-models.js';
 
@@ -1219,12 +1220,26 @@ export class EntityRenderer {
     v.scaleGroup.scale.set(-sx, -sy, sz);
     v.scaleGroup.position.set(0, 0, 0);
     v.modelGroup.position.set(0, -1.5078125, 0);
+    // 1.13 swim pose: the model lies flat along the look direction and sits at
+    // the water line. The state is decided by the eye immersion (swim-pose.js).
+    let swimming = !!(e.kind === 'player' && !e.sleeping && e.swimming);
+    if (e.kind === 'player' && !e.sleeping && e.swimming === undefined) {
+      // A remote player carries no pose byte on this LAN transport; decide it
+      // from the eye and the water surface, the same rule the local player uses.
+      try { swimming = swimState(g.world, e.x, e.y + (e.eyeHeight || 1.62), e.z).swimming; } catch { swimming = false; }
+    }
+    if (swimming) {
+      v.modelGroup.rotation.x = SWIM_POSE.modelPitch;
+      v.modelGroup.position.y = -1.5078125 + SWIM_POSE.modelY;
+    } else {
+      v.modelGroup.rotation.x = 0;
+    }
     if (e.child) v.scaleGroup.scale.multiplyScalar(0.5);
     // Animate
     const held = e.equipment[0];
     const args = {
       ls, lsa, age, yaw: head - body, pitch, swing: swing > 0 ? swing : -9999, partial,
-      sneak: !e.sleeping && !!e.sneaking, riding: e.riding >= 0, heldRight: held ? (e.usingItem && held && [267, 268, 272, 276, 283].includes(held.id) ? 3 : 1) : 0,
+      sneak: !e.sleeping && !!e.sneaking, swimming, riding: e.riding >= 0, heldRight: held ? (e.usingItem && held && [267, 268, 272, 276, 283].includes(held.id) ? 3 : 1) : 0,
       aimedBow: e.kind === 'mob' && (e.type === 51 || e.type === 111) ? !!(held && held.id === 261) : !!(e.usingItem && held && held.id === 261),
       onGround: e.onGround, eatingGrass: e.eatingGrass || 0, sitting: e.sitting, angry: e.angry, hanging: e.hanging,
       carrying: !!e.carried, screaming: e.screaming, horseType: e.horseType, saddled: !!(e.horseFlags & 4) || e.saddled,
