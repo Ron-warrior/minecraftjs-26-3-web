@@ -1,0 +1,23 @@
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch, verify, unpack, commit
+        run: |
+          set -e
+          curl -sSL -o /tmp/mod.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi14.zip
+          echo "271c60e6f30e9097310fee8e4afa7dec5f6e49193b2895d5f03ee3735654c505  /tmp/mod.zip" | sha256sum -c
+          mkdir -p /tmp/x && unzip -q /tmp/mod.zip -d /tmp/x
+          cp -a /tmp/x/. ./
+          rm -rf app/modules
+          git config user.name "sync"
+          git config user.email "sync@local"
+          git add -A
+          git commit -m "Create-style machines mod: shafts, cogwheels, belt, press" || echo "no change"
+          git push
