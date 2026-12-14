@@ -72,6 +72,8 @@ globalThis.self = {
 };
 await import('../app/js/local/gen263-worker.js');
 self.onmessage({ data: { type: 'init', seed: '42', data, blocks263, biomes263, blocks18, biomes18 } });
+const ri0 = Date.now();
+while (!ready && Date.now() - ri0 < 60000) await new Promise((r) => setTimeout(r, 20));
 assert.ok(ready && !ready.error, 'worker init failed: ' + (ready && ready.error));
 console.log('ok worker init');
 const w0 = Date.now();

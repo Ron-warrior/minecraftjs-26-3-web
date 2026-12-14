@@ -22958,6 +22958,7 @@ def mc_dispatch(name, json_text):
   }
   var MCRS_VERSION = 4;
   var MCRS_SELFTEST_MASK = 1048575;
+  var loadError = "not-started";
   async function loadMcrsImpl() {
     try {
       let bytes = null;
@@ -22972,18 +22973,39 @@ def mc_dispatch(name, json_text):
         bytes = u8;
       }
       if (!bytes) {
+        loadError = "no-bytes";
         const res = await fetch("mcrs/pkg/mcrs_core.wasm");
-        if (!res.ok) return mcrsJs;
+        if (!res.ok) {
+          loadError = "fetch " + res.status;
+          return mcrsJs;
+        }
         bytes = await res.arrayBuffer();
-        if (!bytes.byteLength) return mcrsJs;
+        if (!bytes.byteLength) {
+          loadError = "empty fetch";
+          return mcrsJs;
+        }
       }
       const { instance } = await WebAssembly.instantiate(bytes, {});
-      if (!instance.exports.memory || typeof instance.exports.mcrs_version !== "function") return mcrsJs;
-      if (instance.exports.mcrs_version() !== MCRS_VERSION) return mcrsJs;
-      if (instance.exports.mcrs_selftest() !== MCRS_SELFTEST_MASK) return mcrsJs;
-      if (new Uint8Array(instance.exports.memory.buffer).length < MEM_PAGES_EXPECT * 65536) return mcrsJs;
+      if (!instance.exports.memory || typeof instance.exports.mcrs_version !== "function") {
+        loadError = "bad exports";
+        return mcrsJs;
+      }
+      if (instance.exports.mcrs_version() !== MCRS_VERSION) {
+        loadError = "version " + instance.exports.mcrs_version();
+        return mcrsJs;
+      }
+      if (instance.exports.mcrs_selftest() !== MCRS_SELFTEST_MASK) {
+        loadError = "selftest";
+        return mcrsJs;
+      }
+      if (new Uint8Array(instance.exports.memory.buffer).length < MEM_PAGES_EXPECT * 65536) {
+        loadError = "memory";
+        return mcrsJs;
+      }
+      loadError = "ok";
       return wrapWasm(instance.exports, instance.exports.memory);
-    } catch {
+    } catch (e) {
+      loadError = String(e && e.message || e);
       return mcrsJs;
     }
   }

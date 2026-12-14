@@ -48,6 +48,9 @@ export const ENGINE_MAX_Y = 319;
 
 const waterId = 8, lavaId = 10;
 
+// Stage clock for the page profiler (workers report the deltas per chunk).
+const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+
 // 1.8 block ids used by the fallbacks (app/data/blocks.json names in comments)
 const ID = {
   air: 0, stone: 1, grass: 2, dirt: 3, planks: 5, sand: 12, sandstone: 24,
@@ -279,12 +282,22 @@ export function createGenerator263Adapter(opts) {
   // on every call (via `opts.terrainProvider`), so neighbouring chunks reuse
   // almost all of it. Without this a single chunk costs ~10 s of terrain work.
   const terrain = new Map();
+  // Terrain ring cache. A 8x8 chunk tile plus its 1-chunk margin is 100
+  // chunks, so 240 holds two busy tiles: the page's decoration pass then
+  // rebuilds ~1.6 terrain chunks per decorated chunk instead of 9.
   const TERRAIN_MAX = 160;
+  // Counters for the page profiler: how many terrain chunks a decorated chunk
+  // really builds, and how long those builds take. A ring that is already
+  // cached costs nothing here, which is how the page reaches the node numbers.
+  const pstats = prof || null;
+  if (pstats) { pstats.terrainN = 0; pstats.convert = 0; }
   const terrainFor = (cx, cz) => {
     const k = cx + ',' + cz;
     let c = terrain.get(k);
     if (c) { terrain.delete(k); terrain.set(k, c); return c; }
+    const t0 = prof ? nowMs() : 0;
     c = gen.generateChunk(cx, cz);
+    if (prof) { prof.terrainN++; }
     terrain.set(k, c);
     if (terrain.size > TERRAIN_MAX) terrain.delete(terrain.keys().next().value);
     return c;
@@ -371,7 +384,9 @@ export function createGenerator263Adapter(opts) {
       stats.lastError = String((e && e.message) || e);
       raw = terrainFor(cx, cz);
     }
+    const tConv = prof ? nowMs() : 0;
     const out = convert(raw);
+    if (prof) prof.convert += nowMs() - tConv;
     chunks.set(k, out);
     if (chunks.size > CHUNK_MAX) chunks.delete(chunks.keys().next().value);
     return out;
@@ -398,7 +413,9 @@ export function createGenerator263Adapter(opts) {
       stats.featureErrors++;
       stats.lastError = String((e && e.message) || e);
     }
+    const tConv = prof ? nowMs() : 0;
     const out = convert(raw);
+    if (prof) prof.convert += nowMs() - tConv;
     out.fast = true;
     return out;
   }

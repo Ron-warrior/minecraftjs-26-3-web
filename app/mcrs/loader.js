@@ -929,6 +929,13 @@ function wrapWasm(exports, mem) {
 export const MCRS_VERSION = 4;
 export const MCRS_SELFTEST_MASK = 0xfffff;
 
+// Why the core fell back to the JS twin: 'ok', 'no-bytes', 'fetch <status>',
+// 'version <n>', 'selftest', 'memory', or the thrown message. The page shows
+// it in gen263Log/ready so a silent fallback cannot hide again.
+let loadError = 'not-started';
+export function mcrsLoadError() { return loadError; }
+export function mcrsVersionExpected() { return MCRS_VERSION; }
+
 async function loadMcrsImpl() {
   try {
     let bytes = null;
@@ -946,18 +953,21 @@ async function loadMcrsImpl() {
       bytes = u8;
     }
     if (!bytes) {
+      loadError = 'no-bytes';
       const res = await fetch("mcrs/pkg/mcrs_core.wasm");
-      if (!res.ok) return mcrsJs;
+      if (!res.ok) { loadError = 'fetch ' + res.status; return mcrsJs; }
       bytes = await res.arrayBuffer();
-      if (!bytes.byteLength) return mcrsJs;
+      if (!bytes.byteLength) { loadError = 'empty fetch'; return mcrsJs; }
     }
     const { instance } = await WebAssembly.instantiate(bytes, {});
-    if (!instance.exports.memory || typeof instance.exports.mcrs_version !== "function") return mcrsJs;
-    if (instance.exports.mcrs_version() !== MCRS_VERSION) return mcrsJs;
-    if (instance.exports.mcrs_selftest() !== MCRS_SELFTEST_MASK) return mcrsJs;
-    if (new Uint8Array(instance.exports.memory.buffer).length < MEM_PAGES_EXPECT * 65536) return mcrsJs;
+    if (!instance.exports.memory || typeof instance.exports.mcrs_version !== "function") { loadError = 'bad exports'; return mcrsJs; }
+    if (instance.exports.mcrs_version() !== MCRS_VERSION) { loadError = 'version ' + instance.exports.mcrs_version(); return mcrsJs; }
+    if (instance.exports.mcrs_selftest() !== MCRS_SELFTEST_MASK) { loadError = 'selftest'; return mcrsJs; }
+    if (new Uint8Array(instance.exports.memory.buffer).length < MEM_PAGES_EXPECT * 65536) { loadError = 'memory'; return mcrsJs; }
+    loadError = 'ok';
     return wrapWasm(instance.exports, instance.exports.memory);
-  } catch {
+  } catch (e) {
+    loadError = String((e && e.message) || e);
     return mcrsJs;
   }
 }

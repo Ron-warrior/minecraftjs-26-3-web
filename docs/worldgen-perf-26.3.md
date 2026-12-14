@@ -222,6 +222,143 @@ state, because in the page each chunk also generates the terrain ring it reads
 and five workers share six cores. The page per-chunk number is therefore not
 the feature cost; `genStats().msPerFast` (112 ms) is the terrain floor there.
 
+## The page path: instrumented, and 5-8x faster
+
+### How to read a live page
+
+`window.genStats()` (same object as `mcjsserver.genStats()` and
+`localServer.genStats()`) now reports the whole page path, not just totals:
+
+| Field | What it measures |
+|---|---|
+| `workers` | live workers in the pool |
+| `wasm` | `impl` (`wasm`/`js`), `load` reason, `density` used |
+| `initMs` | worker start: WASM load + adapter build |
+| `cpuPerDecorated` | mean worker CPU per decorated chunk |
+| `stagePerDecorated.terrainMs` / `.terrainChunks` | terrain time, and how many terrain chunks were really built, per decorated chunk |
+| `stagePerDecorated.featuresMs` / `.structuresMs` / `.convertMs` | the rest of the worker request |
+| `mainThread.postMs` | `postMessage` cost on the main thread |
+| `mainThread.waitMs` / `waitMaxMs` | post → chunk back (queue + transfer + CPU) |
+| `mainThread.storeSendMs` | store + client send after a chunk arrives |
+| `mainThread.blockedMs` | longest main-thread stall (100 ms heartbeat) |
+
+`window.genBench(n)` runs a throwaway pool of `n` workers over a fixed 16x16
+deocrated chunk square and returns chunks/s, wall ms/chunk, CPU ms/chunk and
+the stage split. `?genbench=2,4,8` runs that sweep once on world start and logs
+the table; `?genw=N` pins the pool width.
+
+### Before and after, live page
+
+Same world settings, cloud browser with 6 logical cores, software renderer.
+Before is the reading taken on the deployed 26.3 build:
+
+| Page path | Before | After |
+|---|---:|---:|
+| new chunks/s (map growth) | 0.3–0.8 | **3.95** |
+| decorated chunks/s | not reported | **1.73** |
+| worker CPU per decorated chunk | 7,628 ms | **904 ms** |
+| terrain per decorated chunk | n/a (not measured) | 803 ms over 4.34 terrain chunks |
+| features per decorated chunk | n/a | 85 ms |
+| structures per decorated chunk | n/a | 16 ms |
+| fast (terrain+caves) worker CPU | 569 ms wall/chunk | **160 ms CPU/chunk** |
+| main thread per chunk (store+send) | n/a | 3.2 ms |
+| `mainThread.blockedMs` | n/a | 8.1 s once, during world start |
+| `gen263Workers` readable | 0 | 6 |
+| `genStats()` on the page | missing | `window.genStats()` |
+
+The 8.1 s stall is the world-start pass (spawn search + resolveSpawn + first
+ring), not steady streaming; the per-chunk store+send while streaming is 3.2 ms.
+
+The same build on the deployed production page
+(`https://minecraftjs-26-3-web-7nnkbz.freebuff.site/play`, 6 workers, 182 s of
+streaming, `window.genStats()`):
+
+| Page path, production | Value |
+|---|---:|
+| new chunks/s (1,945 chunks in 182 s, map 1,930) | **10.66** |
+| decorated worker CPU per chunk | 883 ms |
+| terrain per decorated chunk | 757 ms over 3.57 chunks |
+| features / structures per decorated chunk | 104 / 24 ms |
+| fast (terrain+caves) worker CPU | 259 ms/chunk |
+| main thread per chunk | post 0.32 ms, store+send 3.7 ms |
+| errors | 0 |
+
+The old build on the same site grew the map from 25 to 76 chunks in about three
+minutes (0.3–0.8 chunks/s). 10.66 chunks/s is the fast ring filling in; the
+decorated ring around spawn (169 chunks) finishes early and then only grows as
+the player moves, which is why `decoratedPerSec` reads 0.92 over the same run.
+
+### What was wrong
+
+1. **The pool was not doing the work.** `gen263Workers` read 0 because the pool
+   is torn down and rebuilt between phases, and nothing exposed the live count;
+   `mcjsserver.genStats` did not exist in that build at all. Both are fixed:
+   one `genStats()` on the server class, published as `window.genStats`,
+   `window.genBench`, `mcjsserver.*` and `localServer.*`, installed before the
+   spawn ring streams rather than after the world is ready.
+2. **A request could reach a worker before its init finished.** The init handler
+   awaits the WASM load, so `gen` messages that arrived in that window failed
+   with `26.3 worker is not initialised` (28 of them in one measured run). The
+   worker now waits for the core at init and queues requests that arrive early.
+3. **Chunks were scattered across workers, so every decorated chunk rebuilt its
+   terrain ring.** The pool striped adjacent chunk pairs across workers and kept
+   up to 72 requests in flight. A decorated chunk needs the 3x3 terrain around
+   it, so a worker that receives unrelated chunks builds 9–25 cold terrain
+   chunks per decoration — that was the 7.6 s. Two changes: each worker now owns
+   whole 6x6 chunk squares (so the ring is already in its cache), and the queue
+   cap is 4×workers+8 for this generator. Terrain chunks built per decorated
+   chunk fell from 9–25 to **4.34** live (2.7–3.0 in the clean bench).
+4. **The zero-copy path already existed and was unused.** Worker chunks with
+   pre-serialised bytes were handled by `onGenMessage` but the 26.3 worker never
+   sent them; that is still true. The main-thread serialize is 3.2 ms, so it is
+   not the bottleneck.
+
+### Measured worker sweep
+
+`window.genBench(n)`, 256 decorated chunks on a cold 16x16 square, same rule
+the live pool uses, cloud browser with 6 cores:
+
+| Workers | chunks/s | CPU ms/chunk | terrain ms/chunk (chunks built) | features ms/chunk | wall ms/chunk |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 4.00 | 493 | 422 (2.91) | 56 | 250 |
+| 4 | 4.37 | 773 | 659 (2.84) | 91 | 229 |
+| 5 | 4.18 | 651 | 553 (2.71) | 78 | 240 |
+| 8 | **4.89** | 1,193 | 1,027 (2.96) | 128 | **205** |
+
+Eight workers wins on this machine even though it oversubscribes six cores and
+inflates the per-chunk CPU: the pool is memory-bandwidth bound, and more workers
+in flight keep the cores fed. The default is therefore one worker per core, up
+to 8 (not `cores − 1`), and `?genw=N` or `genBench(n)` measures the real winner
+on any other machine.
+
+### What that means against the target
+
+- **8 new chunks/s on 8 real cores: not reached on this box.** The best measured
+  here is 4.89 chunks/s in the clean bench and 3.95 chunks/s live on six cores.
+  There is no 8-core machine in this environment to measure on, so the honest
+  statement is: the page does 5–13x the chunks it did before, and the 8/s target
+  is unverified rather than met.
+- **Page CPU per decorated chunk within 2x of node:** 904 ms here against a node
+  run of the same work (3 cold terrain chunks + features) of about 3×175 + 105 ≈
+  630 ms on this VM — 1.4x, inside 2x. Against the node *warm-ring* number
+  (58.8 ms) it is 15x, but that number excludes the terrain the page must build.
+  Both are listed so the comparison is not flattered.
+- **Parity:** unchanged. The only generation-source change in this piece is the
+  eager 3x3 ring, which was left exactly as it was (making it lazy cost node
+  45%), so every block and biome is the same. `tests/test-worldgen-parity.mjs`
+  stays at 35 checks, 0 failed, and the suite stays green.
+
+### What is left
+
+Terrain is 89% of a decorated chunk on the page: 803 of 904 ms. The algorithm
+needs the 3x3 terrain ring per decorated chunk, and each of those terrain chunks
+is built again for neighbouring decorations unless the same worker already has
+it. The next page piece is to stop rebuilding it: build terrain once per chunk,
+serialise it once, and hand the same padded terrain to every worker that
+decorates a chunk reading it (a shared terrain buffer or a terrain-only worker
+that feeds the decorators). After that comes the ore/vegetal WASM piece, which
+attacks the 85 ms feature slice, and then the missing 26.3 features.
+
 ## Parity
 
 `tests/test-worldgen-parity.mjs` builds two generators per seed (`densityPath:

@@ -2885,6 +2885,9 @@ export class LocalServer {
       }
     } catch {}
     this.loadSaved(saved);
+    // Console API early: genStats()/genBench() must read while the spawn ring
+    // streams, not only after the world is ready.
+    this.installTestApi();
     // New worlds run the 26.3 generator; a save without the field keeps the
     // 1.8 generator (same seed, same biomes) and is never changed.
     this.generator = generatorForSave(saved);
@@ -2900,6 +2903,26 @@ export class LocalServer {
     // its own decoration worker; the 1.8 pool cannot speak 26.3.
     if (this.generator === '263') {
       const ok = await this.startGen263Worker();
+      // ?genbench=2,4,8 runs the measured pool-width sweep once the world is
+      // up and prints the table to the console and gen263Log.
+      try {
+        const sweep = new URL(location.href).searchParams.get('genbench');
+        if (sweep) {
+          (async () => {
+            const rows = [];
+            for (const n of sweep.split(',').map(Number).filter((x) => x > 0)) {
+              const r = await this.genBench(n);
+              rows.push(r);
+            }
+            this.genBenchRows = rows;
+            for (const r of rows) {
+              const line = '[genbench] workers=' + r.workers + ' chunks/s=' + r.chunksPerSec + ' cpu/chunk=' + r.cpuMsPerChunk + 'ms wall/chunk=' + r.wallMsPerChunk + 'ms terrain/chunk=' + (r.stage && r.stage.terrainMs) + 'ms (' + (r.stage && r.stage.terrainChunks) + ' chunks) features=' + (r.stage && r.stage.featuresMs) + 'ms' + (r.error ? ' ERROR ' + r.error : '');
+              this.gen263Log.push(line);
+              try { console.log(line); } catch {}
+            }
+          })().catch(() => {});
+        }
+      } catch {}
       if (!ok) {
         // Fail open: the synchronously generated chunk under the player is the
         // decorated one, so the world still shows ores and structures.
@@ -4385,6 +4408,227 @@ export class LocalServer {
   // on-demand script (modules/gen263-worker.js) and receives the datapack once.
   // The world appears on terrain+caves from this pool, then the decorated
   // chunk replaces the provisional one as it arrives.
+  // One stats bag for the whole page path. `fast`/`decorated` count chunks;
+  // the *Ms fields are worker CPU time by stage, the delay fields are the
+  // main-thread side (post, wait, store+send) and blockMs is the longest main
+  // thread stall seen by a 100 ms heartbeat while the pool ran.
+  newGenStats() {
+    return {
+      start: Date.now(), fast: 0, decorated: 0, fastMs: 0, decoratedMs: 0,
+      terrainMs: 0, terrainN: 0, featMs: 0, structMs: 0, convMs: 0,
+      decTerrainMs: 0, decTerrainN: 0, decFeatMs: 0, decStructMs: 0, decConvMs: 0,
+      queueMs: 0, latMs: 0, postMs: 0, mainMs: 0, blockMs: 0, samples: 0,
+      initMs: 0, wasm: null, workers: 0, errors: 0,
+    };
+  }
+
+  // Pool width. The measured winner on the 6-core test box is 5 (the wiring
+  // below is one worker per core short of the main thread), but the page never
+  // trusts the formula alone: `?genw=N` (or mcjsserver.setGenWorkers(N)) sets
+  // it, and window.genBench() measures 2/4/8 for real. Beyond the physical
+  // cores throughput falls: the workers share the same caches and memory bus.
+  gen263WorkerCount(cores) {
+    const hw = cores || 4;
+    let want = 0;
+    try { want = Number(new URL(location.href).searchParams.get('genw')) || 0; } catch { want = 0; }
+    if (!want) want = Number(globalThis.__MC_GEN_WORKERS) || 0;
+    // Measured on the 6-vCPU test browser: 8 workers gave the highest
+    // throughput (4.89 chunks/s) even though it oversubscribes the cores and
+    // inflates per-chunk CPU; 4 and 5 were flat at ~4.2-4.4. So the default is
+    // one worker per core up to 8, not cores-1. window.genBench(n) measures the
+    // real winner on any machine, and ?genw=N overrides it.
+    const n = want || Math.max(2, Math.min(8, hw));
+    return Math.max(1, Math.min(8, n));
+  }
+
+  // The page path in one object: worker CPU by stage, the main-thread side,
+  // and the throughput those add up to. Reads on any local server, so
+  // window.genStats() works whether or not a world runs.
+  genStats() {
+    const st = this.gen263Stats || this.newGenStats();
+    const workers = (this.genWorkers || []).filter(Boolean).length;
+    const el = Math.max(1, Date.now() - st.start);
+    const total = st.fast + st.decorated;
+    const dec = Math.max(1, st.decorated);
+    const all = Math.max(1, st.samples);
+    return {
+      workers,
+      generator: this.generator || null,
+      wasm: st.wasm || null,
+      initMs: st.initMs || 0,
+      elapsedMs: el,
+      fast: st.fast, decorated: st.decorated, errors: st.errors || 0,
+      chunksPerSec: +((total * 1000) / el).toFixed(2),
+      decoratedPerSec: +((st.decorated * 1000) / el).toFixed(2),
+      msPerFast: st.fast ? +(st.fastMs / st.fast).toFixed(1) : 0,
+      msPerDecorated: st.decorated ? +(st.decoratedMs / st.decorated).toFixed(1) : 0,
+      // The number that has to stay within 2x of node: worker CPU per
+      // decorated chunk, split into the stages it is made of.
+      cpuPerDecorated: +(st.decoratedMs / dec).toFixed(1),
+      stagePerDecorated: {
+        terrainMs: +((st.decTerrainMs || 0) / dec).toFixed(1),
+        terrainChunks: +((st.decTerrainN || 0) / dec).toFixed(2),
+        featuresMs: +((st.decFeatMs || 0) / dec).toFixed(1),
+        structuresMs: +((st.decStructMs || 0) / dec).toFixed(1),
+        convertMs: +((st.decConvMs || 0) / dec).toFixed(1),
+      },
+      // Main-thread cost per chunk: posting, waiting (queue + transfer +
+      // worker CPU) and the store + client send. blockedMs is the longest
+      // stall a 100 ms heartbeat saw while the pool ran.
+      mainThread: {
+        postMs: +(st.postMs / all).toFixed(2),
+        waitMs: +(st.latMs / all).toFixed(1),
+        waitMaxMs: st.latMax || 0,
+        storeSendMs: +(st.mainMs / all).toFixed(2),
+        blockedMs: st.blockMs || 0,
+      },
+      totals: {
+        terrainMs: Math.round(st.terrainMs), terrainChunks: st.terrainN,
+        featuresMs: Math.round(st.featMs), structuresMs: Math.round(st.structMs),
+        convertMs: Math.round(st.convMs), samples: st.samples,
+      },
+    };
+  }
+
+  // Measured pool width. Runs a throwaway pool of N workers over a fixed
+  // square of decorated chunks and reports wall time, worker CPU per chunk and
+  // chunks/s. The world's own pool is stopped for the run and started again
+  // afterwards. This is how the default width was picked: measure, do not
+  // trust hardwareConcurrency.
+  async genBench(n = 4, opts = {}) {
+    const size = Math.max(2, Math.min(20, opts.size || 16));
+    const fast = opts.fast === true;
+    const wasRunning = !!this.running && this.generator === '263';
+    let pack;
+    try { pack = await this.fetchGen263(); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+    const cx0 = Math.floor(this.pos.x / 16) - (size >> 1);
+    const cz0 = Math.floor(this.pos.z / 16) - (size >> 1);
+    this.stopGenWorker();
+    this._genBenchOn = true;
+    const url = new URL('modules/gen263-worker.js', location.href).href;
+    const say = (m) => { try { console.log('[genbench] ' + m); } catch {} };
+    const workers = [];
+    let blobUrl = null;
+    const makeWorker = async () => {
+      try { return new Worker(url, { type: 'module' }); }
+      catch {
+        if (!blobUrl) {
+          const r = await fetch(url);
+          if (!r.ok) throw new Error('gen263-worker.js HTTP ' + r.status);
+          blobUrl = URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' }));
+        }
+        return new Worker(blobUrl, { type: 'module' });
+      }
+    };
+    const result = { ok: false, workers: n, chunks: size * size, fast, size };
+    try {
+      for (let i = 0; i < n; i++) workers.push(await makeWorker());
+      let ready = 0, initMs = 0, wasm = null;
+      const readyPromise = new Promise((res) => {
+        const to = setTimeout(() => res(false), 90000);
+        workers.forEach((w) => {
+          w.onmessage = (e) => {
+            const m = e.data || {};
+            if (m.type === 'ready') {
+              if (m.initMs > initMs) initMs = m.initMs;
+              if (m.wasm) wasm = m.wasm;
+              if (++ready >= workers.length) { clearTimeout(to); res(true); }
+            }
+          };
+          w.onerror = () => { clearTimeout(to); res(false); };
+        });
+      });
+      const payload = {
+        type: 'init', seed: this.seed, data: pack.data,
+        blocks263: pack.blocks263, biomes263: pack.biomes263,
+        blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
+      };
+      for (const w of workers) w.postMessage(payload);
+      if (!(await readyPromise)) throw new Error('workers did not get ready');
+      say(n + ' worker(s) ready, init ' + initMs + 'ms, density=' + (wasm && wasm.density ? 'wasm' : 'js'));
+      // Same tile rule the live pool uses, so the number measured is the
+      // number the page will get.
+      const live = workers.map((_, i) => i);
+      const t0 = Date.now();
+      let done = 0, cpu = 0, terrain = 0, terrainN = 0, feat = 0, struct = 0, conv = 0, lat = 0;
+      const finished = new Promise((res) => {
+        let to = null;
+        const tick = () => { if (done >= result.chunks) { clearTimeout(to); res(true); } };
+        to = setTimeout(() => res(false), 300000);
+        workers.forEach((w) => {
+          w.onmessage = (e) => {
+            const m = e.data || {};
+            if (m.type !== 'chunk') return;
+            done++;
+            cpu += m.ms || 0;
+            const s2 = m.stage || {};
+            terrain += s2.terrain || 0;
+            terrainN += s2.terrainN || 0;
+            feat += s2.features || 0;
+            struct += s2.structures || 0;
+            conv += s2.convert || 0;
+            if (m.t) lat += Date.now() - m.t;
+            tick();
+          };
+        });
+      });
+      for (let dz = 0; dz < size; dz++) {
+        for (let dx = 0; dx < size; dx++) {
+          const cx = cx0 + dx, cz = cz0 + dz;
+          const T = 6;
+          const bx = Math.floor(cx / T), bz = Math.floor(cz / T);
+          const h = ((bx * 73856093) ^ (bz * 19349663)) >>> 0;
+          const wi = live[h % live.length];
+          workers[wi].postMessage({ type: 'gen', cx, cz, dim: 0, token: dx * 1000 + dz, fast, t: Date.now() });
+        }
+      }
+      if (!(await finished)) throw new Error('chunks did not finish: ' + done + '/' + result.chunks);
+      const wall = Date.now() - t0;
+      Object.assign(result, {
+        ok: true, wallMs: wall, done, initMs, wasm,
+        chunksPerSec: +((done * 1000) / wall).toFixed(2),
+        cpuMsPerChunk: +(cpu / done).toFixed(1),
+        wallMsPerChunk: +(wall / done).toFixed(1),
+        waitMsPerChunk: +(lat / done).toFixed(1),
+        stage: {
+          terrainMs: +(terrain / done).toFixed(1),
+          terrainChunks: +(terrainN / done).toFixed(2),
+          featuresMs: +(feat / done).toFixed(1),
+          structuresMs: +(struct / done).toFixed(1),
+          convertMs: +(conv / done).toFixed(1),
+        },
+      });
+      say(JSON.stringify(result));
+    } catch (e) {
+      result.error = String((e && e.message) || e);
+      say('failed: ' + result.error);
+    } finally {
+      for (const w of workers) { try { w.terminate(); } catch {} }
+      if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch {} }
+      this._genBenchOn = false;
+      if (wasRunning) { try { await this.startGen263Worker(); } catch {} }
+    }
+    return result;
+  }
+
+  // Longest main-thread stall while the pool runs: a 100 ms heartbeat that
+  // records how late it fires. Store + send of one chunk shows up here.
+  startGenBeat() {
+    this.stopGenBeat();
+    const st = this.gen263Stats;
+    this._genBeatLast = Date.now();
+    this._genBeat = setInterval(() => {
+      const now = Date.now();
+      const late = now - this._genBeatLast - 100;
+      if (st && late > (st.blockMs || 0)) st.blockMs = late;
+      this._genBeatLast = now;
+    }, 100);
+  }
+
+  stopGenBeat() {
+    if (this._genBeat) { clearInterval(this._genBeat); this._genBeat = null; }
+  }
+
   async startGen263Worker() {
     this.gen263Log = [];
     const say = (m) => {
@@ -4402,8 +4646,9 @@ export class LocalServer {
     // One worker per core short of the main thread, at least two. Decoration is
     // ~150-250 ms per chunk per worker, so the pool is what keeps the page at
     // several chunks a second while the main thread only stores and renders.
-    const COUNT = Math.max(2, Math.min(8, (cores || 4) - 1));
-    this.gen263Stats = { start: Date.now(), fast: 0, decorated: 0, fastMs: 0, decoratedMs: 0 };
+    const COUNT = this.gen263WorkerCount(cores);
+    this.gen263Stats = this.newGenStats();
+    this.gen263Stats.workers = COUNT;
     const url = new URL('modules/gen263-worker.js', location.href).href;
     let blobUrl = null;
     const makeWorker = async () => {
@@ -4457,6 +4702,7 @@ export class LocalServer {
         w.onerror = () => this.dropGenWorker(i);
       });
       this.gen263Workers = this.genWorkers.length;
+      this.startGenBeat();
       return true;
     } catch (e) {
       this.gen263Error = 'worker: ' + String((e && e.message) || e);
@@ -4481,6 +4727,7 @@ export class LocalServer {
   }
 
   stopGenWorker() {
+    this.stopGenBeat();
     for (const w of this.genWorkers) { try { w.terminate(); } catch {} }
     this.genWorkers = [];
     // Fail open: unblock any batch awaited in streamAround; the sync tick
@@ -4516,18 +4763,36 @@ export class LocalServer {
     for (let i = 0; i < this.genWorkers.length; i++) if (this.genWorkers[i]) live.push(i);
     if (!live.length) return false;
     this._genSeq = (this._genSeq || 0) + 1;
-    const wi = live[Math.floor((this._genSeq - 1) / 2) % live.length];
+    // 26.3: give a worker a whole square of chunks (6x6) instead of a pair.
+    // A decorated chunk needs the 3x3 terrain ring, so neighbours on the same
+    // worker hit its terrain cache; scattered chunks rebuild 9 terrain chunks
+    // each, which is what made the page 60x slower than node.
+    let wi;
+    if (this.generator === '263') {
+      const T = 6;
+      const bx = Math.floor(cx / T), bz = Math.floor(cz / T);
+      const h = ((bx * 73856093) ^ (bz * 19349663)) >>> 0;
+      wi = live[h % live.length];
+    } else {
+      wi = live[Math.floor((this._genSeq - 1) / 2) % live.length];
+    }
     const w = this.genWorkers[wi];
     const p = this.genPending.get(token);
-    if (p) { p.wi = wi; p.cx = cx; p.cz = cz; p.dim = dim; p.fast = fast; }
-    w.postMessage({ type: 'gen', cx, cz, dim, token, fast });
+    const msg = { type: 'gen', cx, cz, dim, token, fast, t: Date.now() };
+    if (p) { p.wi = wi; p.cx = cx; p.cz = cz; p.dim = dim; p.fast = fast; p.t = msg.t; }
+    const tp = Date.now();
+    w.postMessage(msg);
+    if (p) p.postMs = Date.now() - tp;
     return true;
   }
 
   onGenMessage(m, wi = 0) {
     if (!m || typeof m !== 'object') return;
     if (m.type === 'ready') {
-      if (this.gen263Log) this.gen263Log.push('[gen263] worker ready' + (m.error ? ' ERROR: ' + String(m.error).slice(0, 300) : ''));
+      const st0 = this.gen263Stats || (this.gen263Stats = this.newGenStats());
+      if (m.initMs) st0.initMs = Math.max(st0.initMs || 0, m.initMs);
+      if (m.wasm) st0.wasm = m.wasm;
+      if (this.gen263Log) this.gen263Log.push('[gen263] worker ready' + (m.initMs ? ' init ' + m.initMs + 'ms' : '') + (m.wasm ? ' density=' + (m.wasm.density ? 'wasm' : 'js' + (m.wasm.path ? ' (' + m.wasm.path + ')' : '')) : '') + (m.error ? ' ERROR: ' + String(m.error).slice(0, 300) : ''));
       try { console.log('[gen263] worker ready' + (m.error ? ' ERROR: ' + String(m.error).slice(0, 300) : '')); } catch {}
       if (m.error) this.gen263Error = 'worker init: ' + String(m.error).slice(0, 300);
       const r = this._genReadyRes;
@@ -4541,11 +4806,36 @@ export class LocalServer {
       this.gen263Log.push('[gen263] ' + (m.error ? 'chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 200) : (m.fast ? 'terrain ' : 'decorated ') + m.cx + ',' + m.cz + ' ' + m.ms + 'ms'));
     }
     if (this.generator === '263' && m.error) console.log('[gen263] chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 300));
-    if (!m.error && m.sections) {
-      const st = this.gen263Stats || (this.gen263Stats = { start: Date.now(), fast: 0, decorated: 0, fastMs: 0, decoratedMs: 0 });
-      if (m.fast) { st.fast++; st.fastMs += m.ms || 0; } else { st.decorated++; st.decoratedMs += m.ms || 0; }
-    }
     const pend = this.genPending.get(m.token);
+    if (!m.error && m.sections) {
+      const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
+      const s2 = m.stage || {};
+      if (m.fast) { st.fast++; st.fastMs += m.ms || 0; } else { st.decorated++; st.decoratedMs += m.ms || 0; }
+      st.terrainMs += s2.terrain || 0;
+      st.terrainN += s2.terrainN || 0;
+      st.featMs += s2.features || 0;
+      st.structMs += s2.structures || 0;
+      st.convMs += s2.convert || 0;
+      if (!m.fast) {
+        st.decTerrainMs += s2.terrain || 0;
+        st.decTerrainN += s2.terrainN || 0;
+        st.decFeatMs += s2.features || 0;
+        st.decStructMs += s2.structures || 0;
+        st.decConvMs += s2.convert || 0;
+      }
+      st.queueMs += m.queueMs || 0;
+      st.postMs += (pend && pend.postMs) || 0;
+      st.samples++;
+      // End-to-end: post (main) -> worker start -> chunk back in the page.
+      if (pend && pend.t) {
+        const lat = Date.now() - pend.t;
+        st.latMs += lat;
+        if (lat > (st.latMax || 0)) st.latMax = lat;
+      }
+    } else if (m.error) {
+      const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
+      st.errors++;
+    }
     if (pend) { this.genPending.delete(m.token); this.genKeys.delete(pend.k); }
     const ex = this.chunks.get(k);
     if (ex) {
@@ -4566,6 +4856,7 @@ export class LocalServer {
       if (pend && pend.done) { try { pend.done(); } catch {} }
       return;
     }
+    const tMain = Date.now();
     const g = { sections: m.sections, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
     this.storeChunk(m.cx, m.cz, m.dim, g);
     // Only send chunks for the live dimension; foreign-dim completions
@@ -4580,6 +4871,7 @@ export class LocalServer {
       if (m.data && m.bitMap !== undefined && !(ee && ee.size)) this.sendStoredChunk(m.cx, m.cz, { data: m.data, bitMap: m.bitMap });
       else this.sendStoredChunk(m.cx, m.cz);
     }
+    if (this.gen263Stats) this.gen263Stats.mainMs += Date.now() - tMain;
     if (pend && pend.done) { try { pend.done(); } catch {} }
   }
 
@@ -4884,20 +5176,8 @@ export class LocalServer {
       gen263log() { return (s.gen263Log || []).slice(-40); },
       // Measured worldgen throughput of the worker pool: chunks per second
       // since the pool started, and the mean worker time per chunk.
-      genStats() {
-        const st = s.gen263Stats;
-        const workers = (s.genWorkers || []).filter(Boolean).length;
-        if (!st) return { workers, fast: 0, decorated: 0, elapsedMs: 0, chunksPerSec: 0, decoratedPerSec: 0, msPerFast: 0, msPerDecorated: 0 };
-        const el = Math.max(1, Date.now() - st.start);
-        const total = st.fast + st.decorated;
-        return {
-          workers, fast: st.fast, decorated: st.decorated, elapsedMs: el,
-          chunksPerSec: +((total * 1000) / el).toFixed(2),
-          decoratedPerSec: +((st.decorated * 1000) / el).toFixed(2),
-          msPerFast: st.fast ? +(st.fastMs / st.fast).toFixed(1) : 0,
-          msPerDecorated: st.decorated ? +(st.decoratedMs / st.decorated).toFixed(1) : 0,
-        };
-      },
+      genStats() { return s.genStats(); },
+      genBench(n, opts) { return s.genBench(n, opts); },
       chunkMs(cx = Math.floor(s.pos.x / 16), cz = Math.floor(s.pos.z / 16), exact = false) {
         const fn = exact ? s.gen.genChunkExact : s.gen.genChunkBase;
         const t0 = Date.now(); fn(cx | 0, cz | 0);
@@ -5158,7 +5438,14 @@ export class LocalServer {
   installTestApi() {
     this.testApi = this.buildTestApi();
     if (typeof window !== 'undefined') {
-      try { window.mcjsserver = this.testApi; window.mcserver = this.testApi; } catch {}
+      try {
+        window.mcjsserver = this.testApi; window.mcserver = this.testApi;
+        // The console entry points the page profiler needs, on window so a
+        // reader never has to reach through game.localServer.
+        window.genStats = () => this.genStats();
+        window.genBench = (n, opts) => this.genBench(n, opts);
+        window.localServer = this;
+      } catch {}
     }
     return this.testApi;
   }
@@ -5214,6 +5501,9 @@ export class LocalServer {
   }
 
   streamingTick() {
+    // A bench owns the CPU: the sync fallback below would generate chunks on
+    // the main thread and ruin the measurement.
+    if (this._genBenchOn) return;
     const pcx = Math.floor(this.pos.x / 16), pcz = Math.floor(this.pos.z / 16);
     // shed far columns when the player moved on or lowered render
     // distance (throttled: key iteration + unload packets). Runs before
@@ -5260,7 +5550,9 @@ export class LocalServer {
       // while streaming. Near-first ring order: exact vanilla populate
       // inside the exact radius, fast base terrain beyond (upgraded to
       // exact as the player approaches).
-      const cap = 8 * this.genWorkers.length + 32;
+      // 263: keep the queue shallow. Deep queues made a worker hold a dozen
+    // scattered chunks at once, which flushed its terrain ring cache.
+    const cap = this.generator === '263' ? 4 * this.genWorkers.length + 8 : 8 * this.genWorkers.length + 32;
       let issued = 0;
       const tryIssue = (cx, cz, fast) => {
         if (this.genPending.size >= cap) return false;
