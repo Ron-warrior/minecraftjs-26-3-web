@@ -7509,6 +7509,14 @@ def mc_dispatch(name, json_text):
     if (name.endsWith("_button")) return shapesJson.blocks["stone_button"] || null;
     return null;
   }
+  function staticCollisionBoxes(id, meta) {
+    const b = blocks[id];
+    if (b && b.name === "turtle_egg") return (meta & 3) === 0 ? TURTLE_EGG_ONE : TURTLE_EGG_MANY;
+    if (!b || !b.shapes && b.shapes !== 0) return b && b.boundingBox === "block" ? [[0, 0, 0, 1, 1, 1]] : [];
+    let shapeId = b.shapes;
+    if (Array.isArray(shapeId)) shapeId = shapeId[meta] !== void 0 ? shapeId[meta] : shapeId[0];
+    return shapesData.shapes[shapeId] || [];
+  }
   function nativeModelOffset(name, x, y, z) {
     if (!shapesData?.modelOffsets) return null;
     const policy = blocksByName[name]?.modelOffset;
@@ -7516,7 +7524,7 @@ def mc_dispatch(name, json_text):
     const seed = Math.imul(x, 3129871) ^ Math.imul(z, 116129781) ^ (shapesData.modelOffsets.source.seedY ? y : 0), r = Math.imul(Math.imul(seed, seed), 42317861) + Math.imul(seed, 11) | 0, h = policy.horizontal;
     return [Math.max(-h, Math.min(h, (Math.fround((r >>> 16 & 15) / 15) - 0.5) * 0.5)), policy.type === 2 ? (Math.fround((r >>> 20 & 15) / 15) - 1) * policy.vertical : 0, Math.max(-h, Math.min(h, (Math.fround((r >>> 24 & 15) / 15) - 0.5) * 0.5))];
   }
-  var DIR_OFFSETS, OPPOSITE, blocks, blocksByName, engineMaxId, STAIRS, NOT_OPAQUE, TRANSLUCENT, NO_MODEL, FENCES, FENCE_GATES, PANES, DOORS, REPLACEABLE, shapesData, bedBox, NO_MODEL_OFFSET;
+  var DIR_OFFSETS, OPPOSITE, blocks, blocksByName, engineMaxId, STAIRS, NOT_OPAQUE, TRANSLUCENT, NO_MODEL, FENCES, FENCE_GATES, PANES, DOORS, REPLACEABLE, shapesData, bedBox, TURTLE_EGG_ONE, TURTLE_EGG_MANY, NO_MODEL_OFFSET;
   var init_blocks = __esm({
     "ws:/app/js/world/blocks.js"() {
       DIR_OFFSETS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
@@ -7684,6 +7692,8 @@ def mc_dispatch(name, json_text):
       ]);
       shapesData = null;
       bedBox = null;
+      TURTLE_EGG_ONE = [[0.1875, 0, 0.1875, 0.75, 0.4375, 0.75]];
+      TURTLE_EGG_MANY = [[0.0625, 0, 0.0625, 0.9375, 0.4375, 0.9375]];
       NO_MODEL_OFFSET = Object.freeze([0, 0, 0]);
     }
   });
@@ -11265,7 +11275,7 @@ def mc_dispatch(name, json_text):
   }
   function sharedBlobUrl() {
     if (_sharedBlobUrl) return _sharedBlobUrl;
-    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser;\n";
+    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,staticCollisionBoxes=S.staticCollisionBoxes,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser;\n";
     _sharedBlobUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     return _sharedBlobUrl;
   }
@@ -24229,6 +24239,7 @@ def mc_dispatch(name, json_text):
   var pairs2 = pick("pairs", pairs);
   var blocks2 = pick("blocks", blocks);
   var initBlocks2 = pick("initBlocks", initBlocks);
+  var staticCollisionBoxes2 = pick("staticCollisionBoxes", staticCollisionBoxes);
   var initBiomes2632 = pick("initBiomes263", initBiomes263);
   var getBiome2632 = pick("getBiome263", getBiome263);
   var getBiome263ByName2 = pick("getBiome263ByName", getBiome263ByName);

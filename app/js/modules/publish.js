@@ -21,14 +21,14 @@ import { decodeUtf8, encodeUtf8 } from '../util/utf8.js';
 import {
   emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
   removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent,
-  modSmeltingFor,
+  modSmeltingFor, modPlacementOf, runModDispenser,
 } from './mod-api.js';
 import { nameUuid, md5Bytes } from '../util/uuid-md5.js';
 import { Inventory, ContainerWindow, copy } from '../game/container.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../game/crafting.js';
 import { getPotionEffects } from '../game/potionhelper.js';
 import { pairs } from '../game/slab-placement.js';
-import { blocks, initBlocks } from '../world/blocks.js';
+import { blocks, initBlocks, staticCollisionBoxes } from '../world/blocks.js';
 import { getBiome263, getBiome263ByName, initBiomes263 } from '../world/biomes263.js';
 import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263 } from '../world/blocks263.js';
 import { inflate, deflate } from '../lib/pako.esm.mjs';
@@ -54,7 +54,7 @@ export function publishShared() {
   window.__mcShared = {
     platform, tr, Screen, TitleScreen, ConfirmScreen, DownloadingTerrainScreen,
     Button, TextField, Slider, SlotList, ListOf,
-    Reader, Writer, TAG, nbt, simplify, C, decodePacket, MODERN_PROTOCOL,
+    Reader, Writer, TAG, nbt, simplify, C, decodePacket, MODERN_PROTOCOL, staticCollisionBoxes,
     createModernSession, handleModernLoginPacket, handleModernConfigPacket,
     parseAddress, isEaglerAddress, formatAddress, parseProxyUrl, proxyHttpBase,
     decodeBase64, JavaRandom, Cfb8, serverHash, rsaEncrypt, decodePng,
@@ -64,6 +64,7 @@ export function publishShared() {
     getPotionEffects, pairs, blocks, initBlocks,
     emitModEvent, runModCommand, tickModBlockEntities, spawnModBlockEntity,
     removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent, modSmeltingFor,
+    modPlacementOf, runModDispenser,
     getBiome263, getBiome263ByName, initBiomes263,
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
     inflate, deflate, mcrsSync,

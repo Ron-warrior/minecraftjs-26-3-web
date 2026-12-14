@@ -55,6 +55,17 @@ ok('the facade exports a large surface', exported.size > 100);
 const missing = [...wanted].filter((n) => !exported.has(n));
 ok('every shared import is exported by the facade' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''), missing.length === 0);
 
+// 2b. The publisher (publish.js) must put every facade name on window.__mcShared.
+// A name the facade reads but the publisher never sets links to undefined, and
+// the call fails later inside gameplay (for example placeState's modPlacementOf).
+const publishSrc = readFileSync(join(ROOT, 'app/js/modules/publish.js'), 'utf8');
+const published = new Set();
+for (const m of publishSrc.matchAll(/\b([A-Za-z_$][\w$]*)\s*[,:]/g)) published.add(m[1]);
+const sameName = [];
+for (const m of facadeSrc.matchAll(/([A-Za-z_$][\w$]*)=S\.([A-Za-z_$][\w$]*)/g)) if (m[1] === m[2]) sameName.push(m[1]);
+const unpublished = sameName.filter((n) => !published.has(n));
+ok('every facade name is published on window.__mcShared' + (unpublished.length ? ' (missing: ' + unpublished.join(', ') + ')' : ''), unpublished.length === 0);
+
 // 3. Every facade export reads from window.__mcShared (no accidental local copy).
 const badAlias = [...exported].filter((n) => !facadeSrc.includes(n + '=S.'));
 ok('every facade export comes from window.__mcShared', badAlias.length === 0);

@@ -48,6 +48,7 @@ const POI_WORKSTATIONS = {
 };
 import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
+import { staticCollisionBoxes } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
 import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
 import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
@@ -1550,6 +1551,35 @@ export class LocalServer {
     const r = regBlocks[id];
     if (r) return !!r.opaque;
     return !!this.blockDef(id).opaque;
+  }
+
+  // EntityPlayerMP placement support: the clicked face must be covered by the
+  // support block's own collision geometry (Block.canSupportCenter /
+  // isFaceSturdy). A top slab up face counts; a bottom slab and a bottom-half
+  // stair do not. The client applies the same rule in game/interaction.js
+  // faceSturdy(); a LAN guest or a stray packet reaches the server directly,
+  // so the server must check it too.
+  supportFaceOk(tx, ty, tz, face) {
+    const d = FACE[face] || [0, 0, 0];
+    return this.faceSturdyAt(tx - d[0], ty - d[1], tz - d[2], face);
+  }
+
+  faceSturdyAt(x, y, z, face) {
+    const state = this.getBlock(x, y, z), id = idOf(state);
+    if (!id) return false;
+    const r = regBlocks[id];
+    if (r && r.isLiquid) return false;
+    for (const b of staticCollisionBoxes(id, metaOf(state))) {
+      const x0 = b[0] <= 1e-6, y0 = b[1] <= 1e-6, z0 = b[2] <= 1e-6;
+      const x1 = b[3] >= 1 - 1e-6, y1 = b[4] >= 1 - 1e-6, z1 = b[5] >= 1 - 1e-6;
+      if (face === 0 && y0 && x0 && z0 && x1 && z1) return true;
+      if (face === 1 && y1 && x0 && z0 && x1 && z1) return true;
+      if (face === 2 && z0 && x0 && y0 && x1 && y1) return true;
+      if (face === 3 && z1 && x0 && y0 && x1 && y1) return true;
+      if (face === 4 && x0 && y0 && z0 && y1 && z1) return true;
+      if (face === 5 && x1 && y0 && z0 && y1 && z1) return true;
+    }
+    return false;
   }
 
   attachOf(x, y, z, m) {
@@ -9936,6 +9966,7 @@ export class LocalServer {
     // B4c4: 1.13 wood buttons mount like wooden_button (wall-only in v1)
     if (isButtonId(id)) {
       if (face === 0 || face === 1) return null; // wall buttons only in v1
+      if (!this.supportFaceOk(tx, ty, tz, face)) return null;
       const m = face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
       return st(id, m);
     }
@@ -9955,11 +9986,13 @@ export class LocalServer {
     switch (id) {
       case B.TORCH: {
         if (face === 0) return null;
+        if (!this.supportFaceOk(tx, ty, tz, face)) return null;
         const m = face === 1 ? 5 : face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
         return st(B.TORCH, m);
       }
       case B.LADDER: {
         if (face < 2) return null;
+        if (!this.supportFaceOk(tx, ty, tz, face)) return null;
         return st(B.LADDER, face);
       }
       case B.SLAB: case B.SLAB2: case B.SLAB_PURPUR: case 281: { // B4c1 prismarine slab
@@ -9977,6 +10010,7 @@ export class LocalServer {
       case B.CHEST: case B.TRAPPED: case B.ENDER: return st(id, this.yawFace4());
       case B.LEVER: {
         // low 3 bits = mount face, bit 3 (8) = on. face is the clicked face.
+        if (!this.supportFaceOk(tx, ty, tz, face)) return null;
         if (face === 0) return st(B.LEVER, 0); // standing on top
         if (face === 1) return st(B.LEVER, 5); // hanging under
         const m = face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
@@ -9984,6 +10018,7 @@ export class LocalServer {
       }
       case B.TORCH_RS: case B.TORCH_RS_OFF: {
         if (face === 0) return null;
+        if (!this.supportFaceOk(tx, ty, tz, face)) return null;
         const m = face === 1 ? 5 : face === 2 ? 4 : face === 3 ? 3 : face === 4 ? 2 : 1;
         return st(B.TORCH_RS, m); // always place lit; sim turns it off
       }
@@ -10035,6 +10070,7 @@ export class LocalServer {
       }
       case B.HOOK: {
         if (face < 2) return null; // side walls only (vanilla)
+        if (!this.supportFaceOk(tx, ty, tz, face)) return null;
         // string side faces away from the wall (clicked-face normal)
         return st(B.HOOK, [0, 0, 2, 0, 1, 3][face]);
       }
@@ -10072,6 +10108,7 @@ export class LocalServer {
       case B.SIGN_STAND: {
         // sign item on a wall becomes a wall sign
         if (face >= 2) {
+          if (!this.supportFaceOk(tx, ty, tz, face)) return null;
           const m = face === 2 ? 2 : face === 3 ? 3 : face === 4 ? 4 : 5;
           this.setBlock(tx, ty, tz, st(B.SIGN_WALL, m));
           this.signs.set(tx + ',' + ty + ',' + tz, ['', '', '', '']);
@@ -10086,6 +10123,7 @@ export class LocalServer {
       }
       case B.SIGN_WALL: {
         if (face < 2) return null;
+        if (!this.supportFaceOk(tx, ty, tz, face)) return null;
         const m = face === 2 ? 2 : face === 3 ? 3 : face === 4 ? 4 : 5;
         this.setBlock(tx, ty, tz, st(B.SIGN_WALL, m));
         this.signs.set(tx + ',' + ty + ',' + tz, ['', '', '', '']);

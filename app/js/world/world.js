@@ -401,6 +401,14 @@ export class World {
       }
       return;
     }
+    // Turtle eggs carry real collision geometry (7/16 tall) but the 1.8 data
+    // table marks the block boundingBox 'empty'. Handle them before the
+    // boundingBox gate, like the doors/stairs/fences branches above; the flag
+    // itself stays 'empty' because rendering and light code read it.
+    if (b.name === 'turtle_egg') {
+      for (const bx of staticCollisionBoxes(id, m)) add(bx[0], bx[1], bx[2], bx[3], bx[4], bx[5]);
+      return;
+    }
     if (b.boundingBox !== 'block') return;
     const boxes = staticCollisionBoxes(id, m);
     for (const bx of boxes) add(bx[0], bx[1], bx[2], bx[3], bx[4], bx[5]);
