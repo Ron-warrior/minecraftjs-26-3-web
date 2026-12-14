@@ -16700,7 +16700,24 @@ def mc_dispatch(name, json_text):
     const jsonRead = isMap ? makeJsonReader(bytes, usedPaths) : makeJsonReader(source, usedPaths);
     const shaders = shaderPackReport(isMap ? bytes : names);
     if (shaders && !nameSet.has("fabric.mod.json")) {
-      return { ok: !!shaders.programs.final, kind: "shader", shader: shaders, files: isMap ? bytes : null, report: shaderReportLines(shaders), manifest: null, source: "" };
+      let forge = forgeMarkOf(names);
+      if (!forge) {
+        const mf = isMap ? bytes.get("META-INF/MANIFEST.MF") : await source.read("META-INF/MANIFEST.MF").catch(() => null);
+        forge = mf ? forgeMarkOf(names, text(mf)) : "";
+      }
+      const lines = shaderReportLines(shaders);
+      if (forge) lines.unshift(FORGE_LINE);
+      return {
+        ok: !!shaders.programs.final,
+        kind: "shader",
+        shader: shaders,
+        forge: !!forge,
+        forgeMark: forge || "",
+        files: isMap ? bytes : null,
+        report: lines,
+        manifest: null,
+        source: ""
+      };
     }
     const modRaw = isMap ? bytes.get("fabric.mod.json") : await (async () => {
       const b = await source.read("fabric.mod.json").catch(() => null);
@@ -17250,7 +17267,7 @@ def mc_dispatch(name, json_text):
     }
     return applied;
   }
-  var dec, text, base, slug, namesOf, entryOf, yieldToUi, NAME_ALIASES, ITEM_ID_BY_NAME, WOOD_TYPES, VANILLA_TAG_NAMES, COMMON_TAG_NAMES, Y_FACE, placeholderCache, CUBE_BOX, LIGHT_NAMES, CONTAINER_NAMES, CROP_NAMES, COOKING_NAMES, RECIPE_BLOCKS, png107x, SODIUM_PROFILE;
+  var dec, text, base, slug, namesOf, entryOf, yieldToUi, FORGE_LINE, forgeMarkOf, NAME_ALIASES, ITEM_ID_BY_NAME, WOOD_TYPES, VANILLA_TAG_NAMES, COMMON_TAG_NAMES, Y_FACE, placeholderCache, CUBE_BOX, LIGHT_NAMES, CONTAINER_NAMES, CROP_NAMES, COOKING_NAMES, RECIPE_BLOCKS, png107x, SODIUM_PROFILE;
   var init_fabric = __esm({
     "ws:/app/js/modules/fabric.js"() {
       init_zip();
@@ -17283,6 +17300,14 @@ def mc_dispatch(name, json_text):
         }
       };
       yieldToUi = () => new Promise((r) => setTimeout(r, 0));
+      FORGE_LINE = "This is a Forge jar, not a Fabric mod. Only its shaders were imported.";
+      forgeMarkOf = (names, manifest = "") => {
+        if (names.includes("META-INF/mods.toml") || names.includes("META-INF/neoforge.mods.toml")) return "META-INF/mods.toml";
+        if (names.includes("mcmod.info")) return "mcmod.info";
+        if (/\bFML\b|FMLModType|FMLAT|Forge Mod Loader/i.test(String(manifest || ""))) return "META-INF/MANIFEST.MF";
+        if (names.some((p2) => /^META-INF\/.*\.(SF|RSA)$/i.test(p2)) && names.some((p2) => /\.class$/.test(p2))) return "signed Java jar";
+        return "";
+      };
       NAME_ALIASES = {
         oak_planks: "planks",
         spruce_planks: "planks",
@@ -17609,7 +17634,7 @@ def mc_dispatch(name, json_text):
           });
           this.result = result;
           this.lines = this.buildLines(result);
-          this.status = result.ok ? "Converted " + fileName : result.kind === "shader" ? "This pack has no final pass, so nothing can run." : result.report && result.report.error || "Nothing this game can run in this jar.";
+          this.status = result.ok ? result.forge ? "This is a Forge jar, not a Fabric mod. Only its shaders were imported." : "Converted " + fileName : result.kind === "shader" ? result.forge ? "Forge jar: only its shaders were imported, and this pack has no final pass." : "This pack has no final pass, so nothing can run." : result.report && result.report.error || "Nothing this game can run in this jar.";
           this.scroll = 0;
           this.busy = false;
           this.rebuild();
@@ -17626,7 +17651,12 @@ def mc_dispatch(name, json_text):
           const L = [];
           if (r.kind === "shader") {
             const s = r.shader;
-            L.push("Shader pack: " + this.fileName);
+            L.push((r.forge ? "Forge jar: " : "Shader pack: ") + this.fileName);
+            if (r.forge) {
+              L.push("This is a Forge jar, not a Fabric mod. Only its shaders were imported.");
+              L.push("Its Java code and its mod content cannot run in this game.");
+              L.push("");
+            }
             L.push(s.files + " shader files. This game has its own shader pipeline (the same shaders/ folder Iris reads).");
             L.push("");
             L.push("Programs found: final " + s.programs.final + ", composite " + s.programs.composite + ", deferred " + s.programs.deferred + ", geometry " + s.programs.geometry + ", shadow " + s.programs.shadow);
@@ -18169,6 +18199,7 @@ def mc_dispatch(name, json_text):
     const legacyData = root.Data;
     const add = root.AddBlocks;
     const blocksOut = [];
+    const air = [];
     if (legacyBlocks && !palette) {
       for (let i = 0; i < total; i++) {
         if (i >= legacyBlocks.length) break;
@@ -18183,10 +18214,14 @@ def mc_dispatch(name, json_text):
           warnings.push("legacy block id " + id + " is not in this table");
           continue;
         }
-        if (b.name === "air") continue;
-        blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: b.name, props: {}, meta });
+        const ax = i % size.x, ay = Math.floor(i / (size.x * size.z)), az = Math.floor(i / size.x) % size.z;
+        if (b.name === "air") {
+          air.push({ x: ax, y: ay, z: az });
+          continue;
+        }
+        blocksOut.push({ x: ax, y: ay, z: az, name: b.name, props: {}, meta });
       }
-      return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
+      return { size, blocks: blocksOut, air, blockEntities: spongeEntities(root, warnings), warnings };
     }
     if (!palette) throw new Error("The file has no palette and no legacy Blocks array");
     if (!data || !data.length) throw new Error("The file has no BlockData");
@@ -18199,10 +18234,14 @@ def mc_dispatch(name, json_text):
           warnings.push("palette index " + idx + " is out of range");
           continue;
         }
-        if (p2.name === "air") continue;
-        blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: p2.name, props: p2.props });
+        const ax = i % size.x, ay = Math.floor(i / (size.x * size.z)), az = Math.floor(i / size.x) % size.z;
+        if (p2.name === "air") {
+          air.push({ x: ax, y: ay, z: az });
+          continue;
+        }
+        blocksOut.push({ x: ax, y: ay, z: az, name: p2.name, props: p2.props });
       }
-      return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
+      return { size, blocks: blocksOut, air, blockEntities: spongeEntities(root, warnings), warnings };
     }
     for (let i = 0; i < Math.min(total, data.length); i++) {
       const p2 = palette[data[i] & 255];
@@ -18210,10 +18249,14 @@ def mc_dispatch(name, json_text):
         warnings.push("palette index " + data[i] + " is out of range");
         continue;
       }
-      if (p2.name === "air") continue;
-      blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: p2.name, props: p2.props });
+      const ax = i % size.x, ay = Math.floor(i / (size.x * size.z)), az = Math.floor(i / size.x) % size.z;
+      if (p2.name === "air") {
+        air.push({ x: ax, y: ay, z: az });
+        continue;
+      }
+      blocksOut.push({ x: ax, y: ay, z: az, name: p2.name, props: p2.props });
     }
-    return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
+    return { size, blocks: blocksOut, air, blockEntities: spongeEntities(root, warnings), warnings };
   }
   function parseStructure(root, warnings) {
     const palettes = Array.isArray(root.palettes) ? root.palettes : Array.isArray(root.palette) ? [root.palette] : null;
@@ -18276,6 +18319,7 @@ def mc_dispatch(name, json_text):
     const longs = states.map((v) => BigInt(v));
     const out = [];
     const entities = [];
+    const air = [];
     for (const be of Array.isArray(region.TileEntities) ? region.TileEntities : []) {
       const p2 = be && (be.Pos || be.pos);
       if (!p2 || typeof p2.length !== "number" || p2.length < 3) continue;
@@ -18295,18 +18339,23 @@ def mc_dispatch(name, json_text):
             if (off + bits > 64 && li + 1 < longs.length) value |= (longs[li + 1] & (1n << BigInt(off + bits - 64)) - 1n) << BigInt(64 - off);
           }
           const p2 = palette[Number(value)];
-          if (!p2 || !p2.name || p2.name === "air") continue;
+          if (p2 && p2.name === "air") {
+            air.push({ x: minX + x, y: minY + y, z: minZ + z });
+            continue;
+          }
+          if (!p2 || !p2.name) continue;
           out.push({ x: minX + x, y: minY + y, z: minZ + z, name: p2.name, props: p2.props });
         }
       }
     }
-    return { blocks: out, entities };
+    return { blocks: out, entities, air };
   }
   function parseLitematic(root, warnings) {
     const regions = root.Regions;
     if (!regions || typeof regions !== "object") throw new Error("Litematic has no Regions");
     let all = [];
     let entities = [];
+    let air = [];
     let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (const [regionName, region] of Object.entries(regions)) {
       if (!region || typeof region !== "object") continue;
@@ -18325,6 +18374,7 @@ def mc_dispatch(name, json_text):
       }
       all = all.concat(part.blocks);
       entities = entities.concat(part.entities);
+      air = air.concat(part.air || []);
     }
     if (!all.length) throw new Error("Litematic has no blocks");
     const size = { x: maxX - minX + 1, y: maxY - minY + 1, z: maxZ - minZ + 1 };
@@ -18338,7 +18388,12 @@ def mc_dispatch(name, json_text):
       e.y -= minY;
       e.z -= minZ;
     }
-    return { size, blocks: all, blockEntities: entities, warnings };
+    for (const a of air) {
+      a.x -= minX;
+      a.y -= minY;
+      a.z -= minZ;
+    }
+    return { size, blocks: all, air, blockEntities: entities, warnings };
   }
   async function parseSchematic(bytes, fileName = "") {
     const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -18444,7 +18499,7 @@ def mc_dispatch(name, json_text):
     if (STAIRS2.has(block)) return { block, meta: stairMeta(props, warnings) };
     if (/_slab$/.test(n) && !/double/.test(n)) {
       const base2 = n.replace(/_slab$/, "");
-      const top = props.half === "top" ? 8 : 0;
+      const top = props.half === "top" || props.type === "top" ? 8 : 0;
       const double = props.type === "double";
       if (base2 in WOOD) {
         const m = WOOD[base2] + top;
@@ -18882,11 +18937,11 @@ def mc_dispatch(name, json_text):
           }
           const size = this.mapped ? this.mapped.size : this.parsed.size;
           const s = this.game.localServer;
+          const fx = startX, fy = by1 - 26;
+          const fw = Math.floor((this.width - 20 - gap * 2) / 3);
           if (this.showCoords) {
-            const fx = Math.max(2, startX - 52);
-            const fw = Math.max(50, bw - 34);
-            const mk = (y, value, label) => {
-              const f3 = new TextField(fx + 34, y, fw, 16, {
+            const mk = (i, value, label) => {
+              const f3 = new TextField(fx + i * (fw + gap), fy, fw, 16, {
                 text: value,
                 maxLength: 6,
                 filter: (c) => /[-0-9]/.test(c),
@@ -18894,11 +18949,10 @@ def mc_dispatch(name, json_text):
               });
               f3.label = label;
               this.fields.push(f3);
-              return f3;
             };
-            mk(by1 - 54, prev.ox !== void 0 ? prev.ox : String(p2.x), "X");
-            mk(by1 - 36, prev.oy !== void 0 ? prev.oy : String(p2.y), "Y");
-            mk(by1 - 18, prev.oz !== void 0 ? prev.oz : String(p2.z), "Z");
+            mk(0, prev.ox !== void 0 ? prev.ox : String(p2.x), "X");
+            mk(1, prev.oy !== void 0 ? prev.oy : String(p2.y), "Y");
+            mk(2, prev.oz !== void 0 ? prev.oz : String(p2.z), "Z");
             this.fieldTexts = { ox: this.fields[0].text, oy: this.fields[1].text, oz: this.fields[2].text };
           }
           this.buttons.push(new Button(2, startX, by1, bw, 20, "Rotate " + this.rotation + "\xB0", () => this.rotate()));
@@ -19009,7 +19063,8 @@ def mc_dispatch(name, json_text):
             this.remap();
             const size = this.mapped.size;
             const beCount = (this.parsed.blockEntities || []).length;
-            this.status = "Read " + this.fileName + " (" + this.parsed.kind + "): " + size.x + " by " + size.y + " by " + size.z + " blocks, " + this.mapped.placeable.length + " placeable, " + this.mapped.unmapped.length + " name(s) unmapped" + (beCount ? ", " + beCount + " block entit" + (beCount === 1 ? "y" : "ies") : "") + ".";
+            const airCount = (this.parsed.air || []).length;
+            this.status = "Read " + this.fileName + " (" + this.parsed.kind + "): " + size.x + " by " + size.y + " by " + size.z + " blocks, " + this.mapped.placeable.length + " placeable, " + this.mapped.unmapped.length + " name(s) unmapped" + (beCount ? ", " + beCount + " block entit" + (beCount === 1 ? "y" : "ies") : "") + (airCount ? ", " + airCount + " air cell" + (airCount === 1 ? "" : "s") : "") + ".";
             this.scroll = 0;
           } catch (e) {
             this.parsed = null;
@@ -19184,7 +19239,7 @@ def mc_dispatch(name, json_text):
             gui.textCentered(top3 || "preview", cx, y2 + py + 3, 16777215, false);
             top = y2 + py + 14;
           }
-          const bottom = this.height - (this.showCoords ? 128 : 94);
+          const bottom = this.height - (this.showCoords ? 114 : 94);
           const per = Math.max(1, Math.floor((bottom - top) / 9));
           const lines = this.lines || (this.lines = this.buildLines());
           const wrapped = lines.flatMap((line) => line === "" ? [""] : gui.font.wrap(line, this.width - 34));
@@ -19200,10 +19255,8 @@ def mc_dispatch(name, json_text):
             gui.text(wrapped[i], 18, y, isStatus ? 16777120 : 13684944, false);
           }
           if (this.showCoords && this.fields.length >= 3) {
-            gui.text("Paste at", Math.max(2, this.fields[0].x - 50), this.fields[0].y + 4, 10526880, false);
-            gui.text("X", Math.max(2, this.fields[0].x - 10), this.fields[0].y + 4, 16777215, false);
-            gui.text("Y", Math.max(2, this.fields[1].x - 10), this.fields[1].y + 4, 16777215, false);
-            gui.text("Z", Math.max(2, this.fields[2].x - 10), this.fields[2].y + 4, 16777215, false);
+            gui.textCentered("Paste at", cx, this.fields[0].y - 18, 10526880, false);
+            for (const f3 of this.fields) gui.text(f3.label, f3.x + 2, f3.y - 9, 16777215, false);
           }
         }
         onResultChanged() {

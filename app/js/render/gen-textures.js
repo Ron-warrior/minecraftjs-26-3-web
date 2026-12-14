@@ -142,6 +142,35 @@ export const GENERATED = {
   'items/potion_overlay': potionOverlayItem,
 };
 
+// The 1.8 sign texture (ModelSign: a 24x12 board at 0,0 and a 2x14 stick at
+// 0,14 in a 64x32 sheet). A 26.3 pack has no textures/entity/sign.png, so the
+// world sign board had no texture and did not draw. This fills the two boxes
+// with oak planks so a placed sign shows its board and its text.
+export function signTexture() {
+  const w = 64, h = 32;
+  const data = new Uint8Array(w * h * 4);
+  const put = (x, y, r, g, b) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = (y * w + x) * 4;
+    data[i] = Math.max(0, Math.min(255, r)); data[i + 1] = Math.max(0, Math.min(255, g));
+    data[i + 2] = Math.max(0, Math.min(255, b)); data[i + 3] = 255;
+  };
+  // board: four plank rows with a seam and a little grain
+  for (let y = 0; y < 12; y++) for (let x = 0; x < 24; x++) {
+    const row = (y / 3) | 0;
+    const seam = y % 3 === 0;
+    const grain = (x * 7 + y * 13 + row * 29) % 17;
+    const shade = grain < 2 ? -14 : grain < 4 ? 8 : 0;
+    const base = seam ? [120, 92, 54] : [170, 136, 82];
+    put(x, y, base[0] + shade, base[1] + shade, base[2] + shade);
+  }
+  for (let x = 0; x < 24; x++) { put(x, 0, 104, 79, 47); put(x, 11, 104, 79, 47); }
+  for (let y = 0; y < 12; y++) { put(0, y, 104, 79, 47); put(23, y, 104, 79, 47); }
+  // stick
+  for (let y = 14; y < 28; y++) for (let x = 0; x < 2; x++) put(x, y, x === 0 ? 110 : 140, x === 0 ? 84 : 110, x === 0 ? 50 : 70);
+  return { width: w, height: h, data };
+}
+
 export function generatedTexture(name) {
   const make = GENERATED[name];
   return make ? make() : null;

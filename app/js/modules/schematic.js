@@ -171,6 +171,7 @@ function parseSponge(root, warnings) {
   const legacyData = root.Data;
   const add = root.AddBlocks;
   const blocksOut = [];
+  const air = [];
   if (legacyBlocks && !palette) {
     // Sponge v1 / MCEdit shape: numeric ids, a Data byte per block.
     for (let i = 0; i < total; i++) {
@@ -183,10 +184,11 @@ function parseSponge(root, warnings) {
       const meta = legacyData && i < legacyData.length ? legacyData[i] & 15 : 0;
       const b = blocks[id];
       if (!b) { warnings.push('legacy block id ' + id + ' is not in this table'); continue; }
-      if (b.name === 'air') continue;
-      blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: b.name, props: {}, meta });
+      const ax = i % size.x, ay = Math.floor(i / (size.x * size.z)), az = Math.floor(i / size.x) % size.z;
+      if (b.name === 'air') { air.push({ x: ax, y: ay, z: az }); continue; }
+      blocksOut.push({ x: ax, y: ay, z: az, name: b.name, props: {}, meta });
     }
-    return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
+    return { size, blocks: blocksOut, air, blockEntities: spongeEntities(root, warnings), warnings };
   }
   if (!palette) throw new Error('The file has no palette and no legacy Blocks array');
   if (!data || !data.length) throw new Error('The file has no BlockData');
@@ -196,19 +198,21 @@ function parseSponge(root, warnings) {
       const idx = readVarInt(data, st);
       const p = palette[idx];
       if (!p) { warnings.push('palette index ' + idx + ' is out of range'); continue; }
-      if (p.name === 'air') continue;
-      blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: p.name, props: p.props });
+      const ax = i % size.x, ay = Math.floor(i / (size.x * size.z)), az = Math.floor(i / size.x) % size.z;
+      if (p.name === 'air') { air.push({ x: ax, y: ay, z: az }); continue; }
+      blocksOut.push({ x: ax, y: ay, z: az, name: p.name, props: p.props });
     }
-    return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
+    return { size, blocks: blocksOut, air, blockEntities: spongeEntities(root, warnings), warnings };
   }
   // v2: one byte per block
   for (let i = 0; i < Math.min(total, data.length); i++) {
     const p = palette[data[i] & 0xff];
     if (!p) { warnings.push('palette index ' + data[i] + ' is out of range'); continue; }
-    if (p.name === 'air') continue;
-    blocksOut.push({ x: i % size.x, y: Math.floor(i / (size.x * size.z)), z: Math.floor(i / size.x) % size.z, name: p.name, props: p.props });
+    const ax = i % size.x, ay = Math.floor(i / (size.x * size.z)), az = Math.floor(i / size.x) % size.z;
+    if (p.name === 'air') { air.push({ x: ax, y: ay, z: az }); continue; }
+    blocksOut.push({ x: ax, y: ay, z: az, name: p.name, props: p.props });
   }
-  return { size, blocks: blocksOut, blockEntities: spongeEntities(root, warnings), warnings };
+  return { size, blocks: blocksOut, air, blockEntities: spongeEntities(root, warnings), warnings };
 }
 
 // Vanilla structure .nbt (a structure block file or a data pack worldgen
@@ -268,6 +272,7 @@ function litematicRegion(name, region, warnings) {
   const longs = states.map((v) => BigInt(v));
   const out = [];
   const entities = [];
+  const air = [];
   for (const be of Array.isArray(region.TileEntities) ? region.TileEntities : []) {
     const p = be && (be.Pos || be.pos);
     if (!p || typeof p.length !== 'number' || p.length < 3) continue;
@@ -287,12 +292,13 @@ function litematicRegion(name, region, warnings) {
           if (off + bits > 64 && li + 1 < longs.length) value |= (longs[li + 1] & ((1n << BigInt(off + bits - 64)) - 1n)) << BigInt(64 - off);
         }
         const p = palette[Number(value)];
-        if (!p || !p.name || p.name === 'air') continue;
+        if (p && p.name === 'air') { air.push({ x: minX + x, y: minY + y, z: minZ + z }); continue; }
+        if (!p || !p.name) continue;
         out.push({ x: minX + x, y: minY + y, z: minZ + z, name: p.name, props: p.props });
       }
     }
   }
-  return { blocks: out, entities };
+  return { blocks: out, entities, air };
 }
 
 function parseLitematic(root, warnings) {
@@ -300,6 +306,7 @@ function parseLitematic(root, warnings) {
   if (!regions || typeof regions !== 'object') throw new Error('Litematic has no Regions');
   let all = [];
   let entities = [];
+  let air = [];
   let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (const [regionName, region] of Object.entries(regions)) {
     if (!region || typeof region !== 'object') continue;
@@ -311,12 +318,14 @@ function parseLitematic(root, warnings) {
     }
     all = all.concat(part.blocks);
     entities = entities.concat(part.entities);
+    air = air.concat(part.air || []);
   }
   if (!all.length) throw new Error('Litematic has no blocks');
   const size = { x: maxX - minX + 1, y: maxY - minY + 1, z: maxZ - minZ + 1 };
   for (const b of all) { b.x -= minX; b.y -= minY; b.z -= minZ; }
   for (const e of entities) { e.x -= minX; e.y -= minY; e.z -= minZ; }
-  return { size, blocks: all, blockEntities: entities, warnings };
+  for (const a of air) { a.x -= minX; a.y -= minY; a.z -= minZ; }
+  return { size, blocks: all, air, blockEntities: entities, warnings };
 }
 
 // parseSchematic(bytes, fileName) -> { kind, size, blocks, paletteCounts, warnings }

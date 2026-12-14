@@ -159,8 +159,10 @@ export class FabricConvertScreen extends Screen {
     this.result = result;
     this.lines = this.buildLines(result);
     this.status = result.ok
-      ? 'Converted ' + fileName
-      : (result.kind === 'shader' ? 'This pack has no final pass, so nothing can run.' : (result.report && result.report.error) || 'Nothing this game can run in this jar.');
+      ? (result.forge
+        ? 'This is a Forge jar, not a Fabric mod. Only its shaders were imported.'
+        : 'Converted ' + fileName)
+      : (result.kind === 'shader' ? (result.forge ? 'Forge jar: only its shaders were imported, and this pack has no final pass.' : 'This pack has no final pass, so nothing can run.') : (result.report && result.report.error) || 'Nothing this game can run in this jar.');
     this.scroll = 0;
     this.busy = false;
     this.rebuild();
@@ -179,7 +181,12 @@ export class FabricConvertScreen extends Screen {
     const L = [];
     if (r.kind === 'shader') {
       const s = r.shader;
-      L.push('Shader pack: ' + this.fileName);
+      L.push((r.forge ? 'Forge jar: ' : 'Shader pack: ') + this.fileName);
+      if (r.forge) {
+        L.push('This is a Forge jar, not a Fabric mod. Only its shaders were imported.');
+        L.push('Its Java code and its mod content cannot run in this game.');
+        L.push('');
+      }
       L.push(s.files + ' shader files. This game has its own shader pipeline (the same shaders/ folder Iris reads).');
       L.push('');
       L.push('Programs found: final ' + s.programs.final + ', composite ' + s.programs.composite + ', deferred ' + s.programs.deferred + ', geometry ' + s.programs.geometry + ', shadow ' + s.programs.shadow);

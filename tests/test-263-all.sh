@@ -152,6 +152,9 @@ node tests/test-schematic-mirror.mjs
 echo '== schematic structure .nbt, block entity contents, paste and undo =='
 node tests/test-schematic-paste.mjs
 
+echo '== sign board texture (26.3 packs carry no entity/sign.png) =='
+node tests/test-sign-texture.mjs
+
 echo '== select world: fallback keys and default selection =='
 node tests/test-select-world.mjs
 

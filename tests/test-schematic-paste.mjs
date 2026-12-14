@@ -114,6 +114,16 @@ const sponge = nbtCompound({
   ]),
 });
 const sp = await parseSchematic(await gzipBytes(encodeNbt('Schematic', sponge)), 'sponge.schem');
+
+// A Sponge .schem keeps its air cells too, so "Air: clear" can reach them.
+const spongeAir = nbtCompound({
+  Version: nbtInt(3), Width: nbtShort(3), Height: nbtShort(1), Length: nbtShort(1),
+  Palette: nbtCompound({ 'minecraft:air': nbtInt(0), 'minecraft:stone': nbtInt(1) }),
+  BlockData: nbtBytes([0, 1, 0]),
+});
+const sa = await parseSchematic(await gzipBytes(encodeNbt('Schematic', spongeAir)), 'air.schem');
+ok('a .schem keeps its air cells for Air: clear', sa.air.length === 2 && sa.blocks.length === 1);
+ok('the .schem air cells have the right coordinates', sa.air[0].x === 0 && sa.air[1].x === 2 && sa.air[1].y === 0 && sa.air[1].z === 0);
 ok('a .schem keeps its BlockEntities', sp.blockEntities.length === 2);
 ok('a .schem chest slot index is kept', sp.blockEntities[0].items[0].slot === 3);
 ok('a .schem banner keeps base and patterns', sp.blockEntities[1].base === 14 && sp.blockEntities[1].patterns[0].Pattern === 'stripe_top');
@@ -124,7 +134,7 @@ const litPalette = [
   nbtCompound({ Name: nbtString('minecraft:air') }),
 ];
 // one long: chest at 0, air at 1
-const litLongs = nbtLongs([0n]);
+const litLongs = nbtLongs([4n]); // palette index 0 at cell 0, index 1 (air) at cell 1
 const litRegion = nbtCompound({
   Position: nbtCompound({ x: nbtInt(5), y: nbtInt(2), z: nbtInt(-3) }),
   Size: nbtCompound({ x: nbtInt(2), y: nbtInt(1), z: nbtInt(1) }),
@@ -138,6 +148,7 @@ const litRegion = nbtCompound({
 });
 const litGz = await gzipBytes(encodeNbt('', nbtCompound({ Version: nbtInt(6), Regions: nbtCompound({ r: litRegion }) })));
 const lit = await parseSchematic(litGz, 'box.litematic');
+ok('a .litematic keeps its air cells for Air: clear', lit.air.length === 1 && lit.air[0].x === 1 && lit.air[0].y === 0 && lit.air[0].z === 0);
 ok('a .litematic keeps its TileEntities', lit.kind === 'litematic' && lit.blockEntities.length === 1);
 ok('the .litematic block entity moves into local coordinates', lit.blockEntities[0].x === 0 && lit.blockEntities[0].z === 0);
 ok('the .litematic block entity keeps its item', lit.blockEntities[0].items.length === 1);
@@ -184,6 +195,31 @@ fake.setBlock(0, 0, 0, state('chest', 2));
 const warn = [];
 const be = blockEntityForCell(cell, { items: [{ slot: 0, id: 'minecraft:not_an_item', count: 1 }] }, fake, warn);
 ok('an unknown item leaves the slot empty and says so', be.slots[0] === null && warn.some((w) => /not_an_item/.test(w)));
+
+// ---------------------------------------------------------------- a mod block and its data
+// A converted mod registers its block above the vanilla table (id 5000 here).
+// The palette name is qualified, the file carries the block entity's own keys,
+// and one undo must take both away.
+const modList = [{ x: 0, y: 0, z: 0, name: 'create:cogwheel', props: {} }];
+const modMapped = mapPalette(modList, { modBlocks: new Map([['create:cogwheel', 5000]]) });
+ok('a loaded mod block maps by its qualified name', modMapped.placeable.length === 1 && modMapped.placeable[0].mod === true);
+ok('the mod block lands with the mod id', modMapped.placeable[0].state === ((5000 << 4) >>> 0) && modMapped.modMapped === 1);
+const unloaded = mapPalette(modList);
+ok('the same name without its mod is named, not invented', unloaded.placeable.length === 0 && unloaded.unmapped[0].name === 'create:cogwheel');
+const modCell = { x: 0, y: 0, z: 0, state: ((5000 << 4) >>> 0), name: 'create:cogwheel', mod: true };
+const modBe = blockEntityForCell(modCell, { id: 'counter', raw: { id: 'create:counter', x: 0, y: 0, z: 0, energy: 1200, owner: 'Steve' } }, new FakeServer());
+ok('a mod block cell carries its own block entity data', modBe.kind === 'mod' && modBe.modData.energy === 1200 && modBe.modData.owner === 'Steve');
+ok('the position keys are not copied into the mod data', !('x' in modBe.modData) && !('y' in modBe.modData) && !('z' in modBe.modData) && !('id' in modBe.modData));
+const modServer = new FakeServer();
+const modPaste = mapPalette(modList, { modBlocks: new Map([['create:cogwheel', 5000]]) });
+modPaste.size = { x: 1, y: 1, z: 1 };
+modPaste.blockEntities = [{ x: 0, y: 0, z: 0, id: 'counter', raw: { id: 'create:counter', x: 0, y: 0, z: 0, energy: 1200 } }];
+const modRes = pasteMapped(modServer, modPaste, { x: 4, y: 64, z: 4 }, { name: 'mod.schem' });
+ok('the mod block is written', modServer.getBlock(4, 64, 4) === ((5000 << 4) >>> 0));
+ok('the mod block entity data is applied after the block', modServer.ents.get('4,64,4').kind === 'mod' && modServer.ents.get('4,64,4').modData.energy === 1200);
+undoPaste(modServer, modRes.record);
+ok('undo takes the mod block away', modServer.getBlock(4, 64, 4) === 0);
+ok('undo takes the mod block entity data away', !modServer.ents.get('4,64,4'));
 
 // ---------------------------------------------------------------- preview data
 const prev = previewColumns(mapPalette(st.blocks), st.size);

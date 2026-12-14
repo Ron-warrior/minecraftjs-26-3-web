@@ -1,4 +1,5 @@
 import{signTextItems}from'./sign-text-layout.js';
+import { signTexture } from './gen-textures.js';
 // Tile entity (block entity) rendering: chests, signs, skulls, banners, enchanting book, beacon beam, end portal.
 import { composeBanner, bannerLayers, buildBanner, bannerSwing } from './banner.js';
 import { entityMaterial, entityMesh } from './boxmodel.js';
@@ -177,9 +178,24 @@ export class TileEntityRenderer {
     }
   }
 
+  // Build the 1.8 sign board sheet outside a draw. Creating and uploading a
+  // GPU texture from inside a frame left it black on screen, so it is made on
+  // a tick and every sign is rebuilt when the sheet is (re)made (a resource
+  // reload clears all textures, so the old one would be dead).
+  _ensureSignTexture() {
+    const assets = this.game.assets;
+    if (!assets || !assets.device) return false;
+    if (this._signTex && this._signTexVersion === assets.version) return false;
+    this._signTexVersion = assets.version;
+    const sheet = signTexture();
+    this._signTex = assets.makeTexture('entity/sign.png#generated' + assets.version, sheet.width, sheet.height, sheet.data);
+    return true;
+  }
+
   tick() {
     this.ticks++;
     const g = this.game;
+    if (this._ensureSignTexture()) for (const t of this.tiles.values()) if (t.type === 'sign') this._rebuild(t);
     const beaconUpdate = (Number(g.world.worldAge) || this.ticks) % 80 === 0;
     for (const t of this.tiles.values()) {
       if (t.type === 'beacon' && beaconUpdate) this._updateBeacon(t);
@@ -362,7 +378,11 @@ export class TileEntityRenderer {
         break;
       }
       case 'sign': {
-        mat = entityMaterial('entity/sign.png', { alphaTest: 0.1 });
+        // 26.3 packs have no textures/entity/sign.png (the sign is a block
+        // model now). Without the board texture the sign drew only its text,
+        // so the 1.8 board sheet is made on a tick and used here.
+        if (!this._signTex) this._ensureSignTexture();
+        mat = entityMaterial(this._signTex || g.assets.texture('blocks/oak_planks'), { alphaTest: 0.1 });
         const { board, stick } = blockModel('sign', ['board', 'stick']); // ModelSign
         const standing = (st >> 4) === 63;
         const f = 0.6666667;

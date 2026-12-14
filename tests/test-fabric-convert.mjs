@@ -2,7 +2,7 @@
 // loot, tag/unsupported reporting, mixins, Sodium/Iris detection, shader pack
 // mapping, an empty jar, a real mod jar and determinism. Plain Node.
 import { existsSync, readFileSync } from 'node:fs';
-import { convertJar, readFabricMod, detectSpecial, shaderPackReport, packZip, SODIUM_PROFILE, applySodiumProfile, buildManifest } from '../app/js/modules/fabric.js';
+import { convertJar, readFabricMod, detectSpecial, shaderPackReport, packZip, SODIUM_PROFILE, applySodiumProfile, buildManifest, forgeMarkOf } from '../app/js/modules/fabric.js';
 import { registerSmelting, modSmeltingFor, clearModState } from '../app/js/modules/mod-api.js';
 import { unzip, zipStored } from '../app/js/modules/zip.js';
 import { validateApiManifest } from '../app/js/modules/mod-api.js';
@@ -182,6 +182,28 @@ const spZip = await convertJar(jarOf(pack));
 ok('a shader pack zip converts as a shader pack', spZip.kind === 'shader' && spZip.ok === true);
 const noFinal = shaderPackReport(new Map([['shaders/composite1.fsh', 'x']]));
 ok('a pack without final.fsh cannot run and says so', noFinal.programs.final === 0 && noFinal.ignored.some((x) => has(x.reason, 'no final pass')));
+ok('a plain shader pack is not called a Forge jar', spZip.forge === false);
+
+// ---- 6b. a Forge jar that carries shaders ---------------------------------
+const forgeJar = new Map([
+  ['META-INF/mods.toml', 'modLoader="javafml"'],
+  ['META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\nFMLModType: MOD\n'],
+  ['com/simibubi/create/Create.class', new Uint8Array([1])],
+  ['shaders/shaders.properties', 'profile=HIGH\n'],
+  ['shaders/final.fsh', 'void main() {}'],
+  ['shaders/composite1.fsh', 'void main() {}'],
+]);
+const fj = await convertJar(forgeJar);
+ok('a Forge jar with shaders is recognised as Forge', fj.kind === 'shader' && fj.forge === true);
+ok('the Forge jar keeps the shader import working', fj.ok === true && fj.shader.programs.final === 1);
+ok('the Forge jar says it is not a Fabric mod', fj.report[0] === 'This is a Forge jar, not a Fabric mod. Only its shaders were imported.');
+ok('the Forge jar still lists its programs', fj.report.some((l) => has(l, 'Programs: final 1')));
+const mfOnly = await convertJar(new Map([
+  ['META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\nFMLModType: MOD\n'],
+  ['shaders/final.fsh', 'void main() {}'],
+]));
+ok('an FML manifest alone marks the jar as Forge', mfOnly.forge === true && mfOnly.report[0] === 'This is a Forge jar, not a Fabric mod. Only its shaders were imported.');
+ok('forgeMarkOf names the marker it found', forgeMarkOf(['META-INF/mods.toml']) === 'META-INF/mods.toml' && forgeMarkOf(['mcmod.info']) === 'mcmod.info');
 
 // ---- 7. an empty jar ------------------------------------------------------
 let emptyError = '';

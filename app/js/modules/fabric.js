@@ -137,6 +137,18 @@ export function readFabricMod(files) {
   };
 }
 
+// A jar made by Forge or NeoForge, not by Fabric. Name-only markers are
+// enough for most jars; a jar that only has FML in its manifest is caught by
+// forgeMarkOf with the manifest text.
+const FORGE_LINE = 'This is a Forge jar, not a Fabric mod. Only its shaders were imported.';
+const forgeMarkOf = (names, manifest = '') => {
+  if (names.includes('META-INF/mods.toml') || names.includes('META-INF/neoforge.mods.toml')) return 'META-INF/mods.toml';
+  if (names.includes('mcmod.info')) return 'mcmod.info';
+  if (/\bFML\b|FMLModType|FMLAT|Forge Mod Loader/i.test(String(manifest || ''))) return 'META-INF/MANIFEST.MF';
+  if (names.some((p) => /^META-INF\/.*\.(SF|RSA)$/i.test(p)) && names.some((p) => /\.class$/.test(p))) return 'signed Java jar';
+  return '';
+};
+
 export function detectSpecial(mod, files) {
   const id = mod ? mod.id : '';
   const name = mod ? mod.name : '';
@@ -764,7 +776,19 @@ export async function convertJar(bytes, opts = {}) {
   // an Iris shader pack zip (shaders/ at the root) is not a mod
   const shaders = shaderPackReport(isMap ? bytes : names);
   if (shaders && !nameSet.has('fabric.mod.json')) {
-    return { ok: !!shaders.programs.final, kind: 'shader', shader: shaders, files: isMap ? bytes : null, report: shaderReportLines(shaders), manifest: null, source: '' };
+    // A Forge jar also carries shaders/ sometimes. Say what the jar is
+    // instead of calling it a shader pack: only the shaders come across.
+    let forge = forgeMarkOf(names);
+    if (!forge) {
+      const mf = isMap ? bytes.get('META-INF/MANIFEST.MF') : await source.read('META-INF/MANIFEST.MF').catch(() => null);
+      forge = mf ? forgeMarkOf(names, text(mf)) : '';
+    }
+    const lines = shaderReportLines(shaders);
+    if (forge) lines.unshift(FORGE_LINE);
+    return {
+      ok: !!shaders.programs.final, kind: 'shader', shader: shaders, forge: !!forge, forgeMark: forge || '',
+      files: isMap ? bytes : null, report: lines, manifest: null, source: '',
+    };
   }
 
   const modRaw = isMap ? bytes.get('fabric.mod.json') : await (async () => {
@@ -1149,6 +1173,8 @@ function summaryOf(report) {
   if (report.loot.length) bits.push(report.loot.length + (report.loot.length === 1 ? ' drop' : ' drops'));
   return bits.length ? bits.join(', ') : 'nothing this game can run';
 }
+
+export { FORGE_LINE, forgeMarkOf };
 
 function shaderReportLines(shader) {
   return [

@@ -167,4 +167,67 @@ const structure = nbtCompound({
 });
 await writeFile(join(OUT, 'proof-shack.nbt'), await gzipBytes(encodeNbt('', structure)));
 
-console.log('wrote proof-house.schem, proof-tower.litematic, proof-shack.nbt in out/proofs');
+// ---------------------------------------------------------------- mod .schem
+// A converted mod block by its qualified name, with the mod block entity's own
+// keys. The live proof installs the api-test pack, then pastes this file.
+const modPalette = ['minecraft:air', 'api-test:api_block', 'minecraft:stone'];
+const modCells = [2, 1, 2, 1, 1, 1]; // 3 by 2 by 1: stone around, api block in the middle
+const modSchem = nbtCompound({
+  Version: nbtInt(3),
+  DataVersion: nbtInt(3955),
+  Width: nbtShort(3), Height: nbtShort(1), Length: nbtShort(2),
+  PaletteMax: nbtInt(modPalette.length),
+  Palette: nbtCompound(Object.fromEntries(modPalette.map((k, i) => [k, nbtInt(i)]))),
+  BlockData: nbtBytes(modCells),
+  BlockEntities: nbtList(TAG.COMPOUND, [
+    nbtCompound({
+      Id: nbtString('api-test:counter'),
+      Pos: nbtInts([1, 0, 1]),
+      schematic: nbtString('mod-be-proof'),
+      ticks: nbtInt(4242),
+    }),
+  ]),
+  Entities: nbtList(TAG.COMPOUND, []),
+});
+await writeFile(join(OUT, 'proof-mod.schem'), await gzipBytes(encodeNbt('Schematic', modSchem)));
+
+// ---------------------------------------------------------------- air .schem
+// 3 by 1 by 1: air, stone, air. With "Air: clear" on, the two air cells clear
+// the blocks under them; undo puts those blocks back.
+const airSchem = nbtCompound({
+  Version: nbtInt(3),
+  DataVersion: nbtInt(3955),
+  Width: nbtShort(3), Height: nbtShort(1), Length: nbtShort(1),
+  PaletteMax: nbtInt(2),
+  Palette: nbtCompound({ 'minecraft:air': nbtInt(0), 'minecraft:stone': nbtInt(1) }),
+  BlockData: nbtBytes([0, 1, 0]),
+  BlockEntities: nbtList(TAG.COMPOUND, []),
+  Entities: nbtList(TAG.COMPOUND, []),
+});
+await writeFile(join(OUT, 'proof-air.schem'), await gzipBytes(encodeNbt('Schematic', airSchem)));
+
+// ---------------------------------------------------------------- sign .schem
+// One standing oak sign that faces south, with three lines. The live proof
+// pastes it and looks at the face in the 3D world.
+const signSchem = nbtCompound({
+  Version: nbtInt(3),
+  DataVersion: nbtInt(3955),
+  Width: nbtShort(1), Height: nbtShort(1), Length: nbtShort(1),
+  PaletteMax: nbtInt(1),
+  Palette: nbtCompound({ 'minecraft:oak_sign[rotation=8,waterlogged=false]': nbtInt(0) }),
+  BlockData: nbtBytes([0]),
+  BlockEntities: nbtList(TAG.COMPOUND, [
+    nbtCompound({
+      Id: nbtString('minecraft:sign'),
+      Pos: nbtInts([0, 0, 0]),
+      Text1: nbtString('MCJS 25'),
+      Text2: nbtString('sign face'),
+      Text3: nbtString('pasted'),
+      Text4: nbtString(''),
+    }),
+  ]),
+  Entities: nbtList(TAG.COMPOUND, []),
+});
+await writeFile(join(OUT, 'proof-sign.schem'), await gzipBytes(encodeNbt('Schematic', signSchem)));
+
+console.log('wrote proof-house.schem, proof-tower.litematic, proof-shack.nbt, proof-mod.schem, proof-air.schem, proof-sign.schem in out/proofs');

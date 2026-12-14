@@ -224,9 +224,11 @@ export class SchematicImportScreen extends Screen {
       this.remap();
       const size = this.mapped.size;
       const beCount = (this.parsed.blockEntities || []).length;
+      const airCount = (this.parsed.air || []).length;
       this.status = 'Read ' + this.fileName + ' (' + this.parsed.kind + '): ' + size.x + ' by ' + size.y + ' by ' + size.z +
         ' blocks, ' + this.mapped.placeable.length + ' placeable, ' + this.mapped.unmapped.length + ' name(s) unmapped' +
-        (beCount ? ', ' + beCount + ' block entit' + (beCount === 1 ? 'y' : 'ies') : '') + '.';
+        (beCount ? ', ' + beCount + ' block entit' + (beCount === 1 ? 'y' : 'ies') : '') +
+        (airCount ? ', ' + airCount + ' air cell' + (airCount === 1 ? '' : 's') : '') + '.';
       this.scroll = 0;
     } catch (e) {
       this.parsed = null;
