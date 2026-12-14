@@ -1,0 +1,51 @@
+name: Sync modapi30
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the zip
+        run: |
+          curl -sSL -o /tmp/modapi30.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi30.zip
+          echo "1d519ad6710c6b918fd73de1a4d27e914bd53d50a8d14080bb9954bbacaa2272  /tmp/modapi30.zip" | sha256sum -c -
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi30.zip').extractall('/tmp/zipout'); print('extracted')"
+      - name: Copy the source files
+        run: |
+          cp /tmp/zipout/app/js/local/gen-bundle.js app/js/local/gen-bundle.js
+          cp /tmp/zipout/app/js/local/gen263-worker.js app/js/local/gen263-worker.js
+          cp /tmp/zipout/app/js/local/gen263.js app/js/local/gen263.js
+          cp /tmp/zipout/app/js/local/server.js app/js/local/server.js
+          cp /tmp/zipout/app/js/local/vanilla26/generator263.js app/js/local/vanilla26/generator263.js
+          cp /tmp/zipout/app/mcrs/loader.js app/mcrs/loader.js
+          cp /tmp/zipout/docs/worldgen-perf-26.3.html docs/worldgen-perf-26.3.html
+          cp /tmp/zipout/docs/worldgen-perf-26.3.md docs/worldgen-perf-26.3.md
+          cp /tmp/zipout/tools/make-modapi-zip.mjs tools/make-modapi-zip.mjs
+      - name: Wait for the async worker init in the worker test
+        run: |
+          python3 - <<'PYEOF'
+          p = 'tests/test-gen263-worker.mjs'
+          s = open(p).read()
+          old = "assert.ok(ready && !ready.error, 'worker init failed: '"
+          new = "const ri0 = Date.now();\nwhile (!ready && Date.now() - ri0 < 60000) await new Promise((r) => setTimeout(r, 20));\n" + old
+          assert old in s, 'anchor missing'
+          if 'const ri0 = Date.now();' not in s:
+              s = s.replace(old, new, 1)
+          open(p, 'w').write(s)
+          print('patched')
+          PYEOF
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add app/js/local/gen-bundle.js app/js/local/gen263-worker.js app/js/local/gen263.js app/js/local/server.js app/js/local/vanilla26/generator263.js app/mcrs/loader.js docs/worldgen-perf-26.3.html docs/worldgen-perf-26.3.md tools/make-modapi-zip.mjs tests/test-gen263-worker.mjs
+          git commit -m "Faster page worldgen: stage profiler, worker pool fixes, live genStats (modapi30)"
+          git push origin HEAD:main
