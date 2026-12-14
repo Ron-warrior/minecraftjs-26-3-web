@@ -4,6 +4,18 @@
 // entity damage of ((d*d + d) / 2 * 8 * power + 1) where d is
 // (1 - distance / (2 * power)) * exposure.
 
+// Explosion.finalizeExplosion (1.8.9 Explosion.doExplosionB): the client plays
+// this sound itself when the explosion packet arrives. The measured numbers are
+// the 1.8.9 sound name `random.explode` (mapped by audio/sound.js to
+// entity.generic.explode on the modern asset set), volume 4, block category,
+// and pitch `(1 + (random - random) * .2) * .7`.
+export const EXPLOSION_SOUND = 'random.explode';
+export const EXPLOSION_VOLUME = 4;
+export const EXPLOSION_CATEGORY = 'block';
+export function explosionPitch(rand = Math.random) {
+  return (1 + (rand() - rand()) * 0.2) * 0.7;
+}
+
 export const BLAST_STEP = 0.3;
 export const BLAST_LOSS = 0.225; // 0.3 * 0.75
 

@@ -27,6 +27,30 @@ const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_
 
 // EnumFacing index -> direction (down, up, north, south, west, east)
 const FACE_DIR = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+const EPS = 1e-6;
+
+// Block.canSupportCenter / BlockState.isFaceSturdy: a face holds an attachment
+// when the block's own collision geometry covers that whole face at its
+// boundary. A top slab covers its up face, a bottom slab and a stair do not.
+// The old support test used the `opaque` flag, which is false for both slab
+// halves, so a torch could not go on a top slab even though vanilla allows it.
+export function faceSturdy(state, face) {
+  const id = state >> 4;
+  if (!id) return false;
+  const def = blocks[id];
+  if (!def || def.isLiquid) return false;
+  for (const b of staticCollisionBoxes(id, state & 15)) {
+    const x0 = b[0] <= EPS, y0 = b[1] <= EPS, z0 = b[2] <= EPS;
+    const x1 = b[3] >= 1 - EPS, y1 = b[4] >= 1 - EPS, z1 = b[5] >= 1 - EPS;
+    if (face === 0 && y0 && x0 && z0 && x1 && z1) return true;
+    if (face === 1 && y1 && x0 && z0 && x1 && z1) return true;
+    if (face === 2 && z0 && x0 && y0 && x1 && y1) return true;
+    if (face === 3 && z1 && x0 && y0 && x1 && y1) return true;
+    if (face === 4 && x0 && y0 && z0 && y1 && z1) return true;
+    if (face === 5 && x1 && y0 && z0 && y1 && z1) return true;
+  }
+  return false;
+}
 
 export class Interaction {
   constructor(game) {
@@ -574,8 +598,9 @@ export class Interaction {
       }
     }
     // support for blocks that need something under them / beside them
-    const below = blocks[w.getState(p.x, p.y - 1, p.z) >> 4];
-    const solidBelow = !!(below && below.opaque);
+    const belowState = w.getState(p.x, p.y - 1, p.z);
+    const below = blocks[belowState >> 4];
+    const solidBelow = faceSturdy(belowState, 1);
     const n = nb.name;
     if (/^(redstone_wire|unpowered_repeater|unpowered_comparator|carpet|wooden_pressure_plate|stone_pressure_plate|spruce_pressure_plate|birch_pressure_plate|jungle_pressure_plate|acacia_pressure_plate|dark_oak_pressure_plate|light_weighted_pressure_plate|heavy_weighted_pressure_plate|rail|golden_rail|detector_rail|activator_rail|snow_layer|cake)$/.test(n) && !solidBelow) return false;
     if (/^(yellow_flower|red_flower|sapling|tallgrass|double_plant|deadbush)$/.test(n) && !(below && /^(grass|dirt|farmland|sand)$/.test(below.name) && (n !== 'deadbush' || below.name === 'sand'))) return false;
@@ -584,8 +609,7 @@ export class Interaction {
     if (/^(torch|redstone_torch|lever|stone_button|wooden_button|spruce_button|birch_button|jungle_button|acacia_button|dark_oak_button|ladder|wall_sign|tripwire_hook)$/.test(n)) {
       if (face === 0 && n !== 'lever' && !/button/.test(n)) return false;
       const d = FACE_DIR[face] || [0, 1, 0];
-      const sup = blocks[w.getState(p.x - d[0], p.y - d[1], p.z - d[2]) >> 4];
-      if (!(sup && sup.opaque)) return false;
+      if (!faceSturdy(w.getState(p.x - d[0], p.y - d[1], p.z - d[2]), face)) return false;
     }
     return true;
   }

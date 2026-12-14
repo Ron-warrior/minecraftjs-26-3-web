@@ -41,6 +41,43 @@ const SPEED = { 50: 0.23, 51: 0.25, 52: 0.3, 59: 0.3, 60: 0.25, 54: 0.23, 55: 0.
 // villagers go willing on bread/carrots/potatoes (door-gated in breedMate)
 const LOVE_FOOD = { 90: [391, 392], 91: [296], 92: [296], 93: [295, 361, 362, 372], 96: [296], 95: [319, 320, 363, 364, 365, 366, 367], 98: [349], 101: [391, 396, 38], 100: [296, 353, 170, 260, 322, 396], 120: [297, 391, 392], 102: [2354], 116: [170] };
 
+// EntityLivingBase.collideWithNearbyEntities / Entity.applyEntityCollision (1.8.9).
+// The numbers are copied exactly from app/js/game/entities.js (the client copy of the same
+// rule): the search box is grown 0.2 in x/z, the centre threshold is 0.01, the axis is
+// normalised by the float sqrt of the larger axis difference, 1/d is capped at 1.0 and the
+// scale is 0.05. Spectators (noClip), sleeping, mounted bodies and coincident centres push
+// nothing. docs/pushing-leads-and-shader-settings.md: rules that say "1.9+" do not apply;
+// 1.8.9 keeps this older rule.
+export const MOB_PUSH_MIN = 0.01;
+export const MOB_PUSH_SCALE = Math.fround(0.05);
+export const MOB_PUSH_EXPAND = Math.fround(0.2);
+
+export function mobCollisionImpulse(ax, az, bx, bz, aReduction = 0) {
+  const dx = bx - ax, dz = bz - az;
+  let d = Math.max(Math.abs(dx), Math.abs(dz)); // MathHelper.abs_max
+  if (!(d >= MOB_PUSH_MIN)) return null;
+  d = Math.fround(Math.sqrt(d));               // MathHelper.sqrt_double is a float
+  let ux = dx / d, uz = dz / d;
+  let inv = 1 / d;
+  if (inv > 1) inv = 1;
+  ux *= inv * MOB_PUSH_SCALE * (1 - aReduction);
+  uz *= inv * MOB_PUSH_SCALE * (1 - aReduction);
+  return { ax: -ux, az: -uz, bx: ux, bz: uz };
+}
+
+export function mobBox(e) {
+  const hw = (e.width || 0.6) / 2;
+  return [e.x - hw, e.y, e.z - hw, e.x + hw, e.y + (e.height || 1.8), e.z + hw];
+}
+
+// The 0.2 x/z grown hit boxes overlap: that is what lets the impulse fire.
+export function mobBoxesTouch(a, b) {
+  const A = mobBox(a), B = mobBox(b);
+  return A[3] + MOB_PUSH_EXPAND > B[0] && A[0] - MOB_PUSH_EXPAND < B[3] &&
+         A[4] > B[1] && A[1] < B[4] &&
+         A[5] + MOB_PUSH_EXPAND > B[2] && A[2] - MOB_PUSH_EXPAND < B[5];
+}
+
 export class Mobs {
   constructor(server) {
     this.s = server;
@@ -2855,7 +2892,8 @@ export class Mobs {
         if (s.rules.mobGriefing) this.blast(m.x, m.y, m.z, 7);
         else {
           s.send({ name: 'explosion', x: m.x, y: m.y, z: m.z, radius: 7, records: [], motionX: 0, motionY: 0, motionZ: 0 });
-          s.send({ name: 'named_sound_effect', soundName: 'random.explode', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+          // the client's explosion handler plays random.explode at volume 4 with the
+          // native pitch; a second named send made every mob explosion play twice.
         }
         s.send({ name: 'named_sound_effect', soundName: 'mob.wither.spawn', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
       }
@@ -2901,6 +2939,42 @@ export class Mobs {
     else if (dist < 48 && dist > 2 && s.health > 0 && !s.noHarm()) { m.atkCd = 40; this.fireAt(m, 66, 1, true); }
     if ((s.tickN + m.id) % 4 === 0) {
       s.send({ name: 'entity_teleport', entityId: m.id, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, onGround: false });
+    }
+  }
+
+  // Server counterpart of the client's applyEntityCollision pass. Before this, mobs moved
+  // with no separation at all, so a herd stacked on one spot and a player could stand inside
+  // a mob. The impulse only adds to the velocity the next move uses (max 0.05 per tick); the
+  // existing per-type horizontal cap in tick() still bounds the total.
+  separateMobs(px, pz) {
+    const s = this.s;
+    const bodies = [];
+    for (const m of this.list.values()) {
+      if (!(m.health > 0) || m.noClip || m.riding >= 0 || m.rider) continue;
+      bodies.push(m);
+    }
+    // the player pushes nearby mobs away (vanilla server moves the mob, not the guest)
+    if (s.health > 0 && !s.sleeping && !s.riding && s.gameMode !== 3) {
+      const pl = { x: px, y: s.pos.y, z: pz, width: 0.6, height: 1.8 };
+      for (const m of bodies) {
+        if (Math.abs(m.x - px) > 2 || Math.abs(m.z - pz) > 2) continue;
+        if (!mobBoxesTouch(pl, m)) continue;
+        const imp = mobCollisionImpulse(px, pz, m.x, m.z);
+        if (imp) { m.vx += imp.bx; m.vz += imp.bz; }
+      }
+    }
+    // mob vs mob (the pair is symmetric, so both bodies move apart)
+    for (let i = 0; i < bodies.length; i++) {
+      const a = bodies[i];
+      for (let j = i + 1; j < bodies.length; j++) {
+        const b = bodies[j];
+        if (Math.abs(a.x - b.x) > 2 || Math.abs(a.z - b.z) > 2 || Math.abs(a.y - b.y) > 2) continue;
+        if (!mobBoxesTouch(a, b)) continue;
+        const imp = mobCollisionImpulse(a.x, a.z, b.x, b.z, a.pushReduction || 0);
+        if (!imp) continue;
+        a.vx += imp.ax; a.vz += imp.az;
+        b.vx += imp.bx; b.vz += imp.bz;
+      }
     }
   }
 
@@ -3285,6 +3359,7 @@ export class Mobs {
         if (Math.abs(m.yaw - oyaw) > 2) s.send({ name: 'entity_look', entityId: m.id, yaw: m.yaw, pitch: 0, onGround: m.onGround });
       }
     }
+    this.separateMobs(px, pz);
     void hostile; void passive;
   }
 

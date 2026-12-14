@@ -1,5 +1,8 @@
-// Exact target Entity.getPickRadius (old getCollisionBorderSize) overrides.
-const DEFAULT_RADIUS=Math.fround(.1);
+// Exact target Entity.getPickRadius overrides.
+// docs/entity-pick-radius-parity.md, modern row (1.12.2 through 1.19.4 and later):
+//   Entity default 0, ItemFrame 0, AbstractHurtingProjectile 1.
+// The 1.8.9 row's widened .1f default is not used: this client reports 26.3.
+const DEFAULT_RADIUS = 0;
 const FIREBALLS=new Set(['fireball','small_fireball','dragon_fireball','wither_skull']);
 export function entityPickRadius(entity){
   if(entity.pickRadius!==undefined)return entity.pickRadius;

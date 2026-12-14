@@ -172,6 +172,12 @@ const isBedId = (id) => id === B.BED || (id >= B.BED2_0 && id <= B.BED2_1);
 // 1.8 doors (D6): 7 variants share one meta shape (lower: facing + open<<2;
 // upper: 8 | hinge | powered<<1). Block ids <-> door items:
 const DOOR_IDS = new Set([64, 71, 193, 194, 195, 196, 197]);
+// Vanilla 13w25b (1.6.1+): a sword in Creative mode breaks no block. The five
+// vanilla swords by item id, plus any stack that names itself *_sword (a
+// converted mod sword). Placed entities (paintings, item frames, minecarts)
+// are not blocks and stay breakable with a sword.
+const SWORD_IDS = new Set([268, 272, 267, 283, 276]); // wood, stone, iron, gold, diamond
+export const isSwordStack = (st) => !!st && (SWORD_IDS.has(st.id) || (typeof st.name === 'string' && /(^|_)sword$/.test(st.name)));
 const DOOR_BLOCK = { 324: 64, 330: 71, 427: 193, 428: 194, 429: 195, 430: 196, 431: 197 };
 const DOOR_ITEM = { 64: 324, 71: 330, 193: 427, 194: 428, 195: 429, 196: 430, 197: 431 };
 const DOOR_WOOD = new Set([64, 193, 194, 195, 196, 197]); // iron (71) never toggles/batters
@@ -5250,7 +5256,8 @@ export class LocalServer {
     if (this.portalCd > 0) { this.portalCd--; this.portalT = 0; } // loading grace after a trip
     else if (inPortal) {
       this.portalT = (this.portalT || 0) + 1;
-      if (this.portalT >= 80) { this.portalT = 0; this.travelTo(this.dim === 0 ? -1 : 0).catch(() => {}); }
+      // vanilla: Survival waits 80 ticks in the portal, Creative travels on contact.
+      if (this.portalT >= (this.isCreative() ? 1 : 80)) { this.portalT = 0; this.travelTo(this.dim === 0 ? -1 : 0).catch(() => {}); }
     } else if (feet === B.PORTAL_END || head === B.PORTAL_END) {
       // end portals are instant (vanilla); exit fountain -> overworld spawn
       this.portalT = 0; this.travelTo(this.dim === 1 ? 0 : 1).catch(() => {});
@@ -8440,6 +8447,16 @@ export class LocalServer {
     const dist2 = (x + 0.5 - this.pos.x) ** 2 + (y + 0.5 - (this.pos.y + 1.6)) ** 2 + (z + 0.5 - this.pos.z) ** 2;
     if (dist2 > 49) return; // too far: ignore (client mispredicts, gets no echo... resync)
     if (!this.breakable(x, y, z)) {
+      this.send({ name: 'block_change', location: { x, y, z }, state: this.getBlock(x, y, z) });
+      return;
+    }
+    // Creative holds a sword: vanilla refuses the break, so echo the real block
+    // back instead of destroying it (no drop, no durability, no stat). Fire is
+    // the one exception: the request removes the fire itself so extinguishing
+    // stays in step, and the support block behind it is never touched.
+    // Survival sword mining is unchanged: swords cut cobweb fast and slowly mine
+    // stone.
+    if (creative && idOf(this.getBlock(x, y, z)) !== B.FIRE && isSwordStack(this.sinv.main[this.game.heldSlot])) {
       this.send({ name: 'block_change', location: { x, y, z }, state: this.getBlock(x, y, z) });
       return;
     }
@@ -12337,7 +12354,8 @@ export class LocalServer {
       recs.push({ x: b.x - Math.floor(x), y: b.y - Math.floor(y), z: b.z - Math.floor(z) });
     }
     this.send({ name: 'explosion', x, y, z, radius: power, records: recs, motionX: 0, motionY: 0, motionZ: 0 });
-    this.send({ name: 'named_sound_effect', soundName: 'random.explode', x, y, z, volume: 1, pitch: 1 });
+    // no named sound here: the client's explosion handler already plays random.explode
+    // at volume 4 with the native pitch (1 + (r - r) * .2) * .7. A second send doubled it.
     for (const b of chain) this.spawnPrimedTNT(b.x + 0.5, b.y + 0.5, b.z + 0.5);
     const diffMul = this.difficulty === 0 ? 0 : this.difficulty === 1 ? 0.5 : this.difficulty === 2 ? 1 : 1.5;
     const one = (ex, ey, ez, width, height, apply) => {

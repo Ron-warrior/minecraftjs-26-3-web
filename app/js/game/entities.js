@@ -9,6 +9,57 @@ import { tickEntityEffects, tickDragonDeath, isDragon } from '../render/entity-e
 import { simplify } from '../protocol/nbt.js';
 import { blocks } from '../world/blocks.js';
 
+// Entity.moveEntity / EntityLivingBase.collideWithNearbyEntities / applyEntityCollision (1.8.9).
+// The docs call this the native nearby living-entity collision impulse and note that player
+// collision rules are a 1.9+ feature: 1.8.9 keeps this older rule, so these are its constants.
+// Spectators (noClip), sleeping, riding and coincident centres are excluded, as the note lists.
+export const PUSH_MIN = 0.01;              // applyEntityCollision: d2 >= 0.009999999776482582
+const PUSH_SCALE = Math.fround(0.05);      // d0 *= 0.05000000074505806F
+const PUSH_EXPAND = Math.fround(0.2);      // boundingBox.expand(0.20000000298023224, 0, 0.20000000298023224)
+
+// EntityLivingBase.canBePushed: !isDead. EntityItem, arrows, boats and exp orbs return false.
+export function canBePushed(e) {
+  if (!e || e.dead) return false;
+  if (e.kind !== 'mob' && e.kind !== 'player' && e.kind !== 'armorstand') return false;
+  return !e.noClip;
+}
+
+// Entity.applyEntityCollision. Returns the velocity pair both bodies gain, or null when the
+// centres are too close (coincident centres push nothing).
+export function entityCollisionImpulse(ax, az, bx, bz, aReduction = 0) {
+  const dx = bx - ax, dz = bz - az;
+  let d2 = Math.max(Math.abs(dx), Math.abs(dz)); // MathHelper.abs_max
+  if (!(d2 >= PUSH_MIN)) return null;
+  d2 = Math.fround(Math.sqrt(d2));               // MathHelper.sqrt_double is a float
+  let ux = dx / d2, uz = dz / d2;
+  let d3 = 1 / d2;
+  if (d3 > 1) d3 = 1;
+  ux *= d3 * PUSH_SCALE * (1 - aReduction);
+  uz *= d3 * PUSH_SCALE * (1 - aReduction);
+  return { ax: -ux, az: -uz, bx: ux, bz: uz };
+}
+
+// Applies the pair to two bodies in place. Riding in either direction pushes nothing.
+export function applyEntityCollision(a, b) {
+  if (!canBePushed(a) || !canBePushed(b)) return null;
+  if (a.riding >= 0 || b.riding >= 0) return null;
+  if (a.riding === b.id || b.riding === a.id) return null;
+  const imp = entityCollisionImpulse(a.x, a.z, b.x, b.z, a.entityCollisionReduction ?? 0);
+  if (!imp) return null;
+  a.motionX += imp.ax; a.motionZ += imp.az;
+  b.motionX += imp.bx; b.motionZ += imp.bz;
+  return imp;
+}
+
+export function pushSearchBox(bb) {
+  return [bb[0] - PUSH_EXPAND, bb[1], bb[2] - PUSH_EXPAND, bb[3] + PUSH_EXPAND, bb[4], bb[5] + PUSH_EXPAND];
+}
+
+export function bodyBox(e) {
+  const hw = (e.width || 0.6) / 2;
+  return [e.x - hw, e.y, e.z - hw, e.x + hw, e.y + (e.height || 1.8), e.z + hw];
+}
+
 const MOB_SIZES = {
   50: [0.6, 1.8, 1.62], 51: [0.6, 1.95, 1.74], 52: [1.4, 0.9, 0.65], 53: [3.6, 10.8, 10.44], 54: [0.6, 1.95, 1.74], 55: [0.51, 0.51, 0.31],
   56: [4, 4, 2.6], 57: [0.6, 1.95, 1.74], 58: [0.6, 2.9, 2.55], 59: [0.7, 0.5, 0.45], 60: [0.4, 0.3, 0.1], 61: [0.6, 1.8, 1.62],
@@ -766,11 +817,26 @@ export class EntityManager {
         if (spawn) g.particles.potionSwirl && g.particles.potionSwirl(e, color, ambient);
       }
     }
+    // EntityLivingBase.collideWithNearbyEntities for the local player. A sleeping player has no
+    // body in the world, a spectator has noClip, a rider is moved by its vehicle.
+    this._collidePlayerWithLiving();
     // Entity.updatePassenger: riders sit on their vehicle's new position (getMountedYOffset + the rider's getYOffset)
     for (const e of this.map.values()) {
       if (e.riding < 0) continue;
       const v = this.map.get(e.riding);
       if (v) [e.x, e.y, e.z] = this.riderPos(v, e.kind);
+    }
+  }
+
+  _collidePlayerWithLiving() {
+    const g = this.game, p = g.player;
+    if (!p || p.dead || g.dead || p.noClip || p.spectator || g.sleeping || g.ridingEntityId >= 0) return;
+    const q = pushSearchBox(bodyBox(p));
+    for (const e of this.map.values()) {
+      if (e === p || !canBePushed(e) || e.riding >= 0) continue;
+      const eb = bodyBox(e);
+      if (!(eb[3] > q[0] && eb[0] < q[3] && eb[4] > q[1] && eb[1] < q[4] && eb[5] > q[2] && eb[2] < q[5])) continue;
+      applyEntityCollision(p, e);
     }
   }
 

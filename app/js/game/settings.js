@@ -60,7 +60,7 @@ const DEFAULTS = {
   resourcePacks: [], // active pack ids, highest priority first
   entityShadows: true,
   lodFastLeaves: false, // Opt-in opaque foliage in distant simplified terrain.
-  reduceDistantAnimations: false,
+  reduceDistantAnimations: true, // docs/distant-rendering-controls.md: on by default
   animateDistantTextures: true,
   lodDistance: 0, // World blocks from the camera; 0 disables terrain and entity LOD (full detail).
   graphicsPresetVersion: GRAPHICS_PRESET_VERSION,
@@ -127,7 +127,7 @@ export class Settings {
         particles: 0, mipmapLevels: 4, entityShadows: true, viewBobbing: true,
         maxFps: 0, enableVsync: true, blockAlternatives: true, useVbo: true,
         dynamicLights: true, dynamicLightsOthers: true, fullBright: true,
-        preloadTextures: true, reduceDistantAnimations: false,
+        preloadTextures: true, reduceDistantAnimations: true,
         animateDistantTextures: true, lodFastLeaves: false, lodDistance: 0,
         superPotato: false, graphicsPresetVersion: GRAPHICS_PRESET_VERSION,
       });

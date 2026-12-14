@@ -4,6 +4,9 @@ import {soundGain} from './sound-gain.js';
 import { blocks } from '../world/blocks.js';
 import { platform } from '../platform/platform.js';
 
+// Mining hits use Neutral through 1.14.4 (Blocks from 1.15.2).
+export const MINING_HIT_CATEGORY = 'neutral';
+
 // Block.SoundType equivalents: [stepName, breakName, placeName, volume, pitch]
 // (modern block.* events; 1.8 clients used step./dig. — see LEGACY_SOUND)
 const SOUND_TYPES = {
@@ -314,9 +317,13 @@ export class SoundManager {
     return handle;
   }
 
+  // Minecraft.clickMouse (1.8.9): the mining hit plays the block's BREAK sound
+  // (Block.SoundType.getBreakSound) at (volume + 1) / 8 and pitch volume * 0.5.
+  // It is a PositionedSoundRecord with no category, so SoundCategory.NEUTRAL;
+  // Blocks only from 1.15.2 (docs/sound-native-followup.md).
   playBlockHit(x, y, z, state) {
     const st = soundTypeOf(blocks[state >> 4]);
-    this.play(st[0], x + 0.5, y + 0.5, z + 0.5, (st[3] + 1) / 8, st[4] * 0.5);
+    this.play(st[1], x + 0.5, y + 0.5, z + 0.5, (st[3] + 1) / 8, st[4] * 0.5, { category: MINING_HIT_CATEGORY });
   }
 
   playBlockBreak(x, y, z, state) {

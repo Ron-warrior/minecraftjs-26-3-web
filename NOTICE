@@ -1,0 +1,22 @@
+MCJS 26.3 — third-party notice
+================================
+
+Portions derived from the MinecraftJS 1.20.6 client port ("minecraftjs-1.20.6"),
+GPL-3.0.
+
+What was taken
+--------------
+Measured vanilla behaviour and the numbers behind it, recorded in that project's
+parity notes (`docs/*.md`) and produced by its `tools/Extract*.java` extractors:
+entity pick radius, item-collection flight, dropped-item collision, bubble-column
+motion limits, entity pushing impulses, support-face placement rules, Creative
+sword mining, bed and turtle-egg shapes, mining-hit sound category, portal dwell,
+the explosion sound parameters, distant-animation defaults and the inventory
+player-preview light vectors.
+
+No source code, no Mojang assets and no game data files were copied. The values
+are re-expressed in this project's own modules and pinned by tests
+(`tests/test-parity-*.mjs`).
+
+The full GPL-3.0 text is in LICENSE at the repository root. This project is not
+affiliated with Mojang or Microsoft.

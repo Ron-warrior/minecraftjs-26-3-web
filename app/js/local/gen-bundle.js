@@ -7484,6 +7484,10 @@ def mc_dispatch(name, json_text):
     }
     for (const n of ["leaves", "leaves2", "web"]) if (blocksByName[n]) blocksByName[n].filterLight = 1;
     for (const n of ["water", "flowing_water", "ice", "bubble_column"]) if (blocksByName[n]) blocksByName[n].filterLight = 3;
+    if (blocksByName.bed && shapesData?.selection) {
+      const i = shapesData.selection.states[blocksByName.bed.id << 4];
+      if (typeof i === "number") bedBox = shapesData.selection.boxes[i] || null;
+    }
     for (const n of ["stone_slab", "wooden_slab", "stone_slab2", "farmland", ...STAIRS]) {
       if (blocksByName[n]) {
         blocksByName[n].filterLight = 15;
@@ -7499,6 +7503,7 @@ def mc_dispatch(name, json_text):
     if (name === "double_purpur_slab") return shapesJson.blocks["double_stone_slab"] || null;
     if (name === "prismarine_slab") return shapesJson.blocks["stone_slab"] || null;
     if (name === "double_prismarine_slab") return shapesJson.blocks["double_stone_slab"] || null;
+    if (name.endsWith("_bed")) return shapesJson.blocks["bed"] || null;
     if (name.endsWith("_trapdoor")) return shapesJson.blocks["trapdoor"] || null;
     if (name.endsWith("_pressure_plate")) return shapesJson.blocks["stone_pressure_plate"] || null;
     if (name.endsWith("_button")) return shapesJson.blocks["stone_button"] || null;
@@ -7511,7 +7516,7 @@ def mc_dispatch(name, json_text):
     const seed = Math.imul(x, 3129871) ^ Math.imul(z, 116129781) ^ (shapesData.modelOffsets.source.seedY ? y : 0), r = Math.imul(Math.imul(seed, seed), 42317861) + Math.imul(seed, 11) | 0, h = policy.horizontal;
     return [Math.max(-h, Math.min(h, (Math.fround((r >>> 16 & 15) / 15) - 0.5) * 0.5)), policy.type === 2 ? (Math.fround((r >>> 20 & 15) / 15) - 1) * policy.vertical : 0, Math.max(-h, Math.min(h, (Math.fround((r >>> 24 & 15) / 15) - 0.5) * 0.5))];
   }
-  var DIR_OFFSETS, OPPOSITE, blocks, blocksByName, engineMaxId, STAIRS, NOT_OPAQUE, TRANSLUCENT, NO_MODEL, FENCES, FENCE_GATES, PANES, DOORS, REPLACEABLE, shapesData, NO_MODEL_OFFSET;
+  var DIR_OFFSETS, OPPOSITE, blocks, blocksByName, engineMaxId, STAIRS, NOT_OPAQUE, TRANSLUCENT, NO_MODEL, FENCES, FENCE_GATES, PANES, DOORS, REPLACEABLE, shapesData, bedBox, NO_MODEL_OFFSET;
   var init_blocks = __esm({
     "ws:/app/js/world/blocks.js"() {
       DIR_OFFSETS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
@@ -7678,6 +7683,7 @@ def mc_dispatch(name, json_text):
         "chorus_flower"
       ]);
       shapesData = null;
+      bedBox = null;
       NO_MODEL_OFFSET = Object.freeze([0, 0, 0]);
     }
   });
@@ -10042,6 +10048,19 @@ def mc_dispatch(name, json_text):
   });
 
   // ws:/app/js/render/renderer.js
+  function endSkyQuads() {
+    const s = END_SKY_OFFSET, uv = END_SKY_UV;
+    const face = [[-s, -s, -s, 0, 0], [-s, -s, s, 0, uv], [s, -s, s, uv, uv], [s, -s, -s, uv, 0]];
+    const rotations = [
+      (x, y, z) => [x, y, z],
+      (x, y, z) => [x, -z, y],
+      (x, y, z) => [x, z, -y],
+      (x, y, z) => [x, -y, -z],
+      (x, y, z) => [-y, x, z],
+      (x, y, z) => [y, -x, z]
+    ];
+    return rotations.map((rotate) => face.map(([x, y, z, u, v]) => [...rotate(x, y, z), u, v, 1, 1, 1, 1]));
+  }
   function colorMesh(device, quads, opts = {}) {
     const data = new Float32Array(quads.length * 4 * 9);
     let o = 0;
@@ -10051,7 +10070,7 @@ def mc_dispatch(name, json_text):
     }
     return device.createMesh(FORMAT.color, data, { quads: true, ...opts });
   }
-  var P_SOLID, P_CUTOUT, P_TRANSLUCENT, LOD_BIAS, P_SOLID_LOD, P_CUTOUT_LOD, P_TRANSLUCENT_LOD, P_WHITE, P_BREAK, S_OPAQUE_CULL, S_TRANSLUCENT, CUSTOM_METHODS, Renderer;
+  var P_SOLID, P_CUTOUT, P_TRANSLUCENT, LOD_BIAS, P_SOLID_LOD, P_CUTOUT_LOD, P_TRANSLUCENT_LOD, P_WHITE, P_BREAK, S_OPAQUE_CULL, S_TRANSLUCENT, END_SKY_OFFSET, END_SKY_UV, END_SKY_TINT, CUSTOM_METHODS, Renderer;
   var init_renderer = __esm({
     "ws:/app/js/render/renderer.js"() {
       init_visibility_cache();
@@ -10075,6 +10094,9 @@ def mc_dispatch(name, json_text):
       P_BREAK = colorParams(1, 1, 1, 1, 0.1);
       S_OPAQUE_CULL = { blend: "none", cull: true };
       S_TRANSLUCENT = { blend: "alpha", cull: true, depthWrite: true };
+      END_SKY_OFFSET = 100;
+      END_SKY_UV = 16;
+      END_SKY_TINT = 40 / 255;
       CUSTOM_METHODS = [
         "render",
         "renderPanorama",
@@ -10215,16 +10237,7 @@ def mc_dispatch(name, json_text):
             }
             return colorMesh(d, q);
           };
-          const endFace = [[-100, -100, -100, 0, 0], [-100, -100, 100, 0, 16], [100, -100, 100, 16, 16], [100, -100, -100, 16, 0]];
-          const rotations = [
-            (x, y, z) => [x, y, z],
-            (x, y, z) => [x, -z, y],
-            (x, y, z) => [x, z, -y],
-            (x, y, z) => [x, -y, -z],
-            (x, y, z) => [-y, x, z],
-            (x, y, z) => [y, -x, z]
-          ];
-          this.endSky = colorMesh(d, rotations.map((rotate) => endFace.map(([x, y, z, u, v]) => [...rotate(x, y, z), u, v, 1, 1, 1, 1])));
+          this.endSky = colorMesh(d, endSkyQuads());
           this.skyPlane = plane(0, false);
           this.voidPlane = plane(0, true);
           const fan = [];
@@ -10544,7 +10557,7 @@ def mc_dispatch(name, json_text):
                 mesh: this.endSky,
                 pipeline: "color",
                 textures: [texture],
-                params: colorParams(40 / 255, 40 / 255, 40 / 255, 1),
+                params: colorParams(END_SKY_TINT, END_SKY_TINT, END_SKY_TINT, 1),
                 model: mat4.create(),
                 state: { blend: "none", depthTest: false, depthWrite: false }
               });
@@ -12474,7 +12487,8 @@ def mc_dispatch(name, json_text):
         entityShadows: true,
         lodFastLeaves: false,
         // Opt-in opaque foliage in distant simplified terrain.
-        reduceDistantAnimations: false,
+        reduceDistantAnimations: true,
+        // docs/distant-rendering-controls.md: on by default
         animateDistantTextures: true,
         lodDistance: 0,
         // World blocks from the camera; 0 disables terrain and entity LOD (full detail).

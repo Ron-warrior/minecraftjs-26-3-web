@@ -154,3 +154,9 @@ node tests/test-touch.mjs
 
 echo '== create-machines mod: shafts, cogwheels, belts, press, save and resume =='
 node tests/test-machines-mod.mjs
+
+echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
+for t in tests/test-parity-*.mjs; do
+  echo "-- $t"
+  node "$t" || exit 1
+done

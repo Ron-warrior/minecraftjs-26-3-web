@@ -16,6 +16,14 @@ import { chatToLegacy, chatSegments, wrapChatSegments } from './chat.js';
 const ICONS = 'gui/icons.png';
 const WIDGETS = 'gui/widgets.png';
 
+// GuiIngameForge health-row layout (1.8.9): the health row grows a row per
+// 20 hit points of health plus absorption, and each extra row shifts up by
+// max(10 - (rows - 2), 3) pixels. Exported so the parity test can lock it.
+export function healthRowLayout(maxHealth, absorption) {
+  const rows = Math.ceil((maxHealth + absorption) / 2 / 10);
+  return { rows, rowH: Math.max(10 - (rows - 2), 3) };
+}
+
 // Java Random-ish deterministic RNG for heart jiggle
 function seeded(seed) {
   let s = seed >>> 0;
@@ -381,8 +389,7 @@ export class Hud {
     const top = H - 39;
     const maxHealth = g.maxHealth || 20;
     const absorption = (g.selfMetadata && g.selfMetadata[17]) || 0;
-    const rows = Math.ceil((maxHealth + absorption) / 2 / 10);
-    const rowH = Math.max(10 - (rows - 2), 3);
+    const { rows, rowH } = healthRowLayout(maxHealth, absorption);
     const armorY = top - (rows - 1) * rowH - 10;
     const armor = g.inventory.armorPoints();
     for (let i = 0; i < 10; i++) {

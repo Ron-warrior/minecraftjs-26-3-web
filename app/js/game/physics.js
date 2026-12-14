@@ -49,6 +49,13 @@ export function calcZOffset(box, bb, off) {
   }
   return off;
 }
+// BlockBubbleColumn.entityInside (1.13): down 0.03 to a -0.3 limit, up 0.06 to a 0.7
+// limit; with air directly above the column the limits are -0.9 / 1.8 and the lift is 0.1.
+export function bubbleMotionY(motionY, drag, airAbove) {
+  return drag
+    ? Math.max(airAbove ? -0.9 : -0.3, motionY - 0.03)
+    : Math.min(airAbove ? 1.8 : 0.7, motionY + (airAbove ? 0.1 : 0.06));
+}
 const offsetBB = (bb, x, y, z) => [bb[0] + x, bb[1] + y, bb[2] + z, bb[3] + x, bb[4] + y, bb[5] + z];
 function addCoord(bb, x, y, z) {
   const r = bb.slice();
@@ -199,7 +206,7 @@ export class LocalPlayer {
 
   // B4d3: bubble column drag (1.13): the lower-body cell decides. Returns
   // 1 (soul sand below: pull down), -1 (magma below: launch up), 0 (none).
-  bubbleDrag(world) {
+  _bubbleCell(world) {
     const bb0 = this.bb();
     const x0 = Math.floor(bb0[0] + 0.001), x1 = Math.floor(bb0[3] - 0.001);
     const z0 = Math.floor(bb0[2] + 0.001), z1 = Math.floor(bb0[5] - 0.001);
@@ -207,9 +214,22 @@ export class LocalPlayer {
     const bid = blocks.bubble_column ? blocks.bubble_column.id : 279;
     for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
       const s = world.getState(x, y, z);
-      if ((s >> 4) === bid) return (s & 1) ? 1 : -1;
+      if ((s >> 4) === bid) return { x, y, z, s };
     }
-    return 0;
+    return null;
+  }
+
+  bubbleDrag(world) {
+    const c = this._bubbleCell(world);
+    return c ? ((c.s & 1) ? 1 : -1) : 0;
+  }
+
+  // BlockBubbleColumn.entityInside: air directly above the column widens the limits.
+  bubbleAirAbove(world) {
+    const c = this._bubbleCell(world);
+    if (!c) return false;
+    const b = blocks[world.getState(c.x, c.y + 1, c.z) >> 4];
+    return !b || b.id === 0 || b.name === 'air';
   }
 
   flowVector(world, x, y, z, lava) {
@@ -471,12 +491,14 @@ export class LocalPlayer {
       this.motionX *= f1; this.motionY *= 0.800000011920929; this.motionZ *= f1;
       this.motionY -= 0.02;
       if (this.collidedH && this.isOffsetPositionInLiquid(world, this.motionX, this.motionY + 0.6000000238418579 - this.y + d0, this.motionZ)) this.motionY = 0.30000001192092896;
-      // B4d3: bubble column overrides the swim (BlockBubbleColumn): down
-      // drag sinks, up drag rockets; no fall damage from the ride
+      // B4d3: bubble column overrides the swim (BlockBubbleColumn.entityInside, 1.13):
+      // down 0.03 to a -0.3 limit, up 0.06 to a 0.7 limit; with air directly above the
+      // column the limits are -0.9 / 1.8 and the lift is 0.1. No fall damage from the ride.
       const bd = !this.flying ? this.bubbleDrag(world) : 0;
-      if (bd > 0) this.motionY = Math.max(-0.9, this.motionY - 0.04);
-      else if (bd < 0) this.motionY = Math.min(1.8, this.motionY + 0.7);
-      if (bd !== 0) this.fallDistance = 0;
+      if (bd !== 0) {
+        this.motionY = bubbleMotionY(this.motionY, bd > 0, this.bubbleAirAbove(world));
+        this.fallDistance = 0;
+      }
     } else if (this.inLava && !this.flying) {
       const d1 = this.y;
       this.moveFlying(strafe, forward, F.p02);

@@ -74,6 +74,13 @@ const REPLACEABLE = new Set(['air', 'water', 'flowing_water', 'lava', 'flowing_l
   'fire', 'snow_layer', 'double_plant', 'chorus_flower']);
 
 let shapesData = null;
+let bedBox = null; // 1 x 9/16 x 1 selection box shared by every bed colour
+
+// 26.3 BlockTurtleEgg shapes, taken from the 26.3 jar table: one egg is a
+// narrow 7/16-tall box, two or more eggs fill the cell. The 1.8 shape tables
+// have no id 257, so both the collision and selection box live here.
+const TURTLE_EGG_ONE = [[0.1875, 0, 0.1875, 0.75, 0.4375, 0.75]];
+const TURTLE_EGG_MANY = [[0.0625, 0, 0.0625, 0.9375, 0.4375, 0.9375]];
 
 // minecraft-data's shape table has a few post-1.8 values; restore the 1.8.9 collision boxes
 function patchShapes(s) {
@@ -143,6 +150,13 @@ export function initBlocks(blocksJson, shapesJson) {
   }
   for (const n of ['leaves', 'leaves2', 'web']) if (blocksByName[n]) blocksByName[n].filterLight = 1;
   for (const n of ['water', 'flowing_water', 'ice', 'bubble_column']) if (blocksByName[n]) blocksByName[n].filterLight = 3;
+  // Every bed colour uses the jar's single bed box: 1 x 9/16 x 1, head and
+  // foot alike (BlockBed.getBoundingBox/getCollisionBoundingBox). The 1.8
+  // extraction has the geometry under "bed" only.
+  if (blocksByName.bed && shapesData?.selection) {
+    const i = shapesData.selection.states[(blocksByName.bed.id << 4)];
+    if (typeof i === 'number') bedBox = shapesData.selection.boxes[i] || null;
+  }
   // Slabs, stairs and farmland block light completely in 1.8 but render with their neighbours' brightness
   for (const n of ['stone_slab', 'wooden_slab', 'stone_slab2', 'farmland', ...STAIRS]) {
     if (blocksByName[n]) { blocksByName[n].filterLight = 15; blocksByName[n].useNeighborBrightness = true; }
@@ -160,6 +174,7 @@ function slabStairShapeAlias(shapesJson, name) {
   if (name === 'prismarine_slab') return shapesJson.blocks['stone_slab'] || null;
   if (name === 'double_prismarine_slab') return shapesJson.blocks['double_stone_slab'] || null;
   // B4c4: 1.13 wood variants reuse the 1.8 meta layouts
+  if (name.endsWith('_bed')) return shapesJson.blocks['bed'] || null;
   if (name.endsWith('_trapdoor')) return shapesJson.blocks['trapdoor'] || null;
   if (name.endsWith('_pressure_plate')) return shapesJson.blocks['stone_pressure_plate'] || null;
   if (name.endsWith('_button')) return shapesJson.blocks['stone_button'] || null;
@@ -171,6 +186,7 @@ export function getBlock(id) { return blocks[id] || blocks[0]; }
 // Static collision boxes (relative 0..1) for a state, ignoring neighbour-dependent shapes.
 export function staticCollisionBoxes(id, meta) {
   const b = blocks[id];
+  if (b && b.name === 'turtle_egg') return (meta & 3) === 0 ? TURTLE_EGG_ONE : TURTLE_EGG_MANY;
   if (!b || !b.shapes && b.shapes !== 0) return b && b.boundingBox === 'block' ? [[0, 0, 0, 1, 1, 1]] : [];
   let shapeId = b.shapes;
   if (Array.isArray(shapeId)) shapeId = shapeId[meta] !== undefined ? shapeId[meta] : shapeId[0];
@@ -184,6 +200,11 @@ export function isFullOpaque(state) {
 
 // Undefined means the shape needs the live-neighbour resolver; null means no selectable volume.
 export function jarSelectionBox(state,x=0,y=0,z=0) {
+  const bed = blocks[state >> 4];
+  if (bed) {
+    if (bed.name.endsWith('_bed') && bedBox) return bedBox;
+    if (bed.name === 'turtle_egg') return (state & 3) === 0 ? TURTLE_EGG_ONE[0] : TURTLE_EGG_MANY[0];
+  }
   const selection = shapesData?.selection, index = selection?.states[state];
   if (typeof index !== 'number') {
     const def = blocks[state >> 4];

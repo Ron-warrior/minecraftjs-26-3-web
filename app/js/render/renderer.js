@@ -28,6 +28,20 @@ const P_BREAK = colorParams(1, 1, 1, 1, 0.1);
 const S_OPAQUE_CULL = { blend: 'none', cull: true };
 const S_TRANSLUCENT = { blend: 'alpha', cull: true, depthWrite: true };
 
+// Native RenderGlobal.renderSkyEnd: the bottom quad rotated onto six inward
+// faces at +-100, the jar's environment/end_sky texture repeated 16x16 times
+// per face, and the vanilla 40/255 RGB tint. No depth write, no terrain fog.
+export const END_SKY_OFFSET = 100;
+export const END_SKY_UV = 16;
+export const END_SKY_TINT = 40 / 255;
+export function endSkyQuads() {
+  const s = END_SKY_OFFSET, uv = END_SKY_UV;
+  const face = [[-s, -s, -s, 0, 0], [-s, -s, s, 0, uv], [s, -s, s, uv, uv], [s, -s, -s, uv, 0]];
+  const rotations = [(x, y, z) => [x, y, z], (x, y, z) => [x, -z, y], (x, y, z) => [x, z, -y],
+    (x, y, z) => [x, -y, -z], (x, y, z) => [-y, x, z], (x, y, z) => [y, -x, z]];
+  return rotations.map(rotate => face.map(([x, y, z, u, v]) => [...rotate(x, y, z), u, v, 1, 1, 1, 1]));
+}
+
 // Builds a quad list in FORMAT.color: quads = [[x,y,z,u,v,r,g,b,a] x4, ...]
 export function colorMesh(device, quads, opts = {}) {
   const data = new Float32Array(quads.length * 4 * 9);
@@ -157,11 +171,7 @@ export class Renderer {
       return colorMesh(d, q);
     };
     // RenderGlobal.renderSkyEnd: the same bottom quad rotated onto six faces.
-    // UVs repeat the jar's end_sky texture sixteen times across each face.
-    const endFace = [[-100,-100,-100,0,0],[-100,-100,100,0,16],[100,-100,100,16,16],[100,-100,-100,16,0]];
-    const rotations = [(x,y,z)=>[x,y,z],(x,y,z)=>[x,-z,y],(x,y,z)=>[x,z,-y],
-      (x,y,z)=>[x,-y,-z],(x,y,z)=>[-y,x,z],(x,y,z)=>[y,-x,z]];
-    this.endSky = colorMesh(d, rotations.map(rotate => endFace.map(([x,y,z,u,v]) => [...rotate(x,y,z),u,v,1,1,1,1])));
+    this.endSky = colorMesh(d, endSkyQuads());
     this.skyPlane = plane(0, false);
     this.voidPlane = plane(0, true);
     // Sunrise fan as triangles (centre + ring), vertex alpha fades towards the ring
@@ -435,7 +445,7 @@ export class Renderer {
       if (texture) {
         this._globals(this.skyView, this.skyProj);
         d.draw({ mesh: this.endSky, pipeline: 'color', textures: [texture],
-          params: colorParams(40 / 255, 40 / 255, 40 / 255, 1), model: mat4.create(),
+          params: colorParams(END_SKY_TINT, END_SKY_TINT, END_SKY_TINT, 1), model: mat4.create(),
           state: { blend: 'none', depthTest: false, depthWrite: false } });
       }
       return;

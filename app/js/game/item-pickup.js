@@ -1,6 +1,9 @@
 // ItemPickupParticle/EntityPickupFX owns a render copy, independently of the
 // server entity. Collect and destroy packets commonly arrive in the same batch.
-const HALF_EYE_TARGET=false;
+// docs/item-pickup-flight.md: 1.19.4 (and later) interpolates toward half eye
+// height; the 1.14.4-1.18.2 rule used collector feet plus 0.5. This client
+// reports 26.3, so the later rule is the one to hold.
+const HALF_EYE_TARGET=true;
 export function pickupVisual(source,target,id){return{...source,id,pickable:false,item:source.item?{...source.item}:source.item,pickupVisual:{age:0,target,start:[source.x,source.y,source.z]}};}
 export function pickupPosition(effect,player,partial){
  const fx=effect.pickupVisual,target=fx.target||player,p=Math.fround(partial),lerp=(a,b)=>a+(b-a)*p;
