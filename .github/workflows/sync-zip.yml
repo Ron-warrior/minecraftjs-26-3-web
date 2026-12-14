@@ -1,0 +1,49 @@
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download and check
+        run: |
+          set -e
+          curl -fsSL -o /tmp/modapi24.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi24.zip
+          echo "84cd1679bc721af670558177e67aa24d2c168848d35662c3af22d18137f485ab  /tmp/modapi24.zip" | sha256sum -c -
+          rm -rf /tmp/x && mkdir -p /tmp/x
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi24.zip').extractall('/tmp/x')"
+      - name: Copy files
+        run: |
+          set -e
+          for f in \
+            tests/test-263-all.sh \
+            app/js/local/server.js \
+            app/js/local/gen-bundle.js \
+            app/js/local/schematic-paste.js \
+            app/js/modules/shared.js \
+            app/js/modules/runtime.js \
+            app/js/modules/publish.js \
+            app/js/modules/schematic.js \
+            app/js/modules/mod-api.js \
+            app/js/gui/screens/schematic-import.js \
+            app/js/gui/screens/pause.js \
+            tools/make-schematic-proofs.mjs \
+            tests/test-schematic-mirror.mjs \
+            tests/test-schematic-paste.mjs \
+          ; do
+            mkdir -p "$(dirname "$f")"
+            cp "/tmp/x/$f" "$f"
+          done
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name mcjs-sync
+          git config user.email sync@freebuff.local
+          git add tests/test-263-all.sh app/js/local/server.js app/js/local/gen-bundle.js app/js/local/schematic-paste.js app/js/modules/shared.js app/js/modules/runtime.js app/js/modules/publish.js app/js/modules/schematic.js app/js/modules/mod-api.js app/js/gui/screens/schematic-import.js app/js/gui/screens/pause.js tools/make-schematic-proofs.mjs tests/test-schematic-mirror.mjs tests/test-schematic-paste.mjs
+          git commit -m "Full schematic support: mirror, undo, block entities, .nbt structures, mod blocks, preview"
+          git push origin HEAD:main
