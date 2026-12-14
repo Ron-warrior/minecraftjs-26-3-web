@@ -36,6 +36,12 @@ export const EXAMPLE_MODULES = [
     desc: 'Windmill, cranks, shafts, gearbox, belts, press, mixer, deployer and casing',
     file: 'examples/create-machines.js',
   },
+  {
+    id: 'creatures',
+    name: 'Creatures (example)',
+    desc: 'Wild creatures, a capture ball, a turn battle, a party and a heal station',
+    file: 'examples/creatures.js',
+  },
 ];
 
 // The bytes of a shipped example: the text the page carries, or the file.

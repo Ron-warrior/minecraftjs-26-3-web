@@ -334,6 +334,11 @@ off();          // or api.off('server:tick', fn)
 | `world:save` | `{ game, world }` | `callWorldStop()` in `runtime.js` |
 | `command` | `{ name, args, reply }` | reserved for the host |
 
+One hook covers right-clicks on entities (creatures, capture items):
+`api.onUseEntity(fn)` runs `fn(api, game, entity, ctx)` before the vanilla
+interact packet, and `true` consumes the click, like `api.onUseBlock` for
+blocks. `ctx.held` is the stack in the hand and `ctx.sneaking` the sneak state.
+
 Rules: an unknown event name throws at `api.on`. A listener that throws is logged (`[mcjs-mod] <id> event <name> failed: …`) and skipped; it never breaks the game loop. A listener's return value cannot cancel a place or a break — only the older hooks can do that.
 
 ## 2.7 Per-mod save data

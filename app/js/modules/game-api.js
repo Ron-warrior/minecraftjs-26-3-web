@@ -24,7 +24,7 @@ import { emitModEvent } from './mod-api.js';
 
 const registry = {
   frame: [], tick: [], key: [], chat: [],
-  blockBreak: [], blockPlace: [], worldStart: [], worldStop: [], useBlock: [],
+  blockBreak: [], blockPlace: [], worldStart: [], worldStop: [], useBlock: [], useEntity: [],
 };
 let boundApi = null; // set by augmentApi; runners hand it to every hook
 
@@ -356,6 +356,10 @@ export function augmentApi(api, deps = {}) {
   // A right-click on a block, before the game uses or places anything.
   // fn(api, game, x, y, z, state, ctx) -> true consumes the click.
   api.onUseBlock = (fn) => prio(registry.useBlock, fn);
+  // A right-click on an entity, before the game sends its interact packet.
+  // fn(api, game, entity, ctx) -> true consumes the click. ctx.held is the
+  // stack in the hand; ctx.sneaking is the player's sneak state.
+  api.onUseEntity = (fn) => prio(registry.useEntity, fn);
   const baseStart = typeof api.onWorldStart === 'function' ? api.onWorldStart.bind(api) : null;
   const baseStop = typeof api.onWorldStop === 'function' ? api.onWorldStop.bind(api) : null;
   api.onWorldStart = (fn) => {
@@ -496,6 +500,13 @@ export function runBlockPlaceHooks(x, y, z, state) {
 export function runUseBlockHooks(x, y, z, state, ctx = {}) {
   const api = boundApi;
   return safeCall(registry.useBlock, [api, gameOf(api), x, y, z, state, ctx]);
+}
+
+// An entity right-click (a creature, a capture ball). Called by interaction.js
+// before the vanilla interact packet. Returns true when a mod consumed it.
+export function runUseEntityHooks(entity, ctx = {}) {
+  const api = boundApi;
+  return safeCall(registry.useEntity, [api, gameOf(api), entity || null, ctx]);
 }
 
 // entity:hurt. A listener cannot change the damage; it only observes. The

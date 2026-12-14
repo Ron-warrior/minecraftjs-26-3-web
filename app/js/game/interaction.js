@@ -10,7 +10,7 @@ import { C } from '../protocol/packets.js';
 import { blocks, blocksByName } from '../world/blocks.js';
 import { rayBox } from '../world/world.js';
 import { copy } from './container.js';
-import { runUseBlockHooks } from '../modules/game-api.js';
+import { runUseBlockHooks, runUseEntityHooks } from '../modules/game-api.js';
 
 const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_table', 'furnace', 'lit_furnace', 'dispenser', 'dropper',
   'hopper', 'brewing_stand', 'enchanting_table', 'anvil', 'beacon', 'wooden_door', 'spruce_door', 'birch_door', 'jungle_door',
@@ -436,16 +436,24 @@ export class Interaction {
     const t = this.target;
     if (t && t.type === 'entity') {
       const e = t.entity;
-      const p = g.entities.interp(e, 1);
-      // isPlayerRightClickingOnEntity: INTERACT_AT; armor stands (not markers) accept it client-side
-      g.send(C.useEntity(e.id, 2, t.hit[0] - p.x, t.hit[1] - p.y, t.hit[2] - p.z));
-      const armorStandTakes = e.kind === 'armorstand' && !((e.armorFlags || 0) & 16);
-      if (armorStandTakes) useItem = false;
-      else {
-        g.send(C.useEntity(e.id, 0)); // interactWithEntitySendPacket
-        if (g.entities.isInteractive(e, held)) useItem = false;
-        // EntityMinecartCommandBlock.interactFirst
-        if (e.kind === 'minecart' && e.cartType === 6) g.openCommandBlock({ entity: e });
+      // Modding API: a mod can take a right-click on an entity (a creature
+      // battle, a capture ball) before the vanilla interact packet. A true
+      // return consumes the click, so no interact packet is sent.
+      if (runUseEntityHooks(e, { sneaking: !!this.player.sneaking, held: held ? { ...held } : null })) {
+        useItem = false;
+        this.swing();
+      } else {
+        const p = g.entities.interp(e, 1);
+        // isPlayerRightClickingOnEntity: INTERACT_AT; armor stands (not markers) accept it client-side
+        g.send(C.useEntity(e.id, 2, t.hit[0] - p.x, t.hit[1] - p.y, t.hit[2] - p.z));
+        const armorStandTakes = e.kind === 'armorstand' && !((e.armorFlags || 0) & 16);
+        if (armorStandTakes) useItem = false;
+        else {
+          g.send(C.useEntity(e.id, 0)); // interactWithEntitySendPacket
+          if (g.entities.isInteractive(e, held)) useItem = false;
+          // EntityMinecartCommandBlock.interactFirst
+          if (e.kind === 'minecart' && e.cartType === 6) g.openCommandBlock({ entity: e });
+        }
       }
     } else if (t && t.type === 'block') {
       const b = blocks[g.world.getState(t.x, t.y, t.z) >> 4];
