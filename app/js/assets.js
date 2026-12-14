@@ -554,6 +554,7 @@ function pushModBlockRows(assets) {
       emitLight: b.light | 0,
       filterLight: b.opaque === false ? 0 : 15,
       boundingBox: 'block',
+      modPlacement: b.modPlacement || null,
     });
   }
 }
@@ -580,6 +581,7 @@ function registerModBlocks() {
       emitLight: b.light | 0,
       filterLight: opaque ? 15 : 0,
       boundingBox: 'block',
+      modPlacement: b.modPlacement || null,
       opaque,
       hasModel: true,
       translucent: false,

@@ -18,6 +18,7 @@ import { openZip, zipStored } from './zip.js';
 import { toBase64, VANILLA } from './generator.js';
 import { ITEM_TABLE } from './vanilla-items.js';
 import { validateApiManifest } from './mod-api.js';
+import { encodePng } from '../util/png.js';
 
 const dec = new TextDecoder();
 const text = (bytes) => (typeof bytes === 'string' ? bytes : dec.decode(bytes));
@@ -376,6 +377,132 @@ async function readPng(source, path, used) {
   } catch { return null; }
 }
 
+// ---------------------------------------------------------------- models
+//
+// A jar's blockstate points at a model; the model may point at a parent and
+// name its textures with "#keys". To draw a real block we need the whole
+// chain: the elements (the boxes) and the sprite behind every face. The
+// functions here resolve that graph, so a slab is a slab and a cogwheel is a
+// cogwheel instead of a cube.
+
+function splitRef(ref, defaultNs) {
+  const raw = String(ref == null ? '' : ref).trim();
+  if (!raw) return null;
+  if (raw.includes(':')) {
+    const [ns, path] = raw.split(':');
+    return { ns: ns || defaultNs, path };
+  }
+  return { ns: defaultNs, path: raw };
+}
+
+async function modelGraph(jsonRead, ns, modelRef, depth = 0, seen = null) {
+  if (!modelRef || depth > 8) return null;
+  const ref = splitRef(modelRef, ns);
+  if (!ref) return null;
+  const file = 'assets/' + ref.ns + '/models/' + ref.path + '.json';
+  const guard = seen || new Set();
+  if (guard.has(file)) return null;
+  guard.add(file);
+  const model = await jsonRead(file);
+  if (!model) return null;
+  const parent = model.parent ? await modelGraph(jsonRead, ref.ns, model.parent, depth + 1, guard) : null;
+  return {
+    file,
+    textures: { ...(parent ? parent.textures : {}), ...(model.textures || {}) },
+    elements: Array.isArray(model.elements) ? model.elements : (parent && parent.elements) || null,
+    ns: ref.ns,
+  };
+}
+
+// "#side" -> "create:block/copper_side" -> assets/create/textures/block/copper_side.png
+function texturePathOf(graph, ref, depth = 0) {
+  if (!graph || typeof ref !== 'string' || depth > 8) return null;
+  let value = ref.trim();
+  if (!value) return null;
+  if (value.startsWith('#')) {
+    const inner = graph.textures[value.slice(1)];
+    return inner ? texturePathOf(graph, inner, depth + 1) : null;
+  }
+  const split = splitRef(value, graph.ns);
+  if (!split) return null;
+  return 'assets/' + split.ns + '/textures/' + split.path.replace(/^textures\//, '') + '.png';
+}
+
+// Rotate a model's boxes around the block's own Y axis (0/90/180/270).
+const Y_FACE = { 0: null, 90: { north: 'east', east: 'south', south: 'west', west: 'north' }, 180: { north: 'south', south: 'north', east: 'west', west: 'east' }, 270: { north: 'west', west: 'south', south: 'east', east: 'north' } };
+function rotateElements(elements, degrees) {
+  const d = ((degrees % 360) + 360) % 360;
+  if (!d || !Array.isArray(elements)) return elements || null;
+  const rot = (p) => {
+    const [x, y, z] = p;
+    if (d === 90) return [16 - z, y, x];
+    if (d === 180) return [16 - x, y, 16 - z];
+    return [z, y, 16 - x];
+  };
+  const facesOf = (faces) => {
+    if (!faces || typeof faces !== 'object') return faces;
+    const map = Y_FACE[d] || {};
+    const out = {};
+    for (const [name, face] of Object.entries(faces)) out[map[name] || name] = face;
+    return out;
+  };
+  return elements.map((el) => {
+    if (!el || !Array.isArray(el.from) || !Array.isArray(el.to)) return el;
+    const a = rot(el.from), b = rot(el.to);
+    const from = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])];
+    const to = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])];
+    return { ...el, from, to, faces: facesOf(el.faces) };
+  });
+}
+
+// The sprite list a model needs, keyed by the face keys its elements use.
+async function spriteSet(source, graph, cache, used) {
+  const wanted = new Set();
+  const add = (ref) => { if (typeof ref === 'string') wanted.add(ref); };
+  add(graph.textures.particle);
+  for (const el of graph.elements || []) for (const face of Object.values(el.faces || {})) add(face && face.texture);
+  const keys = Object.keys(graph.textures);
+  const single = keys.find((k) => !['particle'].includes(k));
+  if (!wanted.size && single) add('#' + single);
+  const out = {};
+  for (const ref of wanted) {
+    if (ref.startsWith('#')) {
+      const name = ref.slice(1);
+      const path = texturePathOf(graph, ref);
+      if (!path) continue;
+      if (!cache.has(path)) cache.set(path, await readPng(source, path, used));
+      const bytes = cache.get(path);
+      if (bytes) out[name] = { key: name, path, bytes };
+    }
+  }
+  return out;
+}
+
+// The model a block gets when it has no elements of its own: one full cube,
+// textured per face from the model's own keys (top/bottom/side/all/particle).
+function cubeFromTextures(graph) {
+  const t = graph.textures || {};
+  const pick = (keys) => { for (const k of keys) if (typeof t[k] === 'string' && !t[k].startsWith('#')) return '#' + k; return null; };
+  const side = pick(['side', 'all', 'north', 'east', 'particle', 'top', 'bottom']) || '#side';
+  const top = pick(['top', 'all', 'up', 'particle', 'side']) || side;
+  const bottom = pick(['bottom', 'all', 'down', 'particle', 'side', 'top']) || side;
+  return [{ from: [0, 0, 0], to: [16, 16, 16], faces: {
+    down: { texture: bottom }, up: { texture: top },
+    north: { texture: side }, south: { texture: side }, west: { texture: side }, east: { texture: side },
+  } }];
+}
+
+// Which axes a blockstate turns around: 'facing' (4), 'axis' (3), 'both' or
+// 'none'. Read from the state's own property names, which the jar ships.
+function placementOf(stateKeys, props) {
+  const keys = stateKeys.join(' ');
+  if (/facing/.test(keys) && /north|south|east|west/.test(props)) return { kind: 'facing', variants: 4 };
+  if (/facing/.test(keys) && /up|down/.test(props)) return { kind: 'both', variants: 6 };
+  if (/axis/.test(keys)) return { kind: 'axis', variants: 3 };
+  if (/(half|type)/.test(keys) && /top|bottom/.test(props)) return { kind: 'half', variants: 2 };
+  return { kind: 'none', variants: 1 };
+}
+
 async function modelTexture(source, jsonRead, names, ns, modelPath, depth = 0, used = null) {
   if (!modelPath || depth > 4) return null;
   let paint = ns, path = String(modelPath);
@@ -403,6 +530,62 @@ async function modelTexture(source, jsonRead, names, ns, modelPath, depth = 0, u
   if (hit) return hit;
   if (model.parent) return modelTexture(source, jsonRead, names, paint, model.parent, depth + 1, used);
   return null;
+}
+
+// A block whose model only names vanilla textures has no PNG in the jar to
+// draw. It still becomes a real block: a steady colour from its own name, so
+// it can be placed and seen, and the report says why it is plain.
+const placeholderCache = new Map();
+export function placeholderPng(name) {
+  if (placeholderCache.has(name)) return placeholderCache.get(name);
+  let h = 0;
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const r = 70 + (h & 127), g = 70 + ((h >> 7) & 127), b = 70 + ((h >> 14) & 127);
+  const rgba = new Uint8Array(16 * 16 * 4);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const edge = x === 0 || y === 0 || x === 15 || y === 15;
+      const i = (y * 16 + x) * 4;
+      rgba[i] = edge ? Math.max(0, r - 40) : r;
+      rgba[i + 1] = edge ? Math.max(0, g - 40) : g;
+      rgba[i + 2] = edge ? Math.max(0, b - 40) : b;
+      rgba[i + 3] = 255;
+    }
+  }
+  const bytes = encodePng(16, 16, rgba);
+  placeholderCache.set(name, bytes);
+  return bytes;
+}
+
+// ---------------------------------------------------------------- behaviour
+
+const CUBE_BOX = (el) => {
+  const f = el.from, t = el.to;
+  return f && t && f[0] <= 0 && f[1] <= 0 && f[2] <= 0 && t[0] >= 16 && t[1] >= 16 && t[2] >= 16;
+};
+export function shapeOfModel(elements) {
+  if (!Array.isArray(elements) || !elements.length) return 'cube';
+  if (elements.length === 1 && CUBE_BOX(elements[0])) return 'cube';
+  return 'custom';
+}
+
+// What a block really does, read from the jar's own data: its blockstate
+// property names (facing, axis, lit, age, waterlogged) and its name. Only
+// rules this engine can really run are returned.
+const LIGHT_NAMES = /lamp|lantern|glow|candle|torch|lava|light_?stone|shroomlight|lit_/;
+const CONTAINER_NAMES = /chest|barrel|crate|bin|drawer|box|case|cupboard|shelf/;
+const CROP_NAMES = /crop|wheat|carrot|potato|beetroot|sapling|flower|plant|bush|grass|vine|berry/;
+const COOKING_NAMES = /furnace|kiln|oven|smoker|campfire|stove|forge|heater/;
+
+export function classifyBlockBehaviour(name, entries, placement) {
+  const keys = entries.map((e) => String(e.key)).join(' ');
+  const out = { placement: placement.kind, light: 0, toggle: false, container: false, crop: false, cooking: false, note: '' };
+  if (/lit|powered|active|powered=true/.test(keys)) out.toggle = true;
+  if (LIGHT_NAMES.test(name)) out.light = 14;
+  if (CONTAINER_NAMES.test(name)) out.container = true;
+  if (CROP_NAMES.test(name)) out.crop = true;
+  if (COOKING_NAMES.test(name)) out.cooking = true;
+  return out;
 }
 
 // ---------------------------------------------------------------- recipes
@@ -647,55 +830,129 @@ export async function convertJar(bytes, opts = {}) {
   out.tags.item = out.tags.files - out.tags.block;
   const tagData = await collectTags(jsonRead, tagPaths, report);
 
-  // ---- blocks: every blockstate with a real texture behind it
+  // ---- blocks: every blockstate, with its real model boxes and its sprites
+  const spriteCache = new Map();
+  const plainBlocks = new Set();
   const blockstatePaths = names.filter((p) => /^assets\/[^/]+\/blockstates\/.+\.json$/.test(p));
-  await inChunks(blockstatePaths, 150, async (file) => {
+  await inChunks(blockstatePaths, 40, async (file) => {
     const m = /^assets\/([^/]+)\/blockstates\/(.+)\.json$/.exec(file);
     if (!m) return;
     const ns = m[1];
     const name = base(file);
     const state = await jsonRead(file) || {};
-    let model = null;
-    const variants = state.variants && typeof state.variants === 'object' ? Object.values(state.variants)[0] : null;
-    if (variants) model = Array.isArray(variants) ? variants[0] && variants[0].model : variants.model;
-    if (!model && Array.isArray(state.multipart)) {
-      const apply = state.multipart.find((x) => x && x.apply)?.apply;
-      model = Array.isArray(apply) ? apply[0] && apply[0].model : apply && apply.model;
+    const entries = []; // one per blockstate variant: { key, model, x, y }
+    if (state.variants && typeof state.variants === 'object') {
+      for (const [key, value] of Object.entries(state.variants)) {
+        const v = Array.isArray(value) ? value[0] : value;
+        if (v && typeof v.model === 'string') entries.push({ key, model: v.model, x: v.x | 0, y: v.y | 0 });
+        if (entries.length >= 40) break;
+      }
+    } else if (Array.isArray(state.multipart)) {
+      for (const part of state.multipart) {
+        const apply = part && part.apply;
+        const v = Array.isArray(apply) ? apply[0] : apply;
+        if (v && typeof v.model === 'string') entries.push({ key: 'multipart', model: v.model, x: v.x | 0, y: v.y | 0 });
+        if (entries.length >= 12) break;
+      }
     }
-    const tex = model ? await modelTexture(source, jsonRead, nameSet, ns, model, 0, usedPaths) : null;
-    if (!tex) {
-      out.unsupported.push({ path: file, type: 'model', reason: 'no texture found behind ' + (model || 'its model') + ' (a model with no PNG, or a vanilla texture)' });
+    if (!entries.length) {
+      out.unsupported.push({ path: file, type: 'model', reason: 'blockstate names no model' });
       return;
     }
+    // One variant per distinct look, in a stable order: facing north/east/
+    // south/west, then axis x/y/z, then the first state. Meta = index.
+    const seenLook = new Set();
+    const looks = [];
+    const order = ['north', 'east', 'south', 'west', 'up', 'down', 'x', 'y', 'z'];
+    const ranked = entries.slice().sort((a, b) => {
+      const ia = order.findIndex((o) => a.key.split(',').some((p) => p.endsWith('=' + o)));
+      const ib = order.findIndex((o) => b.key.split(',').some((p) => p.endsWith('=' + o)));
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    for (const e of ranked) {
+      const sig = e.model + '|' + e.x + '|' + e.y;
+      if (seenLook.has(sig)) continue;
+      seenLook.add(sig);
+      looks.push(e);
+      if (looks.length >= 8) break;
+    }
+    const placement = placementOf(entries.map((e) => e.key), entries.map((e) => e.key).join(' '));
+    const variants = [];
+    let firstTexture = null;
+    for (const look of looks) {
+      const graph = await modelGraph(jsonRead, ns, look.model);
+      if (!graph) { out.unsupported.push({ path: file, type: 'model', reason: 'model ' + look.model + ' is not in the jar' }); continue; }
+      let elements = graph.elements ? rotateElements(graph.elements, look.y) : null;
+      if (!elements) elements = cubeFromTextures(graph);
+      const sprites = await spriteSet(source, graph, spriteCache, usedPaths);
+      const textures = {};
+      for (const [key, sprite] of Object.entries(sprites)) textures[key] = sprite.bytes;
+      if (!Object.keys(textures).length) {
+        // Only vanilla textures behind this model: keep the block, give it a
+        // steady colour, and name it in the report.
+        textures.all = placeholderPng(name);
+        if (!firstTexture) firstTexture = 'placeholder:' + name;
+        plainBlocks.add(ns + ':' + name);
+      } else if (!firstTexture) {
+        firstTexture = Object.values(sprites)[0].path;
+      }
+      variants.push({ textures, elements, model: look.model, y: look.y });
+    }
+    if (!variants.length) return;
     const varName = 'b_' + name.replace(/[^a-z0-9_]/gi, '_');
     content.set(ns + ':' + name, { varName, kind: 'block', name });
+    const behaviour = classifyBlockBehaviour(name, entries, placement);
     out.blocks.push({
-      path: file, ns, name, model, texture: tex.path,
+      path: file, ns, name, model: looks[0].model, texture: firstTexture,
       displayName: nameFrom(ns, 'block', name, name.replace(/_/g, ' ')),
-      textureBytes: tex.bytes,
+      textureBytes: Object.values(variants[0].textures)[0],
+      variants, placement: placement.kind, variantCount: variants.length,
+      shape: shapeOfModel(variants[0].elements), behaviour, props: entries.map((e) => e.key).join(' | ').slice(0, 200),
     });
-  }, (label, pct) => report('Reading blockstates… ' + Math.round(pct * 100) + '%', 0.1 + pct * 0.35), 'blockstates', opts);
+  }, (label, pct) => report('Reading blockstates… ' + Math.round(pct * 100) + '%', 0.1 + pct * 0.3), 'blockstates', opts);
 
   // ---- items: every item model that is not a block item
   const itemModelPaths = names.filter((p) => /^assets\/[^/]+\/models\/item\/.+\.json$/.test(p));
-  await inChunks(itemModelPaths, 150, async (file) => {
+  await inChunks(itemModelPaths, 40, async (file) => {
     const m = /^assets\/([^/]+)\/models\/item\/(.+)\.json$/.exec(file);
     if (!m) return;
     const ns = m[1];
     const name = base(file);
     if (content.has(ns + ':' + name)) return; // a block item, already a block
-    const model = await jsonRead(file);
-    if (!model) { out.unsupported.push({ path: file, type: 'model', reason: 'item model is not valid JSON' }); return; }
-    const tex = await modelTexture(source, jsonRead, nameSet, ns, ns + ':item/' + name, 0, usedPaths);
-    if (!tex) { out.unsupported.push({ path: file, type: 'model', reason: 'item model has no texture PNG in the jar' }); return; }
+    const graph = await modelGraph(jsonRead, ns, ns + ':item/' + name);
+    if (!graph) { out.unsupported.push({ path: file, type: 'model', reason: 'item model is not in the jar' }); return; }
+    // The sprite an item draws: layer0 first (the vanilla item layer), then
+    // any other key the model names.
+    const pick = ['layer0', 'layer1', 'texture', 'all', 'particle'].find((k) => graph.textures[k] != null)
+      || Object.keys(graph.textures)[0];
+    let path = pick ? texturePathOf(graph, graph.textures[pick]) : null;
+    let bytes = path ? (spriteCache.has(path) ? spriteCache.get(path) : (spriteCache.set(path, await readPng(source, path, usedPaths)), spriteCache.get(path))) : null;
+    if (!bytes) {
+      // A tool or a 3D item names its sprite somewhere deeper: walk the model
+      // once more the old way (any texture key, any depth) before giving up.
+      const tex = await modelTexture(source, jsonRead, nameSet, ns, ns + ':item/' + name, 0, usedPaths);
+      if (tex) { path = tex.path; bytes = tex.bytes; }
+    }
+    if (!bytes) { path = 'placeholder:' + name; bytes = placeholderPng('item-' + name); }
     const varName = 'i_' + name.replace(/[^a-z0-9_]/gi, '_');
     content.set(ns + ':' + name, { varName, kind: 'item', name });
     out.items.push({
-      path: file, ns, name, texture: tex.path,
+      path: file, ns, name, texture: path,
       displayName: nameFrom(ns, 'item', name, name.replace(/_/g, ' ')),
-      textureBytes: tex.bytes,
+      textureBytes: bytes,
     });
-  }, (label, pct) => report('Reading item models… ' + Math.round(pct * 100) + '%', 0.45 + pct * 0.25), 'items', opts);
+  }, (label, pct) => report('Reading item models… ' + Math.round(pct * 100) + '%', 0.4 + pct * 0.25), 'items', opts);
+
+  out.stats = {
+    blockModels: new Set(out.blocks.map((b) => b.ns + ':' + b.model)).size,
+    blockElements: out.blocks.filter((b) => b.shape === 'custom').length,
+    blockVariants: out.blocks.reduce((a, b) => a + (b.variantCount || 1), 0),
+    placed: out.blocks.filter((b) => b.placement && b.placement !== 'none').length,
+    plainTextured: plainBlocks.size,
+    sprites: spriteCache.size,
+    behaviours: out.blocks.filter((b) => b.behaviour && (b.behaviour.toggle || b.behaviour.light)).length,
+  };
+  if (plainBlocks.size) out.notes.push(plainBlocks.size + ' blocks use only vanilla textures; they keep a steady colour so they still place.');
 
   await yieldToUi();
 
@@ -708,14 +965,53 @@ export async function convertJar(bytes, opts = {}) {
     const data = await jsonRead(path);
     if (!data) { out.unsupported.push({ path, type: 'recipe', reason: 'recipe file is not valid JSON' }); return; }
     const type = String(data.type || '');
-    if (type === 'minecraft:smelting') {
-      const s = await readSmelting(path, data, ctx);
-      if (s.kind === 'smelting') out.smelting.push(s);
-      else out.unsupported.push({ path: s.path, type: type, tag: s.tag, reason: s.reason });
+    // Every cooking type becomes a furnace recipe: the furnace is the one
+    // cooking block this game has, and the real cook time is kept (a blast
+    // furnace and a smoker are twice as fast, a campfire three times slower).
+    const cookKinds = {
+      'minecraft:smelting': { scale: 1, block: 'Furnace' },
+      'minecraft:blasting': { scale: 0.5, block: 'Blast Furnace' },
+      'minecraft:smoking': { scale: 0.5, block: 'Smoker' },
+      'minecraft:campfire_cooking': { scale: 3, block: 'Campfire' },
+    };
+    if (cookKinds[type]) {
+      const kind = cookKinds[type];
+      const s = await readSmelting(path, data, { ...ctx, type });
+      if (s.kind === 'smelting') {
+        s.cookTime = Math.max(20, Math.round(s.cookTime * kind.scale));
+        s.via = kind.block;
+        s.type = type;
+        out.smelting.push(s);
+      } else out.unsupported.push({ path: s.path, type: type, tag: s.tag, reason: s.reason });
       return;
     }
-    if (type === 'minecraft:blasting' || type === 'minecraft:smoking' || type === 'minecraft:campfire_cooking') {
-      out.unsupported.push({ path, type, reason: refusal(type) });
+    if (type === 'minecraft:stonecutting') {
+      const got = await ingredientRef(data.ingredient, ctx);
+      // 1.20 writes the result of a stonecutting recipe as a plain item id.
+      const raw = typeof data.result === 'string' ? { item: data.result, count: data.count } : data.result;
+      const resRef = raw ? itemRefId(raw.item || raw.id, ctx) : null;
+      const count = Math.max(1, Math.min(64, (raw && raw.count) | 0 || 1));
+      if (got.error || !resRef) {
+        out.unsupported.push({ path, type, reason: got.error || 'result is not an item this game has or the jar adds' });
+        return;
+      }
+      // One input, one output: the crafting grid with one ingredient is the
+      // real machine this game has for a stonecutter.
+      out.recipes.push({ kind: 'recipe', path, type, via: 'crafting grid (one input)', result: { ...resRef, count }, ingredients: [got.ref] });
+      return;
+    }
+    if (type === 'minecraft:smithing_transform' || type === 'minecraft:smithing') {
+      const list = [];
+      for (const key of ['template', 'base', 'addition']) {
+        if (!data[key]) continue;
+        const got = await ingredientRef(data[key], ctx);
+        if (got.error) { out.unsupported.push({ path, type, reason: key + ': ' + got.error }); return; }
+        list.push(got.ref);
+      }
+      const resId = data.result && (data.result.item || data.result.id);
+      const resRef = resId ? itemRefId(resId, ctx) : null;
+      if (!resRef || !list.length) { out.unsupported.push({ path, type, reason: 'result is not an item this game has or the jar adds' }); return; }
+      out.recipes.push({ kind: 'recipe', path, type, via: 'crafting grid', result: { ...resRef, count: 1 }, ingredients: list });
       return;
     }
     if (type !== 'minecraft:crafting_shaped' && type !== 'minecraft:crafting_shapeless') {
@@ -723,7 +1019,7 @@ export async function convertJar(bytes, opts = {}) {
       return;
     }
     const r = await readRecipe(path, data, ctx);
-    if (r.kind === 'recipe') out.recipes.push(r);
+    if (r.kind === 'recipe') { r.via = 'crafting table'; out.recipes.push(r); }
     else out.unsupported.push({ path: r.path, type: type, tag: r.tag, reason: r.reason });
   }, (label, pct) => report('Reading recipes… ' + Math.round(pct * 100) + '%', 0.7 + pct * 0.15), 'recipes', opts);
 
@@ -820,8 +1116,12 @@ function buildSummarySections(rep, groups) {
     if (u.type === 'minecraft:crafting_shaped' || u.type === 'minecraft:crafting_shapeless') continue;
     typeCounts.set(u.type, (typeCounts.get(u.type) || 0) + 1);
   }
+  const COOKING = /^minecraft:(smelting|blasting|smoking|campfire_cooking)$/;
   for (const [type, count] of [...typeCounts.entries()].sort((a, b) => b[1] - a[1])) {
-    out.push({ key: 'type:' + type, type, count, line: count + ' ' + type + ' ' + (count === 1 ? 'recipe' : 'recipes') + ': needs the ' + recipeBlock(type) + ' block, which this game has no block for.' });
+    const line = COOKING.test(type)
+      ? count + ' ' + type + ' ' + (count === 1 ? 'recipe' : 'recipes') + ': the item or tag it uses is not in this game, so the furnace has nothing to cook.'
+      : count + ' ' + type + ' ' + (count === 1 ? 'recipe' : 'recipes') + ': needs the ' + recipeBlock(type) + ' block, which this game has no block for.';
+    out.push({ key: 'type:' + type, type, count, line });
   }
   const models = rep.unsupported.filter((u) => u.type === 'model').length;
   add('models', models, models + ' custom ' + (models === 1 ? 'model' : 'models') + ' with no PNG in the jar: nothing to draw.');
@@ -841,6 +1141,8 @@ function buildSummarySections(rep, groups) {
 function summaryOf(report) {
   const bits = [];
   if (report.blocks.length) bits.push(report.blocks.length + (report.blocks.length === 1 ? ' block' : ' blocks'));
+  if (report.stats && report.stats.blockElements) bits.push(report.stats.blockElements + ' with real model boxes');
+  if (report.stats && report.stats.placed) bits.push(report.stats.placed + ' that turn when placed');
   if (report.items.length) bits.push(report.items.length + (report.items.length === 1 ? ' item' : ' items'));
   if (report.recipes.length) bits.push(report.recipes.length + (report.recipes.length === 1 ? ' recipe' : ' recipes'));
   if (report.smelting.length) bits.push(report.smelting.length + (report.smelting.length === 1 ? ' smelting recipe' : ' smelting recipes'));
@@ -890,14 +1192,40 @@ export function buildSource(mod, report, manifest) {
   L.push('// Blocks: ' + report.blocks.length + ', items: ' + report.items.length + ', recipes: ' + report.recipes.length + ', smelting: ' + report.smelting.length + ', drops: ' + report.loot.length + '.');
   L.push('export function activate(api) {');
   const vars = new Map();
+  const toggles = [];
   for (const b of report.blocks) {
     const ref = 'b_' + b.name.replace(/[^a-z0-9_]/gi, '_');
     vars.set(b.ns + ':' + b.name, ref);
+    const light = b.behaviour && b.behaviour.light ? b.behaviour.light | 0 : 0;
+    const opaque = b.shape === 'cube' ? 'true' : 'false';
     L.push('  const ' + ref + ' = api.registerBlock({');
     L.push('    name: ' + q(b.name) + ',');
     L.push('    displayName: ' + q(b.displayName) + ',');
-    L.push('    texture: ' + q(png107x(b.textureBytes)) + ',');
-    L.push('    hardness: 1.5, light: 0, opaque: true,');
+    if (b.placement && b.placement !== 'none') L.push('    placement: ' + q(b.placement) + ',');
+    if (b.variants && b.variants.length) {
+      L.push('    light: ' + light + ', opaque: ' + opaque + ',');
+      L.push('    variants: [');
+      for (const v of b.variants) {
+        const tex = Object.entries(v.textures).map(([k, bytes]) => q(k) + ': ' + q(png107x(bytes))).join(', ');
+        L.push('      { textures: { ' + tex + ' }, elements: ' + JSON.stringify(v.elements) + ' },');
+      }
+      L.push('    ],');
+    } else {
+      L.push('    texture: ' + q(png107x(b.textureBytes)) + ',');
+      L.push('    hardness: 1.5, light: ' + light + ', opaque: ' + opaque + ',');
+    }
+    L.push('  });');
+    if (b.behaviour && b.behaviour.toggle && b.variants && b.variants.length > 1) toggles.push(ref);
+  }
+  if (toggles.length) {
+    L.push('  // A block with a lit/powered state: a right-click flips it, and the');
+    L.push('  // variant for the other state is the one the jar already ships.');
+    L.push('  const toggles = [' + toggles.map((r) => r + '.id').join(', ') + '];');
+    L.push('  api.onUseBlock((api, game, x, y, z, state) => {');
+    L.push('    const id = state >> 4;');
+    L.push('    if (toggles.indexOf(id) < 0) return false;');
+    L.push('    api.world().setBlock(x, y, z, (id << 4) | ((state & 15) ? 0 : 1));');
+    L.push('    return true;');
     L.push('  });');
   }
   for (const i of report.items) {

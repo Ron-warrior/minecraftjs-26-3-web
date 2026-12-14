@@ -339,6 +339,36 @@ One hook covers right-clicks on entities (creatures, capture items):
 interact packet, and `true` consumes the click, like `api.onUseBlock` for
 blocks. `ctx.held` is the stack in the hand and `ctx.sneaking` the sneak state.
 
+Three more calls serve mod items and mod panels:
+
+- `api.consumeHeldItem(count = 1)` takes `count` items from the stack in the
+  hand and returns the count left, or `false` when the hand is empty. A mod
+  item that is used up calls it once per use; both the client slot and the
+  singleplayer server copy change, so the hotbar and the saved inventory agree.
+- `api.onHud(fn)` runs `fn(api, game, gui)` every frame after the vanilla HUD
+  and before any screen. `gui` is the game's own `Gui`: `rect(x0, y0, x1, y1,
+  argb)`, `text(s, x, y, rgb, shadow)`, `textWidth(s)`, `width` and `height` in
+  GUI units. A frame hook is not needed; a hook that throws is logged and
+  skipped.
+- `api.registerScreen(name, factory)` and `api.openScreen(name, ...args)` open
+  a module screen: the factory gets the game and returns an object with
+  `init()`, `render(gui, mx, my)`, `mouseDown(mx, my, button)` and `close()`,
+  the same shape a built-in `Screen` uses. The box screen in the creatures
+  example is built that way.
+
+```js
+api.onUseEntity((api, game, entity, ctx) => {
+  if (!ctx.held || ctx.held.id !== myItemId) return false;
+  api.consumeHeldItem(1);          // the item is used up
+  api.actionBar('one left: ' + 3);
+  return true;                     // the game does nothing else with the click
+});
+api.onHud((api, game, gui) => {
+  gui.rect(2, 2, 100, 20, 0xa0000000);
+  gui.text('ok', 5, 5, 0xffffff, false);
+});
+```
+
 Rules: an unknown event name throws at `api.on`. A listener that throws is logged (`[mcjs-mod] <id> event <name> failed: …`) and skipped; it never breaks the game loop. A listener's return value cannot cancel a place or a break — only the older hooks can do that.
 
 ## 2.7 Per-mod save data
@@ -583,6 +613,30 @@ placed). This is how the hand crank starts and a machine reports its speed.
 is saved and reaches the client; `setBlockClient` writes the client world only
 (a look that needs no save). On a LAN client there is no local server, so both
 write the client world and say so in the docs.
+
+## 2.12.2 Converted blocks: placement, shapes and behaviour
+
+The Fabric converter (`app/js/modules/fabric.js`, Convert screen) emits packs
+that use one more option of `api.registerBlock`:
+
+```js
+api.registerBlock({
+  name: 'gantry_shaft', displayName: 'Gantry Shaft',
+  placement: 'facing',            // 'facing' | 'axis' | 'half' | 'both'
+  variants: [{ textures: { side: png, end: png }, elements: [ ... ] }],
+});
+```
+
+- `placement` picks the meta value when the player places the block, from the
+  look direction (or the clicked face for `axis`/`half`). Meta 0 is the first
+  blockstate variant the converter registered, then 1, 2, 3 … so a machine
+  faces the player and a pillar stands up. The singleplayer server reads the
+  rule through `modPlacementOf(id)` (`modules/shared.js`).
+- `elements` are the jar's own model boxes, so a slab is a slab and a fence is
+  a fence, not a cube. Their face textures come from the jar's own PNGs.
+- `light` comes from the block's name (a lamp or lantern lights the room).
+- A block whose blockstate has a `lit`/`powered` key toggles on a right-click
+  (`api.onUseBlock`), so the two looks the jar ships both show.
 
 ## 2.13 What is left for the next pieces
 

@@ -4,7 +4,7 @@
 // Styled like the other screens: dirt background, vanilla buttons, the same
 // text colours. The conversion is local and offline (modules/fabric.js).
 import { Screen } from './manager.js';
-import { Button } from '../widgets.js';
+import { Button, TextField } from '../widgets.js';
 import { platform } from '../../platform/platform.js';
 import { convertJar, packZip, SODIUM_PROFILE, applySodiumProfile } from '../../modules/fabric.js';
 import { installBytes } from '../../modules/runtime.js';
@@ -32,15 +32,24 @@ export class FabricConvertScreen extends Screen {
 
   rebuild() {
     this.buttons = [];
+    this.fields = this.fields || [];
     const cx = Math.floor(this.width / 2), by = this.height - 28;
     const wide = Math.min(150, Math.floor((this.width - 40) / 4) - 4);
     const start = cx - Math.floor((wide * 4 + 24) / 2);
     if (!this.result) {
+      if (!this.urlField) {
+        this.urlField = new TextField(cx - 150, 42, 300, 16, { maxLength: 400, text: this.url || '' });
+        this.urlField.onEnter = () => this.convertFromUrl();
+      }
+      this.urlField.visible = true;
+      this.fields = [this.urlField];
       this.buttons.push(new Button(1, start, by, wide, 20, 'Pick .jar', () => this.pick('jar')));
-      this.buttons.push(new Button(2, start + wide + 8, by, wide, 20, 'Pick shader .zip', () => this.pick('zip')));
-      this.buttons.push(new Button(3, start + (wide + 8) * 2, by, wide, 20, 'Back', () => this.back()));
+      this.buttons.push(new Button(2, start + wide + 8, by, wide, 20, 'From URL', () => this.convertFromUrl()));
+      this.buttons.push(new Button(3, start + (wide + 8) * 2, by, wide, 20, 'Pick shader .zip', () => this.pick('zip')));
+      this.buttons.push(new Button(4, start + (wide + 8) * 3, by, wide, 20, 'Back', () => this.back()));
       return;
     }
+    this.fields = [];
     let i = 0;
     const add = (label, fn, enabled = true) => {
       const b = new Button(10 + i, start + i * (wide + 8), by, wide, 20, label, fn);
@@ -70,31 +79,89 @@ export class FabricConvertScreen extends Screen {
       const picked = await platform().pickFiles({ accept: kind === 'jar' ? '.jar,.zip' : '.zip', multiple: false });
       const file = picked && picked[0];
       if (!file) { this.status = ''; this.busy = false; return; }
-      this.fileName = file.name || 'file.zip';
-      this.status = 'Converting ' + this.fileName + '…';
-      await new Promise((r) => setTimeout(r, 30));
-      this.resultBytes = file.bytes;
-      const sizeMb = (file.bytes.length / (1024 * 1024)).toFixed(1);
-      this.status = 'Reading ' + this.fileName + ' (' + sizeMb + ' MB)…';
-      let lastRepaint = 0;
-      const result = await convertJar(file.bytes, {
-        onProgress: (label, pct) => {
-          this.status = label + (pct ? ' (' + Math.round(pct * 100) + '%)' : '');
-          const now = Date.now();
-          if (now - lastRepaint > 120) { lastRepaint = now; this.rebuild(); }
-        },
-      });
-      this.result = result;
-      this.lines = this.buildLines(result);
-      this.status = result.ok
-        ? 'Converted ' + this.fileName
-        : (result.kind === 'shader' ? 'This pack has no final pass, so nothing can run.' : (result.report && result.report.error) || 'Nothing this game can run in this jar.');
-      this.scroll = 0;
+      await this.runConvert(file.name || 'file.zip', file.bytes);
     } catch (e) {
       this.result = null;
       this.lines = [];
       this.status = 'Could not convert: ' + (e && e.message ? e.message : e);
+      this.busy = false;
+      this.rebuild();
     }
+  }
+
+  // The URL path: the page fetches the bytes itself, so a 140 MB jar never
+  // meets the 25 MB file-picker cap. The download shows its own progress.
+  async convertFromUrl() {
+    if (this.busy) return;
+    const url = ((this.urlField && this.urlField.text) || this.url || '').trim();
+    if (!/^https?:\/\//i.test(url)) { this.status = 'Paste an http(s) link to a .jar first.'; this.rebuild(); return; }
+    this.url = url;
+    this.busy = true;
+    this.status = 'Downloading…';
+    this.rebuild();
+    try {
+      const bytes = await this.fetchBytes(url, (done, total) => {
+        this.status = total
+          ? 'Downloading ' + (done / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB (' + Math.round((done / total) * 100) + '%)'
+          : 'Downloading ' + (done / 1048576).toFixed(1) + ' MB…';
+        this.rebuild();
+      });
+      const name = (url.split('/').pop() || 'mod.jar').split('?')[0];
+      await this.runConvert(decodeURIComponent(name), bytes);
+    } catch (e) {
+      this.result = null;
+      this.lines = [];
+      this.status = 'Download failed: ' + (e && e.message ? e.message : e);
+      this.busy = false;
+      this.rebuild();
+    }
+  }
+
+  async fetchBytes(url, progress) {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length')) || 0;
+    if (!res.body || !res.body.getReader) {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      progress(buf.length, total || buf.length);
+      return buf;
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let done = 0;
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      chunks.push(value);
+      done += value.length;
+      progress(done, total);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const out = new Uint8Array(done);
+    let at = 0;
+    for (const c of chunks) { out.set(c, at); at += c.length; }
+    return out;
+  }
+
+  async runConvert(fileName, bytes) {
+    this.fileName = fileName;
+    this.resultBytes = bytes;
+    const sizeMb = (bytes.length / (1024 * 1024)).toFixed(1);
+    this.status = 'Reading ' + fileName + ' (' + sizeMb + ' MB)…';
+    let lastRepaint = 0;
+    const result = await convertJar(bytes, {
+      onProgress: (label, pct) => {
+        this.status = label + (pct ? ' (' + Math.round(pct * 100) + '%)' : '');
+        const now = Date.now();
+        if (now - lastRepaint > 120) { lastRepaint = now; this.rebuild(); }
+      },
+    });
+    this.result = result;
+    this.lines = this.buildLines(result);
+    this.status = result.ok
+      ? 'Converted ' + fileName
+      : (result.kind === 'shader' ? 'This pack has no final pass, so nothing can run.' : (result.report && result.report.error) || 'Nothing this game can run in this jar.');
+    this.scroll = 0;
     this.busy = false;
     this.rebuild();
   }
@@ -255,6 +322,7 @@ export class FabricConvertScreen extends Screen {
       let y = 52;
       const help = [
         'Pick .jar: a Fabric mod. Its blocks, items, recipes and drops are read from the jar itself.',
+      'From URL: paste a link (Modrinth, CurseForge) and the page streams the jar in. No 25 MB limit.',
         'Pick shader .zip: an Iris shader pack. This game loads it through its own shader pipeline.',
         'Sodium and Iris jars are recognised: both are Java, so the report says what each one is and what can be done here.',
         'Nothing is uploaded. Everything happens in this tab, offline.',

@@ -129,6 +129,13 @@ function resetRegistry() {
 // The asset pipeline and the crafting table read this.
 export function modContent() { return registry; }
 
+// The placement rule a converted block carries ('facing', 'axis', 'half'), or
+// null. The singleplayer server reads it when it places the block.
+export function modPlacementOf(id) {
+  const b = registry.blocks.find((x) => x.id === (id | 0));
+  return b && b.modPlacement ? b.modPlacement : null;
+}
+
 // ---------------------------------------------------------------- names
 
 // "my-mod", "gem block" -> "my_mod_gem_block": safe for file-shaped keys.
@@ -279,6 +286,13 @@ function findBlockByQualified(q) {
 // every other face, which the model baker does not know. Expand it here so a
 // cube is textured on all six faces instead of only the one that was named.
 const MODEL_FACES = ['down', 'up', 'north', 'south', 'west', 'east'];
+// FNV-1a over the whole PNG: same image, same key.
+const spritePool = new Map();
+function spriteSig(bytes) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193); }
+  return bytes.length + ':' + (h >>> 0).toString(36);
+}
 function expandAllFaces(elements) {
   return elements.map((el) => {
     const f = el && el.faces;
@@ -319,6 +333,10 @@ export function registerBlock(manifest, opts = {}) {
     // property, so a blockstate can hold one variant per meta value.
     modBlock: true,
     metaStates: 1,
+    // How the player's look direction picks the meta value on placement:
+    // 'facing' (north, east, south, west), 'axis' (x, y, z), 'half' (bottom,
+    // top) or 'none'. A converted Fabric block sets it from its blockstate.
+    modPlacement: /^(facing|axis|half|both)$/.test(String(opts.placement || '')) ? String(opts.placement) : null,
   };
   const variants = Array.isArray(opts.variants) ? opts.variants.slice(0, 16) : null;
   if (variants && variants.length) {
@@ -329,8 +347,17 @@ export function registerBlock(manifest, opts = {}) {
       if (!raw) throw new Error('Block ' + qualified + ' variant ' + i + ' needs a texture or textures');
       const sprite = {};
       for (const [key, bytes] of Object.entries(raw)) {
-        const texKey = 'block/' + flat + '_' + i + '_' + key;
-        registry.textures.set(texKey, { bytes: bytesOf(bytes), modId: m.id });
+        const data = bytesOf(bytes);
+        // A converted block repeats the same PNG once per variant (four
+        // rotations, three axes): one atlas sprite per distinct image keeps
+        // a 600-block conversion from bloating the atlas.
+        const sig = spriteSig(data);
+        let texKey = spritePool.get(sig);
+        if (!texKey) {
+          texKey = 'block/' + flat + '_' + i + '_' + key;
+          spritePool.set(sig, texKey);
+          registry.textures.set(texKey, { bytes: data, modId: m.id });
+        }
         sprite[key] = texKey;
       }
       const modelName = 'block/' + flat + '_' + i;
@@ -925,5 +952,5 @@ export default {
   validateApiManifest, attachContentApi, registerBlock, registerItem, registerRecipe, registerSmelting,
   registerBlockEntity, registerLoot, registerDispenserBehavior, modDispenserFor, runModDispenser,
   registerCreativeItem, modCreativeEntries, provideService, getService, listServices, clearServices,
-  modContent, modSmeltingFor, emitModEvent, setDataHost, clearModState,
+  modContent, modSmeltingFor, modPlacementOf, emitModEvent, setDataHost, clearModState,
 };

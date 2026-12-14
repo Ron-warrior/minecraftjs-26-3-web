@@ -17,7 +17,7 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
 import { chunkRandom, seedString } from './random.js';
-import { emitModEvent, runModCommand, runModDispenser, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor } from '../modules/shared.js';
+import { emitModEvent, runModCommand, runModDispenser, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor, modPlacementOf } from '../modules/shared.js';
 import {
   writeLevelDat, writeRegions, readRegion, buildWorldArchive, readWorldArchive, encodeBase64,
   NbtByte, NbtInt, NbtFloat, NbtDouble, NbtList, NBT_TAG,
@@ -9871,6 +9871,20 @@ export class LocalServer {
     if (blockForItem === null) { this.useHeldItem(); return null; }
     if (blockForItem === -1) return null; // non-placeable, no use action
     const id = blockForItem;
+    // A converted Fabric block: its blockstate says how it turns, and the
+    // converter registered one model variant per meta value. The player's
+    // look direction (or the clicked face) picks the meta, so a machine faces
+    // the player and a pillar stands up.
+    const modPlacement = modPlacementOf(id);
+    if (modPlacement) {
+      // yawFace4: 2 north, 3 south, 4 west, 5 east. A converted blockstate is
+      // ordered north, east, south, west, so meta = 0..3 in that order.
+      const f = this.yawFace4();
+      const facing = { 2: 0, 5: 1, 3: 2, 4: 3 }[f] ?? 0;
+      if (modPlacement === 'facing') return st(id, facing);
+      if (modPlacement === 'axis') return st(id, face === 0 || face === 1 ? 1 : (f === 4 || f === 5 ? 0 : 2));
+      if (modPlacement === 'half' || modPlacement === 'both') return st(id, face === 1 ? 1 : 0);
+    }
     // B3a: glazed terracotta faces the placer (vanilla BlockGlazedTerracotta:
     // front toward the player, same convention as the furnace case below)
     if (id >= B.GLAZED0 && id <= B.GLAZED1) return st(id, this.yawFace4());

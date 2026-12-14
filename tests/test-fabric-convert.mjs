@@ -199,7 +199,8 @@ if (existsSync(realJar)) {
   ok('real jar: shapeless/shaped/tag recipes convert', real.report.recipes.length === 23);
   ok('real jar: item names come from its lang file', real.report.items.some((x) => x.name === 'wooden_hammer' && x.displayName === 'Wooden Hammer'));
   ok('real jar: the tag recipes now convert', real.report.recipes.some((x) => JSON.stringify(x).includes('"tag"')));
-  ok('real jar: the smithing refusal names its block', real.report.unsupported.some((u) => has(u.reason, 'Smithing Table')));
+  ok('real jar: smithing recipes are converted or named', real.report.recipes.some((r) => /smithing/.test(r.type))
+    || real.report.unsupported.some((u) => /smithing/.test(String(u.type))));
   ok('real jar: its mixin is reported', real.report.unsupported.some((u) => u.path === 'fabrichammers.mixins.json'));
 } else {
   console.log('skip real jar checks (out/jars/hammers.jar is not here)');

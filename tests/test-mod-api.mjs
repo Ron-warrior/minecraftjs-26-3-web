@@ -249,7 +249,11 @@ ok('a variant with boxes keeps its model boxes', Array.isArray(registry.models['
 ok('a variant with a parent uses it', registry.models['block/mod_v_machine_2'].parent === 'block/cube');
 const allFaces = registry.models['block/mod_v_machine_1'].elements[0].faces;
 ok('a face named all is expanded to the other five faces', Object.keys(allFaces).length === 6 && allFaces.up.texture === 'top' && allFaces.down.texture === 'all' && allFaces.north.texture === 'all');
-ok('each variant texture is in the atlas', ['block/mod_v_machine_0_all', 'block/mod_v_machine_1_top', 'block/mod_v_machine_1_all', 'block/mod_v_machine_2_all', 'block/mod_v_machine_2_side'].every((k) => registry.textures.has(k)));
+// Same PNG bytes now share one atlas sprite (a converted block repeats its
+// textures across variants), so the check is: every palette key a variant's
+// model names resolves to a sprite that exists.
+const variantSprites = [0, 1, 2].flatMap((i) => Object.values(registry.models['block/mod_v_machine_' + i].textures));
+ok('each variant texture is in the atlas', variantSprites.length >= 5 && variantSprites.every((k) => registry.textures.has(k)));
 throws('a variant without a texture throws', () => apiV.registerBlock({ name: 'broken', variants: [{}] }), /needs a texture/);
 const manyBlock = apiV.registerBlock({ name: 'many', texture: PNG, variants: new Array(20).fill(null).map(() => ({ texture: PNG })) });
 ok('a block keeps at most 16 variants (one per meta value)', manyBlock.metaStates === 16 && Object.keys(registry.blockstates['mod_v_many'].variants).length === 16);
