@@ -1,0 +1,59 @@
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and verify ZIPs
+        run: |
+          curl -sSL -o /tmp/modapi29.zip "https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi29.zip"
+          echo "e37f785a1ebe8efa15d11f9ca672c2d57f1ae8dd9e5c2826f6a5303b23d6847d  /tmp/modapi29.zip" | sha256sum -c -
+          curl -sSL -o /tmp/modapi29b.zip "https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi29b.zip"
+          echo "61d95efc040e5316b343ac4ad2f309942cfb0fb382ff9d38e415164a3ccbc77d  /tmp/modapi29b.zip" | sha256sum -c -
+      - name: Extract and copy changed files
+        run: |
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi29.zip').extractall('/tmp/zipout')"
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi29b.zip').extractall('/tmp/zipout')"
+          for f in \
+            app/js/gui/screens/modules.js \
+            app/js/local/gen-bundle.js \
+            app/js/local/gen263-worker-shared.js \
+            app/js/local/gen263.js \
+            app/js/local/server.js \
+            app/js/local/vanilla26/features263.js \
+            app/js/local/vanilla26/generator263.js \
+            app/js/local/vanilla26/random.js \
+            app/js/modules/game-api.js \
+            app/js/modules/publish.js \
+            app/js/modules/runtime.js \
+            app/js/modules/shared.js \
+            app/mcrs/loader.js \
+            app/mcrs/mcrs.wat \
+            app/mcrs/pkg/mcrs_core.wasm \
+            docs/worldgen-perf-26.3.html \
+            docs/worldgen-perf-26.3.md \
+            examples/creatures.js \
+            examples/creatures/README.md \
+            tests/fixtures/263-deco-parity.json \
+            tests/test-creatures-mod.mjs \
+            tests/test-worldgen-parity.mjs \
+            tools/build-wasm.mjs \
+            tools/make-modapi-zip.mjs \
+            tools/prof-worldgen.mjs ; do
+            mkdir -p "$(dirname "$f")"
+            cp "/tmp/zipout/$f" "$f"
+          done
+          git status --porcelain
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Faster 26.3 decoration with golden parity, HUD mod hook, worker pool"
+          git push origin HEAD:main
