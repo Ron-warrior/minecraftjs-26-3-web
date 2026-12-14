@@ -132,6 +132,44 @@ function makeApi(world, player, savedData) {
   return api;
 }
 
+// Decode a 16x16 PNG from the mod's own writer (stored deflate, no filter) to
+// RGB pixels, so a test can look at the colours it draws.
+function pngPixels(entry) {
+  const b = entry.bytes instanceof Uint8Array ? entry.bytes : new Uint8Array(entry.bytes);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let o = 8, idat = null;
+  while (o + 8 <= b.length) {
+    const len = dv.getUint32(o);
+    const type = String.fromCharCode(b[o + 4], b[o + 5], b[o + 6], b[o + 7]);
+    if (type === 'IDAT') { idat = b.subarray(o + 8, o + 8 + len); break; }
+    o += 12 + len;
+  }
+  if (!idat) throw new Error('no IDAT');
+  const raw = idat.subarray(7); // zlib header + one stored deflate block header
+  const stride = 16 * 4 + 1;
+  const px = [];
+  for (let y = 0; y < 16; y++) {
+    const row = [];
+    for (let x = 0; x < 16; x++) {
+      const p = y * stride + 1 + x * 4;
+      row.push([raw[p], raw[p + 1], raw[p + 2]]);
+    }
+    px.push(row);
+  }
+  return px;
+}
+
+const brightness = (px) => {
+  let sum = 0, n = 0, lo = 255, hi = 0;
+  for (const row of px) for (const p of row) {
+    const v = (p[0] + p[1] + p[2]) / 3;
+    sum += v; n++;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return { avg: sum / n, lo, hi };
+};
+
 // The block id of whichever registered block has this qualified name.
 const idOfName = (name) => {
   const b = modContent().blocks.find((x) => x.qualified === 'create-machines:' + name);
@@ -184,6 +222,22 @@ ok('every machine block has one meta variant per look', modContent().blocks.ever
     Object.values(modContent().models[v.model].textures).every((t) => modContent().textures.has(t))));
   const iron = modContent().items.find((i) => i.name === 'create_machines_iron_sheet');
   ok('the iron sheet has its own sprite', !!iron && modContent().textures.has('item/create_machines_iron_sheet'));
+
+  // The belt reads as a belt: a light top with stripes, and a lighter side.
+  const beltBlock = modContent().blocks.find((b) => b.name === 'create_machines_belt');
+  const beltBs = modContent().blockstates[beltBlock.name];
+  ok('the belt has a stripe frame for each of its four directions (8 looks)', beltBlock.metaStates === 8, beltBlock.metaStates);
+  const beltModel = modContent().models[beltBs.variants['meta=2'].model];
+  const topPx = pngPixels(modContent().textures.get(beltModel.textures.top));
+  const sidePx = pngPixels(modContent().textures.get(beltModel.textures.side));
+  const top = brightness(topPx), side = brightness(sidePx);
+  ok('the belt top is a light surface, not a dark band', top.avg > 110, top.avg.toFixed(1));
+  ok('the belt top has dark stripes on the light surface', top.hi - top.lo > 50, `${top.lo.toFixed(0)}..${top.hi.toFixed(0)}`);
+  ok('the belt side is lighter than a dark band', side.avg > 90, side.avg.toFixed(1));
+  const topB = modContent().models[beltBs.variants['meta=6'].model].textures.top;
+  ok('the two stripe frames use different textures', topB !== beltModel.textures.top, topB);
+  const topBPx = pngPixels(modContent().textures.get(topB));
+  ok('the stripe frame moves the stripes', topBPx.some((row, y) => row.some((p, x) => p[0] !== topPx[y][x][0])));
 }
 
 const ids = (api1.service('rotation')).blocks();
@@ -257,7 +311,7 @@ api3.use(-1, 10, 0, world3.state.get('-1,10,0'));
 for (let i = 0; i < 16; i++) api3.tick();
 const rot3 = api3.service('rotation');
 ok('the crank drives the first belt', rot3.speedAt(0, 10, 0) === 4);
-ok('the belt direction comes from the look (meta 2 = +Z)', (world3.state.get('0,10,0') & 15) === 2);
+ok('the belt direction comes from the look (meta 2 = +Z)', (world3.state.get('0,10,0') & 3) === 2, world3.state.get('0,10,0') & 15);
 
 world3.drops.set(1, { x: 0.5, y: 11, z: 0.5, item: { id: 4, count: 1, damage: 0 } });
 const before = { ...world3.drops.get(1) };
@@ -266,6 +320,12 @@ const moved = world3.drops.get(1);
 ok('the belt carries the item along +Z', moved.z > before.z + 0.2, moved.z);
 ok('the belt keeps the item on its surface', Math.abs(moved.y - 11) < 0.001, moved.y);
 ok('the belt reports moving items', api3.service('rotation').stats().moved > 0);
+
+// the stripes move while the belt runs
+const beltLooks = new Set();
+for (let i = 0; i < 12; i++) { api3.tick(); beltLooks.add(world3.state.get('0,10,0') & 15); }
+ok('a running belt swaps its stripe frame', beltLooks.size >= 2, [...beltLooks].join('/'));
+ok('the stripe frames keep the belt direction', [...beltLooks].every((m) => (m & 3) === 2), [...beltLooks].join('/'));
 
 // a fast belt moves farther in the same number of ticks
 const z0 = moved.z;
@@ -280,7 +340,8 @@ const end = world3.drops.get(1);
 const endZ = end.z;
 for (let i = 0; i < 100; i++) api3.tick();
 ok('the belt stops carrying the item past the end of the line', world3.drops.get(1).z === endZ, world3.drops.get(1).z);
-ok('the item left the last belt', endZ > 3.3, endZ);
+// The last belt covers z 2..3, so a drop past z = 3 has left the line.
+ok('the item left the last belt', endZ > 3, endZ);
 
 // ---------------------------------------------------------------- 5. press converts
 clearModState();
@@ -390,6 +451,27 @@ world9.state.set('0,30,0', (idOfName('hand_crank') << 4) | 1);
 world9.state.set('0,31,0', idOfName('shaft') << 4);
 for (let i = 0; i < 22; i++) api9.tick();
 ok('a crank saved while running keeps the line moving after a load', api9.service('rotation').speedAt(0, 31, 0) === 4);
+
+// ---------------------------------------------------------------- 10. started twice
+// Install, delete, install again in one session: the module activates a second
+// time on the same registry. It must keep its ids and must not add a second
+// tick per machine.
+clearModState();
+const world10 = makeWorld();
+const api10 = makeApi(world10, { pos: [0, 10, 0], yaw: 0, pitch: 0 }, {});
+activate(api10);
+const firstIds = { ...api10.service('rotation').blocks() };
+const firstBlocks = modContent().blocks.length;
+const firstBEs = modContent().blockEntities.length;
+const api10b = makeApi(world10, { pos: [0, 10, 0], yaw: 0, pitch: 0 }, {});
+activate(api10b);
+const secondIds = { ...api10b.service('rotation').blocks() };
+ok('a second activation keeps the same block ids',
+  firstIds.crank === secondIds.crank && firstIds.belt === secondIds.belt && firstIds.press === secondIds.press,
+  JSON.stringify([firstIds, secondIds]));
+ok('a second activation adds no duplicate blocks', modContent().blocks.length === firstBlocks, modContent().blocks.length);
+ok('a second activation adds no duplicate block entities', modContent().blockEntities.length === firstBEs, modContent().blockEntities.length);
+ok('a second activation adds no duplicate recipes', modContent().recipes.length === 5, modContent().recipes.length);
 
 // ---------------------------------------------------------------- summary
 console.log('');

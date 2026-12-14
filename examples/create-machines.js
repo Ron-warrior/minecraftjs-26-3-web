@@ -1,4 +1,4 @@
-//mcjs-module {"id":"create-machines","name":"Create Machines","version":"1.0.0","apiVersion":1,"core":"core@1","type":"js","entry":"create-machines.js","description":"Shafts, cogwheels, belts and a mechanical press: Create-style machines built on our own modding API.","permissions":["content","world","player","storage","chat","commands"]}
+//mcjs-module {"id":"create-machines","name":"Create Machines","version":"1.1.0","apiVersion":1,"core":"core@1","type":"js","entry":"create-machines.js","description":"Shafts, cogwheels, belts and a mechanical press: Create-style machines built on our own modding API.","permissions":["content","world","player","storage","chat","commands"]}
 //
 // Create Machines — a native answer to the Create jar.
 //
@@ -13,7 +13,8 @@
 //   Cogwheel        two touching cogwheels turn the rotation by 90 degrees.
 //                   Its texture turns while it has rotation.
 //   Belt            a conveyor. Items on a belt move along it at a speed set by
-//                   the rotation, and fall off the far end.
+//                   the rotation, and fall off the far end. Its light top has
+//                   stripes that move while it runs.
 //   Mechanical Press a block above a belt. With rotation it presses an item that
 //                   passes under it and converts it (see PRESS_RECIPES). Its
 //                   head moves down and up again.
@@ -27,9 +28,10 @@
 //   per machine, and nothing runs when no player is within 48 blocks.
 //
 // State that survives a save
-//   The block state meta (shaft axis, cogwheel frame, belt direction, press
-//   head) is part of the world save. The crank's remaining run time lives in
-//   the block entity data, which the host saves with this mod's data.
+//   The block state meta (shaft axis, cogwheel frame, belt direction and
+//   stripe frame, press head) is part of the world save. The crank's remaining
+//   run time lives in the block entity data, which the host saves with this
+//   mod's data.
 //
 // Another mod can read or set the rotation speed:
 //   const rotation = api.service('rotation');
@@ -120,8 +122,12 @@ const IRON_LIGHT = [198, 200, 210, 255];
 const WOOD_DARK = [90, 62, 36, 255];
 const WOOD_MID = [124, 88, 52, 255];
 const WOOD_LIGHT = [156, 116, 72, 255];
-const RUBBER = [34, 34, 38, 255];
-const RUBBER_LIGHT = [58, 58, 64, 255];
+const BELT_TOP = [172, 174, 182, 255];
+const BELT_TOP_DARK = [136, 138, 146, 255];
+const BELT_STRIPE = [92, 94, 102, 255];
+const BELT_EDGE = [212, 214, 222, 255];
+const BELT_SIDE = [150, 152, 160, 255];
+const BELT_SIDE_DARK = [112, 114, 122, 255];
 const GOLD_MID = [214, 168, 52, 255];
 const GOLD_LIGHT = [246, 214, 118, 255];
 const CLEAR = [0, 0, 0, 0];
@@ -149,14 +155,25 @@ function sheet(base, light) {
   });
 }
 
-function chevron(dir) {
+// Belt top: a light rubber surface with dark stripes across it. `phase` shifts
+// the stripes by 3 pixels, so a running belt visibly moves.
+function beltTop(dir, phase) {
   return png16((x, y) => {
-    if (x < 2 || x > 13 || y < 2 || y > 13) return RUBBER;
+    if (x === 0 || x === 15 || y === 0 || y === 15) return BELT_EDGE;
     const t = dir === 0 ? x : dir === 1 ? 15 - x : dir === 2 ? y : 15 - y;
-    const band = Math.abs((t + y * 0.9) % 6 - 3);
-    return band < 1.3 ? [200, 200, 206, 255] : (x + y) % 3 === 0 ? RUBBER_LIGHT : RUBBER;
+    const band = (t + phase * 3) % 6;
+    if (band < 2) return BELT_STRIPE;
+    return band === 2 ? BELT_TOP_DARK : BELT_TOP;
   });
 }
+
+// Two stripe frames for each of the four belt directions.
+const BELT_TOPS = [
+  [beltTop(0, 0), beltTop(0, 1)],
+  [beltTop(1, 0), beltTop(1, 1)],
+  [beltTop(2, 0), beltTop(2, 1)],
+  [beltTop(3, 0), beltTop(3, 1)],
+];
 
 const TEX = {
   shaftSide: png16((x, y) => {
@@ -171,11 +188,13 @@ const TEX = {
   cogA: gear(0),
   cogB: gear(1),
   cogRim: png16((x, y) => (x < 2 || y < 2) ? IRON_LIGHT : IRON_MID),
-  beltTopX: chevron(0),
-  beltTopNX: chevron(1),
-  beltTopZ: chevron(2),
-  beltTopNZ: chevron(3),
-  beltSide: png16((x, y) => y < 2 ? RUBBER_LIGHT : RUBBER),
+  beltTops: BELT_TOPS,
+  beltSide: png16((x, y) => {
+    if (y < 2) return BELT_EDGE;          // light top edge, same as the top face
+    if (y < 4) return BELT_TOP_DARK;
+    if (y > 13) return BELT_SIDE_DARK;    // shadow at the bottom
+    return y % 4 === 0 ? BELT_SIDE_DARK : BELT_SIDE;
+  }),
   pressFrame: png16((x, y) => (x === 0 || y === 0 || x === 15 || y === 15) ? IRON_DARK : ((x + y) % 6 === 0 ? IRON_LIGHT : IRON_MID)),
   pressHead: png16((x, y) => (y > 12 ? IRON_LIGHT : (x % 5 === 0 ? IRON_DARK : IRON_MID))),
   pressBase: png16((x, y) => (y < 4 ? IRON_LIGHT : (x === 0 || x === 15 ? IRON_DARK : IRON_MID))),
@@ -233,15 +252,22 @@ function cogVariants() {
   return out;
 }
 
-// Belt: a conveyor block with a chevron top. A full block, so an item rests on
-// it and the press above has something to press against. meta 0 = +X, 1 = -X,
-// 2 = +Z, 3 = -Z.
+// Belt: a conveyor block with a light striped top. A full block, so an item
+// rests on it and the press above has something to press against.
+// meta = direction (0 = +X, 1 = -X, 2 = +Z, 3 = -Z) + 4 * stripe frame, so a
+// running belt swaps its stripes and the line looks like it moves. A belt
+// saved by an older pack has meta 0..3, which reads as frame 0.
 function beltVariants() {
-  const tops = [TEX.beltTopX, TEX.beltTopNX, TEX.beltTopZ, TEX.beltTopNZ];
-  return tops.map((top) => ({
-    textures: { top, side: TEX.beltSide },
-    elements: [box([0, 0, 0], [16, 16, 16], { up: 'top', all: 'side' })],
-  }));
+  const out = [];
+  for (let dir = 0; dir < 4; dir++) {
+    for (let phase = 0; phase < 2; phase++) {
+      out.push({
+        textures: { top: TEX.beltTops[dir][phase], side: TEX.beltSide },
+        elements: [box([0, 0, 0], [16, 16, 16], { up: 'top', all: 'side' })],
+      });
+    }
+  }
+  return out;
 }
 
 // Mechanical press: a base, a frame and a head. meta 0 = head up, 1..3 = head
@@ -487,7 +513,10 @@ export function activate(api) {
   // the end of the line the item is left at the edge and falls off.
   function tickBelt(be, s) {
     const meta = metaAt(be.x, be.y, be.z);
-    const [dx, dz] = DIRS[meta & 3];
+    const dir = meta & 3;
+    // The stripes move: swap the top texture frame every 4 ticks.
+    if ((tickCount & 3) === 0) setMeta(be.x, be.y, be.z, belt.id, dir | ((((meta >> 2) & 1) ^ 1) << 2));
+    const [dx, dz] = DIRS[dir];
     const step = BELT_PER_SPEED * Math.max(1, s);
     const drops = world().drops(be.x + 0.5, be.y + 1, be.z + 0.5, 0.75);
     for (const d of drops) {

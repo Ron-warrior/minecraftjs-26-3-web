@@ -293,7 +293,14 @@ export function registerBlock(manifest, opts = {}) {
   const m = manifestOf(manifest);
   const name = String(opts.name == null ? '' : opts.name);
   const qualified = qualifiedId(m.id, name);
-  if (findBlockByQualified(qualified)) throw new Error('Block ' + qualified + ' is already registered');
+  const alreadyBlock = findBlockByQualified(qualified);
+  if (alreadyBlock) {
+    // A module started twice in one session (install, delete, install again)
+    // must reuse its own entry: the id is already in saved worlds, and a new
+    // id would leave the old blocks in the world unregistered.
+    if (alreadyBlock.modId === m.id) return { ...alreadyBlock };
+    throw new Error('Block ' + qualified + ' is already registered');
+  }
   const flat = flatName(m.id, name);
   if (registry.blockstates[flat] || registry.models['block/' + flat]) {
     throw new Error('Block ' + qualified + ' collides with an existing block model/state name "' + flat + '"');
@@ -367,6 +374,8 @@ export function registerCreativeItem(manifest, opts = {}) {
   const tab = String(opts.tab || 'misc');
   if (!CREATIVE_TABS.includes(tab)) throw new Error('Unknown creative tab "' + tab + '" (use: ' + CREATIVE_TABS.join(', ') + ')');
   const entry = { modId: m.id, id: found.id | 0, damage: Number.isFinite(opts.damage) ? opts.damage | 0 : 0, tab };
+  const dupe = registry.creative.find((c) => c.modId === entry.modId && c.id === entry.id && c.damage === entry.damage && c.tab === entry.tab);
+  if (dupe) return dupe; // a second activation of the same module
   registry.creative.push(entry);
   return entry;
 }
@@ -405,7 +414,11 @@ export function registerItem(manifest, opts = {}) {
   const m = manifestOf(manifest);
   const name = String(opts.name == null ? '' : opts.name);
   const qualified = qualifiedId(m.id, name);
-  if (registry.items.some((i) => i.qualified === qualified)) throw new Error('Item ' + qualified + ' is already registered');
+  const alreadyItem = registry.items.find((i) => i.qualified === qualified);
+  if (alreadyItem) {
+    if (alreadyItem.modId === m.id) return { ...alreadyItem }; // same module twice
+    throw new Error('Item ' + qualified + ' is already registered');
+  }
   const flat = flatName(m.id, name);
   if (registry.models['item/' + flat]) throw new Error('Item ' + qualified + ' collides with an existing item model name "' + flat + '"');
   const entry = {
@@ -473,6 +486,9 @@ export function registerRecipe(manifest, opts = {}) {
     throw new Error('A recipe needs a shape (shaped) or ingredients (shapeless)');
   }
   const entry = { modId: m.id, result, shape, keys, ingredients };
+  const signature = JSON.stringify([entry.result, shape, keys, ingredients]);
+  const dupe = registry.recipes.find((r) => r.modId === m.id && JSON.stringify([r.result, r.shape, r.keys, r.ingredients]) === signature);
+  if (dupe) return dupe; // a second activation of the same module
   registry.recipes.push(entry);
   return entry;
 }
@@ -530,6 +546,10 @@ export function registerBlockEntity(manifest, opts = {}) {
     onCreate: typeof opts.onCreate === 'function' ? opts.onCreate : null,
     onDestroy: typeof opts.onDestroy === 'function' ? opts.onDestroy : null,
   };
+  // One record per block for this module: a second activation replaces the
+  // handlers instead of adding a second tick per block entity.
+  const at = registry.blockEntities.findIndex((e) => e.modId === entry.modId && e.blockId === entry.blockId);
+  if (at >= 0) { registry.blockEntities[at] = entry; return entry; }
   registry.blockEntities.push(entry);
   return entry;
 }
@@ -599,8 +619,11 @@ const BUS_KEY = '__mcjsModBuses';
 const buses = globalThis[BUS_KEY] || (globalThis[BUS_KEY] = new Map());
 
 export function createEventBus(modId) {
-  let bus = buses.get(modId);
-  if (!bus) { bus = new Map(); buses.set(modId, bus); }
+  // A module can start again in the same session (install, delete, install),
+  // and its previous listeners belong to the old activation. Start from an
+  // empty bus, or every listener would run twice per event.
+  const bus = new Map();
+  buses.set(modId, bus);
   return {
     on(name, fn) {
       if (!EVENT_SET.has(name)) throw new Error('Unknown mod event "' + name + '" (use: ' + MOD_EVENTS.join(', ') + ')');

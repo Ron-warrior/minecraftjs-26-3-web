@@ -15,6 +15,7 @@ import {
   soundCacheStats, fmtSize,
 } from '../../modules/runtime.js';
 import { buildCopyPastePrompt, parseAiReply } from '../../modules/ai-maker.js';
+import { modContent } from '../../modules/mod-api.js';
 import { ModGeneratorScreen } from './mod-generator.js';
 import { FabricConvertScreen } from './fabric-convert.js';
 import { SchematicImportScreen } from './schematic-import.js';
@@ -23,6 +24,28 @@ export const BUILTIN_MODULES = [
   { id: 'singleplayer', name: 'Singleplayer', desc: 'Worlds, world generation, mobs' },
   { id: 'multiplayer', name: 'Multiplayer', desc: 'Server connections, proxies, skins' },
 ];
+
+// Example packs that ship with the game. The page carries the text: the
+// single-file build inlines examples/*.js into window.__mcExamplePacks, and a
+// dev server serves the examples/ folder. Either way the player installs one
+// with a click, through the same import path and the same warning dialog.
+export const EXAMPLE_MODULES = [
+  {
+    id: 'create-machines',
+    name: 'Create Machines (example)',
+    desc: 'Shafts, cogwheels, belts and a mechanical press',
+    file: 'examples/create-machines.js',
+  },
+];
+
+// The bytes of a shipped example: the text the page carries, or the file.
+async function exampleBytes(row) {
+  const inline = window.__mcExamplePacks && window.__mcExamplePacks[row.id];
+  if (typeof inline === 'string' && inline.length) return new TextEncoder().encode(inline);
+  const res = await fetch(row.file, { cache: 'no-store' });
+  if (!res.ok) throw new Error('example file not found: ' + row.file);
+  return new Uint8Array(await res.arrayBuffer());
+}
 
 export class ModulesScreen extends Screen {
   constructor(game, parent) {
@@ -42,6 +65,9 @@ export class ModulesScreen extends Screen {
   }
 
   async refresh() {
+    // Two refreshes can overlap (screen open, then an install). Only the
+    // newest one may write the rows, or the older list wins the race.
+    const seq = (this.refreshSeq = (this.refreshSeq || 0) + 1);
     try {
       const stored = await listModules().catch(() => []);
       const sounds = await soundCacheStats().catch(() => ({ count: 0, bytes: 0 }));
@@ -55,10 +81,18 @@ export class ModulesScreen extends Screen {
         if (this.builtin.has(s.id)) continue;
         rows.push({ id: s.id, name: (s.manifest && s.manifest.name) || s.id, desc: (s.manifest && s.manifest.description) || 'Imported module', size: s.size, installed: true, version: s.manifest && s.manifest.version });
       }
+      // A shipped example shows as a row until it is installed; after that the
+      // stored row above is the one with the Delete button.
+      for (const ex of EXAMPLE_MODULES) {
+        if (this.builtin.has(ex.id) || rows.some((r) => r.id === ex.id)) continue;
+        rows.push({ id: ex.id, name: ex.name, desc: ex.desc, size: 0, installed: false, example: true, file: ex.file });
+      }
+      if (seq !== this.refreshSeq) return;
       this.rows = rows;
       this.loading = '';
       this.rebuild();
     } catch (e) {
+      if (seq !== this.refreshSeq) return;
       this.loading = 'Could not list modules: ' + e.message;
       this.rebuild();
     }
@@ -73,8 +107,9 @@ export class ModulesScreen extends Screen {
       const r = this.rows[i];
       let label;
       if (r.sounds) label = window.__mcSoundsEnabled === false ? 'Download' : 'Delete';
+      else if (r.example) label = 'Install';
       else label = r.installed ? 'Delete' : 'Download';
-      const act = new Button(100 + i * 2, cx + 118, y, 84, 20, label, () => this.toggle(r));
+      const act = new Button(100 + i * 2, cx + 118, y, 84, 20, label, () => (r.example ? this.installExample(r) : this.toggle(r)));
       act.enabled = !r.busy && !this.loading;
       this.buttons.push(act);
       y += 26;
@@ -157,6 +192,9 @@ export class ModulesScreen extends Screen {
       this.status = `Imported ${manifest.name} (${manifest.id}). Starting it now…`;
       try {
         await loadModule(manifest.id);
+        this.status = `Imported ${manifest.name} (${manifest.id}). Making its content…`;
+        this.rebuild();
+        await this.applyModContent();
         this.status = `Imported ${manifest.name} (${manifest.id}), and started it.`;
       } catch (loadErr) {
         this.status = `Imported ${manifest.name} (${manifest.id}). It starts on next use. (${loadErr.message})`;
@@ -164,6 +202,58 @@ export class ModulesScreen extends Screen {
     } catch (e) {
       this.status = 'Import failed: ' + e.message;
     }
+    await this.refresh();
+  }
+
+  // A module that adds blocks, items or textures must be merged into the block
+  // table, the model store and the atlas before a player can use it. The boot
+  // path does this in app/js/main.js; a module installed here runs later, so
+  // do it now rather than wait for the next page load.
+  async applyModContent() {
+    const c = modContent();
+    if (!((c.blocks && c.blocks.length) || (c.items && c.items.length) || (c.textures && c.textures.size))) return;
+    try {
+      await this.game.reloadResources();
+      const craft = await import('../../game/crafting.js');
+      for (const r of c.recipes || []) {
+        if (r._added) continue;
+        r._added = true;
+        if (r.shape) craft.addShapedRecipe({ result: r.result, shape: r.shape, keys: r.keys });
+        else if (r.ingredients) craft.addShapelessRecipe({ result: r.result, ingredients: r.ingredients });
+      }
+    } catch (e) {
+      console.warn('mod content apply failed', e && e.message ? e.message : e);
+    }
+  }
+
+  // Install a shipped example: read its bytes, check the manifest, ask with the
+  // same dialog as Import, then install and start it.
+  async installExample(row) {
+    if (row.busy) return;
+    row.busy = true;
+    this.status = `Reading ${row.name}…`;
+    this.rebuild();
+    try {
+      const bytes = await exampleBytes(row);
+      const fileName = row.file.split('/').pop();
+      const manifest = await parseManifestAsync(bytes, fileName);
+      const trusted = await this.confirmImport(manifest);
+      if (!trusted) { this.status = 'Install cancelled.'; row.busy = false; this.rebuild(); return; }
+      await installBytes(manifest.id, bytes, fileName);
+      this.status = `Installed ${manifest.name} (${manifest.id}). Starting it now…`;
+      try {
+        await loadModule(manifest.id);
+        this.status = `Installed ${manifest.name} (${manifest.id}). Making its content…`;
+        this.rebuild();
+        await this.applyModContent();
+        this.status = `Installed ${manifest.name} (${manifest.id}), and started it.`;
+      } catch (loadErr) {
+        this.status = `Installed ${manifest.name} (${manifest.id}). It starts on next use. (${loadErr.message})`;
+      }
+    } catch (e) {
+      this.status = 'Install failed: ' + e.message;
+    }
+    row.busy = false;
     await this.refresh();
   }
 
@@ -196,7 +286,7 @@ export class ModulesScreen extends Screen {
       const x = Math.floor(cx) - 202;
       gui.text(r.name + (r.version ? '  v' + r.version : ''), x, y + 5, 0xffffff, true);
       gui.text(r.desc, x, y + 15, 0x808080, false);
-      gui.text(r.installed ? fmtSize(r.size) : 'Not downloaded', x + 330, y + 5, 0xa0a0a0, false);
+      gui.text(r.installed ? fmtSize(r.size) : r.example ? 'Example' : 'Not downloaded', x + 330, y + 5, 0xa0a0a0, false);
       y += 26;
     }
     if (this.status) gui.textCentered(gui.font.trimToWidth(this.status, this.width - 40), cx, this.height - 104, 0xffffa0, false);

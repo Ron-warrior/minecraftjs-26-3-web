@@ -504,6 +504,9 @@ export class Interaction {
     // B3b colored beds place via the 2-block 355 path (placeBed), not ItemBlock
     if (itemId >= 2336 && itemId <= 2351) return -1;
     if (itemId > 0 && itemId < 256) return itemId;
+    // A mod block's creative item uses the block id as its item id, so the
+    // player can put the block down straight from the creative tab.
+    if (blocks[itemId] && blocks[itemId].modBlock) return itemId;
     const b = itemId - 2100;
     return (b >= 200 && b < 4096 && blocks[b]) ? b : -1;
   }

@@ -19,6 +19,8 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("../app", import.meta.url)));
+// Example packs live in the repo root, one level above app/.
+const REPO = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PORT = Number(process.argv[2] || 3000);
 
 const TYPES = {
@@ -134,8 +136,9 @@ const server = createServer(async (req, res) => {
   if (path === "/__proxy") { await proxy(reqUrl, res); return; }
   if (path === "/" || path === "/index.html") path = "/index.html";
 
-  const file = normalize(join(ROOT, path));
-  if (file !== ROOT && !file.startsWith(ROOT + sep)) {
+  const base = path.startsWith("/examples/") ? REPO : ROOT;
+  const file = normalize(join(base, path));
+  if (file !== base && !file.startsWith(base + sep)) {
     res.writeHead(403).end("forbidden");
     return;
   }

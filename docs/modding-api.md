@@ -12,6 +12,7 @@ The rules for every piece here:
 - Nothing that works today may break.
 - The live site must boot and play after every deploy.
 - A new id always sits above the engine ids and never renumbers an old one.
+- Starting the same module again in one session (install, delete, install) is safe: `registerBlock`, `registerItem`, `registerRecipe`, `registerCreativeItem` and `registerBlockEntity` keep the entries the module already has, so the ids in a saved world stay valid and nothing ticks twice. `createEventBus` starts each activation with an empty listener list.
 
 ---
 
@@ -85,7 +86,7 @@ Hook runners, called by the game: `runFrameHooks`, `runTickHooks`, `runKeyHooks`
 
 `app/js/modules/prompt.js` — `API_SUMMARY` (the api text inside the prompt) and `buildSystemPrompt(opts)`.
 
-`app/js/gui/screens/modules.js` — `ModulesScreen` (Download / Delete / Import Module / Make with AI / guide), `importModule()`, `AiMakerScreen`, `ImportConfirmScreen`, `ModuleGuideScreen`.
+`app/js/gui/screens/modules.js` — `ModulesScreen` (Download / Delete / Install example / Import Module / Make with AI / guide), `importModule()`, `installExample()`, `EXAMPLE_MODULES`, `AiMakerScreen`, `ImportConfirmScreen`, `ModuleGuideScreen`. A shipped example shows as a row with an **Install** button; it goes through the same `parseManifestAsync` → `ImportConfirmScreen` → `installBytes` → `loadModule` path as Import. The bytes come from `window.__mcExamplePacks` (the single-file build inlines `examples/*.js`) or from `examples/<file>` on a dev server. After a module starts, `applyModContent()` runs `game.reloadResources()` and adds the module's recipes, the same step `app/js/main.js` takes for a module installed before the boot, so a block placed from the creative tab works in the same session.
 
 ## 1.4 Resource packs (textures, models, language)
 
@@ -424,7 +425,7 @@ The manifest is checked with `validateApiManifest` before it is returned, so a g
 - after `applyPackModels`: `Object.assign(this.models, modContent().models)` and the same for `blockstates` (add only, never replace an engine name)
 - after `applyPackTextures`, before `atlas.build`: every `modContent().textures` entry is added to `files` as `name -> () => bytes`, so the normal decode -> atlas path builds the sprite
 - before `initBlocks`: `pushModBlockRows(this)` adds engine-shaped rows to `this.data.blocks` (guarded by id, so a second load cannot duplicate them)
-- after `initBlocks`: `registerModBlocks()` calls `registerBlockDef(...)` for each mod block with the full renderer def (full cube, no model offset, opaque)
+- after `initBlocks`: `registerModBlocks()` calls `registerBlockDef(...)` for each mod block with the full renderer def (full cube, no model offset, opaque). The def carries `modBlock: true`, and `app/js/game/interaction.js` `_itemBlockId` accepts a mod block id as its own placing item, so the player places the block from the creative tab with a normal right-click
 - `mergeModItems(this)` puts mod items into `itemsById` / `itemsByName` (guarded by `has`)
 
 Every helper returns at once when `modContent()` is empty, so vanilla and existing packs are untouched.
@@ -489,8 +490,8 @@ export function activate(api) {
 
 ## 2.12 Tests
 
-- `tests/test-mod-api.mjs` — 115 checks: manifest version, dependencies, permissions, id allocation above 342 and 441, no id reuse, flat names, blockstate/model/texture records, item models, recipe validation, event delivery and listener isolation, per-mod data namespaces, permission denial, `clearModState`, the multi-state `variants` block models, creative entries and cross-mod services.
-- `tests/test-machines-mod.mjs` — 59 checks: the real `examples/create-machines.js` pack on the real registry with a fake world — shaft chains along the axis, the 90 degree cogwheel turn, belt item movement at the rotation speed, the press conversions, save and resume of the block states and block entity data, the rotation service, and no work with no player near.
+- `tests/test-mod-api.mjs` — 116 checks: manifest version, dependencies, permissions, id allocation above 342 and 441, no id reuse (a second registration of the same name reuses the first id), flat names, blockstate/model/texture records, item models, recipe validation, event delivery and listener isolation, per-mod data namespaces, permission denial, `clearModState`, the multi-state `variants` block models, creative entries and cross-mod services.
+- `tests/test-machines-mod.mjs` — 75 checks: the real `examples/create-machines.js` pack on the real registry with a fake world — shaft chains along the axis, the 90 degree cogwheel turn, belt item movement at the rotation speed, the belt's light top and its moving stripe frames (decoded from the pack's own PNGs), the press conversions, save and resume of the block states and block entity data, the rotation service, no work with no player near, and a second activation that keeps its ids and adds no duplicate content.
 - `tests/test-mod-regression.mjs` — 91 checks: every shipped example pack (`hello-js.js`, `hello-python.py`, `wasm-add.zip`, `lod-levels.zip`, `raytracer.zip`, `terrain-rt.zip`) still detects and parses the same (id, name, version, type, entry, zip contents and `assets` list), still passes the old `validateManifest`, and passes the new v1 validator with `apiVersion` defaulting to 1.
 - `tools/make-api-test.mjs` — builds `examples/api-test.zip` (2,785 bytes) from source, with its own PNG writer and the game's own zip writer.
 - `tests/test-generator.mjs` — 84 checks: the vocabulary, every generator template, the "every part reported" rule (unknown verbs, adjectives and whole clauses), a bad manifest, the PNG writer and determinism.

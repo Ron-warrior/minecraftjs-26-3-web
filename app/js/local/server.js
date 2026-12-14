@@ -10129,6 +10129,10 @@ export class LocalServer {
   itemToBlock(itemId) {
     if (itemId === 34 || itemId === 36) return B.PISTON; // head/extension items place a base (client predicts 33)
     if (itemId < 256) return itemId; // block items share ids
+    // A mod block's creative item uses the block id as its item id, so the
+    // server accepts the block the player took from the creative tab. The
+    // shared block table holds the mod defs; this.blocks is the raw data rows.
+    if (regBlocks[itemId] && regBlocks[itemId].modBlock) return itemId;
     // post-1.8 convention: block N >= 200 has item N + 2100 (clear of 1.8's 256-2267)
     const c = itemId - 2100;
     if (c >= 200 && c < 4096 && this.blocks[c]) return c;

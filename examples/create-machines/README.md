@@ -1,9 +1,10 @@
 # Create Machines
 
 A native Create-style machine mod: hand crank, shafts, cogwheels, belts and a
-mechanical press. It is one `.js` pack on the modding API v1, so it loads through
-Modules → **Import Module** (`examples/create-machines.js`) and needs no build
-step.
+mechanical press. It is one `.js` pack on the modding API v1, so it needs no
+build step. Install it on the Modules screen: the row **Create Machines
+(example)** has an **Install** button. **Import Module** with
+`examples/create-machines.js` does the same thing.
 
 The Create jar can never convert — its machines are Java code. This mod shows
 what our own API can do instead: real machines from ordinary JavaScript.
@@ -15,7 +16,7 @@ what our own API can do instead: real machines from ordinary JavaScript.
 | Hand Crank | Rotational source. Right-click to start or stop it. One click runs at speed 4 for 10 s. |
 | Shaft | Carries rotation to the shafts that touch it along its own axis. Placed along the axis you look at (up/down = Y, else X or Z). |
 | Cogwheel | Turns the rotation by 90 degrees when two cogwheels (or a cogwheel and a shaft) touch. Its texture turns while it runs. |
-| Belt | Conveyor. Items on it move along it at a speed set by the rotation and fall off the far end. Belts pass rotation on end to end. |
+| Belt | Conveyor. Items on it move along it at a speed set by the rotation and fall off the far end. Belts pass rotation on end to end. Its light top has stripes that move while it runs. |
 | Mechanical Press | Sits above a belt, gets rotation from it, and presses the item that passes under it. The head moves down and up again. |
 
 Press table: iron ingot → iron sheet, gold ingot → gold sheet, cobblestone →
@@ -37,7 +38,8 @@ also in the creative **Redstone** tab.
 ## Save and reload
 
 The block state meta carries the look and the orientation (shaft axis, cogwheel
-frame, belt direction, press head), so it is part of the world save. The crank
+frame, belt direction and stripe frame, press head), so it is part of the world
+save. The crank
 run time is block entity data, which the host saves with the mod's data. A
 reload restores both, so a crank that still has time left keeps turning.
 

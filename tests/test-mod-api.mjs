@@ -70,8 +70,12 @@ ok('the block is in the registry', registry.blocks.length === 1 && registry.bloc
 ok('the texture is stored as block/<flat>', registry.textures.has('block/api_test_gem_block') && registry.textures.get('block/api_test_gem_block').bytes.length === PNG.length);
 ok('the blockstate points at the model', registry.blockstates['api_test_gem_block'].variants.normal.model === 'block/api_test_gem_block');
 ok('the model is a cube_all with that texture', registry.models['block/api_test_gem_block'].parent === 'block/cube_all' && registry.models['block/api_test_gem_block'].textures.all === 'block/api_test_gem_block');
-throws('a duplicate block name throws', () => registerBlock(mod, { name: 'gem_block', texture: PNG }), /already registered/);
-ok('a duplicate does not reuse an id', registry.nextBlockId === MOD_BLOCK_BASE + 1 && registry.blocks.length === 1);
+// A module can start twice in one session (install, delete, install again).
+// Registering the same name again reuses the entry, so the block id that an
+// existing world already holds stays valid.
+const sameBlock = registerBlock(mod, { name: 'gem_block', texture: PNG });
+ok('registering the same block again reuses its id', sameBlock.id === block.id && sameBlock.qualified === block.qualified);
+ok('a repeat registration does not allocate an id', registry.nextBlockId === MOD_BLOCK_BASE + 1 && registry.blocks.length === 1);
 const block2 = registerBlock({ id: 'other-mod' }, { name: 'gem_block', texture: PNG });
 ok('two mods may use the same local name', block2.id === block.id + 1 && block2.name === 'other_mod_gem_block');
 
@@ -82,7 +86,8 @@ ok('the item is namespaced', item.qualified === 'api-test:gem' && item.name === 
 ok('the item model uses item/generated', registry.models['item/api_test_gem'].parent === 'item/generated' && registry.models['item/api_test_gem'].textures.layer0 === 'item/api_test_gem');
 ok('the item texture is stored', registry.textures.has('item/api_test_gem'));
 ok('stack size is kept', item.stackSize === 16);
-throws('a duplicate item throws', () => registerItem(mod, { name: 'gem', texture: PNG }), /already registered/);
+const sameItem = registerItem(mod, { name: 'gem', texture: PNG });
+ok('registering the same item again reuses its id', sameItem.id === item.id && registry.items.length === 1);
 
 // ---- 6. recipes -----------------------------------------------------------
 const craft = registerRecipe(mod, { result: { id: 4, count: 2 }, shape: ['XXX', 'X X', 'XXX'], keys: { X: { id: block.id } } });

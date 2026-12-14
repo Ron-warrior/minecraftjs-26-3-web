@@ -153,6 +153,19 @@ const build = async () => {
     touch[name.slice(0, -4)] = (await readFile(join(touchDir, name))).toString("base64");
   }
 
+  // Example packs the Modules screen installs with one click. The page carries
+  // the text, so the row works on a static host that has no examples/ folder.
+  const exampleDir = join(ROOT, "examples");
+  const examples = {};
+  for (const name of (await readdir(exampleDir)).sort()) {
+    if (!name.endsWith(".js")) continue;
+    const src = await readFile(join(exampleDir, name), "utf8");
+    let id = name.slice(0, -3);
+    const m = /^\/\/mcjs-module\s+(\{.*\})/.exec(src);
+    if (m) { try { id = JSON.parse(m[1]).id || id; } catch {} }
+    examples[id] = src;
+  }
+
   const shim = `<script>
 (function () {
   if (window.MCRoot && window.MCRoot.kv) return; // real host plugins present
@@ -242,7 +255,7 @@ const build = async () => {
   } else if (MODULE_BASE) {
     moduleSetup = `window.__mcModuleBase = ${JSON.stringify(MODULE_BASE)};\n`;
   }
-  const inlineData = `<script>\nwindow.__MCDATA = ${scriptSafe(JSON.stringify(data))};\nwindow.__MCRS_WASM_B64 = ${JSON.stringify(wasm)};\nwindow.__mcTouchTextures = ${scriptSafe(JSON.stringify(touch))};\n${moduleSetup}</script>`;
+  const inlineData = `<script>\nwindow.__MCDATA = ${scriptSafe(JSON.stringify(data))};\nwindow.__MCRS_WASM_B64 = ${JSON.stringify(wasm)};\nwindow.__mcTouchTextures = ${scriptSafe(JSON.stringify(touch))};\nwindow.__mcExamplePacks = ${scriptSafe(JSON.stringify(examples))};\n${moduleSetup}</script>`;
 
   const html = indexHtml
     .replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${css}\n</style>`)
@@ -273,6 +286,7 @@ const build = async () => {
   await mkdir(touchOut, { recursive: true });
   for (const name of Object.keys(touch)) await writeFile(join(touchOut, name + ".png"), Buffer.from(touch[name], "base64"));
   console.log(`wrote ${touchOut} (${Object.keys(touch).length} touch icons)`);
+  console.log(`inlined ${Object.keys(examples).length} example pack(s): ${Object.keys(examples).join(", ")}`);
   console.log(INLINE ? "modules embedded inline" : `modules fetched from ${MODULE_BASE}`);
 };
 
