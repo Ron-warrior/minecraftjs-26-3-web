@@ -1,0 +1,29 @@
+name: sync-zip
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify the zip
+        run: |
+          set -e
+          curl -fsSL -o /tmp/in.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi15.zip
+          echo "7992c46c628dadf2eb782d9fbda612bbb191a2cc2cf0fe2e532eb4c43ebc41cf  /tmp/in.zip" | sha256sum -c -
+      - name: Apply the changed files
+        run: |
+          set -e
+          mkdir -p /tmp/x
+          cd /tmp/x
+          python3 -c "import zipfile;zipfile.ZipFile('/tmp/in.zip').extractall('.')"
+          cd "$GITHUB_WORKSPACE"
+          for f in app/js/game/interaction.js app/js/gui/screens/modules.js app/js/local/server.js app/js/modules/mod-api.js docs/modding-api.md examples/create-machines/README.md examples/create-machines.js tests/test-machines-mod.mjs tests/test-mod-api.mjs tools/build-share.mjs tools/dev-server.mjs; do
+            mkdir -p "$(dirname "$f")"
+            cp -a "/tmp/x/$f" "$f"
+          done
+          git config user.name "MCJS sync"
+          git config user.email "sync@mcjs.invalid"
+          git add -A
+          if git diff --cached --quiet; then echo "no change"; else git commit -m "Machines: one-click example, belt stripes, block items from the creative tab" && git push; fi
