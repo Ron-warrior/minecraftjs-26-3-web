@@ -1,0 +1,48 @@
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and verify ZIP
+        run: |
+          curl -sSL -o /tmp/modapi28.zip "https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi28.zip?v=2"
+          echo "92c7cc1ec4469f8065ce7d17209e5227c6e472608a44450efbec007fc0eb2adf  /tmp/modapi28.zip" | sha256sum -c -
+      - name: Extract and copy changed files
+        run: |
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi28.zip').extractall('/tmp/zipout')"
+          for f in \
+            NOTICE \
+            app/js/local/gen-bundle.js \
+            app/js/local/gen263.js \
+            app/js/local/vanilla26/density263.js \
+            app/js/local/vanilla26/density-wasm263.js \
+            app/js/local/vanilla26/generator263.js \
+            app/js/local/vanilla26/material263.js \
+            app/mcrs/loader.js \
+            app/mcrs/mcrs.wat \
+            app/mcrs/pkg/mcrs_core.wasm \
+            docs/worldgen-perf-26.3.html \
+            docs/worldgen-perf-26.3.md \
+            tests/test-263-all.sh \
+            tests/test-worldgen-parity.mjs \
+            tools/build-share.mjs \
+            tools/build-wasm.mjs \
+            tools/prof-worldgen.mjs ; do
+            mkdir -p "$(dirname "$f")"
+            cp "/tmp/zipout/$f" "$f"
+          done
+          git status --porcelain
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Port 26.3 density and biome search to the WASM core, add worldgen profiler"
+          git push origin HEAD:main
