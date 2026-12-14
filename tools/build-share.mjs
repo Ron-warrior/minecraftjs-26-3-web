@@ -23,6 +23,7 @@
 // play.html file can fetch its modules). --inline instead embeds both
 // module bundles in the page as base64 for a fully offline file.
 import { readFile, writeFile, readdir, mkdir, cp } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -118,7 +119,13 @@ const build = async () => {
   console.log("bundling 26.3 worker…");
   await mkdir(MODULES_OUT, { recursive: true });
   const gen263Worker = (await bundle("app/js/local/gen263-worker.js", { format: "esm", minify: true, plugins: [gen263ShimPlugin] })).text;
-  await writeFile(join(MODULES_OUT, "gen263-worker.js"), gen263Worker);
+  // The worker cannot fetch the core by a relative path (it lives in /modules),
+  // so inline the same bytes the page ships. Without this header the worker's
+  // 26.3 terrain runs on the JS twin and is about twice as slow.
+  const wasmB64 = readFileSync(join(ROOT, "app/mcrs/pkg/mcrs_core.wasm")).toString("base64");
+  const workerHeader = `globalThis.__MCRS_WASM_BYTES__="${wasmB64}";\n`;
+  await writeFile(join(MODULES_OUT, "gen263-worker.js"), workerHeader + gen263Worker);
+  console.log(`inlined core into 26.3 worker (${wasmB64.length} b64 chars)`);
 
   console.log("bundling core…");
   const { text: client, metafile } = await bundle("app/mc-boot.js", {

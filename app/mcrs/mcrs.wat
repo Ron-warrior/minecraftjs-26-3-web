@@ -7,7 +7,7 @@
 ;; selftest lives at [2048,...); lights buffers at [1048576,...). All f64 op
 ;; order mirrors mcrs.rs/loader.js.
 (module
-  (memory (export "memory") 96)
+  (memory (export "memory") 160)
 
   ;; GRAD_X (16 i8)
   (data (i32.const 0) "\01\ff\01\ff\01\ff\01\ff\00\00\00\00\01\00\ff\00")
@@ -1552,5 +1552,737 @@
     (if (i32.ne (i32.load8_u (i32.const 1224832)) (i32.const 0xde)) (then (local.set $ok (i32.const 0))))
     (if (local.get $ok) (then (local.set $pass (i32.or (local.get $pass) (i32.const 524288)))))
     (local.get $pass))
-)
+  ;; =====================================================================
+  ;; 26.3 density pipeline (Pumpkin shape, ported from Pumpkin's design)
+  ;;
+  ;; The JSON density tree is compiled once into a flat op array (12 x i32 per
+  ;; op, see compileDensity263 in vanilla26/density263.js) and evaluated by
+  ;; index: no closures, no per-node virtual calls. One call fills a whole
+  ;; chunk volume. Every `interpolated` node under the root is sampled only on
+  ;; its corner grid (5x49x5 for cell 4/8 over height 384) and read back with
+  ;; trilinear interpolation, so the expensive noise runs on 1/32 of the
+  ;; points. Noise nodes sum their octaves straight into the value slot.
+  ;;
+  ;; Memory layout is set up by the JS side (d263_setup): op array, spline and
+  ;; interval tables, noise stacks and layers, interpolation grids, value and
+  ;; epoch-stamp slots, gradient table. Nothing here allocates.
+  ;; =====================================================================
+  (global $g_ops (mut i32) (i32.const 0))
+  (global $g_tbl (mut i32) (i32.const 0))
+  (global $g_stack (mut i32) (i32.const 0))
+  (global $g_layer (mut i32) (i32.const 0))
+  (global $g_grid (mut i32) (i32.const 0))
+  (global $g_val (mut i32) (i32.const 0))
+  (global $g_stamp (mut i32) (i32.const 0))
+  (global $g_grad (mut i32) (i32.const 0))
+  (global $g_dbl (mut i32) (i32.const 0))
+  (global $g_epoch (mut i32) (i32.const 0))
+  (global $g_gx0 (mut i32) (i32.const 0))
+  (global $g_gy0 (mut i32) (i32.const 0))
+  (global $g_gz0 (mut i32) (i32.const 0))
 
+  ;; floor division for the signed block coordinate -> cell index.
+  (func $d_fldiv (param $a i32) (param $b i32) (result i32)
+    (if (result i32) (i32.ge_s (local.get $a) (i32.const 0))
+      (then (i32.div_s (local.get $a) (local.get $b)))
+      (else (i32.sub (i32.const 0)
+        (i32.div_s (i32.add (i32.sub (i32.const 0) (local.get $a)) (i32.sub (local.get $b) (i32.const 1)))
+          (local.get $b))))))
+
+  (func $d_flerp (param $a f32) (param $b f32) (param $t f32) (result f32)
+    (f32.add (local.get $a) (f32.mul (local.get $t) (f32.sub (local.get $b) (local.get $a)))))
+
+  ;; Java's wrap(x): only large coordinates move, the rest is the identity.
+  (func $d_wrap (param $x f64) (result f64)
+    (local $lim f64)
+    (local.set $lim (f64.sub (f64.const 16777216) (f64.const 1.862645149230957e-9)))
+    (if (result f64)
+      (i32.and (f64.ge (local.get $x) (f64.neg (local.get $lim))) (f64.lt (local.get $x) (local.get $lim)))
+      (then (local.get $x))
+      (else (f64.sub (local.get $x)
+        (f64.mul (f64.floor (f64.add (f64.div (local.get $x) (f64.const 33554432)) (f64.const 0.5)))
+          (f64.const 33554432))))))
+
+  ;; gradDot: hash & 15 selects a unit gradient; Java float order (a + b) + c.
+  (func $d_grad (param $h i32) (param $x f32) (param $y f32) (param $z f32) (result f32)
+    (local $p i32)
+    (local.set $p (i32.add (global.get $g_grad)
+      (i32.mul (i32.and (local.get $h) (i32.const 15)) (i32.const 12))))
+    (f32.add
+      (f32.add (f32.mul (f32.load (local.get $p)) (local.get $x))
+               (f32.mul (f32.load offset=4 (local.get $p)) (local.get $y)))
+      (f32.mul (f32.load offset=8 (local.get $p)) (local.get $z))))
+
+  ;; smoothstep with the exact Java float order.
+  (func $d_smooth (param $t f32) (result f32)
+    (local $t2 f32) (local $u f32)
+    (local.set $t2 (f32.mul (local.get $t) (local.get $t)))
+    (local.set $u (f32.sub (f32.mul (local.get $t) (f32.const 6)) (f32.const 15)))
+    (f32.mul (f32.mul (local.get $t2) (local.get $t))
+      (f32.add (f32.mul (local.get $t) (local.get $u)) (f32.const 10))))
+
+  ;; One PerlinNoise263 sample. perm is the 256-byte permutation table, the
+  ;; three offsets are f64, the sample point is f64, and `smeared` adds the
+  ;; legacy y-fudge used by old_blended_noise.
+  (func $d_perlin
+    (param $perm i32) (param $ox f64) (param $oy f64) (param $oz f64)
+    (param $px f64) (param $py f64) (param $pz f64)
+    (param $smeared i32) (param $fudge f64) (result f32)
+    (local $x f64) (local $y f64) (local $z f64)
+    (local $ix i32) (local $iy i32) (local $iz i32)
+    (local $rx f32) (local $ry f32) (local $rz f32) (local $ry0 f32)
+    (local $rd f64) (local $base f64) (local $fudged f64)
+    (local $x0 i32) (local $x1 i32)
+    (local $y00 i32) (local $y01 i32) (local $y10 i32) (local $y11 i32)
+    (local $d000 f32) (local $d100 f32) (local $d010 f32) (local $d110 f32)
+    (local $d001 f32) (local $d101 f32) (local $d011 f32) (local $d111 f32)
+    (local $xa f32) (local $ya f32) (local $za f32)
+    (local.set $x (f64.add (call $d_wrap (local.get $px)) (local.get $ox)))
+    (local.set $y (f64.add (call $d_wrap (local.get $py)) (local.get $oy)))
+    (local.set $z (f64.add (call $d_wrap (local.get $pz)) (local.get $oz)))
+    (local.set $ix (i32.trunc_f64_s (f64.floor (local.get $x))))
+    (local.set $iy (i32.trunc_f64_s (f64.floor (local.get $y))))
+    (local.set $iz (i32.trunc_f64_s (f64.floor (local.get $z))))
+    (local.set $rx (f32.demote_f64 (f64.sub (local.get $x) (f64.convert_i32_s (local.get $ix)))))
+    (local.set $rz (f32.demote_f64 (f64.sub (local.get $z) (f64.convert_i32_s (local.get $iz)))))
+    (local.set $rd (f64.sub (local.get $y) (f64.convert_i32_s (local.get $iy))))
+    (if (i32.ne (local.get $smeared) (i32.const 0))
+      (then
+        ;; fudgeY(py, ry): quantise the y remainder to the smear grid.
+        (local.set $base
+          (if (result f64)
+            (i32.and (f64.ge (local.get $py) (f64.const 0)) (f64.lt (local.get $py) (local.get $rd)))
+            (then (local.get $py)) (else (local.get $rd))))
+        (local.set $fudged (f64.mul
+          (f64.floor (f64.add (f64.div (local.get $base) (local.get $fudge))
+                              (f64.const 1.0000000116860974e-7)))
+          (local.get $fudge)))
+        (local.set $ry (f32.demote_f64 (f64.sub (local.get $rd) (local.get $fudged))))
+        (local.set $ry0 (f32.demote_f64 (local.get $rd))))
+      (else
+        (local.set $ry (f32.demote_f64 (local.get $rd)))
+        (local.set $ry0 (local.get $ry))))
+    (local.set $x0 (i32.load8_u (i32.add (local.get $perm) (i32.and (local.get $ix) (i32.const 255)))))
+    (local.set $x1 (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (local.get $ix) (i32.const 1)) (i32.const 255)))))
+    (local.set $y00 (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (local.get $x0) (local.get $iy)) (i32.const 255)))))
+    (local.set $y01 (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (i32.add (local.get $x0) (local.get $iy)) (i32.const 1)) (i32.const 255)))))
+    (local.set $y10 (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (local.get $x1) (local.get $iy)) (i32.const 255)))))
+    (local.set $y11 (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (i32.add (local.get $x1) (local.get $iy)) (i32.const 1)) (i32.const 255)))))
+    (local.set $d000 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (local.get $y00) (local.get $iz)) (i32.const 255))))
+      (local.get $rx) (local.get $ry) (local.get $rz)))
+    (local.set $d100 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (local.get $y10) (local.get $iz)) (i32.const 255))))
+      (f32.sub (local.get $rx) (f32.const 1)) (local.get $ry) (local.get $rz)))
+    (local.set $d010 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (local.get $y01) (local.get $iz)) (i32.const 255))))
+      (local.get $rx) (f32.sub (local.get $ry) (f32.const 1)) (local.get $rz)))
+    (local.set $d110 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (local.get $y11) (local.get $iz)) (i32.const 255))))
+      (f32.sub (local.get $rx) (f32.const 1)) (f32.sub (local.get $ry) (f32.const 1)) (local.get $rz)))
+    (local.set $d001 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (i32.add (local.get $y00) (local.get $iz)) (i32.const 1)) (i32.const 255))))
+      (local.get $rx) (local.get $ry) (f32.sub (local.get $rz) (f32.const 1))))
+    (local.set $d101 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (i32.add (local.get $y10) (local.get $iz)) (i32.const 1)) (i32.const 255))))
+      (f32.sub (local.get $rx) (f32.const 1)) (local.get $ry) (f32.sub (local.get $rz) (f32.const 1))))
+    (local.set $d011 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (i32.add (local.get $y01) (local.get $iz)) (i32.const 1)) (i32.const 255))))
+      (local.get $rx) (f32.sub (local.get $ry) (f32.const 1)) (f32.sub (local.get $rz) (f32.const 1))))
+    (local.set $d111 (call $d_grad
+      (i32.load8_u (i32.add (local.get $perm) (i32.and (i32.add (i32.add (local.get $y11) (local.get $iz)) (i32.const 1)) (i32.const 255))))
+      (f32.sub (local.get $rx) (f32.const 1)) (f32.sub (local.get $ry) (f32.const 1)) (f32.sub (local.get $rz) (f32.const 1))))
+    (local.set $xa (call $d_smooth (local.get $rx)))
+    (local.set $ya (call $d_smooth (local.get $ry0)))
+    (local.set $za (call $d_smooth (local.get $rz)))
+    (call $d_flerp
+      (call $d_flerp
+        (call $d_flerp (local.get $d000) (local.get $d100) (local.get $xa))
+        (call $d_flerp (local.get $d010) (local.get $d110) (local.get $xa))
+        (local.get $ya))
+      (call $d_flerp
+        (call $d_flerp (local.get $d001) (local.get $d101) (local.get $xa))
+        (call $d_flerp (local.get $d011) (local.get $d111) (local.get $xa))
+        (local.get $ya))
+      (local.get $za)))
+
+  ;; NoiseStack263.get: sum amplitude * perlin(x * frequency) in float order.
+  (func $d_noise (param $s i32) (param $x f64) (param $y f64) (param $z f64) (result f32)
+    (local $acc f32) (local $rec i32) (local $n i32) (local $k i32)
+    (local $freq f64) (local $amp f32) (local $px f64) (local $py f64) (local $pz f64)
+    (local.set $acc (f32.const 0))
+    (local.set $n (i32.load offset=4 (i32.add (global.get $g_stack) (i32.mul (local.get $s) (i32.const 8)))))
+    (local.set $rec (i32.add (global.get $g_layer)
+      (i32.mul (i32.load (i32.add (global.get $g_stack) (i32.mul (local.get $s) (i32.const 8))))
+               (i32.const 56))))
+    (local.set $k (i32.const 0))
+    (block $done (loop $lp
+      (br_if $done (i32.ge_u (local.get $k) (local.get $n)))
+      (local.set $freq (f64.load offset=28 (local.get $rec)))
+      (local.set $amp (f32.load offset=36 (local.get $rec)))
+      (local.set $px (f64.mul (local.get $x) (local.get $freq)))
+      (local.set $py (f64.mul (local.get $y) (local.get $freq)))
+      (local.set $pz (f64.mul (local.get $z) (local.get $freq)))
+      (local.set $acc (f32.add (local.get $acc) (f32.mul (local.get $amp)
+        (call $d_perlin
+          (i32.load (local.get $rec))
+          (f64.load offset=4 (local.get $rec))
+          (f64.load offset=12 (local.get $rec))
+          (f64.load offset=20 (local.get $rec))
+          (local.get $px) (local.get $py) (local.get $pz)
+          (i32.load offset=48 (local.get $rec))
+          (f64.load offset=40 (local.get $rec))))))
+      (local.set $rec (i32.add (local.get $rec) (i32.const 56)))
+      (local.set $k (i32.add (local.get $k) (i32.const 1)))
+      (br $lp)))
+    (local.get $acc))
+
+  ;; One spline point value: a constant, or a nested spline's node.
+  (func $d_pval (param $pt i32) (param $x f64) (param $y f64) (param $z f64) (result f32)
+    (if (result f32) (i32.eq (i32.load offset=8 (local.get $pt)) (i32.const 0))
+      (then (f32.load offset=12 (local.get $pt)))
+      (else (call $d_eval (i32.load offset=12 (local.get $pt))
+        (local.get $x) (local.get $y) (local.get $z)))))
+
+  ;; Evaluate one op of the flattened density tree. A per-op stamp removes
+  ;; repeated work inside one sample point; every op is pure, so this cannot
+  ;; change a value.
+  (func $d_eval (param $i i32) (param $x f64) (param $y f64) (param $z f64) (result f32)
+    (local $op i32) (local $code i32) (local $a i32) (local $b i32) (local $c i32)
+    (local $v f32) (local $v2 f32) (local $r f32)
+    (local $ix i32) (local $iy i32) (local $iz i32)
+    (local $mx i32) (local $my i32) (local $mz i32)
+    (local $ox i32) (local $oy i32) (local $oz i32)
+    (local $cxz i32) (local $cy i32) (local $w i32) (local $d i32)
+    (local $gp i32) (local $bi i32) (local $fx f32) (local $fy f32) (local $fz f32)
+    (local $c000 f32) (local $c100 f32) (local $c010 f32) (local $c110 f32)
+    (local $c001 f32) (local $c101 f32) (local $c011 f32) (local $c111 f32)
+    (local $gx f64) (local $gy f64) (local $gz f64) (local $gf f64) (local $gc f64) (local $gr f64)
+    (local $gfrom f64) (local $gt f64) (local $glo f64) (local $ghi f64)
+    (local $t f32) (local $tt f32) (local $tdx f32) (local $diff f32)
+    (local $d0 f32) (local $d1 f32) (local $curve f32)
+    (local $av f32) (local $bv f32) (local $pt i32) (local $end i32) (local $n i32)
+    (local $k i32) (local $loc f32)
+    (if (i32.eq (i32.load (i32.add (global.get $g_stamp) (i32.mul (local.get $i) (i32.const 4))))
+                (global.get $g_epoch))
+      (then (return (f32.load (i32.add (global.get $g_val) (i32.mul (local.get $i) (i32.const 4)))))))
+    (local.set $op (i32.add (global.get $g_ops) (i32.mul (local.get $i) (i32.const 64))))
+    (local.set $code (i32.load (local.get $op)))
+    (local.set $a (i32.load offset=4 (local.get $op)))
+    (local.set $b (i32.load offset=8 (local.get $op)))
+    (local.set $c (i32.load offset=12 (local.get $op)))
+    (local.set $r (f32.const 0))
+    (block $out
+      (if (i32.eq (local.get $code) (i32.const 1)) ;; CONST
+        (then (local.set $r (f32.load offset=32 (local.get $op))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 2)) ;; ADD
+        (then (local.set $r (f32.add
+          (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z))
+          (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 3)) ;; SUB
+        (then (local.set $r (f32.sub
+          (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z))
+          (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 4)) ;; MUL
+        (then (local.set $r (f32.mul
+          (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z))
+          (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 5)) ;; DIV
+        (then (local.set $r (f32.div
+          (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z))
+          (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 6)) ;; MIN
+        (then (local.set $r (f32.min
+          (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z))
+          (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 7)) ;; MAX
+        (then (local.set $r (f32.max
+          (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z))
+          (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 8)) ;; ABS
+        (then (local.set $r (f32.abs (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 9)) ;; SQUARE
+        (then (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+              (local.set $r (f32.mul (local.get $v) (local.get $v))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 10)) ;; CUBE
+        (then (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+              (local.set $r (f32.mul (f32.mul (local.get $v) (local.get $v)) (local.get $v))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 11)) ;; NEGATE
+        (then (local.set $r (f32.neg (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 12)) ;; HALF_NEGATIVE
+        (then (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+              (local.set $r (if (result f32) (f32.lt (local.get $v) (f32.const 0))
+                (then (f32.mul (local.get $v) (f32.const 0.5))) (else (local.get $v)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 13)) ;; QUARTER_NEGATIVE
+        (then (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+              (local.set $r (if (result f32) (f32.lt (local.get $v) (f32.const 0))
+                (then (f32.mul (local.get $v) (f32.const 0.25))) (else (local.get $v)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 14)) ;; SQUEEZE
+        (then (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+              (local.set $v (f32.max (f32.const -1) (f32.min (f32.const 1) (local.get $v))))
+              (local.set $r (f32.sub (f32.mul (local.get $v) (f32.const 0.5))
+                (f32.demote_f64 (f64.div (f64.promote_f32 (f32.mul (f32.mul (local.get $v) (local.get $v)) (local.get $v)))
+                  (f64.const 24)))))
+              (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 15)) ;; SQRT
+        (then (local.set $r (f32.sqrt (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      ;; op 16 (log) is not portable: compileDensity263 rejects it, so
+      ;; the JS path runs for a graph that contains one.
+      (if (i32.eq (local.get $code) (i32.const 17)) ;; SIGN
+        (then (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+              (local.set $r (if (result f32) (f32.gt (local.get $v) (f32.const 0)) (then (f32.const 1))
+                (else (if (result f32) (f32.lt (local.get $v) (f32.const 0)) (then (f32.const -1)) (else (local.get $v))))))
+              (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 18)) ;; RECIPROCAL
+        (then (local.set $r (f32.div (f32.const 1) (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 19)) ;; CLAMP
+        (then (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+              (local.set $r (if (result f32) (f32.lt (local.get $v) (f32.load offset=32 (local.get $op)))
+                (then (f32.load offset=32 (local.get $op)))
+                (else (f32.min (local.get $v) (f32.load offset=36 (local.get $op))))))
+              (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 20)) ;; LERP
+        (then
+          (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+          (local.set $r (if (result f32) (f32.eq (local.get $v) (f32.const 0))
+            (then (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))
+            (else (if (result f32) (f32.eq (local.get $v) (f32.const 1))
+              (then (call $d_eval (local.get $c) (local.get $x) (local.get $y) (local.get $z)))
+              (else (call $d_flerp
+                (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z))
+                (call $d_eval (local.get $c) (local.get $x) (local.get $y) (local.get $z))
+                (local.get $v)))))))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 21)) ;; GRADIENT
+        (then
+          (local.set $gx (if (result f64) (i32.eq (i32.load offset=16 (local.get $op)) (i32.const 0))
+            (then (local.get $x))
+            (else (if (result f64) (i32.eq (i32.load offset=16 (local.get $op)) (i32.const 1))
+              (then (local.get $y)) (else (local.get $z))))))
+          (local.set $gfrom (f64.convert_i32_s (i32.load offset=24 (local.get $op))))
+          (local.set $gt (f64.convert_i32_s (i32.load offset=28 (local.get $op))))
+          (local.set $gr (f64.promote_f32 (f32.load offset=40 (local.get $op))))
+          (if (i32.eq (i32.load offset=20 (local.get $op)) (i32.const 1))
+            (then ;; repeat
+              (local.set $gc (f64.sub (local.get $gx) (local.get $gfrom)))
+              (local.set $gf (f64.mul (f64.floor (f64.div (local.get $gc) (local.get $gr))) (local.get $gr)))
+              (local.set $r (f32.add (f32.load offset=32 (local.get $op)) (f32.mul
+                (f32.demote_f64 (f64.sub (local.get $gc) (local.get $gf)))
+                (f32.load offset=36 (local.get $op)))))
+              (br $out)))
+          (if (i32.eq (i32.load offset=20 (local.get $op)) (i32.const 2))
+            (then ;; mirrored_repeat
+              (local.set $gc (f64.sub (local.get $gx) (local.get $gfrom)))
+              (local.set $gf (f64.floor (f64.div (local.get $gc) (local.get $gr))))
+              (local.set $gc (f64.sub (local.get $gc) (f64.mul (local.get $gf) (local.get $gr))))
+              (if (i32.ne (i32.and (i32.trunc_f64_s (local.get $gf)) (i32.const 1)) (i32.const 0))
+                (then (local.set $gc (f64.sub (local.get $gr) (local.get $gc)))))
+              (local.set $r (f32.add (f32.load offset=32 (local.get $op)) (f32.mul
+                (f32.demote_f64 (local.get $gc)) (f32.load offset=36 (local.get $op)))))
+              (br $out)))
+          ;; clamp_to_edge
+          (local.set $glo (f64.min (local.get $gfrom) (local.get $gt)))
+          (local.set $ghi (f64.max (local.get $gfrom) (local.get $gt)))
+          (local.set $gc (f64.max (local.get $glo) (f64.min (local.get $gx) (local.get $ghi))))
+          (local.set $r (f32.add (f32.load offset=32 (local.get $op)) (f32.mul
+            (f32.demote_f64 (f64.sub (local.get $gc) (local.get $gfrom)))
+            (f32.load offset=36 (local.get $op)))))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 22)) ;; RANGE_CHOICE
+        (then
+          (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+          (local.set $r (if (result f32)
+            (i32.and (f32.ge (local.get $v) (f32.load offset=32 (local.get $op)))
+                     (f32.lt (local.get $v) (f32.load offset=36 (local.get $op))))
+            (then (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))
+            (else (call $d_eval (local.get $c) (local.get $x) (local.get $y) (local.get $z)))))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 23)) ;; INTERVAL_SELECT
+        (then
+          (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+          (local.set $pt (i32.add (global.get $g_tbl)
+            (i32.load offset=16 (local.get $op))))
+          (local.set $n (i32.load offset=20 (local.get $op)))
+          (local.set $r (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))
+          (local.set $k (i32.const 0))
+          (block $ivd (loop $ivl
+            (br_if $ivd (i32.ge_u (local.get $k) (local.get $n)))
+            (if (f32.lt (local.get $v) (f32.load (local.get $pt)))
+              (then (local.set $r (call $d_eval (i32.load offset=4 (local.get $pt)) (local.get $x) (local.get $y) (local.get $z)))
+                    (br $ivd)))
+            (local.set $pt (i32.add (local.get $pt) (i32.const 8)))
+            (local.set $k (i32.add (local.get $k) (i32.const 1)))
+            (br $ivl)))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 24)) ;; NOISE
+        (then
+          (local.set $gp (i32.add (global.get $g_dbl)
+            (i32.mul (i32.load offset=48 (local.get $op)) (i32.const 8))))
+          (local.set $r (call $d_noise
+            (i32.load offset=16 (local.get $op))
+            (f64.add (f64.mul (local.get $x) (f64.load (local.get $gp)))
+              (if (result f64) (i32.ge_s (local.get $a) (i32.const 0)) (then (f64.promote_f32
+                (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))) (else (f64.const 0))))
+            (f64.add (f64.mul (local.get $y) (f64.load offset=8 (local.get $gp)))
+              (if (result f64) (i32.ge_s (local.get $b) (i32.const 0)) (then (f64.promote_f32
+                (call $d_eval (local.get $b) (local.get $x) (local.get $y) (local.get $z)))) (else (f64.const 0))))
+            (f64.add (f64.mul (local.get $z) (f64.load (local.get $gp)))
+              (if (result f64) (i32.ge_s (local.get $c) (i32.const 0)) (then (f64.promote_f32
+                (call $d_eval (local.get $c) (local.get $x) (local.get $y) (local.get $z)))) (else (f64.const 0))))))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 25)) ;; SHIFT_A / SHIFT_B
+        (then
+          (local.set $r (f32.mul (if (result f32)
+            (i32.eq (i32.load offset=20 (local.get $op)) (i32.const 0))
+            (then (call $d_noise (i32.load offset=16 (local.get $op))
+              (f64.mul (local.get $x) (f64.const 0.25)) (f64.const 0)
+              (f64.mul (local.get $z) (f64.const 0.25))))
+            (else (call $d_noise (i32.load offset=16 (local.get $op))
+              (f64.mul (local.get $z) (f64.const 0.25)) (f64.mul (local.get $x) (f64.const 0.25))
+              (f64.const 0)))) (f32.const 4)))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 26)) ;; OLD_BLENDED_NOISE
+        (then
+          (local.set $gp (i32.add (global.get $g_dbl)
+            (i32.mul (i32.load offset=48 (local.get $op)) (i32.const 8))))
+          (local.set $v (call $d_noise (i32.load offset=24 (local.get $op))
+            (f64.div (f64.mul (local.get $x) (f64.load (local.get $gp))) (f64.load offset=16 (local.get $gp)))
+            (f64.div (f64.mul (local.get $y) (f64.load offset=8 (local.get $gp))) (f64.load offset=24 (local.get $gp)))
+            (f64.div (f64.mul (local.get $z) (f64.load (local.get $gp))) (f64.load offset=16 (local.get $gp)))))
+          (local.set $t (f32.max (f32.const 0) (f32.min (f32.const 1) (f32.add (local.get $v) (f32.const 0.5)))))
+          (if (f32.eq (local.get $t) (f32.const 0))
+            (then (local.set $r (call $d_noise (i32.load offset=16 (local.get $op))
+              (f64.mul (local.get $x) (f64.load (local.get $gp)))
+              (f64.mul (local.get $y) (f64.load offset=8 (local.get $gp)))
+              (f64.mul (local.get $z) (f64.load (local.get $gp)))))
+              (br $out)))
+          (if (f32.eq (local.get $t) (f32.const 1))
+            (then (local.set $r (call $d_noise (i32.load offset=20 (local.get $op))
+              (f64.mul (local.get $x) (f64.load (local.get $gp)))
+              (f64.mul (local.get $y) (f64.load offset=8 (local.get $gp)))
+              (f64.mul (local.get $z) (f64.load (local.get $gp)))))
+              (br $out)))
+          (local.set $r (call $d_flerp
+            (call $d_noise (i32.load offset=16 (local.get $op))
+              (f64.mul (local.get $x) (f64.load (local.get $gp)))
+              (f64.mul (local.get $y) (f64.load offset=8 (local.get $gp)))
+              (f64.mul (local.get $z) (f64.load (local.get $gp))))
+            (call $d_noise (i32.load offset=20 (local.get $op))
+              (f64.mul (local.get $x) (f64.load (local.get $gp)))
+              (f64.mul (local.get $y) (f64.load offset=8 (local.get $gp)))
+              (f64.mul (local.get $z) (f64.load (local.get $gp))))
+            (local.get $t)))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 27)) ;; INTERPOLATED
+        (then
+          (local.set $gp (i32.add (global.get $g_grid)
+            (i32.mul (i32.load offset=16 (local.get $op)) (i32.const 32))))
+          (local.set $cxz (i32.load offset=4 (local.get $gp)))
+          (local.set $cy (i32.load offset=8 (local.get $gp)))
+          (local.set $w (i32.load offset=12 (local.get $gp)))
+          (local.set $d (i32.load offset=20 (local.get $gp)))
+          (local.set $ix (i32.trunc_f64_s (f64.floor (local.get $x))))
+          (local.set $iy (i32.trunc_f64_s (f64.floor (local.get $y))))
+          (local.set $iz (i32.trunc_f64_s (f64.floor (local.get $z))))
+          (local.set $mx (i32.sub (local.get $ix) (i32.mul (call $d_fldiv (local.get $ix) (local.get $cxz)) (local.get $cxz))))
+          (local.set $my (i32.sub (local.get $iy) (i32.mul (call $d_fldiv (local.get $iy) (local.get $cy)) (local.get $cy))))
+          (local.set $mz (i32.sub (local.get $iz) (i32.mul (call $d_fldiv (local.get $iz) (local.get $cxz)) (local.get $cxz))))
+          (if (i32.and (i32.eq (local.get $mx) (i32.const 0))
+                       (i32.and (i32.eq (local.get $my) (i32.const 0)) (i32.eq (local.get $mz) (i32.const 0))))
+            (then (local.set $r (call $d_eval (i32.load (local.get $gp)) (local.get $x) (local.get $y) (local.get $z)))
+                  (br $out)))
+          (local.set $ox (i32.div_s (i32.sub (i32.sub (local.get $ix) (local.get $mx)) (global.get $g_gx0)) (local.get $cxz)))
+          (local.set $oy (i32.div_s (i32.sub (i32.sub (local.get $iy) (local.get $my)) (global.get $g_gy0)) (local.get $cy)))
+          (local.set $oz (i32.div_s (i32.sub (i32.sub (local.get $iz) (local.get $mz)) (global.get $g_gz0)) (local.get $cxz)))
+          (local.set $fx (f32.div (f32.convert_i32_s (local.get $mx)) (f32.convert_i32_s (local.get $cxz))))
+          (local.set $fy (f32.div (f32.convert_i32_s (local.get $my)) (f32.convert_i32_s (local.get $cy))))
+          (local.set $fz (f32.div (f32.convert_i32_s (local.get $mz)) (f32.convert_i32_s (local.get $cxz))))
+          (local.set $bi (i32.add (i32.load offset=24 (local.get $gp))
+            (i32.mul (i32.const 4) (i32.add (local.get $ox)
+              (i32.add (i32.mul (local.get $oz) (local.get $w))
+                       (i32.mul (i32.mul (local.get $oy) (local.get $w)) (local.get $d)))))))
+          (local.set $c000 (f32.load (local.get $bi)))
+          (local.set $c100 (f32.load offset=4 (local.get $bi)))
+          (local.set $c010 (f32.load (i32.add (local.get $bi) (i32.mul (i32.mul (local.get $w) (local.get $d)) (i32.const 4)))))
+          (local.set $c110 (f32.load (i32.add (local.get $bi) (i32.add (i32.mul (i32.mul (local.get $w) (local.get $d)) (i32.const 4)) (i32.const 4)))))
+          (local.set $c001 (f32.load (i32.add (local.get $bi) (i32.mul (local.get $w) (i32.const 4)))))
+          (local.set $c101 (f32.load (i32.add (local.get $bi) (i32.add (i32.mul (local.get $w) (i32.const 4)) (i32.const 4)))))
+          (local.set $c011 (f32.load (i32.add (local.get $bi) (i32.add (i32.mul (local.get $w) (i32.const 4)) (i32.mul (i32.mul (local.get $w) (local.get $d)) (i32.const 4))))))
+          (local.set $c111 (f32.load (i32.add (local.get $bi) (i32.add (i32.mul (local.get $w) (i32.const 4)) (i32.add (i32.mul (i32.mul (local.get $w) (local.get $d)) (i32.const 4)) (i32.const 4))))))
+          (local.set $r (call $d_flerp
+            (call $d_flerp (call $d_flerp (local.get $c000) (local.get $c100) (local.get $fx))
+                           (call $d_flerp (local.get $c010) (local.get $c110) (local.get $fx)) (local.get $fy))
+            (call $d_flerp (call $d_flerp (local.get $c001) (local.get $c101) (local.get $fx))
+                           (call $d_flerp (local.get $c011) (local.get $c111) (local.get $fx)) (local.get $fy))
+            (local.get $fz)))
+          (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 28)) (then (local.set $r (f32.const 1)) (br $out))) ;; ONE
+      (if (i32.eq (local.get $code) (i32.const 29)) (then (local.set $r (f32.const 0)) (br $out))) ;; ZERO
+      (if (i32.eq (local.get $code) (i32.const 30)) ;; PASS (cache / blend_density)
+        (then (local.set $r (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z))) (br $out)))
+      (if (i32.eq (local.get $code) (i32.const 31)) ;; SPLINE
+        (then
+          (local.set $v (call $d_eval (local.get $a) (local.get $x) (local.get $y) (local.get $z)))
+          (local.set $pt (i32.add (global.get $g_tbl) (i32.load offset=16 (local.get $op))))
+          (local.set $n (i32.load offset=20 (local.get $op)))
+          (local.set $end (i32.add (local.get $pt) (i32.mul (i32.sub (local.get $n) (i32.const 1)) (i32.const 16))))
+          (local.set $av (call $d_pval (local.get $pt) (local.get $x) (local.get $y) (local.get $z)))
+          (if (f32.le (local.get $v) (f32.load (local.get $pt)))
+            (then (local.set $r (f32.add (local.get $av) (f32.mul
+              (f32.sub (local.get $v) (f32.load (local.get $pt))) (f32.load offset=4 (local.get $pt)))))
+                  (br $out)))
+          (local.set $bv (call $d_pval (local.get $end) (local.get $x) (local.get $y) (local.get $z)))
+          (if (f32.ge (local.get $v) (f32.load (local.get $end)))
+            (then (local.set $r (f32.add (local.get $bv) (f32.mul
+              (f32.sub (local.get $v) (f32.load (local.get $end))) (f32.load offset=4 (local.get $end)))))
+                  (br $out)))
+          (local.set $pt (i32.add (local.get $pt) (i32.const 16)))
+          (local.set $k (i32.const 1))
+          (local.set $bv (call $d_pval (local.get $pt) (local.get $x) (local.get $y) (local.get $z)))
+          (local.set $r (local.get $bv))
+          (block $spd (loop $spl
+            (br_if $spd (i32.ge_u (local.get $k) (local.get $n)))
+            (if (f32.lt (local.get $v) (f32.load (local.get $pt)))
+              (then
+                (local.set $tdx (f32.sub (f32.load (local.get $pt)) (f32.load (i32.add (local.get $pt) (i32.const -16)))))
+                (local.set $t (f32.div (f32.sub (local.get $v) (f32.load (i32.add (local.get $pt) (i32.const -16)))) (local.get $tdx)))
+                (local.set $curve (f32.sub (local.get $bv) (local.get $av)))
+                (local.set $d0 (f32.sub (f32.mul (f32.load (i32.add (local.get $pt) (i32.const -12))) (local.get $tdx)) (local.get $curve)))
+                (local.set $d1 (f32.sub (local.get $curve) (f32.mul (f32.load offset=4 (local.get $pt)) (local.get $tdx))))
+                (local.set $r (f32.add
+                  (call $d_flerp (local.get $av) (local.get $bv) (local.get $t))
+                  (f32.mul (f32.mul (local.get $t) (f32.sub (f32.const 1) (local.get $t)))
+                    (call $d_flerp (local.get $d0) (local.get $d1) (local.get $t)))))
+                (br $spd)))
+            (local.set $av (local.get $bv))
+            (local.set $k (i32.add (local.get $k) (i32.const 1)))
+            (br_if $spd (i32.ge_u (local.get $k) (local.get $n)))
+            (local.set $pt (i32.add (local.get $pt) (i32.const 16)))
+            (local.set $bv (call $d_pval (local.get $pt) (local.get $x) (local.get $y) (local.get $z)))
+            (local.set $r (local.get $bv))
+            (br $spl)))
+          (br $out)))
+    )
+    (i32.store (i32.add (global.get $g_stamp) (i32.mul (local.get $i) (i32.const 4))) (global.get $g_epoch))
+    (f32.store (i32.add (global.get $g_val) (i32.mul (local.get $i) (i32.const 4))) (local.get $r))
+    (local.get $r))
+
+  ;; Sample several roots on a regular grid (biome climate cells: 6 roots on
+  ;; a 4 x height/4 x 4 quart grid). One epoch per point, roots in caller order.
+  (func $d263_grid (export "d263_grid")
+    (param $roots i32) (param $nroots i32) (param $gx i32) (param $gy i32) (param $gz i32)
+    (param $ox i32) (param $oy i32) (param $oz i32)
+    (param $sx i32) (param $sy i32) (param $sz i32) (param $out i32) (result i32)
+    (local $x i32) (local $y i32) (local $z i32) (local $r i32) (local $v f32)
+    (local $px f64) (local $py f64) (local $pz f64) (local $base i32) (local $ci i32)
+    (local.set $y (i32.const 0))
+    (block $gd (loop $gl
+      (br_if $gd (i32.ge_u (local.get $y) (local.get $gy)))
+      (local.set $py (f64.convert_i32_s (i32.add (local.get $oy) (i32.mul (local.get $y) (local.get $sy)))))
+      (local.set $z (i32.const 0))
+      (block $zd (loop $zl
+        (br_if $zd (i32.ge_u (local.get $z) (local.get $gz)))
+        (local.set $pz (f64.convert_i32_s (i32.add (local.get $oz) (i32.mul (local.get $z) (local.get $sz)))))
+        (local.set $x (i32.const 0))
+        (block $xd (loop $xl
+          (br_if $xd (i32.ge_u (local.get $x) (local.get $gx)))
+          (local.set $px (f64.convert_i32_s (i32.add (local.get $ox) (i32.mul (local.get $x) (local.get $sx)))))
+          (local.set $ci (i32.add (local.get $x)
+            (i32.add (i32.mul (local.get $z) (local.get $gx))
+              (i32.mul (i32.mul (local.get $y) (local.get $gz)) (local.get $gx)))))
+          (local.set $base (i32.add (local.get $out)
+            (i32.mul (local.get $ci) (i32.mul (local.get $nroots) (i32.const 4)))))
+          (local.set $r (i32.const 0))
+          (block $rd (loop $rl
+            (br_if $rd (i32.ge_u (local.get $r) (local.get $nroots)))
+            (global.set $g_epoch (i32.add (global.get $g_epoch) (i32.const 1)))
+            (local.set $v (call $d_eval
+              (i32.load (i32.add (local.get $roots) (i32.mul (local.get $r) (i32.const 4))))
+              (local.get $px) (local.get $py) (local.get $pz)))
+            (f32.store (i32.add (local.get $base) (i32.mul (local.get $r) (i32.const 4))) (local.get $v))
+            (local.set $r (i32.add (local.get $r) (i32.const 1)))
+            (br $rl)))
+          (local.set $x (i32.add (local.get $x) (i32.const 1)))
+          (br $xl)))
+        (local.set $z (i32.add (local.get $z) (i32.const 1)))
+        (br $zl)))
+      (local.set $y (i32.add (local.get $y) (i32.const 1)))
+      (br $gl)))
+    (i32.const 0))
+
+  ;; 26.3 multi-noise biome selection. Vanilla's overworld parameter table is
+  ;; ~7,600 rows; this is the same branch-and-bound search BiomeSource263.find
+  ;; runs (same row order, first minimum wins, stop at an exact fit): each row
+  ;; is rejected as soon as its partial distance cannot beat the best.
+  (func $d263_biome (export "d263_biome")
+    (param $bounds i32) (param $offf i32) (param $n i32) (param $cells i32)
+    (param $ncells i32) (param $out i32) (result i32)
+    (local $c i32) (local $k i32) (local $cp i32) (local $bp i32) (local $lo i32)
+    (local $t i32) (local $h i32) (local $cc i32) (local $e i32) (local $dd i32) (local $w i32)
+    (local $best f64) (local $bestIdx i32) (local $fit f64) (local $o f64)
+    (local $dt i32) (local $dh i32) (local $dc i32) (local $de i32) (local $d3 i32) (local $dw i32)
+    (local.set $c (i32.const 0))
+    (block $cd (loop $cl
+      (br_if $cd (i32.ge_u (local.get $c) (local.get $ncells)))
+      (local.set $cp (i32.mul (local.get $c) (i32.const 24)))
+      (local.set $t (i32.load (i32.add (local.get $cells) (local.get $cp))))
+      (local.set $h (i32.load offset=4 (i32.add (local.get $cells) (local.get $cp))))
+      (local.set $cc (i32.load offset=8 (i32.add (local.get $cells) (local.get $cp))))
+      (local.set $e (i32.load offset=12 (i32.add (local.get $cells) (local.get $cp))))
+      (local.set $dd (i32.load offset=16 (i32.add (local.get $cells) (local.get $cp))))
+      (local.set $w (i32.load offset=20 (i32.add (local.get $cells) (local.get $cp))))
+      (local.set $best (f64.reinterpret_i64 (i64.const 0x7ff0000000000000)))
+      (local.set $bestIdx (i32.const -1))
+      (local.set $k (i32.const 0))
+      (block $kd (loop $kl
+        (br_if $kd (i32.ge_u (local.get $k) (local.get $n)))
+        (local.set $bp (i32.add (local.get $bounds) (i32.mul (local.get $k) (i32.const 48))))
+(local.set $dt (i32.sub (local.get $t) (i32.load offset=4 (local.get $bp))))
+(local.set $lo (i32.sub (i32.load offset=0 (local.get $bp)) (local.get $t)))
+(if (i32.lt_s (local.get $dt) (local.get $lo)) (then (local.set $dt (local.get $lo))))
+(if (i32.lt_s (local.get $dt) (i32.const 0)) (then (local.set $dt (i32.const 0))))
+(local.set $fit (f64.convert_i32_s (i32.mul (local.get $dt) (local.get $dt))))
+(if (f64.lt (local.get $fit) (local.get $best))
+  (then
+(local.set $dh (i32.sub (local.get $h) (i32.load offset=12 (local.get $bp))))
+(local.set $lo (i32.sub (i32.load offset=8 (local.get $bp)) (local.get $h)))
+(if (i32.lt_s (local.get $dh) (local.get $lo)) (then (local.set $dh (local.get $lo))))
+(if (i32.lt_s (local.get $dh) (i32.const 0)) (then (local.set $dh (i32.const 0))))
+(local.set $fit (f64.add (local.get $fit) (f64.convert_i32_s (i32.mul (local.get $dh) (local.get $dh)))))
+(if (f64.lt (local.get $fit) (local.get $best))
+  (then
+(local.set $dc (i32.sub (local.get $cc) (i32.load offset=20 (local.get $bp))))
+(local.set $lo (i32.sub (i32.load offset=16 (local.get $bp)) (local.get $cc)))
+(if (i32.lt_s (local.get $dc) (local.get $lo)) (then (local.set $dc (local.get $lo))))
+(if (i32.lt_s (local.get $dc) (i32.const 0)) (then (local.set $dc (i32.const 0))))
+(local.set $de (i32.sub (local.get $e) (i32.load offset=28 (local.get $bp))))
+(local.set $lo (i32.sub (i32.load offset=24 (local.get $bp)) (local.get $e)))
+(if (i32.lt_s (local.get $de) (local.get $lo)) (then (local.set $de (local.get $lo))))
+(if (i32.lt_s (local.get $de) (i32.const 0)) (then (local.set $de (i32.const 0))))
+(local.set $fit (f64.add (local.get $fit) (f64.convert_i32_s (i32.mul (local.get $dc) (local.get $dc)))))
+(local.set $fit (f64.add (local.get $fit) (f64.convert_i32_s (i32.mul (local.get $de) (local.get $de)))))
+(if (f64.lt (local.get $fit) (local.get $best))
+  (then
+(local.set $d3 (i32.sub (local.get $dd) (i32.load offset=36 (local.get $bp))))
+(local.set $lo (i32.sub (i32.load offset=32 (local.get $bp)) (local.get $dd)))
+(if (i32.lt_s (local.get $d3) (local.get $lo)) (then (local.set $d3 (local.get $lo))))
+(if (i32.lt_s (local.get $d3) (i32.const 0)) (then (local.set $d3 (i32.const 0))))
+(local.set $dw (i32.sub (local.get $w) (i32.load offset=44 (local.get $bp))))
+(local.set $lo (i32.sub (i32.load offset=40 (local.get $bp)) (local.get $w)))
+(if (i32.lt_s (local.get $dw) (local.get $lo)) (then (local.set $dw (local.get $lo))))
+(if (i32.lt_s (local.get $dw) (i32.const 0)) (then (local.set $dw (i32.const 0))))
+(local.set $fit (f64.add (local.get $fit) (f64.convert_i32_s (i32.mul (local.get $d3) (local.get $d3)))))
+(local.set $fit (f64.add (local.get $fit) (f64.convert_i32_s (i32.mul (local.get $dw) (local.get $dw)))))
+(local.set $o (f64.load (i32.add (local.get $offf) (i32.mul (local.get $k) (i32.const 8)))))
+(local.set $fit (f64.add (local.get $fit) (f64.mul (local.get $o) (local.get $o))))
+(if (f64.lt (local.get $fit) (local.get $best))
+  (then
+(local.set $best (local.get $fit))
+(local.set $bestIdx (local.get $k))
+(if (f64.eq (local.get $fit) (f64.const 0)) (then (br $kd)))
+  ))
+  ))
+  ))
+  ))
+        (local.set $k (i32.add (local.get $k) (i32.const 1)))
+        (br $kl)))
+      (i32.store (i32.add (local.get $out) (i32.mul (local.get $c) (i32.const 4))) (local.get $bestIdx))
+      (local.set $c (i32.add (local.get $c) (i32.const 1)))
+      (br $cl)))
+    (i32.const 0))
+
+  (func $d263_version (export "d263_version") (result i32) (i32.const 1))
+
+  (func $d263_setup (export "d263_setup")
+    (param $ops i32) (param $tbl i32) (param $stack i32) (param $layer i32)
+    (param $grid i32) (param $val i32) (param $stamp i32) (param $grad i32) (param $dbl i32) (result i32)
+    (global.set $g_ops (local.get $ops))
+    (global.set $g_tbl (local.get $tbl))
+    (global.set $g_stack (local.get $stack))
+    (global.set $g_layer (local.get $layer))
+    (global.set $g_grid (local.get $grid))
+    (global.set $g_val (local.get $val))
+    (global.set $g_stamp (local.get $stamp))
+    (global.set $g_grad (local.get $grad))
+    (global.set $g_dbl (local.get $dbl))
+    (i32.const 0))
+
+  ;; Fill every interpolation corner grid for one chunk, then the block volume.
+  ;; out layout matches the engine chunk: (y << 8) | (z << 4) | x.
+  (func $d263_chunk (export "d263_chunk")
+    (param $root i32) (param $cx i32) (param $cz i32) (param $minY i32)
+    (param $height i32) (param $out i32) (param $ngrid i32) (result i32)
+    (local $g i32) (local $gp i32) (local $inp i32) (local $cxz i32) (local $cy i32)
+    (local $w i32) (local $h i32) (local $d i32) (local $vp i32)
+    (local $ox i32) (local $oy i32) (local $oz i32) (local $i i32) (local $lz i32) (local $lx i32)
+    (local $y i32) (local $v f32)
+    (global.set $g_gx0 (i32.mul (local.get $cx) (i32.const 16)))
+    (global.set $g_gy0 (local.get $minY))
+    (global.set $g_gz0 (i32.mul (local.get $cz) (i32.const 16)))
+    (local.set $g (i32.const 0))
+    (block $gd (loop $gl
+      (br_if $gd (i32.ge_u (local.get $g) (local.get $ngrid)))
+      (local.set $gp (i32.add (global.get $g_grid) (i32.mul (local.get $g) (i32.const 32))))
+      (local.set $inp (i32.load (local.get $gp)))
+      (local.set $cxz (i32.load offset=4 (local.get $gp)))
+      (local.set $cy (i32.load offset=8 (local.get $gp)))
+      (local.set $w (i32.load offset=12 (local.get $gp)))
+      (local.set $h (i32.load offset=16 (local.get $gp)))
+      (local.set $d (i32.load offset=20 (local.get $gp)))
+      (local.set $vp (i32.load offset=24 (local.get $gp)))
+      (local.set $oy (i32.const 0))
+      (block $oyd (loop $oyl
+        (br_if $oyd (i32.ge_u (local.get $oy) (local.get $h)))
+        (local.set $oz (i32.const 0))
+        (block $ozd (loop $ozl
+          (br_if $ozd (i32.ge_u (local.get $oz) (local.get $d)))
+          (local.set $ox (i32.const 0))
+          (block $oxd (loop $oxl
+            (br_if $oxd (i32.ge_u (local.get $ox) (local.get $w)))
+            (global.set $g_epoch (i32.add (global.get $g_epoch) (i32.const 1)))
+            (local.set $v (call $d_eval (local.get $inp)
+              (f64.convert_i32_s (i32.add (global.get $g_gx0) (i32.mul (local.get $ox) (local.get $cxz))))
+              (f64.convert_i32_s (i32.add (global.get $g_gy0) (i32.mul (local.get $oy) (local.get $cy))))
+              (f64.convert_i32_s (i32.add (global.get $g_gz0) (i32.mul (local.get $oz) (local.get $cxz))))))
+            (f32.store (i32.add (local.get $vp)
+              (i32.mul (i32.const 4) (i32.add (local.get $ox)
+                (i32.add (i32.mul (local.get $oz) (local.get $w))
+                         (i32.mul (i32.mul (local.get $oy) (local.get $w)) (local.get $d))))))
+              (local.get $v))
+            (local.set $ox (i32.add (local.get $ox) (i32.const 1)))
+            (br $oxl)))
+          (local.set $oz (i32.add (local.get $oz) (i32.const 1)))
+          (br $ozl)))
+        (local.set $oy (i32.add (local.get $oy) (i32.const 1)))
+        (br $oyl)))
+      (local.set $g (i32.add (local.get $g) (i32.const 1)))
+      (br $gl)))
+    (local.set $i (i32.const 0))
+    (block $vd (loop $vl
+      (br_if $vd (i32.ge_u (local.get $i) (local.get $height)))
+      (local.set $y (i32.add (local.get $minY) (local.get $i)))
+      (local.set $lz (i32.const 0))
+      (block $lzd (loop $lzl
+        (br_if $lzd (i32.ge_u (local.get $lz) (i32.const 16)))
+        (local.set $lx (i32.const 0))
+        (block $lxd (loop $lxl
+          (br_if $lxd (i32.ge_u (local.get $lx) (i32.const 16)))
+          (global.set $g_epoch (i32.add (global.get $g_epoch) (i32.const 1)))
+          (local.set $v (call $d_eval (local.get $root)
+            (f64.convert_i32_s (i32.add (global.get $g_gx0) (local.get $lx)))
+            (f64.convert_i32_s (local.get $y))
+            (f64.convert_i32_s (i32.add (global.get $g_gz0) (local.get $lz)))))
+          (f32.store (i32.add (local.get $out)
+            (i32.shl (i32.or (i32.or (i32.shl (local.get $i) (i32.const 8))
+              (i32.shl (local.get $lz) (i32.const 4))) (local.get $lx)) (i32.const 2)))
+            (local.get $v))
+          (local.set $lx (i32.add (local.get $lx) (i32.const 1)))
+          (br $lxl)))
+        (local.set $lz (i32.add (local.get $lz) (i32.const 1)))
+        (br $lzl)))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $vl)))
+    (i32.const 0))
+
+
+)

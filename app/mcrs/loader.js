@@ -878,6 +878,19 @@ function wrapWasm(exports, mem) {
       const r = this.lightsComputeFlat(secsFlat, opq, emi, flt);
       return { sky: r.skyFlat.slice(), blk: r.blkFlat.slice() };
     },
+    // 26.3 density pipeline. The caller writes its tables into wasm memory
+    // through mcrsMemory(), points d263_setup at them, then calls d263_chunk
+    // once per chunk volume.
+    mcrsMemory: () => mem,
+    d263Version: () => exports.d263_version(),
+    d263Setup: (ops, tbl, stack, layer, grid, val, stamp, grad, dbl) =>
+      exports.d263_setup(ops, tbl, stack, layer, grid, val, stamp, grad, dbl),
+    d263Chunk: (root, cx, cz, minY, height, out, ngrid) =>
+      exports.d263_chunk(root, cx, cz, minY, height, out, ngrid),
+    d263Grid: (roots, nroots, gx, gy, gz, ox, oy, oz, sx, sy, sz, out) =>
+      exports.d263_grid(roots, nroots, gx, gy, gz, ox, oy, oz, sx, sy, sz, out),
+    d263Biome: (bounds, off, n, cells, ncells, out) =>
+      exports.d263_biome(bounds, off, n, cells, ncells, out),
   };
 }
 

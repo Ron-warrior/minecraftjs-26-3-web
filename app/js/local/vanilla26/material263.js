@@ -114,8 +114,19 @@ export class MaterialContext263 {
       this.columnTop(x & 15, Math.max(0, (z & 15) - 1));
     void heights;
 
+    const ruleFn = this.ruleFn || this.compileTree();
     let stoneDepthAbove = 0;
     let waterHeight = -2147483648;
+    // stoneDepthBelow counts the solid run directly under each block. Rules
+    // below i are still untouched while the loop walks down, so one bottom-up
+    // pass gives every value the old inner while loop found, without the
+    // quadratic rescan (this was most of the surface stage's time).
+    if (!this.runBelow || this.runBelow.length !== this.height) this.runBelow = new Int32Array(this.height);
+    const runBelow = this.runBelow;
+    for (let i = 0; i < this.height; i++) {
+      const prev = i > 0 ? column[i - 1] : 0;
+      runBelow[i] = i > 0 && !isAir(prev) && !isFluid(prev) ? runBelow[i - 1] + 1 : 0;
+    }
     let stoneDepthBelow = 0;
     for (let i = top; i >= 0; i--) {
       const st = column[i];
@@ -132,17 +143,14 @@ export class MaterialContext263 {
         continue;
       }
       stoneDepthAbove++;
-      // stoneDepthBelow: solid run below until first non-solid.
-      let j = i - 1, depth = 1;
-      while (j >= 0 && !isAir(column[j]) && !isFluid(column[j])) { j--; depth++; }
-      stoneDepthBelow = depth;
+      stoneDepthBelow = 1 + runBelow[i];
       const rc = {
         x, y, z, column, index: i, biome, surfaceDepth, secondary,
         minSurface, waterHeight, stoneDepthAbove, stoneDepthBelow,
         gradientX: gx, gradientZ: gz,
         air, water, isAir, isFluid,
       };
-      const out = this.evalRule(this.baseRule, rc);
+      const out = ruleFn(rc);
       if (out !== null && out !== undefined) column[i] = out;
     }
   }
@@ -172,8 +180,136 @@ export class MaterialContext263 {
       gradientX: surfaceTop(Math.min(lx + 1, 15), lz) - surfaceTop(Math.max(lx - 1, 0), lz),
       gradientZ: surfaceTop(lx, Math.min(lz + 1, 15)) - surfaceTop(lx, Math.max(lz - 1, 0)),
     };
-    const out = this.evalRule(this.baseRule, rc);
+    const ruleFn = this.ruleFn || this.compileTree();
+    const out = ruleFn(rc);
     return out === null || out === undefined ? null : out;
+  }
+
+  /**
+   * Compile the rule/condition JSON into closures once. The pass runs the
+   * tree for every solid block in a column, so the per-block cost here is the
+   * surface stage; the compiled form removes the per-block string switch,
+   * the array scans in `biome_is` and the repeated state-name lookups, and
+   * evaluates the same comparisons in the same order.
+   */
+  compileTree() {
+    if (!this.ruleFn) this.ruleFn = this.compileRule(this.baseRule) || (() => null);
+    return this.ruleFn;
+  }
+
+  compileRule(node) {
+    if (node === undefined || node === null) return () => null;
+    if (typeof node === 'string') {
+      if (this.rules.has(node)) return this.compileRule(this.rules.get(node));
+      if (this.conditions.has(node)) {
+        const c = this.compileCondition(this.conditions.get(node));
+        return (rc) => (c(rc) ? 1 : null);
+      }
+      return () => null;
+    }
+    const type = String(node.type || '').replace('minecraft:', '');
+    switch (type) {
+      case 'sequence': {
+        const fns = (node.sequence || []).map((r) => this.compileRule(r));
+        return (rc) => {
+          for (let i = 0; i < fns.length; i++) {
+            const v = fns[i](rc);
+            if (v !== null && v !== undefined) return v;
+          }
+          return null;
+        };
+      }
+      case 'condition': {
+        const c = this.compileCondition(node.if_true);
+        const t = this.compileRule(node.then_run);
+        return (rc) => (c(rc) ? t(rc) : null);
+      }
+      case 'block': {
+        const name = this.resolveState(node.result_state, null);
+        const st = name ? this.state(name) : 0;
+        return () => st;
+      }
+      case 'ore_vein': return (rc) => this.oreVein(node, rc);
+      case 'bandlands': return (rc) => this.bandlands(rc);
+      default: return () => null;
+    }
+  }
+
+  compileCondition(c) {
+    const FALSE = () => false;
+    if (c === undefined || c === null) return FALSE;
+    if (typeof c === 'string') {
+      const n = this.conditions.get(c);
+      return n ? this.compileCondition(n) : FALSE;
+    }
+    const type = String(c.type || '').replace('minecraft:', '');
+    switch (type) {
+      case 'not': {
+        const inner = this.compileCondition(c.invert);
+        return (rc) => !inner(rc);
+      }
+      case 'biome': {
+        const list = Array.isArray(c.biome_is) ? c.biome_is : [c.biome_is];
+        const set = new Set(list);
+        return (rc) => set.has(rc.biome);
+      }
+      case 'stone_depth': {
+        const ceiling = c.surface_type === 'ceiling';
+        const add = c.add_surface_depth ? 1 : 0;
+        const range = c.secondary_depth_range || 0;
+        const offset = c.offset;
+        return (rc) => {
+          const base = ceiling ? rc.stoneDepthBelow : rc.stoneDepthAbove;
+          const sd = add ? rc.surfaceDepth : 0;
+          const sec = range ? Math.trunc((rc.secondary + 1) / 2 * range) : 0;
+          return base <= 1 + offset + sd + sec;
+        };
+      }
+      case 'water': {
+        const add = c.add_stone_depth ? 1 : 0;
+        const offset = c.offset;
+        const mult = c.surface_depth_multiplier;
+        return (rc) => {
+          if (rc.waterHeight === -2147483648) return true;
+          const a = add ? rc.stoneDepthAbove : 0;
+          return rc.y + a >= rc.waterHeight + offset + rc.surfaceDepth * mult;
+        };
+      }
+      case 'y_above': {
+        const anchor = c.anchor?.absolute ?? 0;
+        const add = c.add_stone_depth ? 1 : 0;
+        const mult = c.surface_depth_multiplier;
+        return (rc) => {
+          const a = add ? rc.stoneDepthAbove : 0;
+          return rc.y + a >= anchor + rc.surfaceDepth * mult;
+        };
+      }
+      case 'vertical_gradient': {
+        const trueY = this.anchorY(c.true_at_and_below);
+        const falseY = this.anchorY(c.false_at_and_above);
+        const factory = this.randomFor(c.random_name);
+        const span = falseY - trueY;
+        return (rc) => {
+          if (rc.y <= trueY) return true;
+          if (rc.y >= falseY) return false;
+          const p = (rc.y - trueY) / span;
+          return factory.at(rc.x, rc.y, rc.z).nextFloat() < 1 - p;
+        };
+      }
+      case 'noise_threshold': {
+        const n = this.ctx.noiseFor(c.noise);
+        const is3d = !!c.is_3d;
+        const min = c.min_threshold, max = c.max_threshold;
+        return is3d
+          ? (rc) => { const v = n.get(rc.x, rc.y, rc.z); return v >= min && v <= max; }
+          : (rc) => { const v = n.get(rc.x, 0, rc.z); return v >= min && v <= max; };
+      }
+      case 'above_preliminary_surface': return (rc) => rc.y >= rc.minSurface;
+      case 'hole': return (rc) => rc.surfaceDepth <= 0;
+      case 'steep': return (rc) => rc.gradientX <= -4 || rc.gradientZ >= 4;
+      case 'temperature': return FALSE;
+      default: return FALSE;
+    }
   }
 
   evalRule(node, rc) {

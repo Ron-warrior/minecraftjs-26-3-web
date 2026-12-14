@@ -515,3 +515,193 @@ export class DensityContext263 {
 export function loadDensityContext263({ seed, density, noise }) {
   return new DensityContext263({ seed, density, noise });
 }
+
+// ---------------------------------------------------------------------------
+// WASM compiler (Pumpkin shape): the reachable tree becomes a flat op array
+// that an interpreter reads by index, with no closures and no virtual calls.
+// The WASM core (app/mcrs/mcrs.wat, d263_*) evaluates one chunk volume at a
+// time: every `interpolated` node below the root is sampled on its 5x49x5
+// corner grid, and every noise node writes its octave sum at that point.
+//
+// The compiled array keeps the exact evaluation order of DensitySampler.sample
+// above the interpolation grid (depth first, left to right), so the WASM path
+// returns the same floats as the JS samplers. Ops that need JS state
+// (find_top_surface, distance_to_point, slice) are rejected with
+// `density263: not portable: <type>`; callers keep the JS path then.
+// ---------------------------------------------------------------------------
+
+export const D263_OP = Object.freeze({
+  CONST: 1, ADD: 2, SUB: 3, MUL: 4, DIV: 5, MIN: 6, MAX: 7,
+  ABS: 8, SQUARE: 9, CUBE: 10, NEGATE: 11, HALF_NEG: 12, QUARTER_NEG: 13,
+  SQUEEZE: 14, SQRT: 15, LOG: 16, SIGN: 17, RECIP: 18,
+  CLAMP: 19, LERP: 20, GRADIENT: 21, RANGE: 22, INTERVAL: 23,
+  NOISE: 24, SHIFT: 25, OLD_BLENDED: 26, INTERP: 27, ONE: 28, ZERO: 29, PASS: 30,
+  SPLINE: 31,
+});
+
+const UNARY_CODE = {
+  abs: D263_OP.ABS, square: D263_OP.SQUARE, cube: D263_OP.CUBE,
+  negate: D263_OP.NEGATE, half_negative: D263_OP.HALF_NEG,
+  quarter_negative: D263_OP.QUARTER_NEG, squeeze: D263_OP.SQUEEZE,
+  sqrt: D263_OP.SQRT, log: D263_OP.LOG, sign: D263_OP.SIGN,
+  reciprocal: D263_OP.RECIP,
+};
+const BINARY_CODE = {
+  add: D263_OP.ADD, sub: D263_OP.SUB, mul: D263_OP.MUL, div: D263_OP.DIV,
+  min: D263_OP.MIN, max: D263_OP.MAX,
+};
+
+function f32bits(v) { f32view[0] = v; return i32view[0]; }
+const f32scratch = new ArrayBuffer(4);
+const f32view = new Float32Array(f32scratch);
+const i32view = new Int32Array(f32scratch);
+
+/**
+ * Compile the tree under `rootId` into flat tables.
+ * @returns {{ops:Int32Array, splines:Int32Array, intervals:Int32Array,
+ *   grids:Array, stacks:Array, rootIndex:number, opCount:number,
+ *   gridCount:number, stackCount:number, layerCount:number}}
+ */
+export function compileDensity263(ctx, rootId) {
+  const rootIds = Array.isArray(rootId) ? rootId : [rootId];
+  const ops = [];
+  const splines = [];
+  const intervals = [];
+  const doubles = [];
+  const grids = [];
+  const stacks = [];
+  const memo = new Map();
+  const gridMemo = new Map();
+  const stackMemo = new Map();
+  let interpDepth = 0;
+
+  const fail = (what) => { throw new Error('density263: not portable: ' + what); };
+  const pushOp = (code, a = -1, b = -1, c = -1, i0 = 0, i1 = 0, i2 = 0, i3 = 0, f0 = 0, f1 = 0, f2 = 0, f3 = 0, d0 = -1, d1 = -1, d2 = -1, d3 = -1) => {
+    const id = ops.length;
+    ops.push([code, a, b, c, i0, i1, i2, i3 | 0, f32bits(f0), f32bits(f1), f32bits(f2), f32bits(f3), d0, d1, d2, d3]);
+    return id;
+  };
+  const stackId = (noiseStack) => {
+    let id = stackMemo.get(noiseStack);
+    if (id !== undefined) return id;
+    id = stacks.length;
+    stacks.push(noiseStack);
+    stackMemo.set(noiseStack, id);
+    return id;
+  };
+
+  function emit(node) {
+    const hit = memo.get(node);
+    if (hit !== undefined) return hit;
+    let idx;
+    if (node instanceof Constant263) {
+      idx = pushOp(D263_OP.CONST, -1, -1, -1, 0, 0, 0, 0, node.value);
+    } else if (node instanceof Binary263) {
+      const code = BINARY_CODE[node.op];
+      if (!code) fail('binary ' + node.op);
+      const a = emit(node.left), b = emit(node.right);
+      idx = pushOp(code, a, b);
+    } else if (node instanceof Unary263) {
+      const code = UNARY_CODE[node.op];
+      if (!code) fail('unary ' + node.op);
+      idx = pushOp(code, emit(node.input));
+    } else if (node instanceof Clamp263) {
+      idx = pushOp(D263_OP.CLAMP, emit(node.input), -1, -1, 0, 0, 0, 0, node.min, node.max);
+    } else if (node instanceof Lerp263) {
+      idx = pushOp(D263_OP.LERP, emit(node.alpha), emit(node.first), emit(node.second));
+    } else if (node instanceof Gradient263) {
+      const axis = node.axis === 'x' ? 0 : node.axis === 'y' ? 1 : 2;
+      const tiling = node.tiling === 'repeat' ? 1 : node.tiling === 'mirrored_repeat' ? 2 : 0;
+      idx = pushOp(D263_OP.GRADIENT, -1, -1, -1, axis, tiling, node.from, node.to,
+        node.fromValue, node.factor, node.range);
+    } else if (node instanceof RangeChoice263) {
+      idx = pushOp(D263_OP.RANGE, emit(node.input), emit(node.whenIn), emit(node.whenOut),
+        -1, -1, -1, -1, node.min, node.max);
+    } else if (node instanceof IntervalSelect263) {
+      const a = emit(node.input);
+      const funcs = node.functions.map(emit);
+      // Table offsets are byte offsets into the one table buffer the bridge
+      // uploads (intervals first, then splines).
+      const off = intervals.length * 4;
+      for (let i = 0; i < node.thresholds.length; i++) {
+        intervals.push(f32bits(node.thresholds[i]), funcs[i]);
+      }
+      idx = pushOp(D263_OP.INTERVAL, a, funcs[funcs.length - 1], -1, off, node.thresholds.length);
+    } else if (node instanceof Noise263) {
+      const stack = stackId(node.noise);
+      const sx = node.shiftX ? emit(node.shiftX) : -1;
+      const sy = node.shiftY ? emit(node.shiftY) : -1;
+      const sz = node.shiftZ ? emit(node.shiftZ) : -1;
+      // xz/y scales are Java doubles: keep them in a doubles table, not f32.
+      const di = doubles.length;
+      doubles.push(node.xzScale, node.yScale);
+      idx = pushOp(D263_OP.NOISE, sx, sy, sz, stack, 0, 0, 0, 0, 0, 0, 0, di);
+    } else if (node instanceof Shift263) {
+      const stack = stackId(node.inner.noise);
+      idx = pushOp(D263_OP.SHIFT, -1, -1, -1, stack, node.a ? 0 : 1);
+    } else if (node instanceof OldBlendedNoise263) {
+      node.ensure();
+      const b = node.built;
+      const di = doubles.length;
+      doubles.push(b.xzMultiplier, b.yMultiplier, node.xzFactor, node.yFactor);
+      idx = pushOp(D263_OP.OLD_BLENDED, -1, -1, -1,
+        stackId(b.min), stackId(b.max), stackId(b.main), 0, 0, 0, 0, 0, di);
+    } else if (node instanceof Interpolated263) {
+      let g = gridMemo.get(node);
+      if (g === undefined) {
+        interpDepth++;
+        if (interpDepth > 1) fail('nested interpolated');
+        const input = emit(node.input);
+        interpDepth--;
+        g = grids.length;
+        grids.push({ input, cellXZ: node.cellXZ, cellY: node.cellY });
+        gridMemo.set(node, g);
+      }
+      idx = pushOp(D263_OP.INTERP, -1, -1, -1, g);
+    } else if (node instanceof CacheOnce263 || node instanceof Cache2D263 || node instanceof Identity263) {
+      idx = pushOp(D263_OP.PASS, emit(node.input));
+    } else if (node instanceof BlendAlpha263) {
+      idx = pushOp(D263_OP.ONE);
+    } else if (node instanceof BlendOffset263 || node instanceof Beardifier263 || node instanceof EndOuterIslands263) {
+      idx = pushOp(D263_OP.ZERO);
+    } else if (node instanceof Spline263) {
+      const coord = emit(node.coordinate);
+      // Emit nested spline children first, then write this spline's point
+      // records contiguously (a nested emit would otherwise interleave them).
+      const kinds = node.points.map((p) => typeof p.value !== 'number');
+      const vals = node.points.map((p, i) => (kinds[i] ? emit(p.value) : p.value));
+      const off = splines.length * 4;
+      for (let i = 0; i < node.points.length; i++) {
+        const p = node.points[i];
+        splines.push(f32bits(p.location), f32bits(p.derivative), kinds[i] ? 1 : 0,
+          kinds[i] ? vals[i] : f32bits(vals[i]));
+      }
+      idx = pushOp(D263_OP.SPLINE, coord, -1, -1, off, node.points.length);
+    } else {
+      fail(node && node.constructor ? node.constructor.name : String(node));
+    }
+    memo.set(node, idx);
+    return idx;
+  }
+
+  const roots = rootIds.map((id) => emit(ctx.sampler(id)));
+  const rootIndex = roots[0];
+  const opsOut = new Int32Array(ops.length * 16);
+  for (let i = 0; i < ops.length; i++) opsOut.set(ops[i], i * 16);
+  let layerCount = 0;
+  for (const s of stacks) layerCount += s.layers.length;
+  return {
+    ops: opsOut,
+    splines: new Int32Array(splines),
+    intervals: new Int32Array(intervals),
+    doubles: new Float64Array(doubles),
+    grids,
+    stacks,
+    rootIndex,
+    roots,
+    opCount: ops.length,
+    gridCount: grids.length,
+    stackCount: stacks.length,
+    layerCount,
+  };
+}

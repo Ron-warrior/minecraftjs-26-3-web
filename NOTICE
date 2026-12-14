@@ -18,5 +18,20 @@ No source code, no Mojang assets and no game data files were copied. The values
 are re-expressed in this project's own modules and pinned by tests
 (`tests/test-parity-*.mjs`).
 
+World generation design and parts of the 26.3 density router ported from Pumpkin (GPL-3.0), https://github.com/Pumpkin-MC/Pumpkin
+----------------------------------------------------------------------------------------------------
+The shape of the 26.3 terrain stage follows Pumpkin's worldgen design: the
+density tree is compiled into a flat op array and read by index, each node is
+evaluated once for a whole chunk volume, everything under `interpolated` is
+sampled only on its corner grid and trilinearly interpolated, and noises add
+straight into the volume. The same flat-array design is used for the climate
+roots and for the multi-noise biome parameter search.
+
+The implementation is our own: `app/mcrs/mcrs.wat` (hand-written WAT),
+`app/js/local/vanilla26/density263.js` (op compiler) and
+`app/js/local/vanilla26/density-wasm263.js` (bridge). No Pumpkin source files,
+assets or datapacks were copied; the density trees and biome parameters come
+from our own `app/data/gen263.json` dump.
+
 The full GPL-3.0 text is in LICENSE at the repository root. This project is not
 affiliated with Mojang or Microsoft.

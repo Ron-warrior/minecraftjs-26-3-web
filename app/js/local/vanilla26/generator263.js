@@ -12,12 +12,17 @@ import { createStructureContext263, StructureRandom } from './structures263.js';
 import { carveChunk263, applyCarvingMask263 } from './carver263.js';
 import { BiomeSource263 } from './biomesource263.js';
 import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './features263.js';
+import { createWasmDensity263, createWasmBiome263 } from './density-wasm263.js';
 import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
 import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
 const AIR = 0;
 const WATER_NAME = 'minecraft:water';
 const LAVA_NAME = 'minecraft:lava';
+
+// Stage clock for tools/prof-worldgen.mjs. `performance.now` when present,
+// Date.now otherwise. Callers that pass no `prof` object pay one null check.
+const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
 function floorDiv(a, b) { return Math.floor(a / b); }
 
@@ -99,12 +104,34 @@ export function createGenerator263(opts) {
     biomeParameters, carvers, features, placed, providers, featureTags,
     featureOrder, biomeFeatures,
   } = opts;
+  const prof = opts.prof || null;
+  const mark = (k, t0) => { if (prof) prof[k] = (prof[k] || 0) + (nowMs() - t0); };
   initBlocks263(blocks);
   const biomeSource = new BiomeSource263(biomeParameters);
+  const biomeIdByParam = Int32Array.from(biomeSource.names, (nm) => biomeSource.idFor(nm));
   const ctx = loadDensityContext263({ seed, density, noise });
   // Resolve the graph once; the per-cell loops below call the samplers
   // directly instead of a Map lookup by string for every sample.
   const finalDensity = ctx.sampler('minecraft:overworld/final_density');
+  // WASM density volume (Pumpkin shape). Built lazily on the first chunk that
+  // runs after the core has loaded; the JS samplers stay the fallback.
+  const densityPath = opts.densityPath || 'auto';
+  const wasmDensity = densityPath === 'js' ? null : createWasmDensity263({
+    ctx, rootId: 'minecraft:overworld/final_density', minY: settings.noise.minY | 0,
+    height: settings.noise.height | 0,
+  });
+  // The six climate functions (temperature, vegetation, continents, erosion,
+  // depth, ridges) drive the 4x4x4 biome cells and are the second big JS cost.
+  const wasmBiome = densityPath === 'js' ? null : createWasmBiome263({ biomeSource });
+  const wasmClimate = densityPath === 'js' ? null : createWasmDensity263({
+    ctx, minY: settings.noise.minY | 0, height: settings.noise.height | 0, slot: 1,
+    volume: false,
+    rootId: [
+      'minecraft:overworld/temperature', 'minecraft:overworld/vegetation',
+      'minecraft:overworld/continents', 'minecraft:overworld/erosion',
+      'minecraft:overworld/depth', 'minecraft:overworld/ridges',
+    ],
+  });
   const climateSamplers = [
     ctx.sampler('minecraft:overworld/temperature'),
     ctx.sampler('minecraft:overworld/vegetation'),
@@ -201,7 +228,12 @@ export function createGenerator263(opts) {
       tags: blockTags, stateFor, minY, height, seaLevel, blocks,
       onPlace: opts.onPlace,
       structurePlacer: structureCtx
-        ? (world, cx, cz, decoSeed, rng) => structureCtx.placeStructureStep(world, cx, cz, decoSeed, rng)
+        ? (world, cx, cz, decoSeed, rng) => {
+            const t = nowMs();
+            const r = structureCtx.placeStructureStep(world, cx, cz, decoSeed, rng);
+            mark('structures', t);
+            return r;
+          }
         : null,
     });
   }
@@ -223,6 +255,7 @@ export function createGenerator263(opts) {
   // Terrain + caves for one chunk. Hoisted so generateStructures' height
   // lookup can build real terrain when the caller supplied no provider.
     const generateTerrainChunk = (cx, cz) => {
+    const terrainT0 = prof ? nowMs() : 0;
     ctx.epoch = (ctx.epoch | 0) + 1;
       ctx.chunkX = cx; ctx.chunkZ = cz; ctx.minY = minY; ctx.height = height;
       const sectionCount = height >> 4;
@@ -230,28 +263,78 @@ export function createGenerator263(opts) {
       const biomesOut = new Uint8Array(sectionCount * 64);
       chunkBiomes = biomesOut;
 
-      // Climate -> biome per 4x4x4 cell.
+      // Climate -> biome per 4x4x4 cell. The six climate densities come from
+      // one WASM grid call when available; biomeSource.find stays in JS.
+      let climateVolume = null;
+      if (wasmClimate) {
+        const tC = prof ? nowMs() : 0;
+        try { climateVolume = wasmClimate.climate(cx, cz); } catch { climateVolume = null; }
+        if (prof) prof.climateWasm = (prof.climateWasm || 0) + (nowMs() - tC);
+      }
+      // Quantize the climate cells and pick one parameter row per cell in WASM.
+      // Quantizing to 1/10000 leaves almost every cell distinct, so there is no
+      // per-chunk cache worth having here; the search itself is the cost.
+      let biomeRows = null;
+      if (climateVolume && wasmBiome) {
+        const tB = prof ? nowMs() : 0;
+        const nCells = (height >> 2) * 16;
+        const cells = wasmBiome.cellView(nCells);
+        if (cells) {
+          for (let c = 0, s = 0; c < nCells; c++, s += 6) {
+            cells[s] = Math.trunc(climateVolume[s] * 10000);
+            cells[s + 1] = Math.trunc(climateVolume[s + 1] * 10000);
+            cells[s + 2] = Math.trunc(climateVolume[s + 2] * 10000);
+            cells[s + 3] = Math.trunc(climateVolume[s + 3] * 10000);
+            cells[s + 4] = Math.trunc(climateVolume[s + 4] * 10000);
+            cells[s + 5] = Math.trunc(climateVolume[s + 5] * 10000);
+          }
+          biomeRows = wasmBiome.run(nCells);
+          if (!biomeRows) cells.fill(0);
+          if (prof) {
+            prof.biomeCells = (prof.biomeCells || 0) + nCells;
+            prof.biomeUnique = (prof.biomeUnique || 0) + nCells;
+          }
+        }
+        if (prof) prof.biomeWasm = (prof.biomeWasm || 0) + (nowMs() - tB);
+      }
+      let tMark = prof ? nowMs() : 0;
       for (let sy = 0; sy < sectionCount; sy++) {
         for (let qy = 0; qy < 4; qy++) {
           for (let qz = 0; qz < 4; qz++) {
             for (let qx = 0; qx < 4; qx++) {
               const wx = cx * 16 + qx * 4, wz = cz * 16 + qz * 4;
               const wy = minY + sy * 16 + qy * 4;
-              const climate = {
-                temperature: climateSamplers[0].sample(ctx, wx, wy, wz),
-                humidity: climateSamplers[1].sample(ctx, wx, wy, wz),
-                continentalness: climateSamplers[2].sample(ctx, wx, wy, wz),
-                erosion: climateSamplers[3].sample(ctx, wx, wy, wz),
-                depth: climateSamplers[4].sample(ctx, wx, wy, wz),
-                weirdness: climateSamplers[5].sample(ctx, wx, wy, wz),
-              };
-              const name = biomeSource.find(climate);
-              biomesOut[((sy * 4 + qy) * 4 + qz) * 4 + qx] = getBiome263ByName(name)?.id ?? 0;
+              let climate;
+              if (climateVolume) {
+                const cb = (((sy * 4 + qy) * 4 + qz) * 4 + qx) * 6;
+                climate = {
+                  temperature: climateVolume[cb], humidity: climateVolume[cb + 1],
+                  continentalness: climateVolume[cb + 2], erosion: climateVolume[cb + 3],
+                  depth: climateVolume[cb + 4], weirdness: climateVolume[cb + 5],
+                };
+              } else {
+                climate = {
+                  temperature: climateSamplers[0].sample(ctx, wx, wy, wz),
+                  humidity: climateSamplers[1].sample(ctx, wx, wy, wz),
+                  continentalness: climateSamplers[2].sample(ctx, wx, wy, wz),
+                  erosion: climateSamplers[3].sample(ctx, wx, wy, wz),
+                  depth: climateSamplers[4].sample(ctx, wx, wy, wz),
+                  weirdness: climateSamplers[5].sample(ctx, wx, wy, wz),
+                };
+              }
+              const bi = ((sy * 4 + qy) * 4 + qz) * 4 + qx;
+              if (biomeRows) {
+                biomesOut[bi] = biomeIdByParam[biomeRows[bi]] ?? 0;
+              } else {
+                const name = biomeSource.find(climate);
+                biomesOut[bi] = getBiome263ByName(name)?.id ?? 0;
+              }
             }
           }
         }
       }
       chunkBiomes = biomesOut;
+      mark('biomes', tMark);
 
       const aq = settings.aquifers
         ? new Aquifer263({
@@ -270,18 +353,30 @@ export function createGenerator263(opts) {
       const tops = new Map();
       mat.topMap = tops;
 
+      // One WASM call computes the whole density volume for this chunk.
+      let densityVolume = null;
+      if (wasmDensity) {
+        const tWas = prof ? nowMs() : 0;
+        try { densityVolume = wasmDensity.fill(cx, cz); } catch { densityVolume = null; }
+        if (prof && densityVolume) prof.density = (prof.density || 0); // keep stage keys stable
+        if (prof) prof.densityWasm = (prof.densityWasm || 0) + (nowMs() - tWas);
+      }
       const col = new Uint16Array(height);
       for (let lz = 0; lz < 16; lz++) {
         for (let lx = 0; lx < 16; lx++) {
           const x = cx * 16 + lx, z = cz * 16 + lz;
+          const tCol = prof ? nowMs() : 0;
+          const vBase = lx | (lz << 4);
           for (let i = 0; i < height; i++) {
             const y = minY + i;
-            const d = finalDensity.sample(ctx, x, y, z);
+            const d = densityVolume ? densityVolume[vBase | (i << 8)] : finalDensity.sample(ctx, x, y, z);
             // Vanilla doFill: null substance means the default block
             // (stone); the aquifer itself supplies air/water/lava.
             const fluid = aq ? aq.computeSubstance(x, y, z, d) : null;
             col[i] = fluid === null ? stone : fluid;
           }
+          const tSurf = prof ? nowMs() : 0;
+          if (prof) prof.density = (prof.density || 0) + (tSurf - tCol);
           let top = height - 1;
           while (top >= 0 && isAir263(col[top])) top--;
           tops.set(lx + ',' + lz, top);
@@ -291,22 +386,30 @@ export function createGenerator263(opts) {
           for (let i = 0; i < height; i++) {
             blocksOut[(x & 15) + ((z & 15) << 4) + (i << 8)] = col[i];
           }
+          if (prof) prof.surface = (prof.surface || 0) + (nowMs() - tSurf);
         }
       }
       if (carvers && carvers.size) {
+        tMark = prof ? nowMs() : 0;
         const mask = carveChunk263({ seed, minY, height, carvers, cx, cz });
         const bedrock = stateFor('bedrock');
         applyCarvingMask263(blocksOut, mask, {
           minY, height, aquifer: aq, x0: cx * 16, z0: cz * 16, mat,
           skipState: (s) => s === bedrock,
         });
+        mark('carvers', tMark);
       }
+      if (prof) prof.terrain = (prof.terrain || 0) + (nowMs() - terrainT0);
       return { blocks: blocksOut, biomes: biomesOut, minY, height, structures: { starts: {}, References: {} } };
   };
 
   return {
     seed, ctx, settings, biomeSource, minY, height, seaLevel, biomeAtQuart,
     structureCtx,
+    densityInfo: wasmDensity ? wasmDensity.info : { used: false, error: 'js path selected' },
+    climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
+    biomeInfo: wasmBiome ? wasmBiome.info : { used: false, error: 'js path selected' },
+    _densityVolume: (cx, cz) => (wasmDensity ? wasmDensity.fill(cx, cz) : null),
     /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
     generateChunk(cx, cz) {
       return generateTerrainChunk(cx, cz);
@@ -320,6 +423,7 @@ export function createGenerator263(opts) {
      */
     generateStructures(cx, cz) {
       if (!fastStructureCtx || !featureCtx) return null;
+      const structT0 = prof ? nowMs() : 0;
       const base = heightTerrain(cx, cz);
       const target = {
         blocks: base.blocks.slice(), biomes: base.biomes,
@@ -342,6 +446,7 @@ export function createGenerator263(opts) {
         if (st) structureStarts[sid] = fastStructureCtx.serializeStart(st);
       }
       target.structures = { starts: structureStarts, References: {} };
+      mark('structures', structT0);
       return target;
     },
 
@@ -352,6 +457,7 @@ export function createGenerator263(opts) {
      */
     generateDecoratedChunk(cx, cz) {
       if (!featureCtx) return this.generateChunk(cx, cz);
+      const decoT0 = prof ? nowMs() : 0;
       const R = 2;
       const chunks = new Map();
       // Diagnostic seam for oracle splicing: tests/{splice,patch,ordertest,
@@ -379,6 +485,8 @@ export function createGenerator263(opts) {
         chunks.set(key, c);
         return c;
       };
+      const markD = prof ? nowMs() : 0;
+      mark('decorateTerrain', decoT0);
       const world = new FeatureWorld263({
         chunks, minY, height, tags: blockTags, providers,
         biomeTags: opts.structures ? opts.structures.biomeTags : null,
@@ -419,8 +527,9 @@ export function createGenerator263(opts) {
         if (orderMode === 'last') decorated.push([cx, cz]);
       }
       featureCtx.applyDecorations(world, decorated);
+      mark('features', markD);
       // Vanilla settles fence/bars shapes after the chunk is fully generated.
-      if (structureCtx) structureCtx.finishShapes(world);
+      if (structureCtx) { const tFin = prof ? nowMs() : 0; structureCtx.finishShapes(world); mark('structures', tFin); }
       // Expose the structure starts this chunk carries (vanilla structures.starts).
       const structureStarts = {};
       if (structureCtx) {
@@ -429,6 +538,7 @@ export function createGenerator263(opts) {
           if (st) structureStarts[sid] = structureCtx.serializeStart(st);
         }
       }
+      mark('decorate', decoT0);
       return { ...chunks.get(cx + ',' + cz), cx, cz, structures: { starts: structureStarts, References: {} } };
     },
 

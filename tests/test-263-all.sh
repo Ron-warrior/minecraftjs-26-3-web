@@ -66,6 +66,9 @@ GATE=1 node tests/test-features263.mjs
 echo '== 26.3 biomes =='
 node tests/test-biomes263.mjs
 
+echo '== 26.3 worldgen: WASM density path vs JS path, byte for byte (200 chunks x 3 seeds) =='
+node tests/test-worldgen-parity.mjs
+
 echo '== worldgen worker bundle =='
 node tests/test-bundle-worldgen.mjs
 
