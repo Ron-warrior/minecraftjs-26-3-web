@@ -33,7 +33,7 @@ export const EXAMPLE_MODULES = [
   {
     id: 'create-machines',
     name: 'Create Machines (example)',
-    desc: 'Shafts, cogwheels, belts and a mechanical press',
+    desc: 'Windmill, cranks, shafts, gearbox, belts, press, mixer, deployer and casing',
     file: 'examples/create-machines.js',
   },
 ];

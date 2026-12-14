@@ -82,7 +82,7 @@ function makeApi(world, player, savedData) {
     raw: data,
   };
 
-  api.player = () => ({ pos: player.pos, yaw: player.yaw, pitch: player.pitch });
+  api.player = () => ({ pos: player.pos, yaw: player.yaw, pitch: player.pitch, heldItem: () => player.held || null });
   api.world = () => ({
     getState: (x, y, z) => world.state.get((x | 0) + ',' + (y | 0) + ',' + (z | 0)) || 0,
     getBlockId: (x, y, z) => (world.state.get((x | 0) + ',' + (y | 0) + ',' + (z | 0)) || 0) >> 4,
@@ -110,6 +110,17 @@ function makeApi(world, player, savedData) {
       if (!d) return false;
       d.item = { ...item };
       return true;
+    },
+    // A windmill asks for the top of its column: the highest non-air block + 1.
+    heightAt: (x, z) => {
+      for (let y = 255; y >= 0; y--) if ((world.state.get((x | 0) + ',' + y + ',' + (z | 0)) || 0) >> 4) return y + 1;
+      return -1;
+    },
+    // A basin pops its output out as a real drop (the game's spawnDrop).
+    dropItem: (x, y, z, item) => {
+      const id = world.nextDrop++;
+      world.drops.set(id, { x, y, z, item: { ...item } });
+      return id;
     },
   });
 
@@ -203,13 +214,16 @@ const player = { pos: [0, 0, 0], yaw: 0, pitch: 0 };
 const api1 = makeApi(world1, player);
 activate(api1);
 
-ok('five blocks are registered', modContent().blocks.length === 5, modContent().blocks.map((b) => b.name).join(','));
+ok('thirteen blocks are registered', modContent().blocks.length === 13, modContent().blocks.map((b) => b.name).join(','));
 ok('the blocks are crank, shaft, cogwheel, belt and press',
   ['hand_crank', 'shaft', 'cogwheel', 'belt', 'mechanical_press'].every((n) => modContent().blocks.some((b) => b.qualified === 'create-machines:' + n)));
-ok('the two sheets are registered as items', modContent().items.length === 2);
-ok('five recipes are registered', modContent().recipes.length === 5);
-ok('five block entities are registered', modContent().blockEntities.length === 5);
-ok('all five machines are in the creative redstone tab', modContent().creative.length === 5 && modContent().creative.every((c) => c.tab === 'redstone'));
+ok('the five 1.3.0 machine blocks are registered too',
+  ['windmill_bearing', 'sail', 'gearbox', 'mechanical_mixer', 'basin', 'deployer', 'andesite_casing', 'shaft_bracket']
+    .every((n) => modContent().blocks.some((b) => b.qualified === 'create-machines:' + n)));
+ok('the four items are registered', modContent().items.length === 4, modContent().items.map((i) => i.name).join(','));
+ok('thirteen recipes are registered', modContent().recipes.length === 13, modContent().recipes.length);
+ok('ten block entities are registered', modContent().blockEntities.length === 10, modContent().blockEntities.length);
+ok('all thirteen machines are in the creative redstone tab', modContent().creative.length === 13 && modContent().creative.every((c) => c.tab === 'redstone'));
 ok('every machine block has one meta variant per look', modContent().blocks.every((b) => b.metaStates >= 2));
 
 {
@@ -521,7 +535,7 @@ ok('a second activation keeps the same block ids',
   JSON.stringify([firstIds, secondIds]));
 ok('a second activation adds no duplicate blocks', modContent().blocks.length === firstBlocks, modContent().blocks.length);
 ok('a second activation adds no duplicate block entities', modContent().blockEntities.length === firstBEs, modContent().blockEntities.length);
-ok('a second activation adds no duplicate recipes', modContent().recipes.length === 5, modContent().recipes.length);
+ok('a second activation adds no duplicate recipes', modContent().recipes.length === 13, modContent().recipes.length);
 
 // ---------------------------------------------------------------- 1b. placement meta
 // The meta comes from the way the player looks, read from the block that is
@@ -565,6 +579,287 @@ ok('a second activation adds no duplicate recipes', modContent().recipes.length 
   for (let i = 0; i < 12; i++) api.tick();
   const pressMeta = w.state.get('6,30,0') & 15;
   ok('the press keeps its facing while its head moves', (pressMeta >> 2) === 2, pressMeta);
+}
+
+// ---------------------------------------------------------------- 11. windmill
+// A bearing with sails and open sky is a source like the crank: it needs no
+// click and its speed follows the number of sails.
+{
+  clearModState();
+  const w = makeWorld();
+  const p = { pos: [0, 30, 0], yaw: 0, pitch: 0 };
+  const api = makeApi(w, p);
+  activate(api);
+  const rot = api.service('rotation');
+  placeBlock(w, api.data.raw, 'windmill_bearing', 0, 30, 0, 0);
+  placeBlock(w, api.data.raw, 'shaft', 1, 30, 0, 1);
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('a windmill with no sails does not turn', rot.speedAt(0, 30, 0) === 0, rot.speedAt(0, 30, 0));
+
+  for (let i = 0; i < 3; i++) placeBlock(w, api.data.raw, 'sail', 0, 31, 1 + i, 0);
+  for (let i = 0; i < 44; i++) api.tick();
+  ok('three sails are not enough for the windmill', rot.speedAt(0, 30, 0) === 0, rot.speedAt(0, 30, 0));
+
+  placeBlock(w, api.data.raw, 'sail', 0, 31, 4, 0);
+  for (let i = 0; i < 44; i++) api.tick();
+  ok('four sails and open sky turn the windmill at 4', rot.speedAt(0, 30, 0) === 4, rot.speedAt(0, 30, 0));
+  ok('the windmill turns the shaft that touches it', rot.speedAt(1, 30, 0) === 4, rot.speedAt(1, 30, 0));
+  const sailRec = rot.windmillAt(0, 30, 0);
+  ok('the windmill counts its sails', !!sailRec && sailRec.sails === 4 && sailRec.open === true, JSON.stringify(sailRec));
+
+  for (let i = 0; i < 3; i++) placeBlock(w, api.data.raw, 'sail', 0, 32, 1 + i, 0);
+  for (let i = 0; i < 44; i++) api.tick();
+  ok('every extra sail raises the windmill speed', rot.speedAt(0, 30, 0) === 7, rot.speedAt(0, 30, 0));
+
+  w.state.set('0,34,0', 1 << 4);   // a stone roof over the bearing
+  for (let i = 0; i < 44; i++) api.tick();
+  ok('a roof over the windmill stops it', rot.speedAt(0, 30, 0) === 0, rot.speedAt(0, 30, 0));
+  ok('a stopped windmill says it has no open sky', rot.windmillAt(0, 30, 0).open === false);
+  ok('the windmill reads a rotation report on right-click', api.use(0, 30, 0, w.state.get('0,30,0')) === true &&
+    api.chatLog.some((l) => /Windmill: 7 sails/.test(l)), api.chatLog.slice(-2).join(' | '));
+}
+
+// ---------------------------------------------------------------- 12. gearbox
+// A gearbox sends rotation on along its facing and sets the output: same,
+// opposite, double or half.
+{
+  clearModState();
+  const w = makeWorld();
+  const api = makeApi(w, { pos: [0, 30, 0], yaw: 0, pitch: 0 });
+  activate(api);
+  const rot = api.service('rotation');
+  const boxId = placeBlock(w, api.data.raw, 'gearbox', 1, 30, 0, 0);   // facing +X, mode same
+  placeBlock(w, api.data.raw, 'hand_crank', 0, 30, 0, 0);
+  placeBlock(w, api.data.raw, 'shaft', 2, 30, 0, 1);                  // X shaft on the output side
+  placeBlock(w, api.data.raw, 'shaft', 1, 31, 0, 0);                  // Y shaft on the top side
+  api.use(0, 30, 0, w.state.get('0,30,0'));
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('the gearbox is in the network', rot.speedAt(1, 30, 0) === 4, rot.speedAt(1, 30, 0));
+  ok('the gearbox passes rotation on at the same speed', rot.speedAt(2, 30, 0) === 4, rot.speedAt(2, 30, 0));
+  ok('the gearbox sends rotation out of one face only', rot.speedAt(1, 31, 0) === 0, rot.speedAt(1, 31, 0));
+
+  const setMode = (mode) => { w.state.set('1,30,0', (boxId << 4) | mode); for (let i = 0; i < 45; i++) api.tick(); };
+  setMode(1);
+  ok('the opposite mode turns the output the other way', rot.speedAt(2, 30, 0) === -4, rot.speedAt(2, 30, 0));
+  setMode(2);
+  ok('the double mode doubles the speed', rot.speedAt(2, 30, 0) === 8, rot.speedAt(2, 30, 0));
+  setMode(3);
+  ok('the half mode halves the speed', rot.speedAt(2, 30, 0) === 2, rot.speedAt(2, 30, 0));
+  setMode(0);
+  const beforeMode = (w.state.get('1,30,0') & 3);
+  ok('right-clicking a gearbox is consumed by the mod', api.use(1, 30, 0, w.state.get('1,30,0')) === true);
+  ok('a right-click cycles the gearbox mode', (w.state.get('1,30,0') & 3) === ((beforeMode + 1) & 3), w.state.get('1,30,0') & 3);
+  ok('the gearbox keeps its facing while its mode changes', ((w.state.get('1,30,0') >> 2) & 3) === 0);
+  ok('the gearbox reports its mode', api.chatLog.some((l) => /Gearbox: output/.test(l)), api.chatLog.slice(-2).join(' | '));
+
+  // the belt follows the gearbox speed, and a reversed gearbox runs it backwards.
+  // (The crank has a 200 tick run, so keep the source steady from here on.)
+  rot.setSpeed(0, 30, 0, 4);
+  w.state.set('1,30,0', (boxId << 4) | 3);                             // half
+  placeBlock(w, api.data.raw, 'belt', 3, 30, 0, 0);                    // +X belt after the shaft
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('the belt after the gearbox turns at the gearbox speed', rot.speedAt(3, 30, 0) === 2, rot.speedAt(3, 30, 0));
+  w.state.set('1,30,0', (boxId << 4) | 1);
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('an opposite gearbox reverses the belt speed number', rot.speedAt(3, 30, 0) === -4, rot.speedAt(3, 30, 0));
+  w.drops.set(1, { x: 3.5, y: 31, z: 0.5, item: { id: 4, count: 1, damage: 0 } });
+  const bx = w.drops.get(1).x;
+  for (let i = 0; i < 10; i++) api.tick();
+  ok('a reversed belt carries the item the other way', w.drops.get(1).x < bx, `${bx} -> ${w.drops.get(1).x}`);
+}
+
+// ---------------------------------------------------------------- 13. cogwheels
+// Two cogwheels facing each other on one axle halve the speed; a cogwheel that
+// meshes from the side keeps it.
+{
+  clearModState();
+  const w = makeWorld();
+  const api = makeApi(w, { pos: [0, 30, 0], yaw: 0, pitch: 0 });
+  activate(api);
+  const rot = api.service('rotation');
+  placeBlock(w, api.data.raw, 'hand_crank', -1, 30, 0, 0);
+  placeBlock(w, api.data.raw, 'cogwheel', 0, 30, 0, 0);   // axle Y
+  placeBlock(w, api.data.raw, 'cogwheel', 0, 31, 0, 0);   // facing it on the same axle
+  placeBlock(w, api.data.raw, 'cogwheel', 1, 30, 0, 2);   // axle X, meshing from the side
+  api.use(-1, 30, 0, w.state.get('-1,30,0'));
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('the first cogwheel takes the crank speed', rot.speedAt(0, 30, 0) === 4, rot.speedAt(0, 30, 0));
+  ok('two cogwheels facing each other halve the speed', rot.speedAt(0, 31, 0) === 2, rot.speedAt(0, 31, 0));
+  ok('a cogwheel meshing from the side keeps the speed', rot.speedAt(1, 30, 0) === 4, rot.speedAt(1, 30, 0));
+}
+
+// ---------------------------------------------------------------- 14. mixer
+// The basin holds the input, the mixer turns it into one output, and the
+// output can be taken out.
+{
+  clearModState();
+  const w = makeWorld();
+  const p = { pos: [0, 30, 0], yaw: 0, pitch: 0 };
+  const api = makeApi(w, p);
+  activate(api);
+  const rot = api.service('rotation');
+  placeBlock(w, api.data.raw, 'basin', 0, 30, 0, 0);
+  api.emit('block:place', { x: 0, y: 30, z: 0, state: idOfName('basin') << 4 });
+  placeBlock(w, api.data.raw, 'mechanical_mixer', 0, 31, 0, 0);
+  placeBlock(w, api.data.raw, 'hand_crank', 1, 31, 0, 0);   // touching the mixer
+  api.use(1, 31, 0, w.state.get('1,31,0'));
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('the mixer gets rotation from the crank', rot.speedAt(0, 31, 0) === 4, rot.speedAt(0, 31, 0));
+  const recipes = rot.mixerRecipes();
+  ok('the mixer table has two recipes', recipes.length === 2, recipes.map((r) => r.name).join(','));
+  ok('the recipes are data: andesite alloy and dough',
+    recipes.some((r) => r.name === 'andesite alloy') && recipes.some((r) => r.name === 'dough'));
+
+  p.held = { id: 1, damage: 1, count: 1 };          // andesite
+  ok('the basin takes an item from the hand', api.use(0, 30, 0, w.state.get('0,30,0')) === true);
+  p.held = { id: 265, damage: 0, count: 1 };        // iron ingot
+  api.use(0, 30, 0, w.state.get('0,30,0'));
+  p.held = null;
+  const alloy = modContent().items.find((i) => i.name === 'create_machines_andesite_alloy');
+  const doughItem = modContent().items.find((i) => i.name === 'create_machines_dough');
+  ok('the two inputs are in the basin', rot.basin(0, 30, 0).input.length === 2, JSON.stringify(rot.basin(0, 30, 0).input));
+  ok('the basin shows its full look with items in it', (w.state.get('0,30,0') & 15) === 1);
+
+  api.tick();
+  ok('the mixer starts the recipe with a timer', (rot.basin(0, 30, 0).timer | 0) > 0, rot.basin(0, 30, 0).timer);
+  for (let i = 0; i < 10; i++) api.tick();
+  ok('the mixer waits for its ticks before it makes anything', !rot.basin(0, 30, 0).output);
+  for (let i = 0; i < 70; i++) api.tick();
+  const done = rot.basin(0, 30, 0);
+  ok('the mixer merged the inputs into one output', !!done.output && done.output.id === alloy.id, JSON.stringify(done.output));
+  ok('the mixer took its inputs out of the basin', done.input.length === 0, JSON.stringify(done.input));
+  ok('the mixer counted its work', rot.stats().mixed >= 1, rot.stats().mixed);
+  ok('the mixer reports the result on the action bar', api.barLog.some((l) => /ready/.test(l)), api.barLog.slice(-2).join(' | '));
+
+  const dropsBefore = w.drops.size;
+  ok('the basin gives the output out on right-click', api.use(0, 30, 0, w.state.get('0,30,0')) === true);
+  ok('the output leaves the basin as one drop', w.drops.size === dropsBefore + 1);
+  const outDrop = [...w.drops.values()].pop();
+  ok('the drop is the andesite alloy', outDrop.item.id === alloy.id, outDrop.item.id);
+  ok('the basin is empty again after the output leaves', !rot.basin(0, 30, 0).output && (w.state.get('0,30,0') & 15) === 0);
+
+  // dough from wheat and water
+  p.held = { id: 296, damage: 0, count: 1 };
+  api.use(0, 30, 0, w.state.get('0,30,0'));
+  p.held = { id: 326, damage: 0, count: 1 };
+  api.use(0, 30, 0, w.state.get('0,30,0'));
+  p.held = null;
+  for (let i = 0; i < 60; i++) api.tick();
+  ok('wheat and water make dough', rot.basin(0, 30, 0).output && rot.basin(0, 30, 0).output.id === doughItem.id,
+    JSON.stringify(rot.basin(0, 30, 0).output));
+}
+
+// ---------------------------------------------------------------- 15. deployer
+// A turning deployer uses the item it holds on the block it faces.
+{
+  clearModState();
+  const w = makeWorld();
+  const p = { pos: [0, 30, 0], yaw: 0, pitch: 0 };
+  const api = makeApi(w, p);
+  activate(api);
+  const rot = api.service('rotation');
+  placeBlock(w, api.data.raw, 'deployer', 0, 30, 0, 0);        // faces +X
+  placeBlock(w, api.data.raw, 'hand_crank', -1, 30, 0, 0);
+  api.use(-1, 30, 0, w.state.get('-1,30,0'));
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('the deployer gets rotation from the crank', rot.speedAt(0, 30, 0) === 4, rot.speedAt(0, 30, 0));
+  ok('a deployer with no item places nothing', (w.state.get('1,30,0') || 0) === 0);
+
+  p.held = { id: 4, damage: 0, count: 3 };   // three cobblestone
+  ok('the deployer takes the held item', api.use(0, 30, 0, w.state.get('0,30,0')) === true);
+  p.held = null;
+  ok('the deployer shows that it holds an item', (w.state.get('0,30,0') & 1) === 1, w.state.get('0,30,0') & 15);
+  ok('the deployer keeps its facing when it holds an item', ((w.state.get('0,30,0') >> 1) & 3) === 0);
+  ok('the deployer table is data', rot.deployRules().some((r) => r.item === 4 && r.place === 4), JSON.stringify(rot.deployRules()));
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('a turning deployer places its item in front', (w.state.get('1,30,0') >> 4) === 4, w.state.get('1,30,0') >> 4);
+  ok('the deployer used one item', (rot.basin ? true : true) && rot.stats().deployed >= 1, rot.stats().deployed);
+
+  // a second deployer with no rotation does nothing
+  const w2 = makeWorld();
+  clearModState();
+  const api2 = makeApi(w2, { pos: [0, 30, 0], yaw: 0, pitch: 0 });
+  activate(api2);
+  placeBlock(w2, api2.data.raw, 'deployer', 0, 30, 0, 0);
+  const p2 = { pos: [0, 30, 0], yaw: 0, pitch: 0, held: { id: 4, count: 1 } };
+  const api2b = makeApi(w2, p2);
+  api2b.service('rotation');
+  api2b.use(0, 30, 0, w2.state.get('0,30,0'));
+  for (let i = 0; i < 45; i++) api2b.tick();
+  ok('a deployer with no rotation does nothing', (w2.state.get('1,30,0') || 0) === 0);
+}
+
+// ---------------------------------------------------------------- 16. casing and bracket
+{
+  clearModState();
+  const w = makeWorld();
+  const p = { pos: [0, 30, 0], yaw: 90, pitch: 0 };
+  const api = makeApi(w, p);
+  activate(api);
+  const rot = api.service('rotation');
+  const placeAt = (name, x, y, z) => {
+    const id = placeBlock(w, api.data.raw, name, x, y, z, 0);
+    api.emit('block:place', { x, y, z, state: id << 4 });
+    return w.state.get(x + ',' + y + ',' + z) & 15;
+  };
+  ok('the casing keeps the looked facing at placement', placeAt('andesite_casing', 0, 30, 0) === 1, w.state.get('0,30,0') & 15);
+  p.pitch = 80;
+  ok('the bracket holds a Y shaft when placed looking down', placeAt('shaft_bracket', 1, 30, 0) === 0, w.state.get('1,30,0') & 15);
+  p.pitch = 0; p.yaw = 0;
+  ok('the bracket holds a Z shaft when placed looking along Z', placeAt('shaft_bracket', 2, 30, 0) === 2, w.state.get('2,30,0') & 15);
+  placeBlock(w, api.data.raw, 'hand_crank', 0, 31, 0, 0);
+  placeBlock(w, api.data.raw, 'sail', 0, 32, 0, 0);
+  api.use(0, 31, 0, w.state.get('0,31,0'));
+  for (let i = 0; i < 45; i++) api.tick();
+  ok('the casing carries no rotation', rot.speedAt(0, 30, 0) === 0, rot.speedAt(0, 30, 0));
+  ok('the bracket carries no rotation', rot.speedAt(1, 30, 0) === 0, rot.speedAt(1, 30, 0));
+}
+
+// ---------------------------------------------------------------- 17. the new set saves
+// A windmill, a mixer and their basin keep their state through a reload and
+// keep running with no new click.
+{
+  clearModState();
+  const w = makeWorld();
+  const p = { pos: [0, 30, 0], yaw: 0, pitch: 0 };
+  const api = makeApi(w, p);
+  activate(api);
+  placeBlock(w, api.data.raw, 'windmill_bearing', 0, 30, 0, 0);
+  placeBlock(w, api.data.raw, 'shaft', 1, 30, 0, 1);
+  placeBlock(w, api.data.raw, 'belt', 2, 30, 0, 0);
+  for (let i = 0; i < 4; i++) placeBlock(w, api.data.raw, 'sail', 0, 31, 1 + i, 0);
+  placeBlock(w, api.data.raw, 'basin', 0, 20, 0, 0);
+  api.emit('block:place', { x: 0, y: 20, z: 0, state: idOfName('basin') << 4 });
+  placeBlock(w, api.data.raw, 'mechanical_mixer', 0, 21, 0, 0);
+  placeBlock(w, api.data.raw, 'hand_crank', 1, 21, 0, 0);
+  api.use(1, 21, 0, w.state.get('1,21,0'));
+  p.held = { id: 1, damage: 1, count: 1 };
+  api.use(0, 20, 0, w.state.get('0,20,0'));
+  p.held = { id: 265, damage: 0, count: 1 };
+  api.use(0, 20, 0, w.state.get('0,20,0'));
+  p.held = null;
+  for (let i = 0; i < 80; i++) api.tick();
+  const windSpeed = api.service('rotation').speedAt(0, 30, 0);
+  ok('the windmill turns before the save', windSpeed > 0, windSpeed);
+  ok('the basin holds its output before the save', !!api.service('rotation').basin(0, 20, 0).output);
+
+  const savedStates = [...w.state.entries()];
+  const savedData = JSON.parse(JSON.stringify(api.data.raw));
+  clearModState();
+  const w2 = makeWorld();
+  for (const [k, v] of savedStates) w2.state.set(k, v);
+  const api2 = makeApi(w2, { pos: [0, 30, 0], yaw: 0, pitch: 0 }, savedData);
+  activate(api2);
+  for (let i = 0; i < 45; i++) api2.tick();
+  const rot2 = api2.service('rotation');
+  ok('the windmill still turns after a reload', rot2.speedAt(0, 30, 0) > 0, rot2.speedAt(0, 30, 0));
+  ok('the shaft and belt still turn after a reload', rot2.speedAt(1, 30, 0) > 0 && rot2.speedAt(2, 30, 0) > 0);
+  const keptBasin = rot2.basin(0, 20, 0);
+  ok('the basin keeps its output through a reload', !!keptBasin.output, JSON.stringify(keptBasin));
+  w2.drops.set(3, { x: 2.5, y: 31, z: 0.5, item: { id: 4, count: 1, damage: 0 } });
+  const z0 = w2.drops.get(3).x;
+  for (let i = 0; i < 12; i++) api2.tick();
+  ok('the belt still moves items after the reload', w2.drops.get(3).x > z0, `${z0} -> ${w2.drops.get(3).x}`);
 }
 
 // ---------------------------------------------------------------- summary
