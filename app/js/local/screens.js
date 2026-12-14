@@ -115,6 +115,12 @@ export class WorkingScreen extends Screen {
   }
 }
 
+// Vanilla GuiSelectWorld.selectWorld picks row 0 after the list loads; with no
+// worlds there is no selection at all. Kept pure so the test can check it.
+export function defaultSelection(count) {
+  return count > 0 ? 0 : -1;
+}
+
 export class SingleplayerScreen extends Screen {
   constructor(game, parent, root) {
     super(game);
@@ -124,6 +130,7 @@ export class SingleplayerScreen extends Screen {
     this.noWorldScreen = true; // a menu: dismissed once the world is live
     this.worlds = null;
     this.selected = -1;
+    this.status = '';
   }
 
   init() {
@@ -133,12 +140,16 @@ export class SingleplayerScreen extends Screen {
       loadIndex(this.root).then((list) => {
         if (this.game.screens.current !== this) return; // user navigated away
         this.worlds = sortWorlds(list);
-        this.selected = -1;
+        // Vanilla: the first row is selected, so Play works at once. A
+        // previous valid selection survives a reload of this screen.
+        if (this.selected < 0 || this.selected >= this.worlds.length) this.selected = defaultSelection(this.worlds.length);
         this.buttons = []; this.fields = [];
         this.init();
       });
       return;
     }
+    if (this.selected >= this.worlds.length) this.selected = defaultSelection(this.worlds.length);
+    if (!this.worlds.length) this.status = tr('selectWorld.none');
     const prevScroll = this.list ? this.list.amountScrolled : 0;
     this.list = new WorldList(this);
     this.list.amountScrolled = prevScroll;
@@ -242,7 +253,12 @@ export class SingleplayerScreen extends Screen {
   select(i) { this.selected = i; }
 
   async play(w) {
-    if (!w) return;
+    if (!w) {
+      // Never swallow the click: say why nothing happened.
+      this.status = this.worlds && this.worlds.length ? tr('selectWorld.noSelection') : tr('selectWorld.none');
+      return;
+    }
+    this.status = '';
     // Stamp last-played so the list re-sorts newest-first (vanilla compareTo).
     try {
       const list = await loadIndex(this.root);
@@ -285,6 +301,10 @@ export class SingleplayerScreen extends Screen {
     if (this.recreateBtn) this.recreateBtn.enabled = !!ok;
     if (this.list) this.list.render(gui, mx, my);
     gui.textCentered(tr('selectWorld.title'), this.width / 2, 20, 0xffffff, true);
+    if (this.worlds && !this.worlds.length) {
+      gui.textCentered(tr('selectWorld.none'), this.width / 2, this.height / 2 - 4, 0xa0a0a0, true);
+    }
+    if (this.status) gui.textCentered(this.status, this.width / 2, this.height - 92, 0xffffa0, true);
     for (const b of this.buttons) b.render(gui, mx, my);
   }
 

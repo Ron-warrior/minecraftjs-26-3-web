@@ -66,10 +66,10 @@ export class ScreenManager {
     if (screen) {
       screen.buttons = []; screen.fields = [];
       screen.init();
-      // Touch play never holds a real pointer lock (nothing to release,
-      // and unlock() would be a no-op anyway); keep the artificial flag.
-      if (g.input.locked && !(g.touch && g.touch.active)) { this.ignoreUnlock = true; g.input.unlock(); }
-    } else if (g.inWorld && !(g.touch && g.touch.active)) {
+      // Touch and controller play never hold a real pointer lock (nothing to
+      // release, and unlock() would be a no-op anyway); keep the flag.
+      if (g.input.locked && !(g.touch && g.touch.active) && !g.input.pad) { this.ignoreUnlock = true; g.input.unlock(); }
+    } else if (g.inWorld && !(g.touch && g.touch.active) && !g.input.pad) {
       g.input.lock();
     }
   }
@@ -78,7 +78,7 @@ export class ScreenManager {
     const g = this.game;
     if (this.current) this.current.onClose();
     this.current = null;
-    if (g.inWorld) { if (!(g.touch && g.touch.active)) g.input.lock(); }
+    if (g.inWorld) { if (!(g.touch && g.touch.active) && !g.input.pad) g.input.lock(); }
     else this.openMainMenu();
   }
 
@@ -86,7 +86,7 @@ export class ScreenManager {
     if (this.current && this.current.isContainer) {
       this.current.onClose();
       this.current = null;
-      if (this.game.inWorld && !(this.game.touch && this.game.touch.active)) this.game.input.lock();
+      if (this.game.inWorld && !(this.game.touch && this.game.touch.active) && !this.game.input.pad) this.game.input.lock();
     }
   }
 

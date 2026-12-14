@@ -9258,8 +9258,11 @@ export class LocalServer {
     const targetDef = this.blockDef(target);
     const replaceable = target === 0 || targetDef.replaceable || target === B.WATER || target === B.WATER_S || target === 10 || target === B.LAVA_S || target === B.SNOW;
     if (!replaceable) return;
+    // Nothing in hand: block_place places nothing (vanilla). This check is not
+    // inside the survival branch: in creative an empty hand fell through to
+    // placeState(held.id) and crashed the integrated server on a null item.
+    if (!held) return;
     if (!this.isCreative()) {
-      if (!held) return;
       if (Math.abs(tx + 0.5 - this.pos.x) + Math.abs(ty - this.pos.y) + Math.abs(tz + 0.5 - this.pos.z) > 12) return;
     }
     // adventure: blocks place only onto a named CanPlaceOn block (authoritative;

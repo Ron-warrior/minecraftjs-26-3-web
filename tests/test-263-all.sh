@@ -145,3 +145,9 @@ node tests/test-fabric-big.mjs
 
 echo '== schematic import: .schem, .schematic, .litematic =='
 node tests/test-schematic.mjs
+
+echo '== select world: fallback keys and default selection =='
+node tests/test-select-world.mjs
+
+echo '== touch + controller mapping, icons, options and wiring =='
+node tests/test-touch.mjs

@@ -142,6 +142,17 @@ const build = async () => {
   const css = await readFile(join(ROOT, "app/style.css"), "utf8");
   const indexHtml = await readFile(join(ROOT, "app/index.html"), "utf8");
 
+  // Touch control icons: 11 real PNGs in app/assets/touch. The single-file
+  // page has no assets/ folder beside it, so inline them as base64 in
+  // window.__mcTouchTextures (gui/touch-textures.js reads that first and
+  // falls back to a fetch of assets/touch/<name>.png on the dev server).
+  const touchDir = join(ROOT, "app/assets/touch");
+  const touch = {};
+  for (const name of (await readdir(touchDir)).sort()) {
+    if (!name.endsWith(".png")) continue;
+    touch[name.slice(0, -4)] = (await readFile(join(touchDir, name))).toString("base64");
+  }
+
   const shim = `<script>
 (function () {
   if (window.MCRoot && window.MCRoot.kv) return; // real host plugins present
@@ -231,7 +242,7 @@ const build = async () => {
   } else if (MODULE_BASE) {
     moduleSetup = `window.__mcModuleBase = ${JSON.stringify(MODULE_BASE)};\n`;
   }
-  const inlineData = `<script>\nwindow.__MCDATA = ${scriptSafe(JSON.stringify(data))};\nwindow.__MCRS_WASM_B64 = ${JSON.stringify(wasm)};\n${moduleSetup}</script>`;
+  const inlineData = `<script>\nwindow.__MCDATA = ${scriptSafe(JSON.stringify(data))};\nwindow.__MCRS_WASM_B64 = ${JSON.stringify(wasm)};\nwindow.__mcTouchTextures = ${scriptSafe(JSON.stringify(touch))};\n${moduleSetup}</script>`;
 
   const html = indexHtml
     .replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${css}\n</style>`)
@@ -257,6 +268,11 @@ const build = async () => {
     await cp(join("app/data", f), join(dataOut, f));
   }
   console.log(`wrote ${dataOut} (26.3 datapack)`);
+  // Also land the touch PNGs next to the page for a plain static dist host.
+  const touchOut = join(dirname(OUT), "assets", "touch");
+  await mkdir(touchOut, { recursive: true });
+  for (const name of Object.keys(touch)) await writeFile(join(touchOut, name + ".png"), Buffer.from(touch[name], "base64"));
+  console.log(`wrote ${touchOut} (${Object.keys(touch).length} touch icons)`);
   console.log(INLINE ? "modules embedded inline" : `modules fetched from ${MODULE_BASE}`);
 };
 

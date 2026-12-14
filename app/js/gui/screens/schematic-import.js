@@ -231,9 +231,12 @@ export class SchematicImportScreen extends Screen {
   renderContent(gui, mx, my) {
     const cx = this.width / 2;
     gui.textCentered('Import a schematic', cx, 8, 0xffffff, true);
-    gui.textCentered('Sponge .schem, MCEdit .schematic or Litematica .litematic. It pastes into the world you have loaded.', cx, 22, 0xa0a0a0, false);
+    // Wrapped: on a phone (390 px) the one-line subtitle ran off the right edge
+    const sub = gui.font.wrap('Sponge .schem, MCEdit .schematic or Litematica .litematic. It pastes into the world you have loaded.', this.width - 40);
+    let subY = 22;
+    for (const line of sub) { gui.textCentered(line, cx, subY, 0xa0a0a0, false); subY += 10; }
     if (!this.parsed) {
-      let y = 52;
+      let y = Math.max(52, subY + 16);
       const help = [
         'Pick .schem: Sponge schematic, versions 1, 2 and 3, gzip or plain.',
         'Pick .schematic: the old MCEdit format, gzip.',

@@ -1,6 +1,7 @@
 // Keyboard/mouse input on top of the platform events. Codes: KeyboardEvent.code names or 'mouseN'.
 import {FunctionKeyChords} from './function-keys.js';
 import { platform } from '../platform/platform.js';
+import { needsPointerLock } from './touch-math.js';
 
 export class Input {
   constructor(settings) {
@@ -19,6 +20,12 @@ export class Input {
     this.mouseY = 0;
     this.rawX = 0;
     this.rawY = 0;
+    // What the player used last. Touch and gamepad overlays only act while
+    // they are the input in use, so one stray touch or a plugged-in pad never
+    // changes keyboard/mouse play.
+    this.lastControl = 'mouse';
+    this.touch = false; // the touch overlay is in use this tick
+    this.pad = false;   // a controller is in use this tick
     this.listeners = { key: [], char: [], mouse: [], wheel: [], move: [], lock: [] };
 
     P.on('pointerlock', (locked) => {
@@ -27,6 +34,7 @@ export class Input {
       this.emit('lock', locked);
     });
     P.on('mousemove', (e) => {
+      this.lastControl = 'mouse';
       this.rawX = e.x; this.rawY = e.y;
       if (this.locked) {
         if (this.justLocked) this.justLocked = false; // first delta after locking can be a warp
@@ -40,6 +48,7 @@ export class Input {
     });
     P.on('mousedown', (e) => {
       const code = 'mouse' + e.button;
+      this.lastControl = 'mouse';
       this.rawX = e.x; this.rawY = e.y;
       if (this.locked) { this.down.add(code); this.pressed.push(code); }
       this.emit('mouse', { code, button: e.button, down: true, shift: e.shift });
@@ -54,6 +63,7 @@ export class Input {
       if (this.locked) this.wheel += d;
     });
     P.on('keydown', (e) => {
+      this.lastControl = 'keyboard';
       this.heldKeys.add(e.code);
       for(const key of this.functionKeys.keyDown(e,this.settings.functionKeyChords!==false&&this.locked&&!this.down.has('F3'))){
         this.heldKeys.add(key.code);
@@ -79,6 +89,38 @@ export class Input {
 
   on(ev, fn) { this.listeners[ev].push(fn); }
   emit(ev, a) { for (const fn of this.listeners[ev]) fn(a); }
+
+  // ---------------------------------------------------------------- virtual input
+
+  // Touch buttons and the controller press the same key codes a keyboard
+  // would, so no gameplay code changes. A press also queues one entry in
+  // pressed[] (interaction reads those), a release just lifts the key.
+  setVirtual(code, on) {
+    if (!code) return;
+    if (on) {
+      if (!this.down.has(code)) this.pressed.push(code);
+      this.down.add(code);
+      this.heldKeys.add(code);
+    } else {
+      this.down.delete(code);
+      this.heldKeys.delete(code);
+    }
+  }
+
+  noteControl(kind) { this.lastControl = kind; }
+
+  // Look drag from touch or a right stick (canvas pixels, same units as a
+  // mouse delta; the frame applies sensitivity to it)
+  addLook(dx, dy) {
+    if (Number.isFinite(dx)) this.dx += dx;
+    if (Number.isFinite(dy)) this.dy += dy;
+  }
+
+  // The mouse never takes the pointer while a finger or a controller is
+  // playing: there is no cursor to catch and locking would hide the overlay.
+  wantsPointerLock(inWorld, screenOpen) {
+    return needsPointerLock({ inWorld, screenOpen, touch: this.touch, pad: this.pad });
+  }
 
   isKeyHeld(code){return this.heldKeys.has(code);}
 

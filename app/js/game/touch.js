@@ -1,18 +1,39 @@
-// Engine-native touch controls (touchscreen mode): joystick + look drag +
-// action buttons rendered through the GUI layer, driving game.input directly.
-// No DOM overlay, no pointer lock. Active when the touchscreen setting is on
-// and at least one touch has been seen this session (?touch=1 forces it).
-// Menu taps are routed into the screen stack, so engine menus (pause,
-// inventory, chat, death, title) work with taps natively — no close button
-// needed. Text-field typing needs an OS keyboard and stays an owned gap.
+// Touch controls (Bedrock-style overlay) for phones and tablets.
+//
+// Layout follows the friend client's touch.js: a walking stick in the lower
+// left, jump/sneak/sprint/interact clustered at the right thumb, a small top
+// row (emote, chat, menu) and the inventory slot at the end of the hotbar.
+// The art is the 11 PNGs in app/assets/touch (gui/touch-textures.js); a
+// missing icon falls back to the vanilla 9-slice plate.
+//
+// World gestures, as the owner asked for: a tap breaks (attack), a still hold
+// places/uses, a drag turns the camera. The interact button holds use as well.
+//
+// Everything the overlay presses goes through Input.setVirtual(), so the
+// movement, interaction, hotbar and screen code is unchanged. Touch is only
+// active while a finger is the input in use: keyboard/mouse play never sees
+// this overlay and never loses its pointer lock. The reverse is also true —
+// touching the controller hands control to gamepad.js.
+//
+// Menus: a touch is a mouse on every existing screen, so pause, inventory,
+// chat, Modules, Convert and the world list all work unchanged. A small X
+// over in-world screens closes them (touch has no Escape key). Text fields
+// still need the OS keyboard; that gap is unchanged.
 import { platform } from '../platform/platform.js';
 import { ChatScreen } from '../gui/screens/chat.js';
 import { PauseScreen } from '../gui/screens/pause.js';
 import { InventoryScreen, CreativeScreen } from '../gui/screens/containers.js';
+import { touchTextures } from '../gui/touch-textures.js';
+import { stickVector, stickCodes, sprintFromFlick, DIR } from './touch-math.js';
 
-const JOY_R = 34;      // joystick travel radius (gui px, before responsive scale)
-const JOY_DEAD = 8;    // joystick deadzone (gui px)
-const MOVE_STEP = 10;  // direction threshold (gui px)
+const LOOK_SCALE = 1;       // CSS pixels of drag -> look pixels (the frame applies sensitivity)
+const HOLD_MS = 350;        // still hold on the world: place/use starts (a tap is well under this)
+const TAP_MS = 250;         // shorter still touch: a break/hit tap
+const TAP_ATTACK_MS = 140;  // a tap holds attack this long, so the swing and a mining tick land
+const MOVE_CANCEL = 10;     // GUI pixels of drag turns a hold into a look
+
+const WHITE = [1, 1, 1, 1];
+const PRESSED = [0.72, 0.72, 0.72, 1];
 
 export class TouchControls {
   constructor(game) {
@@ -23,29 +44,54 @@ export class TouchControls {
       const q = new URLSearchParams(location.search || '');
       this.force = q.get('touch') === '1';
     } catch { /* non-browser */ }
-    this.joy = null;      // {id, ox, oy, dx, dy} in gui px
-    this.look = null;     // {id, lx, ly} in css px
+    this.buttons = [];
+    this.layoutKey = '';
+    this.held = new Map();      // touch id -> button
+    this.lookId = null;
+    this.lookX = 0;
+    this.lookY = 0;
+    this.worldTouch = null;     // { id, x, y, t, moved, using }
     this.menuTouch = null;
-    this.btnHolds = new Map(); // touch id -> {name, code, up, deferred} (release deferred one update so sub-tick taps count)
-    this.moveOn = new Set();   // movement codes touch currently holds
-    this.flash = null;    // {name, until} tap-button press flash
+    this.menuXY = null;
+    this.autoRelease = [];      // { code, t } one-shot codes (a tap's attack)
+    this.stickHeld = new Set(); // codes the stick pressed, so it never lifts a controller's keys
+    this.stick = { id: null, homeX: 0, homeY: 0, cx: 0, cy: 0, r: 0, nx: 0, ny: 0 };
+    this.sprintLatch = false;   // the sprint button toggles sprint, like Bedrock's
+    this.sprintState = { sprinting: false, forwardHeld: false, forwardTap: -1e9 };
+    this.flash = null;          // { name, until } a tapped button flash
+    this.lastTouch = 0;
+    this.lastMouse = 0;
+    // Start the icon loads now, not on the first touch: the overlay's first
+    // frame should already have its art (a missing PNG keeps the fallback).
+    try { touchTextures(game.gui && game.gui.assets); } catch { /* no device yet */ }
     const P = platform();
     P.on('touchstart', (e) => this.onStart(e));
     P.on('touchmove', (e) => this.onMove(e));
     P.on('touchend', (e) => this.onEnd(e));
-    // Java 1.8.9 has no touch overlay: when a real mouse is driving, the touch
-    // UI stays off even if the setting is on (a single stray touchstart on a
-    // hybrid laptop must not pin touch buttons on for the whole session).
-    this.lastTouch = 0;
-    this.lastMouse = 0;
-    P.on('mousemove', () => { this.lastMouse = platform().now(); });
+    // Java 1.8.9 has no touch overlay: when a real mouse drives, the overlay
+    // stays off even if the setting is on (a hybrid laptop must not pin it on).
+    // A mouse event that arrives just after a finger is the browser's emulated
+    // click for that finger, not a real mouse: it must not switch the overlay
+    // off on the first touch of a session.
+    P.on('mousemove', () => {
+      const now = platform().now();
+      if (this.enabled && now - this.lastTouch < 1000) return;
+      this.lastMouse = now;
+    });
+    // Suppress scroll/zoom and the emulated mouse events for all touch play,
+    // not only after the first tick (the first touch of a session arrived
+    // before update() had set the flag, so it produced a mouse click too).
+    try { P.suppressTouchEmulation = this.enabled; } catch { /* older platform */ }
   }
 
+  get gui() { return this.game.gui; }
   get enabled() {
-    try { return !!this.game.settings.touchscreen; } catch { return false; }
+    try { return !!this.game.settings.touchscreen || this.force; } catch { return this.force; }
   }
   get active() {
     if (!this.enabled || (!this.seen && !this.force)) return false;
+    // A controller or the mouse is the input in use: the overlay stays away
+    try { if (this.game.input.lastControl === 'pad') return false; } catch { /* non-browser */ }
     // A held pointer lock can only come from the mouse.
     try { if (typeof document !== 'undefined' && document.pointerLockElement) return false; } catch { /* ignore */ }
     try { if (this.lastMouse > this.lastTouch) return false; } catch { /* ignore */ }
@@ -56,39 +102,85 @@ export class TouchControls {
     const g = this.game;
     return this.active && g.inWorld && !g.screens.current && !g.hideGui && !g.dead;
   }
-  // The one touch affordance drawn over open screens: in-world menus have no
-  // universal way out on touch (containers/chat have no close button and
-  // there is no Escape key). Not on title (native backs exist) and never
-  // over death (Respawn is mandatory).
+  // One touch affordance over open in-world screens: they have no universal
+  // way out on touch (no Escape key). Not on the title (native backs exist)
+  // and never over death (Respawn is mandatory).
   closeVisible() {
     const g = this.game;
     return this.active && g.inWorld && !!g.screens.current && !g.dead;
   }
 
-  // ---- per-tick maintenance (called from game.tick) ----
-  update() {
-    const g = this.game, P = platform();
-    const on = this.active;
-    try { P.suppressTouchEmulation = on; } catch { /* older platform */ }
-    if (!on) {
-      try { if (!document.pointerLockElement) g.input.locked = false; } catch { g.input.locked = false; }
-      this.releaseAll();
-      return;
-    }
-    // Age button holds; honor deferred releases (a tap shorter than one tick
-    // must still count as a press — quick JUMP taps were eaten otherwise).
-    // update() runs before the tick reads input, so deferring a release by
-    // one update guarantees the hold was visible to at least one tick.
-    for (const [id, h] of this.btnHolds) {
-      if (!h.up) continue;
-      if (h.deferred) { this.btnHolds.delete(id); if (h.code) this.hold(h.code, false); }
-      else h.deferred = true;
-    }
-    if (!g.inWorld || g.screens.current || g.dead) { this.releaseAll(); return; }
-    if (!g.input.locked) g.input.locked = true; // same flag the tick/look paths gate on; no pointer lock needed
+  // ---------------------------------------------------------------- layout
+
+  build() {
+    const gui = this.gui, W = gui.width, H = gui.height;
+    const key = W + 'x' + H;
+    if (key === this.layoutKey) return;
+    this.layoutKey = key;
+    const k = Math.max(0.75, Math.min(1.45, Math.min(W / 490, H / 940) * 1.15));
+    const pad = Math.round(6 * k), gap = Math.round(6 * k);
+    const big = Math.round(56 * k), mid = Math.round(44 * k), mini = Math.round(30 * k);
+    const jumpX = W - pad - big;
+    const jumpY = Math.round(H * 0.54);
+    const topX = Math.round(W / 2) - Math.round((mini * 3 + gap * 2) / 2);
+    this.buttons = [
+      { id: 'emote', x: topX, y: pad, w: mini, h: mini, tex: 'emote', kind: 'tap', label: ':' },
+      { id: 'chat', x: topX + mini + gap, y: pad, w: mini, h: mini, tex: 'chat', kind: 'tap', label: 'CHAT' },
+      { id: 'menu', x: topX + (mini + gap) * 2, y: pad, w: mini, h: mini, tex: 'menu', kind: 'tap', label: 'II' },
+      { id: 'jump', x: jumpX, y: jumpY, w: big, h: big, tex: 'jump', kind: 'hold', bind: 'jump', label: 'JUMP' },
+      { id: 'sprint', x: jumpX - mid - gap, y: jumpY + Math.round((big - mid) / 2), w: mid, h: mid, tex: 'sprint', kind: 'sprint', label: 'SPR' },
+      { id: 'sneak', x: jumpX + Math.round((big - mid) / 2), y: jumpY + big + gap, w: mid, h: mid, tex: 'sneak', kind: 'hold', bind: 'sneak', label: 'SNK' },
+      // the interact button (use/place, held like Java's right click)
+      { id: 'interact', x: jumpX - mid - gap, y: jumpY + big + gap, w: mid, h: mid, tex: 'interact', kind: 'hold', bind: 'use', label: 'USE' },
+      // Bedrock has no pick-block or perspective touch button; they sit in the free top-left corner
+      { id: 'pickblock', x: pad, y: pad, w: Math.round(32 * k), h: Math.round(32 * k), tex: 'pick_block', kind: 'tap', label: 'PICK' },
+      { id: 'perspective', x: pad, y: pad + Math.round(32 * k) + gap, w: Math.round(32 * k), h: Math.round(32 * k), tex: 'perspective', kind: 'tap', label: 'F5' },
+      // the inventory slot at the right end of the hotbar, like Bedrock's "..."
+      { id: 'inventory', x: Math.round(W / 2) + 94, y: H - 24, w: 20, h: 22, kind: 'tap', label: '...' },
+    ];
+    const r = Math.round(62 * k);
+    this.stick.r = r;
+    this.stick.homeX = pad + r;
+    this.stick.homeY = H - pad - r;
+    this.stick.nx = 0;
+    this.stick.ny = 0;
+    this.hotbar = { x0: Math.floor(W / 2) - 91, w: 182, y0: H - 26, h: 26 };
+    this.stickZone = { x1: Math.min(Math.round(W * 0.55), W - 150), y0: Math.round(H * 0.45) };
+    this.closeBtn = { x: 4, y: 4, w: 30, h: 20 };
   }
 
-  // ---- coordinates: css px -> gui px (mirrors ScreenManager._mouse) ----
+  layout() {
+    this.build();
+    const s = this.stick;
+    return {
+      W: this.gui.width, H: this.gui.height,
+      buttons: this.buttons,
+      closeBtn: this.closeBtn,
+      hotbar: this.hotbar,
+      joyZone: { x1: this.stickZone.x1, y0: this.stickZone.y0 },
+      stick: { homeX: s.homeX, homeY: s.homeY, r: s.r },
+    };
+  }
+
+  buttonAt(x, y) {
+    // Small hit slop: fingers miss small targets, and a miss becomes a look
+    // drag (the "glitchy" feel) instead of a button press.
+    const S = 4;
+    for (const b of this.buttons) {
+      if (x >= b.x - S && x < b.x + b.w + S && y >= b.y - S && y < b.y + b.h + S) return b;
+    }
+    return null;
+  }
+
+  hotbarSlot(x, y) {
+    const h = this.hotbar;
+    if (y < h.y0 || y >= h.y0 + h.h || x < h.x0 || x >= h.x0 + h.w) return -1;
+    return Math.max(0, Math.min(8, Math.floor((x - h.x0) / 20)));
+  }
+
+  // ---------------------------------------------------------------- coordinates
+
+  // CSS px -> GUI px (mirrors ScreenManager._mouse)
   toGui(cx, cy) {
     const g = this.game;
     let px = 1;
@@ -101,155 +193,199 @@ export class TouchControls {
     return [t.x * px, t.y * px];
   }
 
-  // ---- layout (gui px), responsive to small screens ----
-  layout() {
-    const g = this.game, W = g.gui.width, H = g.gui.height;
-    const k = Math.max(0.55, Math.min(1, W / 360, H / 280));
-    const B = (x, y, w, h, name, kind, label, bind) =>
-      ({ name, kind, label, bind, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
-    const buttons = [
-      B(W - 52 * k, H - 52 * k, 48 * k, 48 * k, 'jump', 'hold', 'JUMP', 'jump'),
-      B(W - 64 * k, H - 124 * k, 52 * k, 52 * k, 'atk', 'attack', 'ATK', 'attack'),
-      B(W - 128 * k, H - 92 * k, 44 * k, 44 * k, 'use', 'attack', 'USE', 'use'),
-      B(W - 180 * k, H - 140 * k, 36 * k, 36 * k, 'snk', 'toggle', 'SNK', 'sneak'),
-      B(W - 180 * k, H - 88 * k, 36 * k, 36 * k, 'spr', 'toggle', 'SPR', 'sprint'),
-      B(W - 148 * k, 4, 32 * k, 22, 'dbg', 'tap', 'F3'),
-      B(W - 112 * k, 4, 32 * k, 22, 'inv', 'tap', 'INV'),
-      B(W - 76 * k, 4, 32 * k, 22, 'chat', 'tap', 'CHAT'),
-      B(W - 40 * k, 4, 32 * k, 22, 'pause', 'tap', 'II'),
-    ];
-    return {
-      k, W, H,
-      buttons,
-      // close-box over open in-world screens: top-left is free on every
-      // in-world screen (containers/chat/death/pause/books).
-      closeBtn: { x: 4, y: 4, w: 30, h: 20 },
-      joyZone: { x1: Math.min(W * 0.45, W - 175 * k), y0: H * 0.35 },
-      hotbar: { x0: W / 2 - 91, w: 182, y0: H - 26, h: 26 },
-      joyR: JOY_R * k, joyDead: JOY_DEAD * k, moveStep: MOVE_STEP * k,
-    };
-  }
-  buttonAt(x, y, L) {
-    // Generous hit slop: fingers miss small targets, and a miss here becomes
-    // a look-drag or joystick jolt (the "glitchy" feel). Visuals stay tight.
-    const S = 8 * (L.k || 1);
-    for (const b of L.buttons) {
-      if (x >= b.x - S && x < b.x + b.w + S && y >= b.y - S && y < b.y + b.h + S) return b;
-    }
-    return null;
-  }
-  hotbarSlot(x, y, L) {
-    const h = L.hotbar;
-    if (y < h.y0 || y >= h.y0 + h.h || x < h.x0 || x >= h.x0 + h.w) return -1;
-    return Math.max(0, Math.min(8, Math.floor((x - h.x0) / 20)));
-  }
+  // ---------------------------------------------------------------- virtual input
 
-  // ---- input helpers (touch-owned codes tracked in this.held via moveOn/btnHolds) ----
-  hold(code, on) {
-    const inp = this.game.input;
+  _tap(code, holdMs) {
+    const input = this.game.input;
     if (!code) return;
-    if (on) { inp.down.add(code); inp.heldKeys.add(code); }
-    else { inp.down.delete(code); inp.heldKeys.delete(code); }
-  }
-  clearMove() {
-    for (const c of [...this.moveOn]) { this.hold(c, false); this.moveOn.delete(c); }
-  }
-  pushMove(L) {
-    if (!this.joy) { this.clearMove(); return; }
-    const k = this.game.settings.keys, st = L.moveStep;
-    const want = new Set();
-    if (this.joy.dy < -st) want.add(k.forward);
-    if (this.joy.dy > st) want.add(k.back);
-    if (this.joy.dx < -st) want.add(k.left);
-    if (this.joy.dx > st) want.add(k.right);
-    for (const c of [...this.moveOn]) if (!want.has(c)) { this.hold(c, false); this.moveOn.delete(c); }
-    for (const c of want) if (!this.moveOn.has(c)) { this.hold(c, true); this.moveOn.add(c); }
-  }
-  releaseAll() {
-    this.clearMove();
-    for (const [, h] of this.btnHolds) if (h.code) this.hold(h.code, false);
-    this.btnHolds.clear();
-    this.joy = null; this.look = null; this.menuTouch = null;
+    input.setVirtual(code, true);
+    this.autoRelease.push({ code, t: platform().now() + holdMs });
   }
 
-  tapButton(b, id) {
+  // The stick presses its own codes and lifts only those, so a controller
+  // mapping the same keys is not cancelled every tick by a centred stick.
+  _applyStick(codes) {
+    const input = this.game.input;
+    const want = new Set(codes.filter(Boolean));
+    for (const code of want) { input.setVirtual(code, true); this.stickHeld.add(code); }
+    for (const code of [...this.stickHeld]) {
+      if (!want.has(code)) { input.setVirtual(code, false); this.stickHeld.delete(code); }
+    }
+  }
+
+  _releaseButton(b) {
+    const g = this.game;
+    if (b.kind === 'hold') g.input.setVirtual(g.settings.keys[b.bind], false);
+  }
+
+  _pressButton(b, id) {
     const g = this.game;
     try { g.sound.playUi('gui.button.press', 1); } catch { /* no audio yet */ }
-    if (b.kind === 'tap') {
-      this.flash = { name: b.name, until: platform().now() + 150 };
-      const cur = g.screens.current;
-      // Tapping a button whose screen is already open closes it (touch has
-      // no Escape key; vanilla buttons like Back to Game still work too).
-      if (b.name === 'inv') {
-        if (cur instanceof InventoryScreen || cur instanceof CreativeScreen) { try { g.screens.close(); } catch { /* ignore */ } }
-        else { try { g.openInventory(); } catch { /* ignore */ } }
-      } else if (b.name === 'chat') {
-        if (cur instanceof ChatScreen) { try { g.screens.close(); } catch { /* ignore */ } }
-        else { try { g.screens.open(new ChatScreen(g, '')); } catch { /* ignore */ } }
-      } else if (b.name === 'pause') {
-        if (cur instanceof PauseScreen) { try { g.screens.close(); } catch { /* ignore */ } }
-        else { try { g.screens.open(new PauseScreen(g)); } catch { /* ignore */ } }
-      } else if (b.name === 'dbg') {
-        // Touch has no F3 key: tapping the button is the key release that
-        // toggles the debug screen (game.js toggles showDebug on F3 up).
-        try { g.showDebug = !g.showDebug; } catch { /* ignore */ }
-      }
+    if (b.kind === 'sprint') {
+      this.sprintLatch = !this.sprintLatch;
+      if (!this.sprintLatch) g.input.setVirtual(g.settings.keys.sprint, false);
       return;
     }
-    const code = g.settings.keys[b.bind];
-    if (b.kind === 'toggle') {
-      this.hold(code, !g.input.down.has(code));
+    if (b.kind === 'hold') {
+      g.input.setVirtual(g.settings.keys[b.bind], true);
+      this.held.set(id, b);
       return;
     }
-    // hold / attack: hold the code; attack/use also queue a press (tap = hit)
-    this.hold(code, true);
-    if (b.kind === 'attack') { try { g.input.pressed.push(code); } catch { /* ignore */ } }
-    this.btnHolds.set(id, { name: b.name, code });
+    this.flash = { name: b.id, until: platform().now() + 160 };
+    this._tapButton(b);
   }
 
-  // ---- platform touch events ({touches: [{id, x, y}]} in css px) ----
+  _tapButton(b) {
+    const g = this.game, k = g.settings.keys;
+    const cur = g.screens.current;
+    const toggle = (Screen, open) => {
+      if (cur instanceof Screen) { try { g.screens.close(); } catch { /* ignore */ } }
+      else { try { open(); } catch { /* ignore */ } }
+    };
+    switch (b.id) {
+      case 'menu': {
+        // Bedrock's menu button opens the pause menu (and closes it again)
+        if (cur instanceof PauseScreen) { try { g.screens.close(); } catch { /* ignore */ } }
+        else { try { g.screens.open(new PauseScreen(g)); } catch { /* ignore */ } }
+        return;
+      }
+      case 'inventory': {
+        if (cur instanceof InventoryScreen || cur instanceof CreativeScreen) { try { g.screens.close(); } catch { /* ignore */ } }
+        else { try { g.openInventory(); } catch { /* ignore */ } }
+        return;
+      }
+      case 'chat': {
+        if (cur instanceof ChatScreen) { try { g.screens.close(); } catch { /* ignore */ } }
+        else { try { g.input.suppressNextChar = true; g.screens.open(new ChatScreen(g, '')); } catch { /* ignore */ } }
+        return;
+      }
+      case 'emote': {
+        // Bedrock's emote menu: chat is the nearest screen this client has
+        try { g.input.suppressNextChar = true; g.screens.open(new ChatScreen(g, '')); } catch { /* ignore */ }
+        return;
+      }
+      case 'pickblock': this._tap(k.pickItem, 60); return;
+      case 'perspective': try { g.thirdPerson = (g.thirdPerson + 1) % 3; g.superSecret = null; } catch { /* ignore */ } return;
+      default: return;
+    }
+  }
+
+  // ---------------------------------------------------------------- per tick
+
+  update() {
+    const g = this.game, input = g.input, P = platform();
+    const on = this.active;
+    try { P.suppressTouchEmulation = this.enabled; } catch { /* older platform */ }
+    input.touch = on;
+    if (!on) {
+      // Hand the artificial locked flag back to the mouse (a real pointer lock
+      // is the platform's, not ours)
+      try { if (typeof document !== 'undefined' && !document.pointerLockElement) g.input.locked = false; }
+      catch { g.input.locked = false; }
+      this.releaseAll();
+      return;
+    }
+    // One-shot codes (a tap's attack) lift after their short hold
+    if (this.autoRelease.length) {
+      const now = P.now();
+      this.autoRelease = this.autoRelease.filter((r) => {
+        if (now < r.t) return true;
+        input.setVirtual(r.code, false);
+        return false;
+      });
+    }
+    if (g.screens.current || !g.inWorld || g.dead) { this.releaseAll(); return; }
+    if (!g.input.locked) g.input.locked = true; // the flag movement and look gate on; no pointer lock needed
+    const s = this.stick;
+    const sprinting = sprintFromFlick(this.sprintState, s.ny < -DIR, P.now());
+    this._applyStick(stickCodes(s.nx, s.ny, g.settings.keys));
+    const wantSprint = !!g.settings.keys.sprint && s.ny < -DIR && (this.sprintLatch || sprinting);
+    input.setVirtual(g.settings.keys.sprint, wantSprint);
+    if (!wantSprint) this.stickHeld.delete(g.settings.keys.sprint);
+    // A still hold on the world places/uses; a drag turns the camera
+    const h = this.worldTouch;
+    if (h && !h.moved && !h.using && P.now() - h.t > HOLD_MS) {
+      h.using = true;
+      input.setVirtual(g.settings.keys.use, true);
+    }
+  }
+
+  releaseAll() {
+    const input = this.game.input;
+    this._applyStick([]);
+    for (const b of [...this.held.values()]) this._releaseButton(b);
+    this.held.clear();
+    for (const r of this.autoRelease) input.setVirtual(r.code, false);
+    this.autoRelease.length = 0;
+    const h = this.worldTouch;
+    if (h && h.using) input.setVirtual(this.game.settings.keys.use, false);
+    this.worldTouch = null;
+    this.stick.id = null; this.stick.nx = 0; this.stick.ny = 0;
+    this.lookId = null;
+    this.menuTouch = null;
+  }
+
+  // ---------------------------------------------------------------- touch events ({touches:[{id,x,y}]}, CSS px)
+
   onStart(e) {
     this.seen = true;
     try { this.lastTouch = platform().now(); } catch { /* ignore */ }
     if (!this.enabled) return;
     const g = this.game;
+    try { g.input.noteControl('touch'); } catch { /* ignore */ }
     if (g.screens.current) {
-      if (this.menuTouch !== null) return;
-      const t = e.touches[0];
-      if (!t) return;
-      // The touch close-box wins over menu taps (it is drawn over screens).
-      const L = this.layout();
-      const [gx, gy] = this.toGui(t.x, t.y);
-      const c = L.closeBtn;
-      if (this.closeVisible() && gx >= c.x && gx < c.x + c.w && gy >= c.y && gy < c.y + c.h) {
-        try { g.sound.playUi('gui.button.press', 1); } catch { /* no audio yet */ }
-        this.flashCloseUntil = platform().now() + 150;
-        try { g.screens.close(); } catch { /* ignore */ }
-        return;
-      }
-      this.menuTouch = t.id;
-      this.menuXY = [gx, gy];
-      const [rx, ry] = this.rawOf(t);
-      g.input.rawX = rx; g.input.rawY = ry;
-      try { g.screens.onMouse({ down: true, button: 0 }); } catch { /* ignore */ }
+      for (const t of e.touches) this.screenStart(t);
       return;
     }
     if (!g.inWorld || g.dead) return;
     for (const t of e.touches) this.pressStart(t);
   }
-  pressStart(t) {
-    const g = this.game, L = this.layout();
-    const [x, y] = this.toGui(t.x, t.y);
-    const b = this.buttonAt(x, y, L);
-    if (b) { this.tapButton(b, t.id); return; }
-    const slot = this.hotbarSlot(x, y, L);
-    if (slot >= 0) { try { g.selectSlot(slot); } catch { /* ignore */ } return; }
-    if (x < L.joyZone.x1 && y > L.joyZone.y0) {
-      if (!this.joy) this.joy = { id: t.id, ox: x, oy: y, dx: 0, dy: 0 };
+
+  screenStart(t) {
+    const g = this.game;
+    if (this.menuTouch !== null) return;
+    const [gx, gy] = this.toGui(t.x, t.y);
+    const c = this.closeBtn;
+    if (this.closeVisible() && gx >= c.x && gx < c.x + c.w && gy >= c.y && gy < c.y + c.h) {
+      try { g.sound.playUi('gui.button.press', 1); } catch { /* ignore */ }
+      this.flash = { name: 'close', until: platform().now() + 160 };
+      try { g.screens.close(); } catch { /* ignore */ }
       return;
     }
-    if (!this.look) this.look = { id: t.id, lx: t.x, ly: t.y };
+    this.menuTouch = t.id;
+    this.menuXY = [gx, gy];
+    const [rx, ry] = this.rawOf(t);
+    g.input.rawX = rx; g.input.rawY = ry;
+    try { g.screens.onMouse({ down: true, button: 0 }); } catch { /* ignore */ }
   }
+
+  pressStart(t) {
+    const g = this.game;
+    const [x, y] = this.toGui(t.x, t.y);
+    const b = this.buttonAt(x, y);
+    if (b) { this._pressButton(b, t.id); return; }
+    const slot = this.hotbarSlot(x, y);
+    if (slot >= 0) {
+      try { g.selectSlot(slot); g.sound.playUi('gui.button.press', 1); } catch { /* ignore */ }
+      return;
+    }
+    if (this.stick.id === null && x < this.stickZone.x1 && y > this.stickZone.y0) {
+      // The stick appears under the thumb (Bedrock's dynamic stick), clamped so
+      // its base stays on screen; the home ring shows where it lives.
+      const s = this.stick, r = s.r;
+      s.id = t.id;
+      s.cx = Math.max(r + 4, Math.min(this.gui.width - r - 4, x));
+      s.cy = Math.max(r + 4, Math.min(this.gui.height - r - 4, y));
+      s.nx = 0; s.ny = 0;
+      return;
+    }
+    if (this.lookId === null) {
+      this.lookId = t.id;
+      this.lookX = t.x; this.lookY = t.y;
+      this.worldTouch = { id: t.id, x, y, t: platform().now(), moved: false, using: false };
+    }
+  }
+
   onMove(e) {
     if (!this.enabled) return;
     const g = this.game;
@@ -266,23 +402,27 @@ export class TouchControls {
       return;
     }
     if (!g.inWorld) return;
-    const L = this.layout();
+    const s = this.stick;
     for (const t of e.touches) {
-      if (this.joy && t.id === this.joy.id) {
+      if (this.held.has(t.id)) continue;
+      if (s.id === t.id) {
         const [x, y] = this.toGui(t.x, t.y);
-        let dx = x - this.joy.ox, dy = y - this.joy.oy;
-        const len = Math.hypot(dx, dy);
-        if (len > L.joyR) { dx = dx / len * L.joyR; dy = dy / len * L.joyR; }
-        if (Math.hypot(dx, dy) < L.joyDead) { dx = 0; dy = 0; }
-        this.joy.dx = dx; this.joy.dy = dy;
-        this.pushMove(L);
-      } else if (this.look && t.id === this.look.id) {
-        g.input.dx += (t.x - this.look.lx);
-        g.input.dy += (t.y - this.look.ly);
-        this.look.lx = t.x; this.look.ly = t.y;
+        const v = stickVector(x - s.cx, y - s.cy, s.r, s.r * 0.22);
+        s.nx = v.nx; s.ny = v.ny;
+        continue;
+      }
+      const h = this.worldTouch;
+      if (h && h.id === t.id && !h.using) {
+        const [x, y] = this.toGui(t.x, t.y);
+        if (!h.moved && Math.hypot(x - h.x, y - h.y) > MOVE_CANCEL) h.moved = true;
+      }
+      if (this.lookId === t.id) {
+        g.input.addLook((t.x - this.lookX) * LOOK_SCALE, (t.y - this.lookY) * LOOK_SCALE);
+        this.lookX = t.x; this.lookY = t.y;
       }
     }
   }
+
   onEnd(e) {
     if (!this.enabled) return;
     const g = this.game;
@@ -292,80 +432,90 @@ export class TouchControls {
         g.input.rawX = rx; g.input.rawY = ry;
         try { g.screens.onMouse({ down: false, button: 0 }); } catch { /* ignore */ }
         this.menuTouch = null;
+        this.menuXY = null;
         continue;
       }
-      if (this.joy && t.id === this.joy.id) { this.joy = null; this.clearMove(); continue; }
-      if (this.look && t.id === this.look.id) { this.look = null; continue; }
-      // Defer the release by one update (see update()): a tap shorter than
-      // one tick still counts. Never delete here — update() owns that.
-      const h = this.btnHolds.get(t.id);
-      if (h) h.up = true;
+      const b = this.held.get(t.id);
+      if (b) { this._releaseButton(b); this.held.delete(t.id); }
+      if (this.stick.id === t.id) {
+        this.stick.id = null; this.stick.nx = 0; this.stick.ny = 0;
+        this._applyStick([]);
+        g.input.setVirtual(g.settings.keys.sprint, false);
+      }
+      const h = this.worldTouch;
+      if (h && h.id === t.id) {
+        this.worldTouch = null;
+        if (h.using) g.input.setVirtual(g.settings.keys.use, false);
+        else if (!h.moved && platform().now() - h.t < TAP_MS) this._tap(g.settings.keys.attack, TAP_ATTACK_MS);
+      }
+      if (this.lookId === t.id) this.lookId = null;
     }
   }
 
-  // Vanilla 9-slice buttons (NOT stretched widgets.png, NOT flat rects): the
-  // button strip is a fixed 200x20 texture (rows: 46 disabled / 66 normal /
-  // 86 hovered-blue), so a raw stretch bleeds foreign rows into tall buttons
-  // while flat rects look like a web overlay. 9-slice keeps crisp 2px borders
-  // and samples only inside the button's own row: identical art to the menus.
-  tbtn(gui, b, pressed) {
+  // ---------------------------------------------------------------- render
+
+  // Vanilla 9-slice plate, used only when a PNG is missing
+  plate(gui, b, pressed) {
     const W = 'gui/widgets.png';
     const v = pressed ? 86 : 66, c = 2;
     const x = Math.floor(b.x), y = Math.floor(b.y);
     const w = Math.round(b.w), h = Math.round(b.h);
-    // corners (unscaled)
     gui.blit(W, x, y, 0, v, c, c);
     gui.blit(W, x + w - c, y, 200 - c, v, c, c);
     gui.blit(W, x, y + h - c, 0, v + 20 - c, c, c);
     gui.blit(W, x + w - c, y + h - c, 200 - c, v + 20 - c, c, c);
-    // edges (one axis scaled)
     gui.blit(W, x + c, y, c, v, 200 - 2 * c, c, 256, 256, w - 2 * c, c);
     gui.blit(W, x + c, y + h - c, c, v + 20 - c, 200 - 2 * c, c, 256, 256, w - 2 * c, c);
     gui.blit(W, x, y + c, 0, v + c, c, 20 - 2 * c, 256, 256, c, h - 2 * c);
     gui.blit(W, x + w - c, y + c, 200 - c, v + c, c, 20 - 2 * c, 256, 256, c, h - 2 * c);
-    // center (scaled both axes — flat noise fill, stretches cleanly)
     gui.blit(W, x + c, y + c, c, v + c, 200 - 2 * c, 20 - 2 * c, 256, 256, w - 2 * c, h - 2 * c);
-    gui.textCentered(b.label, x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), pressed ? 0xffffa0 : 0xe0e0e0, true);
+    if (b.label) gui.textCentered(b.label, x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), pressed ? 0xffffa0 : 0xe0e0e0, true);
   }
-  btnPressed(b) {
-    if (this.flash && this.flash.name === b.name) {
-      try { if (platform().now() < this.flash.until) return true; } catch { return true; }
-      this.flash = null;
-    }
-    if (b.kind === 'toggle') {
-      try { return !!this.game.input.down.has(this.game.settings.keys[b.bind]); } catch { return false; }
-    }
-    for (const [, h] of this.btnHolds) if (h.name === b.name) return true;
+
+  _pressed(b) {
+    if (b.kind === 'sprint') return this.sprintLatch;
+    if (b.kind === 'hold') return [...this.held.values()].includes(b);
+    if (this.flash && this.flash.name === b.id && platform().now() < this.flash.until) return true;
     return false;
   }
+
   render(gui) {
     if (this.closeVisible()) {
-      // Drawn over open screens (screens render after us, so this paints
-      // under them — hit-testing in onStart still owns the rect).
-      const c = this.layout().closeBtn;
+      const c = this.closeBtn;
       let hov = false;
       try {
-        hov = (this.flashCloseUntil && platform().now() < this.flashCloseUntil) ||
+        hov = (this.flash && this.flash.name === 'close' && platform().now() < this.flash.until) ||
           (this.menuTouch !== null && this.menuXY &&
             this.menuXY[0] >= c.x && this.menuXY[0] < c.x + c.w && this.menuXY[1] >= c.y && this.menuXY[1] < c.y + c.h);
       } catch { /* ignore */ }
       gui.button(c.x, c.y, c.w, c.h, 'X', hov);
     }
     if (!this.visible()) return;
-    const L = this.layout();
-    // joystick: base + nub, or a faint home hint when untouched
-    if (this.joy) {
-      const { ox, oy, dx, dy } = this.joy, r = L.joyR;
-      gui.rect(ox - r - 2, oy - r - 2, ox + r + 2, oy + r + 2, 0x40000000);
-      gui.rect(ox - r, oy - r, ox + r, oy + r, 0x60ffffff);
-      const nx = ox + dx, ny = oy + dy, nr = 10 * L.k;
-      gui.rect(nx - nr, ny - nr, nx + nr, ny + nr, 0xb0ffffff);
+    this.build();
+    const tex = touchTextures(gui.assets);
+    const s = this.stick;
+    const bx = s.id === null ? s.homeX : s.cx;
+    const by = s.id === null ? s.homeY : s.cy;
+    if (tex.joystick_base) {
+      gui.quad(tex.joystick_base, bx - s.r, by - s.r, bx + s.r, by + s.r, 0, 0, 1, 1, s.id === null ? [1, 1, 1, 0.55] : WHITE);
+      const kr = Math.round(s.r * 0.5);
+      const kx = Math.round(bx + s.nx * s.r * 0.5), ky = Math.round(by + s.ny * s.r * 0.5);
+      if (tex.joystick_knob) gui.quad(tex.joystick_knob, kx - kr, ky - kr, kx + kr, ky + kr, 0, 0, 1, 1, s.id === null ? [1, 1, 1, 0.7] : WHITE);
     } else {
-      const hx = 46 * L.k, hy = L.H - 66 * L.k, hr = 26 * L.k;
-      gui.rect(hx - hr, hy - hr, hx + hr, hy + hr, 0x30000000);
+      // fallback: two flat rings
+      gui.rect(bx - s.r - 2, by - s.r - 2, bx + s.r + 2, by + s.r + 2, 0x40000000);
+      gui.rect(bx - s.r, by - s.r, bx + s.r, by + s.r, 0x60ffffff);
+      const nr = Math.round(s.r * 0.3);
+      gui.rect(bx + s.nx * s.r * 0.5 - nr, by + s.ny * s.r * 0.5 - nr, bx + s.nx * s.r * 0.5 + nr, by + s.ny * s.r * 0.5 + nr, 0xb0ffffff);
     }
-    for (const b of L.buttons) {
-      this.tbtn(gui, b, this.btnPressed(b));
+    for (const b of this.buttons) {
+      const pressed = this._pressed(b);
+      const t = b.tex && tex[b.tex];
+      if (t) {
+        gui.quad(t, b.x, b.y, b.x + b.w, b.y + b.h, 0, 0, 1, 1, pressed ? PRESSED : WHITE);
+        continue;
+      }
+      this.plate(gui, b, pressed);
     }
   }
 
@@ -374,11 +524,11 @@ export class TouchControls {
     const L = this.layout();
     return {
       active: this.active, seen: this.seen,
-      joy: !!this.joy, look: !!this.look, menuTouch: this.menuTouch,
+      joy: this.stick.id !== null, look: this.lookId !== null, menuTouch: this.menuTouch,
       locked: !!this.game.input.locked,
-      buttons: L.buttons.map((b) => ({ name: b.name, x: b.x, y: b.y, w: b.w, h: b.h })),
+      buttons: L.buttons.map((b) => ({ name: b.id, x: b.x, y: b.y, w: b.w, h: b.h })),
       closeBtn: L.closeBtn,
-      hotbar: L.hotbar, joyZone: L.joyZone,
+      hotbar: L.hotbar, joyZone: L.joyZone, stick: L.stick,
     };
   }
 }

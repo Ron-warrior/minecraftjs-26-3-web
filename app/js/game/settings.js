@@ -33,6 +33,7 @@ const DEFAULTS = {
   blockAlternatives: true,
   useVbo: true,
   touchscreen: false,
+  gamepad: true, // use a connected controller when it is moved (Options > Controls)
   snooperEnabled: true,
   pauseOnLostFocus: true,
   chatHeightFocused: 1,

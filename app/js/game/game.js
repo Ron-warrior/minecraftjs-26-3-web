@@ -71,6 +71,7 @@ import { SoundManager } from '../audio/sound.js';
 import { Scoreboard } from './scoreboard.js';
 import { Interaction } from './interaction.js';
 import { TouchControls } from './touch.js';
+import { GamepadControls } from './gamepad.js';
 import { Accounts } from './accounts.js';
 import { platform } from '../platform/platform.js';
 import { buildSlice } from '../world/slice.js';
@@ -116,6 +117,7 @@ export class Game {
     this.screens = new ScreenManager(this);
     this.hud = new Hud(this);
     this.touch = new TouchControls(this);
+    this.gamepad = new GamepadControls(this);
     this.itemRenderer = new ItemRenderer(this);
     this.entityRenderer = new EntityRenderer(this);
     this.eaglerTextures = null; // upgraded when the multiplayer module loads
@@ -1563,7 +1565,8 @@ export class Game {
         return;
       }
     }
-    if (!this.input.locked && !this.touchMode()) this.input.lock();
+    // Touch play and a controller never take the pointer; a mouse does, as before
+    if (!this.input.locked && this.input.wantsPointerLock(this.inWorld, !!this.screens.current)) this.input.lock();
   }
 
   onMouse(e) {
@@ -1571,7 +1574,7 @@ export class Game {
       this.screens.onMouse(e);
       return;
     }
-    if (e.down && this.inWorld && !this.input.locked && !this.touchMode()) {
+    if (e.down && !this.input.locked && this.input.wantsPointerLock(this.inWorld, false)) {
       this.input.lock();
       return;
     }
@@ -1611,6 +1614,7 @@ export class Game {
 
   tick() {
     if (this.touch) this.touch.update();
+    if (this.gamepad) this.gamepad.tick();
     // Integrated server: one server tick per client tick, from this same
     // fixed-step loop. Ticked first so its packets land in this tick, and
     // while terrain is still loading (streaming depends on it). A wall-clock
@@ -2131,6 +2135,7 @@ export class Game {
     this.hud.render(gui,partial,{underwater,inLava,portal});
     if (this.touch) this.touch.render(gui);
     this.screens.render(gui, partial);
+    if (this.gamepad) this.gamepad.render(gui);
     gui.end();
     this.profiler.end();
     this.device.endFrame();
