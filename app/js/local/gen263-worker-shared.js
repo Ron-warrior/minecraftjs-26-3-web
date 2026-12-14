@@ -6,4 +6,4 @@
 // renderer) and crash. The worker bundle maps the specifier to this file, which
 // exports only the registries the adapter uses.
 export { initBiomes263, getBiome263 } from '../world/biomes263.js';
-export { initBlocks263, blockForState, isAir263 } from '../world/blocks263.js';
+export { initBlocks263, blockForState, isAir263, stateCount263, stateRange263 } from '../world/blocks263.js';

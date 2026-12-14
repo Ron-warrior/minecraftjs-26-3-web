@@ -24,7 +24,7 @@ import { emitModEvent } from './mod-api.js';
 
 const registry = {
   frame: [], tick: [], key: [], chat: [],
-  blockBreak: [], blockPlace: [], worldStart: [], worldStop: [], useBlock: [], useEntity: [],
+  blockBreak: [], blockPlace: [], worldStart: [], worldStop: [], useBlock: [], useEntity: [], hud: [],
 };
 let boundApi = null; // set by augmentApi; runners hand it to every hook
 
@@ -360,6 +360,35 @@ export function augmentApi(api, deps = {}) {
   // fn(api, game, entity, ctx) -> true consumes the click. ctx.held is the
   // stack in the hand; ctx.sneaking is the player's sneak state.
   api.onUseEntity = (fn) => prio(registry.useEntity, fn);
+  // Take items from the stack in the hand. Returns the count left, or false
+  // when the hand holds nothing. A mod item that is used up calls this once
+  // per use: api.consumeHeldItem(1). The client slot and the singleplayer
+  // server copy both change, so the hotbar and the saved inventory agree.
+  api.consumeHeldItem = (count = 1) => {
+    const g = gameOf(api);
+    const inv = g && g.inventory;
+    if (!inv || typeof inv.held !== 'function') return false;
+    const held = inv.held();
+    if (!held || (held.count | 0) <= 0) return false;
+    const n = Math.max(1, Math.floor(Number(count) || 1));
+    const left = (held.count | 0) - n;
+    if (typeof inv.setHeld === 'function') inv.setHeld(left > 0 ? { ...held, count: left } : null);
+    // Singleplayer keeps its own copy for the save and the held packet.
+    try {
+      const ls = g.localServer;
+      const slot = g.heldSlot | 0;
+      const me = ls && ls.sinv && ls.sinv.main && ls.sinv.main[slot];
+      if (me && (me.id | 0) === (held.id | 0)) {
+        const l2 = (me.count | 0) - n;
+        ls.sinv.main[slot] = l2 > 0 ? { ...me, count: l2 } : null;
+      }
+    } catch { /* a LAN client has no local server */ }
+    return left > 0 ? left : 0;
+  };
+  // Draw on screen with the game's own GUI: fn(api, game, gui) runs every
+  // frame after the HUD and before any open screen. gui has rect(), text(),
+  // textWidth(), width and height in GUI units: a small panel, a bar, a label.
+  api.onHud = (fn) => prio(registry.hud, fn);
   const baseStart = typeof api.onWorldStart === 'function' ? api.onWorldStart.bind(api) : null;
   const baseStop = typeof api.onWorldStop === 'function' ? api.onWorldStop.bind(api) : null;
   api.onWorldStart = (fn) => {
@@ -461,6 +490,15 @@ export function augmentApi(api, deps = {}) {
 export function runFrameHooks(ctx) {
   const api = (ctx && ctx.api) || boundApi;
   safeCall(registry.frame, [api, gameOf(api), ctx || {}]);
+}
+
+// A module HUD panel. Called by game.js from renderFrame with the game's Gui
+// object, after the vanilla HUD and before the screens.
+export function runHudHooks(gui, game) {
+  const api = boundApi;
+  const g = game || gameOf(api);
+  if (!gui || !g || !g.inWorld) return;
+  safeCall(registry.hud, [api, g, gui]);
 }
 
 export function runTickHooks() {

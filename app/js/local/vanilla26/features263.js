@@ -11,7 +11,7 @@
 // chunk present in it, exactly like a WorldGenRegion during FEATURES.
 
 import { WorldgenRandom263, LegacyRandomSource263, javaStringHash263 } from './random.js';
-import { blockForState, defaultState263, isAir263, stateWith263, properties263, valueOfState263, isSolidRender263 } from '../../modules/shared.js';
+import { blockForState, defaultState263, isAir263, stateWith263, properties263, valueOfState263, isSolidRender263, stateCount263, stateRange263, mcrsSync } from '../../modules/shared.js';
 import { getBiome263 } from '../../modules/shared.js';
 import { mSin } from './carver263.js';
 import { NormalNoise263, PerlinNoise263, NoiseStack263, computeParityBaseAmplitude263, NOISE_CONSTANTS } from './noise263.js';
@@ -111,6 +111,48 @@ const AIR = 0;
 
 const floorDiv = (a, b) => Math.floor(a / b);
 const chunkKey = (cx, cz) => cx + ',' + cz;
+
+// ---- heightmap flag tables --------------------------------------------
+// Heightmap predicates are per-state constants, so evaluate them once for all
+// 35,723 states instead of per block, per column, per query. Bit i is the
+// state id; the six 1-byte flags per state are the six Heightmap.Types in
+// HM_TYPES order. Keyed by the block tag map, which is shared by every world.
+const HM_TYPES = ['OCEAN_FLOOR_WG', 'WORLD_SURFACE_WG', 'OCEAN_FLOOR', 'WORLD_SURFACE',
+  'MOTION_BLOCKING', 'MOTION_BLOCKING_NO_LEAVES'];
+const HM_INDEX = Object.create(null);
+for (let i = 0; i < HM_TYPES.length; i++) HM_INDEX[HM_TYPES[i]] = i;
+const LEAF_BLOCKS = new Set(['oak_leaves', 'birch_leaves', 'spruce_leaves', 'jungle_leaves',
+  'acacia_leaves', 'dark_oak_leaves', 'mangrove_leaves', 'cherry_leaves', 'pale_oak_leaves',
+  'azalea_leaves', 'flowering_azalea_leaves']);
+const hmFlagCache = new WeakMap();
+let hmFlagsFlat = null;
+
+function heightmapFlags(tags) {
+  const count = stateCount263();
+  const cached = tags ? hmFlagCache.get(tags) : hmFlagsFlat;
+  if (cached && cached.length === count * 6) return cached;
+  const f = new Uint8Array(count * 6);
+  const motion = tags ? tags.get('minecraft:blocks_motion_in_heightmap') : null;
+  const motionNoLeaves = tags ? tags.get('minecraft:blocks_motion_in_heightmap_no_leaves') : null;
+  for (let s = 0; s < count; s++) {
+    const b = blockForState(s);
+    const name = b ? b.name : '';
+    const air = isAir263(s) ? 1 : 0;
+    const solid = b && b.boundingBox === 'block' && name !== 'water' && name !== 'lava' ? 1 : 0;
+    const fluid = fluidNameAtState263(s) !== 'empty' ? 1 : 0;
+    const motionHit = motion ? (b && motion.has(name) ? 1 : 0) : solid;
+    const noLeavesHit = motionNoLeaves ? (b && motionNoLeaves.has(name) ? 1 : 0)
+      : (LEAF_BLOCKS.has(name) ? 0 : solid);
+    f[s * 6 + 0] = motionHit;
+    f[s * 6 + 1] = air ? 0 : 1;
+    f[s * 6 + 2] = motionHit;
+    f[s * 6 + 3] = air ? 0 : 1;
+    f[s * 6 + 4] = motionHit | fluid;
+    f[s * 6 + 5] = noLeavesHit | fluid;
+  }
+  if (tags) hmFlagCache.set(tags, f); else hmFlagsFlat = f;
+  return f;
+}
 
 // Mth.randomBetweenInclusive
 function randomBetweenInclusive(rng, min, max) {
@@ -382,15 +424,46 @@ function isFaceSturdy263(world, x, y, z) {
   return isSolidBlock263(world.stateAt(x, y, z));
 }
 
-function blockNameInList263(state, list, tags) {
-  const block = blockForState(state);
-  if (!block) return false;
+// Name lists resolve to a per-state membership table once (cached on the list
+// array), so a placement filter test is one array read instead of a name loop.
+const nameListTables = new WeakMap();
+// Fill 1 for every state of a block by name, straight from its state range:
+// a 35,723-state scan per list would cost ~1 ms each and lists are many.
+function fillBlockName(tab, name) {
+  const r = stateRange263(name);
+  if (r) tab.fill(1, r.start, r.start + r.count);
+}
+
+function nameListTable(list, tags) {
+  let e = nameListTables.get(list);
+  if (e && e.tags === tags) return e.tab;
+  const tab = new Uint8Array(stateCount263());
   for (let n of list) {
     n = String(n);
-    if (n.startsWith('#')) { if (stateTag(state, tags, n.slice(1))) return true; continue; }
-    if (block.name === n.replace(/^minecraft:/, '')) return true;
+    if (n.startsWith('#')) {
+      const set = tags && tags.get(n.slice(1));
+      if (set) for (const bn of set) fillBlockName(tab, bn);
+      continue;
+    }
+    fillBlockName(tab, n.replace(/^minecraft:/, ''));
   }
-  return false;
+  nameListTables.set(list, { tags, tab });
+  return tab;
+}
+
+function blockNameInList263(state, list, tags) {
+  return nameListTable(list, tags)[state] === 1;
+}
+
+// `pred.blocks` may be a bare name; normalise once per predicate object.
+const predNames = new WeakMap();
+function predicateNames(pred) {
+  let names = predNames.get(pred);
+  if (!names) {
+    names = Array.isArray(pred.blocks) ? pred.blocks : [pred.blocks];
+    predNames.set(pred, names);
+  }
+  return names;
 }
 
 // BlockPredicate used by placement filters and lake/vegetation configs.
@@ -401,10 +474,8 @@ function testBlockPredicate263(pred, world, pos, tags) {
   switch (pred.type) {
     case 'minecraft:true': return true;
     case 'minecraft:false': return false;
-    case 'minecraft:matching_blocks': {
-      const names = Array.isArray(pred.blocks) ? pred.blocks : [pred.blocks];
-      return blockNameInList263(world.stateAt(x, y, z), names, world.tags);
-    }
+    case 'minecraft:matching_blocks':
+      return nameListTable(predicateNames(pred), world.tags)[world.stateAt(x, y, z)] === 1;
     case 'minecraft:matching_block_tag':
       return stateTag(world.stateAt(x, y, z), world.tags, String(pred.tag).replace(/^#/, ''));
     case 'minecraft:matching_fluids': {
@@ -519,6 +590,8 @@ function stateFromProvider263(provider, world, rng, pos, stateFor) {
   }
 }
 
+const nowMsFeat = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+
 export class FeatureWorld263 {
   constructor({ chunks, minY, height, tags, providers, biomeTags, biomeZoomSeed }) {
     this.chunks = chunks;         // Map "cx,cz" -> { blocks: Uint16Array, biomes: Uint8Array, cx, cz }
@@ -529,22 +602,45 @@ export class FeatureWorld263 {
     this.biomeTags = biomeTags || null;      // tag id -> Set of biome names (no namespace)
     this.biomeZoomSeed = BigInt.asIntN(64, BigInt(biomeZoomSeed ?? 0));
     this.heights = new Map();     // "x,z" -> first available OCEAN_FLOOR_WG
+    this._hm = new WeakMap();     // chunk -> 6 heightmap arrays (this pass only)
+    // Write counter for the per-feature-step profiler. Off by default so the
+    // shipped path pays nothing.
+    this.countWrites = false;
+    this.writes = 0;
   }
 
   /** BiomeManager.getBiome: fiddled 3D zoom of the surrounding quart corners. */
   biomeIdAtFuzzed(x, y, z) {
     const ax = x - 2, ay = y - 2, az = z - 2;
     const px = ax >> 2, py = ay >> 2, pz = az >> 2;
-    const fx = (ax & 3) / 4, fy = (ay & 3) / 4, fz = (az & 3) / 4;
-    let best = Infinity, bestI = 0;
-    for (let i = 0; i < 8; i++) {
-      const xEven = (i & 4) === 0, yEven = (i & 2) === 0, zEven = (i & 1) === 0;
-      const d = getFiddledDistance263(
-        this.biomeZoomSeed,
-        xEven ? px : px + 1, yEven ? py : py + 1, zEven ? pz : pz + 1,
-        xEven ? fx : fx - 1, yEven ? fy : fy - 1, zEven ? fz : fz - 1,
-      );
-      if (d < best) { best = d; bestI = i; }
+    // The corner search is pure i64/f64 math: the core does it when loaded,
+    // with the BigInt twin as the fallback.
+    if (this._fuzzApi === undefined) {
+      const api = mcrsSync();
+      if (api && typeof api.d263Fuzz === 'function') {
+        this._fuzzApi = api;
+        this._fuzzLo = Number(this.biomeZoomSeed & 0xffffffffn);
+        this._fuzzHi = Number((this.biomeZoomSeed >> 32n) & 0xffffffffn);
+      } else {
+        this._fuzzApi = null;
+      }
+    }
+    let bestI;
+    if (this._fuzzApi) {
+      bestI = this._fuzzApi.d263Fuzz(this._fuzzLo, this._fuzzHi, x, y, z);
+    } else {
+      const fx = (ax & 3) / 4, fy = (ay & 3) / 4, fz = (az & 3) / 4;
+      let best = Infinity;
+      bestI = 0;
+      for (let i = 0; i < 8; i++) {
+        const xEven = (i & 4) === 0, yEven = (i & 2) === 0, zEven = (i & 1) === 0;
+        const d = getFiddledDistance263(
+          this.biomeZoomSeed,
+          xEven ? px : px + 1, yEven ? py : py + 1, zEven ? pz : pz + 1,
+          xEven ? fx : fx - 1, yEven ? fy : fy - 1, zEven ? fz : fz - 1,
+        );
+        if (d < best) { best = d; bestI = i; }
+      }
     }
     const qx = (bestI & 4) === 0 ? px : px + 1;
     const qy = (bestI & 2) === 0 ? py : py + 1;
@@ -582,7 +678,18 @@ export class FeatureWorld263 {
     return !!b && !!set && set.has(b.name);
   }
 
-  chunkAt(x, z) { return this.chunks.get(chunkKey(floorDiv(x, 16), floorDiv(z, 16))); }
+  // Chunk lookup with a one-entry cache: feature loops read the same chunk
+  // block after block, and every miss costs a string key + Map probe.
+  chunkAt(x, z) {
+    const cx = x >> 4, cz = z >> 4;
+    if (this._lcx === cx && this._lcz === cz) return this._lastChunk;
+    const c = this.chunks.get(cx + ',' + cz);
+    // Only a hit is cached: a miss may still be generated later (the world's
+    // chunk map generates its outer ring on demand), and a cached miss would
+    // hide that chunk from a later read.
+    if (c !== undefined) { this._lcx = cx; this._lcz = cz; this._lastChunk = c; }
+    return c;
+  }
 
   stateAt(x, y, z) {
     if (y < this.minY || y >= this.minY + this.height) return AIR;
@@ -591,7 +698,9 @@ export class FeatureWorld263 {
     return c.blocks[(x & 15) + ((z & 15) << 4) + ((y - this.minY) << 8)] | 0;
   }
 
-  inWorld(x, z) { return this.chunks.has(chunkKey(floorDiv(x, 16), floorDiv(z, 16))); }
+  // Presence test only: it must NOT trigger the lazy ring generation that a
+  // read does (LevelReader.hasChunkAt does not load anything).
+  inWorld(x, z) { return this.chunks.has((x >> 4) + ',' + (z >> 4)); }
 
   isOutsideBuildHeight(y) { return y < this.minY || y >= this.minY + this.height; }
 
@@ -631,36 +740,71 @@ export class FeatureWorld263 {
     }
   }
 
+  // One typed-array heightmap per chunk and type, built with a tight scan and
+  // a per-state flag table. The old per-column Map with string keys rebuilt the
+  // key on every miss and allocated a closure per scanned block.
   heightAt(x, z, type = 'OCEAN_FLOOR_WG') {
-    const key = type + '|' + x + ',' + z;
-    const cached = this.heights.get(key);
-    if (cached !== undefined) return cached;
+    const ti = HM_INDEX[type] === undefined ? 0 : HM_INDEX[type];
     const chunk = this.chunkAt(x, z);
-    let h = this.minY;
-    if (chunk) {
-      const base = (x & 15) + ((z & 15) << 4);
-      for (let i = this.height - 1; i >= 0; i--) {
-        const state = chunk.blocks[base + (i << 8)] | 0;
-        if (this.heightmapMatches(state, type)) { h = this.minY + i + 1; break; }
-      }
+    // A column whose chunk is absent keeps the old answer (minY) for the rest
+    // of the pass, exactly like the old per-(type,x,z) cache: a chunk that
+    // appears later must not change it.
+    if (!chunk) {
+      if (!this._missHeights) this._missHeights = new Map();
+      const mk = ti + '|' + x + ',' + z;
+      const hi = this._missHeights.get(mk);
+      if (hi !== undefined) return hi;
+      this._missHeights.set(mk, this.minY);
+      return this.minY;
     }
-    this.heights.set(key, h);
-    return h;
+    // Cache per world: the WG heightmaps are frozen for one decoration pass,
+    // so a later pass (a new FeatureWorld on the same chunk object) must not
+    // reuse the earlier values.
+    let per = this._hm.get(chunk);
+    if (!per) {
+      per = { vals: [null, null, null, null, null, null], ok: [null, null, null, null, null, null] };
+      this._hm.set(chunk, per);
+    }
+    let vals = per.vals[ti];
+    if (!vals) { vals = per.vals[ti] = new Uint16Array(256); per.ok[ti] = new Uint8Array(256); }
+    const col = ((z & 15) << 4) | (x & 15);
+    if (!per.ok[ti][col]) {
+      vals[col] = this.scanColumn(chunk, ti, x, z);
+      per.ok[ti][col] = 1;
+    }
+    return this.minY + vals[col];
+  }
+
+  // One column, top down. The heightmap is primed per column on its first
+  // query, exactly like the old per-(type,x,z) cache: a write between two
+  // columns' first queries must be seen by the later column only.
+  scanColumn(chunk, ti, x, z) {
+    if (!this._hmFlags) this._hmFlags = heightmapFlags(this.tags);
+    const flags = this._hmFlags;
+    const blocks = chunk.blocks;
+    const base = (x & 15) + ((z & 15) << 4);
+    for (let i = this.height - 1; i >= 0; i--) {
+      if (flags[(blocks[base + (i << 8)] | 0) * 6 + ti]) return i + 1;
+    }
+    return 0;
   }
 
   setState(x, y, z, state) {
     if (!this.ensureCanWrite(x, y, z)) return false;
     const c = this.chunkAt(x, z);
+    if (this.countWrites) this.writes++;
     c.blocks[(x & 15) + ((z & 15) << 4) + ((y - this.minY) << 8)] = state;
     // ChunkStatus.FEATURES only updates FINAL_HEIGHTMAPS (OCEAN_FLOOR,
     // WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES) on a write.
     // The WG heightmaps are primed lazily on their first query and then stay
     // frozen for the rest of feature generation, so they must NOT be dropped.
-    const col = x + ',' + z;
-    this.heights.delete('OCEAN_FLOOR|' + col);
-    this.heights.delete('WORLD_SURFACE|' + col);
-    this.heights.delete('MOTION_BLOCKING|' + col);
-    this.heights.delete('MOTION_BLOCKING_NO_LEAVES|' + col);
+    // A write only drops the cached FINAL maps; the next query rebuilds them
+    // from the blocks (same values the old delete-and-rescan produced).
+    const hm = this._hm.get(c);
+    if (hm) {
+      const col = (x & 15) + ((z & 15) << 4);
+      for (let ti = 2; ti <= 5; ti++) if (hm.ok[ti]) hm.ok[ti][col] = 0;
+    }
     return true;
   }
 
@@ -779,12 +923,12 @@ export function buildFeatureOrder263(biomeOrder, biomeFeatures) {
 
 // ---- placement modifiers ----------------------------------------------
 
-function modifyOnce(mod, ctx, rng, pos, emit) {
+function modifyOnce(mod, ctx, rng, pos, out) {
   if (ctx.stats) ctx.stats['mod:' + mod.type + ':call'] = (ctx.stats['mod:' + mod.type + ':call'] || 0) + 1;
   switch (mod.type) {
     case 'minecraft:count': {
       const n = sampleIntProvider(mod.count, rng);
-      for (let i = 0; i < n; i++) emit(pos);
+      for (let i = 0; i < n; i++) out.push(pos);
       return;
     }
     case 'minecraft:rarity_filter': {
@@ -793,28 +937,28 @@ function modifyOnce(mod, ctx, rng, pos, emit) {
         ctx.stats['rarity:roll'] = (ctx.stats['rarity:roll'] || 0) + 1;
         if (roll < 1 / f(mod.chance)) ctx.stats['rarity:pass'] = (ctx.stats['rarity:pass'] || 0) + 1;
       }
-      if (roll < 1 / f(mod.chance)) emit(pos);
+      if (roll < 1 / f(mod.chance)) out.push(pos);
       return;
     }
     case 'minecraft:in_square':
-      emit({ x: pos.x + rng.nextInt(16), y: pos.y, z: pos.z + rng.nextInt(16) });
+      out.push({ x: pos.x + rng.nextInt(16), y: pos.y, z: pos.z + rng.nextInt(16) });
       return;
     case 'minecraft:height_range':
-      emit({ x: pos.x, y: sampleHeight(mod.height, rng, ctx), z: pos.z });
+      out.push({ x: pos.x, y: sampleHeight(mod.height, rng, ctx), z: pos.z });
       return;
     case 'minecraft:heightmap': {
       const h = ctx.world.heightAt(pos.x, pos.z, mod.heightmap);
-      if (h > ctx.minY) emit({ x: pos.x, y: h, z: pos.z });
+      if (h > ctx.minY) out.push({ x: pos.x, y: h, z: pos.z });
       return;
     }
     case 'minecraft:block_predicate_filter':
-      if (testBlockPredicate263(mod.predicate, ctx.world, pos)) emit(pos);
+      if (testBlockPredicate263(mod.predicate, ctx.world, pos)) out.push(pos);
       return;
     case 'minecraft:surface_relative_threshold_filter': {
       const surface = ctx.world.heightAt(pos.x, pos.z, mod.heightmap);
       const minY = surface + (mod.min_inclusive ?? -2147483648);
       const maxY = surface + (mod.max_inclusive ?? 2147483647);
-      if (minY <= pos.y && pos.y <= maxY) emit(pos);
+      if (minY <= pos.y && pos.y <= maxY) out.push(pos);
       return;
     }
     case 'minecraft:offset': {
@@ -822,7 +966,7 @@ function modifyOnce(mod, ctx, rng, pos, emit) {
       const oy = sampleIntProvider(mod.y, rng);
       const oz = sampleIntProvider(mod.z, rng);
       if (globalThis.__MC263_TRACE === ctx.featureId) console.log('OFFSET', ctx.decorChunk.join(','), pos.x, pos.z, ox, oy, oz);
-      emit({ x: pos.x + ox, y: pos.y + oy, z: pos.z + oz });
+      out.push({ x: pos.x + ox, y: pos.y + oy, z: pos.z + oz });
       return;
     }
     case 'minecraft:environment_scan': {
@@ -831,18 +975,18 @@ function modifyOnce(mod, ctx, rng, pos, emit) {
       let x = pos.x, y = pos.y, z = pos.z;
       if (!testBlockPredicate263(allowed, ctx.world, { x, y, z })) return;
       for (let i = 0; i < (mod.max_steps | 0); i++) {
-        if (testBlockPredicate263(mod.target_condition, ctx.world, { x, y, z })) { emit({ x, y, z }); return; }
+        if (testBlockPredicate263(mod.target_condition, ctx.world, { x, y, z })) { out.push({ x, y, z }); return; }
         y += dir;
         if (ctx.world.isOutsideBuildHeight(y)) return;
         if (!testBlockPredicate263(allowed, ctx.world, { x, y, z })) break;
       }
-      if (testBlockPredicate263(mod.target_condition, ctx.world, { x, y, z })) emit({ x, y, z });
+      if (testBlockPredicate263(mod.target_condition, ctx.world, { x, y, z })) out.push({ x, y, z });
       return;
     }
     case 'minecraft:surface_water_depth_filter': {
       const floor = ctx.world.heightAt(pos.x, pos.z, 'OCEAN_FLOOR');
       const surface = ctx.world.heightAt(pos.x, pos.z, 'WORLD_SURFACE');
-      if (surface - floor <= (mod.max_water_depth | 0)) emit(pos);
+      if (surface - floor <= (mod.max_water_depth | 0)) out.push(pos);
       return;
     }
     case 'minecraft:count_on_every_layer': {
@@ -856,7 +1000,7 @@ function modifyOnce(mod, ctx, rng, pos, emit) {
           const yStart = ctx.world.heightAt(x, z, 'MOTION_BLOCKING');
           const y = findOnGroundY263(ctx.world, x, yStart, z, layer);
           if (y == null) continue;
-          emit({ x, y, z });
+          out.push({ x, y, z });
           foundAny = true;
         }
         layer++;
@@ -866,26 +1010,26 @@ function modifyOnce(mod, ctx, rng, pos, emit) {
     case 'minecraft:noise_threshold_count': {
       const noise = biomeInfoNoise263().get(pos.x / 200.0, pos.z / 200.0);
       const n = noise < mod.noise_level ? mod.below_noise : mod.above_noise;
-      for (let i = 0; i < (n | 0); i++) emit(pos);
+      for (let i = 0; i < (n | 0); i++) out.push(pos);
       return;
     }
     case 'minecraft:noise_based_count': {
       const noise = biomeInfoNoise263().get(pos.x / mod.noise_factor, pos.z / mod.noise_factor);
       const n = Math.ceil((noise + (mod.noise_offset || 0)) * mod.noise_to_count_ratio);
-      for (let i = 0; i < n; i++) emit(pos);
+      for (let i = 0; i < n; i++) out.push(pos);
       return;
     }
     case 'minecraft:fixed_placement': {
       for (const p of mod.positions || []) {
         const bp = Array.isArray(p) ? { x: p[0] | 0, y: p[1] | 0, z: p[2] | 0 } : p;
-        if (floorDiv(bp.x, 16) === floorDiv(pos.x, 16) && floorDiv(bp.z, 16) === floorDiv(pos.z, 16)) emit(bp);
+        if (floorDiv(bp.x, 16) === floorDiv(pos.x, 16) && floorDiv(bp.z, 16) === floorDiv(pos.z, 16)) out.push(bp);
       }
       return;
     }
     case 'minecraft:biome': {
       const id = ctx.featureId;
       const allowed = ctx.biomeHasFeature(ctx.world.biomeAtFuzzed(pos.x, pos.y, pos.z), id);
-      if (allowed) emit(pos);
+      if (allowed) out.push(pos);
       return;
     }
     default:
@@ -921,7 +1065,7 @@ function placeWithFeature(placement, featureData, ctx, rng, origin) {
     const index = indices.pop();
     const mod = placement[index];
     outputs.length = 0;
-    modifyOnce(mod, ctx, rng, pos, (p) => outputs.push(p));
+    modifyOnce(mod, ctx, rng, pos, outputs);
     const next = index + 1;
     if (next < placement.length) {
       for (let i = outputs.length - 1; i >= 0; i--) {
@@ -931,6 +1075,7 @@ function placeWithFeature(placement, featureData, ctx, rng, origin) {
     } else {
       for (const p of outputs) {
         const ok = featureData.place(ctx, rng, p);
+        if (ctx.featProf) { ctx.featProf.tried++; if (ok) ctx.featProf.placed++; }
         const tr = globalThis.__MC263_TRACE;
         if (tr && (tr === ctx.featureId || tr === 'all' || (tr instanceof RegExp && tr.test(ctx.featureId)))) {
           console.log('TRACE', ctx.featureId, ctx.decorChunk.join(','), p.x, p.y, p.z, ok);
@@ -950,19 +1095,77 @@ function shouldSkipAirCheck(rng, chance) {
   return rng.nextFloat() >= chance;
 }
 
-function adjacentToAir(world, pos) {
-  return world.stateAt(pos.x, pos.y - 1, pos.z) === AIR
-    || world.stateAt(pos.x, pos.y + 1, pos.z) === AIR
-    || world.stateAt(pos.x, pos.y, pos.z - 1) === AIR
-    || world.stateAt(pos.x, pos.y, pos.z + 1) === AIR
-    || world.stateAt(pos.x - 1, pos.y, pos.z) === AIR
-    || world.stateAt(pos.x + 1, pos.y, pos.z) === AIR;
+function adjacentToAir(world, x, y, z) {
+  return world.stateAt(x, y - 1, z) === AIR
+    || world.stateAt(x, y + 1, z) === AIR
+    || world.stateAt(x, y, z - 1) === AIR
+    || world.stateAt(x, y, z + 1) === AIR
+    || world.stateAt(x - 1, y, z) === AIR
+    || world.stateAt(x + 1, y, z) === AIR;
+}
+
+// Compile an ore RuleTest into a predicate. Tag and block matches become one
+// 35,723-entry lookup table, so the per-block test is a single array read
+// instead of name -> tag set lookups. Pure data, same answers.
+// Membership tables are cached by the tag set / block name they come from;
+// ore targets share tags, so the 35,723-entry build happens once per tag.
+const nameSetTables = new WeakMap();
+const singleNameTables = new Map();
+function tagStateTable(set) {
+  let tab = nameSetTables.get(set);
+  if (tab) return tab;
+  tab = new Uint8Array(stateCount263());
+  for (const name of set) fillBlockName(tab, name);
+  nameSetTables.set(set, tab);
+  return tab;
+}
+function blockNameTable(name) {
+  let tab = singleNameTables.get(name);
+  if (tab) return tab;
+  tab = new Uint8Array(stateCount263());
+  fillBlockName(tab, name);
+  singleNameTables.set(name, tab);
+  return tab;
+}
+
+function compileRuleTest(rule, tags) {
+  if (!rule) return () => false;
+  switch (rule.predicate_type) {
+    case 'minecraft:tag_match': {
+      const set = (tags && tags.get(rule.tag)) || EMPTY_TAG;
+      const tab = tagStateTable(set);
+      return (state) => tab[state] === 1;
+    }
+    case 'minecraft:block_match': {
+      const tab = blockNameTable(String(rule.block).replace(/^minecraft:/, ''));
+      return (state) => tab[state] === 1;
+    }
+    case 'minecraft:height_match': {
+      const min = rule.min_inclusive ?? -Infinity, max = rule.max_inclusive ?? Infinity;
+      return (state, y) => y >= min && y <= max;
+    }
+    case 'minecraft:all_of': {
+      const fs = rule.rules.map((r) => compileRuleTest(r, tags));
+      return (state, y, x, z) => fs.every((f) => f(state, y, x, z));
+    }
+    case 'minecraft:any_of': {
+      const fs = rule.rules.map((r) => compileRuleTest(r, tags));
+      return (state, y, x, z) => fs.some((f) => f(state, y, x, z));
+    }
+    case 'minecraft:not': {
+      const f = compileRuleTest(rule.rule, tags);
+      return (state, y, x, z) => !f(state, y, x, z);
+    }
+    default:
+      return (state, y, x, z) => testRule(rule, state, x, y, z, tags);
+  }
 }
 
 function canPlaceOre(world, state, target, x, y, z, rng) {
-  if (!testRule(target.target, state, x, y, z, world.tags)) return false;
+  if (!target.match) target.match = compileRuleTest(target.target, world.tags);
+  if (!target.match(state, y, x, z)) return false;
   if (shouldSkipAirCheck(rng, target.discard)) return true;
-  return !adjacentToAir(world, { x, y, z });
+  return !adjacentToAir(world, x, y, z);
 }
 
 export function makeOreFeature(config, stateFor) {
@@ -2349,10 +2552,40 @@ export function createFeatureContext263(opts) {
   const {
     seed, order, biomeFeatures, features, placed, tags, stateFor,
     minY, height, seaLevel, blocks, onPlace, stats, structurePlacer,
+    featureProf = null,
   } = opts;
+  // Per-feature-step records: { ms, writes, tried, placed, calls } keyed by
+  // "step:featureId". Built on demand; null on the shipped path.
+  const featProf = featureProf;
+  const featRec = (step, id) => {
+    const key = step + ':' + id;
+    let r = featProf.byKey.get(key);
+    if (!r) { r = { step, id, ms: 0, writes: 0, tried: 0, placed: 0, calls: 0 }; featProf.byKey.set(key, r); }
+    return r;
+  };
   const featureCache = new Map();
   const decorationSeeds = new Map();
   const rng = new WorldgenRandom263(0);
+  // Per-step index of the global PlacedFeature order. The driver used to call
+  // order[step].indexOf(id) for every candidate feature of every decorated
+  // chunk: a multi-thousand-entry array scan, tens of millions of string
+  // compares per chunk. The Map answers it in one lookup.
+  let orderIndex = null;
+  const stepIndexOf = (step, id) => {
+    if (!orderIndex) {
+      orderIndex = order.map((ids) => {
+        const m = new Map();
+        for (let i = 0; i < ids.length; i++) if (!m.has(ids[i])) m.set(ids[i], i);
+        return m;
+      });
+    }
+    const hit = orderIndex[step].get(id);
+    return hit === undefined ? -1 : hit;
+  };
+  if (featProf) {
+    featProf.byKey = new Map();
+    featProf.byStep = new Map();
+  }
 
   const treeApi = {
     sampleIntProvider,
@@ -2453,35 +2686,60 @@ export function createFeatureContext263(opts) {
     return res;
   }
 
-  const hasFeatureCache = new Map();
+  // Invert the biome -> step -> feature table once: "which biomes carry this
+  // feature" is then one Set lookup, instead of a scan of every step list on
+  // every biome filter test.
+  let featureBiomes = null;
   function biomeHasFeature(biome, id) {
-    const key = biome + '|' + id;
-    const hit = hasFeatureCache.get(key);
-    if (hit !== undefined) return hit;
-    const lists = biomeFeatures[biome] || [];
-    const yes = lists.some((step) => step.includes(id));
-    hasFeatureCache.set(key, yes);
-    return yes;
+    if (!featureBiomes) {
+      featureBiomes = new Map();
+      for (const b of Object.keys(biomeFeatures)) {
+        for (const step of biomeFeatures[b] || []) {
+          for (const fid of step) {
+            let set = featureBiomes.get(fid);
+            if (!set) featureBiomes.set(fid, set = new Set());
+            set.add(b);
+          }
+        }
+      }
+    }
+    const set = featureBiomes.get(id);
+    return !!set && set.has(biome);
   }
 
+  // Distinct biome ids per chunk, cached on the chunk: the raw biomes array is
+  // 1,536 cells and the 3x3 neighbourhood was rescanned per decorated chunk.
+  const biomeIdsOf = new WeakMap();
   function possibleBiomes(chunks, cx, cz) {
-    const set = new Set();
+    const ids = new Set();
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const c = chunks.get(chunkKey(cx + dx, cz + dz));
         if (!c) continue;
-        for (const id of c.biomes) {
-          const b = getBiome263(id | 0);
-          if (b) set.add('minecraft:' + b.name);
+        let set = biomeIdsOf.get(c);
+        if (!set) {
+          set = new Set();
+          for (const id of c.biomes) set.add(id | 0);
+          biomeIdsOf.set(c, set);
         }
+        for (const id of set) ids.add(id);
       }
     }
-    return set;
+    const names = new Set();
+    for (const id of ids) {
+      const b = getBiome263(id);
+      if (b) names.add('minecraft:' + b.name);
+    }
+    return names;
   }
 
   function applyDecorations(world, decoratedChunks) {
     for (const [cx, cz] of decoratedChunks) {
+      const tChunk = featProf ? nowMsFeat() : 0;
+      let featMs = 0;
+      const tPb = featProf ? nowMsFeat() : 0;
       const biomes = possibleBiomes(world.chunks, cx, cz);
+      if (featProf) featureProf.pbMs = (featureProf.pbMs || 0) + (nowMsFeat() - tPb);
       const origin = { x: cx * 16, y: minY, z: cz * 16 };
       const decoSeed = decorationSeedFor(cx, cz);
       for (let step = 0; step < order.length; step++) {
@@ -2498,7 +2756,7 @@ export function createFeatureContext263(opts) {
         if (!candidates.size) continue;
         const ordered = [];
         for (const id of candidates) {
-          const idx = order[step].indexOf(id);
+          const idx = stepIndexOf(step, id);
           if (idx >= 0) ordered.push([idx, id]);
         }
         ordered.sort((a, b) => a[0] - b[0]);
@@ -2508,25 +2766,46 @@ export function createFeatureContext263(opts) {
           if (!placedDef) continue;
           const entry = featureFor(placedDef.feature);
           if (!entry) continue;
+          const tFeat = featProf ? nowMsFeat() : 0;
+          const wFeat = featProf ? world.writes : 0;
           const seedVal = BigInt.asIntN(64, decoSeed + BigInt(idx) + BigInt(10000 * step));
           if (globalThis.__MC263_TRACE === id) console.log('SEED', cx, cz, step, idx, seedVal.toString());
           rng.setSeed(seedVal);
           const ctx = {
             world, featureId: id, minY, height, seaLevel, decorChunk: [cx, cz],
             stats,
+            featProf: featProf ? { tried: 0, placed: 0 } : undefined,
             biomeHasFeature, blocks, stateFor, onPlace: onPlace, resolvePlaced,
             onOrigin: globalThis.__MC263_ORIGINS && String(id).includes(globalThis.__MC263_ORIGINS)
               ? (fid, ox, oy, oz, ch) => console.log('ORIGIN', ch.join(','), fid, ox, oy, oz)
               : undefined,
           };
           placeWithFeature(placedDef.placement || [], entry.impl, ctx, rng, origin);
+          if (featProf) {
+            const rec = featRec(step, id);
+            const dFeat = nowMsFeat() - tFeat;
+            rec.ms += dFeat;
+            featMs += dFeat;
+            rec.writes += world.writes - wFeat;
+            rec.calls++;
+            if (ctx.featProf) {
+              rec.tried += ctx.featProf.tried;
+              rec.placed += ctx.featProf.placed;
+            }
+          }
         }
+      }
+      if (featProf) {
+        featProf.setupMs = (featProf.setupMs || 0) + (nowMsFeat() - tChunk - featMs);
+        featProf.chunks = (featProf.chunks || 0) + 1;
       }
     }
   }
 
   return { applyDecorations, decorationSeedFor, biomeHasFeature, resolvePlaced, biomeZoomSeed: obfuscateSeed263(seed) };
 }
+
+const EMPTY_TAG = new Set();
 
 export const FEATURE263_MIN_Y = -64;
 export const FEATURE263_HEIGHT = 384;

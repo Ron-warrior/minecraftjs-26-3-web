@@ -613,8 +613,39 @@ function lightsCompute(secsFlat, opq, emi, flt) {
   return { sky, blk };
 }
 
+// JS twin of d263_fuzz: BiomeManager.getFiddledDistance over BigInt. Same
+// answers; the wasm path exists because this is ~100 BigInt ops per call.
+export function d263FuzzJs(slo, shi, x, y, z) {
+  const seed = BigInt.asIntN(64, (BigInt(shi >>> 0) << 32n) | BigInt(slo >>> 0));
+  const lcg = (r, c) => BigInt.asIntN(64,
+    r * (r * 6364136223846793005n + 1442695040888963407n) + (typeof c === 'bigint' ? c : BigInt(c | 0)));
+  const fiddle = (r) => {
+    const m = ((r >> 24n) % 1024n + 1024n) % 1024n;
+    return (Number(m) / 1024 - 0.5) * 0.9;
+  };
+  const px = (x - 2) >> 2, py = (y - 2) >> 2, pz = (z - 2) >> 2;
+  const fx = ((x - 2) & 3) / 4, fy = ((y - 2) & 3) / 4, fz = ((z - 2) & 3) / 4;
+  let best = Infinity, bestI = 0;
+  for (let i = 0; i < 8; i++) {
+    const xEven = (i & 4) === 0, yEven = (i & 2) === 0, zEven = (i & 1) === 0;
+    const xr = xEven ? px : px + 1, yr = yEven ? py : py + 1, zr = zEven ? pz : pz + 1;
+    const dx = xEven ? fx : fx - 1, dy = yEven ? fy : fy - 1, dz = zEven ? fz : fz - 1;
+    let r = seed;
+    r = lcg(r, xr); r = lcg(r, yr); r = lcg(r, zr);
+    r = lcg(r, xr); r = lcg(r, yr); r = lcg(r, zr);
+    const gx = fiddle(r);
+    r = lcg(r, seed); const gy = fiddle(r);
+    r = lcg(r, seed); const gz = fiddle(r);
+    const ax = dz + gz, ay = dy + gy, ax2 = dx + gx;
+    const d = ax * ax + ay * ay + ax2 * ax2;
+    if (d < best) { best = d; bestI = i; }
+  }
+  return bestI;
+}
+
 export const mcrsJs = {
   impl: "js", javaScramble, javaNext,
+  d263Fuzz: d263FuzzJs,
   varintEncodeU32, varintDecodeU32, varintSizeU32,
   varlongEncodeU64, varlongDecodeU64, varlongSizeI64,
   javaNextBounded, javaNextFloat, javaNextDouble, javaNextLong, javaChunkState,
@@ -891,6 +922,7 @@ function wrapWasm(exports, mem) {
       exports.d263_grid(roots, nroots, gx, gy, gz, ox, oy, oz, sx, sy, sz, out),
     d263Biome: (bounds, off, n, cells, ncells, out) =>
       exports.d263_biome(bounds, off, n, cells, ncells, out),
+    d263Fuzz: (slo, shi, x, y, z) => exports.d263_fuzz(slo, shi, x, y, z),
   };
 }
 

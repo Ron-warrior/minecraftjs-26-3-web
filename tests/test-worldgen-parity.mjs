@@ -66,10 +66,28 @@ const seeds = [42, 0, 263];
 const perSeed = [67, 67, 66];
 let totalChunks = 0;
 let tWasm = 0, tJs = 0;
+const featureSteps = new Set();
+const featureStepsWrote = new Set();
+const golden = JSON.parse(fs.readFileSync(ROOT + 'tests/fixtures/263-deco-parity.json', 'utf8'));
+
+// FNV-1a over the 24 section arrays and the biome array, same as the golden
+// fixture generator (out/gen-deco-golden.mjs).
+function decoHash(ch) {
+  let h = 0x811c9dc5;
+  const mix = (v) => { h = Math.imul(h ^ (v & 0xffff), 16777619) >>> 0; };
+  for (let s = 0; s < 24; s++) {
+    const sec = ch.sections[s];
+    if (!sec) { h = Math.imul(h ^ 0xffff, 16777619) >>> 0; continue; }
+    for (let i = 0; i < sec.length; i++) mix(sec[i]);
+  }
+  for (let i = 0; i < ch.biomes.length; i++) mix(ch.biomes[i]);
+  return h >>> 0;
+}
 
 for (let si = 0; si < seeds.length; si++) {
   const seed = String(seeds[si]);
-  const wasmGen = createGenerator263Adapter({ seed, ...tables, densityPath: 'wasm' });
+  const featureProf = { byKey: new Map() };
+  const wasmGen = createGenerator263Adapter({ seed, ...tables, densityPath: 'wasm', featureProf });
   const jsGen = createGenerator263Adapter({ seed, ...tables, densityPath: 'js' });
   const info = wasmGen._raw().densityInfo;
   chk(`seed-${seed}-wasm-plan`, !!info && info.ops > 0 && !info.error, JSON.stringify(info));
@@ -132,24 +150,59 @@ for (let si = 0; si < seeds.length; si++) {
   }
   chk(`seed-${seed}-density-bit-equal`, densityDiffs === 0, `diffs=${densityDiffs}/${densityPoints}`);
 
-  // Fully decorated chunks: features and structures on top of the same terrain.
-  let decoDiffs = 0, decoFirst = null;
-  for (const [cx, cz] of list.slice(0, 2)) {
+  // Fully decorated chunks: every feature step, every chunk of the seed,
+  // every section cell and every biome cell compared. The feature profiler
+  // records which generation steps actually ran and wrote blocks.
+  let decoDiffs = 0, decoFirst = null, decoBiomeDiffs = 0, decoBiomeFirst = null;
+  const tDeco0 = Date.now();
+  // The JS-path comparison runs on a short prefix (it doubles the whole
+  // feature pass); the golden hash below covers every chunk of the seed.
+  const jsCompare = list.slice(0, 3);
+  for (const [cx, cz] of list) {
     const a = wasmGen.genChunk(cx, cz);
+    const goldenHit = golden.seeds[si].chunks.find((g) => g.cx === cx && g.cz === cz);
+    if (!goldenHit) { decoDiffs++; decoFirst = decoFirst || { cx, cz, why: 'golden-missing' }; continue; }
+    const h = decoHash(a);
+    if (h !== goldenHit.h) { decoDiffs++; if (!decoFirst) decoFirst = { cx, cz, wasm: h, golden: goldenHit.h }; }
+    if (!jsCompare.some(([x, z]) => x === cx && z === cz)) continue;
     const b = jsGen.genChunk(cx, cz);
     for (let s = 0; s < 24; s++) {
       const A = a.sections[s], B = b.sections[s];
       if (!A && !B) continue;
-      for (let i = 0; i < 4096; i++) {
-        const av = A ? A[i] : 0, bv = B ? B[i] : 0;
-        if (av !== bv) { decoDiffs++; if (!decoFirst) decoFirst = { cx, cz, s, i, wasm: av, js: bv }; break; }
+      if (!!A !== !!B) { decoDiffs++; decoFirst = decoFirst || { cx, cz, s, why: 'section-shape' }; continue; }
+      for (let i = 0; i < A.length; i++) {
+        if (A[i] !== B[i]) {
+          decoDiffs++;
+          if (!decoFirst) decoFirst = { cx, cz, s, i, wasm: A[i], js: B[i] };
+          break;
+        }
+      }
+    }
+    for (let i = 0; i < 256; i++) {
+      if (a.biomes[i] !== b.biomes[i]) {
+        decoBiomeDiffs++;
+        if (!decoBiomeFirst) decoBiomeFirst = { cx, cz, i, wasm: a.biomes[i], js: b.biomes[i] };
+        break;
       }
     }
   }
-  chk(`seed-${seed}-decorated-parity-2`, decoDiffs === 0, `diffs=${decoDiffs} ${JSON.stringify(decoFirst)}`);
+  const decoMs = Date.now() - tDeco0;
+  chk(`seed-${seed}-decorated-parity-${list.length}`, decoDiffs === 0, `diffs=${decoDiffs} ${JSON.stringify(decoFirst)}`);
+  chk(`seed-${seed}-decorated-biomes-${jsCompare.length}`, decoBiomeDiffs === 0, `diffs=${decoBiomeDiffs} ${JSON.stringify(decoBiomeFirst)}`);
+  console.log(`  seed ${seed}: ${list.length} decorated chunks in ${(decoMs / list.length).toFixed(0)} ms/chunk`);
+  for (const r of featureProf.byKey.values()) {
+    featureSteps.add(r.step);
+    if (r.writes > 0) featureStepsWrote.add(r.step);
+  }
 }
 
 chk('chunks-compared', totalChunks === 200, String(totalChunks));
+// Every generation step that has features in these biomes must have run, and
+// the big ones must have written blocks. 11 = GenerationStep count in 26.3.
+chk('feature-steps-covered', featureSteps.size >= 7, [...featureSteps].sort((a, b) => a - b).join(','));
+chk('feature-steps-wrote', [1, 2, 3, 6, 9].every((s) => featureStepsWrote.has(s)),
+  [...featureStepsWrote].sort((a, b) => a - b).join(','));
+chk('feature-steps-bounded', [...featureSteps].every((s) => s >= 0 && s < 11));
 console.log(`worldgen-parity: ${pass} passed, ${fail} failed`);
 console.log(`  ${totalChunks} chunks x (terrain + structure pass) over seeds ${seeds.join(', ')}`);
 console.log(`  wasm ${(tWasm / totalChunks).toFixed(1)} ms/chunk, js ${(tJs / totalChunks).toFixed(1)} ms/chunk`);

@@ -31,7 +31,7 @@ import { getPotionEffects } from '../game/potionhelper.js';
 import { pairs } from '../game/slab-placement.js';
 import { blocks, initBlocks, staticCollisionBoxes } from '../world/blocks.js';
 import { getBiome263, getBiome263ByName, initBiomes263 } from '../world/biomes263.js';
-import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263 } from '../world/blocks263.js';
+import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, stateCount263, stateRange263 } from '../world/blocks263.js';
 import { inflate, deflate } from '../lib/pako.esm.mjs';
 import { FORMAT, vertexLayout } from '../gfx/device.js';
 import { mat4, D2R, frustumPlanes } from '../gfx/math.js';
@@ -69,6 +69,7 @@ export function publishShared() {
     modBlockEntityData: _modBlockEntityData, setModBlockEntityData: _setModBlockEntityData,
     getBiome263, getBiome263ByName, initBiomes263,
     blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
+    stateCount263, stateRange263,
     inflate, deflate, mcrsSync,
     FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
     writeNbt, readNbt, plain, writeLevelDat, readLevelDat, writeRegions, readRegion,

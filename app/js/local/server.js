@@ -4399,7 +4399,11 @@ export class LocalServer {
     say('datapack loaded (' + (pack.data ? Object.keys(pack.data).length + ' tables' : 'empty') + ', seed ' + this.seed + ')');
     let cores = 4;
     try { cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4; } catch { cores = 4; }
-    const COUNT = Math.max(2, Math.min(4, (cores || 4) - 2));
+    // One worker per core short of the main thread, at least two. Decoration is
+    // ~150-250 ms per chunk per worker, so the pool is what keeps the page at
+    // several chunks a second while the main thread only stores and renders.
+    const COUNT = Math.max(2, Math.min(8, (cores || 4) - 1));
+    this.gen263Stats = { start: Date.now(), fast: 0, decorated: 0, fastMs: 0, decoratedMs: 0 };
     const url = new URL('modules/gen263-worker.js', location.href).href;
     let blobUrl = null;
     const makeWorker = async () => {
@@ -4537,6 +4541,10 @@ export class LocalServer {
       this.gen263Log.push('[gen263] ' + (m.error ? 'chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 200) : (m.fast ? 'terrain ' : 'decorated ') + m.cx + ',' + m.cz + ' ' + m.ms + 'ms'));
     }
     if (this.generator === '263' && m.error) console.log('[gen263] chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 300));
+    if (!m.error && m.sections) {
+      const st = this.gen263Stats || (this.gen263Stats = { start: Date.now(), fast: 0, decorated: 0, fastMs: 0, decoratedMs: 0 });
+      if (m.fast) { st.fast++; st.fastMs += m.ms || 0; } else { st.decorated++; st.decoratedMs += m.ms || 0; }
+    }
     const pend = this.genPending.get(m.token);
     if (pend) { this.genPending.delete(m.token); this.genKeys.delete(pend.k); }
     const ex = this.chunks.get(k);
@@ -4874,6 +4882,22 @@ export class LocalServer {
           workers: (s.genWorkers || []).filter(Boolean).length, exactSync: !!s.exactSync };
       },
       gen263log() { return (s.gen263Log || []).slice(-40); },
+      // Measured worldgen throughput of the worker pool: chunks per second
+      // since the pool started, and the mean worker time per chunk.
+      genStats() {
+        const st = s.gen263Stats;
+        const workers = (s.genWorkers || []).filter(Boolean).length;
+        if (!st) return { workers, fast: 0, decorated: 0, elapsedMs: 0, chunksPerSec: 0, decoratedPerSec: 0, msPerFast: 0, msPerDecorated: 0 };
+        const el = Math.max(1, Date.now() - st.start);
+        const total = st.fast + st.decorated;
+        return {
+          workers, fast: st.fast, decorated: st.decorated, elapsedMs: el,
+          chunksPerSec: +((total * 1000) / el).toFixed(2),
+          decoratedPerSec: +((st.decorated * 1000) / el).toFixed(2),
+          msPerFast: st.fast ? +(st.fastMs / st.fast).toFixed(1) : 0,
+          msPerDecorated: st.decorated ? +(st.decoratedMs / st.decorated).toFixed(1) : 0,
+        };
+      },
       chunkMs(cx = Math.floor(s.pos.x / 16), cz = Math.floor(s.pos.z / 16), exact = false) {
         const fn = exact ? s.gen.genChunkExact : s.gen.genChunkBase;
         const t0 = Date.now(); fn(cx | 0, cz | 0);

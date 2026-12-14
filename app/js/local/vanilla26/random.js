@@ -95,26 +95,74 @@ export function upgradeSeedTo128bit(legacySeed) {
   return [mixStafford13(low), mixStafford13(high)];
 }
 
+// The stream is kept as four u32 halves: xoroshiro's update is all adds, xor
+// and rotates, so 32-bit number math is exact and much cheaper than BigInt.
+// Bit-exact with the BigInt reference: same values, BigInt only where the
+// caller actually needs a long.
+const NL = (v) => v >>> 0;
+
+function rot48Pair(lo, hi, k) {
+  // rotl64 by k; k >= 32 is the same rotate on the swapped halves.
+  if (k < 32) {
+    if (k === 0) return [lo, hi];
+    return [NL((lo << k) | (hi >>> (32 - k))), NL((hi << k) | (lo >>> (32 - k)))];
+  }
+  const kk = k - 32;
+  if (kk === 0) return [hi, lo];
+  return [NL((hi << kk) | (lo >>> (32 - kk))), NL((lo << kk) | (hi >>> (32 - kk)))];
+}
+
 export class Xoroshiro128PlusPlus {
   constructor(seedLo, seedHi) {
-    this.s0 = BigInt.asUintN(64, BigInt(seedLo));
-    this.s1 = BigInt.asUintN(64, BigInt(seedHi));
-    if ((this.s0 | this.s1) === 0n) {
-      this.s0 = 0x9E3779B97F4A7C15n;
-      this.s1 = 0x6A09E667F3BCC909n;
+    this.set128(seedLo, seedHi);
+  }
+  set128(seedLo, seedHi) {
+    const lo = BigInt.asUintN(64, BigInt(seedLo)), hi = BigInt.asUintN(64, BigInt(seedHi));
+    if ((lo | hi) === 0n) {
+      this.setParts(0x9E3779B97F4A7C15n, 0x6A09E667F3BCC909n);
+    } else {
+      this.s0l = Number(lo & 0xFFFFFFFFn); this.s0h = Number(lo >> 32n);
+      this.s1l = Number(hi & 0xFFFFFFFFn); this.s1h = Number(hi >> 32n);
     }
+  }
+  setParts(lo, hi) {
+    this.s0l = Number(lo & 0xFFFFFFFFn); this.s0h = Number(lo >> 32n);
+    this.s1l = Number(hi & 0xFFFFFFFFn); this.s1h = Number(hi >> 32n);
   }
   static fromSeed(seed) {
     const [lo, hi] = upgradeSeedTo128bit(seed);
     return new Xoroshiro128PlusPlus(lo, hi);
   }
+  /** One step: writes this.rl/rh (result) and advances the state. */
+  step() {
+    let s0l = this.s0l, s0h = this.s0h, s1l = this.s1l, s1h = this.s1h;
+    const tl = NL(s0l + s1l);
+    const th = NL(s0h + s1h + (tl < s0l ? 1 : 0));
+    const r = rot48Pair(tl, th, 17);
+    const resl = NL(r[0] + s0l);
+    const resh = NL(r[1] + s0h + (resl < r[0] ? 1 : 0));
+    const nsl = NL(s1l ^ s0l), nsh = NL(s1h ^ s0h);
+    const rot = rot48Pair(s0l, s0h, 49);
+    const shl = NL(nsl << 21), shh = NL((nsh << 21) | (nsl >>> 11));
+    this.s0l = NL(rot[0] ^ nsl ^ shl);
+    this.s0h = NL(rot[1] ^ nsh ^ shh);
+    const r2 = rot48Pair(nsl, nsh, 28);
+    this.s1l = r2[0]; this.s1h = r2[1];
+    this.rl = resl; this.rh = resh;
+  }
   nextLong() {
-    const s0 = this.s0, s1 = this.s1;
-    const result = BigInt.asUintN(64, rotl64(BigInt.asUintN(64, s0 + s1), 17n) + s0);
-    const ns1 = s1 ^ s0;
-    this.s0 = BigInt.asUintN(64, rotl64(s0, 49n) ^ ns1 ^ (ns1 << 21n));
-    this.s1 = rotl64(ns1, 28n);
-    return result;
+    this.step();
+    return BigInt.asIntN(64, (BigInt(this.rh) << 32n) + BigInt(this.rl));
+  }
+  /** Top `bits` bits as a Java int (sign-extended when bits >= 32). */
+  next(bits) {
+    this.step();
+    if (bits <= 0 || bits > 64) throw new Error('vanilla26: bits out of range');
+    if (bits === 32) return this.rh | 0;
+    if (bits < 32) return this.rh >>> (32 - bits);
+    // bits > 32: combine, then sign-extend the low 32 bits of the shift.
+    const v = (BigInt(this.rh) << 32n) | BigInt(this.rl);
+    return Number(BigInt.asIntN(32, v >> BigInt(64 - bits)));
   }
 }
 
@@ -128,8 +176,7 @@ export class WorldgenRandom263 {
   }
   next(bits) {
     if (this.trackDraws) this.draws = (this.draws || 0) + 1;
-    const v = this.rng.nextLong() >> BigInt(64 - bits);
-    return Number(BigInt.asIntN(32, v));
+    return this.rng.next(bits);
   }
   nextInt(bound) {
     if (bound === undefined) return this.next(32);
@@ -152,7 +199,7 @@ export class WorldgenRandom263 {
   nextFloat() { return this.next(24) / 16777216; }
   nextDouble() {
     const upper = this.next(26), lower = this.next(27);
-    return Number((BigInt(upper) << 27n) + BigInt(lower)) / 9007199254740992;
+    return (upper * 134217728 + lower) / 9007199254740992;
   }
 }
 

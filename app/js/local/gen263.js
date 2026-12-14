@@ -312,6 +312,7 @@ export function createGenerator263Adapter(opts) {
     terrainProvider: terrainFor,
     structures: structures ? { biomeTags: toMap(data.biomeTags, (v) => new Set(v)) } : null,
     prof, densityPath,
+    featureProf: opts.featureProf || null,
   });
   const stats = { decorated: 0, terrainOnly: 0, featureErrors: 0, lastError: null };
 

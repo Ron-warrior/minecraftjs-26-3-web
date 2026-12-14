@@ -39,7 +39,7 @@ export const EXAMPLE_MODULES = [
   {
     id: 'creatures',
     name: 'Creatures (example)',
-    desc: 'Wild creatures, a capture ball, a turn battle, a party and a heal station',
+    desc: 'Eight creatures with levels and evolution, a craftable capture ball, a turn battle, a party with a HUD, a PC box and a heal station',
     file: 'examples/creatures.js',
   },
 ];

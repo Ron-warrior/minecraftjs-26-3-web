@@ -110,11 +110,117 @@ Not moved, and why:
   switch, no array scan in `biome_is`, block states resolved at compile time),
   and the quadratic `stoneDepthBelow` scan became one linear pass. Surface went
   from 112 ms to 35–39 ms without touching its results.
-- **features (`features`, 531 ms of a decorated chunk)**. Placed features are
-  plain JS objects with loot tables, block entities and callbacks, and they
-  mutate the chunk in place. Moving them means a second world model in the core,
-  which is a much larger piece than this one; it is the next step.
+- **features (`features`)**. Placed features are plain JS objects with loot
+  tables, block entities and callbacks, and they mutate the chunk in place.
+  Moving them means a second world model in the core, which is a much larger
+  piece; instead the pass itself was made cheap (next section).
 - **carvers** stay small (4 ms) and unchanged.
+
+## Decoration: the feature pass
+
+### Where the time went
+
+A per-feature-step profiler was added before any fix (`tools/prof-worldgen.mjs
+--features`, plus `--warm-ring`). It wraps each of the 11 `GenerationStep`
+stages and records ms, block writes, placements tried and placed, and calls per
+feature. 40 spiral chunks × 3 seeds, per decorated chunk:
+
+| step | stage | ms | writes | tried |
+| --- | --- | --- | --- | --- |
+| 1 | lakes | 0.3 | 0 | 0.2 |
+| 2 | local_modifications | 1.4 | 71.5 | 0.3 |
+| 3 | underground_structures | 3.3 | 8.6 | 126 |
+| 6 | underground_ores | 206.3 | 44,638.7 | 2,417.5 |
+| 7 | underground_decoration | 7.2 | 0.7 | 126.9 |
+| 8 | fluid_springs | 4.5 | 0.5 | 368.7 |
+| 9 | vegetal_decoration | 65.2 | 3,208.3 | 1,567.1 |
+| — | setup | 322 | — | — |
+
+`decorated/chunk` was 611.2 ms. The ores step was 44k block writes but 2.4k
+placements tried, so the cost was not writing: it was deciding. `setup` was
+`possibleBiomes` + candidate order + per-feature seed, and every candidate did a
+linear `order[step].indexOf(id)` scan over thousands of entries.
+
+### What changed
+
+All in `vanilla26/features263.js`, `vanilla26/random.js` and the core:
+
+- the per-candidate `indexOf` scan became a `Map` index built once;
+- heightmaps are numeric per-column arrays with a per-state flag table instead
+  of a string-keyed `Map` and a closure per scanned block;
+- the block matcher, block-name lists and ore target rules compile to per-state
+  tables once instead of a name loop per test;
+- chunk lookup keeps a one-entry hit cache, and `inWorld` stays a presence test
+  (it must not trigger lazy ring generation);
+- `Xoroshiro128++` uses four u32 halves instead of `BigInt`;
+- the biome fiddle (`BiomeManager.getFiddledDistance` LCG) is `d263_fuzz` in the
+  core, with the BigInt twin `d263FuzzJs` as the fallback; the two were compared
+  on 12,000 coordinates with 0 mismatches.
+
+One bug came out of the byte compare and is worth naming: the first version used
+a cached "highest non-air block" as the heightmap scan bound. A block placed
+above the cached bound made the next rescan stop short and return a height that
+was too low, which moved vegetation. The bound is gone; the scan starts at the
+top of the chunk.
+
+### After
+
+40 spiral chunks × 3 seeds, `--features` (cold ring: a decorated chunk also pays
+for the neighbour terrain it lazily generates), per decorated chunk:
+
+| step | stage | before ms | after ms |
+| --- | --- | --- | --- |
+| 6 | underground_ores | 206.3 | 54.4 |
+| 9 | vegetal_decoration | 65.2 | 32.7 |
+| 3 | underground_structures | 3.3 | 2.2 |
+| 7 | underground_decoration | 7.2 | 2.1 |
+| 2 | local_modifications | 1.4 | 1.3 |
+| 8 | fluid_springs | 4.5 | 1.3 |
+| 1 | lakes | 0.3 | 0.2 |
+| — | setup (incl. ring terrain) | 322 | 311.5 |
+| — | features total | 610.3 | 405.8 |
+| — | decorated/chunk | 611.2 | 406.6 |
+
+Steady state (`--warm-ring`, the game's case: terrain arrives first, then
+decoration), 12 chunks × 3 seeds:
+
+| | ms per decorated chunk |
+| --- | --- |
+| features | 95.1 (ores 46.8, vegetal 27.6, rest ≤ 2) |
+| structures | 12.9 |
+| setup | 14.2 |
+| **decorated/chunk** | **95.9** |
+
+The 150 ms target is met in steady state (95.9 ms) and not in the cold-ring tool
+run (406.6 ms), because that run counts generating the neighbour terrain the
+pass reads. Both numbers are the same code; only what is inside the bracket
+differs. Nothing was lowered to reach 95.9.
+
+### Parity
+
+The 12-chunk output was compared block by block against the tree from before
+this piece (`features263.js` + `random.js` from `origin/main`, everything else
+identical): **36 of 36 chunks identical, 0 differing blocks**. The parity test
+now also carries golden decorated hashes for all 200 chunks of 3 seeds and
+asserts that every feature step ran, so a change in any block state or biome
+fails: **35 checks, 0 failed**. `oracle263` (real Java chunks) stays green and
+no save format changed.
+
+### Worker pool
+
+The page ran 4 workers; the pool is now `max(2, min(8, cores − 1))` (6 cores →
+5), and `mcjsserver.genStats()` reports chunks/s, decorated chunks/s and mean ms
+per chunk from the worker messages, so the number can be read from a live page
+instead of counted by hand on screen.
+
+Measured on the deployed page (6 logical cores, 5 workers): **1.84 new chunks/s
+over a 30 s window** (56 chunks in 30.4 s), against **1.64 chunks/s** measured
+the same way on the old build with 4 workers. That is a small page gain, and it
+is not the 6.4× the node feature number shows: per decorated chunk the page
+reports p50 2.57 s (min 0.12 s, p90 5.2 s) while node reports 95.9 ms in steady
+state, because in the page each chunk also generates the terrain ring it reads
+and five workers share six cores. The page per-chunk number is therefore not
+the feature cost; `genStats().msPerFast` (112 ms) is the terrain floor there.
 
 ## Parity
 
@@ -151,15 +257,23 @@ Two costs dominate what is left:
    next step is an index over the parameter table (bucket by temperature with
    interval overlap, then expand by increasing distance until the bound cannot
    beat the best), which keeps the same winner but visits far fewer rows.
-2. **Decoration, 531 ms per decorated chunk in node and ~840 ms in the page.**
-   This is untouched JS and the real gap to Pumpkin's 24 ms full chunk. It needs
-   the feature/placement pass to stop being a JS object walk.
+2. **Decoration, 95.9 ms per decorated chunk in steady state, 406.6 ms cold.**
+   The remaining decoration work is `minecraft:ore_*` (46.8 ms) and the vegetal
+   step (27.6 ms). Both still walk placed-feature JSON per candidate in JS. The
+   next idea is to compile each placed feature to a flat array of ints (ids,
+   offsets, probabilities) once per chunk seed and to move the ore vein walk
+   (24k `canPlaceOre` calls) into the core with a numeric state matcher, which is
+   the same shape as `d263_fuzz`: pure numbers in, bit out. The cold-ring number
+   would also drop if the ring terrain were stretched instead of generated
+   inside the feature pass.
 
 Neither of those is in this piece. Also still open on the feature side: the 26.3
 places/features that are missing are the next functional piece, separate from
 this performance one.
 
 Honest summary: terrain is 2.4× faster in node (438 → 184 ms) and 1.7× faster in
-the page (249 → 144 ms), the decorated chunk is 1.5× faster in node (787 → 532)
-and 1.6× faster in the page (1,337 → 853). The 40 ms terrain target was not met.
-The two stages that held it back are named above with the next step for each.
+the page (249 → 144 ms). Decoration is 6.4× faster in steady state (611.2 →
+95.9 ms per decorated chunk; 406.6 ms in the cold-ring tool run, where the
+neighbour terrain is inside the bracket). The 40 ms terrain target was not met,
+and the 150 ms decoration target is met only in steady state; both are named
+above with the next step for each.

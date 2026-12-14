@@ -35,7 +35,7 @@ import { getPotionEffects as _getPotionEffects } from '../game/potionhelper.js';
 import { pairs as _pairs } from '../game/slab-placement.js';
 import { blocks as _blocks, initBlocks as _initBlocks, staticCollisionBoxes as _staticCollisionBoxes } from '../world/blocks.js';
 import { getBiome263 as _getBiome263, getBiome263ByName as _getBiome263ByName, initBiomes263 as _initBiomes263 } from '../world/biomes263.js';
-import { blockForState as _blockForState, defaultState263 as _defaultState263, initBlocks263 as _initBlocks263, isAir263 as _isAir263, isSolidRender263 as _isSolidRender263, properties263 as _properties263, stateWith263 as _stateWith263, valueOfState263 as _valueOfState263 } from '../world/blocks263.js';
+import { blockForState as _blockForState, defaultState263 as _defaultState263, initBlocks263 as _initBlocks263, isAir263 as _isAir263, stateCount263 as _stateCount263, stateRange263 as _stateRange263, isSolidRender263 as _isSolidRender263, properties263 as _properties263, stateWith263 as _stateWith263, valueOfState263 as _valueOfState263 } from '../world/blocks263.js';
 import { inflate as _inflate, deflate as _deflate } from '../lib/pako.esm.mjs';
 import { mcrsSync as _mcrsSync } from '../../mcrs/loader.js';
 // Mod API v1 dispatch. The singleplayer module needs these, and a module
@@ -113,6 +113,8 @@ export const blockForState = pick('blockForState', _blockForState);
 export const defaultState263 = pick('defaultState263', _defaultState263);
 export const initBlocks263 = pick('initBlocks263', _initBlocks263);
 export const isAir263 = pick('isAir263', _isAir263);
+export const stateCount263 = pick('stateCount263', _stateCount263);
+export const stateRange263 = pick('stateRange263', _stateRange263);
 export const isSolidRender263 = pick('isSolidRender263', _isSolidRender263);
 export const properties263 = pick('properties263', _properties263);
 export const stateWith263 = pick('stateWith263', _stateWith263);

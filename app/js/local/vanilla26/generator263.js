@@ -227,6 +227,7 @@ export function createGenerator263(opts) {
       seed, order: featureOrder.steps, biomeFeatures, features, placed,
       tags: blockTags, stateFor, minY, height, seaLevel, blocks,
       onPlace: opts.onPlace,
+      featureProf: opts.featureProf || null,
       structurePlacer: structureCtx
         ? (world, cx, cz, decoSeed, rng) => {
             const t = nowMs();
@@ -492,6 +493,7 @@ export function createGenerator263(opts) {
         biomeTags: opts.structures ? opts.structures.biomeTags : null,
         biomeZoomSeed: featureCtx.biomeZoomSeed,
       });
+      world.countWrites = !!opts.featureProf;
       const decorated = [];
       const orderMode = globalThis.__MC263_DECO_ORDER || 'row';
       const seq = globalThis.__MC263_DECO_SEQ;

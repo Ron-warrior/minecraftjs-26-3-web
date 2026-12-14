@@ -28,7 +28,7 @@ const required = ['memory', 'mcrs_version', 'mcrs_selftest', 'seed_step', 'noise
   'imp_populate2d', 'imp_populate3d', 'nz_simplex2',
   'nz_value3', 'palette_unpack', 'palette_unpack_fused', 'palette_map_checked',
   'seed_chunk_bit24', 'lights_compute',
-  'd263_version', 'd263_setup', 'd263_chunk', 'd263_grid'];
+  'd263_version', 'd263_setup', 'd263_chunk', 'd263_grid', 'd263_fuzz'];
 const missing = required.filter((e) => {
   try { return !mod.getExport(e); } catch { return true; }
 });
