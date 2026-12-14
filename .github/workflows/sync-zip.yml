@@ -1,1 +1,44 @@
-$(cat /mnt/archil/buffy/work/pushmod26/wf/sync-zip.yml)
+name: sync-zip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and verify ZIP
+        run: |
+          curl -sSL -o /tmp/modapi26.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi26.zip
+          echo "bf8d37806e7f6fa1c1dbaf840691f85cf3dca7e918d8e19ba94807978b4336f2  /tmp/modapi26.zip" | sha256sum -c -
+      - name: Extract and copy changed files
+        run: |
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi26.zip').extractall('/tmp/zipout')"
+          for f in \
+            HANDOFF.md \
+            app/js/local/gen-bundle.js \
+            app/js/local/nethergen.js \
+            app/js/local/server.js \
+            app/js/local/structure-starts.js \
+            app/js/local/vanilla/decorate.js \
+            app/js/local/vanilla/flat.js \
+            app/js/local/vanilla/structures.js \
+            app/js/local/worldgen.js \
+            docs/vanilla-gaps-26.3.html \
+            docs/vanilla-gaps-26.3.md \
+            tests/test-263-all.sh \
+            tests/test-structure-starts.mjs ; do
+            mkdir -p "$(dirname "$f")"
+            cp "/tmp/zipout/$f" "$f"
+          done
+          git status --porcelain
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Record vanilla structure starts in worldgen and saved chunks"
+          git push origin HEAD:main
