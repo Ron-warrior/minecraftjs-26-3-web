@@ -25,6 +25,18 @@
 mod d263;
 // 26.3 terrain stage: aquifer, material rules, carvers (terrain26_*).
 mod terrain;
+// 26.3 cave/canyon carver, standalone (carver26_*).
+mod carver;
+// 26.3 noise-based aquifer, standalone (aquifer26_*).
+mod aquifer;
+pub use aquifer::{
+    aquifer26_version, aquifer26_setup, aquifer26_reset, aquifer26_ready,
+    aquifer26_surface_level, aquifer26_compute_substance, aquifer26_fill,
+};
+pub use carver::{
+    carver26_version, carver26_setup, carver26_chunk, carver26_mask_ptr,
+    carver26_mask_size,
+};
 // 26.3 decoration stage: placement modifiers, ores and vegetal features (features26_*).
 mod features;
 // 26.3 structure placement and terrain fit (structures26_*).
