@@ -31,6 +31,30 @@ mod features;
 mod structures;
 // 26.3 block-state conversion (convert26_*).
 mod convert;
+// R5: block collision lookup, swept movement, player/boat movement (physics_*).
+mod physics;
+pub use physics::{
+    physics_setup, physics_world_setup, physics_world_state, physics_world_loaded,
+    physics_collision_boxes, physics_get_collisions, physics_placement_intersects,
+    physics_bubble_motion_y, physics_player_state_count, physics_player_init,
+    physics_player_set_state, physics_player_get_state, physics_player_tick,
+    physics_player_move, physics_player_move_flying, physics_player_move_heading,
+    physics_player_move_with_heading, physics_player_jump, physics_player_update_swimming,
+    physics_player_handle_water, physics_player_is_in_lava, physics_player_is_on_ladder,
+    physics_player_is_offset_in_liquid, physics_player_push_out_of_blocks,
+    physics_player_bubble_drag, physics_player_bubble_air_above, physics_boat_init,
+    physics_boat_tick, physics_boat_set_server, physics_detach_removed,
+};
+// 26.3 chunk-section mesher (mesher26_*).
+mod mesher;
+// 26.3-height sky/block light flood fill (light_*).
+mod light;
+
+pub use light::{light_compute, light_sections, light_volume};
+pub use mesher::{
+    mesher26_chunk, mesher26_model_stride, mesher26_quad_stride, mesher26_scratch_len,
+    mesher26_scratch_ptr, mesher26_setup, mesher26_variant_stride,
+};
 
 // ---- varint (protobuf-style LE128, 32-bit) ----
 
