@@ -56,6 +56,16 @@ if (spawnSync('rustc', ['--print', 'target-list'], { env, encoding: 'utf8' }).st
   spawnSync('rustup', ['target', 'add', TARGET], { env, stdio: 'ignore' });
 }
 
+// WebAssembly SIMD128: needed by the vectorised d263/terrain kernels.
+// RUSTFLAGS replaces rustcore/.cargo/config.toml's rustflags, so the memory
+// link arguments from that file must be repeated here.
+// Keep the flags here so `node tools/build-rust.mjs` stays one command.
+env.RUSTFLAGS = [
+  env.RUSTFLAGS || '',
+  '-C target-feature=+simd128',
+  '-C link-arg=--initial-memory=33554432',
+  '-C link-arg=--max-memory=536870912',
+].join(' ').trim();
 console.log('[rust] cargo build --release --target ' + TARGET);
 const build = spawnSync('cargo', ['build', '--release', '--target', TARGET], {
   cwd: CRATE, env, stdio: 'inherit',

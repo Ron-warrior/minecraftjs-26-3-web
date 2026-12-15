@@ -278,12 +278,20 @@ pub(crate) unsafe fn eval_op(i: i32, x: f64, y: f64, z: f64) -> f32 {
 
 unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
     let ii = i as u32 as usize;
+    let op = at(OPS, ii * 64);
+    let code = ld_i32(op);
+    // Constants are pure and cheap: no need to touch the per-sample cache.
+    if code == 1 {
+        return ld_f32(at(op, 32));
+    } else if code == 28 {
+        return 1.0;
+    } else if code == 29 {
+        return 0.0;
+    }
     let stamp_p = at(STAMP, ii * 4);
     if ld_i32(stamp_p) == EPOCH {
         return ld_f32(at(VAL, ii * 4));
     }
-    let op = at(OPS, ii * 64);
-    let code = ld_i32(op);
     let a = ld_i32(at(op, 4));
     let b = ld_i32(at(op, 8));
     let c = ld_i32(at(op, 12));
@@ -291,40 +299,40 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
 
     match code {
         1 => r = ld_f32(at(op, 32)), // CONST
-        2 => r = eval(a, x, y, z) + eval(b, x, y, z), // ADD
-        3 => r = eval(a, x, y, z) - eval(b, x, y, z), // SUB
-        4 => r = eval(a, x, y, z) * eval(b, x, y, z), // MUL
-        5 => r = eval(a, x, y, z) / eval(b, x, y, z), // DIV
-        6 => r = fmin(eval(a, x, y, z), eval(b, x, y, z)), // MIN
-        7 => r = fmax(eval(a, x, y, z), eval(b, x, y, z)), // MAX
-        8 => r = eval(a, x, y, z).abs(), // ABS
+        2 => r = eval_inner(a, x, y, z) + eval_inner(b, x, y, z), // ADD
+        3 => r = eval_inner(a, x, y, z) - eval_inner(b, x, y, z), // SUB
+        4 => r = eval_inner(a, x, y, z) * eval_inner(b, x, y, z), // MUL
+        5 => r = eval_inner(a, x, y, z) / eval_inner(b, x, y, z), // DIV
+        6 => r = fmin(eval_inner(a, x, y, z), eval_inner(b, x, y, z)), // MIN
+        7 => r = fmax(eval_inner(a, x, y, z), eval_inner(b, x, y, z)), // MAX
+        8 => r = eval_inner(a, x, y, z).abs(), // ABS
         9 => {
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             r = v * v; // SQUARE
         }
         10 => {
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             r = (v * v) * v; // CUBE
         }
-        11 => r = -eval(a, x, y, z), // NEGATE
+        11 => r = -eval_inner(a, x, y, z), // NEGATE
         12 => {
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             r = if v < 0.0 { v * 0.5 } else { v }; // HALF_NEGATIVE
         }
         13 => {
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             r = if v < 0.0 { v * 0.25 } else { v }; // QUARTER_NEGATIVE
         }
         14 => {
             // SQUEEZE
-            let mut v = eval(a, x, y, z);
+            let mut v = eval_inner(a, x, y, z);
             v = fmax(-1.0, fmin(1.0, v));
             r = v * 0.5 - (((v * v) * v) as f64 / 24.0) as f32;
         }
-        15 => r = eval(a, x, y, z).sqrt(), // SQRT
+        15 => r = eval_inner(a, x, y, z).sqrt(), // SQRT
         // 16 (log) is not portable: compileDensity263 rejects it.
         17 => {
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             r = if v > 0.0 {
                 1.0
             } else if v < 0.0 {
@@ -333,22 +341,22 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
                 v
             }; // SIGN
         }
-        18 => r = 1.0 / eval(a, x, y, z), // RECIPROCAL
+        18 => r = 1.0 / eval_inner(a, x, y, z), // RECIPROCAL
         19 => {
             // CLAMP
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             let lo = ld_f32(at(op, 32));
             r = if v < lo { lo } else { fmin(v, ld_f32(at(op, 36))) };
         }
         20 => {
             // LERP
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             r = if v == 0.0 {
-                eval(b, x, y, z)
+                eval_inner(b, x, y, z)
             } else if v == 1.0 {
-                eval(c, x, y, z)
+                eval_inner(c, x, y, z)
             } else {
-                flerp(eval(b, x, y, z), eval(c, x, y, z), v)
+                flerp(eval_inner(b, x, y, z), eval_inner(c, x, y, z), v)
             };
         }
         21 => {
@@ -391,23 +399,23 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
         }
         22 => {
             // RANGE_CHOICE
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             r = if v >= ld_f32(at(op, 32)) && v < ld_f32(at(op, 36)) {
-                eval(b, x, y, z)
+                eval_inner(b, x, y, z)
             } else {
-                eval(c, x, y, z)
+                eval_inner(c, x, y, z)
             };
         }
         23 => {
             // INTERVAL_SELECT
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             let mut pt = at(TBL, ld_i32(at(op, 16)) as u32 as usize);
             let n = ld_i32(at(op, 20));
-            r = eval(b, x, y, z);
+            r = eval_inner(b, x, y, z);
             let mut k: i32 = 0;
             while k < n {
                 if v < ld_f32(pt) {
-                    r = eval(ld_i32(at(pt, 4)), x, y, z);
+                    r = eval_inner(ld_i32(at(pt, 4)), x, y, z);
                     break;
                 }
                 pt = at(pt, 8);
@@ -419,9 +427,9 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
             let gp = at(DBL, (ld_i32(at(op, 48)) as u32 as usize) * 8);
             let xz = ld_f64(gp);
             let ys = ld_f64(at(gp, 8));
-            let nx = x * xz + if a >= 0 { f64::from(eval(a, x, y, z)) } else { 0.0 };
-            let ny = y * ys + if b >= 0 { f64::from(eval(b, x, y, z)) } else { 0.0 };
-            let nz = z * xz + if c >= 0 { f64::from(eval(c, x, y, z)) } else { 0.0 };
+            let nx = x * xz + if a >= 0 { f64::from(eval_inner(a, x, y, z)) } else { 0.0 };
+            let ny = y * ys + if b >= 0 { f64::from(eval_inner(b, x, y, z)) } else { 0.0 };
+            let nz = z * xz + if c >= 0 { f64::from(eval_inner(c, x, y, z)) } else { 0.0 };
             r = noise(ld_i32(at(op, 16)), nx, ny, nz);
         }
         25 => {
@@ -458,7 +466,8 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
             }
         }
         27 => {
-            // INTERPOLATED
+            // INTERPOLATED. The common cells are 4 x 8, so use bit ops for
+            // floor-div and exact power-of-two fractions there.
             let gp = at(GRID, (ld_i32(at(op, 16)) as u32 as usize) * 32);
             let cxz = ld_i32(at(gp, 4));
             let cy = ld_i32(at(gp, 8));
@@ -467,44 +476,79 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
             let ix = x.floor() as i32;
             let iy = y.floor() as i32;
             let iz = z.floor() as i32;
-            let mx = ix - fldiv(ix, cxz) * cxz;
-            let my = iy - fldiv(iy, cy) * cy;
-            let mz = iz - fldiv(iz, cxz) * cxz;
-            if mx == 0 && my == 0 && mz == 0 {
-                r = eval(ld_i32(gp), x, y, z);
+            if cxz == 4 && cy == 8 {
+                let mx = ix & 3;
+                let my = iy & 7;
+                let mz = iz & 3;
+                if mx == 0 && my == 0 && mz == 0 {
+                    r = eval_inner(ld_i32(gp), x, y, z);
+                } else {
+                    let ox = (ix - mx - GX0) >> 2;
+                    let oy = (iy - my - GY0) >> 3;
+                    let oz = (iz - mz - GZ0) >> 2;
+                    let fx = (mx as f32) / 4.0;
+                    let fy = (my as f32) / 8.0;
+                    let fz = (mz as f32) / 4.0;
+                    let bi = at(
+                        ld_i32(at(gp, 24)) as u32 as usize,
+                        (4 * (ox + (oz * w + (oy * w) * d))) as usize,
+                    );
+                    let wd4 = w * d * 4;
+                    let w4 = w * 4;
+                    let c000 = ld_f32(bi);
+                    let c100 = ld_f32(at(bi, 4));
+                    let c010 = ld_f32(at(bi, wd4 as usize));
+                    let c110 = ld_f32(at(bi, (wd4 + 4) as usize));
+                    let c001 = ld_f32(at(bi, w4 as usize));
+                    let c101 = ld_f32(at(bi, (w4 + 4) as usize));
+                    let c011 = ld_f32(at(bi, (w4 + wd4) as usize));
+                    let c111 = ld_f32(at(bi, (w4 + wd4 + 4) as usize));
+                    r = flerp(
+                        flerp(flerp(c000, c100, fx), flerp(c010, c110, fx), fy),
+                        flerp(flerp(c001, c101, fx), flerp(c011, c111, fx), fy),
+                        fz,
+                    );
+                }
             } else {
-                let ox = (ix - mx - GX0).wrapping_div(cxz);
-                let oy = (iy - my - GY0).wrapping_div(cy);
-                let oz = (iz - mz - GZ0).wrapping_div(cxz);
-                let fx = (mx as f32) / (cxz as f32);
-                let fy = (my as f32) / (cy as f32);
-                let fz = (mz as f32) / (cxz as f32);
-                let bi = at(
-                    ld_i32(at(gp, 24)) as u32 as usize,
-                    (4 * (ox + (oz * w + (oy * w) * d))) as usize,
-                );
-                let c000 = ld_f32(bi);
-                let c100 = ld_f32(at(bi, 4));
-                let c010 = ld_f32(at(bi, (w * d * 4) as usize));
-                let c110 = ld_f32(at(bi, (w * d * 4 + 4) as usize));
-                let c001 = ld_f32(at(bi, (w * 4) as usize));
-                let c101 = ld_f32(at(bi, (w * 4 + 4) as usize));
-                let c011 = ld_f32(at(bi, (w * 4 + w * d * 4) as usize));
-                let c111 = ld_f32(at(bi, (w * 4 + w * d * 4 + 4) as usize));
-                r = flerp(
-                    flerp(flerp(c000, c100, fx), flerp(c010, c110, fx), fy),
-                    flerp(flerp(c001, c101, fx), flerp(c011, c111, fx), fy),
-                    fz,
-                );
+                let mx = ix - fldiv(ix, cxz) * cxz;
+                let my = iy - fldiv(iy, cy) * cy;
+                let mz = iz - fldiv(iz, cxz) * cxz;
+                if mx == 0 && my == 0 && mz == 0 {
+                    r = eval_inner(ld_i32(gp), x, y, z);
+                } else {
+                    let ox = (ix - mx - GX0).wrapping_div(cxz);
+                    let oy = (iy - my - GY0).wrapping_div(cy);
+                    let oz = (iz - mz - GZ0).wrapping_div(cxz);
+                    let fx = (mx as f32) / (cxz as f32);
+                    let fy = (my as f32) / (cy as f32);
+                    let fz = (mz as f32) / (cxz as f32);
+                    let bi = at(
+                        ld_i32(at(gp, 24)) as u32 as usize,
+                        (4 * (ox + (oz * w + (oy * w) * d))) as usize,
+                    );
+                    let c000 = ld_f32(bi);
+                    let c100 = ld_f32(at(bi, 4));
+                    let c010 = ld_f32(at(bi, (w * d * 4) as usize));
+                    let c110 = ld_f32(at(bi, (w * d * 4 + 4) as usize));
+                    let c001 = ld_f32(at(bi, (w * 4) as usize));
+                    let c101 = ld_f32(at(bi, (w * 4 + 4) as usize));
+                    let c011 = ld_f32(at(bi, (w * 4 + w * d * 4) as usize));
+                    let c111 = ld_f32(at(bi, (w * 4 + w * d * 4 + 4) as usize));
+                    r = flerp(
+                        flerp(flerp(c000, c100, fx), flerp(c010, c110, fx), fy),
+                        flerp(flerp(c001, c101, fx), flerp(c011, c111, fx), fy),
+                        fz,
+                    );
+                }
             }
         }
         28 => r = 1.0,                   // ONE
         29 => r = 0.0,                   // ZERO
-        30 => r = eval(a, x, y, z),      // PASS (cache / blend_density)
+        30 => r = eval_inner(a, x, y, z),      // PASS (cache / blend_density)
         32 => {
             // FIND_TOP_SURFACE: a = density, b = upper bound, i0 = lower,
             // i1 = cell height. Each inner sample gets a fresh epoch.
-            let upper = eval(b, x, y, z);
+            let upper = eval_inner(b, x, y, z);
             let ch = ld_i32(at(op, 20));
             let lower = ld_i32(at(op, 16));
             let start = ((upper / (ch as f32)).floor() as i32).wrapping_mul(ch);
@@ -515,7 +559,7 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
                 let mut sy = start;
                 while sy >= lower {
                     EPOCH = EPOCH.wrapping_add(1);
-                    if eval(a, x, f64::from(sy), z) > 0.0 {
+                    if eval_inner(a, x, f64::from(sy), z) > 0.0 {
                         r = sy as f32;
                         break;
                     }
@@ -525,7 +569,7 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
         }
         31 => {
             // SPLINE
-            let v = eval(a, x, y, z);
+            let v = eval_inner(a, x, y, z);
             let mut pt = at(TBL, ld_i32(at(op, 16)) as u32 as usize);
             let n = ld_i32(at(op, 20));
             let end = at(pt, ((n - 1) * 16) as usize);
@@ -667,6 +711,36 @@ pub extern "C" fn d263_grid(
     0
 }
 
+// Block bounds for d263_biome. The biome parameter table has thousands of
+// rows (7594 in 26.3). A block is a run of 32 rows; its bounding box in the
+// 6 climate dimensions gives an exact lower bound on the distance from a cell
+// to any row in the block. A block whose lower bound cannot beat the current
+// best is skipped. Every block and row is still visited in table order with
+// the same strict `<` update, so first-minimum ties are unchanged.
+const BIOME_BLOCK: usize = 32;
+const MAX_BIOME_BLOCKS: usize = 512;
+// bounds layout copied per block: [lo,hi] for each of the 6 dims (12 i32).
+static mut BK: [i32; MAX_BIOME_BLOCKS * 12] = [0; MAX_BIOME_BLOCKS * 12];
+
+#[inline(always)]
+fn biome_dim_dist(v: i32, lo: i32, hi: i32) -> i32 {
+    let mut d = v.wrapping_sub(hi);
+    let l = lo.wrapping_sub(v);
+    if d < l {
+        d = l;
+    }
+    if d < 0 {
+        d = 0;
+    }
+    d
+}
+
+#[inline(always)]
+fn biome_sq(v: i32, lo: i32, hi: i32) -> f64 {
+    let d = biome_dim_dist(v, lo, hi);
+    f64::from(d.wrapping_mul(d))
+}
+
 /// 26.3 multi-noise biome selection: vanilla's branch-and-bound parameter
 /// search (same row order, first minimum wins, stop at an exact fit).
 #[no_mangle]
@@ -683,6 +757,100 @@ pub extern "C" fn d263_biome(
         let off = as_ptr(off);
         let cells = as_ptr(cells);
         let out = as_ptr(out);
+        let nb = ((n as usize) + BIOME_BLOCK - 1) / BIOME_BLOCK;
+        if n > 0 && nb <= MAX_BIOME_BLOCKS {
+            // Build the block bounding boxes once per call (cheap: one pass
+            // over the bounds table).
+            let mut b = 0usize;
+            while b < nb {
+                let k0 = b * BIOME_BLOCK;
+                let k1 = if k0 + BIOME_BLOCK < n as usize { k0 + BIOME_BLOCK } else { n as usize };
+                let dst = core::ptr::addr_of_mut!(BK) as *mut i32;
+                let mut d = 0usize;
+                while d < 6 {
+                    let mut lo = i32::MAX;
+                    let mut hi = i32::MIN;
+                    let mut k = k0;
+                    while k < k1 {
+                        let bp = bounds + k * 48 + d * 8;
+                        let l = ld_i32(bp);
+                        let h = ld_i32(at(bp, 4));
+                        if l < lo {
+                            lo = l;
+                        }
+                        if h > hi {
+                            hi = h;
+                        }
+                        k += 1;
+                    }
+                    *dst.add(b * 12 + d * 2) = lo;
+                    *dst.add(b * 12 + d * 2 + 1) = hi;
+                    d += 1;
+                }
+                b += 1;
+            }
+            let bk = core::ptr::addr_of!(BK) as *const i32;
+            let mut c = 0i32;
+            while c < ncells {
+                let cp = cells + (c as usize) * 24;
+                let t = ld_i32(cp);
+                let h = ld_i32(at(cp, 4));
+                let cc = ld_i32(at(cp, 8));
+                let e = ld_i32(at(cp, 12));
+                let dd = ld_i32(at(cp, 16));
+                let w = ld_i32(at(cp, 20));
+                let mut best = f64::from_bits(0x7ff0000000000000);
+                let mut best_idx = -1i32;
+                let mut b = 0usize;
+                while b < nb {
+                    // Lower bound for the whole block: distance to its box.
+                    let bp0 = bk.add(b * 12) as usize;
+                    let mut lb = biome_sq(t, ld_i32(bp0), ld_i32(at(bp0, 4)));
+                    lb += biome_sq(h, ld_i32(at(bp0, 8)), ld_i32(at(bp0, 12)));
+                    lb += biome_sq(cc, ld_i32(at(bp0, 16)), ld_i32(at(bp0, 20)));
+                    lb += biome_sq(e, ld_i32(at(bp0, 24)), ld_i32(at(bp0, 28)));
+                    lb += biome_sq(dd, ld_i32(at(bp0, 32)), ld_i32(at(bp0, 36)));
+                    lb += biome_sq(w, ld_i32(at(bp0, 40)), ld_i32(at(bp0, 44)));
+                    if lb < best {
+                        let k0 = b * BIOME_BLOCK;
+                        let k1 = if k0 + BIOME_BLOCK < n as usize { k0 + BIOME_BLOCK } else { n as usize };
+                        let mut k = k0;
+                        while k < k1 {
+                            let bp = bounds + k * 48;
+                            let mut fit = biome_sq(t, ld_i32(bp), ld_i32(at(bp, 4)));
+                            if fit < best {
+                                fit += biome_sq(h, ld_i32(at(bp, 8)), ld_i32(at(bp, 12)));
+                                if fit < best {
+                                    fit += biome_sq(cc, ld_i32(at(bp, 16)), ld_i32(at(bp, 20)));
+                                    fit += biome_sq(e, ld_i32(at(bp, 24)), ld_i32(at(bp, 28)));
+                                    if fit < best {
+                                        fit += biome_sq(dd, ld_i32(at(bp, 32)), ld_i32(at(bp, 36)));
+                                        fit += biome_sq(w, ld_i32(at(bp, 40)), ld_i32(at(bp, 44)));
+                                        let o = ld_f64(off + k * 8);
+                                        fit += o * o;
+                                        if fit < best {
+                                            best = fit;
+                                            best_idx = k as i32;
+                                            if fit == 0.0 {
+                                                k = k1;
+                                                b = nb;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            k += 1;
+                        }
+                    }
+                    b += 1;
+                }
+                st_i32(out + (c as usize) * 4, best_idx);
+                c += 1;
+            }
+            return 0;
+        }
+        // Fallback: plain row scan per cell (very large tables).
         let mut c = 0i32;
         while c < ncells {
             let cp = (c * 24) as usize;
@@ -695,74 +863,24 @@ pub extern "C" fn d263_biome(
             let mut best = f64::from_bits(0x7ff0000000000000);
             let mut best_idx = -1i32;
             let mut k = 0i32;
-            'rows: while k < n {
+            while k < n {
                 let bp = at(bounds, (k * 48) as usize);
-                // Same nesting as the WAT: each group of terms is only
-                // evaluated while the partial distance can still beat best.
-                let mut dt = t - ld_i32(at(bp, 4));
-                let lo = ld_i32(bp) - t;
-                if dt < lo {
-                    dt = lo;
-                }
-                if dt < 0 {
-                    dt = 0;
-                }
-                let mut fit: f64 = f64::from(dt.wrapping_mul(dt));
+                let mut fit = biome_sq(t, ld_i32(bp), ld_i32(at(bp, 4)));
                 if fit < best {
-                    let mut dh = h - ld_i32(at(bp, 12));
-                    let lo = ld_i32(at(bp, 8)) - h;
-                    if dh < lo {
-                        dh = lo;
-                    }
-                    if dh < 0 {
-                        dh = 0;
-                    }
-                    fit += f64::from(dh.wrapping_mul(dh));
+                    fit += biome_sq(h, ld_i32(at(bp, 8)), ld_i32(at(bp, 12)));
                     if fit < best {
-                        let mut dc = cc - ld_i32(at(bp, 20));
-                        let lo = ld_i32(at(bp, 16)) - cc;
-                        if dc < lo {
-                            dc = lo;
-                        }
-                        if dc < 0 {
-                            dc = 0;
-                        }
-                        let mut de = e - ld_i32(at(bp, 28));
-                        let lo = ld_i32(at(bp, 24)) - e;
-                        if de < lo {
-                            de = lo;
-                        }
-                        if de < 0 {
-                            de = 0;
-                        }
-                        fit += f64::from(dc.wrapping_mul(dc));
-                        fit += f64::from(de.wrapping_mul(de));
+                        fit += biome_sq(cc, ld_i32(at(bp, 16)), ld_i32(at(bp, 20)));
+                        fit += biome_sq(e, ld_i32(at(bp, 24)), ld_i32(at(bp, 28)));
                         if fit < best {
-                            let mut d3 = dd - ld_i32(at(bp, 36));
-                            let lo = ld_i32(at(bp, 32)) - dd;
-                            if d3 < lo {
-                                d3 = lo;
-                            }
-                            if d3 < 0 {
-                                d3 = 0;
-                            }
-                            let mut dw = w - ld_i32(at(bp, 44));
-                            let lo = ld_i32(at(bp, 40)) - w;
-                            if dw < lo {
-                                dw = lo;
-                            }
-                            if dw < 0 {
-                                dw = 0;
-                            }
-                            fit += f64::from(d3.wrapping_mul(d3));
-                            fit += f64::from(dw.wrapping_mul(dw));
+                            fit += biome_sq(dd, ld_i32(at(bp, 32)), ld_i32(at(bp, 36)));
+                            fit += biome_sq(w, ld_i32(at(bp, 40)), ld_i32(at(bp, 44)));
                             let o = ld_f64(at(off, (k * 8) as usize));
                             fit += o * o;
                             if fit < best {
                                 best = fit;
                                 best_idx = k;
                                 if fit == 0.0 {
-                                    break 'rows;
+                                    break;
                                 }
                             }
                         }

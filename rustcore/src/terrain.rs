@@ -283,16 +283,17 @@ unsafe fn eval_op_root(op: i32, x: f64, y: f64, z: f64) -> f32 {
     d263::eval_op(op, x, y, z)
 }
 
+const AIRBITS_N: usize = 2048;
+static mut AIR_BITS: [u32; AIRBITS_N] = [0; AIRBITS_N];
+
 #[inline(always)]
 unsafe fn is_air(state: i32) -> bool {
-    let mut i = 0;
-    while i < NAIR {
-        if AIRS[i as usize] == state {
-            return true;
-        }
-        i += 1;
+    let s = state as u32 as usize;
+    if s < AIRBITS_N * 32 {
+        ((AIR_BITS[s >> 5] >> (s & 31)) & 1) != 0
+    } else {
+        false
     }
-    false
 }
 
 // ---------------------------------------------------------------------------
@@ -941,6 +942,8 @@ unsafe fn ore_vein(idx: i32, rc: &RC) -> i32 {
     let ore = rec_field(idx, 5);
     let filler = rec_field(idx, 6);
     let chance = ld_f32(at(MAT, (idx as usize) * 64 + 28));
+    // All three ore roots are sampled at the same block position, so one
+    // epoch lets them share the pure sub-expression cache.
     d263::bump_epoch();
     let d = eval_root(d_root, rc.x as f64, rc.y as f64, rc.z as f64);
     if d <= 0.0 {
@@ -950,10 +953,8 @@ unsafe fn ore_vein(idx: i32, rc: &RC) -> i32 {
     if rng.next_float() > d as f64 {
         return -1;
     }
-    d263::bump_epoch();
     let rich = eval_root(r_root, rc.x as f64, rc.y as f64, rc.z as f64);
     if rng.next_float() < rich as f64 {
-        d263::bump_epoch();
         if eval_root(f_root, rc.x as f64, rc.y as f64, rc.z as f64) < 0.0 {
             return if rng.next_float() < chance as f64 {
                 raw
@@ -998,27 +999,29 @@ unsafe fn min_surface_at(x: i32, z: i32, surface_depth: i32) -> i32 {
     level.floor() as i32 + surface_depth - 8
 }
 
-unsafe fn apply_column(x: i32, z: i32, height: i32) -> () {
+static mut COL_SURF_DEPTH: [i32; 256] = [0; 256];
+static mut COL_SECONDARY: [f32; 256] = [0.0; 256];
+
+unsafe fn apply_column(x: i32, z: i32, height: i32, top: i32) -> () {
     let surface_depth = surface_depth_at(x, z);
     let secondary = surface_secondary_at(x, z);
     let min_surface = min_surface_at(x, z, surface_depth);
-    let mut top = height - 1;
-    while top >= 0 && is_air(COL[top as usize]) {
-        top -= 1;
-    }
     let biome = biome_at(x, MIN_Y + top + 1, z);
     let lx = x & 15;
     let lz = z & 15;
+    COL_SURF_DEPTH[(lz * 16 + lx) as usize] = surface_depth;
+    COL_SECONDARY[(lz * 16 + lx) as usize] = secondary;
     // JS computes gradientX from (lx+1) clamped to 15, (lx-1) clamped to 0.
     let grad_x = col_top((lx + 1).min(15), lz) - col_top((lx - 1).max(0), lz);
     let grad_z = col_top(lx, (lz + 1).min(15)) - col_top(lx, (lz - 1).max(0));
 
-    let mut run_below = [0i32; 512];
-    let mut i = 0;
+    let run_below = core::ptr::addr_of_mut!(RUN_BELOW) as *mut i32;
+    *run_below = 0;
+    let mut i = 1;
     while i < height {
-        let prev = if i > 0 { COL[(i - 1) as usize] } else { 0 };
-        run_below[i as usize] = if i > 0 && !is_air(prev) && prev != WATER && prev != LAVA {
-            run_below[(i - 1) as usize] + 1
+        let prev = COL[(i - 1) as usize];
+        *run_below.add(i as usize) = if !is_air(prev) && prev != WATER && prev != LAVA {
+            *run_below.add(i as usize - 1) + 1
         } else {
             0
         };
@@ -1045,7 +1048,7 @@ unsafe fn apply_column(x: i32, z: i32, height: i32) -> () {
             continue;
         }
         stone_above += 1;
-        let stone_below = 1 + run_below[i as usize];
+        let stone_below = 1 + *run_below.add(i as usize);
         let rc = RC {
             x,
             y,
@@ -1090,8 +1093,9 @@ unsafe fn top_material_at(
 ) -> i32 {
     let lx = x & 15;
     let lz = z & 15;
-    let surface_depth = surface_depth_at(x, z);
-    let secondary = surface_secondary_at(x, z);
+    let cidx = (lz * 16 + lx) as usize;
+    let surface_depth = COL_SURF_DEPTH[cidx];
+    let secondary = COL_SECONDARY[cidx];
     let rc = RC {
         x,
         y,
@@ -1550,11 +1554,6 @@ unsafe fn carve_chunk(seed: i64, cx: i32, cz: i32) {
         i += 1;
     }
     NCOL = 0;
-    let mut mi = 0;
-    while mi < MASK_MAX {
-        MASK[mi] = 0;
-        mi += 1;
-    }
     let mut ox = -8;
     while ox <= 8 {
         let mut oz = -8;
@@ -1641,6 +1640,8 @@ unsafe fn apply_carving_mask(height: i32) {
         }
         k += 1;
     }
+    // The cell mask is cleared from the touched entries at the end, so the
+    // next chunk starts with an all-zero mask without a full 96 KiB wipe.
     let mut k = 0;
     while k < NCOL {
         let col = COL_ORDER[k as usize] as usize;
@@ -1694,6 +1695,16 @@ unsafe fn apply_carving_mask(height: i32) {
         }
         k += 1;
     }
+    let mut ci = 0;
+    while ci < ORDER_N {
+        let cell = ORDER[ci as usize];
+        let iy = cell >> 8;
+        let lx = cell & 15;
+        let lz = (cell >> 4) & 15;
+        MASK[(lx + lz * 16 + iy * 256) as usize] = 0;
+        ci += 1;
+    }
+    ORDER_N = 0;
 }
 
 // Chunk base registers used by the carving apply pass.
@@ -1790,6 +1801,21 @@ pub extern "C" fn terrain26_setup(
         while i < NAIR && i < 4 {
             AIRS[i as usize] = ld_i32(sp + 32 + (i as usize) * 4);
             i += 1;
+        }
+        {
+            let mut wi = 0;
+            while wi < AIRBITS_N {
+                AIR_BITS[wi] = 0;
+                wi += 1;
+            }
+            let mut ai = 0;
+            while ai < NAIR && ai < 4 {
+                let v = AIRS[ai as usize] as u32 as usize;
+                if v < AIRBITS_N * 32 {
+                    AIR_BITS[v >> 5] |= 1u32 << (v & 31);
+                }
+                ai += 1;
+            }
         }
         ROOT_RULE = ld_i32(sp + 60);
         // material records
@@ -1970,7 +1996,7 @@ pub extern "C" fn terrain26_chunk(seed_lo: i32, seed_hi: i32, cx: i32, cz: i32) 
                 }
                 TOPS[(lz * 16 + lx) as usize] = top;
                 {
-                    apply_column(x, z, height);
+                    apply_column(x, z, height, top);
                 }
                 let mut iy = 0;
                 while iy < height {
