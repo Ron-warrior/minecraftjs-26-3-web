@@ -179,6 +179,8 @@ const EMIT_DEFAULT = () => 0;
 // Flood-fill SkyLight and BlockLight for a whole 16x16x256 chunk. Returns
 // two Uint8Arrays of length 65536 (values 0..15), indexed [y*256 + z*16 + x].
 export function computeLights(chunk, ctx = {}) {
+  const _core = typeof globalThis !== 'undefined' ? globalThis.__mcEngineCore : null;
+  if (_core && _core.light && _core.light.ok) { const r = _core.light.compute(chunk, ctx); if (r) return r; }
   const filterOf = ctx.filterLight || FILTER_DEFAULT;
   const emitOf = ctx.emitLight || EMIT_DEFAULT;
   const nameForId = ctx.nameForId || (() => 'stone');

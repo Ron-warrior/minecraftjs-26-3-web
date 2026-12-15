@@ -382,6 +382,7 @@ export class Game {
     this._meshHandler = (e) => {
       const m = e.data;
       if (m.type !== 'built') return;
+      if (m.wm) this.meshWasm = m.wm;
       const key = m.x + ',' + m.y + ',' + m.z;
       if (m.gen !== this.meshGen || m.token !== this.buildTokens.get(key)) return;
       if (!this.world.getChunk(m.x,m.z) || this.dirty.has(key)){

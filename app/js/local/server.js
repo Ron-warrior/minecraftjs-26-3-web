@@ -75,9 +75,10 @@ const ARTHROPODS = [52, 59, 60, 67];
 import { Reader, Writer } from '../modules/shared.js';
 import { TAG, nbt, simplify } from '../modules/shared.js';
 import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName, pistonFlagsOf } from './pistons.js';
-import { loadMcrs } from '../../mcrs/loader.js';
+import { loadMcrs, mcrsSync } from '../../mcrs/loader.js';
 import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
-import { pairs as SLAB_PAIRS } from '../modules/shared.js';
+import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
+import { pairs as SLAB_PAIRS, blocks as SHARED_BLOCKS, staticCollisionBoxes as SHARED_BOXES } from '../modules/shared.js';
 
 const SEA = 63;
 const SAVE_INTERVAL = 20 * 10; // ticks
@@ -308,106 +309,86 @@ class SimQueue {
     const a = k.split(',');
     return [a[0] | 0, a[1] | 0, a[2] | 0];
   }
-  syncAll() {
-    const t = this.sim && this.sim.ticks;
-    if (!t) return;
-    t.clear(this.qid);
-    for (const [k, v] of this.map) {
-      const c = this.coordsOf(k, v);
-      t.set(this.qid, c[0], c[1], c[2], (v && v.until) | 0, this.payloadOf(v));
-    }
-  }
-  rset(k, v) {
-    const t = this.sim && this.sim.ticks;
-    if (!t) return;
-    const c = this.coordsOf(k, v);
-    t.set(this.qid, c[0], c[1], c[2], (v && v.until) | 0, this.payloadOf(v));
-  }
-  rcancel(k, v) {
-    const t = this.sim && this.sim.ticks;
-    if (!t) return;
-    const c = this.coordsOf(k, v);
-    t.cancel(this.qid, c[0], c[1], c[2]);
-  }
+  // The JS Map is the authoritative queue (save format + ordering). The Rust
+  // queue is filled one batch call per tick by dueBatch() (queue in, results
+  // out), so mutations stay pure JS with no per-entry wasm round trip.
+  syncAll() {}
+  rset(k, v) {}
+  rcancel(k, v) {}
   get size() { return this.map.size; }
   get(k) { return this.map.get(k); }
   has(k) { return this.map.has(k); }
-  set(k, v) { this.map.set(k, v); this.rset(k, v); return this; }
+  set(k, v) { this.map.set(k, v); return this; }
   delete(k) {
-    const v = this.map.get(k);
-    if (!v) return false;
+    if (!this.map.has(k)) return false;
     this.map.delete(k);
-    this.rcancel(k, v);
     return true;
   }
-  clear() {
-    this.map.clear();
-    const t = this.sim && this.sim.ticks;
-    if (t) t.clear(this.qid);
-  }
+  clear() { this.map.clear(); }
   *[Symbol.iterator]() { yield* this.map; }
   entries() { return this.map.entries(); }
   keys() { return this.map.keys(); }
   values() { return this.map.values(); }
   forEach(fn, thisArg) { this.map.forEach(fn, thisArg); }
-  popDue(tick, maxScan = 0) {
-    const t = this.sim && this.sim.ticks;
-    if (!t || this.map.size > 8192) {
-      const due = [];
-      let n = 0;
-      for (const [k, q] of this.map) {
-        if (maxScan > 0 && ++n > maxScan) break;
-        if (tick >= q.until) due.push([k, q]);
-      }
-      for (const [k] of due) this.delete(k);
-      return due;
-    }
-    const recs = this.sim.popDueWindows(this.qid, tick, maxScan || 0);
+  // Ask Rust which entries of the current map are due (one batched wasm call
+  // uploads the queue in Map order and returns the due entries). Does not
+  // delete: callers delete each key just before its callback, matching the
+  // live Map loop semantics.
+  dueBatch(tick, maxScan = 0) {
+    const sim = this.sim;
+    if (!sim || typeof sim.tickBatch !== 'function' || this.map.size > 8192) return null;
+    if (this.map.size === 0) return [];
+    const recs = sim.tickBatch(this.qid, tick, maxScan || 0, this.map, this.kind);
+    if (!recs) return null;
     const out = [];
-    for (const r of recs) {
+    for (let i = 0; i < recs.length; i++) {
+      const r = recs[i];
       const k = r.x + ',' + r.y + ',' + r.z;
-      const q = this.map.get(k);
-      if (q) { this.map.delete(k); out.push([k, q]); }
+      const v = this.map.get(k);
+      if (v !== undefined) out.push([k, v]);
     }
     return out;
   }
-  // Live Map-compatible iteration for the redstone queues (exact JS loop
-  // semantics: deleting the current key advances, newly appended keys are
-  // visited later in the same tick). Membership and due values stay in sync
-  // with the Rust queue through set/delete/cancel.
+  popDue(tick, maxScan = 0) {
+    const due = this.dueBatch(tick, maxScan);
+    if (due) {
+      for (const [k] of due) this.map.delete(k);
+      return due;
+    }
+    const out = [];
+    let n = 0;
+    for (const [k, q] of this.map) {
+      if (maxScan > 0 && ++n > maxScan) break;
+      if (tick >= q.until) out.push([k, q]);
+    }
+    for (const [k] of out) this.map.delete(k);
+    return out;
+  }
+  // Live Map-compatible iteration for the redstone queues: due selection is
+  // batched in Rust, callbacks still run in JS Map order and may append new
+  // keys (they stay in the map for the next tick, as the wasm queue is only
+  // an ordering/due helper).
   runDue(tick, maxScan, cb) {
+    const due = this.dueBatch(tick, maxScan);
+    if (due) {
+      for (const [k, q] of due) {
+        if (this.map.get(k) !== q) continue;
+        this.map.delete(k);
+        cb(k, q);
+      }
+      return;
+    }
     let n = 0;
     const map = this.map;
     for (const [k, q] of map) {
       if (maxScan > 0 && ++n > maxScan) break;
       if (tick >= q.until) {
-        this.delete(k);
+        this.map.delete(k);
         cb(k, q);
       }
     }
   }
-  // Fluid queue: same live iteration order, driven by the Rust ticks queue
-  // (index read + cancel on the Rust side). Fluid updates only append or
-  // delete the current entry, so the Rust index loop matches the JS Map loop.
-  runDueRust(tick, maxScan, cb) {
-    const t = this.sim && this.sim.ticks;
-    if (!t || this.map.size > 8192) return this.runDue(tick, maxScan, cb);
-    let n = 0, idx = 0;
-    while (idx < t.size(this.qid)) {
-      if (maxScan > 0 && ++n > maxScan) break;
-      const e = this.sim.tickGet(this.qid, idx);
-      if (!e) break;
-      if (tick >= e.due) {
-        t.cancel(this.qid, e.x, e.y, e.z);
-        const k = e.x + ',' + e.y + ',' + e.z;
-        const q = this.map.get(k);
-        if (q) {
-          this.map.delete(k);
-          cb(k, q);
-        }
-      } else idx++;
-    }
-  }
+  runDueRust(tick, maxScan, cb) { this.runDue(tick, maxScan, cb); }
 }
 
 // items that can go into a flower pot (client tile-renderer FLOWER_POT_IDS)
@@ -1336,10 +1317,11 @@ export class LocalServer {
   rawSet(c, x, y, z, state) {
     let s = c.secs[(y + 64) >> 4];
     if (!s) {
-      if ((state >> 4) === 0) return;
+      if ((state >> 4) === 0) { if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state); return; }
       s = c.secs[(y + 64) >> 4] = new Uint16Array(4096);
     }
     s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] = state;
+    if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state);
   }
 
   rawGet(c, x, y, z) {
@@ -2880,6 +2862,9 @@ export class LocalServer {
       const work = this.rsDirty;
       this.rsDirty = new Set();
       const before = work.size;
+      if (this.simRedstoneOn && this.sim && this.sim.ready && typeof this.sim.beginRedstoneGrid === 'function') {
+        try { this.sim.beginRedstoneGrid(work); } catch {}
+      }
       for (const k of work) {
         const [x, y, z] = k.split(',').map(Number);
         const s0 = this.getBlock(x, y, z);
@@ -4666,6 +4651,7 @@ export class LocalServer {
   }
   async initSimCore() {
     await loadMcrs();
+    try { setEngineDeps({ blocks: SHARED_BLOCKS, staticCollisionBoxes: SHARED_BOXES }); const mc = mcrsSync(); if (mc) setEngineCore(mc); } catch (e) {}
     const tables = this.simTables();
     const s = this;
     this.sim = createWasmSim263({
@@ -4684,6 +4670,13 @@ export class LocalServer {
           const w = s.openWin;
           return !!(w && (w.trappedKey === k || w.trappedKey2 === k));
         },
+        hasAux: () => !!((s.rsAnalog && s.rsAnalog.size) || (s.rsCompLvl && s.rsCompLvl.size) ||
+          (s.openWin && (s.openWin.trappedKey || s.openWin.trappedKey2))),
+        getSection: (cx, cz, sy) => {
+          const c = s.chunkAt(cx, cz);
+          return c ? (c.secs[sy] || null) : null;
+        },
+        getVersion: () => s.chunkVer,
       },
     });
     const fPath = this.simFluidPath();
@@ -4721,9 +4714,21 @@ export class LocalServer {
   simWasmFields() {
     const fOn = !!this.simFluidOn, rOn = !!this.simRedstoneOn;
     const err = (this.sim && this.sim.info && this.sim.info.error) || null;
+    const core = getEngineCore();
+    const mw = this.game && this.game.meshWasm;
+    const meshOn = !!(mw && mw.ok && mw.stats);
+    const light = core && core.light, phys = core && core.physics;
+    const lightOn = !!(light && light.ok);
+    const physOn = !!(phys && phys.ok);
     return {
-      fluids: fOn,
-      redstone: rOn,
+      fluids: fOn, redstone: rOn,
+      mesh: meshOn, light: lightOn, physics: physOn,
+      meshError: meshOn ? null : ((mw && mw.error) || 'mesh worker not started'),
+      lightError: lightOn ? null : ((light && light.error) || (core && core.error) || 'light unavailable'),
+      physicsError: physOn ? null : ((phys && phys.error) || (core && core.error) || 'physics unavailable'),
+      meshStats: mw && mw.stats ? { ...mw.stats, error: mw.error || null } : null,
+      physicsStats: phys ? { ...phys.stats } : null,
+      lightStats: light ? { ...light.stats } : null,
       fluidsError: fOn ? null : (this.simFluidError || err),
       redstoneError: rOn ? null : (this.simRedstoneError || err),
     };
@@ -13325,6 +13330,34 @@ export class LocalServer {
   fluidTick() {
     if (!this.rsFluid) return;
     if (this.simFluidOn && this.rsFluid instanceof SimQueue) {
+      const due = this.rsFluid.dueBatch(this.tickN, 150);
+      if (due) {
+        const cells = new Array(due.length);
+        for (let i = 0; i < due.length; i++) cells[i] = due[i][1];
+        const batch = (this.sim && typeof this.sim.fluidTickBatch === 'function')
+          ? this.sim.fluidTickBatch(cells) : null;
+        if (batch) {
+          let ai = 0;
+          const o = batch.o, n = batch.n;
+          for (let i = 0; i < due.length; i++) {
+            const [k] = due[i];
+            if (this.rsFluid.map.get(k) !== undefined) this.rsFluid.map.delete(k);
+            while (ai < n && (o[ai * 8 + 6] >>> 0) === i) {
+              const b = ai * 8;
+              this.applyFluidAction(o[b] | 0, o[b + 1] | 0, o[b + 2] | 0,
+                o[b + 3] | 0, o[b + 4] & 0xffff, o[b + 5] & 0xffff);
+              ai++;
+            }
+          }
+        } else {
+          for (const [k, q] of due) {
+            this.rsFluid.map.delete(k);
+            try { this.updateFluid(q.x, q.y, q.z); } catch {}
+          }
+        }
+        if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+        return;
+      }
       this.rsFluid.runDueRust(this.tickN, 150, (k, q) => {
         try { this.updateFluid(q.x, q.y, q.z); } catch {}
       });
@@ -13387,20 +13420,23 @@ export class LocalServer {
     return true;
   }
 
+  applyFluidAction(tx, ty, tz, op, newState, oldState) {
+    if (op === 1) {
+      const oldId = oldState >> 4, oldMeta = oldState & 15;
+      if (FRAGILE.has(oldId)) this.dropForBlock(oldId, oldMeta, tx, ty, tz);
+      if (oldId !== 0) { this.popPaintings(tx, ty, tz); this.popFrames(tx, ty, tz); }
+      this.setBlock(tx, ty, tz, newState, { noGen: true });
+    } else if (op === 2) {
+      this.setBlock(tx, ty, tz, newState, { noGen: true });
+      this.send({ name: 'named_sound_effect', soundName: 'random.fizz', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 1 });
+    }
+  }
+
   updateFluid(x, y, z) {
     if (this.simFluidOn && this.sim && this.sim.ready) {
       const acts = this.sim.fluidUpdate(x, y, z);
       for (const a of acts) {
-        const tx = x + a.dx, ty = y + a.dy, tz = z + a.dz;
-        if (a.op === 1) {
-          const oldId = a.oldState >> 4, oldMeta = a.oldState & 15;
-          if (FRAGILE.has(oldId)) this.dropForBlock(oldId, oldMeta, tx, ty, tz);
-          if (oldId !== 0) { this.popPaintings(tx, ty, tz); this.popFrames(tx, ty, tz); }
-          this.setBlock(tx, ty, tz, a.newState, { noGen: true });
-        } else if (a.op === 2) {
-          this.setBlock(tx, ty, tz, a.newState, { noGen: true });
-          this.send({ name: 'named_sound_effect', soundName: 'random.fizz', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 1 });
-        }
+        this.applyFluidAction(x + a.dx, y + a.dy, z + a.dz, a.op, a.newState, a.oldState);
       }
       return;
     }

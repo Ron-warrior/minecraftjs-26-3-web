@@ -112,11 +112,44 @@ fn is_rail_id(id: u32) -> bool {
 struct Box5 {
     s: usize,
     a: usize,
+    grid: bool,
+    nx: i32,
+    ny: i32,
+    nz: i32,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+    cx: i32,
+    cy: i32,
+    cz: i32,
 }
 
 impl Box5 {
     fn new(states_ptr: i32, aux_ptr: i32) -> Box5 {
-        Box5 { s: as_ptr(states_ptr), a: as_ptr(aux_ptr) }
+        Box5 {
+            s: as_ptr(states_ptr), a: as_ptr(aux_ptr), grid: false,
+            nx: 0, ny: 0, nz: 0, ox: 0, oy: 0, oz: 0, cx: 0, cy: 0, cz: 0,
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn grid_box(
+        states_ptr: i32, aux_ptr: i32, nx: i32, ny: i32, nz: i32,
+        ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32,
+    ) -> Box5 {
+        Box5 {
+            s: as_ptr(states_ptr), a: as_ptr(aux_ptr), grid: true,
+            nx, ny, nz, ox, oy, oz, cx: tx, cy: ty, cz: tz,
+        }
+    }
+    #[inline(always)]
+    fn grid_idx(&self, dx: i32, dy: i32, dz: i32) -> Option<usize> {
+        let lx = self.cx + dx - self.ox;
+        let ly = self.cy + dy - self.oy;
+        let lz = self.cz + dz - self.oz;
+        if lx < 0 || ly < 0 || lz < 0 || lx >= self.nx || ly >= self.ny || lz >= self.nz {
+            return None;
+        }
+        Some((((ly * self.nz + lz) * self.nx) + lx) as usize)
     }
     #[inline(always)]
     fn idx(dx: i32, dy: i32, dz: i32) -> Option<usize> {
@@ -127,6 +160,12 @@ impl Box5 {
     }
     #[inline(always)]
     unsafe fn state(&self, dx: i32, dy: i32, dz: i32) -> u16 {
+        if self.grid {
+            return match self.grid_idx(dx, dy, dz) {
+                Some(i) => ld_u16(self.s + i * 2),
+                None => 0,
+            };
+        }
         match Box5::idx(dx, dy, dz) {
             Some(i) => ld_u16(self.s + i * 2),
             None => 0,
@@ -138,6 +177,15 @@ impl Box5 {
     }
     #[inline(always)]
     unsafe fn aux(&self, dx: i32, dy: i32, dz: i32, off: usize, dflt: u8) -> u8 {
+        if self.grid {
+            if self.a == 0 {
+                return dflt;
+            }
+            return match self.grid_idx(dx, dy, dz) {
+                Some(i) => ld_u8(self.a + i * 4 + off),
+                None => dflt,
+            };
+        }
         match Box5::idx(dx, dy, dz) {
             Some(i) => ld_u8(self.a + i * 4 + off),
             None => dflt,
@@ -1025,3 +1073,170 @@ pub extern "C" fn redstone26_piston_pullable(st: u32, x: i32, y: i32, z: i32, fa
 }
 
 // Silence unused warnings for ids used only in future expansions.
+
+// ------------- dense-grid query exports -------------
+// The grid holds a world box of states (u16) and optional aux (4 bytes per
+// cell). Each query runs the same kernel over a 5x5x5 window cut from it.
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_strong_block_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        if strong_block(&b, 0, 0, 0) { 1 } else { 0 }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_weak_block_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        if weak_block(&b, 0, 0, 0) { 1 } else { 0 }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_weak_pow_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        weak_pow(&b, 0, 0, 0)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_powered_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        if powered_at(&b, 0, 0, 0) { 1 } else { 0 }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_wire_level_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        wire_level_at(&b, 0, 0, 0)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_torch_want_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        if torch_fed(&b, 0, 0, 0) { 0 } else { 1 }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_repeater_fed_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32, m: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        let (qx, qz) = diode_out((m as u32) & 15); if weak_pow(&b, -qx, 0, -qz) > 0 { 1 } else { 0 }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_observer_power_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        observer_out_power(&b, 0, 0, 0)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_rail_shape_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32, curved: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        let up = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+        let asc = [4, 5, 3, 2];
+        for i in 0..4 {
+            if is_rail_id(b.id(up[i].0, 1, up[i].1)) { return asc[i]; }
+        }
+        let ns = (if is_rail_id(b.id(0, 0, -1)) { 1 } else { 0 })
+            + (if is_rail_id(b.id(0, 0, 1)) { 1 } else { 0 });
+        let ew = (if is_rail_id(b.id(-1, 0, 0)) { 1 } else { 0 })
+            + (if is_rail_id(b.id(1, 0, 0)) { 1 } else { 0 });
+        if ns != 0 && ew == 0 { return 0; }
+        if ew != 0 && ns == 0 { return 1; }
+        if ns != 0 && ew != 0 {
+            if curved == 0 { return 0; }
+            let nw = is_rail_id(b.id(-1, 0, -1));
+            let ne = is_rail_id(b.id(1, 0, -1));
+            let sw = is_rail_id(b.id(-1, 0, 1));
+            let se = is_rail_id(b.id(1, 0, 1));
+            if nw && !ne && !sw && !se { return 2; }
+            if ne && !nw && !sw && !se { return 3; }
+            if se && !nw && !sw && !ne { return 4; }
+            if sw && !nw && !ne && !se { return 5; }
+            return 0;
+        }
+        let dns = (if is_rail_id(b.id(0, -1, -1)) { 1 } else { 0 })
+            + (if is_rail_id(b.id(0, -1, 1)) { 1 } else { 0 });
+        let dew = (if is_rail_id(b.id(-1, -1, 0)) { 1 } else { 0 })
+            + (if is_rail_id(b.id(1, -1, 0)) { 1 } else { 0 });
+        if (dns != 0 && dew == 0) || (dns == 0 && dew != 0) {
+            return if dns != 0 { 0 } else { 1 };
+        }
+        0
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_comparator_fed_grid(s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32, m: i32, measure: i32, cmdb_ok: i32) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        let (qx, qz) = diode_out((m as u32) & 15);
+        let bx = -qx;
+        let bz = -qz;
+        let back;
+        if measure < 0 {
+            if b.id(bx, 0, bz) == CMDB { back = cmdb_ok.clamp(0, 15); }
+            else { back = weak_pow(&b, bx, 0, bz); }
+        } else {
+            back = measure.max(weak_pow(&b, bx, 0, bz));
+        }
+        let side = weak_pow(&b, qz, 0, -qx).max(weak_pow(&b, -qz, 0, qx));
+        let mm = (m as u32) & 15;
+        if (mm & 4) != 0 { (back - side).max(0) }
+        else if back >= side { back } else { 0 }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn redstone26_door_grid(
+    s: i32, a: i32, nx: i32, ny: i32, nz: i32, ox: i32, oy: i32, oz: i32,
+    tx: i32, ty: i32, tz: i32, id: i32, out_ptr: i32,
+) -> i32 {
+    unsafe {
+        let b = Box5::grid_box(s, a, nx, ny, nz, ox, oy, oz, tx, ty, tz);
+        let out = as_ptr(out_ptr);
+        let ls = b.state(0, 0, 0) as u32;
+        let m = ls & 15;
+        let us = b.state(0, 1, 0) as u32;
+        let uid = id as u32;
+        let upper_is = (us >> 4) == uid && (us & 8) != 0;
+        st_u32(out, 0);
+        st_u32(out + 4, ls);
+        st_u32(out + 8, us);
+        st_u32(out + 12, 0);
+        if !upper_is { st_u32(out, 2); return 2; }
+        if !b.opaque(0, -1, 0) { st_u32(out, 3); return 3; }
+        let want = if powered_at(&b, 0, 0, 0) { 1u32 } else { 0u32 };
+        let um = us & 15;
+        let remembered = if (um & 2) != 0 { 1u32 } else { 0u32 };
+        st_u32(out + 4, meta_state(uid, (m & 3) | if want != 0 { 4 } else { 0 }) as u32);
+        st_u32(out + 8, meta_state(uid, 8 | (um & 1) | if want != 0 { 2 } else { 0 }) as u32);
+        st_u32(out + 12, want);
+        if want != remembered { st_u32(out, 4); 4 } else { 0 }
+    }
+}

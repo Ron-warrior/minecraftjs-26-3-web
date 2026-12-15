@@ -173,3 +173,219 @@ pub extern "C" fn fluids26_update(y: i32, states_ptr: i32, out_ptr: i32) -> i32 
 pub extern "C" fn fluids26_version() -> i32 {
     1
 }
+
+// ---------------- batched fluid tick ----------------
+// One wasm call plans every due fluid cell of a tick in queue order.
+// Input record (32 bytes): x,y,z (i32), 10 states (u16) at +12.
+// Output record (32 bytes): tx,ty,tz (i32), op,newState,oldState,src (u32), pad.
+// Writes from earlier cells update the local grid so later cells see them.
+struct FGrid {
+    p: usize,
+    nx: i32,
+    ny: i32,
+    nz: i32,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+}
+impl FGrid {
+    #[inline(always)]
+    unsafe fn get(&self, x: i32, y: i32, z: i32) -> u16 {
+        let lx = x - self.ox;
+        let ly = y - self.oy;
+        let lz = z - self.oz;
+        if lx < 0 || ly < 0 || lz < 0 || lx >= self.nx || ly >= self.ny || lz >= self.nz {
+            return 0;
+        }
+        let i = (((ly * self.nz + lz) * self.nx) + lx) as usize;
+        ld_u16(self.p + i * 2)
+    }
+    #[inline(always)]
+    unsafe fn set(&self, x: i32, y: i32, z: i32, v: u16) {
+        let lx = x - self.ox;
+        let ly = y - self.oy;
+        let lz = z - self.oz;
+        if lx < 0 || ly < 0 || lz < 0 || lx >= self.nx || ly >= self.ny || lz >= self.nz {
+            return;
+        }
+        let i = (((ly * self.nz + lz) * self.nx) + lx) as usize;
+        core::ptr::write_unaligned((self.p + i * 2) as *mut u16, v);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn try_set_fluid_grid(
+    out_p: usize,
+    n: &mut usize,
+    grid: &FGrid,
+    src: u32,
+    tx: i32,
+    ty: i32,
+    tz: i32,
+    water: bool,
+    lvl: u32,
+    mut falling: bool,
+) -> bool {
+    if ty < -64 || ty > 319 {
+        return false;
+    }
+    let target_state = grid.get(tx, ty, tz);
+    let s = target_state as u32;
+    let id = s >> 4;
+    let m = s & 15;
+    let my_flow = if water { WATER } else { FLOW_LAVA };
+    let my_still = if water { WATER_S } else { LAVA_S };
+    let op_flow = if water { FLOW_LAVA } else { WATER };
+    let op_still = if water { LAVA_S } else { WATER_S };
+    if id == my_still {
+        return false;
+    }
+    if id == op_still || id == op_flow {
+        let ns = if id == LAVA_S { OBSIDIAN } else { COBBLE };
+        let new_s = meta_state(ns, 0);
+        grid.set(tx, ty, tz, new_s);
+        let p = out_p + *n * 32;
+        st_u32(p, tx as u32);
+        st_u32(p + 4, ty as u32);
+        st_u32(p + 8, tz as u32);
+        st_u32(p + 12, 2);
+        st_u32(p + 16, new_s as u32);
+        st_u32(p + 20, target_state as u32);
+        st_u32(p + 24, src);
+        *n += 1;
+        return true;
+    }
+    if id == my_flow {
+        if (m & 7) <= lvl {
+            return false;
+        }
+        if (m & 8) != 0 && !falling {
+            let bi = (grid.get(tx, ty - 1, tz) as u32) >> 4;
+            if bi == 0 || is_fluid_id(bi) {
+                falling = true;
+            }
+        }
+    } else if id != 0 && !is_fragile(id) {
+        return false;
+    }
+    let want = (if falling { 8 } else { 0 }) | (lvl & 7);
+    let new_s = meta_state(my_flow, want);
+    grid.set(tx, ty, tz, new_s);
+    let p = out_p + *n * 32;
+    st_u32(p, tx as u32);
+    st_u32(p + 4, ty as u32);
+    st_u32(p + 8, tz as u32);
+    st_u32(p + 12, 1);
+    st_u32(p + 16, new_s as u32);
+    st_u32(p + 20, target_state as u32);
+    st_u32(p + 24, src);
+    *n += 1;
+    true
+}
+
+/// Batch fluid tick. Input cells at cells_ptr (32 bytes each), grid scratch at
+/// grid_ptr with max `grid_cap` cells, output actions at out_ptr (32 bytes,
+/// max out_cap). Returns action count, or -1 when the grid does not fit.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn fluids26_tick_batch(
+    grid_ptr: i32,
+    grid_cap: i32,
+    cells_ptr: i32,
+    n: i32,
+    out_ptr: i32,
+    out_cap: i32,
+) -> i32 {
+    unsafe {
+        if n <= 0 {
+            return 0;
+        }
+        let cp = as_ptr(cells_ptr);
+        let mut minx = i32::MAX;
+        let mut maxx = i32::MIN;
+        let mut miny = i32::MAX;
+        let mut maxy = i32::MIN;
+        let mut minz = i32::MAX;
+        let mut maxz = i32::MIN;
+        for i in 0..n as usize {
+            let p = cp + i * 32;
+            let x = core::ptr::read_unaligned(p as *const i32);
+            let y = core::ptr::read_unaligned((p + 4) as *const i32);
+            let z = core::ptr::read_unaligned((p + 8) as *const i32);
+            if x - 1 < minx { minx = x - 1; }
+            if x + 1 > maxx { maxx = x + 1; }
+            if y - 1 < miny { miny = y - 1; }
+            if y + 1 > maxy { maxy = y + 1; }
+            if z - 1 < minz { minz = z - 1; }
+            if z + 1 > maxz { maxz = z + 1; }
+        }
+        let nx = maxx - minx + 1;
+        let ny = maxy - miny + 1;
+        let nz = maxz - minz + 1;
+        let cells = (nx as i64) * (ny as i64) * (nz as i64);
+        if cells <= 0 || cells > grid_cap as i64 {
+            return -1;
+        }
+        let grid = FGrid { p: as_ptr(grid_ptr), nx, ny, nz, ox: minx, oy: miny, oz: minz };
+        core::ptr::write_bytes(grid_ptr as *mut u8, 0, (cells * 2) as usize);
+        // Place every cell's 10 input states into the grid first.
+        for i in 0..n as usize {
+            let p = cp + i * 32;
+            let x = core::ptr::read_unaligned(p as *const i32);
+            let y = core::ptr::read_unaligned((p + 4) as *const i32);
+            let z = core::ptr::read_unaligned((p + 8) as *const i32);
+            let sp = p + 12;
+            grid.set(x, y, z, ld_u16(sp));
+            grid.set(x, y - 1, z, ld_u16(sp + 2));
+            for k in 0..4usize {
+                let dx = SIDE_DX[k];
+                let dz = SIDE_DZ[k];
+                grid.set(x + dx, y, z + dz, ld_u16(sp + 4 + k * 2));
+                grid.set(x + dx, y - 1, z + dz, ld_u16(sp + 12 + k * 2));
+            }
+        }
+        let out_p = as_ptr(out_ptr);
+        let mut out_n: usize = 0;
+        let cap = out_cap as usize;
+        for i in 0..n as usize {
+            let p = cp + i * 32;
+            let x = core::ptr::read_unaligned(p as *const i32);
+            let y = core::ptr::read_unaligned((p + 4) as *const i32);
+            let z = core::ptr::read_unaligned((p + 8) as *const i32);
+            let center = grid.get(x, y, z) as u32;
+            let id = center >> 4;
+            let m = center & 15;
+            let water = id == WATER || id == WATER_S;
+            let lava = id == FLOW_LAVA || id == LAVA_S;
+            if !water && !lava {
+                continue;
+            }
+            let still = id == WATER_S || id == LAVA_S;
+            let max_lvl: u32 = if water { 7 } else { 3 };
+            let lvl = if still { 0 } else { m & 7 };
+            let eff = if still || (m & 8) != 0 { 0 } else { lvl };
+            if out_n + 5 > cap {
+                return -1;
+            }
+            // Down first, then four sides in +x,-x,+z,-z order.
+            try_set_fluid_grid(out_p, &mut out_n, &grid, i as u32, x, y - 1, z, water, 0, true);
+            if eff < max_lvl {
+                for k in 0..4usize {
+                    try_set_fluid_grid(
+                        out_p,
+                        &mut out_n,
+                        &grid,
+                        i as u32,
+                        x + SIDE_DX[k],
+                        y,
+                        z + SIDE_DZ[k],
+                        water,
+                        eff + 1,
+                        false,
+                    );
+                }
+            }
+        }
+        out_n as i32
+    }
+}

@@ -204,7 +204,9 @@ async function buildModule(id, entryRel) {
 
 const build = async () => {
   console.log("bundling mesh worker…");
-  const meshWorker = (await bundle("app/js/render/mesh-worker.js", { format: "iife", minify: true })).text;
+  const wasmB64 = readFileSync(corePath()).toString("base64");
+  const meshWorkerRaw = (await bundle("app/js/render/mesh-worker.js", { format: "iife", minify: true })).text;
+  const meshWorker = `globalThis.__MCRS_WASM_BYTES__="${wasmB64}";\n` + meshWorkerRaw;
 
   console.log("bundling modules…");
   const singleplayer = await buildModule("singleplayer", "app/js/modules/entry-singleplayer.js");
@@ -218,7 +220,6 @@ const build = async () => {
   // The worker cannot fetch the core by a relative path (it lives in /modules),
   // so inline the same bytes the page ships. Without this header the worker's
   // 26.3 terrain runs on the JS twin and is about twice as slow.
-  const wasmB64 = readFileSync(corePath()).toString("base64");
   const workerHeader = `globalThis.__MCRS_WASM_BYTES__="${wasmB64}";\n`;
   await writeFile(join(MODULES_OUT, "gen263-worker.js"), workerHeader + gen263Worker);
   console.log(`inlined core into 26.3 worker (${wasmB64.length} b64 chars)`);
@@ -231,7 +232,7 @@ const build = async () => {
   });
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
-    if (rel.includes("/js/local/") || rel.includes("/js/net/connection") || rel.includes("/js/net/tcp") || rel.includes("/js/net/proxies")) {
+    if ((rel.includes("/js/local/") && !rel.endsWith("/vanilla26/engine-wasm263.js")) || rel.includes("/js/net/connection") || rel.includes("/js/net/tcp") || rel.includes("/js/net/proxies")) {
       throw new Error(`core bundle pulled in module code: ${rel}`);
     }
   }

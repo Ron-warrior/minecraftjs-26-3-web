@@ -400,6 +400,7 @@ export class Assets {
       biomesJson: this.data.biomes,
       grass: this.grassPixels,
       foliage: this.foliagePixels,
+      meshJs: /[?&]mesh=js(?:&|$)/.test(typeof location !== 'undefined' ? location.search : ''),
     });
   }
 

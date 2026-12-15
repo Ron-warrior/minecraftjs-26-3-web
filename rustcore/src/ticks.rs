@@ -187,3 +187,74 @@ pub extern "C" fn ticks26_pop_due(qid: i32, tick: i32, max_scan: i32, out_ptr: i
         due_idx.len() as i32
     }
 }
+
+/// Batch tick: upload the whole JS map order for a queue, pop due entries,
+/// and return them in one call. Input entries are 5 u32 (x,y,z,due,payload)
+/// each at entries_ptr; output uses the same layout at out_ptr. Scans at most
+/// max_scan oldest entries (<=0 means all). Returns the due count.
+#[no_mangle]
+pub extern "C" fn ticks26_tick_batch(
+    qid: i32,
+    tick: i32,
+    max_scan: i32,
+    entries_ptr: i32,
+    n: i32,
+    out_ptr: i32,
+    out_cap: i32,
+) -> i32 {
+    unsafe {
+        let q = qmut(qid);
+        q.clear();
+        if n > 0 && entries_ptr != 0 {
+            let p = as_ptr(entries_ptr);
+            for i in 0..n as usize {
+                let e = p + i * 20;
+                q.push(Entry {
+                    x: core::ptr::read_unaligned(e as *const i32),
+                    y: core::ptr::read_unaligned((e + 4) as *const i32),
+                    z: core::ptr::read_unaligned((e + 8) as *const i32),
+                    due: core::ptr::read_unaligned((e + 12) as *const i32),
+                    payload: core::ptr::read_unaligned((e + 16) as *const u32),
+                });
+            }
+        }
+        let len = q.len();
+        if len == 0 {
+            return 0;
+        }
+        let limit = if max_scan <= 0 || (max_scan as usize) > len {
+            len
+        } else {
+            max_scan as usize
+        };
+        let mut due_idx: Vec<usize> = Vec::new();
+        for i in 0..limit {
+            if tick >= q[i].due {
+                due_idx.push(i);
+            }
+        }
+        if due_idx.is_empty() {
+            return 0;
+        }
+        let cap = if out_cap <= 0 { due_idx.len() } else { (out_cap as usize).min(due_idx.len()) };
+        let op = as_ptr(out_ptr);
+        for (k, &i) in due_idx.iter().enumerate() {
+            if k >= cap {
+                break;
+            }
+            let e = q[i];
+            let p = op + k * 20;
+            st_u32(p, e.x as u32);
+            st_u32(p + 4, e.y as u32);
+            st_u32(p + 8, e.z as u32);
+            st_u32(p + 12, e.due as u32);
+            st_u32(p + 16, e.payload);
+        }
+        let mut k = due_idx.len();
+        while k > 0 {
+            k -= 1;
+            q.remove(due_idx[k]);
+        }
+        cap as i32
+    }
+}

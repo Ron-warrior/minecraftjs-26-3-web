@@ -984,6 +984,8 @@ function wrapWasm(exports, mem) {
     fluids26: typeof exports.fluids26_update === "function" ? {
       version: () => exports.fluids26_version(),
       update: (y, states, out) => exports.fluids26_update(y, states, out),
+      tickBatch: (grid, gridCap, cells, n, out, outCap) =>
+        exports.fluids26_tick_batch(grid, gridCap, cells, n, out, outCap),
     } : null,
     // Scheduled block-tick queues. Null on the WAT core.
     ticks26: typeof exports.ticks26_pop_due === "function" ? {
@@ -997,6 +999,8 @@ function wrapWasm(exports, mem) {
       clear: (qid) => exports.ticks26_clear(qid),
       get: (qid, index, out) => exports.ticks26_get(qid, index, out),
       popDue: (qid, tick, maxScan, out) => exports.ticks26_pop_due(qid, tick, maxScan, out),
+      tickBatch: (qid, tick, maxScan, entries, n, out, outCap) =>
+        exports.ticks26_tick_batch(qid, tick, maxScan, entries, n, out, outCap),
     } : null,
     // 26.3 redstone logic and piston planning. Null on the WAT core.
     redstone26: typeof exports.redstone26_wire_level === "function" ? {
@@ -1019,6 +1023,7 @@ function wrapWasm(exports, mem) {
       pistonPullable: (st, x, y, z, facing) =>
         exports.redstone26_piston_pullable(st, x, y, z, facing),
     } : null,
+    raw: exports,
   };
 }
 

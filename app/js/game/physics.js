@@ -556,6 +556,11 @@ export class LocalPlayer {
   // input: { forward, back, left, right, jump, sneak, sprint }
   // returns { abilitiesChanged }
   tick(world, input) {
+    const core = typeof globalThis !== 'undefined' ? globalThis.__mcEngineCore : null;
+    if (core && core.physics && core.physics.ok) {
+      const rr = core.physics.tick(this, world, input);
+      if (rr) return rr;
+    }
     this.prevX = this.x; this.prevY = this.y; this.prevZ = this.z;
     this.prevYaw = this.yaw; this.prevPitch = this.pitch;
     this.prevDistanceWalked = this.distanceWalked;

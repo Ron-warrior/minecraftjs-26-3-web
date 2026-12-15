@@ -1,0 +1,564 @@
+// engine-wasm263.js — bridge for the 1.8 game engine to the Rust core:
+// section mesher (mesher26_*), light flood fill (light_compute) and player
+// physics / collision (physics_*).  The JS paths stay the ground truth; every
+// Rust use is gated by a parity self-test or by an explicit unsupported-input
+// fallback, and `?mesh=js` / `?physics=js` force the JS paths.
+let DEPS = {};
+export function setEngineDeps(d) { DEPS = { ...DEPS, ...d }; }
+
+const B64 = (s) => {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+export function engineFlags() {
+  const q = typeof location !== 'undefined' ? location.search : '';
+  return {
+    meshJs: /[?&]mesh=js(?:&|$)/.test(q),
+    physicsJs: /[?&]physics=js(?:&|$)/.test(q),
+  };
+}
+
+// ------------------------------------------------------------------ mesh
+export class WasmMesh263 {
+  constructor(ex, mem, mesher) {
+    this.ex = ex;
+    this.mem = mem;
+    this.mesher = mesher;
+    this.ok = false;
+    this.error = null;
+    this.stats = { builds: 0, rust: 0, fallback: 0, unsafe: 0, layerFail: 0, rcFail: 0, safeCount: 0, firstUnsafe: 0, ms: 0, rustMs: 0, error: null };
+    this.tables = null;
+    this._tryInit();
+  }
+
+  _allocFrom(base, end) {
+    let cur = (base + 3) & ~3;
+    return {
+      alloc(bytes, align = 4) {
+        cur = (cur + align - 1) & ~(align - 1);
+        const p = cur; cur += bytes;
+        if (cur > end) throw new Error('engine-wasm263: out of scratch');
+        return p;
+      },
+    };
+  }
+
+  _tryInit() {
+    try {
+      const ex = this.ex;
+      if (typeof ex.mesher26_chunk !== 'function' || typeof ex.mesher26_setup !== 'function') {
+        this.error = 'mesher26 exports missing'; return;
+      }
+      this._buildTables(this.mesher);
+      this.ok = true;
+    } catch (e) {
+      this.error = String((e && e.message) || e);
+      this.ok = false;
+    }
+  }
+
+  _buildTables(mesher) {
+    const { blocks, resolveState } = DEPS;
+    if (!blocks || !resolveState) throw new Error('engine deps missing (mesh)');
+    const ex = this.ex, mem = this.mem;
+    const store = mesher.store;
+    const u8 = new Uint8Array(mem.buffer), u16 = new Uint16Array(mem.buffer),
+      u32 = new Uint32Array(mem.buffer), i32 = new Int32Array(mem.buffer), f32 = new Float32Array(mem.buffer);
+    const n = 65536;
+    let base = 4 * 1024 * 1024, end = 31 * 1024 * 1024;
+    if (typeof ex.mesher26_scratch_ptr === 'function') {
+      base = ex.mesher26_scratch_ptr(); end = base + ex.mesher26_scratch_len();
+    }
+    // Outputs first (3 buffers of 30000 vertices each, then slices).
+    const OUT_VERTS = 30000, OUT_CAP = OUT_VERTS * 20;
+    const a = this._allocFrom(base, end);
+    const solidPtr = a.alloc(OUT_CAP, 4), cutoutPtr = a.alloc(OUT_CAP, 4), transPtr = a.alloc(OUT_CAP, 4);
+    const visPtr = a.alloc(6), countsPtr = a.alloc(12, 4);
+    const statesPtr = a.alloc(8000 * 2, 2), lightPtr = a.alloc(8000), biomesPtr = a.alloc(400);
+    const grassPtr = a.alloc(400 * 4, 4), foliagePtr = a.alloc(400 * 4, 4),
+      dryPtr = a.alloc(400 * 4, 4), waterPtr = a.alloc(400 * 4, 4);
+    const t = this._allocFrom(a.alloc(0), end);
+    const put = (arr, Type, align) => {
+      const p = t.alloc(arr.length * arr.BYTES_PER_ELEMENT, align);
+      new Type(mem.buffer, p, arr.length).set(arr);
+      return p;
+    };
+    const faceMask = new Uint8Array(n), shade = new Float32Array(n), renderShape = new Uint8Array(n);
+    const solidRender = new Uint8Array(n), emission = new Uint8Array(n), fluidKind = new Uint8Array(n);
+    const fluidLevel = new Uint8Array(n), fluidSource = new Uint8Array(n), opaqueLight = new Uint8Array(n);
+    const sameStateCull = new Uint8Array(n), tintKind = new Uint8Array(n), tintColor = new Uint32Array(n);
+    const offsetType = new Uint8Array(n), offsetH = new Float32Array(n), offsetV = new Float32Array(n);
+    const modelIndex = new Int32Array(n).fill(-1);
+    const modelRecs = [], variantRecs = [], quadData = [];
+    const safe = new Uint8Array(n);
+    for (let state = 0; state < n; state++) {
+      const id = state >> 4, b = blocks[id];
+      if (!b || id === 0) continue;
+      faceMask[state] = b.opaque && b.boundingBox === 'block' ? 63 : 0;
+      shade[state] = b.aoLight === undefined ? 1 : b.aoLight;
+      renderShape[state] = b.hasModel && !b.isLiquid ? 2 : 0;
+      solidRender[state] = b.opaque && b.boundingBox === 'block' ? 1 : 0;
+      emission[state] = b.emitLight || 0;
+      opaqueLight[state] = b.opaque ? 1 : 0;
+      if (!(b.hasModel && !b.isLiquid && b.opaque && b.boundingBox === 'block' && !b.translucent && !b.emitLight)) continue;
+      if (['grass', 'mycelium', 'dirt', 'podzol', 'leaves', 'leaves2', 'glass', 'stained_glass', 'ice'].includes(b.name)) continue;
+      // Only static models: resolveState must not read neighbours.
+      let reads = 0;
+      const rs = resolveState(state, (x, y, z) => { reads++; return 0; }, 0, 0, 0);
+      if (!rs || reads) continue;
+      const file = mesher.store.resolveFile(rs.file);
+      const bs = mesher.store.blockstates[file];
+      if (!bs || bs.multipart) continue;
+      const v = mesher.store.findVariant(file, rs.props, rs.variant);
+      if (!v) continue;
+      const list = Array.isArray(v) ? v : [v];
+      const voff = variantRecs.length / 4;
+      let vcount = 0;
+      for (let vi = 0; vi < list.length; vi++) {
+        const e = list[vi];
+        const baked = store.bakeVariant(rs.file, rs.props, rs.variant, vi);
+        if (!baked || !baked.quads || !baked.quads.length) continue;
+        const qoff = quadData.length / 25;
+        for (const q of baked.quads) {
+          for (let i = 0; i < 12; i++) quadData.push(q.pos[i]);
+          for (let i = 0; i < 8; i++) quadData.push(q.uv[i]);
+          quadData.push(q.dir, q.cull, q.layer ?? (q.alpha ? 1 : 0), q.tint ?? -1, q.shade ? 1 : 0);
+        }
+        variantRecs.push(Array.isArray(v) ? (e.weight || 1) : 1, qoff, baked.quads.length, baked.ao ? 1 : 0);
+        vcount++;
+      }
+      if (!vcount) continue;
+      modelIndex[state] = modelRecs.length / 2;
+      modelRecs.push(vcount, voff);
+      safe[state] = 1;
+      tintKind[state] = 0; tintColor[state] = 0xffffff;
+    }
+    this.safe = safe;
+    this.safeCount = safe.reduce((a, b) => a + b, 0);
+    const faceMaskPtr = put(faceMask, Uint8Array, 1), shadePtr = put(shade, Float32Array, 4);
+    const renderShapePtr = put(renderShape, Uint8Array, 1), solidRenderPtr = put(solidRender, Uint8Array, 1);
+    const emissionPtr = put(emission, Uint8Array, 1), fluidKindPtr = put(fluidKind, Uint8Array, 1);
+    const fluidLevelPtr = put(fluidLevel, Uint8Array, 1), fluidSourcePtr = put(fluidSource, Uint8Array, 1);
+    const opaqueLightPtr = put(opaqueLight, Uint8Array, 1), sameStateCullPtr = put(sameStateCull, Uint8Array, 1);
+    const tintKindPtr = put(tintKind, Uint8Array, 1), tintColorPtr = put(tintColor, Uint32Array, 4);
+    const offsetTypePtr = put(offsetType, Uint8Array, 1), offsetHPtr = put(offsetH, Float32Array, 4);
+    const offsetVPtr = put(offsetV, Float32Array, 4), modelIndexPtr = put(modelIndex, Int32Array, 4);
+    const modelsPtr = put(Uint32Array.from(modelRecs), Uint32Array, 4);
+    const variantsPtr = put(Uint32Array.from(variantRecs), Uint32Array, 4);
+    const quadsPtr = put(Float32Array.from(quadData), Float32Array, 4);
+    const uv = (arr) => put(Float32Array.from(arr || [0, 0, 1, 1]), Float32Array, 4);
+    const waterStillPtr = uv([0, 0, 16, 16]), waterFlowPtr = uv([0, 0, 16, 16]);
+    const lavaStillPtr = uv([0, 0, 16, 16]), lavaFlowPtr = uv([0, 0, 16, 16]);
+    const rc = ex.mesher26_setup(n, faceMaskPtr, shadePtr, renderShapePtr, solidRenderPtr, emissionPtr,
+      fluidKindPtr, fluidLevelPtr, fluidSourcePtr, opaqueLightPtr, sameStateCullPtr,
+      tintKindPtr, tintColorPtr, offsetTypePtr, offsetHPtr, offsetVPtr,
+      modelIndexPtr, modelsPtr, variantsPtr, quadsPtr,
+      waterStillPtr, waterFlowPtr, lavaStillPtr, lavaFlowPtr,
+      modelRecs.length / 2, variantRecs.length / 4, quadData.length / 25);
+    if (rc !== 0) throw new Error('mesher26_setup failed ' + rc);
+    this.memLayout = { solidPtr, cutoutPtr, transPtr, visPtr, countsPtr, statesPtr, lightPtr, biomesPtr,
+      grassPtr, foliagePtr, dryPtr, waterPtr, OUT_VERTS };
+  }
+
+  // Build a section with Rust if every block in the 16^3 section is air or a
+  // verified static full opaque cube. Returns null -> caller uses JS.
+  build(mesher, world, cx, sy, cz) {
+    const st = this.stats;
+    st.builds++;
+    if (!this.ok) { st.fallback++; return null; }
+    const blocksArr = world.getSectionBlocks();
+    if (!blocksArr) return null;
+    // Any fluid, non-safe state, or empty section -> JS path (JS has its own fast paths).
+    let nonEmpty = false;
+    for (let i = 0; i < 4096; i++) {
+      const s = blocksArr[i];
+      if (s === 0) continue;
+      nonEmpty = true;
+      if (!this.safe || !this.safe[s]) { st.fallback++; st.unsafe++; st.firstUnsafe = s; st.safeCount = this.safeCount; return null; }
+    }
+    if (!nonEmpty) return null;
+    const sl = world.sl;
+    const m = this.memLayout, mem = this.mem, u8 = new Uint8Array(mem.buffer), u16 = new Uint16Array(mem.buffer);
+    u16.set(sl.states, m.statesPtr >> 1);
+    u8.set(sl.light, m.lightPtr);
+    u8.set(sl.biomes, m.biomesPtr);
+    const u32 = new Uint32Array(mem.buffer);
+    for (let i = 0; i < 400; i++) {
+      const b = sl.biomes[i];
+      // Legacy biome colours are not precomputed here; no tinted safe blocks exist.
+      u32[(m.grassPtr >> 2) + i] = 0xffffff; u32[(m.foliagePtr >> 2) + i] = 0xffffff;
+      u32[(m.dryPtr >> 2) + i] = 0xffffff; u32[(m.waterPtr >> 2) + i] = 0xffffff;
+    }
+    const t0 = performance.now();
+    const rc = this.ex.mesher26_chunk(m.statesPtr, m.lightPtr, m.biomesPtr,
+      m.grassPtr, m.foliagePtr, m.dryPtr, m.waterPtr,
+      sl.ox, sl.oy, sl.oz,
+      m.solidPtr, m.OUT_VERTS, m.cutoutPtr, m.OUT_VERTS, m.transPtr, m.OUT_VERTS,
+      m.visPtr, m.countsPtr);
+    st.rustMs += performance.now() - t0;
+    const counts = new Uint32Array(mem.buffer, m.countsPtr, 3);
+    if (rc !== 0) { st.fallback++; st.rcFail++; return null; }
+    if (counts[1] !== 0 || counts[2] !== 0) { st.fallback++; st.layerFail++; return null; }
+    const n = counts[0];
+    const solid = new Uint8Array(mem.buffer, m.solidPtr, n * 20).slice();
+    // Legacy animation flag in the state word: bit 15 set on vertices below mid V.
+    const w = new Uint16Array(solid.buffer, solid.byteOffset, n * 10);
+    for (let q = 0; q + 3 < n; q += 4) {
+      let lo = 65535, hi = 0;
+      for (let k = 0; k < 4; k++) { const v = w[(q + k) * 10 + 5]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      const mid = (lo + hi) * 0.5;
+      for (let k = 0; k < 4; k++) {
+        const vi = q + k, uv = w[vi * 10 + 5];
+        const state = w[vi * 10 + 3] & 0x7fff;
+        w[vi * 10 + 3] = state | (uv < mid ? 32768 : 0);
+      }
+    }
+    const vis = new Uint8Array(mem.buffer, m.visPtr, 6).slice();
+    st.rust++;
+    return { solid, cutout: new Uint8Array(0), translucent: new Uint8Array(0), vis, lod: !!mesher.options.lod };
+  }
+}
+
+// ------------------------------------------------------------------ light
+export class WasmLight263 {
+  constructor(ex, mem) {
+    this.ex = ex; this.mem = mem; this.ok = false; this.error = null;
+    this.stats = { chunks: 0, rust: 0, fallback: 0, error: null };
+    try {
+      if (typeof ex.light_compute !== 'function') throw new Error('light_compute missing');
+      this.base = 12 * 1024 * 1024;
+      const u8 = new Uint8Array(mem.buffer);
+      // states 384*256 u16, tables 65536 u8 each, sky/blk 98304, queue 1<<20 u32 = ~4.6MB
+      let p = this.base;
+      this.statesPtr = p; p += 256 * 384 * 2;
+      this.filterPtr = p; p += 65536;
+      this.emitPtr = p; p += 65536;
+      this.skyPtr = p; p += 256 * 384;
+      this.blkPtr = p; p += 256 * 384;
+      p = (p + 3) & ~3;
+      this.queuePtr = p; p += (1 << 20) * 4;
+      if (p > mem.buffer.byteLength) throw new Error('light scratch out of memory');
+      this.ok = true;
+    } catch (e) { this.error = String((e && e.message) || e); }
+  }
+
+  // chunk: { sections: array of Uint16Array(4096) } indexed (y+64)>>4; ctx callbacks as anvil.computeLights.
+  compute(chunk, ctx = {}) {
+    this.stats.chunks++;
+    if (!this.ok) { this.stats.fallback++; return null; }
+    const filterOf = ctx.filterLight || ((id) => (id === 0 ? 0 : 15));
+    const emitOf = ctx.emitLight || (() => 0);
+    const nameForId = ctx.nameForId || (() => 'stone');
+    const mem = this.mem, u16 = new Uint16Array(mem.buffer), u8 = new Uint8Array(mem.buffer);
+    const filter = new Uint8Array(65536), emit = new Uint8Array(65536);
+    if (this._ctxFilter !== filterOf || this._ctxEmit !== emitOf || this._ctxName !== nameForId) {
+      for (let s = 0; s < 65536; s++) {
+        const id = s >> 4, meta = s & 15, name = nameForId(id);
+        filter[s] = filterOf(id, meta, name) & 255;
+        emit[s] = emitOf(id, meta, name) & 255;
+      }
+      this._ctxFilter = filterOf; this._ctxEmit = emitOf; this._ctxName = nameForId;
+      this._filter = filter; this._emit = emit;
+    } else { }
+    u8.set(this._filter, this.filterPtr); u8.set(this._emit, this.emitPtr);
+    const states = new Uint16Array(24 * 4096);
+    const secs = chunk.sections || [];
+    for (let sy = 0; sy < 24; sy++) {
+      const sec = secs[sy];
+      if (sec) states.set(sec, sy * 4096);
+    }
+    u16.set(states, this.statesPtr >> 1);
+    const rc = this.ex.light_compute(this.statesPtr, this.filterPtr, this.emitPtr, this.skyPtr, this.blkPtr, this.queuePtr);
+    if (rc !== 0) { this.stats.fallback++; return null; }
+    const size = 24 * 4096;
+    const sky = new Uint8Array(mem.buffer, this.skyPtr, size).slice();
+    const blk = new Uint8Array(mem.buffer, this.blkPtr, size).slice();
+    this.stats.rust++;
+    return { sky, block: blk, blk };
+  }
+}
+
+// ------------------------------------------------------------------ physics
+export class WasmPhysics263 {
+  constructor(ex, mem) {
+    this.ex = ex; this.mem = mem; this.ok = false; this.error = null;
+    this.flags = engineFlags();
+    this.stats = { ticks: 0, rust: 0, fallback: 0, error: null, worldSyncs: 0 };
+    this.NX = 32; this.NY = 48; this.NZ = 32;
+    this.worldPtr = 0; this.loadedPtr = 0; this.worldReady = false;
+    this.gridKey = '';
+    this.ev = { water: 0, fallCount: 0, fallDmg: 0, fallState: 0, stepCount: 0, stepX: 0, stepY: 0, stepZ: 0, stepState: 0, swimCount: 0, swimVol: 0, ability: 0 };
+    try { this._init(); } catch (e) { this.error = String((e && e.message) || e); this.ok = false; this.stats.error = this.error; }
+  }
+
+  _init() {
+    const { blocks, staticCollisionBoxes } = DEPS;
+    if (!blocks || !staticCollisionBoxes) throw new Error('engine deps missing (physics)');
+    const ex = this.ex, mem = this.mem;
+    if (typeof ex.physics_setup !== 'function' || typeof ex.physics_player_tick !== 'function') throw new Error('physics exports missing');
+    if (this.flags.physicsJs) { this.ok = false; this.error = 'physics=js'; this.stats.error = this.error; return; }
+    // compact bump allocator at 8 MiB
+    let cur = 8 * 1024 * 1024;
+    const alloc = (bytes, align = 8) => {
+      cur = (cur + align - 1) & ~(align - 1);
+      const p = cur; cur += bytes;
+      if (cur > mem.buffer.byteLength) throw new Error('physics scratch out of memory');
+      return p;
+    };
+    // Block table identical to rustcore/tools/physics-diff.mjs.
+    const nBlocks = 4096, flags = new Uint32Array(nBlocks), slip = new Float64Array(nBlocks);
+    const stateOff = new Uint32Array(nBlocks * 16), stateCnt = new Uint32Array(nBlocks * 16);
+    const shapeMap = new Map(), boxes = [];
+    const getShape = (arr) => {
+      const key = arr.length === 0 ? '[]' : JSON.stringify(arr);
+      let e = shapeMap.get(key);
+      if (e === undefined) {
+        e = { off: boxes.length / 12, cnt: arr.length };
+        for (const b of arr) for (let i = 0; i < 6; i++) boxes.push(b[i]);
+        shapeMap.set(key, e);
+      }
+      return e;
+    };
+    for (let id = 0; id < nBlocks; id++) {
+      const b = blocks[id];
+      let f = 0;
+      if (!b) { f = 1 << 22; slip[id] = 0.6; }
+      else {
+        f = 1 << 24; const name = b.name;
+        const set = (cond, bit) => { if (cond) f |= 1 << bit; };
+        set(b.opaque, 0); set(b.isLiquid, 1); set(b.isWater, 2); set(b.isLava, 3);
+        set(b.isFence, 4); set(b.isFenceGate, 5); set(b.isPane, 6); set(b.isWall, 7);
+        set(b.isDoor, 8); set(b.isStairs, 9); set(name === 'nether_brick_fence', 10);
+        set(name === 'turtle_egg', 11); set(name === 'piston_extension', 12);
+        set(name === 'web', 13); set(name === 'soul_sand', 14); set(name === 'slime', 15);
+        set(name === 'hay_block', 16); set(name === 'ladder', 17); set(name === 'vine', 18);
+        set(name === 'bubble_column', 19); set(name === 'glass' || name === 'stained_glass', 20);
+        set(name === 'pumpkin' || name === 'lit_pumpkin' || name === 'melon_block', 21);
+        set(b.id === 0 || name === 'air', 22); set(b.boundingBox === 'block', 23);
+        slip[id] = b.slipperiness;
+      }
+      flags[id] = f;
+      for (let m = 0; m < 16; m++) {
+        const st = id * 16 + m;
+        const arr = b ? staticCollisionBoxes(id, m) : [];
+        const e = getShape(arr);
+        stateOff[st] = e.off; stateCnt[st] = e.cnt;
+      }
+    }
+    const nBoxes = boxes.length / 6;
+    const len = 16 + nBlocks * 4 + nBlocks * 8 + nBlocks * 16 * 4 * 2 + nBoxes * 6 * 8;
+    const buf = new ArrayBuffer(len), dv = new DataView(buf);
+    new Uint8Array(buf).set([0x50, 0x32, 0x36, 0x33], 0);
+    dv.setUint32(4, 1, true); dv.setUint32(8, nBlocks, true); dv.setUint32(12, nBoxes, true);
+    let o = 16;
+    for (let i = 0; i < nBlocks; i++, o += 4) dv.setUint32(o, flags[i], true);
+    for (let i = 0; i < nBlocks; i++, o += 8) dv.setFloat64(o, slip[i], true);
+    for (let i = 0; i < nBlocks * 16; i++, o += 4) dv.setUint32(o, stateOff[i], true);
+    for (let i = 0; i < nBlocks * 16; i++, o += 4) dv.setUint32(o, stateCnt[i], true);
+    for (let i = 0; i < boxes.length; i++, o += 8) dv.setFloat64(o, boxes[i], true);
+    const tablePtr = alloc(len, 8);
+    new Uint8Array(mem.buffer, tablePtr, len).set(new Uint8Array(buf));
+    const sinTable = new Float32Array(65536);
+    for (let i = 0; i < 65536; i++) sinTable[i] = Math.sin(i * Math.PI * 2 / 65536);
+    const sinPtr = alloc(65536 * 4, 4);
+    new Float32Array(mem.buffer, sinPtr, 65536).set(sinTable);
+    const setupRc = ex.physics_setup(tablePtr, len, sinPtr);
+    if (setupRc !== 0) throw new Error('physics_setup failed ' + setupRc);
+    this.worldPtr = alloc(this.NX * this.NY * this.NZ * 2, 2);
+    this.loadedPtr = alloc(this.NX * this.NZ, 1);
+    this.statePtr = alloc(107 * 8, 8);
+    this.stateView = new Float64Array(mem.buffer, this.statePtr, 107);
+    new Uint8Array(mem.buffer, this.loadedPtr, this.NX * this.NZ).fill(1);
+    this.ok = true;
+  }
+
+  _syncWorld(p, world) {
+    // Quantise the grid origin to 8 blocks so it is rebuilt only every 8 blocks.
+    const ox = Math.floor(p.x / 8) * 8 - 8;
+    const oy = Math.floor(p.y) - 16;
+    const oz = Math.floor(p.z / 8) * 8 - 8;
+    const ver = world.chunkVer | 0;
+    const key = ox + ',' + oy + ',' + oz + ',' + ver;
+    if (key === this.gridKey && this.worldReady) return true;
+    const ex = this.ex;
+    if (!this.worldReady) {
+      const rc = ex.physics_world_setup(this.worldPtr, ox, oy, oz, this.NX, this.NY, this.NZ, this.loadedPtr);
+      if (rc !== 0) return false;
+      this.worldReady = true;
+    }
+    // Rust world_setup fixes origin, so re-setup whenever origin moves.
+    if (this.ox !== ox || this.oy !== oy || this.oz !== oz) {
+      const rc = ex.physics_world_setup(this.worldPtr, ox, oy, oz, this.NX, this.NY, this.NZ, this.loadedPtr);
+      if (rc !== 0) return false;
+    }
+    this.ox = ox; this.oy = oy; this.oz = oz;
+    const view = new Uint16Array(this.mem.buffer, this.worldPtr, this.NX * this.NY * this.NZ);
+    let i = 0;
+    for (let ly = 0; ly < this.NY; ly++) {
+      const y = oy + ly;
+      for (let lz = 0; lz < this.NZ; lz++) {
+        const z = oz + lz;
+        for (let lx = 0; lx < this.NX; lx++) view[i++] = world.getState(ox + lx, y, z) & 0xffff;
+      }
+    }
+    this.gridKey = key;
+    this.stats.worldSyncs++;
+    return true;
+  }
+
+  _snapshot(p) {
+    const a = this.stateView, n = (v) => (v === undefined || v === null ? 0 : v), P = PHYS_P, ev = this.ev;
+    a.fill(0);
+    a[P.X] = p.x; a[P.Y] = p.y; a[P.Z] = p.z;
+    a[P.PREV_X] = n(p.prevX); a[P.PREV_Y] = n(p.prevY); a[P.PREV_Z] = n(p.prevZ);
+    a[P.MOTION_X] = p.motionX; a[P.MOTION_Y] = p.motionY; a[P.MOTION_Z] = p.motionZ;
+    a[P.YAW] = p.yaw; a[P.PITCH] = p.pitch; a[P.PREV_YAW] = n(p.prevYaw); a[P.PREV_PITCH] = n(p.prevPitch);
+    a[P.WIDTH] = p.width; a[P.HEIGHT] = p.height; a[P.STEP_HEIGHT] = p.stepHeight;
+    a[P.LAND_FACTOR] = p.landMovementFactor; a[P.JUMP_FACTOR] = p.jumpMovementFactor;
+    a[P.ON_GROUND] = p.onGround ? 1 : 0;
+    a[P.COLLIDED_H] = p.collidedH ? 1 : 0; a[P.COLLIDED_V] = p.collidedV ? 1 : 0;
+    a[P.IN_WATER] = p.inWater ? 1 : 0; a[P.IN_LAVA] = p.inLava ? 1 : 0; a[P.IN_WEB] = p.inWeb ? 1 : 0;
+    a[P.FALL_DISTANCE] = p.fallDistance; a[P.JUMP_TICKS] = p.jumpTicks;
+    a[P.SNEAKING] = p.sneaking ? 1 : 0; a[P.SPRINTING] = p.sprinting ? 1 : 0; a[P.SWIMMING] = p.swimming ? 1 : 0;
+    a[P.SWIM_EYE_Y] = n(p.swimEyeY);
+    const hasSurf = p.swimSurfaceY !== null && p.swimSurfaceY !== undefined;
+    a[P.SWIM_SURFACE_Y] = hasSurf ? p.swimSurfaceY : 0; a[P.HAS_SWIM_SURFACE] = hasSurf ? 1 : 0;
+    a[P.FLYING] = p.flying ? 1 : 0; a[P.ALLOW_FLYING] = p.allowFlying ? 1 : 0;
+    a[P.CREATIVE] = p.creative ? 1 : 0; a[P.INVULNERABLE] = p.invulnerable ? 1 : 0;
+    a[P.SPECTATOR] = p.spectator ? 1 : 0; a[P.NO_CLIP] = p.noClip ? 1 : 0;
+    a[P.FLY_SPEED] = p.flySpeed; a[P.WALK_SPEED] = p.walkSpeed; a[P.FOOD] = p.food;
+    a[P.SPRINT_TOGGLE] = p.sprintToggleTimer; a[P.FLY_TOGGLE] = p.flyToggleTimer;
+    a[P.PREV_JUMP] = p.prevJump ? 1 : 0; a[P.PREV_FORWARD] = p.prevForwardHeld ? 1 : 0;
+    a[P.PREV_SNEAK] = p.prevSneak ? 1 : 0; a[P.USING_ITEM] = p.usingItem ? 1 : 0; a[P.BLIND] = p.blind ? 1 : 0;
+    a[P.JUMP_BOOST] = p.jumpBoost; a[P.DEPTH_STRIDER] = p.depthStrider; a[P.DOLPHINS] = p.dolphinsGrace ? 1 : 0;
+    a[P.DISTANCE_WALKED] = p.distanceWalked; a[P.PREV_DISTANCE_WALKED] = n(p.prevDistanceWalked);
+    a[P.NEXT_STEP_DISTANCE] = p.nextStepDistance; a[P.STEP_DISTANCE] = n(p.stepDistance);
+    a[P.CAMERA_YAW] = p.cameraYaw; a[P.PREV_CAMERA_YAW] = n(p.prevCameraYaw);
+    a[P.CAMERA_PITCH] = p.cameraPitch; a[P.PREV_CAMERA_PITCH] = n(p.prevCameraPitch);
+    a[P.TICKS_EXISTED] = p.ticksExisted; a[P.HEALTH] = p.health; a[P.RIDING] = p.ridingEntity ? 1 : 0;
+    a[P.SLEEPING] = p.sleeping ? 1 : 0;
+    const sp = p.speedAttr || { base: 0.1, modifiers: [] };
+    a[P.SPEED_BASE] = sp.base === undefined ? 0.1 : sp.base;
+    const mods = sp.modifiers || [];
+    for (let i = 0; i < 4; i++) {
+      const m = mods[i];
+      if (m) { a[P.MOD_BASE + i * 3] = m.operation; a[P.MOD_BASE + i * 3 + 1] = m.amount; a[P.MOD_BASE + i * 3 + 2] = m.uuid === SPRINT_UUID ? 1 : 0; }
+      else { a[P.MOD_BASE + i * 3] = -1; a[P.MOD_BASE + i * 3 + 1] = 0; a[P.MOD_BASE + i * 3 + 2] = 0; }
+    }
+    a[P.HAS_FALL_CB] = p.onFall ? 1 : 0; a[P.HAS_STEP_CB] = p.onStep ? 1 : 0;
+    a[P.HAS_SWIM_CB] = p.onSwim ? 1 : 0; a[P.HAS_WATER_CB] = p.onWaterEnter ? 1 : 0;
+    a[P.WATER_ENTER_COUNT] = ev.water; a[P.FALL_COUNT] = ev.fallCount;
+    a[P.LAST_FALL_DAMAGE] = ev.fallDmg; a[P.LAST_FALL_STATE] = ev.fallState;
+    a[P.STEP_COUNT] = ev.stepCount; a[P.LAST_STEP_X] = ev.stepX; a[P.LAST_STEP_Y] = ev.stepY;
+    a[P.LAST_STEP_Z] = ev.stepZ; a[P.LAST_STEP_STATE] = ev.stepState;
+    a[P.SWIM_SOUND_COUNT] = ev.swimCount; a[P.LAST_SWIM_VOLUME] = ev.swimVol;
+    a[P.LAST_X] = n(p._lastX); a[P.LAST_Y] = n(p._lastY); a[P.LAST_Z] = n(p._lastZ);
+    a[P.BOAT_YAW] = n(p.boatYaw); a[P.BOAT_SPEED_MULT] = n(p.boatSpeedMult);
+    a[P.HAS_BB] = p._bb ? 1 : 0;
+    if (p._bb) for (let i = 0; i < 6; i++) a[P.BB_BASE + i] = p._bb[i];
+  }
+
+  _apply(p, input) {
+    const a = this.stateView, n = (v) => (v === undefined || v === null ? 0 : v), P = PHYS_P, ev = this.ev;
+    p.x = a[P.X]; p.y = a[P.Y]; p.z = a[P.Z];
+    p.prevX = a[P.PREV_X]; p.prevY = a[P.PREV_Y]; p.prevZ = a[P.PREV_Z];
+    p.motionX = a[P.MOTION_X]; p.motionY = a[P.MOTION_Y]; p.motionZ = a[P.MOTION_Z];
+    p.yaw = a[P.YAW]; p.pitch = a[P.PITCH]; p.prevYaw = a[P.PREV_YAW]; p.prevPitch = a[P.PREV_PITCH];
+    p.width = a[P.WIDTH]; p.height = a[P.HEIGHT]; p.stepHeight = a[P.STEP_HEIGHT];
+    p.landMovementFactor = a[P.LAND_FACTOR]; p.jumpMovementFactor = a[P.JUMP_FACTOR];
+    p.onGround = !!a[P.ON_GROUND]; p.collidedH = !!a[P.COLLIDED_H]; p.collidedV = !!a[P.COLLIDED_V];
+    p.inWater = !!a[P.IN_WATER]; p.inLava = !!a[P.IN_LAVA]; p.inWeb = !!a[P.IN_WEB];
+    p.fallDistance = a[P.FALL_DISTANCE]; p.jumpTicks = a[P.JUMP_TICKS];
+    p.sneaking = !!a[P.SNEAKING]; p.sprinting = !!a[P.SPRINTING]; p.swimming = !!a[P.SWIMMING];
+    p.swimEyeY = a[P.SWIM_EYE_Y];
+    p.swimSurfaceY = a[P.HAS_SWIM_SURFACE] ? a[P.SWIM_SURFACE_Y] : null;
+    p.flying = !!a[P.FLYING]; p.allowFlying = !!a[P.ALLOW_FLYING];
+    p.creative = !!a[P.CREATIVE]; p.invulnerable = !!a[P.INVULNERABLE];
+    p.spectator = !!a[P.SPECTATOR]; p.noClip = !!a[P.NO_CLIP];
+    p.flySpeed = a[P.FLY_SPEED]; p.walkSpeed = a[P.WALK_SPEED]; p.food = a[P.FOOD];
+    p.sprintToggleTimer = a[P.SPRINT_TOGGLE]; p.flyToggleTimer = a[P.FLY_TOGGLE];
+    p.prevJump = !!a[P.PREV_JUMP]; p.prevForwardHeld = !!a[P.PREV_FORWARD];
+    p.prevSneak = !!a[P.PREV_SNEAK]; p.usingItem = !!a[P.USING_ITEM]; p.blind = !!a[P.BLIND];
+    p.jumpBoost = a[P.JUMP_BOOST]; p.depthStrider = a[P.DEPTH_STRIDER]; p.dolphinsGrace = !!a[P.DOLPHINS];
+    p.distanceWalked = a[P.DISTANCE_WALKED]; p.prevDistanceWalked = a[P.PREV_DISTANCE_WALKED];
+    p.nextStepDistance = a[P.NEXT_STEP_DISTANCE]; p.stepDistance = a[P.STEP_DISTANCE];
+    p.cameraYaw = a[P.CAMERA_YAW]; p.prevCameraYaw = a[P.PREV_CAMERA_YAW];
+    p.cameraPitch = a[P.CAMERA_PITCH]; p.prevCameraPitch = a[P.PREV_CAMERA_PITCH];
+    p.ticksExisted = a[P.TICKS_EXISTED]; p.health = a[P.HEALTH]; p.sleeping = !!a[P.SLEEPING];
+    p._lastX = a[P.LAST_X]; p._lastY = a[P.LAST_Y]; p._lastZ = a[P.LAST_Z];
+    if (a[P.HAS_BB]) { p._bb = [a[P.BB_BASE], a[P.BB_BASE + 1], a[P.BB_BASE + 2], a[P.BB_BASE + 3], a[P.BB_BASE + 4], a[P.BB_BASE + 5]]; }
+    // callbacks for events that happened during this tick
+    if (a[P.WATER_ENTER_COUNT] > ev.water) { ev.water = a[P.WATER_ENTER_COUNT]; if (p.onWaterEnter) p.onWaterEnter(); }
+    if (a[P.FALL_COUNT] > ev.fallCount) { ev.fallCount = a[P.FALL_COUNT]; ev.fallDmg = a[P.LAST_FALL_DAMAGE]; ev.fallState = a[P.LAST_FALL_STATE]; if (p.onFall) p.onFall(ev.fallDmg, ev.fallState); }
+    if (a[P.STEP_COUNT] > ev.stepCount) {
+      ev.stepCount = a[P.STEP_COUNT]; ev.stepX = a[P.LAST_STEP_X]; ev.stepY = a[P.LAST_STEP_Y];
+      ev.stepZ = a[P.LAST_STEP_Z]; ev.stepState = a[P.LAST_STEP_STATE];
+      if (p.onStep) p.onStep(ev.stepX, ev.stepY, ev.stepZ, ev.stepState);
+    }
+    if (a[P.SWIM_SOUND_COUNT] > ev.swimCount) { ev.swimCount = a[P.SWIM_SOUND_COUNT]; ev.swimVol = a[P.LAST_SWIM_VOLUME]; if (p.onSwim) p.onSwim(ev.swimVol); }
+  }
+
+  tick(p, world, input) {
+    const st = this.stats;
+    if (!this.ok) { st.fallback++; return null; }
+    try {
+      if (!this._syncWorld(p, world)) { st.fallback++; return null; }
+      this._snapshot(p);
+      const set = this.ex.physics_player_set_state(0, this.statePtr);
+      if (set !== 0) throw new Error('physics_player_set_state ' + set);
+      let mask = 0;
+      if (input.forward) mask |= 1; if (input.back) mask |= 2; if (input.left) mask |= 4;
+      if (input.right) mask |= 8; if (input.jump) mask |= 16; if (input.sneak) mask |= 32; if (input.sprint) mask |= 64;
+      const ability = this.ex.physics_player_tick(0, mask) ? 1 : 0;
+      const rc = this.ex.physics_player_get_state(0, this.statePtr);
+      if (rc !== 0) throw new Error('physics_player_get_state ' + rc);
+      this._apply(p, input);
+      st.ticks++; st.rust++;
+      return { abilitiesChanged: !!ability };
+    } catch (e) {
+      this.error = String((e && e.message) || e); st.error = this.error; st.fallback++;
+      return null;
+    }
+  }
+}
+
+const SPRINT_UUID = '662a6b8d-da3e-4c1c-8813-96ea6097278d';
+const PHYS_P = {
+  X: 0, Y: 1, Z: 2, PREV_X: 3, PREV_Y: 4, PREV_Z: 5,
+  MOTION_X: 6, MOTION_Y: 7, MOTION_Z: 8, YAW: 9, PITCH: 10, PREV_YAW: 11, PREV_PITCH: 12,
+  WIDTH: 13, HEIGHT: 14, STEP_HEIGHT: 15, LAND_FACTOR: 16, JUMP_FACTOR: 17,
+  ON_GROUND: 18, COLLIDED_H: 19, COLLIDED_V: 20, IN_WATER: 21, IN_LAVA: 22, IN_WEB: 23,
+  FALL_DISTANCE: 24, JUMP_TICKS: 25, SNEAKING: 26, SPRINTING: 27, SWIMMING: 28,
+  SWIM_EYE_Y: 29, SWIM_SURFACE_Y: 30, HAS_SWIM_SURFACE: 31,
+  FLYING: 32, ALLOW_FLYING: 33, CREATIVE: 34, INVULNERABLE: 35, SPECTATOR: 36, NO_CLIP: 37,
+  FLY_SPEED: 38, WALK_SPEED: 39, FOOD: 40, SPRINT_TOGGLE: 41, FLY_TOGGLE: 42,
+  PREV_JUMP: 43, PREV_FORWARD: 44, PREV_SNEAK: 45, USING_ITEM: 46, BLIND: 47,
+  JUMP_BOOST: 48, DEPTH_STRIDER: 49, DOLPHINS: 50,
+  DISTANCE_WALKED: 51, PREV_DISTANCE_WALKED: 52, NEXT_STEP_DISTANCE: 53, STEP_DISTANCE: 54,
+  CAMERA_YAW: 55, PREV_CAMERA_YAW: 56, CAMERA_PITCH: 57, PREV_CAMERA_PITCH: 58,
+  TICKS_EXISTED: 59, HEALTH: 60, RIDING: 61, SLEEPING: 62, SPEED_BASE: 63,
+  MOD_BASE: 64, HAS_FALL_CB: 76, HAS_STEP_CB: 77, HAS_SWIM_CB: 78, HAS_WATER_CB: 79,
+  ABILITY_CHANGED: 80, WATER_ENTER_COUNT: 81, FALL_COUNT: 82, LAST_FALL_DAMAGE: 83,
+  LAST_FALL_STATE: 84, STEP_COUNT: 85, LAST_STEP_X: 86, LAST_STEP_Y: 87, LAST_STEP_Z: 88,
+  LAST_STEP_STATE: 89, SWIM_SOUND_COUNT: 90, LAST_SWIM_VOLUME: 91,
+  LAST_X: 92, LAST_Y: 93, LAST_Z: 94, BOAT_YAW: 95, BOAT_SPEED_MULT: 96,
+  HAS_BB: 100, BB_BASE: 101, STATE_COUNT: 107,
+};
+
+// Main-thread singleton (created once the loader has the Rust core).
+let mainCore = null;
+export function setEngineCore(api) {
+  try {
+    const mem = api.mcrsMemory();
+    const raw = api.raw || api;
+    const light = new WasmLight263(raw, mem);
+    const physics = new WasmPhysics263(raw, mem);
+    mainCore = { api, raw, mem, light, physics, flags: engineFlags() };
+  } catch (e) { mainCore = { error: String((e && e.message) || e) }; }
+  if (typeof globalThis !== 'undefined') globalThis.__mcEngineCore = mainCore;
+  return mainCore;
+}
+export function getEngineCore() { return mainCore; }

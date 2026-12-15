@@ -1,18 +1,22 @@
 // Chunk meshing service. Stateless apart from the model data: every build request carries a world slice
 // (world/slice.js), so any number of these can run in parallel workers (see MeshPool).
-import { initBlocks } from '../world/blocks.js';
+import { initBlocks, blocks, staticCollisionBoxes } from '../world/blocks.js';
+import { resolveState } from '../world/blockstates.js';
 import { initBiomes } from '../world/biomes.js';
 import { SliceWorld } from '../world/slice.js';
 import { ModelStore } from './models.js';
 import { AtlasLookup } from './atlas.js';
 import { Mesher } from './mesher.js';
 import { platform } from '../platform/platform.js';
+import { WasmMesh263, setEngineDeps } from '../local/vanilla26/engine-wasm263.js';
 
 export class MeshService {
   constructor(post) {
     this.post = post; // (message, transferList) => void
     this.mesher = null;
     this.pendingOptions = null;
+    this.wasmMesh = null;
+    this.meshJs = false;
   }
 
   handle(msg) {
@@ -24,6 +28,18 @@ export class MeshService {
         const opts = this.mesher ? this.mesher.options : this.pendingOptions;
         this.mesher = new Mesher(null, store);
         if (opts) Object.assign(this.mesher.options, opts);
+        this.meshJs = !!msg.meshJs;
+        this.wasmMesh = null;
+        setEngineDeps({ blocks, staticCollisionBoxes, resolveState });
+        if (!this.meshJs && typeof globalThis.__MCRS_WASM_BYTES__ === 'string') {
+          try {
+            const bin = atob(globalThis.__MCRS_WASM_BYTES__);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
+            this.wasmMesh = new WasmMesh263(inst.exports, inst.exports.memory, this.mesher);
+          } catch (e) { this.wasmMesh = null; }
+        }
         this.post({ type: 'ready' });
         break;
       }
@@ -44,9 +60,19 @@ export class MeshService {
         const sl = msg.slice;
         let res = null;
         const t0 = Date.now();
-        try { res = this.mesher.buildSection(new SliceWorld(sl), sl.x, sl.y, sl.z, !!msg.lod); } catch (err) { console.error('mesh error', err); }
+        const world = new SliceWorld(sl);
+        try {
+          if (msg.lod && this.wasmMesh && this.wasmMesh.stats) this.wasmMesh.stats.lodSkip = (this.wasmMesh.stats.lodSkip || 0) + 1;
+          if (this.wasmMesh && this.wasmMesh.ok && !msg.lod && !this.meshJs && this.mesher.options.alt !== false) {
+            res = this.wasmMesh.build(this.mesher, world, sl.x, sl.y, sl.z);
+          }
+          if (!res) res = this.mesher.buildSection(world, sl.x, sl.y, sl.z, !!msg.lod);
+        } catch (err) { console.error('mesh error', err); }
         const ms = Date.now() - t0;
-        const head = { type: 'built', x: sl.x, y: sl.y, z: sl.z, gen: msg.gen, token: msg.token, ms };
+        const wm = this.wasmMesh
+          ? { ok: this.wasmMesh.ok, error: this.wasmMesh.error, stats: { ...this.wasmMesh.stats, error: this.wasmMesh.error } }
+          : { ok: false, error: this.meshJs ? 'mesh=js' : 'wasm unavailable', stats: { builds: 0, rust: 0, fallback: 0, rustMs: 0 } };
+        const head = { type: 'built', x: sl.x, y: sl.y, z: sl.z, gen: msg.gen, token: msg.token, ms, wm };
         if (!res) { this.post({ ...head, empty: true }); break; }
         this.post({ ...head, ...res }, [res.solid.buffer, res.cutout.buffer, res.translucent.buffer]);
         break;
