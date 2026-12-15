@@ -37,6 +37,18 @@ export function mobilityOf(n) {
   return 'normal';
 }
 export function isPistonName(n) { return n === 'piston' || n === 'sticky_piston'; }
+// Per-block-name flags for the Rust piston planner:
+// bits 0..1 mobility (0 normal, 1 destroy, 2 block), bit 2 tile entity,
+// bit 3 piston, bit 4 slime, bit 5 obsidian.
+export function pistonFlagsOf(n) {
+  const m = mobilityOf(n);
+  let f = m === 'destroy' ? 1 : m === 'block' ? 2 : 0;
+  if (TILE.has(n) || (typeof n === 'string' && n.endsWith('_shulker_box'))) f |= 4;
+  if (isPistonName(n)) f |= 8;
+  if (n === 'slime') f |= 16;
+  if (n === 'obsidian') f |= 32;
+  return f;
+}
 
 // world: {getState(x,y,z)->int, hardness(id)->number (>=0 pushable, <0 not)}
 export function canPush(world, nameOf, st, p, facing, destroyBlocks, f2) {

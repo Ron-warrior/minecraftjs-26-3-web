@@ -43,7 +43,7 @@ const corePath = () => {
 // fallback, and the loader accepts either one.
 const rustNeeded = () => {
   const out = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
-  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/src/convert.rs", "rustcore/Cargo.toml"]
+  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/src/convert.rs", "rustcore/src/fluids.rs", "rustcore/src/ticks.rs", "rustcore/src/redstone.rs", "rustcore/Cargo.toml"]
     .map((p) => join(ROOT, p)).filter(existsSync);
   if (!src.length) return false;
   if (!existsSync(out)) return true;

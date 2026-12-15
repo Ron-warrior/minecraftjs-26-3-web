@@ -31,6 +31,12 @@ mod features;
 mod structures;
 // 26.3 block-state conversion (convert26_*).
 mod convert;
+// 26.3 fluid rules (fluids26_*).
+mod fluids;
+// scheduled block-tick queues (ticks26_*).
+mod ticks;
+// redstone logic and piston planning (redstone26_*).
+mod redstone;
 // R5: block collision lookup, swept movement, player/boat movement (physics_*).
 mod physics;
 pub use physics::{

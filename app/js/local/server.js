@@ -74,7 +74,9 @@ const plainArrowItem = () => ({ id: ARROW_ITEM, count: 1, damage: 0, nbt: null }
 const ARTHROPODS = [52, 59, 60, 67];
 import { Reader, Writer } from '../modules/shared.js';
 import { TAG, nbt, simplify } from '../modules/shared.js';
-import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName } from './pistons.js';
+import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName, pistonFlagsOf } from './pistons.js';
+import { loadMcrs } from '../../mcrs/loader.js';
+import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
 import { pairs as SLAB_PAIRS } from '../modules/shared.js';
 
 const SEA = 63;
@@ -283,6 +285,130 @@ const ADVENTURE_FREE_USE = new Set([328, 342, 343, 407, 408, 422, 383, 401]);
 // drop themselves; doors/chests/sensors are solid enough to stand in flow.
 const FRAGILE = new Set([50, 75, 76, 55, 70, 72, 147, 148, 66, 27, 28, 157,
   132, 69, 77, 143, 93, 94, 149, 150, 31, 32, 37, 38, 78, 83, 51, 140, 176, 177]);
+
+// Map-compatible view over one Rust ticks26 queue. Every mutation updates both
+// the JS Map mirror (save format, snapshots) and the Rust queue (ordering and
+// due selection); the shipped path pops due entries through popDue().
+const SIM_QID = { fluid: 0, diode: 1, obs: 2, torch: 3, lamp: 4 };
+class SimQueue {
+  constructor(sim, kind, map) {
+    this.sim = sim;
+    this.kind = kind;
+    this.qid = SIM_QID[kind] || 0;
+    this.map = map instanceof Map ? map : new Map();
+    this.syncAll();
+  }
+  payloadOf(v) {
+    if (this.kind === 'diode' || this.kind === 'obs') return v && v.on ? 1 : 0;
+    if (this.kind === 'torch') return ((v && v.want) ? 1 : 0) | ((((v && v.m) || 0) & 7) << 1);
+    return 0;
+  }
+  coordsOf(k, v) {
+    if (v && v.x !== undefined) return [v.x | 0, v.y | 0, v.z | 0];
+    const a = k.split(',');
+    return [a[0] | 0, a[1] | 0, a[2] | 0];
+  }
+  syncAll() {
+    const t = this.sim && this.sim.ticks;
+    if (!t) return;
+    t.clear(this.qid);
+    for (const [k, v] of this.map) {
+      const c = this.coordsOf(k, v);
+      t.set(this.qid, c[0], c[1], c[2], (v && v.until) | 0, this.payloadOf(v));
+    }
+  }
+  rset(k, v) {
+    const t = this.sim && this.sim.ticks;
+    if (!t) return;
+    const c = this.coordsOf(k, v);
+    t.set(this.qid, c[0], c[1], c[2], (v && v.until) | 0, this.payloadOf(v));
+  }
+  rcancel(k, v) {
+    const t = this.sim && this.sim.ticks;
+    if (!t) return;
+    const c = this.coordsOf(k, v);
+    t.cancel(this.qid, c[0], c[1], c[2]);
+  }
+  get size() { return this.map.size; }
+  get(k) { return this.map.get(k); }
+  has(k) { return this.map.has(k); }
+  set(k, v) { this.map.set(k, v); this.rset(k, v); return this; }
+  delete(k) {
+    const v = this.map.get(k);
+    if (!v) return false;
+    this.map.delete(k);
+    this.rcancel(k, v);
+    return true;
+  }
+  clear() {
+    this.map.clear();
+    const t = this.sim && this.sim.ticks;
+    if (t) t.clear(this.qid);
+  }
+  *[Symbol.iterator]() { yield* this.map; }
+  entries() { return this.map.entries(); }
+  keys() { return this.map.keys(); }
+  values() { return this.map.values(); }
+  forEach(fn, thisArg) { this.map.forEach(fn, thisArg); }
+  popDue(tick, maxScan = 0) {
+    const t = this.sim && this.sim.ticks;
+    if (!t || this.map.size > 8192) {
+      const due = [];
+      let n = 0;
+      for (const [k, q] of this.map) {
+        if (maxScan > 0 && ++n > maxScan) break;
+        if (tick >= q.until) due.push([k, q]);
+      }
+      for (const [k] of due) this.delete(k);
+      return due;
+    }
+    const recs = this.sim.popDueWindows(this.qid, tick, maxScan || 0);
+    const out = [];
+    for (const r of recs) {
+      const k = r.x + ',' + r.y + ',' + r.z;
+      const q = this.map.get(k);
+      if (q) { this.map.delete(k); out.push([k, q]); }
+    }
+    return out;
+  }
+  // Live Map-compatible iteration for the redstone queues (exact JS loop
+  // semantics: deleting the current key advances, newly appended keys are
+  // visited later in the same tick). Membership and due values stay in sync
+  // with the Rust queue through set/delete/cancel.
+  runDue(tick, maxScan, cb) {
+    let n = 0;
+    const map = this.map;
+    for (const [k, q] of map) {
+      if (maxScan > 0 && ++n > maxScan) break;
+      if (tick >= q.until) {
+        this.delete(k);
+        cb(k, q);
+      }
+    }
+  }
+  // Fluid queue: same live iteration order, driven by the Rust ticks queue
+  // (index read + cancel on the Rust side). Fluid updates only append or
+  // delete the current entry, so the Rust index loop matches the JS Map loop.
+  runDueRust(tick, maxScan, cb) {
+    const t = this.sim && this.sim.ticks;
+    if (!t || this.map.size > 8192) return this.runDue(tick, maxScan, cb);
+    let n = 0, idx = 0;
+    while (idx < t.size(this.qid)) {
+      if (maxScan > 0 && ++n > maxScan) break;
+      const e = this.sim.tickGet(this.qid, idx);
+      if (!e) break;
+      if (tick >= e.due) {
+        t.cancel(this.qid, e.x, e.y, e.z);
+        const k = e.x + ',' + e.y + ',' + e.z;
+        const q = this.map.get(k);
+        if (q) {
+          this.map.delete(k);
+          cb(k, q);
+        }
+      } else idx++;
+    }
+  }
+}
 
 // items that can go into a flower pot (client tile-renderer FLOWER_POT_IDS)
 const POT_PLANT = new Set([37, 38, 6, 39, 40, 32, 31, 81]);
@@ -588,6 +714,7 @@ export class LocalServer {
     this.drops = new Map((this.savedDrops || []).map((d) => [d.id, { x: d.x, y: d.y, z: d.z, vx: d.vx || 0, vy: d.vy || 0, vz: d.vz || 0, age: d.age || 0, item: { ...d.item } }]));
     this.pearls = new Map((this.savedPearls || []).map((a) => [a.id, { x: a.x, y: a.y, z: a.z, vx: a.vx || 0, vy: a.vy || 0, vz: a.vz || 0, age: a.age || 0 }]));
     this.orbs = new Map((this.savedOrbs || []).map((o) => [o.id, { x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, value: o.value || 1, age: o.age || 0, lx: o.x, ly: o.y, lz: o.z }]));
+    if (this.sim && this.sim.ready) this.syncSimQueues();
   }
 
   crystalAt(eid) {
@@ -1190,7 +1317,7 @@ export class LocalServer {
     // forever. Stills (9/11) are already settled and need no ticks — only
     // flowing water/lava (8/10) ride the queue. PERF-rung drive-by: fixes the
     // floating-water walls on freshly streamed customized/sea70 terrain.
-    if (!this.rsFluid) this.rsFluid = new Map();
+    if (!this.rsFluid) this.rsFluid = this.newSimQueue('fluid');
     for (let sIdx = 0; sIdx < 24; ++sIdx) {
       const sec = c.secs[sIdx];
       if (!sec) continue;
@@ -1738,6 +1865,7 @@ export class LocalServer {
   }
 
   strongBlock(x, y, z) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.strongBlock(x, y, z);
     // opaque block strongly powered: aimed-at by a switch, touching rs_block,
     // or (RS-2b hook) fed by a facing repeater/comparator output
     if (!this.isOpaqueCube(x, y, z)) return false;
@@ -1753,6 +1881,7 @@ export class LocalServer {
   }
 
   weakBlock(x, y, z) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.weakBlock(x, y, z);
     // opaque block weakly powered: wire running on top of it, or strongly powered
     if (!this.isOpaqueCube(x, y, z)) return false;
     if (this.strongBlock(x, y, z)) return true;
@@ -1760,6 +1889,7 @@ export class LocalServer {
   }
 
   weakPow(x, y, z) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.weakPow(x, y, z);
     // power a mechanism adjacent to (x,y,z) would feel
     let p = this.strongSrc(x, y, z);
     if (p >= 15) return 15;
@@ -1773,6 +1903,7 @@ export class LocalServer {
   }
 
   poweredAt(x, y, z) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.poweredAt(x, y, z);
     // any of the 6 neighbors weakly powered?
     for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]])
       if (this.weakPow(x+dx, y+dy, z+dz) > 0) return true;
@@ -1780,6 +1911,7 @@ export class LocalServer {
   }
 
   wireLevel(x, y, z) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.wireLevel(x, y, z);
     // max feed into a wire at (x,y,z): adjacent sources at 15, adjacent
     // wire one below/at/above minus 1 (vanilla step rule, simplified)
     let best = 0;
@@ -1855,6 +1987,7 @@ export class LocalServer {
   }
 
   repeaterFed(x, y, z, m) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.repeaterFed(x, y, z, m);
     // diode property: ONLY the back cell matters (same level)
     const [qx, , qz] = this.diodeOut(m);
     return this.weakPow(x-qx, y, z-qz) > 0;
@@ -1998,6 +2131,7 @@ export class LocalServer {
   }
 
   railShape(x, y, z, curved) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.railShape(x, y, z, curved);
     // vanilla BlockRail shape from neighbors: ascents first, then
     // straight/curve. Slopes: a rail one block higher next door pulls us up.
     const up = [[0,-1],[0,1],[-1,0],[1,0]]; // N S W E (dx,dz)
@@ -2148,7 +2282,7 @@ export class LocalServer {
   }
 
   queueDiode(x, y, z, on, delay) {
-    if (!this.rsQueue) this.rsQueue = new Map();
+    if (!this.rsQueue) this.rsQueue = this.newSimQueue('diode');
     const k = x + ',' + y + ',' + z;
     if (this.rsQueue.has(k)) return; // one pending edge per diode (vanilla re-arms after firing)
     this.rsQueue.set(k, { x, y, z, until: this.tickN + delay, on });
@@ -2208,6 +2342,17 @@ export class LocalServer {
   }
 
   comparatorFed(x, y, z, m) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) {
+      const [qx, , qz] = this.diodeOut(m);
+      const bx = x - qx, bz = z - qz;
+      const measure = this.measureContainer(bx, y, bz);
+      let cmdbOk = 0;
+      if (measure < 0 && idOf(this.getBlock(bx, y, bz)) === B.CMDB) {
+        const t = this.cmdb && this.cmdb.get(bx + ',' + y + ',' + bz);
+        cmdbOk = Math.max(0, Math.min(15, (t && t.ok) | 0));
+      }
+      return this.sim.comparatorFed(x, y, z, m, measure, cmdbOk);
+    }
     // returns 0-15 signal level (not boolean)
     const [qx, , qz] = this.diodeOut(m);
     const bx = x-qx, bz = z-qz; // back cell
@@ -2265,7 +2410,7 @@ export class LocalServer {
 
   queueObserver(x, y, z) {
     // 2-game-tick delay like diodes (Pumpkin: schedule_block_tick 2 Normal)
-    if (!this.rsObsQ) this.rsObsQ = new Map();
+    if (!this.rsObsQ) this.rsObsQ = this.newSimQueue('obs');
     const k = x + ',' + y + ',' + z;
     if (this.rsObsQ.has(k)) return; // one pending edge (Pumpkin: is_block_tick_scheduled)
     this.rsObsQ.set(k, { x, y, z, until: this.tickN + 2, on: true });
@@ -2281,7 +2426,7 @@ export class LocalServer {
       this.setBlock(q.x, q.y, q.z, st(B.OBSERVER, m | 8), { noGravity: true, noRS: true });
       this.notifyRS(q.x, q.y, q.z);
       this.observerTrip(q.x, q.y, q.z); // own edge is a change neighbours observe (Pumpkin: NOTIFY_LISTENERS)
-      if (!this.rsObsQ) this.rsObsQ = new Map();
+      if (!this.rsObsQ) this.rsObsQ = this.newSimQueue('obs');
       this.rsObsQ.set(q.x + ',' + q.y + ',' + q.z, { x: q.x, y: q.y, z: q.z, until: this.tickN + 2, on: false });
     } else {
       this.setBlock(q.x, q.y, q.z, st(B.OBSERVER, m), { noGravity: true, noRS: true });
@@ -2291,6 +2436,7 @@ export class LocalServer {
   }
 
   observerOutPower(x, y, z) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.observerPower(x, y, z);
     // 15-level output felt AT (x,y,z) from a powered observer behind it
     // (Pumpkin: weak + strong both 15 toward the output side)
     for (const [dx, dy, dz] of FACE) {
@@ -2355,7 +2501,7 @@ export class LocalServer {
       const lit = id === B.LAMP_LIT;
       if (on && !lit) {
         // RS-6: lamp ON takes 4 game ticks (2 redstone), OFF is instant (vanilla)
-        if (!this.rsLampQ) this.rsLampQ = new Map();
+        if (!this.rsLampQ) this.rsLampQ = this.newSimQueue('lamp');
         const k = x + ',' + y + ',' + z;
         if (!this.rsLampQ.has(k)) this.rsLampQ.set(k, { x, y, z, until: this.tickN + 4 });
       } else if (!on && lit) {
@@ -2501,6 +2647,28 @@ export class LocalServer {
         }
         lx = x; ly = y - 1; lz = z; m = metaOf(ls);
       }
+      if (this.simRedstoneOn && this.sim && this.sim.ready) {
+        const dec = this.sim.doorDecide(lx, ly, lz, id);
+        if (dec) {
+          if (dec.code === 2) {
+            this.setBlock(lx, ly, lz, 0, { noGravity: true });
+            this.dropForBlock(id, m, lx, ly, lz);
+            return;
+          }
+          if (dec.code === 3) {
+            this.setBlock(lx, ly, lz, 0, { noGravity: true });
+            this.dropForBlock(id, m, lx, ly, lz);
+            this.setBlock(lx, ly + 1, lz, 0, { noGravity: true });
+            return;
+          }
+          if (dec.code === 4) {
+            this.setBlock(lx, ly, lz, dec.lower);
+            this.setBlock(lx, ly + 1, lz, dec.upper);
+            this.send({ name: 'world_event', effectId: dec.want ? 1003 : 1006, location: { x: lx, y: ly, z: lz }, data: 0, global: false });
+          }
+          return;
+        }
+      }
       const us = this.getBlock(lx, ly + 1, lz);
       const upperIsDoor = idOf(us) === id && (metaOf(us) & 8);
       if (!upperIsDoor) {
@@ -2563,9 +2731,7 @@ export class LocalServer {
       return;
     }
     if (id === B.TORCH_RS || id === B.TORCH_RS_OFF) {
-      const [ax, ay, az] = this.torchAttach(x, y, z, m);
-      const fed = this.strongSrc(ax, ay, az) > 0 || this.wirePow(ax, ay, az) > 0 ||
-        this.strongBlock(ax, ay, az) || this.weakBlock(ax, ay, az);
+      const fed = this.torchFedAt(x, y, z, m);
       const k = x + ',' + y + ',' + z;
       const lit = id === B.TORCH_RS;
       if (this.torchAged(k)) {
@@ -2579,7 +2745,7 @@ export class LocalServer {
         return;
       }
       // RS-6: 1 redstone tick (2 game ticks) delay; burnout counted at fire time
-      if (!this.rsTorchQ) this.rsTorchQ = new Map();
+      if (!this.rsTorchQ) this.rsTorchQ = this.newSimQueue('torch');
       const q = this.rsTorchQ.get(k);
       if (!q || q.want !== want) this.rsTorchQ.set(k, { x, y, z, m, until: this.tickN + 2, want });
       return;
@@ -2600,21 +2766,18 @@ export class LocalServer {
   torchTick() {
     // RS-6: scheduled torch flips (1 redstone tick) + burnout counting
     if (!this.rsTorchQ) return;
-    for (const [k, q] of this.rsTorchQ) {
-      if (this.tickN < q.until) continue;
-      this.rsTorchQ.delete(k);
+    const useRust = this.simRedstoneOn && this.rsTorchQ instanceof SimQueue;
+    const fire = (k, q) => {
       const s = this.getBlock(q.x, q.y, q.z), id = idOf(s);
-      if (id !== B.TORCH_RS && id !== B.TORCH_RS_OFF) continue;
+      if (id !== B.TORCH_RS && id !== B.TORCH_RS_OFF) return;
       if (this.torchAged(k)) {
         const s2 = this.getBlock(q.x, q.y, q.z);
         if (idOf(s2) === B.TORCH_RS) this.setBlock(q.x, q.y, q.z, st(B.TORCH_RS_OFF, metaOf(s2)), { noGravity: true, noRS: true });
-        continue;
+        return;
       }
-      const [ax, ay, az] = this.torchAttach(q.x, q.y, q.z, metaOf(s));
-      const fed = this.strongSrc(ax, ay, az) > 0 || this.wirePow(ax, ay, az) > 0 ||
-        this.strongBlock(ax, ay, az) || this.weakBlock(ax, ay, az);
+      const fed = this.torchFedAt(q.x, q.y, q.z, metaOf(s));
       const want = !fed, lit = id === B.TORCH_RS;
-      if (want === lit) continue; // input moved on while the delay ran
+      if (want === lit) return; // input moved on while the delay ran
       if (!this.rsTorchTog) this.rsTorchTog = new Map();
       let arr = this.rsTorchTog.get(k) || [];
       arr.push(this.tickN);
@@ -2625,10 +2788,18 @@ export class LocalServer {
         this.rsTorchOut.add(k);
         if (lit) this.setBlock(q.x, q.y, q.z, st(B.TORCH_RS_OFF, metaOf(s)), { noGravity: true, noRS: true });
         this.notifyRS(q.x, q.y, q.z);
-        continue;
+        return;
       }
       this.setBlock(q.x, q.y, q.z, st(want ? B.TORCH_RS : B.TORCH_RS_OFF, metaOf(s)), { noGravity: true, noRS: true });
       this.notifyRS(q.x, q.y, q.z);
+    };
+    if (useRust) this.rsTorchQ.runDue(this.tickN, 0, fire);
+    else {
+      for (const [k, q] of this.rsTorchQ) {
+        if (this.tickN < q.until) continue;
+        this.rsTorchQ.delete(k);
+        fire(k, q);
+      }
     }
     if (!this.rsTorchQ.size) this.rsTorchQ = null;
   }
@@ -2636,12 +2807,19 @@ export class LocalServer {
   lampTick() {
     // RS-6: scheduled lamp ON edges (re-check power at fire time)
     if (!this.rsLampQ) return;
-    for (const [k, q] of this.rsLampQ) {
-      if (this.tickN < q.until) continue;
-      this.rsLampQ.delete(k);
+    const useRust = this.simRedstoneOn && this.rsLampQ instanceof SimQueue;
+    const fire = (k, q) => {
       const s = this.getBlock(q.x, q.y, q.z);
-      if (idOf(s) !== B.LAMP) continue;
+      if (idOf(s) !== B.LAMP) return;
       if (this.poweredAt(q.x, q.y, q.z)) this.setBlock(q.x, q.y, q.z, st(B.LAMP_LIT, metaOf(s)), { noGravity: true, noRS: true });
+    };
+    if (useRust) this.rsLampQ.runDue(this.tickN, 0, fire);
+    else {
+      for (const [k, q] of this.rsLampQ) {
+        if (this.tickN < q.until) continue;
+        this.rsLampQ.delete(k);
+        fire(k, q);
+      }
     }
     if (!this.rsLampQ.size) this.rsLampQ = null;
   }
@@ -2655,19 +2833,29 @@ export class LocalServer {
     this.torchTick(); // RS-6: torch delays + burnout
     this.lampTick(); // RS-6: lamp ON delays
     if (this.rsQueue) {
-      for (const [k, q] of this.rsQueue) {
-        if (this.tickN >= q.until) {
-          this.rsQueue.delete(k);
-          try { this.fireDiode(q); } catch {}
+      const fire = (k, q) => { try { this.fireDiode(q); } catch {} };
+      if (this.simRedstoneOn && this.rsQueue instanceof SimQueue) {
+        this.rsQueue.runDue(this.tickN, 0, fire);
+      } else {
+        for (const [k, q] of this.rsQueue) {
+          if (this.tickN >= q.until) {
+            this.rsQueue.delete(k);
+            fire(k, q);
+          }
         }
       }
       if (!this.rsQueue.size) this.rsQueue = null;
     }
     if (this.rsObsQ) {
-      for (const [k, q] of this.rsObsQ) {
-        if (this.tickN >= q.until) {
-          this.rsObsQ.delete(k);
-          try { this.fireObserver(q); } catch {}
+      const fire = (k, q) => { try { this.fireObserver(q); } catch {} };
+      if (this.simRedstoneOn && this.rsObsQ instanceof SimQueue) {
+        this.rsObsQ.runDue(this.tickN, 0, fire);
+      } else {
+        for (const [k, q] of this.rsObsQ) {
+          if (this.tickN >= q.until) {
+            this.rsObsQ.delete(k);
+            fire(k, q);
+          }
         }
       }
       if (!this.rsObsQ.size) this.rsObsQ = null;
@@ -2885,6 +3073,7 @@ export class LocalServer {
       }
     } catch {}
     this.loadSaved(saved);
+    await this.initSimCore();
     // Console API early: genStats()/genBench() must read while the spawn ring
     // streams, not only after the world is ready.
     this.installTestApi();
@@ -3212,6 +3401,7 @@ export class LocalServer {
     this.drops = new Map((this.savedDrops || []).map((d) => [d.id, { x: d.x, y: d.y, z: d.z, vx: d.vx || 0, vy: d.vy || 0, vz: d.vz || 0, age: d.age || 0, item: { ...d.item } }]));
     this.pearls = new Map((this.savedPearls || []).map((a) => [a.id, { x: a.x, y: a.y, z: a.z, vx: a.vx || 0, vy: a.vy || 0, vz: a.vz || 0, age: a.age || 0 }]));
     this.orbs = new Map((this.savedOrbs || []).map((o) => [o.id, { x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, value: o.value || 1, age: o.age || 0, lx: o.x, ly: o.y, lz: o.z }]));
+    if (this.sim && this.sim.ready) this.syncSimQueues();
   }
 
   // Mobs to persist for one dimension: the live tick list when `src` is
@@ -4442,6 +4632,109 @@ export class LocalServer {
     return Math.max(1, Math.min(8, n));
   }
 
+  // ---- Rust simulation core (fluids, block ticks, redstone) -----------------
+  simFluidPath() {
+    if (this.fluidPathOverride) return this.fluidPathOverride;
+    try { return new URL(location.href).searchParams.get('fluids') || 'auto'; } catch { return 'auto'; }
+  }
+  simRedstonePath() {
+    if (this.redstonePathOverride) return this.redstonePathOverride;
+    try { return new URL(location.href).searchParams.get('redstone') || 'auto'; } catch { return 'auto'; }
+  }
+  simTables() {
+    if (this._simTables) return this._simTables;
+    const opaque = new Uint8Array(4096);
+    const piston = new Uint8Array(4096);
+    for (let id = 0; id < 4096; id++) {
+      const r = regBlocks[id];
+      if (r) opaque[id] = r.opaque ? 1 : 0;
+      else {
+        const d = this.blockDef ? this.blockDef(id) : null;
+        opaque[id] = d && d.opaque ? 1 : 0;
+      }
+      const def = (this.blockDef && this.blockDef(id)) || r || null;
+      const name = (def && def.name) || 'air';
+      let f = pistonFlagsOf(name);
+      if (def) {
+        const h = def.hardness;
+        if (h === null || h === undefined || !(h >= 0)) f |= 64;
+      } else f |= 64;
+      piston[id] = f;
+    }
+    this._simTables = { opaque, piston };
+    return this._simTables;
+  }
+  async initSimCore() {
+    await loadMcrs();
+    const tables = this.simTables();
+    const s = this;
+    this.sim = createWasmSim263({
+      opaque: tables.opaque,
+      piston: tables.piston,
+      env: {
+        getBlock: (x, y, z) => s.getBlock(x, y, z),
+        analog: (x, y, z, k) => ((s.rsAnalog && s.rsAnalog.get(k)) || 0),
+        comp: (x, y, z, k) => {
+          const m = s.rsCompLvl;
+          if (!m) return 255;
+          const v = m.get(k);
+          return v === undefined ? 255 : (v & 255);
+        },
+        trappedOpen: (x, y, z, k) => {
+          const w = s.openWin;
+          return !!(w && (w.trappedKey === k || w.trappedKey2 === k));
+        },
+      },
+    });
+    const fPath = this.simFluidPath();
+    const rPath = this.simRedstonePath();
+    const ready = !!(this.sim && this.sim.ready);
+    const err = ready ? null : ((this.sim && this.sim.info && this.sim.info.error) || 'sim core unavailable');
+    this.simFluidOn = ready && fPath !== 'js';
+    this.simRedstoneOn = ready && rPath !== 'js';
+    this.simFluidError = fPath === 'js' ? 'js path selected' : err;
+    this.simRedstoneError = rPath === 'js' ? 'js path selected' : err;
+    this.syncSimQueues();
+    return ready;
+  }
+  newSimQueue(kind, map) {
+    const on = kind === 'fluid' ? this.simFluidOn : this.simRedstoneOn;
+    if (on && this.sim && this.sim.ready && this.sim.ticks) return new SimQueue(this.sim, kind, map);
+    return (map instanceof Map) ? map : new Map();
+  }
+  syncSimQueues() {
+    const sim = this.sim;
+    if (!sim || !sim.ready || !sim.ticks) return;
+    for (let q = 0; q < 5; q++) sim.ticks.clear(q);
+    const wrap = (kind, cur, on) => {
+      if (!cur) return null;
+      const map = cur instanceof SimQueue ? cur.map : cur;
+      if (!(map instanceof Map)) return null;
+      return on ? new SimQueue(sim, kind, map) : map;
+    };
+    this.rsFluid = wrap('fluid', this.rsFluid, this.simFluidOn);
+    this.rsQueue = wrap('diode', this.rsQueue, this.simRedstoneOn);
+    this.rsObsQ = wrap('obs', this.rsObsQ, this.simRedstoneOn);
+    this.rsTorchQ = wrap('torch', this.rsTorchQ, this.simRedstoneOn);
+    this.rsLampQ = wrap('lamp', this.rsLampQ, this.simRedstoneOn);
+  }
+  simWasmFields() {
+    const fOn = !!this.simFluidOn, rOn = !!this.simRedstoneOn;
+    const err = (this.sim && this.sim.info && this.sim.info.error) || null;
+    return {
+      fluids: fOn,
+      redstone: rOn,
+      fluidsError: fOn ? null : (this.simFluidError || err),
+      redstoneError: rOn ? null : (this.simRedstoneError || err),
+    };
+  }
+  torchFedAt(x, y, z, m) {
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return !this.sim.torchWant(x, y, z);
+    const [ax, ay, az] = this.torchAttach(x, y, z, m);
+    return this.strongSrc(ax, ay, az) > 0 || this.wirePow(ax, ay, az) > 0 ||
+      this.strongBlock(ax, ay, az) || this.weakBlock(ax, ay, az);
+  }
+
   // The page path in one object: worker CPU by stage, the main-thread side,
   // and the throughput those add up to. Reads on any local server, so
   // window.genStats() works whether or not a world runs.
@@ -4452,10 +4745,12 @@ export class LocalServer {
     const total = st.fast + st.decorated;
     const dec = Math.max(1, st.decorated);
     const all = Math.max(1, st.samples);
+    const simFields = this.sim ? this.simWasmFields() : null;
+    const wasm = (st.wasm || simFields) ? { ...(st.wasm || {}), ...(simFields || {}) } : null;
     return {
       workers,
       generator: this.generator || null,
-      wasm: st.wasm || null,
+      wasm,
       initMs: st.initMs || 0,
       elapsedMs: el,
       fast: st.fast, decorated: st.decorated, errors: st.errors || 0,
@@ -4877,8 +5172,8 @@ export class LocalServer {
         if (!st0.wasm) st0.wasm = m.wasm;
         else {
           const prev = st0.wasm, next = { ...m.wasm };
-          for (const k of ['density', 'terrain', 'features', 'structures', 'convert']) next[k] = !!(prev[k] || next[k]);
-          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'convertError']) if (prev[k] && !next[k]) next[k] = prev[k];
+          for (const k of ['density', 'terrain', 'features', 'structures', 'convert', 'fluids', 'redstone']) next[k] = !!(prev[k] || next[k]);
+          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'convertError', 'fluidsError', 'redstoneError']) if (prev[k] !== undefined && !next[k]) next[k] = prev[k];
           st0.wasm = next;
         }
       }
@@ -8387,6 +8682,7 @@ export class LocalServer {
   pistonPullable(stt, p, facing) {
     // sticky retract pulls the block 2 out front: normal mobility, pushable,
     // not a tile entity (mirrors client onBlockEvent conditions)
+    if (this.simRedstoneOn && this.sim && this.sim.ready) return this.sim.pistonPullable(stt, p[0], p[1], p[2], facing);
     const OPP = [1, 0, 3, 2, 5, 4];
     if (!pistonCanPush(this.pistonAdapter(), (s) => this.pistonNameOf(s), stt, p, OPP[facing], false, facing)) return false;
     const n = this.pistonNameOf(stt);
@@ -8394,8 +8690,14 @@ export class LocalServer {
   }
 
   pistonExtend(x, y, z, id, facing) {
-    const h = new PistonStructure(this.pistonAdapter(), (stt) => this.pistonNameOf(stt), [x, y, z], facing, true);
-    if (!h.canMove()) return;
+    let h;
+    if (this.simRedstoneOn && this.sim && this.sim.ready) {
+      h = this.sim.pistonPlan(x, y, z, facing, true);
+      if (!h) return;
+    } else {
+      h = new PistonStructure(this.pistonAdapter(), (stt) => this.pistonNameOf(stt), [x, y, z], facing, true);
+      if (!h.canMove()) return;
+    }
     // event first: the client animates from pre-move states, then our block
     // changes land on the identical final states
     this.send({ name: 'block_action', location: { x, y, z }, byte1: 0, byte2: facing, blockId: id });
@@ -13006,7 +13308,7 @@ export class LocalServer {
     // queue a flow update: water every 5 ticks, lava every 30 (vanilla rates)
     const id = idOf(this.getBlock(x, y, z));
     if (!this.isFluid(id)) return;
-    if (!this.rsFluid) this.rsFluid = new Map();
+    if (!this.rsFluid) this.rsFluid = this.newSimQueue('fluid');
     const k = x + ',' + y + ',' + z;
     if (this.rsFluid.has(k)) return;
     const lava = id === 10 || id === B.LAVA_S;
@@ -13022,6 +13324,13 @@ export class LocalServer {
 
   fluidTick() {
     if (!this.rsFluid) return;
+    if (this.simFluidOn && this.rsFluid instanceof SimQueue) {
+      this.rsFluid.runDueRust(this.tickN, 150, (k, q) => {
+        try { this.updateFluid(q.x, q.y, q.z); } catch {}
+      });
+      if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+      return;
+    }
     let n = 0;
     // Count budget (~150/tick) plus a wall-clock cap (~8ms): per-cell cost
     // varies wildly (a waterfall cell popping fragile blocks + notifying
@@ -13079,6 +13388,22 @@ export class LocalServer {
   }
 
   updateFluid(x, y, z) {
+    if (this.simFluidOn && this.sim && this.sim.ready) {
+      const acts = this.sim.fluidUpdate(x, y, z);
+      for (const a of acts) {
+        const tx = x + a.dx, ty = y + a.dy, tz = z + a.dz;
+        if (a.op === 1) {
+          const oldId = a.oldState >> 4, oldMeta = a.oldState & 15;
+          if (FRAGILE.has(oldId)) this.dropForBlock(oldId, oldMeta, tx, ty, tz);
+          if (oldId !== 0) { this.popPaintings(tx, ty, tz); this.popFrames(tx, ty, tz); }
+          this.setBlock(tx, ty, tz, a.newState, { noGen: true });
+        } else if (a.op === 2) {
+          this.setBlock(tx, ty, tz, a.newState, { noGen: true });
+          this.send({ name: 'named_sound_effect', soundName: 'random.fizz', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 1 });
+        }
+      }
+      return;
+    }
     const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
     const water = id === B.WATER || id === B.WATER_S;
     const lava = id === 10 || id === B.LAVA_S;

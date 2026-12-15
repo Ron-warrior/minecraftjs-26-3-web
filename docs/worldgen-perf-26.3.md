@@ -1,6 +1,6 @@
 # 26.3 world generation: performance, before and after
 
-Written 2026-12-14. This page is the performance half of the Pumpkin gap: same
+Written 2026-12-14, updated 2026-12-15 (modapi37 simulation parity notes at the end). This page is the performance half of the Pumpkin gap: same
 chunks as before, less time per chunk. Byte-identical output is a condition of
 the work, not a hope; see "Parity" below.
 
@@ -783,3 +783,32 @@ chunks per decorated chunk in the bench, 1.92 against 2.14 in the unequal
 streaming windows) and box load; `convertMs` is the clean like-for-like
 reading. All four generation stages — terrain, features, structures and
 conversion — now run in Rust, with the JS paths kept as fallbacks.
+
+
+## Simulation in Rust (modapi37)
+
+modapi37 does not change world generation. It moves the fluid decision kernel
+(`rustcore/src/fluids.rs`), the scheduled block-tick queues
+(`rustcore/src/ticks.rs`) and the redstone/piston kernels
+(`rustcore/src/redstone.rs`) into Rust, behind `?fluids=js` and `?redstone=js`
+fallbacks. The generation stages (terrain, features, structures, conversion)
+and their timings above are unchanged.
+
+Both new parity tools build their scenarios above real converted oracle chunks
+from `tests/fixtures/263-oracle-seed42.bin` and `seed0.bin` (179 chunks):
+
+| Tool | Scenarios | Ticks per path | Mismatches | Rust ms/tick | JS ms/tick |
+|---|---:|---:|---:|---:|---:|
+| `rustcore/tools/fluids-diff.mjs` | 2,200 | 199,070 | 0 | 0.0376 | 0.0300 |
+| `rustcore/tools/redstone-diff.mjs` | 2,100 | 30,000 | 0 | 0.1852 | 0.0419 |
+
+`fluids-diff` covers water on slopes (630), falling water (314), lava meeting
+water (314), source removal (314), lava flow (314) and flow over the real
+fixture terrain (314). `redstone-diff` covers 300 scenarios each of wire
+power, repeaters, comparators, pistons pushing and pulling, lamps, doors and
+rails. Timings move with box load; the Rust path includes the small scene
+copy per call (ten fluid cells, or a 5x5x5 box for redstone), so at this tiny
+per-call scale it is not faster than the JS reference, but every compared
+state, queue, drop, sound and block action matches. The full
+`tests/test-263-all.sh` suite stays green, including oracle263 on both seeds,
+worldgen-parity and terrain-share.

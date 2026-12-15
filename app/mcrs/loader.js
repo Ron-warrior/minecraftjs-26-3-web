@@ -980,6 +980,45 @@ function wrapWasm(exports, mem) {
       chunk: (blocks, biomes, outSec, outBio) =>
         exports.convert26_chunk(blocks, biomes, outSec, outBio),
     } : null,
+    // 26.3 fluid rules. Null on the WAT core.
+    fluids26: typeof exports.fluids26_update === "function" ? {
+      version: () => exports.fluids26_version(),
+      update: (y, states, out) => exports.fluids26_update(y, states, out),
+    } : null,
+    // Scheduled block-tick queues. Null on the WAT core.
+    ticks26: typeof exports.ticks26_pop_due === "function" ? {
+      version: () => exports.ticks26_version(),
+      schedule: (qid, x, y, z, due, payload) =>
+        exports.ticks26_schedule(qid, x, y, z, due, payload),
+      set: (qid, x, y, z, due, payload) => exports.ticks26_set(qid, x, y, z, due, payload),
+      cancel: (qid, x, y, z) => exports.ticks26_cancel(qid, x, y, z),
+      has: (qid, x, y, z) => exports.ticks26_has(qid, x, y, z),
+      size: (qid) => exports.ticks26_size(qid),
+      clear: (qid) => exports.ticks26_clear(qid),
+      get: (qid, index, out) => exports.ticks26_get(qid, index, out),
+      popDue: (qid, tick, maxScan, out) => exports.ticks26_pop_due(qid, tick, maxScan, out),
+    } : null,
+    // 26.3 redstone logic and piston planning. Null on the WAT core.
+    redstone26: typeof exports.redstone26_wire_level === "function" ? {
+      version: () => exports.redstone26_version(),
+      setup: (opaquePtr, pistonPtr) => exports.redstone26_setup(opaquePtr, pistonPtr),
+      strongBlock: (s, a) => exports.redstone26_strong_block(s, a),
+      weakBlock: (s, a) => exports.redstone26_weak_block(s, a),
+      weakPow: (s, a) => exports.redstone26_weak_pow(s, a),
+      powered: (s, a) => exports.redstone26_powered(s, a),
+      wireLevel: (s, a) => exports.redstone26_wire_level(s, a),
+      torchWant: (s, a) => exports.redstone26_torch_want(s, a),
+      repeaterFed: (s, a, m) => exports.redstone26_repeater_fed(s, a, m),
+      comparatorFed: (s, a, m, measure, cmdbOk) =>
+        exports.redstone26_comparator_fed(s, a, m, measure, cmdbOk),
+      observerPower: (s, a) => exports.redstone26_observer_power(s, a),
+      railShape: (s, curved) => exports.redstone26_rail_shape(s, curved),
+      door: (s, a, id, out) => exports.redstone26_door(s, a, id, out),
+      pistonPlan: (grid, nx, ny, nz, ox, oy, oz, px, py, pz, facing, extending, out) =>
+        exports.redstone26_piston_plan(grid, nx, ny, nz, ox, oy, oz, px, py, pz, facing, extending, out),
+      pistonPullable: (st, x, y, z, facing) =>
+        exports.redstone26_piston_pullable(st, x, y, z, facing),
+    } : null,
   };
 }
 

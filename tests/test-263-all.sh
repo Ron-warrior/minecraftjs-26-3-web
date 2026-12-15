@@ -84,6 +84,12 @@ node rustcore/tools/structures-diff.mjs
 echo '== 26.3 block-state conversion in Rust (convert26_chunk) vs JS convert, block for block =='
 node rustcore/tools/convert-diff.mjs
 
+echo '== 26.3 fluid rules and block-tick queue in Rust (fluids26/ticks26) vs JS simulation =='
+node rustcore/tools/fluids-diff.mjs
+
+echo '== 26.3 redstone, diode, door, rail and piston logic in Rust (redstone26) vs JS =='
+node rustcore/tools/redstone-diff.mjs
+
 echo '== worldgen worker bundle =='
 node tests/test-bundle-worldgen.mjs
 

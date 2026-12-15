@@ -1,6 +1,6 @@
 # Rust core 26.3 (`rustcore/`): what runs in Rust now
 
-Written 2026-12-14, updated 2026-12-15 (modapi36: block-state conversion in Rust; modapi35: structure placement and terrain fit in Rust).
+Written 2026-12-14, updated 2026-12-15 (modapi37: fluid rules, scheduled block ticks and redstone/piston kernels in Rust; modapi36: block-state conversion in Rust; modapi35: structure placement and terrain fit in Rust).
 This page says what the Rust core is, how to build it, which parts of world
 generation it owns today, what is still JavaScript, and where the code came
 from.
@@ -20,13 +20,18 @@ from.
   trees, lakes and feature selectors) and `rustcore/src/structures.rs` (the
   structure stage:   structure starts, mineshaft piece trees, simple structure boxes, fence shape notes and the terrain fit check) and
   `rustcore/src/convert.rs` (the block-state conversion stage: chunk palette and
-  state ids to 1.8 block ids, plus the per-section biome array).
+  state ids to 1.8 block ids, plus the per-section biome array) and
+  `rustcore/src/fluids.rs` (the fluid decision kernel: water/lava flow,
+  falling columns, spread levels and water/lava contact) and
+  `rustcore/src/ticks.rs` (the scheduled block-tick queues in insertion order)
+  and `rustcore/src/redstone.rs` (wire power, torches, repeaters, comparators,
+  observers, rails shapes, doors and the piston structure planner).
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
   `rustc`/`cargo` are missing (minimal profile, rustc 1.100.1, target
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (362,147 bytes, 89 exports). The crate is
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (470,588 bytes, 155 exports; merged R4/R5 modules plus R6 fluid/tick/redstone modules). The crate is
   a plain `cdylib` with `extern "C"` exports, no `wasm-bindgen`, so the page
   instantiates it with a bare `WebAssembly.instantiate(bytes, {})`.
 - Memory: `rustcore/.cargo/config.toml` sets `--initial-memory=32 MiB`
@@ -41,10 +46,11 @@ from.
 `app/mcrs/mcrs.wat` stays in the tree as the fallback. Both modules export the
 same 50 names with the same signatures (the WAT list in
 `tools/build-wasm.mjs`, plus `d263_*`, `terrain26_*`, `features26_*`,
-`structures26_*` and `convert26_*`). The WAT fallback has no `structures26_*`
-or `convert26_*` exports; with the WAT core the structure and conversion
-stages stay on the JS path, the same fallback as `?structures=js` and
-`?convert=js`. The loader tries, in
+`structures26_*`, `convert26_*`, `fluids26_*`, `ticks26_*` and `redstone26_*`).
+The WAT fallback has no `structures26_*`, `convert26_*`, `fluids26_*`,
+`ticks26_*` or `redstone26_*` exports; with the WAT core those stages stay on
+the JS path, the same fallback as `?structures=js`, `?convert=js`,
+`?fluids=js` and `?redstone=js`. The loader tries, in
 order:
 
 1. the inlined bytes (`globalThis.__MCRS_WASM_BYTES__`, put there by
@@ -249,6 +255,58 @@ a world.
   time on that tool: **0.194 ms per chunk on Rust against 0.456 ms on JS**
   (suite run; the timing moves with box load).
 
+`fluids26_*` — the fluid decision kernel and block-tick queues:
+
+- `fluids26_update(y, states_ptr, out_ptr)` reads ten 1.8 block states around
+  one fluid cell (centre, below, four sides `+x,-x,+z,-z`, and the cell below
+  each side) and writes up to five ordered actions `(dx, dy, dz, op,
+  newState, oldState)`: op 1 is a flow write (wash away fragile blocks and pop
+  hung art, then `setBlock`), op 2 is water/lava contact (cobblestone or
+  obsidian, fizz sound). The order is down first, then `+x,-x,+z,-z`; still
+  water spreads level 0, still lava level 0, water flows to level 7, lava to
+  level 3, falling columns keep the falling bit, and stills never yield to
+  flow. The server still owns the block writes, drops, sounds and queues.
+- `ticks26_*` — generic insertion-ordered block-tick queues keyed by
+  `(x,y,z)` and selected by a small integer queue id: `ticks26_schedule`,
+  `ticks26_set` (update in place, keep position), `ticks26_cancel`,
+  `ticks26_has`, `ticks26_size`, `ticks26_clear`, `ticks26_get` and
+  `ticks26_pop_due`. `SimQueue` in `server.js` keeps the JS `Map` mirror for
+  save format and live `Map` iteration, and mirrors every mutation into the
+  Rust queue; the fluid queue drives due selection through the Rust queue.
+- `redstone26_*` — pure kernels over a 5x5x5 box of block states plus
+  auxiliary bytes (analog level, comparator output level, open trapped chest):
+  `strong_block`, `weak_block`, `weak_pow`, `powered`, `wire_level`,
+  `torch_want`, `repeater_fed`, `comparator_fed`, `observer_power`,
+  `rail_shape`, `door`, `piston_plan` (29x29x29 grid, radius 14) and
+  `piston_pullable`. `redstone26_setup` uploads the opaque-block table and the
+  per-block-id piston flags table (`pistonFlagsOf` in `pistons.js`).
+- The bridge `app/js/local/vanilla26/sim-wasm263.js` copies the 5x5x5 box or
+  ten fluid cells into fixed scratch memory at 30 MiB and calls the kernels.
+  `server.js` routes the high-level fluid and redstone methods through it when
+  the core is ready. `?fluids=js` (or `fluidPathOverride: 'js'`) and
+  `?redstone=js` (or `redstonePathOverride: 'js'`) select the JS paths and
+  make `genStats().wasm.fluids` / `.wasm.redstone` false with the error
+  `"js path selected"`; the shipped path reports both `true`. Any failure
+  keeps the JS fallback. No block, biome, save format or game rule changed.
+- `node rustcore/tools/fluids-diff.mjs` (part of `npm test`) compares both
+  paths over **2,200 scenarios / 199,070 fluid ticks per path** built above
+  real converted oracle chunks (179 chunks from seed42 and seed0): water on
+  slopes, falling water, lava meeting water, source removal, lava flow and
+  flow over the real fixture terrain. Result: **2,200 scenarios compared,
+  0 mismatches**. Node fluid time on that tool: **0.0376 ms/tick on Rust
+  against 0.0300 ms/tick on JS** (timing moves with box load and includes the
+  bridge's ten-cell copy per call).
+- `node rustcore/tools/redstone-diff.mjs` (part of `npm test`) compares **2,100
+  scenarios / 30,000 redstone ticks per path** built above the same real
+  oracle chunks: wire power from levers/redstone blocks/torches, repeaters,
+  comparators (chest, command block, compare/subtract), pistons pushing and
+  pulling blocks (slime, obsidian, tile entities, fragile blocks), lamps,
+  doors (including support loss) and rails (shapes and powered-rail
+  conduction). Result: **2,100 scenarios compared, 0 mismatches**. Node
+  redstone time on that tool: **0.1852 ms/tick on Rust against 0.0419 ms/tick
+  on JS** (the Rust path copies a 5x5x5 box per query, so at this tiny
+  per-call scale it is slower than the JS reference; parity is exact).
+
 `node rustcore/tools/terrain-diff.mjs`: **59 chunks compared, 0 blocks differ,
 0 biomes differ** (several seeds, a ring of chunks, cave chunks, an ocean
 chunk with aquifers and a carved canyon). Node terrain per chunk: **129.7 ms
@@ -310,8 +368,11 @@ for this piece. `rustcore/` is our own Rust translation of our own core:
 `generator263.js`, and `rustcore/src/structures.rs` is our own Rust translation of our own
 `app/js/local/vanilla26/structures263.js` and the
 structure pass of `generator263.js`, and `rustcore/src/convert.rs` is our own
-Rust translation of our own block-state conversion in `app/js/local/gen263.js`.
-The flat-array
+Rust translation of our own block-state conversion in `app/js/local/gen263.js`,
+`rustcore/src/fluids.rs`, `rustcore/src/ticks.rs` and
+`rustcore/src/redstone.rs` are our own Rust translations of our own fluid,
+block-tick and redstone logic in `app/js/local/server.js` and
+`app/js/local/pistons.js`. The flat-array
 density design follows Pumpkin's published approach (see NOTICE), but no
 Pumpkin source file, asset or datapack was read into this crate.
 
