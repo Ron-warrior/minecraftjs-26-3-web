@@ -136,6 +136,7 @@ self.onmessage = async (e) => {
         prof,
         terrainPath: m.terrainPath || 'auto',
         featuresPath: m.featuresPath || 'auto',
+        structuresPath: m.structuresPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
       });
@@ -145,6 +146,7 @@ self.onmessage = async (e) => {
       const info = gen._raw ? gen._raw().densityInfo : null;
       const tinfo = gen._raw ? gen._raw().terrainInfo : null;
       const finfo = gen._raw ? gen._raw().featuresInfo : null;
+      const sinfo = gen._raw ? gen._raw().structuresInfo : null;
       self.postMessage({
         type: 'ready', initMs,
         wasm: {
@@ -153,6 +155,7 @@ self.onmessage = async (e) => {
           density: !!(info && info.used), path: (info && info.error) || null,
           terrain: !!(tinfo && tinfo.used), terrainError: (tinfo && tinfo.error) || null,
           features: !!(finfo && finfo.used), featuresError: (finfo && finfo.error) || null,
+          structures: !!(sinfo && sinfo.used), structuresError: (sinfo && sinfo.error) || null,
         },
       });
       // run anything that arrived while the core was loading
@@ -203,6 +206,22 @@ function run(m) {
   // "features" span also contains those terrain builds. Attribute the cost
   // once: terrain and structures are counted where they happen, and features
   // get the rest of the request.
+  // The ready message is sent before the first chunk, so terrain/features may
+  // still be false there and structures only flips on the first decorated
+  // chunk. Report the live used flags with each chunk so genStats() reflects
+  // which paths the worker actually ran.
+  let wasmUsed = null;
+  try {
+    const r = gen && gen._raw ? gen._raw() : null;
+    if (r) {
+      wasmUsed = {
+        density: !!(r.densityInfo && r.densityInfo.used),
+        terrain: !!(r.terrainInfo && r.terrainInfo.used),
+        features: !!(r.featuresInfo && r.featuresInfo.used),
+        structures: !!(r.structuresInfo && r.structuresInfo.used),
+      };
+    }
+  } catch {}
   const stage = {
     terrain: Math.round(after.terrain - before.terrain),
     terrainN: after.terrainN - before.terrainN,
@@ -215,7 +234,7 @@ function run(m) {
     const tp = nowMs();
     self.postMessage({
       type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: !!fast, t,
-      queueMs: tRecv - (t || tRecv), stage,
+      queueMs: tRecv - (t || tRecv), stage, wasmUsed,
       sections: out.sections, biomes: out.biomes,
       chestLoot: out.chestLoot || [], spawns: out.spawns || [],
       tileLoot: out.tileLoot || [], spawners: out.spawners || [],

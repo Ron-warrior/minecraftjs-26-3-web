@@ -1,6 +1,6 @@
 # Rust core 26.3 (`rustcore/`): what runs in Rust now
 
-Written 2026-12-14, updated 2026-12-15 (modapi34: the whole decoration stage).
+Written 2026-12-14, updated 2026-12-15 (modapi35: structure placement and terrain fit in Rust).
 This page says what the Rust core is, how to build it, which parts of world
 generation it owns today, what is still JavaScript, and where the code came
 from.
@@ -17,26 +17,30 @@ from.
   modifiers, the tree family and its decorators, ore veins and blobs, disks,
   simple blocks, block columns, multiface growth, vines, vegetation patches,
   springs, underwater magma, monster rooms, geodes, huge mushrooms, fallen
-  trees, lakes and feature selectors).
+  trees, lakes and feature selectors) and `rustcore/src/structures.rs` (the
+  structure stage: structure starts, mineshaft piece trees, simple structure
+  boxes, fence shape notes and the terrain fit check).
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
   `rustc`/`cargo` are missing (minimal profile, rustc 1.100.1, target
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (306,563 bytes, 67 exports). The crate is
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (361,182 bytes, 86 exports). The crate is
   a plain `cdylib` with `extern "C"` exports, no `wasm-bindgen`, so the page
   instantiates it with a bare `WebAssembly.instantiate(bytes, {})`.
 - Memory: `rustcore/.cargo/config.toml` sets `--initial-memory=32 MiB`
   (512 pages) and `--max-memory=512 MiB`. The 26.3 density bridge writes its
   tables at absolute offsets from 6.25 MiB in 1.25 MiB slots, and the 26.3
-  feature tables and 5x5 chunk volume at 16 MiB (about 5.8 MB), so the module
-  must hand out that much memory. The layout is in `app/mcrs/loader.js`.
+  feature tables and 5x5 chunk volume at 16 MiB (about 5.8 MB), and the
+  structure tables at 24 MiB, so the module must hand out that much memory. The layout is in `app/mcrs/loader.js`.
 
 ## Same ABI as the hand-written WAT core
 
 `app/mcrs/mcrs.wat` stays in the tree as the fallback. Both modules export the
 same 50 names with the same signatures (the WAT list in
-`tools/build-wasm.mjs`, plus `d263_*` `terrain26_*` and `features26_*`). The loader tries, in
+`tools/build-wasm.mjs`, plus `d263_*` `terrain26_*` and `features26_*`). The
+WAT fallback has no `structures26_*` exports; with the WAT core the structure
+stage stays on the JS path, the same fallback as `?structures=js`. The loader tries, in
 order:
 
 1. the inlined bytes (`globalThis.__MCRS_WASM_BYTES__`, put there by
@@ -158,6 +162,55 @@ a world.
   normal `genChunk` path (12 chunks, fresh generator): seed 42 **105.5 ms on
   JS against 36.6 ms on Rust**, seed 0 **59.2 ms against 30.6 ms** per chunk.
 
+`structures26_*` — the structure stage of a 26.3 chunk:
+
+- `tools/build-structure-tables.mjs` reads the JS structure definition
+  (`structures263.js` `SETS` and `STRUCTURE_TYPES`) and writes
+  `app/data/mc263-structures.bin` (5,362 bytes: 36 scalar states, 92 strings,
+  34 oriented states, 26 tags, 25 structures, 12 structure sets with 25
+  entries) plus the `structuresTablesB64` embed in `app/data/gen263.json`.
+  `npm run build`, `node tools/build-share.mjs` and
+  `node tools/build-gen263-data.mjs` rebuild it, so the bin cannot drift from
+  the JS ground truth.
+- `structures26_setup(...)` uploads the bin once; `structures26_chunk(ctx, cx,
+  cz, decoLo, decoHi)` runs the structure pass for one chunk and writes the
+  target shapes into the shared feature world volume. `ctx` is 0 for the main
+  decoration pass and 1 for the provisional streamed chunk, matching the two
+  structure contexts of the JS generator. Starts, piece lists, mob spawns and
+  the terrain fit check all run in Rust; the JS pass in `structures263.js`
+  stays as the ground truth and as the fallback.
+- The bridge in `app/js/local/vanilla26/structures-wasm263.js` uses the same
+  5x5 chunk volume as the feature bridge. Structure starts come from the 17x17
+  candidate cell window, mineshaft pieces are generated with the Java LCG
+  (`JR`), simple structure boxes and fence shapes are collected, and each
+  structure's terrain fit queries the chunk heightmap. If a chunk is missing
+  or a height chunk is needed, the core asks the bridge (return codes 2 and
+  3); the bridge fills it and retries. The main pass post-processes with
+  Xoroshiro128++ (`WorldgenRandom263`); the fast provisional pass uses the
+  Java LCG (`StructureRandom`), exactly like the two JS contexts. A failed
+  Rust call falls back to JS for that chunk.
+- `?structures=js` (or `structuresPath: 'js'`) forces the whole JS structure
+  pass; `wasm.structures` reports `true` on the Rust path and `false` with
+  `js path selected` under the flag. `?terrain=js` and `?features=js` keep
+  their earlier fallback paths. Structures are placed after terrain and
+  features, before block-state conversion, so the stage order is unchanged.
+- Scope: the JS `SETS` table defines only 12 structure sets (25 entries):
+  mineshafts normal and mesa, buried treasures, desert pyramids, jungle
+  temples, igloos, swamp huts, ocean monuments, ocean ruins cold and warm,
+  shipwrecks and beached shipwrecks, ruined portals with their 7 variants,
+  pillager outposts and villages with their 5 variants. Strongholds, ancient
+  cities, woodland mansions, trail ruins, nether and end structures are not
+  placed by the JS generator today, so Rust does not invent them either.
+- `node rustcore/tools/structures-diff.mjs` (part of `npm test`) compares the
+  Rust and JS structure passes chunk by chunk on isolated target chunks with a
+  real terrain neighbourhood: **489 chunks compared, 0 blocks
+  differ, 0 starts differ** (ids, positions, template rotation and mirror
+  compared through the serialized start) over seeds 42, 0 and 263. Coverage:
+  spawn 5x5, far 3x3, ocean, desert, taiga, jungle, swamp edge, mountains, and
+  structure windows for the placed structure ids. Node structure time on
+  that tool: **12.18 ms per chunk on Rust against 19.80 ms on JS**.
+  `tests/test-worldgen-parity.mjs` stays at **35 checks, 0 failed**.
+
 `node rustcore/tools/terrain-diff.mjs`: **59 chunks compared, 0 blocks differ,
 0 biomes differ** (several seeds, a ring of chunks, cave chunks, an ocean
 chunk with aquifers and a carved canyon). Node terrain per chunk: **129.7 ms
@@ -167,19 +220,17 @@ on the Rust path against 165.2 ms on the JS path** over 8 timed chunks.
 
 ## What is still JavaScript
 
-The terrain stage and the whole decoration stage are in Rust now. No placed
-feature runs only in JavaScript; the JS decoration path is kept as the
-fallback (`?features=js` and the per-feature fallback). What is still
-JavaScript is:
+The terrain stage, the whole decoration stage and the structure stage are in
+Rust now. No placed feature runs only in JavaScript; the JS decoration and
+structure paths are kept as fallbacks (`?features=js`, `?structures=js` and
+the per-feature fallback). What is still JavaScript is:
 
-- structure placement and structure starts (not part of this piece),
 - the block-state conversion.
 
-Both stages hand their block ids to the same JS writer as before, so no block,
+All stages hand their block ids to the same JS writer as before, so no block,
 biome or save format changed.
 
-The next step is structure placement and terrain fit in Rust (R2), with the
-block-state conversion after it.
+The next step is the block-state conversion.
 
 ## Terrain sharing across the pool
 
@@ -218,7 +269,9 @@ for this piece. `rustcore/` is our own Rust translation of our own core:
 `app/js/local/vanilla26/generator263.js` and `carver263.js`, and
 `rustcore/src/features.rs` is our own Rust translation of our own
 `app/js/local/vanilla26/features263.js` and the feature pass of
-`generator263.js`. The flat-array
+`generator263.js`, and `rustcore/src/structures.rs` is our own Rust
+translation of our own `app/js/local/vanilla26/structures263.js` and the
+structure pass of `generator263.js`. The flat-array
 density design follows Pumpkin's published approach (see NOTICE), but no
 Pumpkin source file, asset or datapack was read into this crate.
 

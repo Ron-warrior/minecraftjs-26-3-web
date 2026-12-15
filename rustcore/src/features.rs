@@ -6349,3 +6349,77 @@ pub extern "C" fn features26_clear_dirty() {
 pub(crate) unsafe fn bedrock_name() -> i32 {
     find_str("bedrock")
 }
+
+// ---- shared world accessors for the structure stage ---------------------
+#[no_mangle]
+pub extern "C" fn features26_set_origin(cx: i32, cz: i32) {
+    unsafe {
+        W_CX = cx;
+        W_CZ = cz;
+    }
+}
+
+pub(crate) unsafe fn structures_set_origin(cx: i32, cz: i32) {
+    W_CX = cx;
+    W_CZ = cz;
+}
+
+pub(crate) unsafe fn structures_state_at(x: i32, y: i32, z: i32) -> i32 {
+    state_at(x, y, z)
+}
+
+pub(crate) unsafe fn structures_set_state(x: i32, y: i32, z: i32, state: i32) -> bool {
+    set_state(x, y, z, state)
+}
+
+pub(crate) unsafe fn structures_height_at(x: i32, z: i32) -> i32 {
+    height_at(x, z, 0)
+}
+
+pub(crate) unsafe fn structures_biome_id_fuzzed(x: i32, y: i32, z: i32) -> i32 {
+    biome_id_at_fuzzed(x, y, z)
+}
+
+pub(crate) unsafe fn structures_is_air(state: i32) -> bool {
+    is_air(state)
+}
+
+pub(crate) unsafe fn structures_is_solid(state: i32) -> bool {
+    is_solid(state)
+}
+
+pub(crate) unsafe fn structures_state_name(state: i32) -> i32 {
+    state_name(state)
+}
+
+pub(crate) unsafe fn structures_name_is(state: i32, s: &str) -> bool {
+    str_is(state_name(state), s)
+}
+
+pub(crate) unsafe fn structures_name_ends_with(state: i32, s: &str) -> bool {
+    name_ends_with(state_name(state), s)
+}
+
+// Slot mode of the chunk (cx, cz) in the 5x5 world: -1 outside, else 0/1/2.
+pub(crate) unsafe fn structures_slot_mode(cx: i32, cz: i32) -> i32 {
+    let ci = chunk_index(cx * 16, cz * 16);
+    if ci < 0 {
+        -1
+    } else {
+        SLOT_MODE[ci as usize] as i32
+    }
+}
+
+pub(crate) unsafe fn structures_chunk_index(cx: i32, cz: i32) -> i32 {
+    chunk_index(cx * 16, cz * 16)
+}
+
+pub(crate) unsafe fn structures_slot_state(mode: u8) {
+    // Bridge marks a confirmed-absent chunk through features26_slot; this is
+    // only a compile-time use guard for helpers in this module.
+    let _ = mode;
+}
+
+pub(crate) unsafe fn structures_miss_mask() -> i32 {
+    MISS_MASK
+}

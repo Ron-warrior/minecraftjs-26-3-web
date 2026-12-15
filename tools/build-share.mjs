@@ -43,7 +43,7 @@ const corePath = () => {
 // fallback, and the loader accepts either one.
 const rustNeeded = () => {
   const out = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
-  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/Cargo.toml"]
+  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/Cargo.toml"]
     .map((p) => join(ROOT, p)).filter(existsSync);
   if (!src.length) return false;
   if (!existsSync(out)) return true;
@@ -70,6 +70,24 @@ if (terrainNeeded()) {
   console.log("building the terrain tables (app/data/mc263-terrain.bin)…");
   const r = spawnSync(process.execPath, [join(ROOT, "tools/build-terrain-tables.mjs")], { stdio: "inherit" });
   if (r.status !== 0) console.warn("terrain table build failed: the Rust terrain path stays off");
+}
+// Structure tables: rebuild app/data/mc263-structures.bin (and its embed in
+// app/data/gen263.json) when it is missing or older than its compiler or the
+// structure pass / biome registry it reads.
+const structuresNeeded = () => {
+  const out = join(ROOT, "app/data/mc263-structures.bin");
+  const src = ["tools/build-structure-tables.mjs", "app/js/local/vanilla26/structures263.js",
+    "app/data/gen263.json", "app/data/mc263-biomes.json"]
+    .map((p) => join(ROOT, p)).filter(existsSync);
+  if (!src.length) return false;
+  if (!existsSync(out)) return true;
+  const built = statSync(out).mtimeMs;
+  return src.some((p) => statSync(p).mtimeMs > built);
+};
+if (structuresNeeded()) {
+  console.log("building the structure tables (app/data/mc263-structures.bin)…");
+  const r = spawnSync(process.execPath, [join(ROOT, "tools/build-structure-tables.mjs")], { stdio: "inherit" });
+  if (r.status !== 0) console.warn("structure table build failed: the Rust structure path stays off");
 }
 // Feature tables: rebuild app/data/mc263-features.bin (and its embed in
 // app/data/gen263.json) when it is missing or older than its compiler or the

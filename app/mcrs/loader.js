@@ -951,6 +951,26 @@ function wrapWasm(exports, mem) {
       sinPtr: () => exports.features26_sin_ptr(),
       hmOkPtr: () => exports.features26_hm_ok_ptr(),
       hmValsPtr: () => exports.features26_hm_vals_ptr(),
+      setOrigin: (cx, cz) => exports.features26_set_origin(cx, cz),
+    } : null,
+    // 26.3 structure placement and terrain fit. Null on the WAT core.
+    structures26: typeof exports.structures26_chunk === "function" ? {
+      setup: (ptr, len, slo, shi, minY, height, sea) =>
+        exports.structures26_setup(ptr, len, slo, shi, minY, height, sea),
+      reset: (ctx) => exports.structures26_reset(ctx),
+      chunk: (ctx, cx, cz, slo, shi) => exports.structures26_chunk(ctx, cx, cz, slo, shi),
+      reqCx: () => exports.structures26_req_cx(),
+      reqCz: () => exports.structures26_req_cz(),
+      reqMode: () => exports.structures26_req_mode(),
+      scratchPtr: () => exports.structures26_scratch_ptr(),
+      heightFill: () => exports.structures26_height_fill(),
+      startIndex: (ctx, all, cx, cz) => exports.structures26_start_index(ctx, all, cx, cz),
+      serPtr: () => exports.structures26_ser_ptr(),
+      startFields: (ctx, idx) => exports.structures26_start_fields(ctx, idx),
+      pieceFields: (ctx, idx) => exports.structures26_piece_fields(ctx, idx),
+      shapeCount: (ctx) => exports.structures26_shape_count(ctx),
+      shapePtr: (ctx) => exports.structures26_shape_ptr(ctx),
+      clearShapes: (ctx) => exports.structures26_clear_shapes(ctx),
     } : null,
   };
 }

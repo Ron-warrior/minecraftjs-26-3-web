@@ -307,6 +307,46 @@ export function createWasmFeatures263(opts) {
     /** Block writes the core accepted in the last run() call. */
     get lastWrites() { return lastWrites; },
     fail,
+    /** Total accepted block writes in the core (features + structures). */
+    writes() {
+      try { return mcrsSync().features26.writes(); } catch (e) { return 0; }
+    },
+    /**
+     * Sync the 5x5 world for a structure pass at decorated chunk (cx, cz) and
+     * make (cx, cz) the core world origin. The feature driver and the
+     * structure bridge share one world volume.
+     */
+    prepareStructures(cx, cz) {
+      if (!ready) return;
+      const api = mcrsSync();
+      syncSlots(api, cx, cz, false);
+      syncHmIn();
+      if (typeof api.features26.setOrigin === 'function') api.features26.setOrigin(cx, cz);
+    },
+    /** Mark one local slot confirmed absent (JS chunk map has no such chunk). */
+    slotAbsent(ci) {
+      if (!ready || ci < 0 || ci >= NCH) return;
+      const api = mcrsSync();
+      synced[ci] = null;
+      slotMode[ci] = 2;
+      api.features26.slot(ci, 2);
+    },
+    /** Copy core block/heightmap writes back to the JS world. */
+    flushStructures() {
+      if (!ready) return;
+      const api = mcrsSync();
+      syncHmOut();
+      const mask = api.features26.dirty();
+      if (mask) {
+        for (let ci = 0; ci < NCH; ci++) {
+          if (!(mask & (1 << ci))) continue;
+          const chunk = synced[ci];
+          if (!chunk) continue;
+          copyOut(ci, chunk);
+        }
+        api.features26.clearDirty();
+      }
+    },
     /** A new JS decoration world: reset the core heightmap caches. */
     begin(w) {
       // The driver calls this for every decorated chunk; a region keeps one

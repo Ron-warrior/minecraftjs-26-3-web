@@ -78,6 +78,9 @@ node rustcore/tools/terrain-diff.mjs
 echo '== 26.3 feature stage in Rust (features26_chunk) vs JS decoration, block for block =='
 node rustcore/tools/features-diff.mjs
 
+echo '== 26.3 structure stage in Rust (structures26_chunk) vs JS structures, block for block =='
+node rustcore/tools/structures-diff.mjs
+
 echo '== worldgen worker bundle =='
 node tests/test-bundle-worldgen.mjs
 

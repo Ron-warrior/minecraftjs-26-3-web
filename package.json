@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "node tools/dev-server.mjs 3000",
-    "build": "node tools/build-terrain-tables.mjs && node tools/build-feature-tables.mjs && node tools/build-share.mjs",
+    "build": "node tools/build-terrain-tables.mjs && node tools/build-feature-tables.mjs && node tools/build-structure-tables.mjs && node tools/build-share.mjs",
     "build:share": "node tools/build-share.mjs",
     "build:docs": "node tools/build-docs.mjs",
     "build:docs:check": "node tools/build-docs.mjs --check",

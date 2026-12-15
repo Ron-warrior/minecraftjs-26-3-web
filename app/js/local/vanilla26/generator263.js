@@ -15,6 +15,7 @@ import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './fe
 import { createWasmDensity263, createWasmBiome263 } from './density-wasm263.js';
 import { createWasmTerrain263 } from './terrain-wasm263.js';
 import { createWasmFeatures263 } from './features-wasm263.js';
+import { createWasmStructures263 } from './structures-wasm263.js';
 import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
 import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
@@ -222,6 +223,19 @@ export function createGenerator263(opts) {
     return c;
   };
 
+  // Structure placement and terrain fit in Rust. The ground truth stays the
+  // JS structure pass above; ?structures=js (and a missing core/table) keeps
+  // that path whole. The Rust pass needs the terrain core for the noise biome
+  // queries and the feature core for the shared 5x5 world volume.
+  const structuresPath = opts.structuresPath || (densityPath === 'js' ? 'js' : 'auto');
+  const wasmStructures = (structuresPath !== 'js' && opts.structureTables)
+    ? createWasmStructures263({
+        seed, tables: opts.structureTables, minY, height, seaLevel,
+        heightChunk: (cx, cz) => heightTerrain(cx, cz),
+        features: wasmFeatures,
+      })
+    : null;
+
   const makeStructureCtx = () => createStructureContext263({
     seed, minY, height, seaLevel, biomeAtQuart,
     biomeTags: opts.structures.biomeTags,
@@ -242,11 +256,17 @@ export function createGenerator263(opts) {
   });
 
   const structureCtx = opts.structures ? makeStructureCtx() : null;
+  const jsStructureCtx = structureCtx;
   // Separate context for the provisional (streamed terrain) chunk: its memoized
   // starts and rng stay out of the decoration pass, so decorating a warm chunk
   // still gives the exact same bytes as a cold one.
   const fastStructureCtx = opts.structures ? makeStructureCtx() : null;
+  const jsFastStructureCtx = fastStructureCtx;
   const fastStructureRng = fastStructureCtx ? new StructureRandom(0) : null;
+  const activeStructureCtx = (structureCtx && wasmStructures && wasmStructures.ready)
+    ? wasmStructures.makeFacade(0, structureCtx) : structureCtx;
+  const activeFastStructureCtx = (fastStructureCtx && wasmStructures && wasmStructures.ready)
+    ? wasmStructures.makeFacade(1, fastStructureCtx) : fastStructureCtx;
 
   // Feature pipeline. Only built when the caller supplies the jar's feature
   // registries; terrain generation alone stays on the fast path.
@@ -260,10 +280,13 @@ export function createGenerator263(opts) {
       featureProf: opts.featureProf || null,
       featureWasm: wasmFeatures,
       placedIndex: featurePlacedIndex,
-      structurePlacer: structureCtx
+      structurePlacer: activeStructureCtx
         ? (world, cx, cz, decoSeed, rng) => {
             const t = nowMs();
-            const r = structureCtx.placeStructureStep(world, cx, cz, decoSeed, rng);
+            const r = activeStructureCtx.placeStructureStep(world, cx, cz, decoSeed, rng);
+            if (world.countWrites && wasmStructures && wasmStructures.lastWrites) {
+              world.writes = (world.writes || 0) + wasmStructures.lastWrites;
+            }
             mark('structures', t);
             return r;
           }
@@ -452,12 +475,20 @@ export function createGenerator263(opts) {
 
   return {
     seed, ctx, settings, biomeSource, minY, height, seaLevel, biomeAtQuart,
-    structureCtx,
+    structureCtx: activeStructureCtx,
+    jsStructureCtx,
     densityInfo: wasmDensity ? wasmDensity.info : { used: false, error: 'js path selected' },
     climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
     biomeInfo: wasmBiome ? wasmBiome.info : { used: false, error: 'js path selected' },
     terrainInfo: wasmTerrain ? wasmTerrain.info : { used: false, error: terrainPath === 'js' ? 'js path selected' : 'terrain tables missing' },
     featuresInfo: wasmFeatures ? wasmFeatures.info : { used: false, error: featuresPath === 'js' ? 'js path selected' : 'feature tables missing' },
+    structuresInfo: wasmStructures ? wasmStructures.info : {
+      used: false,
+      error: structuresPath === 'js' ? 'js path selected'
+        : !opts.structureTables ? 'structure tables missing'
+        : !(wasmTerrain && wasmTerrain.ready) ? 'terrain core not ready'
+        : 'feature core not ready',
+    },
     _densityVolume: (cx, cz) => (wasmDensity ? wasmDensity.fill(cx, cz) : null),
     /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
     generateChunk(cx, cz) {
@@ -471,7 +502,7 @@ export function createGenerator263(opts) {
      * chunk, never the shared terrain cache.
      */
     generateStructures(cx, cz) {
-      if (!fastStructureCtx || !featureCtx) return null;
+      if (!activeFastStructureCtx || !featureCtx) return null;
       const structT0 = prof ? nowMs() : 0;
       const base = heightTerrain(cx, cz);
       const target = {
@@ -488,12 +519,12 @@ export function createGenerator263(opts) {
       const write = world.setState.bind(world);
       world.setState = (x, y, z, state) =>
         (floorDiv(x, 16) === cx && floorDiv(z, 16) === cz) ? write(x, y, z, state) : false;
-      fastStructureCtx.placeStructureStep(world, cx, cz, featureCtx.decorationSeedFor(cx, cz), fastStructureRng);
-      fastStructureCtx.finishShapes(world);
+      activeFastStructureCtx.placeStructureStep(world, cx, cz, featureCtx.decorationSeedFor(cx, cz), fastStructureRng);
+      activeFastStructureCtx.finishShapes(world);
       const structureStarts = {};
-      for (const sid of fastStructureCtx.structureIds()) {
-        const st = fastStructureCtx.startForChunk(sid, cx, cz);
-        if (st) structureStarts[sid] = fastStructureCtx.serializeStart(st);
+      for (const sid of activeFastStructureCtx.structureIds()) {
+        const st = activeFastStructureCtx.startForChunk(sid, cx, cz);
+        if (st) structureStarts[sid] = activeFastStructureCtx.serializeStart(st);
       }
       target.structures = { starts: structureStarts, References: {} };
       mark('structures', structT0);
@@ -583,13 +614,13 @@ export function createGenerator263(opts) {
       featureCtx.applyDecorations(world, decorated);
       mark('features', markD);
       // Vanilla settles fence/bars shapes after the chunk is fully generated.
-      if (structureCtx) { const tFin = prof ? nowMs() : 0; structureCtx.finishShapes(world); mark('structures', tFin); }
+      if (activeStructureCtx) { const tFin = prof ? nowMs() : 0; activeStructureCtx.finishShapes(world); mark('structures', tFin); }
       // Expose the structure starts this chunk carries (vanilla structures.starts).
       const structureStarts = {};
-      if (structureCtx) {
-        for (const sid of structureCtx.structureIds()) {
-          const st = structureCtx.startForChunk(sid, cx, cz);
-          if (st) structureStarts[sid] = structureCtx.serializeStart(st);
+      if (activeStructureCtx) {
+        for (const sid of activeStructureCtx.structureIds()) {
+          const st = activeStructureCtx.startForChunk(sid, cx, cz);
+          if (st) structureStarts[sid] = activeStructureCtx.serializeStart(st);
         }
       }
       mark('decorate', decoT0);
@@ -637,7 +668,7 @@ export function createGenerator263(opts) {
         biomeZoomSeed: featureCtx.biomeZoomSeed,
       });
       for (const [x, z] of deco) featureCtx.applyDecorations(world, [[x, z]]);
-      if (structureCtx) structureCtx.finishShapes(world);
+      if (activeStructureCtx) activeStructureCtx.finishShapes(world);
       return { world, chunks, get: (x, z) => chunks.get(ck(x, z)) };
     },
   };

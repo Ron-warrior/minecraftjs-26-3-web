@@ -27,6 +27,8 @@ mod d263;
 mod terrain;
 // 26.3 decoration stage: placement modifiers, ores and vegetal features (features26_*).
 mod features;
+// 26.3 structure placement and terrain fit (structures26_*).
+mod structures;
 
 // ---- varint (protobuf-style LE128, 32-bit) ----
 

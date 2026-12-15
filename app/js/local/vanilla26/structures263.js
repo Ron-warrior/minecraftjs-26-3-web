@@ -996,8 +996,9 @@ const TYPES = {
   'minecraft:mineshaft': { id: 'normal', wood: 'oak_log', planks: 'oak_planks', fence: 'oak_fence' },
   'minecraft:mineshaft_mesa': { id: 'mesa', wood: 'dark_oak_log', planks: 'dark_oak_planks', fence: 'dark_oak_fence' },
 };
+export const STRUCTURE_TYPES = TYPES;
 
-const SETS = [
+export const SETS = [
   { name: 'mineshafts', spacing: 1, separation: 0, salt: 0, frequency: 0.004, reduction: 'legacy_type_3', spread: 'linear',
     entries: [{ structure: 'minecraft:mineshaft', weight: 1 }, { structure: 'minecraft:mineshaft_mesa', weight: 1 }] },
   { name: 'buried_treasures', spacing: 1, separation: 0, salt: 0, frequency: 0.01, reduction: 'legacy_type_2', spread: 'linear', locateOffset: [9, 0, 9],
@@ -1038,7 +1039,7 @@ const SETS = [
     ] },
 ];
 
-function structureTag(structureId) {
+export function structureTag(structureId) {
   const name = String(structureId).replace(/^minecraft:/, '');
   if (name === 'monument') return 'minecraft:has_structure/ocean_monument';
   if (name.startsWith('ocean_ruin_')) return 'minecraft:has_structure/' + name.replace('ocean_ruin_', 'ocean_ruin_');
@@ -1360,6 +1361,8 @@ export function createStructureContext263(opts) {
   return {
     seed, minY, height, seaLevel, biomeHasTag,
     startForChunk, gatherStarts, finishShapes,
+    /** Add a fence/bars position collected by another placement pass. */
+    addShape(x, y, z) { shapePositions.add(x + ',' + y + ',' + z); },
     serializeStart,
     structureIds: () => ALL_STRUCTURE_IDS.slice(),
     /** world must expose stateAt/setState/heightAt/minY/height/biomeHasTag. */

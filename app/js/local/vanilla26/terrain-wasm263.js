@@ -290,6 +290,7 @@ export function createWasmTerrain263(opts) {
   function pushTables(api) {
     api.d263Setup(ptrs.opsPtr, ptrs.tblPtr, ptrs.stackPtr, ptrs.layerPtr, ptrs.gridPtr,
       ptrs.valPtr, ptrs.stampPtr, ptrs.gradPtr, ptrs.dblPtr);
+    if (typeof api.terrain26.saveTables === 'function') api.terrain26.saveTables();
   }
 
   const blocksView = () => null;

@@ -598,6 +598,24 @@ pub extern "C" fn d263_setup(
     0
 }
 
+/// Save the currently installed d263 table pointers (terrain stage keeps its own).
+pub(crate) unsafe fn save_tables() -> [usize; 9] {
+    [OPS, TBL, STACK, LAYER, GRID, VAL, STAMP, GRADT, DBL]
+}
+
+/// Put a previously saved table pointer set back into the d263 globals.
+pub(crate) unsafe fn restore_tables(t: [usize; 9]) {
+    OPS = t[0];
+    TBL = t[1];
+    STACK = t[2];
+    LAYER = t[3];
+    GRID = t[4];
+    VAL = t[5];
+    STAMP = t[6];
+    GRADT = t[7];
+    DBL = t[8];
+}
+
 #[no_mangle]
 pub extern "C" fn d263_version() -> i32 {
     2

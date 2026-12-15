@@ -4549,6 +4549,7 @@ export class LocalServer {
         type: 'init', seed: this.seed, share: true, data: pack.data,
         terrainPath: this.gen263TerrainPath(),
         featuresPath: this.gen263FeaturesPath(),
+        structuresPath: this.gen263StructuresPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
       };
@@ -4708,6 +4709,7 @@ export class LocalServer {
           type: 'init', seed: this.seed, share: true,
           terrainPath: this.gen263TerrainPath(),
           featuresPath: this.gen263FeaturesPath(),
+          structuresPath: this.gen263StructuresPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
         };
@@ -4869,7 +4871,15 @@ export class LocalServer {
     if (m.type === 'ready') {
       const st0 = this.gen263Stats || (this.gen263Stats = this.newGenStats());
       if (m.initMs) st0.initMs = Math.max(st0.initMs || 0, m.initMs);
-      if (m.wasm) st0.wasm = m.wasm;
+      if (m.wasm) {
+        if (!st0.wasm) st0.wasm = m.wasm;
+        else {
+          const prev = st0.wasm, next = { ...m.wasm };
+          for (const k of ['density', 'terrain', 'features', 'structures']) next[k] = !!(prev[k] || next[k]);
+          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError']) if (prev[k] && !next[k]) next[k] = prev[k];
+          st0.wasm = next;
+        }
+      }
       if (this.gen263Log) this.gen263Log.push('[gen263] worker ready' + (m.initMs ? ' init ' + m.initMs + 'ms' : '') + (m.wasm ? ' density=' + (m.wasm.density ? 'wasm' : 'js' + (m.wasm.path ? ' (' + m.wasm.path + ')' : '')) : '') + (m.error ? ' ERROR: ' + String(m.error).slice(0, 300) : ''));
       try { console.log('[gen263] worker ready' + (m.error ? ' ERROR: ' + String(m.error).slice(0, 300) : '')); } catch {}
       if (m.error) this.gen263Error = 'worker init: ' + String(m.error).slice(0, 300);
@@ -4887,6 +4897,11 @@ export class LocalServer {
     const pend = this.genPending.get(m.token);
     if (!m.error && m.sections) {
       const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
+      if (m.wasmUsed && st.wasm) {
+        for (const k of ['density', 'terrain', 'features', 'structures']) {
+          if (m.wasmUsed[k]) st.wasm[k] = true;
+        }
+      }
       const s2 = m.stage || {};
       if (m.fast) { st.fast++; st.fastMs += m.ms || 0; } else { st.decorated++; st.decoratedMs += m.ms || 0; }
       st.terrainMs += s2.terrain || 0;
@@ -5172,6 +5187,12 @@ export class LocalServer {
     try { return new URL(location.href).searchParams.get('features') || 'auto'; } catch { return 'auto'; }
   }
 
+  // ?structures=js forces the JS structure pass; anything else lets the Rust
+  // structures26_chunk path run when the core and tables have it.
+  gen263StructuresPath() {
+    try { return new URL(location.href).searchParams.get('structures') || 'auto'; } catch { return 'auto'; }
+  }
+
   fetchGen263() {
     if (!this._gen263Promise) {
       const get = async (n) => {
@@ -5202,6 +5223,7 @@ export class LocalServer {
         biomes18: this.game.assets.data.biomes,
         terrainPath: this.gen263TerrainPath(),
         featuresPath: this.gen263FeaturesPath(),
+        structuresPath: this.gen263StructuresPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;
       this.gen263BuildMs = Date.now() - t0;

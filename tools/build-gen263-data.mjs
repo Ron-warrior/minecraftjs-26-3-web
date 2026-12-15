@@ -95,18 +95,19 @@ const terrainTableBytes = encodeTerrainTables(compileTerrainTables(out));
 writeFileSync(join(ROOT, TERRAIN_BIN_PATH), terrainTableBytes);
 out.terrainTablesB64 = Buffer.from(terrainTableBytes).toString('base64');
 
-// Compiled feature tables (tools/build-feature-tables.mjs): the compiler reads
-// gen263.json, writes app/data/mc263-features.bin and embeds its bytes back
-// into gen263.json as featuresTablesB64. Run it on the file just written.
+const dest = join(ROOT, 'app/data/gen263.json');
+let text = JSON.stringify(out);
+writeFileSync(dest, text);
+// Compiled feature and structure tables: the compilers read gen263.json,
+// write their .bin files and embed the bytes back into gen263.json.
 {
   const { spawnSync } = await import('node:child_process');
-  const r = spawnSync(process.execPath, [join(ROOT, 'tools/build-feature-tables.mjs')], { stdio: 'inherit' });
-  if (r.status !== 0) throw new Error('feature table build failed');
+  for (const tool of ['tools/build-feature-tables.mjs', 'tools/build-structure-tables.mjs']) {
+    const r = spawnSync(process.execPath, [join(ROOT, tool)], { stdio: 'inherit' });
+    if (r.status !== 0) throw new Error(tool + ' failed');
+  }
 }
-
-const dest = join(ROOT, 'app/data/gen263.json');
-const text = JSON.stringify(out);
-writeFileSync(dest, text);
+text = readFileSync(dest, 'utf8');
 const counts = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Array.isArray(v) ? v.length : (typeof v === 'object' ? Object.keys(v).length : 1)]));
 console.log('wrote', dest);
 console.log('bytes', text.length, '(', (text.length / 1048576).toFixed(2), 'MB )');

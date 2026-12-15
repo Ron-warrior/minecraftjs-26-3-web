@@ -623,5 +623,92 @@ The modapi32 deploy, on its own box and window, read 7.48 chunks/s, 463.9 ms
 CPU and 332.9 ms terrain per decorated chunk in `genBench(6)`; that reading is
 from a different run and is not directly comparable with the rows above.
 
-Not done in this piece: structure placement and terrain fit (R2), and the
-block-state conversion.
+## The structure stage in Rust (modapi35)
+
+Written 2026-12-15. modapi35 moves structure placement and the terrain fit
+check into `rustcore/src/structures.rs` (`structures26_chunk`). The stage
+order stays terrain -> features -> structures -> conversion; the JS structure
+pass stays the fallback behind `?structures=js` and on a failed Rust call.
+Structure positions, starts, save format, blocks and biomes do not change.
+The JS `SETS` table defines 12 structure sets (25 entries); strongholds,
+ancient cities, woodland mansions, trail ruins and nether/end structures are
+not placed by the JS generator, so they are not in Rust either.
+
+### Parity first
+
+`node rustcore/tools/structures-diff.mjs` (part of `npm test`): **489
+chunks compared, 0 blocks differ, 0 starts differ** over seeds 42, 0 and 263.
+It compares isolated target chunks with a real terrain neighbourhood on the
+spawn 5x5, far 3x3, ocean, desert, taiga, jungle, swamp edge, mountains and
+structure windows covering 23 of the 25 placed ids (mineshaft normal/mesa,
+buried_treasure, desert_pyramid, jungle_pyramid, igloo, swamp_hut, monument,
+ocean_ruin cold/warm, shipwreck/beached, ruined_portal plus desert/jungle/
+mountain/swamp variants, pillager_outpost and village
+desert/plains/savanna/snowy/taiga; ruined_portal_ocean and
+ruined_portal_nether were not selected in these windows). Starts are
+compared including id, chunk, bounding box, pieces, rotation and mirror.
+The other gates hold: `tests/test-worldgen-parity.mjs` **35 checks, 0 failed**
+(200 chunks x 3 seeds, including its golden decoration hashes), `oracle263`
+612/647, `terrain-diff` 59/0, `features-diff` 399/0, and `build-docs
+--check` passes.
+
+### Node
+
+`rustcore/tools/structures-diff.mjs` full run, structure pass per chunk:
+
+| Tool | Rust | JS |
+|---|---:|---:|
+| `structures-diff.mjs`, 489 chunks (all seeds/windows) | **12.18 ms/chunk** | 19.80 ms/chunk |
+
+Those timings move with box load; Rust was lower on every full run.
+
+### Live page, before and after
+
+Same deployed build, same site, same 6-vCPU test browser (hardwareConcurrency
+6), **6 workers**, `window.genStats()` after a world start. "Before" is the
+same build with `?structures=js`; "after" is the shipped path (Rust structures
+on). `wasm.structures` is `true` on the shipped path and `false` with
+`js path selected` under `?structures=js`; `wasm.core` is `embedded`,
+`terrain` and `features` stay `true`, and errors stay 0.
+
+`window.genBench(6)`, 256 decorated chunks on a cold 16x16 square:
+
+| Page number | Before (`?structures=js`) | After (Rust) |
+|---|---:|---:|
+| chunks/s | 7.80 | **8.55** |
+| wall ms/chunk | 128.2 | **116.9** |
+| CPU ms/chunk | 579.0 | **524.5** |
+| stage terrain ms/decorated (chunks) | 472.4 (1.95) | 449.3 (1.99) |
+| stage features ms/decorated | 70.6 | 63.7 |
+| stage structures ms/decorated | 43.0 | **18.0** |
+| stage convert ms/decorated | 1.9 | 2.0 |
+| errors | 0 | 0 |
+
+The `genBench()` result object snapshots `wasm` at worker ready, before the
+first decorated chunk; the live `genStats()` reading below, taken after world
+start, reports `wasm.structures: true` for the Rust path.
+
+Streaming `genStats()` on the same deployed build (6 workers):
+
+| Streaming `genStats()` | Before (`?structures=js`) | After (Rust) |
+|---|---:|---:|
+| window | 25,292 ms, 145 decorated, 161 samples | 20,172 ms, 91 decorated, 107 samples |
+| chunks/s | **6.37** | 5.30 |
+| decorated/s | **5.73** | 4.51 |
+| errors | 0 | 0 |
+| CPU ms/decorated | 504.3 | 575.1 |
+| stage terrainMs | 410.5 | 505.4 |
+| stage featuresMs | 60.7 | 58.2 |
+| stage structuresMs | 38.1 | **24.0** |
+| stage convertMs | 2.7 | 2.4 |
+| terrain chunks/decorated | 2.37 | 2.98 |
+| `wasm.structures` | false (`js path selected`) | true |
+| `wasm.core` | embedded | embedded |
+
+The streaming windows are not equal-length samples; `genBench(6)` is the
+fixed-work comparison. The after sample had a larger per-decorated terrain
+share (2.98 terrain chunks per decorated chunk against 2.37), which accounts
+for its higher CPU ms/decorated; `structuresMs` fell from 38.1 to 24.0 ms.
+
+Not done in this piece: the block-state conversion. Structures not present in
+the JS `SETS` table are not added.

@@ -208,6 +208,8 @@ static mut MIN_Y: i32 = 0;
 static mut HEIGHT: i32 = 0;
 static mut SEA: i32 = 0;
 static mut GRIDS: i32 = 0;
+static mut D263_TABLES: [usize; 9] = [0; 9];
+static mut D263_HAVE: bool = false;
 static mut DENS: usize = 0;
 static mut OUT_BLOCKS: usize = 0;
 static mut OUT_BIOMES: usize = 0;
@@ -1718,6 +1720,19 @@ unsafe fn aq_compute(x: i32, y: i32, z: i32, density: f32) -> Option<i32> {
 // setup / chunk entry
 // ---------------------------------------------------------------------------
 
+/// Save the d263 table pointers the JS terrain bridge just installed. The
+/// structure stage's biome checks use the same tables, so they restore this
+/// set before every climate query (a density-volume call may have switched
+/// the shared globals to its own slot in between).
+#[no_mangle]
+pub extern "C" fn terrain26_save_tables() -> i32 {
+    unsafe {
+        D263_TABLES = d263::save_tables();
+        D263_HAVE = true;
+    }
+    0
+}
+
 #[no_mangle]
 pub extern "C" fn terrain26_version() -> i32 {
     1
@@ -1822,10 +1837,40 @@ pub extern "C" fn terrain26_setup(
     0
 }
 
+/// Noise biome at one quart position (BiomeSource.getNoiseBiome), used by the
+/// structure stage's start checks.
+pub(crate) unsafe fn biome_at_quart(qx: i32, qy: i32, qz: i32) -> i32 {
+    if D263_HAVE {
+        d263::restore_tables(D263_TABLES);
+    }
+    let wx = qx * 4;
+    let wy = qy * 4;
+    let wz = qz * 4;
+    let mut cells = [0i32; 6];
+    let mut rr = 0;
+    while rr < 6 {
+        d263::bump_epoch();
+        let v = eval_root(R_CLIMATE0 + rr, wx as f64, wy as f64, wz as f64);
+        cells[rr as usize] = (v as f64 * 10000.0).trunc() as i32;
+        rr += 1;
+    }
+    let mut row = 0i32;
+    let rc = d263::d263_biome(
+        BOUNDS as i32, OFFS as i32, BIOME_ROW_N, cells.as_ptr() as i32,
+        1, &mut row as *mut i32 as i32,
+    );
+    if rc != 0 || row < 0 || row >= BIOME_ROW_N {
+        return 0;
+    }
+    ld_i32(at(BIOME_IDS, (row as usize) * 4))
+}
+
 /// Build the block and biome volume of one chunk. Returns 0 on success.
 #[no_mangle]
 pub extern "C" fn terrain26_chunk(seed_lo: i32, seed_hi: i32, cx: i32, cz: i32) -> i32 {
     unsafe {
+        D263_TABLES = d263::save_tables();
+        D263_HAVE = true;
         let height = HEIGHT;
         if height > 512 {
             return -1;
