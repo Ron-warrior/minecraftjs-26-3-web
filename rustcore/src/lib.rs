@@ -57,6 +57,13 @@ mod structures;
 // 26.3 block-state conversion (convert26_*).
 mod convert;
 mod codec;
+// R9: entity ticks and mob AI (entity_*).
+mod entity;
+pub use entity::{
+    entity_mobs_tick, entity_mobs_hurt, entity_items_tick, entity_projectiles_tick,
+    entity_mob_stride, entity_item_stride, entity_proj_stride, entity_event_stride,
+    entity_mob_max_hp,
+};
 // 26.3 fluid rules (fluids26_*).
 mod fluids;
 // scheduled block-tick queues (ticks26_*).
