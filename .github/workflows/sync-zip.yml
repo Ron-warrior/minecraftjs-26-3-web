@@ -1,0 +1,56 @@
+name: Sync modapi32
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the zip
+        run: |
+          curl -sSL -o /tmp/modapi32.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi32.zip
+          echo "ecef389e8890f1152829a828198d3b500308390ab986524bb06cdcb9ec248cf3  /tmp/modapi32.zip" | sha256sum -c -
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi32.zip').extractall('/tmp/zipout'); print('extracted')"
+      - name: Copy the source files
+        run: |
+          cat > /tmp/files.txt <<'LIST'
+app/data/gen263.json
+app/js/local/gen263-worker.js
+app/js/local/gen263.js
+app/js/local/server.js
+app/js/local/vanilla26/density263.js
+app/js/local/vanilla26/generator263.js
+app/mcrs/loader.js
+app/mcrs/pkg/mcjs_core.wasm
+docs/rust-core-26.3.html
+docs/rust-core-26.3.md
+docs/worldgen-perf-26.3.html
+docs/worldgen-perf-26.3.md
+package.json
+rustcore/src/d263.rs
+rustcore/src/lib.rs
+tests/test-263-all.sh
+tools/build-gen263-data.mjs
+tools/build-share.mjs
+app/data/mc263-terrain.bin
+app/js/local/vanilla26/terrain-wasm263.js
+rustcore/src/terrain.rs
+rustcore/tools/terrain-diff.mjs
+tools/build-terrain-tables.mjs
+tools/make-modapi32.mjs
+LIST
+          while IFS= read -r f; do mkdir -p "$(dirname "$f")"; cp "/tmp/zipout/$f" "$f"; done < /tmp/files.txt
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          xargs -a /tmp/files.txt git add
+          git commit -m "Rust terrain stage: aquifer, material rules and carvers (modapi32)"
+          git push origin HEAD:main
