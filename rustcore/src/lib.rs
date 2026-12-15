@@ -1814,3 +1814,61 @@ pub extern "C" fn mcrs_selftest() -> u32 {
 pub extern "C" fn mcrs_version() -> u32 {
     4
 }
+
+/// Copy the cells of one chunk section that fall inside the resident sim grid
+/// into the grid. grid is u16 [nx,ny,nz] with origin (ox,oy,oz); section is
+/// 4096 u16 in 1.8 layout (cy=(y+64)>>4, world y = cy*16 - 64 + ly). sec_ptr=0
+/// fills the intersection with air. Returns the number of cells written.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn sim26_fill_grid_from_section(
+    grid_ptr: i32,
+    nx: i32,
+    ny: i32,
+    nz: i32,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+    cx: i32,
+    cz: i32,
+    cy: i32,
+    sec_ptr: i32,
+) -> i32 {
+    if grid_ptr == 0 || nx <= 0 || ny <= 0 || nz <= 0 {
+        return -1;
+    }
+    unsafe {
+        let gp = (grid_ptr as u32) as usize;
+        let sp = (sec_ptr as u32) as usize;
+        let xss = ox.max(cx * 16);
+        let xse = (ox + nx - 1).min(cx * 16 + 15);
+        let yss = oy.max(cy * 16 - 64);
+        let yse = (oy + ny - 1).min(cy * 16 - 64 + 15);
+        let zss = oz.max(cz * 16);
+        let zse = (oz + nz - 1).min(cz * 16 + 15);
+        if xss > xse || yss > yse || zss > zse {
+            return 0;
+        }
+        let mut n = 0i32;
+        for y in yss..=yse {
+            let ly = (((y + 64) & 15) << 8) as usize;
+            let gy = (y - oy) as usize;
+            for z in zss..=zse {
+                let lz = ((z & 15) << 4) as usize;
+                let gz = (z - oz) as usize;
+                let row = ((gy * nz as usize) + gz) * nx as usize;
+                for x in xss..=xse {
+                    let v: u16 = if sp != 0 {
+                        core::ptr::read_unaligned((sp + ((ly | lz | ((x & 15) as usize)) * 2)) as *const u16)
+                    } else {
+                        0
+                    };
+                    let gi = row + (x - ox) as usize;
+                    core::ptr::write_unaligned((gp + gi * 2) as *mut u16, v);
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+}

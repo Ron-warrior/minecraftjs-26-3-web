@@ -10,7 +10,8 @@
 // Steps:
 //   1. esbuild-wasm bundle app/js/local/gen-worker.js (IIFE, no imports
 //      left; loader.js gets inlined too).
-//   2. Read app/mcrs/pkg/mcrs_core.wasm -> base64.
+//   2. Read the Rust core app/mcrs/pkg/mcjs_core.wasm (fallback mcrs_core.wasm)
+//      -> base64, so the worker's chunk light runs the Rust lights_compute.
 //   3. Prepend `globalThis.__MCRS_WASM_BYTES__="<b64>";` so loader.js
 //      loadMcrs() instantiates without fetch (blob:/data: workers can't
 //      fetch a relative URL).
@@ -35,7 +36,8 @@ let wasmBytes;
 try {
   wasmBytes = await fsx.readFile("app/mcrs/pkg/mcjs_core.wasm");
 } catch {
-  wasmBytes = await fsx.readFile("app/mcrs/pkg/mcrs_core.wasm");
+  try { wasmBytes = await fsx.readFile("app/mcrs/pkg/mcjs_core.wasm"); }
+  catch { wasmBytes = await fsx.readFile("app/mcrs/pkg/mcrs_core.wasm"); }
 }
 let b64;
 {

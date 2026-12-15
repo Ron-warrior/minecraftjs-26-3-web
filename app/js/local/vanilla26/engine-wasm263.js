@@ -22,6 +22,13 @@ export function engineFlags() {
 }
 
 // ------------------------------------------------------------------ mesh
+import { grassColor, foliageColor, waterColor, biomeInfo } from '../../world/biomes.js';
+
+function positionRandom(x, y, z) {
+  const i = Math.imul(x, 3129871) ^ Math.imul(z, 116129781) ^ y;
+  return (Math.imul(Math.imul(i, i), 42317861) + Math.imul(i, 11)) | 0;
+}
+
 export class WasmMesh263 {
   constructor(ex, mem, mesher) {
     this.ex = ex;
@@ -29,7 +36,7 @@ export class WasmMesh263 {
     this.mesher = mesher;
     this.ok = false;
     this.error = null;
-    this.stats = { builds: 0, rust: 0, fallback: 0, unsafe: 0, layerFail: 0, rcFail: 0, safeCount: 0, firstUnsafe: 0, ms: 0, rustMs: 0, error: null };
+    this.stats = { builds: 0, rust: 0, fallback: 0, unsafe: 0, layerFail: 0, rcFail: 0, safeCount: 0, firstUnsafe: 0, ms: 0, rustMs: 0, models: 0, dynamic: 0, error: null };
     this.tables = null;
     this._tryInit();
   }
@@ -49,8 +56,9 @@ export class WasmMesh263 {
   _tryInit() {
     try {
       const ex = this.ex;
-      if (typeof ex.mesher26_chunk !== 'function' || typeof ex.mesher26_setup !== 'function') {
-        this.error = 'mesher26 exports missing'; return;
+      if (typeof ex.mesher26_chunk !== 'function' || typeof ex.mesher26_setup !== 'function' ||
+          typeof ex.mesher18_chunk !== 'function' || typeof ex.mesher18_set_mode !== 'function') {
+        this.error = 'mesher18 exports missing'; return;
       }
       this._buildTables(this.mesher);
       this.ok = true;
@@ -65,79 +73,137 @@ export class WasmMesh263 {
     if (!blocks || !resolveState) throw new Error('engine deps missing (mesh)');
     const ex = this.ex, mem = this.mem;
     const store = mesher.store;
-    const u8 = new Uint8Array(mem.buffer), u16 = new Uint16Array(mem.buffer),
-      u32 = new Uint32Array(mem.buffer), i32 = new Int32Array(mem.buffer), f32 = new Float32Array(mem.buffer);
     const n = 65536;
     let base = 4 * 1024 * 1024, end = 31 * 1024 * 1024;
     if (typeof ex.mesher26_scratch_ptr === 'function') {
       base = ex.mesher26_scratch_ptr(); end = base + ex.mesher26_scratch_len();
     }
-    // Outputs first (3 buffers of 30000 vertices each, then slices).
-    const OUT_VERTS = 30000, OUT_CAP = OUT_VERTS * 20;
+    const OUT_VERTS = 65536, OUT_CAP = OUT_VERTS * 20;
     const a = this._allocFrom(base, end);
     const solidPtr = a.alloc(OUT_CAP, 4), cutoutPtr = a.alloc(OUT_CAP, 4), transPtr = a.alloc(OUT_CAP, 4);
     const visPtr = a.alloc(6), countsPtr = a.alloc(12, 4);
     const statesPtr = a.alloc(8000 * 2, 2), lightPtr = a.alloc(8000), biomesPtr = a.alloc(400);
-    const grassPtr = a.alloc(400 * 4, 4), foliagePtr = a.alloc(400 * 4, 4),
+    const grassPtr = a.alloc(20 * 400 * 4, 4), foliagePtr = a.alloc(20 * 400 * 4, 4),
       dryPtr = a.alloc(400 * 4, 4), waterPtr = a.alloc(400 * 4, 4);
+    const overridesPtr = a.alloc(4096 * 4, 4);
     const t = this._allocFrom(a.alloc(0), end);
     const put = (arr, Type, align) => {
       const p = t.alloc(arr.length * arr.BYTES_PER_ELEMENT, align);
       new Type(mem.buffer, p, arr.length).set(arr);
       return p;
     };
+
     const faceMask = new Uint8Array(n), shade = new Float32Array(n), renderShape = new Uint8Array(n);
     const solidRender = new Uint8Array(n), emission = new Uint8Array(n), fluidKind = new Uint8Array(n);
     const fluidLevel = new Uint8Array(n), fluidSource = new Uint8Array(n), opaqueLight = new Uint8Array(n);
     const sameStateCull = new Uint8Array(n), tintKind = new Uint8Array(n), tintColor = new Uint32Array(n);
     const offsetType = new Uint8Array(n), offsetH = new Float32Array(n), offsetV = new Float32Array(n);
     const modelIndex = new Int32Array(n).fill(-1);
+    const dynamicMask = new Uint8Array(n);
     const modelRecs = [], variantRecs = [], quadData = [];
-    const safe = new Uint8Array(n);
-    for (let state = 0; state < n; state++) {
-      const id = state >> 4, b = blocks[id];
-      if (!b || id === 0) continue;
-      faceMask[state] = b.opaque && b.boundingBox === 'block' ? 63 : 0;
-      shade[state] = b.aoLight === undefined ? 1 : b.aoLight;
-      renderShape[state] = b.hasModel && !b.isLiquid ? 2 : 0;
-      solidRender[state] = b.opaque && b.boundingBox === 'block' ? 1 : 0;
-      emission[state] = b.emitLight || 0;
-      opaqueLight[state] = b.opaque ? 1 : 0;
-      if (!(b.hasModel && !b.isLiquid && b.opaque && b.boundingBox === 'block' && !b.translucent && !b.emitLight)) continue;
-      if (['grass', 'mycelium', 'dirt', 'podzol', 'leaves', 'leaves2', 'glass', 'stained_glass', 'ice'].includes(b.name)) continue;
-      // Only static models: resolveState must not read neighbours.
-      let reads = 0;
-      const rs = resolveState(state, (x, y, z) => { reads++; return 0; }, 0, 0, 0);
-      if (!rs || reads) continue;
-      const file = mesher.store.resolveFile(rs.file);
-      const bs = mesher.store.blockstates[file];
-      if (!bs || bs.multipart) continue;
-      const v = mesher.store.findVariant(file, rs.props, rs.variant);
-      if (!v) continue;
-      const list = Array.isArray(v) ? v : [v];
-      const voff = variantRecs.length / 4;
-      let vcount = 0;
-      for (let vi = 0; vi < list.length; vi++) {
-        const e = list[vi];
-        const baked = store.bakeVariant(rs.file, rs.props, rs.variant, vi);
-        if (!baked || !baked.quads || !baked.quads.length) continue;
-        const qoff = quadData.length / 25;
-        for (const q of baked.quads) {
-          for (let i = 0; i < 12; i++) quadData.push(q.pos[i]);
-          for (let i = 0; i < 8; i++) quadData.push(q.uv[i]);
-          quadData.push(q.dir, q.cull, q.layer ?? (q.alpha ? 1 : 0), q.tint ?? -1, q.shade ? 1 : 0);
-        }
-        variantRecs.push(Array.isArray(v) ? (e.weight || 1) : 1, qoff, baked.quads.length, baked.ao ? 1 : 0);
-        vcount++;
+    const SAME_STATE_CULL = new Set(['glass', 'stained_glass', 'ice', 'slime', 'portal']);
+    const OFFSET_TYPES = { yellow_flower: [1, 0.25, 0], red_flower: [1, 0.25, 0], tallgrass: [2, 0.25, 0.2], double_plant: [1, 0.25, 0] };
+    let staticModels = 0, dynamicStates = 0;
+
+    const pushQuads = (baked, translucent) => {
+      const qoff = quadData.length / 25;
+      let cnt = 0;
+      for (const q of baked.quads) {
+        for (let i = 0; i < 12; i++) quadData.push(q.pos[i]);
+        for (let i = 0; i < 8; i++) quadData.push(q.uv[i]);
+        const layer = translucent ? 2 : (q.alpha ? 1 : 0);
+        quadData.push(q.dir, q.cull, layer, q.tint ?? -1, q.shade ? 1 : 0);
+        cnt++;
       }
-      if (!vcount) continue;
-      modelIndex[state] = modelRecs.length / 2;
-      modelRecs.push(vcount, voff);
-      safe[state] = 1;
-      tintKind[state] = 0; tintColor[state] = 0xffffff;
+      return { qoff, cnt };
+    };
+
+    shade[0] = 1;
+    for (let id = 1; id < blocks.length; id++) {
+      const b = blocks[id];
+      if (!b) continue;
+      const baseState = id << 4;
+      const isLiquid = !!b.isLiquid;
+      const liquidKind = isLiquid ? (b.isLava ? 2 : 1) : 0;
+      const opaque = !!b.opaque;
+      const fullBox = b.boundingBox === 'block' && b.id !== 0;
+      let tk = 0, tc = 0xffffff;
+      const name = b.name;
+      if (['grass', 'tallgrass', 'reeds', 'double_plant'].includes(name)) tk = 1;
+      else if (name === 'leaves2' || name === 'vine') tk = 3;
+      else if (name === 'waterlily') { tk = 4; tc = 0x208030; }
+      for (let meta = 0; meta < 16; meta++) {
+        const state = baseState | meta;
+        faceMask[state] = opaque ? 63 : 0;
+        shade[state] = b.aoLight === undefined ? 1 : b.aoLight;
+        renderShape[state] = (b.hasModel && !isLiquid) ? 2 : 0;
+        solidRender[state] = fullBox ? 1 : 0;
+        emission[state] = b.emitLight || 0;
+        fluidKind[state] = liquidKind;
+        fluidLevel[state] = meta;
+        fluidSource[state] = isLiquid ? 1 : 0;
+        opaqueLight[state] = opaque ? 1 : 0;
+        sameStateCull[state] = SAME_STATE_CULL.has(name) ? 1 : 0;
+        let kind = 0, color = 0xffffff;
+        if (tk === 1) kind = 1;
+        else if (tk === 3) kind = 3;
+        else if (name === 'leaves') {
+          const t = meta & 3;
+          if (t === 1) { kind = 4; color = 0x619961; }
+          else if (t === 2) { kind = 4; color = 0x80a755; }
+          else kind = 3;
+        } else if (name === 'pumpkin_stem' || name === 'melon_stem') {
+          const age = meta & 7;
+          kind = 4; color = ((age * 32) << 16) | ((255 - age * 8) << 8) | (age * 4);
+        } else if (name === 'redstone_wire') {
+          const f = meta / 15;
+          let r = f * 0.6 + 0.4; if (meta === 0) r = 0.3;
+          const g = Math.max(0, f * f * 0.7 - 0.5);
+          const bl = Math.max(0, f * f * 0.6 - 0.7);
+          kind = 4; color = ((r * 255) << 16) | ((g * 255) << 8) | (bl * 255);
+        } else if (name === 'waterlily') { kind = 4; color = 0x208030; }
+        tintKind[state] = kind;
+        tintColor[state] = color >>> 0;
+        const off = OFFSET_TYPES[name];
+        if (off) { offsetType[state] = off[0]; offsetH[state] = off[1]; offsetV[state] = off[2]; }
+      }
+      if (isLiquid || !b.hasModel) continue;
+      for (let meta = 0; meta < 16; meta++) {
+        const state = baseState | meta;
+        let reads = 0;
+        let rs = null;
+        try { rs = resolveState(state, () => { reads++; return 0; }, 0, 0, 0); } catch { rs = null; }
+        if (!rs) continue;
+        const file0 = store.resolveFile(rs.file);
+        const bs0 = store.blockstates[file0];
+        const isDyn = reads > 0 || (bs0 && bs0.multipart);
+        if (isDyn) { dynamicMask[state] = 1; dynamicStates++; continue; }
+        const bs = bs0;
+        if (!bs) continue;
+        const v = store.findVariant(file0, rs.props, rs.variant);
+        if (!v) continue;
+        const list = Array.isArray(v) ? v : [v];
+        const voff = variantRecs.length / 4;
+        let vcount = 0;
+        for (let vi = 0; vi < list.length; vi++) {
+          let baked;
+          try { baked = store.bakeVariant(rs.file, rs.props, rs.variant, vi); } catch { baked = null; }
+          if (!baked || !baked.quads || !baked.quads.length) continue;
+          const { qoff, cnt } = pushQuads(baked, !!b.translucent);
+          if (!cnt) continue;
+          variantRecs.push(Array.isArray(v) ? (list[vi].weight || 1) : 1, qoff, cnt, baked.ao ? 1 : 0);
+          vcount++;
+        }
+        if (!vcount) continue;
+        modelIndex[state] = modelRecs.length / 2;
+        modelRecs.push(vcount, voff);
+        staticModels++;
+      }
     }
-    this.safe = safe;
-    this.safeCount = safe.reduce((a, b) => a + b, 0);
+
+    const modelsCap = modelRecs.length / 2 + 8192;
+    const variantsCap = variantRecs.length / 4 + 16384;
+    const quadsCap = quadData.length / 25 + 40000;
     const faceMaskPtr = put(faceMask, Uint8Array, 1), shadePtr = put(shade, Float32Array, 4);
     const renderShapePtr = put(renderShape, Uint8Array, 1), solidRenderPtr = put(solidRender, Uint8Array, 1);
     const emissionPtr = put(emission, Uint8Array, 1), fluidKindPtr = put(fluidKind, Uint8Array, 1);
@@ -146,12 +212,22 @@ export class WasmMesh263 {
     const tintKindPtr = put(tintKind, Uint8Array, 1), tintColorPtr = put(tintColor, Uint32Array, 4);
     const offsetTypePtr = put(offsetType, Uint8Array, 1), offsetHPtr = put(offsetH, Float32Array, 4);
     const offsetVPtr = put(offsetV, Float32Array, 4), modelIndexPtr = put(modelIndex, Int32Array, 4);
-    const modelsPtr = put(Uint32Array.from(modelRecs), Uint32Array, 4);
-    const variantsPtr = put(Uint32Array.from(variantRecs), Uint32Array, 4);
-    const quadsPtr = put(Float32Array.from(quadData), Float32Array, 4);
-    const uv = (arr) => put(Float32Array.from(arr || [0, 0, 1, 1]), Float32Array, 4);
-    const waterStillPtr = uv([0, 0, 16, 16]), waterFlowPtr = uv([0, 0, 16, 16]);
-    const lavaStillPtr = uv([0, 0, 16, 16]), lavaFlowPtr = uv([0, 0, 16, 16]);
+    const modelsPtr = t.alloc(modelsCap * 2 * 4, 4);
+    const variantsPtr = t.alloc(variantsCap * 4 * 4, 4);
+    const quadsPtr = t.alloc(quadsCap * 25 * 4, 4);
+    new Uint32Array(mem.buffer, modelsPtr, modelsCap * 2).fill(0);
+    new Uint32Array(mem.buffer, variantsPtr, variantsCap * 4).fill(0);
+    new Float32Array(mem.buffer, quadsPtr, quadsCap * 25).fill(0);
+    new Uint32Array(mem.buffer, modelsPtr, modelRecs.length).set(modelRecs);
+    new Uint32Array(mem.buffer, variantsPtr, variantRecs.length).set(variantRecs);
+    new Float32Array(mem.buffer, quadsPtr, quadData.length).set(quadData);
+    const waterUV = mesher.waterStill || [0, 0, 1, 1];
+    const waterFlowUV = mesher.waterFlow || [0, 0, 1, 1];
+    const lavaStillUV = mesher.lavaStill || [0, 0, 1, 1];
+    const lavaFlowUV = mesher.lavaFlow || [0, 0, 1, 1];
+    const uvPtr = (arr) => put(Float32Array.from(arr), Float32Array, 4);
+    const waterStillPtr = uvPtr(waterUV), waterFlowPtr = uvPtr(waterFlowUV);
+    const lavaStillPtr = uvPtr(lavaStillUV), lavaFlowPtr = uvPtr(lavaFlowUV);
     const rc = ex.mesher26_setup(n, faceMaskPtr, shadePtr, renderShapePtr, solidRenderPtr, emissionPtr,
       fluidKindPtr, fluidLevelPtr, fluidSourcePtr, opaqueLightPtr, sameStateCullPtr,
       tintKindPtr, tintColorPtr, offsetTypePtr, offsetHPtr, offsetVPtr,
@@ -159,66 +235,198 @@ export class WasmMesh263 {
       waterStillPtr, waterFlowPtr, lavaStillPtr, lavaFlowPtr,
       modelRecs.length / 2, variantRecs.length / 4, quadData.length / 25);
     if (rc !== 0) throw new Error('mesher26_setup failed ' + rc);
-    this.memLayout = { solidPtr, cutoutPtr, transPtr, visPtr, countsPtr, statesPtr, lightPtr, biomesPtr,
-      grassPtr, foliagePtr, dryPtr, waterPtr, OUT_VERTS };
+    ex.mesher18_set_mode(mesher.waterVisualState | 0, grassPtr, foliagePtr);
+    ex.mesher18_set_counts(modelRecs.length / 2, variantRecs.length / 4, quadData.length / 25);
+    this.memLayout = {
+      solidPtr, cutoutPtr, transPtr, visPtr, countsPtr, statesPtr, lightPtr, biomesPtr,
+      grassPtr, foliagePtr, dryPtr, waterPtr, overridesPtr, OUT_VERTS,
+      modelsPtr, variantsPtr, quadsPtr, modelsCap, variantsCap, quadsCap,
+    };
+    this.safe = new Uint8Array(n);
+    this.safe.fill(1);
+    this.safeCount = 0;
+    for (let i = 0; i < n; i++) if (this.safe[i]) this.safeCount++;
+    this.dynamicMask = dynamicMask;
+    this.dynModels = new Map();
+    this.modelCount = modelRecs.length / 2;
+    this.variantCount = variantRecs.length / 4;
+    this.quadCount = quadData.length / 25;
+    this.stats.models = staticModels;
+    this.stats.dynamicStates = dynamicStates;
+    this.tintKind = tintKind;
+    this.grassCache = new Int32Array(256 * 260); this.grassCache.fill(-1);
+    this.foliageCache = new Int32Array(256 * 260); this.foliageCache.fill(-1);
+    this.waterCache = new Int32Array(256); this.waterCache.fill(-1);
   }
 
-  // Build a section with Rust if every block in the 16^3 section is air or a
-  // verified static full opaque cube. Returns null -> caller uses JS.
+  _addDynamicModel(baked, translucent) {
+    const m = this.memLayout, mem = this.mem;
+    if (!baked || !baked.quads || !baked.quads.length) return -1;
+    const cached = this.dynModels.get(baked);
+    if (cached !== undefined) return cached;
+    if (this.modelCount >= m.modelsCap || this.variantCount >= m.variantsCap || this.quadCount + baked.quads.length > m.quadsCap) return -1;
+    const mi = this.modelCount++;
+    const voff = this.variantCount++;
+    const qoff = this.quadCount;
+    const qcount = baked.quads.length;
+    this.quadCount += qcount;
+    const u32 = new Uint32Array(mem.buffer), f32 = new Float32Array(mem.buffer);
+    u32[(m.modelsPtr >> 2) + mi * 2] = 1;
+    u32[(m.modelsPtr >> 2) + mi * 2 + 1] = voff;
+    u32[(m.variantsPtr >> 2) + voff * 4] = 1;
+    u32[(m.variantsPtr >> 2) + voff * 4 + 1] = qoff;
+    u32[(m.variantsPtr >> 2) + voff * 4 + 2] = qcount;
+    u32[(m.variantsPtr >> 2) + voff * 4 + 3] = baked.ao ? 1 : 0;
+    let qi = (m.quadsPtr >> 2) + qoff * 25;
+    for (const q of baked.quads) {
+      for (let i = 0; i < 12; i++) f32[qi++] = q.pos[i];
+      for (let i = 0; i < 8; i++) f32[qi++] = q.uv[i];
+      f32[qi++] = q.dir; f32[qi++] = q.cull;
+      f32[qi++] = translucent ? 2 : (q.alpha ? 1 : 0);
+      f32[qi++] = q.tint ?? -1; f32[qi++] = q.shade ? 1 : 0;
+    }
+    this.dynModels.set(baked, mi);
+    this.ex.mesher18_set_counts(this.modelCount, this.variantCount, this.quadCount);
+    return mi;
+  }
+
   build(mesher, world, cx, sy, cz) {
     const st = this.stats;
+    const blocks = DEPS.blocks;
+    mesher.world = world;
     st.builds++;
     if (!this.ok) { st.fallback++; return null; }
-    const blocksArr = world.getSectionBlocks();
-    if (!blocksArr) return null;
-    // Any fluid, non-safe state, or empty section -> JS path (JS has its own fast paths).
-    let nonEmpty = false;
-    for (let i = 0; i < 4096; i++) {
-      const s = blocksArr[i];
-      if (s === 0) continue;
-      nonEmpty = true;
-      if (!this.safe || !this.safe[s]) { st.fallback++; st.unsafe++; st.firstUnsafe = s; st.safeCount = this.safeCount; return null; }
-    }
-    if (!nonEmpty) return null;
-    const sl = world.sl;
-    const m = this.memLayout, mem = this.mem, u8 = new Uint8Array(mem.buffer), u16 = new Uint16Array(mem.buffer);
-    u16.set(sl.states, m.statesPtr >> 1);
-    u8.set(sl.light, m.lightPtr);
-    u8.set(sl.biomes, m.biomesPtr);
-    const u32 = new Uint32Array(mem.buffer);
-    for (let i = 0; i < 400; i++) {
-      const b = sl.biomes[i];
-      // Legacy biome colours are not precomputed here; no tinted safe blocks exist.
-      u32[(m.grassPtr >> 2) + i] = 0xffffff; u32[(m.foliagePtr >> 2) + i] = 0xffffff;
-      u32[(m.dryPtr >> 2) + i] = 0xffffff; u32[(m.waterPtr >> 2) + i] = 0xffffff;
-    }
-    const t0 = performance.now();
-    const rc = this.ex.mesher26_chunk(m.statesPtr, m.lightPtr, m.biomesPtr,
-      m.grassPtr, m.foliagePtr, m.dryPtr, m.waterPtr,
-      sl.ox, sl.oy, sl.oz,
-      m.solidPtr, m.OUT_VERTS, m.cutoutPtr, m.OUT_VERTS, m.transPtr, m.OUT_VERTS,
-      m.visPtr, m.countsPtr);
-    st.rustMs += performance.now() - t0;
-    const counts = new Uint32Array(mem.buffer, m.countsPtr, 3);
-    if (rc !== 0) { st.fallback++; st.rcFail++; return null; }
-    if (counts[1] !== 0 || counts[2] !== 0) { st.fallback++; st.layerFail++; return null; }
-    const n = counts[0];
-    const solid = new Uint8Array(mem.buffer, m.solidPtr, n * 20).slice();
-    // Legacy animation flag in the state word: bit 15 set on vertices below mid V.
-    const w = new Uint16Array(solid.buffer, solid.byteOffset, n * 10);
-    for (let q = 0; q + 3 < n; q += 4) {
-      let lo = 65535, hi = 0;
-      for (let k = 0; k < 4; k++) { const v = w[(q + k) * 10 + 5]; if (v < lo) lo = v; if (v > hi) hi = v; }
-      const mid = (lo + hi) * 0.5;
-      for (let k = 0; k < 4; k++) {
-        const vi = q + k, uv = w[vi * 10 + 5];
-        const state = w[vi * 10 + 3] & 0x7fff;
-        w[vi * 10 + 3] = state | (uv < mid ? 32768 : 0);
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    try {
+      const blocksArr = world.getSectionBlocks();
+      if (!blocksArr) { st.rust++; return null; }
+      const sl = world.sl;
+      const m = this.memLayout, mem = this.mem;
+      const u8 = new Uint8Array(mem.buffer), u16 = new Uint16Array(mem.buffer),
+        u32 = new Uint32Array(mem.buffer), i32 = new Int32Array(mem.buffer);
+      u16.set(sl.states, m.statesPtr >> 1);
+      u8.set(sl.light, m.lightPtr);
+      u8.set(sl.biomes, m.biomesPtr);
+      // Dynamic blocks in the center section: resolve at world position.
+      // The same scan records which biome tint grids this section needs.
+      const tkArr = this.tintKind;
+      const dm = this.dynamicMask;
+      const usedDyn = [];
+      let needGrass = false, needFoliage = false, needWater = false;
+      for (let i = 0; i < 4096; i++) {
+        const s = blocksArr[i];
+        if (s === 0) continue;
+        if (!this.safe[s]) { st.fallback++; st.unsafe++; st.firstUnsafe = s; st.safeCount = this.safeCount; return null; }
+        if (dm[s]) usedDyn.push(i);
+        const tk = tkArr[s];
+        if (tk === 1) needGrass = true;
+        else if (tk === 3) needFoliage = true;
+        const id = s >> 4;
+        if (id === 8 || id === 9 || id === 10 || id === 11) needWater = true;
       }
+      // Biome tint grids: grass/foliage per y (20 layers), water per cell.
+      // Skipped entirely for sections with no tinted state; non-swamp biome
+      // colours are cached per (biome, y) across sections.
+      if (needGrass || needFoliage) {
+        const gcache = this.grassCache, fcache = this.foliageCache;
+        for (let ly = 0; ly < 20; ly++) {
+          const y = sl.oy + ly;
+          const yk = y + 2;
+          const row = ly * 400;
+          for (let lz = 0; lz < 20; lz++) {
+            const z = sl.oz + lz;
+            for (let lx = 0; lx < 20; lx++) {
+              const x = sl.ox + lx;
+              const b = sl.biomes[lz * 20 + lx];
+              const i = row + lz * 20 + lx;
+              if (needGrass) {
+                let c;
+                const ck = b * 260 + yk;
+                if (biomeInfo(b).name === 'swamp') c = grassColor(b, y, x, z);
+                else { c = gcache[ck]; if (c === -1) { c = grassColor(b, y, 0, 0); gcache[ck] = c; } }
+                u32[(m.grassPtr >> 2) + i] = c >>> 0;
+              }
+              if (needFoliage) {
+                const ck = b * 260 + yk;
+                let c = fcache[ck];
+                if (c === -1) { c = foliageColor(b, y); fcache[ck] = c; }
+                u32[(m.foliagePtr >> 2) + i] = c >>> 0;
+              }
+            }
+          }
+        }
+      }
+      if (needWater) {
+        const wcache = this.waterCache;
+        for (let lz = 0; lz < 20; lz++) {
+          for (let lx = 0; lx < 20; lx++) {
+            const i = lz * 20 + lx;
+            const b = sl.biomes[i];
+            let c = wcache[b];
+            if (c === -1) { c = waterColor(b); wcache[b] = c; }
+            u32[(m.waterPtr >> 2) + i] = c >>> 0;
+          }
+        }
+      }
+      // Dynamic / tile-property model overrides for this section.
+      const ov = i32.subarray(m.overridesPtr >> 2, (m.overridesPtr >> 2) + 4096);
+      let hasOverride = false;
+      const props = sl.props;
+      if (props && props.length) {
+        ov.fill(-1);
+        hasOverride = true;
+        for (const [px, py, pz, pv] of props) {
+          const lx = px & 15, lz = pz & 15, ly = py - (sl.oy + 2);
+          if (ly < 0 || ly > 15) continue;
+          const idx = (ly << 8) | (lz << 4) | lx;
+          const state = blocksArr[idx];
+          const b = blocks[state >> 4];
+          const baked = mesher.getModel(state, px, py, pz);
+          const mi = this._addDynamicModel(baked, !!(b && b.translucent));
+          if (mi >= 0) ov[idx] = mi;
+        }
+      }
+      if (usedDyn.length) {
+        st.dynamic += usedDyn.length;
+        if (!hasOverride) { ov.fill(-1); hasOverride = true; }
+        const bx0 = sl.ox + 2, by0 = sl.oy + 2, bz0 = sl.oz + 2;
+        for (const idx of usedDyn) {
+          const lx = idx & 15, lz = (idx >> 4) & 15, ly = idx >> 8;
+          const x = bx0 + lx, y = by0 + ly, z = bz0 + lz;
+          const state = blocksArr[idx];
+          const b = blocks[state >> 4];
+          const baked = mesher.getModel(state, x, y, z);
+          const mi = this._addDynamicModel(baked, !!(b && b.translucent));
+          if (mi >= 0) ov[idx] = mi;
+        }
+      }
+      const rc = this.ex.mesher18_chunk(m.statesPtr, m.lightPtr, m.biomesPtr,
+        m.grassPtr, m.foliagePtr, m.dryPtr, m.waterPtr,
+        sl.ox, sl.oy, sl.oz,
+        m.solidPtr, m.OUT_VERTS, m.cutoutPtr, m.OUT_VERTS, m.transPtr, m.OUT_VERTS,
+        m.visPtr, m.countsPtr,
+        hasOverride ? m.overridesPtr : 0);
+      const counts = new Uint32Array(mem.buffer, m.countsPtr, 3);
+      if (rc !== 0) { st.fallback++; st.rcFail++; return null; }
+      const ns = counts[0], nc = counts[1], nt = counts[2];
+      if (ns + nc + nt === 0) { st.rust++; if (t0) st.rustMs += performance.now() - t0; return { solid: new Uint8Array(0), cutout: new Uint8Array(0), translucent: new Uint8Array(0), vis: new Uint8Array(mem.buffer, m.visPtr, 6).slice(), lod: !!mesher.options.lod }; }
+      let solid = new Uint8Array(mem.buffer, m.solidPtr, ns * 20).slice();
+      let cutout = new Uint8Array(mem.buffer, m.cutoutPtr, nc * 20).slice();
+      const translucent = new Uint8Array(mem.buffer, m.transPtr, nt * 20).slice();
+      if (mesher.options.fancy && solid.length && cutout.length) {
+        const merged = new Uint8Array(solid.length + cutout.length);
+        merged.set(solid, 0); merged.set(cutout, solid.length);
+        cutout = merged; solid = new Uint8Array(0);
+      }
+      const vis = new Uint8Array(mem.buffer, m.visPtr, 6).slice();
+      st.rust++;
+      if (t0) st.rustMs += performance.now() - t0;
+      return { solid, cutout, translucent, vis, lod: !!mesher.options.lod };
+    } catch (e) {
+      st.fallback++;
+      st.error = String((e && e.message) || e);
+      return null;
     }
-    const vis = new Uint8Array(mem.buffer, m.visPtr, 6).slice();
-    st.rust++;
-    return { solid, cutout: new Uint8Array(0), translucent: new Uint8Array(0), vis, lod: !!mesher.options.lod };
   }
 }
 
@@ -226,7 +434,8 @@ export class WasmMesh263 {
 export class WasmLight263 {
   constructor(ex, mem) {
     this.ex = ex; this.mem = mem; this.ok = false; this.error = null;
-    this.stats = { chunks: 0, rust: 0, fallback: 0, error: null };
+    this.stats = (typeof globalThis !== 'undefined' && (globalThis.__mcLightStats || (globalThis.__mcLightStats = { chunks: 0, rust: 0, fallback: 0, error: null }))) ||
+      { chunks: 0, rust: 0, fallback: 0, error: null };
     try {
       if (typeof ex.light_compute !== 'function') throw new Error('light_compute missing');
       this.base = 12 * 1024 * 1024;

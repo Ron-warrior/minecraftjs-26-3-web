@@ -389,3 +389,69 @@ pub extern "C" fn fluids26_tick_batch(
         out_n as i32
     }
 }
+
+/// Fluid tick over a resident world grid. Cells are 12 bytes each (x,y,z i32);
+/// states are read and updated directly in the resident grid (no per-cell
+/// neighbour packing). Output layout matches fluids26_tick_batch.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn fluids26_tick_grid(
+    grid_ptr: i32,
+    nx: i32,
+    ny: i32,
+    nz: i32,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+    cells_ptr: i32,
+    n: i32,
+    out_ptr: i32,
+    out_cap: i32,
+) -> i32 {
+    unsafe {
+        let grid = FGrid { p: as_ptr(grid_ptr), nx, ny, nz, ox, oy, oz };
+        let cp = as_ptr(cells_ptr);
+        let out_p = as_ptr(out_ptr);
+        let mut out_n: usize = 0;
+        let cap = out_cap as usize;
+        for i in 0..n as usize {
+            let p = cp + i * 12;
+            let x = core::ptr::read_unaligned(p as *const i32);
+            let y = core::ptr::read_unaligned((p + 4) as *const i32);
+            let z = core::ptr::read_unaligned((p + 8) as *const i32);
+            let center = grid.get(x, y, z) as u32;
+            let id = center >> 4;
+            let m = center & 15;
+            let water = id == WATER || id == WATER_S;
+            let lava = id == FLOW_LAVA || id == LAVA_S;
+            if !water && !lava {
+                continue;
+            }
+            let still = id == WATER_S || id == LAVA_S;
+            let max_lvl: u32 = if water { 7 } else { 3 };
+            let lvl = if still { 0 } else { m & 7 };
+            let eff = if still || (m & 8) != 0 { 0 } else { lvl };
+            if out_n + 5 > cap {
+                return -1;
+            }
+            try_set_fluid_grid(out_p, &mut out_n, &grid, i as u32, x, y - 1, z, water, 0, true);
+            if eff < max_lvl {
+                for k in 0..4usize {
+                    try_set_fluid_grid(
+                        out_p,
+                        &mut out_n,
+                        &grid,
+                        i as u32,
+                        x + SIDE_DX[k],
+                        y,
+                        z + SIDE_DZ[k],
+                        water,
+                        eff + 1,
+                        false,
+                    );
+                }
+            }
+        }
+        out_n as i32
+    }
+}

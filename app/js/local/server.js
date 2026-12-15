@@ -297,7 +297,36 @@ class SimQueue {
     this.kind = kind;
     this.qid = SIM_QID[kind] || 0;
     this.map = map instanceof Map ? map : new Map();
+    // Compact mutation log for the resident Rust queue (6 u32 per op:
+    // op, x, y, z, due, payload). Flushed in one wasm call by dueBatch().
+    this.opBuf = new Int32Array(600);
+    this.opN = 0;
+    for (const [k, v] of this.map) this._op(1, k, v);
     this.syncAll();
+  }
+  _growOp(n) {
+    let b = this.opBuf;
+    if (n <= b.length) return b;
+    let size = b.length * 2;
+    while (size < n) size *= 2;
+    const nb = new Int32Array(size);
+    nb.set(b.subarray(0, this.opN));
+    this.opBuf = nb;
+    return nb;
+  }
+  _push6(a, b, c, d, e, f) {
+    const n = this.opN;
+    const buf = this._growOp(n + 6);
+    buf[n] = a; buf[n + 1] = b; buf[n + 2] = c; buf[n + 3] = d; buf[n + 4] = e; buf[n + 5] = f;
+    this.opN = n + 6;
+  }
+  _op(op, k, v) {
+    let x, y, z;
+    if (v && v.x !== undefined) { x = v.x | 0; y = v.y | 0; z = v.z | 0; }
+    else { const a = k.split(','); x = a[0] | 0; y = a[1] | 0; z = a[2] | 0; }
+    const p = this.kind === 'diode' || this.kind === 'obs' ? (v && v.on ? 1 : 0)
+      : this.kind === 'torch' ? (((v && v.want) ? 1 : 0) | ((((v && v.m) || 0) & 7) << 1)) : 0;
+    this._push6(op, x, y, z, (v && v.until) | 0, p >>> 0);
   }
   payloadOf(v) {
     if (this.kind === 'diode' || this.kind === 'obs') return v && v.on ? 1 : 0;
@@ -318,13 +347,24 @@ class SimQueue {
   get size() { return this.map.size; }
   get(k) { return this.map.get(k); }
   has(k) { return this.map.has(k); }
-  set(k, v) { this.map.set(k, v); return this; }
+  set(k, v) {
+    this.map.set(k, v);
+    let x, y, z;
+    if (v && v.x !== undefined) { x = v.x | 0; y = v.y | 0; z = v.z | 0; }
+    else { const a = k.split(','); x = a[0] | 0; y = a[1] | 0; z = a[2] | 0; }
+    const p = this.kind === 'diode' || this.kind === 'obs' ? (v && v.on ? 1 : 0)
+      : this.kind === 'torch' ? (((v && v.want) ? 1 : 0) | ((((v && v.m) || 0) & 7) << 1)) : 0;
+    this._push6(1, x, y, z, (v && v.until) | 0, p >>> 0);
+    return this;
+  }
   delete(k) {
     if (!this.map.has(k)) return false;
+    const v = this.map.get(k);
     this.map.delete(k);
+    this._op(2, k, v);
     return true;
   }
-  clear() { this.map.clear(); }
+  clear() { this.map.clear(); this._push6(0, 0, 0, 0, 0, 0); }
   *[Symbol.iterator]() { yield* this.map; }
   entries() { return this.map.entries(); }
   keys() { return this.map.keys(); }
@@ -336,7 +376,27 @@ class SimQueue {
   // live Map loop semantics.
   dueBatch(tick, maxScan = 0) {
     const sim = this.sim;
-    if (!sim || typeof sim.tickBatch !== 'function' || this.map.size > 8192) return null;
+    if (!sim || this.map.size > 8192) { this.opN = 0; return null; }
+    // Resident queue: apply the mutation log, then pop due entries in insertion
+    // order. Empty queues still need pending ops/clear flushed.
+    if (typeof sim.popDueResident === 'function') {
+      if (this.map.size === 0 && this.opN === 0) return [];
+      const res = sim.popDueResident(this.qid, tick, maxScan || 0, this.opBuf, this.opN);
+      if (res) {
+        this.opN = 0;
+        const o = res.o, n = res.n, out = [];
+        for (let i = 0; i < n; i++) {
+          const b = i * 5;
+          const k = (o[b] | 0) + ',' + (o[b + 1] | 0) + ',' + (o[b + 2] | 0);
+          const v = this.map.get(k);
+          if (v !== undefined) out.push([k, v]);
+        }
+        return out;
+      }
+      return null;
+    }
+    if (typeof sim.tickBatch !== 'function') return null;
+    this.opN = 0;
     if (this.map.size === 0) return [];
     const recs = sim.tickBatch(this.qid, tick, maxScan || 0, this.map, this.kind);
     if (!recs) return null;
@@ -1205,6 +1265,7 @@ export class LocalServer {
     if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
       map.set(k, c);
       this.chunkVer++;
+      try { if (this.sim && this.sim.gridChunkLoaded) this.sim.gridChunkLoaded(cx, cz); } catch {}
       // overlay persisted edits
       const e = this.edits.get(k);
       if (e) for (const [kk, state] of e) {
@@ -1712,11 +1773,23 @@ export class LocalServer {
   // 1.8-style, direct-adjacency only. Powered-block relay (a source powering
   // the opaque block it sits on, feeding wire on that block), repeaters,
   // comparators, pistons, hoppers, dispensers, TNT and plates are RS-2+.
-  notifyRS(x, y, z) {
+  rsDirtyAdd(x, y, z) {
     if (!this.rsDirty) this.rsDirty = new Set();
     this.rsDirty.add(x + ',' + y + ',' + z);
+    const b = this.rsDirtyBounds;
+    if (!b) this.rsDirtyBounds = { n: 1, minx: x, maxx: x, miny: y, maxy: y, minz: z, maxz: z };
+    else {
+      b.n++;
+      if (x < b.minx) b.minx = x; if (x > b.maxx) b.maxx = x;
+      if (y < b.miny) b.miny = y; if (y > b.maxy) b.maxy = y;
+      if (z < b.minz) b.minz = z; if (z > b.maxz) b.maxz = z;
+    }
+  }
+
+  notifyRS(x, y, z) {
+    this.rsDirtyAdd(x, y, z);
     for (const [dx, dy, dz] of NB6)
-      this.rsDirty.add((x+dx) + ',' + (y+dy) + ',' + (z+dz));
+      this.rsDirtyAdd(x + dx, y + dy, z + dz);
     // RS-6: burnt-out torches stay dead until their 8-toggles/60t window ages
     // out (vanilla isBurnedOut). A nearby change only WAKES the torch for a
     // re-eval (vanilla BUD) — the age check in rsUpdate/torchTick decides.
@@ -1727,8 +1800,7 @@ export class LocalServer {
           const c = tk.split(',');
           if ((c[0] | 0) === x && (c[1] | 0) === y && (c[2] | 0) === z) continue;
           if (Math.abs((c[0] | 0) - x) <= 2 && Math.abs((c[1] | 0) - y) <= 2 && Math.abs((c[2] | 0) - z) <= 2) {
-            if (!this.rsDirty) this.rsDirty = new Set();
-            this.rsDirty.add(tk);
+            this.rsDirtyAdd(c[0] | 0, c[1] | 0, c[2] | 0);
           }
         } catch {}
       }
@@ -2067,11 +2139,12 @@ export class LocalServer {
       const [x, y, z] = k.split(',').map(Number);
       if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
       const id = idOf(this.getBlock(x, y, z));
-      if (id !== B.SENSOR && id !== B.SENSOR_INV) { this.rsSens.delete(k); this.rsAnalog.delete(k); continue; }
+      if (id !== B.SENSOR && id !== B.SENSOR_INV) { this.rsSens.delete(k); this.rsAnalog.delete(k); if (this.simRedstoneOn && this.sim && this.sim.redstoneAuxSet) this.sim.redstoneAuxSet(x, y, z); continue; }
       const lvl = this.sensorLvl(x, y, z);
       const had = this.rsAnalog.has(k);
       if ((had ? this.rsAnalog.get(k) : -1) !== lvl) {
         if (lvl) this.rsAnalog.set(k, lvl); else this.rsAnalog.delete(k);
+        if (this.simRedstoneOn && this.sim && this.sim.redstoneAuxSet) this.sim.redstoneAuxSet(x, y, z);
         if (had || lvl) this.notifyRS(x, y, z);
       }
     }
@@ -2084,7 +2157,7 @@ export class LocalServer {
       const [x, y, z] = k.split(',').map(Number);
       if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
       const s = this.getBlock(x, y, z), id = idOf(s);
-      if (id !== B.PLATE_GOLD && id !== B.PLATE_IRON) { this.rsWeighted.delete(k); this.rsAnalog.delete(k); continue; }
+      if (id !== B.PLATE_GOLD && id !== B.PLATE_IRON) { this.rsWeighted.delete(k); this.rsAnalog.delete(k); if (this.simRedstoneOn && this.sim && this.sim.redstoneAuxSet) this.sim.redstoneAuxSet(x, y, z); continue; }
       if (!this.isOpaqueCube(x, y - 1, z)) {
         this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
         this.spawnDrop(x + 0.5, y + 0.2, z + 0.5, { id, count: 1, damage: 0, nbt: null });
@@ -2097,6 +2170,7 @@ export class LocalServer {
       const had = this.rsAnalog.has(k);
       if ((had ? this.rsAnalog.get(k) : -1) !== lvl) {
         if (lvl) this.rsAnalog.set(k, lvl); else this.rsAnalog.delete(k);
+        if (this.simRedstoneOn && this.sim && this.sim.redstoneAuxSet) this.sim.redstoneAuxSet(x, y, z);
         if (had || lvl) this.notifyRS(x, y, z);
       }
       if ((n > 0) !== ((metaOf(s) & 1) !== 0)) {
@@ -2369,6 +2443,7 @@ export class LocalServer {
       if (!this.rsCompLvl) this.rsCompLvl = new Map();
       const k = q.x + ',' + q.y + ',' + q.z;
       if (want) this.rsCompLvl.set(k, lvl); else this.rsCompLvl.delete(k);
+      if (this.simRedstoneOn && this.sim && this.sim.redstoneAuxSet) this.sim.redstoneAuxSet(q.x, q.y, q.z);
     }
     const next = isRep ? (want ? B.REPEATER_ON : B.REPEATER) : (want ? B.COMPARATOR_ON : B.COMPARATOR);
     const nm = isComp ? (want ? (m | 8) : (m & ~8)) : m;
@@ -2473,6 +2548,7 @@ export class LocalServer {
         const k = x + ',' + y + ',' + z;
         if ((this.rsCompLvl.get(k) ?? -1) !== lvl) {
           this.rsCompLvl.set(k, lvl);
+          if (this.simRedstoneOn && this.sim && this.sim.redstoneAuxSet) this.sim.redstoneAuxSet(x, y, z);
           this.notifyRS(x, y, z);
         }
       }
@@ -2517,6 +2593,7 @@ export class LocalServer {
         if (this.rsWeighted) this.rsWeighted.delete(x + ',' + y + ',' + z);
         if (this.rsSens) this.rsSens.delete(x + ',' + y + ',' + z);
         if (this.rsAnalog) this.rsAnalog.delete(x + ',' + y + ',' + z);
+        if (this.simRedstoneOn && this.sim && this.sim.redstoneAuxSet) this.sim.redstoneAuxSet(x, y, z);
       }
       return;
     }
@@ -2860,10 +2937,12 @@ export class LocalServer {
     // over several ticks; we settle fast, max 8 passes x N).
     for (let pass = 0; pass < 8; pass++) {
       const work = this.rsDirty;
+      const bounds = this.rsDirtyBounds;
       this.rsDirty = new Set();
+      this.rsDirtyBounds = null;
       const before = work.size;
       if (this.simRedstoneOn && this.sim && this.sim.ready && typeof this.sim.beginRedstoneGrid === 'function') {
-        try { this.sim.beginRedstoneGrid(work); } catch {}
+        try { this.sim.beginRedstoneGrid(work, bounds); } catch {}
       }
       for (const k of work) {
         const [x, y, z] = k.split(',').map(Number);
@@ -5141,6 +5220,13 @@ export class LocalServer {
 
   onGenMessage(m, wi = 0) {
     if (!m || typeof m !== 'object') return;
+    if (m.type === 'chunk' && m.light) {
+      const ls = globalThis.__mcLightStats || (globalThis.__mcLightStats = { chunks: 0, rust: 0, fallback: 0, error: null });
+      ls.chunks += m.light.chunks || 0;
+      ls.rust += m.light.rust || 0;
+      ls.fallback += m.light.fallback || 0;
+      if (m.light.error) ls.error = m.light.error;
+    }
     if (m.type === 'need') {
       // A worker asked for the terrain ring of one job. Reply with whatever
       // the pool already built; the worker builds the rest locally, exactly
@@ -13330,12 +13416,73 @@ export class LocalServer {
   fluidTick() {
     if (!this.rsFluid) return;
     if (this.simFluidOn && this.rsFluid instanceof SimQueue) {
+      // Fast path: resident queue + resident grid in one wasm call. The queue
+      // op log is flushed, due entries pop in insertion order, and the grid
+      // planner reads/writes neighbour cells directly inside wasm memory.
+      if (this.sim && this.sim.ready && typeof this.sim.popDueResident === 'function' &&
+          typeof this.sim.fluidTickGridRaw === 'function' && this.rsFluid.map.size <= 8192 &&
+          (this.rsFluid.map.size || this.rsFluid.opN)) {
+        const rr = this.sim.popDueResident(this.rsFluid.qid, this.tickN, 150, this.rsFluid.opBuf, this.rsFluid.opN);
+        if (rr) {
+          this.rsFluid.opN = 0;
+          const ro = rr.o, rn = rr.n;
+          const batch = rn ? this.sim.fluidTickGridRaw(ro, rn) : { n: 0, o: null };
+          if (batch) {
+            let ai = 0;
+            const o = batch.o, n = batch.n;
+            for (let i = 0; i < rn; i++) {
+              const rb = i * 5;
+              const k = (ro[rb] | 0) + ',' + (ro[rb + 1] | 0) + ',' + (ro[rb + 2] | 0);
+              this.rsFluid.map.delete(k);
+              while (ai < n && (o[ai * 8 + 6] >>> 0) === i) {
+                const b = ai * 8;
+                this.applyFluidAction(o[b] | 0, o[b + 1] | 0, o[b + 2] | 0,
+                  o[b + 3] | 0, o[b + 4] & 0xffff, o[b + 5] & 0xffff);
+                ai++;
+              }
+            }
+            if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+            return;
+          }
+          // grid fallback: pack cells from the popped records
+          if (rn) {
+            const cells = new Array(rn);
+            for (let i = 0; i < rn; i++) {
+              const rb = i * 5;
+              cells[i] = { x: ro[rb] | 0, y: ro[rb + 1] | 0, z: ro[rb + 2] | 0 };
+            }
+            const b2 = this.sim.fluidTickBatch ? this.sim.fluidTickBatch(cells) : null;
+            if (b2) {
+              let ai = 0;
+              const o = b2.o, n = b2.n;
+              for (let i = 0; i < rn; i++) {
+                const rb = i * 5;
+                const k = (ro[rb] | 0) + ',' + (ro[rb + 1] | 0) + ',' + (ro[rb + 2] | 0);
+                this.rsFluid.map.delete(k);
+                while (ai < n && (o[ai * 8 + 6] >>> 0) === i) {
+                  const b = ai * 8;
+                  this.applyFluidAction(o[b] | 0, o[b + 1] | 0, o[b + 2] | 0,
+                    o[b + 3] | 0, o[b + 4] & 0xffff, o[b + 5] & 0xffff);
+                  ai++;
+                }
+              }
+              if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+              return;
+            }
+          } else {
+            if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+            return;
+          }
+        }
+      }
       const due = this.rsFluid.dueBatch(this.tickN, 150);
       if (due) {
         const cells = new Array(due.length);
         for (let i = 0; i < due.length; i++) cells[i] = due[i][1];
-        const batch = (this.sim && typeof this.sim.fluidTickBatch === 'function')
-          ? this.sim.fluidTickBatch(cells) : null;
+        let batch = (this.sim && typeof this.sim.fluidTickGrid === 'function')
+          ? this.sim.fluidTickGrid(cells) : null;
+        if (!batch && this.sim && typeof this.sim.fluidTickBatch === 'function')
+          batch = this.sim.fluidTickBatch(cells);
         if (batch) {
           let ai = 0;
           const o = batch.o, n = batch.n;

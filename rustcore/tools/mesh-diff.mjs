@@ -1,5 +1,6 @@
-// mesh-diff.mjs — Rust 26.3 mesher (mesher26_chunk) and Rust light
-// (light_compute) vs the current JS implementations, section for section.
+// mesh-diff.mjs — Rust 26.3 mesher (mesher26_chunk), Rust 1.8 mesher
+// (mesher18_chunk) and Rust light (light_compute) vs the current JS
+// implementations, section for section.
 //
 //   node rustcore/tools/mesh-diff.mjs [--all] [--json]
 //
@@ -9,7 +10,10 @@
 //   * Rust mesh bytes vs app/js/render/mesher263.js (solid/cutout/translucent
 //     vertex buffers and the visibility mask), and
 //   * Rust light vs app/js/world/anvil.js computeLights on the same chunks
-//     mapped to the 1.8 state ids the JS light pass consumes.
+//     mapped to the 1.8 state ids the JS light pass consumes, and
+//   * Rust 1.8 mesher (WasmMesh263) vs app/js/render/mesher.js on every real
+//     fixture chunk (fluids, grass/leaves/tint, plants/cross, model blocks,
+//     dynamic/tile-property blocks), with per-kind coverage counters.
 //
 // It prints chunks compared, differing vertices/quads, differing light values
 // and ms/chunk for Rust vs JS, and prints PASS only when every difference is 0.
@@ -23,6 +27,7 @@ const JSON_OUT = process.argv.includes('--json');
 // ---- build the wasm ----
 execFileSync(process.execPath, ['tools/build-rust.mjs'], { cwd: ROOT, stdio: 'inherit' });
 const wasmBytes = fs.readFileSync(ROOT + 'app/mcrs/pkg/mcjs_core.wasm');
+globalThis.__MCRS_WASM_BYTES__ = new Uint8Array(wasmBytes);
 const { instance } = await WebAssembly.instantiate(wasmBytes, {});
 const ex = instance.exports;
 const mem = ex.memory;
@@ -54,6 +59,13 @@ const { World263 } = await import(ROOT + 'app/js/world/world263.js');
 const { Mesher263, buildSlice263, SliceWorld263 } = await import(ROOT + 'app/js/render/mesher263.js');
 const { resolveState263 } = await import(ROOT + 'app/js/world/blockstates263.js');
 const { computeLights } = await import(ROOT + 'app/js/world/anvil.js');
+const { initBlocks, blocks: blocks18Defs, staticCollisionBoxes } = await import(ROOT + 'app/js/world/blocks.js');
+const { resolveState: resolveState18 } = await import(ROOT + 'app/js/world/blockstates.js');
+const { initBiomes } = await import(ROOT + 'app/js/world/biomes.js');
+const { SliceWorld: SliceWorld18 } = await import(ROOT + 'app/js/world/slice.js');
+const { Mesher } = await import(ROOT + 'app/js/render/mesher.js');
+const { WasmMesh263, setEngineDeps } = await import(ROOT + 'app/js/local/vanilla26/engine-wasm263.js');
+const { loadFixtures } = await import(ROOT + 'rustcore/tools/sim-harness.mjs');
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p.startsWith('/') ? p : ROOT + p, 'utf8'));
 const assets = ROOT + 'tests/fixtures/assets263/';
@@ -618,8 +630,218 @@ for (const { name, world } of worlds) {
   }
 }
 
+
+// ---- 1.8 mesher: every section kind on all real fixture chunks ----
+initBlocks(readJson('app/data/blocks.json'), readJson('app/data/blockCollisionShapes.json'));
+initBiomes(readJson('app/data/biomes.json'), grass.data, foliage.data);
+const store18 = new ModelStore(models, blockstates, atlas);
+const mesher18 = new Mesher(null, store18);
+setEngineDeps({ blocks: blocks18Defs, resolveState: resolveState18, staticCollisionBoxes });
+const inst18 = (await WebAssembly.instantiate(wasmBytes, {})).instance;
+const wm18 = new WasmMesh263(inst18.exports, inst18.exports.memory, mesher18);
+const fixtures18 = await loadFixtures();
+let mesh18Sections = 0;
+let mesh18Chunks = 0;
+let mesh18DiffVerts = 0;
+let mesh18DiffQuads = 0;
+let mesh18VisDiff = 0;
+let mesh18RustMs = 0;
+let mesh18JsMs = 0;
+const mesh18Kinds = {
+  water: 0, lava: 0, grassTint: 0, leavesTint: 0, plants: 0,
+  modelBlocks: 0, fullBlocks: 0, dynamicBlocks: 0,
+};
+const mesh18KindSections = {
+  water: 0, lava: 0, grassTint: 0, leavesTint: 0, plants: 0,
+  modelBlocks: 0, fullBlocks: 0, dynamicBlocks: 0,
+};
+const mesh18Groups = [...new Set(fixtures18.map((f) => f.name))];
+for (const groupName of mesh18Groups) {
+  const group = fixtures18.filter((f) => f.name === groupName);
+  const chunks = new Map(group.map((f) => [f.cx + ',' + f.cz, f]));
+  const stateAt = (x, y, z) => {
+    if (y < 0 || y > 255) return 0;
+    const c = chunks.get((x >> 4) + ',' + (z >> 4));
+    if (!c) return 0;
+    const sec = c.sections[(y + 64) >> 4];
+    if (!sec) return 0;
+    return sec[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)];
+  };
+  const biomeAt = (x, z) => {
+    const c = chunks.get((x >> 4) + ',' + (z >> 4));
+    if (!c) return 1;
+    return c.biomes[(z & 15) * 16 + (x & 15)];
+  };
+  const makeSl = (cx, sy, cz) => {
+    const ox = cx * 16 - 2, oy = sy * 16 - 2, oz = cz * 16 - 2;
+    const states = new Uint16Array(8000), light = new Uint8Array(8000).fill(0xf0), biomes = new Uint8Array(400);
+    for (let ly = 0; ly < 20; ly++) for (let lz = 0; lz < 20; lz++) for (let lx = 0; lx < 20; lx++) {
+      states[ly * 400 + lz * 20 + lx] = stateAt(ox + lx, oy + ly, oz + lz);
+    }
+    for (let lz = 0; lz < 20; lz++) for (let lx = 0; lx < 20; lx++) biomes[lz * 20 + lx] = biomeAt(ox + lx, oz + lz);
+    return { x: cx, y: sy, z: cz, ox, oy, oz, hasSky: true, states, light, biomes, props: null };
+  };
+  for (const c of group) {
+    let anyChunk = false;
+    for (let sy = 0; sy < 16; sy++) {
+      const src = c.sections[sy + 4];
+      let any = false;
+      for (let i = 0; i < 4096; i++) if (src && src[i]) { any = true; break; }
+      if (!any) continue;
+      anyChunk = true;
+      const sl = makeSl(c.cx, sy, c.cz);
+      const world = new SliceWorld18(sl);
+      const seen = { water: false, lava: false, grassTint: false, leavesTint: false, plants: false, modelBlocks: false, fullBlocks: false, dynamicBlocks: false };
+      for (let i = 0; i < 4096; i++) {
+        const st = src[i];
+        if (!st) continue;
+        const id = st >> 4, b = blocks18Defs[id];
+        if (!b) continue;
+        const nm = b.name || '';
+        if (nm.includes('water')) { mesh18Kinds.water++; seen.water = true; }
+        else if (nm.includes('lava')) { mesh18Kinds.lava++; seen.lava = true; }
+        if (nm === 'grass' || nm === 'tallgrass' || nm === 'reeds' || nm === 'double_plant') {
+          mesh18Kinds.grassTint++; seen.grassTint = true;
+        }
+        if (nm === 'leaves' || nm === 'leaves2' || nm === 'vine') { mesh18Kinds.leavesTint++; seen.leavesTint = true; }
+        const isPlant = b.material === 'plant' || nm === 'tallgrass' || nm === 'deadbush' || nm === 'sapling'
+          || nm === 'yellow_flower' || nm === 'red_flower' || nm === 'brown_mushroom' || nm === 'red_mushroom'
+          || nm === 'waterlily' || nm === 'vine' || nm === 'double_plant' || nm === 'reeds'
+          || nm === 'pumpkin_stem' || nm === 'melon_stem';
+        if (isPlant) { mesh18Kinds.plants++; seen.plants = true; }
+        else if (b.boundingBox !== 'block' && !nm.includes('water') && !nm.includes('lava')) {
+          mesh18Kinds.modelBlocks++; seen.modelBlocks = true;
+        } else if (b.boundingBox === 'block') { mesh18Kinds.fullBlocks++; seen.fullBlocks = true; }
+        if (wm18.dynamicMask[st]) { mesh18Kinds.dynamicBlocks++; seen.dynamicBlocks = true; }
+      }
+      for (const k in seen) if (seen[k]) mesh18KindSections[k]++;
+      const tjs = performance.now();
+      const jm = mesher18.buildSection(world, c.cx, sy, c.cz);
+      mesh18JsMs += performance.now() - tjs;
+      mesher18.world = world;
+      const trn = performance.now();
+      const rm = wm18.build(mesher18, world, c.cx, sy, c.cz);
+      mesh18RustMs += performance.now() - trn;
+      if (!rm) {
+        bad.push(`mesh18 ${groupName} ${c.cx},${c.cz} sy ${sy}: no Rust result (${wm18.stats.error})`);
+        continue;
+      }
+      const layers = [['solid', jm.solid, rm.solid], ['cutout', jm.cutout, rm.cutout], ['trans', jm.translucent, rm.translucent]];
+      let dv = 0, dq = 0;
+      for (const [ln, a, b] of layers) {
+        if (a.length !== b.length) {
+          dv += Math.abs(a.length - b.length) / 20;
+          if (bad.length < 60) bad.push(`mesh18 ${groupName} ${c.cx},${c.cz} sy ${sy} ${ln}: len js=${a.length} rust=${b.length}`);
+        }
+        const nn = Math.min(a.length, b.length);
+        for (let i = 0; i < nn; i += 20) {
+          let d = false;
+          for (let j = 0; j < 20; j++) if (a[i + j] !== b[i + j]) { d = true; break; }
+          if (d) dv++;
+        }
+        for (let i = 0; i < nn; i += 80) {
+          let d = false;
+          for (let j = 0; j < 80; j++) if (a[i + j] !== b[i + j]) { d = true; break; }
+          if (d) dq++;
+        }
+      }
+      let vd = 0;
+      for (let i = 0; i < 6; i++) if (jm.vis[i] !== rm.vis[i]) vd++;
+      mesh18DiffVerts += dv;
+      mesh18DiffQuads += dq;
+      mesh18VisDiff += vd;
+      mesh18Sections++;
+      if (dv || vd) {
+        if (bad.length < 60) bad.push(`mesh18 ${groupName} ${c.cx},${c.cz} sy ${sy}: verts=${dv} quads=${dq} vis=${vd}`);
+      }
+    }
+    if (anyChunk) mesh18Chunks++;
+  }
+}
+if (wm18.stats.builds !== mesh18Sections || wm18.stats.rust !== mesh18Sections)
+  bad.push(`mesh18 stats: builds=${wm18.stats.builds} rust=${wm18.stats.rust} expected=${mesh18Sections}`);
+
+
+// Extra exhaustive sweep: every valid 1.8 block state (all metadata) plus
+// fluid level/falling pool scenes, so every non-full model (fences, slabs,
+// stairs, torches, doors, rails, ...) and every fluid corner is compared.
+let mesh18SweepSections = 0;
+let mesh18SweepStates = 0;
+let mesh18SweepDiffVerts = 0;
+let mesh18SweepDiffQuads = 0;
+let mesh18SweepVisDiff = 0;
+{
+  const sweepLight = new Uint8Array(8000).fill(0xf0);
+  const sweepBiomes = new Uint8Array(400);
+  for (let i = 0; i < 400; i++) sweepBiomes[i] = [1, 4, 6, 21][i % 4];
+  const scx = 123, scz = -45, ssy = 4;
+  const sweepCompare = (label, states) => {
+    const sl = { x: scx, y: ssy, z: scz, ox: scx * 16 - 2, oy: ssy * 16 - 2, oz: scz * 16 - 2,
+      hasSky: true, states, light: sweepLight, biomes: sweepBiomes, props: null };
+    const world = new SliceWorld18(sl);
+    const jm = mesher18.buildSection(world, scx, ssy, scz);
+    mesher18.world = world;
+    const rm = wm18.build(mesher18, world, scx, ssy, scz);
+    mesh18SweepSections++;
+    if (!rm) {
+      bad.push(`mesh18 sweep ${label}: no Rust result (${wm18.stats.error})`);
+      return;
+    }
+    const layers = [['solid', jm.solid, rm.solid], ['cutout', jm.cutout, rm.cutout], ['trans', jm.translucent, rm.translucent]];
+    let dv = 0, dq = 0;
+    for (const [ln, a, b] of layers) {
+      if (a.length !== b.length) {
+        dv += Math.abs(a.length - b.length) / 20;
+        if (bad.length < 70) bad.push(`mesh18 sweep ${label} ${ln}: len js=${a.length} rust=${b.length}`);
+      }
+      const nn = Math.min(a.length, b.length);
+      for (let i = 0; i < nn; i += 20) {
+        let d = false;
+        for (let j = 0; j < 20; j++) if (a[i + j] !== b[i + j]) { d = true; break; }
+        if (d) dv++;
+      }
+      for (let i = 0; i < nn; i += 80) {
+        let d = false;
+        for (let j = 0; j < 80; j++) if (a[i + j] !== b[i + j]) { d = true; break; }
+        if (d) dq++;
+      }
+    }
+    let vd = 0;
+    for (let i = 0; i < 6; i++) if (jm.vis[i] !== rm.vis[i]) vd++;
+    mesh18SweepDiffVerts += dv;
+    mesh18SweepDiffQuads += dq;
+    mesh18SweepVisDiff += vd;
+    if (dv || vd) {
+      if (bad.length < 70) bad.push(`mesh18 sweep ${label}: verts=${dv} quads=${dq} vis=${vd}`);
+    }
+  };
+  const cross = [[8, 8, 8], [7, 8, 8], [9, 8, 8], [8, 8, 7], [8, 8, 9], [8, 9, 8], [8, 7, 8]];
+  for (let id = 1; id < blocks18Defs.length; id++) {
+    if (!blocks18Defs[id]) continue;
+    for (let meta = 0; meta < 16; meta++) {
+      const state = (id << 4) | meta;
+      const states = new Uint16Array(8000);
+      for (const [x, y, z] of cross) states[((y + 2) * 400) + ((z + 2) * 20) + (x + 2)] = state;
+      sweepCompare(`state ${state.toString(16)}`, states);
+      mesh18SweepStates++;
+    }
+  }
+  for (const id of [8, 9, 10, 11]) for (let meta = 0; meta < 9; meta++) {
+    const state = (id << 4) | meta;
+    const states = new Uint16Array(8000);
+    for (const [x, y, z] of [[6, 8, 8], [7, 8, 8], [8, 8, 8], [6, 7, 8], [7, 7, 8], [8, 7, 8], [7, 9, 8]])
+      states[((y + 2) * 400) + ((z + 2) * 20) + (x + 2)] = state;
+    for (let x = 5; x <= 9; x++) for (let z = 7; z <= 9; z++)
+      states[((6 + 2) * 400) + ((z + 2) * 20) + (x + 2)] = (1 << 4);
+    sweepCompare(`fluid ${id}/${meta}`, states);
+  }
+}
+
 const ok = chunksCompared > 0 && meshDiffVerts === 0 && meshDiffQuads === 0
-  && visDiff === 0 && lightDiffValues === 0 && bad.length === 0;
+  && visDiff === 0 && lightDiffValues === 0
+  && mesh18Sections > 0 && mesh18DiffVerts === 0 && mesh18DiffQuads === 0 && mesh18VisDiff === 0
+  && mesh18SweepSections > 0 && mesh18SweepDiffVerts === 0 && mesh18SweepDiffQuads === 0 && mesh18SweepVisDiff === 0
+  && bad.length === 0;
 const out = {
   chunksCompared,
   sectionsCompared,
@@ -632,6 +854,23 @@ const out = {
   jsMeshMsPerChunk: chunksCompared ? +(jsMeshMs / chunksCompared).toFixed(3) : null,
   rustLightMsPerChunk: lightChunks ? +(rustLightMs / lightChunks).toFixed(3) : null,
   jsLightMsPerChunk: lightChunks ? +(jsLightMs / lightChunks).toFixed(3) : null,
+  mesh18Chunks,
+  mesh18Sections,
+  mesh18DiffVerts,
+  mesh18DiffQuads,
+  mesh18VisDiff,
+  mesh18RustMsPerSection: mesh18Sections ? +(mesh18RustMs / mesh18Sections).toFixed(3) : null,
+  mesh18JsMsPerSection: mesh18Sections ? +(mesh18JsMs / mesh18Sections).toFixed(3) : null,
+  mesh18Kinds,
+  mesh18KindSections,
+  mesh18SweepStates,
+  mesh18SweepSections,
+  mesh18SweepDiffVerts,
+  mesh18SweepDiffQuads,
+  mesh18SweepVisDiff,
+  mesh18RustBuilds: wm18.stats.rust,
+  mesh18Fallbacks: wm18.stats.fallback,
+  mesh18DynamicModelsUsed: wm18.stats.dynamic,
   wasmBytes: wasmBytes.length,
   exports: WebAssembly.Module.exports(new WebAssembly.Module(wasmBytes)).length,
   ok,
@@ -645,6 +884,12 @@ if (JSON_OUT) {
   console.log(`mesh-diff: ${lightChunks} light chunks, ${lightDiffValues} light values differ`);
   console.log(`mesh-diff: mesh ${out.rustMeshMsPerChunk} ms/chunk (Rust) vs ${out.jsMeshMsPerChunk} ms/chunk (JS)`);
   console.log(`mesh-diff: light ${out.rustLightMsPerChunk} ms/chunk (Rust) vs ${out.jsLightMsPerChunk} ms/chunk (JS)`);
+  console.log(`mesh-diff: 1.8 mesher ${mesh18Chunks} chunks, ${mesh18Sections} sections compared`);
+  console.log(`mesh-diff: 1.8 ${mesh18DiffVerts} vertices differ, ${mesh18DiffQuads} quads differ, ${mesh18VisDiff} vis bytes differ`);
+  console.log(`mesh-diff: 1.8 ${out.mesh18RustMsPerSection} ms/section (Rust) vs ${out.mesh18JsMsPerSection} ms/section (JS)`);
+  console.log(`mesh-diff: 1.8 sweep ${mesh18SweepStates} states + fluid pools, ${mesh18SweepSections} sections, ${mesh18SweepDiffVerts} vertices / ${mesh18SweepDiffQuads} quads / ${mesh18SweepVisDiff} vis differ`);
+  console.log(`mesh-diff: 1.8 kinds blocks ${JSON.stringify(mesh18Kinds)}`);
+  console.log(`mesh-diff: 1.8 kinds sections ${JSON.stringify(mesh18KindSections)}`);
   console.log(`mesh-diff: wasm ${out.wasmBytes} bytes, ${out.exports} exports`);
   if (bad.length) console.log(bad.slice(0, 20).join('\n'));
   console.log(ok ? 'PASS' : 'FAIL');

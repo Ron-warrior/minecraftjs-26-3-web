@@ -258,3 +258,46 @@ pub extern "C" fn ticks26_tick_batch(
         cap as i32
     }
 }
+
+/// Apply a batch of resident-queue mutations in one call. Each op record is
+/// 6 u32 (24 bytes): op, x, y, z, due, payload. op 0 = clear, 1 = set/update in
+/// place (insert at end when absent), 2 = cancel. Returns the op count.
+#[no_mangle]
+pub extern "C" fn ticks26_apply(qid: i32, ops_ptr: i32, n: i32) -> i32 {
+    unsafe {
+        let q = qmut(qid);
+        let p = as_ptr(ops_ptr);
+        for i in 0..n as usize {
+            let b = p + i * 24;
+            let op = core::ptr::read_unaligned(b as *const u32);
+            if op == 0 {
+                q.clear();
+                continue;
+            }
+            let x = core::ptr::read_unaligned((b + 4) as *const i32);
+            let y = core::ptr::read_unaligned((b + 8) as *const i32);
+            let z = core::ptr::read_unaligned((b + 12) as *const i32);
+            if op == 1 {
+                let due = core::ptr::read_unaligned((b + 16) as *const i32);
+                let payload = core::ptr::read_unaligned((b + 20) as *const u32);
+                let mut found = false;
+                for e in q.iter_mut() {
+                    if e.x == x && e.y == y && e.z == z {
+                        e.due = due;
+                        e.payload = payload;
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    q.push(Entry { x, y, z, due, payload });
+                }
+            } else if op == 2 {
+                if let Some(i) = q.iter().position(|e| e.x == x && e.y == y && e.z == z) {
+                    q.remove(i);
+                }
+            }
+        }
+        n
+    }
+}

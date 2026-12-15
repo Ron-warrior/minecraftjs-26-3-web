@@ -909,6 +909,41 @@ function wrapWasm(exports, mem) {
       const r = this.lightsComputeFlat(secsFlat, opq, emi, flt);
       return { sky: r.skyFlat.slice(), blk: r.blkFlat.slice() };
     },
+    // 1.8 chunk light via the shared Rust light_compute (24-section y -64..319
+    // layout, per-16-bit-state filter/emit tables). Returns nibble views for
+    // the 16 sections y 0..255 (same skyFlat/blkFlat shape as lightsComputeFlat).
+    lightsEngineFlat(secsFlat, fltState, emiState) {
+      if (typeof exports.light_compute !== 'function') throw new Error('light_compute missing');
+      const B = 1048576;
+      const P_ST = B, P_FL = B + 196608, P_EMI = P_FL + 65536;
+      const P_SKY = P_EMI + 65536, P_BLK = P_SKY + 98304, P_Q = P_BLK + 98304;
+      const P_SKYO = P_Q + (1 << 22), P_BLKO = P_SKYO + 32768;
+      check(P_Q, 1 << 22);
+      if (P_BLKO + 32768 > mem.buffer.byteLength) throw new Error('light scratch out of memory');
+      const st = new Uint16Array(mem.buffer, P_ST, 24 * 4096);
+      if (!this._leInit) {
+        st.fill(0);
+        new Uint8Array(mem.buffer, P_SKYO, 65536).fill(0);
+        this._leInit = true;
+      }
+      st.set(secsFlat, 4 * 4096);
+      new Uint8Array(mem.buffer, P_FL, 65536).set(fltState);
+      new Uint8Array(mem.buffer, P_EMI, 65536).set(emiState);
+      const rc = exports.light_compute(P_ST, P_FL, P_EMI, P_SKY, P_BLK, P_Q);
+      if (rc !== 0) throw new Error('wasm light_compute failed');
+      const sky = new Uint8Array(mem.buffer, P_SKY, 98304);
+      const blk = new Uint8Array(mem.buffer, P_BLK, 98304);
+      const so = new Uint8Array(mem.buffer, P_SKYO, 32768);
+      const bo = new Uint8Array(mem.buffer, P_BLKO, 32768);
+      for (let s = 0; s < 16; s++) {
+        const sb = (s + 4) * 4096, db = s * 2048;
+        for (let j = 0; j < 2048; j++) {
+          so[db + j] = (sky[sb + j * 2] & 15) | ((sky[sb + j * 2 + 1] & 15) << 4);
+          bo[db + j] = (blk[sb + j * 2] & 15) | ((blk[sb + j * 2 + 1] & 15) << 4);
+        }
+      }
+      return { skyFlat: so, blkFlat: bo };
+    },
     // 26.3 density pipeline. The caller writes its tables into wasm memory
     // through mcrsMemory(), points d263_setup at them, then calls d263_chunk
     // once per chunk volume.

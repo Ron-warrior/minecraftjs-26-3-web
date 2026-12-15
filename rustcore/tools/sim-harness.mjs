@@ -153,6 +153,7 @@ export function resetServer(s, fixture, cloneAll = false) {
   s.chunks.clear();
   s.chunks.set('0:' + fixture.cx + ',' + fixture.cz, c);
   s.chunkVer++;
+  if (s.sim && s.sim.resetResident) s.sim.resetResident();
   s._gc = null; s._gcv = -1;
   s.tickN = 0;
   s.rsDirty = null;

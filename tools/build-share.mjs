@@ -193,9 +193,15 @@ async function buildModule(id, entryRel) {
   // Guard: a core file must never be copied into a module bundle by
   // accident (that is how state would split). shared.js is external, so
   // every input must live in the module trees or lib/.
+  // Dependencies of the allowed vanilla26 engine bridge (biome colours).
+  const ENGINE_DEPS = new Set([
+    "app/js/world/biomes.js", "app/js/world/biome-info-noise.js", "app/js/util/jrandom.js",
+  ]);
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
-    const ok = rel.includes("/js/local/") || rel.includes("/js/net/") || rel.includes("/js/modules/entry-") || rel.includes("/js/lib/") || rel.includes("/mcrs/") || rel.startsWith("mcshared:");
+    const ok = rel.includes("/js/local/") || rel.includes("/js/net/") || rel.includes("/js/modules/entry-")
+      || rel.includes("/js/lib/") || rel.includes("/mcrs/") || rel.startsWith("mcshared:")
+      || ENGINE_DEPS.has(rel);
     if (!ok) throw new Error(`module ${id}: unexpected input ${rel} (route it through js/modules/shared.js)`);
   }
   if (!text.includes("__mc_shared__")) console.warn(`module ${id}: no __mc_shared__ import found (nothing shared?)`);

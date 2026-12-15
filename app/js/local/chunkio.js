@@ -27,6 +27,25 @@ const Q = new Int32Array(1 << 20);
 const SHARED_FLAT = new Uint16Array(65536);
 const SHARED_SKY = new Uint8Array(32768);
 const SHARED_BLK = new Uint8Array(32768);
+// Shared light counters: the main-thread Rust light wrapper and chunkio both
+// add into this object so genStats().wasm.lightStats counts real light builds.
+const LIGHT_STATS = (globalThis.__mcLightStats || (globalThis.__mcLightStats = {
+  chunks: 0, rust: 0, fallback: 0, error: null,
+}));
+export function getLightStats() { return LIGHT_STATS; }
+const FLT_STATE = new Uint8Array(65536), EMI_STATE = new Uint8Array(65536);
+let stateTablesReady = false;
+function stateTables() {
+  if (stateTablesReady) return;
+  stateTablesReady = true;
+  for (let s = 0; s < 65536; s++) {
+    const id = s >> 4;
+    const f = FLT[id];
+    // Match the 1.8 chunkio attenuation: 0->-1, 1/2->-2, 3->-3, 15 opaque.
+    FLT_STATE[s] = f >= 15 ? 15 : f <= 0 ? 0 : f === 1 ? 1 : f === 2 ? 1 : f - 1;
+    EMI_STATE[s] = EMI[id];
+  }
+}
 
 // Flat variant: returns { skyFlat, blkFlat } (32768-byte nibble planes,
 // section s at [s*2048, s*2048+2048)). Wasm views are zero-copy (valid until
@@ -34,14 +53,18 @@ const SHARED_BLK = new Uint8Array(32768);
 // fills the shared arrays. Bit-identical bytes to computeLights.
 export function computeLightsFlat(secs) {
   tables();
+  LIGHT_STATS.chunks++;
   try {
     const m = mcrsSync();
     if (m && m.lightsComputeFlat) {
       SHARED_FLAT.fill(0);
       for (let s = 0; s < 16; s++) { const sec = secs[s]; if (sec) SHARED_FLAT.set(sec, s * 4096); }
-      return m.lightsComputeFlat(SHARED_FLAT, OPQ, EMI, FLT);
+      const r = m.lightsComputeFlat(SHARED_FLAT, OPQ, EMI, FLT);
+      LIGHT_STATS.rust++;
+      return r;
     }
-  } catch {}
+  } catch (e) { LIGHT_STATS.error = String((e && e.message) || e); }
+  LIGHT_STATS.fallback++;
   const { sky, blk } = computeLights(secs);
   for (let s = 0; s < 16; s++) { SHARED_SKY.set(sky[s], s * 2048); SHARED_BLK.set(blk[s], s * 2048); }
   return { skyFlat: SHARED_SKY, blkFlat: SHARED_BLK };

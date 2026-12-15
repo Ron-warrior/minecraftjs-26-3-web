@@ -91,6 +91,10 @@ struct Tables {
     water_flow: *const f32,
     lava_still: *const f32,
     lava_flow: *const f32,
+    mode18: bool,
+    water_visual: u16,
+    grass_y: *const u32,
+    foliage_y: *const u32,
     model_count: usize,
     variant_count: usize,
     quad_count: usize,
@@ -121,6 +125,10 @@ const NULL_TABLES: Tables = Tables {
     water_flow: core::ptr::null(),
     lava_still: core::ptr::null(),
     lava_flow: core::ptr::null(),
+    mode18: false,
+    water_visual: 0,
+    grass_y: core::ptr::null(),
+    foliage_y: core::ptr::null(),
     model_count: 0,
     variant_count: 0,
     quad_count: 0,
@@ -222,6 +230,13 @@ unsafe fn tint_blend(grid: *const u32, ox: i32, oz: i32, x: i32, z: i32) -> u32 
 }
 
 #[inline(always)]
+unsafe fn tint_blend_y(grid: *const u32, ox: i32, oy: i32, oz: i32, x: i32, y: i32, z: i32) -> u32 {
+    let mut layer = y - oy;
+    if layer < 0 { layer = 0; } else if layer >= SLICE as i32 { layer = SLICE as i32 - 1; }
+    tint_blend(grid.add((layer as usize) * SLICE_AREA), ox, oz, x, z)
+}
+
+#[inline(always)]
 unsafe fn tint_for(
     t: &Tables,
     state: usize,
@@ -230,6 +245,7 @@ unsafe fn tint_for(
     y: i32,
     z: i32,
     ox: i32,
+    oy: i32,
     oz: i32,
     grass: *const u32,
     foliage: *const u32,
@@ -239,9 +255,15 @@ unsafe fn tint_for(
         return 0xffffff;
     }
     match *t.tint_kind.add(state) {
-        1 => tint_blend(grass, ox, oz, x, z),
+        1 => {
+            let g = if t.mode18 && !t.grass_y.is_null() { t.grass_y } else { grass };
+            if t.mode18 && !t.grass_y.is_null() { tint_blend_y(g, ox, oy, oz, x, y, z) } else { tint_blend(g, ox, oz, x, z) }
+        }
         2 => tint_blend(dry, ox, oz, x, z),
-        3 => tint_blend(foliage, ox, oz, x, z),
+        3 => {
+            let f = if t.mode18 && !t.foliage_y.is_null() { t.foliage_y } else { foliage };
+            if t.mode18 && !t.foliage_y.is_null() { tint_blend_y(f, ox, oy, oz, x, y, z) } else { tint_blend(f, ox, oz, x, z) }
+        }
         4 => *t.tint_color.add(state),
         _ => 0xffffff,
     }
@@ -643,6 +665,8 @@ unsafe fn render_fluid(
     let lava = kind == 2;
     let col = if lava {
         0xffffffu32
+    } else if t.mode18 {
+        tint_blend(water_grid, ox, oz, x, z)
     } else {
         let b = biome_at(biomes, ox, oz, x, z) as usize;
         *water_grid.add(b)
@@ -679,6 +703,7 @@ unsafe fn render_fluid(
     let lb = ((l0 & 15).max(l1 & 15)) as f64;
     let emit_l = if lava { 15.0 } else { 0.0 };
     let mut any = false;
+    let visual_state = if t.mode18 && !lava { t.water_visual } else { state };
 
     let mut quad = |verts: [[f64; 5]; 4], shade: f64, sky: f64, blk: f64| -> bool {
         let rr = cr * shade;
@@ -687,6 +712,7 @@ unsafe fn render_fluid(
         let ll = blk.max(emit_l);
         for i in 0..4usize {
             let v = verts[i];
+            let mat = if t.mode18 && !lava && render_top && v[1] > 0.001 { visual_state | 0x8000 } else { visual_state };
             if !push10(
                 buf,
                 n,
@@ -701,13 +727,14 @@ unsafe fn render_fluid(
                 bb,
                 sky,
                 ll,
-                state,
+                mat,
             ) {
                 return false;
             }
         }
         for i in (0..4usize).rev() {
             let v = verts[i];
+            let mat = if t.mode18 && !lava && render_top && v[1] > 0.001 { visual_state | 0x8000 } else { visual_state };
             if !push10(
                 buf,
                 n,
@@ -722,7 +749,7 @@ unsafe fn render_fluid(
                 bb,
                 sky,
                 ll,
-                state,
+                mat,
             ) {
                 return false;
             }
@@ -830,6 +857,11 @@ unsafe fn render_fluid(
 }
 
 #[inline(always)]
+fn mat_word(t: &Tables, state: u16, vv: f64, mid: f64) -> u16 {
+    if t.mode18 && vv < mid { state | 0x8000 } else { state }
+}
+
+#[inline(always)]
 unsafe fn read_quad(t: &Tables, qi: usize) -> ([f64; 12], [f64; 8], i32, i32, i32, i32, i32) {
     let base = t.quads.add(qi * QUAD_STRIDE);
     let mut pos = [0.0f64; 12];
@@ -857,7 +889,11 @@ unsafe fn pick_model(t: &Tables, state: usize, x: i32, y: i32, z: i32) -> Option
     if mi < 0 {
         return None;
     }
-    let mi = mi as usize;
+    pick_model_mi(t, mi as usize, x, y, z)
+}
+
+#[inline(always)]
+unsafe fn pick_model_mi(t: &Tables, mi: usize, x: i32, y: i32, z: i32) -> Option<(usize, usize, i32)> {
     if mi >= t.model_count {
         return None;
     }
@@ -978,6 +1014,10 @@ pub extern "C" fn mesher26_setup(
             water_flow,
             lava_still,
             lava_flow,
+            mode18: false,
+            water_visual: 0,
+            grass_y: core::ptr::null(),
+            foliage_y: core::ptr::null(),
             model_count: model_count as usize,
             variant_count: variant_count as usize,
             quad_count: quad_count as usize,
@@ -1007,6 +1047,63 @@ pub extern "C" fn mesher26_chunk(
     trans_cap: usize,
     vis_out: *mut u8,
     counts: *mut u32,
+) -> i32 {
+    unsafe {
+        chunk_impl(states, light, biomes, grass, foliage, dry, water, ox, oy, oz,
+            solid, solid_cap, cutout, cutout_cap, trans, trans_cap, vis_out, counts, core::ptr::null())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "C" fn mesher18_chunk(
+    states: *const u16,
+    light: *const u8,
+    biomes: *const u8,
+    grass: *const u32,
+    foliage: *const u32,
+    dry: *const u32,
+    water: *const u32,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+    solid: *mut u8,
+    solid_cap: usize,
+    cutout: *mut u8,
+    cutout_cap: usize,
+    trans: *mut u8,
+    trans_cap: usize,
+    vis_out: *mut u8,
+    counts: *mut u32,
+    overrides: *const i32,
+) -> i32 {
+    unsafe {
+        chunk_impl(states, light, biomes, grass, foliage, dry, water, ox, oy, oz,
+            solid, solid_cap, cutout, cutout_cap, trans, trans_cap, vis_out, counts, overrides)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn chunk_impl(
+    states: *const u16,
+    light: *const u8,
+    biomes: *const u8,
+    grass: *const u32,
+    foliage: *const u32,
+    dry: *const u32,
+    water: *const u32,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+    solid: *mut u8,
+    solid_cap: usize,
+    cutout: *mut u8,
+    cutout_cap: usize,
+    trans: *mut u8,
+    trans_cap: usize,
+    vis_out: *mut u8,
+    counts: *mut u32,
+    overrides: *const i32,
 ) -> i32 {
     if states.is_null()
         || light.is_null()
@@ -1081,7 +1178,7 @@ pub extern "C" fn mesher26_chunk(
             let z = bz0 + lz;
             let kind = *t.fluid_kind.add(state);
             if kind != 0 {
-                let (fbuf, fcap, nref) = if kind == 2 {
+                let (fbuf, fcap, nref) = if kind == 2 && !t.mode18 {
                     (solid, solid_cap, &mut solid_n)
                 } else {
                     (trans, trans_cap, &mut trans_n)
@@ -1134,7 +1231,8 @@ pub extern "C" fn mesher26_chunk(
             if *t.render_shape.add(state) != 2 {
                 continue;
             }
-            let picked = match pick_model(t, state, x, y, z) {
+            let omi = if !overrides.is_null() { *overrides.add(i) } else { -1 };
+            let picked = match if omi >= 0 { pick_model_mi(t, omi as usize, x, y, z) } else { pick_model(t, state, x, y, z) } {
                 Some(v) => v,
                 None => continue,
             };
@@ -1169,17 +1267,28 @@ pub extern "C" fn mesher26_chunk(
                 } else {
                     (solid, solid_cap, &mut solid_n)
                 };
+                let mut uv_mid = 0.0f64;
+                if t.mode18 {
+                    let mut lo = uv[1];
+                    let mut hi = uv[1];
+                    for k in 1..4usize {
+                        let v = uv[k * 2 + 1];
+                        if v < lo { lo = v; }
+                        if v > hi { hi = v; }
+                    }
+                    uv_mid = (lo + hi) * 0.5;
+                }
                 let tint_color = if tint < 0 {
                     0xffffff
                 } else if (tint as usize) < 16 {
                     let ti = tint as usize;
                     if tint_valid[ti] == 0 {
-                        tint_cache[ti] = tint_for(t, state, tint, x, y, z, ox, oz, grass, foliage, dry);
+                        tint_cache[ti] = tint_for(t, state, tint, x, y, z, ox, oy, oz, grass, foliage, dry);
                         tint_valid[ti] = 1;
                     }
                     tint_cache[ti]
                 } else {
-                    tint_for(t, state, tint, x, y, z, ox, oz, grass, foliage, dry)
+                    tint_for(t, state, tint, x, y, z, ox, oy, oz, grass, foliage, dry)
                 };
                 let tr = ((tint_color >> 16) & 255) as f64 / 255.0;
                 let tg = ((tint_color >> 8) & 255) as f64 / 255.0;
@@ -1245,7 +1354,7 @@ pub extern "C" fn mesher26_chunk(
                             tb * f,
                             sky,
                             blk,
-                            blocks[i],
+                            mat_word(t, blocks[i], uv[v * 2 + 1], uv_mid),
                         ) {
                             return -2;
                         }
@@ -1280,7 +1389,7 @@ pub extern "C" fn mesher26_chunk(
                             tb * shade,
                             sky,
                             blk,
-                            blocks[i],
+                            mat_word(t, blocks[i], uv[v * 2 + 1], uv_mid),
                         ) {
                             return -2;
                         }
@@ -1291,6 +1400,12 @@ pub extern "C" fn mesher26_chunk(
         }
 
         if !any_quad {
+            if t.mode18 {
+                let vis = compute_visibility(t, blocks.as_ptr());
+                for i in 0..6 {
+                    *vis_out.add(i) = vis[i];
+                }
+            }
             return 0;
         }
         let vis = compute_visibility(t, blocks.as_ptr());
@@ -1327,4 +1442,25 @@ pub extern "C" fn mesher26_model_stride() -> u32 {
 #[no_mangle]
 pub extern "C" fn mesher26_variant_stride() -> u32 {
     VARIANT_STRIDE as u32
+}
+
+#[no_mangle]
+pub extern "C" fn mesher18_set_mode(water_visual: u32, grass_y: *const u32, foliage_y: *const u32) -> i32 {
+    unsafe {
+        TABLES.mode18 = true;
+        TABLES.water_visual = water_visual as u16;
+        TABLES.grass_y = grass_y;
+        TABLES.foliage_y = foliage_y;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn mesher18_set_counts(model_count: u32, variant_count: u32, quad_count: u32) -> i32 {
+    unsafe {
+        TABLES.model_count = model_count as usize;
+        TABLES.variant_count = variant_count as usize;
+        TABLES.quad_count = quad_count as usize;
+    }
+    0
 }

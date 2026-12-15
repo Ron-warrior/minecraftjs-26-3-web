@@ -15,7 +15,7 @@ import { createGenerator } from './worldgen.js';
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
 import { initBlocks } from '../modules/shared.js';
-import { computeLightsFlat, serializeChunkWithLightsFlat } from './chunkio.js';
+import { computeLightsFlat, serializeChunkWithLightsFlat, getLightStats } from './chunkio.js';
 
 export class GenService {
   constructor(post) {
@@ -65,15 +65,18 @@ export class GenService {
         } catch (e) { error = String((e && e.stack) || e); }
         // Lights + wire bytes computed here so the main thread only stores +
         // sends (serialize costs ~4-8ms/chunk — the frame budget at high RD).
-        let data = null, bitMap = 0;
+        let data = null, bitMap = 0, light = null;
         try {
+          const ls0 = getLightStats();
+          const lc0 = ls0.chunks, lr0 = ls0.rust, lf0 = ls0.fallback;
           const lights = computeLightsFlat(out.sections);
           const ser = serializeChunkWithLightsFlat(out, lights);
           data = ser.data; bitMap = ser.bitMap;
+          light = { chunks: ls0.chunks - lc0, rust: ls0.rust - lr0, fallback: ls0.fallback - lf0, error: ls0.error || null };
         } catch (e) { error = String((e && e.stack) || e); }
         const ms = Date.now() - t0;
         if (error || !out || !data) {
-          this.post({ type: 'chunk', cx, cz, dim, token, ms, fast: !!fast, error: error || 'null-chunk' });
+          this.post({ type: 'chunk', cx, cz, dim, token, ms, fast: !!fast, light, error: error || 'null-chunk' });
           break;
         }
         // Transfer the big arrays (worker copies are freshly genned, safe to neuter).
@@ -83,7 +86,7 @@ export class GenService {
         transfer.push(data.buffer);
         this.post({
           type: 'chunk', cx, cz, dim, token, ms,
-          fast: !!fast,
+          fast: !!fast, light,
           sections: out.sections, biomes: out.biomes,
           data, bitMap,
           chestLoot: out.chestLoot || [], spawns: out.spawns || [],
