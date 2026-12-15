@@ -4547,6 +4547,7 @@ export class LocalServer {
       });
       const payload = {
         type: 'init', seed: this.seed, share: true, data: pack.data,
+        terrainPath: this.gen263TerrainPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
       };
@@ -4704,6 +4705,7 @@ export class LocalServer {
         };
         const payload = {
           type: 'init', seed: this.seed, share: true,
+          terrainPath: this.gen263TerrainPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
         };
@@ -5156,6 +5158,12 @@ export class LocalServer {
   // browser and by this promise), then build the generator. Never blocks the
   // title screen: only a world that asks for 26.3 waits, behind the normal
   // downloading-terrain screen.
+  // ?terrain=js forces the JS terrain stage; anything else lets the Rust
+  // terrain26_chunk path run when the core has it.
+  gen263TerrainPath() {
+    try { return new URL(location.href).searchParams.get('terrain') || 'auto'; } catch { return 'auto'; }
+  }
+
   fetchGen263() {
     if (!this._gen263Promise) {
       const get = async (n) => {
@@ -5184,6 +5192,7 @@ export class LocalServer {
         data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data,
         blocks18: this.blocks,
         biomes18: this.game.assets.data.biomes,
+        terrainPath: this.gen263TerrainPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;
       this.gen263BuildMs = Date.now() - t0;

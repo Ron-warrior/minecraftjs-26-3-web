@@ -13,6 +13,7 @@ import { carveChunk263, applyCarvingMask263 } from './carver263.js';
 import { BiomeSource263 } from './biomesource263.js';
 import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './features263.js';
 import { createWasmDensity263, createWasmBiome263 } from './density-wasm263.js';
+import { createWasmTerrain263 } from './terrain-wasm263.js';
 import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
 import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
@@ -149,6 +150,17 @@ export function createGenerator263(opts) {
   const height = settings.noise.height | 0;
   const seaLevel = settings.seaLevel | 0;
 
+  // Whole terrain stage in Rust (aquifer + material rules + carvers). The JS
+  // path stays behind terrainPath 'js' (?terrain=js) and whenever the core or
+  // its tables are missing.
+  const terrainPath = opts.terrainPath || (densityPath === 'js' ? 'js' : 'auto');
+  const wasmTerrain = (terrainPath !== 'js' && opts.terrainTables)
+    ? createWasmTerrain263({
+        seed, density, noise, biomeSource, tables: opts.terrainTables,
+        minY, height, seaLevel,
+      })
+    : null;
+
   const stateFor = (name) => defaultState263(String(name).replace('minecraft:', ''));
 
   // Biome at arbitrary quart coordinates (no chunk cache), for structure
@@ -257,6 +269,20 @@ export function createGenerator263(opts) {
   // lookup can build real terrain when the caller supplied no provider.
     const generateTerrainChunk = (cx, cz) => {
     const terrainT0 = prof ? nowMs() : 0;
+    if (wasmTerrain && wasmTerrain.ready) {
+      const r = wasmTerrain.terrain(cx, cz);
+      if (r) {
+        chunkBiomes = r.biomes;
+        // terrain26_chunk evaluates the density tree, the climate grid and the
+        // biome search in the same core call, so the earlier stage bridges
+        // report that the WASM path ran for this chunk too.
+        if (wasmDensity) wasmDensity.info.used = true;
+        if (wasmClimate) wasmClimate.info.used = true;
+        if (wasmBiome) wasmBiome.info.used = true;
+        if (prof) prof.terrain = (prof.terrain || 0) + (nowMs() - terrainT0);
+        return { blocks: r.blocks, biomes: r.biomes, minY, height, structures: { starts: {}, References: {} } };
+      }
+    }
     ctx.epoch = (ctx.epoch | 0) + 1;
       ctx.chunkX = cx; ctx.chunkZ = cz; ctx.minY = minY; ctx.height = height;
       const sectionCount = height >> 4;
@@ -410,6 +436,7 @@ export function createGenerator263(opts) {
     densityInfo: wasmDensity ? wasmDensity.info : { used: false, error: 'js path selected' },
     climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
     biomeInfo: wasmBiome ? wasmBiome.info : { used: false, error: 'js path selected' },
+    terrainInfo: wasmTerrain ? wasmTerrain.info : { used: false, error: terrainPath === 'js' ? 'js path selected' : 'terrain tables missing' },
     _densityVolume: (cx, cz) => (wasmDensity ? wasmDensity.fill(cx, cz) : null),
     /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
     generateChunk(cx, cz) {

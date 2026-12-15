@@ -134,6 +134,7 @@ self.onmessage = async (e) => {
         blocks18: m.blocks18,
         biomes18: m.biomes18,
         prof,
+        terrainPath: m.terrainPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
       });
@@ -141,12 +142,14 @@ self.onmessage = async (e) => {
       // Tell the page whether the WASM core came up: a silent JS fallback is
       // the difference between 78 ms and ~500 ms of terrain per chunk.
       const info = gen._raw ? gen._raw().densityInfo : null;
+      const tinfo = gen._raw ? gen._raw().terrainInfo : null;
       self.postMessage({
         type: 'ready', initMs,
         wasm: {
           impl: wasmInfo && wasmInfo.impl, load: wasmInfo && wasmInfo.error,
           core: (wasmInfo && wasmInfo.core) || null,
           density: !!(info && info.used), path: (info && info.error) || null,
+          terrain: !!(tinfo && tinfo.used), terrainError: (tinfo && tinfo.error) || null,
         },
       });
       // run anything that arrived while the core was loading

@@ -262,7 +262,21 @@ unsafe fn pval(pt: usize, x: f64, y: f64, z: f64) -> f32 {
 
 /// Evaluate one op of the flattened density tree. A per-op stamp removes
 /// repeated work inside one sample point; every op is pure.
-unsafe fn eval(i: i32, x: f64, y: f64, z: f64) -> f32 {
+pub(crate) unsafe fn eval(i: i32, x: f64, y: f64, z: f64) -> f32 {
+    eval_op(i, x, y, z)
+}
+
+/// Bump the per-op value cache epoch (one fresh sample point).
+pub(crate) unsafe fn bump_epoch() {
+    EPOCH = EPOCH.wrapping_add(1);
+}
+
+/// Evaluate one op of the flattened density tree (terrain.rs entry point).
+pub(crate) unsafe fn eval_op(i: i32, x: f64, y: f64, z: f64) -> f32 {
+    eval_inner(i, x, y, z)
+}
+
+unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
     let ii = i as u32 as usize;
     let stamp_p = at(STAMP, ii * 4);
     if ld_i32(stamp_p) == EPOCH {
@@ -487,6 +501,28 @@ unsafe fn eval(i: i32, x: f64, y: f64, z: f64) -> f32 {
         28 => r = 1.0,                   // ONE
         29 => r = 0.0,                   // ZERO
         30 => r = eval(a, x, y, z),      // PASS (cache / blend_density)
+        32 => {
+            // FIND_TOP_SURFACE: a = density, b = upper bound, i0 = lower,
+            // i1 = cell height. Each inner sample gets a fresh epoch.
+            let upper = eval(b, x, y, z);
+            let ch = ld_i32(at(op, 20));
+            let lower = ld_i32(at(op, 16));
+            let start = ((upper / (ch as f32)).floor() as i32).wrapping_mul(ch);
+            if start <= lower {
+                r = lower as f32;
+            } else {
+                r = lower as f32;
+                let mut sy = start;
+                while sy >= lower {
+                    EPOCH = EPOCH.wrapping_add(1);
+                    if eval(a, x, f64::from(sy), z) > 0.0 {
+                        r = sy as f32;
+                        break;
+                    }
+                    sy -= ch;
+                }
+            }
+        }
         31 => {
             // SPLINE
             let v = eval(a, x, y, z);

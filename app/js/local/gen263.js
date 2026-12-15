@@ -255,8 +255,15 @@ export function createGenerator263Adapter(opts) {
   const {
     seed, data, blocks263, biomes263, biomes18, blocks18,
     yOffset = 0, structures = true, prof = null, densityPath = 'auto',
+    terrainPath = 'auto', terrainTables = null,
     takeRemoteTerrain = null, terrainShare = false,
   } = opts || {};
+  let terrainBin = terrainTables;
+  if (!terrainBin && data && typeof data.terrainTablesB64 === 'string') {
+    const bin = atob(data.terrainTablesB64);
+    terrainBin = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) terrainBin[i] = bin.charCodeAt(i);
+  }
   if (!data) throw new Error('gen263: missing data pack (app/data/gen263.json)');
   if (!blocks263 || !biomes263) throw new Error('gen263: missing 26.3 block/biome tables');
   if (!biomes18 || !blocks18) throw new Error('gen263: missing 1.8 block/biome tables');
@@ -349,7 +356,7 @@ export function createGenerator263Adapter(opts) {
     spawnChunk: [0, 0],
     terrainProvider: terrainFor,
     structures: structures ? { biomeTags: toMap(data.biomeTags, (v) => new Set(v)) } : null,
-    prof, densityPath,
+    prof, densityPath, terrainPath, terrainTables: terrainBin,
     featureProf: opts.featureProf || null,
   });
   const stats = { decorated: 0, terrainOnly: 0, featureErrors: 0, lastError: null };

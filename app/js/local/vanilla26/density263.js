@@ -664,6 +664,10 @@ export function compileDensity263(ctx, rootId) {
       idx = pushOp(D263_OP.ONE);
     } else if (node instanceof BlendOffset263 || node instanceof Beardifier263 || node instanceof EndOuterIslands263) {
       idx = pushOp(D263_OP.ZERO);
+    } else if (node instanceof FindTopSurface263) {
+      const dens = emit(node.density);
+      const upper = emit(node.upper);
+      idx = pushOp(32, dens, upper, -1, node.lower, node.cellHeight);
     } else if (node instanceof Spline263) {
       const coord = emit(node.coordinate);
       // Emit nested spline children first, then write this spline's point

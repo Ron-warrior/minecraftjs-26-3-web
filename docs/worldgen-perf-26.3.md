@@ -461,3 +461,68 @@ the structure pass: **143.9 ms** on the Rust core against 323.5 ms on the JS
 path. The density volume alone is 23.6 ms on the Rust core against 28.9 ms on
 the WAT core. The WAT core stays as the fallback the loader drops to if the
 Rust module fails to instantiate.
+
+## The whole terrain stage in Rust (modapi32)
+
+Written 2026-12-15. The terrain stage of a 26.3 chunk — aquifer, material rules,
+cave and canyon carvers, block copy — now runs inside `rustcore/` as
+`terrain26_chunk(seed, chunkX, chunkZ, outPtr)`. The JS path stays behind
+`?terrain=js`, and a failed Rust call falls back to JS per chunk. Details of the
+crate and the table compiler are in `docs/rust-core-26.3.md`.
+
+### Parity first
+
+`node rustcore/tools/terrain-diff.mjs` (part of `npm test`): **59 chunks
+compared, 0 blocks differ, 0 biomes differ**. The set covers several seeds, a
+ring of chunks, chunks with caves, an ocean chunk with aquifers and a carved
+canyon. `tests/test-worldgen-parity.mjs` stays at **35 checks, 0 failed** over
+200 chunks, and `oracle263` stays at 612/647 real-Java checks.
+
+### Node, per terrain chunk
+
+Same tool, 8 timed chunks, terrain stage only:
+
+| Terrain stage | Rust | JS |
+|---|---:|---:|
+| ms per chunk | **129.7 ms** | 165.2 ms |
+
+The gain is smaller than the density-only number because this comparison is the
+whole stage on both sides: the JS side already had its noise in the core, and
+the Rust side now also pays for the carvers and the material rules.
+
+### Live page, before and after
+
+Same site, same 6-vCPU test browser, 6 workers (one per core), `window.genStats()`
+after a world start. Before is the live reading of the modapi31 deploy.
+
+| Page number | Before | After |
+|---|---:|---:|
+| new chunks/s (streaming window) | 14.52 | **16.14** |
+| terrain per decorated chunk | 347.2 ms | **332.9 ms** (cold bench) |
+| terrain chunks per decoration | 2.08 | **1.73** (cold bench) |
+| CPU per decorated chunk | 443.7 ms | **463.9 ms** (cold bench) |
+| mean ms per fast chunk | 112 ms | **170.5 ms** |
+| errors | 0 | **0** |
+
+The two readings are not the same window: the before row is a streaming
+`genStats()` sample, the after terrain/CPU rows are `window.genBench(6)` (256
+decorated chunks on a cold 16x16 square, 7.48 chunks/s, 133.6 ms wall per
+chunk). The streaming `genStats()` on the new build reports 16.14 new chunks/s
+and 158.5 ms of terrain per terrain chunk (185,613 ms over 1,171 chunks), with
+1,184 terrain chunks handed to workers and 384 cached. `msPerFast` is higher
+than the old reading while throughput is also higher, so the fast-path mean is
+not a like-for-like comparison across builds; the chunks/s and the bench are.
+
+### Worker sweep, deployed page, 256 decorated chunks, cold
+
+`window.genBench(n)`, shipped path. The modapi31 column is the previous deploy.
+
+| Workers | Before | After | CPU/decorated before | CPU/decorated after | terrain chunks/deco after |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 4.77 c/s | — | 325.7 ms | — | — |
+| 4 | 6.07 c/s | — | 488.5 ms | — | — |
+| 6 | — | **7.48 c/s** | — | **463.9 ms** | 1.73 |
+| 8 | 6.36 c/s | — | 780.0 ms | — | — |
+
+Only 6 workers was measured on the new build; the 2/4/8 rows are the previous
+deploy on the same box.

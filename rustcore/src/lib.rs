@@ -23,6 +23,8 @@
 // 26.3 density / biome-search pipeline (Rust port of the d263 section of
 // app/mcrs/mcrs.wat). Exports d263_* with the same ABI.
 mod d263;
+// 26.3 terrain stage: aquifer, material rules, carvers (terrain26_*).
+mod terrain;
 
 // ---- varint (protobuf-style LE128, 32-bit) ----
 

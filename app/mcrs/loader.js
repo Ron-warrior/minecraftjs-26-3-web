@@ -923,6 +923,15 @@ function wrapWasm(exports, mem) {
     d263Biome: (bounds, off, n, cells, ncells, out) =>
       exports.d263_biome(bounds, off, n, cells, ncells, out),
     d263Fuzz: (slo, shi, x, y, z) => exports.d263_fuzz(slo, shi, x, y, z),
+    // 26.3 terrain stage (Rust core only; null on the WAT fallback so the
+    // generator keeps its JS path).
+    terrain26: typeof exports.terrain26_chunk === "function" ? {
+      version: () => exports.terrain26_version(),
+      setup: (bin, len, roots, nroots, seeds, sint, bounds, off, minY, height, sea, grids,
+        dens, outBlocks, outBiomes) => exports.terrain26_setup(bin, len, roots, nroots,
+        seeds, sint, bounds, off, minY, height, sea, grids, dens, outBlocks, outBiomes),
+      chunk: (slo, shi, cx, cz) => exports.terrain26_chunk(slo, shi, cx, cz),
+    } : null,
   };
 }
 

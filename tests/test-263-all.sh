@@ -72,6 +72,9 @@ node tests/test-gen263-terrain-share.mjs
 
 node tests/test-worldgen-parity.mjs
 
+echo '== 26.3 terrain stage in Rust (terrain26_chunk) vs JS terrain, block for block =='
+node rustcore/tools/terrain-diff.mjs
+
 echo '== worldgen worker bundle =='
 node tests/test-bundle-worldgen.mjs
 

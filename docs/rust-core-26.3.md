@@ -7,15 +7,17 @@ where the code came from.
 ## The crate
 
 - Source: `rustcore/src/lib.rs` (protocol framing, random, seed pipeline, 1.8
-  noise kernels, palette unpack, lights) and `rustcore/src/d263.rs` (the 26.3
+  noise kernels, palette unpack, lights), `rustcore/src/d263.rs` (the 26.3
   density pipeline: the flat op interpreter, the per-chunk volume fill, the
-  climate grid, the multi-noise biome search and the biome fiddle).
+  climate grid, the multi-noise biome search and the biome fiddle) and
+  `rustcore/src/terrain.rs` (the whole 26.3 terrain stage: aquifer, material
+  rules, cave and canyon carvers, block volume and biome grid).
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
   `rustc`/`cargo` are missing (minimal profile, rustc 1.100.1, target
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (45,635 bytes, 50 exports). The crate is
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (71,501 bytes, 53 exports). The crate is
   a plain `cdylib` with `extern "C"` exports, no `wasm-bindgen`, so the page
   instantiates it with a bare `WebAssembly.instantiate(bytes, {})`.
 - Memory: `rustcore/.cargo/config.toml` sets `--initial-memory=32 MiB`
@@ -27,7 +29,8 @@ where the code came from.
 
 `app/mcrs/mcrs.wat` stays in the tree as the fallback. Both modules export the
 same 50 names with the same signatures (the WAT list in
-`tools/build-wasm.mjs`, plus `d263_*`). The loader tries, in order:
+`tools/build-wasm.mjs`, plus `d263_*` and `terrain26_*`). The loader tries, in
+order:
 
 1. the inlined bytes (`globalThis.__MCRS_WASM_BYTES__`, put there by
    `tools/build-share.mjs` and `tools/build-gen-bundle.mjs`),
@@ -45,6 +48,9 @@ Proof that either module gives the same numbers:
 selftest mask (`0xfffff`), `d263_version`, the density volume of the real
 overworld tree for several chunks and three seeds, the 6-root climate grid,
 `d263_biome` over 400 cells and 200 `d263_fuzz` answers. All identical.
+`rustcore/tools/terrain-diff.mjs` does the same for the terrain stage: it
+builds the same chunk in Rust and in JS and compares every block id and every
+biome id.
 
 ## What runs in Rust now
 
@@ -56,27 +62,46 @@ overworld tree for several chunks and three seeds, the 6-root climate grid,
 - the 7,600-row multi-noise biome parameter search,
 - the biome fiddle (`d263_fuzz`).
 
-`node tools/prof-worldgen.mjs` on the Rust core: **143.9 ms of terrain per
-chunk** (wasm) against 323.5 ms for the JS path; the density volume alone is
-23.6 ms against 28.9 ms on the WAT core, measured over 20 chunks.
+`terrain26_*` — the whole terrain stage of a 26.3 chunk:
+
+- `terrain26_setup(...)` uploads the compiled tables once: the aquifer density
+  nodes, the material condition tree, the carver configuration and the
+  permutation/sin tables,
+- `terrain26_chunk(seed, chunkX, chunkZ, outPtr)` writes the full 16x384x16
+  block-id volume plus the biome grid the JS stage returns,
+- inside it: the aquifer's 4x12x4 cell grid with its positional randoms, the
+  material rules (surface, deepslate, bedrock, water, lava and their noise
+  conditions), the cave and canyon carvers with the same masks and ordering,
+  and the block copy.
+
+The tables come from `tools/build-terrain-tables.mjs`, which reads the same
+26.3 datapack JSON the JS path reads and writes `app/data/mc263-terrain.bin`
+(55,225 bytes). The bin is committed and embedded in `app/data/gen263.json`
+as `terrainTablesB64`; `npm run build` and `node tools/build-share.mjs` both
+rebuild it, so it cannot drift from the JSON.
+
+`generateChunk` uses `terrain26_chunk` when the Rust module is the live core.
+`?terrain=js` (or `terrainPath: 'js'`) keeps the JS path, and any failure in
+the Rust call falls back to JS for that chunk, so a broken module still loads
+a world.
+
+`node rustcore/tools/terrain-diff.mjs`: **59 chunks compared, 0 blocks differ,
+0 biomes differ** (several seeds, a ring of chunks, cave chunks, an ocean
+chunk with aquifers and a carved canyon). Node terrain per chunk: **129.7 ms
+on the Rust path against 165.2 ms on the JS path** over 8 timed chunks.
+`tests/test-worldgen-parity.mjs` (200 chunks, terrain plus structure) is
+**35 checks, 0 failed**.
 
 ## What is still JavaScript
 
-The Rust crate has no `terrain26_chunk` entry yet. The terrain stage is still
-driven by `app/js/local/vanilla26/generator263.js`: the aquifer, the material
-rules, the cave carvers and the block copy run in JS and call into the core for
-their noise. That is the next step, and it is a large one because those three
-passes are data-driven (aquifer density nodes, the material condition tree, the
-carver configuration), so each needs a compiled table format before Rust can
-evaluate it. The plan:
+The terrain stage is in Rust now. What is still JavaScript is the feature pass
+(ores, vegetal, structures) and the block-state conversion; the terrain stage
+hands its block ids to the same JS writer as before, so no block, biome or save
+format changed.
 
-1. compile the aquifer nodes, the preliminary-surface node and every material
-   `noise_threshold` into the same op array (extra root slots),
-2. compile the material rule/condition tree into flat arrays (state ids, random
-   factory seeds, anchors, noise roots) and evaluate it in Rust per column,
-3. port the aquifer's 4x12x4 cell grid (Xoroshiro positional randoms) and the
-   carvers, then expose `terrain26_chunk(x, z, outBlocks, outBiomes)` and route
-   `generateChunk` through it, with the JS path behind a flag.
+The next step is the feature pass: compile each placed feature to a flat array
+and move the ore vein walk and the vegetal placement into the core, parity
+first, with the JS feature path kept behind a flag.
 
 ## Terrain sharing across the pool
 
@@ -99,15 +124,20 @@ terrain from a second generator instance and compare against a local-terrain
 run (25/25 identical), and check that a reported copy is still the
 pre-decoration terrain.
 
-Measured on the deployed page: 2.08 terrain chunks per decorated chunk (was
-3.51), 347 ms of terrain per decorated chunk (was 971.8).
+Measured on the deployed page (modapi31): 2.08 terrain chunks per decorated
+chunk (was 3.51), 347 ms of terrain per decorated chunk (was 971.8). With the
+Rust terrain stage (modapi32) the same page reports 332.9 ms of terrain per
+decorated chunk and 1.73 terrain chunks per decoration in the cold bench, and
+16.14 new chunks/s in the streaming window.
 
 ## Licensing
 
 No code was copied from Horizon (LGPL-3.0-or-later) or from Pumpkin (GPL-3.0)
 for this piece. `rustcore/` is our own Rust translation of our own core:
 `rustcore/src/lib.rs` is the existing `app/mcrs/mcrs.rs`, and
-`rustcore/src/d263.rs` translates our own `app/mcrs/mcrs.wat`. The flat-array
+`rustcore/src/d263.rs` translates our own `app/mcrs/mcrs.wat`, and
+`rustcore/src/terrain.rs` is our own Rust translation of our own
+`app/js/local/vanilla26/generator263.js` and `carver263.js`. The flat-array
 density design follows Pumpkin's published approach (see NOTICE), but no
 Pumpkin source file, asset or datapack was read into this crate.
 

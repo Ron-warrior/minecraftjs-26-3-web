@@ -43,7 +43,7 @@ const corePath = () => {
 // fallback, and the loader accepts either one.
 const rustNeeded = () => {
   const out = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
-  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/Cargo.toml"]
+  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/Cargo.toml"]
     .map((p) => join(ROOT, p)).filter(existsSync);
   if (!src.length) return false;
   if (!existsSync(out)) return true;
@@ -54,6 +54,22 @@ if (rustNeeded()) {
   console.log("building the Rust core (app/mcrs/pkg/mcjs_core.wasm)…");
   const r = spawnSync(process.execPath, [join(ROOT, "tools/build-rust.mjs")], { stdio: "inherit" });
   if (r.status !== 0) console.warn("rust core build failed: keeping the WAT fallback");
+}
+// Terrain tables: rebuild app/data/mc263-terrain.bin when it is missing or
+// older than its compiler or the datapack JSON it reads.
+const terrainNeeded = () => {
+  const out = join(ROOT, "app/data/mc263-terrain.bin");
+  const src = ["tools/build-terrain-tables.mjs", "app/data/gen263.json"]
+    .map((p) => join(ROOT, p)).filter(existsSync);
+  if (!src.length) return false;
+  if (!existsSync(out)) return true;
+  const built = statSync(out).mtimeMs;
+  return src.some((p) => statSync(p).mtimeMs > built);
+};
+if (terrainNeeded()) {
+  console.log("building the terrain tables (app/data/mc263-terrain.bin)…");
+  const r = spawnSync(process.execPath, [join(ROOT, "tools/build-terrain-tables.mjs")], { stdio: "inherit" });
+  if (r.status !== 0) console.warn("terrain table build failed: the Rust terrain path stays off");
 }
 const require = createRequire(join(ROOT, "package.json"));
 const esbuild = require("esbuild");

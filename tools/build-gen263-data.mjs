@@ -87,6 +87,14 @@ for (const k of Object.keys(rawBiomeTags)) out.biomeTags[k] = [...resolveTag(k)]
 out.featureOrder = JSON.parse(readFileSync(join(FIX, 'feature-order.json'), 'utf8'));
 out.biomeParameters = JSON.parse(readFileSync(join(FIX, 'biome-parameters.json'), 'utf8'))['minecraft:overworld'];
 
+// Compiled terrain tables (tools/build-terrain-tables.mjs): rebuild from the
+// same JSON we are writing, commit the .bin, and embed its bytes here so the
+// page and the workers hand them to the Rust core without another request.
+const { compileTerrainTables, encodeTerrainTables, TERRAIN_BIN_PATH } = await import('./build-terrain-tables.mjs');
+const terrainTableBytes = encodeTerrainTables(compileTerrainTables(out));
+writeFileSync(join(ROOT, TERRAIN_BIN_PATH), terrainTableBytes);
+out.terrainTablesB64 = Buffer.from(terrainTableBytes).toString('base64');
+
 const dest = join(ROOT, 'app/data/gen263.json');
 const text = JSON.stringify(out);
 writeFileSync(dest, text);
