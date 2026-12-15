@@ -1,0 +1,27 @@
+name: Sync the R7a2 terrain tree
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the verified tree and copy it in
+        run: |
+          FRIEND="${{ vars.FRIEND_GIT_URL }}"
+          echo "::add-mask::$FRIEND"
+          git fetch --depth 1 "$FRIEND" sync/r7a2
+          git checkout FETCH_HEAD -- .
+          git status --short | wc -l
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Rust surface rules, nether and end terrain (R7a phase 2)"
+          git push origin HEAD:main
