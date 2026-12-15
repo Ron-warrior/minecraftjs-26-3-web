@@ -87,7 +87,7 @@ for (const b of blockList) {
 }
 
 // state flags: bit0 air, bit1 solid (boundingBox block), bit2 blocksMotion,
-// bit3 water fluid, bit4 lava fluid, bit5 leaf
+// bit3 water fluid, bit4 lava fluid, bit5 leaf, bit6 solidRender
 const LEAF_NAMES = new Set(['oak_leaves', 'birch_leaves', 'spruce_leaves', 'jungle_leaves',
   'acacia_leaves', 'dark_oak_leaves', 'mangrove_leaves', 'cherry_leaves', 'pale_oak_leaves',
   'azalea_leaves', 'flowering_azalea_leaves']);
@@ -103,6 +103,16 @@ for (const b of blockList) {
   const f = (air ? 1 : 0) | (solid ? 2 : 0) | (motion ? 4 : 0) | (water ? 8 : 0) | (lava ? 16 : 0) | (leaf ? 32 : 0);
   for (let s = b.minStateId; s <= b.maxStateId; s++) stateFlags[s] = f;
 }
+// solidRender (BlockStateBase.isSolidRender) bits from blocks263.js
+{
+  const src = fs.readFileSync(path.join(ROOT, 'app/js/world/blocks263.js'), 'utf8');
+  const m = src.match(/const SOLID_RENDER_B64 = '([^']+)'/);
+  if (!m) throw new Error('SOLID_RENDER_B64 not found');
+  const sr = Buffer.from(m[1], 'base64');
+  for (let s = 0; s < stateCount; s++) {
+    if (((sr[s >> 3] >> (s & 7)) & 1) === 1) stateFlags[s] |= 64;
+  }
+}
 
 // ---- tags --------------------------------------------------------------
 // Resolve like features263.loadBlockTags263: a tag value may be a block name
@@ -113,7 +123,9 @@ for (const b of blockList) {
 const tagList = ['minecraft:supports_vegetation', 'minecraft:supports_mangrove_propagule',
   'minecraft:dirt', 'minecraft:sand', 'minecraft:supports_small_dripleaf',
   'minecraft:blocks_motion_in_heightmap', 'minecraft:blocks_motion_in_heightmap_no_leaves',
-  'minecraft:air'];
+  'minecraft:air', 'minecraft:replaceable_by_trees', 'minecraft:logs', 'minecraft:leaves',
+  'minecraft:prevents_nearby_leaf_decay', 'minecraft:replaceable_by_mushrooms',
+  'minecraft:features_cannot_replace'];
 const tagIndex = new Map(tagList.map((t, i) => [t, i]));
 const tagOf = (t) => {
   const name = String(t).replace(/^#/, '');
@@ -141,8 +153,8 @@ const HM_TYPES = ['OCEAN_FLOOR_WG', 'WORLD_SURFACE_WG', 'OCEAN_FLOOR', 'WORLD_SU
   'MOTION_BLOCKING', 'MOTION_BLOCKING_NO_LEAVES'];
 const hmFlags = new Uint8Array(stateCount);
 {
-  const motionTag = resolvedTags.get('minecraft:blocks_motion_in_heightmap');
-  const motionNoLeavesTag = resolvedTags.get('minecraft:blocks_motion_in_heightmap_no_leaves');
+  const motionTag = resolveTag('minecraft:blocks_motion_in_heightmap');
+  const motionNoLeavesTag = resolveTag('minecraft:blocks_motion_in_heightmap_no_leaves');
   for (const b of blockList) {
     const air = b.name === 'air' || b.name === 'cave_air' || b.name === 'void_air';
     const solid = b.boundingBox === 'block' && b.name !== 'water' && b.name !== 'lava';
@@ -186,6 +198,17 @@ const K = {
   F_ORE: 54, F_DISK: 55, F_SIMPLE: 56, F_COLUMN: 57, F_MULTIFACE: 58, F_VINES: 59,
   F_VEGPATCH: 60, F_SPRING: 61, F_MAGMA: 62,
   F_SEL_RANDOM: 63, F_SEL_WEIGHTED: 64, F_SEL_SIMPLE: 65, F_SEL_BOOL: 66, F_SEQUENCE: 67,
+  F_TREE: 68, F_LAKE: 69, F_FALLEN: 70, F_HUGE_MUSHROOM: 71, F_MONSTER_ROOM: 72, F_GEODE: 73, F_NOOP: 74,
+  TRUNK_STRAIGHT: 80, TRUNK_FORKING: 81, TRUNK_GIANT: 82, TRUNK_MEGA_JUNGLE: 83,
+  TRUNK_DARK_OAK: 84, TRUNK_FANCY: 85, TRUNK_UPWARDS: 86, TRUNK_BENDING: 87,
+  TRUNK_CHERRY: 88, TRUNK_POPLAR: 89,
+  FOL_BLOB: 100, FOL_FANCY: 101, FOL_DARK_OAK: 102, FOL_SPRUCE: 103, FOL_PINE: 104,
+  FOL_MEGA_PINE: 105, FOL_JUNGLE: 106, FOL_ACACIA: 107, FOL_CHERRY: 108, FOL_BUSH: 109,
+  FOL_RANDOM_SPREAD: 110, FOL_POPLAR: 111,
+  DECO_BEEHIVE: 120, DECO_PLACE_ON_GROUND: 121, DECO_COCOA: 122, DECO_TRUNK_VINE: 123,
+  DECO_LEAVE_VINE: 124, DECO_ATTACHED_TO_LEAVES: 125, DECO_ALTER_GROUND: 126,
+  SIZE_TWO_LAYERS: 130, SIZE_THREE_LAYERS: 131,
+  FDECO_ATTACHED_TO_LOGS: 150, FDECO_TRUNK_VINE: 151, FDECO_SHELF_MUSHROOM: 152,
 };
 
 const HM_INDEX = Object.fromEntries(HM_TYPES.map((t, i) => [t, i]));
@@ -328,7 +351,9 @@ function compileStateProvider(p) {
       return N(K.STATE_RULE_BASED, L(flat), (p.rules || []).length,
         p.fallback ? compileStateProvider(p.fallback) : N(K.NONE));
     }
-        default: throw unsup('state provider ' + p.type);
+        // The JS path has no implementation for noise providers: it returns
+    // null, so the caller places nothing. Encode that as NONE (same result).
+    default: return N(K.NONE);
   }
 }
 
@@ -457,7 +482,8 @@ function compileModifier(m) {
       return N(K.MOD_FIXED, L(flat), (m.positions || []).length);
     }
     case 'minecraft:biome': return N(K.MOD_BIOME);
-    default: throw unsup('modifier ' + m.type);
+    case 'minecraft:random_chance': return N(75, D(Number(m.chance)));
+    default: return N(0); // modifier on a feature the JS path skips
   }
 }
 
@@ -536,11 +562,201 @@ function compileFeature(config) {
       const flat = (config.features || []).map(placedRef);
       return N(K.F_SEQUENCE, L(flat), flat.length);
     }
+    case 'minecraft:tree': return compileTree(config);
+    case 'minecraft:lake': {
+      return N(K.F_LAKE, compileStateProvider(config.fluid), compileStateProvider(config.barrier),
+        compileBlockPredicate(config.can_place_feature),
+        compileBlockPredicate(config.can_replace_with_air_or_fluid),
+        compileBlockPredicate(config.can_replace_with_barrier));
+    }
+    case 'minecraft:fallen_tree': {
+      const stump = (config.stump_decorators || []).map(compileFallenDeco).filter((n) => n >= 0);
+      const log = (config.log_decorators || []).map(compileFallenDeco).filter((n) => n >= 0);
+      return N(K.F_FALLEN, compileStateProvider(config.trunk_provider),
+        compileIntProvider(config.log_length), L(stump), stump.length, L(log), log.length);
+    }
+    case 'minecraft:huge_brown_mushroom':
+    case 'minecraft:huge_red_mushroom': {
+      return N(K.F_HUGE_MUSHROOM, config.type === 'minecraft:huge_red_mushroom' ? 1 : 0,
+        (config.foliage_radius ?? 2) | 0, compileBlockPredicate(config.can_place_on),
+        compileStateProvider(config.cap_provider), compileStateProvider(config.stem_provider));
+    }
+    case 'minecraft:monster_room': return N(K.F_MONSTER_ROOM);
+    case 'minecraft:geode': return compileGeode(config);
     default:
-      noteUnsupported(config.type);
-      return -1;
+      // The JS decoration path skips feature types it has no implementation
+      // for (makeImpl returns null). The Rust stage runs the same no-op, so
+      // every placed entry is dispatched in Rust with identical output.
+      noteUnsupported('skipped by JS: ' + config.type);
+      return N(K.F_NOOP);
   }
 }
+
+const TREE_DIR = { down: 0, up: 1, north: 2, south: 3, west: 4, east: 5 };
+const DIR_INDEX_T = { up: 0, down: 1, north: 2, south: 3, west: 4, east: 5 };
+
+function compileSize(cfg) {
+  const type = String(cfg.type).replace(/^minecraft:/, '');
+  const minClipped = cfg.min_clipped_height == null ? -10000 : (cfg.min_clipped_height | 0);
+  if (type === 'two_layers_feature_size') {
+    return N(K.SIZE_TWO_LAYERS, cfg.limit ?? 1, cfg.lower_size ?? 0, cfg.upper_size ?? 1, minClipped);
+  }
+  if (type === 'three_layers_feature_size') {
+    return N(K.SIZE_THREE_LAYERS, cfg.limit ?? 1, cfg.lower_size ?? 0, cfg.upper_size ?? 1,
+      minClipped, cfg.upper_limit ?? 1, cfg.middle_size ?? 1);
+  }
+  throw new Error('feature size ' + type);
+}
+
+function compileTrunk(cfg) {
+  const type = String(cfg.type).replace(/^minecraft:/, '');
+  const base = cfg.base_height | 0, ra = cfg.height_rand_a | 0, rb = cfg.height_rand_b | 0;
+  switch (type) {
+    case 'straight_trunk_placer': return N(K.TRUNK_STRAIGHT, base, ra, rb);
+    case 'forking_trunk_placer': return N(K.TRUNK_FORKING, base, ra, rb);
+    case 'giant_trunk_placer': return N(K.TRUNK_GIANT, base, ra, rb);
+    case 'mega_jungle_trunk_placer': return N(K.TRUNK_MEGA_JUNGLE, base, ra, rb);
+    case 'dark_oak_trunk_placer': return N(K.TRUNK_DARK_OAK, base, ra, rb);
+    case 'fancy_trunk_placer': return N(K.TRUNK_FANCY, base, ra, rb);
+    case 'upwards_branching_trunk_placer': {
+      const cgt = cfg.can_grow_through;
+      const tag = typeof cgt === 'string' ? tagOf(cgt) : -1;
+      return N(K.TRUNK_UPWARDS, base, ra, rb, compileIntProvider(cfg.extra_branch_length),
+        compileIntProvider(cfg.extra_branch_steps), D(Number(cfg.place_branch_per_log_probability)), tag);
+    }
+    case 'bending_trunk_placer':
+      return N(K.TRUNK_BENDING, base, ra, rb, cfg.min_height_for_leaves ?? 1,
+        compileIntProvider(cfg.bend_length));
+    case 'cherry_trunk_placer': {
+      const bs = cfg.branch_start_offset_from_top;
+      const second = { type: 'minecraft:uniform', min_inclusive: bs.min_inclusive | 0,
+        max_inclusive: (bs.max_inclusive | 0) - 1 };
+      return N(K.TRUNK_CHERRY, base, ra, rb, compileIntProvider(cfg.branch_count),
+        compileIntProvider(cfg.branch_horizontal_length), compileIntProvider(bs),
+        compileIntProvider(cfg.branch_end_offset_from_top), compileIntProvider(second));
+    }
+    case 'poplar_trunk_placer':
+      return N(K.TRUNK_POPLAR, base, ra, rb, compileIntProvider(cfg.trunk_height_above_branches),
+        compileIntProvider(cfg.branch_amount));
+    default: throw new Error('trunk placer ' + type);
+  }
+}
+
+function compileFoliage(cfg) {
+  const type = String(cfg.type).replace(/^minecraft:/, '');
+  const radius = compileIntProvider(cfg.radius ?? 0);
+  const offset = compileIntProvider(cfg.offset ?? 0);
+  switch (type) {
+    case 'blob_foliage_placer': return N(K.FOL_BLOB, radius, offset, cfg.height | 0);
+    case 'fancy_foliage_placer': return N(K.FOL_FANCY, radius, offset, cfg.height | 0);
+    case 'dark_oak_foliage_placer': return N(K.FOL_DARK_OAK, radius, offset);
+    case 'spruce_foliage_placer': return N(K.FOL_SPRUCE, radius, offset, compileIntProvider(cfg.trunk_height));
+    case 'pine_foliage_placer': return N(K.FOL_PINE, radius, offset, compileIntProvider(cfg.height));
+    case 'mega_pine_foliage_placer':
+      return N(K.FOL_MEGA_PINE, radius, offset, compileIntProvider(cfg.crown_height));
+    case 'jungle_foliage_placer':
+    case 'mega_jungle_foliage_placer': return N(K.FOL_JUNGLE, radius, offset, cfg.height | 0);
+    case 'acacia_foliage_placer': return N(K.FOL_ACACIA, radius, offset);
+    case 'cherry_foliage_placer':
+      return N(K.FOL_CHERRY, radius, offset, compileIntProvider(cfg.height),
+        D(Number(cfg.wide_bottom_layer_hole_chance ?? 0)), D(Number(cfg.corner_hole_chance ?? 0)),
+        D(Number(cfg.hanging_leaves_chance ?? 0)), D(Number(cfg.hanging_leaves_extension_chance ?? 0)));
+    case 'bush_foliage_placer': return N(K.FOL_BUSH, radius, offset, cfg.height | 0);
+    case 'random_spread_foliage_placer':
+      return N(K.FOL_RANDOM_SPREAD, radius, offset, compileIntProvider(cfg.foliage_height),
+        cfg.leaf_placement_attempts | 0);
+    case 'poplar_foliage_placer':
+      return N(K.FOL_POPLAR, radius, offset, compileIntProvider(cfg.height),
+        D(Number(cfg.side_hole_chance ?? 0)));
+    default: throw new Error('foliage placer ' + type);
+  }
+}
+
+function compileDecorator(cfg) {
+  const type = String(cfg.type).replace(/^minecraft:/, '');
+  switch (type) {
+    case 'beehive': return N(K.DECO_BEEHIVE, D(Number(cfg.probability)));
+    case 'place_on_ground':
+      return N(K.DECO_PLACE_ON_GROUND, compileStateProvider(cfg.block_state_provider),
+        cfg.tries ?? 128, cfg.radius ?? 2, cfg.height ?? 1);
+    case 'cocoa': return N(K.DECO_COCOA, D(Number(cfg.probability)));
+    case 'trunk_vine': return N(K.DECO_TRUNK_VINE);
+    case 'leave_vine': return N(K.DECO_LEAVE_VINE, D(Number(cfg.probability)));
+    case 'attached_to_leaves': {
+      const dirs = (cfg.directions || []).map((d) => {
+        const nm = typeof d === 'string' ? d.replace(/^minecraft:/, '') : d;
+        return TREE_DIR[nm] ?? 0;
+      });
+      return N(K.DECO_ATTACHED_TO_LEAVES, compileStateProvider(cfg.block_provider),
+        L(dirs), dirs.length, cfg.exclusion_radius_xz | 0, cfg.exclusion_radius_y | 0,
+        cfg.required_empty_blocks | 0, D(Number(cfg.probability)));
+    }
+    case 'alter_ground': return N(K.DECO_ALTER_GROUND, compileStateProvider(cfg.provider));
+    default: return -1; // JS makeDecorator default: no-op
+  }
+}
+
+function compileTree(cfg) {
+  const trunk = compileTrunk(cfg.trunk_placer);
+  const foliage = compileFoliage(cfg.foliage_placer);
+  const size = compileSize(cfg.minimum_size);
+  const deco = [];
+  for (const d of cfg.decorators || []) {
+    const n = compileDecorator(d);
+    if (n >= 0) deco.push(n);
+  }
+  return N(K.F_TREE, trunk, foliage, size, L(deco), deco.length,
+    compileStateProvider(cfg.trunk_provider), compileStateProvider(cfg.foliage_provider),
+    compileStateProvider(cfg.below_trunk_provider), cfg.ignore_vines ? 1 : 0);
+}
+
+function compileFallenDeco(cfg) {
+  const type = String(cfg.type).replace(/^minecraft:/, '');
+  switch (type) {
+    case 'attached_to_logs': {
+      const dirs = (cfg.directions || []).map((d) => DIR_INDEX_T[String(d).replace(/^minecraft:/, '')] ?? 0);
+      return N(K.FDECO_ATTACHED_TO_LOGS, compileStateProvider(cfg.block_provider),
+        L(dirs), dirs.length, D(Number(cfg.probability)));
+    }
+    case 'trunk_vine': return N(K.FDECO_TRUNK_VINE);
+    case 'shelf_mushroom': return N(K.FDECO_SHELF_MUSHROOM, D(Number(cfg.probability)));
+    default: return -1;
+  }
+}
+
+function compileGeode(config) {
+  const bs = config.blocks || {};
+  // The JS geode passes these straight to stateTag; tags are stored without
+  // the leading '#', so a "#minecraft:..." value resolves to no tag there.
+  const geodeTag = (v) => (String(v).startsWith('#') ? -1 : tagOf(v));
+  const layer = config.layers || {};
+  const crack = config.crack || {};
+  const names = (bs.inner_placements || []).map((id) => S(String(id).replace(/^minecraft:/, '')));
+  const intsArr = [
+    compileStateProvider(bs.filling_provider), compileStateProvider(bs.inner_layer_provider),
+    compileStateProvider(bs.alternate_inner_layer_provider), compileStateProvider(bs.middle_layer_provider),
+    compileStateProvider(bs.outer_layer_provider),
+    geodeTag(bs.invalid_blocks), geodeTag(bs.cannot_replace),
+    config.invalid_blocks_threshold === undefined ? 2147483647 : (config.invalid_blocks_threshold | 0),
+    compileIntProvider(config.outer_wall_distance || { type: 'minecraft:uniform', min_inclusive: 4, max_inclusive: 5 }),
+    compileIntProvider(config.distribution_points || { type: 'minecraft:uniform', min_inclusive: 3, max_inclusive: 4 }),
+    compileIntProvider(config.point_offset || { type: 'minecraft:uniform', min_inclusive: 1, max_inclusive: 2 }),
+    config.min_gen_offset ?? -16, config.max_gen_offset ?? 16,
+    L(names), names.length,
+  ];
+  const dvals = [
+    layer.filling ?? 1.7, layer.inner_layer ?? 2.2, layer.middle_layer ?? 3.2, layer.outer_layer ?? 4.2,
+    crack.generate_crack_chance ?? 1.0, crack.base_crack_size ?? 2.0, crack.crack_point_offset ?? 2,
+    config.use_potential_placements_chance ?? 0.35,
+    config.use_alternate_layer0_chance ?? 0.0,
+    (config.placements_require_layer0_alternate ?? true) ? 1 : 0,
+    config.noise_multiplier ?? 0.05,
+  ];
+  const dOff = doubles.length;
+  for (const v of dvals) doubles.push(Number(v));
+  return N(K.F_GEODE, L(intsArr), dOff);
+}
+
 
 function placedRef(ref) {
   if (typeof ref === 'string') {
@@ -586,7 +802,9 @@ for (let i = 0; i < placedEntries.length; i++) {
   const config = featureId ? features.get(featureId) : def.feature;
   try {
     e.featureNode = compileFeature(config);
-    e.mods = (def.placement || []).map(compileModifier);
+    // A feature the JS path skips is skipped before its placement chain runs.
+    if (e.featureNode >= 0 && nodes[e.featureNode * 12] === K.F_NOOP) e.mods = [];
+    else e.mods = (def.placement || []).map(compileModifier);
   } catch (err) {
     if (!(err instanceof Unsup)) throw err;
     e.featureNode = -1;

@@ -527,26 +527,35 @@ not a like-for-like comparison across builds; the chunks/s and the bench are.
 Only 6 workers was measured on the new build; the 2/4/8 rows are the previous
 deploy on the same box.
 
-## The decoration (feature) stage in Rust (modapi33)
+## The decoration (feature) stage in Rust (modapi33 and modapi34)
 
-Written 2026-12-15. The decoration stage of a 26.3 chunk now runs inside
-`rustcore/src/features.rs` for every placed feature the compiled feature table
-supports: **159 of the 323 placed features** (ores, disks, simple blocks,
-block columns, multiface growth, vines, vegetation patches, springs, underwater
-magma and the feature selectors). Trees, blobs and the other 164 placed
-features stay JavaScript. The JS path stays behind `?features=js`, and a
-failed Rust call falls back to JS for that feature only. Details of the crate,
-the table compiler and the bridge are in `docs/rust-core-26.3.md`.
+Written 2026-12-15. modapi33 put the first 159 of the 323 placed features in
+`rustcore/src/features.rs` (ores, disks, simple blocks, block columns,
+multiface growth, vines, vegetation patches, springs, underwater magma and
+the selectors). modapi34 finishes the stage: **all 323 of the 323 placed
+entries now dispatch in Rust**. Of those, 259 implement real feature behaviour
+(the full 26.3 tree family and its decorators, ore veins and blobs, disks,
+simple blocks, block columns, multiface growth, vines, vegetation patches,
+springs, underwater magma, monster rooms, geodes, huge brown and red
+mushrooms, fallen trees, lakes and the selectors). The other 64 placed
+entries use feature types that the JS `makeImpl` skips before its placement
+chain; the compiler maps them to a matching no-op in Rust, so both paths write
+nothing for them and no feature is half-wired. The JS path stays behind
+`?features=js`, and a failed Rust call falls back to JS for that feature only.
+Details of the crate, the table compiler and the bridge are in
+`docs/rust-core-26.3.md`.
 
 ### Parity first
 
-`node rustcore/tools/features-diff.mjs` (part of `npm test`): **183 chunks
-compared, 0 blocks differ, 0 biomes differ** over seeds 42, 0 and 263: the
-spawn 5x5, a far 3x3, a plains/forest region, a desert region and a
-mountaintop region (each 3x3). `tests/test-worldgen-parity.mjs` stays at
-**35 checks, 0 failed** (200 chunks x 3 seeds, including its golden decoration
-hashes), `oracle263` stays at 612/647 real-Java checks, `terrain-diff` at
-59/0 and the terrain-sharing test at 4/0.
+`node rustcore/tools/features-diff.mjs` (part of `npm test`): **399 chunks
+compared, 0 blocks differ, 0 biomes differ** over seeds 42, 0 and 263. It
+covers the spawn 5x5, a far 3x3, plains/forest, desert, mountaintop,
+taiga/spruce, jungle, swamp, savanna/acacia, badlands, snowy, swamp/ocean
+edge and a tree ring whose outer chunks spill trees into the compared
+neighbours. `tests/test-worldgen-parity.mjs` stays at **35 checks, 0 failed**
+(200 chunks x 3 seeds, including its golden decoration hashes), `oracle263`
+stays at 612/647 real-Java checks, `terrain-diff` at 59/0, the terrain-sharing
+test at 4/0 and the full suite at **49 checks, 0 failed**.
 
 ### Node
 
@@ -554,17 +563,18 @@ Two tools, both on this box:
 
 | Node decoration | Rust | JS |
 |---|---:|---:|
-| `features-diff.mjs` timing, 4x4 region 40..43, seed 42, terrain templates prebuilt, 3 repeats | **11.3 ms/chunk** | 16.2 ms/chunk |
-| `features-bench.mjs` decoration pass in `genChunk`, seed 42, 12 chunks, fresh generator | **90.9 ms/chunk** | 137.0 ms/chunk |
-| `features-bench.mjs` decoration pass in `genChunk`, seed 0, 12 chunks, fresh generator | **56.7 ms/chunk** | 95.3 ms/chunk |
+| `features-diff.mjs` timing, full 399-chunk comparison (suite run) | **9.8 ms/chunk** | 21.3 ms/chunk |
+| `features-bench.mjs` decoration pass in `genChunk`, seed 42, 12 chunks, fresh generator | **36.6 ms/chunk** | 105.5 ms/chunk |
+| `features-bench.mjs` decoration pass in `genChunk`, seed 0, 12 chunks, fresh generator | **30.6 ms/chunk** | 59.2 ms/chunk |
 
-That timing row moves with box load (other runs read 10.7 against 18.2 and
-18.2 against 23.3 ms/chunk; Rust was lower each time).
+Those timings move with box load (earlier runs read 13.9 against 24.2 ms/chunk
+on features-diff and 49.1 against 126.2 on features-bench seed 42; Rust was
+lower every time).
 
 `features-bench.mjs` uses the same split as the worker (`wall - terrain -
-convert`). The full `genChunk` wall time on those runs is dominated by terrain
-(seed 42: 761.8 ms/chunk Rust against 767.8 ms JS; seed 0: 783.9 against
-868.5), so the decoration gain is a few to nine percent of the whole chunk.
+convert`). The full `genChunk` wall time on those clean runs is still dominated
+by terrain: seed 42 590.8 ms/chunk Rust against 711.4 ms JS (terrain 553.8
+against 605.1); seed 0 647.1 against 669.1 (terrain 616.0 against 609.0).
 
 ### Live page, before and after
 
@@ -579,28 +589,39 @@ each:
 
 | Page number | Before (`?features=js`) | After (Rust) |
 |---|---:|---:|
-| new chunks/s | 6.47 - 6.56 | **7.09 - 7.12** |
-| feature stage per decorated chunk (`featuresMs`) | 123.6 - 126.5 ms | **75.3 - 77.3 ms** |
-| CPU per decorated chunk (`cpuPerDecorated`) | 592.3 - 600.9 ms | **539.1 - 550.5 ms** |
-| terrain per decorated chunk | 432.5 - 437.0 ms | 425.5 - 438.5 ms |
-| structures per decorated chunk | 38.4 - 39.3 ms | 40.0 - 40.6 ms |
-| wall per chunk | 152.5 - 154.6 ms | 140.5 - 141.1 ms |
+| new chunks/s | 4.54 - 4.71 | **7.27 - 7.54** |
+| feature stage per decorated chunk (`featuresMs`) | 99.2 - 101.5 ms | **59.6 - 64.1 ms** |
+| CPU per decorated chunk (`cpuPerDecorated`) | 480.9 - 482.3 ms | **443.9 - 472.6 ms** |
+| terrain per decorated chunk | 357.7 - 358.5 ms | 361.3 - 385.4 ms |
+| structures per decorated chunk | 23.0 - 23.1 ms | 21.2 - 21.4 ms |
+| wall per chunk | 212.4 - 220.1 ms | **132.7 - 137.6 ms** |
 | errors | 0 | **0** |
 
 The terrain and structure rows are the same path in both columns; they move
-by run-to-run noise, so the clean readings are `featuresMs` (about 40% less)
-and the chunks/s and CPU rows on these runs. The first run after the world
-opened, before the ring was warm, read 8.13 chunks/s and 64.1 ms `featuresMs`
-(one run only, not the settled figure).
+by run-to-run noise, so the clean reading is `featuresMs` (about 37-42% less
+here), plus the chunks/s and wall rows.
 
-Streaming `genStats()` on the shipped path 64 s after opening the world:
-**11.59 new chunks/s**, 168 decorated chunks, `featuresMs` **63.1 ms**,
-`terrainMs` 439.7 ms (2.43 terrain chunks per decoration), `cpuPerDecorated`
-**534.1 ms**, `terrainShare` given 622 / built 857 / cached 384, errors 0.
+Streaming `genStats()` on the same deployed build (6 workers, 6 cores):
+
+| Streaming `genStats()` | Before (`?features=js`, 77 s) | After (Rust, 88 s) |
+|---|---:|---:|
+| new chunks/s (`chunksPerSec`) | 8.27 | **10.47** |
+| decorated chunks/s (`decoratedPerSec`) | 2.19 | 2.00 |
+| feature stage (`featuresMs`) | 98.9 ms | **52.7 ms** |
+| CPU per decorated chunk (`cpuPerDecorated`) | 380.2 ms | 462.2 ms |
+| terrain per decorated chunk | 262.7 ms (2.01 chunks) | 378.2 ms (2.37 chunks) |
+| structures per decorated chunk | 17.2 ms | 34.3 ms |
+| convert per decorated chunk | 1.4 ms | 2.0 ms |
+| decorated chunks / errors | 169 / 0 | 177 / 0 |
+| terrain share given / built / cached | 641 / 681 / 384 | 903 / 1090 / 384 |
+
+The terrain, structure and CPU rows are the same paths in both columns and
+move with box load and how much terrain the ring had to build; the clean
+streaming reading is `featuresMs`, about 47% lower on this run.
 
 The modapi32 deploy, on its own box and window, read 7.48 chunks/s, 463.9 ms
 CPU and 332.9 ms terrain per decorated chunk in `genBench(6)`; that reading is
 from a different run and is not directly comparable with the rows above.
 
-Not done in this piece: trees and blobs (still JS), structure placement, and
-the block-state conversion.
+Not done in this piece: structure placement and terrain fit (R2), and the
+block-state conversion.

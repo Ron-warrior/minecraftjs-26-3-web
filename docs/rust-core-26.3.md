@@ -1,7 +1,7 @@
 # Rust core 26.3 (`rustcore/`): what runs in Rust now
 
-Written 2026-12-14, updated 2026-12-15 (modapi33: the decoration stage). This
-page says what the Rust core is, how to build it, which parts of world
+Written 2026-12-14, updated 2026-12-15 (modapi34: the whole decoration stage).
+This page says what the Rust core is, how to build it, which parts of world
 generation it owns today, what is still JavaScript, and where the code came
 from.
 
@@ -13,15 +13,17 @@ from.
   climate grid, the multi-noise biome search and the biome fiddle) and
   `rustcore/src/terrain.rs` (the whole 26.3 terrain stage: aquifer, material
   rules, cave and canyon carvers, block volume and biome grid) and
-  `rustcore/src/features.rs` (the 26.3 decoration stage: placement modifiers,
-  ore veins, disks, simple blocks, block columns, multiface growth, vines,
-  vegetation patches, springs, underwater magma and feature selectors).
+  `rustcore/src/features.rs` (the whole 26.3 decoration stage: placement
+  modifiers, the tree family and its decorators, ore veins and blobs, disks,
+  simple blocks, block columns, multiface growth, vines, vegetation patches,
+  springs, underwater magma, monster rooms, geodes, huge mushrooms, fallen
+  trees, lakes and feature selectors).
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
   `rustc`/`cargo` are missing (minimal profile, rustc 1.100.1, target
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (167,513 bytes, 66 exports). The crate is
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (306,563 bytes, 67 exports). The crate is
   a plain `cdylib` with `extern "C"` exports, no `wasm-bindgen`, so the page
   instantiates it with a bare `WebAssembly.instantiate(bytes, {})`.
 - Memory: `rustcore/.cargo/config.toml` sets `--initial-memory=32 MiB`
@@ -93,8 +95,8 @@ a world.
 `features26_*` — the decoration stage of a 26.3 chunk:
 
 - `tools/build-feature-tables.mjs` reads the 26.3 datapack JSON and writes
-  `app/data/mc263-features.bin` (577,648 bytes: 1,550 strings, 35,723 block
-  states, 18 tags, 3,025 nodes, 323 placed features, 50 biome rows) plus the
+  `app/data/mc263-features.bin` (630,813 bytes: 1,560 strings, 35,723 block
+  states, 28 tags, 4,058 nodes, 323 placed features, 50 biome rows) plus the
   `featuresTablesB64` embed in `app/data/gen263.json`. `npm run build`,
   `node tools/build-share.mjs` and `node tools/build-gen263-data.mjs` all
   rebuild it from the JSON, so the bin cannot drift.
@@ -104,12 +106,27 @@ a world.
   volume.
 - The bridge in `app/js/local/vanilla26/features-wasm263.js` is per feature:
   the JS driver (`features263.js`) still walks the biome's placed features in
-  order, and for each one asks `canRun(idx)`; when Rust supports that placed
-  feature it calls `run(...)`, otherwise the JS implementation runs. Rust
-  handles **159 of the 323 placed features**: ore veins, disks, simple blocks,
-  block columns, multiface growth, vines, vegetation patches, springs,
-  underwater magma and the feature selectors (random, weighted, simple,
-  sequence, boolean, vegetation patch). Trees and blobs stay JS.
+  order, and for each one asks `canRun(idx)`; Rust now supports all **323 of
+  the 323 placed entries** and runs every one inside `features26_chunk`. The
+  JS implementation stays as the per-feature fallback for a failed Rust call
+  and is the whole path under `?features=js`.
+- Of those 323 placed entries, 259 implement real feature behaviour in Rust:
+  the full 26.3 tree family (oak, birch, spruce/pine, jungle, acacia, dark
+  oak, mangrove, cherry, azalea, and the decorators: foliage placers, trunk
+  placers, beehives, vines, cocoa, roots, exact shape/height/leaf-decay fix,
+  write radius and heightmap check), ore veins and blobs, disks, simple
+  blocks, block columns, multiface growth, vines, vegetation patches,
+  springs, underwater magma, monster rooms, geodes, huge brown and red
+  mushrooms, fallen trees, lakes and the feature selectors (random, weighted,
+  simple, sequence, boolean, vegetation patch). The other 64 placed entries
+  use 28 feature types that the JS `makeImpl` skips before its placement
+  chain; the compiler maps them to `F_NOOP` with no placement modifiers and
+  Rust runs the same no-op, so both paths write nothing and no feature is
+  mixed. Those skipped types include `overlay`, `block_pile`, `coral_tree`,
+  `coral_claw`, `stepped_column_cluster`, `speleothem`, `bamboo`,
+  `netherrack_replace_blobs`, `huge_fungus`, `fossil`, `iceberg`,
+  `scattered_ore`, `root_system`, `blue_ice`, `chorus_plant`, `block_blob`,
+  `freeze_top_layer`, `large_dripstone`, `sculk_patch` and the End features.
 - The volume is the 5x5 chunk square around the decorated chunk (R=2), not
   3x3: a feature can write two chunks away (multiface growth searches 20
   blocks). It sits in the shared memory as 25 chunk slots; no chunk volume is
@@ -126,20 +143,20 @@ a world.
   (2) or unknown (0). The RNG is reseeded per call from the world seed and the
   feature position, exactly like the JS feature random.
 - `?features=js` (or `featuresPath: 'js'`) forces the JS decoration stage;
-  anything else lets Rust run every placed feature the table supports. A
-  failed Rust call falls back to JS for that feature only.
+  anything else lets Rust run every placed feature. A failed Rust call falls
+  back to JS for that feature only.
 - `node rustcore/tools/features-diff.mjs` (part of `npm test`) compares the
   JS and Rust paths block for block and biome for biome on the same terrain
-  templates: **183 chunks compared, 0 blocks differ, 0 biomes differ** over
-  seeds 42, 0 and 263, covering the spawn 5x5, a far 3x3, a plains/forest
-  region, a desert region and a mountaintop region (each 3x3).
-  Node decoration time on that tool (4x4 region, terrain templates already
-  built, 3 repeats): **11.3 ms per chunk on Rust against 16.2 ms on JS** (one
-  run; numbers move with box load: earlier runs read 10.7/18.2 and 18.2/23.3,
-  Rust lower every time).
+  templates: **399 chunks compared, 0 blocks differ, 0 biomes differ** over
+  seeds 42, 0 and 263, covering the spawn 5x5, a far 3x3, plains/forest,
+  desert, mountaintop, taiga/spruce, jungle, swamp, savanna/acacia, badlands,
+  snowy, swamp/ocean edge and a tree ring whose outer chunks spill trees into
+  the compared neighbours.
+  Node decoration time on that tool: **9.8 ms per chunk on Rust against
+  21.3 ms on JS** (399-chunk suite run; numbers move with box load).
   `rustcore/tools/features-bench.mjs` measures the decoration pass inside the
-  normal `genChunk` path (12 chunks, fresh generator): seed 42 **137.0 ms on
-  JS against 90.9 ms on Rust**, seed 0 **95.3 ms against 56.7 ms** per chunk.
+  normal `genChunk` path (12 chunks, fresh generator): seed 42 **105.5 ms on
+  JS against 36.6 ms on Rust**, seed 0 **59.2 ms against 30.6 ms** per chunk.
 
 `node rustcore/tools/terrain-diff.mjs`: **59 chunks compared, 0 blocks differ,
 0 biomes differ** (several seeds, a ring of chunks, cave chunks, an ocean
@@ -150,20 +167,19 @@ on the Rust path against 165.2 ms on the JS path** over 8 timed chunks.
 
 ## What is still JavaScript
 
-The terrain stage and the Rust-supported part of the decoration stage are in
-Rust now. What is still JavaScript is:
+The terrain stage and the whole decoration stage are in Rust now. No placed
+feature runs only in JavaScript; the JS decoration path is kept as the
+fallback (`?features=js` and the per-feature fallback). What is still
+JavaScript is:
 
-- the remaining decoration features: trees, blobs, fossils and the other
-  placed features outside the 159 that Rust supports (164 of 323 placed
-  features, including every tree and blob),
 - structure placement and structure starts (not part of this piece),
 - the block-state conversion.
 
 Both stages hand their block ids to the same JS writer as before, so no block,
 biome or save format changed.
 
-The next step is the rest of the decoration stage (trees and blobs first),
-then structure placement.
+The next step is structure placement and terrain fit in Rust (R2), with the
+block-state conversion after it.
 
 ## Terrain sharing across the pool
 

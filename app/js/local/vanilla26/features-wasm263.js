@@ -175,6 +175,8 @@ export function createWasmFeatures263(opts) {
       minY, height, seaLevel, namesPtr, sinPtr,
     );
     if (rc !== 0) throw new Error('features26_setup rc ' + rc);
+    const ws = bigWords(BigInt(seed));
+    api.features26.setSeed(ws[0], ws[1]);
     if (api.features26.sinPtr() !== sinPtr) throw new Error('features26: sin table pointer mismatch');
 
     blocksView = new Uint16Array(D, volPtr, NCH * chunkBlockLen);

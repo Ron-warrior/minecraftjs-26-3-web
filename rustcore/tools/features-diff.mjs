@@ -8,8 +8,10 @@
 // path) and one with 'auto' (features26_chunk in the Rust core for every
 // placed feature the table marks as supported; trees and the rest stay JS).
 // Compares the block volume and the biome grid of a ring of chunks around
-// spawn, a far 3x3 region, and 3x3 regions chosen for a plains/forest area, a
-// desert and a mountaintop. Exits non-zero when any block differs.
+// spawn, a far 3x3 region, and 3x3 regions chosen for plains/forest, desert,
+// mountaintop, taiga/spruce, jungle, swamp, savanna/acacia, badlands, snowy,
+// swamp/ocean edge and a tree ring (a forest 3x3 whose outer chunks spill trees
+// into the compared neighbours). Exits non-zero when any block differs.
 //
 // Terrain is identical on both paths (terrain-diff proves it), so both
 // generators here read the same terrain chunks from one shared template cache
@@ -187,6 +189,51 @@ for (const seed of seeds) {
   const mountain = findChunk(rawJs, /peaks|snowy_slopes/, { gy: [16, 24], minTop: 140 });
   if (mountain) compareRegion(genJs, genRust, seed, mountain[0] - 1, mountain[1] - 1, mountain[0] + 1, mountain[1] + 1, 'mountaintop');
   else bad.push(`seed ${seed}: no mountaintop chunk found`);
+
+  const extraBiomes = [
+    ['taiga/spruce', /taiga|old_growth_pine|old_growth_spruce/, { gy: [16], maxTop: 130 }],
+    ['jungle', /jungle/, { gy: [16], maxTop: 130 }],
+    ['swamp', /^minecraft:swamp$/, { gy: [16], maxTop: 110 }],
+    ['savanna/acacia', /savanna/, { gy: [16], maxTop: 130 }],
+    ['badlands', /badlands/, { gy: [16] }],
+    ['snowy', /snowy_plains|snowy_beach|snowy_taiga|ice_spikes/, { gy: [16], maxTop: 140 }],
+  ];
+  for (const [tag, want, opts] of extraBiomes) {
+    const hit = findChunk(rawJs, want, opts);
+    if (hit) compareRegion(genJs, genRust, seed, hit[0] - 1, hit[1] - 1, hit[0] + 1, hit[1] + 1, tag);
+    else bad.push(`seed ${seed}: no ${tag} chunk found`);
+  }
+
+  // Swamp/ocean edge: a swamp chunk with an ocean chunk within two chunks.
+  const swampOcean = (() => {
+    const isSwamp = (b) => /^minecraft:swamp$/.test(b || '');
+    const isOcean = (b) => /ocean/.test(b || '');
+    for (let r = 8; r <= 384; r += 8) {
+      for (let x = -r; x <= r; x += 8) {
+        for (let z = -r; z <= r; z += 8) {
+          if (Math.max(Math.abs(x), Math.abs(z)) !== r) continue;
+          const b0 = rawJs.biomeAtQuart(x * 4 + 2, 16, z * 4 + 2);
+          if (!isSwamp(b0)) continue;
+          for (let dz = -2; dz <= 2; dz++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              const b1 = rawJs.biomeAtQuart((x + dx) * 4 + 2, 16, (z + dz) * 4 + 2);
+              if (isOcean(b1)) return [x, z];
+            }
+          }
+        }
+      }
+    }
+    return null;
+  })();
+  if (swampOcean) compareRegion(genJs, genRust, seed, swampOcean[0] - 1, swampOcean[1] - 1, swampOcean[0] + 1, swampOcean[1] + 1, 'swamp/ocean-edge');
+  else bad.push(`seed ${seed}: no swamp/ocean-edge chunk found`);
+
+  // Tree ring: a 3x3 forest/taiga/jungle region decorated with its outer
+  // deco ring, so trees rooted in the margin write across chunk borders into
+  // the compared chunks (and trees inside spill back out).
+  const treeRing = findChunk(rawJs, /forest|taiga|jungle/, { gy: [16], maxTop: 130 });
+  if (treeRing) compareRegion(genJs, genRust, seed, treeRing[0] - 1, treeRing[1] - 1, treeRing[0] + 1, treeRing[1] + 1, 'tree-ring');
+  else bad.push(`seed ${seed}: no tree-ring chunk found`);
 
   // Timing: one 4x4 region on both paths. Warm the terrain template cache
   // first (region 40..43 needs terrain 38..45): the number is decoration only,

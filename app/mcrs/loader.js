@@ -938,6 +938,7 @@ function wrapWasm(exports, mem) {
       version: () => exports.features26_version(),
       setup: (bin, len, blocks, biomes, dirty, zlo, zhi, minY, height, sea, biomeNames, sinPtr) =>
         exports.features26_setup(bin, len, blocks, biomes, dirty, zlo, zhi, minY, height, sea, biomeNames, sinPtr),
+      setSeed: (slo, shi) => exports.features26_set_seed(slo, shi),
       begin: () => exports.features26_begin(),
       syncIn: (ci) => exports.features26_sync_in(ci),
       chunk: (slo, shi, cx, cz, placed, ox, oy, oz) =>
