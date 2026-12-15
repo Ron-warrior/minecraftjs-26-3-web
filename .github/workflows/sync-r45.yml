@@ -22,16 +22,14 @@ jobs:
           python3 -c "import zipfile; zipfile.ZipFile('/tmp/r4.zip').extractall('/tmp/r4'); zipfile.ZipFile('/tmp/r5.zip').extractall('/tmp/r5')"
       - name: Copy the source files
         run: |
-          cp "/tmp/r4/rustcore/src/mesher.rs" "rustcore/src/mesher.rs"
-          cp "/tmp/r4/rustcore/src/light.rs" "rustcore/src/light.rs"
-          cp "/tmp/r4/rustcore/tools/mesh-diff.mjs" "rustcore/tools/mesh-diff.mjs"
-          cp "/tmp/r4/rustcore/src/lib.rs" "rustcore/src/lib.rs"
-          cp "/tmp/r5/rustcore/src/physics.rs" "rustcore/src/physics.rs"
-          cp "/tmp/r5/rustcore/tools/physics-diff.mjs" "rustcore/tools/physics-diff.mjs"
+          cp /tmp/r4/rustcore/src/mesher.rs rustcore/src/mesher.rs
+          cp /tmp/r4/rustcore/src/light.rs rustcore/src/light.rs
+          cp /tmp/r4/rustcore/tools/mesh-diff.mjs rustcore/tools/mesh-diff.mjs
+          cp /tmp/r4/rustcore/src/lib.rs rustcore/src/lib.rs
+          cp /tmp/r5/rustcore/src/physics.rs rustcore/src/physics.rs
+          cp /tmp/r5/rustcore/tools/physics-diff.mjs rustcore/tools/physics-diff.mjs
       - name: Merge the physics module into lib.rs
-        run: |
-          python3 -c "r4=open('rustcore/src/lib.rs').read(); r5=open('/tmp/r5/rustcore/src/lib.rs').read(); i=r5.index('// R5: block collision'); j=r5.index('};', r5.index('physics_boat_tick'))+3; k=r4.index('mod convert;')+len('mod convert;'); open('rustcore/src/lib.rs','w').write(r4[:k]+chr(10)+r5[i:j]+r4[k:])"
-          grep -c "mod physics;" rustcore/src/lib.rs
+        run: node tools/_merge_r45.mjs
       - name: Build the wasm
         run: |
           npm ci --silent
