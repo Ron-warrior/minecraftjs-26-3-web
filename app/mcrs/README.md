@@ -45,7 +45,22 @@ The canonical twin implementation is `loader.js` (pure JS). Both MUST agree;
 with hardcoded cross vectors + the randomized agreement sweep
 (`tests/mcrs-agree.mjs`, 3600+ checks in the agent worker).
 
-## Build (produces `pkg/mcrs_core.wasm` + `../mcjs/js/local/gen-bundle.js`)
+## Build
+
+The shipped core is the Rust crate in `rustcore/`:
+
+```sh
+node tools/build-rust.mjs      # -> app/mcrs/pkg/mcjs_core.wasm (installs rustup in $HOME if needed)
+```
+
+`app/mcrs/mcrs.wat` (assembled by `node tools/build-wasm.mjs` into
+`pkg/mcrs_core.wasm`) stays as the fallback: `loader.js` tries
+`pkg/mcjs_core.wasm` first, then `pkg/mcrs_core.wasm`, then the JS twin. Both
+modules export the same 50 names with the same ABI; `rustcore/tools/d263-diff.mjs`
+compares them bit for bit. `node tools/build-share.mjs` inlines whichever core
+is present into the page and the 26.3 worker.
+
+## WAT build (fallback; produces `pkg/mcrs_core.wasm` + `../mcjs/js/local/gen-bundle.js`)
 
 Prerequisite: a Rust target for `wasm32-unknown-unknown` (browser-devkit
 `rustc`/`cargo`, or a local `rustup target add wasm32-unknown-unknown`).

@@ -62,7 +62,7 @@ const STEP_NAMES = [
 
 // The WASM core is loaded from the built package, exactly like the page does
 // (the page fetches it; node reads the same bytes).
-globalThis.__MCRS_WASM_BYTES__ = new Uint8Array(fs.readFileSync('app/mcrs/pkg/mcrs_core.wasm'));
+globalThis.__MCRS_WASM_BYTES__ = new Uint8Array(fs.readFileSync((fs.existsSync('app/mcrs/pkg/mcjs_core.wasm') ? 'app/mcrs/pkg/mcjs_core.wasm' : 'app/mcrs/pkg/mcrs_core.wasm')));
 await loadMcrs();
 const ROOT = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(ROOT + p, 'utf8'));

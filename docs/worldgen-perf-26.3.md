@@ -414,3 +414,50 @@ the page (249 → 144 ms). Decoration is 6.4× faster in steady state (611.2 →
 neighbour terrain is inside the bracket). The 40 ms terrain target was not met,
 and the 150 ms decoration target is met only in steady state; both are named
 above with the next step for each.
+
+## The Rust core, and one terrain build per chunk (modapi31)
+
+Written 2026-12-14, later the same day. Two changes: the numeric core is a real
+Rust crate now, and the pool builds each terrain chunk about once instead of
+3.5 times. Details of the crate are in `docs/rust-core-26.3.md`.
+
+### Before and after, the deployed page
+
+Same site, same 6-vCPU test browser, 6 workers, `window.genStats()` after a
+world start. "Before" is the live reading of the previous deploy (modapi30).
+
+| Page number | Before | After | Change |
+|---|---:|---:|---:|
+| CPU per decorated chunk | 1,242 ms | **443.7 ms** | −64% |
+| terrain per decorated chunk | 971.8 ms | **347.2 ms** | −64% |
+| terrain chunks per decoration | 3.51 | **2.08** | −41% |
+| features per decorated chunk | 237 ms | **78.9 ms** | −67% |
+| structures per decorated chunk | 31.5 ms | **17.9 ms** | −43% |
+| new chunks/s (streaming window) | 9.24 | **14.52** | +57% |
+| main thread blocked, longest stall | 6.9 s | **6.8 s** | −1% |
+| errors | 0 | **0** | — |
+
+`terrainShare` on the same run: 2,154 terrain chunks handed to a worker that
+did not build them, 2,296 reported up to the pool, 384 cached.
+
+### Worker sweep, deployed page, 256 decorated chunks, cold
+
+`window.genBench(n)`, the shipped path (terrain sharing included).
+
+| Workers | Before | After | CPU/decorated before | CPU/decorated after | terrain chunks/deco after |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 4.00 c/s | **4.77 c/s** | 493 ms | **325.7 ms** | 1.80 |
+| 4 | 4.37 c/s | **6.07 c/s** | 773 ms | **488.5 ms** | 1.76 |
+| 8 | 4.89 c/s | **6.36 c/s** | 1,193 ms | **780.0 ms** | 1.93 |
+
+8 workers still wins, but the gap to 4 is small (6.36 against 6.07); 4 gives
+almost the same throughput at a much lower CPU per chunk. The default stays at
+one worker per core up to 8 (`?genw=N` overrides it).
+
+### Node, per terrain chunk
+
+`node tests/test-worldgen-parity.mjs`, 200 chunks over three seeds, terrain plus
+the structure pass: **143.9 ms** on the Rust core against 323.5 ms on the JS
+path. The density volume alone is 23.6 ms on the Rust core against 28.9 ms on
+the WAT core. The WAT core stays as the fallback the loader drops to if the
+Rust module fails to instantiate.

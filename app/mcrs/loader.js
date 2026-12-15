@@ -952,12 +952,24 @@ async function loadMcrsImpl() {
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       bytes = u8;
     }
+    // Which core file came up: 'embedded' (inlined by the bundle), the Rust
+    // crate build, or the hand-written WAT fallback.
+    let coreFile = 'embedded';
     if (!bytes) {
       loadError = 'no-bytes';
-      const res = await fetch("mcrs/pkg/mcrs_core.wasm");
-      if (!res.ok) { loadError = 'fetch ' + res.status; return mcrsJs; }
-      bytes = await res.arrayBuffer();
-      if (!bytes.byteLength) { loadError = 'empty fetch'; return mcrsJs; }
+      // The Rust core (rustcore/, tools/build-rust.mjs) is the primary build;
+      // the WAT core is the fallback, so a broken Rust module never stops a
+      // world from loading.
+      for (const file of ["mcrs/pkg/mcjs_core.wasm", "mcrs/pkg/mcrs_core.wasm"]) {
+        const res = await fetch(file);
+        if (!res.ok) { loadError = 'fetch ' + file + ' ' + res.status; continue; }
+        const buf = await res.arrayBuffer();
+        if (!buf.byteLength) { loadError = 'empty fetch ' + file; continue; }
+        bytes = buf;
+        coreFile = file;
+        break;
+      }
+      if (!bytes) return mcrsJs;
     }
     const { instance } = await WebAssembly.instantiate(bytes, {});
     if (!instance.exports.memory || typeof instance.exports.mcrs_version !== "function") { loadError = 'bad exports'; return mcrsJs; }
@@ -965,7 +977,9 @@ async function loadMcrsImpl() {
     if (instance.exports.mcrs_selftest() !== MCRS_SELFTEST_MASK) { loadError = 'selftest'; return mcrsJs; }
     if (new Uint8Array(instance.exports.memory.buffer).length < MEM_PAGES_EXPECT * 65536) { loadError = 'memory'; return mcrsJs; }
     loadError = 'ok';
-    return wrapWasm(instance.exports, instance.exports.memory);
+    const api = wrapWasm(instance.exports, instance.exports.memory);
+    api.core = coreFile;
+    return api;
   } catch (e) {
     loadError = String((e && e.message) || e);
     return mcrsJs;

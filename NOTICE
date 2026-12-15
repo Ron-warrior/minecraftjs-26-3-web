@@ -35,3 +35,13 @@ from our own `app/data/gen263.json` dump.
 
 The full GPL-3.0 text is in LICENSE at the repository root. This project is not
 affiliated with Mojang or Microsoft.
+
+Rust core (rustcore/) — no third-party code
+-------------------------------------------
+The Rust core added for modapi31 copies nothing from Horizon (LGPL-3.0-or-later)
+or Pumpkin (GPL-3.0). `rustcore/src/lib.rs` is our own `app/mcrs/mcrs.rs`, and
+`rustcore/src/d263.rs` is our own Rust translation of our own
+`app/mcrs/mcrs.wat`. The flat-array density design still follows Pumpkin's
+published approach described above, but no Pumpkin source file, asset or
+datapack was read into the crate. See `docs/rust-core-26.3.md`.
+

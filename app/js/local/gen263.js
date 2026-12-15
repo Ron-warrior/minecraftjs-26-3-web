@@ -255,6 +255,7 @@ export function createGenerator263Adapter(opts) {
   const {
     seed, data, blocks263, biomes263, biomes18, blocks18,
     yOffset = 0, structures = true, prof = null, densityPath = 'auto',
+    takeRemoteTerrain = null, terrainShare = false,
   } = opts || {};
   if (!data) throw new Error('gen263: missing data pack (app/data/gen263.json)');
   if (!blocks263 || !biomes263) throw new Error('gen263: missing 26.3 block/biome tables');
@@ -282,24 +283,48 @@ export function createGenerator263Adapter(opts) {
   // on every call (via `opts.terrainProvider`), so neighbouring chunks reuse
   // almost all of it. Without this a single chunk costs ~10 s of terrain work.
   const terrain = new Map();
-  // Terrain ring cache. A 8x8 chunk tile plus its 1-chunk margin is 100
-  // chunks, so 240 holds two busy tiles: the page's decoration pass then
-  // rebuilds ~1.6 terrain chunks per decorated chunk instead of 9.
-  const TERRAIN_MAX = 160;
+  // Terrain ring cache. Sharing covers cross-worker misses, but a worker that
+  // evicts a chunk it just built rebuilds it locally. One worker sees a 6x6
+  // decorated tile plus the fast-streamed area around it (~256 chunks), so the
+  // cache holds that working set: 160 made the fast path evict decoration
+  // terrain and left 2.15 builds per decorated chunk, 288 holds the set.
+  const TERRAIN_MAX = 288;
   // Counters for the page profiler: how many terrain chunks a decorated chunk
   // really builds, and how long those builds take. A ring that is already
   // cached costs nothing here, which is how the page reaches the node numbers.
   const pstats = prof || null;
   if (pstats) { pstats.terrainN = 0; pstats.convert = 0; }
+  // Terrain this worker built and has not handed to the pool yet. Each entry
+  // is a COPY of the freshly generated terrain, taken before any decoration
+  // write reaches it: the terrain cache below is mutated by feature spills, so
+  // only this pre-decoration snapshot is safe to give another worker. A
+  // received chunk is only ever used on a cache miss (where this worker would
+  // otherwise build the same clean chunk), which keeps every decorated chunk
+  // byte-identical to the single-worker path.
+  let terrainBuilt = [];
   const terrainFor = (cx, cz) => {
     const k = cx + ',' + cz;
     let c = terrain.get(k);
     if (c) { terrain.delete(k); terrain.set(k, c); return c; }
+    if (takeRemoteTerrain) {
+      c = takeRemoteTerrain(cx, cz);
+      if (c) {
+        if (prof) { prof.remoteN = (prof.remoteN || 0) + 1; }
+        terrain.set(k, c);
+        if (terrain.size > TERRAIN_MAX) terrain.delete(terrain.keys().next().value);
+        return c;
+      }
+    }
     const t0 = prof ? nowMs() : 0;
     c = gen.generateChunk(cx, cz);
     if (prof) { prof.terrainN++; }
     terrain.set(k, c);
     if (terrain.size > TERRAIN_MAX) terrain.delete(terrain.keys().next().value);
+    if (terrainShare) {
+      terrainBuilt.push({ cx, cz, blocks: c.blocks.slice(), biomes: c.biomes, minY: c.minY, height: c.height });
+      if (terrainBuilt.length > 32) terrainBuilt.shift();
+    }
+    void t0;
     return c;
   };
 
@@ -488,5 +513,9 @@ export function createGenerator263Adapter(opts) {
     _isAir: isAir263,
     _blockName: (state) => (blockForState(state) || {}).name || null,
     _cacheSize: () => chunks.size,
+    // Terrain sharing with the page's pool: does this worker already hold the
+    // chunk, and hand over the pre-decoration copies it built this job.
+    _hasTerrain: (cx, cz) => terrain.has(cx + ',' + cz),
+    _drainBuilt: () => { const out = terrainBuilt; terrainBuilt = []; return out; },
   };
 }

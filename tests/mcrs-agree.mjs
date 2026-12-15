@@ -10,7 +10,10 @@ const twinSrc = await fs.readTextFile("app/mcrs/loader.js");
 const tweaked = twinSrc.replace(/^export\s+/gm, "");
 const twin = new Function(tweaked + "\nreturn { mcrsJs, runMcrsSelfTest };")();
 const T = twin.mcrsJs;
-const bytes = await fs.readFile("app/mcrs/pkg/mcrs_core.wasm");
+// Rust core first, the WAT build as the fallback (same order as loader.js).
+let bytes;
+try { bytes = await fs.readFile("app/mcrs/pkg/mcjs_core.wasm"); }
+catch { bytes = await fs.readFile("app/mcrs/pkg/mcrs_core.wasm"); }
 const { instance } = await WebAssembly.instantiate(bytes, {});
 const E = instance.exports, mem = instance.exports.memory;
 let pass = 0, fail = 0;

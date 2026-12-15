@@ -1,0 +1,9 @@
+[target.wasm32-unknown-unknown]
+# The JS bridge (app/js/local/vanilla26/density-wasm263.js) writes its tables at
+# absolute offsets from 6.25 MiB in 1.25 MiB slots and checks the memory size,
+# so the module needs at least 10.5 MiB. 32 MiB initial leaves room for the
+# lights queue and the scratch area; growth is allowed up to 512 MiB.
+rustflags = [
+  "-C", "link-arg=--initial-memory=33554432",
+  "-C", "link-arg=--max-memory=536870912",
+]

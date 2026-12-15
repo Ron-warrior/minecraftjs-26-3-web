@@ -29,7 +29,14 @@ if (!fsx && typeof process !== "undefined") {
     writeTextFile: (p, text) => nf.writeFile(root + p, text),
   };
 }
-const wasmBytes = await fsx.readFile("app/mcrs/pkg/mcrs_core.wasm");
+// Rust core first, the hand-written WAT build as the fallback (loader.js does
+// the same when it fetches instead of reading the inlined bytes).
+let wasmBytes;
+try {
+  wasmBytes = await fsx.readFile("app/mcrs/pkg/mcjs_core.wasm");
+} catch {
+  wasmBytes = await fsx.readFile("app/mcrs/pkg/mcrs_core.wasm");
+}
 let b64;
 {
   // base64 without spreading huge arrays onto the stack

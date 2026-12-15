@@ -23,12 +23,38 @@
 // play.html file can fetch its modules). --inline instead embeds both
 // module bundles in the page as base64 for a fully offline file.
 import { readFile, writeFile, readdir, mkdir, cp } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Numeric core: the Rust build is primary, the hand-written WAT build is the
+// fallback the loader fetches (see app/mcrs/loader.js). Both are inlined the
+// same way, so a missing Rust build cannot break the bundle.
+const corePath = () => {
+  const rust = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
+  return existsSync(rust) ? rust : join(ROOT, "app/mcrs/pkg/mcrs_core.wasm");
+};
+// One command builds everything: rebuild the Rust core here when it is missing
+// or older than its sources. tools/build-rust.mjs installs the toolchain into
+// $HOME when it is absent. A failed build is not fatal: the WAT core is the
+// fallback, and the loader accepts either one.
+const rustNeeded = () => {
+  const out = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
+  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/Cargo.toml"]
+    .map((p) => join(ROOT, p)).filter(existsSync);
+  if (!src.length) return false;
+  if (!existsSync(out)) return true;
+  const built = statSync(out).mtimeMs;
+  return src.some((p) => statSync(p).mtimeMs > built);
+};
+if (rustNeeded()) {
+  console.log("building the Rust core (app/mcrs/pkg/mcjs_core.wasm)…");
+  const r = spawnSync(process.execPath, [join(ROOT, "tools/build-rust.mjs")], { stdio: "inherit" });
+  if (r.status !== 0) console.warn("rust core build failed: keeping the WAT fallback");
+}
 const require = createRequire(join(ROOT, "package.json"));
 const esbuild = require("esbuild");
 
@@ -122,7 +148,7 @@ const build = async () => {
   // The worker cannot fetch the core by a relative path (it lives in /modules),
   // so inline the same bytes the page ships. Without this header the worker's
   // 26.3 terrain runs on the JS twin and is about twice as slow.
-  const wasmB64 = readFileSync(join(ROOT, "app/mcrs/pkg/mcrs_core.wasm")).toString("base64");
+  const wasmB64 = readFileSync(corePath()).toString("base64");
   const workerHeader = `globalThis.__MCRS_WASM_BYTES__="${wasmB64}";\n`;
   await writeFile(join(MODULES_OUT, "gen263-worker.js"), workerHeader + gen263Worker);
   console.log(`inlined core into 26.3 worker (${wasmB64.length} b64 chars)`);
@@ -145,7 +171,7 @@ const build = async () => {
   for (const name of (await readdir(dataDir)).sort()) {
     if (name.endsWith(".json")) data[name] = await readFile(join(dataDir, name), "utf8");
   }
-  const wasm = (await readFile(join(ROOT, "app/mcrs/pkg/mcrs_core.wasm"))).toString("base64");
+  const wasm = (await readFile(corePath())).toString("base64");
   const css = await readFile(join(ROOT, "app/style.css"), "utf8");
   const indexHtml = await readFile(join(ROOT, "app/index.html"), "utf8");
 
@@ -242,7 +268,7 @@ const build = async () => {
       if (text !== null) {
         return Promise.resolve(new Response(text, { status: 200, headers: { "content-type": "application/json" } }));
       }
-      if (/(?:^|\\/)mcrs\\/pkg\\/mcrs_core\\.wasm(?:[?#].*)?$/.test(u)) {
+      if (/(?:^|\\/)mcrs\\/pkg\\/(?:mcjs|mcrs)_core\\.wasm(?:[?#].*)?$/.test(u)) {
         return Promise.resolve(new Response(wasmBytes(), { status: 200, headers: { "content-type": "application/wasm" } }));
       }
     } catch (e) {}

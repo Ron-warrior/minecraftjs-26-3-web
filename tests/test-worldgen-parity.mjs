@@ -33,7 +33,7 @@ const chk = (name, ok, extra) => {
 };
 
 // Load the shipped core exactly the way the page does (bytes -> instantiate).
-const wasmBytes = new Uint8Array(fs.readFileSync(ROOT + 'app/mcrs/pkg/mcrs_core.wasm'));
+const wasmBytes = new Uint8Array(fs.readFileSync(ROOT + (fs.existsSync('app/mcrs/pkg/mcjs_core.wasm') ? 'app/mcrs/pkg/mcjs_core.wasm' : 'app/mcrs/pkg/mcrs_core.wasm')));
 globalThis.__MCRS_WASM_BYTES__ = wasmBytes;
 const api = await loadMcrs();
 chk('wasm-core-loaded', api.impl === 'wasm' && typeof api.d263Chunk === 'function', api.impl);

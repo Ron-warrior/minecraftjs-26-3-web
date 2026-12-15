@@ -4419,6 +4419,7 @@ export class LocalServer {
       decTerrainMs: 0, decTerrainN: 0, decFeatMs: 0, decStructMs: 0, decConvMs: 0,
       queueMs: 0, latMs: 0, postMs: 0, mainMs: 0, blockMs: 0, samples: 0,
       initMs: 0, wasm: null, workers: 0, errors: 0,
+      terrainGiven: 0, terrainBuiltShared: 0,
     };
   }
 
@@ -4487,6 +4488,12 @@ export class LocalServer {
         featuresMs: Math.round(st.featMs), structuresMs: Math.round(st.structMs),
         convertMs: Math.round(st.convMs), samples: st.samples,
       },
+      // Terrain sharing across the pool: chunks handed to a worker that did
+      // not build them, and chunks workers reported up to the pool cache.
+      terrainShare: {
+        given: st.terrainGiven || 0, built: st.terrainBuiltShared || 0,
+        cached: this.gen263Terrain ? this.gen263Terrain.size : 0,
+      },
     };
   }
 
@@ -4539,9 +4546,25 @@ export class LocalServer {
         });
       });
       const payload = {
-        type: 'init', seed: this.seed, data: pack.data,
+        type: 'init', seed: this.seed, share: true, data: pack.data,
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
+      };
+      // The bench runs the shipped path, terrain sharing included: a throwaway
+      // cache stands in for the live pool's shared terrain.
+      const benchCache = new Map();
+      const benchPut = (c) => {
+        benchCache.set(c.cx + ',' + c.cz, c);
+        if (benchCache.size > 384) benchCache.delete(benchCache.keys().next().value);
+      };
+      const benchServe = (w, m) => {
+        const chunks = [];
+        for (const key of m.keys || []) {
+          if (!Array.isArray(key)) continue;
+          const c = benchCache.get(key[0] + ',' + key[1]);
+          if (c) chunks.push(c);
+        }
+        try { w.postMessage({ type: 'terrain', id: m.id, chunks }); } catch {}
       };
       for (const w of workers) w.postMessage(payload);
       if (!(await readyPromise)) throw new Error('workers did not get ready');
@@ -4558,6 +4581,8 @@ export class LocalServer {
         workers.forEach((w) => {
           w.onmessage = (e) => {
             const m = e.data || {};
+            if (m.type === 'need') { benchServe(w, m); return; }
+            if (m.type === 'built') { for (const c of m.chunks || []) benchPut(c); return; }
             if (m.type !== 'chunk') return;
             done++;
             cpu += m.ms || 0;
@@ -4678,7 +4703,7 @@ export class LocalServer {
           this.dropGenWorker(wi);
         };
         const payload = {
-          type: 'init', seed: this.seed,
+          type: 'init', seed: this.seed, share: true,
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
         };
@@ -4786,8 +4811,57 @@ export class LocalServer {
     return true;
   }
 
+  // ---- shared terrain for the 26.3 pool ----------------------------------
+  // A decoration reads the 5x5 terrain around its chunk, and each worker used
+  // to build those chunks itself (~3.5 builds per decorated chunk). Workers
+  // now report the clean terrain they build and ask for what they lack, so the
+  // pool builds each terrain chunk about once. Only pre-decoration copies are
+  // shared, and a worker uses a received chunk only where it would have built
+  // the same clean chunk, so the decorated bytes do not change.
+  gen263TerrainPut(cx, cz, c) {
+    const cache = this.gen263Terrain || (this.gen263Terrain = new Map());
+    const k = cx + ',' + cz;
+    cache.set(k, c);
+    const MAX = 384; // ~48 MB of chunk blocks; the live streaming area plus its ring
+    while (cache.size > MAX) cache.delete(cache.keys().next().value);
+  }
+
+  gen263TerrainGet(cx, cz) {
+    const cache = this.gen263Terrain;
+    return cache ? cache.get(cx + ',' + cz) || null : null;
+  }
+
   onGenMessage(m, wi = 0) {
     if (!m || typeof m !== 'object') return;
+    if (m.type === 'need') {
+      // A worker asked for the terrain ring of one job. Reply with whatever
+      // the pool already built; the worker builds the rest locally, exactly
+      // as it did before sharing existed.
+      const chunks = [];
+      for (const key of m.keys || []) {
+        if (!Array.isArray(key)) continue;
+        const c = this.gen263TerrainGet(key[0], key[1]);
+        if (c) chunks.push(c);
+      }
+      const st = this.gen263Stats;
+      if (st) st.terrainGiven = (st.terrainGiven || 0) + chunks.length;
+      const w = this.genWorkers[wi];
+      if (w) {
+        try { w.postMessage({ type: 'terrain', id: m.id, chunks }); } catch {}
+      } else {
+        // The worker died while waiting: release the job on a live worker so
+        // the chunk is not lost.
+        const p = m.cx !== undefined ? this.genPending.get(m.id) : null;
+        if (p) this.postGen(p.cx, p.cz, p.dim, m.id, !!p.fast);
+      }
+      return;
+    }
+    if (m.type === 'built') {
+      for (const c of m.chunks || []) this.gen263TerrainPut(c.cx, c.cz, c);
+      const st = this.gen263Stats;
+      if (st) st.terrainBuiltShared = (st.terrainBuiltShared || 0) + (m.chunks ? m.chunks.length : 0);
+      return;
+    }
     if (m.type === 'ready') {
       const st0 = this.gen263Stats || (this.gen263Stats = this.newGenStats());
       if (m.initMs) st0.initMs = Math.max(st0.initMs || 0, m.initMs);

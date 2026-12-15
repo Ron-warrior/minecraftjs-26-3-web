@@ -42,12 +42,70 @@ const snap = () => ({
 // and run them in order once the adapter is built.
 const pending = [];
 
+// ---- terrain sharing --------------------------------------------------
+// A decoration reads the 5x5 terrain around its chunk. Every worker used to
+// build those chunks itself, so one terrain chunk was built ~3.5 times. With
+// `share` on, the worker asks the page for the ring chunks it does not hold
+// and gets the pre-decoration copies other workers already built. A received
+// chunk is only used on a local cache miss, where this worker would build the
+// same clean chunk, so every decorated chunk keeps its exact bytes.
+const RING = 2;
+let SHARE = false;
+let jobId = 0;
+let inflight = false;
+const waiting = new Map();
+const jobs = [];
+const remoteTerrain = new Map();
+
+function takeRemoteTerrain(cx, cz) {
+  const k = cx + ',' + cz;
+  const c = remoteTerrain.get(k);
+  if (!c) return null;
+  remoteTerrain.delete(k);
+  return c;
+}
+
+function missingTerrain(cx, cz) {
+  const keys = [];
+  for (let dz = -RING; dz <= RING; dz++) {
+    for (let dx = -RING; dx <= RING; dx++) {
+      const x = cx + dx, z = cz + dz;
+      if (remoteTerrain.has(x + ',' + z)) continue;
+      if (gen._hasTerrain(x, z)) continue;
+      keys.push([x, z]);
+    }
+  }
+  return keys;
+}
+
 function handleGen(m) {
   if (!gen) {
     pending.push(m);
     return;
   }
-  run(m);
+  if (!SHARE) {
+    run(m);
+    return;
+  }
+  jobs.push(m);
+  pump();
+}
+
+function pump() {
+  if (inflight) return;
+  while (jobs.length) {
+    const m = jobs.shift();
+    const keys = missingTerrain(m.cx, m.cz);
+    if (!keys.length) {
+      run(m);
+      continue;
+    }
+    inflight = true;
+    const id = ++jobId;
+    waiting.set(id, m);
+    self.postMessage({ type: 'need', id, cx: m.cx, cz: m.cz, keys });
+    return;
+  }
 }
 
 self.onmessage = async (e) => {
@@ -61,10 +119,11 @@ self.onmessage = async (e) => {
     let wasmInfo = null;
     try {
       const api = await loadMcrs();
-      wasmInfo = { impl: api && api.impl, error: mcrsLoadError() };
+      wasmInfo = { impl: api && api.impl, core: (api && api.core) || null, error: mcrsLoadError() };
     } catch (err) {
       wasmInfo = { impl: 'js', error: String((err && err.message) || err) };
     }
+    SHARE = m.share === true;
     try {
       prof = {};
       gen = createGenerator263Adapter({
@@ -75,6 +134,8 @@ self.onmessage = async (e) => {
         blocks18: m.blocks18,
         biomes18: m.biomes18,
         prof,
+        terrainShare: SHARE,
+        takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
       });
       const initMs = Date.now() - t0;
       // Tell the page whether the WASM core came up: a silent JS fallback is
@@ -84,6 +145,7 @@ self.onmessage = async (e) => {
         type: 'ready', initMs,
         wasm: {
           impl: wasmInfo && wasmInfo.impl, load: wasmInfo && wasmInfo.error,
+          core: (wasmInfo && wasmInfo.core) || null,
           density: !!(info && info.used), path: (info && info.error) || null,
         },
       });
@@ -94,6 +156,19 @@ self.onmessage = async (e) => {
       pending.length = 0;
       self.postMessage({ type: 'ready', initMs: Date.now() - t0, error: String((err && err.stack) || err) });
     }
+    return;
+  }
+  if (m.type === 'terrain') {
+    const job = waiting.get(m.id);
+    if (!job) return;
+    waiting.delete(m.id);
+    for (const c of m.chunks || []) {
+      remoteTerrain.set(c.cx + ',' + c.cz, c);
+      if (remoteTerrain.size > 400) remoteTerrain.delete(remoteTerrain.keys().next().value);
+    }
+    inflight = false;
+    run(job);
+    pump();
     return;
   }
   if (m.type !== 'gen') return;
@@ -147,4 +222,13 @@ function run(m) {
   // The postMessage call itself is the only part of the transfer the worker can
   // time (the clone runs inside it); the rest is measured on the main thread.
   stage.post = Math.round(postMs);
+  // Hand the clean terrain this job built to the page, so a neighbour on another
+  // worker does not rebuild it. Only pre-decoration copies leave the worker.
+  if (SHARE) {
+    let built = null;
+    try { built = gen._drainBuilt(); } catch { built = null; }
+    if (built && built.length) {
+      try { self.postMessage({ type: 'built', chunks: built }); } catch {}
+    }
+  }
 }
