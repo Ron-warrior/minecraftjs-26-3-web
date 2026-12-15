@@ -1,0 +1,36 @@
+name: Sync R45 package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the zip
+        run: |
+          curl -sSL -o /tmp/r45.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi36-r45.zip
+          echo "2edf2c3152f827623196f94d7d1d2374b9cd9709567e029cf73a96d4de3c7cfc  /tmp/r45.zip" | sha256sum -c -
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/r45.zip').extractall('/tmp/r45')"
+      - name: Copy the files
+        run: |
+          cp /tmp/r45/rustcore/src/mesher.rs rustcore/src/mesher.rs
+          cp /tmp/r45/rustcore/src/light.rs rustcore/src/light.rs
+          cp /tmp/r45/rustcore/src/physics.rs rustcore/src/physics.rs
+          cp /tmp/r45/rustcore/tools/mesh-diff.mjs rustcore/tools/mesh-diff.mjs
+          cp /tmp/r45/rustcore/tools/physics-diff.mjs rustcore/tools/physics-diff.mjs
+          cp /tmp/r45/rustcore/src/lib.rs rustcore/src/lib.rs
+          cp /tmp/r45/app/mcrs/pkg/mcjs_core.wasm app/mcrs/pkg/mcjs_core.wasm
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Rust mesher, lighting and physics modules (R4 and R5)"
+          git push origin HEAD:main
