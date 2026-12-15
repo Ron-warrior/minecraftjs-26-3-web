@@ -56,6 +56,7 @@ mod features;
 mod structures;
 // 26.3 block-state conversion (convert26_*).
 mod convert;
+mod codec;
 // 26.3 fluid rules (fluids26_*).
 mod fluids;
 // scheduled block-tick queues (ticks26_*).
