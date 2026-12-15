@@ -1,1 +1,57 @@
-PLACEHOLDER
+name: Sync modapi31
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the zip
+        run: |
+          curl -sSL -o /tmp/modapi31.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi31.zip
+          echo "9f77aa4d5c699f0f703ddc86c7bfb6395265b6793bff3fa18244233d152ba489  /tmp/modapi31.zip" | sha256sum -c -
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi31.zip').extractall('/tmp/zipout'); print('extracted')"
+      - name: Copy the source files
+        run: |
+          cp /tmp/zipout/NOTICE NOTICE
+          cp /tmp/zipout/app/js/local/gen-bundle.js app/js/local/gen-bundle.js
+          cp /tmp/zipout/app/js/local/gen263-worker.js app/js/local/gen263-worker.js
+          cp /tmp/zipout/app/js/local/gen263.js app/js/local/gen263.js
+          cp /tmp/zipout/app/js/local/server.js app/js/local/server.js
+          cp /tmp/zipout/app/mcrs/README.md app/mcrs/README.md
+          cp /tmp/zipout/app/mcrs/loader.js app/mcrs/loader.js
+          cp /tmp/zipout/app/mcrs/pkg/mcjs_core.wasm app/mcrs/pkg/mcjs_core.wasm
+          cp /tmp/zipout/docs/rust-core-26.3.html docs/rust-core-26.3.html
+          cp /tmp/zipout/docs/rust-core-26.3.md docs/rust-core-26.3.md
+          cp /tmp/zipout/docs/worldgen-perf-26.3.html docs/worldgen-perf-26.3.html
+          cp /tmp/zipout/docs/worldgen-perf-26.3.md docs/worldgen-perf-26.3.md
+          cp /tmp/zipout/package.json package.json
+          cp /tmp/zipout/rustcore/.cargo/config.toml rustcore/.cargo/config.toml
+          cp /tmp/zipout/rustcore/Cargo.toml rustcore/Cargo.toml
+          cp /tmp/zipout/rustcore/src/d263.rs rustcore/src/d263.rs
+          cp /tmp/zipout/rustcore/src/lib.rs rustcore/src/lib.rs
+          cp /tmp/zipout/rustcore/tools/d263-diff.mjs rustcore/tools/d263-diff.mjs
+          cp /tmp/zipout/tests/mcrs-agree.mjs tests/mcrs-agree.mjs
+          cp /tmp/zipout/tests/test-263-all.sh tests/test-263-all.sh
+          cp /tmp/zipout/tests/test-gen263-terrain-share.mjs tests/test-gen263-terrain-share.mjs
+          cp /tmp/zipout/tests/test-gen263-worker.mjs tests/test-gen263-worker.mjs
+          cp /tmp/zipout/tests/test-worldgen-parity.mjs tests/test-worldgen-parity.mjs
+          cp /tmp/zipout/tools/build-gen-bundle.mjs tools/build-gen-bundle.mjs
+          cp /tmp/zipout/tools/build-rust.mjs tools/build-rust.mjs
+          cp /tmp/zipout/tools/build-share.mjs tools/build-share.mjs
+          cp /tmp/zipout/tools/make-modapi31.mjs tools/make-modapi31.mjs
+          cp /tmp/zipout/tools/prof-worldgen.mjs tools/prof-worldgen.mjs
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add NOTICE app/js/local/gen-bundle.js app/js/local/gen263-worker.js app/js/local/gen263.js app/js/local/server.js app/mcrs/README.md app/mcrs/loader.js app/mcrs/pkg/mcjs_core.wasm docs/rust-core-26.3.html docs/rust-core-26.3.md docs/worldgen-perf-26.3.html docs/worldgen-perf-26.3.md package.json rustcore/.cargo/config.toml rustcore/Cargo.toml rustcore/src/d263.rs rustcore/src/lib.rs rustcore/tools/d263-diff.mjs tests/mcrs-agree.mjs tests/test-263-all.sh tests/test-gen263-terrain-share.mjs tests/test-gen263-worker.mjs tests/test-worldgen-parity.mjs tools/build-gen-bundle.mjs tools/build-rust.mjs tools/build-share.mjs tools/make-modapi31.mjs tools/prof-worldgen.mjs
+          git commit -m "Rust core crate and shared terrain across the worker pool (modapi31)"
+          git push origin HEAD:main
