@@ -37,6 +37,19 @@ pub use carver::{
     carver26_version, carver26_setup, carver26_chunk, carver26_mask_ptr,
     carver26_mask_size,
 };
+// 26.3 surface/material rules stage (surface26_*).
+mod surface;
+pub use surface::{
+    surface26_version, surface26_setup, surface26_apply, surface26_top_material,
+};
+// 26.3 nether terrain stage (nether26_*) and minecraft:nether_cave carver.
+mod nether_cave;
+mod nether;
+pub use nether_cave::{nether_cave26_version, nether_cave26_chunk};
+pub use nether::{nether26_version, nether26_setup, nether26_chunk};
+// 26.3 end terrain stage (end26_*).
+mod end;
+pub use end::{end26_version, end26_setup, end26_chunk};
 // 26.3 decoration stage: placement modifiers, ores and vegetal features (features26_*).
 mod features;
 // 26.3 structure placement and terrain fit (structures26_*).
