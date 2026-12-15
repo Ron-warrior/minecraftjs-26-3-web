@@ -1,0 +1,32 @@
+name: Sync modapi38 package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and check the zip
+        run: |
+          curl -sSL -o /tmp/r38.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi38-merged.zip
+          echo "371c6c1bbabe1bd9af4b89d51f2fe23e48b1d3ab83276e86945cd473ece62922  /tmp/r38.zip" | sha256sum -c -
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/r38.zip').extractall('/tmp/r38')"
+      - name: Copy the files
+        run: |
+          cd /tmp/r38
+          for f in $(find . -type f | sed 's|^\./||'); do
+            mkdir -p "$GITHUB_WORKSPACE/$(dirname $f)"
+            cp "$f" "$GITHUB_WORKSPACE/$f"
+          done
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Run chunk mesh, light and physics on Rust, batch the tick calls (modapi38)"
+          git push origin HEAD:main
