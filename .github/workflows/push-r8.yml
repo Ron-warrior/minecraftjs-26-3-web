@@ -1,0 +1,23 @@
+name: push-r8
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: fetch friend branch and push
+        env:
+          FRIEND: ${{ vars.FRIEND_GIT_URL }}
+        run: |
+          git config user.name ron
+          git config user.email ron@example.com
+          git remote add friend "$FRIEND"
+          git fetch friend r8-codec
+          git checkout friend/r8-codec -- rustcore/src/codec.rs rustcore/src/lib.rs rustcore/tools/codec-diff.mjs tools/make-modapi39-r8-codec.mjs app/mcrs/pkg/mcjs_core.wasm
+          git commit -m "Rust chunk save/load and NBT codec (R8)"
+          git push origin HEAD:main
