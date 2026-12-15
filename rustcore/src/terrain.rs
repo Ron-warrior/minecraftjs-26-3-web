@@ -1126,6 +1126,20 @@ unsafe fn m_cos(v: f32) -> f32 {
     ld_f32(at(SINT, idx * 4))
 }
 
+/// Sine table lookup (the table uploaded from JS) for other modules.
+pub(crate) unsafe fn sin_tbl(v: f32) -> f32 {
+    m_sin(v)
+}
+
+/// Pointer to the uploaded sine table (set by terrain26_setup / features26_setup).
+pub(crate) fn sin_table_ptr() -> usize {
+    unsafe { SINT }
+}
+
+pub(crate) fn set_sin_table(ptr: usize) {
+    unsafe { SINT = ptr; }
+}
+
 struct CarverRng {
     r: JRand,
 }

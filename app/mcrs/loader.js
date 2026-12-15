@@ -932,6 +932,25 @@ function wrapWasm(exports, mem) {
         seeds, sint, bounds, off, minY, height, sea, grids, dens, outBlocks, outBiomes),
       chunk: (slo, shi, cx, cz) => exports.terrain26_chunk(slo, shi, cx, cz),
     } : null,
+    // 26.3 decoration stage (ore + vegetal features). Same fallback rule: null
+    // on the WAT core, so the JS feature path stays in charge.
+    features26: typeof exports.features26_chunk === "function" ? {
+      version: () => exports.features26_version(),
+      setup: (bin, len, blocks, biomes, dirty, zlo, zhi, minY, height, sea, biomeNames, sinPtr) =>
+        exports.features26_setup(bin, len, blocks, biomes, dirty, zlo, zhi, minY, height, sea, biomeNames, sinPtr),
+      begin: () => exports.features26_begin(),
+      syncIn: (ci) => exports.features26_sync_in(ci),
+      chunk: (slo, shi, cx, cz, placed, ox, oy, oz) =>
+        exports.features26_chunk(slo, shi, cx, cz, placed, ox, oy, oz),
+      dirty: () => exports.features26_dirty(),
+      clearDirty: () => exports.features26_clear_dirty(),
+      slot: (ci, mode) => exports.features26_slot(ci, mode),
+      missMask: () => exports.features26_miss_mask(),
+      writes: () => exports.features26_writes(),
+      sinPtr: () => exports.features26_sin_ptr(),
+      hmOkPtr: () => exports.features26_hm_ok_ptr(),
+      hmValsPtr: () => exports.features26_hm_vals_ptr(),
+    } : null,
   };
 }
 

@@ -135,6 +135,7 @@ self.onmessage = async (e) => {
         biomes18: m.biomes18,
         prof,
         terrainPath: m.terrainPath || 'auto',
+        featuresPath: m.featuresPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
       });
@@ -143,6 +144,7 @@ self.onmessage = async (e) => {
       // the difference between 78 ms and ~500 ms of terrain per chunk.
       const info = gen._raw ? gen._raw().densityInfo : null;
       const tinfo = gen._raw ? gen._raw().terrainInfo : null;
+      const finfo = gen._raw ? gen._raw().featuresInfo : null;
       self.postMessage({
         type: 'ready', initMs,
         wasm: {
@@ -150,6 +152,7 @@ self.onmessage = async (e) => {
           core: (wasmInfo && wasmInfo.core) || null,
           density: !!(info && info.used), path: (info && info.error) || null,
           terrain: !!(tinfo && tinfo.used), terrainError: (tinfo && tinfo.error) || null,
+          features: !!(finfo && finfo.used), featuresError: (finfo && finfo.error) || null,
         },
       });
       // run anything that arrived while the core was loading

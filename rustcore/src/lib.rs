@@ -25,6 +25,8 @@
 mod d263;
 // 26.3 terrain stage: aquifer, material rules, carvers (terrain26_*).
 mod terrain;
+// 26.3 decoration stage: placement modifiers, ores and vegetal features (features26_*).
+mod features;
 
 // ---- varint (protobuf-style LE128, 32-bit) ----
 

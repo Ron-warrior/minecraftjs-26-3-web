@@ -793,6 +793,7 @@ export class FeatureWorld263 {
     if (!this.ensureCanWrite(x, y, z)) return false;
     const c = this.chunkAt(x, z);
     if (this.countWrites) this.writes++;
+    c._dirty = true;
     c.blocks[(x & 15) + ((z & 15) << 4) + ((y - this.minY) << 8)] = state;
     // ChunkStatus.FEATURES only updates FINAL_HEIGHTMAPS (OCEAN_FLOOR,
     // WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES) on a write.
@@ -806,6 +807,15 @@ export class FeatureWorld263 {
       for (let ti = 2; ti <= 5; ti++) if (hm.ok[ti]) hm.ok[ti][col] = 0;
     }
     return true;
+  }
+
+  // The Rust feature stage wrote to a chunk: drop its FINAL heightmaps, the
+  // same invalidation setState does per column. Clearing every column of the
+  // chunk gives the same values (an unwritten column rescans to itself).
+  invalidateFinal(chunk) {
+    const hm = this._hm.get(chunk);
+    if (!hm) return;
+    for (let ti = 2; ti <= 5; ti++) if (hm.ok[ti]) hm.ok[ti].fill(0);
   }
 
   biomeIdAt(x, y, z) {
@@ -2552,8 +2562,16 @@ export function createFeatureContext263(opts) {
   const {
     seed, order, biomeFeatures, features, placed, tags, stateFor,
     minY, height, seaLevel, blocks, onPlace, stats, structurePlacer,
-    featureProf = null,
+    featureProf = null, featureWasm = null, placedIndex = null,
   } = opts;
+  // Rust feature stage: per placed feature the driver asks the table first.
+  // Features not in the table (trees, lakes, ...) stay on the JS path.
+  const canRust = (id) => {
+    if (!featureWasm || !featureWasm.ready || !placedIndex) return -1;
+    const idx = placedIndex.get(id);
+    if (idx === undefined || !featureWasm.canRun(idx)) return -1;
+    return idx;
+  };
   // Per-feature-step records: { ms, writes, tried, placed, calls } keyed by
   // "step:featureId". Built on demand; null on the shipped path.
   const featProf = featureProf;
@@ -2734,6 +2752,7 @@ export function createFeatureContext263(opts) {
   }
 
   function applyDecorations(world, decoratedChunks) {
+    if (featureWasm && featureWasm.ready) featureWasm.begin(world);
     for (const [cx, cz] of decoratedChunks) {
       const tChunk = featProf ? nowMsFeat() : 0;
       let featMs = 0;
@@ -2780,7 +2799,11 @@ export function createFeatureContext263(opts) {
               ? (fid, ox, oy, oz, ch) => console.log('ORIGIN', ch.join(','), fid, ox, oy, oz)
               : undefined,
           };
-          placeWithFeature(placedDef.placement || [], entry.impl, ctx, rng, origin);
+          const rustIdx = canRust(id);
+          const ranRust = rustIdx >= 0 && featureWasm.run(rustIdx, cx, cz, seedVal,
+            origin.x, origin.y, origin.z);
+          if (!ranRust) placeWithFeature(placedDef.placement || [], entry.impl, ctx, rng, origin);
+          else if (featProf) world.writes += featureWasm.lastWrites || 0;
           if (featProf) {
             const rec = featRec(step, id);
             const dFeat = nowMsFeat() - tFeat;

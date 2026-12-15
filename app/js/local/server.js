@@ -4548,6 +4548,7 @@ export class LocalServer {
       const payload = {
         type: 'init', seed: this.seed, share: true, data: pack.data,
         terrainPath: this.gen263TerrainPath(),
+        featuresPath: this.gen263FeaturesPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
       };
@@ -4706,6 +4707,7 @@ export class LocalServer {
         const payload = {
           type: 'init', seed: this.seed, share: true,
           terrainPath: this.gen263TerrainPath(),
+          featuresPath: this.gen263FeaturesPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
         };
@@ -5164,6 +5166,12 @@ export class LocalServer {
     try { return new URL(location.href).searchParams.get('terrain') || 'auto'; } catch { return 'auto'; }
   }
 
+  // ?features=js forces the JS decoration stage; anything else lets the Rust
+  // features26_chunk path run for every placed feature the table supports.
+  gen263FeaturesPath() {
+    try { return new URL(location.href).searchParams.get('features') || 'auto'; } catch { return 'auto'; }
+  }
+
   fetchGen263() {
     if (!this._gen263Promise) {
       const get = async (n) => {
@@ -5193,6 +5201,7 @@ export class LocalServer {
         blocks18: this.blocks,
         biomes18: this.game.assets.data.biomes,
         terrainPath: this.gen263TerrainPath(),
+        featuresPath: this.gen263FeaturesPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;
       this.gen263BuildMs = Date.now() - t0;

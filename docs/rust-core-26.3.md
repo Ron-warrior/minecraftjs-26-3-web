@@ -1,8 +1,9 @@
 # Rust core 26.3 (`rustcore/`): what runs in Rust now
 
-Written 2026-12-14. This page says what the Rust core is, how to build it,
-which parts of world generation it owns today, what is still JavaScript, and
-where the code came from.
+Written 2026-12-14, updated 2026-12-15 (modapi33: the decoration stage). This
+page says what the Rust core is, how to build it, which parts of world
+generation it owns today, what is still JavaScript, and where the code came
+from.
 
 ## The crate
 
@@ -11,25 +12,29 @@ where the code came from.
   density pipeline: the flat op interpreter, the per-chunk volume fill, the
   climate grid, the multi-noise biome search and the biome fiddle) and
   `rustcore/src/terrain.rs` (the whole 26.3 terrain stage: aquifer, material
-  rules, cave and canyon carvers, block volume and biome grid).
+  rules, cave and canyon carvers, block volume and biome grid) and
+  `rustcore/src/features.rs` (the 26.3 decoration stage: placement modifiers,
+  ore veins, disks, simple blocks, block columns, multiface growth, vines,
+  vegetation patches, springs, underwater magma and feature selectors).
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
   `rustc`/`cargo` are missing (minimal profile, rustc 1.100.1, target
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (71,501 bytes, 53 exports). The crate is
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (167,513 bytes, 66 exports). The crate is
   a plain `cdylib` with `extern "C"` exports, no `wasm-bindgen`, so the page
   instantiates it with a bare `WebAssembly.instantiate(bytes, {})`.
 - Memory: `rustcore/.cargo/config.toml` sets `--initial-memory=32 MiB`
   (512 pages) and `--max-memory=512 MiB`. The 26.3 density bridge writes its
-  tables at absolute offsets from 6.25 MiB in 1.25 MiB slots, so the module
-  must hand out that much memory.
+  tables at absolute offsets from 6.25 MiB in 1.25 MiB slots, and the 26.3
+  feature tables and 5x5 chunk volume at 16 MiB (about 5.8 MB), so the module
+  must hand out that much memory. The layout is in `app/mcrs/loader.js`.
 
 ## Same ABI as the hand-written WAT core
 
 `app/mcrs/mcrs.wat` stays in the tree as the fallback. Both modules export the
 same 50 names with the same signatures (the WAT list in
-`tools/build-wasm.mjs`, plus `d263_*` and `terrain26_*`). The loader tries, in
+`tools/build-wasm.mjs`, plus `d263_*` `terrain26_*` and `features26_*`). The loader tries, in
 order:
 
 1. the inlined bytes (`globalThis.__MCRS_WASM_BYTES__`, put there by
@@ -85,6 +90,57 @@ rebuild it, so it cannot drift from the JSON.
 the Rust call falls back to JS for that chunk, so a broken module still loads
 a world.
 
+`features26_*` — the decoration stage of a 26.3 chunk:
+
+- `tools/build-feature-tables.mjs` reads the 26.3 datapack JSON and writes
+  `app/data/mc263-features.bin` (577,648 bytes: 1,550 strings, 35,723 block
+  states, 18 tags, 3,025 nodes, 323 placed features, 50 biome rows) plus the
+  `featuresTablesB64` embed in `app/data/gen263.json`. `npm run build`,
+  `node tools/build-share.mjs` and `node tools/build-gen263-data.mjs` all
+  rebuild it from the JSON, so the bin cannot drift.
+- `features26_setup(...)` uploads the bin and the sin table once;
+  `features26_chunk(seed, chunkX, chunkZ, placedIdx, ox, oy, oz)` runs one
+  placed feature at its origin and writes block states into the terrain
+  volume.
+- The bridge in `app/js/local/vanilla26/features-wasm263.js` is per feature:
+  the JS driver (`features263.js`) still walks the biome's placed features in
+  order, and for each one asks `canRun(idx)`; when Rust supports that placed
+  feature it calls `run(...)`, otherwise the JS implementation runs. Rust
+  handles **159 of the 323 placed features**: ore veins, disks, simple blocks,
+  block columns, multiface growth, vines, vegetation patches, springs,
+  underwater magma and the feature selectors (random, weighted, simple,
+  sequence, boolean, vegetation patch). Trees and blobs stay JS.
+- The volume is the 5x5 chunk square around the decorated chunk (R=2), not
+  3x3: a feature can write two chunks away (multiface growth searches 20
+  blocks). It sits in the shared memory as 25 chunk slots; no chunk volume is
+  copied per chunk. A JS slot is copied in only when it was not synced yet or
+  carries `_dirty`; Rust sets a dirty bit per slot and the bridge copies back
+  only the dirty slots after the feature call.
+- Slots load lazily. `state_at`, `height_at` and `biome_id_at_quart` on a slot
+  that is not loaded set a miss bit and return "outside world"; `set_state`
+  refuses a write to an unloaded slot. The bridge reads `features26_miss_mask()`
+  after the call, materialises the missed chunks (generating their terrain on
+  demand if needed), and retries, at most 40 times; a slot that still cannot
+  be loaded is marked absent and the feature falls back to JS for that call.
+  `features26_slot(ci, mode)` tells Rust which slots are loaded (1), absent
+  (2) or unknown (0). The RNG is reseeded per call from the world seed and the
+  feature position, exactly like the JS feature random.
+- `?features=js` (or `featuresPath: 'js'`) forces the JS decoration stage;
+  anything else lets Rust run every placed feature the table supports. A
+  failed Rust call falls back to JS for that feature only.
+- `node rustcore/tools/features-diff.mjs` (part of `npm test`) compares the
+  JS and Rust paths block for block and biome for biome on the same terrain
+  templates: **183 chunks compared, 0 blocks differ, 0 biomes differ** over
+  seeds 42, 0 and 263, covering the spawn 5x5, a far 3x3, a plains/forest
+  region, a desert region and a mountaintop region (each 3x3).
+  Node decoration time on that tool (4x4 region, terrain templates already
+  built, 3 repeats): **11.3 ms per chunk on Rust against 16.2 ms on JS** (one
+  run; numbers move with box load: earlier runs read 10.7/18.2 and 18.2/23.3,
+  Rust lower every time).
+  `rustcore/tools/features-bench.mjs` measures the decoration pass inside the
+  normal `genChunk` path (12 chunks, fresh generator): seed 42 **137.0 ms on
+  JS against 90.9 ms on Rust**, seed 0 **95.3 ms against 56.7 ms** per chunk.
+
 `node rustcore/tools/terrain-diff.mjs`: **59 chunks compared, 0 blocks differ,
 0 biomes differ** (several seeds, a ring of chunks, cave chunks, an ocean
 chunk with aquifers and a carved canyon). Node terrain per chunk: **129.7 ms
@@ -94,14 +150,20 @@ on the Rust path against 165.2 ms on the JS path** over 8 timed chunks.
 
 ## What is still JavaScript
 
-The terrain stage is in Rust now. What is still JavaScript is the feature pass
-(ores, vegetal, structures) and the block-state conversion; the terrain stage
-hands its block ids to the same JS writer as before, so no block, biome or save
-format changed.
+The terrain stage and the Rust-supported part of the decoration stage are in
+Rust now. What is still JavaScript is:
 
-The next step is the feature pass: compile each placed feature to a flat array
-and move the ore vein walk and the vegetal placement into the core, parity
-first, with the JS feature path kept behind a flag.
+- the remaining decoration features: trees, blobs, fossils and the other
+  placed features outside the 159 that Rust supports (164 of 323 placed
+  features, including every tree and blob),
+- structure placement and structure starts (not part of this piece),
+- the block-state conversion.
+
+Both stages hand their block ids to the same JS writer as before, so no block,
+biome or save format changed.
+
+The next step is the rest of the decoration stage (trees and blobs first),
+then structure placement.
 
 ## Terrain sharing across the pool
 
@@ -135,9 +197,12 @@ decorated chunk and 1.73 terrain chunks per decoration in the cold bench, and
 No code was copied from Horizon (LGPL-3.0-or-later) or from Pumpkin (GPL-3.0)
 for this piece. `rustcore/` is our own Rust translation of our own core:
 `rustcore/src/lib.rs` is the existing `app/mcrs/mcrs.rs`, and
-`rustcore/src/d263.rs` translates our own `app/mcrs/mcrs.wat`, and
+`rustcore/src/d263.rs` translates our own `app/mcrs/mcrs.wat`,
 `rustcore/src/terrain.rs` is our own Rust translation of our own
-`app/js/local/vanilla26/generator263.js` and `carver263.js`. The flat-array
+`app/js/local/vanilla26/generator263.js` and `carver263.js`, and
+`rustcore/src/features.rs` is our own Rust translation of our own
+`app/js/local/vanilla26/features263.js` and the feature pass of
+`generator263.js`. The flat-array
 density design follows Pumpkin's published approach (see NOTICE), but no
 Pumpkin source file, asset or datapack was read into this crate.
 

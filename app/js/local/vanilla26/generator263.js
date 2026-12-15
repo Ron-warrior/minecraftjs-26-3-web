@@ -14,6 +14,7 @@ import { BiomeSource263 } from './biomesource263.js';
 import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './features263.js';
 import { createWasmDensity263, createWasmBiome263 } from './density-wasm263.js';
 import { createWasmTerrain263 } from './terrain-wasm263.js';
+import { createWasmFeatures263 } from './features-wasm263.js';
 import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
 import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
@@ -161,6 +162,23 @@ export function createGenerator263(opts) {
       })
     : null;
 
+  // Decoration stage in Rust (placement modifiers, ores, vegetal features).
+  // Trees and the other feature types stay on the JS path; the driver asks the
+  // core per placed feature. ?features=js keeps everything in JS.
+  const featuresPath = opts.featuresPath || (densityPath === 'js' ? 'js' : 'auto');
+  const wasmFeatures = (featuresPath !== 'js' && opts.featureTables)
+    ? createWasmFeatures263({
+        seed, tables: opts.featureTables,
+        biomeNames: (biomes && biomes.biomes) || biomes || [],
+        minY, height, seaLevel,
+      })
+    : null;
+  const featurePlacedIndex = new Map();
+  if (placed) {
+    let i = 0;
+    for (const id of placed.keys()) featurePlacedIndex.set(id, i++);
+  }
+
   const stateFor = (name) => defaultState263(String(name).replace('minecraft:', ''));
 
   // Biome at arbitrary quart coordinates (no chunk cache), for structure
@@ -240,6 +258,8 @@ export function createGenerator263(opts) {
       tags: blockTags, stateFor, minY, height, seaLevel, blocks,
       onPlace: opts.onPlace,
       featureProf: opts.featureProf || null,
+      featureWasm: wasmFeatures,
+      placedIndex: featurePlacedIndex,
       structurePlacer: structureCtx
         ? (world, cx, cz, decoSeed, rng) => {
             const t = nowMs();
@@ -437,6 +457,7 @@ export function createGenerator263(opts) {
     climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
     biomeInfo: wasmBiome ? wasmBiome.info : { used: false, error: 'js path selected' },
     terrainInfo: wasmTerrain ? wasmTerrain.info : { used: false, error: terrainPath === 'js' ? 'js path selected' : 'terrain tables missing' },
+    featuresInfo: wasmFeatures ? wasmFeatures.info : { used: false, error: featuresPath === 'js' ? 'js path selected' : 'feature tables missing' },
     _densityVolume: (cx, cz) => (wasmDensity ? wasmDensity.fill(cx, cz) : null),
     /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
     generateChunk(cx, cz) {
@@ -458,6 +479,7 @@ export function createGenerator263(opts) {
         minY: base.minY, height: base.height, cx, cz,
       };
       const chunks = new Map([[cx + ',' + cz, target]]);
+      chunks._peek = chunks.get.bind(chunks);
       const world = new FeatureWorld263({
         chunks, minY, height, tags: blockTags, providers,
         biomeTags: opts.structures ? opts.structures.biomeTags : null,
@@ -504,6 +526,7 @@ export function createGenerator263(opts) {
         }
       }
       const baseGet = chunks.get.bind(chunks);
+      chunks._peek = baseGet;
       chunks.get = (key) => {
         let c = baseGet(key);
         if (c) return c;
@@ -607,6 +630,7 @@ export function createGenerator263(opts) {
       else if (order === 'bfs') deco.sort((a, b) => spawnOrder(a[0], a[1]) - spawnOrder(b[0], b[1]));
       else if (order === 'spiral') deco.sort((a, b) => ring(a) - ring(b) || angle(a) - angle(b));
       else throw new Error('region order ' + order);
+      chunks._peek = chunks.get.bind(chunks);
       const world = new FeatureWorld263({
         chunks, minY, height, tags: blockTags, providers,
         biomeTags: opts.structures ? opts.structures.biomeTags : null,
