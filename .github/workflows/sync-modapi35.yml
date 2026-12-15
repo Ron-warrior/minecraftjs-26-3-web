@@ -1,0 +1,57 @@
+name: Sync modapi35
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the zip
+        run: |
+          curl -sSL -o /tmp/modapi35.zip https://minecraftjs-26-3-web-7nnkbz.freebuff.site/downloads/modapi35.zip
+          echo "adc2e61cd4d4a1e358d0712868ac640a408205aba51540f02a5754870dc802f4  /tmp/modapi35.zip" | sha256sum -c -
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/modapi35.zip').extractall('/tmp/zipout')"
+      - name: Copy the source files
+        run: |
+          cp "/tmp/zipout/app/data/gen263.json" "app/data/gen263.json"
+          cp "/tmp/zipout/app/data/mc263-structures.bin" "app/data/mc263-structures.bin"
+          cp "/tmp/zipout/app/js/local/gen263-worker.js" "app/js/local/gen263-worker.js"
+          cp "/tmp/zipout/app/js/local/gen263.js" "app/js/local/gen263.js"
+          cp "/tmp/zipout/app/js/local/server.js" "app/js/local/server.js"
+          cp "/tmp/zipout/app/js/local/vanilla26/features-wasm263.js" "app/js/local/vanilla26/features-wasm263.js"
+          cp "/tmp/zipout/app/js/local/vanilla26/generator263.js" "app/js/local/vanilla26/generator263.js"
+          cp "/tmp/zipout/app/js/local/vanilla26/structures-wasm263.js" "app/js/local/vanilla26/structures-wasm263.js"
+          cp "/tmp/zipout/app/js/local/vanilla26/structures263.js" "app/js/local/vanilla26/structures263.js"
+          cp "/tmp/zipout/app/js/local/vanilla26/terrain-wasm263.js" "app/js/local/vanilla26/terrain-wasm263.js"
+          cp "/tmp/zipout/app/mcrs/loader.js" "app/mcrs/loader.js"
+          cp "/tmp/zipout/app/mcrs/pkg/mcjs_core.wasm" "app/mcrs/pkg/mcjs_core.wasm"
+          cp "/tmp/zipout/docs/rust-core-26.3.html" "docs/rust-core-26.3.html"
+          cp "/tmp/zipout/docs/rust-core-26.3.md" "docs/rust-core-26.3.md"
+          cp "/tmp/zipout/docs/worldgen-perf-26.3.html" "docs/worldgen-perf-26.3.html"
+          cp "/tmp/zipout/docs/worldgen-perf-26.3.md" "docs/worldgen-perf-26.3.md"
+          cp "/tmp/zipout/package.json" "package.json"
+          cp "/tmp/zipout/rustcore/src/d263.rs" "rustcore/src/d263.rs"
+          cp "/tmp/zipout/rustcore/src/features.rs" "rustcore/src/features.rs"
+          cp "/tmp/zipout/rustcore/src/lib.rs" "rustcore/src/lib.rs"
+          cp "/tmp/zipout/rustcore/src/structures.rs" "rustcore/src/structures.rs"
+          cp "/tmp/zipout/rustcore/src/terrain.rs" "rustcore/src/terrain.rs"
+          cp "/tmp/zipout/rustcore/tools/structures-diff.mjs" "rustcore/tools/structures-diff.mjs"
+          cp "/tmp/zipout/tests/test-263-all.sh" "tests/test-263-all.sh"
+          cp "/tmp/zipout/tools/build-gen263-data.mjs" "tools/build-gen263-data.mjs"
+          cp "/tmp/zipout/tools/build-share.mjs" "tools/build-share.mjs"
+          cp "/tmp/zipout/tools/build-structure-tables.mjs" "tools/build-structure-tables.mjs"
+          cp "/tmp/zipout/tools/make-modapi35.mjs" "tools/make-modapi35.mjs"
+      - name: Commit and push
+        run: |
+          git config user.name "mcjs-sync"
+          git config user.email "sync@freebuff.local"
+          git add -A
+          git commit -m "Rust structure stage: structure placement and terrain fit (modapi35)"
+          git push origin HEAD:main
