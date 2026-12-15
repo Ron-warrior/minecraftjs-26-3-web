@@ -102,7 +102,7 @@ writeFileSync(dest, text);
 // write their .bin files and embed the bytes back into gen263.json.
 {
   const { spawnSync } = await import('node:child_process');
-  for (const tool of ['tools/build-feature-tables.mjs', 'tools/build-structure-tables.mjs']) {
+  for (const tool of ['tools/build-feature-tables.mjs', 'tools/build-structure-tables.mjs', 'tools/build-convert-tables.mjs']) {
     const r = spawnSync(process.execPath, [join(ROOT, tool)], { stdio: 'inherit' });
     if (r.status !== 0) throw new Error(tool + ' failed');
   }

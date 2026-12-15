@@ -712,3 +712,74 @@ for its higher CPU ms/decorated; `structuresMs` fell from 38.1 to 24.0 ms.
 
 Not done in this piece: the block-state conversion. Structures not present in
 the JS `SETS` table are not added.
+
+## The block-state conversion stage in Rust (modapi36)
+
+Written 2026-12-15. modapi36 moves the final conversion stage — palette/state ids
+to finished 1.8 blocks and per-section biomes — into `rustcore/src/convert.rs`
+(`convert26_chunk`). The stage order stays terrain -> features -> structures ->
+conversion; the JS conversion stays the fallback behind `?convert=js` and on a
+failed Rust call. Blocks, biomes and the save format do not change.
+
+### Parity first
+
+`node rustcore/tools/convert-diff.mjs` (part of `npm test`): **419 chunks
+compared, 0 blocks differ, 0 biomes differ**. That is all 296 full chunks from
+the three real-Java oracle captures (seed 42 87, seed 0 92, no-features 117)
+plus 123 generated raw chunks (seeds 42, 0 and 263: spawn 5x5 and a far 4x4).
+The comparison covers **all 237 distinct block-state ids** present in the
+captures. Node conversion time on that tool: **0.194 ms per chunk on Rust
+against 0.456 ms per chunk on JS** in the suite run (timings move with box
+load; an earlier run read 0.192 against 0.468). The other gates stay green:
+`tests/test-worldgen-parity.mjs` **35 checks, 0 failed**, `oracle263` 612/647,
+`terrain-diff` 59/0, `features-diff` 399/0 and `structures-diff` 489/0.
+
+### Live page, before and after
+
+Same deployed build, same site, same 6-vCPU test browser (hardwareConcurrency
+6), **6 workers**, `window.genStats()` after a world start. "Before" is the
+same build with `?convert=js`; "after" is the shipped path (Rust conversion
+on). `wasm.core` is `embedded`, `terrain`, `features` and `structures` stay
+true, `wasm.convert` is `true` on the shipped path and `false` with
+`js path selected` under `?convert=js`; errors stay 0.
+
+`window.genBench(6)`, 256 decorated chunks on a cold 16x16 square:
+
+| Page number | Before (`?convert=js`) | After (Rust) |
+|---|---:|---:|
+| chunks/s | 5.19 | **6.63** |
+| wall ms/chunk | 192.5 | **150.9** |
+| CPU ms/chunk | 424.9 | **393.3** |
+| stage terrain ms/decorated (chunks) | 361.3 (1.84) | 332.6 (1.73) |
+| stage features ms/decorated | 59.4 | 56.2 |
+| stage structures ms/decorated | 2.4 | 5.0 |
+| stage convert ms/decorated | 1.8 | **0.2** |
+| errors | 0 | 0 |
+
+The `genBench()` result object snapshots `wasm` at worker ready, before the
+first decorated chunk; the live `genStats()` readings below report
+`wasm.convert: true` for the Rust path.
+
+Streaming `genStats()` on the same deployed build (6 workers):
+
+| Streaming `genStats()` | Before (`?convert=js`) | After (Rust) |
+|---|---:|---:|
+| window | 39,841 ms, 169 decorated, 209 samples | 39,916 ms, 168 decorated, 278 samples |
+| chunks/s | 5.25 | **6.96** |
+| decorated/s | 4.24 | 4.21 |
+| errors | 0 | 0 |
+| CPU ms/decorated | 333.7 | 385.5 |
+| stage terrainMs (chunks) | 274.5 (1.92) | 325.3 (2.14) |
+| stage featuresMs | 55.9 | 56.5 |
+| stage structuresMs | 1.9 | 4.2 |
+| stage convertMs | 1.4 | **0.3** |
+| `wasm.convert` | false (`js path selected`) | true |
+| `wasm.core` | embedded | embedded |
+
+The convert slice itself drops from 1.8 to 0.2 ms per decorated chunk in the
+bench and from 1.4 to 0.3 ms in the streaming sample. The throughput, CPU and
+terrain rows also move with terrain-share variance (1.84 against 1.73 terrain
+chunks per decorated chunk in the bench, 1.92 against 2.14 in the unequal
+streaming windows) and box load; `convertMs` is the clean like-for-like
+reading. All four generation stages — terrain, features, structures and
+conversion — now run in Rust, with the JS paths kept as fallbacks.

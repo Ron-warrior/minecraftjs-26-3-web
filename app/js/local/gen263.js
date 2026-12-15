@@ -37,6 +37,7 @@
 //   - modern block variants with no 1.8 equivalent render as their base block.
 import { createGenerator263 } from './vanilla26/generator263.js';
 import { normalizeNoiseSettings } from './vanilla26/noise-settings.js';
+import { createWasmConvert263 } from './vanilla26/convert-wasm263.js';
 // core registries go through the module boundary (build rule: modules reach
 // core files only through js/modules/shared.js)
 import { initBiomes263, getBiome263, initBlocks263, blockForState, isAir263 } from '../modules/shared.js';
@@ -147,7 +148,7 @@ function familyId(name) {
 }
 
 // Build state id -> engine state once (35,723 states, ~70 KB table).
-function buildStateTable(blocks263, blocks18) {
+export function buildStateTable(blocks263, blocks18) {
   const byName = new Map();
   for (let i = 0; i < blocks18.length; i++) {
     const b = blocks18[i];
@@ -189,7 +190,7 @@ function buildStateTable(blocks263, blocks18) {
 
 // 26.3 biome name -> 1.8 biome id. Exact names first, then renames, then the
 // 26.3 category.
-function buildBiomeMap(biomes18, biomes263) {
+export function buildBiomeMap(biomes18, biomes263) {
   const idByName = new Map();
   for (const b of biomes18) if (b && !idByName.has(b.name)) idByName.set(b.name, b.id);
   const rename = {
@@ -258,6 +259,7 @@ export function createGenerator263Adapter(opts) {
     terrainPath = null, terrainTables = null,
     featuresPath = null, featureTables = null,
     structuresPath = null, structureTables = null,
+    convertPath = null, convertTables = null,
     takeRemoteTerrain = null, terrainShare = false,
   } = opts || {};
   let terrainBin = terrainTables;
@@ -277,6 +279,12 @@ export function createGenerator263Adapter(opts) {
     const bin = atob(data.structuresTablesB64);
     structureBin = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) structureBin[i] = bin.charCodeAt(i);
+  }
+  let convertBin = convertTables;
+  if (!convertBin && data && typeof data.convertTablesB64 === 'string') {
+    const bin = atob(data.convertTablesB64);
+    convertBin = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) convertBin[i] = bin.charCodeAt(i);
   }
   if (!data) throw new Error('gen263: missing data pack (app/data/gen263.json)');
   if (!blocks263 || !biomes263) throw new Error('gen263: missing 26.3 block/biome tables');
@@ -299,6 +307,12 @@ export function createGenerator263Adapter(opts) {
   } : src);
   const minY = settings.noise.minY | 0;
   const height = settings.noise.height | 0;
+
+  // Block-state conversion in Rust (state id -> 1.8 cell, biome map).
+  // ?convert=js (or a missing table/core) keeps the JS convert below.
+  const wasmConvert = (convertPath !== 'js' && convertBin)
+    ? createWasmConvert263({ tables: convertBin, minY, height, yOffset })
+    : null;
 
   // Shared terrain cache: generateDecoratedChunk asks for its 5x5 terrain area
   // on every call (via `opts.terrainProvider`), so neighbouring chunks reuse
@@ -393,6 +407,16 @@ export function createGenerator263Adapter(opts) {
   };
 
   function convert(raw) {
+    if (wasmConvert && wasmConvert.ready) {
+      const r = wasmConvert.convert(raw.blocks, raw.biomes);
+      if (r) {
+        return {
+          sections: r.sections, biomes: r.biomes,
+          chestLoot: [], spawns: [], tileLoot: [], spawners: [],
+          structures: raw.structures || { starts: {}, References: {} },
+        };
+      }
+    }
     const sections = new Array(24).fill(null);
     const biomes = new Uint8Array(256);
     const yMax = Math.min(ENGINE_MAX_Y, minY + height - 1 + yOffset);
@@ -530,6 +554,11 @@ export function createGenerator263Adapter(opts) {
     nearestStronghold: () => null,
     // for tests/diagnostics
     _raw: () => gen,
+    convertInfo: wasmConvert ? wasmConvert.info : {
+      used: false,
+      error: convertPath === 'js' ? 'js path selected' : 'convert tables missing',
+    },
+    _convertRaw: convert,
     _stats: () => ({ ...stats }),
     _stateTable: stateTable,
     _isAir: isAir263,

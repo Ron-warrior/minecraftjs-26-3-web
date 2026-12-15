@@ -137,6 +137,7 @@ self.onmessage = async (e) => {
         terrainPath: m.terrainPath || 'auto',
         featuresPath: m.featuresPath || 'auto',
         structuresPath: m.structuresPath || 'auto',
+        convertPath: m.convertPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
       });
@@ -147,6 +148,7 @@ self.onmessage = async (e) => {
       const tinfo = gen._raw ? gen._raw().terrainInfo : null;
       const finfo = gen._raw ? gen._raw().featuresInfo : null;
       const sinfo = gen._raw ? gen._raw().structuresInfo : null;
+      const cinfo = gen && gen.convertInfo ? gen.convertInfo : null;
       self.postMessage({
         type: 'ready', initMs,
         wasm: {
@@ -156,6 +158,7 @@ self.onmessage = async (e) => {
           terrain: !!(tinfo && tinfo.used), terrainError: (tinfo && tinfo.error) || null,
           features: !!(finfo && finfo.used), featuresError: (finfo && finfo.error) || null,
           structures: !!(sinfo && sinfo.used), structuresError: (sinfo && sinfo.error) || null,
+          convert: !!(cinfo && cinfo.used), convertError: (cinfo && cinfo.error) || null,
         },
       });
       // run anything that arrived while the core was loading
@@ -219,6 +222,7 @@ function run(m) {
         terrain: !!(r.terrainInfo && r.terrainInfo.used),
         features: !!(r.featuresInfo && r.featuresInfo.used),
         structures: !!(r.structuresInfo && r.structuresInfo.used),
+        convert: !!(gen.convertInfo && gen.convertInfo.used),
       };
     }
   } catch {}

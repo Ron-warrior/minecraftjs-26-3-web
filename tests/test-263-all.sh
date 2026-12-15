@@ -81,6 +81,9 @@ node rustcore/tools/features-diff.mjs
 echo '== 26.3 structure stage in Rust (structures26_chunk) vs JS structures, block for block =='
 node rustcore/tools/structures-diff.mjs
 
+echo '== 26.3 block-state conversion in Rust (convert26_chunk) vs JS convert, block for block =='
+node rustcore/tools/convert-diff.mjs
+
 echo '== worldgen worker bundle =='
 node tests/test-bundle-worldgen.mjs
 

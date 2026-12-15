@@ -29,6 +29,8 @@ mod terrain;
 mod features;
 // 26.3 structure placement and terrain fit (structures26_*).
 mod structures;
+// 26.3 block-state conversion (convert26_*).
+mod convert;
 
 // ---- varint (protobuf-style LE128, 32-bit) ----
 

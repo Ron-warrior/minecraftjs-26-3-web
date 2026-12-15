@@ -4550,6 +4550,7 @@ export class LocalServer {
         terrainPath: this.gen263TerrainPath(),
         featuresPath: this.gen263FeaturesPath(),
         structuresPath: this.gen263StructuresPath(),
+        convertPath: this.gen263ConvertPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
       };
@@ -4710,6 +4711,7 @@ export class LocalServer {
           terrainPath: this.gen263TerrainPath(),
           featuresPath: this.gen263FeaturesPath(),
           structuresPath: this.gen263StructuresPath(),
+          convertPath: this.gen263ConvertPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
         };
@@ -4875,8 +4877,8 @@ export class LocalServer {
         if (!st0.wasm) st0.wasm = m.wasm;
         else {
           const prev = st0.wasm, next = { ...m.wasm };
-          for (const k of ['density', 'terrain', 'features', 'structures']) next[k] = !!(prev[k] || next[k]);
-          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError']) if (prev[k] && !next[k]) next[k] = prev[k];
+          for (const k of ['density', 'terrain', 'features', 'structures', 'convert']) next[k] = !!(prev[k] || next[k]);
+          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'convertError']) if (prev[k] && !next[k]) next[k] = prev[k];
           st0.wasm = next;
         }
       }
@@ -4898,7 +4900,7 @@ export class LocalServer {
     if (!m.error && m.sections) {
       const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
       if (m.wasmUsed && st.wasm) {
-        for (const k of ['density', 'terrain', 'features', 'structures']) {
+        for (const k of ['density', 'terrain', 'features', 'structures', 'convert']) {
           if (m.wasmUsed[k]) st.wasm[k] = true;
         }
       }
@@ -5193,6 +5195,12 @@ export class LocalServer {
     try { return new URL(location.href).searchParams.get('structures') || 'auto'; } catch { return 'auto'; }
   }
 
+  // ?convert=js forces the JS block-state conversion; anything else lets the
+  // Rust convert26_chunk path run when the core and tables have it.
+  gen263ConvertPath() {
+    try { return new URL(location.href).searchParams.get('convert') || 'auto'; } catch { return 'auto'; }
+  }
+
   fetchGen263() {
     if (!this._gen263Promise) {
       const get = async (n) => {
@@ -5224,6 +5232,7 @@ export class LocalServer {
         terrainPath: this.gen263TerrainPath(),
         featuresPath: this.gen263FeaturesPath(),
         structuresPath: this.gen263StructuresPath(),
+        convertPath: this.gen263ConvertPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;
       this.gen263BuildMs = Date.now() - t0;

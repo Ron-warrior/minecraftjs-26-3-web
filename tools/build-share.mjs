@@ -43,7 +43,7 @@ const corePath = () => {
 // fallback, and the loader accepts either one.
 const rustNeeded = () => {
   const out = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
-  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/Cargo.toml"]
+  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/src/convert.rs", "rustcore/Cargo.toml"]
     .map((p) => join(ROOT, p)).filter(existsSync);
   if (!src.length) return false;
   if (!existsSync(out)) return true;
@@ -105,6 +105,25 @@ if (featuresNeeded()) {
   console.log("building the feature tables (app/data/mc263-features.bin)…");
   const r = spawnSync(process.execPath, [join(ROOT, "tools/build-feature-tables.mjs")], { stdio: "inherit" });
   if (r.status !== 0) console.warn("feature table build failed: the Rust decoration path stays off");
+}
+// Convert tables: rebuild app/data/mc263-convert.bin (and its embed in
+// app/data/gen263.json) when it is missing or older than its compiler, the
+// block/biome registries or gen263.js (which supplies the mapping functions).
+const convertNeeded = () => {
+  const out = join(ROOT, "app/data/mc263-convert.bin");
+  const src = ["tools/build-convert-tables.mjs", "app/js/local/gen263.js",
+    "app/data/gen263.json", "app/data/mc263-blocks.json", "app/data/blocks.json",
+    "app/data/mc263-biomes.json", "app/data/biomes.json"]
+    .map((p) => join(ROOT, p)).filter(existsSync);
+  if (!src.length) return false;
+  if (!existsSync(out)) return true;
+  const built = statSync(out).mtimeMs;
+  return src.some((p) => statSync(p).mtimeMs > built);
+};
+if (convertNeeded()) {
+  console.log("building the convert tables (app/data/mc263-convert.bin)…");
+  const r = spawnSync(process.execPath, [join(ROOT, "tools/build-convert-tables.mjs")], { stdio: "inherit" });
+  if (r.status !== 0) console.warn("convert table build failed: the Rust conversion path stays off");
 }
 const require = createRequire(join(ROOT, "package.json"));
 const esbuild = require("esbuild");

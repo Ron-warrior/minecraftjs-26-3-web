@@ -1,6 +1,6 @@
 # Rust core 26.3 (`rustcore/`): what runs in Rust now
 
-Written 2026-12-14, updated 2026-12-15 (modapi35: structure placement and terrain fit in Rust).
+Written 2026-12-14, updated 2026-12-15 (modapi36: block-state conversion in Rust; modapi35: structure placement and terrain fit in Rust).
 This page says what the Rust core is, how to build it, which parts of world
 generation it owns today, what is still JavaScript, and where the code came
 from.
@@ -18,29 +18,33 @@ from.
   simple blocks, block columns, multiface growth, vines, vegetation patches,
   springs, underwater magma, monster rooms, geodes, huge mushrooms, fallen
   trees, lakes and feature selectors) and `rustcore/src/structures.rs` (the
-  structure stage: structure starts, mineshaft piece trees, simple structure
-  boxes, fence shape notes and the terrain fit check).
+  structure stage:   structure starts, mineshaft piece trees, simple structure boxes, fence shape notes and the terrain fit check) and
+  `rustcore/src/convert.rs` (the block-state conversion stage: chunk palette and
+  state ids to 1.8 block ids, plus the per-section biome array).
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
   `rustc`/`cargo` are missing (minimal profile, rustc 1.100.1, target
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (361,182 bytes, 86 exports). The crate is
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (362,147 bytes, 89 exports). The crate is
   a plain `cdylib` with `extern "C"` exports, no `wasm-bindgen`, so the page
   instantiates it with a bare `WebAssembly.instantiate(bytes, {})`.
 - Memory: `rustcore/.cargo/config.toml` sets `--initial-memory=32 MiB`
   (512 pages) and `--max-memory=512 MiB`. The 26.3 density bridge writes its
   tables at absolute offsets from 6.25 MiB in 1.25 MiB slots, and the 26.3
-  feature tables and 5x5 chunk volume at 16 MiB (about 5.8 MB), and the
-  structure tables at 24 MiB, so the module must hand out that much memory. The layout is in `app/mcrs/loader.js`.
+  feature tables and 5x5 chunk volume at 16 MiB (about 5.8 MB), the structure
+  tables at 24 MiB, and the convert tables and scratch buffers at 28 MiB, so
+  the module must hand out that much memory. The layout is in `app/mcrs/loader.js`.
 
 ## Same ABI as the hand-written WAT core
 
 `app/mcrs/mcrs.wat` stays in the tree as the fallback. Both modules export the
 same 50 names with the same signatures (the WAT list in
-`tools/build-wasm.mjs`, plus `d263_*` `terrain26_*` and `features26_*`). The
-WAT fallback has no `structures26_*` exports; with the WAT core the structure
-stage stays on the JS path, the same fallback as `?structures=js`. The loader tries, in
+`tools/build-wasm.mjs`, plus `d263_*`, `terrain26_*`, `features26_*`,
+`structures26_*` and `convert26_*`). The WAT fallback has no `structures26_*`
+or `convert26_*` exports; with the WAT core the structure and conversion
+stages stay on the JS path, the same fallback as `?structures=js` and
+`?convert=js`. The loader tries, in
 order:
 
 1. the inlined bytes (`globalThis.__MCRS_WASM_BYTES__`, put there by
@@ -211,6 +215,40 @@ a world.
   that tool: **12.18 ms per chunk on Rust against 19.80 ms on JS**.
   `tests/test-worldgen-parity.mjs` stays at **35 checks, 0 failed**.
 
+`convert26_*` — the block-state conversion stage of a 26.3 chunk:
+
+- `tools/build-convert-tables.mjs` imports the exported `buildStateTable` and
+  `buildBiomeMap` from `gen263.js` and writes `app/data/mc263-convert.bin`
+  (71,529 bytes: 35,723 block-state ids mapped to 1.8 block ids, and 67 biome
+  ids mapped to 1.8 biome ids) plus the `convertTablesB64` embed in
+  `app/data/gen263.json`. `npm run build`, `node tools/build-share.mjs` and
+  `node tools/build-gen263-data.mjs` all rebuild it from the same JS tables,
+  so the bin cannot drift from the JS ground truth.
+- `convert26_setup(tbl_ptr, tbl_len, min_y, height, y_offset)` uploads the bin
+  once. `convert26_chunk(blocks, biomes, out_sections, out_biomes)` reads the
+  raw section block ids and section biome ids from caller-supplied memory and
+  writes the finished 1.8 block ids and biomes back to caller-supplied memory.
+  It returns a 24-bit section mask matching the JS `null` versus array
+  semantics for unallocated sections (a negative return code means an error).
+  There is no allocator in this path: the bridge places tables, inputs and
+  outputs at fixed offsets from 28 MiB, like the structure scratch buffers.
+- The bridge `app/js/local/vanilla26/convert-wasm263.js` copies the chunk input
+  into that area, calls the core once, and returns `{ sections, biomes }` to
+  the generator. `gen263.js` tries Rust first when the tables and core are
+  present, and falls back to the JS conversion for that chunk on any failure.
+  `?convert=js` (or `convertPath: 'js'`) forces the JS path, sets
+  `wasm.convert: false` and reports `convertError: "js path selected"`; the
+  shipped path reports `wasm.convert: true` once a chunk is converted.
+- `node rustcore/tools/convert-diff.mjs` (part of `npm test`) compares the Rust
+  and JS conversions block for block and biome for biome on all full chunks
+  from the three real oracle captures (296 chunks: seed 42 87, seed 0 92,
+  no-features 117) plus 123 generated raw chunks (seeds 42, 0 and 263: spawn
+  5x5 and a far 4x4) = **419 chunks compared, 0 blocks differ, 0 biomes
+  differ**. It covers **all 237 distinct block-state ids** present in the
+  captures (and 237 distinct ids across all compared chunks). Node conversion
+  time on that tool: **0.194 ms per chunk on Rust against 0.456 ms on JS**
+  (suite run; the timing moves with box load).
+
 `node rustcore/tools/terrain-diff.mjs`: **59 chunks compared, 0 blocks differ,
 0 biomes differ** (several seeds, a ring of chunks, cave chunks, an ocean
 chunk with aquifers and a carved canyon). Node terrain per chunk: **129.7 ms
@@ -220,17 +258,17 @@ on the Rust path against 165.2 ms on the JS path** over 8 timed chunks.
 
 ## What is still JavaScript
 
-The terrain stage, the whole decoration stage and the structure stage are in
-Rust now. No placed feature runs only in JavaScript; the JS decoration and
-structure paths are kept as fallbacks (`?features=js`, `?structures=js` and
-the per-feature fallback). What is still JavaScript is:
+The terrain stage, the whole decoration stage, the structure stage and the
+block-state conversion stage are in Rust now. No placed feature and no chunk
+conversion runs only in JavaScript; the JS paths stay as fallbacks
+(`?terrain=js`, `?features=js`, `?structures=js`, `?convert=js`, the
+per-feature fallback and the per-chunk conversion fallback). The WAT core and
+the pure-JS twin remain load fallbacks. Every stage hands its finished blocks
+and biomes to the same JS writer as before, so no block, biome or save format
+changed.
 
-- the block-state conversion.
-
-All stages hand their block ids to the same JS writer as before, so no block,
-biome or save format changed.
-
-The next step is the block-state conversion.
+Every generation stage now runs in Rust. The remaining JavaScript is the
+fallback path and the browser-side writer/renderer around generation.
 
 ## Terrain sharing across the pool
 
@@ -269,9 +307,11 @@ for this piece. `rustcore/` is our own Rust translation of our own core:
 `app/js/local/vanilla26/generator263.js` and `carver263.js`, and
 `rustcore/src/features.rs` is our own Rust translation of our own
 `app/js/local/vanilla26/features263.js` and the feature pass of
-`generator263.js`, and `rustcore/src/structures.rs` is our own Rust
-translation of our own `app/js/local/vanilla26/structures263.js` and the
-structure pass of `generator263.js`. The flat-array
+`generator263.js`, and `rustcore/src/structures.rs` is our own Rust translation of our own
+`app/js/local/vanilla26/structures263.js` and the
+structure pass of `generator263.js`, and `rustcore/src/convert.rs` is our own
+Rust translation of our own block-state conversion in `app/js/local/gen263.js`.
+The flat-array
 density design follows Pumpkin's published approach (see NOTICE), but no
 Pumpkin source file, asset or datapack was read into this crate.
 

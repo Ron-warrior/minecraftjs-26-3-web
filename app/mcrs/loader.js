@@ -972,6 +972,14 @@ function wrapWasm(exports, mem) {
       shapePtr: (ctx) => exports.structures26_shape_ptr(ctx),
       clearShapes: (ctx) => exports.structures26_clear_shapes(ctx),
     } : null,
+    // 26.3 block-state conversion. Null on the WAT core.
+    convert26: typeof exports.convert26_chunk === "function" ? {
+      version: () => exports.convert26_version(),
+      setup: (ptr, len, minY, height, yOffset) =>
+        exports.convert26_setup(ptr, len, minY, height, yOffset),
+      chunk: (blocks, biomes, outSec, outBio) =>
+        exports.convert26_chunk(blocks, biomes, outSec, outBio),
+    } : null,
   };
 }
 
