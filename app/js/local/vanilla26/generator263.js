@@ -112,37 +112,74 @@ export function createGenerator263(opts) {
   initBlocks263(blocks);
   const biomeSource = new BiomeSource263(biomeParameters);
   const biomeIdByParam = Int32Array.from(biomeSource.names, (nm) => biomeSource.idFor(nm));
+  // Fixed biome source (Single Biome preset): every quart cell and column
+  // reports the same biome, like vanilla's FixedBiomeSource.
+  let fixedBiome = null;
+  if (opts.fixedBiome !== undefined && opts.fixedBiome !== null && opts.fixedBiome !== '') {
+    const fb = opts.fixedBiome;
+    if (typeof fb === 'object') {
+      const id = fb.id | 0;
+      const b = getBiome263(id);
+      if (b) fixedBiome = { id: b.id | 0, name: 'minecraft:' + b.name, bare: b.name };
+    } else if (typeof fb === 'number' || /^\d+$/.test(String(fb))) {
+      const b = getBiome263(Number(fb) | 0);
+      if (b) fixedBiome = { id: b.id | 0, name: 'minecraft:' + b.name, bare: b.name };
+    } else {
+      const raw = String(fb).trim();
+      const bare = raw.replace(/^minecraft:/, '');
+      const b = getBiome263ByName(raw) || getBiome263ByName(bare);
+      if (b) fixedBiome = { id: b.id | 0, name: 'minecraft:' + b.name, bare: b.name };
+    }
+  }
+  const fixedBiomeName = fixedBiome ? fixedBiome.name : null;
+  const fixedBiomeId = fixedBiome ? fixedBiome.id | 0 : -1;
+  if (fixedBiomeName) {
+    // The JS loops only need find(); wasmBiome/wasmTerrain are disabled below.
+    biomeSource.find = () => fixedBiomeName;
+  }
+
+  // Noise router roots: default overworld, or the amplified / large-biomes
+  // roots selected by the preset's noise settings.
+  const router = (settings && settings.noiseRouter) || {};
+  const rootId = (key, fallback) => {
+    const v = router[key];
+    return typeof v === 'string' && v ? v : fallback;
+  };
+  const finalRoot = rootId('final_density', 'minecraft:overworld/final_density');
+  const climateRoots = [
+    rootId('temperature', 'minecraft:overworld/temperature'),
+    rootId('vegetation', 'minecraft:overworld/vegetation'),
+    rootId('continents', 'minecraft:overworld/continents'),
+    rootId('erosion', 'minecraft:overworld/erosion'),
+    rootId('depth', 'minecraft:overworld/depth'),
+    rootId('ridges', 'minecraft:overworld/ridges'),
+  ];
+  const preRoot = (() => {
+    const slash = finalRoot.lastIndexOf('/');
+    return slash > 0 ? finalRoot.slice(0, slash + 1) + 'preliminary_surface_level'
+      : 'minecraft:overworld/preliminary_surface_level';
+  })();
+  const defaultTerrainRoot = finalRoot === 'minecraft:overworld/final_density';
   const ctx = loadDensityContext263({ seed, density, noise });
   // Resolve the graph once; the per-cell loops below call the samplers
   // directly instead of a Map lookup by string for every sample.
-  const finalDensity = ctx.sampler('minecraft:overworld/final_density');
+  const finalDensity = ctx.sampler(finalRoot);
   // WASM density volume (Pumpkin shape). Built lazily on the first chunk that
   // runs after the core has loaded; the JS samplers stay the fallback.
   const densityPath = opts.densityPath || 'auto';
   const wasmDensity = densityPath === 'js' ? null : createWasmDensity263({
-    ctx, rootId: 'minecraft:overworld/final_density', minY: settings.noise.minY | 0,
+    ctx, rootId: finalRoot, minY: settings.noise.minY | 0,
     height: settings.noise.height | 0,
   });
   // The six climate functions (temperature, vegetation, continents, erosion,
   // depth, ridges) drive the 4x4x4 biome cells and are the second big JS cost.
-  const wasmBiome = densityPath === 'js' ? null : createWasmBiome263({ biomeSource });
-  const wasmClimate = densityPath === 'js' ? null : createWasmDensity263({
+  const wasmBiome = (densityPath === 'js' || fixedBiome) ? null : createWasmBiome263({ biomeSource });
+  const wasmClimate = (densityPath === 'js' || fixedBiome) ? null : createWasmDensity263({
     ctx, minY: settings.noise.minY | 0, height: settings.noise.height | 0, slot: 1,
     volume: false,
-    rootId: [
-      'minecraft:overworld/temperature', 'minecraft:overworld/vegetation',
-      'minecraft:overworld/continents', 'minecraft:overworld/erosion',
-      'minecraft:overworld/depth', 'minecraft:overworld/ridges',
-    ],
+    rootId: climateRoots,
   });
-  const climateSamplers = [
-    ctx.sampler('minecraft:overworld/temperature'),
-    ctx.sampler('minecraft:overworld/vegetation'),
-    ctx.sampler('minecraft:overworld/continents'),
-    ctx.sampler('minecraft:overworld/erosion'),
-    ctx.sampler('minecraft:overworld/depth'),
-    ctx.sampler('minecraft:overworld/ridges'),
-  ];
+  const climateSamplers = climateRoots.map((r) => ctx.sampler(r));
 
   const water = defaultState263('water');
   const lava = defaultState263('lava');
@@ -159,7 +196,10 @@ export function createGenerator263(opts) {
   const terrainPath = opts.terrainPath || (densityPath === 'js' ? 'js' : 'auto');
   const carvePath = opts.carvePath || (densityPath === 'js' ? 'js' : 'auto');
   const useJsStages = terrainPath === 'js' || carvePath === 'js';
-  const wasmTerrain = (!useJsStages && opts.terrainTables)
+  // The compiled terrain tables carry the default overworld roots only, so
+  // amplified / large-biomes / single-biome presets use the JS terrain stage
+  // with the WASM density + climate bridges.
+  const wasmTerrain = (!useJsStages && opts.terrainTables && defaultTerrainRoot && !fixedBiome)
     ? createWasmTerrain263({
         seed, density, noise, biomeSource, tables: opts.terrainTables,
         minY, height, seaLevel,
@@ -192,6 +232,7 @@ export function createGenerator263(opts) {
   // result is a pure function of the quart position, so cache it.
   const quartBiomes = new Map();
   const biomeAtQuart = (qx, qy, qz) => {
+    if (fixedBiomeName) return fixedBiomeName;
     const qk = qx + ',' + qy + ',' + qz;
     const hit = quartBiomes.get(qk);
     if (hit !== undefined) return hit;
@@ -364,8 +405,9 @@ export function createGenerator263(opts) {
 
       // Climate -> biome per 4x4x4 cell. The six climate densities come from
       // one WASM grid call when available; biomeSource.find stays in JS.
+      // FixedBiomeSource presets skip the climate grid entirely.
       let climateVolume = null;
-      if (wasmClimate) {
+      if (!fixedBiome && wasmClimate) {
         const tC = prof ? nowMs() : 0;
         try { climateVolume = wasmClimate.climate(cx, cz); } catch { climateVolume = null; }
         if (prof) prof.climateWasm = (prof.climateWasm || 0) + (nowMs() - tC);
@@ -374,7 +416,7 @@ export function createGenerator263(opts) {
       // Quantizing to 1/10000 leaves almost every cell distinct, so there is no
       // per-chunk cache worth having here; the search itself is the cost.
       let biomeRows = null;
-      if (climateVolume && wasmBiome) {
+      if (!fixedBiome && climateVolume && wasmBiome) {
         const tB = prof ? nowMs() : 0;
         const nCells = (height >> 2) * 16;
         const cells = wasmBiome.cellView(nCells);
@@ -422,7 +464,9 @@ export function createGenerator263(opts) {
                 };
               }
               const bi = ((sy * 4 + qy) * 4 + qz) * 4 + qx;
-              if (biomeRows) {
+              if (fixedBiomeId >= 0) {
+                biomesOut[bi] = fixedBiomeId;
+              } else if (biomeRows) {
                 biomesOut[bi] = biomeIdByParam[biomeRows[bi]] ?? 0;
               } else {
                 const name = biomeSource.find(climate);
@@ -446,6 +490,7 @@ export function createGenerator263(opts) {
       const mat = new MaterialContext263({
         ctx, rules, conditions, stateFor,
         surfaceLevel: (x, z) => aq ? aq.surfaceLevel(x, z) : seaLevel,
+        preliminarySurfaceRoot: preRoot,
         biomeAt,
         minY, height, seaLevel,
       });

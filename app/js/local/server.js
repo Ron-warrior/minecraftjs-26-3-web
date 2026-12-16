@@ -469,33 +469,142 @@ const FLAMMABLE = {
 function chatJson(text) { return JSON.stringify({ text }); }
 function sysFmt(s) { return chatJson('§7' + s); }
 
+// World option helpers shared by the create screen, the edit screen and the
+// server. The storage shape stays the same: the index/meta carries a game mode
+// name, the save carries the numeric gameMode plus the other existing fields,
+// with optional metadata (experiments, dataPacks, bonusChest) added alongside.
+export const WORLD_TYPES = Object.freeze(['default', 'flat', 'largeBiomes', 'amplified', 'singleBiome', 'debug', 'customized']);
+export const GAME_MODE_NAMES = Object.freeze(['survival', 'creative', 'adventure', 'spectator']);
+export const GAME_RULE_DEFAULTS = Object.freeze({
+  commandBlockOutput: true, doDaylightCycle: true, doEntityDrops: true,
+  doFireTick: true, doMobLoot: true, doMobSpawning: true, doTileDrops: true,
+  keepInventory: false, logAdminCommands: true, mobGriefing: true,
+  naturalRegeneration: true, randomTickSpeed: 3, reducedDebugInfo: false,
+  sendCommandFeedback: true, showDeathMessages: true,
+});
+const WORLD_TYPE_SET = new Set(WORLD_TYPES);
+
+// Accept the names the singleplayer list uses and numeric protocol ids.
+export function gameModeId(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return Math.max(0, Math.min(3, Math.trunc(v)));
+  const s = String(v ?? '').trim().toLowerCase();
+  if (s === '1' || s === 'creative' || s === 'c') return 1;
+  if (s === '2' || s === 'adventure' || s === 'a') return 2;
+  if (s === '3' || s === 'spectator' || s === 'sp') return 3;
+  return 0;
+}
+export function gameModeName(id) { return GAME_MODE_NAMES[gameModeId(id)]; }
+
+function clampDifficulty(v, def = 1) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.max(0, Math.min(3, Math.trunc(n)));
+}
+
+function sanitizeStringList(v, fallback) {
+  if (!Array.isArray(v)) return fallback.slice();
+  const out = [];
+  for (const raw of v) {
+    if (typeof raw !== 'string') continue;
+    const s = raw.trim();
+    if (s && !out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+function sanitizeRules(input, base) {
+  const out = { ...base };
+  const errors = [];
+  if (!input || typeof input !== 'object') return { rules: out, errors };
+  for (const [k, raw] of Object.entries(input)) {
+    if (!Object.prototype.hasOwnProperty.call(out, k)) { errors.push('unknown rule: ' + k); continue; }
+    const cur = out[k];
+    if (typeof cur === 'boolean') {
+      if (typeof raw === 'boolean') out[k] = raw;
+      else if (raw === 'true' || raw === 'false') out[k] = raw === 'true';
+      else errors.push('bad value for rule ' + k);
+    } else if (typeof cur === 'number') {
+      const n = Number(raw);
+      if (Number.isFinite(n) && Math.trunc(n) === n) out[k] = n;
+      else errors.push('bad value for rule ' + k);
+    } else if (typeof raw === typeof cur) out[k] = raw;
+    else errors.push('bad value for rule ' + k);
+  }
+  return { rules: out, errors };
+}
+
+// Pure option normalizer for both new worlds and saved worlds. Hardcore is
+// survival at hard difficulty with cheats and the bonus chest off; debug worlds
+// default to spectator when no game mode was given. Old callers that only
+// pass name/seed/gameMode keep the old defaults (difficulty 1, survival or
+// creative, cheats off except creative).
+const DEFAULT_DATA_PACKS = Object.freeze(['vanilla']);
+export function normalizeWorldOptions(meta) {
+  const m = (meta && typeof meta === 'object') ? meta : {};
+  const rawMode = typeof m.gameMode === 'string' ? m.gameMode.trim().toLowerCase() : m.gameMode;
+  const hardcore = !!m.hardcore || rawMode === 'hardcore';
+  let gameMode = gameModeId(m.gameMode);
+  if (hardcore) gameMode = 0;
+  const worldType = (typeof m.worldType === 'string' && WORLD_TYPE_SET.has(m.worldType)) ? m.worldType : 'default';
+  if (m.gameMode === undefined && worldType === 'debug') gameMode = 3;
+  let difficulty = clampDifficulty(m.difficulty, 1);
+  if (hardcore) difficulty = 3;
+  let allowCheats;
+  if (hardcore) allowCheats = false;
+  else if (m.allowCheats !== undefined) allowCheats = !!m.allowCheats;
+  else allowCheats = gameMode === 1;
+  const generateStructures = m.generateStructures !== false;
+  const generatorOptions = typeof m.generatorOptions === 'string' ? m.generatorOptions : '';
+  let experiments = sanitizeStringList(m.experiments, []);
+  let dataPacks = sanitizeStringList(m.dataPacks, DEFAULT_DATA_PACKS);
+  if (!dataPacks.includes('vanilla')) dataPacks.unshift('vanilla');
+  const { rules } = sanitizeRules(m.rules !== undefined ? m.rules : m.gameRules, GAME_RULE_DEFAULTS);
+  return {
+    name: typeof m.name === 'string' ? m.name : 'World',
+    seed: m.seed,
+    gameMode, gameModeName: gameModeName(gameMode), difficulty, hardcore, allowCheats,
+    generateStructures, worldType, generatorOptions,
+    bonusChest: !hardcore && !!m.bonusChest,
+    rules, experiments, dataPacks,
+  };
+}
+
 export class LocalServer {
-  constructor(game, opts) {
+  constructor(game, opts = {}) {
     this.game = game;
     this.root = opts.root || {};
     this.kv = opts.kv || null;
     this.worldKey = opts.worldKey;
-    this.meta = opts.meta; // {name, folder, seed, gameMode, difficulty, hardcore, allowCheats, generateStructures}
-    this.seed = seedString(opts.meta.seed); // full signed 64-bit seed as string (was |0 truncated)
-    this.gameMode = opts.meta.gameMode === 'creative' ? 1 : 0;
-    // Allow Cheats is per-world level.dat data (vanilla WorldSettings.enableCommands);
-    // creative defaults ON, LAN-open can still grant it transiently (see openLan).
-    this.allowCheats = opts.meta.allowCheats !== undefined ? !!opts.meta.allowCheats : this.gameMode === 1;
-    // Generate Structures is per-world level.dat data (vanilla mapFeatures);
-    // Open-to-LAN never changes it.
-    this.generateStructures = opts.meta.generateStructures !== false;
-    this.bonusChest = !!opts.meta.bonusChest; // fresh worlds only; consumed at first gen
-    // World type mirrors WorldSettings terrainType (WorldType ids as names:
-    // 'default' | 'flat' | 'largeBiomes' | 'amplified' | 'customized').
-    // generatorOptions is the flat/customize settings string.
-    this.worldType = typeof opts.meta.worldType === 'string' ? opts.meta.worldType : 'default';
-    if (this.worldType !== 'default' && this.worldType !== 'flat' && this.worldType !== 'largeBiomes' && this.worldType !== 'amplified' && this.worldType !== 'customized') this.worldType = 'default';
-    this.generatorOptions = typeof opts.meta.generatorOptions === 'string' ? opts.meta.generatorOptions : '';
+    const srcMeta = (opts.meta && typeof opts.meta === 'object') ? opts.meta : {};
+    const n = normalizeWorldOptions(srcMeta);
+    // Keep the entry object in sync so list/UI code sees the applied options.
+    this.meta = {
+      ...srcMeta,
+      name: n.name, gameMode: n.gameModeName, difficulty: n.difficulty,
+      hardcore: n.hardcore, allowCheats: n.allowCheats,
+      generateStructures: n.generateStructures, worldType: n.worldType,
+      generatorOptions: n.generatorOptions, bonusChest: n.bonusChest,
+      experiments: n.experiments.slice(), dataPacks: n.dataPacks.slice(),
+      rules: { ...n.rules },
+    };
+    this.seed = seedString(this.meta.seed); // full signed 64-bit seed as string (was |0 truncated)
+    this.gameMode = n.gameMode;
+    this.allowCheats = n.allowCheats;
+    this.generateStructures = n.generateStructures;
+    // bonusChest is consumed on the first fresh generation; the Setting keeps
+    // the creation choice for the save and the Edit World screen.
+    this.bonusChest = n.bonusChest;
+    this.bonusChestSetting = n.bonusChest;
+    this.worldType = n.worldType;
+    this.generatorOptions = n.generatorOptions;
+    this.experiments = n.experiments;
+    this.dataPacks = n.dataPacks;
     this.lanOpen = false; // transient: LAN closes on quit (vanilla)
     this.lanMode = 'survival';
-    this.difficulty = opts.meta.difficulty ?? 1;
-    this.hardcore = !!opts.meta.hardcore; // world-create locked; death => permanent spectator
+    this.difficulty = n.difficulty;
+    this.hardcore = n.hardcore; // world-create locked; death => permanent spectator
     this.deadHardcore = false;
+    this._initialRules = { ...n.rules };
     this.gen = createGenerator(this.seed, { structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions });
     this.installDimGuard();
     this._dimSwitch = true;
@@ -553,13 +662,8 @@ export class LocalServer {
     // Vanilla 1.8.9 gamerules (GameRules.java order + defaults). randomTickSpeed
     // is the only integer rule; enforce the ones this server simulates:
     // keepInventory/doFireTick/doDaylightCycle/mobGriefing/naturalRegeneration.
-    this.rules = {
-      commandBlockOutput: true, doDaylightCycle: true, doEntityDrops: true,
-      doFireTick: true, doMobLoot: true, doMobSpawning: true, doTileDrops: true,
-      keepInventory: false, logAdminCommands: true, mobGriefing: true,
-      naturalRegeneration: true, randomTickSpeed: 3, reducedDebugInfo: false,
-      sendCommandFeedback: true, showDeathMessages: true,
-    };
+    this.rules = { ...GAME_RULE_DEFAULTS, ...(this._initialRules || {}) };
+    delete this._initialRules;
     // Java WorldBorder defaults (diameters; worldSize caps the bounds).
     this.wb = { x: 0, z: 0, size: 6e7, oldSize: 6e7, targetSize: 6e7, startTick: 0, durTicks: 0, damage: 0.2, buffer: 5, warnTime: 15, warnBlocks: 5 };
     this.sleeping = false; this.sleepT = 0;
@@ -3185,6 +3289,9 @@ export class LocalServer {
     }
     else await this.startGenWorker();
     if (run !== this.runId) return; // stopped while workers booted
+    // New 26.3 worlds re-resolve the spawn with the real 26.3 generator
+    // (presets such as flat or debug have no legacy equivalent at the same y).
+    if (!saved && this.generator === '263') this.spawn = this.gen.findSpawn();
     // login flow (mirrors vanilla S01/S07 order enough for the client)
     conn.control({ type: 'login_success', uuid: 'local-player', username: g.username });
     g.handlePacket({ name: 'login', entityId: 1, gameMode: this.gameMode | (this.hardcore ? 8 : 0), dimension: this.dim, difficulty: this.difficulty, maxPlayers: 8, levelType: this.worldType, reducedDebugInfo: !!this.rules.reducedDebugInfo });
@@ -3197,7 +3304,7 @@ export class LocalServer {
       if (this.thundering) g.handlePacket({ name: 'game_state_change', reason: 8, value: 1 });
     }
     g.handlePacket({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
-    g.handlePacket({ name: 'abilities', flags: this.gameMode === 1 ? 15 : 0, flyingSpeed: 0.05, walkingSpeed: 0.1 });
+    g.handlePacket({ name: 'abilities', flags: this.gameMode === 1 ? 15 : this.gameMode === 3 ? 7 : 0, flyingSpeed: 0.05, walkingSpeed: 0.1 });
    g.handlePacket({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal });
    this.syncInventory();
     this.scoreSendAll(); // reboot: client reset() wiped the sidebar, replay it
@@ -3215,6 +3322,10 @@ export class LocalServer {
     // spawn, but re-resolve when the stored spot is not standable any more.
     if (!saved) this.resolveSpawn();
     else if (!saved.spawn || !this.standableAt(Math.floor(this.spawn.x), Math.floor(this.spawn.y), Math.floor(this.spawn.z))) this.resolveSpawn();
+    if (!saved && this.generator === '263' && this.bonusChest) {
+      try { this.placeBonusChest(); } catch {}
+      this.bonusChest = false;
+    }
     this.faceOpen();
     if (saved) {
       // reboot: resume at the saved spot + chunks (any dimension); the
@@ -3270,14 +3381,34 @@ export class LocalServer {
     this.saveN = (saved && saved.saveN) || 0;
     if (!saved) {
       this.spawn = this.gen.findSpawn();
-      if (this.bonusChest) { try { this.placeBonusChest(); } catch {} this.bonusChest = false; }
+      // A 26.3 world places its bonus chest after the 26.3 generator is
+      // enabled and the spawn is resolved (flat/debug presets can sit outside
+      // the legacy 0..255 terrain window).
+      const will263 = generatorForSave(saved) === '263';
+      if (this.bonusChest && !will263) { try { this.placeBonusChest(); } catch {} this.bonusChest = false; }
+      this._syncMeta();
       return;
     }
+    if (typeof saved.name === 'string' && saved.name.length) this.meta.name = saved.name;
     this.time = saved.time ?? 1000;
     this.age = saved.age ?? 0;
     if (saved.hardcore !== undefined) this.hardcore = !!saved.hardcore;
     this.deadHardcore = !!saved.deadHardcore;
-   if (saved.rules) this.rules = { ...this.rules, ...saved.rules };
+    // gameMode protocol ids 0..3 survive the round trip (old saves only held
+    // 0/1; 2/3 came from /gamemode and are now restored as well).
+    this.gameMode = saved.gameMode !== undefined ? gameModeId(saved.gameMode) : this.gameMode;
+    if (this.hardcore) this.gameMode = 0;
+    this.difficulty = saved.difficulty !== undefined ? clampDifficulty(saved.difficulty, 1) : this.difficulty;
+    if (this.hardcore) this.difficulty = 3;
+    if (saved.rules && typeof saved.rules === 'object') {
+      const sr = sanitizeRules(saved.rules, this.rules);
+      this.rules = { ...this.rules, ...sr.rules };
+    }
+    this.experiments = Array.isArray(saved.experiments) ? sanitizeStringList(saved.experiments, this.experiments || []) : (this.experiments || []);
+    this.dataPacks = Array.isArray(saved.dataPacks) ? sanitizeStringList(saved.dataPacks, this.dataPacks || ['vanilla']) : (this.dataPacks || ['vanilla']);
+    if (!this.dataPacks.includes('vanilla')) this.dataPacks.unshift('vanilla');
+    if (saved.bonusChest !== undefined) this.bonusChestSetting = !!saved.bonusChest;
+    this.bonusChest = false; // already existed on disk; never place a second chest
    if (saved.wb) {
      this.wb = { ...this.wb, ...saved.wb };
      // tickN restarts at 0 on a new server (queues are rebased the same way),
@@ -3286,10 +3417,11 @@ export class LocalServer {
    }
     // cheats + structures persist per world (vanilla level.dat); LAN-open never does
     this.allowCheats = saved.allowCheats !== undefined ? !!saved.allowCheats : this.gameMode === 1;
+    if (this.hardcore) this.allowCheats = false;
     if (saved.generateStructures !== undefined) this.generateStructures = saved.generateStructures !== false;
     // world type persists per world (vanilla WorldInfo terrainType); unknown
     // strings fall back to default, like the ctor
-    if (typeof saved.worldType === 'string' && (saved.worldType === 'default' || saved.worldType === 'flat' || saved.worldType === 'largeBiomes' || saved.worldType === 'amplified' || saved.worldType === 'customized')) this.worldType = saved.worldType;
+    if (typeof saved.worldType === 'string' && WORLD_TYPE_SET.has(saved.worldType)) this.worldType = saved.worldType;
     if (typeof saved.generatorOptions === 'string') this.generatorOptions = saved.generatorOptions;
     // the live generator was built in the ctor from meta — rebuild it when
     // the save disagrees (recreate path / old saves without a type)
@@ -3324,8 +3456,6 @@ export class LocalServer {
     // world generator: new worlds use the 26.3 generator; a save without the
     // field predates it and keeps the 1.8 generator (same seed, same biomes).
     this.generator = saved.generator === '263' ? '263' : 'legacy';
-    this.gameMode = saved.gameMode === 1 ? 1 : 0;
-    this.difficulty = saved.difficulty ?? 1;
     const p = saved.player || {};
     this.pos = p.pos || { ...this.spawn, yaw: 0, pitch: 0, onGround: false };
     this.health = p.health ?? 20; this.food = p.food ?? 20; this.sat = p.sat ?? 5;
@@ -3466,6 +3596,117 @@ export class LocalServer {
     this.pearls = new Map((this.savedPearls || []).map((a) => [a.id, { x: a.x, y: a.y, z: a.z, vx: a.vx || 0, vy: a.vy || 0, vz: a.vz || 0, age: a.age || 0 }]));
     this.orbs = new Map((this.savedOrbs || []).map((o) => [o.id, { x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, value: o.value || 1, age: o.age || 0, lx: o.x, ly: o.y, lz: o.z }]));
     if (this.sim && this.sim.ready) this.syncSimQueues();
+    this._syncMeta();
+  }
+
+  // Keep the index/meta entry aligned with the live server after create, load
+  // or a live edit. Only the world-settings fields are touched.
+  _syncMeta() {
+    if (!this.meta || typeof this.meta !== 'object') this.meta = {};
+    const m = this.meta;
+    m.gameMode = gameModeName(this.gameMode);
+    m.difficulty = this.difficulty;
+    m.hardcore = !!this.hardcore;
+    m.allowCheats = !!this.allowCheats;
+    m.generateStructures = this.generateStructures !== false;
+    m.worldType = this.worldType || 'default';
+    m.generatorOptions = this.generatorOptions || '';
+    m.bonusChest = !!this.bonusChestSetting;
+    m.experiments = Array.isArray(this.experiments) ? this.experiments.slice() : [];
+    m.dataPacks = Array.isArray(this.dataPacks) ? this.dataPacks.slice() : ['vanilla'];
+    if (this.rules) m.rules = { ...this.rules };
+    return m;
+  }
+
+  // Live changes from Edit World: only settings the running server can apply
+  // without regenerating chunks. Returns { ok, changed, errors, locked }.
+  applyWorldOptions(opts = {}) {
+    if (!this.meta || typeof this.meta !== 'object') this.meta = {};
+    const changed = [], errors = [], locked = [];
+    const o = (opts && typeof opts === 'object') ? opts : {};
+    const has = (k) => Object.prototype.hasOwnProperty.call(o, k);
+    const sameArr = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+    const lockedKeys = ['seed', 'worldType', 'generatorOptions', 'generateStructures', 'bonusChest', 'experiments', 'dataPacks', 'hardcore'];
+    for (const k of lockedKeys) {
+      if (!has(k)) continue;
+      let differs = false;
+      if (k === 'seed') differs = String(o.seed) !== String(this.seed) && String(o.seed) !== String(this.meta.seed);
+      else if (k === 'worldType') differs = o.worldType !== this.worldType;
+      else if (k === 'generatorOptions') differs = String(o.generatorOptions ?? '') !== String(this.generatorOptions || '');
+      else if (k === 'generateStructures') differs = !!o.generateStructures !== (this.generateStructures !== false);
+      else if (k === 'bonusChest') differs = !!o.bonusChest !== !!this.bonusChestSetting;
+      else if (k === 'experiments') differs = !sameArr(o.experiments, this.experiments || []);
+      else if (k === 'dataPacks') differs = !sameArr(o.dataPacks, this.dataPacks || ['vanilla']);
+      else if (k === 'hardcore') differs = !!o.hardcore !== !!this.hardcore;
+      if (differs) locked.push(k);
+    }
+    if (has('name')) {
+      const name = String(o.name ?? '').trim();
+      if (!name) errors.push('world name cannot be empty');
+      else if (name !== this.meta.name) { this.meta.name = name; changed.push('name'); }
+    }
+    if (has('difficulty')) {
+      const d = Number(o.difficulty);
+      if (!Number.isFinite(d) || Math.trunc(d) !== d || d < 0 || d > 3) errors.push('bad difficulty');
+      else if (this.hardcore) {
+        if (this.difficulty !== 3) { this.difficulty = 3; changed.push('difficulty'); }
+      } else if (d !== this.difficulty) {
+        this.difficulty = d;
+        if (this.game) this.game.difficulty = d;
+        if (d === 0 && this.mobs) { try { this.mobs.despawnHostiles(); } catch {} }
+        changed.push('difficulty');
+      }
+    }
+    if (has('allowCheats')) {
+      const want = !!o.allowCheats;
+      if (this.hardcore) {
+        if (want) errors.push('Allow Cheats is locked in Hardcore');
+        if (this.allowCheats !== false) { this.allowCheats = false; changed.push('allowCheats'); }
+      } else if (want !== !!this.allowCheats) {
+        this.allowCheats = want;
+        changed.push('allowCheats');
+      }
+    }
+    if (has('gameMode')) {
+      let gm = gameModeId(o.gameMode);
+      if (this.hardcore && gm !== 0) {
+        errors.push('Hardcore game mode is locked to Survival');
+        gm = 0;
+      }
+      if (gm !== this.gameMode) {
+        this.gameMode = gm;
+        if (this.game) {
+          this.game.gameMode = gm;
+          if (typeof this.game.applyGameMode === 'function') this.game.applyGameMode();
+        }
+        if (this.sinv && this.sinv.game && this.sinv.game.player) this.sinv.game.player.creative = gm === 1;
+        try { this.send({ name: 'game_state_change', reason: 3, value: gm }); } catch {}
+        try { this.send({ name: 'abilities', flags: gm === 1 ? 15 : gm === 3 ? 7 : 0, flyingSpeed: 0.05, walkingSpeed: 0.1 }); } catch {}
+        changed.push('gameMode');
+      }
+    }
+    const incomingRules = has('rules') ? o.rules : (has('gameRules') ? o.gameRules : null);
+    if (incomingRules && typeof incomingRules === 'object') {
+      if (!this.rules) this.rules = { ...GAME_RULE_DEFAULTS };
+      const sr = sanitizeRules(incomingRules, this.rules);
+      errors.push(...sr.errors);
+      let rulesChanged = false;
+      for (const k of Object.keys(incomingRules)) {
+        if (!Object.prototype.hasOwnProperty.call(sr.rules, k)) continue;
+        if (Object.prototype.hasOwnProperty.call(this.rules, k) && sr.rules[k] !== this.rules[k]) {
+          this.rules[k] = sr.rules[k];
+          rulesChanged = true;
+        }
+      }
+      if (rulesChanged) changed.push('rules');
+    }
+    if (changed.length) {
+      this._syncMeta();
+      try { this.markDirty(); } catch {}
+      if (this.running && this.kv && typeof this.persist === 'function') { try { this.persist(); } catch {} }
+    }
+    if (locked.length && !errors.length) errors.push('Cannot change after world creation: ' + locked.join(', '));
+    return { ok: errors.length === 0, changed, errors, locked };
   }
 
   // Mobs to persist for one dimension: the live tick list when `src` is
@@ -3655,6 +3896,9 @@ export class LocalServer {
       allowCheats: !!this.allowCheats, // world data; lanOpen stays transient
       generateStructures: this.generateStructures !== false,
       worldType: this.worldType, generatorOptions: this.generatorOptions || '',
+      bonusChest: !!this.bonusChestSetting,
+      experiments: Array.isArray(this.experiments) ? this.experiments.slice() : [],
+      dataPacks: Array.isArray(this.dataPacks) ? this.dataPacks.slice() : ['vanilla'],
       time: Math.floor(this.time), age: Math.floor(this.age), spawn: this.spawn,
       generator: this.generator || 'legacy',
       dim: this.dim, returnPos: this.returnPos, saveN: this.saveN, savedAt: Date.now(),
@@ -4943,6 +5187,8 @@ export class LocalServer {
       });
       const payload = {
         type: 'init', seed: this.seed, share: true, data: pack.data,
+        structures: this.generateStructures !== false,
+        worldType: this.worldType || 'default', generatorOptions: this.generatorOptions || '',
         terrainPath: this.gen263TerrainPath(),
         carvePath: this.gen263CarvePath(),
         featuresPath: this.gen263FeaturesPath(),
@@ -5105,6 +5351,8 @@ export class LocalServer {
         };
         const payload = {
           type: 'init', seed: this.seed, share: true,
+          structures: this.generateStructures !== false,
+          worldType: this.worldType || 'default', generatorOptions: this.generatorOptions || '',
           terrainPath: this.gen263TerrainPath(),
           carvePath: this.gen263CarvePath(),
           featuresPath: this.gen263FeaturesPath(),
@@ -5519,7 +5767,7 @@ export class LocalServer {
   standableAt(x, y, z) {
     // logs/leaves are solid and walkable: only the surface SCAN avoids trees
     const BAD_UNDER = new Set([B.WATER, B.WATER_S, 10, B.LAVA_S, B.BUBBLE, B.CACTUS, B.MAGMA, B.FIRE, B.ICE, 212]);
-    if (y < 2 || y > 319) return false;
+    if (y < -63 || y > 319) return false;
     const under = idOf(this.getBlock(x, y - 1, z));
     if (!under || BAD_UNDER.has(under)) return false;
     if (idOf(this.getBlock(x, y, z)) !== 0 || idOf(this.getBlock(x, y + 1, z)) !== 0) return false;
@@ -5544,7 +5792,7 @@ export class LocalServer {
             const x = gx + (r === 0 ? 0 : Math.round(Math.cos(a / nA * Math.PI * 2) * r));
             const z = gz + (r === 0 ? 0 : Math.round(Math.sin(a / nA * Math.PI * 2) * r));
             const y = this.topSolid(x, z);
-            if (y === null || y < 59 || y > 319) continue;
+            if (y === null || y < -63 || y > 319) continue;
             const top = idOf(this.getBlock(x, y, z));
             if (top === B.WATER || top === B.WATER_S || top === 10 || top === B.LAVA_S) continue;
             // only solid full blocks may be under the feet (no grass, flowers,
@@ -5661,6 +5909,8 @@ export class LocalServer {
         data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data,
         blocks18: this.blocks,
         biomes18: this.game.assets.data.biomes,
+        structures: this.generateStructures !== false,
+        worldType: this.worldType || 'default', generatorOptions: this.generatorOptions || '',
         terrainPath: this.gen263TerrainPath(),
         carvePath: this.gen263CarvePath(),
         featuresPath: this.gen263FeaturesPath(),
@@ -6009,7 +6259,7 @@ export class LocalServer {
   topSolid(x, z) {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     this.getChunk(cx, cz); // generate if missing (streaming sends it later)
-    for (let y = 319; y > 0; y--) {
+    for (let y = 319; y >= -64; y--) {
       if (idOf(this.getBlock(x, y, z)) !== 0) return y;
     }
     return null;
@@ -8758,7 +9008,7 @@ export class LocalServer {
       this.game.gameMode = 3;
       this.game.applyGameMode();
       this.send({ name: 'game_state_change', reason: 3, value: 3 });
-      this.send({ name: 'abilities', flags: 15, flyingSpeed: 0.05, walkingSpeed: 0.1 });
+      this.send({ name: 'abilities', flags: 7, flyingSpeed: 0.05, walkingSpeed: 0.1 });
       this.chat('§cHardcore! You are now a spectator forever.');
       this.markDirty();
       this.syncInventory();
@@ -12202,7 +12452,7 @@ export class LocalServer {
         this.game.gameMode = gm;
         this.game.applyGameMode();
         this.send({ name: 'game_state_change', reason: 3, value: gm });
-        this.send({ name: 'abilities', flags: gm === 0 ? 0 : 15, flyingSpeed: 0.05, walkingSpeed: 0.1 });
+        this.send({ name: 'abilities', flags: gm === 1 ? 15 : gm === 3 ? 7 : 0, flyingSpeed: 0.05, walkingSpeed: 0.1 });
         this.sinv.game.player.creative = gm === 1;
         this.chat('§eGamemode: ' + (gm === 1 ? 'creative' : gm === 2 ? 'adventure' : gm === 3 ? 'spectator' : 'survival'));
         break;
@@ -14934,10 +15184,11 @@ export class LocalServer {
     for (let r = 0; r <= 8; r++) {
       for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        if (dx === 0 && dz === 0) continue; // never place the chest inside the player
         const x = sx + dx, z = sz + dz;
         let gy = -1;
-        for (let y = 319; y > 0; y--) { if (idOf(this.getBlock(x, y, z)) !== 0) { gy = y; break; } }
-        if (gy < 1 || gy > 248) continue;
+        for (let y = 319; y >= -64; y--) { if (idOf(this.getBlock(x, y, z)) !== 0) { gy = y; break; } }
+        if (gy < -64 || gy > 248) continue;
         if (!this.isOpaqueCube(x, gy, z)) continue;
         if (idOf(this.getBlock(x, gy + 1, z)) !== 0) continue;
         const oc = { silent: false, noGravity: true, noRS: true, noFluid: true, noFire: true, noGrow: true };

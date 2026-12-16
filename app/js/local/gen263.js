@@ -38,6 +38,10 @@
 import { createGenerator263 } from './vanilla26/generator263.js';
 import { normalizeNoiseSettings } from './vanilla26/noise-settings.js';
 import { createWasmConvert263 } from './vanilla26/convert-wasm263.js';
+import {
+  normalizeWorldType263, variantNoiseSettings263, resolveFixedBiome263,
+  createFlat263, createDebug263,
+} from './vanilla26/presets263.js';
 // core registries go through the module boundary (build rule: modules reach
 // core files only through js/modules/shared.js)
 import { initBiomes263, getBiome263, initBlocks263, blockForState, isAir263 } from '../modules/shared.js';
@@ -251,10 +255,15 @@ export async function loadGen263Data(assets) {
  * @param {Array}  opts.blocks18        app/data/blocks.json
  * @param {number} [opts.yOffset=0]     engine y = 26.3 y + yOffset
  * @param {boolean} [opts.structures=true]
+ * @param {string} [opts.worldType='default'] default | flat | largeBiomes |
+ *   amplified | singleBiome | debug
+ * @param {string} [opts.generatorOptions=''] flat settings string, or the
+ *   Single Biome choice (biome name / id)
  */
 export function createGenerator263Adapter(opts) {
   const {
     seed, data, blocks263, biomes263, biomes18, blocks18,
+    worldType = 'default', generatorOptions = '',
     yOffset = 0, structures = true, prof = null, densityPath = 'auto',
     terrainPath = null, terrainTables = null,
     featuresPath = null, featureTables = null,
@@ -295,12 +304,54 @@ export function createGenerator263Adapter(opts) {
   initBlocks263(blocks263);
   const biomeId18 = buildBiomeMap(biomes18, biomes263);
   const { table: stateTable } = buildStateTable(blocks263, blocks18);
+  const wt = normalizeWorldType263(worldType);
+  const go = generatorOptions == null ? '' : String(generatorOptions);
+
+  // Flat and debug worlds do not run the noise generator; wrap their chunk
+  // functions in the same adapter interface as the default 26.3 generator.
+  const simpleAdapter = (impl) => {
+    const convInfo = { used: false, error: 'preset ' + wt + ' has no noise conversion' };
+    return {
+      seed, kind: '263', preset: wt, minY: GEN263_MIN_Y,
+      height: GEN263_HEIGHT, seaLevel: GEN263_SEA_LEVEL, yOffset,
+      genChunk: (cx, cz) => { const c = impl.genChunk(cx, cz); const st = impl._stats ? impl._stats() : null; void st; return c; },
+      genChunkBase: (cx, cz) => impl.genChunkBase(cx, cz),
+      biomeAt: (x, z) => impl.biomeAt(x, z),
+      heightAt: (x, z) => impl.heightAt(x, z),
+      findSpawn: () => impl.findSpawn(),
+      monumentNear: () => false,
+      nearestStronghold: () => null,
+      _raw: () => impl._raw(),
+      convertInfo: convInfo,
+      _convertRaw: null,
+      _stats: () => ({ decorated: 1, terrainOnly: 0, featureErrors: 0, lastError: null }),
+      _stateTable: stateTable,
+      _isAir: isAir263,
+      _blockName: (state) => (blockForState(state) || {}).name || null,
+      _cacheSize: () => impl._cacheSize(),
+      _hasTerrain: (cx, cz) => impl._hasTerrain ? impl._hasTerrain(cx, cz) : true,
+      _drainBuilt: () => impl._drainBuilt ? impl._drainBuilt() : [],
+      _presetInfo: { worldType: wt, generatorOptions: go },
+    };
+  };
+  if (wt === 'flat') {
+    return simpleAdapter(createFlat263({ seed, settings: go, structures, blocks18, biomes18, biomes263 }));
+  }
+  if (wt === 'debug') {
+    return simpleAdapter(createDebug263({ seed, structures, blocks18 }));
+  }
+  const fixedBiome = wt === 'singleBiome' ? resolveFixedBiome263(go, biomes263) : null;
 
   // Engine window: this engine has y 0..255 and drops everything below 0 and
   // above 255 anyway, so sample only that slice. Density is sampled at absolute
   // world y, so rows y >= 0 are identical to the full -64..320 pass; the pass
   // is just 2/3 cheaper (measured 481 ms -> ~300 ms per chunk).
-  const src = data.settings;
+  let src = data.settings;
+  if (wt === 'largeBiomes') {
+    src = variantNoiseSettings263(src, 'minecraft:overworld_large_biomes', data.density);
+  } else if (wt === 'amplified') {
+    src = variantNoiseSettings263(src, 'minecraft:overworld_amplified', data.density);
+  }
   const engineWindow = opts.engineWindow === true;
   const settings = normalizeNoiseSettings(engineWindow ? {
     ...src,
@@ -382,6 +433,7 @@ export function createGenerator263Adapter(opts) {
     biomeParameters: data.biomeParameters,
     blocks: blocks263,
     biomes: biomes263,
+    fixedBiome,
     spawnChunk: [0, 0],
     terrainProvider: terrainFor,
     structures: structures ? { biomeTags: toMap(data.biomeTags, (v) => new Set(v)) } : null,
@@ -548,7 +600,7 @@ export function createGenerator263Adapter(opts) {
   }
 
   return {
-    seed, kind: '263', minY, height, seaLevel: GEN263_SEA_LEVEL, yOffset,
+    seed, kind: '263', preset: wt, minY, height, seaLevel: GEN263_SEA_LEVEL, yOffset,
     genChunk, genChunkBase,
     biomeAt, heightAt, findSpawn,
     monumentNear: () => false,
@@ -569,5 +621,6 @@ export function createGenerator263Adapter(opts) {
     // chunk, and hand over the pre-decoration copies it built this job.
     _hasTerrain: (cx, cz) => terrain.has(cx + ',' + cz),
     _drainBuilt: () => { const out = terrainBuilt; terrainBuilt = []; return out; },
+    _presetInfo: { worldType: wt, generatorOptions: go, fixedBiome },
   };
 }
