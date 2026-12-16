@@ -17,6 +17,7 @@ import { mSin } from './carver263.js';
 import { NormalNoise263, PerlinNoise263, NoiseStack263, computeParityBaseAmplitude263, NOISE_CONSTANTS } from './noise263.js';
 import { JavaRandom } from '../../modules/shared.js';
 import { makeTreeFeature } from './trees263.js';
+import { makeGapFeature } from './features-gap263.js';
 
 const f = Math.fround;
 const PI_D = Math.PI;
@@ -519,6 +520,17 @@ function testBlockPredicate263(pred, world, pos, tags) {
     case 'minecraft:all_of': return (pred.predicates || []).every((p) => testBlockPredicate263(p, world, pos, tags));
     case 'minecraft:any_of': return (pred.predicates || []).some((p) => testBlockPredicate263(p, world, pos, tags));
     case 'minecraft:not': return !testBlockPredicate263(pred.predicate, world, pos, tags);
+    case 'minecraft:volume_match': {
+      const mn = pred.min || [0, 0, 0], mx = pred.max || [0, 0, 0];
+      for (let py = y + (mn[1] | 0); py <= y + (mx[1] | 0); py++) {
+        for (let pz = z + (mn[2] | 0); pz <= z + (mx[2] | 0); pz++) {
+          for (let px = x + (mn[0] | 0); px <= x + (mx[0] | 0); px++) {
+            if (!testBlockPredicate263(pred.match, world, { x: px, y: py, z: pz }, tags)) return false;
+          }
+        }
+      }
+      return true;
+    }
     default: throw new Error('block predicate ' + pred.type);
   }
 }
@@ -545,9 +557,27 @@ function withProperty263(state, prop, value) {
   return stateWith263(block.name, props);
 }
 
+function rotateState263(state, dir) {
+  const steps = { north: 0, east: 1, south: 2, west: 3 }[dir] ?? 0;
+  if (!steps) return state;
+  const b = blockForState(state);
+  if (!b) return state;
+  const props = {};
+  for (const p of properties263(b.name) || []) props[p.name] = valueOfState263(state, p.name);
+  if ('facing' in props) {
+    const order = ['north', 'east', 'south', 'west'];
+    const i = order.indexOf(props.facing);
+    if (i >= 0) props.facing = order[(i + steps) % 4];
+  }
+  if ('axis' in props && (props.axis === 'x' || props.axis === 'z') && steps % 2 === 1) {
+    props.axis = props.axis === 'x' ? 'z' : 'x';
+  }
+  return stateWith263(b.name, props);
+}
+
 // BlockStateProvider: direct {id, properties}, weighted, randomized_int,
 // rule_based (disk), and the simple_state_provider wrapper. Anything else
-// (noise providers, rotated providers) is only used by trees, handled there.
+// (noise providers) is only used by trees, handled there.
 function stateFromProvider263(provider, world, rng, pos, stateFor) {
   if (provider == null) return null;
   if (typeof provider === 'string') {
@@ -584,6 +614,27 @@ function stateFromProvider263(provider, world, rng, pos, stateFor) {
         if (state != null) return state;
       }
       return provider.fallback ? stateFromProvider263(provider.fallback, world, rng, pos, stateFor) : null;
+    }
+    case 'minecraft:random_block': {
+      const blocks = provider.blocks;
+      const names = [];
+      const add = (v) => {
+        if (typeof v !== 'string') return;
+        if (v.startsWith('#')) {
+          const set = world?.tags?.get(v.slice(1));
+          if (set) for (const n of set) names.push(n);
+        } else names.push(v.replace(/^minecraft:/, ''));
+      };
+      if (Array.isArray(blocks)) for (const b of blocks) add(b);
+      else add(blocks);
+      if (!names.length) return null;
+      names.sort();
+      return stateFor(names[rng.nextInt(names.length)]);
+    }
+    case 'minecraft:rotated': {
+      const base = stateFromProvider263(provider.state, world, rng, pos, stateFor);
+      if (base == null) return null;
+      return rotateState263(base, provider.direction || 'north');
     }
     default:
       return null;
@@ -1040,6 +1091,35 @@ function modifyOnce(mod, ctx, rng, pos, out) {
       const id = ctx.featureId;
       const allowed = ctx.biomeHasFeature(ctx.world.biomeAtFuzzed(pos.x, pos.y, pos.z), id);
       if (allowed) out.push(pos);
+      return;
+    }
+    case 'minecraft:random_chance': {
+      if (rng.nextFloat() < f(mod.chance)) out.push(pos);
+      return;
+    }
+    case 'minecraft:randomly_selected': {
+      const subs = mod.placements || [];
+      if (!subs.length) return;
+      modifyOnce(subs[rng.nextInt(subs.length)], ctx, rng, pos, out);
+      return;
+    }
+    case 'minecraft:cuboid': {
+      const xz = sampleIntProvider(mod.xz_size, rng);
+      const ys = sampleIntProvider(mod.y_size, rng);
+      const hx = (xz - 1) >> 1, hy = (ys - 1) >> 1;
+      for (let dy = -hy; dy <= hy; dy++) {
+        for (let dz = -hx; dz <= hx; dz++) {
+          for (let dx = -hx; dx <= hx; dx++) {
+            const ex = dx === -hx || dx === hx ? 1 : 0;
+            const ey = dy === -hy || dy === hy ? 1 : 0;
+            const ez = dz === -hx || dz === hx ? 1 : 0;
+            const sum = ex + ey + ez;
+            if (sum === 1 || (sum >= 2 && mod.include_edges) || (sum === 0 && mod.include_interior)) {
+              out.push({ x: pos.x + dx, y: pos.y + dy, z: pos.z + dz });
+            }
+          }
+        }
+      }
       return;
     }
     default:
@@ -2618,6 +2698,25 @@ export function createFeatureContext263(opts) {
     stateWith: stateWith263,
   };
 
+  const gapApi = {
+    stateFor,
+    stateFromProvider: (p, world, rng, pos) => stateFromProvider263(p, world, rng, pos, stateFor),
+    testPredicate: (pred, world, pos) => testBlockPredicate263(pred, world, pos),
+    sampleInt: sampleIntProvider,
+    sampleHeight: (h, rng, ctx) => sampleHeight(h, rng, ctx),
+    withProperty: withProperty263,
+    canSurvive: (world, state, pos) => canSurvive263(world, state, pos),
+    fluidNameAt: fluidNameAt263,
+    stateTag: (state, world, tag) => stateTag(state, world.tags, tag),
+    placeRef: (ctx, rng, origin, ref) => placeNested263(ctx, rng, origin, ref),
+    placeWithFeature: (placement, featureData, ctx, rng, origin) => placeWithFeature(placement, featureData, ctx, rng, origin),
+    makeImpl: (config) => makeImpl(config),
+    blockForState, isAir: isAir263, defaultState: defaultState263,
+    stateWith: stateWith263, properties: properties263, valueOfState: valueOfState263,
+    isSolidBlock: isSolidBlock263, blocksMotion: blocksMotion263,
+    stateTagName: (state, world, tag) => stateTag(state, world.tags, tag),
+  };
+
   function makeImpl(config) {
     if (!config) return null;
     switch (config.type) {
@@ -2643,7 +2742,7 @@ export function createFeatureContext263(opts) {
       case 'minecraft:simple_random_selector': return makeSimpleSelectorFeature(config);
       case 'minecraft:random_boolean_selector': return makeBooleanSelectorFeature(config);
       case 'minecraft:sequence': return makeSequenceFeature(config);
-      default: return null;
+      default: return makeGapFeature(config, gapApi);
     }
   }
 

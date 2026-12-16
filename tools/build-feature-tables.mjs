@@ -209,7 +209,60 @@ const K = {
   DECO_LEAVE_VINE: 124, DECO_ATTACHED_TO_LEAVES: 125, DECO_ALTER_GROUND: 126,
   SIZE_TWO_LAYERS: 130, SIZE_THREE_LAYERS: 131,
   FDECO_ATTACHED_TO_LOGS: 150, FDECO_TRUNK_VINE: 151, FDECO_SHELF_MUSHROOM: 152,
+  F_GAP: 160,
+  J_OBJ: 170, J_ARR: 171, J_STR: 172, J_NUM: 173, J_BOOL: 174, J_NULL: 175, J_REF: 176,
+  STATE_GAP: 177, PRED_GAP: 178, MOD_RANDOM_CHANCE: 179, MOD_RANDOMLY_SELECTED: 180, MOD_CUBOID: 181,
 };
+
+// Feature types the gap pass implements from the generic config AST (Rust) and
+// the raw JSON (JS). The table encodes the whole config as a JSON tree under
+// F_GAP so Rust can evaluate any of these without a per-type field layout.
+const GAP_FEATURES = new Set([
+  'minecraft:bamboo', 'minecraft:overlay', 'minecraft:blue_ice',
+  'minecraft:speleothem_cluster', 'minecraft:speleothem', 'minecraft:fossil',
+  'minecraft:freeze_top_layer', 'minecraft:random_neighbor_spread', 'minecraft:spike',
+  'minecraft:iceberg', 'minecraft:large_dripstone', 'minecraft:block_pile',
+  'minecraft:root_system', 'minecraft:stepped_column_cluster', 'minecraft:sculk_patch',
+  'minecraft:coral_tree', 'minecraft:coral_claw', 'minecraft:block_blob',
+  'minecraft:netherrack_replace_blobs', 'minecraft:huge_fungus', 'minecraft:delta_feature',
+  'minecraft:end_gateway', 'minecraft:end_island', 'minecraft:end_platform', 'minecraft:end_spike',
+  'minecraft:chorus_plant', 'minecraft:scattered_ore', 'minecraft:void_start_platform',
+  'minecraft:single_block_pillar', 'minecraft:projected_random_patchy_square', 'minecraft:template',
+]);
+
+const jsonCache = new WeakMap();
+function compileJson(v) {
+  if (v === null || v === undefined) return N(K.J_NULL);
+  if (typeof v === 'boolean') return N(K.J_BOOL, v ? 1 : 0);
+  if (typeof v === 'number') return N(K.J_NUM, D(v));
+  if (typeof v === 'string') {
+    if (v.startsWith('#')) tagOf(v.slice(1));
+    return N(K.J_STR, S(v));
+  }
+  if (typeof v === 'object' && jsonCache.has(v)) return jsonCache.get(v);
+  if (Array.isArray(v)) {
+    const kids = v.map(compileJson);
+    const idx = N(K.J_ARR, L(kids), kids.length);
+    jsonCache.set(v, idx);
+    return idx;
+  }
+  // A placed feature reference: { feature: ..., placement: [...] }.
+  if (v && typeof v === 'object' && 'feature' in v && Array.isArray(v.placement)) {
+    const idx = N(K.J_REF, placedRef(v));
+    jsonCache.set(v, idx);
+    return idx;
+  }
+  const flat = [];
+  let count = 0;
+  for (const [key, val] of Object.entries(v)) {
+    if (key === 'tag' && typeof val === 'string') tagOf(val.replace(/^#/, ''));
+    flat.push(S(key), compileJson(val));
+    count++;
+  }
+  const idx = N(K.J_OBJ, L(flat), count);
+  jsonCache.set(v, idx);
+  return idx;
+}
 
 const HM_INDEX = Object.fromEntries(HM_TYPES.map((t, i) => [t, i]));
 const DIR_INDEX = { up: 0, down: 1, north: 2, south: 3, west: 4, east: 5 };
@@ -351,7 +404,10 @@ function compileStateProvider(p) {
       return N(K.STATE_RULE_BASED, L(flat), (p.rules || []).length,
         p.fallback ? compileStateProvider(p.fallback) : N(K.NONE));
     }
-        // The JS path has no implementation for noise providers: it returns
+    case 'minecraft:random_block':
+    case 'minecraft:rotated':
+      return N(K.STATE_GAP, compileJson(p));
+    // The JS path has no implementation for noise providers: it returns
     // null, so the caller places nothing. Encode that as NONE (same result).
     default: return N(K.NONE);
   }
@@ -445,6 +501,7 @@ function compileBlockPredicateRaw(p) {
       return N(K.PRED_ANY, L(arr.map(compileBlockPredicate)), arr.length);
     }
     case 'minecraft:not': return N(K.PRED_NOT, compileBlockPredicate(p.predicate));
+    case 'minecraft:volume_match': return N(K.PRED_GAP, compileJson(p));
     default: throw unsup('predicate ' + p.type);
   }
 }
@@ -482,7 +539,14 @@ function compileModifier(m) {
       return N(K.MOD_FIXED, L(flat), (m.positions || []).length);
     }
     case 'minecraft:biome': return N(K.MOD_BIOME);
-    case 'minecraft:random_chance': return N(75, D(Number(m.chance)));
+    case 'minecraft:random_chance': return N(K.MOD_RANDOM_CHANCE, D(Number(m.chance)));
+    case 'minecraft:randomly_selected': {
+      const subs = (m.placements || []).map(compileModifier);
+      return N(K.MOD_RANDOMLY_SELECTED, L(subs), subs.length);
+    }
+    case 'minecraft:cuboid':
+      return N(K.MOD_CUBOID, compileIntProvider(m.xz_size), compileIntProvider(m.y_size),
+        m.include_edges ? 1 : 0, m.include_interior ? 1 : 0);
     default: return N(0); // modifier on a feature the JS path skips
   }
 }
@@ -583,7 +647,11 @@ function compileFeature(config) {
     }
     case 'minecraft:monster_room': return N(K.F_MONSTER_ROOM);
     case 'minecraft:geode': return compileGeode(config);
+    case 'minecraft:no_op': return N(K.F_NOOP);
     default:
+      if (GAP_FEATURES.has(config.type)) {
+        return N(K.F_GAP, S(config.type), compileJson(config));
+      }
       // The JS decoration path skips feature types it has no implementation
       // for (makeImpl returns null). The Rust stage runs the same no-op, so
       // every placed entry is dispatched in Rust with identical output.
@@ -842,6 +910,9 @@ while (changed) {
   }
 }
 
+// Tags that gap feature module code checks by name (not via config predicates).
+tagOf('minecraft:supports_chorus_plant');
+
 // ---- biome -> placed feature masks ------------------------------------
 const biomeIdByName = new Map();
 for (const b of biomes263.biomes || biomes263) {
@@ -968,6 +1039,17 @@ u32(nBiomeWords);
 u32(biomeRowIds.length);
 for (const v of biomeRowIds) i32(v);
 for (const row of rows) for (const v of row) u32(v);
+// Appended biome temperature table (read by Rust for freeze_top_layer).
+const biomeTemps = new Float64Array(maxBiomeId + 1);
+const biomeFrozen = new Uint8Array(maxBiomeId + 1);
+for (const b of biomes263.biomes || biomes263) {
+  if (!b || b.id == null) continue;
+  biomeTemps[b.id] = Number(b.temperature ?? 0);
+  biomeFrozen[b.id] = b.temperature_modifier === 'frozen' ? 1 : 0;
+}
+u32(biomeTemps.length);
+for (const v of biomeTemps) f64(v);
+for (const v of biomeFrozen) u8(v);
 
 const bin = Buffer.concat(chunks);
 const outPath = path.join(ROOT, 'app/data/mc263-features.bin');

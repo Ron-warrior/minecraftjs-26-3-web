@@ -238,7 +238,7 @@ export async function buildSource(root, prog = () => {}, version = "1.8.9") {
   // tables (mc263-states.json, 35,723 states) take over rung by rung in the
   // renderer/world/net code. No legacy protocol path — network is 777 only.
   step("data", "loading game data tables…", 0, 1);
-  const names = ["blocks", "items", "entities", "blockCollisionShapes", "biomes", "foods", "effects", "enchantments", "windows", "particles", "materials", "recipes", "creative"];
+  const names = ["blocks", "items", "entities", "blockCollisionShapes", "biomes", "foods", "effects", "enchantments", "windows", "particles", "materials", "recipes", "creative", "mc263-blocks", "mc263-biomes", "mc263-render", "mc263-shapes", "mc263-states"];
   const dataJsons = {};
   await Promise.all(names.map(async (n) => {
     const r = await fetch("data/" + n + ".json");

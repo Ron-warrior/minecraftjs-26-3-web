@@ -345,7 +345,7 @@ export function makeTreeFeature(config, stateFor, api) {
         const extraBranchSteps = cfg.extra_branch_steps;
         const placeBranchPerLogProbability = cfg.place_branch_per_log_probability;
         const extraBranchLength = cfg.extra_branch_length;
-        const canGrowThrough = cfg.can_grow_through || [];
+        const canGrowThrough = typeof cfg.can_grow_through === 'string' ? [cfg.can_grow_through] : (cfg.can_grow_through || []);
         const growThrough = (world, p) => {
           const s = stateAt(world, p);
           const b = api.blockForState(s);

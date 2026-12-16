@@ -53,6 +53,11 @@ mod end;
 pub use end::{end26_version, end26_setup, end26_chunk};
 // 26.3 decoration stage: placement modifiers, ores and vegetal features (features26_*).
 mod features;
+mod features_gap;
+mod features_gap_g1;
+mod features_gap_g2;
+mod features_gap_g3;
+mod features_gap_g4;
 // 26.3 structure placement and terrain fit (structures26_*).
 mod structures;
 // Fixed-address storage for large caches (keeps the static data segment small).
@@ -94,7 +99,7 @@ mod mesher;
 // 26.3-height sky/block light flood fill (light_*).
 mod light;
 
-pub use light::{light_compute, light_sections, light_volume, lights_compute24};
+pub use light::{light_compute, light_sections, light_volume};
 pub use mesher::{
     mesher26_chunk, mesher26_model_stride, mesher26_quad_stride, mesher26_scratch_len,
     mesher26_scratch_ptr, mesher26_setup, mesher26_variant_stride,

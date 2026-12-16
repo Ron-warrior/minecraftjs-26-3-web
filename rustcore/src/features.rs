@@ -70,11 +70,11 @@ fn fldiv(a: i32, b: i32) -> i32 {
 // ---------------------------------------------------------------------------
 // table limits
 // ---------------------------------------------------------------------------
-const MAX_NODES: usize = 32768;
-const MAX_DOUBLES: usize = 32768;
-const MAX_INTS: usize = 262144;
+const MAX_NODES: usize = 65536;
+const MAX_DOUBLES: usize = 65536;
+const MAX_INTS: usize = 524288;
 const MAX_PLACED: usize = 4096;
-const MAX_STRINGS: usize = 16384;
+const MAX_STRINGS: usize = 32768;
 const MAX_BIOMES: usize = 256;
 const MAX_BIOME_WORDS: usize = 64;
 
@@ -94,18 +94,21 @@ static mut T_STATE_FLAGS: usize = 0;
 static mut T_HM_FLAGS: usize = 0;
 static mut T_TAG_MASK: usize = 0;
 static mut T_TAG_WORDS: i32 = 0;
-static mut T_TAG_N: i32 = 0;
-static mut T_TAG_NAMES: usize = 0;
+pub(crate) static mut T_TAG_N: i32 = 0;
+pub(crate) static mut T_TAG_NAMES: usize = 0;
 static mut T_STATE_BLOCK: usize = 0;
 static mut T_BLOCKS: usize = 0; // block schema records, 6 x u32 each
 static mut T_PROPS: usize = 0; // 4 x u32 each
-static mut T_PROP_VALUES: usize = 0;
-static mut T_BLOCK_N: i32 = 0;
+pub(crate) static mut T_PROP_VALUES: usize = 0;
+pub(crate) static mut T_BLOCK_N: i32 = 0;
 static mut T_NSTATES: i32 = 0;
 static mut T_BIOME_ROWS: usize = 0;
 static mut T_BIOME_ROW_IDS: usize = 0;
 static mut T_NBIOME_WORDS: i32 = 0;
 static mut T_NBIOME_ROW_IDS: i32 = 0;
+pub(crate) static mut T_NBIOME_TEMPS: i32 = 0;
+pub(crate) static mut T_BIOME_TEMPS: usize = 0;
+pub(crate) static mut T_BIOME_FROZEN: usize = 0;
 static mut T_PLACED_ARR: [PlacedEntry; MAX_PLACED] = [PlacedEntry { feature: -1, mod_off: 0, mod_count: 0, flags: 0 }; MAX_PLACED];
 
 static mut SCALARS: [i32; 16] = [0; 16];
@@ -370,7 +373,7 @@ unsafe fn simplex_permute(x: i32) -> i32 {
     (SIMPLEX_PERMS[(x & 0xFF) as usize] & 0xFF) as i32
 }
 
-unsafe fn simplex_get(xin0: f64, yin0: f64) -> f32 {
+pub(crate) unsafe fn simplex_get(xin0: f64, yin0: f64) -> f32 {
     simplex_init();
     let xin = xin0;
     let yin = yin0;
@@ -455,7 +458,7 @@ unsafe fn biome_base(ci: i32) -> usize {
 }
 
 #[inline(always)]
-unsafe fn state_at(x: i32, y: i32, z: i32) -> i32 {
+pub(crate) unsafe fn state_at(x: i32, y: i32, z: i32) -> i32 {
     if y < W_MIN_Y || y >= W_MIN_Y + W_HEIGHT {
         return 0;
     }
@@ -474,17 +477,17 @@ unsafe fn state_at(x: i32, y: i32, z: i32) -> i32 {
 }
 
 #[inline(always)]
-unsafe fn in_world(x: i32, z: i32) -> bool {
+pub(crate) unsafe fn in_world(x: i32, z: i32) -> bool {
     let ci = chunk_index(x, z);
     ci >= 0 && SLOT_MODE[ci as usize] == 1
 }
 
 #[inline(always)]
-unsafe fn ensure_can_write(x: i32, y: i32, z: i32) -> bool {
+pub(crate) unsafe fn ensure_can_write(x: i32, y: i32, z: i32) -> bool {
     y >= W_MIN_Y && y < W_MIN_Y + W_HEIGHT && in_world(x, z)
 }
 
-unsafe fn set_state(x: i32, y: i32, z: i32, state: i32) -> bool {
+pub(crate) unsafe fn set_state(x: i32, y: i32, z: i32, state: i32) -> bool {
     if !ensure_can_write(x, y, z) {
         return false;
     }
@@ -503,28 +506,28 @@ unsafe fn set_state(x: i32, y: i32, z: i32, state: i32) -> bool {
 }
 
 #[inline(always)]
-unsafe fn is_air(state: i32) -> bool {
+pub(crate) unsafe fn is_air(state: i32) -> bool {
     if state < 0 || state >= T_NSTATES {
         return true;
     }
     (ld_u8(T_STATE_FLAGS + state as usize) & 1) != 0
 }
 #[inline(always)]
-unsafe fn is_solid(state: i32) -> bool {
+pub(crate) unsafe fn is_solid(state: i32) -> bool {
     if state < 0 || state >= T_NSTATES {
         return false;
     }
     (ld_u8(T_STATE_FLAGS + state as usize) & 2) != 0
 }
 #[inline(always)]
-unsafe fn blocks_motion(state: i32) -> bool {
+pub(crate) unsafe fn blocks_motion(state: i32) -> bool {
     if state < 0 || state >= T_NSTATES {
         return false;
     }
     (ld_u8(T_STATE_FLAGS + state as usize) & 4) != 0
 }
 #[inline(always)]
-unsafe fn fluid_of(state: i32) -> i32 {
+pub(crate) unsafe fn fluid_of(state: i32) -> i32 {
     if state < 0 || state >= T_NSTATES {
         return 0;
     }
@@ -538,7 +541,7 @@ unsafe fn fluid_of(state: i32) -> i32 {
     }
 }
 #[inline(always)]
-unsafe fn is_solid_render(state: i32) -> bool {
+pub(crate) unsafe fn is_solid_render(state: i32) -> bool {
     if state < 0 || state >= T_NSTATES {
         return false;
     }
@@ -554,32 +557,32 @@ unsafe fn is_leaf(state: i32) -> bool {
 
 // ---- block schema ---------------------------------------------------------
 #[inline(always)]
-unsafe fn state_block(state: i32) -> i32 {
+pub(crate) unsafe fn state_block(state: i32) -> i32 {
     ld_u16(T_STATE_BLOCK + (state as usize) * 2) as i32
 }
 #[inline(always)]
-unsafe fn block_field(bid: i32, f: usize) -> i32 {
+pub(crate) unsafe fn block_field(bid: i32, f: usize) -> i32 {
     ld_u32(T_BLOCKS + (bid as usize) * 24 + f * 4) as i32
 }
 #[inline(always)]
-unsafe fn block_name(bid: i32) -> i32 {
+pub(crate) unsafe fn block_name(bid: i32) -> i32 {
     block_field(bid, 0)
 }
 #[inline(always)]
-unsafe fn state_name(state: i32) -> i32 {
+pub(crate) unsafe fn state_name(state: i32) -> i32 {
     block_name(state_block(state))
 }
 #[inline(always)]
-unsafe fn prop_field(pi: usize, f: usize) -> i32 {
+pub(crate) unsafe fn prop_field(pi: usize, f: usize) -> i32 {
     ld_u32(T_PROPS + pi * 16 + f * 4) as i32
 }
-unsafe fn str_bytes(i: i32) -> &'static [u8] {
+pub(crate) unsafe fn str_bytes(i: i32) -> &'static [u8] {
     if i < 0 || (i as usize) >= NSTR {
         return b"";
     }
     core::slice::from_raw_parts(STR_OFF[i as usize] as *const u8, STR_LEN[i as usize] as usize)
 }
-unsafe fn str_is(i: i32, s: &str) -> bool {
+pub(crate) unsafe fn str_is(i: i32, s: &str) -> bool {
     str_bytes(i) == s.as_bytes()
 }
 unsafe fn find_str(s: &str) -> i32 {
@@ -592,7 +595,7 @@ unsafe fn find_str(s: &str) -> i32 {
     }
     -1
 }
-unsafe fn name_ends_with(name: i32, suffix: &str) -> bool {
+pub(crate) unsafe fn name_ends_with(name: i32, suffix: &str) -> bool {
     let b = str_bytes(name);
     let s = suffix.as_bytes();
     if b.len() < s.len() {
@@ -607,7 +610,7 @@ unsafe fn name_eq(name: i32, other: i32) -> bool {
 unsafe fn str_len(i: i32) -> i32 { str_bytes(i).len() as i32 }
 unsafe fn str_char(i: i32, k: i32) -> i32 { let b = str_bytes(i); if (k as usize) < b.len() { b[k as usize] as i32 } else { 0 } }
 
-unsafe fn block_by_name(name_idx: i32) -> i32 {
+pub(crate) unsafe fn block_by_name(name_idx: i32) -> i32 {
     let mut i = 0;
     while i < T_BLOCK_N {
         if block_field(i, 0) == name_idx {
@@ -619,7 +622,7 @@ unsafe fn block_by_name(name_idx: i32) -> i32 {
 }
 
 #[inline(always)]
-unsafe fn state_tag(state: i32, tag: i32) -> bool {
+pub(crate) unsafe fn state_tag(state: i32, tag: i32) -> bool {
     if state < 0 || state >= T_NSTATES || tag < 0 || T_TAG_WORDS <= 0 {
         return false;
     }
@@ -633,7 +636,7 @@ unsafe fn state_tag(state: i32, tag: i32) -> bool {
 
 /// stateWith263(name, props) equivalent: build the cartesian state index.
 /// `props` is a list of (propNameIdx, valueStrIdx) pairs.
-unsafe fn state_with(name_idx: i32, props: &[(i32, i32)]) -> i32 {
+pub(crate) unsafe fn state_with(name_idx: i32, props: &[(i32, i32)]) -> i32 {
     let bid = block_by_name(name_idx);
     if bid < 0 {
         return 0;
@@ -703,7 +706,7 @@ unsafe fn state_with(name_idx: i32, props: &[(i32, i32)]) -> i32 {
 }
 
 /// withProperty263(state, prop, value): same block, one property changed.
-unsafe fn state_with_prop(state: i32, prop_name: i32, value_str: i32) -> i32 {
+pub(crate) unsafe fn state_with_prop(state: i32, prop_name: i32, value_str: i32) -> i32 {
     // withProperty263(state, prop, value): replace one property value, keep
     // the others as the concrete state carries them (not the block default).
     let bid = state_block(state);
@@ -749,7 +752,7 @@ unsafe fn state_with_prop(state: i32, prop_name: i32, value_str: i32) -> i32 {
 }
 
 /// Read one property value of a concrete state as a string index (-1 if absent).
-unsafe fn state_prop_value(state: i32, prop_name: i32) -> i32 {
+pub(crate) unsafe fn state_prop_value(state: i32, prop_name: i32) -> i32 {
     let bid = state_block(state);
     let min = block_field(bid, 1);
     let np = block_field(bid, 4);
@@ -781,7 +784,7 @@ unsafe fn state_prop_value(state: i32, prop_name: i32) -> i32 {
     -1
 }
 
-unsafe fn block_has_prop(bid: i32, prop_name: i32) -> bool {
+pub(crate) unsafe fn block_has_prop(bid: i32, prop_name: i32) -> bool {
     let np = block_field(bid, 4);
     let poff = block_field(bid, 5) as usize;
     let mut i = 0i32;
@@ -795,7 +798,7 @@ unsafe fn block_has_prop(bid: i32, prop_name: i32) -> bool {
 }
 
 // ---- heightmap ------------------------------------------------------------
-unsafe fn height_at(x: i32, z: i32, ty: i32) -> i32 {
+pub(crate) unsafe fn height_at(x: i32, z: i32, ty: i32) -> i32 {
     let ci = chunk_index(x, z);
     if ci < 0 {
         return W_MIN_Y;
@@ -830,7 +833,7 @@ unsafe fn height_at(x: i32, z: i32, ty: i32) -> i32 {
 }
 
 // ---- biome ----------------------------------------------------------------
-unsafe fn biome_id_at_quart(qx: i32, qy: i32, qz: i32) -> i32 {
+pub(crate) unsafe fn biome_id_at_quart(qx: i32, qy: i32, qz: i32) -> i32 {
     let cx = fldiv(qx, 4);
     let cz = fldiv(qz, 4);
     let ci = chunk_index(cx * 16, cz * 16);
@@ -855,7 +858,7 @@ unsafe fn biome_id_at_quart(qx: i32, qy: i32, qz: i32) -> i32 {
     ld_u8(biome_base(ci) + idx) as i32
 }
 
-unsafe fn biome_id_at_fuzzed(x: i32, y: i32, z: i32) -> i32 {
+pub(crate) unsafe fn biome_id_at_fuzzed(x: i32, y: i32, z: i32) -> i32 {
     let ax = x - 2;
     let ay = y - 2;
     let az = z - 2;
@@ -869,7 +872,7 @@ unsafe fn biome_id_at_fuzzed(x: i32, y: i32, z: i32) -> i32 {
     biome_id_at_quart(qx, qy, qz)
 }
 
-unsafe fn biome_has_feature(biome: i32, placed: i32) -> bool {
+pub(crate) unsafe fn biome_has_feature(biome: i32, placed: i32) -> bool {
     if biome < 0 || biome >= T_NBIOME_ROW_IDS || placed < 0 {
         return false;
     }
@@ -889,19 +892,19 @@ unsafe fn biome_has_feature(biome: i32, placed: i32) -> bool {
 // node access
 // ---------------------------------------------------------------------------
 #[inline(always)]
-unsafe fn nf(node: i32, f: usize) -> i32 {
+pub(crate) unsafe fn nf(node: i32, f: usize) -> i32 {
     ld_i32(T_NODES + ((node as usize) * 12 + f) * 4)
 }
 #[inline(always)]
-unsafe fn node_kind(node: i32) -> i32 {
+pub(crate) unsafe fn node_kind(node: i32) -> i32 {
     nf(node, 0)
 }
 #[inline(always)]
-unsafe fn int_at(off: i32, i: i32) -> i32 {
+pub(crate) unsafe fn int_at(off: i32, i: i32) -> i32 {
     ld_i32(T_INTS + ((off + i) as usize) * 4)
 }
 #[inline(always)]
-unsafe fn dbl(i: i32) -> f64 {
+pub(crate) unsafe fn dbl(i: i32) -> f64 {
     ld_f64(T_DOUBLES + (i as usize) * 8)
 }
 
@@ -912,6 +915,7 @@ const K_INT_BIASED: i32 = 3;
 const K_INT_VBIASED: i32 = 4;
 const K_INT_TRAPEZOID: i32 = 5;
 const K_INT_CLAMPED: i32 = 6;
+const K_INT_CLAMPED_NORMAL: i32 = 7;
 const K_INT_WEIGHTED: i32 = 8;
 const K_HEIGHT_CONST: i32 = 9;
 const K_HEIGHT_UNIFORM: i32 = 10;
@@ -958,6 +962,12 @@ const K_MOD_NOISE_THRESH: i32 = 50;
 const K_MOD_NOISE_COUNT: i32 = 51;
 const K_MOD_FIXED: i32 = 52;
 const K_MOD_BIOME: i32 = 53;
+const K_F_GAP: i32 = 160;
+const K_STATE_GAP: i32 = 177;
+const K_PRED_GAP: i32 = 178;
+const K_MOD_RANDOM_CHANCE: i32 = 179;
+const K_MOD_RANDOMLY_SELECTED: i32 = 180;
+const K_MOD_CUBOID: i32 = 181;
 const K_F_ORE: i32 = 54;
 const K_F_DISK: i32 = 55;
 const K_F_SIMPLE: i32 = 56;
@@ -976,7 +986,7 @@ const K_F_SEQUENCE: i32 = 67;
 // ---------------------------------------------------------------------------
 // int / height providers
 // ---------------------------------------------------------------------------
-unsafe fn eval_int(node: i32, rng: &mut FRng) -> i32 {
+pub(crate) unsafe fn eval_int(node: i32, rng: &mut FRng) -> i32 {
     match node_kind(node) {
         K_INT_CONST => nf(node, 1),
         K_INT_UNIFORM => {
@@ -1025,6 +1035,19 @@ unsafe fn eval_int(node: i32, rng: &mut FRng) -> i32 {
             let lo = nf(node, 2);
             let hi = nf(node, 3);
             if v < lo { lo } else if v > hi { hi } else { v }
+        }
+        K_INT_CLAMPED_NORMAL => {
+            let lo = nf(node, 2);
+            let hi = nf(node, 3);
+            let mean = dbl(nf(node, 4));
+            let dev = dbl(nf(node, 5));
+            let mut u1 = rng.next_double();
+            if u1 < 1e-12 { u1 = 1e-12; }
+            let u2 = rng.next_double();
+            let z = (-2.0 * u1.ln()).sqrt() * (2.0 * core::f64::consts::PI * u2).cos();
+            let v = mean + z * dev;
+            let r = (v + 0.5).floor() as i32;
+            if r < lo { lo } else if r > hi { hi } else { r }
         }
         K_INT_WEIGHTED => {
             let off = nf(node, 1);
@@ -1104,8 +1127,9 @@ unsafe fn eval_height(node: i32, rng: &mut FRng) -> i32 {
 // ---------------------------------------------------------------------------
 // state providers, rule tests, block predicates
 // ---------------------------------------------------------------------------
-unsafe fn eval_state_provider(node: i32, rng: &mut FRng, x: i32, y: i32, z: i32) -> i32 {
+pub(crate) unsafe fn eval_state_provider(node: i32, rng: &mut FRng, x: i32, y: i32, z: i32) -> i32 {
     match node_kind(node) {
+        K_STATE_GAP => crate::features_gap::j_eval_provider(nf(node, 1), x, y, z),
         K_STATE_CONST => nf(node, 1),
         K_STATE_WEIGHTED => {
             let off = nf(node, 1);
@@ -1162,7 +1186,7 @@ unsafe fn eval_state_provider(node: i32, rng: &mut FRng, x: i32, y: i32, z: i32)
 }
 
 /// withProperty263(state, prop, number): value is String(number).
-unsafe fn with_int_property(state: i32, prop_name: i32, value: i32) -> i32 {
+pub(crate) unsafe fn with_int_property(state: i32, prop_name: i32, value: i32) -> i32 {
     let bid = state_block(state);
     let np = block_field(bid, 4);
     let poff = block_field(bid, 5) as usize;
@@ -1233,7 +1257,7 @@ unsafe fn int_str_eq(str_idx: i32, v: i32) -> bool {
     b == &buf[..n]
 }
 
-unsafe fn test_rule(node: i32, state: i32, x: i32, y: i32, z: i32) -> bool {
+pub(crate) unsafe fn test_rule(node: i32, state: i32, x: i32, y: i32, z: i32) -> bool {
     match node_kind(node) {
         K_RULE_TAG => state_tag(state, nf(node, 1)),
         K_RULE_BLOCK => state_name(state) == nf(node, 1),
@@ -1285,13 +1309,16 @@ unsafe fn name_in_list(state: i32, off: i32, count: i32) -> bool {
     false
 }
 
-unsafe fn test_block_predicate(node: i32, x: i32, y: i32, z: i32) -> bool {
+pub(crate) unsafe fn test_block_predicate(node: i32, x: i32, y: i32, z: i32) -> bool {
     if node < 0 {
         return true;
     }
     // BlockPredicate.offset: the predicate reads the world at pos + offset.
     // The combinator children (all_of/any_of/not) are tested with the
     // un-offset position and apply their own offset, as in Java.
+    if node_kind(node) == K_PRED_GAP {
+        return crate::features_gap::j_eval_predicate(nf(node, 1), x, y, z);
+    }
     let ox = x + nf(node, 9);
     let oy = y + nf(node, 10);
     let oz = z + nf(node, 11);
@@ -1302,14 +1329,14 @@ unsafe fn test_block_predicate(node: i32, x: i32, y: i32, z: i32) -> bool {
         K_PRED_TAG => state_tag(state_at(ox, oy, oz), nf(node, 1)),
         K_PRED_FLUIDS => {
             let f = fluid_of(state_at(ox, oy, oz));
-            if f == 0 {
-                return false;
-            }
             let off = nf(node, 1);
             let n = nf(node, 2);
             let mut i = 0;
             while i < n {
                 let idx = int_at(off, i * 2 + 1);
+                if f == 0 && str_is(idx, "empty") {
+                    return true;
+                }
                 if f == 1 && str_is(idx, "water") {
                     return true;
                 }
@@ -1374,7 +1401,7 @@ unsafe fn test_block_predicate(node: i32, x: i32, y: i32, z: i32) -> bool {
 // biome name string index per biome id: the table stores biome rows, not names.
 // The bridge uploads a name-index array at setup (biomeNamePtr).
 static mut T_BIOME_NAME: usize = 0;
-unsafe fn biome_name_of(biome: i32) -> i32 {
+pub(crate) unsafe fn biome_name_of(biome: i32) -> i32 {
     if biome < 0 || T_BIOME_NAME == 0 {
         return -1;
     }
@@ -1382,7 +1409,7 @@ unsafe fn biome_name_of(biome: i32) -> i32 {
 }
 
 // ---- canSurvive ------------------------------------------------------------
-unsafe fn can_survive(state: i32, x: i32, y: i32, z: i32) -> bool {
+pub(crate) unsafe fn can_survive(state: i32, x: i32, y: i32, z: i32) -> bool {
     let bid = state_block(state);
     let name = block_name(bid);
     let below = state_at(x, y - 1, z);
@@ -1444,10 +1471,10 @@ unsafe fn is_vegetation_block(name: i32) -> bool {
 // placement modifiers
 // ---------------------------------------------------------------------------
 #[derive(Clone, Copy)]
-struct Pos {
-    x: i32,
-    y: i32,
-    z: i32,
+pub(crate) struct Pos {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) z: i32,
 }
 
 // Output buffer for one modifier call.
@@ -1637,6 +1664,48 @@ unsafe fn modify_once(node: i32, pos: &Pos) {
                 out_push(pos.x, pos.y, pos.z);
             }
         }
+        K_MOD_RANDOM_CHANCE => {
+            if RNG.next_float() < dbl(nf(node, 1)) {
+                out_push(pos.x, pos.y, pos.z);
+            }
+        }
+        K_MOD_RANDOMLY_SELECTED => {
+            let off = nf(node, 1);
+            let n = nf(node, 2);
+            if n > 0 {
+                let pick = int_at(off, RNG.next_int_bound(n));
+                modify_once(pick, pos);
+            }
+        }
+        K_MOD_CUBOID => {
+            let xz = eval_int(nf(node, 1), &mut RNG);
+            let ys = eval_int(nf(node, 2), &mut RNG);
+            let edges = nf(node, 3) != 0;
+            let interior = nf(node, 4) != 0;
+            let hx = (xz - 1) / 2;
+            let hy = (ys - 1) / 2;
+            let mut dy = -hy;
+            while dy <= hy {
+                let mut dz = -hx;
+                while dz <= hx {
+                    let mut dx = -hx;
+                    while dx <= hx {
+                        let ex = if dx == -hx || dx == hx { 1 } else { 0 };
+                        let ey = if dy == -hy || dy == hy { 1 } else { 0 };
+                        let ez = if dz == -hx || dz == hx { 1 } else { 0 };
+                        let on_edge = (ex + ey + ez) >= 2;
+                        let on_face = (ex + ey + ez) == 1;
+                        let inside = (ex + ey + ez) == 0;
+                        if on_face || (on_edge && edges) || (inside && interior) {
+                            out_push(pos.x + dx, pos.y + dy, pos.z + dz);
+                        }
+                        dx += 1;
+                    }
+                    dz += 1;
+                }
+                dy += 1;
+            }
+        }
         _ => {}
     }
 }
@@ -1644,7 +1713,7 @@ unsafe fn modify_once(node: i32, pos: &Pos) {
 // ---------------------------------------------------------------------------
 // features
 // ---------------------------------------------------------------------------
-unsafe fn place_with_feature(placed_idx: i32, origin: Pos) -> bool {
+pub(crate) unsafe fn place_with_feature(placed_idx: i32, origin: Pos) -> bool {
     let mut entry = T_PLACED_ARR[placed_idx as usize];
     if entry.mod_count == 0 {
         return eval_feature(entry.feature, &origin);
@@ -1739,7 +1808,7 @@ unsafe fn with_feature_id(fnode: i32, p: &Pos, _placed_idx: i32) -> bool {
     eval_feature(fnode, p)
 }
 
-unsafe fn place_nested(placed_idx: i32, origin: Pos) -> bool {
+pub(crate) unsafe fn place_nested(placed_idx: i32, origin: Pos) -> bool {
     if placed_idx < 0 || placed_idx >= (T_PLACED_ARR.len() as i32) {
         return false;
     }
@@ -1824,6 +1893,7 @@ unsafe fn eval_feature(node: i32, origin: &Pos) -> bool {
         K_F_HUGE_MUSHROOM => eval_huge_mushroom(node, *origin),
         K_F_MONSTER_ROOM => eval_monster_room(node, *origin),
         K_F_GEODE => eval_geode(node, *origin),
+        K_F_GAP => crate::features_gap::eval_gap(nf(node, 1), nf(node, 2), origin),
         K_F_NOOP => false,
         _ => false,
     }
@@ -6092,7 +6162,18 @@ pub extern "C" fn features26_setup(
         T_BIOME_ROW_IDS = q;
         q += (T_NBIOME_ROW_IDS as usize) * 4;
         T_BIOME_ROWS = q;
-        let _ = nrows;
+        let rows_bytes = nrows * (T_NBIOME_WORDS as usize) * 4;
+        let after_rows = q + rows_bytes;
+        if after_rows + 4 <= p + len {
+            let nt = ld_u32(after_rows) as usize;
+            T_NBIOME_TEMPS = nt as i32;
+            T_BIOME_TEMPS = after_rows + 4;
+            T_BIOME_FROZEN = after_rows + 4 + nt * 8;
+        } else {
+            T_NBIOME_TEMPS = 0;
+            T_BIOME_TEMPS = 0;
+            T_BIOME_FROZEN = 0;
+        }
 
         W_BLOCKS = as_ptr(blocks);
         W_BIOMES = as_ptr(biomes);
@@ -6318,7 +6399,7 @@ pub extern "C" fn features26_chunk(
     }
 }
 
-/// Bitmask of chunks written since the last call (bit ci = chunk index).
+/// Bitmask of chunks written since the last call.
 #[no_mangle]
 pub extern "C" fn features26_dirty() -> i32 {
     unsafe {
@@ -6422,4 +6503,94 @@ pub(crate) unsafe fn structures_slot_state(mode: u8) {
 
 pub(crate) unsafe fn structures_miss_mask() -> i32 {
     MISS_MASK
+}
+
+// ---- helpers shared with the gap feature module --------------------------
+pub(crate) unsafe fn rng_int_bound(bound: i32) -> i32 { RNG.next_int_bound(bound) }
+pub(crate) unsafe fn rng_float() -> f64 { RNG.next_float() }
+pub(crate) unsafe fn rng_double() -> f64 { RNG.next_double() }
+pub(crate) unsafe fn rng_bool() -> bool { RNG.next_bool() }
+pub(crate) unsafe fn rng_next_bits(bits: u32) -> i32 { RNG.next(bits) }
+pub(crate) unsafe fn world_min_y() -> i32 { W_MIN_Y }
+pub(crate) unsafe fn world_height() -> i32 { W_HEIGHT }
+pub(crate) unsafe fn world_sea() -> i32 { W_SEA }
+pub(crate) unsafe fn cur_placed_idx() -> i32 { CUR_PLACED }
+pub(crate) unsafe fn fldiv_pub(a: i32, b: i32) -> i32 { fldiv(a, b) }
+pub(crate) unsafe fn state_named(s: &str) -> i32 {
+    let name = if let Some(rest) = s.strip_prefix("minecraft:") { rest } else { s };
+    let mut i = 0;
+    while i < T_BLOCK_N {
+        let nm = block_field(i, 0);
+        if str_bytes(nm) == name.as_bytes() {
+            return block_field(i, 3);
+        }
+        i += 1;
+    }
+    -1
+}
+pub(crate) unsafe fn state_named_prop(state: i32, prop: &str, val: &str) -> i32 {
+    let bid = state_block(state);
+    let min = block_field(bid, 1);
+    let np = block_field(bid, 4);
+    let poff = block_field(bid, 5) as usize;
+    let index = state - min;
+    let mut i = 0i32;
+    while i < np {
+        let pi = poff + i as usize;
+        let pname = prop_field(pi, 0);
+        let ptype = prop_field(pi, 1);
+        let numv = prop_field(pi, 2);
+        let voff = prop_field(pi, 3) as usize;
+        let mut stride = 1i32;
+        let mut j = i + 1;
+        while j < np {
+            stride *= prop_field(poff + j as usize, 2);
+            j += 1;
+        }
+        let old_pos = (index / stride) % numv;
+        if str_bytes(pname) == prop.as_bytes() {
+            let mut new_pos = old_pos;
+            if ptype == 0 {
+                new_pos = if val == "true" { 0 } else { 1 };
+            } else {
+                let mut p = 0;
+                while p < numv {
+                    let vs = ld_u32(T_PROP_VALUES + (voff + p as usize) * 4) as i32;
+                    if str_bytes(vs) == val.as_bytes() {
+                        new_pos = p;
+                        break;
+                    }
+                    p += 1;
+                }
+            }
+            return state - old_pos * stride + new_pos * stride;
+        }
+        i += 1;
+    }
+    state
+}
+pub(crate) unsafe fn should_freeze(x: i32, y: i32, z: i32) -> bool {
+    let biome = biome_id_at_quart(fldiv(x, 4), fldiv(y, 4), fldiv(z, 4));
+    if biome < 0 || biome >= T_NBIOME_TEMPS || T_BIOME_TEMPS == 0 {
+        return false;
+    }
+    let mut temp = ld_f64(T_BIOME_TEMPS + (biome as usize) * 8);
+    if ld_u8(T_BIOME_FROZEN + biome as usize) != 0 {
+        let large = 0.0f64;
+        let edge = simplex_get(x as f64 * 0.2, z as f64 * 0.2) as f64;
+        if large + edge < 0.3 && (simplex_get(x as f64 * 0.09, z as f64 * 0.09) as f64) < 0.8 {
+            temp = 0.2;
+        }
+    }
+    temp < 0.15
+}
+pub(crate) unsafe fn find_str_runtime(s: &str) -> i32 {
+    let mut i = 0;
+    while i < NSTR {
+        if str_bytes(i as i32) == s.as_bytes() {
+            return i as i32;
+        }
+        i += 1;
+    }
+    -1
 }

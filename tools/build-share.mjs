@@ -211,7 +211,7 @@ async function buildModule(id, entryRel) {
 const build = async () => {
   console.log("bundling mesh worker…");
   const wasmB64 = readFileSync(corePath()).toString("base64");
-  const meshWorkerRaw = (await bundle("app/js/render/mesh-worker.js", { format: "iife", minify: true })).text;
+  const meshWorkerRaw = (await bundle("app/js/render/mesh-worker.js", { format: "iife", minify: true, plugins: [gen263ShimPlugin] })).text;
   const meshWorker = `globalThis.__MCRS_WASM_BYTES__="${wasmB64}";\n` + meshWorkerRaw;
 
   console.log("bundling modules…");
