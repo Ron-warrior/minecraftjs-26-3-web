@@ -11,7 +11,7 @@ import { generatorForSave } from './generator-choice.js';
 import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
-import { serializeChunk } from './chunkio.js';
+import { serializeChunk, serializeNativeSections } from './chunkio.js';
 import { FakeConn } from './transport.js';
 import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
@@ -1201,7 +1201,7 @@ export class LocalServer {
     // above (the stand is ~2 blocks tall), yaw snapped to 45 degrees
     if (face !== 1) return false;
     if (!this.solidTopAt(x, y, z)) return false;
-    if (y + 2 > 255) return false;
+    if (y + 2 > 319) return false;
     if (idOf(this.getBlock(x, y + 1, z)) !== 0) return false;
     if (idOf(this.getBlock(x, y + 2, z)) !== 0) return false;
     if ((this.stands || []).some((q) => Math.abs(q.x - (x + 0.5)) < 1 && Math.abs(q.z - (z + 0.5)) < 1 && Math.abs(q.y - (y + 1)) < 2)) return false;
@@ -1402,9 +1402,34 @@ export class LocalServer {
   storeChunk(cx, cz, dim, g) {
     const k = dim + ':' + cx + ',' + cz;
     const map = this.chunkMapFor(dim);
+    let native = g.sections263 || g.sectionsNative || null;
+    let legacy = g.sections;
+    if (g.stateFormat === 'mc263') {
+      native = g.sections;
+      if (g.sectionsLegacy) legacy = g.sectionsLegacy;
+      else if (this.gen263 && this.gen263._stateTable && native) {
+        // Keep the legacy cell store valid when a native-only chunk is passed in.
+        const tbl = this.gen263._stateTable;
+        legacy = native.map((sec) => {
+          if (!sec) return null;
+          const out = new Uint16Array(4096);
+          let any = false;
+          for (let i = 0; i < 4096; i++) {
+            const cell = tbl[sec[i]] || 0;
+            out[i] = cell;
+            if (cell) any = true;
+          }
+          return any ? out : null;
+        });
+      }
+    }
     let c = map.get(k);
-    if (c) return c;
-    c = { secs: g.sections, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, structures: g.structures || { starts: {}, References: {} } };
+    if (c) {
+      if (!c.sections263 && native) c.sections263 = native;
+      return c;
+    }
+    c = { secs: legacy, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, structures: g.structures || { starts: {}, References: {} } };
+    if (native) c.sections263 = native;
     if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
       map.set(k, c);
       this.chunkVer++;
@@ -1519,6 +1544,9 @@ export class LocalServer {
   }
 
   rawSet(c, x, y, z, state) {
+    // Keep the legacy store authoritative after any edit; the native copy is
+    // from generation only and cannot represent the edited 1.8 state.
+    if (c.sections263) c.sections263 = null;
     let s = c.secs[(y + 64) >> 4];
     if (!s) {
       if ((state >> 4) === 0) { if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state); return; }
@@ -3108,7 +3136,7 @@ export class LocalServer {
     if (idOf(this.getBlock(x, y, z)) !== 122) return false;
     for (let t = 0; t < 64; t++) {
       const nx = x + ((Math.random() * 31) | 0) - 15;
-      const ny = Math.max(1, Math.min(255, y + ((Math.random() * 15) | 0) - 7));
+      const ny = Math.max(-64, Math.min(319, y + ((Math.random() * 15) | 0) - 7));
       const nz = z + ((Math.random() * 31) | 0) - 15;
       if (idOf(this.getBlock(nx, ny, nz)) !== 0) continue;
       this.send({ name: 'world_particles', particleId: 24, particles: 16, x: x + 0.5, y: y + 0.5, z: z + 0.5, offsetX: 0.3, offsetY: 0.3, offsetZ: 0.3, particleData: 1, data: [] });
@@ -4427,7 +4455,7 @@ export class LocalServer {
       }
     }
     // daylight detectors (inverted flag rides the block entity)
-    for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) for (let ly = 0; ly < 256; ly++) {
+    for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) for (let ly = -64; ly <= 319; ly++) {
       const x = cx * 16 + lx, z = cz * 16 + lz;
       const st = this.getBlock(x, ly, z);
       const id = st >> 4;
@@ -4922,7 +4950,14 @@ export class LocalServer {
     let data, bitMap;
     if (pre && pre.data && pre.bitMap !== undefined) { data = pre.data; bitMap = pre.bitMap; }
     else ({ data, bitMap } = serializeChunk({ sections: c.secs, biomes: c.biomes }));
-    this.send({ name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap, chunkData: data });
+    let nativeData = null, nativeBitMap = 0;
+    if (c && c.sections263) {
+      const nr = serializeNativeSections(c.sections263);
+      if (nr.bitMap) { nativeData = nr.data; nativeBitMap = nr.bitMap; }
+    }
+    const pkt = { name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap, chunkData: data };
+    if (nativeData) { pkt.nativeData = nativeData; pkt.nativeBitMap = nativeBitMap; }
+    this.send(pkt);
     this.sendCmdbChunk(cx, cz);
     this.sendPotsChunk(cx, cz);
     this.sendBannersChunk(cx, cz);
@@ -5689,7 +5724,7 @@ export class LocalServer {
       return;
     }
     const tMain = Date.now();
-    const g = { sections: m.sections, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
+    const g = { sections: m.sections, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
     this.storeChunk(m.cx, m.cz, m.dim, g);
     // Only send chunks for the live dimension; foreign-dim completions
     // (arrived after travel) are stored silently. Worker-serialized bytes
@@ -6024,10 +6059,14 @@ export class LocalServer {
         monumentNear: () => false,
         nearestStronghold: () => null,
         genChunkBase: (cx, cz) => adapter.genChunkBase(cx, cz),
+        genChunkBaseNative: (cx, cz) => (adapter.genChunkBaseNative ? adapter.genChunkBaseNative(cx, cz) : null),
+        // Native-state variants: 24 sections of 26.3 global state ids.
+        genChunkNative: (cx, cz) => (adapter.genChunkNative ? adapter.genChunkNative(cx, cz) : null),
         // Sync fallback (no workers): terrain + caves. The exact/decorated
         // pass costs ~2.4 s and is only used by the pool and the dev API.
         genChunk: (cx, cz) => adapter.genChunkBase(cx, cz),
         genChunkExact: (cx, cz) => adapter.genChunk(cx, cz),
+        genChunkNativeExact: (cx, cz) => (adapter.genChunkNative ? adapter.genChunkNative(cx, cz) : null),
       };
       this.gen263Error = null;
       return true;
@@ -6301,7 +6340,7 @@ export class LocalServer {
         let air = 0, solid = 0;
         for (let x = p.x - (dx >> 1); x < p.x + (dx >> 1); x++)
           for (let z = p.z - (dz >> 1); z < p.z + (dz >> 1); z++)
-            for (let y = Math.max(0, p.y - dy); y < Math.min(255, p.y + 8); y++) {
+            for (let y = Math.max(-64, p.y - dy); y <= Math.min(319, p.y + 8); y++) {
               const id = idOf(s.getBlock(x, y, z));
               if (!id) air++; else solid++;
               if (ids.has(id)) out[ids.get(id)]++;
@@ -7831,7 +7870,7 @@ export class LocalServer {
         a.vy += (0.02 - a.vy) * 0.1;
       }
       a.x += a.vx; a.y += a.vy; a.z += a.vz;
-      if (a.age > 80 || a.y < 0) {
+      if (a.age > 80 || a.y < -64) {
         this.eyes.delete(id);
         this.send({ name: 'entity_destroy', entityIds: [id] });
         if (Math.random() < 0.2) {
@@ -9463,7 +9502,7 @@ export class LocalServer {
   // topmost map-visible block: first opaque cube going down, plus leaves,
   // water/lava and snow/ice (glass and small deco are seen through, vanilla)
   mapSurface(x, z) {
-    for (let y = 319; y > 0; y--) {
+    for (let y = 319; y >= -64; y--) {
       const st = this.getBlock(x, y, z), id = idOf(st);
       if (!id || id === 20 || id === 102) continue;
       if (id === 18 || id === 19 || (id >= 8 && id <= 11) || id === 78 || id === 79 || id === 80) return { y, id, meta: metaOf(st) };
@@ -11796,15 +11835,15 @@ export class LocalServer {
     if ((Math.random() * 200 | 0) !== 0) return;
     const px = Math.floor(this.pos.x), pz = Math.floor(this.pos.z);
     const sx = px + ((Math.random() * 129) | 0) - 64, sz = pz + ((Math.random() * 129) | 0) - 64;
-    let sy = 255;
-    while (sy > 0 && idOf(this.getBlock(sx, sy, sz)) === 0) sy--;
+    let sy = 319;
+    while (sy > -64 && idOf(this.getBlock(sx, sy, sz)) === 0) sy--;
     sy++;
     const eid = this.nextEid++;
     this.send({ name: 'spawn_entity_weather', entityId: eid, x: sx + 0.5, y: sy, z: sz + 0.5 });
     this.send({ name: 'named_sound_effect', soundName: 'ambient.weather.thunder', x: sx + 0.5, y: sy, z: sz + 0.5, volume: 10000, pitch: 1 });
     this.send({ name: 'named_sound_effect', soundName: 'random.explode', x: sx + 0.5, y: sy, z: sz + 0.5, volume: 4, pitch: 1 });
     // sets fire on the struck surface (vanilla) + hurts the player if close
-    if (sy < 256 && idOf(this.getBlock(sx, sy, sz)) === 0) this.placeFire(sx, sy, sz, true);
+    if (sy <= 320 && idOf(this.getBlock(sx, sy, sz)) === 0) this.placeFire(sx, sy, sz, true);
     const dx = sx + 0.5 - this.pos.x, dz = sz + 0.5 - this.pos.z;
     if (dx * dx + dz * dz < 9 && Math.abs(sy - this.pos.y) < 5) this.damage(5, 'lightning');
     this.boltHit(sx + 0.5, sy, sz + 0.5, sx, sz);
@@ -13056,8 +13095,8 @@ export class LocalServer {
         // land on top solid (vanilla spread finds the surface)
         // warm the chunk first: getBlock returns 0 for missing chunks (looks like air)
         this.getChunk(Math.floor(x / 16), Math.floor(z / 16));
-        let y = 255;
-        while (y > 0 && idOf(this.getBlock(Math.floor(x), y, Math.floor(z))) === 0) y--;
+        let y = 319;
+        while (y > -64 && idOf(this.getBlock(Math.floor(x), y, Math.floor(z))) === 0) y--;
         this.pos.x = x + 0.5; this.pos.z = z + 0.5; this.pos.y = y + 1.1;
         this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
         this.chat('§eSpread to ' + x.toFixed(1) + ', ' + z.toFixed(1) + '.');
@@ -14164,8 +14203,8 @@ export class LocalServer {
     const bio = this.gen.biomeAt(x, z) & 127;
     if (!LocalServer.COLD_BIOMES.has(bio)) return false;
     let y = 319;
-    while (y > 0 && idOf(this.getBlock(x, y, z)) === 0) y--;
-    if (y <= 0) return false;
+    while (y > -64 && idOf(this.getBlock(x, y, z)) === 0) y--;
+    if (y <= -64) return false;
     const here = idOf(this.getBlock(x, y, z));
     if (here === B.WATER || here === B.WATER_S || here === B.ICE || here === B.LEAVES || here === B.LEAVES2) return false;
     if (here === B.SNOW && metaOf(this.getBlock(x, y, z)) < 7) { // deepen the layer already there
@@ -15279,7 +15318,7 @@ export class LocalServer {
         const x = sx + dx, z = sz + dz;
         let gy = -1;
         for (let y = 319; y >= -64; y--) { if (idOf(this.getBlock(x, y, z)) !== 0) { gy = y; break; } }
-        if (gy < -64 || gy > 248) continue;
+        if (gy < -64 || gy > 318) continue;
         if (!this.isOpaqueCube(x, gy, z)) continue;
         if (idOf(this.getBlock(x, gy + 1, z)) !== 0) continue;
         const oc = { silent: false, noGravity: true, noRS: true, noFluid: true, noFire: true, noGrow: true };

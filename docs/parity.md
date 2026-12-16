@@ -1,8 +1,9 @@
 # Parity gap list: this build vs vanilla Minecraft Java 26.3
 
-Written 2026-12-12. This is the honest map of what exists, what partly
-exists, and what does not exist yet. Job sizes: S = hours, M = days,
-L = one to two weeks, XL = a month or more of focused work.
+Written 2026-12-12. Updated 2026-12-16 for the 26.3 world-height and native
+block-state path. This is the honest map of what exists, what partly exists,
+and what does not exist yet. Job sizes: S = hours, M = days, L = one to two
+weeks, XL = a month or more of focused work.
 
 Status key: **Exists** = works close to vanilla. **Partly** = works but
 differs from vanilla in ways a player can feel. **Missing** = not built.
@@ -11,16 +12,48 @@ differs from vanilla in ways a player can feel. **Missing** = not built.
 
 ## The one big fact first
 
-The live singleplayer game is a vanilla **1.8.9** world: 0-255 heights,
-1.8 block ids, 1.8 biomes, 1.8 mobs. A finished **26.3** generator
-(`app/js/local/vanilla26/generator263.js`, -64 to 319, 99.91% state-exact
-against a real Java server capture) exists in the tree but **nothing in
-`app/js` imports it**. The same is true of the 26.3 block/item/biome
-registries and the protocol-777 multiplayer codec: code exists, wired
-up only in tests. Almost every gap below is one of two kinds:
+The live singleplayer game now generates **26.3 worlds** through the 26.3
+generator (`app/js/local/gen263.js` and Rust `terrain26_*`/`features26_*`/
+`structures2_*`). Those chunks cover **y = -64..319 (24 sections, 384 tall)**
+and carry a native `sections263` copy of real 26.3 global block-state ids
+from the 35,723-state palette (`app/data/mc263-blocks.json`: deepslate and
+its variants/ores, copper, amethyst, tuff, calcite, dripstone, moss, azalea,
+sculk, sculk vein, plus block properties). That native copy is sent over
+`map_chunk` (`nativeData`/`nativeBitMap`), stored on the server chunk and
+client `Chunk`, sliced over the full height, and drawn with the native
+26.3 mesher/Rust `mesher26_chunk`. Server lighting covers the same 24
+sections (`lights_compute24` in Rust).
 
-1. "The 1.8 game is complete but is not 26.3" — closing it means swapping
-   the world core under the game, not patching features. Job: XL.
+The engine underneath still keeps the legacy 1.8 cell store (`id << 4`,
+0..255 semantics widened to 24 sections for bounds) for gameplay and old
+saves. For a chunk with no native copy (an old 1.8 save, or a column edited
+locally) the slice, mesher and editable bounds fall back to that legacy path.
+Old 1.8 worlds keep the 0..255 1.8 generator. The same is still true of the
+protocol-777 multiplayer codec: code exists, wired up only in tests.
+
+What is **still not 26.3** on the live path:
+- The native packet sends raw uncompressed u16 states for each present section
+  (correct real ids, but bigger `map_chunk` packets than palette-compressed
+  26.3), and the native path reuses the legacy light arrays. The live wire
+  is the 1.8-style `map_chunk` layout with two extra native fields, not
+  protocol 777 chunk packets.
+- Gameplay, inventory, mobs, drops and most interactions still read legacy
+  1.8 block ids from the legacy cells. Player place/mine works at -64..319,
+  but 26.3-only blocks and state properties mostly map to legacy stand-ins
+  for those systems rather than full 26.3 behaviour.
+- Saves store the 24-section legacy cell form. The native `sections263` copy
+  is attached when a chunk is generated; after reload an unedited chunk
+  renders through the legacy fallback until it is regenerated.
+- `mossy_deepslate_bricks` is absent from the captured 26.3 block registry
+  (`app/data/mc263-blocks.json`), so that block has no native state id here.
+- The 26.3 generator is not fully vanilla: structure coverage is still
+  limited (see the table), the Nether/End remain approximate/fixed, and live
+  biome colour/effect selection still uses the legacy biome table.
+
+Almost every gap below is one of two kinds:
+
+1. "The 26.3 height/state path is wired but the game around it is still 1.8"
+   — closing it means moving gameplay and protocol to native states. Job: XL.
 2. "The 1.8 game itself has holes a survival player feels today" — these
    are fixable now, one by one. Several were fixed alongside this document
    (see the last section).
@@ -29,11 +62,11 @@ up only in tests. Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Live terrain/biomes | Partly ★ | XL | Live world is 1.8.9 GenLayer (40 1.8 biomes, heights 0-255). Vanilla 26.3 has 67 biomes, heights -64..319, new mountain/aquifer/cave shapes. The 26.3 generator is done and oracle-tested but unwired. |
+| Live terrain/biomes | Partly ★ | XL | 26.3 worlds use the 26.3 generator over y -64..319 (24 sections) through Rust, with native state ids (deepslate below y=0, copper, amethyst, sculk and the rest of the 26.3 palette) in `sections263`; 1.8 saves keep the 1.8 GenLayer and 0..255. Live biome colour/effects still use the legacy biome table, and structures are incomplete (below). |
 | Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Nothing in live play uses it. |
 | Structures | Partly ★ | L | Live: 1.8 mineshafts, villages, strongholds, scattered temples, ocean monuments. Missing even in 1.8 terms: pillager outposts, mansions, ocean ruins, shipwrecks, buried treasure, igloos, ruined portals. 26.3 adds bastions, end cities, ancient cities, trail ruins, trial chambers. The 26.3 structure code covers mineshafts only; the rest return null. |
-| Caves | Partly | M | 1.8 worm caves + ravines exist and are seed-exact. 26.3 cheese/spaghetti/pillar caves come free with the 26.3 generator swap. |
-| Ores | Partly | M | 1.8 ore sets exist (coal/iron/gold/redstone/diamond/lapis/emerald, old heights and counts). 26.3 distribution (deepslate ores below y=0, iron mountains, emerald rarity) needs the generator swap. |
+| Caves | Partly | M | 1.8 saves keep seed-exact worm caves + ravines. 26.3 worlds run the 26.3 carvers/aquifers across the full -64..319 range in Rust (`terrain26_*`); exact cross-version parity is covered by the terrain/aquifer/carver diff harnesses. |
+| Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; drops and interactions still resolve through legacy block ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
 | Spawn point | Partly | S | Current spawn find is a look-alike spiral within radius 96. Vanilla 26.3 keeps spawning until it finds a valid surface point near 0,0 with biome viability rules. Players feel this only as "spawn sometimes in an ocean". |
 | Nether / End | Partly | L | Nether is invented noise, not seed-exact (fortress placement is a hash approximation). End is a fixed disc. Vanilla-exact Nether/End generation does not exist for either version. |

@@ -84,6 +84,9 @@ node rustcore/tools/structures-diff.mjs
 echo '== 26.3 block-state conversion in Rust (convert26_chunk) vs JS convert, block for block =='
 node rustcore/tools/convert-diff.mjs
 
+echo '== 26.3 global state round-trip (35,723 states) and native Rust/JS conversion =='
+node rustcore/tools/states-diff.mjs
+
 echo '== 26.3 fluid rules and block-tick queue in Rust (fluids26/ticks26) vs JS simulation =='
 node rustcore/tools/fluids-diff.mjs
 
@@ -126,6 +129,8 @@ node tests/test-survival-parity.mjs
 
 node tests/test-spawn-safe.mjs
 node tests/test-gen263-adapter.mjs
+node tests/test-chunkio263.mjs
+node tests/test-native263-path.mjs
 node tests/test-gen263-worker.mjs
 node tests/test-nbt-save.mjs
 node tests/test-gen263-harness.mjs

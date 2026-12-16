@@ -346,6 +346,7 @@ function run(m) {
       type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t,
       queueMs: tRecv - (t || tRecv), stage, wasmUsed,
       sections: out.sections, biomes: out.biomes,
+      sections263: out.sections263 || null,
       chestLoot: out.chestLoot || [], spawns: out.spawns || [],
       tileLoot: out.tileLoot || [], spawners: out.spawners || [],
       structures: out.structures || { starts: {}, References: {} },

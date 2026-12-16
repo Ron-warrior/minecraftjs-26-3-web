@@ -83,7 +83,7 @@ const decoders = {
     return { name: 'update_attributes', entityId, properties };
   },
   0x21: (r) => {
-    const p = { name: 'map_chunk', x: r.i32(), z: r.i32(), groundUp: r.bool(), bitMap: r.u16() };
+    const p = { name: 'map_chunk', x: r.i32(), z: r.i32(), groundUp: r.bool(), bitMap: r.i32() };
     p.chunkData = r.bytesN(r.varint());
     return p;
   },
@@ -106,7 +106,7 @@ const decoders = {
     const skyLightSent = r.bool();
     const n = r.varint();
     const meta = [];
-    for (let i = 0; i < n; i++) meta.push({ x: r.i32(), z: r.i32(), bitMap: r.u16() });
+    for (let i = 0; i < n; i++) meta.push({ x: r.i32(), z: r.i32(), bitMap: r.i32() });
     return { name: 'map_chunk_bulk', skyLightSent, meta, data: r.rest() };
   },
   0x27: (r) => {

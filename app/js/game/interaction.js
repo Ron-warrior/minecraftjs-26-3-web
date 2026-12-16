@@ -582,7 +582,7 @@ export class Interaction {
     const nb = this._placedBlock(held);
     if (!nb) return false;
     const { p, face } = this._placementPos(t, held);
-    if (p.y < 0 || p.y > 255) return false;
+    if (p.y < -64 || p.y > 319) return false;
     if (!canMergeSlab(w,nb,held,p) && !this._replaceable(w.getState(p.x, p.y, p.z))) return false;
     // entities in the way of a block with a collision box (EntityLivingBase, boats, minecarts, TNT, falling blocks)
     const placed=isSlab(nb)?slabPlacementState(w,nb,held,p,t):(nb.id<<4)|(held.damage&15);

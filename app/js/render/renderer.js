@@ -10,7 +10,7 @@ import {
   updateLightmap, buildStarPositions,
 } from './sky.js';
 import { platform } from '../platform/platform.js';
-import { MIN_Y } from '../world/chunk.js';
+import { MIN_Y, SECTION_COUNT } from '../world/chunk.js';
 import { SectionCuller, sectionKey } from './culling.js';
 
 const P_SOLID = terrainParams(0, 1);
@@ -152,7 +152,7 @@ export class Renderer {
     this.sections.delete(key);this.invalidateVisibility();
   }
 
-  removeChunk(cx, cz) { for (let y = 0; y < 16; y++) this.removeSection(sectionKey(cx, y, cz)); }
+  removeChunk(cx, cz) { for (let y = 0; y < SECTION_COUNT; y++) this.removeSection(sectionKey(cx, y, cz)); }
   clearSections() { for (const k of [...this.sections.keys()]) this.removeSection(k); this.breaking.clear(); for (const overlay of this.breakOverlays?.values() || []) overlay.clear(); this.breakOverlays?.clear(); this.breakStates=[]; this.breakState=null; }
 
   // ---------------------------------------------------------------- sky geometry
@@ -487,7 +487,7 @@ export class Renderer {
     const f = this.fog;
     const fogEnd = f.mode === 0 ? f.end : f.mode === 1 ? 4.6 / Math.max(0.001, f.density) : Infinity; // exp fog: 99% at 4.6/density
     const opaque=this.opaqueAt(c[0],c[1],c[2]),bounds=this.verticalBounds||{};
-    const inputs=[...c,...this.frustum.flat(),this.renderDistance,opaque?1:0,this.culler.enabled?1:0,fogEnd,bounds.minSection??0,bounds.sectionCount??16,this.columnRevision?.()??0];
+    const inputs=[...c,...this.frustum.flat(),this.renderDistance,opaque?1:0,this.culler.enabled?1:0,fogEnd,bounds.minSection??0,bounds.sectionCount??SECTION_COUNT,this.columnRevision?.()??0];
     this.visibleList=this.visibilityCache.get(inputs,this.visibilityRevision,()=>{const list=this.culler.update(this.sections,this.frustum,c,this.renderDistance,this.columnLoaded,opaque,this.culler.enabled?fogEnd:Infinity,this.verticalBounds,this.columnRevision?.());const solid=[],trans=[];for(const section of list){const dx=section.cx*16+8-c[0],dy=section.sy*16+MIN_Y+8-c[1],dz=section.cz*16+8-c[2];section.dist=dx*dx+dy*dy+dz*dz;if(section.solid||section.cutout)solid.push(section);if(section.translucent)trans.push(section);}trans.sort((a,b)=>a.dist-b.dist);return{count:list.length,solid,trans};});
     return this.visibleList;
   }

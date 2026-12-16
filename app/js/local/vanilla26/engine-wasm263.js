@@ -23,6 +23,12 @@ export function engineFlags() {
 
 // ------------------------------------------------------------------ mesh
 import { grassColor, foliageColor, waterColor, biomeInfo } from '../../world/biomes.js';
+import {
+  blockForState, isAir263, resolveState263,
+  renderStateCount263, faceMask263, shade263, renderShape263, solidRender263,
+  emission263, lightOpacity263,
+  grassColor263, foliageColor263, dryFoliageColor263, waterColor263,
+} from '../../modules/shared.js';
 
 function positionRandom(x, y, z) {
   const i = Math.imul(x, 3129871) ^ Math.imul(z, 116129781) ^ y;
@@ -38,6 +44,8 @@ export class WasmMesh263 {
     this.error = null;
     this.stats = { builds: 0, rust: 0, fallback: 0, unsafe: 0, layerFail: 0, rcFail: 0, safeCount: 0, firstUnsafe: 0, ms: 0, rustMs: 0, models: 0, dynamic: 0, error: null };
     this.tables = null;
+    this.native = !!(mesher && mesher.is263);
+    this._nativeReady = false;
     this._tryInit();
   }
 
@@ -56,6 +64,15 @@ export class WasmMesh263 {
   _tryInit() {
     try {
       const ex = this.ex;
+      if (this.native) {
+        if (typeof ex.mesher26_chunk !== 'function' || typeof ex.mesher26_setup !== 'function') {
+          this.error = 'mesher26 exports missing'; return;
+        }
+        // Native tables are built lazily on the first 26.3 build so legacy
+        // worlds and the page boot do not pay for the whole state table.
+        this.ok = true;
+        return;
+      }
       if (typeof ex.mesher26_chunk !== 'function' || typeof ex.mesher26_setup !== 'function' ||
           typeof ex.mesher18_chunk !== 'function' || typeof ex.mesher18_set_mode !== 'function') {
         this.error = 'mesher18 exports missing'; return;
@@ -254,8 +271,10 @@ export class WasmMesh263 {
     this.stats.models = staticModels;
     this.stats.dynamicStates = dynamicStates;
     this.tintKind = tintKind;
-    this.grassCache = new Int32Array(256 * 260); this.grassCache.fill(-1);
-    this.foliageCache = new Int32Array(256 * 260); this.foliageCache.fill(-1);
+    // Cache key includes y over the full -64..319 range plus the 2-block slice
+    // margin (-66..321), so negative and high sections never read stale slots.
+    this.grassCache = new Int32Array(256 * 388); this.grassCache.fill(-1);
+    this.foliageCache = new Int32Array(256 * 388); this.foliageCache.fill(-1);
     this.waterCache = new Int32Array(256); this.waterCache.fill(-1);
   }
 
@@ -290,7 +309,223 @@ export class WasmMesh263 {
     return mi;
   }
 
+  // ---- native 26.3 tables (global state ids 0..35722) ---------------------
+  // Dense per-state tables for mesher26_*; model quads are shared between
+  // states that resolve to the same baked geometry so all 35,723 states fit in
+  // the core scratch area. Falls back to the JS Mesher263 when they do not.
+  _ensureNativeTables() {
+    if (this._nativeReady) return true;
+    if (!this.ok) return false;
+    try {
+      this._buildNativeTables(this.mesher);
+      this._nativeReady = true;
+      return true;
+    } catch (e) {
+      this.error = String((e && e.message) || e);
+      this.stats.error = this.error;
+      this.ok = false;
+      return false;
+    }
+  }
+
+  _buildNativeTables(mesher) {
+    const ex = this.ex, mem = this.mem;
+    const store = mesher.store;
+    if (!store || typeof store.bakeModel !== 'function') throw new Error('native mesh: model store missing');
+    const statesData = mesher.statesData;
+    const n = renderStateCount263();
+    if (!n || !statesData) throw new Error('native mesh: 26.3 state tables missing');
+    let base = 4 * 1024 * 1024, end = 31 * 1024 * 1024;
+    if (typeof ex.mesher26_scratch_ptr === 'function') {
+      base = ex.mesher26_scratch_ptr(); end = base + ex.mesher26_scratch_len();
+    }
+    const OUT_VERTS = 65536, OUT_CAP = OUT_VERTS * 20;
+    const a = this._allocFrom(base, end);
+    const solidPtr = a.alloc(OUT_CAP, 4), cutoutPtr = a.alloc(OUT_CAP, 4), transPtr = a.alloc(OUT_CAP, 4);
+    const visPtr = a.alloc(6), countsPtr = a.alloc(12, 4);
+    const statesPtr = a.alloc(8000 * 2, 2), lightPtr = a.alloc(8000), biomesPtr = a.alloc(400);
+    const grassPtr = a.alloc(20 * 400 * 4, 4), foliagePtr = a.alloc(20 * 400 * 4, 4),
+      dryPtr = a.alloc(400 * 4, 4), waterPtr = a.alloc(400 * 4, 4);
+    const t = this._allocFrom(a.alloc(0), end);
+    const put = (arr, Type, align) => {
+      const p = t.alloc(arr.length * arr.BYTES_PER_ELEMENT, align);
+      new Type(mem.buffer, p, arr.length).set(arr);
+      return p;
+    };
+
+    const faceMask = new Uint8Array(n), shade = new Float32Array(n), renderShape = new Uint8Array(n);
+    const solidRender = new Uint8Array(n), emission = new Uint8Array(n), fluidKind = new Uint8Array(n);
+    const fluidLevel = new Uint8Array(n), fluidSource = new Uint8Array(n), opaqueLight = new Uint8Array(n);
+    const sameStateCull = new Uint8Array(n), tintKind = new Uint8Array(n), tintColor = new Uint32Array(n);
+    const offsetType = new Uint8Array(n), offsetH = new Float32Array(n), offsetV = new Float32Array(n);
+    const modelIndex = new Int32Array(n).fill(-1);
+    const modelRecs = [], variantRecs = [], quadData = [];
+    const SAME_STATE_CULL = new Set([
+      'glass', 'tinted_glass', 'ice', 'frosted_ice', 'slime_block', 'honey_block',
+      'white_stained_glass', 'orange_stained_glass', 'magenta_stained_glass', 'light_blue_stained_glass',
+      'yellow_stained_glass', 'lime_stained_glass', 'pink_stained_glass', 'gray_stained_glass',
+      'light_gray_stained_glass', 'cyan_stained_glass', 'purple_stained_glass', 'blue_stained_glass',
+      'brown_stained_glass', 'green_stained_glass', 'red_stained_glass', 'black_stained_glass',
+    ]);
+    const GRASS_TINT = new Set([
+      'grass_block', 'short_grass', 'tall_grass', 'fern', 'large_fern', 'sugar_cane',
+      'potted_fern', 'potted_short_grass',
+    ]);
+    const DRY_GRASS_TINT = new Set(['short_dry_grass', 'tall_dry_grass']);
+    const tintKindColor = (state) => {
+      const info = mesher.info(state);
+      const name = info.name;
+      if (GRASS_TINT.has(name)) return [1, 0xffffff];
+      if (DRY_GRASS_TINT.has(name)) return [2, 0xffffff];
+      if (name.endsWith('_leaves')) {
+        if (name === 'spruce_leaves') return [4, 0x619961];
+        if (name === 'birch_leaves') return [4, 0x80a755];
+        return [3, 0xffffff];
+      }
+      if (name === 'vine') return [3, 0xffffff];
+      if (name === 'lily_pad') return [4, 0x208030];
+      if (name === 'pumpkin_stem' || name === 'melon_stem'
+        || name === 'attached_pumpkin_stem' || name === 'attached_melon_stem') {
+        const age = Math.max(0, Math.min(7, Number(info.combo.age || 0)));
+        return [4, ((age * 32) << 16) | ((255 - age * 8) << 8) | (age * 4)];
+      }
+      if (name === 'redstone_wire') {
+        const power = Math.max(0, Math.min(15, Number(info.combo.power || 0)));
+        const f = power / 15;
+        const r = f * 0.6 + 0.4;
+        const g = Math.max(0, f * f * 0.7 - 0.5);
+        const bl = Math.max(0, f * f * 0.6 - 0.7);
+        return [4, ((r * 255) << 16) | ((g * 255) << 8) | (bl * 255)];
+      }
+      return [0, 0xffffff];
+    };
+
+    // Shared quad storage: regular variants reuse the ModelStore's cached baked
+    // object; multipart merges are interned by their exact quad signature.
+    const bakedQuads = new Map(), geomQuads = new Map();
+    const pushQuads = (qd, qoff) => {
+      for (const q of qd.quads) {
+        for (let i = 0; i < 12; i++) quadData.push(q.pos[i]);
+        for (let i = 0; i < 8; i++) quadData.push(q.uv[i]);
+        quadData.push(q.dir, q.cull, q.layer ?? (q.alpha ? 1 : 0), q.tint ?? -1, q.shade ? 1 : 0);
+      }
+      return { qoff, qcount: qd.quads.length };
+    };
+    const getQuads = (baked, geomKey) => {
+      if (geomKey !== null) {
+        let hit = geomQuads.get(geomKey);
+        if (hit) return hit;
+        hit = pushQuads(baked, quadData.length / 25);
+        geomQuads.set(geomKey, hit);
+        return hit;
+      }
+      let hit = bakedQuads.get(baked);
+      if (hit) return hit;
+      hit = pushQuads(baked, quadData.length / 25);
+      bakedQuads.set(baked, hit);
+      return hit;
+    };
+    const geomSig = (m) => {
+      let s = '';
+      for (const q of m.quads) {
+        s += Array.from(q.pos).join(',') + '|' + Array.from(q.uv).join(',') + '|' +
+          q.dir + ',' + q.cull + ',' + (q.layer ?? (q.alpha ? 1 : 0)) + ',' +
+          (q.tint ?? -1) + ',' + (q.shade ? 1 : 0) + ';';
+      }
+      return s;
+    };
+    const addVariant = (baked, weight, geomKey) => {
+      const { qoff, qcount } = getQuads(baked, geomKey);
+      variantRecs.push(weight, qoff, qcount, baked.ao ? 1 : 0);
+    };
+
+    shade[0] = 1; // air: full AO strength, like the JS faceCorners path
+    for (let state = 1; state < n; state++) {
+      faceMask[state] = faceMask263(state);
+      shade[state] = shade263(state);
+      renderShape[state] = renderShape263(state);
+      solidRender[state] = solidRender263(state) ? 1 : 0;
+      emission[state] = emission263(state);
+      fluidKind[state] = mesher.fluidKind(state);
+      fluidLevel[state] = mesher.fluidLevel(state);
+      const info = mesher.info(state);
+      fluidSource[state] = info.water || info.lava ? 1 : 0;
+      opaqueLight[state] = mesher.opaqueLight[state];
+      const b = blockForState(state);
+      sameStateCull[state] = b && SAME_STATE_CULL.has(b.name) ? 1 : 0;
+      const [tk, tc] = tintKindColor(state);
+      tintKind[state] = tk;
+      tintColor[state] = tc >>> 0;
+      if (info.offset) {
+        offsetType[state] = info.offset.type | 0;
+        offsetH[state] = info.offset.horizontal || 0;
+        offsetV[state] = info.offset.vertical || 0;
+      }
+
+      const rs = resolveState263(statesData, store.blockstates, state);
+      if (!rs) continue;
+      const file = store.resolveFile ? store.resolveFile(rs.file) : rs.file;
+      const bs = store.blockstates[file];
+      if (!bs) continue;
+      const voff = variantRecs.length / 4;
+      let vcount = 0;
+      if (bs.multipart) {
+        const a2 = store.aliasState ? store.aliasState(file, rs.props, rs.variant) : { props: rs.props };
+        const m = store.bakeMultipartMerged ? store.bakeMultipartMerged(file, a2.props, 0) : null;
+        if (m && m.quads.length) { addVariant(m, 1, geomSig(m)); vcount++; }
+      } else {
+        const v = store.findVariant(file, rs.props, rs.variant);
+        if (Array.isArray(v)) {
+          for (const e of v) {
+            const m = store.bakeModel(e.model, e.x || 0, e.y || 0, !!e.uvlock);
+            if (m && m.quads.length) { addVariant(m, e.weight || 1, null); vcount++; }
+          }
+        } else if (v) {
+          const m = store.bakeModel(v.model, v.x || 0, v.y || 0, !!v.uvlock);
+          if (m && m.quads.length) { addVariant(m, 1, null); vcount++; }
+        }
+      }
+      if (vcount) {
+        modelIndex[state] = modelRecs.length / 2;
+        modelRecs.push(vcount, voff);
+      }
+    }
+
+    const faceMaskPtr = put(faceMask, Uint8Array, 1), shadePtr = put(shade, Float32Array, 4);
+    const renderShapePtr = put(renderShape, Uint8Array, 1), solidRenderPtr = put(solidRender, Uint8Array, 1);
+    const emissionPtr = put(emission, Uint8Array, 1), fluidKindPtr = put(fluidKind, Uint8Array, 1);
+    const fluidLevelPtr = put(fluidLevel, Uint8Array, 1), fluidSourcePtr = put(fluidSource, Uint8Array, 1);
+    const opaqueLightPtr = put(opaqueLight, Uint8Array, 1), sameStateCullPtr = put(sameStateCull, Uint8Array, 1);
+    const tintKindPtr = put(tintKind, Uint8Array, 1), tintColorPtr = put(tintColor, Uint32Array, 4);
+    const offsetTypePtr = put(offsetType, Uint8Array, 1), offsetHPtr = put(offsetH, Float32Array, 4);
+    const offsetVPtr = put(offsetV, Float32Array, 4), modelIndexPtr = put(modelIndex, Int32Array, 4);
+    const modelsPtr = put(Uint32Array.from(modelRecs), Uint32Array, 4);
+    const variantsPtr = put(Uint32Array.from(variantRecs), Uint32Array, 4);
+    const quadsPtr = put(Float32Array.from(quadData), Float32Array, 4);
+    const uvPtr = (arr) => put(Float32Array.from(arr || [0, 0, 1, 1]), Float32Array, 4);
+    const waterStillPtr = uvPtr(mesher.waterStill), waterFlowPtr = uvPtr(mesher.waterFlow);
+    const lavaStillPtr = uvPtr(mesher.lavaStill), lavaFlowPtr = uvPtr(mesher.lavaFlow);
+    const rc = ex.mesher26_setup(n, faceMaskPtr, shadePtr, renderShapePtr, solidRenderPtr, emissionPtr,
+      fluidKindPtr, fluidLevelPtr, fluidSourcePtr, opaqueLightPtr, sameStateCullPtr,
+      tintKindPtr, tintColorPtr, offsetTypePtr, offsetHPtr, offsetVPtr,
+      modelIndexPtr, modelsPtr, variantsPtr, quadsPtr,
+      waterStillPtr, waterFlowPtr, lavaStillPtr, lavaFlowPtr,
+      modelRecs.length / 2, variantRecs.length / 4, quadData.length / 25);
+    if (rc !== 0) throw new Error('mesher26_setup failed ' + rc);
+    this.memLayout = {
+      solidPtr, cutoutPtr, transPtr, visPtr, countsPtr, statesPtr, lightPtr, biomesPtr,
+      grassPtr, foliagePtr, dryPtr, waterPtr, OUT_VERTS,
+      tintKindPtr, tintColorPtr, modelIndexPtr, modelsPtr, variantsPtr, quadsPtr, stateCount: n,
+    };
+    this.modelCount = modelRecs.length / 2;
+    this.variantCount = variantRecs.length / 4;
+    this.quadCount = quadData.length / 25;
+    this.stats.models = this.modelCount;
+    this.stats.nativeTables = this.quadCount;
+  }
+
   build(mesher, world, cx, sy, cz) {
+    if (this.native) return this._buildNative(mesher, world, cx, sy, cz);
     const st = this.stats;
     const blocks = DEPS.blocks;
     mesher.world = world;
@@ -331,7 +566,7 @@ export class WasmMesh263 {
         const gcache = this.grassCache, fcache = this.foliageCache;
         for (let ly = 0; ly < 20; ly++) {
           const y = sl.oy + ly;
-          const yk = y + 2;
+          const yk = y + 66;
           const row = ly * 400;
           for (let lz = 0; lz < 20; lz++) {
             const z = sl.oz + lz;
@@ -341,13 +576,13 @@ export class WasmMesh263 {
               const i = row + lz * 20 + lx;
               if (needGrass) {
                 let c;
-                const ck = b * 260 + yk;
+                const ck = b * 388 + yk;
                 if (biomeInfo(b).name === 'swamp') c = grassColor(b, y, x, z);
                 else { c = gcache[ck]; if (c === -1) { c = grassColor(b, y, 0, 0); gcache[ck] = c; } }
                 u32[(m.grassPtr >> 2) + i] = c >>> 0;
               }
               if (needFoliage) {
-                const ck = b * 260 + yk;
+                const ck = b * 388 + yk;
                 let c = fcache[ck];
                 if (c === -1) { c = foliageColor(b, y); fcache[ck] = c; }
                 u32[(m.foliagePtr >> 2) + i] = c >>> 0;
@@ -428,9 +663,88 @@ export class WasmMesh263 {
       return null;
     }
   }
+
+  // 26.3 section build: native global state ids + Rust mesher26_chunk.
+  _buildNative(mesher, world, cx, sy, cz) {
+    const st = this.stats;
+    mesher.world = world;
+    st.builds++;
+    if (!this.ok) { st.fallback++; return null; }
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    try {
+      const blocksArr = world.getSectionBlocks();
+      if (!blocksArr) {
+        st.rust++;
+        return { solid: new Uint8Array(0), cutout: new Uint8Array(0), translucent: new Uint8Array(0),
+          vis: new Uint8Array([63, 63, 63, 63, 63, 63]), lod: !!mesher.options.lod };
+      }
+      const sl = world.sl;
+      // Tile properties (signs, chests, flower pots) need the JS mesher's
+      // dynamic model override path; return null so MeshService uses it.
+      if (sl.props && sl.props.length) { st.fallback++; return null; }
+      if (!this._ensureNativeTables()) { st.fallback++; return null; }
+      const m = this.memLayout, mem = this.mem;
+      const u8 = new Uint8Array(mem.buffer), u16 = new Uint16Array(mem.buffer), u32 = new Uint32Array(mem.buffer);
+      u16.set(sl.states, m.statesPtr >> 1);
+      u8.set(sl.light, m.lightPtr);
+      u8.set(sl.biomes, m.biomesPtr);
+      const grass = new Uint32Array(400), foliage = new Uint32Array(400);
+      const dry = new Uint32Array(400), water = new Uint32Array(400);
+      for (let lz = 0; lz < 20; lz++) for (let lx = 0; lx < 20; lx++) {
+        const i = lz * 20 + lx;
+        const b = sl.biomes[i];
+        const x = sl.ox + lx, z = sl.oz + lz;
+        grass[i] = grassColor263(b, x, z) >>> 0;
+        foliage[i] = foliageColor263(b) >>> 0;
+        dry[i] = dryFoliageColor263(b) >>> 0;
+        water[i] = waterColor263(b) >>> 0;
+      }
+      u32.set(grass, m.grassPtr >> 2);
+      u32.set(foliage, m.foliagePtr >> 2);
+      u32.set(dry, m.dryPtr >> 2);
+      u32.set(water, m.waterPtr >> 2);
+      const rc = this.ex.mesher26_chunk(m.statesPtr, m.lightPtr, m.biomesPtr,
+        m.grassPtr, m.foliagePtr, m.dryPtr, m.waterPtr,
+        sl.ox, sl.oy, sl.oz,
+        m.solidPtr, m.OUT_VERTS, m.cutoutPtr, m.OUT_VERTS, m.transPtr, m.OUT_VERTS,
+        m.visPtr, m.countsPtr);
+      const counts = new Uint32Array(mem.buffer, m.countsPtr, 3);
+      if (rc !== 0) { st.fallback++; st.rcFail++; return null; }
+      const ns = counts[0], nc = counts[1], nt = counts[2];
+      const vis = new Uint8Array(mem.buffer, m.visPtr, 6).slice();
+      if (ns + nc + nt === 0) {
+        st.rust++;
+        if (t0) st.rustMs += performance.now() - t0;
+        return { solid: new Uint8Array(0), cutout: new Uint8Array(0), translucent: new Uint8Array(0), vis, lod: !!mesher.options.lod };
+      }
+      const solid = new Uint8Array(mem.buffer, m.solidPtr, ns * 20).slice();
+      const cutout = new Uint8Array(mem.buffer, m.cutoutPtr, nc * 20).slice();
+      const translucent = new Uint8Array(mem.buffer, m.transPtr, nt * 20).slice();
+      st.rust++;
+      if (t0) st.rustMs += performance.now() - t0;
+      return { solid, cutout, translucent, vis, lod: !!mesher.options.lod };
+    } catch (e) {
+      st.fallback++;
+      st.error = String((e && e.message) || e);
+      return null;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ light
+// Dense per-state light tables for the native 26.3 palette: index = global
+// state id, values = 26.3 light opacity / emission (0..15). Same shape the
+// Rust light_compute kernel wants.
+export function nativeLightTables263() {
+  const n = renderStateCount263();
+  const filter = new Uint8Array(65536), emit = new Uint8Array(65536);
+  for (let s = 0; s < n; s++) {
+    filter[s] = lightOpacity263(s) & 255;
+    emit[s] = emission263(s) & 255;
+  }
+  return { filter, emit, stateCount: n };
+}
+
 export class WasmLight263 {
   constructor(ex, mem) {
     this.ex = ex; this.mem = mem; this.ok = false; this.error = null;
@@ -462,22 +776,49 @@ export class WasmLight263 {
     const emitOf = ctx.emitLight || (() => 0);
     const nameForId = ctx.nameForId || (() => 'stone');
     const mem = this.mem, u16 = new Uint16Array(mem.buffer), u8 = new Uint8Array(mem.buffer);
-    const filter = new Uint8Array(65536), emit = new Uint8Array(65536);
-    if (this._ctxFilter !== filterOf || this._ctxEmit !== emitOf || this._ctxName !== nameForId) {
-      for (let s = 0; s < 65536; s++) {
-        const id = s >> 4, meta = s & 15, name = nameForId(id);
-        filter[s] = filterOf(id, meta, name) & 255;
-        emit[s] = emitOf(id, meta, name) & 255;
+    const native = chunk.stateFormat === 'mc263' || ctx.stateFormat === 'mc263' || !!(chunk.sections263 || chunk.secs263);
+    if (native) {
+      const n = renderStateCount263();
+      if (!n) { this.stats.fallback++; return null; }
+      if (!this._nativeFilter || this._nativeN !== n) {
+        const nf = new Uint8Array(65536), ne = new Uint8Array(65536);
+        for (let s = 0; s < n; s++) {
+          nf[s] = lightOpacity263(s) & 255;
+          ne[s] = emission263(s) & 255;
+        }
+        this._nativeFilter = nf; this._nativeEmit = ne; this._nativeN = n;
       }
-      this._ctxFilter = filterOf; this._ctxEmit = emitOf; this._ctxName = nameForId;
-      this._filter = filter; this._emit = emit;
-    } else { }
-    u8.set(this._filter, this.filterPtr); u8.set(this._emit, this.emitPtr);
+      u8.set(this._nativeFilter, this.filterPtr); u8.set(this._nativeEmit, this.emitPtr);
+    } else {
+      const filter = new Uint8Array(65536), emit = new Uint8Array(65536);
+      if (this._ctxFilter !== filterOf || this._ctxEmit !== emitOf || this._ctxName !== nameForId) {
+        for (let s = 0; s < 65536; s++) {
+          const id = s >> 4, meta = s & 15, name = nameForId(id);
+          filter[s] = filterOf(id, meta, name) & 255;
+          emit[s] = emitOf(id, meta, name) & 255;
+        }
+        this._ctxFilter = filterOf; this._ctxEmit = emitOf; this._ctxName = nameForId;
+        this._filter = filter; this._emit = emit;
+      }
+      u8.set(this._filter, this.filterPtr); u8.set(this._emit, this.emitPtr);
+    }
     const states = new Uint16Array(24 * 4096);
-    const secs = chunk.sections || [];
+    const secs = native ? (chunk.sections263 || chunk.secs263 || chunk.sections || []) : (chunk.sections || []);
     for (let sy = 0; sy < 24; sy++) {
       const sec = secs[sy];
-      if (sec) states.set(sec, sy * 4096);
+      if (!sec) continue;
+      const off = sy * 4096;
+      if (sec.blocks && typeof sec.blocks.get === 'function') {
+        for (let i = 0; i < 4096; i++) states[off + i] = sec.blocks.get(i);
+      } else if (typeof sec.get === 'function') {
+        for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+          states[off + ((y << 8) | (z << 4) | x)] = sec.get(x, y, z);
+        }
+      } else if (sec.blocks && typeof sec.blocks.length === 'number') {
+        states.set(sec.blocks, off);
+      } else if (typeof sec.length === 'number') {
+        states.set(sec, off);
+      }
     }
     u16.set(states, this.statesPtr >> 1);
     const rc = this.ex.light_compute(this.statesPtr, this.filterPtr, this.emitPtr, this.skyPtr, this.blkPtr, this.queuePtr);

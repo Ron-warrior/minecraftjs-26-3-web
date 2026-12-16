@@ -660,7 +660,7 @@ for (const groupName of mesh18Groups) {
   const group = fixtures18.filter((f) => f.name === groupName);
   const chunks = new Map(group.map((f) => [f.cx + ',' + f.cz, f]));
   const stateAt = (x, y, z) => {
-    if (y < 0 || y > 255) return 0;
+    if (y < -64 || y > 319) return 0;
     const c = chunks.get((x >> 4) + ',' + (z >> 4));
     if (!c) return 0;
     const sec = c.sections[(y + 64) >> 4];
@@ -673,7 +673,7 @@ for (const groupName of mesh18Groups) {
     return c.biomes[(z & 15) * 16 + (x & 15)];
   };
   const makeSl = (cx, sy, cz) => {
-    const ox = cx * 16 - 2, oy = sy * 16 - 2, oz = cz * 16 - 2;
+    const ox = cx * 16 - 2, oy = sy * 16 - 64 - 2, oz = cz * 16 - 2;
     const states = new Uint16Array(8000), light = new Uint8Array(8000).fill(0xf0), biomes = new Uint8Array(400);
     for (let ly = 0; ly < 20; ly++) for (let lz = 0; lz < 20; lz++) for (let lx = 0; lx < 20; lx++) {
       states[ly * 400 + lz * 20 + lx] = stateAt(ox + lx, oy + ly, oz + lz);
@@ -683,8 +683,8 @@ for (const groupName of mesh18Groups) {
   };
   for (const c of group) {
     let anyChunk = false;
-    for (let sy = 0; sy < 16; sy++) {
-      const src = c.sections[sy + 4];
+    for (let sy = 0; sy < 24; sy++) {
+      const src = c.sections[sy];
       let any = false;
       for (let i = 0; i < 4096; i++) if (src && src[i]) { any = true; break; }
       if (!any) continue;
@@ -752,7 +752,23 @@ for (const groupName of mesh18Groups) {
       mesh18VisDiff += vd;
       mesh18Sections++;
       if (dv || vd) {
-        if (bad.length < 60) bad.push(`mesh18 ${groupName} ${c.cx},${c.cz} sy ${sy}: verts=${dv} quads=${dq} vis=${vd}`);
+        if (bad.length < 60) {
+          let detail = '';
+          for (const [ln, a, b] of layers) {
+            const nn = Math.min(a.length, b.length);
+            for (let i = 0; i < nn; i += 20) {
+              let d = false;
+              for (let j = 0; j < 20; j++) if (a[i + j] !== b[i + j]) { d = true; break; }
+              if (d) {
+                const p = (buf, k) => { const u16 = Array.from(new Uint16Array(buf.buffer, buf.byteOffset + k * 20, 10)); const u8 = Array.from(new Uint8Array(buf.buffer, buf.byteOffset + k * 20, 20)); return { u16, u8 }; };
+                detail = ` first ${ln} js=${JSON.stringify(p(a, i / 20))} rust=${JSON.stringify(p(b, i / 20))}`;
+                break;
+              }
+            }
+            if (detail) break;
+          }
+          bad.push(`mesh18 ${groupName} ${c.cx},${c.cz} sy ${sy}: verts=${dv} quads=${dq} vis=${vd}${detail}`);
+        }
       }
     }
     if (anyChunk) mesh18Chunks++;
@@ -776,7 +792,7 @@ let mesh18SweepVisDiff = 0;
   for (let i = 0; i < 400; i++) sweepBiomes[i] = [1, 4, 6, 21][i % 4];
   const scx = 123, scz = -45, ssy = 4;
   const sweepCompare = (label, states) => {
-    const sl = { x: scx, y: ssy, z: scz, ox: scx * 16 - 2, oy: ssy * 16 - 2, oz: scz * 16 - 2,
+    const sl = { x: scx, y: ssy, z: scz, ox: scx * 16 - 2, oy: ssy * 16 - 64 - 2, oz: scz * 16 - 2,
       hasSky: true, states, light: sweepLight, biomes: sweepBiomes, props: null };
     const world = new SliceWorld18(sl);
     const jm = mesher18.buildSection(world, scx, ssy, scz);

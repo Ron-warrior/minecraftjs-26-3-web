@@ -127,13 +127,13 @@ export class TileEntityRenderer {
 
   // Scan a newly loaded chunk for tile blocks
   scanChunk(c) {
-    for (let sy = 0; sy < 16; sy++) {
+    for (let sy = 0; sy < 24; sy++) {
       const s = c.sections[sy];
       if (!s || s.nonAir === 0) continue;
       for (let i = 0; i < 4096; i++) {
         const id = s.blocks[i] >> 4;
         if (id === 54 || id === 146 || id === 130 || id === 63 || id === 68 || id === 144 || id === 176 || id === 177 || id === 116 || id === 138 || id === 119 || id === 219 || id === 278) {
-          const x = c.x * 16 + (i & 15), y = sy * 16 + (i >> 8), z = c.z * 16 + ((i >> 4) & 15);
+          const x = c.x * 16 + (i & 15), y = sy * 16 - 64 + (i >> 8), z = c.z * 16 + ((i >> 4) & 15);
           this._ensure(x, y, z, s.blocks[i]);
         }
       }
@@ -157,7 +157,7 @@ export class TileEntityRenderer {
       const list = item ? FLOWER_POT[item] : null;
       const contents = list ? list[data.Data || 0] || list[0] : 'empty';
       this.game.tileProps.set(pos.x + ',' + pos.y + ',' + pos.z, { contents });
-      this.game.world.emit('sectionDirty', pos.x >> 4, pos.y >> 4, pos.z >> 4);
+      this.game.world.emit('sectionDirty', pos.x >> 4, (pos.y + 64) >> 4, pos.z >> 4);
       return;
     }
     const t = this._ensure(pos.x, pos.y, pos.z, st);
@@ -254,7 +254,7 @@ export class TileEntityRenderer {
     let seg = { color: [1, 1, 1], height: 1 };
     t.beamSegments.push(seg);
     let first = true;
-    for (let yy = y + 1; yy < 256; yy++) {
+    for (let yy = y + 1; yy < 320; yy++) {
       const st = w.getState(x, yy, z), b = blocks[st >> 4];
       let c;
       if (b && (b.name === 'stained_glass' || b.name === 'stained_glass_pane')) c = DYE_RGB[st & 15];
@@ -273,7 +273,7 @@ export class TileEntityRenderer {
       const ok = new Set(['emerald_block', 'gold_block', 'diamond_block', 'iron_block']);
       for (let l = 1; l <= 4; t.levels = l++) {
         const yy = y - l;
-        if (yy < 0) break;
+        if (yy < -64) break;
         let full = true;
         for (let xx = x - l; xx <= x + l && full; xx++) for (let zz = z - l; zz <= z + l; zz++) {
           const b = blocks[w.getState(xx, yy, zz) >> 4];

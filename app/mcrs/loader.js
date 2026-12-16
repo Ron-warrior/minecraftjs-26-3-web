@@ -944,6 +944,34 @@ function wrapWasm(exports, mem) {
       }
       return { skyFlat: so, blkFlat: bo };
     },
+    // 24-section y -64..319 chunk light for legacy 16-bit cell sections.
+    // Tables are dense 65536-entry arrays indexed by the state id (opaque,
+    // emission, raw filter). Result nibble planes are views into wasm memory
+    // (24 * 2048 bytes) valid until the next wasm call, same as lightsComputeFlat.
+    // Bit-identical to the JS BFS fallback in chunkio.js.
+    lightsCompute24(secsFlat, opqState, emiState, fltState) {
+      if (typeof exports.lights_compute24 !== 'function') throw new Error('lights_compute24 missing');
+      const B = 16 * 1024 * 1024;
+      const P_ST = B;
+      const P_OPQ = P_ST + 24 * 4096 * 2;
+      const P_EMI = P_OPQ + 65536;
+      const P_FLT = P_EMI + 65536;
+      const P_SKY = P_FLT + 65536;
+      const P_BLK = P_SKY + 24 * 2048;
+      const P_Q = (P_BLK + 24 * 2048 + 3) & ~3;
+      const Q_BYTES = (1 << 21) * 4;
+      check(P_Q, Q_BYTES);
+      new Uint16Array(mem.buffer, P_ST, 24 * 4096).set(secsFlat);
+      new Uint8Array(mem.buffer, P_OPQ, 65536).set(opqState);
+      new Uint8Array(mem.buffer, P_EMI, 65536).set(emiState);
+      new Uint8Array(mem.buffer, P_FLT, 65536).set(fltState);
+      const rc = exports.lights_compute24(P_ST, P_OPQ, P_EMI, P_FLT, P_SKY, P_BLK, P_Q);
+      if (rc !== 0) throw new Error('wasm lights_compute24 failed');
+      return {
+        skyFlat: new Uint8Array(mem.buffer, P_SKY, 24 * 2048),
+        blkFlat: new Uint8Array(mem.buffer, P_BLK, 24 * 2048),
+      };
+    },
     // 26.3 density pipeline. The caller writes its tables into wasm memory
     // through mcrsMemory(), points d263_setup at them, then calls d263_chunk
     // once per chunk volume.

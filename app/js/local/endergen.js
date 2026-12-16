@@ -150,7 +150,7 @@ export function createEndGenerator(seed, opts) {
   function genChunk(cx, cz) {
     const secs = new Array(24).fill(null);
     const set = (x, y, z, s2) => {
-      if (y < 0 || y > 319) return;
+      if (y < -64 || y > 319) return;
       const si = (y + 64) >> 4;
       let s = secs[si];
       if (!s) { if ((s2 >> 4) === 0) return; s = secs[si] = new Uint16Array(4096); }

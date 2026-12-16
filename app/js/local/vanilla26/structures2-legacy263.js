@@ -99,7 +99,7 @@ export function createLegacyStructures2(opts) {
 export function makeLegacyS2World(sections, cx, cz, stateTable) {
   return {
     setState(x, y, z, state263) {
-      if (y < 0 || y > 255) return false;
+      if (y < -64 || y > 319) return false;
       const sec = (y + 64) >> 4;
       if (sec < 0 || sec >= sections.length) return false;
       const cell = stateTable[state263] || 0;

@@ -173,7 +173,7 @@ const gen263ShimPlugin = {
   name: "gen263-worker-shim",
   setup(build) {
     build.onResolve({ filter: /modules\/shared\.js$/ }, (args) => {
-      if (!/gen263\.js$/.test(args.importer || "")) return null;
+      if (!/(?:gen263|engine-wasm263)\.js$/.test(args.importer || "")) return null;
       return { path: join(ROOT, "app/js/local/gen263-worker-shared.js") };
     });
   },
@@ -387,7 +387,7 @@ const build = async () => {
   // so it ships as sibling files instead of inside the 1.9 MB core payload.
   const dataOut = join(dirname(OUT), "data");
   await mkdir(dataOut, { recursive: true });
-  for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json", "mc263-structures2.bin"]) {
+  for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json", "mc263-render.json", "mc263-shapes.json", "mc263-states.json", "mc263-structures2.bin"]) {
     await cp(join("app/data", f), join(dataOut, f));
   }
   console.log(`wrote ${dataOut} (26.3 datapack)`);

@@ -56,7 +56,7 @@ export class World {
     this.thunderStrength = 0;
   }
 
-  loadChunk(x, z, groundUp, bitMap, data, offset, skyLight) {
+  loadChunk(x, z, groundUp, bitMap, data, offset, skyLight, nativeData, nativeBitMap) {
     let c = this.getChunk(x, z);
     if (groundUp && bitMap === 0) {
       if (c) { this.chunks.delete(x + ',' + z); this._gen++; this.emit('chunkUnloaded', c); }
@@ -71,6 +71,7 @@ export class World {
       this._gen++;
     }
     const n = c.load(data, offset, bitMap, groundUp, skyLight);
+    c.loadNative(nativeData, nativeBitMap);
     this._computeHeights(c);
     this.emit('chunkLoaded', c, bitMap, groundUp);
     return n;
@@ -122,6 +123,9 @@ export class World {
     const old = c.getState(x & 15, y, z & 15);
     if (old === state) return;
     c.setState(x & 15, y, z & 15, state);
+    // Any local edit falls back to legacy meshing for this column (the edit
+    // packet carries a 1.8 state and cannot update the native state copy).
+    if (c.sections263) { c.sections263 = null; c.stateFormat = 'legacy'; }
     this._updateHeight(c, x & 15, y, z & 15, state);
     const change = [x, y, z, old, state];
     if (this._batch) { this._batch.push(change); return; }
@@ -158,7 +162,7 @@ export class World {
       const cx = x >> 4, cy = (y - MIN_Y) >> 4, cz = z >> 4;
       const lx = x & 15, ly = (y - MIN_Y) & 15, lz = z & 15;
       const x0 = lx === 0 ? -1 : 0, x1 = lx === 15 ? 1 : 0;
-      const y0 = ly === 0 && cy > -4 ? -1 : 0, y1 = ly === 15 && cy < 19 ? 1 : 0;
+      const y0 = ly === 0 && cy > 0 ? -1 : 0, y1 = ly === 15 && cy < SECTION_COUNT - 1 ? 1 : 0;
       const z0 = lz === 0 ? -1 : 0, z1 = lz === 15 ? 1 : 0;
     for (let dx = x0; dx <= x1; dx++) for (let dy = y0; dy <= y1; dy++) for (let dz = z0; dz <= z1; dz++) {
       set.add(sectionKey(cx+dx,cy+dy,cz+dz));
@@ -260,7 +264,7 @@ export class World {
       const src = this._sourceLevel(sky, x, y, z);
       if (src > 0 && src > this._getL(sky, x, y, z)) { this._setL(sky, x, y, z, src, dirty); addQ.push(x, y, z); }
       if (sky && src === 15) {
-        for (let yy = y - 1; yy >= 0; yy--) {
+        for (let yy = y - 1; yy >= MIN_Y; yy--) {
           if (this.opacity(this.getState(x, yy, z)) > 0) break;
           if (this._getL(true, x, yy, z) < 15) { this._setL(true, x, yy, z, 15, dirty); addQ.push(x, yy, z); }
         }

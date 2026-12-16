@@ -75,7 +75,7 @@ export function createNetherGenerator(seed, opts) {
   }
 
   function setIn(secs, x, y, z, s2) {
-    if (y < 0 || y > 319) return;
+    if (y < -64 || y > 319) return;
     const si = (y + 64) >> 4;
     let s = secs[si];
     if (!s) { if ((s2 >> 4) === 0) return; s = secs[si] = new Uint16Array(4096); }
@@ -83,7 +83,7 @@ export function createNetherGenerator(seed, opts) {
   }
 
   function getIn(secs, x, y, z) {
-    if (y < 0 || y > 319) return 0;
+    if (y < -64 || y > 319) return 0;
     const s = secs[(y + 64) >> 4];
     return s ? s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
   }

@@ -361,7 +361,7 @@ export class Mesher {
     const bufs = this._bufs || (this._bufs = [new VBuf(), new VBuf(), new VBuf()]);
     const solid = bufs[0].reset(), cutout = bufs[1].reset(), trans = bufs[2].reset();
     const w = world;
-    const bx0 = cx * 16, by0 = sy * 16, bz0 = cz * 16;
+    const bx0 = cx * 16, by0 = sy * 16 - 64, bz0 = cz * 16;
     const blocksArr = w.getSectionBlocks();
     if (!blocksArr) return null;
     for (let i = 0; i < 4096; i++) {

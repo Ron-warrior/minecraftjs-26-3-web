@@ -950,7 +950,7 @@ export class ScatComp extends Comp {
     let sum = 0, n = 0;
     for (let x = this.bb.minX; x <= this.bb.maxX; ++x) for (let z = this.bb.minZ; z <= this.bb.maxZ; ++z) {
       let top = -1;
-      for (let y = 255; y >= 0; --y) {
+      for (let y = 319; y >= -64; --y) {
         const v = w.get(x, y, z);
         if (v > 0) {
           const id = v >> 4;
@@ -1403,7 +1403,7 @@ class VComp extends Comp {
     const px = this.xO(x, z), pz = this.zO(x, z);
     let py = this.yO(y);
     if (!sbb.isVecInside({ x: px, y: py, z: pz })) return;
-    while (py < 255 && w.get(px, py, pz) > 0) { w.set(px, py, pz, 0); ++py; }
+    while (py < 319 && w.get(px, py, pz) > 0) { w.set(px, py, pz, 0); ++py; }
   }
   // replaceAirAndLiquidDownwards (world-Y gate, mapped block).
   replaceDown(w, sbb, s, x, y, z) {
@@ -1433,7 +1433,7 @@ class VComp extends Comp {
     for (let x = this.bb.minX; x <= this.bb.maxX; ++x) for (let z = this.bb.minZ; z <= this.bb.maxZ; ++z) {
       if (!sbb.isVecInside({ x, y: 64, z })) continue;
       let top = -1;
-      for (let y = 255; y >= 0; --y) {
+      for (let y = 319; y >= -64; --y) {
         const v = w.get(x, y, z);
         if (v > 0) {
           const id = v >> 4;
@@ -1726,7 +1726,7 @@ function vilPlacePath(c, w, sbb, rand, rec) {
   for (let x = c.bb.minX; x <= c.bb.maxX; ++x) for (let z = c.bb.minZ; z <= c.bb.maxZ; ++z) {
     if (!sbb.isVecInside({ x, y: 64, z })) continue;
     let ty = -1;
-    for (let y = 255; y >= 0; --y) {
+    for (let y = 319; y >= -64; --y) {
       const v = w.get(x, y, z);
       if (v > 0) {
         const id = v >> 4;

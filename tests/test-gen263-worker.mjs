@@ -84,6 +84,10 @@ while (!chunks.length && Date.now() - w0 < 30000) await new Promise((r) => setTi
 assert.ok(chunks.length === 1 && !chunks[0].error, 'worker chunk failed: ' + (chunks[0] && chunks[0].error));
 const wchunk = chunks[0];
 assert.deepStrictEqual(bytes(wchunk), bytes(decorA), 'worker chunk differs from main-thread chunk');
+assert.ok(Array.isArray(wchunk.sections263) && wchunk.sections263.length === 24, 'worker posts 24 native sections');
+const hashNat = (secs) => { let h = 2166136261; for (const sec of secs) { if (!sec) { h = Math.imul(h ^ 0xffff, 16777619); continue; } const u8 = new Uint8Array(sec.buffer, sec.byteOffset, sec.byteLength); for (let i = 0; i < u8.length; i++) h = Math.imul(h ^ u8[i], 16777619); } return h >>> 0; };
+assert.strictEqual(hashNat(wchunk.sections263), hashNat(decorA.sections263), 'worker native sections differ from main-thread sections');
+console.log('ok worker native 26.3 sections identical to main thread');
 console.log(`ok worker decorated chunk identical to main thread (${wchunk.ms}ms in worker)`);
 
 // 3. save routing

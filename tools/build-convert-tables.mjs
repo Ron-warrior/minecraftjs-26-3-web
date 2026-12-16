@@ -11,12 +11,15 @@
 // Output: one little-endian file. Nothing in it is Mojang code: it is the
 // registry data the game ships as JSON, re-encoded as integers.
 //
-//   magic "C263" | u32 version (1)
+//   magic "C263" | u32 version (2)
 //   u32 nStates  | u16 stateCell[nStates]   (1.8 engine cell = id << 4 | meta)
 //   u32 nBiomes  | u8 biome18[nBiomes]      (26.3 biome id -> 1.8 biome id)
+//   u8 isAir[nStates]                       (1 for air/cave_air/void_air)
 //
-// The conversion reads only these two tables: the state table already folds
-// every block's per-state properties (metadata) into the engine cell.
+// Version 2 appends the air table used by native conversion (`isAir` marks
+// every state of air, cave_air and void_air). The legacy state table folds
+// every block's per-state properties (metadata) into the 1.8 engine cell;
+// native conversion copies the raw global state ids unchanged.
 //
 //   node tools/build-convert-tables.mjs
 import fs from 'node:fs';
@@ -40,21 +43,30 @@ const biomeId18 = buildBiomeMap(biomes18, biomes263);
 const maxBiome = biomes263.biomes.reduce((m, b) => Math.max(m, b.id | 0), 0);
 const biomeMap = new Uint8Array(maxBiome + 1);
 for (let id = 0; id <= maxBiome; id++) biomeMap[id] = biomeId18(id) & 0xff;
+// Per-state air table: 1 for air, cave_air and void_air, else 0. Native
+// conversion uses it to decide section presence; it never maps state ids.
+const airTable = new Uint8Array(stateTable.length);
+for (const b of blocks263.blocks) {
+  if (b.name === 'air' || b.name === 'cave_air' || b.name === 'void_air') {
+    for (let s = b.minStateId; s <= b.maxStateId; s++) airTable[s] = 1;
+  }
+}
 
 const chunks = [];
 const u32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); chunks.push(b); };
 const u16 = (v) => { const b = Buffer.alloc(2); b.writeUInt16LE(v & 0xffff); chunks.push(b); };
 
 chunks.push(Buffer.from('C263', 'ascii'));
-u32(1);
+u32(2);
 u32(stateTable.length);
 for (let i = 0; i < stateTable.length; i++) u16(stateTable[i]);
 u32(biomeMap.length);
 chunks.push(Buffer.from(biomeMap));
+chunks.push(Buffer.from(airTable));
 
 const bin = Buffer.concat(chunks);
 fs.writeFileSync(path.join(ROOT, 'app/data/mc263-convert.bin'), bin);
 gen.convertTablesB64 = bin.toString('base64');
 fs.writeFileSync(path.join(ROOT, 'app/data/gen263.json'), JSON.stringify(gen));
 console.log(`convert tables: ${bin.length} bytes, ${stateTable.length} states, ` +
-  `${biomeMap.length} biome ids`);
+  `${biomeMap.length} biome ids, ${airTable.reduce((a, b) => a + b, 0)} air states`);

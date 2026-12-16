@@ -7,6 +7,12 @@ import { SliceWorld } from '../world/slice.js';
 import { ModelStore } from './models.js';
 import { AtlasLookup } from './atlas.js';
 import { Mesher } from './mesher.js';
+import { Mesher263, SliceWorld263 } from './mesher263.js';
+import { initBlocks263 } from '../world/blocks263.js';
+import { initRender263, renderStateCount263 } from '../world/render263.js';
+import { initBiomes263 } from '../world/biomes263.js';
+import { initShapes263 } from '../world/shapes263.js';
+import { initTint263 } from './tint263.js';
 import { platform } from '../platform/platform.js';
 import { WasmMesh263, setEngineDeps } from '../local/vanilla26/engine-wasm263.js';
 
@@ -14,8 +20,10 @@ export class MeshService {
   constructor(post) {
     this.post = post; // (message, transferList) => void
     this.mesher = null;
+    this.mesher263 = null;
     this.pendingOptions = null;
     this.wasmMesh = null;
+    this.wasmMesh263 = null;
     this.meshJs = false;
   }
 
@@ -31,15 +39,43 @@ export class MeshService {
         this.meshJs = !!msg.meshJs;
         this.wasmMesh = null;
         setEngineDeps({ blocks, staticCollisionBoxes, resolveState });
+        let wasmBytes = null, wasmModule = null;
         if (!this.meshJs && typeof globalThis.__MCRS_WASM_BYTES__ === 'string') {
           try {
             const bin = atob(globalThis.__MCRS_WASM_BYTES__);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
+            wasmBytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) wasmBytes[i] = bin.charCodeAt(i);
+            wasmModule = new WebAssembly.Module(wasmBytes);
+            const inst = new WebAssembly.Instance(wasmModule, {});
             this.wasmMesh = new WasmMesh263(inst.exports, inst.exports.memory, this.mesher);
-          } catch (e) { this.wasmMesh = null; }
+          } catch (e) { this.wasmMesh = null; wasmModule = null; }
         }
+        // Optional native 26.3 mesher: the page init message must carry the
+        // 26.3 registries/assets (see the report / game init wiring). Without
+        // them the legacy mesher above still runs unchanged.
+        this.mesher263 = null; this.wasmMesh263 = null;
+        try {
+          const m = msg.mc263 || {};
+          if (m.blocks || msg.blocks263) { try { initBlocks263(m.blocks || msg.blocks263); } catch {} }
+          if (m.render || msg.render263) { try { initRender263(m.render || msg.render263); } catch {} }
+          if (m.biomes || msg.biomes263) { try { initBiomes263(m.biomes || msg.biomes263); } catch {} }
+          if (m.shapes || msg.shapes263) { try { initShapes263(m.shapes || msg.shapes263); } catch {} }
+          const grassMap = m.grassMap || msg.grassMap263;
+          const foliageMap = m.foliageMap || msg.foliageMap263;
+          if (grassMap && foliageMap) { try { initTint263(grassMap, foliageMap); } catch {} }
+          const statesData = m.states || msg.states263 || msg.mc263States;
+          if (statesData && renderStateCount263() > 0) {
+            this.mesher263 = new Mesher263(store, statesData);
+            if (opts) Object.assign(this.mesher263.options, opts);
+            if (!this.meshJs && wasmModule) {
+              try {
+                const inst = new WebAssembly.Instance(wasmModule, {});
+                this.wasmMesh263 = new WasmMesh263(inst.exports, inst.exports.memory, this.mesher263);
+                this.wasmMesh263.native = true;
+              } catch { this.wasmMesh263 = null; }
+            }
+          }
+        } catch (e) { this.mesher263 = null; this.wasmMesh263 = null; }
         this.post({ type: 'ready' });
         break;
       }
@@ -54,24 +90,35 @@ export class MeshService {
             this.mesher.stateModels.clear();
           }
         } else this.pendingOptions = msg.options;
+        if (this.mesher263) {
+          Object.assign(this.mesher263.options, msg.options);
+          if (this.mesher263.stateModels && typeof this.mesher263.stateModels.fill === 'function') {
+            this.mesher263.stateModels.fill(undefined);
+          }
+        }
         break;
       case 'build': {
-        if (!this.mesher) break;
+        if (!this.mesher && !this.mesher263) break;
         const sl = msg.slice;
         let res = null;
         const t0 = Date.now();
-        const world = new SliceWorld(sl);
+        const native = sl.stateFormat === 'mc263';
+        const world = native ? new SliceWorld263(sl) : new SliceWorld(sl);
+        const mesher = native ? this.mesher263 : this.mesher;
+        const wasm = native ? this.wasmMesh263 : this.wasmMesh;
         try {
-          if (msg.lod && this.wasmMesh && this.wasmMesh.stats) this.wasmMesh.stats.lodSkip = (this.wasmMesh.stats.lodSkip || 0) + 1;
-          if (this.wasmMesh && this.wasmMesh.ok && !msg.lod && !this.meshJs && this.mesher.options.alt !== false) {
-            res = this.wasmMesh.build(this.mesher, world, sl.x, sl.y, sl.z);
+          if (mesher) {
+            if (msg.lod && wasm && wasm.stats) wasm.stats.lodSkip = (wasm.stats.lodSkip || 0) + 1;
+            if (wasm && wasm.ok && !msg.lod && !this.meshJs && mesher.options.alt !== false) {
+              res = wasm.build(mesher, world, sl.x, sl.y, sl.z);
+            }
+            if (!res) res = mesher.buildSection(world, sl.x, sl.y, sl.z, !!msg.lod);
           }
-          if (!res) res = this.mesher.buildSection(world, sl.x, sl.y, sl.z, !!msg.lod);
         } catch (err) { console.error('mesh error', err); }
         const ms = Date.now() - t0;
-        const wm = this.wasmMesh
-          ? { ok: this.wasmMesh.ok, error: this.wasmMesh.error, stats: { ...this.wasmMesh.stats, error: this.wasmMesh.error } }
-          : { ok: false, error: this.meshJs ? 'mesh=js' : 'wasm unavailable', stats: { builds: 0, rust: 0, fallback: 0, rustMs: 0 } };
+        const wm = wasm
+          ? { ok: wasm.ok, error: wasm.error, stats: { ...wasm.stats, error: wasm.error } }
+          : { ok: false, error: native ? '26.3 mesh assets unavailable' : (this.meshJs ? 'mesh=js' : 'wasm unavailable'), stats: { builds: 0, rust: 0, fallback: 0, rustMs: 0 } };
         const head = { type: 'built', x: sl.x, y: sl.y, z: sl.z, gen: msg.gen, token: msg.token, ms, wm };
         if (!res) { this.post({ ...head, empty: true }); break; }
         this.post({ ...head, ...res }, [res.solid.buffer, res.cutout.buffer, res.translucent.buffer]);

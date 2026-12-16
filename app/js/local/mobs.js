@@ -222,7 +222,7 @@ export class Mobs {
   }
 
   groundY(x, z, fromY) {
-    for (let y = Math.min(255, Math.floor(fromY)); y > 0; y--) {
+    for (let y = Math.min(319, Math.floor(fromY)); y >= -64; y--) {
       if (this.solidAt(x, y, z)) return y + 1;
     }
     return 1;
@@ -233,7 +233,7 @@ export class Mobs {
     // natural water spawns key off the surface, not the seabed.
     // NOTE: water blockDefs carry no isLiquid flag (server detects water
     // by id), so match ids 8/9 explicitly; solids reuse solidAt exactly.
-    for (let y = Math.min(255, Math.floor(fromY)); y > 0; y--) {
+    for (let y = Math.min(319, Math.floor(fromY)); y >= -64; y--) {
       const id = (this.s.getBlock(Math.floor(x), y, Math.floor(z)) >> 4);
       if (id === 8 || id === 9) return y + 1;
       if (this.solidAt(x, y, z)) return y + 1;
@@ -245,7 +245,7 @@ export class Mobs {
     // vanilla canBlockSeeTheSky: blocked by opaque cubes. The dataset has no
     // `opaque` field (transparent:false marks stone-class blocks); air, water,
     // glass and leaves all read transparent and let the sky through.
-    for (let yy = Math.floor(y) + 1; yy < 256; yy++) {
+    for (let yy = Math.floor(y) + 1; yy <= 319; yy++) {
       const id = (this.s.getBlock(Math.floor(x), yy, Math.floor(z)) >> 4);
       if (id === 0) continue;
       const d = this.s.blockDef(id);
@@ -270,8 +270,10 @@ export class Mobs {
   skyRawAt(bx, by, bz) {
     // vanilla stored SKY light at the cell (vertical-path value: 15 at the
     // top, minus max(1,opacity) per cell downward; World.getRawLight).
+    if (by < -64) return 0;
+    if (by > 319) return 15;
     let s = 15;
-    for (let y = 255; y >= by; y--) {
+    for (let y = 319; y >= by; y--) {
       if (s <= 0) return 0;
       const id = (this.s.getBlock(bx, y, bz) >> 4);
       if (id !== 0) s -= Math.max(1, this.lightOpacityOf(id));
@@ -321,7 +323,7 @@ export class Mobs {
         const k = ((dx + 16) * 64 + (dy + 16)) * 64 + (dz + 16);
         if (seen.get(k) !== c) continue; // a cheaper path won since
         const y = by + dy;
-        if (y < 0 || y > 255) continue;
+        if (y < -64 || y > 319) continue;
         const id = (s.getBlock(bx + dx, y, bz + dz) >> 4);
         if ((EMIT[id] || 0) - c > R) return true;
         if (c >= 15) continue;
@@ -382,9 +384,9 @@ export class Mobs {
     if (!c || !c.secs) return;
     const secs = c.secs;
     for (let y = ylo; y < yhi; y++) {
-      const sec = secs[y >> 4];
+      const sec = secs[(y + 64) >> 4];
       if (!sec) continue;
-      const base = (y & 15) << 8;
+      const base = ((y + 64) & 15) << 8;
       for (let lz = 0; lz < 16; lz++) {
         const zb = base | (lz << 4);
         const wz = cz * 16 + lz;
@@ -2600,7 +2602,7 @@ export class Mobs {
     for (let k = 0; k < 16; k++) {
       const nx = m.x + (this.rnd.nextFloat() - 0.5) * 64, nz = m.z + (this.rnd.nextFloat() - 0.5) * 64;
       const ny = this.groundY(nx, nz, m.y + 4);
-      if (ny < 2 || ny > 250) continue;
+      if (ny < -62 || ny > 317) continue;
       const bx = Math.floor(nx), bz = Math.floor(nz);
       const surf = (this.s.getBlock(bx, Math.floor(ny) - 1, bz) >> 4);
       if (surf === 8 || surf === 9) continue; // never into water

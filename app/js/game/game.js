@@ -285,7 +285,7 @@ export class Game {
     const s = this.settings;
     switch (e.code) {
       case 'KeyA': // reload all chunks (RenderGlobal.loadRenderers)
-        for (const c of this.world.chunks.values()) for (let y = 0; y < 16; y++) this._markSectionDirty(c.x,y,c.z);
+        for (const c of this.world.chunks.values()) for (let y = 0; y < 24; y++) this._markSectionDirty(c.x,y,c.z);
         return true;
       case 'KeyB': this.showHitboxes = !this.showHitboxes; return true; // RenderManager.setDebugBoundingBox
       case 'KeyD': this.hud.clearChat(); return true;
@@ -354,7 +354,7 @@ export class Game {
     this.renderer.clearSections();
     if(this._meshUploads)this._meshUploads.length=0;
     for (const c of this.world.chunks.values()) {
-      for (let y = 0; y < 16; y++) this._markSectionDirty(c.x,y,c.z);
+      for (let y = 0; y < 24; y++) this._markSectionDirty(c.x,y,c.z);
       this.tileRenderer.scanChunk(c);
     }
   }
@@ -492,14 +492,14 @@ export class Game {
     w.on('chunkLoaded', (c, bitMap, groundUp) => {
       this.renderer.invalidateVisibility();
       void bitMap; void groundUp;
-      for (let y = 0; y < 16; y++) this._markSectionDirty(c.x,y,c.z);
+      for (let y = 0; y < 24; y++) this._markSectionDirty(c.x,y,c.z);
       this.tileRenderer.scanChunk(c);
       // Neighbours that were already meshed need their edges rebuilt
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nk = (c.x + dx) + ',' + (c.z + dz);
         if (this.meshedChunks.has(nk)) {
           const n = w.getChunk(c.x + dx, c.z + dz);
-          if (n) for (let y = 0; y < 16; y++) if (n.sections[y]) this.dirty.add(n.x + ',' + y + ',' + n.z);
+          if (n) for (let y = 0; y < 24; y++) if (n.sections[y]) this.dirty.add(n.x + ',' + y + ',' + n.z);
         }
       }
     });
@@ -507,7 +507,7 @@ export class Game {
       this.renderer.invalidateVisibility();
       this.renderer.removeChunk(c.x, c.z);
       this.meshedChunks.delete(c.x + ',' + c.z);
-      for (let y = 0; y < 16; y++) { const key=c.x+','+y+','+c.z;this.dirty.delete(key);this.inFlight.delete(key);this.buildTokens.delete(key); }
+      for (let y = 0; y < 24; y++) { const key=c.x+','+y+','+c.z;this.dirty.delete(key);this.inFlight.delete(key);this.buildTokens.delete(key); }
       this.tileRenderer.removeChunk(c.x, c.z);
     });
     w.on('sectionDirty', (cx, sy, cz) => {
@@ -554,7 +554,7 @@ export class Game {
     this._meshOptsKey = key;
     this.worker.postMessage({ type: 'options', options: opts });
     if (!initial) {
-      for (const c of this.world.chunks.values()) for (let y = 0; y < 16; y++) this._markSectionDirty(c.x,y,c.z);
+      for (const c of this.world.chunks.values()) for (let y = 0; y < 24; y++) this._markSectionDirty(c.x,y,c.z);
     }
   }
 
@@ -597,7 +597,7 @@ export class Game {
     for (let i = 0; i < 4096; i++) { const b = blocks[blk[i] >> 4]; if (!b || !b.opaque) return null; }
     const layerOk = (arr, idx) => { const b = blocks[arr[idx] >> 4]; return !!b && b.opaque; };
     // vertical shell (same column; world edge ⇒ sky/void ⇒ not buried)
-    if (sy >= 15) return null;
+    if (sy >= 23) return null;
     const topS = (chunk.getSection ? chunk.getSection(sy + 1) : chunk.sections[sy + 1]);
     if (!topS || !topS.blocks) return null;
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) if (!layerOk(topS.blocks, (z << 4) | x)) return null;
@@ -640,7 +640,7 @@ export class Game {
       if (!hm) return null;
       let mm = chunk._farMM;
       if (!mm) {
-        let mn = 255, mx = 0;
+        let mn = 320, mx = -64;
         for (let i = 0; i < 256; i++) { const h = hm[i]; if (h < mn) mn = h; if (h > mx) mx = h; }
         mm = chunk._farMM = { mn, mx };
       }
@@ -655,7 +655,7 @@ export class Game {
         if (!nc || !nc.heightMap) return null;
         let nmm = nc._farMM;
         if (!nmm) {
-          let nmn = 255, nmx = 0;
+          let nmn = 320, nmx = -64;
           const nhm0 = nc.heightMap;
           for (let i = 0; i < 256; i++) { const h = nhm0[i]; if (h < nmn) nmn = h; if (h > nmx) nmx = h; }
           nmm = nc._farMM = { mn: nmn, mx: nmx };
@@ -1217,7 +1217,7 @@ export class Game {
   on_map_chunk(p) {
     if (p.groundUp && p.bitMap === 0) { this.world.unloadChunk(p.x, p.z); return; }
     const sky = this.world.hasSky;
-    this.world.loadChunk(p.x, p.z, p.groundUp, p.bitMap, p.chunkData, 0, sky);
+    this.world.loadChunk(p.x, p.z, p.groundUp, p.bitMap, p.chunkData, 0, sky, p.nativeData || null, p.nativeBitMap || 0);
   }
 
   on_map_chunk_bulk(p) {

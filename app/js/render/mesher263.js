@@ -22,7 +22,7 @@
 import { VBuf, FACE_SHADE, AO_AXES, positionRandom } from './mesher.js';
 import { decode } from '../protocol/mc-states.js';
 import { resolveState263 } from '../world/blockstates263.js';
-import { blockForState } from '../world/blocks263.js';
+import { blockForState, isAir263 } from '../world/blocks263.js';
 import {
   emission263, shade263, renderShape263, solidRender263,
   faceMask263, faceMaskTable263, shouldRenderFace263, renderStateCount263,
@@ -160,7 +160,7 @@ export class SliceWorld263 {
     for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) {
       const src = (y + SLICE_MARGIN) * SLICE_AREA + (z + SLICE_MARGIN) * SLICE + SLICE_MARGIN;
       const dst = (y << 8) | (z << 4);
-      for (let x = 0; x < 16; x++) { const v = this.states[src + x]; out[dst | x] = v; if (v !== 0) any = true; }
+      for (let x = 0; x < 16; x++) { const v = this.states[src + x]; out[dst | x] = v; if (!isAir263(v)) any = true; }
     }
     return any ? out : null;
   }
@@ -171,6 +171,7 @@ export class Mesher263 {
   // statesData: data/mc263-states.json (for decode/resolution)
   constructor(store, statesData, opts = {}) {
     if (!store || !statesData) throw new Error('Mesher263 needs a model store and the 26.3 state table');
+    this.is263 = true;
     this.store = store;
     this.statesData = statesData;
     this.atlas = store.atlas;

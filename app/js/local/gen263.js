@@ -11,17 +11,22 @@
 //   cannot run: there is no fallback density graph.
 //
 // HEIGHT
-//   26.3 worlds run y = -64..320 (sea level 63); this engine has 16 sections,
-//   y = 0..255, and a 1.8 block palette. Both versions share sea level 63, so
-//   the adapter keeps y unchanged (`Y_OFFSET = 0`): the whole surface matches
-//   and y < 0 (deepslate layer, deep caves) and y > 255 (high mountain tops)
-//   are dropped. Y_OFFSET can be overridden to shift the window.
+//   26.3 worlds run y = -64..320 (sea level 63); the engine stores 24 sections
+//   (384 blocks, y = -64..319), so the adapter keeps y unchanged (`Y_OFFSET
+//   = 0`) and keeps every block in the range. Y_OFFSET can be overridden to
+//   shift the window for diagnostics.
 //
 // BLOCKS
-//   Chunk cells are 26.3 flattened states (35k ids). Each state is mapped to
-//   a 1.8 `(id << 4) | meta` cell by block NAME; modern-only blocks fall back
-//   to the closest 1.8 block (deepslate/tuff/calcite/copper/amethyst -> stone,
-//   etc). Every emitted id is < 256 (the engine's block width).
+//   Chunk cells are 26.3 flattened states (35,723 ids). Two conversions exist:
+//   * legacy `convert`/`genChunk`/`genChunkBase`: maps each state to a 1.8
+//     `(id << 4) | meta` cell by block name (modern-only blocks fall back to
+//     the closest 1.8 block). This keeps the live 1.8 gameplay path working.
+//   * native `convertNative`/`genChunkNative`/`genChunkBaseNative`: keeps the
+//     exact 26.3 global state id (deepslate, ores, copper, amethyst, tuff,
+//     calcite, dripstone, moss, azalea, sculk, sculk vein, brick/tile variants,
+//     and all property states: stairs, slabs, logs, leaves, waterlogged).
+//     Rust `convert26_native_chunk` is used when available; `?convert=js`
+//     selects the JS copy path. Native chunks carry `stateFormat: 'mc263'`.
 //
 // BIOMES
 //   26.3 picks a biome per 4x4x4 cell. The adapter takes the biome at sea
@@ -34,7 +39,8 @@
 //     returns blocks + biomes), so mineshaft chests/spawners are lost.
 //   - monster-room/jigsaw structures beyond the 26.3 structure context are
 //     not surfaced; monumentNear()/nearestStronghold() return false/null.
-//   - modern block variants with no 1.8 equivalent render as their base block.
+//   - the legacy 1.8 conversion collapses modern block variants to their base
+//     1.8 block; the native path preserves them exactly.
 import { createGenerator263 } from './vanilla26/generator263.js';
 import { normalizeNoiseSettings } from './vanilla26/noise-settings.js';
 import { createWasmConvert263 } from './vanilla26/convert-wasm263.js';
@@ -460,6 +466,7 @@ export function createGenerator263Adapter(opts) {
   // read from the generator's construction opts, not per call), so the first
   // chunk of an area costs the full decoration pass.
   const chunks = new Map();
+  const nativeChunks = new Map();
   const CHUNK_MAX = 64;
 
   const biomeIndexAt = (raw, lx, lz) => {
@@ -503,6 +510,68 @@ export function createGenerator263Adapter(opts) {
     return { sections, biomes, chestLoot: [], spawns: [], tileLoot: [], spawners: [], structures };
   }
 
+  // Native 26.3 conversion: exact global state ids (0..35722) in the same
+  // 24-section layout. Uses Rust when ready, else the JS copy below.
+  function convertNative(raw) {
+    let sections = null, biomes = null;
+    if (wasmConvert && wasmConvert.nativeReady) {
+      const r = wasmConvert.convertNative(raw.blocks, raw.biomes);
+      if (r) { sections = r.sections; biomes = r.biomes; }
+    }
+    if (!sections) {
+      sections = new Array(24).fill(null);
+      biomes = new Uint8Array(256);
+      const yMax = Math.min(ENGINE_MAX_Y, minY + height - 1 + yOffset);
+      const yStart = Math.max(GEN263_MIN_Y, minY + yOffset);
+      for (let i = 0; i < raw.blocks.length; i++) {
+        const cell = raw.blocks[i];
+        if (!cell || isAir263(cell)) continue;
+        const lx = i & 15, lz = (i >> 4) & 15, yi = i >> 8;
+        const y = minY + yi + yOffset;
+        if (y < yStart || y > yMax) continue;
+        const sec = Math.floor((y + 64) / 16), off = ((y + 64) & 15) << 8;
+        let s = sections[sec];
+        if (!s) s = sections[sec] = new Uint16Array(4096);
+        s[off | (lz << 4) | lx] = cell;
+      }
+      // Pass 2: inside present sections copy every raw state (air included)
+      // so cave_air/void_air ids are preserved exactly.
+      for (let i = 0; i < raw.blocks.length; i++) {
+        const yi = i >> 8;
+        const y = minY + yi + yOffset;
+        if (y < yStart || y > yMax) continue;
+        const sec = Math.floor((y + 64) / 16);
+        const s = sections[sec];
+        if (!s) continue;
+        s[((y + 64) & 15) << 8 | ((i >> 4) & 15) << 4 | (i & 15)] = raw.blocks[i];
+      }
+      for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+        biomes[lz * 16 + lx] = biomeId18(biomeIndexAt(raw, lx, lz));
+      }
+    }
+    // Surface native biome ids (26.3 ids) alongside the legacy 1.8 map.
+    const nativeBiomes = new Uint8Array(256);
+    for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+      nativeBiomes[lz * 16 + lx] = raw.biomes[biomeIndexAt(raw, lx, lz)] ?? 0;
+    }
+    return {
+      sections, biomes, nativeBiomes, stateFormat: 'mc263',
+      chestLoot: [], spawns: [], tileLoot: [], spawners: [],
+      structures: raw.structures || { starts: {}, References: {} },
+    };
+  }
+
+  // Attach the native 26.3 state sections (same raw chunk) to a legacy result
+  // so workers/servers can store both formats without generating the chunk
+  // twice. `sections` stays legacy for the 1.8 gameplay path.
+  function attachNative(raw, out) {
+    if (!out || out.sections263) return out;
+    const n = convertNative(raw);
+    out.sections263 = n.sections;
+    out.nativeBiomes = n.nativeBiomes;
+    return out;
+  }
+
   function genChunk(cx, cz) {
     const k = cx + ',' + cz;
     const hit = chunks.get(k);
@@ -521,6 +590,7 @@ export function createGenerator263Adapter(opts) {
     }
     const tConv = prof ? nowMs() : 0;
     const out = convert(raw);
+    attachNative(raw, out);
     if (prof) prof.convert += nowMs() - tConv;
     chunks.set(k, out);
     if (chunks.size > CHUNK_MAX) chunks.delete(chunks.keys().next().value);
@@ -550,6 +620,46 @@ export function createGenerator263Adapter(opts) {
     }
     const tConv = prof ? nowMs() : 0;
     const out = convert(raw);
+    attachNative(raw, out);
+    if (prof) prof.convert += nowMs() - tConv;
+    out.fast = true;
+    return out;
+  }
+
+  // Native-state variants of genChunk/genChunkBase. Same raw chunk, exact
+  // 26.3 global state ids; legacy IDs/caches above are untouched.
+  function genChunkNative(cx, cz) {
+    const k = cx + ',' + cz;
+    const hit = nativeChunks.get(k);
+    if (hit) return hit;
+    let raw;
+    try {
+      raw = gen.generateDecoratedChunk(cx, cz);
+      stats.decorated++;
+    } catch (e) {
+      stats.featureErrors++;
+      stats.lastError = String((e && e.message) || e);
+      raw = terrainFor(cx, cz);
+    }
+    const tConv = prof ? nowMs() : 0;
+    const out = convertNative(raw);
+    if (prof) prof.convert += nowMs() - tConv;
+    nativeChunks.set(k, out);
+    if (nativeChunks.size > CHUNK_MAX) nativeChunks.delete(nativeChunks.keys().next().value);
+    return out;
+  }
+
+  function genChunkBaseNative(cx, cz) {
+    let raw = terrainFor(cx, cz);
+    try {
+      const painted = globalThis.__MC263_FAST_STRUCTS === false ? null : gen.generateStructures(cx, cz);
+      if (painted) raw = painted;
+    } catch (e) {
+      stats.featureErrors++;
+      stats.lastError = String((e && e.message) || e);
+    }
+    const tConv = prof ? nowMs() : 0;
+    const out = convertNative(raw);
     if (prof) prof.convert += nowMs() - tConv;
     out.fast = true;
     return out;
@@ -612,22 +722,35 @@ export function createGenerator263Adapter(opts) {
 
   return {
     seed, kind: '263', preset: wt, minY, height, seaLevel: GEN263_SEA_LEVEL, yOffset,
-    genChunk, genChunkBase,
+    genChunk, genChunkBase, genChunkNative, genChunkBaseNative,
     biomeAt, heightAt, findSpawn,
     monumentNear: () => false,
     nearestStronghold: () => null,
     // for tests/diagnostics
     _raw: () => gen,
     convertInfo: wasmConvert ? wasmConvert.info : {
-      used: false,
+      used: false, nativeUsed: false,
       error: convertPath === 'js' ? 'js path selected' : 'convert tables missing',
+      nativeError: convertPath === 'js' ? 'js path selected' : 'convert tables missing',
+    },
+    get nativeConvertInfo() {
+      return wasmConvert ? {
+        ready: wasmConvert.nativeReady,
+        used: wasmConvert.info.nativeUsed,
+        error: wasmConvert.info.nativeError,
+      } : {
+        ready: false, used: false,
+        error: convertPath === 'js' ? 'js path selected' : 'convert tables missing',
+      };
     },
     _convertRaw: convert,
+    _convertNativeRaw: convertNative,
     _stats: () => ({ ...stats }),
     _stateTable: stateTable,
     _isAir: isAir263,
     _blockName: (state) => (blockForState(state) || {}).name || null,
     _cacheSize: () => chunks.size,
+    _cacheNativeSize: () => nativeChunks.size,
     // Terrain sharing with the page's pool: does this worker already hold the
     // chunk, and hand over the pre-decoration copies it built this job.
     _hasTerrain: (cx, cz) => terrain.has(cx + ',' + cz),

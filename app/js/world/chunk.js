@@ -56,6 +56,10 @@ export class Chunk {
     this.z = z;
     this.hasSky = hasSky;
     this.sections = new Array(SECTION_COUNT).fill(null);
+    // Native 26.3 state ids (global 0..35722), same 24-section layout. Optional:
+    // absent for legacy 1.8 saves and cleared on local block edits.
+    this.sections263 = null;
+    this.stateFormat = 'legacy';
     this.biomes = new Uint8Array(256);
     this.heightMap = new Uint16Array(256); // y of highest light-blocking block + 1
     this.tileEntities = new Map(); // "x,y,z" -> nbt (simplified)
@@ -148,6 +152,31 @@ export class Chunk {
     }
     // Drop sections that are entirely air (keeps light though if sky)
     return o - offset;
+  }
+
+  // Load the native 26.3 state sections that rode along with the legacy
+  // packet. Returns true when the native copy is complete enough to mesh with;
+  // otherwise falls back to legacy cells for the whole column.
+  loadNative(nativeData, nativeBitMap) {
+    if (!nativeData || !nativeBitMap) { this.sections263 = null; this.stateFormat = 'legacy'; return false; }
+    const secs = new Array(SECTION_COUNT).fill(null);
+    let o = 0, any = false;
+    const view = nativeData;
+    for (let s = 0; s < SECTION_COUNT; s++) {
+      if (!(nativeBitMap & (1 << s))) continue;
+      const arr = new Uint16Array(4096);
+      for (let i = 0; i < 4096; i++) { arr[i] = view[o] | (view[o + 1] << 8); o += 2; }
+      secs[s] = arr; any = true;
+    }
+    if (!any) { this.sections263 = null; this.stateFormat = 'legacy'; return false; }
+    // Every legacy section must have a native counterpart; mixing palettes in
+    // one mesh column would read legacy ids as 26.3 states.
+    for (let s = 0; s < SECTION_COUNT; s++) {
+      if (this.sections[s] && !secs[s]) { this.sections263 = null; this.stateFormat = 'legacy'; return false; }
+    }
+    this.sections263 = secs;
+    this.stateFormat = 'mc263';
+    return true;
   }
 
   static sizeOf(bitMap, groundUp, skyLight) {

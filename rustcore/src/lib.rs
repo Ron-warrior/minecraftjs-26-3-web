@@ -94,7 +94,7 @@ mod mesher;
 // 26.3-height sky/block light flood fill (light_*).
 mod light;
 
-pub use light::{light_compute, light_sections, light_volume};
+pub use light::{light_compute, light_sections, light_volume, lights_compute24};
 pub use mesher::{
     mesher26_chunk, mesher26_model_stride, mesher26_quad_stride, mesher26_scratch_len,
     mesher26_scratch_ptr, mesher26_setup, mesher26_variant_stride,

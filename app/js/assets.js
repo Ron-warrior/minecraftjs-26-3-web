@@ -262,7 +262,7 @@ export class Assets {
     if (!meta) throw new Error('Game assets not found (pack.mcmeta missing from the Mojang CDN download)');
     try { this.defaultPackMeta = JSON.parse(decodeUtf8(meta)); } catch (e) { this.defaultPackMeta = {}; }
     step('Loading game data...', 5);
-    const names = ['blocks', 'items', 'entities', 'blockCollisionShapes', 'biomes', 'foods', 'effects', 'enchantments', 'windows', 'particles', 'materials', 'recipes', 'creative'];
+    const names = ['blocks', 'items', 'entities', 'blockCollisionShapes', 'biomes', 'foods', 'effects', 'enchantments', 'windows', 'particles', 'materials', 'recipes', 'creative', 'mc263-blocks', 'mc263-biomes', 'mc263-render', 'mc263-shapes', 'mc263-states'];
     const datas = await Promise.all(names.map((n) => this.source.data(n)));
     names.forEach((n, i) => { this.data[n] = datas[i]; });
     // Entity and block entity models, extracted from the jar when the assets were built
@@ -400,6 +400,15 @@ export class Assets {
       biomesJson: this.data.biomes,
       grass: this.grassPixels,
       foliage: this.foliagePixels,
+      mc263: {
+        blocks: this.data['mc263-blocks'],
+        biomes: this.data['mc263-biomes'],
+        render: this.data['mc263-render'],
+        shapes: this.data['mc263-shapes'],
+        states: this.data['mc263-states'],
+        grassMap: this.grassPixels,
+        foliageMap: this.foliagePixels,
+      },
       meshJs: /[?&]mesh=js(?:&|$)/.test(typeof location !== 'undefined' ? location.search : ''),
     });
   }
@@ -434,6 +443,15 @@ export class Assets {
           biomesJson: this.data.biomes,
           grass: this.grassPixels,
           foliage: this.foliagePixels,
+          mc263: {
+            blocks: this.data['mc263-blocks'],
+            biomes: this.data['mc263-biomes'],
+            render: this.data['mc263-render'],
+            shapes: this.data['mc263-shapes'],
+            states: this.data['mc263-states'],
+            grassMap: this.grassPixels,
+            foliageMap: this.foliagePixels,
+          },
         }),
         // Never hang boot on the upgrade: a blob module that fails to load
         // never sends 'ready' (same hazard the direct path has), so give up
