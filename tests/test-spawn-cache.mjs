@@ -112,6 +112,95 @@ ok('restore fills only missing chunks', restore.ok && restore.restored === 1 && 
 ok('saved chunk is not overwritten', calls.length === 1 && calls[0].cx === 1 && chunksMap.get('0:0,0').saved === true);
 ok('restored chunk carries native + legacy sections', !!calls[0].g.sections263 && !!calls[0].g.sections[0]);
 
+// ---- per-chunk structures2 contribution survives the cache ----------------
+const s2Kv = new FakeKv();
+const s2Cache = new SpawnCache({ kv: s2Kv, radius: 1, ...fastOpts });
+const s2Sig = spawnCacheSignature({ seed: '82' });
+const s2Chunk = makeChunk(70);
+s2Chunk.s2Chunk = { chunks: 1, placed: 1, blocks: 29, starts: 1 };
+await s2Cache.store(s2Sig, { cx: 0, cz: 0 }, [{ cx: 0, cz: 0, g: s2Chunk }], { radius: 1 });
+const s2Server = {
+  chunks: new Map(), stats: new Map(),
+  chunkMapFor(dim) { return dim === 0 ? this.chunks : new Map(); },
+  applyS2ChunkStats(dim, cx, cz, c) { this.stats.set(dim + ':' + cx + ',' + cz, c); },
+  storeChunk(cx, cz, dim, g) { this.chunks.set(dim + ':' + cx + ',' + cz, { g }); },
+};
+const s2Restore = await s2Cache.loadIntoServer(s2Sig, s2Server, { center: { cx: 0, cz: 0 }, strictCenter: true });
+const s2Applied = s2Server.stats.get('0:0,0');
+ok('cache restore reapplies the per-chunk structures2 stats', s2Restore.ok && s2Applied && s2Applied.blocks === 29 && s2Applied.starts === 1 && s2Server.chunks.get('0:0,0').g.fast === false);
+const oldRecKv = new FakeKv();
+const oldRecCache = new SpawnCache({ kv: oldRecKv, radius: 1, ...fastOpts });
+await oldRecCache.store(s2Sig, { cx: 0, cz: 0 }, [{ cx: 0, cz: 0, g: makeChunk(71) }], { radius: 1 });
+const oldServer = {
+  chunks: new Map(), stats: new Map(),
+  chunkMapFor(dim) { return dim === 0 ? this.chunks : new Map(); },
+  applyS2ChunkStats() {},
+  storeChunk(cx, cz, dim, g) { this.chunks.set(dim + ':' + cx + ',' + cz, { g }); },
+};
+const oldRestore = await oldRecCache.loadIntoServer(s2Sig, oldServer, { center: { cx: 0, cz: 0 }, strictCenter: true });
+ok('old cache record without stats marks exact chunks for one-time upgrade', oldRestore.ok && oldServer.chunks.get('0:0,0').g.fast === true);
+
+// ---- shifted centre: provisional findSpawn() vs resolved saved spawn ---------
+const shiftSig = spawnCacheSignature({ seed: '80' });
+const shiftChunks = [];
+for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) {
+  shiftChunks.push({ cx, cz, g: makeChunk(30 + cx + cz) });
+}
+await cache.store(shiftSig, { cx: 0, cz: 0 }, shiftChunks, { radius: 1 });
+const shifted = await cache.load(shiftSig, { center: { cx: -1, cz: 0 }, strictCenter: true });
+ok('resolved spawn centre inside cached ring gets a hit', shifted.ok && shifted.chunks.length === 9 && shifted.center.cx === 0);
+const far = await cache.load(shiftSig, { center: { cx: 5, cz: 5 }, strictCenter: true });
+ok('centre outside the cached chunks is still rejected', far.ok === false && far.reason === 'center-mismatch');
+const shiftedServer = {
+  chunks: new Map(),
+  chunkMapFor(dim) { return dim === 0 ? this.chunks : new Map(); },
+  storeChunk(cx, cz, dim, g) { this.chunks.set(dim + ':' + cx + ',' + cz, { g }); },
+};
+const shiftedRestore = await cache.loadIntoServer(shiftSig, shiftedServer, { center: { cx: -1, cz: 0 }, strictCenter: true });
+ok('shifted cache restores its chunks into the resumed server', shiftedRestore.ok && shiftedRestore.restored === 9);
+
+// When the requested centre is already inside a full record for the same
+// world (the provisional findSpawn() vs resolved spawn shift), prewarm reuses
+// it without generating anything. The outer ring outside the old record is
+// produced by the normal live stream.
+const shiftKv = new FakeKv();
+const shiftCache = new SpawnCache({ kv: shiftKv, radius: 1, ...fastOpts });
+const shiftPrewarmSig = spawnCacheSignature({ seed: '81' });
+const oldRing = [];
+for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) oldRing.push({ cx, cz, g: makeChunk(40 + cx + cz) });
+await shiftCache.store(shiftPrewarmSig, { cx: 0, cz: 0 }, oldRing, { radius: 1 });
+let shiftStreams = 0;
+const shiftServer = {
+  meta: { seed: '81', generator: '263' }, spawn: { x: 24, y: 70, z: 8 },
+  genWorkers: [{}], chunks: new Map(),
+  storeChunk(cx, cz, dim, g) { this.chunks.set(dim + ':' + cx + ',' + cz, { g }); },
+  async streamAround() { shiftStreams++; },
+};
+const shiftHit = await shiftCache.prewarm(shiftServer, { signature: shiftPrewarmSig, center: { cx: -1, cz: 0 }, radius: 1 });
+ok('shifted prewarm of a covered centre is a cache hit with no work', shiftHit.ok && shiftHit.cached === true && shiftStreams === 0);
+
+// A moved centre outside the old record still merges the overlapping chunks
+// and fills the missing ring around the new centre.
+const mergeKv = new FakeKv();
+const mergeCache = new SpawnCache({ kv: mergeKv, radius: 1, ...fastOpts });
+const mergeSig = spawnCacheSignature({ seed: '83' });
+const oldRing2 = [];
+for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) oldRing2.push({ cx, cz, g: makeChunk(45 + cx + cz) });
+await mergeCache.store(mergeSig, { cx: 0, cz: 0 }, oldRing2, { radius: 1 });
+const mergeServer = {
+  meta: { seed: '83', generator: '263' }, spawn: { x: 40, y: 70, z: 8 },
+  genWorkers: [{}], chunks: new Map(),
+  storeChunk(cx, cz, dim, g) { this.chunks.set(dim + ':' + cx + ',' + cz, { g }); },
+  async streamAround(cx, cz, radius) {
+    // Target ring around (2,0) is x=1..3; the old x=1 column overlaps.
+    for (let dx = 2; dx <= 3; dx++) for (let dz = -1; dz <= 1; dz++) this.storeChunk(dx, dz, 0, makeChunk(60 + dx + dz));
+  },
+};
+const merged = await mergeCache.prewarm(mergeServer, { signature: mergeSig, center: { cx: 2, cz: 0 }, radius: 1 });
+const mergedLoad = await mergeCache.load(mergeSig, { center: { cx: 2, cz: 0 }, strictCenter: true });
+ok('moved-centre prewarm keeps the overlap and fills the missing columns', merged.ok && merged.stored === 9 && mergedLoad.ok && mergedLoad.chunks.length === 9);
+ok('merged cache now covers the requested centre', mergedLoad.ok && mergedLoad.chunks.some((c) => c.cx === 2 && c.cz === 0));
+
 // ---- validation / corrupt / errors / low memory ----------------------------
 ok('other seed does not hit the record', (await cache.load(spawnCacheSignature({ seed: '78' }))).ok === false);
 const key = spawnCacheKey(sig);

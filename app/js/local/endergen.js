@@ -189,5 +189,6 @@ export function createEndGenerator(seed, opts) {
     }
     return { sections: secs, biomes: new Uint8Array(256).fill(9), structures: { starts, References: {} } }; // 9 = sky
   }
-  return { genChunk, seed, pillars, structures2Info: s2Info, biomeAtQuart, columnTop };
+  return { genChunk, seed, pillars, structures2Info: s2Info, biomeAtQuart, columnTop,
+    structures2Chunk: (cx, cz) => (s2Bridge && s2Bridge.chunkStats ? s2Bridge.chunkStats(cx, cz) : { chunks: 0, placed: 0, blocks: 0, starts: 0 }) };
 }

@@ -48,6 +48,7 @@ export function createLegacyStructures2(opts) {
       get ready() { return false; },
       placeChunk() { return false; },
       startsForChunk() { return []; },
+      chunkStats() { return { chunks: 0, placed: 0, blocks: 0, starts: 0 }; },
     };
   }
   if (!o.tables) {
@@ -56,6 +57,7 @@ export function createLegacyStructures2(opts) {
       get ready() { return false; },
       placeChunk() { return false; },
       startsForChunk() { return []; },
+      chunkStats() { return { chunks: 0, placed: 0, blocks: 0, starts: 0 }; },
     };
   }
   if (!o.stateTable) {
@@ -64,6 +66,7 @@ export function createLegacyStructures2(opts) {
       get ready() { return false; },
       placeChunk() { return false; },
       startsForChunk() { return []; },
+      chunkStats() { return { chunks: 0, placed: 0, blocks: 0, starts: 0 }; },
     };
   }
   let bridge;
@@ -78,6 +81,7 @@ export function createLegacyStructures2(opts) {
       get ready() { return false; },
       placeChunk() { return false; },
       startsForChunk() { return []; },
+      chunkStats() { return { chunks: 0, placed: 0, blocks: 0, starts: 0 }; },
     };
   }
   return {
@@ -88,6 +92,9 @@ export function createLegacyStructures2(opts) {
     },
     startsForChunk(cx, cz) {
       try { return bridge.startsForChunk(cx, cz); } catch { return []; }
+    },
+    chunkStats(cx, cz) {
+      try { return bridge.chunkStats(cx, cz); } catch { return { chunks: 0, placed: 0, blocks: 0, starts: 0 }; }
     },
   };
 }

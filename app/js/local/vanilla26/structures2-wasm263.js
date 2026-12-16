@@ -58,6 +58,13 @@ export function createWasmStructures2_263(opts) {
     seed, tables, biomeAtQuart, biomeSquare, heightChunk, isAir, dim = 0,
   } = opts || {};
   const info = { used: false, error: null, chunks: 0, placed: 0, blocks: 0, starts: 0 };
+  const chunkStats = new Map();
+  const zeroStats = () => ({ chunks: 0, placed: 0, blocks: 0, starts: 0 });
+  const statsFor = (cx, cz) => {
+    const id = cx + ',' + cz;
+    const s = chunkStats.get(id);
+    return s ? { chunks: s.chunks, placed: s.placed, blocks: s.blocks, starts: s.starts } : zeroStats();
+  };
   let ready = false;
   let api = null;
   let slo = 0, shi = 0;
@@ -247,13 +254,15 @@ export function createWasmStructures2_263(opts) {
   /**
    * Place structures2 blocks for chunk (cx, cz) into a FeatureWorld263.
    * ctx 0 is the decorated path, ctx 1 the provisional fast path.
+   * `count` is false for neighbour chunks decorated only to feed the target
+   * chunk's feature pass: those chunks are not returned and must not be
+   * counted as generated chunks or placed structures.
    */
-  function placeChunk(ctx, cx, cz, world) {
+  function placeChunk(ctx, cx, cz, world, count = true) {
     if (!ensureActive()) return false;
     try {
       const rc = runReset(ctx, api.structures2.chunk, ctx, cx, cz);
       if (rc !== 0) throw new Error('structures2_chunk rc ' + rc);
-      info.chunks++;
       const ptr = api.structures2.outPtr(ctx);
       if (ptr < 0) throw new Error('structures2: bad out pointer');
       const out = new Uint16Array(memBuf(), ptr, OUT_SIZE);
@@ -266,13 +275,24 @@ export function createWasmStructures2_263(opts) {
         const y = MIN_Y + (i >> 8);
         if (world.setState(cx * 16 + lx, y, cz * 16 + lz, state)) blocks++;
       }
+      let starts = 0;
       if (blocks) {
-        info.placed++;
-        info.blocks += blocks;
         const sc = runReset(ctx, api.structures2.startCount, ctx, cx, cz);
-        if (sc > 0) info.starts += sc;
+        if (sc > 0) starts = sc;
       }
-      info.used = true;
+      if (count) {
+        // One entry per real chunk: a later decoration of the same chunk
+        // replaces its previous contribution instead of adding to it again.
+        const id = cx + ',' + cz;
+        const old = chunkStats.get(id) || zeroStats();
+        const cur = { chunks: 1, placed: blocks ? 1 : 0, blocks, starts };
+        info.chunks += cur.chunks - old.chunks;
+        info.placed += cur.placed - old.placed;
+        info.blocks += cur.blocks - old.blocks;
+        info.starts += cur.starts - old.starts;
+        chunkStats.set(id, cur);
+        info.used = true;
+      }
       return true;
     } catch (e) {
       fail(e);
@@ -334,5 +354,6 @@ export function createWasmStructures2_263(opts) {
     fail,
     placeChunk,
     startsForChunk,
+    chunkStats: statsFor,
   };
 }

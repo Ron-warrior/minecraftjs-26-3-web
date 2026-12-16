@@ -276,6 +276,7 @@ export function createNetherGenerator(seed, opts) {
   }
   return {
     genChunk, seed, structures2Info: s2Info, biomeAtQuart,
+    structures2Chunk: (cx, cz) => (s2Bridge && s2Bridge.chunkStats ? s2Bridge.chunkStats(cx, cz) : { chunks: 0, placed: 0, blocks: 0, starts: 0 }),
     fortressOriginFor: (fx, fz) => fortressOriginFor(fx, fz, seed),
     fortLattice: FORT_LATTICE,
   };

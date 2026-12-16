@@ -36459,6 +36459,13 @@ def mc_dispatch(name, json_text):
       dim = 0
     } = opts || {};
     const info = { used: false, error: null, chunks: 0, placed: 0, blocks: 0, starts: 0 };
+    const chunkStats = /* @__PURE__ */ new Map();
+    const zeroStats = () => ({ chunks: 0, placed: 0, blocks: 0, starts: 0 });
+    const statsFor = (cx, cz) => {
+      const id = cx + "," + cz;
+      const s = chunkStats.get(id);
+      return s ? { chunks: s.chunks, placed: s.placed, blocks: s.blocks, starts: s.starts } : zeroStats();
+    };
     let ready = false;
     let api3 = null;
     let slo = 0, shi = 0;
@@ -36628,12 +36635,11 @@ def mc_dispatch(name, json_text):
         return run(fn, ...args);
       }
     }
-    function placeChunk(ctx, cx, cz, world) {
+    function placeChunk(ctx, cx, cz, world, count = true) {
       if (!ensureActive()) return false;
       try {
         const rc = runReset(ctx, api3.structures2.chunk, ctx, cx, cz);
         if (rc !== 0) throw new Error("structures2_chunk rc " + rc);
-        info.chunks++;
         const ptr = api3.structures2.outPtr(ctx);
         if (ptr < 0) throw new Error("structures2: bad out pointer");
         const out = new Uint16Array(memBuf(), ptr, OUT_SIZE);
@@ -36646,13 +36652,22 @@ def mc_dispatch(name, json_text):
           const y = MIN_Y2 + (i >> 8);
           if (world.setState(cx * 16 + lx, y, cz * 16 + lz, state)) blocks3++;
         }
+        let starts = 0;
         if (blocks3) {
-          info.placed++;
-          info.blocks += blocks3;
           const sc = runReset(ctx, api3.structures2.startCount, ctx, cx, cz);
-          if (sc > 0) info.starts += sc;
+          if (sc > 0) starts = sc;
         }
-        info.used = true;
+        if (count) {
+          const id = cx + "," + cz;
+          const old = chunkStats.get(id) || zeroStats();
+          const cur = { chunks: 1, placed: blocks3 ? 1 : 0, blocks: blocks3, starts };
+          info.chunks += cur.chunks - old.chunks;
+          info.placed += cur.placed - old.placed;
+          info.blocks += cur.blocks - old.blocks;
+          info.starts += cur.starts - old.starts;
+          chunkStats.set(id, cur);
+          info.used = true;
+        }
         return true;
       } catch (e) {
         fail(e);
@@ -36717,7 +36732,8 @@ def mc_dispatch(name, json_text):
       },
       fail,
       placeChunk,
-      startsForChunk
+      startsForChunk,
+      chunkStats: statsFor
     };
   }
 
@@ -36764,6 +36780,9 @@ def mc_dispatch(name, json_text):
         },
         startsForChunk() {
           return [];
+        },
+        chunkStats() {
+          return { chunks: 0, placed: 0, blocks: 0, starts: 0 };
         }
       };
     }
@@ -36778,6 +36797,9 @@ def mc_dispatch(name, json_text):
         },
         startsForChunk() {
           return [];
+        },
+        chunkStats() {
+          return { chunks: 0, placed: 0, blocks: 0, starts: 0 };
         }
       };
     }
@@ -36792,6 +36814,9 @@ def mc_dispatch(name, json_text):
         },
         startsForChunk() {
           return [];
+        },
+        chunkStats() {
+          return { chunks: 0, placed: 0, blocks: 0, starts: 0 };
         }
       };
     }
@@ -36816,6 +36841,9 @@ def mc_dispatch(name, json_text):
         },
         startsForChunk() {
           return [];
+        },
+        chunkStats() {
+          return { chunks: 0, placed: 0, blocks: 0, starts: 0 };
         }
       };
     }
@@ -36839,6 +36867,13 @@ def mc_dispatch(name, json_text):
           return bridge.startsForChunk(cx, cz);
         } catch {
           return [];
+        }
+      },
+      chunkStats(cx, cz) {
+        try {
+          return bridge.chunkStats(cx, cz);
+        } catch {
+          return { chunks: 0, placed: 0, blocks: 0, starts: 0 };
         }
       }
     };
@@ -37106,6 +37141,7 @@ def mc_dispatch(name, json_text):
       seed,
       structures2Info: s2Info,
       biomeAtQuart,
+      structures2Chunk: (cx, cz) => s2Bridge && s2Bridge.chunkStats ? s2Bridge.chunkStats(cx, cz) : { chunks: 0, placed: 0, blocks: 0, starts: 0 },
       fortressOriginFor: (fx, fz) => fortressOriginFor(fx, fz, seed),
       fortLattice: FORT_LATTICE
     };
@@ -37270,7 +37306,15 @@ def mc_dispatch(name, json_text):
       }
       return { sections: secs, biomes: new Uint8Array(256).fill(9), structures: { starts, References: {} } };
     }
-    return { genChunk, seed, pillars, structures2Info: s2Info, biomeAtQuart, columnTop };
+    return {
+      genChunk,
+      seed,
+      pillars,
+      structures2Info: s2Info,
+      biomeAtQuart,
+      columnTop,
+      structures2Chunk: (cx, cz) => s2Bridge && s2Bridge.chunkStats ? s2Bridge.chunkStats(cx, cz) : { chunks: 0, placed: 0, blocks: 0, starts: 0 }
+    };
   }
 
   // ws:/app/js/local/chunkio.js

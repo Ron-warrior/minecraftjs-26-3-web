@@ -283,6 +283,15 @@ function run(m) {
   } catch (err) { error = String((err && err.stack) || err); }
   const cpuMs = nowMs() - t0;
   const after = snap();
+  // Per-chunk contribution for THIS target chunk, independent of how many
+  // neighbour chunks the 3x3 feature pass decorated. Read from the bridge's
+  // per-chunk table so a cached or re-decorated chunk still reports its own
+  // final numbers instead of a cumulative counter delta.
+  let s2Chunk = null;
+  try {
+    const dg = d === 0 ? (gen && gen._raw ? gen._raw() : null) : getDimGen(d);
+    if (dg && typeof dg.structures2Chunk === 'function') s2Chunk = dg.structures2Chunk(cx, cz);
+  } catch { s2Chunk = null; }
   if (error || !out) {
     try {
       self.postMessage({ type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t, queueMs: tRecv - (t || tRecv), error: error || 'null-chunk' });
@@ -344,7 +353,7 @@ function run(m) {
     const tp = nowMs();
     self.postMessage({
       type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t,
-      queueMs: tRecv - (t || tRecv), stage, wasmUsed,
+      queueMs: tRecv - (t || tRecv), stage, wasmUsed, s2Chunk,
       sections: out.sections, biomes: out.biomes,
       sections263: out.sections263 || null,
       chestLoot: out.chestLoot || [], spawns: out.spawns || [],

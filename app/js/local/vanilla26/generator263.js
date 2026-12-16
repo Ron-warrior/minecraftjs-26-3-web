@@ -376,7 +376,8 @@ export function createGenerator263(opts) {
                 world.writes = (world.writes || 0) + wasmStructures.lastWrites;
               }
             }
-            if (s2Ready()) wasmStructures2.placeChunk(0, cx, cz, world);
+            if (s2Ready()) wasmStructures2.placeChunk(0, cx, cz, world,
+              cx === world._s2TargetCx && cz === world._s2TargetCz);
             mark('structures', t);
             return r;
           }
@@ -625,6 +626,9 @@ export function createGenerator263(opts) {
         : !opts.structure2Tables ? 'structures2 tables missing'
         : 'structures2 core not ready',
     },
+    structures2Chunk: (cx, cz) => (s2Ready()
+      ? wasmStructures2.chunkStats(cx, cz)
+      : { chunks: 0, placed: 0, blocks: 0, starts: 0 }),
     _densityVolume: (cx, cz) => (wasmDensity ? wasmDensity.fill(cx, cz) : null),
     /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
     generateChunk(cx, cz) {
@@ -748,6 +752,8 @@ export function createGenerator263(opts) {
         }
         if (orderMode === 'last') decorated.push([cx, cz]);
       }
+      world._s2TargetCx = cx;
+      world._s2TargetCz = cz;
       featureCtx.applyDecorations(world, decorated);
       mark('features', markD);
       // Vanilla settles fence/bars shapes after the chunk is fully generated.
@@ -804,7 +810,11 @@ export function createGenerator263(opts) {
         biomeTags: opts.structures ? opts.structures.biomeTags : null,
         biomeZoomSeed: featureCtx.biomeZoomSeed,
       });
-      for (const [x, z] of deco) featureCtx.applyDecorations(world, [[x, z]]);
+      for (const [x, z] of deco) {
+        world._s2TargetCx = x;
+        world._s2TargetCz = z;
+        featureCtx.applyDecorations(world, [[x, z]]);
+      }
       if (activeStructureCtx) activeStructureCtx.finishShapes(world);
       return { world, chunks, get: (x, z) => chunks.get(ck(x, z)) };
     },

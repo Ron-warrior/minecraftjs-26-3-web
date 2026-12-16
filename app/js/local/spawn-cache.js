@@ -153,6 +153,16 @@ function chunkBytes(rec) {
   return n;
 }
 
+function normalizeS2Stats(v) {
+  if (!v || typeof v !== 'object') return null;
+  return {
+    chunks: Math.max(0, v.chunks | 0),
+    placed: Math.max(0, v.placed | 0),
+    blocks: Math.max(0, v.blocks | 0),
+    starts: Math.max(0, v.starts | 0),
+  };
+}
+
 // Turn one server generator result (`g`) into a plain structured-clone record.
 // Only the fields LocalServer.storeChunk consumes are kept.
 export function serializeSpawnChunk(cx, cz, g) {
@@ -172,6 +182,11 @@ export function serializeSpawnChunk(cx, cz, g) {
     spawners: cloneValue(g.spawners || []),
     fast: !!g.fast,
   };
+  // Per-chunk structures2 contribution, so restored exact chunks still count
+  // in genStats after a cache hit without regenerating them. Optional: old
+  // records lack it and their exact chunks are re-decorated once on load.
+  const s2 = normalizeS2Stats(g.s2Chunk || g.s2);
+  if (s2) rec.s2 = s2;
   return rec;
 }
 
@@ -201,6 +216,7 @@ function chunkFromRecord(r) {
       tileLoot: cloneValue(r.tileLoot || []),
       spawners: cloneValue(r.spawners || []),
       fast: !!r.fast,
+      s2Chunk: r.s2 ? normalizeS2Stats(r.s2) : null,
     },
     bytes: chunkBytes({
       sections, sections263: native, biomes: r.biomes,
@@ -259,9 +275,10 @@ export class SpawnCache {
       if (raw.generator !== '263') return fail('generator-mismatch');
       if (!Array.isArray(raw.chunks) || !raw.chunks.length || raw.chunks.length > 400) return fail('corrupt');
       const center = normalizeCenter(raw.center);
-      if (opts.strictCenter && opts.center && !sameCenter(center, normalizeCenter(opts.center))) return fail('center-mismatch');
+      const requested = normalizeCenter(opts.center);
       const chunks = [];
       let bytes = 0;
+      let hasRequested = false;
       for (const r of raw.chunks) {
         if (!isValidChunkRecord(r)) continue;
         const c = chunkFromRecord(r);
@@ -269,9 +286,16 @@ export class SpawnCache {
         if (bytes + c.bytes > this.maxBytes) continue;
         bytes += c.bytes;
         chunks.push(c);
+        if (requested && c.cx === requested.cx && c.cz === requested.cz) hasRequested = true;
         if (chunks.length >= this.maxChunks) break;
       }
       if (!chunks.length) return fail('corrupt');
+      // The signature already keys the world (seed/options). A save's spawn
+      // chunk can differ from the provisional findSpawn() centre used when the
+      // cache was warmed, so accept a shifted centre as long as the requested
+      // centre chunk itself is cached. The old exact-centre check caused every
+      // resumed/new world with a resolved spawn to miss with center-mismatch.
+      if (opts.strictCenter && requested && !hasRequested) return fail('center-mismatch', { center, requested });
       this._lastReason = null;
       return {
         ok: true, signature, generator: '263',
@@ -357,6 +381,18 @@ export class SpawnCache {
     let restored = 0, skipped = 0;
     for (const c of loaded.chunks) {
       const k = '0:' + c.cx + ',' + c.cz;
+      const s2 = c.g && c.g.s2Chunk;
+      // Restored chunks never pass through a worker, so record their
+      // structures2 contribution here (also for a saved chunk replacing this
+      // cached entry: the cached record describes the same generated chunk).
+      if (s2 && typeof server.applyS2ChunkStats === 'function') {
+        try { server.applyS2ChunkStats(0, c.cx, c.cz, s2); } catch {}
+      }
+      if (!s2 && c.g && !c.g.fast) {
+        // Old cache record without per-chunk stats: let the worker replace its
+        // exact chunks once so the totals are counted instead of dropped.
+        c.g.fast = true;
+      }
       if (map.has(k)) { skipped++; continue; }
       try {
         server.storeChunk(c.cx, c.cz, 0, c.g);
@@ -383,19 +419,29 @@ export class SpawnCache {
     }
     if (!center) center = { cx: 0, cz: 0 };
     const needed = (2 * radius + 1) ** 2;
-    // A complete record is already what the title needs; skip duplicate work.
-    const existing = await this.load(signature, { center, strictCenter: true });
-    if (existing.ok && existing.chunks.length >= needed && existing.radius >= radius) {
-      return { ok: true, cached: true, stored: existing.chunks.length, bytes: existing.bytes, center, radius };
+    const inRing = (cx, cz) => Math.max(Math.abs(cx - center.cx), Math.abs(cz - center.cz)) <= radius;
+    // Accept an existing record for the same world signature even if its
+    // stored centre differs (findSpawn() before resolveSpawn()). Skip work only
+    // when every chunk of the requested ring is already cached.
+    const existing = await this.load(signature, {});
+    if (existing.ok) {
+      const have = new Set(existing.chunks.map((c) => c.cx + ',' + c.cz));
+      // Reuse a full record for the same world when the requested centre chunk
+      // is inside it, even if the stored record centre is the older
+      // findSpawn() chunk. The cache match only needs the centre chunk; any
+      // outer ring outside the old record is filled by the live stream.
+      if (have.has(center.cx + ',' + center.cz) &&
+          (existing.radius >= radius || existing.chunks.length >= needed)) {
+        return { ok: true, cached: true, stored: existing.chunks.length, bytes: existing.bytes, center, radius };
+      }
     }
     let workers = 0;
     try { workers = (server.genWorkers || []).filter(Boolean).length; } catch { workers = 0; }
     if (!workers) return fail('no-workers');
 
     const captured = new Map();
-    const inRing = (cx, cz) => Math.max(Math.abs(cx - center.cx), Math.abs(cz - center.cz)) <= radius;
-    // Keep previously cached chunks in the record while filling the missing
-    // ones, so a partial/older record is upgraded instead of downgraded.
+    // Keep previously cached chunks in the requested ring while filling the
+    // missing ones, so a partial/older record is upgraded instead of downgraded.
     if (existing.ok) {
       for (const c of existing.chunks) {
         if (inRing(c.cx, c.cz)) captured.set(c.cx + ',' + c.cz, c.g);

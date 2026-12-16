@@ -777,24 +777,69 @@ export class LocalServer {
     return this.gen;
   }
 
-  // Sync-generated nether/end chunks (no worker, or the chunk under a portal)
-  // feed the same per-dimension structures2 counters the worker stage updates.
-  noteDimS2Stats(dim, g) {
-    if (this.generator !== '263' || (dim !== -1 && dim !== 1)) return;
+  // Record one target chunk's structures2 contribution. A chunk has exactly
+  // one current entry per dimension: when a fast provisional chunk is later
+  // replaced by its decorated result (or any chunk is re-decorated), the old
+  // entry is replaced instead of being added a second time.
+  applyS2ChunkStats(dim, cx, cz, contrib) {
+    if (this.generator !== '263' || !contrib) return;
+    if (dim !== 0 && dim !== -1 && dim !== 1) return;
+    cx = cx | 0; cz = cz | 0;
+    const next = {
+      chunks: Math.max(0, contrib.chunks | 0),
+      placed: Math.max(0, contrib.placed | 0),
+      blocks: Math.max(0, contrib.blocks | 0),
+      starts: Math.max(0, contrib.starts | 0),
+    };
+    if (!next.chunks && !next.placed && !next.blocks && !next.starts) return;
+    const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
+    if (!st._s2ByChunk) st._s2ByChunk = new Map();
+    const key = dim + ':' + cx + ',' + cz;
+    const prev = st._s2ByChunk.get(key) || { chunks: 0, placed: 0, blocks: 0, starts: 0 };
+    const dc = next.chunks - prev.chunks, dp = next.placed - prev.placed;
+    const db = next.blocks - prev.blocks, ds = next.starts - prev.starts;
+    st._s2ByChunk.set(key, next);
+    if (!dc && !dp && !db && !ds) return;
+    if (dim === 0) {
+      st.s2Chunks += dc; st.s2Placed += dp; st.s2Blocks += db; st.s2Starts += ds;
+    } else if (dim === -1) {
+      st.s2NetherChunks += dc; st.s2NetherPlaced += dp; st.s2NetherBlocks += db; st.s2NetherStarts += ds;
+    } else {
+      st.s2EndChunks += dc; st.s2EndPlaced += dp; st.s2EndBlocks += db; st.s2EndStarts += ds;
+    }
+  }
+
+  // Sync-generated chunks (no worker, or a chunk under the player/portal) feed
+  // the same per-dimension structures2 counters the worker stage updates. Read
+  // the chunk's own entry from the generator's per-chunk table so regenerating
+  // or re-decorating the same chunk replaces its contribution.
+  noteDimS2Stats(dim, g, cx, cz) {
+    if (this.generator !== '263') return;
+    if (dim !== 0 && dim !== -1 && dim !== 1) return;
+    if (!Number.isFinite(cx) || !Number.isFinite(cz)) return;
+    let prov = null;
+    if (dim === 0) {
+      prov = this.gen263 && typeof this.gen263._raw === 'function' ? this.gen263._raw() : null;
+    } else {
+      if (g && typeof g.structures2Chunk === 'function') prov = g;
+      else if (dim === -1 && this.netherGen && typeof this.netherGen.structures2Chunk === 'function') prov = this.netherGen;
+      else if (dim === 1 && this.endGen && typeof this.endGen.structures2Chunk === 'function') prov = this.endGen;
+    }
+    if (prov && typeof prov.structures2Chunk === 'function') {
+      this.applyS2ChunkStats(dim, cx, cz, prov.structures2Chunk(cx | 0, cz | 0));
+      return;
+    }
+    // Fallback for legacy-shaped generators without the chunk table: update
+    // from the cumulative info delta, replacing the same chunk's entry.
     const info = g && g.structures2Info;
     if (!info) return;
-    const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
     const prev = g._s2StatPrev || { chunks: 0, placed: 0, blocks: 0, starts: 0 };
     const cur = { chunks: info.chunks | 0, placed: info.placed | 0, blocks: info.blocks | 0, starts: info.starts | 0 };
     const dc = cur.chunks - prev.chunks, dp = cur.placed - prev.placed;
     const db = cur.blocks - prev.blocks, ds = cur.starts - prev.starts;
     g._s2StatPrev = cur;
     if (!dc && !dp && !db && !ds) return;
-    if (dim === -1) {
-      st.s2NetherChunks += dc; st.s2NetherPlaced += dp; st.s2NetherBlocks += db; st.s2NetherStarts += ds;
-    } else {
-      st.s2EndChunks += dc; st.s2EndPlaced += dp; st.s2EndBlocks += db; st.s2EndStarts += ds;
-    }
+    this.applyS2ChunkStats(dim, cx, cz, { chunks: dc, placed: dp, blocks: db, starts: ds });
   }
 
   swapDimState(dim) {
@@ -1374,8 +1419,15 @@ export class LocalServer {
       // (exactSyncR, 0 = the current chunk) so the near field still has ores.
       const near = this.exactSync && this.generator === '263' && typeof g.genChunkExact === 'function' &&
         Math.max(Math.abs(cx - Math.floor(this.pos.x / 16)), Math.abs(cz - Math.floor(this.pos.z / 16))) <= (this.exactSyncR || 0);
-      const out = near ? g.genChunkExact(cx, cz) : g.genChunk(cx, cz);
-      this.noteDimS2Stats(this.dim, g);
+      let out = near ? g.genChunkExact(cx, cz) : g.genChunk(cx, cz);
+      this.noteDimS2Stats(this.dim, g, cx, cz);
+      if (this.generator === '263' && this.dim === 0 && out) {
+        const prov = this.gen263 && typeof this.gen263._raw === 'function' ? this.gen263._raw() : null;
+        const s2c = prov && typeof prov.structures2Chunk === 'function' ? prov.structures2Chunk(cx | 0, cz | 0) : null;
+        if (s2c && (s2c.chunks || s2c.placed || s2c.blocks || s2c.starts)) {
+          out = { ...out, s2Chunk: { chunks: s2c.chunks | 0, placed: s2c.placed | 0, blocks: s2c.blocks | 0, starts: s2c.starts | 0 } };
+        }
+      }
       c = this.storeChunk(cx, cz, this.dim, out);
     }
     c.lastUse = this.tickN;
@@ -5025,6 +5077,7 @@ export class LocalServer {
       s2Chunks: 0, s2Placed: 0, s2Blocks: 0, s2Starts: 0,
       s2NetherChunks: 0, s2NetherPlaced: 0, s2NetherBlocks: 0, s2NetherStarts: 0,
       s2EndChunks: 0, s2EndPlaced: 0, s2EndBlocks: 0, s2EndStarts: 0,
+      _s2ByChunk: new Map(),
     };
   }
 
@@ -5521,6 +5574,7 @@ export class LocalServer {
     const g = this.gen.genChunkExact(cx, cz);
     const ms = Date.now() - t0;
     this.storeChunk(cx, cz, this.dim, g);
+    this.noteDimS2Stats(0, null, cx, cz);
     if (this.conn) this.sendStoredChunk(cx, cz);
     return { ok: true, ms, exact: true };
   }
@@ -5675,6 +5729,7 @@ export class LocalServer {
     }
     if (this.generator === '263' && m.error) console.log('[gen263] chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 300));
     const pend = this.genPending.get(m.token);
+    const s2 = m.stage || {};
     if (!m.error && m.sections) {
       const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
       if (m.wasmUsed && st.wasm) {
@@ -5682,7 +5737,6 @@ export class LocalServer {
           if (m.wasmUsed[k]) st.wasm[k] = true;
         }
       }
-      const s2 = m.stage || {};
       if (m.fast) { st.fast++; st.fastMs += m.ms || 0; } else { st.decorated++; st.decoratedMs += m.ms || 0; }
       st.terrainMs += s2.terrain || 0;
       st.terrainN += s2.terrainN || 0;
@@ -5698,18 +5752,6 @@ export class LocalServer {
       st.carverRust += s2.carverRust || 0;
       st.carverJs += s2.carverJs || 0;
       st.carverMs += s2.carverMs || 0;
-      st.s2Chunks += s2.s2Chunks || 0;
-      st.s2Placed += s2.s2Placed || 0;
-      st.s2Blocks += s2.s2Blocks || 0;
-      st.s2Starts += s2.s2Starts || 0;
-      st.s2NetherChunks += s2.s2NetherChunks || 0;
-      st.s2NetherPlaced += s2.s2NetherPlaced || 0;
-      st.s2NetherBlocks += s2.s2NetherBlocks || 0;
-      st.s2NetherStarts += s2.s2NetherStarts || 0;
-      st.s2EndChunks += s2.s2EndChunks || 0;
-      st.s2EndPlaced += s2.s2EndPlaced || 0;
-      st.s2EndBlocks += s2.s2EndBlocks || 0;
-      st.s2EndStarts += s2.s2EndStarts || 0;
       if (!m.fast) {
         st.decTerrainMs += s2.terrain || 0;
         st.decTerrainN += s2.terrainN || 0;
@@ -5752,6 +5794,20 @@ export class LocalServer {
     }
     const tMain = Date.now();
     const g = { sections: m.sections, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
+    // Count structures2 for this real target chunk once. Prefer the worker's
+    // explicit per-chunk table; older workers only send stage deltas. Keep the
+    // normalized contribution on g so the spawn-cache prewarm can persist it.
+    const s2c = m.s2Chunk || ((m.dim | 0) === -1
+      ? { chunks: s2.s2NetherChunks, placed: s2.s2NetherPlaced, blocks: s2.s2NetherBlocks, starts: s2.s2NetherStarts }
+      : ((m.dim | 0) === 1
+        ? { chunks: s2.s2EndChunks, placed: s2.s2EndPlaced, blocks: s2.s2EndBlocks, starts: s2.s2EndStarts }
+        : { chunks: s2.s2Chunks, placed: s2.s2Placed, blocks: s2.s2Blocks, starts: s2.s2Starts }));
+    if (s2c && (m.s2Chunk || s2c.chunks || s2c.placed || s2c.blocks || s2c.starts)) {
+      g.s2Chunk = { chunks: s2c.chunks | 0, placed: s2c.placed | 0, blocks: s2c.blocks | 0, starts: s2c.starts | 0 };
+      if (g.s2Chunk.chunks || g.s2Chunk.placed || g.s2Chunk.blocks || g.s2Chunk.starts) {
+        this.applyS2ChunkStats(m.dim | 0, m.cx, m.cz, g.s2Chunk);
+      }
+    }
     this.storeChunk(m.cx, m.cz, m.dim, g);
     // Only send chunks for the live dimension; foreign-dim completions
     // (arrived after travel) are stored silently. Worker-serialized bytes
