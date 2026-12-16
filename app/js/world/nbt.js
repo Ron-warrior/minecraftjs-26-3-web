@@ -9,6 +9,7 @@
 //   Long      -> wrapper with BigInt `.value`
 //   ByteArray/IntArray/LongArray -> wrapper with a typed array `.value`
 import { deflate, inflate, gzip as gzipBytes, ungzip } from '../lib/pako.esm.mjs';
+import { codecEncodeNbt, codecDecodeNbt } from './codec-wasm263.js';
 
 export const TAG = {
   END: 0, BYTE: 1, SHORT: 2, INT: 3, LONG: 4, FLOAT: 5, DOUBLE: 6,
@@ -114,10 +115,14 @@ function writePayload(w, type, v) {
 
 // Write a root compound. level.dat wants the root name "", chunk NBT too.
 export function writeNbt(rootName, rootValue, opts = {}) {
-  const w = new Writer(4096);
-  w.u8(TAG.COMPOUND); w.str(rootName || '');
-  writePayload(w, TAG.COMPOUND, rootValue);
-  const raw = w.done();
+  // Rust codec first (byte-identical); JS writer on flag/not-ready/error.
+  let raw = codecEncodeNbt(rootName || '', rootValue);
+  if (!raw) {
+    const w = new Writer(4096);
+    w.u8(TAG.COMPOUND); w.str(rootName || '');
+    writePayload(w, TAG.COMPOUND, rootValue);
+    raw = w.done();
+  }
   if (opts.gzip) return gzipBytes(raw, { level: opts.level ?? 6 });
   if (opts.deflate) return deflate(raw, { level: opts.level ?? 6 });
   return raw;
@@ -186,6 +191,9 @@ function readPayload(r, type) {
 export function readNbt(bytes) {
   let b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b) b = ungzip(b);
+  // Rust codec first (same tag wrappers); JS reader on flag/not-ready/error.
+  const dec = codecDecodeNbt(b);
+  if (dec) return { name: dec.name, value: dec.value, bytesRead: b.length };
   const r = new Reader(b);
   const t = r.u8();
   if (t !== TAG.COMPOUND) throw new Error('NBT: root tag is not a compound (' + t + ')');

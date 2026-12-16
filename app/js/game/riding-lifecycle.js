@@ -1,5 +1,5 @@
 // Entity removal must detach riders even when no dismount packet arrives first.
-export function detachRemovedEntities(manager, ids) {
+function detachRemovedEntitiesJs(manager, ids) {
   const g = manager.game, removed = new Set(ids);
   if (removed.has(g.ridingEntityId) || removed.has(g.player?.ridingEntity?.id)) {
     g.ridingEntityId = -1;
@@ -12,4 +12,12 @@ export function detachRemovedEntities(manager, ids) {
     if (removed.has(entity.passenger)) entity.passenger = -1;
     if (entity.passengerList?.some(passenger => removed.has(passenger))) entity.passengerList = entity.passengerList.filter(passenger => !removed.has(passenger));
   }
+}
+export function detachRemovedEntities(manager, ids) {
+  const core = typeof globalThis !== 'undefined' ? globalThis.__mcEngineCore : null;
+  if (core && core.physics) {
+    const r = core.physics.detachRemoved(manager, ids);
+    if (r === true) return;
+  }
+  detachRemovedEntitiesJs(manager, ids);
 }

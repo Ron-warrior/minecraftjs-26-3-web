@@ -53,6 +53,11 @@ export function calcZOffset(box, bb, off) {
 // BlockBubbleColumn.entityInside (1.13): down 0.03 to a -0.3 limit, up 0.06 to a 0.7
 // limit; with air directly above the column the limits are -0.9 / 1.8 and the lift is 0.1.
 export function bubbleMotionY(motionY, drag, airAbove) {
+  const core = typeof globalThis !== 'undefined' ? globalThis.__mcEngineCore : null;
+  if (core && core.physics) {
+    const r = core.physics.bubbleMotionY(motionY, drag, airAbove);
+    if (r !== null) return r;
+  }
   return drag
     ? Math.max(airAbove ? -0.9 : -0.3, motionY - 0.03)
     : Math.min(airAbove ? 1.8 : 0.7, motionY + (airAbove ? 0.1 : 0.06));
@@ -557,7 +562,9 @@ export class LocalPlayer {
   // returns { abilitiesChanged }
   tick(world, input) {
     const core = typeof globalThis !== 'undefined' ? globalThis.__mcEngineCore : null;
-    if (core && core.physics && core.physics.ok) {
+    // Always go through the bridge when it exists: with ?physics=js (ok=false)
+    // it counts the fallback tick and returns null, so stats stay accurate.
+    if (core && core.physics) {
       const rr = core.physics.tick(this, world, input);
       if (rr) return rr;
     }

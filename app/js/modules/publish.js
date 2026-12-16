@@ -39,6 +39,7 @@ import { inflate, deflate } from '../lib/pako.esm.mjs';
 import { FORMAT, vertexLayout } from '../gfx/device.js';
 import { mat4, D2R, frustumPlanes } from '../gfx/math.js';
 import { mcrsSync } from '../../mcrs/loader.js';
+import { initCodecWasm, codecWasmStats } from '../world/codec-wasm263.js';
 import { writeLevelDat, readLevelDat } from '../world/leveldat.js';
 import { writeRegions, readRegion } from '../world/anvil.js';
 import { buildWorldArchive, readWorldArchive } from '../world/worldzip.js';
@@ -75,7 +76,7 @@ export function publishShared() {
     stateCount263, stateRange263,
     resolveState263, renderStateCount263, faceMask263, shade263, renderShape263, solidRender263,
     emission263, lightOpacity263, grassColor263, foliageColor263, dryFoliageColor263, waterColor263,
-    inflate, deflate, mcrsSync,
+    inflate, deflate, mcrsSync, initCodecWasm, codecWasmStats,
     FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
     writeNbt, readNbt, plain, writeLevelDat, readLevelDat, writeRegions, readRegion,
     itemToNbt, itemFromNbt, canonItemNbt,

@@ -836,7 +836,12 @@ export class WasmPhysics263 {
   constructor(ex, mem) {
     this.ex = ex; this.mem = mem; this.ok = false; this.error = null;
     this.flags = engineFlags();
-    this.stats = { ticks: 0, rust: 0, fallback: 0, error: null, worldSyncs: 0 };
+    this.stats = {
+      ticks: 0, rust: 0, fallback: 0, error: null, worldSyncs: 0,
+      bubbleCalls: 0, bubbleRust: 0, bubbleFallback: 0,
+      placementCalls: 0, placementRust: 0, placementFallback: 0,
+      detachCalls: 0, detachRust: 0, detachFallback: 0,
+    };
     this.NX = 32; this.NY = 48; this.NZ = 32;
     this.worldPtr = 0; this.loadedPtr = 0; this.worldReady = false;
     this.gridKey = '';
@@ -921,6 +926,17 @@ export class WasmPhysics263 {
     this.loadedPtr = alloc(this.NX * this.NZ, 1);
     this.statePtr = alloc(107 * 8, 8);
     this.stateView = new Float64Array(mem.buffer, this.statePtr, 107);
+    // Scratch for the pure live helpers (placement boxes + entity detach).
+    // Kept in the same 8 MiB physics bump arena; total stays below the
+    // 10 MiB terrain base and the 12 MiB light arena.
+    this.placementCap = 1024;
+    this.detachRemCap = 64;
+    this.detachEntityCap = 1024;
+    this.placementBoxesPtr = alloc(this.placementCap * 6 * 8, 8);
+    this.placementEbPtr = alloc(6 * 8, 8);
+    this.detachRemPtr = alloc(this.detachRemCap * 4, 4);
+    this.detachGamePtr = alloc(6 * 4, 4);
+    this.detachEntPtr = alloc(this.detachEntityCap * 20 * 4, 4);
     new Uint8Array(mem.buffer, this.loadedPtr, this.NX * this.NZ).fill(1);
     this.ok = true;
   }
@@ -1053,6 +1069,8 @@ export class WasmPhysics263 {
 
   tick(p, world, input) {
     const st = this.stats;
+    // ticks = every player tick attempted; rust + fallback = ticks.
+    st.ticks++;
     if (!this.ok) { st.fallback++; return null; }
     try {
       if (!this._syncWorld(p, world)) { st.fallback++; return null; }
@@ -1066,11 +1084,166 @@ export class WasmPhysics263 {
       const rc = this.ex.physics_player_get_state(0, this.statePtr);
       if (rc !== 0) throw new Error('physics_player_get_state ' + rc);
       this._apply(p, input);
-      st.ticks++; st.rust++;
+      st.rust++;
       return { abilitiesChanged: !!ability };
     } catch (e) {
       this.error = String((e && e.message) || e); st.error = this.error; st.fallback++;
       return null;
+    }
+  }
+
+  // Bubble column vertical motion (BlockBubbleColumn.entityInside). Returns
+  // null when the JS path must run (?physics=js, missing export, or NaN).
+  bubbleMotionY(motionY, drag, airAbove) {
+    const st = this.stats;
+    st.bubbleCalls++;
+    const fb = () => { st.bubbleFallback++; return null; };
+    if (!this.ok || typeof this.ex.physics_bubble_motion_y !== 'function') return fb();
+    if (typeof motionY !== 'number' || Number.isNaN(motionY)) return fb();
+    try {
+      const r = this.ex.physics_bubble_motion_y(motionY, drag ? 1 : 0, airAbove ? 1 : 0);
+      st.bubbleRust++;
+      return r;
+    } catch (e) {
+      this.error = String((e && e.message) || e); st.error = this.error;
+      return fb();
+    }
+  }
+
+  // Block placement against entity boxes. Returns null to use the JS path.
+  placementIntersects(boxes, pos, entityBox) {
+    const st = this.stats;
+    st.placementCalls++;
+    const fb = () => { st.placementFallback++; return null; };
+    if (!this.ok || typeof this.ex.physics_placement_intersects !== 'function') return fb();
+    try {
+      // Keep strict JS-equivalence: live callers pass arrays of numeric boxes
+      // and numeric positions. Other shapes go through the JS path so its
+      // coercion and error behaviour stay byte-for-byte the same.
+      if (!Array.isArray(boxes) || boxes.length > this.placementCap) return fb();
+      if (!Array.isArray(entityBox) || entityBox.length < 6) return fb();
+      if (!pos || typeof pos.x !== 'number' || typeof pos.y !== 'number' || typeof pos.z !== 'number') return fb();
+      for (let j = 0; j < 6; j++) if (typeof entityBox[j] !== 'number') return fb();
+      const n = boxes.length | 0;
+      const bv = new Float64Array(this.mem.buffer, this.placementBoxesPtr, Math.max(1, n * 6));
+      for (let i = 0; i < n; i++) {
+        const b = boxes[i];
+        if (!Array.isArray(b) || b.length < 6) return fb();
+        for (let j = 0; j < 6; j++) {
+          if (typeof b[j] !== 'number') return fb();
+          bv[i * 6 + j] = b[j];
+        }
+      }
+      const ev = new Float64Array(this.mem.buffer, this.placementEbPtr, 6);
+      for (let j = 0; j < 6; j++) ev[j] = entityBox[j];
+      const r = this.ex.physics_placement_intersects(this.placementBoxesPtr, n, pos.x, pos.y, pos.z, this.placementEbPtr);
+      st.placementRust++;
+      return !!r;
+    } catch (e) {
+      this.error = String((e && e.message) || e); st.error = this.error;
+      return fb();
+    }
+  }
+
+  // Detach riders of removed entities. Returns true on Rust completion, null
+  // when the JS path must run. The scratch form keeps JS-visible object
+  // identity unless a field actually changes.
+  detachRemoved(manager, ids) {
+    const st = this.stats;
+    st.detachCalls++;
+    const fb = () => { st.detachFallback++; return null; };
+    if (!this.ok || typeof this.ex.physics_detach_removed !== 'function') return fb();
+    try {
+      if (!manager || !manager.game || !manager.map || typeof manager.map.values !== 'function') return fb();
+      // `new Set(ids)` accepts arrays, Sets and typed arrays (and throws for
+      // null/undefined/non-iterables). Only convert the reusable forms; other
+      // iterables/strings let the JS path consume them exactly once.
+      if (!(Array.isArray(ids) || ids instanceof Set || ArrayBuffer.isView(ids))) return fb();
+      const list = Array.from(ids);
+      if (list.length > this.detachRemCap) return fb();
+      for (const id of list) {
+        if (!Number.isInteger(id) || id < 0 || id > 0x7fffffff) return fb();
+      }
+      const g = manager.game;
+      const player = g.player || null;
+      const ridingEnt = player && player.ridingEntity ? player.ridingEntity : null;
+      let prId = -1;
+      if (ridingEnt) {
+        if (!Number.isInteger(ridingEnt.id) || ridingEnt.id < 0 || ridingEnt.id > 0x7fffffff) return fb();
+        prId = ridingEnt.id;
+      }
+      if (!Number.isInteger(g.ridingEntityId) || g.ridingEntityId < -0x80000000 || g.ridingEntityId > 0x7fffffff) return fb();
+      const ents = [];
+      for (const entity of manager.map.values()) {
+        if (!entity) return fb();
+        const riding = entity.riding, passenger = entity.passenger;
+        if (!Number.isInteger(riding) || riding < -0x80000000 || riding > 0x7fffffff) return fb();
+        if (!Number.isInteger(passenger) || passenger < -0x80000000 || passenger > 0x7fffffff) return fb();
+        const pl = entity.passengerList;
+        if (pl !== undefined && pl !== null) {
+          if (!Array.isArray(pl) || pl.length > 16) return fb();
+          for (const p of pl) {
+            if (!Number.isInteger(p) || p < 0 || p > 0x7fffffff) return fb();
+          }
+        }
+        ents.push(entity);
+      }
+      if (ents.length > this.detachEntityCap) return fb();
+      const remView = new Int32Array(this.mem.buffer, this.detachRemPtr, Math.max(1, list.length));
+      for (let i = 0; i < list.length; i++) remView[i] = list[i];
+      const gameView = new Int32Array(this.mem.buffer, this.detachGamePtr, 6);
+      gameView[0] = g.ridingEntityId;
+      gameView[1] = prId;
+      gameView[2] = player && player.ridingBoat ? 1 : 0;
+      gameView[3] = manager.self && Number.isInteger(manager.self.riding) ? manager.self.riding : -1;
+      gameView[4] = 0;
+      gameView[5] = player ? 1 : 0;
+      const entView = new Int32Array(this.mem.buffer, this.detachEntPtr, Math.max(1, ents.length) * 20);
+      for (let i = 0; i < ents.length; i++) {
+        const e = ents[i], b = i * 20;
+        entView[b] = Number.isInteger(e.id) ? e.id : 0;
+        entView[b + 1] = e.riding;
+        entView[b + 2] = e.passenger;
+        const pl = e.passengerList;
+        if (pl === undefined || pl === null) entView[b + 3] = -1;
+        else {
+          entView[b + 3] = pl.length;
+          for (let j = 0; j < pl.length; j++) entView[b + 4 + j] = pl[j];
+        }
+      }
+      const rc = this.ex.physics_detach_removed(this.detachRemPtr, list.length, this.detachGamePtr, this.detachEntPtr, ents.length);
+      if (rc !== 0) throw new Error('physics_detach_removed ' + rc);
+      const dropped = gameView[4] !== 0;
+      if (dropped) {
+        g.ridingEntityId = gameView[0];
+        if (g.player) { g.player.ridingEntity = null; g.player.ridingBoat = false; }
+        g._dropVehicle?.();
+        if (manager.self) manager.self.riding = -1;
+      }
+      for (let i = 0; i < ents.length; i++) {
+        const e = ents[i], b = i * 20;
+        e.riding = entView[b + 1];
+        e.passenger = entView[b + 2];
+        if (e.passengerList) {
+          const len = entView[b + 3];
+          let changed = len !== e.passengerList.length;
+          if (!changed) {
+            for (let j = 0; j < len; j++) {
+              if (e.passengerList[j] !== entView[b + 4 + j]) { changed = true; break; }
+            }
+          }
+          if (changed) {
+            const next = [];
+            for (let j = 0; j < len; j++) next.push(entView[b + 4 + j]);
+            e.passengerList = next;
+          }
+        }
+      }
+      st.detachRust++;
+      return true;
+    } catch (e) {
+      this.error = String((e && e.message) || e); st.error = this.error;
+      return fb();
     }
   }
 }

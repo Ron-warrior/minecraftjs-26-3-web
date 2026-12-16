@@ -11476,7 +11476,7 @@ def mc_dispatch(name, json_text):
   }
   function sharedBlobUrl() {
     if (_sharedBlobUrl) return _sharedBlobUrl;
-    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,staticCollisionBoxes=S.staticCollisionBoxes,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,stateCount263=S.stateCount263,stateRange263=S.stateRange263,resolveState263=S.resolveState263,renderStateCount263=S.renderStateCount263,faceMask263=S.faceMask263,shade263=S.shade263,renderShape263=S.renderShape263,solidRender263=S.solidRender263,emission263=S.emission263,lightOpacity263=S.lightOpacity263,grassColor263=S.grassColor263,foliageColor263=S.foliageColor263,dryFoliageColor263=S.dryFoliageColor263,waterColor263=S.waterColor263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser,modBlockEntityData=S.modBlockEntityData,setModBlockEntityData=S.setModBlockEntityData;\n";
+    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,staticCollisionBoxes=S.staticCollisionBoxes,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,stateCount263=S.stateCount263,stateRange263=S.stateRange263,resolveState263=S.resolveState263,renderStateCount263=S.renderStateCount263,faceMask263=S.faceMask263,shade263=S.shade263,renderShape263=S.renderShape263,solidRender263=S.solidRender263,emission263=S.emission263,lightOpacity263=S.lightOpacity263,grassColor263=S.grassColor263,foliageColor263=S.foliageColor263,dryFoliageColor263=S.dryFoliageColor263,waterColor263=S.waterColor263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,initCodecWasm=S.initCodecWasm,codecWasmStats=S.codecWasmStats,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser,modBlockEntityData=S.modBlockEntityData,setModBlockEntityData=S.setModBlockEntityData;\n";
     _sharedBlobUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     return _sharedBlobUrl;
   }
@@ -25082,10 +25082,133 @@ def mc_dispatch(name, json_text):
 
   // ws:/app/js/modules/shared.js
   init_pako_esm();
-  init_mod_api();
 
   // ws:/app/js/world/nbt.js
   init_pako_esm();
+
+  // ws:/app/js/world/codec-wasm263.js
+  init_biomes();
+  var TENC = new TextEncoder();
+  var TDEC = new TextDecoder();
+  var stats = {
+    nbt: { rust: 0, js: 0, fallback: 0 },
+    chunk: { rust: 0, js: 0, fallback: 0 },
+    errors: 0,
+    lastError: null
+  };
+  var codecRaw = null;
+  var codecReady = false;
+  var codecError = null;
+  var initPromise = null;
+  var initAttempted = false;
+  function codecForcedJs() {
+    try {
+      if (typeof location !== "undefined" && location && typeof location.search === "string") {
+        if (/[?&]codec=js(?:&|$)/.test(location.search)) return true;
+      }
+    } catch {
+    }
+    try {
+      if (typeof globalThis !== "undefined" && globalThis.__mcCodecPath === "js") return true;
+    } catch {
+    }
+    return false;
+  }
+  function recordError(e) {
+    stats.errors++;
+    const msg = String(e && e.message || e);
+    stats.lastError = msg;
+    codecError = msg;
+  }
+  function b64Bytes(s) {
+    const b64 = String(s).startsWith("data:") ? String(s).slice(String(s).indexOf(",") + 1) : String(s);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  async function loadWasmBytes() {
+    const emb = globalThis.__MCRS_WASM_BYTES__;
+    if (emb instanceof Uint8Array) return emb;
+    if (emb instanceof ArrayBuffer) return new Uint8Array(emb);
+    if (typeof emb === "string" && emb.length) return b64Bytes(emb);
+    const b64 = globalThis.__MCRS_WASM_B64;
+    if (typeof b64 === "string" && b64.length) return b64Bytes(b64);
+    if (typeof fetch === "function") {
+      const base2 = typeof location !== "undefined" && location && location.href ? location.href : void 0;
+      for (const file of ["mcrs/pkg/mcjs_core.wasm", "mcrs/pkg/mcrs_core.wasm"]) {
+        try {
+          const url = base2 ? new URL(file, base2).href : file;
+          const res = await fetch(url);
+          if (!res || !res.ok) continue;
+          const buf = await res.arrayBuffer();
+          if (buf && buf.byteLength) return new Uint8Array(buf);
+        } catch {
+        }
+      }
+    }
+    return null;
+  }
+  async function doInit() {
+    const bytes = await loadWasmBytes();
+    if (!bytes || !bytes.length) throw new Error("codec wasm bytes unavailable");
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    const ex = instance.exports;
+    if (!ex || !ex.memory) throw new Error("codec wasm: memory export missing");
+    for (const name of [
+      "codec_alloc",
+      "codec_setup",
+      "codec_version",
+      "codec_nbt_encode",
+      "codec_nbt_decode",
+      "codec_chunk_encode",
+      "codec_chunk_decode",
+      "codec_out_ptr",
+      "codec_out_len"
+    ]) {
+      if (typeof ex[name] !== "function") throw new Error("codec wasm: " + name + " missing");
+    }
+    if (ex.codec_version() !== 1) throw new Error("codec wasm: unexpected version " + ex.codec_version());
+    if (typeof ex.mcrs_version === "function" && ex.mcrs_version() !== 4) {
+      throw new Error("codec wasm: unexpected core version " + ex.mcrs_version());
+    }
+    codecRaw = ex;
+    codecReady = true;
+    codecError = null;
+    return ex;
+  }
+  function initCodecWasm(retry = false) {
+    if (codecForcedJs()) return Promise.resolve(null);
+    if (codecReady) return Promise.resolve(codecRaw);
+    if (initPromise) return initPromise;
+    if (initAttempted && !retry) return Promise.resolve(null);
+    initAttempted = true;
+    initPromise = doInit().catch((e) => {
+      recordError(e);
+      return null;
+    }).finally(() => {
+      initPromise = null;
+    });
+    return initPromise;
+  }
+  function codecWasmStats() {
+    const forced = codecForcedJs();
+    const ready = !!codecReady;
+    const error = forced ? "codec=js" : ready ? null : codecError || "codec wasm not ready";
+    return {
+      ok: ready && !forced,
+      forced,
+      ready,
+      error,
+      errors: stats.errors,
+      lastError: stats.lastError,
+      nbt: { rust: stats.nbt.rust, js: stats.nbt.js, fallback: stats.nbt.fallback },
+      chunk: { rust: stats.chunk.rust, js: stats.chunk.js, fallback: stats.chunk.fallback }
+    };
+  }
+
+  // ws:/app/js/modules/shared.js
+  init_mod_api();
 
   // ws:/app/js/world/itemnbt.js
   var ENCH_NAMES = {
@@ -25268,6 +25391,8 @@ def mc_dispatch(name, json_text):
   var inflate2 = pick("inflate", inflate_1);
   var deflate2 = pick("deflate", deflate_1);
   var mcrsSync2 = pick("mcrsSync", mcrsSync);
+  var initCodecWasm2 = pick("initCodecWasm", initCodecWasm);
+  var codecWasmStats2 = pick("codecWasmStats", codecWasmStats);
   var emitModEvent2 = pick("emitModEvent", emitModEvent);
   var runModCommand2 = pick("runModCommand", runModCommand);
   var tickModBlockEntities2 = pick("tickModBlockEntities", tickModBlockEntities);

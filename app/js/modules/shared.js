@@ -41,6 +41,7 @@ import { renderStateCount263 as _renderStateCount263, faceMask263 as _faceMask26
 import { grassColor263 as _grassColor263, foliageColor263 as _foliageColor263, dryFoliageColor263 as _dryFoliageColor263, waterColor263 as _waterColor263 } from '../render/tint263.js';
 import { inflate as _inflate, deflate as _deflate } from '../lib/pako.esm.mjs';
 import { mcrsSync as _mcrsSync } from '../../mcrs/loader.js';
+import { initCodecWasm as _initCodecWasm, codecWasmStats as _codecWasmStats } from '../world/codec-wasm263.js';
 // Mod API v1 dispatch. The singleplayer module needs these, and a module
 // bundle may only reach the core through this file (build-share.mjs checks
 // it), so they are bridged like every other shared symbol.
@@ -137,6 +138,8 @@ export const waterColor263 = pick('waterColor263', _waterColor263);
 export const inflate = pick('inflate', _inflate);
 export const deflate = pick('deflate', _deflate);
 export const mcrsSync = pick('mcrsSync', _mcrsSync);
+export const initCodecWasm = pick('initCodecWasm', _initCodecWasm);
+export const codecWasmStats = pick('codecWasmStats', _codecWasmStats);
 export const emitModEvent = pick('emitModEvent', _emitModEvent);
 export const runModCommand = pick('runModCommand', _runModCommand);
 export const tickModBlockEntities = pick('tickModBlockEntities', _tickModBlockEntities);

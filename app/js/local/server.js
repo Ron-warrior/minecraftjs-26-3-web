@@ -80,6 +80,7 @@ import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityO
 import { loadMcrs, mcrsSync } from '../../mcrs/loader.js';
 import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
 import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
+import { initCodecWasm, codecWasmStats } from '../modules/shared.js';
 import { pairs as SLAB_PAIRS, blocks as SHARED_BLOCKS, staticCollisionBoxes as SHARED_BOXES } from '../modules/shared.js';
 
 const SEA = 63;
@@ -5134,6 +5135,9 @@ export class LocalServer {
   }
   async initSimCore() {
     await loadMcrs();
+    // Codec runs on its own wasm instance; start it before the first save/load
+    // so the first NBT write does not take the JS fallback.
+    try { await initCodecWasm(); } catch {}
     try { setEngineDeps({ blocks: SHARED_BLOCKS, staticCollisionBoxes: SHARED_BOXES }); const mc = mcrsSync(); if (mc) setEngineCore(mc); } catch (e) {}
     const tables = this.simTables();
     const s = this;
@@ -5203,15 +5207,24 @@ export class LocalServer {
     const light = core && core.light, phys = core && core.physics;
     const lightOn = !!(light && light.ok);
     const physOn = !!(phys && phys.ok);
+    const codec0 = codecWasmStats();
+    const codec = {
+      ...codec0,
+      rust: codec0.nbt.rust + codec0.chunk.rust,
+      js: codec0.nbt.js + codec0.chunk.js,
+      fallback: codec0.nbt.fallback + codec0.chunk.fallback,
+    };
     return {
       fluids: fOn, redstone: rOn,
       mesh: meshOn, light: lightOn, physics: physOn,
       meshError: meshOn ? null : ((mw && mw.error) || 'mesh worker not started'),
       lightError: lightOn ? null : ((light && light.error) || (core && core.error) || 'light unavailable'),
       physicsError: physOn ? null : ((phys && phys.error) || (core && core.error) || 'physics unavailable'),
+      codecError: codec.ok ? null : (codec.error || 'codec unavailable'),
       meshStats: mw && mw.stats ? { ...mw.stats, error: mw.error || null } : null,
       physicsStats: phys ? { ...phys.stats } : null,
       lightStats: light ? { ...light.stats } : null,
+      codec,
       fluidsError: fOn ? null : (this.simFluidError || err),
       redstoneError: rOn ? null : (this.simRedstoneError || err),
     };
@@ -5236,18 +5249,20 @@ export class LocalServer {
     const simFields = this.sim ? this.simWasmFields() : null;
     const wasm = (st.wasm || simFields) ? { ...(st.wasm || {}), ...(simFields || {}) } : null;
     if (wasm) {
-      wasm.aquifer = {
-        chunks: st.aquiferRust + st.aquiferJs, rust: st.aquiferRust, js: st.aquiferJs,
-        fallback: 0, ms: +st.aquiferMs.toFixed(1), error: null,
-      };
-      wasm.surface = {
-        chunks: st.surfaceRust + st.surfaceJs, rust: st.surfaceRust, js: st.surfaceJs,
-        fallback: 0, ms: +st.surfaceMs.toFixed(1), error: null,
-      };
-      wasm.carver = {
-        chunks: st.carverRust + st.carverJs, rust: st.carverRust, js: st.carverJs,
-        fallback: 0, ms: +st.carverMs.toFixed(1), error: null,
-      };
+      // ?surface=js (and ?carve=js/?aquifer=js/?terrain=js) selects the JS
+      // terrain stages up front, so those JS chunks are not fallbacks. When
+      // Rust was requested and a chunk still took the JS path, it is counted
+      // in both `js` and `fallback`.
+      const jsStages = this.gen263CarvePath() === 'js';
+      const stageObj = (rust, js, ms) => ({
+        chunks: rust + js, rust, js,
+        fallback: jsStages ? 0 : js,
+        ms: +ms.toFixed(1),
+        error: jsStages ? 'js path selected' : null,
+      });
+      wasm.aquifer = stageObj(st.aquiferRust, st.aquiferJs, st.aquiferMs);
+      wasm.surface = stageObj(st.surfaceRust, st.surfaceJs, st.surfaceMs);
+      wasm.carver = stageObj(st.carverRust, st.carverJs, st.carverMs);
     }
     return {
       workers,

@@ -14,7 +14,8 @@
 import { writeNbt, readNbt, Byte, Int, Long, ListTag, TAG, LongArray, ByteArray, IntArray, plain } from './nbt.js';
 import { vanillaProperties } from './blockprops.js';
 import { biomeInfo } from './biomes.js';
-import { deflate, inflate } from '../lib/pako.esm.mjs';
+import { deflate, inflate, ungzip } from '../lib/pako.esm.mjs';
+import { codecEncodeChunk, codecDecodeChunk } from './codec-wasm263.js';
 
 export const SECTOR = 4096;
 const HEADER = 2 * SECTOR;
@@ -464,7 +465,14 @@ export function writeRegion(region, ctx = {}) {
   const now = Math.floor((ctx.now ?? Date.now()) / 1000);
   for (const chunk of region.chunks) {
     const ix = (chunk.cx & 31) + 32 * (chunk.cz & 31);
-    const nbt = writeNbt('', chunkToNbt(chunk, ctx), {});
+    // Compute extras once; both the Rust chunk encoder and the JS fallback
+    // (chunkToNbt) read the same block entities, props and structures.
+    const extras = ctx.extras ? (ctx.extras(chunk) || {}) : {};
+    let nbt = codecEncodeChunk(chunk, extras, ctx);
+    if (!nbt) {
+      const ctx2 = ctx.extras ? { ...ctx, extras: () => extras } : ctx;
+      nbt = writeNbt('', chunkToNbt(chunk, ctx2), {});
+    }
     const packed = deflate(nbt, { level: ctx.level ?? 6 });
     const payload = new Uint8Array(5 + packed.length);
     new DataView(payload.buffer).setUint32(0, packed.length + 1);
@@ -509,11 +517,14 @@ export function readRegion(bytes, dim = 0) {
     const payload = b.subarray(start + 5, start + 4 + length);
     let nbtBytes;
     if (compression === 2) nbtBytes = inflate(payload);
-    else if (compression === 1) nbtBytes = payload; // gzip
+    else if (compression === 1) nbtBytes = ungzip(payload); // gzip
     else if (compression === 3) nbtBytes = payload; // uncompressed
     else continue;
-    const { value } = readNbt(nbtBytes);
-    const c = nbtToChunk(plain(value));
+    let c = codecDecodeChunk(nbtBytes);
+    if (!c) {
+      const { value } = readNbt(nbtBytes);
+      c = nbtToChunk(plain(value));
+    }
     c.dim = dim | 0;
     chunks.push(c);
   }

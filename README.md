@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A modern Minecraft: Java Edition 26.3 client that runs in your browser.</strong><br>
-  Singleplayer first. WebGPU by default. One shareable HTML file when you want it.
+  Singleplayer first. WebGPU by default. A Rust/WebAssembly core for world generation, simulation, rendering and saves.
 </p>
 
 <p align="center">
@@ -23,22 +23,29 @@
 
 | Area | What you get |
 |---|---|
-| **Play** | Singleplayer worldgen, survival and creative play, mobs, redstone, containers, and browser persistence. |
+| **Play** | Singleplayer worldgen, survival and creative play, mobs, redstone, containers, and browser persistence. Live 26.3 worlds run over y = -64..319 (24 sections). |
 | **Graphics** | WebGPU is the default renderer. If the GPU device is lost, the client saves WebGL 2 and reloads once. |
-| **Share** | `npm run build:share` creates one self-contained `dist/play.html` file. |
+| **Rust core** | `app/mcrs/pkg/mcjs_core.wasm` (1,118,041 bytes, 240 exports) runs live terrain stages, decoration, structures, conversion, fluids, redstone, mesher, light, player physics and the NBT/chunk save codec. |
+| **Share** | `npm run build:share` writes `dist/play.html` plus `dist/modules/`; `node tools/build-share.mjs --inline` embeds the modules in one HTML file. |
 | **Modern only** | Minecraft 26.3 / protocol 777 only. No legacy protocol switch. |
-| **Tested data path** | Node checks compare worldgen, rendering, shapes, packets, and registry data against real Java captures. |
+| **Tested data path** | Node checks compare worldgen, rendering, shapes, packets and registry data against real Java captures. |
 
 ## 🚀 Quick start
 
-### Easiest: one shareable file
+### One shareable page
 
 ```sh
 npm install
 npm run build:share
 ```
 
-Open `dist/play.html` in a modern browser, or send that one file to someone else. The first launch downloads and caches the official assets.
+Open `dist/play.html` in a modern browser, or send `dist/play.html` together with `dist/modules/` and `dist/data/` to someone else. For a single HTML file with the modules embedded, run:
+
+```sh
+node tools/build-share.mjs --inline
+```
+
+The first launch downloads and caches the official assets.
 
 ### Development server
 
@@ -55,17 +62,51 @@ Open `http://127.0.0.1:3000`.
 
 **Works today**
 
-- Singleplayer with an integrated local server.
-- Seeded world generation.
-- Survival and creative play.
-- Mobs, redstone, containers, and kv persistence.
+- Singleplayer with an integrated local server and seeded 26.3 world generation.
+- Survival and creative play, mobs, redstone, containers and browser persistence (IndexedDB / kv).
 - WebGPU rendering with automatic WebGL 2 fallback after device loss.
-- Modular load: the core page loads first, and the singleplayer and multiplayer parts download only when you open them.
+- Modular page: the core page loads first, and the singleplayer and multiplayer parts download only when you open them.
 - WebGL 2 shader packs and the WebGPU Iris path in Options.
+- Rust/WASM paths for terrain, decoration, structures, block-state conversion, fluids, block ticks, redstone, mesher, light, player physics and the NBT/chunk save codec. URL flags select the JS paths for comparison: `?terrain=js`, `?carve=js`, `?aquifer=js`, `?surface=js`, `?features=js`, `?structures=js`, `?structures2=js`, `?convert=js`, `?fluids=js`, `?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`. See [`docs/rust-core-26.3.md`](docs/rust-core-26.3.md) for the full live/harness/JS map.
 
 **Not verified yet**
 
-- Multiplayer exists in code for protocol 777, but it has not been verified against a live 26.3 server. That test needs a real server and sign-in.
+- Multiplayer exists in code for protocol 777 (`app/js/net/connection.js`, `app/js/net/tcp.js`), but it has not been verified against a live 26.3 server. That test needs a real server and sign-in.
+- Live Nether/End generation is still legacy-shaped 1.8 code (`app/js/local/nethergen.js`, `endergen.js`) with the `structures2` overlay. The native Rust `nether26_*`, `nether_cave26_*` and `end26_*` stages are snapshot-tested only and are not wired into live play.
+- The Rust entity kernels (`entity_*`) are harness-tested only (`entity-diff.mjs`); live mobs/items/projectiles run through `app/js/local/mobs.js` and `server.js`. Boat physics stays in JS because the live boat collides through entities, moving pistons and the world border, which the Rust boat kernel does not read.
+
+## ⚠️ Known limits
+
+- **Gameplay still reads legacy 1.8 IDs.** Live 26.3 chunks keep a native `sections263` copy (real 26.3 global states from the 35,723-state palette), but gameplay, inventory, mobs, drops and most interactions read the legacy 1.8 cells. 26.3-only blocks and properties mostly map to legacy stand-ins there.
+- **Native map_chunk fields are raw u16.** Each present native section is sent as raw uncompressed u16 states in extra `map_chunk` fields (`nativeData` / `nativeBitMap`). That is bigger than palette-compressed 26.3 packets, and the live wire is the 1.8-style `map_chunk` layout with two extra fields, not protocol-777 chunk packets.
+- **Saves keep the legacy cell form.** Worlds save in IndexedDB JSON (`saveFormat 2`) with base64 `level.dat` and region `.mca` payloads, but chunks store the 24-section legacy cells plus a `Freebuff` palette. A full vanilla 26.3 world round-trip is not supported.
+- **`mossy_deepslate_bricks` has no native state id.** It is absent from the captured 26.3 block registry (`app/data/mc263-blocks.json`).
+- **1.8 worlds keep the 1.8 generator and y = 0..255.** Only 26.3 worlds use the 26.3 generator and y = -64..319.
+- **Biome colours and effects are legacy.** `app/js/world/biomes263.js` supplies 26.3 names, ids, placement and structures, but live biome colour/effect selection still uses the legacy 1.8 biome table (`app/js/world/biomes.js`).
+- **Structure coverage is incomplete.** Live Rust stages cover the 12 sets / 25 entries in `structures263.js` plus `structures2` (strongholds, ancient cities, mansions, trail ruins, nether fortress/bastion/fossil, end city). Trial chambers and other missing 26.3 sets are not built.
+
+## ⏱️ Startup speed
+
+These are real timings measured on 2026-12-16 in the cloud browser preview, not estimates or old WAT-era numbers. Conditions:
+
+- Cloud browser preview: Chrome 158 on Windows x64, viewport/canvas 1024×693, devicePixelRatio 1, page graphics API WebGL2. The preview exposed hardware WebGL2 (`ANGLE (Intel, Intel(R) UHD Graphics ... Direct3D11 ...)`), **not** SwiftShader software WebGL2; the preview tool does not allow launch flags, so these are not software-WebGL2 numbers.
+- Render distance set to 4 before world creation (`settings.renderDistance = 4`).
+- New singleplayer world, seed 62, 8 generation workers.
+- Local dev server reached through a temporary tunnel because the preview could not reach the local host directly. Tunnel latency inflates the uncached page load.
+
+Measured results:
+
+| What | Measured |
+|---|---:|
+| Seed 62 world: loading screen dismissed (`doneLoadingTerrain: true`, 12 chunks), warm page/module cache | **9.0 s** after clicking Play |
+| Seed 62 world: all 81 chunks loaded, same run | **17.6 s** |
+| Seed 62 world: first run, in game (35 chunks) | **8.0 s** after clicking Create |
+| Seed 62 world: first run, all 81 chunks | **27.2 s** |
+| First uncached title screen over the tunnel (about 250 module/asset requests) | **85.1 s** (upper bound) |
+
+Final `genStats()` for the warm-cache run: `workers: 8`, `initMs: 371`, `fast: 13`, `decorated: 72`, `chunksPerSec: 2.21`, `msPerFast: 646.5`, `msPerDecorated: 342.8`, `cpuPerDecorated: 342.8`, `mainThread.blockedMs: 493`. Per decorated chunk: terrain 192 ms over 2.92 terrain chunks, features 65 ms, structures 84.5 ms, convert 1.5 ms. `aquifer`/`surface`/`carver` each ran 213 Rust chunks and 0 JS chunks; `lightStats` 206 Rust / 0 fallback; `physicsStats` 628 ticks / 628 Rust / 0 fallback. The seed 62 `structures2` count was `{chunks: 81, placed: 6, blocks: 955, starts: 1}`.
+
+The first run's stable 81-chunk stats were `cpuPerDecorated: 458.5`, terrain 200.8 ms over 3.25 terrain chunks, features 56.2 ms, structures 201.1 ms, convert 2.1 ms, with `aquifer`/`surface`/`carver` at 263 Rust chunks / 0 JS. In both runs the page reported `wasm.mesh: false` with `meshError: "26.3 mesh assets unavailable"` and `meshStats.builds: 0`, so these numbers measure worldgen/server startup, not rendering.
 
 ## 🗂️ Repository map
 
@@ -74,10 +115,11 @@ Open `http://127.0.0.1:3000`.
 | [`app/`](app/) | The game. Entry page, boot flow, engine, data tables, and Rust/WASM core. |
 | [`app/js/`](app/js/) | Engine modules: world, render, gfx, net, GUI, game, local server, audio, platform, util, and debug. |
 | [`app/data/`](app/data/) | 26.3 data tables plus the 1.8.9 base tables still used by the engine. |
-| [`app/mcrs/`](app/mcrs/) | Rust/WASM core, JavaScript loader, and built WASM file. |
-| [`tools/`](tools/) | Build and development scripts. See `build-share.mjs`, `dev-server.mjs`, `build-wasm.mjs`, and `build-gen-bundle.mjs`. |
-| [`tests/`](tests/) | Node checks, browser smoke tests, benchmarks, and checked-in test fixtures. |
-| [`docs/`](docs/) | Project notes, spec, task log, handoff notes, and migration history. |
+| [`app/mcrs/`](app/mcrs/) | Rust/WASM core (`pkg/mcjs_core.wasm`), WAT fallback, JavaScript loader, and built WASM file. |
+| [`tools/`](tools/) | Build and development scripts. See `build-share.mjs`, `dev-server.mjs`, `build-gen-bundle.mjs`, `build-rust.mjs`, and `build-docs.mjs`. |
+| [`rustcore/`](rustcore/) | Rust source for the core and the `tools/*-diff.mjs` parity/snapshot harnesses. |
+| [`tests/`](tests/) | Node checks, browser smoke tests, benchmarks, and checked-in fixtures. |
+| [`docs/`](docs/) | Project notes, parity map, Rust-core map, handoff notes, and migration history. |
 | [`imports/`](imports/) | Host plugins declared by `main.pjs`. |
 
 Generated or local-only folders are ignored by Git: `dist/`, `artifacts/`, `external/`, and `node_modules/`.
@@ -90,14 +132,26 @@ Run the main 26.3 checks:
 npm test
 ```
 
-This runs `tests/test-263-all.sh`, including states, blocks, registries, items, entities, shapes, blockstates, visual and render checks, mesher, world, chunk, generator, features, and packet self-tests.
+This runs `tests/test-263-all.sh`: 75 direct Node commands plus the `tests/test-parity-*.mjs` loop (30 files), about 10 minutes in this VM. It covers states, blocks, registries, items, entities, shapes, blockstates, visual and render checks, mesher, world, chunk, generator, features, structures, conversion, fluids, redstone, save/load, and the worldgen/terrain/convert diff gates.
 
-Additional checks that are run by hand are listed in the [Tests](tests/) folder and described in the project notes.
+Rust-vs-JS parity and snapshot harnesses live in `rustcore/tools/`:
+
+```sh
+node rustcore/tools/codec-diff.mjs
+node rustcore/tools/physics-diff.mjs --no-build
+node rustcore/tools/entity-diff.mjs --no-build
+node rustcore/tools/features2-diff.mjs
+```
+
+`physics-diff.mjs` and `entity-diff.mjs` accept `--no-build` when the Rust toolchain is unavailable; `mesh-diff.mjs`, `physics-diff.mjs` and `entity-diff.mjs` otherwise run `node tools/build-rust.mjs` first. `node tools/build-docs.mjs --check` verifies that `docs/*.html` matches `docs/*.md`.
 
 ## 📚 Documentation
 
 Start here:
 
+- [`docs/parity.md`](docs/parity.md) — honest parity gap list vs vanilla Java 26.3.
+- [`docs/rust-core-26.3.md`](docs/rust-core-26.3.md) — what runs in Rust live, what is harness-only, flags, stats and harness coverage.
+- [`docs/worldgen-perf-26.3.md`](docs/worldgen-perf-26.3.md) — worldgen performance notes (earlier WAT-era numbers are historical).
 - [`docs/operator-notes.md`](docs/operator-notes.md) — first read for operators and new contributors.
 - [`docs/SPEC.md`](docs/SPEC.md) — project specification.
 - [`docs/CURRENT_TASK.md`](docs/CURRENT_TASK.md) — latest task log.
@@ -108,7 +162,8 @@ Start here:
 
 - Put game code in `app/` and build tools in `tools/`.
 - Put checks in `tests/`; keep their data in `tests/fixtures/`.
-- Do not hand-edit generated files: `app/js/local/gen-bundle.js`, `app/mcrs/pkg/mcrs_core.wasm`, or anything in `dist/` and `artifacts/`.
+- Do not hand-edit generated files: `app/js/local/gen-bundle.js`, `app/mcrs/pkg/mcjs_core.wasm`, `docs/*.html`, or anything in `dist/` and `artifacts/`.
+- Rebuild generated files when sources change: `node tools/build-gen-bundle.mjs`, `node tools/build-share.mjs`, `node tools/build-docs.mjs`.
 - Keep large downloads and reference trees in `external/`, which is not committed.
 - Keep one-off probes out of `tests/`. Name lasting checks `test-*.mjs`.
 
