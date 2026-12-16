@@ -268,6 +268,7 @@ export function createGenerator263Adapter(opts) {
     terrainPath = null, terrainTables = null,
     featuresPath = null, featureTables = null,
     structuresPath = null, structureTables = null,
+    structures2Path = null, structure2Tables = null,
     convertPath = null, convertTables = null,
     carvePath = null,
     takeRemoteTerrain = null, terrainShare = false,
@@ -289,6 +290,12 @@ export function createGenerator263Adapter(opts) {
     const bin = atob(data.structuresTablesB64);
     structureBin = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) structureBin[i] = bin.charCodeAt(i);
+  }
+  let structure2Bin = structure2Tables;
+  if (!structure2Bin && data && typeof data.structures2TablesB64 === 'string') {
+    const bin = atob(data.structures2TablesB64);
+    structure2Bin = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) structure2Bin[i] = bin.charCodeAt(i);
   }
   let convertBin = convertTables;
   if (!convertBin && data && typeof data.convertTablesB64 === 'string') {
@@ -440,6 +447,7 @@ export function createGenerator263Adapter(opts) {
     prof, densityPath, terrainPath, terrainTables: terrainBin, carvePath,
     featuresPath, featureTables: featureBin, featureProf: opts.featureProf || null,
     structuresPath, structureTables: structureBin,
+    structures2Path, structure2Tables: structure2Bin,
   });
   const stats = { decorated: 0, terrainOnly: 0, featureErrors: 0, lastError: null };
 

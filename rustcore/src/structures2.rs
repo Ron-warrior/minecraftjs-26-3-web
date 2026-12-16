@@ -286,67 +286,124 @@ static mut S2_SEED: u64 = 0;
 static mut S2_DIM: i32 = 0;
 static mut S2_TBL_PTR: usize = 0;
 static mut S2_N_STR: i32 = 0;
-static mut S2_STR_OFF: [usize; MAX_STR] = [0; MAX_STR];
-static mut S2_STR_LEN: [usize; MAX_STR] = [0; MAX_STR];
-static mut S2_SCALAR: [i32; SC_N] = [0; SC_N];
-static mut S2_STAIR: [i32; STAIR_N * 4] = [0; STAIR_N * 4];
-static mut S2_FENCE: [i32; FENCE_N * 16] = [0; FENCE_N * 16];
-static mut S2_DOOR: [i32; DOOR_N * 8] = [0; DOOR_N * 8];
-static mut S2_FRAME_S: [i32; FRAME_N * 8] = [0; FRAME_N * 8];
-static mut S2_TORCH: [i32; TORCH_N * 4] = [0; TORCH_N * 4];
-static mut S2_TAG_STR: [i32; MAX_TAGS] = [0; MAX_TAGS];
-static mut S2_TAG_OFF: [i32; MAX_TAGS] = [0; MAX_TAGS];
-static mut S2_TAG_CNT: [i32; MAX_TAGS] = [0; MAX_TAGS];
-static mut S2_TAG_MEM: [i32; MAX_TAG_MEM] = [0; MAX_TAG_MEM];
+// All large arrays live in the reserved 24.0625..25.0625 MiB region so the
+// static data segment stays below D263_BASE (6.25 MiB). See fixedmem.rs.
+const S2_ARENA_BASE: usize = 24 * 1024 * 1024 + 64 * 1024;
+const S2_ARENA_LIMIT: usize = 1024 * 1024;
 
-// stronghold rings
-static mut S2_RING_X: [i32; NRING] = [0; NRING];
-static mut S2_RING_Z: [i32; NRING] = [0; NRING];
-static mut S2_RING_RND: [u64; NRING] = [0; NRING];
-static mut S2_RING_DONE: [u8; S2_MAX_CTX * NRING] = [0; S2_MAX_CTX * NRING];
-static mut S2_RING_LX: [i32; S2_MAX_CTX * NRING] = [0; S2_MAX_CTX * NRING];
-static mut S2_RING_LZ: [i32; S2_MAX_CTX * NRING] = [0; S2_MAX_CTX * NRING];
+#[repr(C)]
+struct S2Arena {
+    str_off: [usize; MAX_STR],
+    str_len: [usize; MAX_STR],
+    scalar: [i32; SC_N],
+    stair: [i32; STAIR_N * 4],
+    fence: [i32; FENCE_N * 16],
+    door: [i32; DOOR_N * 8],
+    frame_s: [i32; FRAME_N * 8],
+    torch: [i32; TORCH_N * 4],
+    tag_str: [i32; MAX_TAGS],
+    tag_off: [i32; MAX_TAGS],
+    tag_cnt: [i32; MAX_TAGS],
+    tag_mem: [i32; MAX_TAG_MEM],
+    ring_x: [i32; NRING],
+    ring_z: [i32; NRING],
+    ring_rnd: [u64; NRING],
+    ring_done: [u8; S2_MAX_CTX * NRING],
+    ring_lx: [i32; S2_MAX_CTX * NRING],
+    ring_lz: [i32; S2_MAX_CTX * NRING],
+    rsq_used: [u8; S2_MAX_CTX * RSQ_N],
+    rsq_rx: [i32; S2_MAX_CTX * RSQ_N],
+    rsq_rz: [i32; S2_MAX_CTX * RSQ_N],
+    rsq_data: [[i32; RSQ_LEN]; S2_MAX_CTX * RSQ_N],
+    bc_used: [u8; S2_MAX_CTX * BC_N],
+    bc_cx: [i32; S2_MAX_CTX * BC_N],
+    bc_cz: [i32; S2_MAX_CTX * BC_N],
+    bc_qy: [i32; S2_MAX_CTX * BC_N],
+    bc_val: [i32; S2_MAX_CTX * BC_N],
+    bp_used: [u8; S2_MAX_CTX * BP_N],
+    bp_qx: [i32; S2_MAX_CTX * BP_N],
+    bp_qy: [i32; S2_MAX_CTX * BP_N],
+    bp_qz: [i32; S2_MAX_CTX * BP_N],
+    bp_val: [i32; S2_MAX_CTX * BP_N],
+    h_used: [u8; S2_MAX_CTX * H_N],
+    h_cx: [i32; S2_MAX_CTX * H_N],
+    h_cz: [i32; S2_MAX_CTX * H_N],
+    h_mode: [i32; S2_MAX_CTX * H_N],
+    h_val: [[i16; 256]; S2_MAX_CTX * H_N],
+    ch_used: [u8; S2_MAX_CTX * CH_N],
+    ch_cx: [i32; S2_MAX_CTX * CH_N],
+    ch_cz: [i32; S2_MAX_CTX * CH_N],
+    ch_first: [i32; S2_MAX_CTX * CH_N],
+    ch_cnt: [i32; S2_MAX_CTX * CH_N],
+    ch_count: [i32; S2_MAX_CTX],
+    starts: [[i32; SR_LEN]; S2_MAX_CTX * MAX_STARTS],
+    start_count: [i32; S2_MAX_CTX],
+    pieces: [[i32; PC_LEN]; S2_MAX_CTX * MAX_PIECES],
+    piece_count: [i32; S2_MAX_CTX],
+    out: [u16; S2_MAX_CTX * OUT_SIZE],
+    in_buf: [i32; RSQ_LEN],
+    ser: [i32; 64],
+}
 
-// stronghold ring biome square cache
-static mut S2_RSQ_USED: [u8; S2_MAX_CTX * RSQ_N] = [0; S2_MAX_CTX * RSQ_N];
-static mut S2_RSQ_RX: [i32; S2_MAX_CTX * RSQ_N] = [0; S2_MAX_CTX * RSQ_N];
-static mut S2_RSQ_RZ: [i32; S2_MAX_CTX * RSQ_N] = [0; S2_MAX_CTX * RSQ_N];
-static mut S2_RSQ_DATA: [[i32; RSQ_LEN]; S2_MAX_CTX * RSQ_N] = [[0; RSQ_LEN]; S2_MAX_CTX * RSQ_N];
+const _: () = assert!(core::mem::size_of::<S2Arena>() <= S2_ARENA_LIMIT);
 
-// caches
-static mut S2_BC_USED: [u8; S2_MAX_CTX * BC_N] = [0; S2_MAX_CTX * BC_N];
-static mut S2_BC_CX: [i32; S2_MAX_CTX * BC_N] = [0; S2_MAX_CTX * BC_N];
-static mut S2_BC_CZ: [i32; S2_MAX_CTX * BC_N] = [0; S2_MAX_CTX * BC_N];
-static mut S2_BC_QY: [i32; S2_MAX_CTX * BC_N] = [0; S2_MAX_CTX * BC_N];
-static mut S2_BC_VAL: [i32; S2_MAX_CTX * BC_N] = [0; S2_MAX_CTX * BC_N];
+macro_rules! s2_fixed {
+    ($name:ident, $field:ident, $ty:ty) => {
+        static mut $name: crate::fixedmem::Fixed<$ty> =
+            crate::fixedmem::Fixed::new(S2_ARENA_BASE + core::mem::offset_of!(S2Arena, $field));
+    };
+}
 
-static mut S2_BP_USED: [u8; S2_MAX_CTX * BP_N] = [0; S2_MAX_CTX * BP_N];
-static mut S2_BP_QX: [i32; S2_MAX_CTX * BP_N] = [0; S2_MAX_CTX * BP_N];
-static mut S2_BP_QY: [i32; S2_MAX_CTX * BP_N] = [0; S2_MAX_CTX * BP_N];
-static mut S2_BP_QZ: [i32; S2_MAX_CTX * BP_N] = [0; S2_MAX_CTX * BP_N];
-static mut S2_BP_VAL: [i32; S2_MAX_CTX * BP_N] = [0; S2_MAX_CTX * BP_N];
-
-static mut S2_H_USED: [u8; S2_MAX_CTX * H_N] = [0; S2_MAX_CTX * H_N];
-static mut S2_H_CX: [i32; S2_MAX_CTX * H_N] = [0; S2_MAX_CTX * H_N];
-static mut S2_H_CZ: [i32; S2_MAX_CTX * H_N] = [0; S2_MAX_CTX * H_N];
-static mut S2_H_MODE: [i32; S2_MAX_CTX * H_N] = [0; S2_MAX_CTX * H_N];
-static mut S2_H_VAL: [[i16; 256]; S2_MAX_CTX * H_N] = [[0; 256]; S2_MAX_CTX * H_N];
-
-// chunk -> starts cache
-static mut S2_CH_USED: [u8; S2_MAX_CTX * CH_N] = [0; S2_MAX_CTX * CH_N];
-static mut S2_CH_CX: [i32; S2_MAX_CTX * CH_N] = [0; S2_MAX_CTX * CH_N];
-static mut S2_CH_CZ: [i32; S2_MAX_CTX * CH_N] = [0; S2_MAX_CTX * CH_N];
-static mut S2_CH_FIRST: [i32; S2_MAX_CTX * CH_N] = [0; S2_MAX_CTX * CH_N];
-static mut S2_CH_CNT: [i32; S2_MAX_CTX * CH_N] = [0; S2_MAX_CTX * CH_N];
-static mut S2_CH_COUNT: [i32; S2_MAX_CTX] = [0; S2_MAX_CTX];
-
-static mut S2_STARTS: [[i32; SR_LEN]; S2_MAX_CTX * MAX_STARTS] = [[0; SR_LEN]; S2_MAX_CTX * MAX_STARTS];
-static mut S2_START_COUNT: [i32; S2_MAX_CTX] = [0; S2_MAX_CTX];
-static mut S2_PIECES: [[i32; PC_LEN]; S2_MAX_CTX * MAX_PIECES] = [[0; PC_LEN]; S2_MAX_CTX * MAX_PIECES];
-static mut S2_PIECE_COUNT: [i32; S2_MAX_CTX] = [0; S2_MAX_CTX];
-
-// output block volume per context
-static mut S2_OUT: [u16; S2_MAX_CTX * OUT_SIZE] = [0; S2_MAX_CTX * OUT_SIZE];
+s2_fixed!(S2_STR_OFF, str_off, [usize; MAX_STR]);
+s2_fixed!(S2_STR_LEN, str_len, [usize; MAX_STR]);
+s2_fixed!(S2_SCALAR, scalar, [i32; SC_N]);
+s2_fixed!(S2_STAIR, stair, [i32; STAIR_N * 4]);
+s2_fixed!(S2_FENCE, fence, [i32; FENCE_N * 16]);
+s2_fixed!(S2_DOOR, door, [i32; DOOR_N * 8]);
+s2_fixed!(S2_FRAME_S, frame_s, [i32; FRAME_N * 8]);
+s2_fixed!(S2_TORCH, torch, [i32; TORCH_N * 4]);
+s2_fixed!(S2_TAG_STR, tag_str, [i32; MAX_TAGS]);
+s2_fixed!(S2_TAG_OFF, tag_off, [i32; MAX_TAGS]);
+s2_fixed!(S2_TAG_CNT, tag_cnt, [i32; MAX_TAGS]);
+s2_fixed!(S2_TAG_MEM, tag_mem, [i32; MAX_TAG_MEM]);
+s2_fixed!(S2_RING_X, ring_x, [i32; NRING]);
+s2_fixed!(S2_RING_Z, ring_z, [i32; NRING]);
+s2_fixed!(S2_RING_RND, ring_rnd, [u64; NRING]);
+s2_fixed!(S2_RING_DONE, ring_done, [u8; S2_MAX_CTX * NRING]);
+s2_fixed!(S2_RING_LX, ring_lx, [i32; S2_MAX_CTX * NRING]);
+s2_fixed!(S2_RING_LZ, ring_lz, [i32; S2_MAX_CTX * NRING]);
+s2_fixed!(S2_RSQ_USED, rsq_used, [u8; S2_MAX_CTX * RSQ_N]);
+s2_fixed!(S2_RSQ_RX, rsq_rx, [i32; S2_MAX_CTX * RSQ_N]);
+s2_fixed!(S2_RSQ_RZ, rsq_rz, [i32; S2_MAX_CTX * RSQ_N]);
+s2_fixed!(S2_RSQ_DATA, rsq_data, [[i32; RSQ_LEN]; S2_MAX_CTX * RSQ_N]);
+s2_fixed!(S2_BC_USED, bc_used, [u8; S2_MAX_CTX * BC_N]);
+s2_fixed!(S2_BC_CX, bc_cx, [i32; S2_MAX_CTX * BC_N]);
+s2_fixed!(S2_BC_CZ, bc_cz, [i32; S2_MAX_CTX * BC_N]);
+s2_fixed!(S2_BC_QY, bc_qy, [i32; S2_MAX_CTX * BC_N]);
+s2_fixed!(S2_BC_VAL, bc_val, [i32; S2_MAX_CTX * BC_N]);
+s2_fixed!(S2_BP_USED, bp_used, [u8; S2_MAX_CTX * BP_N]);
+s2_fixed!(S2_BP_QX, bp_qx, [i32; S2_MAX_CTX * BP_N]);
+s2_fixed!(S2_BP_QY, bp_qy, [i32; S2_MAX_CTX * BP_N]);
+s2_fixed!(S2_BP_QZ, bp_qz, [i32; S2_MAX_CTX * BP_N]);
+s2_fixed!(S2_BP_VAL, bp_val, [i32; S2_MAX_CTX * BP_N]);
+s2_fixed!(S2_H_USED, h_used, [u8; S2_MAX_CTX * H_N]);
+s2_fixed!(S2_H_CX, h_cx, [i32; S2_MAX_CTX * H_N]);
+s2_fixed!(S2_H_CZ, h_cz, [i32; S2_MAX_CTX * H_N]);
+s2_fixed!(S2_H_MODE, h_mode, [i32; S2_MAX_CTX * H_N]);
+s2_fixed!(S2_H_VAL, h_val, [[i16; 256]; S2_MAX_CTX * H_N]);
+s2_fixed!(S2_CH_USED, ch_used, [u8; S2_MAX_CTX * CH_N]);
+s2_fixed!(S2_CH_CX, ch_cx, [i32; S2_MAX_CTX * CH_N]);
+s2_fixed!(S2_CH_CZ, ch_cz, [i32; S2_MAX_CTX * CH_N]);
+s2_fixed!(S2_CH_FIRST, ch_first, [i32; S2_MAX_CTX * CH_N]);
+s2_fixed!(S2_CH_CNT, ch_cnt, [i32; S2_MAX_CTX * CH_N]);
+s2_fixed!(S2_CH_COUNT, ch_count, [i32; S2_MAX_CTX]);
+s2_fixed!(S2_STARTS, starts, [[i32; SR_LEN]; S2_MAX_CTX * MAX_STARTS]);
+s2_fixed!(S2_START_COUNT, start_count, [i32; S2_MAX_CTX]);
+s2_fixed!(S2_PIECES, pieces, [[i32; PC_LEN]; S2_MAX_CTX * MAX_PIECES]);
+s2_fixed!(S2_PIECE_COUNT, piece_count, [i32; S2_MAX_CTX]);
+s2_fixed!(S2_OUT, out, [u16; S2_MAX_CTX * OUT_SIZE]);
+s2_fixed!(S2_IN_BUF, in_buf, [i32; RSQ_LEN]);
+s2_fixed!(S2_SER, ser, [i32; 64]);
 
 // request state
 static mut S2_REQ_KIND: i32 = 0;
@@ -354,8 +411,6 @@ static mut S2_REQ_CX: i32 = 0;
 static mut S2_REQ_CZ: i32 = 0;
 static mut S2_REQ_A: i32 = 0;
 static mut S2_REQ_CTX: i32 = 0;
-static mut S2_IN_BUF: [i32; RSQ_LEN] = [0; RSQ_LEN];
-static mut S2_SER: [i32; 64] = [0; 64];
 
 // ---------------------------------------------------------------------------
 // java.util.Random (LCG)
@@ -1152,7 +1207,11 @@ pub extern "C" fn structures2_setup(ptr: i32, len: i32, seed_lo: i32, seed_hi: i
         if nt > MAX_TAGS {
             return -11;
         }
-        S2_TAG_STR = [0; MAX_TAGS];
+        let mut i = 0;
+        while i < MAX_TAGS {
+            S2_TAG_STR[i] = 0;
+            i += 1;
+        }
         let mut total = 0usize;
         let mut k = 0;
         while k < nt {

@@ -262,10 +262,23 @@ static mut SURF_KEY_Z: [i32; 4096] = [0; 4096];
 static mut SURF_VAL: [i32; 4096] = [0; 4096];
 static mut SURF_SET: [u8; 4096] = [0; 4096];
 const MASK_MAX: usize = 16 * 384 * 16;
-static mut MASK: [u8; MASK_MAX] = [0; MASK_MAX];
-static mut ORDER: [i32; MASK_MAX] = [0; MASK_MAX];
+// Large terrain scratch arrays live at 26.0625..27.0625 MiB (see fixedmem.rs).
+const TERRAIN_ARENA_BASE: usize = 26 * 1024 * 1024 + 64 * 1024;
+const TERRAIN_ARENA_LIMIT: usize = 1024 * 1024;
+#[repr(C)]
+struct TerrainArena {
+    mask: [u8; MASK_MAX],
+    order: [i32; MASK_MAX],
+    col_cells: [i32; MASK_MAX],
+}
+const _: () = assert!(core::mem::size_of::<TerrainArena>() <= TERRAIN_ARENA_LIMIT);
+static mut MASK: crate::fixedmem::Fixed<[u8; MASK_MAX]> =
+    crate::fixedmem::Fixed::new(TERRAIN_ARENA_BASE + core::mem::offset_of!(TerrainArena, mask));
+static mut ORDER: crate::fixedmem::Fixed<[i32; MASK_MAX]> =
+    crate::fixedmem::Fixed::new(TERRAIN_ARENA_BASE + core::mem::offset_of!(TerrainArena, order));
 static mut ORDER_N: i32 = 0;
-static mut COL_CELLS: [i32; MASK_MAX] = [0; MASK_MAX];
+static mut COL_CELLS: crate::fixedmem::Fixed<[i32; MASK_MAX]> =
+    crate::fixedmem::Fixed::new(TERRAIN_ARENA_BASE + core::mem::offset_of!(TerrainArena, col_cells));
 static mut COL_START: [i32; 257] = [0; 257];
 static mut COL_ORDER: [i32; 256] = [0; 256];
 static mut COL_SEEN: [u8; 256] = [0; 256];

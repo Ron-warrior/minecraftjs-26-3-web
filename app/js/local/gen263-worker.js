@@ -44,7 +44,18 @@ const snap = () => ({
   carverRust: prof ? prof.carverRust || 0 : 0,
   carverJs: prof ? prof.carverJs || 0 : 0,
   carverMs: prof ? prof.carverMs || 0 : 0,
+  s2Chunks: s2() ? s2().chunks || 0 : 0,
+  s2Placed: s2() ? s2().placed || 0 : 0,
+  s2Blocks: s2() ? s2().blocks || 0 : 0,
+  s2Starts: s2() ? s2().starts || 0 : 0,
 });
+
+const s2 = () => {
+  try {
+    const r = gen && gen._raw ? gen._raw() : null;
+    return (r && r.structures2Info) || null;
+  } catch { return null; }
+};
 
 // The init handler awaits the WASM load, so a `gen` that arrives in that
 // window used to fail with 'worker is not initialised'. Hold those requests
@@ -150,6 +161,9 @@ self.onmessage = async (e) => {
         carvePath: m.carvePath || 'auto',
         featuresPath: m.featuresPath || 'auto',
         structuresPath: m.structuresPath || 'auto',
+        structureTables: m.structureTables || null,
+        structures2Path: m.structures2Path || 'auto',
+        structure2Tables: m.structure2Tables || null,
         convertPath: m.convertPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
@@ -161,6 +175,7 @@ self.onmessage = async (e) => {
       const tinfo = gen._raw ? gen._raw().terrainInfo : null;
       const finfo = gen._raw ? gen._raw().featuresInfo : null;
       const sinfo = gen._raw ? gen._raw().structuresInfo : null;
+      const s2info = gen._raw ? gen._raw().structures2Info : null;
       const cinfo = gen && gen.convertInfo ? gen.convertInfo : null;
       self.postMessage({
         type: 'ready', initMs,
@@ -171,6 +186,7 @@ self.onmessage = async (e) => {
           terrain: !!(tinfo && tinfo.used), terrainError: (tinfo && tinfo.error) || null,
           features: !!(finfo && finfo.used), featuresError: (finfo && finfo.error) || null,
           structures: !!(sinfo && sinfo.used), structuresError: (sinfo && sinfo.error) || null,
+          structures2: !!(s2info && s2info.used), structures2Error: (s2info && s2info.error) || null,
           convert: !!(cinfo && cinfo.used), convertError: (cinfo && cinfo.error) || null,
         },
       });
@@ -235,6 +251,7 @@ function run(m) {
         terrain: !!(r.terrainInfo && r.terrainInfo.used),
         features: !!(r.featuresInfo && r.featuresInfo.used),
         structures: !!(r.structuresInfo && r.structuresInfo.used),
+        structures2: !!(r.structures2Info && r.structures2Info.used),
         convert: !!(gen.convertInfo && gen.convertInfo.used),
       };
     }
@@ -253,6 +270,10 @@ function run(m) {
     carverRust: after.carverRust - before.carverRust,
     carverJs: after.carverJs - before.carverJs,
     carverMs: +(after.carverMs - before.carverMs).toFixed(2),
+    s2Chunks: after.s2Chunks - before.s2Chunks,
+    s2Placed: after.s2Placed - before.s2Placed,
+    s2Blocks: after.s2Blocks - before.s2Blocks,
+    s2Starts: after.s2Starts - before.s2Starts,
   };
   stage.features = Math.max(0, Math.round(cpuMs) - stage.terrain - stage.structures - stage.convert);
   let postMs = 0;

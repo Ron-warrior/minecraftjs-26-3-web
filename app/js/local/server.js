@@ -4921,6 +4921,7 @@ export class LocalServer {
       queueMs: 0, latMs: 0, postMs: 0, mainMs: 0, blockMs: 0, samples: 0,
       initMs: 0, wasm: null, workers: 0, errors: 0,
       terrainGiven: 0, terrainBuiltShared: 0,
+      s2Chunks: 0, s2Placed: 0, s2Blocks: 0, s2Starts: 0,
     };
   }
 
@@ -5096,6 +5097,10 @@ export class LocalServer {
       workers,
       generator: this.generator || null,
       wasm,
+      structures2: {
+        chunks: st.s2Chunks || 0, placed: st.s2Placed || 0,
+        blocks: st.s2Blocks || 0, starts: st.s2Starts || 0,
+      },
       initMs: st.initMs || 0,
       elapsedMs: el,
       fast: st.fast, decorated: st.decorated, errors: st.errors || 0,
@@ -5193,6 +5198,8 @@ export class LocalServer {
         carvePath: this.gen263CarvePath(),
         featuresPath: this.gen263FeaturesPath(),
         structuresPath: this.gen263StructuresPath(),
+        structures2Path: this.gen263Structures2Path(),
+        structure2Tables: pack.structure2Tables,
         convertPath: this.gen263ConvertPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -5357,6 +5364,8 @@ export class LocalServer {
           carvePath: this.gen263CarvePath(),
           featuresPath: this.gen263FeaturesPath(),
           structuresPath: this.gen263StructuresPath(),
+          structures2Path: this.gen263Structures2Path(),
+          structure2Tables: pack.structure2Tables,
           convertPath: this.gen263ConvertPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -5535,8 +5544,8 @@ export class LocalServer {
         if (!st0.wasm) st0.wasm = m.wasm;
         else {
           const prev = st0.wasm, next = { ...m.wasm };
-          for (const k of ['density', 'terrain', 'features', 'structures', 'convert', 'fluids', 'redstone']) next[k] = !!(prev[k] || next[k]);
-          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'convertError', 'fluidsError', 'redstoneError']) if (prev[k] !== undefined && !next[k]) next[k] = prev[k];
+          for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'convert', 'fluids', 'redstone']) next[k] = !!(prev[k] || next[k]);
+          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'structures2Error', 'convertError', 'fluidsError', 'redstoneError']) if (prev[k] !== undefined && !next[k]) next[k] = prev[k];
           st0.wasm = next;
         }
       }
@@ -5558,7 +5567,7 @@ export class LocalServer {
     if (!m.error && m.sections) {
       const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
       if (m.wasmUsed && st.wasm) {
-        for (const k of ['density', 'terrain', 'features', 'structures', 'convert']) {
+        for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'convert']) {
           if (m.wasmUsed[k]) st.wasm[k] = true;
         }
       }
@@ -5578,6 +5587,10 @@ export class LocalServer {
       st.carverRust += s2.carverRust || 0;
       st.carverJs += s2.carverJs || 0;
       st.carverMs += s2.carverMs || 0;
+      st.s2Chunks += s2.s2Chunks || 0;
+      st.s2Placed += s2.s2Placed || 0;
+      st.s2Blocks += s2.s2Blocks || 0;
+      st.s2Starts += s2.s2Starts || 0;
       if (!m.fast) {
         st.decTerrainMs += s2.terrain || 0;
         st.decTerrainN += s2.terrainN || 0;
@@ -5875,6 +5888,12 @@ export class LocalServer {
     try { return new URL(location.href).searchParams.get('structures') || 'auto'; } catch { return 'auto'; }
   }
 
+  // ?structures2=js skips the 26.3 modern-structures module (stronghold,
+  // ancient city, mansion, trail ruins, nether/end structures).
+  gen263Structures2Path() {
+    try { return new URL(location.href).searchParams.get('structures2') || 'auto'; } catch { return 'auto'; }
+  }
+
   // ?convert=js forces the JS block-state conversion; anything else lets the
   // Rust convert26_chunk path run when the core and tables have it.
   gen263ConvertPath() {
@@ -5888,12 +5907,19 @@ export class LocalServer {
         if (!r.ok) throw new Error(n + ' HTTP ' + r.status);
         return r.json();
       };
-      this._gen263Promise = Promise.all([get('gen263.json'), get('mc263-blocks.json'), get('mc263-biomes.json')])
-        .then(([data, blocks263, biomes263]) => {
+      const getBin = async (n) => {
+        try {
+          const r = await fetch(new URL('data/' + n, location.href));
+          if (!r.ok) return null;
+          return new Uint8Array(await r.arrayBuffer());
+        } catch { return null; }
+      };
+      this._gen263Promise = Promise.all([get('gen263.json'), get('mc263-blocks.json'), get('mc263-biomes.json'), getBin('mc263-structures2.bin')])
+        .then(([data, blocks263, biomes263, structure2Tables]) => {
           // the POI table reads the modern block ids from here
           this.blocks263 = blocks263;
           this._poiTable = null;
-          return { data, blocks263, biomes263 };
+          return { data, blocks263, biomes263, structure2Tables };
         });
     }
     return this._gen263Promise;
@@ -5901,7 +5927,7 @@ export class LocalServer {
 
   async enableGen263() {
     try {
-      const { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data } = await this.fetchGen263();
+      const { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, structure2Tables: structure2TablesData } = await this.fetchGen263();
       if (!gen263Data || !blocks263Data || !biomes263Data) throw new Error('26.3 datapack missing');
       const t0 = Date.now();
       const adapter = createGenerator263Adapter({
@@ -5915,6 +5941,8 @@ export class LocalServer {
         carvePath: this.gen263CarvePath(),
         featuresPath: this.gen263FeaturesPath(),
         structuresPath: this.gen263StructuresPath(),
+        structures2Path: this.gen263Structures2Path(),
+        structure2Tables: structure2TablesData,
         convertPath: this.gen263ConvertPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;

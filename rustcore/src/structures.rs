@@ -195,7 +195,18 @@ static mut CACHE_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
 
 static mut STARTS: [i32; MAX_CTX * MAX_STARTS * SR_LEN] = [0; MAX_CTX * MAX_STARTS * SR_LEN];
 static mut P_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
-static mut PIECES: [i32; MAX_CTX * MAX_PIECES * PC_LEN] = [0; MAX_CTX * MAX_PIECES * PC_LEN];
+// Large structure caches live at 25.0625..26.0625 MiB (see fixedmem.rs).
+const STRUCTURES_ARENA_BASE: usize = 25 * 1024 * 1024 + 64 * 1024;
+const STRUCTURES_ARENA_LIMIT: usize = 1024 * 1024;
+#[repr(C)]
+struct StructuresArena {
+    pieces: [i32; MAX_CTX * MAX_PIECES * PC_LEN],
+    spider_keys: [u64; MAX_CTX * MAX_SPIDER],
+    scratch: [u16; MAX_SCRATCH],
+}
+const _: () = assert!(core::mem::size_of::<StructuresArena>() <= STRUCTURES_ARENA_LIMIT);
+static mut PIECES: crate::fixedmem::Fixed<[i32; MAX_CTX * MAX_PIECES * PC_LEN]> =
+    crate::fixedmem::Fixed::new(STRUCTURES_ARENA_BASE + core::mem::offset_of!(StructuresArena, pieces));
 static mut PIECE_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
 static mut SHAPES: [i32; MAX_CTX * MAX_SHAPES * 3] = [0; MAX_CTX * MAX_SHAPES * 3];
 static mut SHAPE_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
@@ -206,7 +217,8 @@ static mut BOX_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
 // dressed twice; the fixed-size cache here is reset when full, so this small
 // persistent table carries that one piece-state mutation across resets.
 const MAX_SPIDER: usize = 16384;
-static mut SPIDER_KEYS: [u64; MAX_CTX * MAX_SPIDER] = [0; MAX_CTX * MAX_SPIDER];
+static mut SPIDER_KEYS: crate::fixedmem::Fixed<[u64; MAX_CTX * MAX_SPIDER]> =
+    crate::fixedmem::Fixed::new(STRUCTURES_ARENA_BASE + core::mem::offset_of!(StructuresArena, spider_keys));
 unsafe fn spider_key(all: i32, scx: i32, scz: i32, piece_i: i32) -> u64 {
     let mut k = (all as u32 as u64).wrapping_shl(48)
         ^ ((scx as u32 as u64).wrapping_shl(32))
@@ -249,7 +261,8 @@ static mut HC_VAL: [i32; MAX_CTX * MAX_HCACHE] = [0; MAX_CTX * MAX_HCACHE];
 static mut HC_USED: [u8; MAX_CTX * MAX_HCACHE] = [0; MAX_CTX * MAX_HCACHE];
 static mut HC_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
 
-static mut SCRATCH: [u16; MAX_SCRATCH] = [0; MAX_SCRATCH];
+static mut SCRATCH: crate::fixedmem::Fixed<[u16; MAX_SCRATCH]> =
+    crate::fixedmem::Fixed::new(STRUCTURES_ARENA_BASE + core::mem::offset_of!(StructuresArena, scratch));
 static mut SER: [i32; 32] = [0; 32];
 
 static mut REQ_CX: i32 = 0;

@@ -1036,6 +1036,30 @@ function wrapWasm(exports, mem) {
       shapePtr: (ctx) => exports.structures26_shape_ptr(ctx),
       clearShapes: (ctx) => exports.structures26_clear_shapes(ctx),
     } : null,
+    // 26.3 modern structures (structures2_*): stronghold, ancient city,
+    // mansion, trail ruins, nether fortress/bastion/fossil, end city.
+    structures2: typeof exports.structures2_setup === "function" ? {
+      setup: (ptr, len, slo, shi, dim) =>
+        exports.structures2_setup(ptr, len, slo, shi, dim),
+      reset: (ctx) => exports.structures2_reset(ctx),
+      chunk: (ctx, cx, cz) => exports.structures2_chunk(ctx, cx, cz),
+      reqKind: () => exports.structures2_req_kind(),
+      reqCx: () => exports.structures2_req_cx(),
+      reqCz: () => exports.structures2_req_cz(),
+      reqA: () => exports.structures2_req_a(),
+      scratchPtr: () => exports.structures2_scratch_ptr(),
+      provide: () => exports.structures2_provide(),
+      startCount: (ctx, cx, cz) => exports.structures2_start_count(ctx, cx, cz),
+      startFields: (ctx, cx, cz, si) => exports.structures2_start_fields(ctx, cx, cz, si),
+      pieceFields: (ctx, cx, cz, si, pi) => exports.structures2_piece_fields(ctx, cx, cz, si, pi),
+      countStart: (ctx, cx, cz, si) => exports.structures2_count_start(ctx, cx, cz, si),
+      serPtr: () => exports.structures2_ser_ptr(),
+      outPtr: (ctx) => exports.structures2_out_ptr(ctx),
+      blockCount: (ctx) => exports.structures2_block_count(ctx),
+      typeName: (i) => exports.structures2_type_name(i),
+      strPtr: (i) => exports.structures2_str_ptr(i),
+      strLen: (i) => exports.structures2_str_len(i),
+    } : null,
     // 26.3 block-state conversion. Null on the WAT core.
     convert26: typeof exports.convert26_chunk === "function" ? {
       version: () => exports.convert26_version(),

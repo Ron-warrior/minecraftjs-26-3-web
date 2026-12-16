@@ -10,12 +10,13 @@ import { Aquifer263 } from './aquifer263.js';
 import { MaterialContext263 } from './material263.js';
 import { createStructureContext263, StructureRandom } from './structures263.js';
 import { carveChunk263, applyCarvingMask263 } from './carver263.js';
-import { BiomeSource263 } from './biomesource263.js';
+import { BiomeSource263, createFastBiomeLookup263 } from './biomesource263.js';
 import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './features263.js';
 import { createWasmDensity263, createWasmBiome263 } from './density-wasm263.js';
 import { createWasmTerrain263 } from './terrain-wasm263.js';
 import { createWasmFeatures263 } from './features-wasm263.js';
 import { createWasmStructures263 } from './structures-wasm263.js';
+import { createWasmStructures2_263 } from './structures2-wasm263.js';
 import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
 import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
@@ -112,6 +113,7 @@ export function createGenerator263(opts) {
   initBlocks263(blocks);
   const biomeSource = new BiomeSource263(biomeParameters);
   const biomeIdByParam = Int32Array.from(biomeSource.names, (nm) => biomeSource.idFor(nm));
+  const fastBiomeLookup = createFastBiomeLookup263(biomeSource);
   // Fixed biome source (Single Biome preset): every quart cell and column
   // reports the same biome, like vanilla's FixedBiomeSource.
   let fixedBiome = null;
@@ -249,6 +251,32 @@ export function createGenerator263(opts) {
     if (quartBiomes.size > 20000) quartBiomes.clear();
     return name;
   };
+  const biomeIdAtQuart = (qx, qy, qz) => getBiome263ByName(biomeAtQuart(qx, qy, qz))?.id ?? -1;
+  // 57x57 biome ids around a stronghold ring chunk (quart y 0). With the WASM
+  // climate grid and the fast 5D box lookup this costs ~20 ms per ring square
+  // instead of ~270 ms of JS climate sampling + parameter search.
+  const biomeSquare = (rx, rz) => {
+    const out = new Int32Array(57 * 57);
+    if (fixedBiomeName) {
+      out.fill(getBiome263ByName(fixedBiomeName)?.id ?? 0);
+      return out;
+    }
+    if (wasmClimate) {
+      try {
+        const g = wasmClimate.climateGrid(
+          (rx * 4 + 2 - 28) * 4, 0, (rz * 4 + 2 - 28) * 4,
+          57, 1, 57, 4, 4, 4);
+        if (g && fastBiomeLookup.fillSquare(g, out, biomeIdByParam)) return out;
+      } catch {}
+    }
+    const qx0 = rx * 4 + 2 - 28, qz0 = rz * 4 + 2 - 28;
+    for (let dz = -28; dz <= 28; dz++) {
+      for (let dx = -28; dx <= 28; dx++) {
+        out[(dz + 28) * 57 + (dx + 28)] = biomeIdAtQuart(qx0 + dx, 0, qz0 + dz);
+      }
+    }
+    return out;
+  };
 
   // Terrain source for structure height lookups. With no provider (a plain
   // createGenerator263 caller, e.g. an offline check) generate the real
@@ -279,6 +307,20 @@ export function createGenerator263(opts) {
         features: wasmFeatures,
       })
     : null;
+
+  // 26.3 modern structures (stronghold, ancient city, mansion, trail ruins,
+  // nether fortress/bastion/fossil, end city). They render blocks directly
+  // into the decoration world; ?structures2=js keeps the existing path only.
+  const structures2Path = opts.structures2Path || (densityPath === 'js' ? 'js' : 'auto');
+  const wasmStructures2 = (opts.structures && structures2Path !== 'js' && opts.structure2Tables)
+    ? createWasmStructures2_263({
+        seed, tables: opts.structure2Tables, minY, height,
+        biomeAtQuart: biomeIdAtQuart, biomeSquare,
+        heightChunk: (cx, cz) => heightTerrain(cx, cz),
+        isAir: isAir263, dim: 0,
+      })
+    : null;
+  const s2Ready = () => !!(wasmStructures2 && wasmStructures2.ready);
 
   const makeStructureCtx = () => createStructureContext263({
     seed, minY, height, seaLevel, biomeAtQuart,
@@ -324,13 +366,17 @@ export function createGenerator263(opts) {
       featureProf: opts.featureProf || null,
       featureWasm: wasmFeatures,
       placedIndex: featurePlacedIndex,
-      structurePlacer: activeStructureCtx
+      structurePlacer: (activeStructureCtx || s2Ready())
         ? (world, cx, cz, decoSeed, rng) => {
             const t = nowMs();
-            const r = activeStructureCtx.placeStructureStep(world, cx, cz, decoSeed, rng);
-            if (world.countWrites && wasmStructures && wasmStructures.lastWrites) {
-              world.writes = (world.writes || 0) + wasmStructures.lastWrites;
+            let r;
+            if (activeStructureCtx) {
+              r = activeStructureCtx.placeStructureStep(world, cx, cz, decoSeed, rng);
+              if (world.countWrites && wasmStructures && wasmStructures.lastWrites) {
+                world.writes = (world.writes || 0) + wasmStructures.lastWrites;
+              }
             }
+            if (s2Ready()) wasmStructures2.placeChunk(0, cx, cz, world);
             mark('structures', t);
             return r;
           }
@@ -572,6 +618,13 @@ export function createGenerator263(opts) {
         : !(wasmTerrain && wasmTerrain.ready) ? 'terrain core not ready'
         : 'feature core not ready',
     },
+    structures2Info: wasmStructures2 ? wasmStructures2.info : {
+      used: false, chunks: 0, placed: 0, blocks: 0, starts: 0,
+      error: structures2Path === 'js' ? 'js path selected'
+        : !opts.structures ? 'structures disabled'
+        : !opts.structure2Tables ? 'structures2 tables missing'
+        : 'structures2 core not ready',
+    },
     _densityVolume: (cx, cz) => (wasmDensity ? wasmDensity.fill(cx, cz) : null),
     /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
     generateChunk(cx, cz) {
@@ -603,6 +656,7 @@ export function createGenerator263(opts) {
       world.setState = (x, y, z, state) =>
         (floorDiv(x, 16) === cx && floorDiv(z, 16) === cz) ? write(x, y, z, state) : false;
       activeFastStructureCtx.placeStructureStep(world, cx, cz, featureCtx.decorationSeedFor(cx, cz), fastStructureRng);
+      if (s2Ready()) wasmStructures2.placeChunk(1, cx, cz, world);
       activeFastStructureCtx.finishShapes(world);
       const structureStarts = {};
       for (const sid of activeFastStructureCtx.structureIds()) {

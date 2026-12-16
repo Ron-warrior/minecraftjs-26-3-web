@@ -87,7 +87,9 @@ export function createWasmDensity263(opts) {
     const gradBytes = GRADIENT.length * 4;
     const nroots = plan.roots.length;
     const quartH = Math.floor(height / 4);
-    const climateBytes = 4 * quartH * 4 * nroots * 4;
+    // The climate slot also serves 57x57 structure-search grids (3,249 cells).
+    const climateCells = Math.max(4 * quartH * 4, 4096);
+    const climateBytes = climateCells * nroots * 4;
     const grids = plan.grids.map((g) => {
       const w = Math.ceil(16 / g.cellXZ) + 1;
       const h = Math.ceil(height / g.cellY) + 1;
@@ -178,7 +180,7 @@ export function createWasmDensity263(opts) {
     const rc = api.d263Setup(opsPtr, tblPtr, stackPtr, layerPtr, gridPtr, valPtr, stampPtr, gradPtr, dblPtr);
     if (rc !== 0) throw new Error('d263_setup failed');
     if (wantVolume) volume = new Float32Array(D, outPtr, 16 * height * 16);
-    climateOut = { ptr: climatePtr, nroots, quartH, view: null };
+    climateOut = { ptr: climatePtr, nroots, quartH, cells: climateCells, view: null };
     built = true;
   }
 
@@ -227,6 +229,28 @@ export function createWasmDensity263(opts) {
         if (!climateOut.view) climateOut.view = new Float32Array(api.mcrsMemory().buffer, climateOut.ptr, 4 * climateOut.quartH * 4 * climateOut.nroots);
         info.used = true;
         return climateOut.view;
+      } catch (e) {
+        return fail(e);
+      }
+    },
+    /**
+     * Six climate roots on an arbitrary regular grid of world coordinates.
+     * Returns nroots floats per point, point order (y major, then z, then x).
+     * @returns {Float32Array|null}
+     */
+    climateGrid(ox, oy, oz, gx, gy, gz, sx, sy, sz) {
+      if (!plan || plan.gridCount !== 0) return null;
+      const api = mcrsSync();
+      if (!api || api.impl !== 'wasm' || typeof api.d263Grid !== 'function') return null;
+      try {
+        ensure(api);
+        const count = gx * gy * gz;
+        if (count > climateOut.cells) return null;
+        const rc = api.d263Grid(rootsPtr, climateOut.nroots, gx, gy, gz,
+          ox, oy, oz, sx, sy, sz, climateOut.ptr);
+        if (rc !== 0) return fail('d263_grid rc ' + rc);
+        info.used = true;
+        return new Float32Array(api.mcrsMemory().buffer, climateOut.ptr, count * climateOut.nroots);
       } catch (e) {
         return fail(e);
       }

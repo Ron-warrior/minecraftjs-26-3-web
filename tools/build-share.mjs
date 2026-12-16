@@ -387,7 +387,7 @@ const build = async () => {
   // so it ships as sibling files instead of inside the 1.9 MB core payload.
   const dataOut = join(dirname(OUT), "data");
   await mkdir(dataOut, { recursive: true });
-  for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json"]) {
+  for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json", "mc263-structures2.bin"]) {
     await cp(join("app/data", f), join(dataOut, f));
   }
   console.log(`wrote ${dataOut} (26.3 datapack)`);

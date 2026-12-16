@@ -85,10 +85,25 @@ const FL_EXISTS: u32 = 1 << 24;
 static mut READY: bool = false;
 static mut FLAGS: [u32; MAX_BLOCKS] = [0; MAX_BLOCKS];
 static mut SLIP: [f64; MAX_BLOCKS] = [0.0; MAX_BLOCKS];
-static mut STATE_OFF: [u32; MAX_STATES] = [0; MAX_STATES];
-static mut STATE_CNT: [u32; MAX_STATES] = [0; MAX_STATES];
-static mut SHAPE_BOXES: [f64; MAX_SHAPE_BOXES * 6] = [0.0; MAX_SHAPE_BOXES * 6];
-static mut SIN_TABLE: [f32; 65536] = [0.0; 65536];
+// Physics lookup tables live at 27.0625..28 MiB (see fixedmem.rs).
+const PHYSICS_ARENA_BASE: usize = 27 * 1024 * 1024 + 64 * 1024;
+const PHYSICS_ARENA_LIMIT: usize = 15 * 64 * 1024;
+#[repr(C)]
+struct PhysicsArena {
+    state_off: [u32; MAX_STATES],
+    state_cnt: [u32; MAX_STATES],
+    shape_boxes: [f64; MAX_SHAPE_BOXES * 6],
+    sin_table: [f32; 65536],
+}
+const _: () = assert!(core::mem::size_of::<PhysicsArena>() <= PHYSICS_ARENA_LIMIT);
+static mut STATE_OFF: crate::fixedmem::Fixed<[u32; MAX_STATES]> =
+    crate::fixedmem::Fixed::new(PHYSICS_ARENA_BASE + core::mem::offset_of!(PhysicsArena, state_off));
+static mut STATE_CNT: crate::fixedmem::Fixed<[u32; MAX_STATES]> =
+    crate::fixedmem::Fixed::new(PHYSICS_ARENA_BASE + core::mem::offset_of!(PhysicsArena, state_cnt));
+static mut SHAPE_BOXES: crate::fixedmem::Fixed<[f64; MAX_SHAPE_BOXES * 6]> =
+    crate::fixedmem::Fixed::new(PHYSICS_ARENA_BASE + core::mem::offset_of!(PhysicsArena, shape_boxes));
+static mut SIN_TABLE: crate::fixedmem::Fixed<[f32; 65536]> =
+    crate::fixedmem::Fixed::new(PHYSICS_ARENA_BASE + core::mem::offset_of!(PhysicsArena, sin_table));
 static mut BUBBLE_ID: u32 = 279;
 
 static mut W_PTR: *const u16 = core::ptr::null();
