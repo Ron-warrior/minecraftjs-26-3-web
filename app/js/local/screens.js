@@ -7,7 +7,7 @@ import { Screen } from '../modules/shared.js';
 import { Button, TextField, Slider } from '../modules/shared.js';
 import { ConfirmScreen, TitleScreen } from '../modules/shared.js';
 import { SlotList, ListOf } from '../modules/shared.js';
-import { LocalServer } from './server.js';
+import { LocalServer, GAME_RULE_DEFAULTS, gameModeId, gameModeName } from './server.js';
 import { seedFromText } from './random.js';
 import { GEN_BIOMES } from './biomes.js';
 import {
@@ -160,9 +160,9 @@ export class SingleplayerScreen extends Screen {
     this.buttons.push(new Button(3, cx + 4, this.height - 52, 150, 20, tr('selectWorld.create'), () => {
       g.screens.open(new CreateWorldScreen(g, this, this.root));
     }));
-    this.renameBtn = new Button(6, cx - 154, this.height - 28, 72, 20, tr('selectWorld.renameButton'), () => {
+    this.renameBtn = new Button(6, cx - 154, this.height - 28, 72, 20, t('selectWorld.edit', 'Edit'), () => {
       const w = this.worlds[this.selected];
-      if (w) g.screens.open(new RenameWorldScreen(g, this, this.root, w));
+      if (w) g.screens.open(new EditWorldScreen(g, this, this.root, w));
     });
     this.buttons.push(this.renameBtn);
     this.deleteBtn = new Button(2, cx - 76, this.height - 28, 72, 20, tr('selectWorld.delete'), () => this.askDelete(this.worlds[this.selected]));
@@ -359,9 +359,12 @@ class WorldList extends SlotList {
     const folder = w.folder || w.key;
     gui.text(date ? folder + ' (' + date + ')' : folder, x + 2, y + 12, 0x808080, false);
     let mode;
-    if (w.hardcore) mode = '§4' + tr('selectWorld.gameMode.hardcore');
-    else mode = w.gameMode === 'creative' ? tr('gameMode.creative') : tr('gameMode.survival');
-    if (w.allowCheats) mode += ', ' + tr('selectWorld.cheats');
+    if (w.hardcore) mode = '§4' + t('selectWorld.gameMode.hardcore', 'Hardcore');
+    else if (w.gameMode === 'creative') mode = t('selectWorld.gameMode.creative', 'Creative');
+    else if (w.gameMode === 'adventure') mode = t('selectWorld.gameMode.adventure', 'Adventure');
+    else if (w.gameMode === 'spectator') mode = t('selectWorld.gameMode.spectator', 'Spectator');
+    else mode = t('selectWorld.gameMode.survival', 'Survival');
+    if (w.allowCheats && !w.hardcore) mode += ', ' + tr('selectWorld.cheats');
     gui.text(mode, x + 2, y + 22, 0x808080, false);
   }
 }
@@ -393,227 +396,435 @@ export class RenameWorldScreen extends Screen {
   }
 }
 
+// ---- 26.3 Create New World / Edit World -------------------------------------
+// The real 26.3 Create New World screen has three tabs: Game, World and More.
+// Game holds name / game mode / difficulty / allow cheats; World holds world
+// type / seed / generate structures / bonus chest / customize; More opens the
+// data pack, experiment and game-rule screens. Everything is stored on the
+// world entry and saved with the world (same save fields, no format change).
+
+export const GAME_MODE_ORDER = ['survival', 'hardcore', 'creative', 'adventure', 'spectator'];
+export const EDIT_MODE_ORDER = ['survival', 'adventure', 'creative', 'spectator'];
+export const DIFFICULTY_ORDER = ['peaceful', 'easy', 'normal', 'hard'];
+export const WORLD_TYPE_ORDER = ['default', 'flat', 'largeBiomes', 'amplified', 'singleBiome', 'debug'];
+export const EXPERIMENT_PACKS = [
+  { id: 'minecart_improvements', name: 'Minecart Improvements', desc: 'New minecart physics and fast minecarts.' },
+  { id: 'redstone_experiments', name: 'Redstone Experiments', desc: 'Experimental redstone and copper bulb changes.' },
+  { id: 'trade_rebalance', name: 'Villager Trade Rebalance', desc: 'New villager trades for every biome.' },
+];
+export const SINGLE_BIOMES = [
+  'plains', 'forest', 'desert', 'taiga', 'snowy_plains', 'jungle', 'swamp',
+  'savanna', 'badlands', 'beach', 'birch_forest', 'dark_forest', 'cherry_grove',
+  'flower_forest', 'frozen_peaks', 'grove', 'ice_spikes', 'jagged_peaks',
+  'lush_caves', 'dripstone_caves', 'mangrove_swamp', 'meadow', 'mushroom_fields',
+  'ocean', 'warm_ocean', 'lukewarm_ocean', 'cold_ocean', 'deep_ocean',
+  'deep_lukewarm_ocean', 'deep_cold_ocean', 'deep_frozen_ocean', 'frozen_ocean',
+  'old_growth_birch_forest', 'old_growth_pine_taiga', 'old_growth_spruce_taiga',
+  'snowy_beach', 'snowy_slopes', 'snowy_taiga', 'sparse_jungle', 'stony_peaks',
+  'stony_shore', 'sunflower_plains', 'windswept_forest', 'windswept_hills',
+  'windswept_gravelly_hills', 'windswept_savanna',
+];
+const GAME_RULE_LABELS = {
+  commandBlockOutput: 'Command Block Output', doDaylightCycle: 'Do Daylight Cycle',
+  doEntityDrops: 'Do Entity Drops', doFireTick: 'Do Fire Tick',
+  doMobLoot: 'Do Mob Loot', doMobSpawning: 'Do Mob Spawning',
+  doTileDrops: 'Do Tile Drops', keepInventory: 'Keep Inventory',
+  logAdminCommands: 'Log Admin Commands', mobGriefing: 'Mob Griefing',
+  naturalRegeneration: 'Natural Regeneration', randomTickSpeed: 'Random Tick Speed',
+  reducedDebugInfo: 'Reduced Debug Info', sendCommandFeedback: 'Send Command Feedback',
+  showDeathMessages: 'Show Death Messages',
+};
+const SPEED_STEPS = [0, 1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000];
+
+export function ruleLabel(key) {
+  if (GAME_RULE_LABELS[key]) return GAME_RULE_LABELS[key];
+  return String(key).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+}
+export function formatRuleValue(v) { return typeof v === 'boolean' ? (v ? 'ON' : 'OFF') : String(v); }
+function nextSpeed(v) {
+  const i = SPEED_STEPS.indexOf(Number(v));
+  return i < 0 ? 3 : SPEED_STEPS[(i + 1) % SPEED_STEPS.length];
+}
+export function worldTypeName(id) {
+  const key = 'generator.' + id;
+  const s = tr(key);
+  if (s !== key) return s;
+  return { default: 'Default', flat: 'Superflat', largeBiomes: 'Large Biomes', amplified: 'AMPLIFIED', singleBiome: 'Single Biome', debug: 'Debug Mode', customized: 'Customized' }[id] || id;
+}
+export function gameModeDisplay(mode) {
+  if (mode === 'hardcore') return tr('selectWorld.gameMode.hardcore');
+  if (mode === 'creative') return tr('selectWorld.gameMode.creative');
+  if (mode === 'adventure') return t('selectWorld.gameMode.adventure', 'Adventure');
+  if (mode === 'spectator') return t('selectWorld.gameMode.spectator', 'Spectator');
+  return tr('selectWorld.gameMode.survival');
+}
+export function difficultyDisplay(d) { return ['Peaceful', 'Easy', 'Normal', 'Hard'][d] || 'Normal'; }
+export function biomeDisplay(id) {
+  const bare = String(id || 'minecraft:plains').replace(/^minecraft:/, '');
+  return bare.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+function expName(id) { const e = EXPERIMENT_PACKS.find((x) => x.id === id); return e ? e.name : id; }
+function menuMetrics(scr) {
+  const g = scr.game;
+  const touch = !!(g && ((g.settings && g.settings.touchscreen) || (g.touch && g.touch.active)));
+  const bh = touch ? 30 : 20;
+  const fh = touch ? 28 : 20;
+  const gap = touch ? 6 : 4;
+  const panelW = Math.max(200, Math.min(310, scr.width - 16));
+  const twoCol = panelW >= 280;
+  const colW = twoCol ? Math.floor((panelW - 10) / 2) : panelW;
+  const cx = Math.floor(scr.width / 2);
+  const x0 = cx - Math.floor(panelW / 2);
+  const x1 = twoCol ? x0 + panelW - colW : x0;
+  return { touch, bh, fh, gap, panelW, twoCol, colW, cx, x0, x1 };
+}
+function editWorldKv(scr) {
+  const k = kvFolder(scr.root);
+  if (k) return k;
+  if (scr.liveServer && scr.liveServer.kv) return scr.liveServer.kv;
+  const ls = scr.game && scr.game.localServer;
+  return (ls && ls.kv) || null;
+}
+
 export class CreateWorldScreen extends Screen {
-  // Vanilla GuiCreateWorld (1.8.9): name field and seed field share (cx-100, 60);
-  // game-mode button at (cx-75, 115); more-options toggles the seed view with
-  // [structures][world type] at y=100, [cheats][bonus] at y=151, More/Done at
-  // y=187; Create/Cancel at height-28. World type cycles the creatable
-  // WorldType.worldTypes entries in vanilla id order (func_175299_g skips
-  // non-creatable; DEBUG_5 shift-only and DEFAULT_1_1 never selectable).
-  // generatorOptions carries the flat/customized settings string
-  // (W2 flat / W3 customized). Customize (id 8) opens the flat layers
-  // editor or the customized sliders screen (W3b); the settings string
-  // resets on every type change like vanilla.
-  static WORLD_TYPES = ['default', 'flat', 'largeBiomes', 'amplified', 'customized'];
-  // canBeCreated per WorldType.getCanBeCreated (DEBUG_5 shift-only and
-  // DEFAULT_1_1 omitted — never selectable outside a shift-click debug
-  // path vanilla itself gates).
-  static CREATABLE = { default: true, flat: true, largeBiomes: true, amplified: true, customized: true };
+  static WORLD_TYPES = ['default', 'flat', 'largeBiomes', 'amplified', 'singleBiome', 'debug', 'customized'];
+  static CREATABLE = {
+    default: true, flat: true, largeBiomes: true, amplified: true,
+    singleBiome: true, debug: true, customized: true,
+  };
   constructor(game, parent, root, opts) {
     super(game);
     this.parent = parent;
     this.root = root;
     this.background = 'dirt';
-    this.mode = 'survival'; // survival -> hardcore -> creative (vanilla order)
+    this.page = 'game';
+    this.mode = 'survival';
     this.hardcore = false;
-    this.mapFeatures = true; // Generate Structures
-    this.worldType = 'default'; // WorldType id (vanilla selectedIndex)
-    this.generatorOptions = ''; // chunkProviderSettingsJson (W2 flat / W3 customized)
-    this.bonus = false; // Bonus Chest
+    this.difficulty = 2;
     this.allowCheats = false;
-    this.cheatsTouched = false; // user explicitly toggled Allow Commands
+    this.cheatsTouched = false;
+    this.difficultyTouched = false;
+    this.mapFeatures = true;
+    this.worldType = 'default';
+    this.generatorOptions = '';
+    this.singleBiome = 'minecraft:plains';
+    this.bonus = false;
     this.more = false;
+    this.rules = { ...GAME_RULE_DEFAULTS };
+    this.experiments = [];
+    this.dataPacks = ['vanilla'];
+    this.worldName = tr('selectWorld.newWorld');
+    this.seedText = '';
+    this.copyName = undefined;
     this.copySeed = null;
     if (opts && opts.copyOf) {
-      // Vanilla func_146318_a (re-create from world info).
       const w = opts.copyOf;
-      this.copyName = tr('selectWorld.newWorld.copyOf', w.name || '');
-      this.copySeed = (w.seed !== undefined && w.seed !== null) ? String(w.seed) : null;
+      this.worldName = t('selectWorld.newWorld.copyOf', 'Copy of %s').replace('%s', w.name || '');
+      this.seedText = (w.seed !== undefined && w.seed !== null) ? String(w.seed) : '';
       this.mapFeatures = w.generateStructures !== false;
-      this.allowCheats = !!w.allowCheats;
+      this.allowCheats = w.allowCheats !== undefined ? !!w.allowCheats : false;
       this.cheatsTouched = true;
       if (typeof w.worldType === 'string' && CreateWorldScreen.CREATABLE[w.worldType]) this.worldType = w.worldType;
       if (typeof w.generatorOptions === 'string') this.generatorOptions = w.generatorOptions;
-      if (w.hardcore) { this.mode = 'hardcore'; this.hardcore = true; }
-      else if (w.gameMode === 'creative') this.mode = 'creative';
+      if (w.worldType === 'singleBiome') this.singleBiome = this.generatorOptions || 'minecraft:plains';
+      this.difficulty = w.difficulty !== undefined && Number.isFinite(+w.difficulty) ? Math.max(0, Math.min(3, +w.difficulty | 0)) : 2;
+      this.difficultyTouched = w.difficulty !== undefined;
+      this.hardcore = !!w.hardcore;
+      this.mode = w.hardcore ? 'hardcore'
+        : (w.gameMode === 'adventure' || w.gameMode === 'spectator' || w.gameMode === 'creative') ? w.gameMode : 'survival';
+      if (this.worldType === 'debug') this.mode = 'spectator';
+      if (this.hardcore) { this.hardcore = true; this.difficulty = 3; }
+      this.bonus = !!w.bonusChest;
+      if (w.rules && typeof w.rules === 'object') this.rules = { ...GAME_RULE_DEFAULTS, ...w.rules };
+      if (Array.isArray(w.experiments)) this.experiments = [...w.experiments];
+      if (Array.isArray(w.dataPacks) && w.dataPacks.length) this.dataPacks = [...w.dataPacks];
     }
+    void opts;
   }
 
+  isDebug() { return this.worldType === 'debug'; }
+  isHardcore() { return this.mode === 'hardcore' && !this.isDebug(); }
+  effectiveMode() {
+    if (this.isDebug()) return 'spectator';
+    return this.hardcore ? 'survival' : this.mode;
+  }
+  effectiveCheats() {
+    if (this.isDebug()) return true;
+    if (this.hardcore) return false;
+    return !!this.allowCheats;
+  }
+  effectiveBonus() {
+    if (this.isHardcore() || this.isDebug()) return false;
+    return !!this.bonus;
+  }
+  effectiveGeneratorOptions() {
+    if (this.worldType === 'flat' || this.worldType === 'singleBiome' || this.worldType === 'customized') {
+      const s = this.generatorOptions || '';
+      if (this.worldType === 'singleBiome') return s || this.singleBiome || 'minecraft:plains';
+      return s;
+    }
+    return '';
+  }
   modeButtonLabel() {
-    const m = this.mode === 'creative' ? tr('selectWorld.gameMode.creative')
-      : this.mode === 'hardcore' ? tr('selectWorld.gameMode.hardcore') : tr('selectWorld.gameMode.survival');
-    return tr('selectWorld.gameMode') + ': ' + m;
+    return tr('selectWorld.gameMode') + ': ' + gameModeDisplay(this.hardcore && !this.isDebug() ? 'hardcore' : this.effectiveMode());
   }
+  typeName(id) { return worldTypeName(id); }
 
-  typeName(id) {
-    // Vanilla getTranslateName: "generator." + name; en_US names are
-    // Default / Superflat / Large Biomes / AMPLIFIED / Customized.
-    const t = tr('generator.' + id);
-    if (t !== 'generator.' + id) return t;
-    return { default: 'Default', flat: 'Superflat', largeBiomes: 'Large Biomes', amplified: 'AMPLIFIED', customized: 'Customized' }[id] || id;
-  }
-
-  cycleType() {
-    // Vanilla id-5 branch (actionPerformed): selectedIndex++ with wraparound,
-    // skipping entries where func_175299_g fails (null, !canBeCreated,
-    // DEBUG without shift). generatorOptions reset on every change.
-    const order = CreateWorldScreen.WORLD_TYPES;
-    let i = order.indexOf(this.worldType);
-    for (let n = 0; n < order.length; n++) {
-      i = (i + 1) % order.length;
-      if (CreateWorldScreen.CREATABLE[order[i]]) break;
-    }
-    this.worldType = order[i];
-    this.generatorOptions = '';
-    this.updateLabels();
+  setPage(p) {
+    if (this.page === p) return;
+    if (this.nameField) this.worldName = this.nameField.text;
+    if (this.seedField) this.seedText = this.seedField.text;
+    this.page = p;
+    this.more = p === 'more';
+    this.buttons = []; this.fields = [];
+    this.init();
   }
 
   updateLabels() {
-    if (this.modeBtn) { this.modeBtn.label = this.modeButtonLabel(); this.modeBtn.visible = !this.more; }
-    if (this.moreBtn) this.moreBtn.label = this.more ? tr('gui.done') : tr('selectWorld.moreWorldOptions');
-    if (this.featuresBtn) {
-      this.featuresBtn.label = tr('selectWorld.mapFeatures') + ' ' + tr(this.mapFeatures ? 'options.on' : 'options.off');
-      // Vanilla func_146316_a: mapFeatures hidden for CUSTOMIZED (its
-      // settings own the structure toggles).
-      this.featuresBtn.visible = this.more && this.worldType !== 'customized';
+    const hc = this.isHardcore();
+    if (this.modeBtn) {
+      this.modeBtn.label = this.modeButtonLabel();
+      this.modeBtn.enabled = !this.isDebug();
     }
-    if (this.typeBtn) {
-      this.typeBtn.label = tr('selectWorld.mapType') + ' ' + this.typeName(this.worldType);
-      this.typeBtn.visible = this.more;
+    if (this.diffBtn) {
+      this.diffBtn.label = t('selectWorld.difficulty', 'Difficulty') + ': ' + (hc ? 'Hard' : difficultyDisplay(this.difficulty));
+      this.diffBtn.enabled = !hc;
     }
     if (this.cheatsBtn) {
-      this.cheatsBtn.label = tr('selectWorld.allowCommands') + ' ' + tr(this.allowCheats && !this.hardcore ? 'options.on' : 'options.off');
-      this.cheatsBtn.visible = this.more;
+      this.cheatsBtn.label = tr('selectWorld.allowCommands') + ': ' + (this.effectiveCheats() ? 'ON' : 'OFF');
+      this.cheatsBtn.enabled = !hc && !this.isDebug();
+    }
+    if (this.typeBtn) this.typeBtn.label = tr('selectWorld.mapType') + ': ' + worldTypeName(this.worldType);
+    if (this.featuresBtn) this.featuresBtn.label = tr('selectWorld.mapFeatures') + ': ' + (this.mapFeatures ? 'ON' : 'OFF');
+    if (this.bonusBtn) {
+      this.bonusBtn.label = tr('selectWorld.bonusItems') + ': ' + (this.effectiveBonus() ? 'ON' : 'OFF');
+      this.bonusBtn.enabled = !hc && !this.isDebug();
     }
     if (this.customizeBtn) {
-      // Vanilla func_146316_a: visible on More only for FLAT/CUSTOMIZED.
-      this.customizeBtn.label = t('selectWorld.customizeType', 'Customize');
-      this.customizeBtn.visible = this.more && (this.worldType === 'flat' || this.worldType === 'customized');
+      this.customizeBtn.label = tr('selectWorld.customizeType');
+      this.customizeBtn.enabled = this.worldType === 'flat' || this.worldType === 'singleBiome' || this.worldType === 'customized';
     }
-    if (this.bonusBtn) {
-      this.bonusBtn.label = tr('selectWorld.bonusItems') + ' ' + tr(this.bonus && !this.hardcore ? 'options.on' : 'options.off');
-      this.bonusBtn.visible = this.more;
-    }
-    if (this.nameField) this.nameField.visible = !this.more;
-    if (this.seedField) this.seedField.visible = this.more;
+    if (this.dpBtn) this.dpBtn.label = 'Data Packs';
+    if (this.expBtn) this.expBtn.label = 'Experiments';
+    if (this.rulesBtn) this.rulesBtn.label = 'Game Rules';
+    if (this.tabBtns) for (const [id, b] of Object.entries(this.tabBtns)) b.enabled = id !== this.page;
+    if (this.createBtn && this.nameField) this.createBtn.enabled = this.nameField.text.trim().length > 0;
   }
 
   init() {
     const g = this.game;
-    const cx = Math.floor(this.width / 2);
-    // Consume one-shot Recreate prefill (survives text edits + resizes after this).
-    const copyName = this.copyName; this.copyName = undefined;
-    const copySeed = this.copySeed; this.copySeed = null;
-    const nameText = copyName !== undefined ? copyName
-      : (this.nameField ? this.nameField.text : tr('selectWorld.newWorld'));
-    const seedText = copySeed !== null && copySeed !== undefined ? copySeed
-      : (this.seedField ? this.seedField.text : '');
+    const m = menuMetrics(this);
+    this.ui = m;
+    const { touch, bh, fh, gap, panelW, twoCol, colW, x0, x1 } = m;
     if (!this.existing) loadIndex(this.root).then((list) => { this.existing = list; });
-    this.nameField = new TextField(cx - 100, 60, 200, 20, {
-      text: nameText, maxLength: 32, focused: !this.more,
+
+    const tabY = touch ? 30 : 25;
+    const tabH = touch ? 28 : 20;
+    const tabW = Math.floor((panelW - 2 * gap) / 3);
+    this.tabBtns = {};
+    const tabs = [['game', 'Game'], ['world', 'World'], ['more', 'More']];
+    tabs.forEach(([id, label], i) => {
+      const b = new Button(100 + i, x0 + i * (tabW + gap), tabY, tabW, tabH, label, () => this.setPage(id));
+      this.tabBtns[id] = b;
+      this.buttons.push(b);
+    });
+    const contentY = tabY + tabH + (touch ? 14 : 8);
+    this.contentY = contentY;
+
+    if (this.page === 'game') this.initGame(m, contentY);
+    else if (this.page === 'world') this.initWorld(m, contentY);
+    else this.initMore(m, contentY);
+
+    const fy = this.height - (touch ? 38 : 28);
+    if (twoCol) {
+      this.createBtn = new Button(0, x0, fy, colW, bh, tr('selectWorld.create'), () => this.create());
+      this.buttons.push(this.createBtn);
+      this.buttons.push(new Button(1, x1, fy, colW, bh, tr('gui.cancel'), () => g.screens.open(this.parent)));
+    } else {
+      this.createBtn = new Button(0, x0, this.height - (2 * bh + gap + 8), panelW, bh, tr('selectWorld.create'), () => this.create());
+      this.buttons.push(this.createBtn);
+      this.buttons.push(new Button(1, x0, this.height - (bh + 8), panelW, bh, tr('gui.cancel'), () => g.screens.open(this.parent)));
+    }
+    this.more = this.page === 'more';
+    this.updateLabels();
+  }
+
+  initGame(m, y) {
+    const { touch, bh, fh, gap, panelW, twoCol, colW, x0, x1 } = m;
+    this.nameField = new TextField(x0, y + 11, panelW, fh, {
+      text: this.worldName, maxLength: 32, focused: true,
+      onChange: (v) => { this.worldName = v; if (this.createBtn) this.createBtn.enabled = v.trim().length > 0; },
       onEnter: () => this.create(),
     });
-    this.seedField = new TextField(cx - 100, 60, 200, 20, {
-      text: seedText, maxLength: 32, focused: false, visible: this.more,
-      onEnter: () => this.create(),
-    });
-    this.fields.push(this.nameField, this.seedField);
-    this.createBtn = new Button(0, cx - 155, this.height - 28, 150, 20, tr('selectWorld.create'), () => this.create());
-    this.buttons.push(this.createBtn);
-    this.buttons.push(new Button(1, cx + 5, this.height - 28, 150, 20, tr('gui.cancel'), () => g.screens.open(this.parent)));
-    this.modeBtn = new Button(2, cx - 75, 115, 150, 20, '', () => this.cycleMode());
-    this.buttons.push(this.modeBtn);
-    this.moreBtn = new Button(3, cx - 75, 187, 150, 20, '', () => {
-      this.more = !this.more;
-      this.updateLabels();
-      this.nameField.focused = !this.more;
-      this.seedField.focused = this.more;
-    });
-    this.buttons.push(this.moreBtn);
-    this.featuresBtn = new Button(4, cx - 155, 100, 150, 20, '', () => { this.mapFeatures = !this.mapFeatures; this.updateLabels(); });
-    this.buttons.push(this.featuresBtn);
-    this.typeBtn = new Button(5, cx + 5, 100, 150, 20, '', () => this.cycleType());
-    this.typeBtn.enabled = true; // cycles creatable world types (vanilla id 5)
-    this.buttons.push(this.typeBtn);
-    this.cheatsBtn = new Button(6, cx - 155, 151, 150, 20, '', () => {
+    this.fields.push(this.nameField);
+    const row1 = y + 11 + fh + (touch ? 18 : 12);
+    this.modeBtn = new Button(2, x0, row1, colW, bh, '', () => this.cycleMode());
+    this.diffBtn = new Button(12, twoCol ? x1 : x0, twoCol ? row1 : row1 + bh + gap, colW, bh, '', () => this.cycleDifficulty());
+    this.buttons.push(this.modeBtn, this.diffBtn);
+    const row2 = twoCol ? row1 + bh + gap : row1 + 2 * (bh + gap);
+    this.row2Y = row2;
+    this.cheatsBtn = new Button(6, x0, row2, colW, bh, '', () => {
+      if (this.isHardcore() || this.isDebug()) return;
       this.cheatsTouched = true;
       this.allowCheats = !this.allowCheats;
       this.updateLabels();
     });
     this.buttons.push(this.cheatsBtn);
-    this.bonusBtn = new Button(7, cx + 5, 151, 150, 20, '', () => { this.bonus = !this.bonus; this.updateLabels(); });
-    this.buttons.push(this.bonusBtn);
-    // Vanilla id 8 "Customize" at (cx+5, 120): flat layers editor or
-    // customized settings screen. Hidden unless More + flat/customized.
-    this.customizeBtn = new Button(8, cx + 5, 120, 150, 20, '', () => this.openCustomize());
-    this.buttons.push(this.customizeBtn);
-    this.updateLabels();
-    if (this.hardcore) { this.cheatsBtn.enabled = false; this.bonusBtn.enabled = false; }
-    if (copySeed !== null && copySeed !== undefined) {
-      this.more = true;
+  }
+
+  initWorld(m, y) {
+    const { touch, bh, fh, gap, panelW, twoCol, colW, x0, x1 } = m;
+    this.typeBtn = new Button(5, x0, y, panelW, bh, '', () => this.cycleType());
+    this.buttons.push(this.typeBtn);
+    this.worldInfoTop = y + bh + 3;
+    let cur = y + bh + (touch ? 14 : 8);
+    if (this.worldType === 'amplified') cur += touch ? 24 : 18;
+    this.seedLabelY = cur;
+    const sfY = cur + 10;
+    this.seedField = new TextField(x0, sfY, panelW, fh, {
+      text: this.seedText, maxLength: 32, focused: true,
+      onChange: (v) => { this.seedText = v; },
+      onEnter: () => this.create(),
+    });
+    this.fields.push(this.seedField);
+    const rowY = sfY + fh + (touch ? 26 : 16);
+    this.featuresBtn = new Button(4, x0, rowY, colW, bh, '', () => { this.mapFeatures = !this.mapFeatures; this.updateLabels(); });
+    this.bonusBtn = new Button(7, twoCol ? x1 : x0, twoCol ? rowY : rowY + bh + gap, colW, bh, '', () => {
+      if (this.isHardcore() || this.isDebug()) return;
+      this.bonus = !this.bonus;
       this.updateLabels();
-      this.nameField.focused = false;
-      this.seedField.focused = true;
+    });
+    this.buttons.push(this.featuresBtn, this.bonusBtn);
+    const custY = (twoCol ? rowY : rowY + 2 * (bh + gap)) + bh + gap;
+    this.customizeBtn = new Button(8, x0, custY, panelW, bh, '', () => this.openCustomize());
+    this.buttons.push(this.customizeBtn);
+  }
+
+  initMore(m, y) {
+    const { bh, gap, panelW, x0 } = m;
+    this.dpBtn = new Button(20, x0, y, panelW, bh, 'Data Packs', () => this.game.screens.open(new DataPacksScreen(this.game, this)));
+    this.expBtn = new Button(21, x0, y + bh + gap, panelW, bh, 'Experiments', () => this.game.screens.open(new ExperimentsScreen(this.game, this)));
+    this.rulesBtn = new Button(22, x0, y + 2 * (bh + gap), panelW, bh, 'Game Rules', () => this.game.screens.open(new GameRulesScreen(this.game, this)));
+    this.buttons.push(this.dpBtn, this.expBtn, this.rulesBtn);
+  }
+
+  cycleType() {
+    const order = WORLD_TYPE_ORDER;
+    let i = order.indexOf(this.worldType);
+    if (i < 0) i = 0;
+    const prev = this.worldType;
+    for (let n = 0; n < order.length; n++) {
+      i = (i + 1) % order.length;
+      if (CreateWorldScreen.CREATABLE[order[i]]) break;
     }
+    if (this.worldType === 'debug' && prev !== 'debug') {
+      this._preDebugMode = this.mode === 'hardcore' ? 'survival' : this.mode;
+    }
+    this.worldType = order[i];
+    if (this.worldType === 'debug') {
+      if (prev !== 'debug') this._preDebugMode = this._preDebugMode || (this.mode === 'hardcore' ? 'survival' : this.mode);
+      this.mode = 'spectator';
+      this.hardcore = false;
+      this.generatorOptions = '';
+    } else if (prev === 'debug' && this._preDebugMode) {
+      this.mode = this._preDebugMode;
+      this.hardcore = this.mode === 'hardcore';
+      if (this.hardcore) this.difficulty = 3;
+      this._preDebugMode = null;
+      if (this.worldType === 'singleBiome') { this.singleBiome = this.singleBiome || 'minecraft:plains'; this.generatorOptions = this.singleBiome; }
+      else if (this.worldType === 'flat') this.generatorOptions = '';
+      else if (this.worldType === 'singleBiome') this.generatorOptions = this.singleBiome || 'minecraft:plains';
+      else if (this.worldType !== 'customized') this.generatorOptions = '';
+    } else if (this.worldType === 'flat') {
+      this.generatorOptions = '';
+    } else if (this.worldType === 'singleBiome') {
+      this.singleBiome = this.singleBiome || 'minecraft:plains';
+      this.generatorOptions = this.singleBiome;
+    } else if (this.worldType !== 'customized') {
+      this.generatorOptions = '';
+    }
+    this.buttons = []; this.fields = [];
+    this.init();
   }
 
   cycleMode() {
-    // Vanilla actionPerformed id 2: survival -> hardcore (cheats/bonus locked)
-    // -> creative -> survival, preserving an explicit cheats choice.
-    if (this.mode === 'survival') {
+    if (this.isDebug()) return;
+    const order = GAME_MODE_ORDER;
+    let i = order.indexOf(this.mode);
+    if (i < 0) i = 0;
+    const prev = this.mode;
+    this.mode = order[(i + 1) % order.length];
+    if (this.mode === 'hardcore') {
       if (!this.cheatsTouched) this.allowCheats = false;
+      this._preHardcoreDifficulty = this.difficulty;
       this.hardcore = true;
-      this.mode = 'hardcore';
-      this.cheatsBtn.enabled = false;
-      this.bonusBtn.enabled = false;
-    } else if (this.mode === 'hardcore') {
-      if (!this.cheatsTouched) this.allowCheats = true;
-      this.hardcore = false;
-      this.mode = 'creative';
-      this.cheatsBtn.enabled = true;
-      this.bonusBtn.enabled = true;
+      this.difficulty = 3;
     } else {
-      if (!this.cheatsTouched) this.allowCheats = false;
-      this.mode = 'survival';
-      this.cheatsBtn.enabled = true;
-      this.bonusBtn.enabled = true;
+      this.hardcore = false;
+      if (prev === 'hardcore' && !this.difficultyTouched && this._preHardcoreDifficulty !== undefined) this.difficulty = this._preHardcoreDifficulty;
+      if (!this.cheatsTouched) this.allowCheats = this.mode === 'creative';
     }
+    this.updateLabels();
+  }
+
+  cycleDifficulty() {
+    if (this.isHardcore()) return;
+    this.difficulty = (this.difficulty + 1) % 4;
+    this.difficultyTouched = true;
     this.updateLabels();
   }
 
   gameModeLines() {
+    if (this.isDebug()) return [
+      t('selectWorld.gameMode.spectator.line1', 'Fly around and observe the world without interacting'),
+      'Debug Mode',
+    ];
+    const mode = this.mode;
+    if (mode === 'adventure') return [
+      t('selectWorld.gameMode.adventure.line1', 'Explore and adventure, but you cannot break blocks'),
+      t('selectWorld.gameMode.adventure.line2', 'Adventure'),
+    ];
+    if (mode === 'spectator') return [
+      t('selectWorld.gameMode.spectator.line1', 'Fly around and observe the world without interacting'),
+      t('selectWorld.gameMode.spectator.line2', 'Spectator'),
+    ];
     return [
-      tr('selectWorld.gameMode.' + this.mode + '.line1'),
-      tr('selectWorld.gameMode.' + this.mode + '.line2'),
+      t('selectWorld.gameMode.' + mode + '.line1', ''),
+      t('selectWorld.gameMode.' + mode + '.line2', ''),
     ];
   }
 
   openCustomize() {
-    // Vanilla id-8 branch: FLAT opens the flat layers editor, otherwise
-    // the customized settings screen.
     if (this.worldType === 'flat') this.game.screens.open(new FlatCustomizeScreen(this.game, this));
     else if (this.worldType === 'customized') this.game.screens.open(new CustomizeWorldScreen(this.game, this));
+    else if (this.worldType === 'singleBiome') this.game.screens.open(new SingleBiomeScreen(this.game, this));
   }
 
   async create() {
-    if (!this.nameField.text.length) return; // vanilla disables Create on empty
-    const displayName = this.nameField.text.trim();
-    const seed = seedFromText(this.seedField.text);
+    const displayName = (this.nameField ? this.nameField.text : this.worldName).trim();
+    if (!displayName) return;
+    const seed = seedFromText(this.seedField ? this.seedField.text : this.seedText);
     const list = await loadIndex(this.root);
-    const folder = worldFolderFor(list, displayName || 'World');
+    const folder = worldFolderFor(list, displayName);
+    const hardcore = this.isHardcore();
+    const mode = this.effectiveMode();
     const entry = {
       key: 'w' + Date.now().toString(36), folder, name: displayName, seed,
-      gameMode: this.mode === 'creative' ? 'creative' : 'survival',
-      difficulty: 2, hardcore: this.hardcore,
-      allowCheats: this.allowCheats && !this.hardcore,
-      generateStructures: this.mapFeatures,
-      worldType: this.worldType, generatorOptions: this.generatorOptions || '',
-      bonusChest: this.bonus && !this.hardcore,
+      gameMode: hardcore ? 'survival' : mode,
+      difficulty: hardcore ? 3 : (this.difficulty | 0),
+      hardcore,
+      allowCheats: this.effectiveCheats(),
+      generateStructures: !!this.mapFeatures,
+      worldType: this.worldType,
+      generatorOptions: this.effectiveGeneratorOptions(),
+      bonusChest: this.effectiveBonus(),
+      rules: { ...this.rules },
+      experiments: [...this.experiments],
+      dataPacks: [...this.dataPacks],
       updated: Date.now(),
     };
-    list.push({ ...entry });
+    list.push({ ...entry, rules: { ...entry.rules }, experiments: [...entry.experiments], dataPacks: [...entry.dataPacks] });
     await saveIndex(this.root, list);
-    // Vanilla create-and-play shows the working screen while booting.
     this.game.screens.open(new WorkingScreen(this.game));
     try {
       await playWorld(this.game, this.root, entry);
@@ -625,51 +836,581 @@ export class CreateWorldScreen extends Screen {
   }
 
   render(gui, mx, my, partial) {
-    // Vanilla enables Create only while the name field is non-empty.
-    if (this.createBtn && this.nameField) this.createBtn.enabled = this.nameField.text.length > 0;
-    if (this.background === 'dirt') gui.dirtBackground();
-    else gui.worldBackground();
+    if (this.createBtn && this.nameField) this.createBtn.enabled = this.nameField.text.trim().length > 0;
+    gui.dirtBackground();
     this.renderContent(gui, mx, my, partial);
-    for (const b of this.buttons) b.render(gui, mx, my);
+    for (const b of this.buttons) if (b.visible !== false) b.render(gui, mx, my);
     for (const f of this.fields) f.render(gui);
-    const hov = this.buttons.find((b) => b.tip && b.visible !== false && b.enabled === false && b.hovered && b.hovered(mx, my));
-    if (hov) gui.tooltip(gui.font.wrap(hov.tip, Math.min(300, this.width - 20)), mx, my);
   }
 
   renderContent(gui) {
+    const m = this.ui || menuMetrics(this);
+    const { touch, fh, bh, gap, panelW, x0 } = m;
     const cx = this.width / 2;
-    gui.textCentered(tr('selectWorld.create'), cx, 20, 0xffffff, true);
-    if (this.more) {
-      gui.text(tr('selectWorld.enterSeed'), cx - 100, 47, 0xa0a0a0, false);
-      gui.text(tr('selectWorld.seedInfo'), cx - 100, 85, 0xa0a0a0, false);
-      gui.text(tr('selectWorld.mapFeatures.info'), cx - 150, 122, 0xa0a0a0, false);
-      gui.text(tr('selectWorld.allowCommands.info'), cx - 150, 172, 0xa0a0a0, false);
-      // Vanilla showWorldInfoNotice (only AMPLIFIED sets it): info text
-      // under the Map Type button. Shown only when the lang provides the
-      // string (tr echoes the key when missing — never render a raw key).
-      if (this.worldType === 'amplified') {
-        const info = tr('generator.amplified.info');
-        if (info !== 'generator.amplified.info' && gui.font && gui.font.wrap) {
-          let y = 122;
-          for (const line of gui.font.wrap(info, 148)) { gui.text(line, cx + 7, y, 0xa0a0a0, false); y += 9; }
-        }
-      }
-    } else {
-      gui.text(tr('selectWorld.enterName'), cx - 100, 47, 0xa0a0a0, false);
-      gui.text(tr('selectWorld.resultFolder') + ' ' + worldFolderFor(this.existing || [], this.nameField ? (this.nameField.text.trim() || 'World') : 'World'), cx - 100, 85, 0xa0a0a0, false);
+    gui.textCentered(tr('selectWorld.create'), cx, touch ? 12 : 9, 0xffffff, true);
+    if (this.page === 'game' && this.nameField) {
+      gui.text(tr('selectWorld.enterName'), x0, this.contentY, 0xa0a0a0, false);
+      const fold = worldFolderFor(this.existing || [], (this.nameField.text.trim() || 'World'));
+      gui.text(tr('selectWorld.resultFolder') + ' ' + gui.font.trimToWidth(fold, panelW), x0, this.nameField.y + fh + (touch ? 7 : 2), 0x808080, false);
       const [l1, l2] = this.gameModeLines();
-      gui.text(l1, cx - 100, 137, 0xa0a0a0, false);
-      gui.text(l2, cx - 100, 149, 0xa0a0a0, false);
+      const ly = this.row2Y + bh + 6;
+      gui.text(gui.font.trimToWidth(l1, panelW), x0, ly, 0xa0a0a0, false);
+      gui.text(l2, x0, ly + (touch ? 12 : 10), 0x808080, false);
+      if (this.isDebug()) gui.text('Debug worlds lock the game mode to Spectator.', x0, ly + (touch ? 24 : 20), 0x808080, false);
+    }
+    if (this.page === 'world' && this.seedField) {
+      if (this.worldType === 'amplified') {
+        const info = t('generator.amplified.info', 'Amplified worlds generate extreme terrain and are not recommended for low-end devices.');
+        let y = this.worldInfoTop;
+        for (const line of gui.font.wrap(info, panelW)) { gui.text(line, x0, y, 0x808080, false); y += 9; }
+      }
+      gui.text(tr('selectWorld.enterSeed'), x0, this.seedLabelY, 0xa0a0a0, false);
+      gui.text(tr('selectWorld.seedInfo'), x0, this.seedField.y + fh + 3, 0x808080, false);
+      if (this.customizeBtn) {
+        let cy = this.customizeBtn.y + bh + 5;
+        if (this.worldType === 'singleBiome') gui.text('Biome: ' + biomeDisplay(this.effectiveGeneratorOptions()), x0, cy, 0xa0a0a0, false);
+        else if (this.worldType === 'flat') gui.text('Flat preset: ' + (this.generatorOptions ? 'Custom' : 'Default'), x0, cy, 0x808080, false);
+        else if (this.worldType === 'debug') gui.text('Debug Mode is locked to Spectator with cheats on.', x0, cy, 0x808080, false);
+      }
+    }
+    if (this.page === 'more' && this.rulesBtn) {
+      let y = this.rulesBtn.y + bh + 12;
+      const dp = ['Vanilla', ...this.dataPacks.filter((x) => x !== 'vanilla').map(expName)];
+      gui.text(gui.font.trimToWidth('Data Packs: ' + dp.join(', ') + ' (enabled)', panelW), x0, y, 0xa0a0a0, false);
+      y += 11;
+      const exp = this.experiments.length ? this.experiments.map(expName).join(', ') + ' (enabled)' : 'None enabled';
+      for (const line of gui.font.wrap('Experiments: ' + exp, panelW)) { gui.text(line, x0, y, 0xa0a0a0, false); y += 10; }
+      y += 2;
+      const changed = Object.keys(GAME_RULE_DEFAULTS).filter((k) => this.rules[k] !== GAME_RULE_DEFAULTS[k]).length;
+      gui.text('Game Rules: ' + (changed ? changed + ' changed from default' : 'Default'), x0, y, 0x808080, false);
+      y += 12;
+      for (const line of gui.font.wrap('Data packs and experiments apply when this world is created.', panelW)) {
+        gui.text(line, x0, y, 0x808080, false);
+        y += 10;
+      }
     }
   }
 
   key(e) {
-    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !this.nameField.focused && !this.seedField.focused) {
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && (!this.nameField || !this.nameField.focused) && (!this.seedField || !this.seedField.focused)) {
       this.create();
       return true;
     }
     return super.key(e);
   }
+}
+
+// ---- Edit World -------------------------------------------------------------
+// Renames the world and changes the options the running local server can apply
+// live (game mode, difficulty, cheats, game rules). Seed, world type, terrain,
+// structures, bonus chest, experiments and data packs are creation settings;
+// they are shown read-only with their saved values.
+export class EditWorldScreen extends Screen {
+  static stateFrom(e) {
+    const x = (e && typeof e === 'object') ? e : {};
+    const hardcore = !!x.hardcore;
+    let gm;
+    if (typeof x.gameMode === 'string') gm = x.gameMode;
+    else gm = gameModeName(gameModeId(x.gameMode));
+    if (!['survival', 'creative', 'adventure', 'spectator'].includes(gm)) gm = 'survival';
+    if (hardcore) gm = 'survival';
+    const wt = CreateWorldScreen.CREATABLE[x.worldType] ? x.worldType : 'default';
+    const d = x.difficulty !== undefined && Number.isFinite(+x.difficulty) ? Math.max(0, Math.min(3, +x.difficulty | 0)) : 2;
+    return {
+      name: x.name || tr('selectWorld.newWorld'),
+      seed: x.seed !== undefined && x.seed !== null ? String(x.seed) : '',
+      gameMode: gm, hardcore, difficulty: hardcore ? 3 : d,
+      allowCheats: hardcore ? false : (x.allowCheats !== undefined ? !!x.allowCheats : gm === 'creative'),
+      worldType: wt,
+      generatorOptions: typeof x.generatorOptions === 'string' ? x.generatorOptions : '',
+      generateStructures: x.generateStructures !== false,
+      bonusChest: !hardcore && !!x.bonusChest,
+      experiments: Array.isArray(x.experiments) ? [...x.experiments] : [],
+      dataPacks: Array.isArray(x.dataPacks) && x.dataPacks.length ? [...x.dataPacks] : ['vanilla'],
+      rules: { ...GAME_RULE_DEFAULTS, ...(x.rules && typeof x.rules === 'object' ? x.rules : {}) },
+    };
+  }
+  constructor(game, parent, root, entry, liveServer = null) {
+    super(game);
+    this.parent = parent;
+    this.liveServer = liveServer || null;
+    this.root = root || (this.liveServer && this.liveServer.root) || {};
+    this.entry = entry || (this.liveServer && this.liveServer.meta) || {};
+    this.background = 'dirt';
+    this.state = EditWorldScreen.stateFrom(this.entry);
+    this.status = '';
+    this._dirty = false;
+    this._loaded = false;
+  }
+  get rules() { return this.state.rules; }
+  set rules(v) { this.state.rules = v; }
+  effectiveMode() { return this.state.hardcore ? 'survival' : this.state.gameMode; }
+
+  async hydrate() {
+    const kv = editWorldKv(this);
+    if (!kv || !this.entry.key) return;
+    try {
+      const saved = await kv.get(this.entry.key);
+      if (!saved || typeof saved !== 'object') return;
+      const merged = { ...this.entry, ...saved };
+      if (!saved.name && this.entry.name) merged.name = this.entry.name;
+      const next = EditWorldScreen.stateFrom(merged);
+      if (this._dirty) return;
+      this.state = next;
+      if (this.game.screens.current === this) {
+        this.buttons = []; this.fields = [];
+        this.init();
+      }
+    } catch { /* keep entry values */ }
+  }
+
+  init() {
+    const g = this.game;
+    const m = menuMetrics(this);
+    this.ui = m;
+    const { touch, bh, fh, gap, panelW, twoCol, colW, x0, x1 } = m;
+    const fieldY = touch ? 48 : 38;
+    this.nameLabelY = fieldY - (touch ? 11 : 10);
+    this.nameField = new TextField(x0, fieldY, panelW, fh, {
+      text: this.state.name, maxLength: 32, focused: true,
+      onChange: (v) => { this.state.name = v; this._dirty = true; if (this.saveBtn) this.saveBtn.enabled = v.trim().length > 0; },
+      onEnter: () => this.save(),
+    });
+    this.fields.push(this.nameField);
+    const row1 = fieldY + fh + (touch ? 18 : 12);
+    this.modeBtn = new Button(2, x0, row1, colW, bh, '', () => this.cycleMode());
+    this.diffBtn = new Button(12, twoCol ? x1 : x0, twoCol ? row1 : row1 + bh + gap, colW, bh, '', () => this.cycleDifficulty());
+    const row2 = twoCol ? row1 + bh + gap : row1 + 2 * (bh + gap);
+    this.cheatsBtn = new Button(6, x0, row2, colW, bh, '', () => {
+      if (this.state.hardcore) return;
+      this.state.allowCheats = !this.state.allowCheats;
+      this._dirty = true;
+      this.updateLabels();
+    });
+    this.rulesBtn = new Button(22, twoCol ? x1 : x0, twoCol ? row2 : row2 + bh + gap, colW, bh, 'Game Rules', () => g.screens.open(new GameRulesScreen(g, this)));
+    this.buttons.push(this.modeBtn, this.diffBtn, this.cheatsBtn, this.rulesBtn);
+    this.infoY = (twoCol ? row2 : row2 + 2 * (bh + gap)) + bh + (touch ? 14 : 10);
+
+    const fy = this.height - (touch ? 38 : 28);
+    if (twoCol) {
+      this.saveBtn = new Button(0, x0, fy, colW, bh, 'Save Changes', () => this.save());
+      this.buttons.push(this.saveBtn);
+      this.buttons.push(new Button(1, x1, fy, colW, bh, tr('gui.cancel'), () => this.closeToParent()));
+    } else {
+      this.saveBtn = new Button(0, x0, this.height - (2 * bh + gap + 8), panelW, bh, 'Save Changes', () => this.save());
+      this.buttons.push(this.saveBtn);
+      this.buttons.push(new Button(1, x0, this.height - (bh + 8), panelW, bh, tr('gui.cancel'), () => this.closeToParent()));
+    }
+    this.updateLabels();
+    if (!this._loaded) { this._loaded = true; this.hydrate(); }
+  }
+
+  updateLabels() {
+    const hc = this.state.hardcore;
+    if (this.modeBtn) {
+      this.modeBtn.label = tr('selectWorld.gameMode') + ': ' + (hc ? 'Hardcore (locked)' : gameModeDisplay(this.state.gameMode));
+      this.modeBtn.enabled = !hc;
+    }
+    if (this.diffBtn) {
+      this.diffBtn.label = t('selectWorld.difficulty', 'Difficulty') + ': ' + (hc ? 'Hard' : difficultyDisplay(this.state.difficulty));
+      this.diffBtn.enabled = !hc;
+    }
+    if (this.cheatsBtn) {
+      this.cheatsBtn.label = tr('selectWorld.allowCommands') + ': ' + (hc ? 'OFF (locked)' : (this.state.allowCheats ? 'ON' : 'OFF'));
+      this.cheatsBtn.enabled = !hc;
+    }
+    if (this.rulesBtn) this.rulesBtn.label = 'Game Rules';
+    if (this.saveBtn && this.nameField) this.saveBtn.enabled = this.nameField.text.trim().length > 0;
+  }
+
+  cycleMode() {
+    if (this.state.hardcore) return;
+    const order = EDIT_MODE_ORDER;
+    let i = order.indexOf(this.state.gameMode);
+    if (i < 0) i = 0;
+    this.state.gameMode = order[(i + 1) % order.length];
+    this._dirty = true;
+    this.updateLabels();
+  }
+  cycleDifficulty() {
+    if (this.state.hardcore) return;
+    this.state.difficulty = (this.state.difficulty + 1) % 4;
+    this._dirty = true;
+    this.updateLabels();
+  }
+
+  infoLines() {
+    const s = this.state;
+    const wt = worldTypeName(s.worldType) + (s.worldType === 'singleBiome' ? ' (' + biomeDisplay(s.generatorOptions || 'minecraft:plains') + ')' : '');
+    const dp = ['Vanilla', ...s.dataPacks.filter((x) => x !== 'vanilla').map(expName)].join(', ');
+    const exp = s.experiments.length ? s.experiments.map(expName).join(', ') : 'None';
+    return [
+      'Seed: ' + (s.seed || 'Random'),
+      'World Type: ' + wt + ' (locked)',
+      'Generate Structures: ' + (s.generateStructures ? 'ON' : 'OFF') + '   Bonus Chest: ' + (s.bonusChest ? 'ON' : 'OFF'),
+      'Data Packs: ' + dp,
+      'Experiments: ' + exp,
+    ];
+  }
+
+  render(gui, mx, my, partial) {
+    if (this.saveBtn && this.nameField) this.saveBtn.enabled = this.nameField.text.trim().length > 0;
+    gui.dirtBackground();
+    this.renderContent(gui, mx, my, partial);
+    for (const b of this.buttons) if (b.visible !== false) b.render(gui, mx, my);
+    for (const f of this.fields) f.render(gui);
+  }
+
+  renderContent(gui) {
+    const m = this.ui || menuMetrics(this);
+    const { touch, panelW, x0 } = m;
+    const cx = this.width / 2;
+    gui.textCentered(t('selectWorld.editTitle', 'Edit World'), cx, touch ? 14 : 10, 0xffffff, true);
+    gui.text(tr('selectWorld.enterName'), x0, this.nameLabelY, 0xa0a0a0, false);
+    let y = this.infoY;
+    const step = touch ? 12 : 10;
+    for (const line of this.infoLines()) {
+      for (const part of gui.font.wrap(line, panelW)) {
+        gui.text(part, x0, y, 0xa0a0a0, false);
+        y += step;
+      }
+    }
+    for (const part of gui.font.wrap('Creation settings are locked. Seed, world type and packs need a new world.', panelW)) {
+      gui.text(part, x0, y + 2, 0x707070, false);
+      y += step;
+    }
+    if (this.status) gui.textCentered(gui.font.trimToWidth(this.status, panelW), cx, (this.saveBtn ? this.saveBtn.y : this.height - 28) - 13, 0xffffa0, true);
+  }
+
+  async save() {
+    if (!this.nameField) return;
+    const name = this.nameField.text.trim();
+    if (!name) { this.status = 'Enter a world name.'; return; }
+    this.state.name = name;
+    const patch = {
+      name,
+      difficulty: this.state.hardcore ? 3 : (this.state.difficulty | 0),
+      allowCheats: this.state.hardcore ? false : !!this.state.allowCheats,
+      gameMode: this.effectiveMode(),
+      rules: { ...this.state.rules },
+    };
+    if (this.liveServer && typeof this.liveServer.applyWorldOptions === 'function') {
+      const res = this.liveServer.applyWorldOptions(patch);
+      if (res && !res.ok) {
+        this.status = (res.errors || ['Could not save world options.']).join(' ');
+        if (!res.changed || !res.changed.length) return;
+      }
+    }
+    try { await applyWorldEditToStore(editWorldKv(this), this.entry, patch); } catch (e) { console.error(e); }
+    this.closeToParent();
+  }
+
+  closeToParent() {
+    const g = this.game;
+    if (this.parent instanceof SingleplayerScreen) {
+      g.screens.open(new SingleplayerScreen(g, this.parent.parent, this.parent.root || this.root));
+    } else {
+      g.screens.open(this.parent || new TitleScreen(g));
+    }
+  }
+
+  key(e) {
+    if (e.code === 'Escape') { this.closeToParent(); return true; }
+    return super.key(e);
+  }
+}
+
+// Apply the live-changeable edit fields to the world index entry and to the
+// saved world metadata. Chunk data and every unrelated save field is kept.
+export async function applyWorldEditToStore(kv, entry, patch) {
+  if (!kv || !entry || !entry.key) return false;
+  const p = patch && typeof patch === 'object' ? patch : {};
+  let list = [];
+  try { const v = await kv.get(INDEX_KEY); list = Array.isArray(v) ? v : []; } catch { list = []; }
+  const e = list.find((x) => x.key === entry.key);
+  if (e) {
+    if (p.name !== undefined) e.name = p.name;
+    if (p.gameMode !== undefined) e.gameMode = p.gameMode === 'hardcore' ? 'survival' : p.gameMode;
+    if (p.difficulty !== undefined) e.difficulty = p.difficulty;
+    if (p.allowCheats !== undefined) e.allowCheats = !!p.allowCheats;
+    if (p.rules !== undefined) e.rules = { ...(e.rules || {}), ...p.rules };
+    e.updated = Date.now();
+    try { await kv.set(INDEX_KEY, list); } catch {}
+  }
+  let saved = null;
+  try { saved = await kv.get(entry.key); } catch { saved = null; }
+  if (saved && typeof saved === 'object') {
+    const s = { ...saved };
+    if (p.name !== undefined) s.name = p.name;
+    if (p.gameMode !== undefined) s.gameMode = gameModeId(p.gameMode);
+    if (p.difficulty !== undefined) s.difficulty = p.difficulty;
+    if (p.allowCheats !== undefined) s.allowCheats = !!p.allowCheats;
+    if (p.rules !== undefined) s.rules = { ...(s.rules || {}), ...p.rules };
+    try { await kv.set(entry.key, s); } catch {}
+  }
+  return true;
+}
+
+// ---- Game Rules -------------------------------------------------------------
+export class GameRulesScreen extends Screen {
+  constructor(game, parent) {
+    super(game);
+    this.parent = parent;
+    this.background = 'dirt';
+    this.keys = Object.keys(GAME_RULE_DEFAULTS);
+  }
+  get rules() {
+    if (!this.parent.rules || typeof this.parent.rules !== 'object') this.parent.rules = { ...GAME_RULE_DEFAULTS };
+    return this.parent.rules;
+  }
+  init() {
+    const g = this.game;
+    const m = menuMetrics(this);
+    this.ui = m;
+    const top = m.touch ? 44 : 36;
+    const bottom = this.height - (m.touch ? 42 : 32);
+    const lw = Math.max(200, Math.min(400, this.width - 16));
+    const rowH = m.touch ? 32 : 22;
+    const old = this.list;
+    this.list = new ListOf(this, top, bottom, rowH, {
+      size: () => this.keys.length,
+      selected: () => false,
+      draw: (gui, i, x, y, h, mx, my) => {
+        const key = this.keys[i];
+        const w = lw - 8;
+        const label = ruleLabel(key) + ': ' + formatRuleValue(this.rules[key]);
+        const hov = mx >= x && mx < x + w && my >= y && my < y + h;
+        gui.button(x, y + 1, w, h - 2, label, hov, true);
+      },
+      click: (i) => { this.toggle(i); return true; },
+    }, { listWidth: lw, selectionBox: false, scrollBarOffset: Math.max(0, Math.floor(lw / 2) - 118) });
+    if (old) { this.list.amountScrolled = old.amountScrolled; this.list.clamp(); }
+    this.doneBtn = new Button(0, m.cx - 100, this.height - (m.touch ? 35 : 27), 200, m.bh, tr('gui.done'), () => g.screens.open(this.parent));
+    this.buttons.push(this.doneBtn);
+  }
+  toggle(i) {
+    const key = this.keys[i];
+    if (!key) return undefined;
+    const cur = this.rules[key];
+    if (typeof cur === 'boolean') this.rules[key] = !cur;
+    else this.rules[key] = nextSpeed(cur);
+    if (this.parent && typeof this.parent === 'object') this.parent._dirty = true;
+    try { this.game.sound.playUi('gui.button.press', 1); } catch {}
+    return this.rules[key];
+  }
+  render(gui, mx, my) {
+    gui.dirtBackground();
+    if (this.list) this.list.render(gui, mx, my);
+    gui.textCentered('Game Rules', this.width / 2, this.ui.touch ? 16 : 12, 0xffffff, true);
+    gui.textCentered('Tap a rule to change it. Changes are saved with the world.', this.width / 2, this.ui.touch ? 30 : 24, 0x808080, false);
+    for (const b of this.buttons) if (b.visible !== false) b.render(gui, mx, my);
+  }
+  mouseDown(mx, my, button, e) {
+    if (super.mouseDown(mx, my, button)) return true;
+    return !!(this.list && this.list.mouseDown(mx, my, button, e));
+  }
+  mouseUp(mx, my, button) { super.mouseUp(mx, my, button); if (this.list) this.list.mouseUp(); }
+  mouseMove(mx, my) { if (this.list) this.list.mouseMove(mx, my); }
+  wheel(d) { if (this.list) this.list.wheel(d); }
+  key(e) { if (e.code === 'Escape') { this.game.screens.open(this.parent); return true; } return super.key(e); }
+}
+
+// ---- Experiments ------------------------------------------------------------
+export class ExperimentsScreen extends Screen {
+  constructor(game, parent) {
+    super(game);
+    this.parent = parent;
+    this.background = 'dirt';
+  }
+  get list() { if (!Array.isArray(this.parent.experiments)) this.parent.experiments = []; return this.parent.experiments; }
+  get packs() { if (!Array.isArray(this.parent.dataPacks)) this.parent.dataPacks = ['vanilla']; return this.parent.dataPacks; }
+  init() {
+    const g = this.game;
+    const m = menuMetrics(this);
+    this.ui = m;
+    const { touch, bh, gap, panelW, x0 } = m;
+    const start = touch ? 62 : 48;
+    this.rowStep = bh + (touch ? 34 : 22);
+    this.expBtns = [];
+    EXPERIMENT_PACKS.forEach((p, i) => {
+      const b = new Button(200 + i, x0, start + i * this.rowStep, panelW, bh, '', () => {
+        const idx = this.list.indexOf(p.id);
+        if (idx >= 0) {
+          this.list.splice(idx, 1);
+          const di = this.packs.indexOf(p.id);
+          if (di > 0) this.packs.splice(di, 1);
+        } else {
+          this.list.push(p.id);
+          if (!this.packs.includes(p.id)) this.packs.push(p.id);
+        }
+        if (this.parent && typeof this.parent === 'object') this.parent._dirty = true;
+        this.updateLabels();
+      });
+      this.expBtns.push(b);
+      this.buttons.push(b);
+    });
+    this.doneBtn = new Button(0, m.cx - 100, this.height - (touch ? 35 : 27), 200, bh, tr('gui.done'), () => g.screens.open(this.parent));
+    this.buttons.push(this.doneBtn);
+    this.updateLabels();
+  }
+  updateLabels() {
+    if (!this.expBtns) return;
+    EXPERIMENT_PACKS.forEach((p, i) => {
+      const on = this.list.includes(p.id);
+      this.expBtns[i].label = p.name + ': ' + (on ? 'ON' : 'OFF');
+    });
+  }
+  render(gui, mx, my) {
+    gui.dirtBackground();
+    this.renderContent(gui);
+    for (const b of this.buttons) if (b.visible !== false) b.render(gui, mx, my);
+  }
+  renderContent(gui) {
+    const m = this.ui || menuMetrics(this);
+    const { x0, panelW, touch, bh } = m;
+    const cx = this.width / 2;
+    gui.textCentered('Experiments', cx, touch ? 14 : 10, 0xffffff, true);
+    gui.textCentered('Experimental features are off by default.', cx, touch ? 30 : 24, 0xff5555, false);
+    let y = null;
+    EXPERIMENT_PACKS.forEach((p, i) => {
+      y = (touch ? 62 : 48) + i * this.rowStep + bh + 2;
+      for (const line of gui.font.wrap(p.desc, panelW)) { gui.text(line, x0, y, 0x808080, false); y += 10; }
+    });
+    if (y !== null) {
+      let ny = (this.doneBtn ? this.doneBtn.y : this.height - 28) - (touch ? 18 : 12);
+      for (const line of gui.font.wrap('Experiments cannot be changed after the world is created.', panelW)) {
+        gui.text(line, x0, ny, 0x808080, false);
+        ny += 10;
+      }
+    }
+  }
+  key(e) { if (e.code === 'Escape') { this.game.screens.open(this.parent); return true; } return super.key(e); }
+}
+// ---- Data Packs -------------------------------------------------------------
+export class DataPacksScreen extends Screen {
+  constructor(game, parent) {
+    super(game);
+    this.parent = parent;
+    this.background = 'dirt';
+  }
+  get packs() { if (!Array.isArray(this.parent.dataPacks)) this.parent.dataPacks = ['vanilla']; return this.parent.dataPacks; }
+  get experiments() { if (!Array.isArray(this.parent.experiments)) this.parent.experiments = []; return this.parent.experiments; }
+  packList() {
+    return [
+      { id: 'vanilla', name: 'Vanilla', desc: 'The default data pack. Always enabled.', fixed: true },
+      ...EXPERIMENT_PACKS.map((p) => ({ id: p.id, name: p.name, desc: p.desc, fixed: false })),
+    ];
+  }
+  init() {
+    const g = this.game;
+    const m = menuMetrics(this);
+    this.ui = m;
+    const top = m.touch ? 50 : 40;
+    const bottom = this.height - (m.touch ? 42 : 32);
+    const lw = Math.max(200, Math.min(400, this.width - 16));
+    const rowH = m.touch ? 32 : 24;
+    this._packs = this.packList();
+    const old = this.list;
+    this.list = new ListOf(this, top, bottom, rowH, {
+      size: () => this._packs.length,
+      selected: () => false,
+      draw: (gui, i, x, y, h, mx, my) => {
+        const p = this._packs[i];
+        const on = p.id === 'vanilla' || this.packs.includes(p.id);
+        const label = p.name + ': ' + (on ? 'Enabled' : 'Available');
+        const w = lw - 8;
+        const hov = mx >= x && mx < x + w && my >= y && my < y + h;
+        gui.button(x, y + 1, w, h - 2, label, hov, true);
+      },
+      click: (i) => { this.toggle(i); return true; },
+    }, { listWidth: lw, selectionBox: false, scrollBarOffset: Math.max(0, Math.floor(lw / 2) - 118) });
+    if (old) { this.list.amountScrolled = old.amountScrolled; this.list.clamp(); }
+    this.doneBtn = new Button(0, m.cx - 100, this.height - (m.touch ? 35 : 27), 200, m.bh, tr('gui.done'), () => g.screens.open(this.parent));
+    this.buttons.push(this.doneBtn);
+  }
+  toggle(i) {
+    const p = this._packs[i];
+    if (!p || p.fixed) return;
+    const pi = this.packs.indexOf(p.id);
+    if (pi >= 0) this.packs.splice(pi, 1);
+    else this.packs.push(p.id);
+    if (!this.packs.includes('vanilla')) this.packs.unshift('vanilla');
+    const ei = this.experiments.indexOf(p.id);
+    if (pi >= 0) { if (ei >= 0) this.experiments.splice(ei, 1); }
+    else if (ei < 0) this.experiments.push(p.id);
+    if (this.parent && typeof this.parent === 'object') this.parent._dirty = true;
+    try { this.game.sound.playUi('gui.button.press', 1); } catch {}
+  }
+  render(gui, mx, my) {
+    gui.dirtBackground();
+    if (this.list) this.list.render(gui, mx, my);
+    gui.textCentered('Data Packs', this.width / 2, this.ui.touch ? 14 : 10, 0xffffff, true);
+    gui.textCentered('Vanilla is enabled. Toggle an experimental pack to enable it.', this.width / 2, this.ui.touch ? 30 : 24, 0x808080, false);
+    for (const b of this.buttons) if (b.visible !== false) b.render(gui, mx, my);
+  }
+  mouseDown(mx, my, button, e) {
+    if (super.mouseDown(mx, my, button)) return true;
+    return !!(this.list && this.list.mouseDown(mx, my, button, e));
+  }
+  mouseUp(mx, my, button) { super.mouseUp(mx, my, button); if (this.list) this.list.mouseUp(); }
+  mouseMove(mx, my) { if (this.list) this.list.mouseMove(mx, my); }
+  wheel(d) { if (this.list) this.list.wheel(d); }
+  key(e) { if (e.code === 'Escape') { this.game.screens.open(this.parent); return true; } return super.key(e); }
+}
+
+// ---- Single Biome customize -------------------------------------------------
+export class SingleBiomeScreen extends Screen {
+  constructor(game, parent) {
+    super(game);
+    this.parent = parent;
+    this.background = 'dirt';
+    this.selected = Math.max(0, SINGLE_BIOMES.indexOf(String(parent.generatorOptions || parent.singleBiome || 'minecraft:plains').replace(/^minecraft:/, '')));
+  }
+  init() {
+    const g = this.game;
+    const m = menuMetrics(this);
+    this.ui = m;
+    const top = m.touch ? 48 : 38;
+    const bottom = this.height - (m.touch ? 42 : 32);
+    const lw = Math.max(200, Math.min(320, this.width - 16));
+    const rowH = m.touch ? 30 : 22;
+    const old = this.list;
+    this.list = new ListOf(this, top, bottom, rowH, {
+      size: () => SINGLE_BIOMES.length,
+      selected: (i) => i === this.selected,
+      draw: (gui, i, x, y) => {
+        const id = SINGLE_BIOMES[i];
+        gui.text(biomeDisplay(id), x + 20, y + 5, 0xffffff, false);
+      },
+      click: (i) => { this.selected = i; return true; },
+    }, { listWidth: lw, scrollBarOffset: Math.max(0, Math.floor(lw / 2) - 118) });
+    if (old) { this.list.amountScrolled = old.amountScrolled; this.list.clamp(); }
+    this.doneBtn = new Button(0, m.cx - 102, this.height - (m.touch ? 35 : 27), 100, m.bh, tr('gui.done'), () => this.done());
+    this.buttons.push(this.doneBtn);
+    this.buttons.push(new Button(1, m.cx + 2, this.height - (m.touch ? 35 : 27), 100, m.bh, tr('gui.cancel'), () => g.screens.open(this.parent)));
+  }
+  done() {
+    const id = 'minecraft:' + SINGLE_BIOMES[Math.max(0, Math.min(SINGLE_BIOMES.length - 1, this.selected))];
+    this.parent.singleBiome = id;
+    this.parent.generatorOptions = id;
+    if (this.parent && typeof this.parent === 'object') this.parent._dirty = true;
+    this.game.screens.open(this.parent);
+  }
+  render(gui, mx, my) {
+    gui.dirtBackground();
+    if (this.list) this.list.render(gui, mx, my);
+    gui.textCentered('Single Biome', this.width / 2, this.ui.touch ? 14 : 10, 0xffffff, true);
+    gui.textCentered('Select one biome for the whole world.', this.width / 2, this.ui.touch ? 30 : 24, 0x808080, false);
+    for (const b of this.buttons) if (b.visible !== false) b.render(gui, mx, my);
+  }
+  mouseDown(mx, my, button, e) {
+    if (super.mouseDown(mx, my, button)) return true;
+    return !!(this.list && this.list.mouseDown(mx, my, button, e));
+  }
+  mouseUp(mx, my, button) { super.mouseUp(mx, my, button); if (this.list) this.list.mouseUp(); }
+  mouseMove(mx, my) { if (this.list) this.list.mouseMove(mx, my); }
+  wheel(d) { if (this.list) this.list.wheel(d); }
+  key(e) { if (e.code === 'Escape') { this.game.screens.open(this.parent); return true; } return super.key(e); }
 }
 
 // Vanilla GuiCreateFlatWorld (1.8.9): Superflat layer list (top-first) +

@@ -10,44 +10,66 @@ export class PauseScreen extends Screen {
 
   init() {
     const g = this.game;
-    const cx = this.width / 2, y = this.height / 4;
-    this.buttons.push(new Button(4, cx - 100, y + 24 - 16, 200, 20, tr('menu.returnToGame'), () => this.close()));
-    this.buttons.push(new Button(5, cx - 100, y + 48 - 16, 98, 20, tr('gui.achievements'), () => {
+    const s = g.settings || {};
+    const touch = !!(s.touchscreen || (g.touch && g.touch.active));
+    const bh = touch ? 30 : 20;
+    const gap = touch ? 6 : 4;
+    const step = bh + gap;
+    const w = Math.min(touch ? 240 : 200, Math.max(160, this.width - 20));
+    const cx = Math.floor(this.width / 2);
+    const x0 = cx - Math.floor(w / 2);
+    const colW = Math.floor((w - 4) / 2);
+    // Rows: Return / Achievements+Stats / Edit World / Options+LAN /
+    // Schematics / Undo paste (when present) / Save and Quit.
+    const rows = 6 + (g.localServer && g.localServer.lastPasteUndo ? 1 : 0);
+    const y0 = Math.max(touch ? 54 : 34, Math.floor((this.height - rows * step) / 2) - 8);
+    let row = 0;
+    const rowY = () => y0 + (row++) * step;
+
+    this.buttons.push(new Button(4, x0, rowY(), w, bh, tr('menu.returnToGame'), () => this.close()));
+    this.buttons.push(new Button(5, x0, rowY(), colW, bh, tr('gui.achievements'), () => {
       import('./stats.js').then((m) => g.screens.open(new m.AchievementsScreen(g, this)));
     }));
-    this.buttons.push(new Button(6, cx + 2, y + 48 - 16, 98, 20, tr('gui.stats'), () => {
+    this.buttons.push(new Button(6, x0 + w - colW, y0 + (row - 1) * step, colW, bh, tr('gui.stats'), () => {
       import('./stats.js').then((m) => g.screens.open(new m.StatsScreen(g, this)));
     }));
-    this.buttons.push(new Button(0, cx - 100, y + 96 - 16, 98, 20, tr('menu.options'), () => {
+    if (g.localServer) {
+      this.buttons.push(new Button(10, x0, rowY(), w, bh, 'Edit World', () => {
+        import('../../modules/runtime.js')
+          .then(({ loadModule, moduleApi }) => loadModule('singleplayer').then(() => {
+            const srv = g.localServer;
+            if (!srv) return;
+            moduleApi().openScreen('edit-world', this, srv.root || {}, srv.meta, srv);
+          }))
+          .catch(() => {});
+      }));
+    }
+    this.buttons.push(new Button(0, x0, rowY(), colW, bh, tr('menu.options'), () => {
       import('./options.js').then((m) => g.screens.open(new m.OptionsScreen(g, this)));
     }));
-    const lan = new Button(7, cx + 2, y + 96 - 16, 98, 20, tr('menu.shareToLan'), () => {
+    this.buttons.push(new Button(7, x0 + w - colW, y0 + (row - 1) * step, colW, bh, tr('menu.shareToLan'), () => {
       import('../../modules/runtime.js').then(({ loadModule, moduleApi }) => loadModule('singleplayer').then(() => moduleApi().openScreen('lan', this))).catch(() => {});
-    });
-    this.buttons.push(lan);
-    // Schematic import belongs in the world too: paste happens at your feet.
-    this.buttons.push(new Button(8, cx - 100, y + 72 - 16, 200, 20, 'Schematics', () => {
+    }));
+    this.buttons.push(new Button(8, x0, rowY(), w, bh, 'Schematics', () => {
       import('./schematic-import.js').then((m) => g.screens.open(new m.SchematicImportScreen(g, this)));
     }));
-    // One paste, one undo: the same record the import screen uses.
     if (g.localServer && g.localServer.lastPasteUndo) {
-      this.buttons.push(new Button(9, cx - 100, y + 120 - 16, 200, 20, 'Undo paste', () => {
+      this.buttons.push(new Button(9, x0, rowY(), w, bh, 'Undo paste', () => {
         const res = g.localServer.undoSchematicPaste();
         this.buttons = [];
         this.init();
-        // after init(), which clears it: keep the result on screen
         this.status = res ? 'Undo done: ' + res.cells + ' cells put back.' : 'Nothing to undo.';
       }));
     } else if (!this.status) {
       this.status = '';
     }
-    // GuiIngameMenu: singleplayer (integrated server) saves and quits to the
-    // title; remote servers just disconnect.
-    this.buttons.push(new Button(1, cx - 100, y + 144 - 16, 200, 20, g.localServer ? tr('menu.returnToMenu') : tr('menu.disconnect'), () => g.disconnect(false)));
+    this.buttons.push(new Button(1, x0, rowY(), w, bh, g.localServer ? tr('menu.returnToMenu') : tr('menu.disconnect'), () => g.disconnect(false)));
+    this.y0 = y0;
   }
 
   renderContent(gui) {
-    gui.textCentered(tr('menu.game'), this.width / 2, 40, 0xffffff);
-    if (this.status) gui.textCentered(this.status, this.width / 2, 50, 0xffffa0, false);
+    const touch = !!(this.game.settings && this.game.settings.touchscreen);
+    gui.textCentered(tr('menu.game'), this.width / 2, touch ? 20 : 18, 0xffffff);
+    if (this.status) gui.textCentered(this.status, this.width / 2, touch ? 38 : 32, 0xffffa0, false);
   }
 }

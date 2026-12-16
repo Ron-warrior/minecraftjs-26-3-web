@@ -27,12 +27,15 @@ export class MaterialContext263 {
    * @param {number} opts.height
    * @param {number} opts.seaLevel
    */
-  constructor({ ctx, rules, conditions, stateFor, surfaceLevel, biomeAt, minY, height, seaLevel }) {
+  constructor({ ctx, rules, conditions, stateFor, surfaceLevel, preliminarySurfaceRoot, biomeAt, minY, height, seaLevel }) {
     this.ctx = ctx;
     this.rules = rules;
     this.conditions = conditions;
     this.stateFor = stateFor;
     this.surfaceLevel = surfaceLevel;
+    // The preset's noise settings route preliminary_surface_level to the
+    // overworld, amplified or large-biomes root.
+    this.preliminarySurfaceRoot = preliminarySurfaceRoot || 'minecraft:overworld/preliminary_surface_level';
     this.biomeAt = biomeAt;
     this.minY = minY | 0;
     this.height = height | 0;
@@ -75,7 +78,7 @@ export class MaterialContext263 {
   minSurfaceAt(x, z, surfaceDepth) {
     // MaterialRuleContext samples the preliminary surface density at the exact
     // column (not the aquifer's 4-block-quantized cache).
-    const level = this.ctx.sample('minecraft:overworld/preliminary_surface_level', x, 0, z);
+    const level = this.ctx.sample(this.preliminarySurfaceRoot, x, 0, z);
     return Math.floor(level) + surfaceDepth - 8;
   }
 

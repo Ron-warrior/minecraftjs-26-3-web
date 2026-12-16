@@ -4,7 +4,7 @@
 // The core imports this module once, after which Screens below are real.
 // The gen worker code is handed to the server through window.__mcGenWorkerCode,
 // the same hook the single-file build already uses.
-import { SingleplayerScreen } from '../local/screens.js';
+import { SingleplayerScreen, EditWorldScreen } from '../local/screens.js';
 import { RealmsNoticeScreen, ShareToLanScreen } from '../local/lan.js';
 import genWorkerSource from '../local/gen-worker-src.js';
 
@@ -13,8 +13,9 @@ export function activate(api) {
     try { window.__mcGenWorkerCode = genWorkerSource; } catch {}
   }
   api.registerScreen('singleplayer', (game, parent) => new SingleplayerScreen(game, parent, window.MCRoot || {}));
+  api.registerScreen('edit-world', (game, parent, root, entry, liveServer) => new EditWorldScreen(game, parent, root, entry, liveServer));
   api.registerScreen('realms', (game, parent) => new RealmsNoticeScreen(game, parent));
   api.registerScreen('lan', (game, parent) => new ShareToLanScreen(game, parent));
 }
 
-export { SingleplayerScreen, RealmsNoticeScreen, ShareToLanScreen };
+export { SingleplayerScreen, EditWorldScreen, RealmsNoticeScreen, ShareToLanScreen };

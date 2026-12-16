@@ -302,8 +302,22 @@ export class Gui {
     const v = !enabled ? 46 : hovered ? 86 : 66;
     x = Math.floor(x); y = Math.floor(y);
     const half = Math.floor(w / 2);
-    this.blit('gui/widgets.png', x, y, 0, v, half, h);
-    this.blit('gui/widgets.png', x + half, y, 200 - half, v, half, h);
+    if (h > 20) {
+      // Stretch the 20px vanilla button sprite (1px border top/bottom, 18px
+      // middle) rather than reading past its row into the next sprite in
+      // widgets.png. Touch-size buttons are 30px high.
+      const mid = h - 2;
+      const side = (dx, u) => {
+        this.blit('gui/widgets.png', dx, y, u, v, half, 1, 256, 256, half, 1);
+        this.blit('gui/widgets.png', dx, y + 1, u, v + 1, half, 18, 256, 256, half, mid);
+        this.blit('gui/widgets.png', dx, y + h - 1, u, v + 19, half, 1, 256, 256, half, 1);
+      };
+      side(x, 0);
+      side(x + half, 200 - half);
+    } else {
+      this.blit('gui/widgets.png', x, y, 0, v, half, h);
+      this.blit('gui/widgets.png', x + half, y, 200 - half, v, half, h);
+    }
     const color = !enabled ? 0xa0a0a0 : hovered ? VANILLA_UI.buttonText.hover : VANILLA_UI.buttonText.normal;
     this.textCentered(label, x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), color, true);
   }
