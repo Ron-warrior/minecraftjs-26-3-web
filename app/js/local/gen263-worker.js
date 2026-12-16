@@ -35,6 +35,15 @@ const snap = () => ({
   features: prof ? prof.features || 0 : 0,
   structures: prof ? prof.structures || 0 : 0,
   convert: prof ? prof.convert || 0 : 0,
+  aquiferRust: prof ? prof.aquiferRust || 0 : 0,
+  aquiferJs: prof ? prof.aquiferJs || 0 : 0,
+  aquiferMs: prof ? prof.aquiferMs || 0 : 0,
+  surfaceRust: prof ? prof.surfaceRust || 0 : 0,
+  surfaceJs: prof ? prof.surfaceJs || 0 : 0,
+  surfaceMs: prof ? prof.surfaceMs || 0 : 0,
+  carverRust: prof ? prof.carverRust || 0 : 0,
+  carverJs: prof ? prof.carverJs || 0 : 0,
+  carverMs: prof ? prof.carverMs || 0 : 0,
 });
 
 // The init handler awaits the WASM load, so a `gen` that arrives in that
@@ -135,6 +144,7 @@ self.onmessage = async (e) => {
         biomes18: m.biomes18,
         prof,
         terrainPath: m.terrainPath || 'auto',
+        carvePath: m.carvePath || 'auto',
         featuresPath: m.featuresPath || 'auto',
         structuresPath: m.structuresPath || 'auto',
         convertPath: m.convertPath || 'auto',
@@ -231,6 +241,15 @@ function run(m) {
     terrainN: after.terrainN - before.terrainN,
     structures: Math.round(after.structures - before.structures),
     convert: Math.round(after.convert - before.convert),
+    aquiferRust: after.aquiferRust - before.aquiferRust,
+    aquiferJs: after.aquiferJs - before.aquiferJs,
+    aquiferMs: +(after.aquiferMs - before.aquiferMs).toFixed(2),
+    surfaceRust: after.surfaceRust - before.surfaceRust,
+    surfaceJs: after.surfaceJs - before.surfaceJs,
+    surfaceMs: +(after.surfaceMs - before.surfaceMs).toFixed(2),
+    carverRust: after.carverRust - before.carverRust,
+    carverJs: after.carverJs - before.carverJs,
+    carverMs: +(after.carverMs - before.carverMs).toFixed(2),
   };
   stage.features = Math.max(0, Math.round(cpuMs) - stage.terrain - stage.structures - stage.convert);
   let postMs = 0;

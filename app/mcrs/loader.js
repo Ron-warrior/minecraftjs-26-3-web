@@ -966,6 +966,35 @@ function wrapWasm(exports, mem) {
         dens, outBlocks, outBiomes) => exports.terrain26_setup(bin, len, roots, nroots,
         seeds, sint, bounds, off, minY, height, sea, grids, dens, outBlocks, outBiomes),
       chunk: (slo, shi, cx, cz) => exports.terrain26_chunk(slo, shi, cx, cz),
+      saveTables: () => exports.terrain26_save_tables(),
+    } : null,
+    // 26.3 standalone overworld stages used by the staged terrain bridge.
+    aquifer26: typeof exports.aquifer26_fill === "function" ? {
+      version: () => exports.aquifer26_version(),
+      setup: (bin, len, roots, nroots, seeds, minY, height, sea) =>
+        exports.aquifer26_setup(bin, len, roots, nroots, seeds, minY, height, sea),
+      reset: (cx, cz) => exports.aquifer26_reset(cx, cz),
+      ready: () => exports.aquifer26_ready(),
+      surfaceLevel: (x, z) => exports.aquifer26_surface_level(x, z),
+      computeSubstance: (x, y, z, density) =>
+        exports.aquifer26_compute_substance(x, y, z, density),
+      fill: (cx, cz, densityPtr, outPtr) => exports.aquifer26_fill(cx, cz, densityPtr, outPtr),
+    } : null,
+    carver26: typeof exports.carver26_chunk === "function" ? {
+      version: () => exports.carver26_version(),
+      setup: (bin, len, sint, minY, height) =>
+        exports.carver26_setup(bin, len, sint, minY, height),
+      chunk: (slo, shi, cx, cz) => exports.carver26_chunk(slo, shi, cx, cz),
+      maskPtr: () => exports.carver26_mask_ptr(),
+      maskSize: () => exports.carver26_mask_size(),
+    } : null,
+    surface26: typeof exports.surface26_apply === "function" ? {
+      version: () => exports.surface26_version(),
+      setup: (bin, len, roots, nroots, seeds, minY, height, sea) =>
+        exports.surface26_setup(bin, len, roots, nroots, seeds, minY, height, sea),
+      apply: (cx, cz, blocks, biomes) => exports.surface26_apply(cx, cz, blocks, biomes),
+      topMaterial: (x, y, z, underFluid, cx, cz, blocks, biomes) =>
+        exports.surface26_top_material(x, y, z, underFluid, cx, cz, blocks, biomes),
     } : null,
     // 26.3 decoration stage (ore + vegetal features). Same fallback rule: null
     // on the WAT core, so the JS feature path stays in charge.

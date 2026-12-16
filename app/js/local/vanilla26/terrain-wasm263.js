@@ -26,6 +26,7 @@ const GRADIENT = [
   1, 1, 0, 0, -1, 1, -1, 1, 0, 0, -1, -1,
 ];
 const align16 = (n) => (n + 15) & ~15;
+const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
 // The carver sine table: exact float32 of JS Math.sin(i / SIN_SCALE).
 const SIN_SCALE = 10430.378350470453;
@@ -85,12 +86,17 @@ function bigWords(v) {
 export function createWasmTerrain263(opts) {
   const { seed, density, noise, biomeSource, tables, minY, height, seaLevel } = opts;
   const info = { used: false, error: null, roots: 0, ops: 0 };
+  const stagedInfo = { ready: false, error: null, aquifer: false, surface: false, carver: false };
   let ready = false;
+  let stagedReady = false;
   let plan = null;
   let ptrs = null;
   let outPtrs = null;
+  let stagedPtrs = null;
   let binLen = 0;
   let names = null;
+  let biomeIdByParam = null;
+  let states = null;
 
   try {
     const api0 = mcrsSync();
@@ -156,6 +162,10 @@ export function createWasmTerrain263(opts) {
     const boundsBytes = nrows * 48;
     const offBytes = nrows * 8;
     const rootBytes = nroots * 4;
+    const quartH = height >> 2;
+    const nQuarterCells = quartH * 16;
+    const climateBytes = nQuarterCells * 6 * 4;
+    const rowsBytes = nQuarterCells * 4;
     const total = opBytes + tblBytes + stackBytes + layerBytes + gridBytes + valBytes +
       gradBytes + dblBytes + permBytes + gridValBytes + rootBytes +
       tables.length + seedBytes + sinBytes + boundsBytes + offBytes +
@@ -186,6 +196,13 @@ export function createWasmTerrain263(opts) {
     const densPtr = alloc(volBytes);
     const blocksPtr = alloc(outBlocksBytes);
     const biomesPtr = alloc(outBiomesBytes);
+    // Reuse memory that is not live yet to keep the whole bridge below the
+    // structures bridge base at 24 MiB: aquifer26_fill runs in place on
+    // densPtr, and the climate grid + biome rows live in blocksPtr before the
+    // block volume is written.
+    const aqOutPtr = densPtr;
+    const climatePtr = blocksPtr;
+    const rowsPtr = blocksPtr + climateBytes;
 
     const i32 = new Int32Array(D);
     const u8 = new Uint8Array(D);
@@ -260,6 +277,24 @@ export function createWasmTerrain263(opts) {
       opsPtr, tblPtr, stackPtr, layerPtr, gridPtr, valPtr, stampPtr, gradPtr, dblPtr,
     };
     outPtrs = { densPtr, blocksPtr, biomesPtr };
+    stagedPtrs = {
+      binPtr, binLen, rootsPtr, nroots, seedsPtr, sinPtr, boundsPtr, offPtr,
+      densPtr, blocksPtr, biomesPtr, aqOutPtr, climatePtr, rowsPtr,
+      quartH, nQuarterCells, nrows,
+    };
+    states = {
+      stone: dv.getInt32(binPtr + 12, true),
+      water: dv.getInt32(binPtr + 16, true),
+      lava: dv.getInt32(binPtr + 20, true),
+      bedrock: dv.getInt32(binPtr + 24, true),
+      grass: dv.getInt32(binPtr + 28, true),
+      mycelium: dv.getInt32(binPtr + 32, true),
+      dirt: dv.getInt32(binPtr + 36, true),
+    };
+    biomeIdByParam = new Int32Array(biomeSource.names.length);
+    for (let i = 0; i < biomeSource.names.length; i++) {
+      biomeIdByParam[i] = biomeSource.idFor(biomeSource.names[i]) | 0;
+    }
     const seedWords = bigWords(BigInt(seed));
     info.seedLo = seedWords[0];
     info.seedHi = seedWords[1];
@@ -273,6 +308,28 @@ export function createWasmTerrain263(opts) {
     pushTables(api);
     ready = true;
     info.used = true;
+
+    // Set up the three standalone overworld stages on the same table
+    // memory. Old terrain26_chunk stays available as the fallback.
+    try {
+      if (!api.aquifer26 || !api.carver26 || !api.surface26) {
+        throw new Error('core has no standalone terrain stage exports');
+      }
+      const rca = api.aquifer26.setup(binPtr, binLen, rootsPtr, nroots, seedsPtr, minY, height, seaLevel);
+      if (rca !== 0) throw new Error('aquifer26_setup rc ' + rca);
+      const rcs = api.surface26.setup(binPtr, binLen, rootsPtr, nroots, seedsPtr, minY, height, seaLevel);
+      if (rcs !== 0) throw new Error('surface26_setup rc ' + rcs);
+      const rcc = api.carver26.setup(binPtr, binLen, sinPtr, minY, height);
+      if (rcc !== 0) throw new Error('carver26_setup rc ' + rcc);
+      stagedInfo.aquifer = true;
+      stagedInfo.surface = true;
+      stagedInfo.carver = true;
+      stagedInfo.ready = true;
+      stagedReady = true;
+    } catch (e) {
+      stagedInfo.error = String((e && e.message) || e);
+      stagedReady = false;
+    }
   } catch (e) {
     info.error = String((e && e.message) || e);
     ready = false;
@@ -281,9 +338,12 @@ export function createWasmTerrain263(opts) {
   function failed() {
     return {
       info,
+      stagedInfo,
       get ready() { return false; },
+      get stagedReady() { return false; },
       fail(e) { info.error = String((e && e.message) || e); },
       terrain() { return null; },
+      stagedChunk() { return null; },
     };
   }
 
@@ -296,10 +356,184 @@ export function createWasmTerrain263(opts) {
   const blocksView = () => null;
   void blocksView;
 
+  const applyCarvingMask = (api, cx, cz, blocks, mask, D) => {
+    const { bedrock, grass, mycelium, dirt, water, lava } = states;
+    const x0 = cx * 16, z0 = cz * 16;
+    for (let lz = 0; lz < 16; lz++) {
+      for (let lx = 0; lx < 16; lx++) {
+        const base = lx + (lz << 4);
+        let hasGrass = false;
+        for (let iy = height - 1; iy >= 0; iy--) {
+          const idx = base + (iy << 8);
+          if (!mask[idx]) continue;
+          const old = blocks[idx];
+          if (old === bedrock) continue;
+          if (old === grass || old === mycelium) hasGrass = true;
+          const x = x0 + lx, y = minY + iy, z = z0 + lz;
+          const sub = api.aquifer26.computeSubstance(x, y, z, 0);
+          if (sub < 0) continue;
+          blocks[idx] = sub;
+          if (!hasGrass || y <= minY) continue;
+          const below = idx - 256;
+          if (blocks[below] !== dirt) continue;
+          const under = (sub === water || sub === lava) ? 1 : 0;
+          const top = api.surface26.topMaterial(x, y - 1, z, under, cx, cz,
+            stagedPtrs.blocksPtr, stagedPtrs.biomesPtr);
+          if (top >= 0) blocks[below] = top;
+        }
+      }
+    }
+    void D;
+  };
+
   return {
     info,
+    stagedInfo,
     get ready() { return ready; },
-    fail(e) { info.error = String((e && e.message) || e); ready = false; },
+    get stagedReady() { return stagedReady && ready; },
+    fail(e) {
+      info.error = String((e && e.message) || e);
+      ready = false;
+    },
+    /**
+     * Run the standalone Rust stages (density -> biomes -> aquifer ->
+     * surface/material rules -> carver) for one overworld chunk.
+     * Returns null on failure (with info.error set).
+     */
+    stagedChunk(cx, cz) {
+      if (!ready || !stagedReady) return null;
+      const tStart = nowMs();
+      try {
+        const api = mcrsSync();
+        if (!api || !api.aquifer26 || !api.carver26 || !api.surface26) return null;
+        pushTables(api);
+        const mem = api.mcrsMemory();
+        const D = mem.buffer;
+        const nblocks = 16 * height * 16;
+        const sp = stagedPtrs;
+        const x = cx | 0, z = cz | 0;
+
+        // 1. density volume (same d263 root as terrain26_chunk)
+        const tD0 = nowMs();
+        let rc = api.d263Chunk(plan.roots[0], x, z, minY, height, sp.densPtr, plan.gridCount);
+        if (rc !== 0) throw new Error('d263_chunk rc ' + rc);
+        const tD1 = nowMs();
+
+        // 2. climate grid + biome row search
+        const tB0 = nowMs();
+        // 26.3 overworld climate roots: temperature/vegetation/continents/
+        // erosion/ridges have y_scale 0 (constant over y); depth is a y
+        // gradient plus that same xz column. Evaluate the five flat roots on
+        // the 4x4 columns once, depth on the full grid, and fall back to the
+        // full 6-root grid if a sample shows any root varies with y.
+        const flats = [[1, 0], [2, 1], [3, 2], [4, 3], [6, 5]]; // [table root, cell root]
+        const flatVals = new Array(6).fill(null);
+        let flatOK = true;
+        for (const [ri, slot] of flats) {
+          rc = api.d263Grid(sp.rootsPtr + ri * 4, 1, 4, 1, 4,
+            x * 16, minY, z * 16, 4, 4, 4, sp.climatePtr);
+          if (rc !== 0) throw new Error('d263_grid rc ' + rc);
+          const lo = Array.from(new Float32Array(D, sp.climatePtr, 16));
+          rc = api.d263Grid(sp.rootsPtr + ri * 4, 1, 4, 1, 4,
+            x * 16, minY + height - 4, z * 16, 4, 4, 4, sp.climatePtr + 64);
+          if (rc !== 0) throw new Error('d263_grid rc ' + rc);
+          const hi = new Float32Array(D, sp.climatePtr + 64, 16);
+          for (let i = 0; i < 16; i++) if (!Object.is(lo[i], hi[i])) flatOK = false;
+          flatVals[slot] = lo;
+        }
+        const ci = new Int32Array(D, sp.climatePtr, sp.nQuarterCells * 6);
+        if (flatOK) {
+          rc = api.d263Grid(sp.rootsPtr + 5 * 4, 1, 4, sp.quartH, 4,
+            x * 16, minY, z * 16, 4, 4, 4, sp.climatePtr);
+          if (rc !== 0) throw new Error('d263_grid rc ' + rc);
+          const depth = new Float32Array(D, sp.climatePtr, sp.nQuarterCells);
+          // Write cells descending so the 6-int cell record does not clobber
+          // depth values not yet read in the shared buffer.
+          for (let c = sp.nQuarterCells - 1; c >= 0; c--) {
+            const col = c & 15, o = c * 6;
+            const dval = depth[c];
+            ci[o] = Math.trunc(flatVals[0][col] * 10000);
+            ci[o + 1] = Math.trunc(flatVals[1][col] * 10000);
+            ci[o + 2] = Math.trunc(flatVals[2][col] * 10000);
+            ci[o + 3] = Math.trunc(flatVals[3][col] * 10000);
+            ci[o + 4] = Math.trunc(dval * 10000);
+            ci[o + 5] = Math.trunc(flatVals[5][col] * 10000);
+          }
+        } else {
+          rc = api.d263Grid(sp.rootsPtr + 4, 6, 4, sp.quartH, 4,
+            x * 16, minY, z * 16, 4, 4, 4, sp.climatePtr);
+          if (rc !== 0) throw new Error('d263_grid rc ' + rc);
+          const cf = new Float32Array(D, sp.climatePtr, sp.nQuarterCells * 6);
+          for (let c = 0, o = 0; c < sp.nQuarterCells; c++, o += 6) {
+            const a0 = cf[o], a1 = cf[o + 1], a2 = cf[o + 2];
+            const a3 = cf[o + 3], a4 = cf[o + 4], a5 = cf[o + 5];
+            ci[o] = Math.trunc(a0 * 10000);
+            ci[o + 1] = Math.trunc(a1 * 10000);
+            ci[o + 2] = Math.trunc(a2 * 10000);
+            ci[o + 3] = Math.trunc(a3 * 10000);
+            ci[o + 4] = Math.trunc(a4 * 10000);
+            ci[o + 5] = Math.trunc(a5 * 10000);
+          }
+        }
+        rc = api.d263Biome(sp.boundsPtr, sp.offPtr, sp.nrows, sp.climatePtr, sp.nQuarterCells, sp.rowsPtr);
+        if (rc !== 0) throw new Error('d263_biome rc ' + rc);
+        const rows = new Int32Array(D, sp.rowsPtr, sp.nQuarterCells);
+        const biomes = new Uint8Array(D, sp.biomesPtr, (height >> 4) * 64);
+        for (let i = 0; i < sp.nQuarterCells; i++) {
+          const row = rows[i];
+          biomes[i] = (row >= 0 && row < sp.nrows) ? (biomeIdByParam[row] & 255) : 0;
+        }
+        const tB1 = nowMs();
+
+        // 3. aquifer fills the fluid/solid assignment from the density volume
+        const tA0 = nowMs();
+        rc = api.aquifer26.fill(x, z, sp.densPtr, sp.aqOutPtr);
+        if (rc !== 0) throw new Error('aquifer26_fill rc ' + rc);
+        const aqOut = new Int32Array(D, sp.aqOutPtr, nblocks);
+        const blocks = new Uint16Array(D, sp.blocksPtr, nblocks);
+        const stone = states.stone;
+        for (let i = 0; i < nblocks; i++) {
+          const v = aqOut[i];
+          blocks[i] = v < 0 ? stone : v;
+        }
+        const tA1 = nowMs();
+
+        // 4. surface/material rules in place
+        const tS0 = nowMs();
+        const changed = api.surface26.apply(x, z, sp.blocksPtr, sp.biomesPtr);
+        if (changed < 0) throw new Error('surface26_apply rc ' + changed);
+        const tS1 = nowMs();
+
+        // 5. carver mask + apply pass (uses Rust aquifer + surface exports)
+        const tC0 = nowMs();
+        const sw = bigWords(BigInt(seed));
+        const carved = api.carver26.chunk(sw[0], sw[1], x, z);
+        if (carved < 0) throw new Error('carver26_chunk rc ' + carved);
+        const maskPtr = api.carver26.maskPtr();
+        const maskSize = api.carver26.maskSize();
+        if (maskSize !== nblocks) throw new Error('carver26 mask size ' + maskSize + ' != ' + nblocks);
+        const mask = new Uint8Array(D, maskPtr, nblocks);
+        if (carved > 0) applyCarvingMask(api, x, z, blocks, mask, D);
+        const tC1 = nowMs();
+
+        const timings = {
+          terrain: nowMs() - tStart,
+          density: tD1 - tD0,
+          biome: tB1 - tB0,
+          aquifer: tA1 - tA0,
+          surface: tS1 - tS0,
+          carver: tC1 - tC0,
+        };
+        return {
+          blocks: blocks.slice(),
+          biomes: biomes.slice(),
+          minY, height, timings,
+        };
+      } catch (e) {
+        info.error = String((e && e.message) || e);
+        return null;
+      }
+    },
     /**
      * @returns {{blocks: Uint16Array, biomes: Uint8Array, minY: number, height: number}|null}
      */

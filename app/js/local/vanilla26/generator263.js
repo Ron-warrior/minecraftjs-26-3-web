@@ -153,10 +153,13 @@ export function createGenerator263(opts) {
   const seaLevel = settings.seaLevel | 0;
 
   // Whole terrain stage in Rust (aquifer + material rules + carvers). The JS
-  // path stays behind terrainPath 'js' (?terrain=js) and whenever the core or
-  // its tables are missing.
+  // path stays behind terrainPath 'js' (?terrain=js), carvePath 'js'
+  // (?carve=js / ?aquifer=js / ?surface=js) and whenever the core or its tables
+  // are missing.
   const terrainPath = opts.terrainPath || (densityPath === 'js' ? 'js' : 'auto');
-  const wasmTerrain = (terrainPath !== 'js' && opts.terrainTables)
+  const carvePath = opts.carvePath || (densityPath === 'js' ? 'js' : 'auto');
+  const useJsStages = terrainPath === 'js' || carvePath === 'js';
+  const wasmTerrain = (!useJsStages && opts.terrainTables)
     ? createWasmTerrain263({
         seed, density, noise, biomeSource, tables: opts.terrainTables,
         minY, height, seaLevel,
@@ -313,18 +316,44 @@ export function createGenerator263(opts) {
     const generateTerrainChunk = (cx, cz) => {
     const terrainT0 = prof ? nowMs() : 0;
     if (wasmTerrain && wasmTerrain.ready) {
-      const r = wasmTerrain.terrain(cx, cz);
+      // Staged Rust path: density -> biomes -> standalone Rust aquifer ->
+      // standalone Rust surface/material rules -> standalone Rust carver.
+      // Falls back to the monolithic terrain26_chunk if staged setup fails.
+      let r = null, staged = false;
+      if (wasmTerrain.stagedChunk) {
+        r = wasmTerrain.stagedChunk(cx, cz);
+        staged = !!r;
+      }
+      if (!r) r = wasmTerrain.terrain(cx, cz);
       if (r) {
         chunkBiomes = r.biomes;
-        // terrain26_chunk evaluates the density tree, the climate grid and the
-        // biome search in the same core call, so the earlier stage bridges
+        // The terrain path evaluates the density tree, the climate grid and
+        // the biome search in the same core call, so the earlier stage bridges
         // report that the WASM path ran for this chunk too.
         if (wasmDensity) wasmDensity.info.used = true;
         if (wasmClimate) wasmClimate.info.used = true;
         if (wasmBiome) wasmBiome.info.used = true;
-        if (prof) prof.terrain = (prof.terrain || 0) + (nowMs() - terrainT0);
+        if (prof) {
+          prof.terrain = (prof.terrain || 0) + (nowMs() - terrainT0);
+          const tt = staged && r.timings ? r.timings : null;
+          prof.aquiferRust = (prof.aquiferRust || 0) + 1;
+          prof.surfaceRust = (prof.surfaceRust || 0) + 1;
+          prof.carverRust = (prof.carverRust || 0) + 1;
+          if (tt) {
+            prof.terrainDensityMs = (prof.terrainDensityMs || 0) + (tt.density || 0);
+            prof.terrainBiomeMs = (prof.terrainBiomeMs || 0) + (tt.biome || 0);
+            prof.aquiferMs = (prof.aquiferMs || 0) + (tt.aquifer || 0);
+            prof.surfaceMs = (prof.surfaceMs || 0) + (tt.surface || 0);
+            prof.carverMs = (prof.carverMs || 0) + (tt.carver || 0);
+          }
+        }
         return { blocks: r.blocks, biomes: r.biomes, minY, height, structures: { starts: {}, References: {} } };
       }
+    }
+    if (prof) {
+      prof.aquiferJs = (prof.aquiferJs || 0) + 1;
+      prof.surfaceJs = (prof.surfaceJs || 0) + 1;
+      prof.carverJs = (prof.carverJs || 0) + 1;
     }
     ctx.epoch = (ctx.epoch | 0) + 1;
       ctx.chunkX = cx; ctx.chunkZ = cz; ctx.minY = minY; ctx.height = height;
@@ -432,6 +461,7 @@ export function createGenerator263(opts) {
         if (prof) prof.densityWasm = (prof.densityWasm || 0) + (nowMs() - tWas);
       }
       const col = new Uint16Array(height);
+      const densCol = new Float32Array(height);
       for (let lz = 0; lz < 16; lz++) {
         for (let lx = 0; lx < 16; lx++) {
           const x = cx * 16 + lx, z = cz * 16 + lz;
@@ -439,14 +469,21 @@ export function createGenerator263(opts) {
           const vBase = lx | (lz << 4);
           for (let i = 0; i < height; i++) {
             const y = minY + i;
-            const d = densityVolume ? densityVolume[vBase | (i << 8)] : finalDensity.sample(ctx, x, y, z);
+            densCol[i] = densityVolume ? densityVolume[vBase | (i << 8)] : finalDensity.sample(ctx, x, y, z);
+          }
+          const tAq = prof ? nowMs() : 0;
+          for (let i = 0; i < height; i++) {
+            const y = minY + i;
             // Vanilla doFill: null substance means the default block
             // (stone); the aquifer itself supplies air/water/lava.
-            const fluid = aq ? aq.computeSubstance(x, y, z, d) : null;
+            const fluid = aq ? aq.computeSubstance(x, y, z, densCol[i]) : null;
             col[i] = fluid === null ? stone : fluid;
           }
           const tSurf = prof ? nowMs() : 0;
-          if (prof) prof.density = (prof.density || 0) + (tSurf - tCol);
+          if (prof) {
+            prof.aquiferMs = (prof.aquiferMs || 0) + (tSurf - tAq);
+            prof.density = (prof.density || 0) + (tAq - tCol);
+          }
           let top = height - 1;
           while (top >= 0 && isAir263(col[top])) top--;
           tops.set(lx + ',' + lz, top);
@@ -456,7 +493,7 @@ export function createGenerator263(opts) {
           for (let i = 0; i < height; i++) {
             blocksOut[(x & 15) + ((z & 15) << 4) + (i << 8)] = col[i];
           }
-          if (prof) prof.surface = (prof.surface || 0) + (nowMs() - tSurf);
+          if (prof) prof.surfaceMs = (prof.surfaceMs || 0) + (nowMs() - tSurf);
         }
       }
       if (carvers && carvers.size) {
@@ -468,6 +505,7 @@ export function createGenerator263(opts) {
           skipState: (s) => s === bedrock,
         });
         mark('carvers', tMark);
+        if (prof) prof.carverMs = (prof.carverMs || 0) + (nowMs() - tMark);
       }
       if (prof) prof.terrain = (prof.terrain || 0) + (nowMs() - terrainT0);
       return { blocks: blocksOut, biomes: biomesOut, minY, height, structures: { starts: {}, References: {} } };
@@ -480,7 +518,7 @@ export function createGenerator263(opts) {
     densityInfo: wasmDensity ? wasmDensity.info : { used: false, error: 'js path selected' },
     climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
     biomeInfo: wasmBiome ? wasmBiome.info : { used: false, error: 'js path selected' },
-    terrainInfo: wasmTerrain ? wasmTerrain.info : { used: false, error: terrainPath === 'js' ? 'js path selected' : 'terrain tables missing' },
+    terrainInfo: wasmTerrain ? wasmTerrain.info : { used: false, error: (terrainPath === 'js' || carvePath === 'js') ? 'js path selected' : 'terrain tables missing' },
     featuresInfo: wasmFeatures ? wasmFeatures.info : { used: false, error: featuresPath === 'js' ? 'js path selected' : 'feature tables missing' },
     structuresInfo: wasmStructures ? wasmStructures.info : {
       used: false,

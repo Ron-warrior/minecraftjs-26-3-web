@@ -260,6 +260,7 @@ export function createGenerator263Adapter(opts) {
     featuresPath = null, featureTables = null,
     structuresPath = null, structureTables = null,
     convertPath = null, convertTables = null,
+    carvePath = null,
     takeRemoteTerrain = null, terrainShare = false,
   } = opts || {};
   let terrainBin = terrainTables;
@@ -384,7 +385,7 @@ export function createGenerator263Adapter(opts) {
     spawnChunk: [0, 0],
     terrainProvider: terrainFor,
     structures: structures ? { biomeTags: toMap(data.biomeTags, (v) => new Set(v)) } : null,
-    prof, densityPath, terrainPath, terrainTables: terrainBin,
+    prof, densityPath, terrainPath, terrainTables: terrainBin, carvePath,
     featuresPath, featureTables: featureBin, featureProf: opts.featureProf || null,
     structuresPath, structureTables: structureBin,
   });

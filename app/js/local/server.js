@@ -4671,6 +4671,9 @@ export class LocalServer {
       start: Date.now(), fast: 0, decorated: 0, fastMs: 0, decoratedMs: 0,
       terrainMs: 0, terrainN: 0, featMs: 0, structMs: 0, convMs: 0,
       decTerrainMs: 0, decTerrainN: 0, decFeatMs: 0, decStructMs: 0, decConvMs: 0,
+      aquiferRust: 0, aquiferJs: 0, aquiferMs: 0,
+      surfaceRust: 0, surfaceJs: 0, surfaceMs: 0,
+      carverRust: 0, carverJs: 0, carverMs: 0,
       queueMs: 0, latMs: 0, postMs: 0, mainMs: 0, blockMs: 0, samples: 0,
       initMs: 0, wasm: null, workers: 0, errors: 0,
       terrainGiven: 0, terrainBuiltShared: 0,
@@ -4831,6 +4834,20 @@ export class LocalServer {
     const all = Math.max(1, st.samples);
     const simFields = this.sim ? this.simWasmFields() : null;
     const wasm = (st.wasm || simFields) ? { ...(st.wasm || {}), ...(simFields || {}) } : null;
+    if (wasm) {
+      wasm.aquifer = {
+        chunks: st.aquiferRust + st.aquiferJs, rust: st.aquiferRust, js: st.aquiferJs,
+        fallback: 0, ms: +st.aquiferMs.toFixed(1), error: null,
+      };
+      wasm.surface = {
+        chunks: st.surfaceRust + st.surfaceJs, rust: st.surfaceRust, js: st.surfaceJs,
+        fallback: 0, ms: +st.surfaceMs.toFixed(1), error: null,
+      };
+      wasm.carver = {
+        chunks: st.carverRust + st.carverJs, rust: st.carverRust, js: st.carverJs,
+        fallback: 0, ms: +st.carverMs.toFixed(1), error: null,
+      };
+    }
     return {
       workers,
       generator: this.generator || null,
@@ -4927,6 +4944,7 @@ export class LocalServer {
       const payload = {
         type: 'init', seed: this.seed, share: true, data: pack.data,
         terrainPath: this.gen263TerrainPath(),
+        carvePath: this.gen263CarvePath(),
         featuresPath: this.gen263FeaturesPath(),
         structuresPath: this.gen263StructuresPath(),
         convertPath: this.gen263ConvertPath(),
@@ -5088,6 +5106,7 @@ export class LocalServer {
         const payload = {
           type: 'init', seed: this.seed, share: true,
           terrainPath: this.gen263TerrainPath(),
+          carvePath: this.gen263CarvePath(),
           featuresPath: this.gen263FeaturesPath(),
           structuresPath: this.gen263StructuresPath(),
           convertPath: this.gen263ConvertPath(),
@@ -5181,7 +5200,12 @@ export class LocalServer {
     // each, which is what made the page 60x slower than node.
     let wi;
     if (this.generator === '263') {
-      const T = 6;
+      if (!this.gen263BlockSize) {
+        let t = 6;
+        try { t = Math.max(2, Math.min(32, Number(new URL(location.href).searchParams.get('gent')) || t)); } catch {}
+        this.gen263BlockSize = t;
+      }
+      const T = this.gen263BlockSize;
       const bx = Math.floor(cx / T), bz = Math.floor(cz / T);
       const h = ((bx * 73856093) ^ (bz * 19349663)) >>> 0;
       wi = live[h % live.length];
@@ -5297,6 +5321,15 @@ export class LocalServer {
       st.featMs += s2.features || 0;
       st.structMs += s2.structures || 0;
       st.convMs += s2.convert || 0;
+      st.aquiferRust += s2.aquiferRust || 0;
+      st.aquiferJs += s2.aquiferJs || 0;
+      st.aquiferMs += s2.aquiferMs || 0;
+      st.surfaceRust += s2.surfaceRust || 0;
+      st.surfaceJs += s2.surfaceJs || 0;
+      st.surfaceMs += s2.surfaceMs || 0;
+      st.carverRust += s2.carverRust || 0;
+      st.carverJs += s2.carverJs || 0;
+      st.carverMs += s2.carverMs || 0;
       if (!m.fast) {
         st.decTerrainMs += s2.terrain || 0;
         st.decTerrainN += s2.terrainN || 0;
@@ -5569,6 +5602,19 @@ export class LocalServer {
     try { return new URL(location.href).searchParams.get('terrain') || 'auto'; } catch { return 'auto'; }
   }
 
+  // One flag for the overworld surface/carver/aquifer trio: ?carve=js (or
+  // ?aquifer=js / ?surface=js / ?terrain=js) keeps their JS path. Anything
+  // else runs all three standalone Rust stages for every overworld chunk.
+  gen263CarvePath() {
+    try {
+      const q = new URL(location.href).searchParams;
+      for (const k of ['carve', 'aquifer', 'surface', 'terrain']) {
+        if (q.get(k) === 'js') return 'js';
+      }
+      return 'auto';
+    } catch { return 'auto'; }
+  }
+
   // ?features=js forces the JS decoration stage; anything else lets the Rust
   // features26_chunk path run for every placed feature the table supports.
   gen263FeaturesPath() {
@@ -5616,6 +5662,7 @@ export class LocalServer {
         blocks18: this.blocks,
         biomes18: this.game.assets.data.biomes,
         terrainPath: this.gen263TerrainPath(),
+        carvePath: this.gen263CarvePath(),
         featuresPath: this.gen263FeaturesPath(),
         structuresPath: this.gen263StructuresPath(),
         convertPath: this.gen263ConvertPath(),

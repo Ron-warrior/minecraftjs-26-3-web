@@ -55,6 +55,11 @@ pub use end::{end26_version, end26_setup, end26_chunk};
 mod features;
 // 26.3 structure placement and terrain fit (structures26_*).
 mod structures;
+// 26.3 modern structures: stronghold, ancient city, mansion, trail ruins, fortress, bastion, end city (R7b).
+// NOT compiled into the shipped wasm yet: its static caches push __heap_base from ~4.0 to 6.93 MiB,
+// which collides with the density tables at 6.25 MiB. Move its caches to the heap, then enable.
+// #[allow(dead_code)]
+// mod structures2;
 // 26.3 block-state conversion (convert26_*).
 mod convert;
 mod codec;
