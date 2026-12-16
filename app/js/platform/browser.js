@@ -427,12 +427,16 @@ export class BrowserPlatform extends Emitter {
   clearWebgpuFallback() { try { sessionStorage.removeItem(WEBGPU_FALLBACK_KEY); } catch {} }
 
   // Remember that WebGPU failed here: flag this tab and switch the saved
-  // graphics choice to WebGL 2, so the reload after a lost device boots
-  // WebGL 2 first instead of trying the dead WebGPU device again.
-  _markWebgpuFallback() {
+  // graphics choice to WebGL 2, so a later boot (or Options) starts on
+  // WebGL 2 instead of trying the dead WebGPU device again.
+  _flagWebgpuFallback() {
     try { sessionStorage.setItem(WEBGPU_FALLBACK_KEY, '1'); } catch {}
+  }
+
+  _markWebgpuFallback() {
+    this._flagWebgpuFallback();
     try {
-      const g = globalThis.game;
+      const g = globalThis.game || this._liveGame;
       if (g?.settings) { g.settings.graphicsApi = 'webgl2'; g.settings.save(); return; }
     } catch {}
     try {
@@ -447,14 +451,10 @@ export class BrowserPlatform extends Emitter {
   // WebGPU lost handler, in one place so every case is covered:
   //
   //   WebGL 2 already failed (index > 0): show an error, never reload.
-  //   No live game (loss during boot): fail the boot task so it stops on
-  //     the dead device, save webgl2, reload once on WebGL 2.
-  //   Live game (loss during play): save webgl2, reload once on WebGL 2;
-  //     beforeunload persists the world.
-  //
-  // The saved-settings write is synchronous (localStorage), so it survives
-  // the reload. The session flag alone is not enough: the boot task reads
-  // the saved choice, and a bare `webgpu` there would loop.
+  //   No live game (loss during boot): fail the boot promise; main.js retries
+  //     the boot on WebGL 2 in the same page (createWebGL2Fallback).
+  //   Live game (loss during play): replace the device in place and rebuild
+  //     the GPU-side resources with Game.replaceGraphicsDevice. No reload.
   _armWebgpuLoss(api, k) {
     if (api !== 'webgpu' || !this.device) return;
     this.device.onlost = (info) => {
@@ -465,13 +465,71 @@ export class BrowserPlatform extends Emitter {
         try { this.setLoadingError('Graphics device lost — WebGL 2 is unavailable on this device.'); } catch {}
         return;
       }
-      if (!globalThis.game) { try { this.device.failBoot?.(); } catch {} }
-      try { this._markWebgpuFallback(); } catch {}
+      const g = globalThis.game || this._liveGame;
+      if (!g || typeof g.replaceGraphicsDevice !== 'function') {
+        // Boot is still running (main.js owns the splash/assets). Flag this
+        // tab so a retry prefers WebGL 2, then stop boot on the dead device;
+        // main.js boots WebGL 2 in place and saves the setting only on success.
+        try { this._flagWebgpuFallback(); } catch {}
+        try { this.device.failBoot?.(); } catch {}
+        return;
+      }
       try { this.setLoading('Graphics device lost — switching to WebGL 2…', 1); } catch {}
-      this._graphicsReloadPending = true;
-      setTimeout(() => { try { location.reload(); } catch {} }, 1500);
+      this._graphicsSwitchPromise = this._switchToWebgl2InPlace(g).catch((e) => {
+        console.warn('WebGL 2 switch failed:', (e && e.message) || e);
+        try { this.setLoadingError('Graphics device lost — WebGL 2 is unavailable on this device.'); } catch {}
+        return null;
+      });
     };
   }
+
+  // Creates a WebGL 2 device only. Used after a WebGPU loss, where falling
+  // back to WebGPU or Software would silently ignore the requested fallback.
+  async createWebGL2Fallback(oldErrors) {
+    this._graphicsPreference = 'webgl2';
+    this.replaceSurface();
+    let gl;
+    try {
+      gl = this._makeWebGL2Device();
+    } catch (e) {
+      throw new Error('WebGL 2 unavailable: ' + ((e && e.message) || e));
+    }
+    this.device = gl;
+    gl.graphicsSelection = {
+      requested: 'webgl2',
+      active: 'webgl2',
+      errors: [...(oldErrors || []), 'webgpu: device lost'],
+    };
+    this._resize();
+    this.armContextLoss();
+    return gl;
+  }
+
+  // Live switch: make a WebGL 2 device on a fresh canvas, then let the game
+  // rebuild its textures/meshes/render passes against it. The world, player
+  // and connection stay alive.
+  async _switchToWebgl2InPlace(game) {
+    const old = this.device;
+    const errors = (old && old.graphicsSelection && old.graphicsSelection.errors) || [];
+    let gl;
+    try {
+      gl = await this.createWebGL2Fallback(errors);
+    } catch (e) {
+      // Keep the old device handle so callers can inspect lostInfo, but show
+      // the existing unavailable error instead of reloading in a loop.
+      this.device = old;
+      throw e;
+    }
+    await game.replaceGraphicsDevice(gl);
+    // Save the WebGL 2 preference only after the live switch actually worked.
+    // A failed switch must not pin the next boot to a backend that did not run.
+    try { this._markWebgpuFallback(); } catch {}
+    try { this.hideLoading(); } catch {}
+    return gl;
+  }
+
+  // Test seam: Node tests replace this to avoid creating a real GL context.
+  _makeWebGL2Device() { return new WebGL2Device(this.canvas); }
 
   async createGraphicsDevice(preference = 'auto') {
     this._graphicsPreference = preference;
@@ -483,7 +541,7 @@ export class BrowserPlatform extends Emitter {
       if (k > 0) this.replaceSurface();
       try {
         if (api === 'webgpu') this.device = await WebGPUDevice.create(this.canvas);
-        else if (api === 'webgl2') this.device = new WebGL2Device(this.canvas);
+        else if (api === 'webgl2') this.device = this._makeWebGL2Device();
         else this.device = new SoftwareDevice(this.canvas);
         this.device.graphicsSelection={requested:preference,active:api,errors:[...errors]};
         this._resize();

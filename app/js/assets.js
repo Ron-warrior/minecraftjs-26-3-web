@@ -119,6 +119,7 @@ export class Assets {
     this.imageLoads=new Map();
     this.images = new Map();   // rel -> decoded image | null (loading) | false (missing)
     this.textures = new Map(); // rel -> device texture
+    this.rawTextures = new Map(); // key -> {width,height,data,...} for makeTexture() entries
     this.data = {};
     this.packs = [];           // active packs, highest priority first
     this.serverPack = null;    // the current server's resource pack (serverpacks.js), first in packs while set
@@ -133,6 +134,35 @@ export class Assets {
   }
 
   setDevice(device) { this.device = device; }
+
+  // Rebuild every GPU texture on a replacement device (WebGPU -> WebGL 2 in
+  // place). Decoded images, the CPU atlas, models and language data stay; the
+  // old device objects are dropped without calling delete on the new device.
+  replaceDevice(device) {
+    if (!device) return;
+    this.device = device;
+    this.textures.clear();
+    this.atlasTexture = null;
+    this.version++;
+    if (this.atlas) {
+      this.atlasTexture = this.device.createTexture({
+        width: this.atlas.size, height: this.atlas.size, data: this.atlas.data,
+        filter: 'nearest', mipmaps: this.mipmapLevels,
+      });
+    }
+    for (const [key, r] of this.rawTextures) {
+      try {
+        const t = this.device.createTexture({
+          width: r.width, height: r.height, data: r.data,
+          filter: r.filter || 'nearest', wrap: r.wrap || 'clamp',
+        });
+        this.textures.set(key, t);
+      } catch (e) { /* a texture that cannot be rebuilt stays absent */ }
+    }
+    // A few direct texture() calls may have been cached without raw data;
+    // they are rebuilt lazily from the decoded image map on next use.
+    this.images = new Map([...this.images].filter(([, img]) => img !== null));
+  }
 
   // ---------------------------------------------------------------- resource packs
 
@@ -250,6 +280,7 @@ export class Assets {
     if (old) this.device.destroyTexture(old);
     const t = this.device.createTexture({ width, height, data, filter: opts.filter || 'nearest', wrap: opts.wrap || 'clamp' });
     this.textures.set(key, t);
+    this.rawTextures.set(key, { width, height, data, filter: opts.filter || 'nearest', wrap: opts.wrap || 'clamp' });
     return t;
   }
 

@@ -26,6 +26,13 @@ function base64Bytes(b64) {
   return out;
 }
 
+// Drop cached device textures after a graphics-device switch; the next render
+// loads them again on the new device.
+export function resetTouchTextures() {
+  for (const k of Object.keys(textures)) delete textures[k];
+  started = false;
+}
+
 // Kick the loads once (first render) and hand back whatever is ready
 export function touchTextures(assets) {
   if (!started && assets && assets.device) {

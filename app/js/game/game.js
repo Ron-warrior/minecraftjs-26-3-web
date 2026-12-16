@@ -71,6 +71,7 @@ import { SoundManager } from '../audio/sound.js';
 import { Scoreboard } from './scoreboard.js';
 import { Interaction } from './interaction.js';
 import { TouchControls } from './touch.js';
+import { resetTouchTextures } from '../gui/touch-textures.js';
 import { GamepadControls } from './gamepad.js';
 import { Accounts } from './accounts.js';
 import { platform } from '../platform/platform.js';
@@ -331,6 +332,83 @@ export class Game {
     this.applyLanguage();
     if (this.inWorld) this.sendSettings();
     return c;
+  }
+
+  // Swap the graphics API in place (WebGPU -> WebGL 2 after a lost device).
+  // The world, player, inventory, connection and screens stay; only the
+  // device-bound resources and render passes are rebuilt on the new device.
+  async replaceGraphicsDevice(device) {
+    if (!device || device === this.device) return;
+    const oldRenderer = this.renderer;
+    const oldParticles = this.particles;
+    const oldWeather = this.weather;
+    this._graphicsSwitching = true;
+    try {
+      this.device = device;
+      setModelDevice(device);
+      this.assets?.replaceDevice(device);
+      try { resetTouchTextures(); } catch {}
+      this.gui = new Gui(device, this.assets);
+      this.gui.guiScaleSetting = this.settings.guiScale;
+      this.applyLanguage();
+      this.gui.resize();
+      const r = new Renderer(device, this.assets);
+      r.renderDistance = this.settings.renderDistance;
+      r.gamma = this.settings.gamma;
+      if (oldRenderer) {
+        r.dimension = oldRenderer.dimension;
+        r.camPos = oldRenderer.camPos;
+        r.fov = oldRenderer.fov;
+        r.aspect = oldRenderer.aspect;
+      }
+      r.breakContext = () => ({ world: this.world, tileRenderer: this.tileRenderer, tileProps: this.tileProps, alternatives: this.settings.blockAlternatives !== false, fancy: !!this.settings.fancyGraphics });
+      r.drawEntities = (d, camRot) => this.entityRenderer.draw(d, camRot);
+      r.columnLoaded = (cx, cz) => !!this.world.getChunk(cx, cz);
+      r.columnRevision = () => this.world._gen;
+      r.opaqueAt = (x, y, z) => { const b = blocks[this.world.getState(Math.floor(x), Math.floor(y), Math.floor(z)) >> 4]; return !!(b && b.opaque); };
+      this.renderer = r;
+      renderHost.attach(r);
+      window.__mcRenderer = r;
+      globalThis.__mcRenderer = r;
+      // The HUD keeps its chat/title state; only its cached fire mesh is GPU-bound.
+      if (this.hud) { this.hud._fireMesh = null; this.hud._fireUV = null; }
+      this.itemRenderer = new ItemRenderer(this);
+      this.entityRenderer = new EntityRenderer(this);
+      this.handRenderer = new HandRenderer(this);
+      this.tileRenderer = new TileEntityRenderer(this);
+      this.postEffects = new PostEffects(this);
+      this.shaderPack = new ShaderPackFinal(this);
+      const particleList = oldParticles?.list;
+      const emitters = oldParticles?.explosionEmitters;
+      this.particles = new Particles(this);
+      if (particleList) this.particles.list = particleList;
+      if (emitters) this.particles.explosionEmitters = emitters;
+      this.debugLines = new DebugLines(this);
+      this.borderRenderer = new BorderRenderer(this, { mode: 'classic', fadeAtEntity: true });
+      this.weather = new Weather(this);
+      if (oldWeather) {
+        this.weather.updateCount = oldWeather.updateCount;
+        this.weather.rainSoundCounter = oldWeather.rainSoundCounter;
+      }
+      this.shaderLibrary = new ShaderLibrary(this.shaderPack);
+      try { await this.shaderLibrary.load(); } catch (e) { this.shaderPack.error = e.message; console.warn('Shader pack unavailable', e.message); }
+      try { this.eaglerTextures?.clear(); } catch {}
+      // Recreate mesh options and every loaded section on the new device.
+      this._meshOptsKey = null;
+      this.applyGraphicsSettings(true);
+      if (this._meshUploads) this._meshUploads.length = 0;
+      this.dirty?.clear();
+      this.inFlight?.clear();
+      this.meshedChunks?.clear();
+      this._chunkWaitStart?.clear();
+      for (const c of this.world?.chunks?.values() || []) {
+        this.tileRenderer.scanChunk(c);
+        for (let y = 0; y < 24; y++) this._markSectionDirty(c.x, y, c.z);
+      }
+    } finally {
+      this._graphicsSwitching = false;
+      this.lastFrame = platform().now();
+    }
   }
 
   // Rebuild everything that depends on resource packs (textures, models, sounds, fonts)
@@ -1899,6 +1977,9 @@ export class Game {
   _frame(t) {
     platform().requestFrame((tt) => this.frame(tt));
     const now = platform().now();
+    // A live WebGPU -> WebGL 2 switch rebuilds the GPU stack; skip rendering
+    // on the dead device until it finishes (the world keeps ticking after).
+    if (this._graphicsSwitching) { this.lastFrame = now; return; }
     const P = this.profiler;
     P.enabled = this.showDebug && this.showProfiler;
     P.start('root');

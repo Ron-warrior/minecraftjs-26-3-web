@@ -9,6 +9,7 @@ import { ConfirmScreen, TitleScreen } from '../modules/shared.js';
 import { SlotList, ListOf } from '../modules/shared.js';
 import { LocalServer, GAME_RULE_DEFAULTS, gameModeId, gameModeName } from './server.js';
 import { seedFromText } from './random.js';
+import { claimWarmServer, cancelTitleWarmup, retargetTitleWarmup, startTitleWarmup } from './server-warm.js';
 import { GEN_BIOMES } from './biomes.js';
 import {
   parseFlatString, flatToString, defaultFlat, flatLayerTitle, FLAT_PRESETS,
@@ -67,7 +68,11 @@ export async function playWorld(game, root, entry) {
   const kv = kvFolder(root);
   let saved = null;
   if (kv) { try { saved = await kv.get(entry.key); } catch { saved = null; } }
-  const server = new LocalServer(game, { root, kv, worldKey: entry.key, meta: entry });
+  // Use the title-time warm server when it matches this exact world/options.
+  // Any mismatch or failure degrades silently to a fresh LocalServer below.
+  let warm = null;
+  try { warm = await claimWarmServer(game, root, entry, saved); } catch { warm = null; }
+  const server = warm || new LocalServer(game, { root, kv, worldKey: entry.key, meta: entry });
   await server.start(saved);
   game.localServer = server;
   // Save-on-quit: wrap disconnect AFTER start() (start itself calls
@@ -515,6 +520,9 @@ export class CreateWorldScreen extends Screen {
     this.dataPacks = ['vanilla'];
     this.worldName = tr('selectWorld.newWorld');
     this.seedText = '';
+    this.pendingSeed = null;
+    this._warmTimer = null;
+    this._warmSig = '';
     this.copyName = undefined;
     this.copySeed = null;
     if (opts && opts.copyOf) {
@@ -647,6 +655,57 @@ export class CreateWorldScreen extends Screen {
     }
     this.more = this.page === 'more';
     this.updateLabels();
+    // Pick the blank-seed value once when the screen opens, then warm that
+    // candidate while the player names the world/types a seed. The seed is
+    // still a fresh random seed, same distribution and same seed->worldgen.
+    if (this.pendingSeed === null) {
+      const raw = this.seedField ? this.seedField.text : this.seedText;
+      this.pendingSeed = raw && String(raw).trim() ? null : seedFromText('');
+    }
+    this.scheduleWarmRetarget();
+  }
+
+  warmEntryForSeed(seed) {
+    const hardcore = this.isHardcore();
+    const mode = this.effectiveMode();
+    return {
+      key: '__warm_create__', folder: 'Warmup',
+      name: (this.nameField ? this.nameField.text : this.worldName) || 'Warmup',
+      seed,
+      gameMode: hardcore ? 'survival' : mode,
+      difficulty: hardcore ? 3 : (this.difficulty | 0),
+      hardcore,
+      allowCheats: this.effectiveCheats(),
+      generateStructures: !!this.mapFeatures,
+      worldType: this.worldType,
+      generatorOptions: this.effectiveGeneratorOptions(),
+      bonusChest: this.effectiveBonus(),
+      rules: { ...this.rules },
+      experiments: [...this.experiments],
+      dataPacks: [...this.dataPacks],
+      updated: Date.now(),
+    };
+  }
+
+  scheduleWarmRetarget(delay = 250) {
+    if (this._warmTimer) { clearTimeout(this._warmTimer); this._warmTimer = null; }
+    const run = () => {
+      this._warmTimer = null;
+      try {
+        const raw = this.seedField ? this.seedField.text : this.seedText;
+        const text = raw === undefined || raw === null ? '' : String(raw);
+        const seed = text.trim() ? seedFromText(text) : (this.pendingSeed !== null ? this.pendingSeed : (this.pendingSeed = seedFromText('')));
+        const entry = this.warmEntryForSeed(seed);
+        const sig = JSON.stringify([seed, entry.worldType, entry.generatorOptions, entry.gameMode, entry.difficulty, entry.hardcore, entry.allowCheats, entry.generateStructures, entry.bonusChest]);
+        if (sig === this._warmSig) return;
+        this._warmSig = sig;
+        const g = this.game;
+        const root = this.root;
+        Promise.resolve().then(() => retargetTitleWarmup(g, entry, null, { root, pregen: true, spawnRadius: 2 })).catch(() => {});
+      } catch {}
+    };
+    if (delay > 0) this._warmTimer = setTimeout(run, delay);
+    else run();
   }
 
   initGame(m, y) {
@@ -683,7 +742,7 @@ export class CreateWorldScreen extends Screen {
     const sfY = cur + 10;
     this.seedField = new TextField(x0, sfY, panelW, fh, {
       text: this.seedText, maxLength: 32, focused: true,
-      onChange: (v) => { this.seedText = v; },
+      onChange: (v) => { this.seedText = v; if (String(v).trim()) this.pendingSeed = null; this.scheduleWarmRetarget(); },
       onEnter: () => this.create(),
     });
     this.fields.push(this.seedField);
@@ -803,7 +862,11 @@ export class CreateWorldScreen extends Screen {
   async create() {
     const displayName = (this.nameField ? this.nameField.text : this.worldName).trim();
     if (!displayName) return;
-    const seed = seedFromText(this.seedField ? this.seedField.text : this.seedText);
+    const seedInput = this.seedField ? this.seedField.text : this.seedText;
+    let seed;
+    if (seedInput !== undefined && seedInput !== null && String(seedInput).trim() !== '') seed = seedFromText(seedInput);
+    else seed = this.pendingSeed !== null ? this.pendingSeed : seedFromText('');
+    if (this._warmTimer) { clearTimeout(this._warmTimer); this._warmTimer = null; }
     const list = await loadIndex(this.root);
     const folder = worldFolderFor(list, displayName);
     const hardcore = this.isHardcore();

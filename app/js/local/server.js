@@ -6,6 +6,8 @@
 import { createGenerator } from './worldgen.js';
 import { createGenerator263Adapter } from './gen263.js';
 import { generatorForSave } from './generator-choice.js';
+import { orderedChunks, spawnPregenOrder } from './chunk-priority.js';
+import { SpawnCache, spawnCacheSignature } from './spawn-cache.js';
 
 
 import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
@@ -3293,11 +3295,14 @@ export class LocalServer {
     conn.on('serverbound', (p) => this.onClientPacket(p));
     conn.on('close', () => { if (g.conn === conn) g.onConnectionClosed(); });
     g.conn = conn; // installed directly (no network)
-    this.mobs = new Mobs(this);
+    // Title warmup already created the mob manager and seeded it from the
+    // save through loadSaved(); keep it on adoption so no pending mobs are lost.
+    if (!(this._warmPrepared && this._warmPrepared.mobsReady && this.mobs)) this.mobs = new Mobs(this);
     // entity:hurt for mobs: the mob manager owns hurt(), so wrap it here rather
     // than change mobs.js. A hook never changes the damage.
     try {
-      if (this.mobs && typeof this.mobs.hurt === 'function') {
+      if (this.mobs && typeof this.mobs.hurt === 'function' && !this.mobs._mcjsHurtHooked) {
+        this.mobs._mcjsHurtHooked = true;
         const origHurt = this.mobs.hurt.bind(this.mobs);
         this.mobs.hurt = (id, n, fx, fz, ...rest) => {
           let m = null;
@@ -3359,6 +3364,14 @@ export class LocalServer {
     // New 26.3 worlds re-resolve the spawn with the real 26.3 generator
     // (presets such as flat or debug have no legacy equivalent at the same y).
     if (!saved && this.generator === '263') this.spawn = this.gen.findSpawn();
+    // Fill the spawn ring from the local spawn cache (if the seed matches and
+    // the device has enough memory). Only missing chunks are added, so saved
+    // chunks always win. Best effort: a miss/corrupt/low-memory cache is a
+    // no-op and the normal stream path generates the chunks.
+    if (this.generator === '263' && !this._spawnCacheLoaded) {
+      this._spawnCacheLoaded = true;
+      try { await this.loadSpawnCache(); } catch {}
+    }
     // login flow (mirrors vanilla S01/S07 order enough for the client)
     conn.control({ type: 'login_success', uuid: 'local-player', username: g.username });
     g.handlePacket({ name: 'login', entityId: 1, gameMode: this.gameMode | (this.hardcore ? 8 : 0), dimension: this.dim, difficulty: this.difficulty, maxPlayers: 8, levelType: this.worldType, reducedDebugInfo: !!this.rules.reducedDebugInfo });
@@ -3377,10 +3390,16 @@ export class LocalServer {
     this.scoreSendAll(); // reboot: client reset() wiped the sidebar, replay it
     this.statSendAll(); // same for the stats/achievement screens
     g.screens.open(new DownloadingTerrainScreen(g));
-    // stream spawn chunks, then place the player. 26.3 streams on the main
-    // thread (~0.3 s/chunk), so its first ring stays small; the tick stream
-    // fills the rest outward while the player stands in the world.
-    const spawnR = this.generator === '263' ? 2 : 4;
+    // stream spawn chunks, then place the player. 26.3 keeps the blocking ring
+    // at 3x3 (case + neighbours for resolveSpawn); the rest of the 5x5 spawn
+    // area is pre-generated in the background and the tick stream fills the
+    // render radius outward, nearest first.
+    const spawnR = this.generator === '263' ? 1 : 4;
+    // If a title-time pre-generation is still running, wait only for its 3x3
+    // core (needed by resolveSpawn); the outer spawn ring keeps generating in
+    // the background and sends its chunks as they land.
+    if (this._warmPregenCorePromise) { try { await this._warmPregenCorePromise; } catch {} }
+    if (run !== this.runId) return;
     // 26.3 asks for terrain+caves here: the decorated chunk costs ~2.4 s and
     // arrives through the normal fast->exact upgrade once the player is in.
     await this.streamAround(Math.floor(this.spawn.x / 16), Math.floor(this.spawn.z / 16), spawnR, this.generator === '263');
@@ -3409,6 +3428,14 @@ export class LocalServer {
     this.syncStreamR();
     if (this.dim === 1) this.ensureDragon(); // rebooting mid-fight restores it
     this.running = true;
+    // Pre-generate the wider spawn area ahead of the player without blocking
+    // login. Chunks arrive through the same worker pool and are sent when
+    // ready; cached/stored chunks are sent immediately.
+    if (this.generator === '263' && !this._spawnPregenStarted) {
+      this._spawnPregenStarted = true;
+      const prior = this._warmPregenPromise ? this._warmPregenPromise.catch(() => {}) : Promise.resolve();
+      this._spawnPregenPromise = prior.then(() => this.running ? this.prewarmSpawn({ radius: 2 }) : null).catch(() => null);
+    }
     // Ticked by Game.tick() (the client's fixed-step loop): one server tick per
     // client tick. A wall-clock interval here made the two simulations drift.
     this.timer = null;
@@ -5822,13 +5849,71 @@ export class LocalServer {
     this.fastKeys.delete(this.dim + ':' + cx + ',' + cz);
   }
 
-  async streamAround(ccx, ccz, radius, fast = false) {
+  // Load cached spawn chunks for this seed/options into the server if the
+  // cache exists and the device has enough memory. Never throws and never
+  // replaces existing (saved) chunks.
+  async loadSpawnCache() {
+    if (this.generator !== '263' || !this.kv) return { ok: false, reason: 'no-kv' };
+    const cache = new SpawnCache({ kv: this.kv, root: this.root });
+    const sig = spawnCacheSignature({
+      seed: this.seed, generator: '263', worldType: this.worldType || 'default',
+      generatorOptions: this.generatorOptions || '', generateStructures: this.generateStructures !== false,
+    });
+    const sp = this.spawn && Number.isFinite(this.spawn.x) ? this.spawn : { x: 8, z: 8 };
+    const center = { cx: Math.floor(sp.x / 16), cz: Math.floor(sp.z / 16) };
+    try {
+      const res = await cache.loadIntoServer(sig, this, { center, strictCenter: true });
+      this._spawnCacheLoad = res;
+      return res;
+    } catch (e) {
+      return { ok: false, reason: 'load-error', error: String((e && e.message) || e) };
+    }
+  }
+
+  // Generate the 5x5 spawn area ahead of the player through the normal
+  // worker pool, nearest first, without blocking login. Low-memory devices
+  // skip it and keep the tick stream's normal radius-by-radius behaviour.
+  prewarmSpawn(opts = {}) {
+    if (this.generator !== '263' || this._genBenchOn) return Promise.resolve({ ok: false, reason: 'unsupported' });
+    if (!(this.genWorkers || []).some(Boolean)) return Promise.resolve({ ok: false, reason: 'no-workers' });
+    let lowMem = false;
+    try {
+      const dm = typeof navigator !== 'undefined' && Number(navigator.deviceMemory);
+      if (Number.isFinite(dm) && dm > 0 && dm <= 2) lowMem = true;
+      const pm = typeof performance !== 'undefined' && performance.memory;
+      const lim = pm && Number(pm.jsHeapSizeLimit);
+      if (Number.isFinite(lim) && lim > 0 && lim < 512 * 1024 * 1024) lowMem = true;
+    } catch {}
+    if (lowMem) return Promise.resolve({ ok: false, reason: 'low-memory' });
+    const radius = Math.max(0, Math.min(2, Math.floor(Number(opts.radius) || 0)));
+    const sp = this.spawn && Number.isFinite(this.spawn.x) ? this.spawn : { x: 8, z: 8 };
+    const cx = Math.floor(sp.x / 16), cz = Math.floor(sp.z / 16);
+    const plan = spawnPregenOrder(cx, cz, { radius, maxChunks: (2 * radius + 1) ** 2 });
+    const timeoutMs = Math.max(1000, Math.min(60000, Number(opts.timeoutMs) || 30000));
+    return this.streamAround(cx, cz, radius, true, { noUnload: opts.noUnload !== false, timeoutMs })
+      .then(() => ({ ok: true, radius, planned: plan.length, chunks: this.chunks.size }))
+      .catch((e) => ({ ok: false, reason: 'error', error: String((e && e.message) || e) }));
+  }
+
+  async streamAround(ccx, ccz, radius, fast = false, opts = {}) {
+    const playerX = Number.isFinite(opts.playerX) ? opts.playerX
+      : (this.running && this.pos && Number.isFinite(this.pos.x) ? this.pos.x : ccx * 16 + 8);
+    const playerZ = Number.isFinite(opts.playerZ) ? opts.playerZ
+      : (this.running && this.pos && Number.isFinite(this.pos.z) ? this.pos.z : ccz * 16 + 8);
+    const desired = orderedChunks(ccx, ccz, radius, { playerX, playerZ });
     const order = [];
-    for (let r = 0; r <= radius; r++) {
-      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-        const cx = ccx + dx, cz = ccz + dz;
-        if (!this.chunks.has(this.key(cx, cz))) order.push([cx, cz]);
+    let sentExisting = 0;
+    for (const d of desired) {
+      const k = this.key(d.cx, d.cz);
+      if (this.chunks.has(k)) {
+        // Already stored (warm pregen, spawn cache or a save): send it to the
+        // live client if it has not received it yet. Warm servers have no
+        // connection yet, so this is a no-op while preparing.
+        if (this.conn && !this.clientChunks.has(k)) {
+          try { this.sendStoredChunk(d.cx, d.cz); sentExisting++; } catch {}
+        }
+      } else if (!this.genKeys.has(k)) {
+        order.push([d.cx, d.cz]);
       }
     }
     if (this.genWorkers.length && order.length) {
@@ -5836,7 +5921,8 @@ export class LocalServer {
       // order and send themselves); the main thread stays free so the
       // loading screen animates and frames keep flowing.
       await new Promise((resolve) => {
-        const to = setTimeout(resolve, 120000); // fail open: tick path resumes
+        const timeoutMs = Math.max(1000, Math.min(180000, Number(opts.timeoutMs) || 120000));
+        const to = setTimeout(resolve, timeoutMs); // fail open: tick path resumes
         let remaining = order.length;
         const done = () => { if (--remaining <= 0) { clearTimeout(to); resolve(); } };
         for (const [cx, cz] of order) {
@@ -5855,15 +5941,18 @@ export class LocalServer {
       });
     } else {
       for (const [cx, cz] of order) {
-        this.sendChunk(cx, cz);
+        if (!this.chunks.has(this.key(cx, cz)) && !this.genKeys.has(this.key(cx, cz))) this.sendChunk(cx, cz);
         await new Promise((r) => setTimeout(r, 0)); // yield: keeps loading screen alive
       }
     }
-    // unload far
-    for (const k of [...this.chunks.keys()]) {
-      const [cx, cz] = k.split(':')[1].split(',').map(Number);
-      if (Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz)) > radius + 1) this.unloadChunk(cx, cz);
+    // unload far (background spawn pregen leaves the tick stream's radius intact)
+    if (!opts.noUnload) {
+      for (const k of [...this.chunks.keys()]) {
+        const [cx, cz] = k.split(':')[1].split(',').map(Number);
+        if (Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz)) > radius + 1) this.unloadChunk(cx, cz);
+      }
     }
+    return { sentExisting, requested: order.length };
   }
 
   // Feet can stand at (x, y, z): a real block under, two air above, and
@@ -5918,8 +6007,14 @@ export class LocalServer {
             if (!this.standableAt(x, y + 1, z)) continue;
             // Account for the decoration pass (plants, trees) so the chosen
             // spot is still clear at the feet and head after the chunk is
-            // decorated, not just on the terrain-only pass.
-            try { this.decorateChunk(Math.floor(x / 16), Math.floor(z / 16)); } catch {}
+            // decorated, not just on the terrain-only pass. If the chunk is
+            // already exact (warm pregen/spawn cache/worker), its decoration
+            // is already applied: do not regenerate it on the main thread.
+            const scx = Math.floor(x / 16), scz = Math.floor(z / 16);
+            const sc = this.chunks && typeof this.chunks.get === 'function' ? this.chunks.get(this.key(scx, scz)) : null;
+            if (!sc || !sc.exact) {
+              try { this.decorateChunk(scx, scz); } catch {}
+            }
             const yd = this.topSolid(x, z);
             if (yd !== y) continue;
             const topd = idOf(this.getBlock(x, yd, z));
@@ -6468,15 +6563,31 @@ export class LocalServer {
     // traffic. Re-send near-first, 2/tick (sync serialize ~ms each).
     // sendStoredChunk mirrors into clientChunks, so the second slot finds
     // the next hole.
+    // One nearest-first plan per scan (player-centred Euclidean order). It is
+    // cached until the player chunk/radius changes: rebuilding and sorting a
+    // 65x65 plan at renderDistance 32 every tick would dominate the frame.
+    const planPlayerX = pcx * 16 + 8, planPlayerZ = pcz * 16 + 8;
+    const planKey = dim + '|' + pcx + ',' + pcz + '|' + R + '|' + ER;
+    if (!this._streamPlan || this._streamPlanKey !== planKey) {
+      this._streamPlan = orderedChunks(pcx, pcz, R, {
+        playerX: planPlayerX, playerZ: planPlayerZ, exactRadius: ER,
+      });
+      this._streamPlanKey = planKey;
+    }
+    const ordered = () => this._streamPlan;
+    // Largest squared distance of a chunk centre inside the exact square;
+    // descriptors are distance-sorted, so anything past it is also outside.
+    let erMaxD2 = 0;
+    if (ER >= 0) {
+      const ex = Math.max(Math.abs(-ER * 16 - 8), Math.abs(ER * 16 + 8));
+      erMaxD2 = ex * ex * 2;
+    }
     let healed = 0;
-    heal: for (let r = 0; r <= R; r++) {
-      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-        const k = dim + ':' + (pcx + dx) + ',' + (pcz + dz);
-        if (this.chunks.has(k) && !this.clientChunks.has(k)) {
-          this.sendStoredChunk(pcx + dx, pcz + dz);
-          if (++healed >= 2) break heal;
-        }
+    for (const d of ordered()) {
+      const k = dim + ':' + d.cx + ',' + d.cz;
+      if (this.chunks.has(k) && !this.clientChunks.has(k)) {
+        this.sendStoredChunk(d.cx, d.cz);
+        if (++healed >= 2) break;
       }
     }
     // Heal + ring scans gated above when settled (see PERF note).
@@ -6506,35 +6617,35 @@ export class LocalServer {
       // visible near field, and stale fast bases show missing trees/ores.
       if ((this.tickN & 3) === 0 && this.fastKeys.size) {
         let n = 0;
-        for (const k of this.fastKeys) {
+        for (const d of ordered()) {
+          if (d.dist2 > erMaxD2) break;
+          if (d.ring > ER) continue;
           if (n >= 8 || this.genPending.size >= cap) break;
+          const kk = keyOf(d.cx, d.cz);
+          if (!this.fastKeys.has(kk)) continue;
+          const k = dim + ':' + d.cx + ',' + d.cz;
           const c = this.chunks.get(k);
           if (!c || c.d !== dim) { this.fastKeys.delete(k); continue; }
-          if (Math.max(Math.abs(c.x - pcx), Math.abs(c.z - pcz)) > ER) continue;
-          const kk = keyOf(c.x, c.z);
           if (this.genKeys.has(kk)) continue;
           const token = ++this.genToken;
           this.genPending.set(token, { k: kk });
           this.genKeys.add(kk);
-          this.postGen(c.x, c.z, dim, token, false);
+          this.postGen(d.cx, d.cz, dim, token, false);
           n++; issued++;
         }
       }
-      // 2. missing exact within the exact radius (ring order, near first).
-      for (let r = 0; r <= ER; r++) {
-        for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-          if (this.genPending.size >= cap) return;
-          tryIssue(pcx + dx, pcz + dz, false);
-        }
+      // 2. missing exact within the exact radius (nearest first).
+      for (const d of ordered()) {
+        if (d.dist2 > erMaxD2) break;
+        if (d.ring > ER) continue;
+        if (this.genPending.size >= cap) return;
+        tryIssue(d.cx, d.cz, false);
       }
-      // 3. missing fast beyond (ring order continues outward).
-      for (let r = ER + 1; r <= R; r++) {
-        for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-          if (this.genPending.size >= cap) return;
-          tryIssue(pcx + dx, pcz + dz, true);
-        }
+      // 3. missing fast beyond (same nearest-first order continues outward).
+      for (const d of ordered()) {
+        if (d.ring <= ER) continue;
+        if (this.genPending.size >= cap) return;
+        tryIssue(d.cx, d.cz, true);
       }
       // Full pass with nothing issued (and no upgrade above): the radius is
       // complete — skip the scan until the player moves or chunks unload.
@@ -6542,13 +6653,9 @@ export class LocalServer {
       if (!issued && !this.fastKeys.size && !this.genPending.size) { this._streamFull = true; this._streamFullD = dim; this._streamFullX = pcx; this._streamFullZ = pcz; this._streamFullR = R; }
       return;
     }
-    // Sync fallback (no workers): one chunk per tick, near-first.
-    for (let r = 0; r <= R; r++) {
-      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-        const cx = pcx + dx, cz = pcz + dz;
-        if (!this.chunks.has(keyOf(cx, cz))) { this.sendChunk(cx, cz); return; }
-      }
+    // Sync fallback (no workers): one chunk per tick, nearest first.
+    for (const d of ordered()) {
+      if (!this.chunks.has(keyOf(d.cx, d.cz))) { this.sendChunk(d.cx, d.cz); return; }
     }
     this._streamFull = true; this._streamFullD = dim; this._streamFullX = pcx; this._streamFullZ = pcz; this._streamFullR = R;
   }
