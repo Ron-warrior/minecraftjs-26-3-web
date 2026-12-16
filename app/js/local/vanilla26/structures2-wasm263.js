@@ -10,6 +10,11 @@
 // the Rust fixed arena is at 24.0625..25.0625 MiB, so none of them overlap.
 // When exports/tables/core are missing, or when ?structures2=js is set, the
 // generator skips this bridge and keeps the existing structure path.
+//
+// The Rust side keeps the active dimension/seed/table in globals, so every
+// handle re-activates its own setup right before it calls into the core. That
+// is what lets the overworld (dim 0), nether (dim 1) and end (dim 2) bridges
+// share one core instance and switch dimensions without corrupting each other.
 import { mcrsSync } from '../../../mcrs/loader.js';
 
 const TABLE_BASE = 24 * 1024 * 1024 + 8 * 1024;
@@ -18,10 +23,24 @@ const HEIGHT = 384;
 const OUT_SIZE = 16 * 16 * HEIGHT;
 const SQ = 57;
 const SQ_N = SQ * SQ;
+const TYPE_NAMES = ['stronghold', 'ancient_city', 'mansion', 'trail_ruins',
+  'fortress', 'bastion_remnant', 'nether_fossil', 'end_city'];
+
+// The one active Rust setup across every bridge handle in this module.
+let ACTIVE = null;
+let decoder = null;
 
 function bigWords(v) {
   const u = BigInt.asUintN(64, BigInt(v));
   return [Number(u & 0xffffffffn) | 0, Number((u >> 32n) & 0xffffffffn) | 0];
+}
+
+function readString(api, buf, idx) {
+  const p = api.structures2.strPtr(idx);
+  const l = api.structures2.strLen(idx);
+  if (p < 0 || l <= 0) return '';
+  if (!decoder) decoder = new TextDecoder();
+  return decoder.decode(new Uint8Array(buf, p, l));
 }
 
 /**
@@ -32,7 +51,7 @@ function bigWords(v) {
  * @param {(rx:number,rz:number)=>Int32Array} [opts.biomeSquare] 57x57 ids
  * @param {(cx:number,cz:number)=>{blocks:Uint16Array,minY:number,height:number}} opts.heightChunk
  * @param {(state:number)=>boolean} [opts.isAir]
- * @param {number} [opts.dim=0]
+ * @param {number} [opts.dim=0] 0 overworld, 1 nether, 2 end
  */
 export function createWasmStructures2_263(opts) {
   const {
@@ -41,19 +60,23 @@ export function createWasmStructures2_263(opts) {
   const info = { used: false, error: null, chunks: 0, placed: 0, blocks: 0, starts: 0 };
   let ready = false;
   let api = null;
-  let squareCache = new Map();
-  let heightCache = new Map();
+  let slo = 0, shi = 0;
+  const squareCache = new Map();
+  const heightCache = new Map();
 
   function fail(e) {
     info.error = String((e && e.message) || e);
     ready = false;
+    ACTIVE = null;
   }
 
   function memBuf() {
     return api.mcrsMemory().buffer;
   }
 
-  try {
+  // Install this handle's dim/seed/table setup into the shared Rust core.
+  // Clears both chunk contexts because their starts/dim results are stale.
+  function doSetup() {
     api = mcrsSync();
     if (!api || api.impl !== 'wasm' || !api.structures2 || typeof api.structures2.chunk !== 'function') {
       throw new Error('core has no structures2 exports');
@@ -67,12 +90,34 @@ export function createWasmStructures2_263(opts) {
       throw new Error('structures2: tables do not fit in core memory (' + tables.length + ')');
     }
     new Uint8Array(D, TABLE_BASE, tables.length).set(tables);
-    const ws = bigWords(BigInt(seed));
-    const rc = api.structures2.setup(TABLE_BASE, tables.length, ws[0], ws[1], dim);
+    const rc = api.structures2.setup(TABLE_BASE, tables.length, slo, shi, dim | 0);
     if (rc !== 0) throw new Error('structures2_setup rc ' + rc);
     api.structures2.reset(0);
     api.structures2.reset(1);
+    ACTIVE = { api, dim: dim | 0, slo, shi, tables };
     ready = true;
+  }
+
+  function ensureActive() {
+    if (!ready) return false;
+    if (ACTIVE && ACTIVE.api === api && ACTIVE.dim === (dim | 0) &&
+        ACTIVE.slo === slo && ACTIVE.shi === shi && ACTIVE.tables === tables) {
+      return true;
+    }
+    try {
+      doSetup();
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  }
+
+  try {
+    const ws = bigWords(BigInt(seed));
+    slo = ws[0];
+    shi = ws[1];
+    doSetup();
   } catch (e) {
     fail(e);
   }
@@ -164,13 +209,39 @@ export function createWasmStructures2_263(opts) {
     api.structures2.provide();
   }
 
+  // One retry after an internal cache reset: the Rust height cache is a
+  // 128-slot table that overwrites on probe collision once full, so after
+  // many chunks in one context two needed height entries can evict each other
+  // (the same request repeats forever). Resetting the context clears that
+  // cache; a single chunk's ring needs fewer than 128 heights, so the retry
+  // completes. The JS height provider cache stays warm across the reset.
   function run(fn, ...args) {
+    let rc = 0;
     for (let n = 0; n < 50000; n++) {
-      const rc = fn(...args);
-      if (api.structures2.reqKind() !== 0) { provide(); continue; }
+      rc = fn(...args);
+      const k = api.structures2.reqKind();
+      if (k !== 0) {
+        provide();
+        if (n > 4096) {
+          const e = new Error('structures2: data request loop stuck');
+          e.s2Reset = true;
+          throw e;
+        }
+        continue;
+      }
       return rc;
     }
     throw new Error('structures2: data request loop stuck');
+  }
+
+  function runReset(ctx, fn, ...args) {
+    try {
+      return run(fn, ...args);
+    } catch (e) {
+      if (!e || !e.s2Reset) throw e;
+      api.structures2.reset(ctx);
+      return run(fn, ...args);
+    }
   }
 
   /**
@@ -178,9 +249,9 @@ export function createWasmStructures2_263(opts) {
    * ctx 0 is the decorated path, ctx 1 the provisional fast path.
    */
   function placeChunk(ctx, cx, cz, world) {
-    if (!ready) return false;
+    if (!ensureActive()) return false;
     try {
-      const rc = run(api.structures2.chunk, ctx, cx, cz);
+      const rc = runReset(ctx, api.structures2.chunk, ctx, cx, cz);
       if (rc !== 0) throw new Error('structures2_chunk rc ' + rc);
       info.chunks++;
       const ptr = api.structures2.outPtr(ctx);
@@ -198,7 +269,7 @@ export function createWasmStructures2_263(opts) {
       if (blocks) {
         info.placed++;
         info.blocks += blocks;
-        const sc = run(api.structures2.startCount, ctx, cx, cz);
+        const sc = runReset(ctx, api.structures2.startCount, ctx, cx, cz);
         if (sc > 0) info.starts += sc;
       }
       info.used = true;
@@ -209,10 +280,59 @@ export function createWasmStructures2_263(opts) {
     }
   }
 
+  // Structure starts recorded for one chunk: ids, boxes and piece names (the
+  // end city ship is the piece "ship"). Uses ctx 0 after the chunk was placed.
+  function startsForChunk(cx, cz, ctx = 0, retry = true) {
+    if (!ensureActive()) return [];
+    try {
+      const cnt = runReset(ctx, api.structures2.startCount, ctx, cx, cz);
+      if (!(cnt > 0)) return [];
+      const out = [];
+      for (let si = 0; si < cnt; si++) {
+        const rc = runReset(ctx, api.structures2.startFields, ctx, cx, cz, si);
+        if (rc !== 0) continue;
+        const sf = Array.from(new Int32Array(memBuf(), api.structures2.serPtr(), 12));
+        const ty = sf[0] | 0;
+        const start = {
+          id: 'minecraft:' + (TYPE_NAMES[ty] || ('type_' + ty)),
+          ChunkX: sf[1], ChunkZ: sf[2],
+          BB: [sf[3], sf[4], sf[5], sf[6], sf[7], sf[8]],
+          Children: [], pieces: [],
+          reference: {
+            x: Math.round((sf[3] + sf[6]) / 2),
+            y: sf[4],
+            z: Math.round((sf[5] + sf[8]) / 2),
+          },
+        };
+        const pcnt = sf[10] | 0;
+        for (let pi = 0; pi < pcnt; pi++) {
+          const prc = runReset(ctx, api.structures2.pieceFields, ctx, cx, cz, si, pi);
+          if (prc !== 1) break;
+          const pf = Array.from(new Int32Array(memBuf(), api.structures2.serPtr(), 16));
+          start.pieces.push({
+            id: readString(api, memBuf(), pf[1]),
+            kind: pf[0], ty: pf[2], frame: pf[3], rot: pf[4], depth: pf[5],
+            BB: [pf[6], pf[7], pf[8], pf[9], pf[10], pf[11]],
+          });
+        }
+        out.push(start);
+      }
+      return out;
+    } catch (e) {
+      if (retry && e && e.s2Reset) {
+        api.structures2.reset(ctx);
+        return startsForChunk(cx, cz, ctx, false);
+      }
+      fail(e);
+      return [];
+    }
+  }
+
   return {
     info,
     get ready() { return ready; },
     fail,
     placeChunk,
+    startsForChunk,
   };
 }

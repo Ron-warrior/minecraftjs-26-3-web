@@ -745,16 +745,54 @@ export class LocalServer {
     this.streamR = Math.max(2, Math.min(rd, 32));
   }
 
+  // Options for the nether/end generators: legacy structure flag plus the
+  // structures2 bridge inputs on a 26.3 world (tables + state table from the
+  // overworld adapter). Legacy 1.8 worlds and ?structures2=js keep the legacy
+  // path; the generator's own fallback handles a bridge failure per chunk.
+  dimGenOpts() {
+    const o = { structures: this.generateStructures !== false };
+    if (this.generator === '263' && this.gen263 && this.gen263._stateTable && this.gen263Structure2Tables) {
+      let path = 'auto';
+      try { path = this.gen263Structures2Path(); } catch { path = 'auto'; }
+      o.structures2 = path === 'js' ? { js: true } : {
+        tables: this.gen263Structure2Tables,
+        stateTable: this.gen263._stateTable,
+        biomes263: this.biomes263 || null,
+      };
+    }
+    return o;
+  }
+
   genFor(dim) {
     if (dim === -1) {
-      if (!this.netherGen) this.netherGen = createNetherGenerator(this.seed, { structures: this.generateStructures });
+      if (!this.netherGen) this.netherGen = createNetherGenerator(this.seed, this.dimGenOpts());
       return this.netherGen;
     }
     if (dim === 1) {
-      if (!this.endGen) this.endGen = createEndGenerator(this.seed);
+      if (!this.endGen) this.endGen = createEndGenerator(this.seed, this.dimGenOpts());
       return this.endGen;
     }
     return this.gen;
+  }
+
+  // Sync-generated nether/end chunks (no worker, or the chunk under a portal)
+  // feed the same per-dimension structures2 counters the worker stage updates.
+  noteDimS2Stats(dim, g) {
+    if (this.generator !== '263' || (dim !== -1 && dim !== 1)) return;
+    const info = g && g.structures2Info;
+    if (!info) return;
+    const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
+    const prev = g._s2StatPrev || { chunks: 0, placed: 0, blocks: 0, starts: 0 };
+    const cur = { chunks: info.chunks | 0, placed: info.placed | 0, blocks: info.blocks | 0, starts: info.starts | 0 };
+    const dc = cur.chunks - prev.chunks, dp = cur.placed - prev.placed;
+    const db = cur.blocks - prev.blocks, ds = cur.starts - prev.starts;
+    g._s2StatPrev = cur;
+    if (!dc && !dp && !db && !ds) return;
+    if (dim === -1) {
+      st.s2NetherChunks += dc; st.s2NetherPlaced += dp; st.s2NetherBlocks += db; st.s2NetherStarts += ds;
+    } else {
+      st.s2EndChunks += dc; st.s2EndPlaced += dp; st.s2EndBlocks += db; st.s2EndStarts += ds;
+    }
   }
 
   swapDimState(dim) {
@@ -1335,6 +1373,7 @@ export class LocalServer {
       const near = this.exactSync && this.generator === '263' && typeof g.genChunkExact === 'function' &&
         Math.max(Math.abs(cx - Math.floor(this.pos.x / 16)), Math.abs(cz - Math.floor(this.pos.z / 16))) <= (this.exactSyncR || 0);
       const out = near ? g.genChunkExact(cx, cz) : g.genChunk(cx, cz);
+      this.noteDimS2Stats(this.dim, g);
       c = this.storeChunk(cx, cz, this.dim, out);
     }
     c.lastUse = this.tickN;
@@ -4922,6 +4961,8 @@ export class LocalServer {
       initMs: 0, wasm: null, workers: 0, errors: 0,
       terrainGiven: 0, terrainBuiltShared: 0,
       s2Chunks: 0, s2Placed: 0, s2Blocks: 0, s2Starts: 0,
+      s2NetherChunks: 0, s2NetherPlaced: 0, s2NetherBlocks: 0, s2NetherStarts: 0,
+      s2EndChunks: 0, s2EndPlaced: 0, s2EndBlocks: 0, s2EndStarts: 0,
     };
   }
 
@@ -5100,6 +5141,14 @@ export class LocalServer {
       structures2: {
         chunks: st.s2Chunks || 0, placed: st.s2Placed || 0,
         blocks: st.s2Blocks || 0, starts: st.s2Starts || 0,
+        nether: {
+          chunks: st.s2NetherChunks || 0, placed: st.s2NetherPlaced || 0,
+          blocks: st.s2NetherBlocks || 0, starts: st.s2NetherStarts || 0,
+        },
+        end: {
+          chunks: st.s2EndChunks || 0, placed: st.s2EndPlaced || 0,
+          blocks: st.s2EndBlocks || 0, starts: st.s2EndStarts || 0,
+        },
       },
       initMs: st.initMs || 0,
       elapsedMs: el,
@@ -5591,6 +5640,14 @@ export class LocalServer {
       st.s2Placed += s2.s2Placed || 0;
       st.s2Blocks += s2.s2Blocks || 0;
       st.s2Starts += s2.s2Starts || 0;
+      st.s2NetherChunks += s2.s2NetherChunks || 0;
+      st.s2NetherPlaced += s2.s2NetherPlaced || 0;
+      st.s2NetherBlocks += s2.s2NetherBlocks || 0;
+      st.s2NetherStarts += s2.s2NetherStarts || 0;
+      st.s2EndChunks += s2.s2EndChunks || 0;
+      st.s2EndPlaced += s2.s2EndPlaced || 0;
+      st.s2EndBlocks += s2.s2EndBlocks || 0;
+      st.s2EndStarts += s2.s2EndStarts || 0;
       if (!m.fast) {
         st.decTerrainMs += s2.terrain || 0;
         st.decTerrainN += s2.terrainN || 0;
@@ -5918,6 +5975,8 @@ export class LocalServer {
         .then(([data, blocks263, biomes263, structure2Tables]) => {
           // the POI table reads the modern block ids from here
           this.blocks263 = blocks263;
+          this.biomes263 = biomes263;
+          this.gen263Structure2Tables = structure2Tables;
           this._poiTable = null;
           return { data, blocks263, biomes263, structure2Tables };
         });
@@ -5948,6 +6007,10 @@ export class LocalServer {
       this.gen263Biomes18 = this.game.assets.data.biomes;
       this.gen263BuildMs = Date.now() - t0;
       this.gen263 = adapter;
+      // Any nether/end generator built before the 26.3 tables arrived must be
+      // rebuilt so it gets the structures2 bridge inputs.
+      this.netherGen = null;
+      this.endGen = null;
       // main-thread streaming: keep the ring inside the frame budget
       this.streamR = Math.min(this.streamR || 4, 3);
       // decorated chunks cost seconds, so only decorate the near field

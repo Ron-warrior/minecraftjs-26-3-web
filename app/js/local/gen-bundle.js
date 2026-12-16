@@ -36225,6 +36225,449 @@ def mc_dispatch(name, json_text):
     return { biomeAt: biomeAtXZ, heightAt: heightAtXZ, genChunk, genChunkBase, findSpawn, monumentNear, nearestStronghold, seed };
   }
 
+  // ws:/app/js/local/vanilla26/structures2-wasm263.js
+  var TABLE_BASE = 24 * 1024 * 1024 + 8 * 1024;
+  var MIN_Y2 = -64;
+  var HEIGHT = 384;
+  var OUT_SIZE = 16 * 16 * HEIGHT;
+  var SQ = 57;
+  var SQ_N = SQ * SQ;
+  var TYPE_NAMES = [
+    "stronghold",
+    "ancient_city",
+    "mansion",
+    "trail_ruins",
+    "fortress",
+    "bastion_remnant",
+    "nether_fossil",
+    "end_city"
+  ];
+  var ACTIVE = null;
+  var decoder = null;
+  function bigWords(v) {
+    const u = BigInt.asUintN(64, BigInt(v));
+    return [Number(u & 0xffffffffn) | 0, Number(u >> 32n & 0xffffffffn) | 0];
+  }
+  function readString(api3, buf, idx) {
+    const p2 = api3.structures2.strPtr(idx);
+    const l = api3.structures2.strLen(idx);
+    if (p2 < 0 || l <= 0) return "";
+    if (!decoder) decoder = new TextDecoder();
+    return decoder.decode(new Uint8Array(buf, p2, l));
+  }
+  function createWasmStructures2_263(opts) {
+    const {
+      seed,
+      tables: tables2,
+      biomeAtQuart,
+      biomeSquare,
+      heightChunk,
+      isAir,
+      dim = 0
+    } = opts || {};
+    const info = { used: false, error: null, chunks: 0, placed: 0, blocks: 0, starts: 0 };
+    let ready = false;
+    let api3 = null;
+    let slo = 0, shi = 0;
+    const squareCache = /* @__PURE__ */ new Map();
+    const heightCache = /* @__PURE__ */ new Map();
+    function fail(e) {
+      info.error = String(e && e.message || e);
+      ready = false;
+      ACTIVE = null;
+    }
+    function memBuf() {
+      return api3.mcrsMemory().buffer;
+    }
+    function doSetup() {
+      api3 = mcrsSync();
+      if (!api3 || api3.impl !== "wasm" || !api3.structures2 || typeof api3.structures2.chunk !== "function") {
+        throw new Error("core has no structures2 exports");
+      }
+      if (!tables2 || !tables2.length) throw new Error("structures2 tables missing");
+      if (!biomeAtQuart) throw new Error("structures2 biome source missing");
+      if (!heightChunk) throw new Error("structures2 height source missing");
+      const D = memBuf();
+      const need = TABLE_BASE + tables2.length;
+      if (need > D.byteLength) {
+        throw new Error("structures2: tables do not fit in core memory (" + tables2.length + ")");
+      }
+      new Uint8Array(D, TABLE_BASE, tables2.length).set(tables2);
+      const rc = api3.structures2.setup(TABLE_BASE, tables2.length, slo, shi, dim | 0);
+      if (rc !== 0) throw new Error("structures2_setup rc " + rc);
+      api3.structures2.reset(0);
+      api3.structures2.reset(1);
+      ACTIVE = { api: api3, dim: dim | 0, slo, shi, tables: tables2 };
+      ready = true;
+    }
+    function ensureActive() {
+      if (!ready) return false;
+      if (ACTIVE && ACTIVE.api === api3 && ACTIVE.dim === (dim | 0) && ACTIVE.slo === slo && ACTIVE.shi === shi && ACTIVE.tables === tables2) {
+        return true;
+      }
+      try {
+        doSetup();
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+    }
+    try {
+      const ws = bigWords(BigInt(seed));
+      slo = ws[0];
+      shi = ws[1];
+      doSetup();
+    } catch (e) {
+      fail(e);
+    }
+    if (ready && (MIN_Y2 !== -64 || HEIGHT !== 384)) {
+      fail(new Error("structures2: unsupported world height"));
+    }
+    function heightsFor(cx, cz, mode) {
+      const key = cx + "," + cz + "," + mode;
+      let out = heightCache.get(key);
+      if (out) return out;
+      const raw = heightChunk(cx, cz);
+      const blocks3 = raw && raw.blocks;
+      if (!blocks3) throw new Error("structures2: height chunk missing " + cx + "," + cz);
+      const h = raw.height | 0 || HEIGHT;
+      const baseY = Number.isFinite(raw.minY) ? raw.minY | 0 : MIN_Y2;
+      out = new Int32Array(256);
+      for (let lz = 0; lz < 16; lz++) {
+        for (let lx = 0; lx < 16; lx++) {
+          const col = lz * 16 + lx;
+          let found = baseY;
+          if (mode === 0) {
+            for (let yi = Math.min(h, HEIGHT) - 1; yi >= 0; yi--) {
+              const s = blocks3[yi << 8 | col];
+              if (s && !(isAir && isAir(s))) {
+                found = baseY + yi;
+                break;
+              }
+            }
+          } else {
+            for (let yi = 0; yi < Math.min(h, HEIGHT); yi++) {
+              const s = blocks3[yi << 8 | col];
+              if (s && !(isAir && isAir(s))) {
+                found = baseY + yi;
+                break;
+              }
+            }
+          }
+          out[col] = found;
+        }
+      }
+      heightCache.set(key, out);
+      if (heightCache.size > 512) heightCache.delete(heightCache.keys().next().value);
+      return out;
+    }
+    function squareFor(rx, rz) {
+      const key = rx + "," + rz;
+      let out = squareCache.get(key);
+      if (out) return out;
+      if (biomeSquare) {
+        out = biomeSquare(rx, rz);
+        if (out && out.length === SQ_N) {
+          if (!(out instanceof Int32Array)) out = Int32Array.from(out);
+        } else {
+          out = null;
+        }
+      }
+      if (!out) {
+        out = new Int32Array(SQ_N);
+        const qx0 = rx * 4 + 2 - 28, qz0 = rz * 4 + 2 - 28;
+        for (let dz = -28; dz <= 28; dz++) {
+          for (let dx = -28; dx <= 28; dx++) {
+            out[(dz + 28) * SQ + (dx + 28)] = biomeAtQuart(qx0 + dx, 0, qz0 + dz);
+          }
+        }
+      }
+      squareCache.set(key, out);
+      if (squareCache.size > 160) squareCache.delete(squareCache.keys().next().value);
+      return out;
+    }
+    function provide() {
+      const kind = api3.structures2.reqKind();
+      const cx = api3.structures2.reqCx();
+      const cz = api3.structures2.reqCz();
+      const a = api3.structures2.reqA();
+      const ptr = api3.structures2.scratchPtr();
+      const len = kind === 4 ? SQ_N : kind === 2 ? 256 : 1;
+      const buf = new Int32Array(memBuf(), ptr, len);
+      if (kind === 1) {
+        buf[0] = biomeAtQuart(cx * 4 + 2, a, cz * 4 + 2);
+      } else if (kind === 2) {
+        buf.set(heightsFor(cx, cz, a));
+      } else if (kind === 3) {
+        buf[0] = biomeAtQuart(cx, a, cz);
+      } else if (kind === 4) {
+        buf.set(squareFor(cx, cz));
+      } else {
+        throw new Error("structures2: unknown request kind " + kind);
+      }
+      api3.structures2.provide();
+    }
+    function run(fn, ...args) {
+      let rc = 0;
+      for (let n = 0; n < 5e4; n++) {
+        rc = fn(...args);
+        const k = api3.structures2.reqKind();
+        if (k !== 0) {
+          provide();
+          if (n > 4096) {
+            const e = new Error("structures2: data request loop stuck");
+            e.s2Reset = true;
+            throw e;
+          }
+          continue;
+        }
+        return rc;
+      }
+      throw new Error("structures2: data request loop stuck");
+    }
+    function runReset(ctx, fn, ...args) {
+      try {
+        return run(fn, ...args);
+      } catch (e) {
+        if (!e || !e.s2Reset) throw e;
+        api3.structures2.reset(ctx);
+        return run(fn, ...args);
+      }
+    }
+    function placeChunk(ctx, cx, cz, world) {
+      if (!ensureActive()) return false;
+      try {
+        const rc = runReset(ctx, api3.structures2.chunk, ctx, cx, cz);
+        if (rc !== 0) throw new Error("structures2_chunk rc " + rc);
+        info.chunks++;
+        const ptr = api3.structures2.outPtr(ctx);
+        if (ptr < 0) throw new Error("structures2: bad out pointer");
+        const out = new Uint16Array(memBuf(), ptr, OUT_SIZE);
+        let blocks3 = 0;
+        for (let i = 0; i < OUT_SIZE; i++) {
+          const state = out[i];
+          if (!state) continue;
+          const lx = i & 15;
+          const lz = i >> 4 & 15;
+          const y = MIN_Y2 + (i >> 8);
+          if (world.setState(cx * 16 + lx, y, cz * 16 + lz, state)) blocks3++;
+        }
+        if (blocks3) {
+          info.placed++;
+          info.blocks += blocks3;
+          const sc = runReset(ctx, api3.structures2.startCount, ctx, cx, cz);
+          if (sc > 0) info.starts += sc;
+        }
+        info.used = true;
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+    }
+    function startsForChunk(cx, cz, ctx = 0, retry = true) {
+      if (!ensureActive()) return [];
+      try {
+        const cnt = runReset(ctx, api3.structures2.startCount, ctx, cx, cz);
+        if (!(cnt > 0)) return [];
+        const out = [];
+        for (let si = 0; si < cnt; si++) {
+          const rc = runReset(ctx, api3.structures2.startFields, ctx, cx, cz, si);
+          if (rc !== 0) continue;
+          const sf = Array.from(new Int32Array(memBuf(), api3.structures2.serPtr(), 12));
+          const ty = sf[0] | 0;
+          const start = {
+            id: "minecraft:" + (TYPE_NAMES[ty] || "type_" + ty),
+            ChunkX: sf[1],
+            ChunkZ: sf[2],
+            BB: [sf[3], sf[4], sf[5], sf[6], sf[7], sf[8]],
+            Children: [],
+            pieces: [],
+            reference: {
+              x: Math.round((sf[3] + sf[6]) / 2),
+              y: sf[4],
+              z: Math.round((sf[5] + sf[8]) / 2)
+            }
+          };
+          const pcnt = sf[10] | 0;
+          for (let pi = 0; pi < pcnt; pi++) {
+            const prc = runReset(ctx, api3.structures2.pieceFields, ctx, cx, cz, si, pi);
+            if (prc !== 1) break;
+            const pf = Array.from(new Int32Array(memBuf(), api3.structures2.serPtr(), 16));
+            start.pieces.push({
+              id: readString(api3, memBuf(), pf[1]),
+              kind: pf[0],
+              ty: pf[2],
+              frame: pf[3],
+              rot: pf[4],
+              depth: pf[5],
+              BB: [pf[6], pf[7], pf[8], pf[9], pf[10], pf[11]]
+            });
+          }
+          out.push(start);
+        }
+        return out;
+      } catch (e) {
+        if (retry && e && e.s2Reset) {
+          api3.structures2.reset(ctx);
+          return startsForChunk(cx, cz, ctx, false);
+        }
+        fail(e);
+        return [];
+      }
+    }
+    return {
+      info,
+      get ready() {
+        return ready;
+      },
+      fail,
+      placeChunk,
+      startsForChunk
+    };
+  }
+
+  // ws:/app/js/local/vanilla26/structures2-legacy263.js
+  var NETHER_BIOME_IDS = {
+    nether_wastes: 35,
+    soul_sand_valley: 50,
+    crimson_forest: 7,
+    warped_forest: 61,
+    basalt_deltas: 2
+  };
+  var END_BIOME_IDS = {
+    the_end: 58,
+    end_highlands: 18,
+    end_midlands: 19,
+    end_barrens: 17,
+    small_end_islands: 45
+  };
+  function resolveBiomeIds263(biomes263, table) {
+    const out = { ...table };
+    const list = biomes263 && Array.isArray(biomes263.biomes) ? biomes263.biomes : null;
+    if (!list) return out;
+    for (const b of list) {
+      if (!b || !b.name) continue;
+      const n = String(b.name).replace(/^minecraft:/, "");
+      if (Object.prototype.hasOwnProperty.call(out, n) && (b.id | 0) > 0) out[n] = b.id | 0;
+    }
+    return out;
+  }
+  function emptyStructures2Info(error) {
+    return { used: false, error: error || null, chunks: 0, placed: 0, blocks: 0, starts: 0 };
+  }
+  function createLegacyStructures2(opts) {
+    const o = opts || {};
+    const dim = o.dim === 2 ? 2 : 1;
+    if (o.js) {
+      return {
+        info: emptyStructures2Info("js path selected"),
+        get ready() {
+          return false;
+        },
+        placeChunk() {
+          return false;
+        },
+        startsForChunk() {
+          return [];
+        }
+      };
+    }
+    if (!o.tables) {
+      return {
+        info: emptyStructures2Info("structures2 tables missing"),
+        get ready() {
+          return false;
+        },
+        placeChunk() {
+          return false;
+        },
+        startsForChunk() {
+          return [];
+        }
+      };
+    }
+    if (!o.stateTable) {
+      return {
+        info: emptyStructures2Info("structures2 state table missing"),
+        get ready() {
+          return false;
+        },
+        placeChunk() {
+          return false;
+        },
+        startsForChunk() {
+          return [];
+        }
+      };
+    }
+    let bridge;
+    try {
+      bridge = createWasmStructures2_263({
+        seed: o.seed,
+        tables: o.tables,
+        biomeAtQuart: o.biomeAtQuart,
+        heightChunk: o.heightChunk,
+        isAir: (s) => !s,
+        dim
+      });
+    } catch (e) {
+      return {
+        info: emptyStructures2Info(String(e && e.message || e)),
+        get ready() {
+          return false;
+        },
+        placeChunk() {
+          return false;
+        },
+        startsForChunk() {
+          return [];
+        }
+      };
+    }
+    return {
+      get info() {
+        return bridge.info;
+      },
+      get ready() {
+        return bridge.ready;
+      },
+      placeChunk(ctx, cx, cz, world) {
+        try {
+          return bridge.placeChunk(ctx, cx, cz, world);
+        } catch (e) {
+          bridge.fail(e);
+          return false;
+        }
+      },
+      startsForChunk(cx, cz) {
+        try {
+          return bridge.startsForChunk(cx, cz);
+        } catch {
+          return [];
+        }
+      }
+    };
+  }
+  function makeLegacyS2World(sections, cx, cz, stateTable) {
+    return {
+      setState(x, y, z, state263) {
+        if (y < 0 || y > 255) return false;
+        const sec = y + 64 >> 4;
+        if (sec < 0 || sec >= sections.length) return false;
+        const cell = stateTable[state263] || 0;
+        let s = sections[sec];
+        if (!s) {
+          if (!cell) return true;
+          s = sections[sec] = new Uint16Array(4096);
+        }
+        s[(y + 64 & 15) << 8 | (z & 15) << 4 | x & 15] = cell;
+        return true;
+      }
+    };
+  }
+
   // ws:/app/js/local/nethergen.js
   var st = (id, meta = 0) => id << 4 | meta;
   var BEDROCK = 7;
@@ -36266,17 +36709,36 @@ def mc_dispatch(name, json_text):
     return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
   }
   function createNetherGenerator(seed, opts) {
-    function genChunk(cx, cz) {
-      const secs = new Array(16).fill(null);
-      const starts = {};
-      const set = (x, y, z, s2) => {
-        let s = secs[y >> 4];
-        if (!s) {
-          if (s2 >> 4 === 0) return;
-          s = secs[y >> 4] = new Uint16Array(4096);
-        }
-        s[(y & 15) << 8 | (z & 15) << 4 | x & 15] = s2;
-      };
+    const structuresEnabled = !opts || opts.structures !== false;
+    const s2opts = opts && opts.structures2 ? opts.structures2 : null;
+    const stateTable = s2opts && s2opts.stateTable ? s2opts.stateTable : null;
+    const biomeIds = resolveBiomeIds263(s2opts && s2opts.biomes263, NETHER_BIOME_IDS);
+    function biomeAtQuart(qx, qy, qz) {
+      const n = noise2(qx * 0.045 + 100, qz * 0.045 - 50, seed ^ 20001);
+      if (n < 0.32) return biomeIds.soul_sand_valley;
+      if (n < 0.36) return biomeIds.basalt_deltas;
+      if (n < 0.48) return biomeIds.crimson_forest;
+      if (n < 0.58) return biomeIds.warped_forest;
+      return biomeIds.nether_wastes;
+    }
+    function setIn(secs, x, y, z, s2) {
+      if (y < 0 || y > 319) return;
+      const si = y + 64 >> 4;
+      let s = secs[si];
+      if (!s) {
+        if (s2 >> 4 === 0) return;
+        s = secs[si] = new Uint16Array(4096);
+      }
+      s[(y + 64 & 15) << 8 | (z & 15) << 4 | x & 15] = s2;
+    }
+    function getIn(secs, x, y, z) {
+      if (y < 0 || y > 319) return 0;
+      const s = secs[y + 64 >> 4];
+      return s ? s[(y + 64 & 15) << 8 | (z & 15) << 4 | x & 15] : 0;
+    }
+    function buildBase(cx, cz) {
+      const secs = new Array(24).fill(null);
+      const set = (x, y, z, s2) => setIn(secs, x, y, z, s2);
       for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
         const x = cx * 16 + lx, z = cz * 16 + lz;
         const r = hash2(x, z, seed ^ 40503);
@@ -36309,8 +36771,7 @@ def mc_dispatch(name, json_text):
         let z = cz * 16 + Math.floor(hash2(cx * 32 - i, cz * 32 + i, seed ^ 156) * 16);
         const n = 3 + Math.floor(hash2(cx + i, cz - i, seed ^ 157) * 4);
         for (let k = 0; k < n; k++) {
-          const s = secs[y >> 4];
-          const cur = s ? s[(y & 15) << 8 | (z & 15) << 4 | x & 15] : 0;
+          const cur = getIn(secs, x, y, z);
           if (cur >> 4 === NETHERRACK) set(x, y, z, st(QUARTZ_ORE));
           x += Math.floor(hash3(x, y, z, seed ^ 145) * 3) - 1;
           y += Math.floor(hash3(x, y, z, seed ^ 146) * 3) - 1;
@@ -36320,56 +36781,141 @@ def mc_dispatch(name, json_text):
           y = Math.max(5, Math.min(120, y));
         }
       }
-      if (!opts || opts.structures !== false) {
-        const lfx = Math.floor(cx / FORT_LATTICE), lfz = Math.floor(cz / FORT_LATTICE);
-        for (let dfx = -1; dfx <= 1; dfx++) for (let dfz = -1; dfz <= 1; dfz++) {
-          const f3 = fortressOriginFor(lfx + dfx, lfz + dfz, seed);
-          if (!f3) continue;
-          const { ox, oz, deckY } = f3;
-          if (cx * 16 + 15 < ox - 21 || cx * 16 > ox + 21 || cz * 16 + 15 < oz - 21 || cz * 16 > oz + 21) continue;
-          const onDeck = (x, z) => x >= ox - 20 && x <= ox + 20 && z >= oz - 8 && z <= oz + 8 || x >= ox - 6 && x <= ox + 6 && z >= oz - 20 && z <= oz + 20;
-          const onEdge = (x, z) => (x === ox - 20 || x === ox + 20 || z === oz - 8 || z === oz + 8 || x === ox - 6 || x === ox + 6 || z === oz - 20 || z === oz + 20) && onDeck(x, z);
-          for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
-            const x = cx * 16 + lx, z = cz * 16 + lz;
-            if (!onDeck(x, z)) continue;
-            set(x, deckY, z, st(NBRICK));
-            for (let y = deckY + 1; y <= deckY + 4; y++) set(x, y, z, st(AIR2));
-            for (let y = deckY - 1; y >= deckY - 28 && y > 4; y--) {
-              const s = secs[y >> 4];
-              const cur = s ? s[(y & 15) << 8 | (z & 15) << 4 | x & 15] : 0;
-              const id = cur >> 4;
-              if (id === NETHERRACK || id === QUARTZ_ORE || id === SOULSAND || id === GRAVEL || id === BEDROCK || id === NBRICK) break;
-              set(x, y, z, st(NBRICK));
-            }
-            if (onEdge(x, z)) set(x, deckY + 1, z, st(FENCE));
+      return secs;
+    }
+    function applyLegacyFortress(secs, cx, cz, starts) {
+      const set = (x, y, z, s2) => setIn(secs, x, y, z, s2);
+      const lfx = Math.floor(cx / FORT_LATTICE), lfz = Math.floor(cz / FORT_LATTICE);
+      for (let dfx = -1; dfx <= 1; dfx++) for (let dfz = -1; dfz <= 1; dfz++) {
+        const f3 = fortressOriginFor(lfx + dfx, lfz + dfz, seed);
+        if (!f3) continue;
+        const { ox, oz, deckY } = f3;
+        if (cx * 16 + 15 < ox - 21 || cx * 16 > ox + 21 || cz * 16 + 15 < oz - 21 || cz * 16 > oz + 21) continue;
+        const onDeck = (x, z) => x >= ox - 20 && x <= ox + 20 && z >= oz - 8 && z <= oz + 8 || x >= ox - 6 && x <= ox + 6 && z >= oz - 20 && z <= oz + 20;
+        const onEdge = (x, z) => (x === ox - 20 || x === ox + 20 || z === oz - 8 || z === oz + 8 || x === ox - 6 || x === ox + 6 || z === oz - 20 || z === oz + 20) && onDeck(x, z);
+        for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+          const x = cx * 16 + lx, z = cz * 16 + lz;
+          if (!onDeck(x, z)) continue;
+          set(x, deckY, z, st(NBRICK));
+          for (let y = deckY + 1; y <= deckY + 4; y++) set(x, y, z, st(AIR2));
+          for (let y = deckY - 1; y >= deckY - 28 && y > 4; y--) {
+            const cur = getIn(secs, x, y, z);
+            const id = cur >> 4;
+            if (id === NETHERRACK || id === QUARTZ_ORE || id === SOULSAND || id === GRAVEL || id === BEDROCK || id === NBRICK) break;
+            set(x, y, z, st(NBRICK));
           }
-          const sp1 = [ox - 12, deckY + 1, oz], sp2 = [ox + 12, deckY + 1, oz];
-          for (const [sx, sy, sz] of [sp1, sp2]) {
-            if (sx >= cx * 16 && sx < cx * 16 + 16 && sz >= cz * 16 && sz < cz * 16 + 16)
-              set(sx, sy, sz, st(SPAWNER));
+          if (onEdge(x, z)) set(x, deckY + 1, z, st(FENCE));
+        }
+        const sp1 = [ox - 12, deckY + 1, oz], sp2 = [ox + 12, deckY + 1, oz];
+        for (const [sx, sy, sz] of [sp1, sp2]) {
+          if (sx >= cx * 16 && sx < cx * 16 + 16 && sz >= cz * 16 && sz < cz * 16 + 16)
+            set(sx, sy, sz, st(SPAWNER));
+        }
+        if (Math.floor(ox / 16) === cx && Math.floor(oz / 16) === cz) {
+          starts["minecraft:fortress"] = {
+            id: "minecraft:fortress",
+            ChunkX: cx,
+            ChunkZ: cz,
+            BB: [ox - 21, deckY, oz - 21, ox + 21, deckY + 4, oz + 21],
+            Children: [],
+            pieces: [],
+            reference: { x: ox, y: deckY, z: oz }
+          };
+        }
+        for (let dx = 0; dx < 3; dx++) for (let dz = 0; dz < 3; dz++) {
+          const x = ox + 14 + dx, z = oz + 4 + dz;
+          if (x < cx * 16 || x >= cx * 16 + 16 || z < cz * 16 || z >= cz * 16 + 16) continue;
+          set(x, deckY, z, st(SOULSAND));
+          set(x, deckY + 1, z, st(WART, 3));
+        }
+      }
+    }
+    const NETHER_FLOOR_BAND = 40;
+    const heightCache = /* @__PURE__ */ new Map();
+    function heightFromBase(secs) {
+      const blocks3 = new Uint16Array(16 * 128 * 16);
+      for (let lz = 0; lz < 16; lz++) {
+        for (let lx = 0; lx < 16; lx++) {
+          const col = lz << 4 | lx;
+          let floor = NETHER_FLOOR_BAND, top = 0;
+          for (let y = NETHER_FLOOR_BAND; y < 128; y++) {
+            const s = secs[y + 64 >> 4];
+            if (!s) continue;
+            const id = s[(y + 64 & 15) << 8 | col] >> 4;
+            if (id === 0 || id === BEDROCK || id === 10 || id === LAVA) continue;
+            floor = y;
+            break;
           }
-          if (Math.floor(ox / 16) === cx && Math.floor(oz / 16) === cz) {
-            starts["minecraft:fortress"] = {
-              id: "minecraft:fortress",
-              ChunkX: cx,
-              ChunkZ: cz,
-              BB: [ox - 21, deckY, oz - 21, ox + 21, deckY + 4, oz + 21],
-              Children: [],
-              pieces: [],
-              reference: { x: ox, y: deckY, z: oz }
-            };
+          for (let y = 127; y >= 0; y--) {
+            const s = secs[y + 64 >> 4];
+            if (!s) continue;
+            const id = s[(y + 64 & 15) << 8 | col] >> 4;
+            if (id === 0 || id === BEDROCK || id === 10 || id === LAVA) continue;
+            top = y;
+            break;
           }
-          for (let dx = 0; dx < 3; dx++) for (let dz = 0; dz < 3; dz++) {
-            const x = ox + 14 + dx, z = oz + 4 + dz;
-            if (x < cx * 16 || x >= cx * 16 + 16 || z < cz * 16 || z >= cz * 16 + 16) continue;
-            set(x, deckY, z, st(SOULSAND));
-            set(x, deckY + 1, z, st(WART, 3));
+          blocks3[floor << 8 | col] = 1;
+          blocks3[top << 8 | col] = 1;
+        }
+      }
+      return { blocks: blocks3, minY: 0, height: 128 };
+    }
+    function rememberHeight(cx, cz, h) {
+      const key = cx + "," + cz;
+      heightCache.set(key, h);
+      if (heightCache.size > 96) heightCache.delete(heightCache.keys().next().value);
+    }
+    function heightChunk(cx, cz) {
+      const key = cx + "," + cz;
+      const hit = heightCache.get(key);
+      if (hit) return hit;
+      const h = heightFromBase(buildBase(cx, cz));
+      rememberHeight(cx, cz, h);
+      return h;
+    }
+    let s2Bridge = null;
+    let s2Info;
+    if (!structuresEnabled) {
+      s2Info = emptyStructures2Info("structures disabled");
+    } else if (s2opts) {
+      s2Bridge = createLegacyStructures2({
+        dim: 1,
+        seed,
+        tables: s2opts.tables,
+        stateTable: s2opts.stateTable,
+        js: s2opts.js === true,
+        biomeAtQuart,
+        heightChunk
+      });
+      s2Info = s2Bridge.info;
+    } else {
+      s2Info = emptyStructures2Info("structures2 bridge not configured");
+    }
+    function genChunk(cx, cz) {
+      const secs = buildBase(cx, cz);
+      const starts = {};
+      if (structuresEnabled) {
+        let placed = false;
+        if (s2Bridge && s2Bridge.ready) {
+          if (!heightCache.has(cx + "," + cz)) rememberHeight(cx, cz, heightFromBase(secs));
+          const world = makeLegacyS2World(secs, cx, cz, stateTable);
+          placed = s2Bridge.placeChunk(0, cx, cz, world);
+          if (placed) {
+            for (const start of s2Bridge.startsForChunk(cx, cz)) starts[start.id] = start;
           }
         }
+        if (!placed) applyLegacyFortress(secs, cx, cz, starts);
       }
       return { sections: secs, biomes: new Uint8Array(256).fill(8), structures: { starts, References: {} } };
     }
-    return { genChunk, seed, fortressOriginFor: (fx, fz) => fortressOriginFor(fx, fz, seed), fortLattice: FORT_LATTICE };
+    return {
+      genChunk,
+      seed,
+      structures2Info: s2Info,
+      biomeAtQuart,
+      fortressOriginFor: (fx, fz) => fortressOriginFor(fx, fz, seed),
+      fortLattice: FORT_LATTICE
+    };
   }
 
   // ws:/app/js/local/endergen.js
@@ -36378,8 +36924,29 @@ def mc_dispatch(name, json_text):
   var ENDSTONE = 121;
   var OBSIDIAN = 49;
   var BEDROCK2 = 7;
-  function createEndGenerator(seed) {
+  function hash22(x, z, seed) {
+    let h = x * 374761393 + z * 668265263 + seed * 974634 | 0;
+    h = Math.imul(h ^ h >>> 13, 1274126177);
+    return ((h ^ h >>> 16) >>> 0) / 4294967295;
+  }
+  function noise22(x, z, seed) {
+    const xi = Math.floor(x), zi = Math.floor(z);
+    const xf = x - xi, zf = z - zi;
+    const sx = xf * xf * (3 - 2 * xf), sz = zf * zf * (3 - 2 * zf);
+    const a = hash22(xi, zi, seed), b = hash22(xi + 1, zi, seed);
+    const c = hash22(xi, zi + 1, seed), d = hash22(xi + 1, zi + 1, seed);
+    return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+  }
+  function createEndGenerator(seed, opts) {
+    const structuresEnabled = !opts || opts.structures !== false;
+    const s2opts = opts && opts.structures2 ? opts.structures2 : null;
+    const stateTable = s2opts && s2opts.stateTable ? s2opts.stateTable : null;
+    const seedN = seed ^ 0 | 0;
+    const biomeIds = resolveBiomeIds263(s2opts && s2opts.biomes263, END_BIOME_IDS);
     const R = 44;
+    const THE_END_RADIUS = 512;
+    const OUTER_CELL = 160;
+    const OUTER_START = 640;
     const pillars = [];
     {
       let r = seed >>> 0 || 1;
@@ -36391,25 +36958,100 @@ def mc_dispatch(name, json_text):
         pillars.push({ x: Math.round(Math.cos(a) * d), z: Math.round(Math.sin(a) * d), h });
       }
     }
+    function outerTopAt(x, z) {
+      const ci = Math.floor(x / OUTER_CELL), cj = Math.floor(z / OUTER_CELL);
+      let best = -1;
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          const gx = ci + di, gz = cj + dj;
+          if (hash22(gx, gz, seedN ^ 3601) > 0.86) continue;
+          const ox = gx * OUTER_CELL + 12 + Math.floor(hash22(gx, gz, seedN ^ 3618) * (OUTER_CELL - 24));
+          const oz = gz * OUTER_CELL + 12 + Math.floor(hash22(gx, gz, seedN ^ 3635) * (OUTER_CELL - 24));
+          if (Math.hypot(ox, oz) < OUTER_START) continue;
+          const rad = 68 + Math.floor(hash22(gx, gz, seedN ^ 3652) * 52);
+          const d = Math.hypot(x - ox, z - oz);
+          if (d >= rad) continue;
+          const peak = 62 + Math.floor(hash22(gx, gz, seedN ^ 3669) * 16);
+          let top = peak;
+          const core = rad * 0.62;
+          if (d > core) top = peak - Math.floor((d - core) * 1.1);
+          if (top < 40) top = 40;
+          if (top > best) best = top;
+        }
+      }
+      return best;
+    }
+    function columnTop(x, z) {
+      const d = Math.hypot(x, z);
+      if (d < R + 6) {
+        const wob = ((x * 31 + z * 17 + seed) % 7 + 7) % 7 - 3;
+        const top = d < R ? 62 : 62 - Math.floor((d - R + wob) * 2.5);
+        return top >= 40 ? top : -1;
+      }
+      const t = outerTopAt(x, z);
+      return t >= 40 ? t : -1;
+    }
+    function biomeAtQuart(qx, qy, qz) {
+      const x = qx * 4, z = qz * 4;
+      if (x * x + z * z < THE_END_RADIUS * THE_END_RADIUS) return biomeIds.the_end;
+      const n = noise22(qx * 0.04 + 10, qz * 0.04 - 20, seedN ^ 1306);
+      if (n < 0.32) return biomeIds.end_barrens;
+      if (n < 0.42) return biomeIds.end_midlands;
+      if (n < 0.47) return biomeIds.small_end_islands;
+      return biomeIds.end_highlands;
+    }
+    const heightCache = /* @__PURE__ */ new Map();
+    function heightChunk(cx, cz) {
+      const key = cx + "," + cz;
+      const hit = heightCache.get(key);
+      if (hit) return hit;
+      const blocks3 = new Uint16Array(16 * 256 * 16);
+      for (let lz = 0; lz < 16; lz++) {
+        for (let lx = 0; lx < 16; lx++) {
+          const top = columnTop(cx * 16 + lx, cz * 16 + lz);
+          if (top >= 0) blocks3[top << 8 | (lz << 4 | lx)] = 1;
+        }
+      }
+      const h = { blocks: blocks3, minY: 0, height: 256 };
+      heightCache.set(key, h);
+      if (heightCache.size > 256) heightCache.delete(heightCache.keys().next().value);
+      return h;
+    }
+    let s2Bridge = null;
+    let s2Info;
+    if (!structuresEnabled) {
+      s2Info = emptyStructures2Info("structures disabled");
+    } else if (s2opts) {
+      s2Bridge = createLegacyStructures2({
+        dim: 2,
+        seed,
+        tables: s2opts.tables,
+        stateTable: s2opts.stateTable,
+        js: s2opts.js === true,
+        biomeAtQuart,
+        heightChunk
+      });
+      s2Info = s2Bridge.info;
+    } else {
+      s2Info = emptyStructures2Info("structures2 bridge not configured");
+    }
     function genChunk(cx, cz) {
-      const secs = new Array(16).fill(null);
+      const secs = new Array(24).fill(null);
       const set = (x, y, z, s2) => {
-        let s = secs[y >> 4];
+        if (y < 0 || y > 319) return;
+        const si = y + 64 >> 4;
+        let s = secs[si];
         if (!s) {
           if (s2 >> 4 === 0) return;
-          s = secs[y >> 4] = new Uint16Array(4096);
+          s = secs[si] = new Uint16Array(4096);
         }
-        s[(y & 15) << 8 | (z & 15) << 4 | x & 15] = s2;
+        s[(y + 64 & 15) << 8 | (z & 15) << 4 | x & 15] = s2;
       };
       for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
         const x = cx * 16 + lx, z = cz * 16 + lz;
         const d = Math.hypot(x, z);
-        if (d < R + 6) {
-          const wob = ((x * 31 + z * 17 + seed) % 7 + 7) % 7 - 3;
-          const top = d < R ? 62 : 62 - Math.floor((d - R + wob) * 2.5);
-          for (let y = 40; y <= top; y++) set(x, y, z, st2(ENDSTONE));
-          if (d < R && top >= 40) set(x, top, z, st2(ENDSTONE));
-        }
+        const top = columnTop(x, z);
+        if (top >= 40) for (let y = 40; y <= top; y++) set(x, y, z, st2(ENDSTONE));
         for (const p2 of pillars) {
           const dx = x - p2.x, dz = z - p2.z;
           if (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1 && d < R) {
@@ -36426,9 +37068,16 @@ def mc_dispatch(name, json_text):
           for (let y = 49; y <= 51; y++) set(x, y, z, st2(AIR3));
         }
       }
-      return { sections: secs, biomes: new Uint8Array(256).fill(9) };
+      const starts = {};
+      if (structuresEnabled && s2Bridge && s2Bridge.ready) {
+        const world = makeLegacyS2World(secs, cx, cz, stateTable);
+        if (s2Bridge.placeChunk(0, cx, cz, world)) {
+          for (const start of s2Bridge.startsForChunk(cx, cz)) starts[start.id] = start;
+        }
+      }
+      return { sections: secs, biomes: new Uint8Array(256).fill(9), structures: { starts, References: {} } };
     }
-    return { genChunk, seed, pillars };
+    return { genChunk, seed, pillars, structures2Info: s2Info, biomeAtQuart, columnTop };
   }
 
   // ws:/app/js/local/chunkio.js

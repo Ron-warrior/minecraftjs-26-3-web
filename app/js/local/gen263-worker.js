@@ -22,12 +22,27 @@
 // `t` is the Date.now() of the postMessage on the main thread. The worker
 // echoes it so the page can measure the queue + transfer delay per chunk.
 import { createGenerator263Adapter } from './gen263.js';
+import { createNetherGenerator } from './nethergen.js';
+import { createEndGenerator } from './endergen.js';
 import { loadMcrs, mcrsLoadError } from '../../mcrs/loader.js';
 
 const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
 let gen = null;
 let prof = null;
+let initInfo = null;
+const dimGens = new Map(); // dim -1 (nether) / 1 (end) -> legacy-shaped generator with structures2
+
+const dimS2 = (dim) => {
+  try {
+    const g = dimGens.get(dim);
+    return (g && g.structures2Info) || null;
+  } catch { return null; }
+};
+const dimS2Count = (dim, k) => {
+  const r = dimS2(dim);
+  return r ? r[k] | 0 : 0;
+};
 
 const snap = () => ({
   terrain: prof ? prof.terrain || 0 : 0,
@@ -48,6 +63,14 @@ const snap = () => ({
   s2Placed: s2() ? s2().placed || 0 : 0,
   s2Blocks: s2() ? s2().blocks || 0 : 0,
   s2Starts: s2() ? s2().starts || 0 : 0,
+  s2NetherChunks: dimS2Count(-1, 'chunks'),
+  s2NetherPlaced: dimS2Count(-1, 'placed'),
+  s2NetherBlocks: dimS2Count(-1, 'blocks'),
+  s2NetherStarts: dimS2Count(-1, 'starts'),
+  s2EndChunks: dimS2Count(1, 'chunks'),
+  s2EndPlaced: dimS2Count(1, 'placed'),
+  s2EndBlocks: dimS2Count(1, 'blocks'),
+  s2EndStarts: dimS2Count(1, 'starts'),
 });
 
 const s2 = () => {
@@ -56,6 +79,26 @@ const s2 = () => {
     return (r && r.structures2Info) || null;
   } catch { return null; }
 };
+
+// Nether/end generators are created on first use from the init payload: they
+// only need the seed, the 26.3 state table built by the overworld adapter and
+// the structures2 table (+ biome ids). The legacy-shaped generator still does
+// its terrain + legacy fallback if the bridge is unavailable.
+function getDimGen(dim) {
+  if (!gen) throw new Error('26.3 worker is not initialised');
+  let g = dimGens.get(dim);
+  if (g) return g;
+  const cfg = initInfo || {};
+  const s2cfg = cfg.structures2Path === 'js' ? { js: true } : {
+    tables: cfg.structure2Tables || null,
+    stateTable: gen._stateTable || null,
+    biomes263: cfg.biomes263 || null,
+  };
+  const o = { structures: cfg.structures !== false, structures2: s2cfg };
+  g = dim === -1 ? createNetherGenerator(cfg.seed, o) : createEndGenerator(cfg.seed, o);
+  dimGens.set(dim, g);
+  return g;
+}
 
 // The init handler awaits the WASM load, so a `gen` that arrives in that
 // window used to fail with 'worker is not initialised'. Hold those requests
@@ -103,7 +146,9 @@ function handleGen(m) {
     pending.push(m);
     return;
   }
-  if (!SHARE) {
+  // Terrain sharing is an overworld-ring protocol; other dimensions generate
+  // their own legacy-shaped chunks and must not ask for overworld terrain.
+  if (!SHARE || (m.dim | 0) !== 0) {
     run(m);
     return;
   }
@@ -144,6 +189,13 @@ self.onmessage = async (e) => {
       wasmInfo = { impl: 'js', error: String((err && err.message) || err) };
     }
     SHARE = m.share === true;
+    dimGens.clear();
+    initInfo = {
+      seed: m.seed, structures: m.structures !== false,
+      structure2Tables: m.structure2Tables || null,
+      biomes263: m.biomes263 || null,
+      structures2Path: m.structures2Path || 'auto',
+    };
     try {
       prof = {};
       gen = createGenerator263Adapter({
@@ -218,19 +270,22 @@ self.onmessage = async (e) => {
 
 function run(m) {
   const { cx, cz, dim, token, fast, t } = m;
+  const d = dim | 0;
+  const outFast = d === 0 ? !!fast : false; // nether/end return complete chunks
   const tRecv = Date.now();
   const before = snap();
   let out = null, error = null;
   const t0 = nowMs();
   try {
     if (!gen) throw new Error('26.3 worker is not initialised');
-    out = fast ? gen.genChunkBase(cx, cz) : gen.genChunk(cx, cz);
+    if (d === -1 || d === 1) out = getDimGen(d).genChunk(cx, cz);
+    else out = fast ? gen.genChunkBase(cx, cz) : gen.genChunk(cx, cz);
   } catch (err) { error = String((err && err.stack) || err); }
   const cpuMs = nowMs() - t0;
   const after = snap();
   if (error || !out) {
     try {
-      self.postMessage({ type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: !!fast, t, queueMs: tRecv - (t || tRecv), error: error || 'null-chunk' });
+      self.postMessage({ type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t, queueMs: tRecv - (t || tRecv), error: error || 'null-chunk' });
     } catch {}
     return;
   }
@@ -274,13 +329,21 @@ function run(m) {
     s2Placed: after.s2Placed - before.s2Placed,
     s2Blocks: after.s2Blocks - before.s2Blocks,
     s2Starts: after.s2Starts - before.s2Starts,
+    s2NetherChunks: after.s2NetherChunks - before.s2NetherChunks,
+    s2NetherPlaced: after.s2NetherPlaced - before.s2NetherPlaced,
+    s2NetherBlocks: after.s2NetherBlocks - before.s2NetherBlocks,
+    s2NetherStarts: after.s2NetherStarts - before.s2NetherStarts,
+    s2EndChunks: after.s2EndChunks - before.s2EndChunks,
+    s2EndPlaced: after.s2EndPlaced - before.s2EndPlaced,
+    s2EndBlocks: after.s2EndBlocks - before.s2EndBlocks,
+    s2EndStarts: after.s2EndStarts - before.s2EndStarts,
   };
   stage.features = Math.max(0, Math.round(cpuMs) - stage.terrain - stage.structures - stage.convert);
   let postMs = 0;
   try {
     const tp = nowMs();
     self.postMessage({
-      type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: !!fast, t,
+      type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t,
       queueMs: tRecv - (t || tRecv), stage, wasmUsed,
       sections: out.sections, biomes: out.biomes,
       chestLoot: out.chestLoot || [], spawns: out.spawns || [],
@@ -289,7 +352,7 @@ function run(m) {
     });
     postMs = nowMs() - tp;
   } catch (err) {
-    self.postMessage({ type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: !!fast, t, error: 'post failed: ' + String((err && err.message) || err) });
+    self.postMessage({ type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t, error: 'post failed: ' + String((err && err.message) || err) });
   }
   // The postMessage call itself is the only part of the transfer the worker can
   // time (the clone runs inside it); the rest is measured on the main thread.

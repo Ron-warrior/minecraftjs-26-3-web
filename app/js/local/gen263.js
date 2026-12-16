@@ -71,6 +71,9 @@ const ID = {
 // match or falls back through the family rules below.
 const NAME_ALIAS = {
   grass_block: 'grass', short_grass: 'tallgrass', tall_grass: 'double_plant',
+  nether_bricks: 'nether_brick', end_stone_bricks: 'end_bricks',
+  polished_blackstone: 'blackstone', polished_blackstone_bricks: 'blackstone',
+  gilded_blackstone: 'blackstone',
   sugar_cane: 'reeds', cobblestone: 'cobblestone', moss_block: 'grass',
   dirt_path: 'grass_path', rooted_dirt: 'dirt', coarse_dirt: 'dirt',
   mycelium: 'mycelium', podzol: 'dirt', snow: 'snow_layer',
