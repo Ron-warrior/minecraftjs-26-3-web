@@ -12,8 +12,8 @@ only, what is still JavaScript, and where the code came from.
   `surface.rs`, `carver.rs` and `terrain.rs` (the 26.3 terrain stage and its
   standalone stages), `features.rs` and `features_gap*.rs` (the decoration
   stage), `structures.rs` and `structures2.rs` (structure stages), `convert.rs`
-  (block-state conversion), `nether.rs`, `nether_cave.rs` and `end.rs` (native
-  26.3 Nether/End stages, snapshot-tested only), `fluids.rs`, `ticks.rs`,
+  (block-state conversion), `nether.rs`, `nether_cave.rs` and `end.rs` (live
+  native 26.3 Nether/End stages), `fluids.rs`, `ticks.rs`,
   `redstone.rs`, `physics.rs`, `entity.rs`, `mesher.rs`, `light.rs`, `simd.rs`
   and `fixedmem.rs`.
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
@@ -93,9 +93,42 @@ their JS paths.
   failed call falls back per chunk.
 - `structures2_*` — modern 26.3 structures: stronghold, ancient city, woodland
   mansion, trail ruins, nether fortress/bastion/fossil and end city. Used by
-  the overworld generator and by the live Nether/End generators
-  (`nethergen.js`/`endergen.js`) through `structures2-wasm263.js`;
-  `?structures2=js` keeps the legacy path without these placements.
+  the overworld generator and by the live native Nether/End generators
+  (`nether-end-wasm263.js`) through `structures2-wasm263.js`, with native-height
+  and native-biome providers; `?structures2=js` keeps the legacy path without
+  these placements (native Nether/End terrain still runs, with the legacy
+  Nether fortress fallback and End overlays).
+- `nether26_*`, `end26_*` — live native 26.3 Nether/End stages through the
+  same worker/wasm pool as the Overworld (the Nether chunk call runs the 26.3
+  nether cave carver; the `nether_cave26_*` loader wrapper remains available
+  for direct calls). The bridge
+  `app/js/local/vanilla26/nether-end-wasm263.js` compiles the fixture density
+  roots (Nether: final density + temperature/vegetation + material noises;
+  End: `minecraft:end/base_3d_noise`), uploads the d263 tables and seed/state
+  tables in the free core memory between the convert scratch and the sim
+  scratch (Nether 28.5625..28.9375 MiB, End 29.0625..29.4375 MiB), and calls
+  `nether26_chunk` (which runs `minecraft:nether_cave`) or `end26_chunk` per
+  chunk. Loader wrappers are `api.nether26`
+  (`setup`/`chunk`/`caveChunk`/`version`) and `api.end26`
+  (`setup`/`chunk`/`version`). Both dimensions use their real 26.3 dimension
+  height (dimension_type height 256, min_y 0 = y 0..255, sections 4..19 of the
+  24-section engine layout): the native noise stages fill y 0..127 (sections
+  4..11), Nether `logical_height` is 128, and structures2/overlays write above
+  that (End cities reach y 177). They carry native 26.3 flattened states in
+  `sections263`, legacy 1.8 cells in `sections` for gameplay, and the native
+  4x4x4 biome grids returned by the Rust stages (used by `structures2` and
+  exposed on the generator as `nativeBiomes`/`nativeBiomeCells`; the wire
+  still sends the legacy biome columns).
+  `structures2` runs on top (nether fortress/bastion/fossil, end city), and
+  the End overlays (10 obsidian pillars, bedrock exit fountain with end
+  portal, obsidian entry platform at x=100,y=48) and the Nether legacy fortress
+  fallback (when structures2 is off or fails) are kept and write native 26.3
+  states. `?nether=js` and `?end=js` select the legacy JS generators
+  `nethergen.js`/`endergen.js`. Stats: `genStats().nether` and
+  `genStats().end` are `{chunks, rust, js, path, error}` counted from the real
+  worker/sync chunk path per dimension (legacy 1.8 worlds count their
+  Nether/End chunks as JS with `path: 'js'`); `wasm.nether`/`wasm.end` become
+  true when the native stage ran.
 - `convert26_*` — the block-state conversion stage. `convert-wasm263.js` maps
   35,723 26.3 state ids to 1.8 block ids and maps 67 biome ids, using fixed
   memory from 28 MiB; `gen263.js` falls back per chunk. `?convert=js` forces
@@ -153,19 +186,13 @@ their JS paths.
 
 ## Harness/snapshot-only modules (not live)
 
-- `nether26_*`, `nether_cave26_*`, `end26_*` — native 26.3 Nether/End stages
-  with fixture tables and snapshot tests (`rustcore/tools/nether-diff.mjs`,
-  `end-diff.mjs`, `rustcore/tools/snapshots/nether.json`, `end.json`). They
-  have no loader wrappers and no live callers. Live Nether/End use the
-  legacy-shaped JS generators `app/js/local/nethergen.js` and `endergen.js`
-  (1.8-style noise / hash fortress approximation; End main island plus seeded
-  outer islands) with the `structures2` overlay. Wiring the native stages
-  would replace live terrain, biomes and block ids and change worldgen output,
-  which is not allowed; there is no JS 26.3 counterpart to preserve parity.
-  `end.rs` also notes outer islands and outer biome selection are
-  approximations. Harness results: `nether-diff.mjs` 420 chunks / 5 seeds,
-  deterministic, 0 diffs, snapshots match; `end-diff.mjs` 420 chunks / 5
-  seeds, deterministic, 0 diffs, snapshots match.
+`nether26_*` and `end26_*` are no longer in this group: they are live (see
+"Live Rust paths" above) and `nether-diff.mjs`/`end-diff.mjs` now verify the
+live stages against snapshots (420 chunks / 5 seeds each, deterministic, 0
+diffs, snapshots match). The live Nether stage runs the same nether cave
+carver inside `nether26_chunk`; the `nether_cave26_*` loader wrapper remains
+available for direct calls. The modules below remain harness/snapshot-only.
+
 - `entity_*` — the mob/item/projectile tick kernel (`entity_mobs_tick`,
   `entity_mobs_hurt`, `entity_items_tick`, `entity_projectiles_tick`, stride
   and max-hp exports). No loader wrapper or live caller. `entity-diff.mjs`
@@ -186,11 +213,16 @@ their JS paths.
 
 ## What is still JavaScript
 
-- Live Nether and End terrain/biomes (legacy-shaped 1.8 generators plus the
-  `structures2` Rust overlay).
+- JS fallback generators for Nether and End (`nethergen.js`, `endergen.js`,
+  selected with `?nether=js` / `?end=js`) and the legacy Nether fortress
+  overlay used when `structures2` is off or fails.
 - Gameplay, inventory, mobs, drops and interactions still read legacy 1.8
   block ids; 26.3-only blocks/properties map to legacy stand-ins there.
-- 1.8 worlds keep the 1.8 generator and y 0..255; 26.3 worlds use y -64..319.
+- 1.8 worlds keep the 1.8 generator and y 0..255; 26.3 worlds use y -64..319
+  for the Overworld and their real 26.3 dimension height 256 / min_y 0
+  (y 0..255, sections 4..19) for Nether and End. Their native noise stages
+  fill y 0..127 (sections 4..11); structures2/overlays write above that (End
+  cities to y 177).
 - Live biome colour/effect selection uses the legacy biome table.
 - Live saves keep legacy 24-section cell form and a `Freebuff` palette inside
   base64 `level.dat` + region `.mca` in the IndexedDB JSON save.
@@ -205,18 +237,23 @@ their JS paths.
 URL flags parsed by `server.js`/`engine-wasm263.js`/`codec-wasm263.js`:
 `?terrain=js`, `?carve=js`, `?aquifer=js`, `?surface=js`, `?features=js`,
 `?structures=js`, `?structures2=js`, `?convert=js`, `?fluids=js`,
-`?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`, plus `?genw=N`,
-`?gent=N` and `?genbench=2,4,8`.
+`?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`, `?nether=js`,
+`?end=js`, plus `?genw=N`, `?gent=N` and `?genbench=2,4,8`.
 
 `genStats().wasm` reports the worker's `impl/core` and per-stage flags/errors
 (`density`, `terrain`, `features`, `structures`, `structures2`, `convert`,
-`fluids`, `redstone`, `mesh`, `light`, `physics`), plus `meshStats`,
-`lightStats`, `physicsStats`, the `aquifer`/`surface`/`carver` objects, and
-the `codec` stats object (its `ok` field is the codec flag; `codecError` is at
-the top level). `genStats().structures2` reports
-`{chunks, placed, blocks, starts}` plus `nether` and `end` sub-objects from the
-per-chunk stats; for seed 62 after `723008a` the measured count is
-`{chunks:81, placed:6, blocks:955, starts:1}`.
+`fluids`, `redstone`, `mesh`, `light`, `physics`, `nether`, `end`), plus
+`meshStats`, `lightStats`, `physicsStats`, the `aquifer`/`surface`/`carver`
+objects, and the `codec` stats object (its `ok` field is the codec flag;
+`codecError` is at the top level). `genStats().nether` and `genStats().end`
+report real per-dimension counts `{chunks, rust, js, path, error}` from the
+worker/sync chunk path that actually generated each chunk (no fake numbers;
+legacy 1.8 worlds count as JS with `path: 'js'`); forcing the JS generator
+with `?nether=js`/`?end=js` raises that dimension's `js` count, and
+`wasm.nether`/`wasm.end` only become true after the native stage ran.
+`genStats().structures2` reports `{chunks, placed, blocks, starts}` plus
+`nether` and `end` sub-objects from the per-chunk stats; for seed 62 after
+`723008a` the measured count is `{chunks:81, placed:6, blocks:955, starts:1}`.
 
 ## Harness coverage
 
@@ -242,8 +279,8 @@ Run the harnesses in `rustcore/tools/` directly (`node rustcore/tools/<name>.mjs
 | `physics-diff.mjs` | 4,032 scenarios / 44,252 steps, 0 mismatches (includes boat exports) |
 | `codec-diff.mjs` | 8 NBT cases + 352 chunks (342 generated + 10 edge), 0 mismatches |
 | `entity-diff.mjs` | 367 scenarios x 5000 ticks, 13,085,000 entity ticks, 18 mob types, 0 mismatches |
-| `nether-diff.mjs` | 420 chunks / 5 seeds, deterministic, 0 diffs, snapshot match |
-| `end-diff.mjs` | 420 chunks / 5 seeds, deterministic, 0 diffs, snapshot match |
+| `nether-diff.mjs` | 420 chunks / 5 seeds, deterministic, 0 diffs, snapshot match (live stage) |
+| `end-diff.mjs` | 420 chunks / 5 seeds, deterministic, 0 diffs, snapshot match (live stage; outer islands and outer biome selection are approximations) |
 | `mesh-diff.mjs` | 0 vertex/quad/visibility/light diffs; 87 light chunks; 1.8 mesher 1,669 real + 5,476 sweep sections, 0 diffs |
 
 The harnesses above ran against the checked-in `app/mcrs/pkg/mcjs_core.wasm`

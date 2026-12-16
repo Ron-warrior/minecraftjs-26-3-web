@@ -24,6 +24,7 @@
 import { createGenerator263Adapter } from './gen263.js';
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
+import { createNether263Generator, createEnd263Generator } from './vanilla26/nether-end-wasm263.js';
 import { loadMcrs, mcrsLoadError } from '../../mcrs/loader.js';
 
 const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
@@ -31,7 +32,9 @@ const nowMs = () => (typeof performance !== 'undefined' && performance.now ? per
 let gen = null;
 let prof = null;
 let initInfo = null;
-const dimGens = new Map(); // dim -1 (nether) / 1 (end) -> legacy-shaped generator with structures2
+const dimGens = new Map(); // dim -1 (nether) / 1 (end) -> native or legacy-shaped generator with structures2
+const dimPaths = new Map(); // dim -> 'rust' | 'js' actually used
+const dimErrors = new Map(); // dim -> native fallback reason
 
 const dimS2 = (dim) => {
   try {
@@ -84,6 +87,13 @@ const s2 = () => {
 // only need the seed, the 26.3 state table built by the overworld adapter and
 // the structures2 table (+ biome ids). The legacy-shaped generator still does
 // its terrain + legacy fallback if the bridge is unavailable.
+function makeLegacyDimGen(dim, cfg, s2cfg) {
+  const o = { structures: cfg.structures !== false, structures2: s2cfg };
+  const g = dim === -1 ? createNetherGenerator(cfg.seed, o) : createEndGenerator(cfg.seed, o);
+  g.dimPath = 'js';
+  return g;
+}
+
 function getDimGen(dim) {
   if (!gen) throw new Error('26.3 worker is not initialised');
   let g = dimGens.get(dim);
@@ -94,8 +104,36 @@ function getDimGen(dim) {
     stateTable: gen._stateTable || null,
     biomes263: cfg.biomes263 || null,
   };
-  const o = { structures: cfg.structures !== false, structures2: s2cfg };
-  g = dim === -1 ? createNetherGenerator(cfg.seed, o) : createEndGenerator(cfg.seed, o);
+  const path = dim === -1 ? (cfg.netherPath || 'auto') : (cfg.endPath || 'auto');
+  let err = null;
+  if (path === 'js') {
+    err = 'js path selected';
+  } else if (!cfg.data) {
+    err = '26.3 datapack missing in worker init';
+  } else if (!gen._stateTable) {
+    err = 'state table missing';
+  } else {
+    try {
+      const o = {
+        seed: cfg.seed, data: cfg.data, stateTable: gen._stateTable,
+        structures: cfg.structures !== false, structures2: s2cfg,
+        biomes263: cfg.biomes263 || null,
+      };
+      const n = dim === -1 ? createNether263Generator(o) : createEnd263Generator(o);
+      if (n.ready) {
+        n.dimPath = 'rust';
+        dimGens.set(dim, n);
+        dimPaths.set(dim, 'rust');
+        return n;
+      }
+      err = (n.info && n.info.error) || 'native dimension stage not ready';
+    } catch (e) {
+      err = String((e && e.message) || e);
+    }
+  }
+  if (err) dimErrors.set(dim, err);
+  dimPaths.set(dim, 'js');
+  g = makeLegacyDimGen(dim, cfg, s2cfg);
   dimGens.set(dim, g);
   return g;
 }
@@ -190,11 +228,16 @@ self.onmessage = async (e) => {
     }
     SHARE = m.share === true;
     dimGens.clear();
+    dimPaths.clear();
+    dimErrors.clear();
     initInfo = {
       seed: m.seed, structures: m.structures !== false,
       structure2Tables: m.structure2Tables || null,
       biomes263: m.biomes263 || null,
       structures2Path: m.structures2Path || 'auto',
+      data: m.data || null,
+      netherPath: m.netherPath || 'auto',
+      endPath: m.endPath || 'auto',
     };
     try {
       prof = {};
@@ -239,6 +282,8 @@ self.onmessage = async (e) => {
           features: !!(finfo && finfo.used), featuresError: (finfo && finfo.error) || null,
           structures: !!(sinfo && sinfo.used), structuresError: (sinfo && sinfo.error) || null,
           structures2: !!(s2info && s2info.used), structures2Error: (s2info && s2info.error) || null,
+          nether: false, netherError: null,
+          end: false, endError: null,
           convert: !!(cinfo && cinfo.used), convertError: (cinfo && cinfo.error) || null,
         },
       });
@@ -275,11 +320,16 @@ function run(m) {
   const tRecv = Date.now();
   const before = snap();
   let out = null, error = null;
+  let dimGen = null, dimPath = null, dimError = null;
   const t0 = nowMs();
   try {
     if (!gen) throw new Error('26.3 worker is not initialised');
-    if (d === -1 || d === 1) out = getDimGen(d).genChunk(cx, cz);
-    else out = fast ? gen.genChunkBase(cx, cz) : gen.genChunk(cx, cz);
+    if (d === -1 || d === 1) {
+      dimGen = getDimGen(d);
+      dimPath = dimGen.dimPath || dimPaths.get(d) || 'js';
+      dimError = dimErrors.get(d) || null;
+      out = dimGen.genChunk(cx, cz);
+    } else out = fast ? gen.genChunkBase(cx, cz) : gen.genChunk(cx, cz);
   } catch (err) { error = String((err && err.stack) || err); }
   const cpuMs = nowMs() - t0;
   const after = snap();
@@ -289,12 +339,12 @@ function run(m) {
   // final numbers instead of a cumulative counter delta.
   let s2Chunk = null;
   try {
-    const dg = d === 0 ? (gen && gen._raw ? gen._raw() : null) : getDimGen(d);
+    const dg = d === 0 ? (gen && gen._raw ? gen._raw() : null) : dimGen;
     if (dg && typeof dg.structures2Chunk === 'function') s2Chunk = dg.structures2Chunk(cx, cz);
   } catch { s2Chunk = null; }
   if (error || !out) {
     try {
-      self.postMessage({ type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t, queueMs: tRecv - (t || tRecv), error: error || 'null-chunk' });
+      self.postMessage({ type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t, queueMs: tRecv - (t || tRecv), dimPath, dimError, error: error || 'null-chunk' });
     } catch {}
     return;
   }
@@ -316,6 +366,8 @@ function run(m) {
         features: !!(r.featuresInfo && r.featuresInfo.used),
         structures: !!(r.structuresInfo && r.structuresInfo.used),
         structures2: !!(r.structures2Info && r.structures2Info.used),
+        nether: d === -1 && dimPath === 'rust',
+        end: d === 1 && dimPath === 'rust',
         convert: !!(gen.convertInfo && gen.convertInfo.used),
       };
     }
@@ -353,7 +405,7 @@ function run(m) {
     const tp = nowMs();
     self.postMessage({
       type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t,
-      queueMs: tRecv - (t || tRecv), stage, wasmUsed, s2Chunk,
+      queueMs: tRecv - (t || tRecv), stage, wasmUsed, s2Chunk, dimPath, dimError,
       sections: out.sections, biomes: out.biomes,
       sections263: out.sections263 || null,
       chestLoot: out.chestLoot || [], spawns: out.spawns || [],

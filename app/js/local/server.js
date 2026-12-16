@@ -13,6 +13,7 @@ import { SpawnCache, spawnCacheSignature } from './spawn-cache.js';
 import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
+import { createNether263Generator, createEnd263Generator } from './vanilla26/nether-end-wasm263.js';
 import { serializeChunk, serializeNativeSections } from './chunkio.js';
 import { FakeConn } from './transport.js';
 import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
@@ -754,28 +755,116 @@ export class LocalServer {
   // path; the generator's own fallback handles a bridge failure per chunk.
   dimGenOpts() {
     const o = { structures: this.generateStructures !== false };
-    if (this.generator === '263' && this.gen263 && this.gen263._stateTable && this.gen263Structure2Tables) {
+    if (this.generator === '263' && this.gen263 && this.gen263._stateTable) {
+      o.stateTable = this.gen263._stateTable;
       let path = 'auto';
       try { path = this.gen263Structures2Path(); } catch { path = 'auto'; }
-      o.structures2 = path === 'js' ? { js: true } : {
-        tables: this.gen263Structure2Tables,
-        stateTable: this.gen263._stateTable,
-        biomes263: this.biomes263 || null,
-      };
+      if (path === 'js') o.structures2 = { js: true };
+      else if (this.gen263Structure2Tables) {
+        o.structures2 = {
+          tables: this.gen263Structure2Tables,
+          stateTable: this.gen263._stateTable,
+          biomes263: this.biomes263 || null,
+        };
+      }
     }
     return o;
   }
 
+  // Native 26.3 Nether/End bridge when the world uses that generator and the
+  // datapack/tables are loaded; legacy 1.8 JS generator for ?nether=js /
+  // ?end=js (or when the native stage is unavailable).
+  makeDimGen(dim) {
+    const o = this.dimGenOpts();
+    if (this.generator === '263' && this.gen263 && this.gen263._stateTable) {
+      const path = dim === -1 ? this.gen263NetherPath() : this.gen263EndPath();
+      if (path !== 'js' && this.gen263Data) {
+        try {
+          const no = {
+            ...o, seed: this.seed, data: this.gen263Data,
+            biomes263: this.biomes263 || null,
+          };
+          const g = dim === -1 ? createNether263Generator(no) : createEnd263Generator(no);
+          if (g.ready) {
+            g.dimPath = 'rust';
+            return g;
+          }
+          if (!this.gen263DimErrors) this.gen263DimErrors = {};
+          this.gen263DimErrors[dim === -1 ? 'nether' : 'end'] =
+            (g.info && g.info.error) || 'native dimension stage not ready';
+        } catch (e) {
+          if (!this.gen263DimErrors) this.gen263DimErrors = {};
+          this.gen263DimErrors[dim === -1 ? 'nether' : 'end'] = String((e && e.message) || e);
+        }
+      } else if (path === 'js') {
+        if (!this.gen263DimErrors) this.gen263DimErrors = {};
+        this.gen263DimErrors[dim === -1 ? 'nether' : 'end'] = 'js path selected';
+      } else if (!this.gen263Data) {
+        if (!this.gen263DimErrors) this.gen263DimErrors = {};
+        this.gen263DimErrors[dim === -1 ? 'nether' : 'end'] = '26.3 datapack missing';
+      }
+    }
+    const g = dim === -1 ? createNetherGenerator(this.seed, o) : createEndGenerator(this.seed, o);
+    g.dimPath = 'js';
+    return g;
+  }
+
   genFor(dim) {
     if (dim === -1) {
-      if (!this.netherGen) this.netherGen = createNetherGenerator(this.seed, this.dimGenOpts());
+      if (!this.netherGen) this.netherGen = this.makeDimGen(-1);
       return this.netherGen;
     }
     if (dim === 1) {
-      if (!this.endGen) this.endGen = createEndGenerator(this.seed, this.dimGenOpts());
+      if (!this.endGen) this.endGen = this.makeDimGen(1);
       return this.endGen;
     }
     return this.gen;
+  }
+
+  // Count one Nether/End generated chunk as Rust or JS. One entry per
+  // (dimension, chunk): regenerating the same chunk replaces its contribution
+  // instead of double-counting it. Unknown paths are ignored, never guessed.
+  noteDimPath(dim, path, cx, cz, error = null) {
+    if (dim !== -1 && dim !== 1) return;
+    if (path !== 'rust' && path !== 'js') return;
+    if (!Number.isFinite(cx) || !Number.isFinite(cz)) return;
+    const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
+    if (!st._dimByChunk) st._dimByChunk = new Map();
+    const name = dim === -1 ? 'nether' : 'end';
+    if (error) {
+      if (!this.gen263DimErrors) this.gen263DimErrors = {};
+      this.gen263DimErrors[name] = error;
+    } else if (path === 'rust' && this.gen263DimErrors) {
+      delete this.gen263DimErrors[name];
+    }
+    const key = dim + ':' + (cx | 0) + ',' + (cz | 0);
+    const prev = st._dimByChunk.get(key);
+    const bump = (p, delta) => {
+      if (dim === -1) {
+        if (p === 'rust') st.netherRust = Math.max(0, (st.netherRust || 0) + delta);
+        else st.netherJs = Math.max(0, (st.netherJs || 0) + delta);
+      } else {
+        if (p === 'rust') st.endRust = Math.max(0, (st.endRust || 0) + delta);
+        else st.endJs = Math.max(0, (st.endJs || 0) + delta);
+      }
+    };
+    if (prev === path) {
+      if (error && st.wasm) {
+        const ek = dim === -1 ? 'netherError' : 'endError';
+        if (!st.wasm[ek]) st.wasm[ek] = error;
+      }
+      return;
+    }
+    if (prev) bump(prev, -1);
+    bump(path, 1);
+    st._dimByChunk.set(key, path);
+    if (path === 'rust') {
+      if (!st.wasm) st.wasm = {};
+      st.wasm[dim === -1 ? 'nether' : 'end'] = true;
+    } else if (error && st.wasm) {
+      const ek = dim === -1 ? 'netherError' : 'endError';
+      if (!st.wasm[ek]) st.wasm[ek] = error;
+    }
   }
 
   // Record one target chunk's structures2 contribution. A chunk has exactly
@@ -1415,13 +1504,41 @@ export class LocalServer {
     const k = this.key(cx, cz);
     let c = this.chunks.get(k);
     if (!c) {
-      const g = this.genFor(this.dim);
+      let g = this.genFor(this.dim);
       // No decoration worker: decorate only the chunks right under the player
       // (exactSyncR, 0 = the current chunk) so the near field still has ores.
       const near = this.exactSync && this.generator === '263' && typeof g.genChunkExact === 'function' &&
         Math.max(Math.abs(cx - Math.floor(this.pos.x / 16)), Math.abs(cz - Math.floor(this.pos.z / 16))) <= (this.exactSyncR || 0);
-      let out = near ? g.genChunkExact(cx, cz) : g.genChunk(cx, cz);
+      let out;
+      try {
+        out = near ? g.genChunkExact(cx, cz) : g.genChunk(cx, cz);
+      } catch (e) {
+        // A native Nether/End stage failure must not break chunk streaming:
+        // record the error and finish this chunk through the legacy JS
+        // generator, the same fallback the worker/ready paths use.
+        if ((this.dim === -1 || this.dim === 1) && g && g.dimPath === 'rust') {
+          const msg = String((e && e.message) || e);
+          if (typeof g.fail === 'function') { try { g.fail(e); } catch {} }
+          if (!this.gen263DimErrors) this.gen263DimErrors = {};
+          this.gen263DimErrors[this.dim === -1 ? 'nether' : 'end'] = msg;
+          const lg = this.dim === -1
+            ? createNetherGenerator(this.seed, this.dimGenOpts())
+            : createEndGenerator(this.seed, this.dimGenOpts());
+          lg.dimPath = 'js';
+          if (this.dim === -1) this.netherGen = lg; else this.endGen = lg;
+          g = lg;
+          out = typeof lg.genChunkExact === 'function' ? lg.genChunkExact(cx, cz) : lg.genChunk(cx, cz);
+        } else {
+          throw e;
+        }
+      }
       this.noteDimS2Stats(this.dim, g, cx, cz);
+      if ((this.dim === -1 || this.dim === 1) && out) {
+        const dp = g.dimPath === 'rust' ? 'rust' : 'js';
+        const derr = this.gen263DimErrors
+          ? (this.gen263DimErrors[this.dim === -1 ? 'nether' : 'end'] || null) : null;
+        this.noteDimPath(this.dim, dp, cx | 0, cz | 0, dp === 'js' ? derr : null);
+      }
       if (this.generator === '263' && this.dim === 0 && out) {
         const prov = this.gen263 && typeof this.gen263._raw === 'function' ? this.gen263._raw() : null;
         const s2c = prov && typeof prov.structures2Chunk === 'function' ? prov.structures2Chunk(cx | 0, cz | 0) : null;
@@ -1436,15 +1553,20 @@ export class LocalServer {
   }
 
   structuresAt(cx, cz) {
-    const k = this.key(cx | 0, cz | 0);
+    const x = cx | 0, z = cz | 0;
+    const k = this.key(x, z);
     let c = this.chunks.get(k);
-    if (!c && this.gen && typeof this.gen.genChunkExact === 'function') {
+    if (!c && (this.dim === -1 || this.dim === 1)) {
+      // Unloaded Nether/End chunk: generate it with that dimension's own
+      // generator (native bridge or JS fallback), not the Overworld one.
+      try { c = this.getChunk(x, z); } catch {}
+    } else if (!c && this.gen && typeof this.gen.genChunkExact === 'function') {
       try {
-        const g = this.gen.genChunkExact(cx | 0, cz | 0);
-        c = this.storeChunk(cx | 0, cz | 0, this.dim, g);
+        const g = this.gen.genChunkExact(x, z);
+        c = this.storeChunk(x, z, this.dim, g);
       } catch {}
     } else if (!c) {
-      try { c = this.getChunk(cx | 0, cz | 0); } catch {}
+      try { c = this.getChunk(x, z); } catch {}
     }
     const st = (c && c.structures && c.structures.starts) ? c.structures.starts : {};
     return st;
@@ -1754,8 +1876,15 @@ export class LocalServer {
     return n;
   }
 
+  // 26.3 worlds use their dimension_type height: Nether/End are y 0..255.
+  // The Overworld stays -64..319 (384 tall) and 1.8 worlds keep -64..319 bounds.
+  yInWorld(y) {
+    const h = this.generator === '263' && (this.dim === -1 || this.dim === 1);
+    return h ? (y >= 0 && y <= 255) : (y >= -64 && y <= 319);
+  }
+
   getBlock(x, y, z) {
-    if (y < -64 || y > 319) return 0;
+    if (!this.yInWorld(y)) return 0;
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const c = this.chunkAt(cx, cz);
     if (!c) return 0;
@@ -1770,7 +1899,7 @@ export class LocalServer {
   // thread. The chunk schedules its own fluids when it streams (storeChunk),
   // so the spread resumes a tick later with identical results.
   setBlock(x, y, z, state, opts = {}) {
-    if (y < -64 || y > 319) return false;
+    if (!this.yInWorld(y)) return false;
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const k = this.dim + ':' + cx + ',' + cz;
     const c = opts.noGen ? this.chunkAt(cx, cz) : this.getChunk(cx, cz);
@@ -3704,6 +3833,15 @@ export class LocalServer {
     this._dimSwitch = true;
     this.dim = saved.dim ?? 0;
     this._dimSwitch = false;
+    // A save made while in the Nether or End restores its chunks into that
+    // dimension's map before the dim is set. Point the active store at the
+    // resumed dimension so getChunk/saveChunks use the restored chunks.
+    if (this.dimChunks) {
+      if (!this.dimChunks.has(0)) this.dimChunks.set(0, this.chunks);
+      let cur = this.dimChunks.get(this.dim);
+      if (!cur) { cur = new Map(); this.dimChunks.set(this.dim, cur); }
+      this.chunks = cur;
+    }
     this.returnPos = saved.returnPos || null;
     // per-dimension sim states (new saves); old saves keep flat top-level
     // maps as dimension 0's state (migration handled here, once)
@@ -5078,7 +5216,8 @@ export class LocalServer {
       s2Chunks: 0, s2Placed: 0, s2Blocks: 0, s2Starts: 0,
       s2NetherChunks: 0, s2NetherPlaced: 0, s2NetherBlocks: 0, s2NetherStarts: 0,
       s2EndChunks: 0, s2EndPlaced: 0, s2EndBlocks: 0, s2EndStarts: 0,
-      _s2ByChunk: new Map(),
+      netherRust: 0, netherJs: 0, endRust: 0, endJs: 0,
+      _s2ByChunk: new Map(), _dimByChunk: new Map(),
     };
   }
 
@@ -5268,6 +5407,18 @@ export class LocalServer {
       workers,
       generator: this.generator || null,
       wasm,
+      nether: {
+        chunks: (st.netherRust || 0) + (st.netherJs || 0),
+        rust: st.netherRust || 0, js: st.netherJs || 0,
+        path: this.generator === '263' ? this.gen263NetherPath() : 'js',
+        error: (this.gen263DimErrors && this.gen263DimErrors.nether) || null,
+      },
+      end: {
+        chunks: (st.endRust || 0) + (st.endJs || 0),
+        rust: st.endRust || 0, js: st.endJs || 0,
+        path: this.generator === '263' ? this.gen263EndPath() : 'js',
+        error: (this.gen263DimErrors && this.gen263DimErrors.end) || null,
+      },
       structures2: {
         chunks: st.s2Chunks || 0, placed: st.s2Placed || 0,
         blocks: st.s2Blocks || 0, starts: st.s2Starts || 0,
@@ -5378,6 +5529,8 @@ export class LocalServer {
         featuresPath: this.gen263FeaturesPath(),
         structuresPath: this.gen263StructuresPath(),
         structures2Path: this.gen263Structures2Path(),
+        netherPath: this.gen263NetherPath(),
+        endPath: this.gen263EndPath(),
         structure2Tables: pack.structure2Tables,
         convertPath: this.gen263ConvertPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
@@ -5544,6 +5697,8 @@ export class LocalServer {
           featuresPath: this.gen263FeaturesPath(),
           structuresPath: this.gen263StructuresPath(),
           structures2Path: this.gen263Structures2Path(),
+          netherPath: this.gen263NetherPath(),
+          endPath: this.gen263EndPath(),
           structure2Tables: pack.structure2Tables,
           convertPath: this.gen263ConvertPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
@@ -5724,8 +5879,8 @@ export class LocalServer {
         if (!st0.wasm) st0.wasm = m.wasm;
         else {
           const prev = st0.wasm, next = { ...m.wasm };
-          for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'convert', 'fluids', 'redstone']) next[k] = !!(prev[k] || next[k]);
-          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'structures2Error', 'convertError', 'fluidsError', 'redstoneError']) if (prev[k] !== undefined && !next[k]) next[k] = prev[k];
+          for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'nether', 'end', 'convert', 'fluids', 'redstone']) next[k] = !!(prev[k] || next[k]);
+          for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'structures2Error', 'netherError', 'endError', 'convertError', 'fluidsError', 'redstoneError']) if (prev[k] !== undefined && !next[k]) next[k] = prev[k];
           st0.wasm = next;
         }
       }
@@ -5748,7 +5903,7 @@ export class LocalServer {
     if (!m.error && m.sections) {
       const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
       if (m.wasmUsed && st.wasm) {
-        for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'convert']) {
+        for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'nether', 'end', 'convert']) {
           if (m.wasmUsed[k]) st.wasm[k] = true;
         }
       }
@@ -5808,6 +5963,11 @@ export class LocalServer {
       return;
     }
     const tMain = Date.now();
+    const mdim = m.dim | 0;
+    if (mdim === -1 || mdim === 1) {
+      const dp = m.dimPath === 'rust' ? 'rust' : 'js';
+      this.noteDimPath(mdim, dp, m.cx | 0, m.cz | 0, m.dimError || null);
+    }
     const g = { sections: m.sections, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
     // Count structures2 for this real target chunk once. Prefer the worker's
     // explicit per-chunk table; older workers only send stage deltas. Keep the
@@ -6152,6 +6312,16 @@ export class LocalServer {
     try { return new URL(location.href).searchParams.get('structures2') || 'auto'; } catch { return 'auto'; }
   }
 
+  // ?nether=js and ?end=js keep the legacy 1.8 JS generator for that
+  // dimension; anything else runs the native 26.3 nether26/end26 stages.
+  gen263NetherPath() {
+    try { return new URL(location.href).searchParams.get('nether') === 'js' ? 'js' : 'auto'; } catch { return 'auto'; }
+  }
+
+  gen263EndPath() {
+    try { return new URL(location.href).searchParams.get('end') === 'js' ? 'js' : 'auto'; } catch { return 'auto'; }
+  }
+
   // ?convert=js forces the JS block-state conversion; anything else lets the
   // Rust convert26_chunk path run when the core and tables have it.
   gen263ConvertPath() {
@@ -6177,6 +6347,7 @@ export class LocalServer {
           // the POI table reads the modern block ids from here
           this.blocks263 = blocks263;
           this.biomes263 = biomes263;
+          this.gen263Data = data;
           this.gen263Structure2Tables = structure2Tables;
           this._poiTable = null;
           return { data, blocks263, biomes263, structure2Tables };
@@ -6209,9 +6380,10 @@ export class LocalServer {
       this.gen263BuildMs = Date.now() - t0;
       this.gen263 = adapter;
       // Any nether/end generator built before the 26.3 tables arrived must be
-      // rebuilt so it gets the structures2 bridge inputs.
+      // rebuilt so it gets the native stage inputs (tables + state table).
       this.netherGen = null;
       this.endGen = null;
+      this.gen263DimErrors = {};
       // main-thread streaming: keep the ring inside the frame budget
       this.streamR = Math.min(this.streamR || 4, 3);
       // decorated chunks cost seconds, so only decorate the near field

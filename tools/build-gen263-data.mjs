@@ -8,6 +8,8 @@
 //
 // Output shape (all maps are { "<registry key>": <json> } unless noted):
 //   settings        noise_settings/overworld.json (raw, normalizeNoiseSettings reads it)
+//   settingsNether  noise_settings/nether.json (raw)
+//   settingsEnd     noise_settings/end.json (raw)
 //   density         density_function/*.json          ("minecraft:<path>")
 //   noise           noise/*.json
 //   rules           material_rule/*.json
@@ -20,6 +22,7 @@
 //   biomeTags       tags/worldgen/biome/*.json      (values arrays, resolved recursively to plain names)
 //   featureOrder    feature-order.json               ({ steps, biomeFeatures })
 //   biomeParameters biome-parameters.json["minecraft:overworld"]
+//   netherBiomeParameters biome-parameters.json["minecraft:nether"]
 //
 // Run: node tools/build-gen263-data.mjs
 // Note: this file is Mojang datapack data. It is generated on demand and is not
@@ -52,6 +55,8 @@ for (const [key, dir] of Object.entries(dirs)) {
 }
 
 out.settings = JSON.parse(readFileSync(join(BASE, 'noise_settings/overworld.json'), 'utf8'));
+out.settingsNether = JSON.parse(readFileSync(join(BASE, 'noise_settings/nether.json'), 'utf8'));
+out.settingsEnd = JSON.parse(readFileSync(join(BASE, 'noise_settings/end.json'), 'utf8'));
 
 // block tags (feature placement reads these)
 out.featureTags = {};
@@ -85,7 +90,9 @@ out.biomeTags = {};
 for (const k of Object.keys(rawBiomeTags)) out.biomeTags[k] = [...resolveTag(k)];
 
 out.featureOrder = JSON.parse(readFileSync(join(FIX, 'feature-order.json'), 'utf8'));
-out.biomeParameters = JSON.parse(readFileSync(join(FIX, 'biome-parameters.json'), 'utf8'))['minecraft:overworld'];
+const allBiomeParameters = JSON.parse(readFileSync(join(FIX, 'biome-parameters.json'), 'utf8'));
+out.biomeParameters = allBiomeParameters['minecraft:overworld'];
+out.netherBiomeParameters = allBiomeParameters['minecraft:nether'];
 
 // Compiled terrain tables (tools/build-terrain-tables.mjs): rebuild from the
 // same JSON we are writing, commit the .bin, and embed its bytes here so the

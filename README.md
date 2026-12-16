@@ -67,12 +67,12 @@ Open `http://127.0.0.1:3000`.
 - WebGPU rendering with automatic WebGL 2 fallback after device loss.
 - Modular page: the core page loads first, and the singleplayer and multiplayer parts download only when you open them.
 - WebGL 2 shader packs and the WebGPU Iris path in Options.
-- Rust/WASM paths for terrain, decoration, structures, block-state conversion, fluids, block ticks, redstone, mesher, light, player physics and the NBT/chunk save codec. URL flags select the JS paths for comparison: `?terrain=js`, `?carve=js`, `?aquifer=js`, `?surface=js`, `?features=js`, `?structures=js`, `?structures2=js`, `?convert=js`, `?fluids=js`, `?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`. See [`docs/rust-core-26.3.md`](docs/rust-core-26.3.md) for the full live/harness/JS map.
+- Native 26.3 Nether and End generation through the same worker/wasm pool as the Overworld: Rust `nether26_*` (its chunk call runs the 26.3 `minecraft:nether_cave` carver) and `end26_*` stages over their real 26.3 dimension height (height 256, min_y 0 = y 0..255, sections 4..19; the noise stages fill y 0..127 and structures2/overlays build above that, End cities to y 177), with native 26.3 states in `sections263` and the `structures2` overlay on top. `?nether=js` and `?end=js` select the old legacy JS generators.
+- Rust/WASM paths for terrain, decoration, structures, block-state conversion, fluids, block ticks, redstone, mesher, light, player physics and the NBT/chunk save codec. URL flags select the JS paths for comparison: `?terrain=js`, `?carve=js`, `?aquifer=js`, `?surface=js`, `?features=js`, `?structures=js`, `?structures2=js`, `?convert=js`, `?fluids=js`, `?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`, `?nether=js`, `?end=js`. See [`docs/rust-core-26.3.md`](docs/rust-core-26.3.md) for the full live/harness/JS map.
 
 **Not verified yet**
 
 - Multiplayer exists in code for protocol 777 (`app/js/net/connection.js`, `app/js/net/tcp.js`), but it has not been verified against a live 26.3 server. That test needs a real server and sign-in.
-- Live Nether/End generation is still legacy-shaped 1.8 code (`app/js/local/nethergen.js`, `endergen.js`) with the `structures2` overlay. The native Rust `nether26_*`, `nether_cave26_*` and `end26_*` stages are snapshot-tested only and are not wired into live play.
 - The Rust entity kernels (`entity_*`) are harness-tested only (`entity-diff.mjs`); live mobs/items/projectiles run through `app/js/local/mobs.js` and `server.js`. Boat physics stays in JS because the live boat collides through entities, moving pistons and the world border, which the Rust boat kernel does not read.
 
 ## ⚠️ Known limits
@@ -81,9 +81,10 @@ Open `http://127.0.0.1:3000`.
 - **Native map_chunk fields are raw u16.** Each present native section is sent as raw uncompressed u16 states in extra `map_chunk` fields (`nativeData` / `nativeBitMap`). That is bigger than palette-compressed 26.3 packets, and the live wire is the 1.8-style `map_chunk` layout with two extra fields, not protocol-777 chunk packets.
 - **Saves keep the legacy cell form.** Worlds save in IndexedDB JSON (`saveFormat 2`) with base64 `level.dat` and region `.mca` payloads, but chunks store the 24-section legacy cells plus a `Freebuff` palette. A full vanilla 26.3 world round-trip is not supported.
 - **`mossy_deepslate_bricks` has no native state id.** It is absent from the captured 26.3 block registry (`app/data/mc263-blocks.json`).
-- **1.8 worlds keep the 1.8 generator and y = 0..255.** Only 26.3 worlds use the 26.3 generator and y = -64..319.
+- **1.8 worlds keep the 1.8 generator and y = 0..255.** Only 26.3 worlds use the 26.3 generator and y = -64..319; in 26.3 worlds the Nether and End use their real 26.3 dimension height (height 256, min_y 0 = y 0..255, sections 4..19; the noise stages fill y 0..127, Nether logical_height is 128, and structures2/overlays build above 127 up to y 177).
 - **Biome colours and effects are legacy.** `app/js/world/biomes263.js` supplies 26.3 names, ids, placement and structures, but live biome colour/effect selection still uses the legacy 1.8 biome table (`app/js/world/biomes.js`).
 - **Structure coverage is incomplete.** Live Rust stages cover the 12 sets / 25 entries in `structures263.js` plus `structures2` (strongholds, ancient cities, mansions, trail ruins, nether fortress/bastion/fossil, end city). Trial chambers and other missing 26.3 sets are not built.
+- **Nether/End limits.** Live Nether and End terrain and biomes (plus Nether caves and material rules, where 26.3 has them) now come from the native Rust stages (verified against the `nether-diff.mjs` / `end-diff.mjs` snapshots: 420 chunks over 5 seeds each), not from the legacy JS generators. Both dimensions use their real 26.3 dimension height (height 256, min_y 0 = y 0..255, sections 4..19): the native noise stages fill y 0..127 (sections 4..11) and structures2/overlays write above that (End cities reach y 177, max y 255). `end.rs` still builds outer islands and outer End biome selection as deterministic approximations. Nether/End chunks are saved in the existing legacy-cell format and reload through the legacy path; the old JS generators (`nethergen.js`, `endergen.js`) remain only as fallbacks and via `?nether=js` / `?end=js`.
 
 ## ⏱️ Startup speed
 
@@ -132,7 +133,7 @@ Run the main 26.3 checks:
 npm test
 ```
 
-This runs `tests/test-263-all.sh`: 75 direct Node commands plus the `tests/test-parity-*.mjs` loop (30 files), about 10 minutes in this VM. It covers states, blocks, registries, items, entities, shapes, blockstates, visual and render checks, mesher, world, chunk, generator, features, structures, conversion, fluids, redstone, save/load, and the worldgen/terrain/convert diff gates.
+This runs `tests/test-263-all.sh`: its direct Node commands (including `tests/test-nether-end263.mjs` for the native Nether/End wiring and flags) plus the `tests/test-parity-*.mjs` loop (30 files), about 10 minutes in this VM. It covers states, blocks, registries, items, entities, shapes, blockstates, visual and render checks, mesher, world, chunk, generator, features, structures, conversion, fluids, redstone, save/load, and the worldgen/terrain/convert diff gates.
 
 Rust-vs-JS parity and snapshot harnesses live in `rustcore/tools/`:
 

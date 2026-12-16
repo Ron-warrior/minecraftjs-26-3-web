@@ -18,9 +18,11 @@ generator (`app/js/local/gen263.js` and `app/js/local/vanilla26/generator263.js`
 Live Rust stages cover density/climate/biome (`d263_*`), staged terrain
 (`aquifer26_*`/`surface26_*`/`carver26_*` via `terrain-wasm263.js`, with the
 monolithic `terrain26_*` fallback), decoration (`features26_*`), structures
-(`structures26_*` plus `structures2_*`) and block-state conversion
-(`convert26_*`). Those chunks cover **y = -64..319 (24 sections, 384 tall)**
-and carry a native `sections263` copy of real 26.3 global block-state ids
+(`structures26_*` plus `structures2_*`), block-state conversion
+(`convert26_*`) and native Nether/End generation (`nether26_*`, whose chunk
+call runs the 26.3 nether cave carver, and `end26_*`). Overworld chunks cover **y = -64..319
+(24 sections, 384 tall)** and carry a native `sections263` copy of real 26.3
+global block-state ids
 from the 35,723-state palette (`app/data/mc263-blocks.json`: deepslate and
 its variants/ores, copper, amethyst, tuff, calcite, dripstone, moss, azalea,
 sculk, sculk vein, plus block properties). That native copy is sent over
@@ -29,16 +31,32 @@ client `Chunk`, sliced over the full height, and drawn with the native
 26.3 mesher/Rust `mesher26_chunk`. Server lighting covers the same 24
 sections (`lights_compute24` in Rust).
 
-The engine underneath still keeps the legacy 1.8 cell store (`id << 4`,
+Live Nether and End chunks cover the real 26.3 dimension height **y = 0..255
+(sections 4..19 of the same 24-section layout)** and use the same legacy cells
++ `sections263` native copy pair. The native noise stages fill y = 0..127
+(sections 4..11); Nether `logical_height` is 128, and structures2/overlays
+write above that (End cities reach y = 177, max y 255). The engine underneath still keeps the legacy 1.8 cell store (`id << 4`,
 0..255 semantics widened to 24 sections for bounds) for gameplay and old
 saves. For a chunk with no native copy (an old 1.8 save, or a column edited
-locally) the slice, mesher and editable bounds fall back to that legacy path.
+locally) the slice and mesher fall back to that legacy path; server-side
+block edits in 26.3 Nether/End are bounded to y 0..255 (the client chunk
+bounds remain -64..319).
 Old 1.8 worlds keep the 0..255 1.8 generator. The protocol-777 multiplayer
 codec and connect path exist in `app/js/net/connection.js` and `app/js/net/tcp.js`,
-but they are not verified against a live 26.3 server. Live Nether and End are
-still legacy-shaped 1.8 generators (`nethergen.js`/`endergen.js`) with the
-`structures2` overlay; the native Rust `nether26_*`/`nether_cave26_*`/`end26_*`
-stages are snapshot-tested harness-only code.
+but they are not verified against a live 26.3 server. Live Nether and End
+generation now runs on the native Rust stages `nether26_*` (its chunk call
+runs the 26.3 nether cave carver) and `end26_*` through the same worker/wasm
+pool as the Overworld (bridge
+`app/js/local/vanilla26/nether-end-wasm263.js`, loader wrappers
+`api.nether26`/`api.end26`). They use their real 26.3 dimension height y = 0..255 (dimension_type height
+256, min_y 0; sections 4..19 of the 24-section engine layout), with the native
+noise stages filling y = 0..127 (sections 4..11) and structures2/overlays
+writing above that (End cities to y = 177). They carry native 26.3 states in
+`sections263` and native biome grids (used by `structures2`; the wire still
+sends the legacy biome columns), with the `structures2` overlay (nether
+fortress/bastion/fossil, end city) and the End pillars/exit fountain/entry
+platform on top. `?nether=js` and `?end=js` select the old legacy JS
+generators (`nethergen.js`/`endergen.js`).
 
 What is **still not 26.3** on the live path:
 - The native packet sends raw uncompressed u16 states for each present section
@@ -47,9 +65,10 @@ What is **still not 26.3** on the live path:
   is the 1.8-style `map_chunk` layout with two extra native fields, not
   protocol 777 chunk packets.
 - Gameplay, inventory, mobs, drops and most interactions still read legacy
-  1.8 block ids from the legacy cells. Player place/mine works at -64..319,
-  but 26.3-only blocks and state properties mostly map to legacy stand-ins
-  for those systems rather than full 26.3 behaviour.
+  1.8 block ids from the legacy cells. Player place/mine works at -64..319 in
+  the Overworld and 0..255 in 26.3 Nether/End (1.8 worlds keep -64..319
+  bounds), but 26.3-only blocks and state properties mostly map to legacy
+  stand-ins for those systems rather than full 26.3 behaviour.
 - Saves keep the 24-section legacy cell form plus a `Freebuff` palette inside
   base64 `level.dat` + region `.mca` payloads in the IndexedDB JSON save
   (`saveFormat 2`). The native `sections263` copy is attached when a chunk is
@@ -59,9 +78,9 @@ What is **still not 26.3** on the live path:
 - `mossy_deepslate_bricks` is absent from the captured 26.3 block registry
   (`app/data/mc263-blocks.json`), so that block has no native state id here.
 - The 26.3 generator is not fully vanilla: structure coverage is still
-  limited (trial chambers are missing; see the table), live Nether/End are
-  legacy-shaped approximations with a `structures2` overlay, and live biome
-  colour/effect selection still uses the legacy biome table.
+  limited (trial chambers are missing; see the table), `end.rs` builds End
+  outer islands and outer End biome selection as deterministic approximations,
+  and live biome colour/effect selection still uses the legacy biome table.
 
 Almost every gap below is one of two kinds:
 
@@ -82,7 +101,7 @@ Almost every gap below is one of two kinds:
 | Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; drops and interactions still resolve through legacy block ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
 | Spawn point | Partly | S | `gen263.js findSpawn` walks a spiral up to 64 chunk rings (16 blocks per ring, up to 1024 blocks; fallback 128 rings = 2048), rejecting water/lava surfaces and heights above 200. Vanilla 26.3 keeps searching with biome viability rules, so spawns can still differ. |
-| Nether / End | Partly | L | Live Nether/End are legacy-shaped 1.8 generators (`nethergen.js`/`endergen.js`) with a `structures2` overlay for nether fortress/bastion/fossil and end city. Nether noise and fortress placement are approximations; End is a main island plus seeded outer islands. Rust `nether26_*`/`nether_cave26_*`/`end26_*` are native 26.3 stages tested only by `nether-diff.mjs`/`end-diff.mjs` (420 chunks, 5 seeds, deterministic, snapshots match) and are not wired because they would change live worldgen output and have no JS 26.3 counterpart; End outer islands/biome selection are approximations. |
+| Nether / End | Partly ★ | M | Live Nether/End run on the native 26.3 Rust stages `nether26_*` (its chunk call runs the 26.3 nether cave carver) and `end26_*` through the same worker/wasm pool as the Overworld (`app/js/local/vanilla26/nether-end-wasm263.js`; loader wrappers `api.nether26`/`api.end26`). They use the real 26.3 dimension height y = 0..255 (dimension_type height 256, min_y 0; sections 4..19 of the 24-section engine layout), with the native noise stages filling y = 0..127 (sections 4..11), Nether logical_height 128, and structures2/overlays writing above that (End cities reach y = 177). Chunks carry native 26.3 flattened states in `sections263` (plus legacy 1.8 cells in `sections` for gameplay); the native 4x4x4 biome grids from the Rust stages drive `structures2` placement and are exposed on the generator (`nativeBiomes`/`nativeBiomeCells`), while the wire still sends the legacy biome columns. `structures2` still runs on top for nether fortress/bastion/fossil and end city with native-height/biome providers; the End overlays (10 obsidian pillars, bedrock exit fountain with end portal, obsidian entry platform at x=100,y=48) and the legacy Nether fortress fallback (when `structures2` is off or fails) are kept and write native states. `?nether=js` and `?end=js` select the old legacy JS generators (`nethergen.js`/`endergen.js`). Verified by `nether-diff.mjs`/`end-diff.mjs` (420 chunks, 5 seeds each, deterministic, snapshots match) and the focused wiring test. Remaining: End outer islands and outer End biome selection are deterministic approximations in `end.rs`; saves keep the legacy cell form, so saved Nether/End chunks reload as legacy chunks. |
 
 ## Lighting and sky
 
@@ -233,9 +252,10 @@ and the 26.3 generator are already live; see the dated log).
    JSON save wrapper, but full vanilla 26.3 round-trip and old-save migration
    remain. (XL)
 4. **26.3 content and mechanics** — missing 26.3 mobs/AI/bosses, trial chambers
-   and other structures, smithing/recipe/command/advancement changes, and
-   native 26.3 Nether/End generation (Rust stages exist harness-only; live
-   Nether/End are legacy-shaped with a `structures2` overlay). (XL)
+   and other structures, smithing/recipe/command/advancement changes, and the
+   remaining Nether/End limits (End outer islands and outer End biome selection
+   are approximations; live Nether/End terrain already runs on the native
+   26.3 Rust stages). (XL)
 5. **Remaining survival polish** — modern combat/offhand, 26.3 weather details,
    full waterlogging, cross-chunk lighting, and modern UI/recipe book. (M)
 

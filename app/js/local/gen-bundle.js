@@ -23282,6 +23282,20 @@ def mc_dispatch(name, json_text):
         strPtr: (i) => exports.structures2_str_ptr(i),
         strLen: (i) => exports.structures2_str_len(i)
       } : null,
+      // 26.3 nether terrain stage (nether26_*) and nether_cave carver.
+      // Null on the WAT core.
+      nether26: typeof exports.nether26_chunk === "function" ? {
+        version: () => exports.nether26_version(),
+        setup: (roots, nroots, seeds, states2, minY, height, sea) => exports.nether26_setup(roots, nroots, seeds, states2, minY, height, sea),
+        chunk: (slo, shi, cx, cz, outBlocks, outBiomes) => exports.nether26_chunk(slo, shi, cx, cz, outBlocks, outBiomes),
+        caveChunk: typeof exports.nether_cave26_chunk === "function" ? (slo, shi, cx, cz, minY, height, outMask) => exports.nether_cave26_chunk(slo, shi, cx, cz, minY, height, outMask) : null
+      } : null,
+      // 26.3 end terrain stage (end26_*). Null on the WAT core.
+      end26: typeof exports.end26_chunk === "function" ? {
+        version: () => exports.end26_version(),
+        setup: (slo, shi, baseRoot, endStone, air) => exports.end26_setup(slo, shi, baseRoot, endStone, air),
+        chunk: (cx, cz, outBlocks, outBiomes) => exports.end26_chunk(cx, cz, outBlocks, outBiomes)
+      } : null,
       // 26.3 block-state conversion. Null on the WAT core.
       convert26: typeof exports.convert26_chunk === "function" ? {
         version: () => exports.convert26_version(),

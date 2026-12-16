@@ -1,0 +1,105 @@
+minecraftjs-26-3-nether-end changes
+====================================
+
+Goal: live Nether and End generation on the native 26.3 Rust stages, through the
+same worker/wasm pool as the Overworld, with JS fallbacks/flags and no scoped cuts.
+
+Files changed
+-------------
+README.md
+  - Replaced the "Nether/End harness-only" statements with the live native 26.3
+    Nether/End path, real dimension height (height 256, min_y 0 = y 0..255,
+    sections 4..19), native noise fill y 0..127, structures2/overlays above that,
+    ?nether=js / ?end=js flags, and remaining limits (outer End approximation,
+    legacy-cell save format, JS fallbacks).
+  - Corrected height wording and noted Nether caves/material rules come from the
+    native stage (End has no caves/material rules in 26.3).
+
+app/js/local/vanilla26/nether-end-wasm263.js (new)
+  - Native 26.3 Nether/End bridge: compiles fixture density roots into d263
+    tables, calls nether26_chunk (includes minecraft:nether_cave carving) and
+    end26_chunk, converts to native sections263 + legacy sections + biomes.
+  - Tables live in free core memory: Nether 28.5625..28.9375 MiB, End
+    29.0625..29.4375 MiB (clear of Rust arenas 24.0625..28 MiB, convert scratch
+    28..~28.48 MiB, sim scratch at 30 MiB); upload size accounts for all aligned
+    allocations.
+  - Real 26.3 dimension height 256 / min_y 0 (sections 4..19, y 0..255); native
+    noise fills y 0..127; End cities/overlays build above 127 up to y 177.
+  - Keeps structures2 on top with native biome/height providers (End exact
+    biome port) and End overlays: 10 obsidian pillars, bedrock exit fountain +
+    end_portal at (2,64,2), obsidian entry platform at x=100,y=48; legacy Nether
+    fortress fallback when structures2 is off/fails.
+  - Private legacy-cell mapping for Nether/End gameplay: spawner -> mob_spawner
+    (52), nether_portal -> portal (90), nether_wart age -> meta 0..3; shared
+    Overworld state table/convert tables stay unchanged.
+  - Exposes genChunk, structures2Info/structures2Chunk, biomeAtQuart,
+    heightChunk, pillars/columnTop, fortressOriginFor, _rawFor/_debug for
+    diagnostics and tests; returns {sections, sections263, biomes, nativeBiomes,
+    nativeBiomeCells, structures, fast} without stateFormat:'mc263' so server
+    keeps both native and legacy stores.
+
+app/js/local/gen263-worker.js
+  - Selects native Nether/End generators per dimension from init data +
+    stateTable + structures2 tables; honours netherPath/endPath (js/auto),
+    reports dimPath/dimError and wasmUsed.nether/end per chunk, falls back to
+    legacy JS generators with recorded error when native is unavailable or js
+    requested; ready message includes nether/end flags/errors.
+
+app/js/local/gen263-worker-shared.js
+  - Added worker-side shared exports used by the bridge:
+    getBiome263ByName, defaultState263, stateWith263, valueOfState263.
+
+app/js/local/server.js
+  - Imports native Nether/End generators; genFor(dim) builds native bridge for
+    263 worlds with loaded datapack/state table, legacy JS for ?nether=js /
+    ?end=js or fallback; makeDimGen/dimGenOpts pass state table + structures2
+    tables; failed native chunk generation falls back to legacy JS with error.
+  - genStats().nether/end report {chunks, rust, js, path, error} counted from
+    real sync/worker chunks, deduped per dim:cx,cz; legacy 1.8 worlds count as
+    JS (path js); worker/sync errors propagate to genStats and wasm flags;
+    startGen263Worker/genBench payloads include netherPath/endPath; fetchGen263
+    stores gen263Data; enableGen263 resets dim errors.
+  - loadSaved points the active chunks map at the resumed dimension's restored
+    map (resume directly in Nether/End works); legacy saved Nether/End chunks
+    still restore byte-for-byte without native regeneration.
+  - structuresAt uses the current dimension's generator for unloaded
+    Nether/End chunks.
+  - 26.3 Nether/End server getBlock/setBlock enforce real y 0..255 bounds;
+    Overworld and 1.8 worlds keep -64..319.
+
+app/mcrs/loader.js
+  - Added api.nether26 (version/setup/chunk/caveChunk) and api.end26
+    (version/setup/chunk) wrappers over the existing wasm exports.
+
+app/data/gen263.json
+  - Packed settingsNether, settingsEnd and netherBiomeParameters from the
+    existing fixture datapack (convertTablesB64/other data unchanged).
+tools/build-gen263-data.mjs
+  - Emits settingsNether, settingsEnd, netherBiomeParameters into gen263.json.
+
+app/js/local/gen-bundle.js
+  - Regenerated with `node tools/build-gen-bundle.mjs` (includes nether26/end26
+    loader wrappers).
+
+docs/parity.md / docs/parity.html
+docs/rust-core-26.3.md / docs/rust-core-26.3.html
+  - Replaced harness-only wording with live native Nether/End details, exact
+    height (256/min_y 0 / sections 4..19), cave wording (nether26_chunk runs
+    nether_cave26 carving; wrapper available for direct calls), memory region,
+    native biome grid use (structures2 + generator nativeBiomes/nativeBiomeCells;
+    wire sends legacy biome columns), genStats shape, flags, server bounds,
+    limits, and updated harness table (nether/end diff now live). HTML regenerated
+    with `node tools/build-docs.mjs`.
+
+tests/test-nether-end263.mjs (new)
+  - Focused 105-check gate: raw Nether/End seed42 snapshot hashes, height/states,
+    Nether structures2 + legacy fortress fallback + legacy cells (spawner/wart),
+    End overlays/pillars/entry platform/End city above y=127, memory interleave
+    with Overworld decorated chunk, worker native/JS paths and wasmUsed, server
+    flags ?nether=js/?end=js + independent flags, truthful genStats Rust/JS counts
+    and dedupe, block placing/breaking + y 0..255 bounds, legacy Nether/End save
+    restore, and resume directly in Nether/End via loadSaved.
+
+tests/test-263-all.sh
+  - Added tests/test-nether-end263.mjs to the 26.3 gate (now 76 node commands
+    plus the 30-test parity loop).

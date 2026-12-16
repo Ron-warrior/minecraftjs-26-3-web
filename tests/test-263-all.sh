@@ -131,6 +131,9 @@ node tests/test-spawn-safe.mjs
 node tests/test-gen263-adapter.mjs
 node tests/test-chunkio263.mjs
 node tests/test-native263-path.mjs
+echo '== 26.3 native Nether/End wiring, flags, genStats and legacy saves =='
+node tests/test-nether-end263.mjs
+
 node tests/test-gen263-worker.mjs
 node tests/test-nbt-save.mjs
 node tests/test-gen263-harness.mjs
