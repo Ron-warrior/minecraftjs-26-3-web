@@ -77,6 +77,7 @@ if (terrainNeeded()) {
 const structuresNeeded = () => {
   const out = join(ROOT, "app/data/mc263-structures.bin");
   const src = ["tools/build-structure-tables.mjs", "app/js/local/vanilla26/structures263.js",
+    "app/js/local/vanilla26/trial_chambers263.js", "app/js/local/vanilla26/abandoned_camp263.js",
     "app/data/gen263.json", "app/data/mc263-biomes.json"]
     .map((p) => join(ROOT, p)).filter(existsSync);
   if (!src.length) return false;

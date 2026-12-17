@@ -118,10 +118,11 @@ What is **still not 26.3** on the live path:
   `deepslate_bricks`, `cracked_deepslate_tiles` and `deepslate_tiles` exist);
   `tools/check-registry263.mjs` and `tests/test-registry-consistency263.mjs`
   check the registries stay consistent.
-- The 26.3 generator is not fully vanilla: structure coverage is still
-  limited (trial chambers are missing; see the table), Nether/End saves keep
-  the legacy cell form, and live biome colour/effect selection still uses the
-  legacy biome table.
+- The 26.3 generator is not fully vanilla: trial chambers and abandoned camps
+  are procedural approximations of the 26.3 jigsaw layouts/pools (no `.nbt`
+  templates or chest/vault loot tables exist in the repo; see the table),
+  Nether/End saves keep the legacy cell form, and live biome colour/effect
+  selection still uses the legacy biome table.
 
 Almost every gap below is one of two kinds:
 
@@ -137,7 +138,7 @@ Almost every gap below is one of two kinds:
 |---|---|---|---|
 | Live terrain/biomes | Partly ★ | XL | 26.3 worlds use the 26.3 generator over y -64..319 (24 sections) through the staged Rust terrain path (`aquifer26_*`/`surface26_*`/`carver26_*` in `terrain-wasm263.js`, with `terrain26_*` fallback), with native state ids (deepslate below y=0, copper, amethyst, sculk and the rest of the 26.3 palette) in `sections263`; 1.8 saves keep the 1.8 GenLayer and 0..255. `?terrain=js`, `?carve=js`, `?aquifer=js` and `?surface=js` keep the JS stages. Live biome colour/effects still use the legacy biome table, and structures are incomplete (below). |
 | Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Live 26.3 worldgen uses it for biome names, ids, placement and structures (`gen263.js`, `generator263.js`); live biome colour/effect selection still uses the legacy 1.8 biome table (`biomes.js`). |
-| Structures | Partly ★ | L | Live 26.3: `structures263.js` defines 12 structure sets / 25 entries (mineshafts normal and mesa, buried treasure, desert pyramids, jungle temples, igloos, swamp huts, ocean monuments, ocean ruins cold and warm, shipwrecks and beached shipwrecks, ruined portals with 7 variants, pillager outposts, villages with 5 variants), run by Rust `structures26_*`. Rust `structures2_*` adds strongholds, ancient cities, woodland mansions, trail ruins, nether fortresses/bastions/fossils and end cities. Missing: trial chambers and other 26.3 structure sets not present in the JS tables. 1.8 worlds keep their legacy structure set. |
+| Structures | Partly ★ | L | Live 26.3: `structures263.js` defines all 14 sets / 44 entries — the 12 original sets / 25 entries (mineshafts normal and mesa, buried treasure, desert pyramids, jungle temples, igloos, swamp huts, ocean monuments, ocean ruins cold and warm, shipwrecks and beached shipwrecks, ruined portals with 7 variants, pillager outposts, villages with 5 variants), plus `trial_chambers` (1 entry) and `abandoned_camp` (18 biome variants) — run by Rust `structures26_*` with `?structures=js` fallback. Rust `structures2_*` adds strongholds, ancient cities, woodland mansions, trail ruins, nether fortresses/bastions/fossils and end cities. All 21 vanilla 26.3 sets / 52 types are covered. Trial chambers and abandoned camps follow the fixture spacing/separation, biome tags, start height, copper-bulb degradation rules and terrain adaptation and place chests, dispensers, trial spawners and vaults, but their geometry is procedural (no `.nbt` templates exist in repo) and no trial-chamber/reward/camp chest loot tables exist in repo data. Covered by `rustcore/tools/structures3-diff.mjs` and `tests/test-structures3-263.mjs`. 1.8 worlds keep their legacy structure set. |
 | Caves | Partly | M | 1.8 saves keep seed-exact worm caves + ravines. 26.3 worlds run the staged Rust aquifer, material rules and carvers across the full -64..319 range (`aquifer26_*`, `surface26_*`, `carver26_*` via `terrain-wasm263.js`, with monolithic `terrain26_*` fallback); parity is covered by the terrain/aquifer/carver diff harnesses. |
 | Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; drops and interactions still resolve through legacy block ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
@@ -294,8 +295,9 @@ and the 26.3 generator are already live; see the dated log).
 3. **Vanilla save interop/migration** — NBT/Anvil payloads now exist inside the
    JSON save wrapper, but full vanilla 26.3 round-trip and old-save migration
    remain. (XL)
-4. **26.3 content and mechanics** — missing 26.3 mobs/AI/bosses, trial chambers
-   and other structures, smithing/recipe/command/advancement changes, and the
+4. **26.3 content and mechanics** — missing 26.3 mobs/AI/bosses, exact vanilla
+   template geometry/loot for trial chambers and abandoned camps (procedural
+   layouts exist), smithing/recipe/command/advancement changes, and the
    remaining Nether/End limits (saves keep the legacy cell form; live Nether/End
    terrain, End outer islands and biomes already run exact vanilla 26.3 on the
    native Rust stages). (XL)

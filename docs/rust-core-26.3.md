@@ -85,12 +85,19 @@ their JS paths.
   and runs each supported feature in Rust on a shared 5x5 chunk volume (lazy
   slots, miss mask, dirty-slot copy-back, up to 40 retries). `?features=js`
   forces the JS path; a failed Rust call falls back per feature.
-- `structures26_*` — the 12 structure sets / 25 entries in `structures263.js`
+- `structures26_*` — all 14 structure sets / 44 entries in `structures263.js`
   (mineshafts, buried treasure, pyramids, temples, igloos, swamp huts, ocean
-  monuments, ocean ruins, shipwrecks, ruined portals, outposts, villages).
+  monuments, ocean ruins, shipwrecks, ruined portals, outposts, villages,
+  trial chambers and abandoned camps with 18 biome variants).
   `structures-wasm263.js` runs starts, piece lists, boxes, fence shapes and
   terrain fit in Rust on the same 5x5 volume; `?structures=js` forces JS and a
-  failed call falls back per chunk.
+  failed call falls back per chunk. Trial chambers and abandoned camps use the
+  26.3 structure-set biome tags, spacing/separation, start height, copper-bulb
+  degradation rules and terrain adaptation (`encapsulate` / `beard_thin`),
+  with `trial_spawner`, `vault`, `chest`, `dispenser`, `campfire`, camp chest,
+  barrel, bed and tree blocks; their layouts are procedural approximations of the jigsaw
+  pools because the repo has no `.nbt` templates or chest/vault loot tables,
+  so exact vanilla template geometry and container loot are not claimed.
 - `structures2_*` — modern 26.3 structures: stronghold, ancient city, woodland
   mansion, trail ruins, nether fortress/bastion/fossil and end city. Used by
   the overworld generator and by the live native Nether/End generators
@@ -361,6 +368,7 @@ Run the harnesses in `rustcore/tools/` directly (`node rustcore/tools/<name>.mjs
 | `features2-diff.mjs` | 399 chunks against the jar-derived vanilla result, 0 blocks differ, 0 biomes differ |
 | `structures-diff.mjs` | 489 chunks compared, 0 blocks differ, 0 starts differ |
 | `structures2-diff.mjs` | 280 start-list/determinism checks, 0 failures |
+| `structures3-diff.mjs` | all 21 fixture sets / 52 types covered; trial-chamber and abandoned-camp fixture placement rules and Rust-vs-JS block/start parity on seeds 62, 42, 0, 263, 0 diffs |
 | `convert-diff.mjs` | 419 chunks compared, 0 blocks differ, 0 biomes differ |
 | `states-diff.mjs` | 35,723 states decode/encode 0 failures; 303 chunks / 11,407,360 cells, 0 Rust/JS diffs |
 | `fluids-diff.mjs` | 2,200 scenarios / 199,070 fluid ticks per path, 0 mismatches |

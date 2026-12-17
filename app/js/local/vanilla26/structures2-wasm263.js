@@ -6,8 +6,9 @@
 // the host for biome ids and heightmaps through the request/provide protocol
 // and renders a 16 x 16 x 384 block volume (26.3 flattened states) per chunk.
 //
-// The table lives at 24 MiB + 8 KiB (after the structures26 table at 24 MiB);
-// the Rust fixed arena is at 24.0625..25.0625 MiB, so none of them overlap.
+// The table lives at 24 MiB + 56 KiB (the structures26 table at 24 MiB is
+// about 32 KiB now); the Rust fixed arena is at 24.0625..25.0625 MiB, so none
+// of them overlap.
 // When exports/tables/core are missing, or when ?structures2=js is set, the
 // generator skips this bridge and keeps the existing structure path.
 //
@@ -17,7 +18,7 @@
 // share one core instance and switch dimensions without corrupting each other.
 import { mcrsSync } from '../../../mcrs/loader.js';
 
-const TABLE_BASE = 24 * 1024 * 1024 + 8 * 1024;
+const TABLE_BASE = 24 * 1024 * 1024 + 56 * 1024;
 const MIN_Y = -64;
 const HEIGHT = 384;
 const OUT_SIZE = 16 * 16 * HEIGHT;

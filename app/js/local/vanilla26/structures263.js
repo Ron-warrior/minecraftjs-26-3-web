@@ -12,6 +12,8 @@
 // the block palette are passed in by the caller.
 
 import { CarverRandom } from './carver263.js';
+import { generateTrialChambers } from './trial_chambers263.js';
+import { generateAbandonedCamp } from './abandoned_camp263.js';
 import { JavaRandom } from '../../modules/shared.js';
 import {
   blockForState, defaultState263, isAir263, properties263, valueOfState263, stateWith263,
@@ -1037,6 +1039,31 @@ export const SETS = [
       { structure: 'minecraft:village_snowy', weight: 1 },
       { structure: 'minecraft:village_taiga', weight: 1 },
     ] },
+  // 26.3 additions. Appended at the end so the existing 25 entries keep their
+  // order and feature-seed indices.
+  { name: 'trial_chambers', spacing: 34, separation: 12, salt: 94251327, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:trial_chambers', weight: 1 }] },
+  { name: 'abandoned_camp', spacing: 37, separation: 8, salt: 91231127, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [
+      { structure: 'minecraft:abandoned_camp_bamboo_jungle', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_birch_forest', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_cherry_grove', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_dappled_forest', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_flower_forest', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_forest', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_meadow', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_old_growth_pine_taiga', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_old_growth_birch_forest', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_old_growth_spruce_taiga', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_pale_garden', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_savanna', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_snowy_taiga', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_sparse_jungle', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_swamp', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_taiga', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_windswept_forest', weight: 1 },
+      { structure: 'minecraft:abandoned_camp_wooded_badlands', weight: 1 },
+    ] },
 ];
 
 export function structureTag(structureId) {
@@ -1050,6 +1077,16 @@ export function structureTag(structureId) {
   return 'minecraft:has_structure/' + name;
 }
 
+function pieceTouchesChunk(piece, chunkBB) {
+  const b = piece.getBoundingBox();
+  if (b.intersects(chunkBB)) return true;
+  const m = piece.paintMargin | 0;
+  if (!m) return false;
+  return b.maxX + m >= chunkBB.minX && b.minX - m <= chunkBB.maxX
+    && b.maxZ + m >= chunkBB.minZ && b.minZ - m <= chunkBB.maxZ
+    && b.maxY + m >= chunkBB.minY && b.minY - m <= chunkBB.maxY;
+}
+
 function floorDiv(a, b) { return Math.floor(a / b); }
 
 function potentialChunk(set, cx, cz) {
@@ -1060,8 +1097,8 @@ function potentialChunk(set, cx, cz) {
   r.setSeed(seedVal);
   const range = set.spacing - set.separation;
   const triangular = set.spread === 'triangular';
-  const ox = triangular ? (r.nextInt(range) + r.nextInt(range)) / 2 : r.nextInt(range);
-  const oz = triangular ? (r.nextInt(range) + r.nextInt(range)) / 2 : r.nextInt(range);
+  const ox = triangular ? (r.nextInt(range) + r.nextInt(range)) >> 1 : r.nextInt(range);
+  const oz = triangular ? (r.nextInt(range) + r.nextInt(range)) >> 1 : r.nextInt(range);
   return { x: rx * set.spacing + ox, z: rz * set.spacing + oz };
 }
 
@@ -1147,10 +1184,50 @@ export function createStructureContext263(opts) {
     return { structure: structureId, chunkX: cx, chunkZ: cz, dy, pieces: builder.pieces, boundingBox: builder.getBoundingBox() };
   }
 
+  // Wrap helper pieces (trial_chambers263.js / abandoned_camp263.js) in the
+  // StructurePiece shape the rest of the pass serializes and post-processes.
+  function wrapHelperStart(structureId, cx, cz, result) {
+    if (!result || !Array.isArray(result.pieces) || result.pieces.length === 0) return null;
+    const builder = new StructurePiecesBuilder();
+    for (const hp of result.pieces) {
+      const hb = hp && (hp.boundingBox || hp.BB);
+      if (!hb) return null;
+      const box = new BoundingBox263(
+        hb.minX | 0, hb.minY | 0, hb.minZ | 0,
+        hb.maxX | 0, hb.maxY | 0, hb.maxZ | 0,
+      );
+      const ori = hp.orientation || hp.O || 'NONE';
+      const depth = hp.genDepth | 0;
+      const helper = hp;
+      builder.addPiece({
+        pieceType: hp.pieceType || 'piece',
+        orientation: ori,
+        genDepth: depth,
+        boundingBox: box,
+        // Trial chambers encapsulate terrain in a 1-block ring outside the
+        // piece box; paint such pieces when that ring touches the chunk.
+        paintMargin: 1,
+        getOrientation() { return this.orientation; },
+        getGenDepth() { return this.genDepth; },
+        getBoundingBox() { return this.boundingBox; },
+        postProcess(world, random, chunkBB) {
+          if (helper && typeof helper.postProcess === 'function') {
+            helper.postProcess(world, random, chunkBB);
+          }
+        },
+      });
+    }
+    const bb = result.boundingBox
+      ? new BoundingBox263(result.boundingBox.minX, result.boundingBox.minY, result.boundingBox.minZ,
+        result.boundingBox.maxX, result.boundingBox.maxY, result.boundingBox.maxZ)
+      : builder.getBoundingBox();
+    return {
+      structure: structureId, chunkX: cx, chunkZ: cz,
+      pieces: builder.pieces, boundingBox: bb,
+    };
+  }
+
   function simpleGenerate(structureId, cx, cz) {
-    const tag = structureTag(structureId);
-    const biome = biomeAtQuart((cx * 16 + 8) >> 2, 64 >> 2, (cz * 16 + 8) >> 2);
-    if (!biomeHasTag(biome, tag)) return null;
     const id = String(structureId);
     const kind = id === 'minecraft:desert_pyramid' ? 'desert'
       : id.startsWith('minecraft:shipwreck') ? 'shipwreck'
@@ -1163,7 +1240,49 @@ export function createStructureContext263(opts) {
       : id.startsWith('minecraft:ruined_portal') ? 'ruined_portal'
       : id === 'minecraft:pillager_outpost' ? 'pillager_outpost'
       : id.startsWith('minecraft:village_') ? 'village'
+      : id === 'minecraft:trial_chambers' ? 'trial_chambers'
+      : id.startsWith('minecraft:abandoned_camp_') ? 'abandoned_camp'
       : 'default';
+    if (kind === 'trial_chambers') {
+      const tag = structureTag(structureId);
+      const rng = new StructureRandom(0);
+      rng.setLargeFeatureSeed(BigInt(seed), cx, cz);
+      const startY = -40 + rng.nextInt(21);
+      const biome = biomeAtQuart((cx * 16 + 8) >> 2, startY >> 2, (cz * 16 + 8) >> 2);
+      if (!biomeHasTag(biome, tag)) return null;
+      try {
+        const result = generateTrialChambers({
+          seed, cx, cz, startY, rng, biomeAtQuart, biomeHasTag, heightAt,
+        });
+        return wrapHelperStart(structureId, cx, cz, result);
+      } catch (e) {
+        return null;
+      }
+    }
+    if (kind === 'abandoned_camp') {
+      const tag = structureTag(structureId);
+      const variant = id.slice('minecraft:abandoned_camp_'.length);
+      let startY = 64;
+      if (typeof heightAt === 'function') {
+        const h = heightAt(cx * 16 + 8, cz * 16 + 8, 'surface');
+        startY = Number.isFinite(h) ? h : 64;
+      }
+      const biome = biomeAtQuart((cx * 16 + 8) >> 2, startY >> 2, (cz * 16 + 8) >> 2);
+      if (!biomeHasTag(biome, tag)) return null;
+      const rng = new StructureRandom(0);
+      rng.setLargeFeatureSeed(BigInt(seed), cx, cz);
+      try {
+        const result = generateAbandonedCamp({
+          seed, cx, cz, startY, variant, rng, biomeAtQuart, biomeHasTag, heightAt,
+        });
+        return wrapHelperStart(structureId, cx, cz, result);
+      } catch (e) {
+        return null;
+      }
+    }
+    const tag = structureTag(structureId);
+    const biome = biomeAtQuart((cx * 16 + 8) >> 2, 64 >> 2, (cz * 16 + 8) >> 2);
+    if (!biomeHasTag(biome, tag)) return null;
     const ocean = kind === 'shipwreck' || kind === 'buried_treasure' || kind === 'monument' || kind === 'ocean_ruin';
     const center = { x: cx * 16 + 4, z: cz * 16 + 4 };
     let baseY = 64;
@@ -1197,7 +1316,17 @@ export function createStructureContext263(opts) {
   function selectEntry(set, cx, cz) {
     if (set.entries.length === 1) return set.entries[0];
     // Choose the first entry whose biome tag matches the chunk's center biome.
-    const biome = biomeAtQuart((cx * 16 + 8) >> 2, 64 >> 2, (cz * 16 + 8) >> 2);
+    // Abandoned camps pick by the biome at the projected surface start height.
+    let qy = 64 >> 2;
+    if (set.name === 'abandoned_camp') {
+      let startY = 64;
+      if (typeof heightAt === 'function') {
+        const h = heightAt(cx * 16 + 8, cz * 16 + 8, 'surface');
+        startY = Number.isFinite(h) ? h : 64;
+      }
+      qy = startY >> 2;
+    }
+    const biome = biomeAtQuart((cx * 16 + 8) >> 2, qy, (cz * 16 + 8) >> 2);
     for (const e of set.entries) {
       if (biomeHasTag(biome, structureTag(e.structure))) return e;
     }
@@ -1376,7 +1505,7 @@ export function createStructureContext263(opts) {
         const starts = gatherStarts(cx, cz, structureId);
         for (const start of starts) {
           for (const piece of start.pieces) {
-            if (!piece.getBoundingBox().intersects(chunkBB)) continue;
+            if (!pieceTouchesChunk(piece, chunkBB)) continue;
             piece.postProcess(world, random, chunkBB);
           }
         }
@@ -1388,7 +1517,7 @@ export function createStructureContext263(opts) {
         if (!structureId) continue;
         for (const start of gatherStarts(cx, cz, structureId)) {
           for (const piece of start.pieces) {
-            if (!piece.getBoundingBox().intersects(chunkBB)) continue;
+            if (!pieceTouchesChunk(piece, chunkBB)) continue;
             piece.postProcess(world, random, chunkBB);
           }
         }

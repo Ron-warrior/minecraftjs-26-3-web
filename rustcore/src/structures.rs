@@ -34,14 +34,16 @@ const MAX_PIECES: usize = 4096;
 const MAX_SHAPES: usize = 4096;
 const MAX_ROOMBOX: usize = 512;
 const MAX_HCACHE: usize = 4096;
-const MAX_STR: usize = 256;
+const MAX_STR: usize = 1024;
 const MAX_TAGS: usize = 64;
 const MAX_TAG_MEM: usize = 5120;
-const MAX_STRUCT: usize = 32;
+const MAX_STRUCT: usize = 64;
 const MAX_SETS: usize = 32;
 const MAX_ENTRIES: usize = 128;
 const MAX_TYPES: usize = 8;
-const MAX_ORIENT: usize = 128;
+const MAX_ORIENT: usize = 1024;
+const MAX_NAMED: usize = 1024;
+const MAX_HCOLS: usize = 256;
 const MAX_SCRATCH: usize = 16 * 384 * 16;
 
 // StartRec: 13 i32
@@ -121,6 +123,12 @@ const K_OCEAN_RUIN: i32 = 8;
 const K_RUINED_PORTAL: i32 = 9;
 const K_OUTPOST: i32 = 10;
 const K_VILLAGE: i32 = 11;
+// structures3.js: simple kind ids in the table (KIND_IDS order)
+const S3_SIMPLE_TRIAL: i32 = 12;
+const S3_SIMPLE_CAMP: i32 = 13;
+// structures3 piece kind ids (p.kind >= 200; handled by included helpers)
+const K_TRIAL_CHAMBERS: i32 = 200;
+const K_ABANDONED_CAMP: i32 = 201;
 const PK_ROOM: i32 = 100;
 const PK_CORRIDOR: i32 = 101;
 const PK_CROSSING: i32 = 102;
@@ -179,6 +187,11 @@ static mut N_ENTRIES: i32 = 0;
 static mut ENTRY_ALL: [i32; MAX_ENTRIES] = [0; MAX_ENTRIES];
 static mut ENTRY_W: [i32; MAX_ENTRIES] = [0; MAX_ENTRIES];
 
+// appended table section: named block states (key string -> flattened state id)
+static mut N_NAMED: i32 = 0;
+static mut NAMED_STR: [i32; MAX_NAMED] = [0; MAX_NAMED];
+static mut NAMED_STATE: [i32; MAX_NAMED] = [0; MAX_NAMED];
+
 static mut TAG_MINE_BLOCK: i32 = -1;
 static mut STR_ROOM: i32 = -1;
 static mut STR_CORRIDOR: i32 = -1;
@@ -188,7 +201,7 @@ static mut STR_STAIRS: i32 = -1;
 // per-context pools
 static mut CACHE_CX: [i32; MAX_CTX * MAX_CACHE] = [0; MAX_CTX * MAX_CACHE];
 static mut CACHE_CZ: [i32; MAX_CTX * MAX_CACHE] = [0; MAX_CTX * MAX_CACHE];
-static mut CACHE_MASK: [u32; MAX_CTX * MAX_CACHE] = [0; MAX_CTX * MAX_CACHE];
+static mut CACHE_MASK: [u64; MAX_CTX * MAX_CACHE] = [0; MAX_CTX * MAX_CACHE];
 static mut CACHE_FIRST: [i32; MAX_CTX * MAX_CACHE] = [0; MAX_CTX * MAX_CACHE];
 static mut CACHE_USED: [u8; MAX_CTX * MAX_CACHE] = [0; MAX_CTX * MAX_CACHE];
 static mut CACHE_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
@@ -261,6 +274,15 @@ static mut HC_VAL: [i32; MAX_CTX * MAX_HCACHE] = [0; MAX_CTX * MAX_HCACHE];
 static mut HC_USED: [u8; MAX_CTX * MAX_HCACHE] = [0; MAX_CTX * MAX_HCACHE];
 static mut HC_COUNT: [i32; MAX_CTX] = [0; MAX_CTX];
 
+// full 16x16 column heightmaps for the last few chunks supplied by the host
+// (structures3 / camp beard + start height queries).
+static mut HCOL_CX: [i32; MAX_HCOLS] = [0; MAX_HCOLS];
+static mut HCOL_CZ: [i32; MAX_HCOLS] = [0; MAX_HCOLS];
+static mut HCOL_MODE: [i32; MAX_HCOLS] = [0; MAX_HCOLS];
+static mut HCOL_USED: [u8; MAX_HCOLS] = [0; MAX_HCOLS];
+static mut HCOL_VAL: [[i32; 256]; MAX_HCOLS] = [[0; 256]; MAX_HCOLS];
+static mut HCOL_NEXT: usize = 0;
+
 static mut SCRATCH: crate::fixedmem::Fixed<[u16; MAX_SCRATCH]> =
     crate::fixedmem::Fixed::new(STRUCTURES_ARENA_BASE + core::mem::offset_of!(StructuresArena, scratch));
 static mut SER: [i32; 32] = [0; 32];
@@ -269,6 +291,8 @@ static mut REQ_CX: i32 = 0;
 static mut REQ_CZ: i32 = 0;
 static mut REQ_MODE: i32 = 0;
 static mut REQ_CTX: i32 = 0;
+static mut S3_CUR_OFF: i32 = -1;
+static mut S3_CUR_CNT: i32 = 0;
 static mut FAIL: bool = false;
 static mut H_MISS: bool = false;
 
@@ -312,6 +336,85 @@ unsafe fn find_str_local(s: &str) -> i32 {
         i += 1;
     }
     -1
+}
+// structures3 helpers used by the included trial/camp modules.
+unsafe fn s3_state(key: &str) -> i32 {
+    let mut i = 0;
+    while i < N_NAMED {
+        if str_eq(NAMED_STR[i as usize], key) {
+            return NAMED_STATE[i as usize];
+        }
+        i += 1;
+    }
+    FAIL = true;
+    0
+}
+unsafe fn s3_str(name: &str) -> i32 {
+    let i = find_str_local(name);
+    if i < 0 {
+        FAIL = true;
+        return 0;
+    }
+    i
+}
+#[inline(always)]
+fn hcol_hash(cx: i32, cz: i32, mode: i32) -> usize {
+    let h = (cx as u32).wrapping_mul(0x9E3779B1)
+        ^ (cz as u32).wrapping_mul(0x85EBCA77)
+        ^ (mode as u32).wrapping_mul(0xC2B2AE35);
+    (h ^ (h >> 15)) as usize
+}
+unsafe fn hcol_get(cx: i32, cz: i32, mode: i32) -> i32 {
+    let mut i = 0;
+    while i < MAX_HCOLS {
+        if HCOL_USED[i] != 0 && HCOL_CX[i] == cx && HCOL_CZ[i] == cz && HCOL_MODE[i] == mode {
+            return i as i32;
+        }
+        i += 1;
+    }
+    -1
+}
+unsafe fn hcol_put(cx: i32, cz: i32, mode: i32, cols: &[i32; 256]) {
+    let mut slot = hcol_get(cx, cz, mode);
+    if slot < 0 {
+        let mut i = 0;
+        while i < MAX_HCOLS {
+            if HCOL_USED[i] == 0 { slot = i as i32; break; }
+            i += 1;
+        }
+        if slot < 0 {
+            slot = HCOL_NEXT as i32;
+            HCOL_NEXT = (HCOL_NEXT + 1) % MAX_HCOLS;
+        }
+    }
+    let s = slot as usize;
+    HCOL_USED[s] = 1;
+    HCOL_CX[s] = cx;
+    HCOL_CZ[s] = cz;
+    HCOL_MODE[s] = mode;
+    let mut i = 0;
+    while i < 256 {
+        HCOL_VAL[s][i] = cols[i];
+        i += 1;
+    }
+    let _ = hcol_hash(0, 0, 0);
+}
+// Height (top non-air y + 1, skipping water for mode 1) at any column.
+// Returns i32::MIN and sets H_MISS when the host must supply chunk (x>>4,z>>4).
+unsafe fn s3_height_at(ctx: i32, x: i32, z: i32, mode: i32) -> i32 {
+    let cx = x >> 4;
+    let cz = z >> 4;
+    let slot = hcol_get(cx, cz, mode);
+    if slot >= 0 {
+        let col = (((z & 15) << 4) | (x & 15)) as usize;
+        return HCOL_VAL[slot as usize][col];
+    }
+    REQ_CX = cx;
+    REQ_CZ = cz;
+    REQ_MODE = mode;
+    REQ_CTX = ctx;
+    H_MISS = true;
+    i32::MIN
 }
 
 // ---------------------------------------------------------------------------
@@ -667,7 +770,7 @@ unsafe fn cache_find(ctx: i32, cx: i32, cz: i32) -> i32 {
     }
     -1
 }
-unsafe fn cache_insert(ctx: i32, cx: i32, cz: i32, mask: u32, first: i32) -> i32 {
+unsafe fn cache_insert(ctx: i32, cx: i32, cz: i32, mask: u64, first: i32) -> i32 {
     let base = (ctx as usize) * MAX_CACHE;
     let start = cache_hash(cx, cz) & (MAX_CACHE - 1);
     let mut i = 0;
@@ -1802,7 +1905,8 @@ unsafe fn potential(set_idx: i32, cx: i32, cz: i32) -> (i64, i64) {
         let b = r.next_int(range);
         let c = r.next_int(range);
         let d = r.next_int(range);
-        ((a + b) as i64, (c + d) as i64)
+        // Doubled chunk coordinate: 2 * ((a + b) >> 1), integer division like vanilla random_spread.
+        (((a + b) & !1) as i64, ((c + d) & !1) as i64)
     } else {
         let a = r.next_int(range);
         let c = r.next_int(range);
@@ -1869,8 +1973,16 @@ unsafe fn select_entry(ctx: i32, set_idx: i32, cx: i32, cz: i32) -> i32 {
     }
     let qx = (cx * 16 + 8) >> 2;
     let qz = (cz * 16 + 8) >> 2;
-    let biome = terrain::biome_at_quart(qx, 16, qz);
-    let _ = ctx;
+    // abandoned_camp entries are per-biome: the tag check is at the projected
+    // WORLD_SURFACE_WG start height (top non-air at chunk center), not y=16.
+    let yq = if str_eq(rec[0], "abandoned_camp") {
+        let h = s3_height_at(ctx, cx * 16 + 8, cz * 16 + 8, 0);
+        if h == i32::MIN { return i32::MIN; }
+        h >> 2
+    } else {
+        16
+    };
+    let biome = terrain::biome_at_quart(qx, yq, qz);
     let mut i = 0;
     while i < cnt {
         let all = ENTRY_ALL[(off + i) as usize];
@@ -1998,13 +2110,19 @@ unsafe fn offset_pieces(ctx: i32, from: i32, to: i32, dy: i32) {
 }
 
 unsafe fn simple_generate(ctx: i32, all: i32, cx: i32, cz: i32) -> i32 {
+    let kind = ST_KIND[all as usize];
+    if kind == S3_SIMPLE_TRIAL {
+        return s3_trial_generate(ctx, all, cx, cz);
+    }
+    if kind == S3_SIMPLE_CAMP {
+        return s3_camp_generate(ctx, all, cx, cz);
+    }
     let qx = (cx * 16 + 8) >> 2;
     let qz = (cz * 16 + 8) >> 2;
     let biome = terrain::biome_at_quart(qx, 16, qz);
     if !biome_has_tag(biome, ST_TAG[all as usize]) {
         return -1;
     }
-    let kind = ST_KIND[all as usize];
     let ocean = kind == K_SHIPWRECK || kind == K_BURIED || kind == K_MONUMENT || kind == K_OCEAN_RUIN;
     let mut base_y;
     if kind == K_BURIED {
@@ -2053,7 +2171,7 @@ unsafe fn chunk_starts(ctx: i32, cx: i32, cz: i32) -> i32 {
     let save_starts = P_COUNT[ctx as usize];
     let save_pieces = PIECE_COUNT[ctx as usize];
     let save_boxes = BOX_COUNT[ctx as usize];
-    let mut mask: u32 = 0;
+    let mut mask: u64 = 0;
     let mut list = [-1i32; MAX_SETS];
     let mut list_n = 0usize;
     let mut si = 0;
@@ -2096,12 +2214,18 @@ unsafe fn chunk_starts(ctx: i32, cx: i32, cz: i32) -> i32 {
             continue;
         }
         let entry = select_entry(ctx, si, cx, cz);
+        if entry == i32::MIN {
+            P_COUNT[ctx as usize] = save_starts;
+            PIECE_COUNT[ctx as usize] = save_pieces;
+            BOX_COUNT[ctx as usize] = save_boxes;
+            return 2;
+        }
         let start = if set_is_mineshaft(si) {
             mineshaft_generate(ctx, entry, cx, cz)
         } else {
             simple_generate(ctx, entry, cx, cz)
         };
-        if start == -2 {
+        if start == -2 || H_MISS {
             // height miss: roll back partial allocations for this chunk
             P_COUNT[ctx as usize] = save_starts;
             PIECE_COUNT[ctx as usize] = save_pieces;
@@ -2115,7 +2239,14 @@ unsafe fn chunk_starts(ctx: i32, cx: i32, cz: i32) -> i32 {
             return 4;
         }
         if start >= 0 {
-            mask |= 1u32 << entry;
+            if entry < 0 || entry >= 64 {
+                FAIL = true;
+                P_COUNT[ctx as usize] = save_starts;
+                PIECE_COUNT[ctx as usize] = save_pieces;
+                BOX_COUNT[ctx as usize] = save_boxes;
+                return 4;
+            }
+            mask |= 1u64 << (entry as u32);
             if list_n < MAX_SETS {
                 list[list_n] = start;
                 list_n += 1;
@@ -2154,8 +2285,11 @@ unsafe fn find_start_cached(ctx: i32, all: i32, cx: i32, cz: i32) -> i32 {
         return -2;
     }
     let base = (ctx as usize) * MAX_CACHE;
+    if all < 0 || all >= 64 {
+        return -1;
+    }
     let mask = CACHE_MASK[base + slot as usize];
-    if mask & (1u32 << all) == 0 {
+    if mask & (1u64 << (all as u32)) == 0 {
         return -1;
     }
     let mut s = CACHE_FIRST[base + slot as usize];
@@ -2188,9 +2322,15 @@ unsafe fn check_required(ctx: i32, cx: i32, cz: i32, chunk: &BBox) -> i32 {
                     let mut i = 0;
                     while i < pcnt {
                         let p = piece_load(ctx, poff + i);
-                        if p.kind < PK_ROOM && p.bb.intersects(chunk) {
-                            let ax = [p.bb.x0 >> 4, p.bb.x1 >> 4];
-                            let az = [p.bb.z0 >> 4, p.bb.z1 >> 4];
+                        let trial_hit = p.kind == K_TRIAL_CHAMBERS
+                            && p.bb.x1 + 1 >= chunk.x0 && p.bb.x0 - 1 <= chunk.x1
+                            && p.bb.z1 + 1 >= chunk.z0 && p.bb.z0 - 1 <= chunk.z1
+                            && p.bb.y1 + 1 >= chunk.y0 && p.bb.y0 - 1 <= chunk.y1;
+                        if (p.kind < PK_ROOM || p.kind == K_TRIAL_CHAMBERS || p.kind == K_ABANDONED_CAMP)
+                            && (p.bb.intersects(chunk) || trial_hit) {
+                            let m = if p.kind == K_TRIAL_CHAMBERS { 1 } else { 0 };
+                            let ax = [(p.bb.x0 - m) >> 4, (p.bb.x1 + m) >> 4];
+                            let az = [(p.bb.z0 - m) >> 4, (p.bb.z1 + m) >> 4];
                             let mut xi = 0;
                             while xi < 2 {
                                 let mut zi = 0;
@@ -2244,8 +2384,23 @@ unsafe fn phase_b(ctx: i32, cx: i32, cz: i32, chunk: &BBox, deco_lo: i32, deco_h
                     while i < pcnt {
                         let pidx = poff + i;
                         let mut p = piece_load(ctx, pidx);
-                        if p.bb.intersects(chunk) {
-                            if p.kind < PK_ROOM {
+                        // Trial chambers encapsulate terrain in a 1-block ring
+                        // outside the piece box; paint such pieces when that
+                        // ring touches the chunk.
+                        let mut paint_hit = p.bb.intersects(chunk);
+                        if !paint_hit && p.kind == K_TRIAL_CHAMBERS {
+                            paint_hit = p.bb.x1 + 1 >= chunk.x0 && p.bb.x0 - 1 <= chunk.x1
+                                && p.bb.z1 + 1 >= chunk.z0 && p.bb.z0 - 1 <= chunk.z1
+                                && p.bb.y1 + 1 >= chunk.y0 && p.bb.y0 - 1 <= chunk.y1;
+                        }
+                        if paint_hit {
+                            S3_CUR_OFF = poff;
+                            S3_CUR_CNT = pcnt;
+                            if p.kind == K_TRIAL_CHAMBERS {
+                                s3_trial_paint(ctx, &p, chunk, rng);
+                            } else if p.kind == K_ABANDONED_CAMP {
+                                s3_camp_paint(ctx, &p, chunk, rng);
+                            } else if p.kind < PK_ROOM {
                                 let full = BBox::new(p.bb.x0, p.bb.y0, p.bb.z0, p.bb.x1, p.bb.y1, p.bb.z1);
                                 paint_structure(ctx, &p, p.kind, &full);
                             } else if p.kind == PK_ROOM {
@@ -2425,6 +2580,29 @@ pub extern "C" fn structures26_setup(ptr: i32, len: i32, seed_lo: i32, seed_hi: 
             p += 8;
             k += 1;
         }
+        // structures3 appended section: u32 nNamedStates | (i32 nameStr, i32 stateId)*
+        N_NAMED = 0;
+        if p + 4 <= TBL_PTR + TBL_LEN {
+            let nn = rd_u32(p) as usize;
+            p += 4;
+            if nn > MAX_NAMED || p + nn * 8 > TBL_PTR + TBL_LEN {
+                return -13;
+            }
+            N_NAMED = nn as i32;
+            let mut k = 0;
+            while k < nn {
+                NAMED_STR[k] = rd_i32(p);
+                NAMED_STATE[k] = rd_i32(p + 4);
+                p += 8;
+                k += 1;
+            }
+        }
+        let mut hi = 0;
+        while hi < MAX_HCOLS {
+            HCOL_USED[hi] = 0;
+            hi += 1;
+        }
+        HCOL_NEXT = 0;
         let _ = p - TBL_PTR <= TBL_LEN;
 
         // resolve names/states
@@ -2540,6 +2718,11 @@ pub extern "C" fn structures26_chunk(ctx: i32, cx: i32, cz: i32, deco_lo: i32, d
         if rc != 0 {
             return rc;
         }
+        // A camp beard height column may have been evicted or missing during
+        // phase_b; ask the host for that height chunk and retry the paint.
+        if H_MISS {
+            return 2;
+        }
         0
     }
 }
@@ -2564,21 +2747,33 @@ pub extern "C" fn structures26_height_fill() -> i32 {
         }
         let mode = REQ_MODE;
         let water = SCALAR[SC_WATER];
-        let mut top = HEIGHT - 1;
-        let idx0 = 4 + (4 << 4);
-        while top >= 0 {
-            let s = SCRATCH[idx0 + ((top as usize) << 8)] as i32;
-            if features::structures_is_air(s) {
-                top -= 1;
-                continue;
+        let mut cols = [0i32; 256];
+        let max_top = HEIGHT - 1;
+        let mut lz = 0usize;
+        while lz < 16 {
+            let mut lx = 0usize;
+            while lx < 16 {
+                let col = (lz << 4) | lx;
+                let mut top = max_top;
+                while top >= 0 {
+                    let s = SCRATCH[col + ((top as usize) << 8)] as i32;
+                    if features::structures_is_air(s) {
+                        top -= 1;
+                        continue;
+                    }
+                    if mode == 1 && s == water {
+                        top -= 1;
+                        continue;
+                    }
+                    break;
+                }
+                cols[col] = if top < 0 { MIN_Y } else { MIN_Y + top + 1 };
+                lx += 1;
             }
-            if mode == 1 && s == water {
-                top -= 1;
-                continue;
-            }
-            break;
+            lz += 1;
         }
-        let h = if top < 0 { MIN_Y } else { MIN_Y + top + 1 };
+        let h = cols[4 + (4 << 4)];
+        hcol_put(REQ_CX, REQ_CZ, mode, &cols);
         height_cache_put(ctx, REQ_CX, REQ_CZ, mode, h);
         h
     }
@@ -2649,3 +2844,8 @@ pub extern "C" fn structures26_clear_shapes(ctx: i32) {
 pub extern "C" fn structures26_static_end() -> i32 {
     unsafe { SCRATCH.as_ptr() as i32 + (MAX_SCRATCH * 2) as i32 }
 }
+
+// Trial chambers and abandoned camps (included in this module so they can use
+// the shared piece/table/RNG helpers).
+include!("structures3_trial.rs");
+include!("structures3_camp.rs");

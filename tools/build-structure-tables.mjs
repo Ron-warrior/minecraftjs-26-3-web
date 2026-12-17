@@ -19,6 +19,7 @@
 //   u32 nStructures | (i32 idStr, i32 bareStr, i32 tag, i32 typeIdx, i32 kind)*
 //   u32 nSets    | (12 i32 record)*
 //   u32 nEntries | (i32 allIdx, i32 weight)*
+//   u32 nNamedStates | (i32 nameStr, i32 stateId)*   (structures3 append)
 //
 //   node tools/build-structure-tables.mjs
 import fs from 'node:fs';
@@ -96,10 +97,13 @@ function simpleKind(structureId) {
   if (id.startsWith('minecraft:ruined_portal')) return 'ruined_portal';
   if (id === 'minecraft:pillager_outpost') return 'pillager_outpost';
   if (id.startsWith('minecraft:village_')) return 'village';
+  if (id === 'minecraft:trial_chambers') return 'trial_chambers';
+  if (id.startsWith('minecraft:abandoned_camp_')) return 'abandoned_camp';
   return 'default';
 }
 const KIND_IDS = ['default', 'desert', 'shipwreck', 'buried_treasure', 'jungle', 'igloo',
-  'swamp', 'monument', 'ocean_ruin', 'ruined_portal', 'pillager_outpost', 'village'];
+  'swamp', 'monument', 'ocean_ruin', 'ruined_portal', 'pillager_outpost', 'village',
+  'trial_chambers', 'abandoned_camp'];
 
 // Tag name -> biome ids (from the biome registry names, bare like the JS sets).
 const biomeIdsByName = new Map();
@@ -182,11 +186,53 @@ const setRecords = SETS.map((set, si) => {
 });
 void setRecords;
 
+// ---- structures3 named states and piece names -----------------------------
+// The trial chamber and abandoned camp JS helpers export NAMED_STATES
+// (key -> [blockName, props|null]) and PIECE_NAMES. The table stores each key
+// in the string table and its flattened 26.3 state id in an appended section.
+const trialHelper = await import('../app/js/local/vanilla26/trial_chambers263.js');
+const campHelper = await import('../app/js/local/vanilla26/abandoned_camp263.js');
+const namedDefs = new Map();
+const pieceNames = new Set();
+for (const mod of [trialHelper, campHelper]) {
+  const ns = mod && mod.NAMED_STATES ? mod.NAMED_STATES : {};
+  for (const [key, def] of Object.entries(ns)) {
+    const [name, props] = Array.isArray(def) ? def : [def, null];
+    if (typeof name !== 'string' || !name) {
+      throw new Error('structure table: bad named state definition for ' + key);
+    }
+    if (namedDefs.has(key)) {
+      const prev = namedDefs.get(key);
+      if (prev[0] !== name || JSON.stringify(prev[1] || null) !== JSON.stringify(props || null)) {
+        throw new Error('structure table: conflicting named state ' + key);
+      }
+      continue;
+    }
+    namedDefs.set(key, [name, props || null]);
+  }
+  for (const p of (mod && mod.PIECE_NAMES) || []) pieceNames.add(String(p));
+}
+const named = [];
+for (const [key, [name, props]] of namedDefs) {
+  let st;
+  try {
+    st = props ? stateWith263(name, props) : defaultState263(name);
+  } catch (e) {
+    throw new Error('structure table: bad state for named ' + key + ' (' + name + '): ' + e.message);
+  }
+  if (typeof st !== 'number' || !Number.isFinite(st)) {
+    throw new Error('structure table: bad state for named ' + key + ' (' + name + ')');
+  }
+  named.push([S(key), st | 0]);
+}
+for (const p of pieceNames) S(p);
+if (named.length > 1024) throw new Error('structure table: too many named states ' + named.length);
+
 // ---- orientation table ---------------------------------------------------
 const ORIENT = [null, 'NORTH', 'SOUTH', 'WEST', 'EAST'];
 // Only states the structure pass can place need orientation variants (other
 // blocks have enum properties orientState263 does not handle).
-const orientedStates = [...new Set([...scalars, ...typeRecords.flatMap((t) => [t[1], t[2], t[3]])])].sort((a, b) => a - b);
+const orientedStates = [...new Set([...scalars, ...typeRecords.flatMap((t) => [t[1], t[2], t[3]]), ...named.map((n) => n[1])])].sort((a, b) => a - b);
 const orientRows = orientedStates.map((s) => {
   const row = new Uint16Array(5);
   row[0] = s & 0xffff;
@@ -224,6 +270,8 @@ u32(setRecords.length);
 for (const r of setRecords) for (const v of r) i32(v);
 u32(entries.length);
 for (const [all, w] of entries) { i32(all); i32(w); }
+u32(named.length);
+for (const [nameStr, state] of named) { i32(nameStr); i32(state); }
 
 const bin = Buffer.concat(chunks);
 const outPath = path.join(ROOT, 'app/data/mc263-structures.bin');
@@ -233,4 +281,5 @@ gen.structuresTablesB64 = bin.toString('base64');
 fs.writeFileSync(path.join(ROOT, 'app/data/gen263.json'), JSON.stringify(gen));
 console.log(`structure tables: ${bin.length} bytes, ${strings.length} strings, ` +
   `${orientRows.length} oriented states, ${tags.length} tags, ${structures.length} structures ` +
-  `(${SETS.length} sets, ${entries.length} entries), ${scalars.length} scalar states`);
+  `(${SETS.length} sets, ${entries.length} entries), ${scalars.length} scalar states, ` +
+  `${named.length} named states, ${pieceNames.size} piece names`);
