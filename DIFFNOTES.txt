@@ -173,3 +173,137 @@ app/js/local/gen-bundle.js
   - Rebuilt with node tools/build-gen-bundle.mjs (new wasm + bridge/reference).
 app/mcrs/pkg/mcjs_core.wasm
   - Rebuilt with node tools/build-rust.mjs (end26 version 2).
+
+
+minecraftjs-26-3-web changes: legacy-to-26.3 ID mapping and live Rust entity paths
+====================================================================================
+
+Goal: move live gameplay, inventory, mobs, items and projectiles toward real
+26.3 IDs/data, keep the 26.3 block/item registries consistent everywhere, and
+wire the live entity paths to Rust behind flags with JS fallback and genStats.
+No push, no deploy.
+
+Files changed / added
+---------------------
+app/js/world/ids263.js (new)
+  Canonical legacy 1.8 -> 26.3 mapping: block cells -> real 26.3 block states
+  (blocktable263 + stateWith263), reverse state -> cell, legacy item ids and
+  metadata variants -> real 26.3 item names/ids/defaults, legacy entity type
+  ids -> 26.3 entity type names/ids, registry validation. Never emits
+  mossy_deepslate_bricks (absent from the 26.3 block registry).
+
+app/js/world/inventory263.js (new)
+  26.3 item data-component helpers for the live inventory: toStack263 /
+  fromStack263, component defaults + patches, inventoryTo263,
+  normalizeItemStack263 (keeps legacy fields, adds name263/id263),
+  itemStack263Valid. Server exposes stack263Of, normalizeItem263 and
+  inventory263 view helpers over live stacks.
+
+app/js/local/vanilla26/entities-live263.js (new)
+  Live mob/projectile 26.3 entity type names/ids and spawn mappings, item drop
+  26.3 identity and validation.
+
+app/js/local/vanilla26/gameplay263.js (new)
+  26.3-native block gameplay reads/writes: state263At / block263At with native
+  sections263 and mapped fallback, edit helper keeping both stores in sync.
+
+app/js/local/vanilla26/entity-wasm263.js (new)
+  Live bridge for the Rust entity kernels: dense 32x48x32 grid anchored at the
+  player chunk and the -X/-Z neighbour (y = playerY-16..+31), scratch at
+  33,038,336..~33.30 MiB (above the sim bridge end, inside the initial 32 MiB
+  core), mobs/items/projectiles tick + hurt wrappers and stats counters.
+
+app/js/local/vanilla26/entity-rows263.js (new)
+  Live JS entity <-> Rust row/event conversion helpers and eligibility checks
+  (18 generic land mob types, sentinels, events 1..10).
+
+app/mcrs/loader.js
+  Added api.entity wrappers for entity_mobs_tick, entity_mobs_hurt,
+  entity_items_tick, entity_projectiles_tick, strides and entity_mob_max_hp;
+  null on the WAT/pure-JS fallbacks.
+
+app/js/local/server.js
+  Live item drops and projectiles run the Rust entity kernels when eligible
+  and inside the grid, with the JS paths as fallback (one batch per tick for
+  drops; one row per call for projectiles). Arrow player/mob/LAN hit checks
+  stay in JS after kernel movement; stuck/tipped arrows and snowballs/eggs
+  while live mobs exist fall back to JS. URL flags ?items=js, ?proj=js,
+  ?mobs=js (plus override fields) force JS. Live item naming/saves
+  (itemNameOf/itemIdOf/entityName) go through ids263 and are damage-aware
+  (metadata variants round-trip); stacks normalize on spawnDrop, addToPlayer,
+  pickup, /give and item NBT load, adding name263/id263 beside legacy fields.
+  state263At/block263At/setState263At and stack263Of/normalizeItem263/
+  inventory263 helpers added; rawSet keeps sections263 in sync on edits when
+  mapping is ready. initSimCore (ids263 tables + entity bridge) now runs
+  before loadSaved so the browser has the tables on first inventory write.
+  Entity fallback is counted once per call (bridge owns failed calls) and a
+  failed projectile call finishes the remaining projectiles on the JS tick.
+  genStats
+  reports wasm.entity, wasm.entityError, wasm.entityStats and top-level
+  genStats().entity {path, mobs, items, proj}.
+
+app/js/local/mobs.js
+  Generic mob tick can use the Rust kernel behind the mobs flag with JS
+  fallback; strict eligibility keeps special mob paths, effects, riding,
+  breeding, charged creepers, tamed wolves, hard-mode door battering and
+  out-of-grid mobs on JS. Live Mobs.hurt stays JS; rows are rebuilt each tick.
+  Kernel-removed mobs choose kill() vs remove() with a sun-burn/burn heuristic.
+
+app/js/modules/shared.js, publish.js, runtime.js; app/js/local/gen-bundle.js
+  Route ids263 and inventory263 helpers through the shared core facade (so
+  the singleplayer module never copies world/ tables), publish the new names
+  on window.__mcShared, and extend the runtime + generated gen-bundle facade.
+
+app/js/world/inventory263.js (wiring)
+  Live server normalization at drop/inventory entry points; damage-aware
+  itemNameOf/itemIdOf/itemTag/itemFromTag keep legacy stacks and wire/save
+  shapes while carrying 26.3 identity (name263/id263) and metadata variants.
+
+tools/check-registry263.mjs (new)
+tests/test-registry-consistency263.mjs (new)
+  26.3 registry consistency checks: blocks/states/items/entities/defaults,
+  blocktable263 names resolve, mossy_deepslate_bricks absent and never emitted.
+
+tests/test-ids263.mjs (new)
+tests/test-inventory263.mjs (new)
+tests/test-loader-entity263.mjs (new)
+tests/test-entity-bridge263.mjs (new)
+tests/test-entity-rows263.mjs (new)
+tests/test-entities-live263.mjs (new)
+tests/test-entity-live263.mjs (new)
+tests/test-gameplay263.mjs (new)
+tests/test-ids-integration263.mjs (new)
+  Focused tests for the mapping layer, inventory components, loader wrapper,
+  entity bridge/rows, live entity ids, live Rust entity flags/genStats,
+  26.3 gameplay reads/writes and live ID integration.
+
+rustcore/tools/entity-live-check.mjs (new)
+  Small harness over the production entity bridge + rows (items, projectiles,
+  mobs, stats counters, graceful fallback).
+
+tests/test-263-all.sh, cmds.txt
+  Added the registry check and the 10 new focused tests to the 26.3 gate
+  (76 -> 87 node commands) and the matching slice list.
+
+docs/legacy-id-live-audit.md (+ docs/legacy-id-live-audit.html, new)
+  Exact file:line inventory of live modules that read legacy 1.8 IDs at base
+  commit 761bfcf, with the central hook points.
+
+README.md, docs/rust-core-26.3.md, docs/parity.md, DIFFNOTES.txt
+  Honest status: live Rust entity paths behind flags with JS fallback and
+  clear limits, new mapping/inventory/entity modules, registry consistency
+  tool, updated known limits (most simulation storage is still legacy cells;
+  mossy_deepslate_bricks is not a 26.3 block). docs/parity.html and
+  docs/rust-core-26.3.html regenerated from the markdown.
+
+tools/package-delivery.mjs (new)
+  Collects tracked changed + new files and builds the delivery zip with full
+  relative paths, prints sha256.
+
+Notes
+-----
+No push, no deploy. The WAT core and pure-JS twin keep entity: null, so they
+stay on the JS fallback. Entity Rust paths cover generic land mobs, item drops
+and projectiles inside the grid; special mobs, loot, packets and sounds stay
+in JS. Inventory slots and most simulation storage still use the legacy cell /
+item-id form internally; the 26.3 mapping and view helpers sit on top.

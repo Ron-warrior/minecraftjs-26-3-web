@@ -645,6 +645,7 @@ export function d263FuzzJs(slo, shi, x, y, z) {
 
 export const mcrsJs = {
   impl: "js", javaScramble, javaNext,
+  entity: null,
   d263Fuzz: d263FuzzJs,
   varintEncodeU32, varintDecodeU32, varintSizeU32,
   varlongEncodeU64, varlongDecodeU64, varlongSizeI64,
@@ -1159,6 +1160,30 @@ function wrapWasm(exports, mem) {
         exports.redstone26_piston_plan(grid, nx, ny, nz, ox, oy, oz, px, py, pz, facing, extending, out),
       pistonPullable: (st, x, y, z, facing) =>
         exports.redstone26_piston_pullable(st, x, y, z, facing),
+    } : null,
+    // 26.3 entity kernels (mobs, items, projectiles). Null on the WAT core.
+    entity: typeof exports.entity_mobs_tick === "function" ? {
+      mobsTick: (ents, n, world, ox, oy, oz, nx, ny, nz, loaded, nchx, nchz,
+        solid, sky, opaque, px, py, pz, phPtr, tickN, difficulty, dim, night,
+        raining, rngPtr, evPtr, maxEv, spawnsPtr, maxSpawn, eidPtr, cntPtr) =>
+        exports.entity_mobs_tick(ents, n, world, ox, oy, oz, nx, ny, nz, loaded,
+          nchx, nchz, solid, sky, opaque, px, py, pz, phPtr, tickN, difficulty,
+          dim, night, raining, rngPtr, evPtr, maxEv, spawnsPtr, maxSpawn, eidPtr, cntPtr),
+      mobsHurt: (ents, n, row, dmg, fromX, fromZ, kbMul, hasKv, kvX, kvY, kvZ) =>
+        exports.entity_mobs_hurt(ents, n, row, dmg, fromX, fromZ, kbMul, hasKv, kvX, kvY, kvZ),
+      itemsTick: (items, n, world, ox, oy, oz, nx, ny, nz, opaque, px, py, pz,
+        phPtr, gameMode, evPtr, maxEv, cntPtr) =>
+        exports.entity_items_tick(items, n, world, ox, oy, oz, nx, ny, nz, opaque,
+          px, py, pz, phPtr, gameMode, evPtr, maxEv, cntPtr),
+      projectilesTick: (proj, n, world, ox, oy, oz, nx, ny, nz, solid, px, py, pz,
+        playerHealth, evPtr, maxEv, cntPtr) =>
+        exports.entity_projectiles_tick(proj, n, world, ox, oy, oz, nx, ny, nz,
+          solid, px, py, pz, playerHealth, evPtr, maxEv, cntPtr),
+      mobStride: () => exports.entity_mob_stride(),
+      itemStride: () => exports.entity_item_stride(),
+      projStride: () => exports.entity_proj_stride(),
+      eventStride: () => exports.entity_event_stride(),
+      mobMaxHp: (t) => exports.entity_mob_max_hp(t),
     } : null,
     raw: exports,
   };

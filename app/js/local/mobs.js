@@ -5,6 +5,7 @@ import { chunkRandom, JavaRandom } from './random.js';
 import { newEffects, addEffect, effectAmp, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { SKELETON_SPEED, skeletonUncertainty, skeletonArrowDamage, tippedDuration } from './vanilla/arrow.js';
 import { getPotionEffects } from '../modules/shared.js';
+import { mobEligible, mobToRow, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
 // (S5: the custom-ring stronghold gate is retired — exact portal-room
 // spawners arrive pre-typed via rec.spawners in server getChunk.)
 
@@ -3000,6 +3001,229 @@ export class Mobs {
     s.send({ name: 'named_sound_effect', soundName: 'random.bow', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
   }
 
+  // ---- live Rust mob path (entity_mobs_tick) behind ?mobs=js / JS fallback --
+  // The generic land-mob kernel covers the 18 supported types (entity-rows263
+  // mobEligible). Special mobs, tamed/wolf targets, active effects, breeding,
+  // hard-mode door battering, charged creepers and anything outside the dense
+  // 32x48x32 grid around the player keep the exact JS tick path. Stats live on
+  // the shared bridge (genStats().wasm.entityStats.mobs).
+  _mobsRustForced() {
+    const s = this.s;
+    if (s.mobsPathOverride === 'js') return true;
+    try { if (typeof s.mobsPath === 'function' && s.mobsPath() === 'js') return true; } catch {}
+    return false;
+  }
+
+  _mobsRustEligible(px, py, pz) {
+    const s = this.s, b = s.entityBridge;
+    if (!b || !b.ready) return false;
+    if (this.list.size === 0 || this.list.size > 128) return false;
+    if (s.noHarm() || s.testNoHarm || !(s.health > 0)) return false;
+    const bounds = b.beginWorld(px, py, pz);
+    if (!bounds) return false;
+    for (const m of this.list.values()) {
+      if (!mobEligible(m)) return false;
+      if (!b.covers(m.x, m.y, m.z)) return false;
+      if (m.effects && m.effects.size > 0) return false;
+      if (m.charged || m.target || m.sitting || m.sheared) return false;
+      if (m.leashHolder != null) return false;
+      if ((m.customName || m.name) && !m.persisted) return false;
+      if ((m.baby || 0) > 0 || (m.love || 0) > 0) return false;
+      if ((m.type === 54 || m.type === 110) && s.difficulty === 3) return false; // door battering
+      if (m.doorT) return false;
+      if (m.type === 95 && m.tame) return false; // tamed wolf focus/teleport is JS
+      if (m.type === 50 && typeof this.nearestTameCat === 'function' && this.nearestTameCat(m.x, m.z, 6)) return false;
+    }
+    return true;
+  }
+
+  _spawnRustRow(row) {
+    const s = this.s;
+    const id = row[0] | 0;
+    const type = row[1] | 0;
+    const m = {
+      id, type, x: row[2], y: row[3], z: row[4], yaw: row[5], vx: 0, vy: 0, vz: 0,
+      health: row[9], age: row[10], atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0,
+      onGround: false, uuid: this.mobUuid(), persisted: false, effects: newEffects(),
+    };
+    rowToMob(row, m);
+    if (m.fuse === undefined) m.fuse = -1;
+    if (s.nextEid <= id) s.nextEid = id + 1;
+    this.list.set(id, m);
+    s.send({ name: 'spawn_entity_living', entityId: id, type, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, metadata: {} });
+    s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: MAXHP[type] || 10 }] });
+    m.hpSent = Math.ceil(m.health);
+    s.send({ name: 'entity_metadata', entityId: id, metadata: { 6: m.hpSent } });
+    if (type === 103) {
+      // zombie -> drowned conversion (the kernel's only spawn path)
+      s.send({ name: 'entity_status', entityId: id, entityStatus: 2 });
+      s.send({ name: 'named_sound_effect', soundName: 'entity.zombie.converted_to_drowned', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+    }
+    return m;
+  }
+
+  _applyRustMobEvent(ev) {
+    const s = this.s;
+    const e = eventToLive(ev);
+    switch (e.kind) {
+      case 'damagePlayer': {
+        const m = this.list.get(e.attackerId | 0);
+        s.damage(e.amount, 'mob', e.attackerId);
+        if (m) {
+          const dx = s.pos.x - m.x, dz = s.pos.z - m.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          s.send({ name: 'entity_velocity', entityId: 1, velocity: { x: Math.round((dx / dist) * -4000), y: 3000, z: Math.round((dz / dist) * -4000) } });
+        } else {
+          s.send({ name: 'entity_velocity', entityId: 1, velocity: { x: 0, y: 3000, z: 0 } });
+        }
+        break;
+      }
+      case 'addFx':
+        if (s.health > 0) s.addFx(e.effectId, e.duration, e.amplifier || 0);
+        break;
+      case 'spawnDrop':
+        s.spawnDrop(e.x, e.y, e.z, { id: e.itemId, count: e.count, damage: 0, nbt: null });
+        if (e.itemId === 344) {
+          // chicken egg plop (kernel event 3 carries the drop only)
+          try { s.send({ name: 'named_sound_effect', soundName: 'mob.chicken.plop', x: e.x, y: e.y - 0.5, z: e.z, volume: 1, pitch: 1 }); } catch {}
+        }
+        break;
+      case 'fireArrow': {
+        s.fireArrow({
+          x: e.x, y: e.y, z: e.z, dx: e.dx, dy: e.dy, dz: e.dz,
+          speed: e.speed, inaccuracy: e.inaccuracy || 0, baseDamage: e.baseDamage,
+          fromPlayer: false, owner: e.owner, slow: !!e.slow,
+        });
+        // Mobs.shoot() plays the bow sound at the shooter (the kernel event
+        // carries the launch point, so recover the shooter when still alive)
+        const sh = this.list.get(e.owner | 0);
+        try {
+          s.send({ name: 'named_sound_effect', soundName: 'random.bow', x: sh ? sh.x : e.x, y: sh ? sh.y : e.y - 1.5, z: sh ? sh.z : e.z, volume: 1, pitch: 1 });
+        } catch {}
+        break;
+      }
+      case 'explode':
+        this.blast(e.x, e.y, e.z, e.radius, 1, e.sourceId);
+        break;
+      default:
+        break;
+    }
+  }
+
+  _tickRust(px, py, pz, night) {
+    const s = this.s, b = s.entityBridge;
+    const old = [];
+    const rows = [];
+    const byId = new Map();
+    for (const m of this.list.values()) {
+      byId.set(m.id, m);
+      old.push({
+        m, id: m.id, x: m.x, y: m.y, z: m.z, yaw: m.yaw,
+        health: m.health, fuse: typeof m.fuse === 'number' ? m.fuse : -1,
+        burn: (m.burnT || 0) > 0,
+      });
+      rows.push(mobToRow(m));
+    }
+    const rnd = this.rnd;
+    const rngState = BigInt(rnd.s0) + (BigInt(rnd.s1) << 16n) + (BigInt(rnd.s2) << 32n);
+    const res = b.mobsTick(rows, {
+      // The kernel only uses the health pointer as an alive/dead flag (ph > 0)
+      // and subtracts raw melee damage from it. Live damage goes through
+      // s.damage() below (armour, blocking, hurtCd, totem, death); keep the
+      // kernel's flag alive whenever the player is alive so its attack gates
+      // match JS, and ignore result.playerHealth.
+      playerX: px, playerY: py, playerZ: pz, playerHealth: 1e9,
+      tickN: s.tickN, difficulty: s.difficulty, dim: s.dim,
+      night: night ? 1 : 0, raining: (s.raining || s.thundering) ? 1 : 0,
+      rngState, nextEid: s.nextEid,
+    });
+    if (!res || res.rc < 0) return false;
+    // shared RNG + entity id counter stay in lockstep with the kernel
+    const st = BigInt(res.rngState);
+    rnd.s0 = Number(st & 0xffffn);
+    rnd.s1 = Number((st >> 16n) & 0xffffn);
+    rnd.s2 = Number((st >> 32n) & 0xffffn);
+    s.nextEid = res.nextEid;
+
+    const applied = new Set();
+    const spawned = new Set();
+    const rowIds = new Set();
+    for (const row of res.rows || []) {
+      const id = row[0] | 0;
+      rowIds.add(id);
+      let m = byId.get(id);
+      if (m) {
+        rowToMob(row, m);
+        if (m.fuse === undefined) m.fuse = -1;
+        applied.add(m);
+      } else {
+        m = this._spawnRustRow(row);
+        spawned.add(m);
+      }
+    }
+    // events run after state sync so blast/damage see the final rows
+    for (const ev of res.events || []) this._applyRustMobEvent(ev);
+    // mobs the kernel removed: damage deaths (daylight/fire) use kill() for
+    // loot/XP/sound; void, despawn, creeper blast and drowned conversion use
+    // remove() like the JS tick does.
+    for (const o of old) {
+      const m = o.m;
+      if (!this.list.has(m.id) || applied.has(m) || spawned.has(m) || rowIds.has(m.id)) continue;
+      const sunBurn = (m.type === 54 || m.type === 51 || m.type === 111) && !m.wither && !night && m.y > 60 && this.skyOpen(m.x, m.y, m.z);
+      const diedByDamage = (o.health <= 0.5 && sunBurn) || (o.burn && o.health <= 1 && (s.tickN % 20) === 0);
+      if (diedByDamage) this.kill(m.id); else this.remove(m.id);
+    }
+    // HP/burn/fuse metadata + the same 4-tick network sync as the JS loop
+    for (const o of old) {
+      const m = o.m;
+      if (!applied.has(m) || !this.list.has(m.id)) continue;
+      const hpNow = Math.max(0, Math.ceil(m.health));
+      if (m.hpSent !== hpNow) { m.hpSent = hpNow; s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: hpNow } }); }
+      const burnNow = (m.burnT || 0) > 0;
+      if (burnNow !== o.burn) this.sendBurnMeta(m);
+      if (m.type === 50 && o.fuse < 0 && m.fuse >= 0 && m.health > 0) {
+        s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: 1 } });
+      }
+      if ((s.tickN + m.id) % 4 === 0) {
+        const ddx = (m.x - o.x) * 32, ddy = (m.y - o.y) * 32, ddz = (m.z - o.z) * 32;
+        if (Math.abs(ddx) > 3.9 || Math.abs(ddy) > 3.9 || Math.abs(ddz) > 3.9 || Math.abs(m.x - o.x) > 4 || Math.abs(m.y - o.y) > 4 || Math.abs(m.z - o.z) > 4) {
+          s.send({ name: 'entity_teleport', entityId: m.id, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, onGround: m.onGround });
+        } else if (ddx || ddy || ddz) {
+          s.send({ name: 'rel_entity_move', entityId: m.id, dX: Math.max(-4, Math.min(3.9, ddx)) / 32, dY: Math.max(-4, Math.min(3.9, ddy)) / 32, dZ: Math.max(-4, Math.min(3.9, ddz)) / 32, onGround: m.onGround });
+        }
+        // Note: the JS tick snapshots yaw after its seek/wander update (so its
+        // moveMob does not change yaw and it sends no entity_look there); the
+        // Rust tick owns that yaw update, so match JS by not sending a look
+        // packet from this batch either.
+      }
+    }
+    return true;
+  }
+
+  _tryRustTick(px, py, pz, night) {
+    const s = this.s, b = s.entityBridge || null;
+    if (this._mobsRustForced()) {
+      if (b) {
+        const st = b.stats && b.stats.mobs;
+        if (st) st.calls++;
+        if (typeof b.markJs === 'function') b.markJs('mobs');
+      }
+      return false;
+    }
+    if (!b) return false;
+    if (this.list.size === 0) return false; // nothing to tick; no JS/Rust call counted
+    const st = b.stats && b.stats.mobs;
+    if (!b.ready) {
+      if (st) { st.calls++; st.fallback++; }
+      return false;
+    }
+    if (!this._mobsRustEligible(px, py, pz)) {
+      if (st) { st.calls++; st.fallback++; }
+      return false;
+    }
+    return this._tickRust(px, py, pz, night);
+  }
+
   tick() {
     const s = this.s;
     const px = s.pos.x, py = s.pos.y, pz = s.pos.z;
@@ -3041,7 +3265,8 @@ export class Mobs {
     for (const m of this.list.values()) {
       if (HOSTILE.has(m.type)) hostile++; else passive++;
     }
-    for (const m of [...this.list.values()]) {
+    const rustUsed = this._tryRustTick(px, py, pz, night);
+    if (!rustUsed) for (const m of [...this.list.values()]) {
       m.age++;
       this.tickMobEffects(m);
       if (!this.list.has(m.id)) continue; // killed by poison/wither this tick
@@ -3361,7 +3586,7 @@ export class Mobs {
         if (Math.abs(m.yaw - oyaw) > 2) s.send({ name: 'entity_look', entityId: m.id, yaw: m.yaw, pitch: 0, onGround: m.onGround });
       }
     }
-    this.separateMobs(px, pz);
+    if (!rustUsed) this.separateMobs(px, pz);
     void hostile; void passive;
   }
 

@@ -213,6 +213,37 @@ node tests/test-swim-pose.mjs
 echo '== held item: UI reads 26.3 components, 1.8 damage/nbt fallback =='
 node tests/test-item-components-ui.mjs
 
+echo '== 26.3 registry consistency (blocks, items, entities, mossy_deepslate_bricks absent) =='
+node tools/check-registry263.mjs
+node tests/test-registry-consistency263.mjs
+
+echo '== legacy 1.8 -> 26.3 ID mapping (blocks, items, entities) =='
+node tests/test-ids263.mjs
+
+echo '== 26.3 item data components for the live inventory =='
+node tests/test-inventory263.mjs
+
+echo '== 26.3 gameplay block state helpers =='
+node tests/test-gameplay263.mjs
+
+echo '== live 26.3 entity IDs and data =='
+node tests/test-entities-live263.mjs
+
+echo '== Rust entity loader wrapper =='
+node tests/test-loader-entity263.mjs
+
+echo '== Rust entity live bridge =='
+node tests/test-entity-bridge263.mjs
+
+echo '== entity kernel row/event conversion =='
+node tests/test-entity-rows263.mjs
+
+echo '== live mobs/items/projectiles on Rust paths, flags and genStats =='
+node tests/test-entity-live263.mjs
+
+echo '== live IDs integration (server gameplay, inventory, drops) =='
+node tests/test-ids-integration263.mjs
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"

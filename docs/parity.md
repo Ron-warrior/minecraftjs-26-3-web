@@ -71,11 +71,26 @@ What is **still not 26.3** on the live path:
   26.3), and the native path reuses the legacy light arrays. The live wire
   is the 1.8-style `map_chunk` layout with two extra native fields, not
   protocol 777 chunk packets.
-- Gameplay, inventory, mobs, drops and most interactions still read legacy
-  1.8 block ids from the legacy cells. Player place/mine works at -64..319 in
-  the Overworld and 0..255 in 26.3 Nether/End (1.8 worlds keep -64..319
-  bounds), but 26.3-only blocks and state properties mostly map to legacy
-  stand-ins for those systems rather than full 26.3 behaviour.
+- Gameplay, inventory, mobs, drops and most interactions still store legacy
+  1.8 block cells and item damage values internally. The mapping layer
+  `app/js/world/ids263.js` now converts live block cells to real 26.3 block
+  states, maps legacy item ids/metadata to real 26.3 item names, ids and
+  component defaults, and maps legacy mob ids to 26.3 entity types;
+  `inventory263.js`, `gameplay263.js` and `entities-live263.js` expose the
+  26.3 views to the live systems; live server item naming/saves and block
+  helpers (`state263At`, `block263At`, `setState263At`) use the mapping layer,
+  while inventory slots still store legacy ids and expose a 26.3 view through
+  `stack263Of`/`normalizeItem263`/`inventory263`. Player place/mine works at
+  -64..319 in the Overworld and 0..255 in 26.3 Nether/End (1.8 worlds keep
+  -64..319 bounds), but 26.3-only blocks and state properties still map to
+  legacy stand-ins for the 1.8 simulation where it has no equivalent.
+- Live generic mobs, item drops and projectiles run the Rust entity kernels
+  through `entity-wasm263.js` when inside the 32x48x32 grid (player chunk plus
+  the -X/-Z neighbour, y = playerY-16..+31), with the JS path as fallback
+  (`?mobs=js`, `?items=js`, `?proj=js`). Special/unsupported mobs, out-of-grid
+  entities, stuck or tipped arrows, and snowballs/eggs while live mobs exist
+  stay JS; mob hurt and arrow hit checks stay in JS around kernel movement.
+  Loot tables, packets, sounds and pickup merging stay in JS.
 - Saves keep the 24-section legacy cell form plus a `Freebuff` palette inside
   base64 `level.dat` + region `.mca` payloads in the IndexedDB JSON save
   (`saveFormat 2`). Native 26.3 chunks (Overworld, Nether and End) also save
@@ -86,6 +101,13 @@ What is **still not 26.3** on the live path:
   not supported.
 - `mossy_deepslate_bricks` is absent from the captured 26.3 block registry
   (`app/data/mc263-blocks.json`), so that block has no native state id here.
+  The mapping layer never emits it; the real 26.3 blocks are
+  `deepslate_bricks`, `cracked_deepslate_bricks`, `deepslate_tiles` and
+  `cracked_deepslate_tiles`. `tools/check-registry263.mjs` checks this.
+  The mapping layer never emits it as a 26.3 block (`cracked_deepslate_bricks`,
+  `deepslate_bricks`, `cracked_deepslate_tiles` and `deepslate_tiles` exist);
+  `tools/check-registry263.mjs` and `tests/test-registry-consistency263.mjs`
+  check the registries stay consistent.
 - The 26.3 generator is not fully vanilla: structure coverage is still
   limited (trial chambers are missing; see the table), Nether/End saves keep
   the legacy cell form, and live biome colour/effect selection still uses the
@@ -253,9 +275,11 @@ Fortune/Silk Touch, hunger drain, blast furnace/smoker, spawn caps, snowfall
 and the 26.3 generator are already live; see the dated log).
 
 1. **Native 26.3 gameplay states/items/biomes** — the 26.3 generator and native
-   `sections263` path are live, but gameplay, inventory, mobs and drops still
-   read legacy 1.8 ids; move them to native 26.3 states/items/biomes and add
-   save migration. (XL)
+   `sections263` path are live. The canonical legacy-to-26.3 mapping layer
+   (`ids263.js`), live 26.3 inventory/gameplay/entity views and the Rust entity
+   ticks behind `?mobs=js` / `?items=js` / `?proj=js` are now wired; the
+   remaining work is moving the 1.8 simulation's internal storage fully to
+   native 26.3 states/items/biomes and adding save migration. (XL)
 2. **Two-player transport** — WebRTC relay for open-to-LAN. (L)
 3. **Vanilla save interop/migration** — NBT/Anvil payloads now exist inside the
    JSON save wrapper, but full vanilla 26.3 round-trip and old-save migration

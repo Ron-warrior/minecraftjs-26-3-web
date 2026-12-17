@@ -31,7 +31,7 @@ import { getPotionEffects } from '../game/potionhelper.js';
 import { pairs } from '../game/slab-placement.js';
 import { blocks, initBlocks, staticCollisionBoxes } from '../world/blocks.js';
 import { getBiome263, getBiome263ByName, initBiomes263 } from '../world/biomes263.js';
-import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263, stateCount263, stateRange263 } from '../world/blocks263.js';
+import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263, stateCount263, stateRange263, getBlock263ByName } from '../world/blocks263.js';
 import { resolveState263 } from '../world/blockstates263.js';
 import { renderStateCount263, faceMask263, shade263, renderShape263, solidRender263, emission263, lightOpacity263 } from '../world/render263.js';
 import { grassColor263, foliageColor263, dryFoliageColor263, waterColor263 } from '../render/tint263.js';
@@ -40,6 +40,8 @@ import { FORMAT, vertexLayout } from '../gfx/device.js';
 import { mat4, D2R, frustumPlanes } from '../gfx/math.js';
 import { mcrsSync } from '../../mcrs/loader.js';
 import { initCodecWasm, codecWasmStats } from '../world/codec-wasm263.js';
+import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, blockName263 } from '../world/ids263.js';
+import { initInventory263, normalizeItemStack263, toStack263, inventoryTo263 } from '../world/inventory263.js';
 import { writeLevelDat, readLevelDat } from '../world/leveldat.js';
 import { writeRegions, readRegion } from '../world/anvil.js';
 import { buildWorldArchive, readWorldArchive } from '../world/worldzip.js';
@@ -72,11 +74,13 @@ export function publishShared() {
     modPlacementOf, runModDispenser,
     modBlockEntityData: _modBlockEntityData, setModBlockEntityData: _setModBlockEntityData,
     getBiome263, getBiome263ByName, initBiomes263,
-    blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263,
+    blockForState, defaultState263, initBlocks263, getBlock263ByName, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263,
     stateCount263, stateRange263,
     resolveState263, renderStateCount263, faceMask263, shade263, renderShape263, solidRender263,
     emission263, lightOpacity263, grassColor263, foliageColor263, dryFoliageColor263, waterColor263,
     inflate, deflate, mcrsSync, initCodecWasm, codecWasmStats,
+    initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, blockName263,
+    initInventory263, normalizeItemStack263, toStack263, inventoryTo263,
     FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
     writeNbt, readNbt, plain, writeLevelDat, readLevelDat, writeRegions, readRegion,
     itemToNbt, itemFromNbt, canonItemNbt,

@@ -80,12 +80,70 @@ import { TAG, nbt, simplify } from '../modules/shared.js';
 import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName, pistonFlagsOf } from './pistons.js';
 import { loadMcrs, mcrsSync } from '../../mcrs/loader.js';
 import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
+import { createEntityWasm263 } from './vanilla26/entity-wasm263.js';
+import { itemToRow, rowToItem, projectileToRow, projectileApplyRow, eventToLive } from './vanilla26/entity-rows263.js';
+import { state263At as gameplayState263At, block263At as gameplayBlock263At, blockDef263At as gameplayBlockDef263At, blockName263At as gameplayBlockName263At, setState263At as gameplaySetState263At } from './vanilla26/gameplay263.js';
+import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, initInventory263, normalizeItemStack263, toStack263 as toStackObj263, inventoryTo263 } from '../modules/shared.js';
 import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
 import { initCodecWasm, codecWasmStats } from '../modules/shared.js';
 import { pairs as SLAB_PAIRS, blocks as SHARED_BLOCKS, staticCollisionBoxes as SHARED_BOXES } from '../modules/shared.js';
 
 const SEA = 63;
 const SAVE_INTERVAL = 20 * 10; // ticks
+
+// URL flag / override lookup that also works for the harness mock objects
+// that call LocalServer.prototype methods directly (no prototype).
+function entityPathFor(self, kind) {
+  const ov = self ? (kind === 'mobs' ? self.mobsPathOverride : kind === 'items' ? self.itemsPathOverride : self.projPathOverride) : null;
+  if (ov) return ov === 'js' ? 'js' : 'auto';
+  if (self) {
+    const fn = kind === 'mobs' ? self.mobsPath : kind === 'items' ? self.itemsPath : self.projPath;
+    if (typeof fn === 'function' && fn !== LocalServer.prototype.mobsPath && fn !== LocalServer.prototype.itemsPath && fn !== LocalServer.prototype.projPath) {
+      try { return fn.call(self); } catch {}
+    }
+  }
+  try {
+    const p = kind === 'mobs' ? 'mobs' : kind === 'items' ? 'items' : 'proj';
+    return new URL(location.href).searchParams.get(p) === 'js' ? 'js' : 'auto';
+  } catch { return 'auto'; }
+}
+
+// Legacy 1.8 item name -> real 26.3 item/block name (checked by
+// tools/check-registry263.mjs --strict).
+const RENAME = {
+  fish: 'cod', cooked_fish: 'cooked_cod', log: 'oak_log', log2: 'dark_oak_log',
+  planks: 'oak_planks', wool: 'white_wool', wooden_door: 'oak_door',
+  wooden_pressure_plate: 'oak_pressure_plate', wooden_button: 'oak_button',
+  wooden_slab: 'oak_slab', stone_slab: 'stone_slab', tallgrass: 'short_grass',
+  reeds: 'sugar_cane', grass: 'grass_block', snow_layer: 'snow',
+  empty_map: 'map', firework_charge: 'firework_star', paper: 'paper',
+  sapling: 'oak_sapling', leaves: 'oak_leaves', leaves2: 'acacia_leaves',
+  noteblock: 'note_block', golden_rail: 'powered_rail', web: 'cobweb',
+  deadbush: 'dead_bush', yellow_flower: 'dandelion', red_flower: 'poppy',
+  brick_block: 'bricks', mob_spawner: 'spawner', lit_pumpkin: 'jack_o_lantern',
+  stained_glass: 'white_stained_glass', trapdoor: 'oak_trapdoor',
+  monster_egg: 'infested_stone', stonebrick: 'stone_bricks', melon_block: 'melon',
+  fence: 'oak_fence', fence_gate: 'oak_fence_gate', waterlily: 'lily_pad',
+  quartz_ore: 'nether_quartz_ore', stained_hardened_clay: 'white_terracotta',
+  stained_glass_pane: 'white_stained_glass_pane', slime: 'slime_block',
+  carpet: 'white_carpet', hardened_clay: 'terracotta', double_plant: 'sunflower',
+  stone_slab2: 'red_sandstone_slab', concrete: 'white_concrete',
+  concrete_powder: 'white_concrete_powder', sign: 'oak_sign', boat: 'oak_boat',
+  dye: 'ink_sac', bed: 'white_bed', speckled_melon: 'glistering_melon_slice',
+  spawn_egg: 'pig_spawn_egg', skull: 'skeleton_skull', fireworks: 'firework_rocket',
+  netherbrick: 'nether_brick', banner: 'black_banner',
+  record_13: 'music_disc_13', record_cat: 'music_disc_cat',
+  record_blocks: 'music_disc_blocks', record_chirp: 'music_disc_chirp',
+  record_far: 'music_disc_far', record_mall: 'music_disc_mall',
+  record_mellohi: 'music_disc_mellohi', record_stal: 'music_disc_stal',
+  record_strad: 'music_disc_strad', record_ward: 'music_disc_ward',
+  record_11: 'music_disc_11', record_wait: 'music_disc_wait',
+  double_purpur_slab: 'purpur_slab', end_bricks: 'end_stone_bricks',
+  grass_path: 'dirt_path', end_gateway: 'end_stone_bricks', frosted_ice: 'ice',
+  beetroots: 'beetroot', magma: 'magma_block', kelp_plant: 'kelp',
+  tall_seagrass: 'seagrass', double_prismarine_slab: 'prismarine_slab',
+  scute: 'turtle_scute',
+};
 
 // Block ids (vanilla 1.8; asserted against data/blocks.json at boot).
 // Block ids the save needs extra state for (engine ids from app/data/blocks.json).
@@ -1734,9 +1792,24 @@ export class LocalServer {
   }
 
   rawSet(c, x, y, z, state) {
-    // Keep the legacy store authoritative after any edit; the native copy is
-    // from generation only and cannot represent the edited 1.8 state.
-    if (c.sections263) c.sections263 = null;
+    // Keep the native 26.3 copy in sync with the legacy store on edits when
+    // the 26.3 ID mapping is available. A chunk with no native copy stays
+    // legacy-only; when the mapping is unavailable the old fallback clears
+    // the native copy so it can never go stale.
+    if (c.sections263) {
+      if (isIds263Ready()) {
+        try {
+          const si = (y + 64) >> 4;
+          if (si >= 0 && si < 24) {
+            let ns = c.sections263[si];
+            if (!ns) ns = c.sections263[si] = new Uint16Array(4096);
+            ns[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] = blockState263FromCell(state) | 0;
+          }
+        } catch { c.sections263 = null; }
+      } else {
+        c.sections263 = null;
+      }
+    }
     let s = c.secs[(y + 64) >> 4];
     if (!s) {
       if ((state >> 4) === 0) { if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state); return; }
@@ -3507,8 +3580,10 @@ export class LocalServer {
         };
       }
     } catch {}
-    this.loadSaved(saved);
+    // Start the sim/ids263/entity bridge first: loadSaved() and the first
+    // inventory/save writes need the 26.3 data tables in the browser too.
     await this.initSimCore();
+    this.loadSaved(saved);
     // Console API early: genStats()/genBench() must read while the spawn ring
     // streams, not only after the world is ready.
     this.installTestApi();
@@ -4371,22 +4446,21 @@ export class LocalServer {
     };
   }
 
-  itemNameOf(id) {
+  itemNameOf(id, damage = 0) {
     if (!this._itemNameById) {
       this._itemNameById = new Map();
       for (const it of this.itemsData || []) if (it && it.id !== undefined) this._itemNameById.set(it.id, it.name);
     }
     const n = this._itemNameById.get(id);
     if (!n) return null;
-    const RENAME = {
-      fish: 'cod', cooked_fish: 'cooked_cod', log: 'oak_log', log2: 'dark_oak_log',
-      planks: 'oak_planks', wool: 'white_wool', wooden_door: 'oak_door',
-      wooden_pressure_plate: 'oak_pressure_plate', wooden_button: 'oak_button',
-      wooden_slab: 'oak_slab', stone_slab: 'stone_slab', tallgrass: 'short_grass',
-      reeds: 'sugar_cane', grass: 'grass_block', snow_layer: 'snow',
-      empty_map: 'map', firework_charge: 'firework_star', paper: 'paper',
-    };
-    return 'minecraft:' + (RENAME[n] || n);
+    if (isIds263Ready()) {
+      try {
+        const mapped = itemName263(id | 0, damage | 0);
+        if (mapped) return mapped;
+      } catch {}
+    }
+    if (RENAME[n]) return 'minecraft:' + RENAME[n];
+    return 'minecraft:' + n;
   }
 
   // One inventory item as vanilla item NBT. `slot` omitted for entity items.
@@ -4394,41 +4468,72 @@ export class LocalServer {
   // firework, attribute modifiers); see world/itemnbt.js.
   itemTag(item, slot) {
     if (!item) return null;
-    return itemToNbt(item, { slot, nameForId: (id) => this.itemNameOf(id), idForName: (n) => this.itemIdOf(n) });
+    const dmg = item.damage || 0;
+    return itemToNbt(item, { slot, nameForId: (id) => this.itemNameOf(id, dmg), idForName: (n) => this.itemIdOf(n) });
   }
 
   // Vanilla item compound -> this engine's stack (inverse of itemTag).
   itemFromTag(tag) {
     if (!tag) return null;
-    try { return itemFromNbt(tag, { idForName: (n) => this.itemIdOf(n) }); } catch { return null; }
+    try {
+      const it = itemFromNbt(tag, { idForName: (n) => this.itemIdOf(n) });
+      if (!it) return null;
+      // A 26.3 metadata variant name (red_wool, spruce_planks, ...) carries
+      // its legacy damage when the tag has no explicit Damage field.
+      if (!it.nbt || it.nbt.Damage === undefined) {
+        this.itemIdOf('minecraft:stone'); // ensure the reverse maps are built
+        const raw = tag && typeof tag.id === 'string' ? tag.id : null;
+        const meta = raw && this._itemMetaByName ? this._itemMetaByName.get(raw) : undefined;
+        if (meta !== undefined) it.damage = meta | 0;
+      }
+      return this.normalizeItem263(it);
+    } catch { return null; }
   }
 
   // 'minecraft:oak_planks' -> engine item id, using the same rename table as
   // itemNameOf so a stack never loses its id in a save.
   itemIdOf(name) {
     if (!this._idByItemName) {
+      this._itemMetaByName = new Map();
       this._idByItemName = new Map();
       for (const it of this.itemsData || []) {
         if (!it || it.id === undefined) continue;
         const n = this.itemNameOf(it.id);
         if (n && !this._idByItemName.has(n)) this._idByItemName.set(n, it.id);
+        // Also accept every canonical 26.3 damage-variant name (acacia_log,
+        // red_wool, ...) so itemTag/itemFromTag round-trips metadata stacks.
+        if (isIds263Ready()) {
+          try {
+            if (!this._itemMetaByName) this._itemMetaByName = new Map();
+            for (let d = 0; d < 16; d++) {
+              const n263 = itemName263(it.id | 0, d);
+              if (!n263) continue;
+              if (!this._idByItemName.has(n263)) this._idByItemName.set(n263, it.id);
+              if (!this._itemMetaByName.has(n263)) this._itemMetaByName.set(n263, d);
+            }
+          } catch {}
+        }
       }
     }
     const v = this._idByItemName.get(String(name));
     return v === undefined ? null : v;
   }
 
-  // Vanilla entity id for a 1.8 mob/object type id.
+  // Vanilla 26.3 entity id for a legacy mob/object type id.
   entityName(type) {
+    if (isIds263Ready()) {
+      try { const n = entityName263(type | 0); if (n) return n; } catch {}
+    }
     const M = {
-      50: 'creeper', 51: 'skeleton', 52: 'spider', 54: 'zombie', 55: 'slime', 56: 'ghast',
+      50: 'creeper', 51: 'skeleton', 52: 'spider', 53: 'giant', 54: 'zombie', 55: 'slime', 56: 'ghast',
       57: 'zombified_piglin', 58: 'enderman', 59: 'cave_spider', 60: 'silverfish', 61: 'blaze',
       62: 'magma_cube', 63: 'ender_dragon', 64: 'wither', 65: 'bat', 66: 'witch', 67: 'endermite',
-      68: 'guardian', 90: 'pig', 91: 'sheep', 92: 'cow', 93: 'chicken', 94: 'squid', 95: 'wolf',
+      68: 'guardian', 69: 'shulker', 90: 'pig', 91: 'sheep', 92: 'cow', 93: 'chicken', 94: 'squid', 95: 'wolf',
       96: 'mooshroom', 97: 'snow_golem', 98: 'ocelot', 99: 'iron_golem', 100: 'horse', 101: 'rabbit',
       102: 'turtle', 103: 'drowned', 104: 'phantom', 105: 'cod', 106: 'salmon', 107: 'pufferfish',
       108: 'tropical_fish', 109: 'dolphin', 110: 'husk', 111: 'stray', 112: 'polar_bear',
-      113: 'vindicator', 114: 'evoker', 115: 'vex', 116: 'llama', 117: 'parrot', 120: 'villager',
+      113: 'vindicator', 114: 'evoker', 115: 'vex', 116: 'llama', 117: 'parrot', 118: 'zombie_horse',
+      119: 'donkey', 120: 'villager',
     };
     return M[type] ? 'minecraft:' + M[type] : null;
   }
@@ -5296,8 +5401,185 @@ export class LocalServer {
     this._simTables = { opaque, piston };
     return this._simTables;
   }
+
+  // ---- 26.3 ID mapping (ids263) bootstrap -----------------------------------
+  // Node tests have no fetch for data/*.json: read the tables from the repo
+  // data folder with Node builtins. The browser path loads them with fetch
+  // in loadIds263Data() (called by fetchGen263/initSimCore).
+  ensureIds263Sync() {
+    if (isIds263Ready()) return true;
+    if (this._ids263SyncTried) return false;
+    this._ids263SyncTried = true;
+    try {
+      let blocks263 = this.blocks263 || null;
+      let items263 = this._mc263Items || null;
+      let entities263 = this._mc263Entities || null;
+      let defaults = this._mc263ItemDefaults || null;
+      if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+        const fs = process.getBuiltinModule('node:fs');
+        const path = process.getBuiltinModule('node:path');
+        const url = process.getBuiltinModule('node:url');
+        const dir = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '../../data');
+        const rd = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+        if (!blocks263) blocks263 = rd('mc263-blocks.json');
+        if (!items263) items263 = rd('mc263-items.json');
+        if (!entities263) entities263 = rd('mc263-entities.json');
+        if (!defaults) defaults = rd('mc263-item-defaults.json');
+      }
+      if (!blocks263 || !items263) return false;
+      this._mc263Blocks = blocks263;
+      this._mc263Items = items263;
+      this._mc263Entities = entities263;
+      this._mc263ItemDefaults = defaults;
+      initIds263({
+        blocks263, items263, entities263,
+        blocks18: this.blocks || [], items18: this.itemsData || [],
+      });
+      try {
+        initInventory263({ defaults, legacyItems: this.itemsData || [] });
+      } catch {}
+      this._itemNameById = null;
+      this._idByItemName = null;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async loadIds263Data() {
+    if (this.ensureIds263Sync()) return true;
+    if (this._ids263LoadPromise) return this._ids263LoadPromise;
+    this._ids263LoadPromise = (async () => {
+      try {
+        const get = async (n) => {
+          if (typeof fetch !== 'function') return null;
+          const base = (typeof location !== 'undefined' && location.href) ? location.href : undefined;
+          const r = await fetch(base ? new URL('data/' + n, base) : 'data/' + n);
+          if (!r.ok) return null;
+          return r.json();
+        };
+        const [blocks263, items263, entities263, defaults] = await Promise.all([
+          this.blocks263 || get('mc263-blocks.json'),
+          this._mc263Items || get('mc263-items.json'),
+          this._mc263Entities || get('mc263-entities.json'),
+          this._mc263ItemDefaults || get('mc263-item-defaults.json'),
+        ]);
+        if (!blocks263 || !items263) return false;
+        this.blocks263 = blocks263;
+        this._mc263Items = items263;
+        this._mc263Entities = entities263;
+        this._mc263ItemDefaults = defaults;
+        initIds263({
+          blocks263, items263, entities263,
+          blocks18: this.blocks || [], items18: this.itemsData || [],
+        });
+        try { initInventory263({ defaults, legacyItems: this.itemsData || [] }); } catch {}
+        this._itemNameById = null;
+        this._idByItemName = null;
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    return this._ids263LoadPromise;
+  }
+
+  // ---- Rust entity kernels (mobs / items / projectiles) ---------------------
+  ensureEntityBridge() {
+    if (this._entityBridgeCreated) return this.entityBridge;
+    this._entityBridgeCreated = true;
+    try {
+      const solid = new Uint8Array(4096), sky = new Uint8Array(4096), opaque = new Uint8Array(4096);
+      for (let id = 0; id < 4096; id++) {
+        const b = (this.blockDef ? this.blockDef(id) : null) || regBlocks[id] || null;
+        if (!b) continue;
+        solid[id] = id !== 0 && !b.isLiquid && b.boundingBox === 'block' ? 1 : 0;
+        sky[id] = b.transparent === false ? 1 : 0;
+        opaque[id] = b.opaque ? 1 : 0;
+      }
+      const s = this;
+      this.entityBridge = createEntityWasm263({
+        getBlock: (x, y, z) => s.getBlock(x, y, z),
+        isLoaded: (cx, cz) => {
+          try { return !!(s.chunks && s.chunks.has((s.dim ?? 0) + ':' + cx + ',' + cz)); } catch { return false; }
+        },
+        tables: { solid, sky, opaque },
+      });
+    } catch (e) {
+      this.entityBridge = null;
+    }
+    return this.entityBridge;
+  }
+  mobsPath() {
+    if (this.mobsPathOverride) return this.mobsPathOverride === 'js' ? 'js' : 'auto';
+    try { return new URL(location.href).searchParams.get('mobs') === 'js' ? 'js' : 'auto'; } catch { return 'auto'; }
+  }
+  itemsPath() {
+    if (this.itemsPathOverride) return this.itemsPathOverride === 'js' ? 'js' : 'auto';
+    try { return new URL(location.href).searchParams.get('items') === 'js' ? 'js' : 'auto'; } catch { return 'auto'; }
+  }
+  projPath() {
+    if (this.projPathOverride) return this.projPathOverride === 'js' ? 'js' : 'auto';
+    try { return new URL(location.href).searchParams.get('proj') === 'js' ? 'js' : 'auto'; } catch { return 'auto'; }
+  }
+  get mobsRustOn() { return !!(this.entityBridge && this.entityBridge.ready && this.mobsPath() !== 'js'); }
+  get itemsRustOn() { return !!(this.entityBridge && this.entityBridge.ready && this.itemsPath() !== 'js'); }
+  get projRustOn() { return !!(this.entityBridge && this.entityBridge.ready && this.projPath() !== 'js'); }
+  entityStatsSnapshot() {
+    const zero = () => ({ calls: 0, rust: 0, js: 0, fallback: 0, entities: 0, events: 0 });
+    const st = this.entityBridge && this.entityBridge.stats;
+    if (!st) return { mobs: zero(), items: zero(), proj: zero() };
+    return {
+      mobs: { ...zero(), ...st.mobs },
+      items: { ...zero(), ...st.items },
+      proj: { ...zero(), ...st.proj },
+    };
+  }
+  entityWasmFields() {
+    const paths = { mobs: this.mobsPath(), items: this.itemsPath(), proj: this.projPath() };
+    const anyOn = paths.mobs !== 'js' || paths.items !== 'js' || paths.proj !== 'js';
+    const bridge = this.entityBridge;
+    const ready = !!(bridge && bridge.ready);
+    const entity = anyOn && ready;
+    let entityError = null;
+    if (!anyOn) entityError = 'js path selected';
+    else if (!entity) entityError = (bridge && bridge.error) || (bridge ? 'entity core unavailable' : 'entity core not started');
+    return { entity, entityError, entityStats: this.entityStatsSnapshot(), paths };
+  }
+  // Count a JS fallback only when the Rust path was not attempted/counted.
+  // Bridge tick calls already increment calls+fallback on their own failure.
+  markEntityFallback(kind, alreadyCounted = false) {
+    if (alreadyCounted) return;
+    const st = this.entityBridge && this.entityBridge.stats && this.entityBridge.stats[kind];
+    if (st) { st.calls++; st.fallback++; }
+  }
+  // Real 26.3 block state / data helpers for live gameplay.
+  state263At(x, y, z) { this.ensureIds263Sync(); return gameplayState263At(this, x, y, z); }
+  block263At(x, y, z) { this.ensureIds263Sync(); return gameplayBlock263At(this, x, y, z); }
+  blockDef263At(x, y, z) { this.ensureIds263Sync(); return gameplayBlockDef263At(this, x, y, z); }
+  blockName263At(x, y, z) { this.ensureIds263Sync(); return gameplayBlockName263At(this, x, y, z); }
+  setState263At(x, y, z, state, opts = {}) { this.ensureIds263Sync(); return gameplaySetState263At(this, x, y, z, state, opts); }
+  stack263Of(item) {
+    if (!item) return null;
+    this.ensureIds263Sync();
+    try { return toStackObj263(item); } catch { return null; }
+  }
+  normalizeItem263(item) {
+    if (!item) return item;
+    this.ensureIds263Sync();
+    if (!isIds263Ready()) return item;
+    try { return normalizeItemStack263(item); } catch { return item; }
+  }
+  inventory263() {
+    this.ensureIds263Sync();
+    const inv = this.sinv || {};
+    try { return inventoryTo263(inv.main || [], inv.armor || [], inv.craft || [], inv.cursor || null); } catch { return null; }
+  }
+
   async initSimCore() {
     await loadMcrs();
+    try { this.ensureIds263Sync(); } catch {}
+    try { await this.loadIds263Data(); } catch {}
+    try { this.ensureEntityBridge(); } catch {}
     // Codec runs on its own wasm instance; start it before the first save/load
     // so the first NBT write does not take the JS fallback.
     try { await initCodecWasm(); } catch {}
@@ -5377,9 +5659,11 @@ export class LocalServer {
       js: codec0.nbt.js + codec0.chunk.js,
       fallback: codec0.nbt.fallback + codec0.chunk.fallback,
     };
+    const ef = this.entityWasmFields();
     return {
       fluids: fOn, redstone: rOn,
       mesh: meshOn, light: lightOn, physics: physOn,
+      entity: ef.entity, entityError: ef.entityError, entityStats: ef.entityStats,
       meshError: meshOn ? null : ((mw && mw.error) || 'mesh worker not started'),
       lightError: lightOn ? null : ((light && light.error) || (core && core.error) || 'light unavailable'),
       physicsError: physOn ? null : ((phys && phys.error) || (core && core.error) || 'physics unavailable'),
@@ -5410,7 +5694,10 @@ export class LocalServer {
     const dec = Math.max(1, st.decorated);
     const all = Math.max(1, st.samples);
     const simFields = this.sim ? this.simWasmFields() : null;
-    const wasm = (st.wasm || simFields) ? { ...(st.wasm || {}), ...(simFields || {}) } : null;
+    const ef = this.entityWasmFields();
+    const wasm = (st.wasm || simFields || ef.entity || this.entityBridge)
+      ? { ...(st.wasm || {}), ...(simFields || {}), entity: ef.entity, entityError: ef.entityError, entityStats: ef.entityStats }
+      : null;
     if (wasm) {
       // ?surface=js (and ?carve=js/?aquifer=js/?terrain=js) selects the JS
       // terrain stages up front, so those JS chunks are not fallbacks. When
@@ -5431,6 +5718,12 @@ export class LocalServer {
       workers,
       generator: this.generator || null,
       wasm,
+      entity: {
+        path: ef.paths,
+        mobs: ef.entityStats.mobs,
+        items: ef.entityStats.items,
+        proj: ef.entityStats.proj,
+      },
       nether: {
         chunks: (st.netherRust || 0) + (st.netherJs || 0),
         rust: st.netherRust || 0, js: st.netherJs || 0,
@@ -6581,7 +6874,7 @@ export class LocalServer {
         // same lookup as /give: mod items answer by id, flat name or qualified id
         const id = s.itemIdByName ? s.itemIdByName(name) : idByName(name);
         if (id < 0) return { ok: false, error: 'unknown item ' + name };
-        const it = { id, count: count | 0, damage: damage | 0, nbt: null };
+        const it = s.normalizeItem263 ? s.normalizeItem263({ id, count: count | 0, damage: damage | 0, nbt: null }) : { id, count: count | 0, damage: damage | 0, nbt: null };
         s.sinv.main[s.game.heldSlot] = it;
         s.syncInventory();
         return { ok: true, item: it };
@@ -7521,7 +7814,68 @@ export class LocalServer {
     }
   }
 
+  // One projectile row through the Rust kernel (per-entity so events map to
+  // the entity without needing an id field in the row). Returns null on error.
+  rustProjCall(id, a, rowKind) {
+    const bridge = this.entityBridge;
+    if (!bridge || !bridge.ready) return null;
+    const row = projectileToRow(id, rowKind, a);
+    const res = bridge.projectilesTick([row], {
+      playerX: this.pos.x, playerY: this.pos.y, playerZ: this.pos.z, playerHealth: this.health,
+    });
+    return res && res.rc >= 0 ? res : null;
+  }
+  // A Rust projectile call failed after some entries were ticked: finish every
+  // remaining projectile on the JS path (same tick order, same side effects)
+  // instead of breaking out and leaving the rest unticked.
+  projectilesJsRemainder(kind, ids) {
+    const conf = { 0: ['shots', 'shotsTickJS'], 1: ['snows', 'snowsTickJS'], 2: ['snows', 'snowsTickJS'], 3: ['pearls', 'pearlsTickJS'], 4: ['potions', 'potionsTickJS'], 5: ['rockets', 'rocketsTickJS'] }[kind | 0];
+    if (!conf || !ids || !ids.length) return;
+    const [field, method] = conf;
+    const orig = this[field];
+    if (!orig || !orig.size) return;
+    const temp = new Map();
+    for (const id of ids) if (orig.has(id)) temp.set(id, orig.get(id));
+    if (!temp.size) return;
+    this[field] = temp;
+    try { LocalServer.prototype[method].call(this); } finally { this[field] = orig; }
+    for (const id of ids) if (!temp.has(id)) orig.delete(id);
+  }
+  projEntriesOk(bridge, map) {
+    for (const [, a] of map) {
+      if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(a.z) || !bridge.covers(a.x, a.y, a.z)) return false;
+    }
+    return true;
+  }
   potionsTick() {
+    if (!this.potions || !this.potions.size) return;
+    const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
+    if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.potionsTickJS.call(this); }
+    if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.potionsTickJS.call(this); }
+    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
+    if (!this.projEntriesOk(bridge, this.potions)) { this.markEntityFallback('proj'); return LocalServer.prototype.potionsTickJS.call(this); }
+    const entries = [...this.potions];
+    for (let i = 0; i < entries.length; i++) {
+      const [id, a] = entries[i];
+      if (!this.potions.has(id)) continue;
+      const res = this.rustProjCall(id, a, 4);
+      if (!res) { this.projectilesJsRemainder(4, entries.slice(i).map(([rid]) => rid)); return; }
+      let hit = null;
+      for (const ev of res.events || []) { const e = eventToLive(ev); if (e.kind === 'potionHit') hit = e; }
+      if (res.rows && res.rows.length) {
+        projectileApplyRow(res.rows[0], 4, a);
+        if ((this.tickN + id) % 2 === 0) this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      } else {
+        this.potions.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        if (hit) {
+          if (a.lingering) this.spawnLingeringCloud(hit.x, hit.y, hit.z, a.lingering);
+          else this.splashApply(hit.x, hit.y, hit.z, a.dmg);
+        }
+      }
+    }
+  }
+  potionsTickJS() {
     if (!this.potions || !this.potions.size) return;
     for (const [id, a] of [...this.potions]) {
       a.age++;
@@ -8194,6 +8548,32 @@ export class LocalServer {
 
   pearlsTick() {
     if (!this.pearls || !this.pearls.size) return;
+    const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
+    if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.pearlsTickJS.call(this); }
+    if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.pearlsTickJS.call(this); }
+    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
+    if (!this.projEntriesOk(bridge, this.pearls)) { this.markEntityFallback('proj'); return LocalServer.prototype.pearlsTickJS.call(this); }
+    const entries = [...this.pearls];
+    for (let i = 0; i < entries.length; i++) {
+      const [id, a] = entries[i];
+      if (!this.pearls.has(id)) continue;
+      const res = this.rustProjCall(id, a, 3);
+      if (!res) { this.projectilesJsRemainder(3, entries.slice(i).map(([rid]) => rid)); return; }
+      let hit = null;
+      for (const ev of res.events || []) { const e = eventToLive(ev); if (e.kind === 'pearlHit') hit = e; }
+      if (res.rows && res.rows.length) {
+        projectileApplyRow(res.rows[0], 3, a);
+        if ((this.tickN + id) % 2 === 0) this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      } else if (hit) {
+        this.pearlHit(id, { ...a, x: hit.x, y: hit.y, z: hit.z });
+      } else {
+        this.pearls.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+      }
+    }
+  }
+  pearlsTickJS() {
+    if (!this.pearls || !this.pearls.size) return;
     for (const [id, a] of [...this.pearls]) {
       a.age++;
       a.vy = Math.max(-2, a.vy - 0.05);
@@ -8288,6 +8668,29 @@ export class LocalServer {
   }
 
   rocketsTick() {
+    if (!this.rockets || !this.rockets.size) return;
+    const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
+    if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.rocketsTickJS.call(this); }
+    if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.rocketsTickJS.call(this); }
+    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
+    if (!this.projEntriesOk(bridge, this.rockets)) { this.markEntityFallback('proj'); return LocalServer.prototype.rocketsTickJS.call(this); }
+    const entries = [...this.rockets];
+    for (let i = 0; i < entries.length; i++) {
+      const [id, r] = entries[i];
+      if (!this.rockets.has(id)) continue;
+      const res = this.rustProjCall(id, r, 5);
+      if (!res) { this.projectilesJsRemainder(5, entries.slice(i).map(([rid]) => rid)); return; }
+      if (res.rows && res.rows.length) {
+        projectileApplyRow(res.rows[0], 5, r);
+        if ((this.tickN + id) % 2 === 0) this.send({ name: 'entity_teleport', entityId: id, x: r.x, y: r.y, z: r.z, yaw: 0, pitch: 0, onGround: false });
+      } else {
+        this.rockets.delete(id);
+        this.send({ name: 'entity_status', entityId: id, entityStatus: 17 });
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+      }
+    }
+  }
+  rocketsTickJS() {
     if (!this.rockets || !this.rockets.size) return;
     for (const [id, r] of [...this.rockets]) {
       r.age++;
@@ -8422,6 +8825,36 @@ export class LocalServer {
   }
 
   snowsTick() {
+    if (!this.snows || !this.snows.size) return;
+    const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
+    if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
+    if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
+    // Mob collision is checked before block collision in the JS path; when
+    // live mobs exist the JS loop owns that ordering.
+    if (this.mobs && this.mobs.list && this.mobs.list.size > 0) { this.markEntityFallback('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
+    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
+    if (!this.projEntriesOk(bridge, this.snows)) { this.markEntityFallback('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
+    const entries = [...this.snows];
+    for (let i = 0; i < entries.length; i++) {
+      const [id, a] = entries[i];
+      if (!this.snows.has(id)) continue;
+      const rowKind = a.kind === 'egg' ? 2 : 1;
+      const res = this.rustProjCall(id, a, rowKind);
+      if (!res) { this.projectilesJsRemainder(rowKind, entries.slice(i).map(([rid]) => rid)); return; }
+      let hit = null;
+      for (const ev of res.events || []) { const e = eventToLive(ev); if (e.kind === 'snowHit') hit = e; }
+      if (res.rows && res.rows.length) {
+        projectileApplyRow(res.rows[0], rowKind, a);
+        if ((this.tickN + id) % 2 === 0) this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      } else if (hit) {
+        this.snowHit(id, { ...a, x: hit.x, y: hit.y, z: hit.z, kind: (hit.kindCode | 0) === 2 ? 'egg' : 'snow' });
+      } else {
+        this.snows.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+      }
+    }
+  }
+  snowsTickJS() {
     if (!this.snows || !this.snows.size) return;
     for (const [id, a] of [...this.snows]) {
       a.age++;
@@ -8626,6 +9059,60 @@ export class LocalServer {
   }
 
   shotsTick() {
+    if (!this.shots || !this.shots.size) return;
+    const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
+    if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.shotsTickJS.call(this); }
+    if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.shotsTickJS.call(this); }
+    const entries = [...this.shots.entries()];
+    let ok = true;
+    for (const [, a] of entries) {
+      if (!a || a.stuck || (a.item && (a.item.id | 0) !== ARROW_ITEM) ||
+          !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(a.z)) { ok = false; break; }
+    }
+    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
+    if (!ok || !this.projEntriesOk(bridge, this.shots)) { this.markEntityFallback('proj'); return LocalServer.prototype.shotsTickJS.call(this); }
+    for (let i = 0; i < entries.length; i++) {
+      const [id, a] = entries[i];
+      if (!this.shots.has(id)) continue;
+      const res = this.rustProjCall(id, a, 0);
+      if (!res) { this.projectilesJsRemainder(0, entries.slice(i).map(([rid]) => rid)); return; }
+      if (!res.rows || !res.rows.length) {
+        this.shots.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        continue;
+      }
+      projectileApplyRow(res.rows[0], 0, a);
+      // The Rust arrow kernel moves and sticks the arrow; player/mob/LAN
+      // hit checks stay in JS (same order as shotsTickJS).
+      if (!a.fromPlayer && this.health > 0 && !this.noHarm()) {
+        const fy0 = this.pos.y, fy1 = this.pos.y + 1.8;
+        const ox = Math.max(0, Math.abs(a.x - this.pos.x) - 0.3);
+        const oy = a.y < fy0 ? fy0 - a.y : a.y > fy1 ? a.y - fy1 : 0;
+        const oz = Math.max(0, Math.abs(a.z - this.pos.z) - 0.3);
+        if (Math.hypot(ox, oy, oz) < 1.0) { this.arrowHitPlayer(id, a); continue; }
+      }
+      if (a.fromPlayer && this.lanGuestShot && this.lanGuestShot(id, a)) continue;
+      if (this.mobs && this.mobs.list && this.mobs.list.size) {
+        let best = null, bd = 1.44;
+        for (const [mid, m] of this.mobs.list) {
+          if (m.health <= 0) continue;
+          const d2 = (a.x - m.x) ** 2 + ((a.y - 0.5) - (m.y + 0.5)) ** 2 + (a.z - m.z) ** 2;
+          if (d2 < bd) { bd = d2; best = mid; }
+        }
+        if (best !== null) { a.mobId = best; this.shotHit(id, a); continue; }
+      }
+      if (a.stuck) continue;
+      if (a.age > 200 || a.y < -64) {
+        this.shots.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        continue;
+      }
+      if ((this.tickN + id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
+      }
+    }
+  }
+  shotsTickJS() {
     if (!this.shots || !this.shots.size) return;
     for (const [id, a] of [...this.shots]) {
       // stuck arrows (vanilla EntityArrow.inGround): lie still 1200 ticks and
@@ -9642,12 +10129,126 @@ export class LocalServer {
 
   spawnDrop(x, y, z, item, motion) {
     const id = this.nextEid++;
-    this.drops.set(id, { x, y, z, vx: (motion ? motion[0] : (Math.random() - 0.5) * 0.2), vy: (motion ? motion[1] : 0.25), vz: (motion ? motion[2] : (Math.random() - 0.5) * 0.2), item: copy(item), age: 0 });
+    this.drops.set(id, { x, y, z, vx: (motion ? motion[0] : (Math.random() - 0.5) * 0.2), vy: (motion ? motion[1] : 0.25), vz: (motion ? motion[2] : (Math.random() - 0.5) * 0.2), item: this.normalizeItem263(copy(item)), age: 0 });
     this.send({ name: 'spawn_entity', entityId: id, type: 2, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
     return id;
   }
 
+  // Live drops tick: choose the Rust entity_items_tick kernel when available
+  // and the ?items=js flag is not set; otherwise the exact JS path.
   dropsTick() {
+    if (!this.drops || !this.drops.size) return;
+    const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
+    const path = entityPathFor(this, 'items');
+    if (path === 'js') {
+      if (bridge) bridge.markJs('items');
+      return this.dropsTickJS();
+    }
+    if (bridge && bridge.ready) {
+      const px = this.pos.x, py = this.pos.y, pz = this.pos.z;
+      let countedByBridge = false;
+      try {
+        const entries = [...this.drops.entries()];
+        if (entries.length <= 200 && entries.length <= 256) {
+          bridge.beginWorld(px, py, pz);
+          let ok = true;
+          for (const [id, d] of entries) {
+            if (!d || !d.item || !Number.isFinite(d.x) || !Number.isFinite(d.y) || !Number.isFinite(d.z) || !bridge.covers(d.x, d.y, d.z)) { ok = false; break; }
+            const dx = d.x - px, dy = (d.y + 0.3) - (py + 0.5), dz = d.z - pz;
+            const near = dx * dx + dy * dy + dz * dz < 2.25 && (d.age + 1) > 10 && this.health > 0 && this.gameMode !== 3;
+            const emptyInv = !this.sinv || !this.sinv.main || this.sinv.main.every((s) => !s);
+            const max = this.stackSize ? (this.stackSize.get(d.item.id) || 64) : 64;
+            if (near && (!emptyInv || (d.item.count || 1) > max)) { ok = false; break; }
+          }
+          if (ok) {
+            const rows = entries.map(([id, d]) => itemToRow(id, d));
+            countedByBridge = true; // itemsTick counts calls+fallback on failure
+            const res = bridge.itemsTick(rows, { playerX: px, playerY: py, playerZ: pz, playerHealth: this.health, gameMode: this.gameMode || 0 });
+            if (res.rc >= 0) { this.applyRustDrops(entries, res); return; }
+            this.markEntityFallback && this.markEntityFallback('items', true);
+          } else {
+            this.markEntityFallback && this.markEntityFallback('items');
+          }
+        } else {
+          this.markEntityFallback && this.markEntityFallback('items');
+        }
+      } catch { this.markEntityFallback && this.markEntityFallback('items', countedByBridge); }
+    } else if (bridge) {
+      this.markEntityFallback && this.markEntityFallback('items');
+    }
+    LocalServer.prototype.dropsTickJS.call(this);
+  }
+  applyRustDrops(entries, res) {
+    const byId = new Map(entries.map(([id, d]) => [id, d]));
+    const alive = new Set();
+    for (const row of res.rows || []) {
+      const id = row[0] | 0;
+      const d = byId.get(id);
+      if (!d) continue;
+      rowToItem(row, d);
+      alive.add(id);
+    }
+    const picks = [];
+    for (const ev of res.events || []) {
+      const e = eventToLive(ev);
+      if (e.kind === 'itemPickup') picks.push(e);
+    }
+    for (const [id, d] of entries) {
+      if (alive.has(id)) {
+        if (!this.drops.has(id)) continue;
+        const mx = Math.max(-4, Math.min(3.9, (d.x - (d.lx ?? d.x)) * 32));
+        const my = Math.max(-4, Math.min(3.9, (d.y - (d.ly ?? d.y)) * 32));
+        const mz = Math.max(-4, Math.min(3.9, (d.z - (d.lz ?? d.z)) * 32));
+        if (mx || my || mz) this.send({ name: 'rel_entity_move', entityId: id, dX: mx / 32, dY: my / 32, dZ: mz / 32, onGround: d.vy === 0 });
+        d.lx = d.x; d.ly = d.y; d.lz = d.z;
+        if (d.age > 20 * 300) { this.drops.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); }
+        continue;
+      }
+      // Dead row: an itemPickup event means the player took it; no event means
+      // age-out / void removal.
+      let pick = -1;
+      for (let i = 0; i < picks.length; i++) {
+        if ((picks[i].itemId | 0) === ((d.item.id | 0)) && (picks[i].damage | 0) === ((d.item.damage || 0) | 0)) { pick = i; break; }
+      }
+      if (pick >= 0) {
+        picks.splice(pick, 1);
+        if (!this.pickupDropJS(id, d)) this.drops.set(id, d);
+      } else {
+        this.drops.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+      }
+    }
+  }
+  // Exact copy of the JS pickup block so the Rust path has the same inventory,
+  // collect packet and onAcquire side effects.
+  pickupDropJS(id, d) {
+    const left = this.normalizeItem263({ ...d.item });
+    const inv = this.sinv;
+    const max = this.stackSize.get(left.id) || 64;
+    for (let i = 0; i < 36 && left.count > 0; i++) {
+      const s = inv.main[i];
+      if (s && s.id === left.id && s.damage === left.damage && s.count < max) {
+        const n = Math.min(max - s.count, left.count);
+        s.count += n; left.count -= n;
+        this.normalizeItem263(s);
+      }
+    }
+    if (left.count > 0) {
+      const e = inv.main.findIndex((s) => !s);
+      if (e >= 0) { inv.main[e] = { ...left }; left.count = 0; }
+    }
+    if (left.count === 0) {
+      this.drops.delete(id);
+      this.send({ name: 'entity_destroy', entityIds: [id] });
+      this.send({ name: 'collect', collectedEntityId: id, collectorEntityId: 1 });
+      this.syncInventory();
+      try { this.onAcquire(d.item.id, d.item.damage); } catch {}
+      d.item.count = 0;
+      return true;
+    }
+    return false;
+  }
+  dropsTickJS() {
     if (!this.drops.size) return;
     const px = this.pos.x, py = this.pos.y, pz = this.pos.z;
     for (const [id, d] of this.drops) {
@@ -9671,7 +10272,7 @@ export class LocalServer {
       if (dist2 < 1 && d.age > 10 && this.health > 0) {
         if (this.gameMode === 3) continue; // spectators don't pick up
         // pickup
-        const left = { ...d.item };
+        const left = this.normalizeItem263({ ...d.item });
         const inv = this.sinv;
         const max = this.stackSize.get(left.id) || 64;
         for (let i = 0; i < 36 && left.count > 0; i++) {
@@ -9679,6 +10280,7 @@ export class LocalServer {
           if (s && s.id === left.id && s.damage === left.damage && s.count < max) {
             const n = Math.min(max - s.count, left.count);
             s.count += n; left.count -= n;
+            this.normalizeItem263(s);
           }
         }
         if (left.count > 0) {
@@ -13058,7 +13660,7 @@ export class LocalServer {
         if (!isFinite(id) || id < 0) { this.chat('§e/give <id|name> [n] [damage] [{nbt}]'); break; }
         let nbt = null;
         if (sp >= 0) { try { nbt = JSON.parse(arg.slice(sp)); } catch { this.chat('§cBad NBT JSON.'); break; } }
-        const item = { id, count: n, damage: dmg, nbt };
+        const item = this.normalizeItem263({ id, count: n, damage: dmg, nbt });
         // add via server inventory then sync
         const max = this.stackSize.get(id) || 64;
         let left = n;
@@ -13070,7 +13672,7 @@ export class LocalServer {
           const e = this.sinv.main.findIndex((s) => !s);
           if (e < 0) break;
           const k = Math.min(max, left);
-          this.sinv.main[e] = { id, count: k, damage: dmg, nbt: nbt ? JSON.parse(JSON.stringify(nbt)) : null };
+          this.sinv.main[e] = this.normalizeItem263({ id, count: k, damage: dmg, nbt: nbt ? JSON.parse(JSON.stringify(nbt)) : null });
           left -= k;
         }
         this.syncInventory();
@@ -15254,17 +15856,19 @@ export class LocalServer {
   }
 
   addToPlayer(item) {
+    this.normalizeItem263(item);
     const max = this.stackSize.get(item.id) || 64;
     for (let i = 0; i < 36 && item.count > 0; i++) {
       const s = this.sinv.main[i];
       if (s && this.sameStackData(s, item) && s.count < max) {
         const n = Math.min(max - s.count, item.count);
         s.count += n; item.count -= n;
+        this.normalizeItem263(s);
       }
     }
     if (item.count > 0) {
       const e = this.sinv.main.findIndex((s) => !s);
-      if (e >= 0) this.sinv.main[e] = copy(item);
+      if (e >= 0) this.sinv.main[e] = this.normalizeItem263(copy(item));
       else this.spawnDrop(this.pos.x, this.pos.y + 1, this.pos.z, item);
     }
   }

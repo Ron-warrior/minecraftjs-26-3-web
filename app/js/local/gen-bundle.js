@@ -656,9 +656,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB0wddYAF/AXxgAX8Bf2ABfwF+YAJ/fwF/YAN/
     if (i < n) fail();
     return v;
   }
-  function chatToLegacy(json, { parsed = false, style = {} } = {}) {
+  function chatToLegacy(json, { parsed: parsed2 = false, style = {} } = {}) {
     if (json === null || json === void 0) return "";
-    let obj = typeof json === "string" && !parsed ? decodeComponent(json) : json;
+    let obj = typeof json === "string" && !parsed2 ? decodeComponent(json) : json;
     if (!isComponent(obj)) obj = typeof json === "string" ? json : JSON.stringify(json);
     const s = toText(obj, style);
     if (typeof obj === "object" || styleCodes(style)) {
@@ -5044,28 +5044,28 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB0wddYAF/AXxgAX8Bf2ABfwF+YAJ/fwF/YAN/
     checkHeader(b);
     const entries = readCentralDirectory(b) || readLocalHeaders(b);
     if (!entries || !entries.length) throw new Error("Zip central directory is missing or damaged");
-    const byName3 = /* @__PURE__ */ new Map();
-    for (const e of entries) byName3.set(e.name, e);
+    const byName6 = /* @__PURE__ */ new Map();
+    for (const e of entries) byName6.set(e.name, e);
     const cache3 = /* @__PURE__ */ new Map();
     let inflated = 0, reads = 0;
     return {
-      names: [...byName3.keys()],
-      count: byName3.size,
+      names: [...byName6.keys()],
+      count: byName6.size,
       bytes: b.length,
       has(name) {
-        return byName3.has(name);
+        return byName6.has(name);
       },
       size(name) {
-        const e = byName3.get(name);
+        const e = byName6.get(name);
         return e ? e.size || 0 : 0;
       },
       entry(name) {
-        return byName3.get(name) || null;
+        return byName6.get(name) || null;
       },
       // Decompress one entry (cached). Directories and missing paths return null.
       async read(name) {
         if (cache3.has(name)) return cache3.get(name);
-        const e = byName3.get(name);
+        const e = byName6.get(name);
         if (!e) return null;
         if (e.name.endsWith("/")) return null;
         const data = b.subarray(e.dataOffset, e.dataOffset + e.compressedSize);
@@ -5090,7 +5090,7 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB0wddYAF/AXxgAX8Bf2ABfwF+YAJ/fwF/YAN/
         return raw;
       },
       stats() {
-        return { entries: byName3.size, jarBytes: b.length, inflatedBytes: inflated, reads };
+        return { entries: byName6.size, jarBytes: b.length, inflatedBytes: inflated, reads };
       }
     };
   }
@@ -5533,9 +5533,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAAB0wddYAF/AXxgAX8Bf2ABfwF+YAJ/fwF/YAN/
       exports: decoded.exports,
       memory: decoded.memory,
       bridge: host,
-      async activate(api3) {
+      async activate(api8) {
         if (!entry) throw new Error(`wasm pack ${manifest.id}: glue exports no activate(api)`);
-        return entry(api3);
+        return entry(api8);
       },
       call: (fnName, ...args) => host.call(fnName, ...args),
       dispose() {
@@ -5618,13 +5618,13 @@ mc._host_call_sync = __mc_host_call_sync
       return v;
     };
     host.register({
-      mc_activate: (api3) => call("mc_activate", api3)
+      mc_activate: (api8) => call("mc_activate", api8)
       // Register python functions under their names too, when present.
     });
     return {
       pyodide: py,
       bridge: host,
-      async activate(api3) {
+      async activate(api8) {
         py.globals.set("__mc_entry_source", entrySource);
         await py.runPythonAsync(`
 import builtins
@@ -5632,7 +5632,7 @@ _ns = {"__name__": "__main__", "__builtins__": builtins}
 exec(compile(__mc_entry_source, "main.py", "exec"), _ns)
 `);
         try {
-          return await call("mc_activate", api3 == null ? null : api3);
+          return await call("mc_activate", api8 == null ? null : api8);
         } catch (e) {
           if (e && /no such module function: mc_activate/.test(String(e.message || e))) return null;
           throw e;
@@ -6134,15 +6134,15 @@ def mc_dispatch(name, json_text):
     const raw = [];
     if (opts.item != null) raw.push(opts.item);
     if (Array.isArray(opts.items)) raw.push(...opts.items);
-    const items = raw.map((v) => {
+    const items3 = raw.map((v) => {
       if (typeof v === "number" && Number.isFinite(v)) return v | 0;
       const found = registry.items.find((i) => i.qualified === v || i.name === v) || registry.blocks.find((b) => b.qualified === v || b.name === v);
       if (!found) throw new Error('Dispenser behaviour item "' + v + '" is not a registered mod item or block');
       return found.id | 0;
     });
-    if (!items.length) throw new Error("A dispenser behaviour needs item or items (ids or mod names)");
+    if (!items3.length) throw new Error("A dispenser behaviour needs item or items (ids or mod names)");
     if (typeof opts.fn !== "function") throw new Error("A dispenser behaviour needs a fn(ctx) that returns true when it handled the item");
-    const entry = { modId: m.id, items, fn: opts.fn };
+    const entry = { modId: m.id, items: items3, fn: opts.fn };
     registry.dispensers.push(entry);
     return entry;
   }
@@ -6254,68 +6254,68 @@ def mc_dispatch(name, json_text):
     }
     return true;
   }
-  function attachContentApi(api3, manifest) {
+  function attachContentApi(api8, manifest) {
     const m = manifestOf(manifest);
     validateApiManifest(m, { installed: [...registry.mods.keys(), ...m.dependencies || []] });
     registry.mods.set(m.id, m);
     const bus = createEventBus(m.id);
-    api3.manifest = m;
-    api3.apiVersion = MOD_API_VERSION;
-    api3.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [], creative: [] };
-    api3.registerBlock = (opts) => {
+    api8.manifest = m;
+    api8.apiVersion = MOD_API_VERSION;
+    api8.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [], creative: [] };
+    api8.registerBlock = (opts) => {
       checkPermission(m, "content");
       const e = registerBlock(m, opts);
-      api3.content.blocks.push(e);
+      api8.content.blocks.push(e);
       return e;
     };
-    api3.registerItem = (opts) => {
+    api8.registerItem = (opts) => {
       checkPermission(m, "content");
       const e = registerItem(m, opts);
-      api3.content.items.push(e);
+      api8.content.items.push(e);
       return e;
     };
-    api3.registerRecipe = (opts) => {
+    api8.registerRecipe = (opts) => {
       checkPermission(m, "content");
       const e = registerRecipe(m, opts);
-      api3.content.recipes.push(e);
+      api8.content.recipes.push(e);
       return e;
     };
-    api3.registerSmelting = (opts) => {
+    api8.registerSmelting = (opts) => {
       checkPermission(m, "content");
       const e = registerSmelting(m, opts);
-      api3.content.smelting.push(e);
+      api8.content.smelting.push(e);
       return e;
     };
-    api3.registerBlockEntity = (opts) => {
+    api8.registerBlockEntity = (opts) => {
       checkPermission(m, "content");
       const e = registerBlockEntity(m, opts);
-      api3.content.blockEntities.push(e);
+      api8.content.blockEntities.push(e);
       return e;
     };
-    api3.registerLoot = (opts) => {
+    api8.registerLoot = (opts) => {
       checkPermission(m, "content");
       const e = registerLoot(m, opts);
-      api3.content.loot.push(e);
+      api8.content.loot.push(e);
       return e;
     };
-    api3.registerDispenserBehavior = (opts) => {
+    api8.registerDispenserBehavior = (opts) => {
       checkPermission(m, "content");
       const e = registerDispenserBehavior(m, opts);
-      api3.content.dispensers.push(e);
+      api8.content.dispensers.push(e);
       return e;
     };
-    api3.registerCreativeItem = (opts) => {
+    api8.registerCreativeItem = (opts) => {
       checkPermission(m, "content");
       const e = registerCreativeItem(m, opts);
-      api3.content.creative.push(e);
+      api8.content.creative.push(e);
       return e;
     };
-    api3.provide = (name, impl) => provideService(m.id, name, impl);
-    api3.service = (name) => getService(name);
-    api3.services = () => listServices();
-    api3.on = (name, fn) => bus.on(name, fn);
-    api3.off = (name, fn) => bus.off(name, fn);
-    api3.data = {
+    api8.provide = (name, impl) => provideService(m.id, name, impl);
+    api8.service = (name) => getService(name);
+    api8.services = () => listServices();
+    api8.on = (name, fn) => bus.on(name, fn);
+    api8.off = (name, fn) => bus.off(name, fn);
+    api8.data = {
       get(key, fallback = null) {
         checkPermission(m, "storage");
         const d = dataOf(m.id);
@@ -6346,7 +6346,7 @@ def mc_dispatch(name, json_text):
         return saveData(m.id);
       }
     };
-    api3.command = (name, fn) => {
+    api8.command = (name, fn) => {
       checkPermission(m, "commands");
       if (typeof name !== "string" || !NAME_RE.test(name)) throw new Error('Bad command name "' + name + '"');
       if (typeof fn !== "function") throw new Error("api.command needs a function");
@@ -6356,14 +6356,14 @@ def mc_dispatch(name, json_text):
       };
     };
     for (const [name, perm] of [["world", "world"], ["player", "player"], ["chat", "chat"]]) {
-      const orig = api3[name];
+      const orig = api8[name];
       if (typeof orig !== "function") continue;
-      api3[name] = (...args) => {
+      api8[name] = (...args) => {
         checkPermission(m, perm);
-        return orig.apply(api3, args);
+        return orig.apply(api8, args);
       };
     }
-    return api3;
+    return api8;
   }
   function modQualifiedName(id) {
     const n = id | 0;
@@ -6562,39 +6562,39 @@ def mc_dispatch(name, json_text):
     const s = typeof globalThis !== "undefined" ? globalThis.mcjsserver : null;
     return s && s.server && typeof s.server.addEffect === "function" ? s.server : null;
   }
-  function gameOf(api3) {
+  function gameOf(api8) {
     try {
-      return api3 && api3.game && api3.game() || globalThis.game || null;
+      return api8 && api8.game && api8.game() || globalThis.game || null;
     } catch {
       return globalThis.game || null;
     }
   }
-  function needWorld(api3) {
-    const g = gameOf(api3);
+  function needWorld(api8) {
+    const g = gameOf(api8);
     if (!g || !g.world) throw new Error("No world yet: start or join a world first");
     return g.world;
   }
-  function needPlayer(api3) {
-    const g = gameOf(api3);
+  function needPlayer(api8) {
+    const g = gameOf(api8);
     if (!g || !g.player) throw new Error("No player yet: start or join a world first");
     return g.player;
   }
-  function worldHelper(api3) {
+  function worldHelper(api8) {
     return {
       // Raw world object (escape hatch). Throws when there is no world.
       get raw() {
-        return needWorld(api3);
+        return needWorld(api8);
       },
       available() {
-        const g = gameOf(api3);
+        const g = gameOf(api8);
         return !!(g && g.world);
       },
       getState(x, y, z) {
-        return needWorld(api3).getState(x, y, z);
+        return needWorld(api8).getState(x, y, z);
       },
       // { id, state, name, def } — id is state >> 4, def is the block table row.
       getBlock(x, y, z) {
-        const w = needWorld(api3);
+        const w = needWorld(api8);
         const state = w.getState(x, y, z);
         let def = null;
         try {
@@ -6605,7 +6605,7 @@ def mc_dispatch(name, json_text):
         return { id: state >> 4, state, name: def ? def.name ?? null : null, def };
       },
       getBlockId(x, y, z) {
-        return needWorld(api3).getState(x, y, z) >> 4;
+        return needWorld(api8).getState(x, y, z) >> 4;
       },
       // Write a block state. In singleplayer this goes through the local server,
       // so the change is authoritative (it reaches the save and the client).
@@ -6616,11 +6616,11 @@ def mc_dispatch(name, json_text):
           s.setBlock(x | 0, y | 0, z | 0, state | 0);
           return;
         }
-        needWorld(api3).setState(x, y, z, state);
+        needWorld(api8).setState(x, y, z, state);
       },
       // Client-side only: for a look that needs no save (an animation frame).
       setBlockClient(x, y, z, state) {
-        needWorld(api3).setState(x, y, z, state);
+        needWorld(api8).setState(x, y, z, state);
       },
       setBlockId(x, y, z, id) {
         this.setBlock(x, y, z, id << 4 | 0);
@@ -6679,30 +6679,30 @@ def mc_dispatch(name, json_text):
       // Highest non-air block top (y+1) in the column, or -1 when empty.
       // A plain scan: cheap enough for occasional calls, not per-frame.
       heightAt(x, z) {
-        const w = needWorld(api3);
+        const w = needWorld(api8);
         for (let y = 255; y >= 0; y--) if (w.getState(x, y, z) >> 4 !== 0) return y + 1;
         return -1;
       },
       // Delegates to World.raycast; returns its hit object ({x,y,z,face,dist..}) or null.
       raycast(ox, oy, oz, dx, dy, dz, maxDist = 6, hitLiquids = false) {
-        return needWorld(api3).raycast(ox, oy, oz, dx, dy, dz, maxDist, hitLiquids);
+        return needWorld(api8).raycast(ox, oy, oz, dx, dy, dz, maxDist, hitLiquids);
       },
       biomeAt(x, z) {
-        return needWorld(api3).getBiome(x, z);
+        return needWorld(api8).getBiome(x, z);
       },
       lightAt(x, y, z) {
-        const w = needWorld(api3);
+        const w = needWorld(api8);
         return {
           sky: w.getSkyLight ? w.getSkyLight(x, y, z) : 0,
           block: w.getBlockLight ? w.getBlockLight(x, y, z) : 0
         };
       },
       isLoaded(x, z) {
-        const w = needWorld(api3);
+        const w = needWorld(api8);
         return w.isLoaded ? w.isLoaded(x, z) : !!w.getChunk(x >> 4, z >> 4);
       },
       getChunk(cx, cz) {
-        return needWorld(api3).getChunk(cx, cz);
+        return needWorld(api8).getChunk(cx, cz);
       },
       // A hopper at (x,y,z): { slots, facing, facingIndex, locked, cooldown },
       // or null when there is no hopper there. The item stacks are copies, so a
@@ -6713,8 +6713,8 @@ def mc_dispatch(name, json_text):
       }
     };
   }
-  function playerHelper(api3) {
-    const get = () => needPlayer(api3);
+  function playerHelper(api8) {
+    const get = () => needPlayer(api8);
     const opt = (fn, fallback) => {
       try {
         return fn(get());
@@ -6792,7 +6792,7 @@ def mc_dispatch(name, json_text):
       // Best effort: the held stack via the inventory, or null.
       heldItem() {
         return opt((p2) => {
-          const g = gameOf(api3);
+          const g = gameOf(api8);
           const inv = g && g.inventory;
           if (!inv) return null;
           if (typeof inv.held === "function") return inv.held();
@@ -6825,34 +6825,34 @@ def mc_dispatch(name, json_text):
       }
     };
   }
-  function augmentApi(api3, deps = {}) {
-    if (!api3 || typeof api3 !== "object") throw new Error("augmentApi: base api object required");
+  function augmentApi(api8, deps = {}) {
+    if (!api8 || typeof api8 !== "object") throw new Error("augmentApi: base api object required");
     const id = deps.id || "mod";
     const sharedTable = () => deps.shared || (typeof window !== "undefined" ? window.__mcShared || null : null);
-    api3.apiLevel = 2;
-    boundApi = api3;
-    if (typeof api3.game !== "function") api3.game = () => globalThis.game || null;
-    if (typeof api3.platform !== "function") api3.platform = () => platform();
-    if (typeof api3.registerScreen !== "function") {
-      api3.registerScreen = (name, factory) => {
-        (api3._screens ||= {})[name] = factory;
+    api8.apiLevel = 2;
+    boundApi = api8;
+    if (typeof api8.game !== "function") api8.game = () => globalThis.game || null;
+    if (typeof api8.platform !== "function") api8.platform = () => platform();
+    if (typeof api8.registerScreen !== "function") {
+      api8.registerScreen = (name, factory) => {
+        (api8._screens ||= {})[name] = factory;
       };
     }
-    if (typeof api3.openScreen !== "function") {
-      api3.openScreen = (name, ...args) => {
-        const f3 = api3._screens && api3._screens[name];
+    if (typeof api8.openScreen !== "function") {
+      api8.openScreen = (name, ...args) => {
+        const f3 = api8._screens && api8._screens[name];
         if (!f3) throw new Error("No such module screen: " + name);
-        const g = gameOf(api3);
+        const g = gameOf(api8);
         if (!g) throw new Error("Game is not running yet");
         g.screens.open(f3(g, ...args));
       };
     }
-    api3.closeScreen = () => {
-      const g = gameOf(api3);
+    api8.closeScreen = () => {
+      const g = gameOf(api8);
       if (g && g.screens) g.screens.close();
     };
-    api3.shared = () => sharedTable();
-    Object.defineProperty(api3, "blocks", {
+    api8.shared = () => sharedTable();
+    Object.defineProperty(api8, "blocks", {
       configurable: true,
       enumerable: true,
       get() {
@@ -6860,10 +6860,10 @@ def mc_dispatch(name, json_text):
         return s ? s.blocks ?? null : null;
       }
     });
-    api3.world = () => worldHelper(api3);
-    api3.player = () => playerHelper(api3);
-    api3.camera = () => {
-      const g = gameOf(api3);
+    api8.world = () => worldHelper(api8);
+    api8.player = () => playerHelper(api8);
+    api8.camera = () => {
+      const g = gameOf(api8);
       if (!g) return null;
       const pl = g.player || { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, prevYaw: 0, prevPitch: 0 };
       const partial = Number.isFinite(g.partial) ? g.partial : 0;
@@ -6890,8 +6890,8 @@ def mc_dispatch(name, json_text):
         look
       };
     };
-    api3.input = () => {
-      const g = gameOf(api3);
+    api8.input = () => {
+      const g = gameOf(api8);
       if (!g || !g.input) return null;
       const inp = g.input;
       return {
@@ -6912,14 +6912,14 @@ def mc_dispatch(name, json_text):
         raw: inp
       };
     };
-    api3.renderer = () => {
-      const g = gameOf(api3);
+    api8.renderer = () => {
+      const g = gameOf(api8);
       return g ? g.renderer || null : null;
     };
     let originalRenderer = null;
-    api3.setRenderer = (custom) => {
+    api8.setRenderer = (custom) => {
       if (typeof deps.setRenderer === "function") return deps.setRenderer(custom);
-      const g = gameOf(api3);
+      const g = gameOf(api8);
       if (!g) throw new Error("Game is not running yet");
       if (custom === null || custom === void 0) {
         if (originalRenderer) g.renderer = originalRenderer;
@@ -6929,16 +6929,16 @@ def mc_dispatch(name, json_text):
       g.renderer = custom;
       return custom;
     };
-    api3.onFrame = (fn) => prio(registry2.frame, fn);
-    api3.onTick = (fn) => prio(registry2.tick, fn);
-    api3.onKey = (fn) => prio(registry2.key, fn);
-    api3.onChat = (fn) => prio(registry2.chat, fn);
-    api3.onBlockBreak = (fn) => prio(registry2.blockBreak, fn);
-    api3.onBlockPlace = (fn) => prio(registry2.blockPlace, fn);
-    api3.onUseBlock = (fn) => prio(registry2.useBlock, fn);
-    api3.onUseEntity = (fn) => prio(registry2.useEntity, fn);
-    api3.consumeHeldItem = (count = 1) => {
-      const g = gameOf(api3);
+    api8.onFrame = (fn) => prio(registry2.frame, fn);
+    api8.onTick = (fn) => prio(registry2.tick, fn);
+    api8.onKey = (fn) => prio(registry2.key, fn);
+    api8.onChat = (fn) => prio(registry2.chat, fn);
+    api8.onBlockBreak = (fn) => prio(registry2.blockBreak, fn);
+    api8.onBlockPlace = (fn) => prio(registry2.blockPlace, fn);
+    api8.onUseBlock = (fn) => prio(registry2.useBlock, fn);
+    api8.onUseEntity = (fn) => prio(registry2.useEntity, fn);
+    api8.consumeHeldItem = (count = 1) => {
+      const g = gameOf(api8);
       const inv = g && g.inventory;
       if (!inv || typeof inv.held !== "function") return false;
       const held = inv.held();
@@ -6958,31 +6958,31 @@ def mc_dispatch(name, json_text):
       }
       return left > 0 ? left : 0;
     };
-    api3.onHud = (fn) => prio(registry2.hud, fn);
-    const baseStart = typeof api3.onWorldStart === "function" ? api3.onWorldStart.bind(api3) : null;
-    const baseStop = typeof api3.onWorldStop === "function" ? api3.onWorldStop.bind(api3) : null;
-    api3.onWorldStart = (fn) => {
+    api8.onHud = (fn) => prio(registry2.hud, fn);
+    const baseStart = typeof api8.onWorldStart === "function" ? api8.onWorldStart.bind(api8) : null;
+    const baseStop = typeof api8.onWorldStop === "function" ? api8.onWorldStop.bind(api8) : null;
+    api8.onWorldStart = (fn) => {
       if (baseStart) return baseStart(fn);
       return prio(registry2.worldStart, fn);
     };
-    api3.onWorldStop = (fn) => {
+    api8.onWorldStop = (fn) => {
       if (baseStop) return baseStop(fn);
       return prio(registry2.worldStop, fn);
     };
-    api3.chat = (text2) => {
-      const g = gameOf(api3);
+    api8.chat = (text2) => {
+      const g = gameOf(api8);
       const s = String(text2);
       if (g && g.hud && typeof g.hud.addChat === "function") g.hud.addChat(s, null, true);
       else console.log("[chat]", s);
     };
-    api3.say = api3.chat;
-    api3.actionBar = (text2) => {
-      const g = gameOf(api3);
+    api8.say = api8.chat;
+    api8.actionBar = (text2) => {
+      const g = gameOf(api8);
       if (g && g.hud && typeof g.hud.setActionBar === "function") g.hud.setActionBar(String(text2));
-      else api3.chat(text2);
+      else api8.chat(text2);
     };
-    api3.sound = (name, opts = {}) => {
-      const g = gameOf(api3);
+    api8.sound = (name, opts = {}) => {
+      const g = gameOf(api8);
       if (!g || !g.sound) return false;
       const volume = opts.volume ?? 1, pitch = opts.pitch ?? 1;
       try {
@@ -6999,8 +6999,8 @@ def mc_dispatch(name, json_text):
       }
       return false;
     };
-    api3.soundAt = (name, x, y, z, volume = 1, pitch = 1) => {
-      const g = gameOf(api3);
+    api8.soundAt = (name, x, y, z, volume = 1, pitch = 1) => {
+      const g = gameOf(api8);
       if (!g || !g.sound || typeof g.sound.play !== "function") return false;
       try {
         g.sound.play(name, x, y, z, volume, pitch, {});
@@ -7017,7 +7017,7 @@ def mc_dispatch(name, json_text):
         return null;
       }
     };
-    api3.storage = {
+    api8.storage = {
       get(key, fallback = null) {
         const p2 = store2();
         if (!p2) return fallback;
@@ -7053,10 +7053,10 @@ def mc_dispatch(name, json_text):
         }
       }
     };
-    api3.log = (...a) => console.log("[mod " + id + "]", ...a);
-    api3.warn = (...a) => console.warn("[mod " + id + "]", ...a);
-    api3.error = (...a) => console.error("[mod " + id + "]", ...a);
-    api3.once = (fn) => {
+    api8.log = (...a) => console.log("[mod " + id + "]", ...a);
+    api8.warn = (...a) => console.warn("[mod " + id + "]", ...a);
+    api8.error = (...a) => console.error("[mod " + id + "]", ...a);
+    api8.once = (fn) => {
       let done = false;
       return (...args) => {
         if (!done) {
@@ -7066,38 +7066,38 @@ def mc_dispatch(name, json_text):
         return void 0;
       };
     };
-    api3.every = (ms, fn) => {
+    api8.every = (ms, fn) => {
       if (typeof setInterval !== "function") return () => {
       };
       const t = setInterval(() => {
         try {
-          fn(api3, gameOf(api3));
+          fn(api8, gameOf(api8));
         } catch (e) {
           console.warn("[mod " + id + "]", e);
         }
       }, Math.max(1, ms | 0));
       return () => clearInterval(t);
     };
-    api3.after = (ms, fn) => {
+    api8.after = (ms, fn) => {
       if (typeof setTimeout !== "function") return () => {
       };
       const t = setTimeout(() => {
         try {
-          fn(api3, gameOf(api3));
+          fn(api8, gameOf(api8));
         } catch (e) {
           console.warn("[mod " + id + "]", e);
         }
       }, Math.max(0, ms | 0));
       return () => clearTimeout(t);
     };
-    api3.now = () => {
+    api8.now = () => {
       try {
         return platform().now();
       } catch {
         return typeof performance !== "undefined" ? performance.now() : Date.now();
       }
     };
-    return api3;
+    return api8;
   }
   var registry2, boundApi, EFFECT_IDS;
   var init_game_api = __esm({
@@ -11494,7 +11494,7 @@ def mc_dispatch(name, json_text):
   }
   function sharedBlobUrl() {
     if (_sharedBlobUrl) return _sharedBlobUrl;
-    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,staticCollisionBoxes=S.staticCollisionBoxes,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,stateCount263=S.stateCount263,stateRange263=S.stateRange263,resolveState263=S.resolveState263,renderStateCount263=S.renderStateCount263,faceMask263=S.faceMask263,shade263=S.shade263,renderShape263=S.renderShape263,solidRender263=S.solidRender263,emission263=S.emission263,lightOpacity263=S.lightOpacity263,grassColor263=S.grassColor263,foliageColor263=S.foliageColor263,dryFoliageColor263=S.dryFoliageColor263,waterColor263=S.waterColor263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,initCodecWasm=S.initCodecWasm,codecWasmStats=S.codecWasmStats,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser,modBlockEntityData=S.modBlockEntityData,setModBlockEntityData=S.setModBlockEntityData;\n";
+    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,staticCollisionBoxes=S.staticCollisionBoxes,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,stateCount263=S.stateCount263,stateRange263=S.stateRange263,resolveState263=S.resolveState263,renderStateCount263=S.renderStateCount263,faceMask263=S.faceMask263,shade263=S.shade263,renderShape263=S.renderShape263,solidRender263=S.solidRender263,emission263=S.emission263,lightOpacity263=S.lightOpacity263,grassColor263=S.grassColor263,foliageColor263=S.foliageColor263,dryFoliageColor263=S.dryFoliageColor263,waterColor263=S.waterColor263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,initCodecWasm=S.initCodecWasm,codecWasmStats=S.codecWasmStats,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser,modBlockEntityData=S.modBlockEntityData,setModBlockEntityData=S.setModBlockEntityData,getBlock263ByName=S.getBlock263ByName,cellFromState263=S.cellFromState263,blockName263=S.blockName263,initIds263=S.initIds263,isIds263Ready=S.isIds263Ready,itemName263=S.itemName263,itemId263=S.itemId263,entityName263=S.entityName263,blockState263FromCell=S.blockState263FromCell,initInventory263=S.initInventory263,normalizeItemStack263=S.normalizeItemStack263,toStack263=S.toStack263,inventoryTo263=S.inventoryTo263;\n";
     _sharedBlobUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     return _sharedBlobUrl;
   }
@@ -11515,57 +11515,57 @@ def mc_dispatch(name, json_text):
       throw e;
     }
   }
-  function makeBridge(id, api3) {
+  function makeBridge(id, api8) {
     const bridge = createBridge({ name: id });
     const on = (name, fn) => bridge.on(name, fn);
     const argText = (a) => typeof a === "string" ? a : a && typeof a.text === "string" ? a.text : a && typeof a.message === "string" ? a.message : "";
     on("chat", (a) => {
-      api3.chat(argText(a));
+      api8.chat(argText(a));
       return true;
     });
     on("say", (a) => {
-      api3.chat(argText(a));
+      api8.chat(argText(a));
       return true;
     });
     on("actionBar", (a) => {
-      api3.actionBar(argText(a));
+      api8.actionBar(argText(a));
       return true;
     });
     on("log", (a) => {
-      api3.log(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      api8.log(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
       return true;
     });
     on("warn", (a) => {
-      api3.warn(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      api8.warn(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
       return true;
     });
     on("error", (a) => {
-      api3.error(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      api8.error(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
       return true;
     });
-    on("sound", (a) => api3.sound(typeof a === "string" ? a : a && a.name || "", a && typeof a === "object" ? a : {}));
-    on("soundAt", (a) => Array.isArray(a) ? api3.soundAt(a[0], a[1], a[2], a[3], a[4], a[5]) : api3.soundAt(a.name, a.x, a.y, a.z, a.volume, a.pitch));
-    on("storage.get", (a) => api3.storage.get(typeof a === "string" ? a : a.key, null));
+    on("sound", (a) => api8.sound(typeof a === "string" ? a : a && a.name || "", a && typeof a === "object" ? a : {}));
+    on("soundAt", (a) => Array.isArray(a) ? api8.soundAt(a[0], a[1], a[2], a[3], a[4], a[5]) : api8.soundAt(a.name, a.x, a.y, a.z, a.volume, a.pitch));
+    on("storage.get", (a) => api8.storage.get(typeof a === "string" ? a : a.key, null));
     on("storage.set", (a) => {
-      api3.storage.set(a.key, a.value);
+      api8.storage.set(a.key, a.value);
       return true;
     });
     on("storage.remove", (a) => {
-      api3.storage.remove(typeof a === "string" ? a : a.key);
+      api8.storage.remove(typeof a === "string" ? a : a.key);
       return true;
     });
-    on("world.getBlock", (a) => api3.world().getBlock(a.x, a.y, a.z));
-    on("world.getBlockId", (a) => api3.world().getBlockId(a.x, a.y, a.z));
-    on("world.heightAt", (a) => api3.world().heightAt(a.x, a.z));
-    on("world.biomeAt", (a) => api3.world().biomeAt(a.x, a.z));
-    on("player.pos", () => api3.player().pos);
+    on("world.getBlock", (a) => api8.world().getBlock(a.x, a.y, a.z));
+    on("world.getBlockId", (a) => api8.world().getBlockId(a.x, a.y, a.z));
+    on("world.heightAt", (a) => api8.world().heightAt(a.x, a.z));
+    on("world.biomeAt", (a) => api8.world().biomeAt(a.x, a.z));
+    on("player.pos", () => api8.player().pos);
     on("player.teleport", (a) => {
-      api3.player().teleport(a.x, a.y, a.z, a.yaw, a.pitch);
+      api8.player().teleport(a.x, a.y, a.z, a.yaw, a.pitch);
       return true;
     });
-    on("now", () => api3.now());
+    on("now", () => api8.now());
     on("game", () => {
-      const g = api3.game();
+      const g = api8.game();
       if (!g) return null;
       return {
         inWorld: !!g.inWorld,
@@ -11609,37 +11609,37 @@ def mc_dispatch(name, json_text):
           installed: await listInstalled().catch(() => []).then((names) => names.map(idOfFile))
         });
       }
-      const api3 = builtin ? moduleApi() : perModuleApi(manifest.id);
-      api3.apiVersion = MOD_API_VERSION;
+      const api8 = builtin ? moduleApi() : perModuleApi(manifest.id);
+      api8.apiVersion = MOD_API_VERSION;
       try {
-        api3.manifest = Object.freeze({ ...manifest });
+        api8.manifest = Object.freeze({ ...manifest });
       } catch {
-        api3.manifest = manifest;
+        api8.manifest = manifest;
       }
       if (!builtin) {
         try {
-          attachContentApi(api3, manifest);
+          attachContentApi(api8, manifest);
         } catch (e) {
           console.warn("[mcjs-mod] content api:", e && e.message ? e.message : e);
         }
         try {
-          if (api3.manifest && !Object.isFrozen(api3.manifest)) Object.freeze(api3.manifest);
+          if (api8.manifest && !Object.isFrozen(api8.manifest)) Object.freeze(api8.manifest);
         } catch {
         }
       }
       if (kind === "zip") {
         const type = manifest.type;
         if (type === "wasm") {
-          const bridge = makeBridge(manifest.id, api3);
+          const bridge = makeBridge(manifest.id, api8);
           const pack = await loadWasmPack(files, manifest, bridge);
-          await pack.activate(api3);
-          return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge, instance: pack.instance }, manifest, bytes, api: api3, bridge: pack.bridge };
+          await pack.activate(api8);
+          return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge, instance: pack.instance }, manifest, bytes, api: api8, bridge: pack.bridge };
         }
         const prevPackFiles = globalThis.__mcPackFiles;
-        const prevLoadPy = api3.loadPythonModule || globalThis.__mcLoadPythonModule || null;
+        const prevLoadPy = api8.loadPythonModule || globalThis.__mcLoadPythonModule || null;
         globalThis.__mcPackFiles = files;
-        api3.loadPythonModule = async (entrySource, packFiles, bridge) => loadPythonModule(entrySource, packFiles || files, bridge || makeBridge(manifest.id, api3));
-        api3.packFiles = () => files;
+        api8.loadPythonModule = async (entrySource, packFiles, bridge) => loadPythonModule(entrySource, packFiles || files, bridge || makeBridge(manifest.id, api8));
+        api8.packFiles = () => files;
         let prevWasmBytes;
         let prevWasmImports;
         try {
@@ -11647,36 +11647,36 @@ def mc_dispatch(name, json_text):
           const entryBytes = files.get(entryName);
           if (!entryBytes) throw new Error("Module pack " + manifest.id + ": missing entry file " + entryName);
           if (type === "py" || /\.py$/i.test(entryName)) {
-            const bridge = makeBridge(manifest.id, api3);
+            const bridge = makeBridge(manifest.id, api8);
             const pack = await loadPythonModule(new TextDecoder().decode(entryBytes), files, bridge);
-            await pack.activate(api3);
-            return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api3, bridge: pack.bridge };
+            await pack.activate(api8);
+            return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api8, bridge: pack.bridge };
           }
           const wasmName = [...files.keys()].find((k) => /\.wasm$/i.test(k));
           prevWasmBytes = globalThis.__mcWasmBytes;
           prevWasmImports = globalThis.__mcWasmImports;
           if (wasmName && !prevWasmBytes) globalThis.__mcWasmBytes = files.get(wasmName);
           const mod2 = await importJsText(new TextDecoder().decode(entryBytes));
-          if (mod2 && typeof mod2.activate === "function") await mod2.activate(api3);
-          return { mod: mod2, manifest, bytes, api: api3 };
+          if (mod2 && typeof mod2.activate === "function") await mod2.activate(api8);
+          return { mod: mod2, manifest, bytes, api: api8 };
         } finally {
           globalThis.__mcPackFiles = prevPackFiles;
           if (!prevWasmBytes) delete globalThis.__mcWasmBytes;
           if (prevWasmBytes) globalThis.__mcWasmBytes = prevWasmBytes;
-          if (prevLoadPy) api3.loadPythonModule = prevLoadPy;
-          else delete api3.loadPythonModule;
-          delete api3.packFiles;
+          if (prevLoadPy) api8.loadPythonModule = prevLoadPy;
+          else delete api8.loadPythonModule;
+          delete api8.packFiles;
         }
       }
       if (kind === "py") {
-        const bridge = makeBridge(manifest.id, api3);
+        const bridge = makeBridge(manifest.id, api8);
         const pack = await loadPythonModule(new TextDecoder().decode(bytes), null, bridge);
-        await pack.activate(api3);
-        return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api3, bridge: pack.bridge };
+        await pack.activate(api8);
+        return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api8, bridge: pack.bridge };
       }
       const mod = await importJsText(new TextDecoder().decode(bytes));
-      if (mod && typeof mod.activate === "function") await mod.activate(api3);
-      return { mod, manifest, bytes, api: api3 };
+      if (mod && typeof mod.activate === "function") await mod.activate(api8);
+      return { mod, manifest, bytes, api: api8 };
     })().catch((e) => {
       try {
         console.error("[module " + id + "] " + (e && e.message ? e.message : e));
@@ -11704,26 +11704,26 @@ def mc_dispatch(name, json_text):
   }
   function moduleApi() {
     if (apiSingleton) return apiSingleton;
-    const api3 = baseApiObject();
-    apiSingleton = api3;
-    augmentApi(api3, {
+    const api8 = baseApiObject();
+    apiSingleton = api8;
+    augmentApi(api8, {
       id: "core",
       shared: typeof window !== "undefined" && window.__mcShared || null,
       setRenderer: setRendererForApi
     });
-    return api3;
+    return api8;
   }
   function baseApiObject() {
-    const api3 = {
+    const api8 = {
       version: 1,
       game: () => globalThis.game || null,
       platform: () => platform(),
       // Announce a new screen factory: api.registerScreen('my-screen', (game, parent) => ...)
       registerScreen(name, factory) {
-        (api3._screens ||= {})[name] = factory;
+        (api8._screens ||= {})[name] = factory;
       },
       openScreen(name, ...args) {
-        const f3 = api3._screens && api3._screens[name];
+        const f3 = api8._screens && api8._screens[name];
         if (!f3) throw new Error("No such module screen: " + name);
         const g = globalThis.game;
         if (!g) throw new Error("Game is not running yet");
@@ -11731,32 +11731,32 @@ def mc_dispatch(name, json_text):
       },
       // Run code when the game world starts / stops.
       onWorldStart(fn) {
-        (api3._worldStart ||= []).push(fn);
+        (api8._worldStart ||= []).push(fn);
       },
       onWorldStop(fn) {
-        (api3._worldStop ||= []).push(fn);
+        (api8._worldStop ||= []).push(fn);
       }
     };
-    return api3;
+    return api8;
   }
   function perModuleApi(id) {
     const single = moduleApi();
-    const api3 = baseApiObject();
-    api3._screens = single._screens ||= {};
-    api3._worldStart = single._worldStart ||= [];
-    api3._worldStop = single._worldStop ||= [];
-    augmentApi(api3, {
+    const api8 = baseApiObject();
+    api8._screens = single._screens ||= {};
+    api8._worldStart = single._worldStart ||= [];
+    api8._worldStop = single._worldStop ||= [];
+    augmentApi(api8, {
       id,
       shared: typeof window !== "undefined" && window.__mcShared || null,
       setRenderer: setRendererForApi
     });
-    return api3;
+    return api8;
   }
   function callWorldStart() {
-    const api3 = apiSingleton;
-    if (api3 && api3._worldStart) for (const fn of api3._worldStart) {
+    const api8 = apiSingleton;
+    if (api8 && api8._worldStart) for (const fn of api8._worldStart) {
       try {
-        fn(api3);
+        fn(api8);
       } catch (e) {
         console.warn("module world-start hook", e);
       }
@@ -11767,10 +11767,10 @@ def mc_dispatch(name, json_text):
     }
   }
   function callWorldStop() {
-    const api3 = apiSingleton;
-    if (api3 && api3._worldStop) for (const fn of api3._worldStop) {
+    const api8 = apiSingleton;
+    if (api8 && api8._worldStop) for (const fn of api8._worldStop) {
       try {
-        fn(api3);
+        fn(api8);
       } catch (e) {
         console.warn("module world-stop hook", e);
       }
@@ -12778,12 +12778,12 @@ def mc_dispatch(name, json_text):
           this.buttons.push(new Button(1, cx + 4, this.height - 48, 150, 20, tr("gui.done"), () => this.done()));
           const old = this.lists;
           this.lists = [0, 1].map((side) => {
-            const items = () => side ? [...this.selected, null] : this.available;
+            const items3 = () => side ? [...this.selected, null] : this.available;
             const L = { side, title: tr(side ? "resourcePack.selected.title" : "resourcePack.available.title") };
             L.list = new ListOf(this, 32, this.height - 55 + 4, ENTRY_H, {
-              size: () => this.loaded ? items().length : 0,
-              draw: (gui, i, x, y, h, mx, my) => this._entry(gui, L, items()[i], i, x, y, mx, my),
-              click: (i, dbl, mx, my, rx, ry, e) => this._click(L, items()[i], i, rx, ry, e),
+              size: () => this.loaded ? items3().length : 0,
+              draw: (gui, i, x, y, h, mx, my) => this._entry(gui, L, items3()[i], i, x, y, mx, my),
+              click: (i, dbl, mx, my, rx, ry, e) => this._click(L, items3()[i], i, rx, ry, e),
               header: (gui, x, y) => {
                 const t = "\xA7n\xA7l" + L.title;
                 gui.text(t, L.list.left + ENTRY_W / 2 - gui.textWidth(t) / 2, Math.min(L.list.top + 3, y), 16777215, false);
@@ -13800,9 +13800,9 @@ def mc_dispatch(name, json_text):
           gui.textCentered(tr(this.titleKey), this.width / 2, 15, 16777215);
         }
         // Two-column layout helper (fixed rows, e.g. sounds / chat / skin)
-        grid(items, y0 = this.height / 6 - 12) {
+        grid(items3, y0 = this.height / 6 - 12) {
           let i = 0;
-          for (const it of items) {
+          for (const it of items3) {
             const x = this.width / 2 - 155 + i % 2 * 160;
             const y = y0 + 24 * (i >> 1);
             if (it) this.buttons.push(makeOption(i, x, y, it));
@@ -13924,9 +13924,9 @@ def mc_dispatch(name, json_text):
           const g = this.game, s = this.s, toggle = (key, field) => ({ label: () => trOption(key, onOff(!!s[field])), click: () => {
             s[field] = !s[field];
           } });
-          const items = this.options.map((it) => it.extra === "shaders" ? { ...it, click: () => Promise.resolve().then(() => (init_shaders(), shaders_exports)).then((m) => g.screens.open(new m.ShaderPacksScreen(g, this))) } : it);
-          items.push(toggle("minecraftjs.extras.lodFastLeaves", "lodFastLeaves"), toggle("minecraftjs.extras.reduceDistantAnimations", "reduceDistantAnimations"), toggle("minecraftjs.extras.animateDistantTextures", "animateDistantTextures"), toggle("minecraftjs.extras.preloadTextures", "preloadTextures"), toggle("minecraftjs.extras.functionKeys", "functionKeyChords"), toggle("minecraftjs.extras.zoom", "zoomEnabled"), toggle("minecraftjs.extras.dynamicLights", "dynamicLights"), toggle("minecraftjs.extras.otherLights", "dynamicLightsOthers"), toggle("minecraftjs.extras.fullBright", "fullBright"));
-          this.grid(items);
+          const items3 = this.options.map((it) => it.extra === "shaders" ? { ...it, click: () => Promise.resolve().then(() => (init_shaders(), shaders_exports)).then((m) => g.screens.open(new m.ShaderPacksScreen(g, this))) } : it);
+          items3.push(toggle("minecraftjs.extras.lodFastLeaves", "lodFastLeaves"), toggle("minecraftjs.extras.reduceDistantAnimations", "reduceDistantAnimations"), toggle("minecraftjs.extras.animateDistantTextures", "animateDistantTextures"), toggle("minecraftjs.extras.preloadTextures", "preloadTextures"), toggle("minecraftjs.extras.functionKeys", "functionKeyChords"), toggle("minecraftjs.extras.zoom", "zoomEnabled"), toggle("minecraftjs.extras.dynamicLights", "dynamicLights"), toggle("minecraftjs.extras.otherLights", "dynamicLightsOthers"), toggle("minecraftjs.extras.fullBright", "fullBright"));
+          this.grid(items3);
           this.doneButton();
         }
         done() {
@@ -13941,7 +13941,7 @@ def mc_dispatch(name, json_text):
         init() {
           const g = this.game, s = this.s;
           this.mipsBefore = s.mipmapLevels;
-          const items = [
+          const items3 = [
             { key: "options.graphics", label: () => trOption("options.graphics", tr(s.fancyGraphics ? "options.graphics.fancy" : "options.graphics.fast")), click: () => {
               s.fancyGraphics = !s.fancyGraphics;
             } },
@@ -14040,11 +14040,11 @@ def mc_dispatch(name, json_text):
             }
           ];
           const vanillaItems = VANILLA_UI.videoOptions.map((key) => {
-            const item = items.find((it) => it.key === key);
+            const item = items3.find((it) => it.key === key);
             if (!item) throw new Error("Missing video option: " + key);
             return item;
           });
-          this.extraOptions = items.filter((it) => !it.key);
+          this.extraOptions = items3.filter((it) => !it.key);
           const orderedItems = [...vanillaItems, { label: () => tr("minecraftjs.extras.title") + "\u2026", click: () => g.screens.open(new MinecraftJSExtrasScreen(g, this, this.extraOptions)) }];
           this.rows = [];
           let col = 0;
@@ -14111,15 +14111,15 @@ def mc_dispatch(name, json_text):
         init() {
           const s = this.s;
           const pct = (key) => (v) => trOption(key, v === 0 ? tr("options.off") : Math.round(v * 100) + "%");
-          const items = [{ slider: true, wide: true, label: pct("soundCategory.master"), value: () => s.masterVolume, set: (v) => {
+          const items3 = [{ slider: true, wide: true, label: pct("soundCategory.master"), value: () => s.masterVolume, set: (v) => {
             s.masterVolume = v;
           } }, null];
           for (const k of ["music", "record", "weather", "block", "hostile", "neutral", "player", "ambient"]) {
-            items.push({ slider: true, label: pct("soundCategory." + k), value: () => s.soundVolumes[k], set: (v) => {
+            items3.push({ slider: true, label: pct("soundCategory." + k), value: () => s.soundVolumes[k], set: (v) => {
               s.soundVolumes[k] = v;
             } });
           }
-          this.grid(items);
+          this.grid(items3);
           this.doneButton();
         }
       };
@@ -14148,11 +14148,11 @@ def mc_dispatch(name, json_text):
         init() {
           const s = this.s;
           const parts = [["cape", 1], ["jacket", 2], ["left_sleeve", 4], ["right_sleeve", 8], ["left_pants_leg", 16], ["right_pants_leg", 32], ["hat", 64]];
-          const items = parts.map(([n, bit]) => ({ label: () => trOption("options.modelPart." + n, onOff(s.skinParts & bit)), click: () => {
+          const items3 = parts.map(([n, bit]) => ({ label: () => trOption("options.modelPart." + n, onOff(s.skinParts & bit)), click: () => {
             s.skinParts ^= bit;
           } }));
-          this.grid(items, this.height / 6);
-          let i = items.length;
+          this.grid(items3, this.height / 6);
+          let i = items3.length;
           if (i % 2 === 1) i++;
           this.doneButton(this.height / 6 + 24 * (i >> 1));
         }
@@ -16336,9 +16336,9 @@ def mc_dispatch(name, json_text):
       if (used) used.add(path);
       if (cache3.has(path)) return cache3.get(path);
       const bytes = await entryOf(source, path);
-      const parsed = bytes ? parseJson(bytes) : null;
-      cache3.set(path, parsed);
-      return parsed;
+      const parsed2 = bytes ? parseJson(bytes) : null;
+      cache3.set(path, parsed2);
+      return parsed2;
     };
   }
   async function inChunks(list, chunk2, fn, progress, label, opts = {}) {
@@ -16943,8 +16943,8 @@ def mc_dispatch(name, json_text):
     const content = /* @__PURE__ */ new Map();
     const nsList = [...new Set(names.map((p2) => (/^assets\/([^/]+)\//.exec(p2) || [])[1]).filter(Boolean))].sort();
     const langFor = async (ns) => {
-      const parsed = await jsonRead("assets/" + ns + "/lang/en_us.json");
-      return parsed && typeof parsed === "object" ? parsed : {};
+      const parsed2 = await jsonRead("assets/" + ns + "/lang/en_us.json");
+      return parsed2 && typeof parsed2 === "object" ? parsed2 : {};
     };
     const langs = /* @__PURE__ */ new Map();
     for (const ns of nsList) langs.set(ns, await langFor(ns));
@@ -18325,8 +18325,8 @@ def mc_dispatch(name, json_text):
     const id = localName(be.id || be.Id || "");
     const out = { x, y, z, id };
     if (!id) warnings.push("a block entity has no id");
-    const items = readItems(be.Items);
-    if (items.length || Array.isArray(be.Items)) out.items = items;
+    const items3 = readItems(be.Items);
+    if (items3.length || Array.isArray(be.Items)) out.items = items3;
     const front = be.front_text && be.front_text.messages;
     if (front) out.lines = nbtMessages(front).slice(0, 4);
     else {
@@ -18442,7 +18442,7 @@ def mc_dispatch(name, json_text):
     if (!list.length) throw new Error("The structure file has no blocks");
     const out = [];
     const air = [];
-    const entities = [];
+    const entities2 = [];
     let maxX = 0, maxY = 0, maxZ = 0;
     for (const e of list) {
       const p2 = e && (e.pos || e.Pos);
@@ -18465,7 +18465,7 @@ def mc_dispatch(name, json_text):
       if (name !== "air" && name !== "cave_air" && name !== "void_air") out.push({ x, y, z, name, props });
       if (e.nbt) {
         const be = readBlockEntity(e.nbt, x, y, z, warnings);
-        if (be) entities.push(be);
+        if (be) entities2.push(be);
       }
     }
     let size;
@@ -18473,7 +18473,7 @@ def mc_dispatch(name, json_text):
       size = { x: Math.abs(num(root.size[0])), y: Math.abs(num(root.size[1])), z: Math.abs(num(root.size[2])) };
     } else size = { x: maxX, y: maxY, z: maxZ };
     if (!size.x || !size.y || !size.z) throw new Error("The structure file has no size");
-    return { size, blocks: out, air, blockEntities: entities, warnings };
+    return { size, blocks: out, air, blockEntities: entities2, warnings };
   }
   function litematicRegion(name, region, warnings) {
     const pos = region.Position || {};
@@ -18494,13 +18494,13 @@ def mc_dispatch(name, json_text):
     const mask = (1n << BigInt(bits)) - 1n;
     const longs = states2.map((v) => BigInt(v));
     const out = [];
-    const entities = [];
+    const entities2 = [];
     const air = [];
     for (const be of Array.isArray(region.TileEntities) ? region.TileEntities : []) {
       const p2 = be && (be.Pos || be.pos);
       if (!p2 || typeof p2.length !== "number" || p2.length < 3) continue;
       const e = readBlockEntity(be, num(p2[0]), num(p2[1]), num(p2[2]), warnings);
-      if (e) entities.push(e);
+      if (e) entities2.push(e);
     }
     for (let y = 0; y < ay; y++) {
       for (let z = 0; z < az; z++) {
@@ -18524,13 +18524,13 @@ def mc_dispatch(name, json_text):
         }
       }
     }
-    return { blocks: out, entities, air };
+    return { blocks: out, entities: entities2, air };
   }
   function parseLitematic(root, warnings) {
     const regions = root.Regions;
     if (!regions || typeof regions !== "object") throw new Error("Litematic has no Regions");
     let all = [];
-    let entities = [];
+    let entities2 = [];
     let air = [];
     let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (const [regionName, region] of Object.entries(regions)) {
@@ -18549,7 +18549,7 @@ def mc_dispatch(name, json_text):
         maxZ = Math.max(maxZ, b.z);
       }
       all = all.concat(part.blocks);
-      entities = entities.concat(part.entities);
+      entities2 = entities2.concat(part.entities);
       air = air.concat(part.air || []);
     }
     if (!all.length) throw new Error("Litematic has no blocks");
@@ -18559,7 +18559,7 @@ def mc_dispatch(name, json_text):
       b.y -= minY;
       b.z -= minZ;
     }
-    for (const e of entities) {
+    for (const e of entities2) {
       e.x -= minX;
       e.y -= minY;
       e.z -= minZ;
@@ -18569,7 +18569,7 @@ def mc_dispatch(name, json_text):
       a.y -= minY;
       a.z -= minZ;
     }
-    return { size, blocks: all, air, blockEntities: entities, warnings };
+    return { size, blocks: all, air, blockEntities: entities2, warnings };
   }
   async function parseSchematic(bytes, fileName = "") {
     const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -19615,18 +19615,18 @@ def mc_dispatch(name, json_text):
     }
   }
   function shulkerItem(color, slots) {
-    const items = [];
+    const items3 = [];
     (slots || []).forEach((s, i) => {
       if (!s || !(s.id | 0)) return;
       const e = { Slot: { t: 1, v: i }, id: { t: 4, v: s.id | 0 }, Count: { t: 1, v: s.count || 1 }, Damage: { t: 2, v: s.damage | 0 } };
       if (s.nbt) e.tag = s.nbt;
-      items.push(e);
+      items3.push(e);
     });
     return {
       id: 2319,
       count: 1,
       damage: (color | 0) & 15,
-      nbt: { t: 10, v: { BlockEntityTag: { t: 10, v: { Items: { t: 9, v: { et: 10, items } } } } } }
+      nbt: { t: 10, v: { BlockEntityTag: { t: 10, v: { Items: { t: 9, v: { et: 10, items: items3 } } } } } }
     };
   }
   function bannerCraft(grid, n) {
@@ -19778,7 +19778,7 @@ def mc_dispatch(name, json_text):
   function modRecipeCount() {
     return modShaped.length + modShapeless.length;
   }
-  function craftResult(grid, n, items) {
+  function craftResult(grid, n, items3) {
     let minX = n, minY = n, maxX = -1, maxY = -1, count = 0;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       if (grid[y * n + x]) {
@@ -19792,10 +19792,10 @@ def mc_dispatch(name, json_text):
     if (!count) return null;
     const w = maxX - minX + 1, h = maxY - minY + 1;
     const at = (x, y) => grid[(y + minY) * n + (x + minX)];
-    if (count === 2 && items) {
+    if (count === 2 && items3) {
       const list = grid.filter(Boolean);
       const a = list[0], b = list[1];
-      const maxD = items.maxDurability(a.id);
+      const maxD = items3.maxDurability(a.id);
       if (a.id === b.id && a.count === 1 && b.count === 1 && maxD > 0) {
         const da = maxD - a.damage, db = maxD - b.damage;
         const total = da + db + Math.floor(maxD * 5 / 100);
@@ -21103,9 +21103,9 @@ def mc_dispatch(name, json_text):
         const n = r.i32();
         if (n < 0) throw new Error("NBT list length");
         r._check(n);
-        const items = [];
-        for (let i = 0; i < n; i++) items.push(readPayload(r, et, depth + 1));
-        return { et, items };
+        const items3 = [];
+        for (let i = 0; i < n; i++) items3.push(readPayload(r, et, depth + 1));
+        return { et, items: items3 };
       }
       case TAG2.COMPOUND: {
         const obj = {};
@@ -21225,7 +21225,7 @@ def mc_dispatch(name, json_text):
     int: (n) => ({ t: TAG2.INT, v: n }),
     short: (n) => ({ t: TAG2.SHORT, v: n }),
     byte: (n) => ({ t: TAG2.BYTE, v: n }),
-    list: (et, items) => ({ t: TAG2.LIST, v: { et, items } })
+    list: (et, items3) => ({ t: TAG2.LIST, v: { et, items: items3 } })
   };
 
   // ws:/app/js/protocol/buffer.js
@@ -21710,9 +21710,9 @@ def mc_dispatch(name, json_text):
     48: (r) => {
       const windowId = r.u8();
       const n = r.i16();
-      const items = [];
-      for (let i = 0; i < n; i++) items.push(r.slot());
-      return { name: "window_items", windowId, items };
+      const items3 = [];
+      for (let i = 0; i < n; i++) items3.push(r.slot());
+      return { name: "window_items", windowId, items: items3 };
     },
     49: (r) => ({ name: "craft_progress_bar", windowId: r.u8(), property: r.i16(), value: r.i16() }),
     50: (r) => ({ name: "transaction", windowId: r.i8(), action: r.i16(), accepted: r.bool() }),
@@ -22786,6 +22786,7 @@ def mc_dispatch(name, json_text):
     impl: "js",
     javaScramble,
     javaNext,
+    entity: null,
     d263Fuzz: d263FuzzJs,
     varintEncodeU32,
     varintDecodeU32,
@@ -23357,6 +23358,87 @@ def mc_dispatch(name, json_text):
         pistonPlan: (grid, nx, ny, nz, ox, oy, oz, px, py, pz, facing, extending, out) => exports.redstone26_piston_plan(grid, nx, ny, nz, ox, oy, oz, px, py, pz, facing, extending, out),
         pistonPullable: (st3, x, y, z, facing) => exports.redstone26_piston_pullable(st3, x, y, z, facing)
       } : null,
+      // 26.3 entity kernels (mobs, items, projectiles). Null on the WAT core.
+      entity: typeof exports.entity_mobs_tick === "function" ? {
+        mobsTick: (ents, n, world, ox, oy, oz, nx, ny, nz, loaded, nchx, nchz, solid2, sky, opaque, px, py, pz, phPtr, tickN, difficulty, dim, night, raining, rngPtr, evPtr, maxEv, spawnsPtr, maxSpawn, eidPtr, cntPtr) => exports.entity_mobs_tick(
+          ents,
+          n,
+          world,
+          ox,
+          oy,
+          oz,
+          nx,
+          ny,
+          nz,
+          loaded,
+          nchx,
+          nchz,
+          solid2,
+          sky,
+          opaque,
+          px,
+          py,
+          pz,
+          phPtr,
+          tickN,
+          difficulty,
+          dim,
+          night,
+          raining,
+          rngPtr,
+          evPtr,
+          maxEv,
+          spawnsPtr,
+          maxSpawn,
+          eidPtr,
+          cntPtr
+        ),
+        mobsHurt: (ents, n, row, dmg, fromX, fromZ, kbMul, hasKv, kvX, kvY, kvZ) => exports.entity_mobs_hurt(ents, n, row, dmg, fromX, fromZ, kbMul, hasKv, kvX, kvY, kvZ),
+        itemsTick: (items3, n, world, ox, oy, oz, nx, ny, nz, opaque, px, py, pz, phPtr, gameMode, evPtr, maxEv, cntPtr) => exports.entity_items_tick(
+          items3,
+          n,
+          world,
+          ox,
+          oy,
+          oz,
+          nx,
+          ny,
+          nz,
+          opaque,
+          px,
+          py,
+          pz,
+          phPtr,
+          gameMode,
+          evPtr,
+          maxEv,
+          cntPtr
+        ),
+        projectilesTick: (proj, n, world, ox, oy, oz, nx, ny, nz, solid2, px, py, pz, playerHealth, evPtr, maxEv, cntPtr) => exports.entity_projectiles_tick(
+          proj,
+          n,
+          world,
+          ox,
+          oy,
+          oz,
+          nx,
+          ny,
+          nz,
+          solid2,
+          px,
+          py,
+          pz,
+          playerHealth,
+          evPtr,
+          maxEv,
+          cntPtr
+        ),
+        mobStride: () => exports.entity_mob_stride(),
+        itemStride: () => exports.entity_item_stride(),
+        projStride: () => exports.entity_proj_stride(),
+        eventStride: () => exports.entity_event_stride(),
+        mobMaxHp: (t) => exports.entity_mob_max_hp(t)
+      } : null,
       raw: exports
     };
   }
@@ -23414,19 +23496,19 @@ def mc_dispatch(name, json_text):
         return mcrsJs;
       }
       loadError = "ok";
-      const api3 = wrapWasm(instance.exports, instance.exports.memory);
-      api3.core = coreFile;
-      return api3;
+      const api8 = wrapWasm(instance.exports, instance.exports.memory);
+      api8.core = coreFile;
+      return api8;
     } catch (e) {
       loadError = String(e && e.message || e);
       return mcrsJs;
     }
   }
   async function loadMcrs() {
-    const api3 = await loadMcrsImpl();
+    const api8 = await loadMcrsImpl();
     loadStarted = true;
-    current2 = api3;
-    return api3;
+    current2 = api8;
+    return api8;
   }
   var current2 = mcrsJs;
   var loadStarted = false;
@@ -24381,8 +24463,8 @@ def mc_dispatch(name, json_text):
     setSlot(i, item) {
       if (this.slots[i]) this.slots[i].item = item;
     }
-    setAll(items) {
-      for (let i = 0; i < items.length && i < this.slots.length; i++) this.slots[i].item = items[i];
+    setAll(items3) {
+      for (let i = 0; i < items3.length && i < this.slots.length; i++) this.slots[i].item = items3[i];
     }
   };
   var Inventory = class extends ContainerBase {
@@ -24447,8 +24529,8 @@ def mc_dispatch(name, json_text):
       if (!this.slots[i]) return;
       this.slots[i].item = item;
     }
-    setAll(items) {
-      for (let i = 0; i < items.length && i < 45; i++) this.slots[i].item = items[i];
+    setAll(items3) {
+      for (let i = 0; i < items3.length && i < 45; i++) this.slots[i].item = items3[i];
     }
     // windowId -2 in 1.8 isn't used, kept for safety (index into main inventory)
     setPlayerSlotByInventoryIndex(i, item) {
@@ -24760,8 +24842,8 @@ def mc_dispatch(name, json_text):
         return true;
       });
     }
-    setAll(items) {
-      for (let i = 0; i < items.length && i < this.slots.length; i++) this.slots[i].item = items[i];
+    setAll(items3) {
+      for (let i = 0; i < items3.length && i < this.slots.length; i++) this.slots[i].item = items3[i];
     }
     // Closing the window returns grid items in vanilla server-side; mirror locally
     onClose() {
@@ -25118,6 +25200,387 @@ def mc_dispatch(name, json_text):
   // ws:/app/js/world/nbt.js
   init_pako_esm();
 
+  // ws:/app/js/lib/blocktable263.js
+  var DATA = {
+    0: "minecraft:air|",
+    1: "minecraft:stone|",
+    2: "minecraft:grass_block|",
+    3: "minecraft:dirt|",
+    4: "minecraft:cobblestone|",
+    5: "minecraft:oak_planks|",
+    6: "minecraft:oak_sapling|",
+    7: "minecraft:bedrock|",
+    8: "minecraft:water|",
+    9: "minecraft:water|",
+    10: "minecraft:lava|",
+    11: "minecraft:lava|",
+    12: "minecraft:sand|",
+    13: "minecraft:gravel|",
+    14: "minecraft:gold_ore|",
+    15: "minecraft:iron_ore|",
+    16: "minecraft:coal_ore|",
+    17: "minecraft:oak_log|axis=y #4:minecraft:oak_log|axis=x;5:minecraft:oak_log|axis=x;6:minecraft:oak_log|axis=x;7:minecraft:oak_log|axis=x;8:minecraft:oak_log|axis=z;9:minecraft:oak_log|axis=z;10:minecraft:oak_log|axis=z;11:minecraft:oak_log|axis=z",
+    18: "minecraft:oak_leaves|distance=7,persistent=false",
+    19: "minecraft:sponge|",
+    20: "minecraft:glass|",
+    21: "minecraft:lapis_ore|",
+    22: "minecraft:lapis_block|",
+    23: "minecraft:dispenser|",
+    24: "minecraft:sandstone|",
+    25: "minecraft:note_block|",
+    26: "minecraft:white_bed|facing=south,occupied=false,part=foot #1:minecraft:orange_bed|facing=west,occupied=false,part=foot;2:minecraft:magenta_bed|facing=north,occupied=false,part=foot;3:minecraft:light_blue_bed|facing=east,occupied=false,part=foot;4:minecraft:yellow_bed|facing=south,occupied=false,part=foot;5:minecraft:lime_bed|facing=west,occupied=false,part=foot;6:minecraft:pink_bed|facing=north,occupied=false,part=foot;7:minecraft:gray_bed|facing=east,occupied=false,part=foot;8:minecraft:light_gray_bed|facing=south,occupied=false,part=head;9:minecraft:cyan_bed|facing=west,occupied=false,part=head;10:minecraft:purple_bed|facing=north,occupied=false,part=head;11:minecraft:blue_bed|facing=east,occupied=false,part=head;12:minecraft:brown_bed|facing=south,occupied=false,part=head;13:minecraft:green_bed|facing=west,occupied=false,part=head;14:minecraft:red_bed|facing=north,occupied=false,part=head;15:minecraft:black_bed|facing=east,occupied=false,part=head",
+    27: "minecraft:powered_rail|shape=north_south #1:minecraft:powered_rail|shape=east_west;2:minecraft:powered_rail|shape=ascending_east;3:minecraft:powered_rail|shape=ascending_west;4:minecraft:powered_rail|shape=ascending_north;5:minecraft:powered_rail|shape=ascending_south",
+    28: "minecraft:detector_rail|shape=north_south #1:minecraft:detector_rail|shape=east_west;2:minecraft:detector_rail|shape=ascending_east;3:minecraft:detector_rail|shape=ascending_west;4:minecraft:detector_rail|shape=ascending_north;5:minecraft:detector_rail|shape=ascending_south",
+    29: "minecraft:sticky_piston|extended=false,facing=east #1:minecraft:sticky_piston|extended=false,facing=west;2:minecraft:sticky_piston|extended=false,facing=south;3:minecraft:sticky_piston|extended=false,facing=north;5:minecraft:sticky_piston|extended=false,facing=west;6:minecraft:sticky_piston|extended=false,facing=south;7:minecraft:sticky_piston|extended=false,facing=north;9:minecraft:sticky_piston|extended=false,facing=west;10:minecraft:sticky_piston|extended=false,facing=south;11:minecraft:sticky_piston|extended=false,facing=north;13:minecraft:sticky_piston|extended=false,facing=west;14:minecraft:sticky_piston|extended=false,facing=south;15:minecraft:sticky_piston|extended=false,facing=north",
+    30: "minecraft:cobweb|",
+    31: "minecraft:short_grass|",
+    32: "minecraft:dead_bush|",
+    33: "minecraft:piston|extended=false,facing=east #1:minecraft:piston|extended=false,facing=west;2:minecraft:piston|extended=false,facing=south;3:minecraft:piston|extended=false,facing=north;5:minecraft:piston|extended=false,facing=west;6:minecraft:piston|extended=false,facing=south;7:minecraft:piston|extended=false,facing=north;9:minecraft:piston|extended=false,facing=west;10:minecraft:piston|extended=false,facing=south;11:minecraft:piston|extended=false,facing=north;13:minecraft:piston|extended=false,facing=west;14:minecraft:piston|extended=false,facing=south;15:minecraft:piston|extended=false,facing=north",
+    34: "minecraft:piston_head|facing=east,type=normal #1:minecraft:piston_head|facing=west,type=normal;2:minecraft:piston_head|facing=south,type=normal;3:minecraft:piston_head|facing=north,type=normal;5:minecraft:piston_head|facing=west,type=normal;6:minecraft:piston_head|facing=south,type=normal;7:minecraft:piston_head|facing=north,type=normal;9:minecraft:piston_head|facing=west,type=normal;10:minecraft:piston_head|facing=south,type=normal;11:minecraft:piston_head|facing=north,type=normal;13:minecraft:piston_head|facing=west,type=normal;14:minecraft:piston_head|facing=south,type=normal;15:minecraft:piston_head|facing=north,type=normal",
+    35: "minecraft:white_wool| #1:minecraft:orange_wool|;2:minecraft:magenta_wool|;3:minecraft:light_blue_wool|;4:minecraft:yellow_wool|;5:minecraft:lime_wool|;6:minecraft:pink_wool|;7:minecraft:gray_wool|;8:minecraft:light_gray_wool|;9:minecraft:cyan_wool|;10:minecraft:purple_wool|;11:minecraft:blue_wool|;12:minecraft:brown_wool|;13:minecraft:green_wool|;14:minecraft:red_wool|;15:minecraft:black_wool|",
+    36: "minecraft:moving_piston|",
+    37: "minecraft:dandelion|",
+    38: "minecraft:poppy|",
+    39: "minecraft:brown_mushroom|",
+    40: "minecraft:red_mushroom|",
+    41: "minecraft:gold_block|",
+    42: "minecraft:iron_block|",
+    43: "minecraft:stone_slab|type=bottom,waterlogged=false #8:minecraft:stone_slab|type=top,waterlogged=false;9:minecraft:stone_slab|type=top,waterlogged=false;10:minecraft:stone_slab|type=top,waterlogged=false;11:minecraft:stone_slab|type=top,waterlogged=false;12:minecraft:stone_slab|type=top,waterlogged=false;13:minecraft:stone_slab|type=top,waterlogged=false;14:minecraft:stone_slab|type=top,waterlogged=false;15:minecraft:stone_slab|type=top,waterlogged=false",
+    44: "minecraft:stone_slab|type=bottom,waterlogged=false #8:minecraft:stone_slab|type=top,waterlogged=false;9:minecraft:stone_slab|type=top,waterlogged=false;10:minecraft:stone_slab|type=top,waterlogged=false;11:minecraft:stone_slab|type=top,waterlogged=false;12:minecraft:stone_slab|type=top,waterlogged=false;13:minecraft:stone_slab|type=top,waterlogged=false;14:minecraft:stone_slab|type=top,waterlogged=false;15:minecraft:stone_slab|type=top,waterlogged=false",
+    45: "minecraft:bricks|",
+    46: "minecraft:tnt|",
+    47: "minecraft:bookshelf|",
+    48: "minecraft:mossy_cobblestone|",
+    49: "minecraft:obsidian|",
+    50: "minecraft:torch|",
+    51: "minecraft:fire|",
+    52: "minecraft:spawner|",
+    53: "minecraft:oak_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:oak_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:oak_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:oak_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:oak_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:oak_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:oak_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:oak_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:oak_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:oak_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:oak_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:oak_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:oak_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:oak_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:oak_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    54: "minecraft:chest|facing=east,type=single,waterlogged=false #1:minecraft:chest|facing=west,type=single,waterlogged=false;2:minecraft:chest|facing=south,type=single,waterlogged=false;3:minecraft:chest|facing=north,type=single,waterlogged=false;5:minecraft:chest|facing=west,type=single,waterlogged=false;6:minecraft:chest|facing=south,type=single,waterlogged=false;7:minecraft:chest|facing=north,type=single,waterlogged=false;9:minecraft:chest|facing=west,type=single,waterlogged=false;10:minecraft:chest|facing=south,type=single,waterlogged=false;11:minecraft:chest|facing=north,type=single,waterlogged=false;13:minecraft:chest|facing=west,type=single,waterlogged=false;14:minecraft:chest|facing=south,type=single,waterlogged=false;15:minecraft:chest|facing=north,type=single,waterlogged=false",
+    55: "minecraft:redstone_wire|east=none,north=none,south=none,west=none #1:minecraft:redstone_wire|east=none,north=side,south=none,west=none;2:minecraft:redstone_wire|east=side,north=none,south=none,west=none;3:minecraft:redstone_wire|east=side,north=side,south=none,west=none;4:minecraft:redstone_wire|east=none,north=none,south=side,west=none;5:minecraft:redstone_wire|east=none,north=side,south=side,west=none;6:minecraft:redstone_wire|east=side,north=none,south=side,west=none;7:minecraft:redstone_wire|east=side,north=side,south=side,west=none;8:minecraft:redstone_wire|east=none,north=none,south=none,west=side;9:minecraft:redstone_wire|east=none,north=side,south=none,west=side;10:minecraft:redstone_wire|east=side,north=none,south=none,west=side;11:minecraft:redstone_wire|east=side,north=side,south=none,west=side;12:minecraft:redstone_wire|east=none,north=none,south=side,west=side;13:minecraft:redstone_wire|east=none,north=side,south=side,west=side;14:minecraft:redstone_wire|east=side,north=none,south=side,west=side;15:minecraft:redstone_wire|east=side,north=side,south=side,west=side",
+    56: "minecraft:diamond_ore|",
+    57: "minecraft:diamond_block|",
+    58: "minecraft:crafting_table|",
+    59: "minecraft:wheat|age=0 #1:minecraft:wheat|age=1;2:minecraft:wheat|age=2;3:minecraft:wheat|age=3;4:minecraft:wheat|age=3;5:minecraft:wheat|age=3;6:minecraft:wheat|age=3;7:minecraft:wheat|age=3;8:minecraft:wheat|age=3;9:minecraft:wheat|age=3;10:minecraft:wheat|age=3;11:minecraft:wheat|age=3;12:minecraft:wheat|age=3;13:minecraft:wheat|age=3;14:minecraft:wheat|age=3;15:minecraft:wheat|age=3",
+    60: "minecraft:farmland|",
+    61: "minecraft:furnace|facing=east,lit=false #1:minecraft:furnace|facing=west,lit=false;2:minecraft:furnace|facing=south,lit=false;3:minecraft:furnace|facing=north,lit=false;5:minecraft:furnace|facing=west,lit=false;6:minecraft:furnace|facing=south,lit=false;7:minecraft:furnace|facing=north,lit=false;9:minecraft:furnace|facing=west,lit=false;10:minecraft:furnace|facing=south,lit=false;11:minecraft:furnace|facing=north,lit=false;13:minecraft:furnace|facing=west,lit=false;14:minecraft:furnace|facing=south,lit=false;15:minecraft:furnace|facing=north,lit=false",
+    62: "minecraft:furnace|facing=east,lit=true #1:minecraft:furnace|facing=west,lit=true;2:minecraft:furnace|facing=south,lit=true;3:minecraft:furnace|facing=north,lit=true;5:minecraft:furnace|facing=west,lit=true;6:minecraft:furnace|facing=south,lit=true;7:minecraft:furnace|facing=north,lit=true;9:minecraft:furnace|facing=west,lit=true;10:minecraft:furnace|facing=south,lit=true;11:minecraft:furnace|facing=north,lit=true;13:minecraft:furnace|facing=west,lit=true;14:minecraft:furnace|facing=south,lit=true;15:minecraft:furnace|facing=north,lit=true",
+    63: "minecraft:oak_sign|",
+    64: "minecraft:oak_door|facing=east,half=lower,hinge=left,open=false,powered=false #1:minecraft:oak_door|facing=south,half=lower,hinge=left,open=false,powered=false;2:minecraft:oak_door|facing=west,half=lower,hinge=left,open=false,powered=false;3:minecraft:oak_door|facing=north,half=lower,hinge=left,open=false,powered=false;4:minecraft:oak_door|facing=east,half=lower,hinge=left,open=true,powered=false;5:minecraft:oak_door|facing=south,half=lower,hinge=left,open=true,powered=false;6:minecraft:oak_door|facing=west,half=lower,hinge=left,open=true,powered=false;7:minecraft:oak_door|facing=north,half=lower,hinge=left,open=true,powered=false;8:minecraft:oak_door|facing=east,half=upper,hinge=left,open=false,powered=false;9:minecraft:oak_door|facing=south,half=upper,hinge=left,open=false,powered=false;10:minecraft:oak_door|facing=west,half=upper,hinge=left,open=false,powered=false;11:minecraft:oak_door|facing=north,half=upper,hinge=left,open=false,powered=false;12:minecraft:oak_door|facing=east,half=upper,hinge=left,open=true,powered=false;13:minecraft:oak_door|facing=south,half=upper,hinge=left,open=true,powered=false;14:minecraft:oak_door|facing=west,half=upper,hinge=left,open=true,powered=false;15:minecraft:oak_door|facing=north,half=upper,hinge=left,open=true,powered=false",
+    65: "minecraft:ladder|facing=east,waterlogged=false #1:minecraft:ladder|facing=west,waterlogged=false;2:minecraft:ladder|facing=south,waterlogged=false;3:minecraft:ladder|facing=north,waterlogged=false;5:minecraft:ladder|facing=west,waterlogged=false;6:minecraft:ladder|facing=south,waterlogged=false;7:minecraft:ladder|facing=north,waterlogged=false;9:minecraft:ladder|facing=west,waterlogged=false;10:minecraft:ladder|facing=south,waterlogged=false;11:minecraft:ladder|facing=north,waterlogged=false;13:minecraft:ladder|facing=west,waterlogged=false;14:minecraft:ladder|facing=south,waterlogged=false;15:minecraft:ladder|facing=north,waterlogged=false",
+    66: "minecraft:rail|shape=north_south #1:minecraft:rail|shape=east_west;2:minecraft:rail|shape=ascending_east;3:minecraft:rail|shape=ascending_west;4:minecraft:rail|shape=ascending_north;5:minecraft:rail|shape=ascending_south;6:minecraft:rail|shape=south_east;7:minecraft:rail|shape=south_west;8:minecraft:rail|shape=north_west;9:minecraft:rail|shape=north_east",
+    67: "minecraft:cobblestone_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:cobblestone_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:cobblestone_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:cobblestone_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:cobblestone_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:cobblestone_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:cobblestone_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:cobblestone_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:cobblestone_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:cobblestone_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:cobblestone_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:cobblestone_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:cobblestone_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:cobblestone_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:cobblestone_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    68: "minecraft:oak_wall_sign|",
+    69: "minecraft:lever|face=floor,facing=east,powered=false #1:minecraft:lever|face=floor,facing=west,powered=false;2:minecraft:lever|face=floor,facing=south,powered=false;3:minecraft:lever|face=floor,facing=north,powered=false;5:minecraft:lever|face=floor,facing=west,powered=false;6:minecraft:lever|face=floor,facing=south,powered=false;7:minecraft:lever|face=floor,facing=north,powered=false;8:minecraft:lever|face=floor,facing=east,powered=true;9:minecraft:lever|face=floor,facing=west,powered=true;10:minecraft:lever|face=floor,facing=south,powered=true;11:minecraft:lever|face=floor,facing=north,powered=true;12:minecraft:lever|face=floor,facing=east,powered=true;13:minecraft:lever|face=floor,facing=west,powered=true;14:minecraft:lever|face=floor,facing=south,powered=true;15:minecraft:lever|face=floor,facing=north,powered=true",
+    70: "minecraft:stone_pressure_plate|powered=false #8:minecraft:stone_pressure_plate|powered=true;9:minecraft:stone_pressure_plate|powered=true;10:minecraft:stone_pressure_plate|powered=true;11:minecraft:stone_pressure_plate|powered=true;12:minecraft:stone_pressure_plate|powered=true;13:minecraft:stone_pressure_plate|powered=true;14:minecraft:stone_pressure_plate|powered=true;15:minecraft:stone_pressure_plate|powered=true",
+    71: "minecraft:iron_door|facing=east,half=lower,hinge=left,open=false,powered=false #1:minecraft:iron_door|facing=south,half=lower,hinge=left,open=false,powered=false;2:minecraft:iron_door|facing=west,half=lower,hinge=left,open=false,powered=false;3:minecraft:iron_door|facing=north,half=lower,hinge=left,open=false,powered=false;4:minecraft:iron_door|facing=east,half=lower,hinge=left,open=true,powered=false;5:minecraft:iron_door|facing=south,half=lower,hinge=left,open=true,powered=false;6:minecraft:iron_door|facing=west,half=lower,hinge=left,open=true,powered=false;7:minecraft:iron_door|facing=north,half=lower,hinge=left,open=true,powered=false;8:minecraft:iron_door|facing=east,half=upper,hinge=left,open=false,powered=false;9:minecraft:iron_door|facing=south,half=upper,hinge=left,open=false,powered=false;10:minecraft:iron_door|facing=west,half=upper,hinge=left,open=false,powered=false;11:minecraft:iron_door|facing=north,half=upper,hinge=left,open=false,powered=false;12:minecraft:iron_door|facing=east,half=upper,hinge=left,open=true,powered=false;13:minecraft:iron_door|facing=south,half=upper,hinge=left,open=true,powered=false;14:minecraft:iron_door|facing=west,half=upper,hinge=left,open=true,powered=false;15:minecraft:iron_door|facing=north,half=upper,hinge=left,open=true,powered=false",
+    72: "minecraft:oak_pressure_plate|powered=false #8:minecraft:oak_pressure_plate|powered=true;9:minecraft:oak_pressure_plate|powered=true;10:minecraft:oak_pressure_plate|powered=true;11:minecraft:oak_pressure_plate|powered=true;12:minecraft:oak_pressure_plate|powered=true;13:minecraft:oak_pressure_plate|powered=true;14:minecraft:oak_pressure_plate|powered=true;15:minecraft:oak_pressure_plate|powered=true",
+    73: "minecraft:redstone_ore|",
+    74: "minecraft:redstone_ore|",
+    75: "minecraft:redstone_torch|lit=false",
+    76: "minecraft:redstone_torch|lit=true",
+    77: "minecraft:stone_button|face=wall,facing=east,powered=false #1:minecraft:stone_button|face=wall,facing=west,powered=false;2:minecraft:stone_button|face=wall,facing=south,powered=false;3:minecraft:stone_button|face=wall,facing=north,powered=false;5:minecraft:stone_button|face=wall,facing=west,powered=false;6:minecraft:stone_button|face=wall,facing=south,powered=false;7:minecraft:stone_button|face=wall,facing=north,powered=false;9:minecraft:stone_button|face=wall,facing=west,powered=false;10:minecraft:stone_button|face=wall,facing=south,powered=false;11:minecraft:stone_button|face=wall,facing=north,powered=false;13:minecraft:stone_button|face=wall,facing=west,powered=false;14:minecraft:stone_button|face=wall,facing=south,powered=false;15:minecraft:stone_button|face=wall,facing=north,powered=false",
+    78: "minecraft:snow|",
+    79: "minecraft:ice|",
+    80: "minecraft:snow|layers=1 #2:minecraft:snow|layers=2;3:minecraft:snow|layers=3;4:minecraft:snow|layers=4;5:minecraft:snow|layers=5;6:minecraft:snow|layers=6;7:minecraft:snow|layers=7;10:minecraft:snow|layers=2;11:minecraft:snow|layers=3;12:minecraft:snow|layers=4;13:minecraft:snow|layers=5;14:minecraft:snow|layers=6;15:minecraft:snow|layers=7",
+    81: "minecraft:cactus|age=0 #1:minecraft:cactus|age=1;2:minecraft:cactus|age=2;3:minecraft:cactus|age=3;4:minecraft:cactus|age=3;5:minecraft:cactus|age=3;6:minecraft:cactus|age=3;7:minecraft:cactus|age=3;8:minecraft:cactus|age=3;9:minecraft:cactus|age=3;10:minecraft:cactus|age=3;11:minecraft:cactus|age=3;12:minecraft:cactus|age=3;13:minecraft:cactus|age=3;14:minecraft:cactus|age=3;15:minecraft:cactus|age=3",
+    82: "minecraft:clay|",
+    83: "minecraft:sugar_cane|age=0 #1:minecraft:sugar_cane|age=1;2:minecraft:sugar_cane|age=2;3:minecraft:sugar_cane|age=3;4:minecraft:sugar_cane|age=3;5:minecraft:sugar_cane|age=3;6:minecraft:sugar_cane|age=3;7:minecraft:sugar_cane|age=3;8:minecraft:sugar_cane|age=3;9:minecraft:sugar_cane|age=3;10:minecraft:sugar_cane|age=3;11:minecraft:sugar_cane|age=3;12:minecraft:sugar_cane|age=3;13:minecraft:sugar_cane|age=3;14:minecraft:sugar_cane|age=3;15:minecraft:sugar_cane|age=3",
+    84: "minecraft:jukebox|",
+    85: "minecraft:oak_fence|east=false,north=false,south=false,waterlogged=false,west=false #1:minecraft:oak_fence|east=false,north=true,south=false,waterlogged=false,west=false;2:minecraft:oak_fence|east=true,north=false,south=false,waterlogged=false,west=false;3:minecraft:oak_fence|east=true,north=true,south=false,waterlogged=false,west=false;4:minecraft:oak_fence|east=false,north=false,south=true,waterlogged=false,west=false;5:minecraft:oak_fence|east=false,north=true,south=true,waterlogged=false,west=false;6:minecraft:oak_fence|east=true,north=false,south=true,waterlogged=false,west=false;7:minecraft:oak_fence|east=true,north=true,south=true,waterlogged=false,west=false;8:minecraft:oak_fence|east=false,north=false,south=false,waterlogged=false,west=true;9:minecraft:oak_fence|east=false,north=true,south=false,waterlogged=false,west=true;10:minecraft:oak_fence|east=true,north=false,south=false,waterlogged=false,west=true;11:minecraft:oak_fence|east=true,north=true,south=false,waterlogged=false,west=true;12:minecraft:oak_fence|east=false,north=false,south=true,waterlogged=false,west=true;13:minecraft:oak_fence|east=false,north=true,south=true,waterlogged=false,west=true;14:minecraft:oak_fence|east=true,north=false,south=true,waterlogged=false,west=true;15:minecraft:oak_fence|east=true,north=true,south=true,waterlogged=false,west=true",
+    86: "minecraft:pumpkin|",
+    87: "minecraft:netherrack|",
+    88: "minecraft:soul_sand|",
+    89: "minecraft:glowstone|",
+    90: "minecraft:nether_portal|",
+    91: "minecraft:jack_o_lantern|",
+    92: "minecraft:cake|bites=0 #1:minecraft:cake|bites=1;2:minecraft:cake|bites=2;3:minecraft:cake|bites=3;4:minecraft:cake|bites=4;5:minecraft:cake|bites=5;6:minecraft:cake|bites=6;7:minecraft:cake|bites=7;9:minecraft:cake|bites=1;10:minecraft:cake|bites=2;11:minecraft:cake|bites=3;12:minecraft:cake|bites=4;13:minecraft:cake|bites=5;14:minecraft:cake|bites=6;15:minecraft:cake|bites=7",
+    93: "minecraft:repeater|delay=1,facing=south,locked=false,powered=false #1:minecraft:repeater|delay=1,facing=west,locked=false,powered=false;2:minecraft:repeater|delay=1,facing=north,locked=false,powered=false;3:minecraft:repeater|delay=1,facing=east,locked=false,powered=false;4:minecraft:repeater|delay=2,facing=south,locked=false,powered=false;5:minecraft:repeater|delay=2,facing=west,locked=false,powered=false;6:minecraft:repeater|delay=2,facing=north,locked=false,powered=false;7:minecraft:repeater|delay=2,facing=east,locked=false,powered=false;8:minecraft:repeater|delay=3,facing=south,locked=false,powered=false;9:minecraft:repeater|delay=3,facing=west,locked=false,powered=false;10:minecraft:repeater|delay=3,facing=north,locked=false,powered=false;11:minecraft:repeater|delay=3,facing=east,locked=false,powered=false;12:minecraft:repeater|delay=4,facing=south,locked=false,powered=false;13:minecraft:repeater|delay=4,facing=west,locked=false,powered=false;14:minecraft:repeater|delay=4,facing=north,locked=false,powered=false;15:minecraft:repeater|delay=4,facing=east,locked=false,powered=false",
+    94: "minecraft:repeater|delay=1,facing=south,locked=false,powered=true #1:minecraft:repeater|delay=1,facing=west,locked=false,powered=true;2:minecraft:repeater|delay=1,facing=north,locked=false,powered=true;3:minecraft:repeater|delay=1,facing=east,locked=false,powered=true;4:minecraft:repeater|delay=2,facing=south,locked=false,powered=true;5:minecraft:repeater|delay=2,facing=west,locked=false,powered=true;6:minecraft:repeater|delay=2,facing=north,locked=false,powered=true;7:minecraft:repeater|delay=2,facing=east,locked=false,powered=true;8:minecraft:repeater|delay=3,facing=south,locked=false,powered=true;9:minecraft:repeater|delay=3,facing=west,locked=false,powered=true;10:minecraft:repeater|delay=3,facing=north,locked=false,powered=true;11:minecraft:repeater|delay=3,facing=east,locked=false,powered=true;12:minecraft:repeater|delay=4,facing=south,locked=false,powered=true;13:minecraft:repeater|delay=4,facing=west,locked=false,powered=true;14:minecraft:repeater|delay=4,facing=north,locked=false,powered=true;15:minecraft:repeater|delay=4,facing=east,locked=false,powered=true",
+    95: "minecraft:white_stained_glass| #1:minecraft:orange_stained_glass|;2:minecraft:magenta_stained_glass|;3:minecraft:light_blue_stained_glass|;4:minecraft:yellow_stained_glass|;5:minecraft:lime_stained_glass|;6:minecraft:pink_stained_glass|;7:minecraft:gray_stained_glass|;8:minecraft:light_gray_stained_glass|;9:minecraft:cyan_stained_glass|;10:minecraft:purple_stained_glass|;11:minecraft:blue_stained_glass|;12:minecraft:brown_stained_glass|;13:minecraft:green_stained_glass|;14:minecraft:red_stained_glass|;15:minecraft:black_stained_glass|",
+    96: "minecraft:oak_trapdoor|facing=south,half=bottom,open=false,powered=false,waterlogged=false #1:minecraft:oak_trapdoor|facing=west,half=bottom,open=false,powered=false,waterlogged=false;2:minecraft:oak_trapdoor|facing=north,half=bottom,open=false,powered=false,waterlogged=false;3:minecraft:oak_trapdoor|facing=east,half=bottom,open=false,powered=false,waterlogged=false;4:minecraft:oak_trapdoor|facing=south,half=bottom,open=true,powered=false,waterlogged=false;5:minecraft:oak_trapdoor|facing=west,half=bottom,open=true,powered=false,waterlogged=false;6:minecraft:oak_trapdoor|facing=north,half=bottom,open=true,powered=false,waterlogged=false;7:minecraft:oak_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false;8:minecraft:oak_trapdoor|facing=south,half=top,open=false,powered=false,waterlogged=false;9:minecraft:oak_trapdoor|facing=west,half=top,open=false,powered=false,waterlogged=false;10:minecraft:oak_trapdoor|facing=north,half=top,open=false,powered=false,waterlogged=false;11:minecraft:oak_trapdoor|facing=east,half=top,open=false,powered=false,waterlogged=false;12:minecraft:oak_trapdoor|facing=south,half=top,open=true,powered=false,waterlogged=false;13:minecraft:oak_trapdoor|facing=west,half=top,open=true,powered=false,waterlogged=false;14:minecraft:oak_trapdoor|facing=north,half=top,open=true,powered=false,waterlogged=false;15:minecraft:oak_trapdoor|facing=east,half=top,open=true,powered=false,waterlogged=false",
+    97: "minecraft:infested_stone|",
+    98: "minecraft:stone_bricks|",
+    99: "minecraft:brown_mushroom_block|",
+    100: "minecraft:red_mushroom_block|",
+    101: "minecraft:iron_bars|",
+    102: "minecraft:glass_pane|",
+    103: "minecraft:melon|",
+    104: "minecraft:pumpkin_stem|",
+    105: "minecraft:melon_stem|",
+    106: "minecraft:vine|",
+    107: "minecraft:oak_fence_gate|facing=south,in_wall=false,open=false,powered=false #1:minecraft:oak_fence_gate|facing=west,in_wall=false,open=false,powered=false;2:minecraft:oak_fence_gate|facing=north,in_wall=false,open=false,powered=false;3:minecraft:oak_fence_gate|facing=east,in_wall=false,open=false,powered=false;4:minecraft:oak_fence_gate|facing=south,in_wall=false,open=true,powered=false;5:minecraft:oak_fence_gate|facing=west,in_wall=false,open=true,powered=false;6:minecraft:oak_fence_gate|facing=north,in_wall=false,open=true,powered=false;7:minecraft:oak_fence_gate|facing=east,in_wall=false,open=true,powered=false;9:minecraft:oak_fence_gate|facing=west,in_wall=false,open=false,powered=false;10:minecraft:oak_fence_gate|facing=north,in_wall=false,open=false,powered=false;11:minecraft:oak_fence_gate|facing=east,in_wall=false,open=false,powered=false;12:minecraft:oak_fence_gate|facing=south,in_wall=false,open=true,powered=false;13:minecraft:oak_fence_gate|facing=west,in_wall=false,open=true,powered=false;14:minecraft:oak_fence_gate|facing=north,in_wall=false,open=true,powered=false;15:minecraft:oak_fence_gate|facing=east,in_wall=false,open=true,powered=false",
+    108: "minecraft:brick_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:brick_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:brick_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:brick_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:brick_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:brick_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:brick_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:brick_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:brick_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:brick_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:brick_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:brick_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:brick_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:brick_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:brick_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    109: "minecraft:stone_brick_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:stone_brick_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:stone_brick_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:stone_brick_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:stone_brick_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:stone_brick_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:stone_brick_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:stone_brick_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:stone_brick_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:stone_brick_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:stone_brick_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:stone_brick_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:stone_brick_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:stone_brick_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:stone_brick_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    110: "minecraft:mycelium|",
+    111: "minecraft:lily_pad|",
+    112: "minecraft:nether_bricks|",
+    113: "minecraft:nether_brick_fence|east=false,north=false,south=false,waterlogged=false,west=false #1:minecraft:nether_brick_fence|east=false,north=true,south=false,waterlogged=false,west=false;2:minecraft:nether_brick_fence|east=true,north=false,south=false,waterlogged=false,west=false;3:minecraft:nether_brick_fence|east=true,north=true,south=false,waterlogged=false,west=false;4:minecraft:nether_brick_fence|east=false,north=false,south=true,waterlogged=false,west=false;5:minecraft:nether_brick_fence|east=false,north=true,south=true,waterlogged=false,west=false;6:minecraft:nether_brick_fence|east=true,north=false,south=true,waterlogged=false,west=false;7:minecraft:nether_brick_fence|east=true,north=true,south=true,waterlogged=false,west=false;8:minecraft:nether_brick_fence|east=false,north=false,south=false,waterlogged=false,west=true;9:minecraft:nether_brick_fence|east=false,north=true,south=false,waterlogged=false,west=true;10:minecraft:nether_brick_fence|east=true,north=false,south=false,waterlogged=false,west=true;11:minecraft:nether_brick_fence|east=true,north=true,south=false,waterlogged=false,west=true;12:minecraft:nether_brick_fence|east=false,north=false,south=true,waterlogged=false,west=true;13:minecraft:nether_brick_fence|east=false,north=true,south=true,waterlogged=false,west=true;14:minecraft:nether_brick_fence|east=true,north=false,south=true,waterlogged=false,west=true;15:minecraft:nether_brick_fence|east=true,north=true,south=true,waterlogged=false,west=true",
+    114: "minecraft:nether_brick_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:nether_brick_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:nether_brick_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:nether_brick_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:nether_brick_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:nether_brick_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:nether_brick_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:nether_brick_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:nether_brick_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:nether_brick_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:nether_brick_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:nether_brick_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:nether_brick_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:nether_brick_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:nether_brick_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    115: "minecraft:nether_wart|age=0 #1:minecraft:nether_wart|age=1;2:minecraft:nether_wart|age=2;3:minecraft:nether_wart|age=3;4:minecraft:nether_wart|age=3;5:minecraft:nether_wart|age=3;6:minecraft:nether_wart|age=3;7:minecraft:nether_wart|age=3;8:minecraft:nether_wart|age=3;9:minecraft:nether_wart|age=3;10:minecraft:nether_wart|age=3;11:minecraft:nether_wart|age=3;12:minecraft:nether_wart|age=3;13:minecraft:nether_wart|age=3;14:minecraft:nether_wart|age=3;15:minecraft:nether_wart|age=3",
+    116: "minecraft:enchanting_table|",
+    117: "minecraft:brewing_stand|",
+    118: "minecraft:cauldron|",
+    119: "minecraft:end_portal|",
+    120: "minecraft:end_portal_frame|",
+    121: "minecraft:end_stone|",
+    122: "minecraft:dragon_egg|",
+    123: "minecraft:redstone_lamp|",
+    124: "minecraft:redstone_lamp|",
+    125: "minecraft:oak_slab|type=bottom,waterlogged=false #8:minecraft:oak_slab|type=top,waterlogged=false;9:minecraft:oak_slab|type=top,waterlogged=false;10:minecraft:oak_slab|type=top,waterlogged=false;11:minecraft:oak_slab|type=top,waterlogged=false;12:minecraft:oak_slab|type=top,waterlogged=false;13:minecraft:oak_slab|type=top,waterlogged=false;14:minecraft:oak_slab|type=top,waterlogged=false;15:minecraft:oak_slab|type=top,waterlogged=false",
+    126: "minecraft:oak_slab|type=bottom,waterlogged=false #8:minecraft:oak_slab|type=top,waterlogged=false;9:minecraft:oak_slab|type=top,waterlogged=false;10:minecraft:oak_slab|type=top,waterlogged=false;11:minecraft:oak_slab|type=top,waterlogged=false;12:minecraft:oak_slab|type=top,waterlogged=false;13:minecraft:oak_slab|type=top,waterlogged=false;14:minecraft:oak_slab|type=top,waterlogged=false;15:minecraft:oak_slab|type=top,waterlogged=false",
+    127: "minecraft:cocoa|age=0 #1:minecraft:cocoa|age=1;2:minecraft:cocoa|age=2;3:minecraft:cocoa|age=3;4:minecraft:cocoa|age=3;5:minecraft:cocoa|age=3;6:minecraft:cocoa|age=3;7:minecraft:cocoa|age=3;8:minecraft:cocoa|age=3;9:minecraft:cocoa|age=3;10:minecraft:cocoa|age=3;11:minecraft:cocoa|age=3;12:minecraft:cocoa|age=3;13:minecraft:cocoa|age=3;14:minecraft:cocoa|age=3;15:minecraft:cocoa|age=3",
+    128: "minecraft:sandstone_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:sandstone_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:sandstone_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:sandstone_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:sandstone_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:sandstone_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:sandstone_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:sandstone_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:sandstone_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:sandstone_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:sandstone_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:sandstone_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:sandstone_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:sandstone_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:sandstone_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    129: "minecraft:emerald_ore|",
+    130: "minecraft:ender_chest|facing=east,waterlogged=false #1:minecraft:ender_chest|facing=west,waterlogged=false;2:minecraft:ender_chest|facing=south,waterlogged=false;3:minecraft:ender_chest|facing=north,waterlogged=false;5:minecraft:ender_chest|facing=west,waterlogged=false;6:minecraft:ender_chest|facing=south,waterlogged=false;7:minecraft:ender_chest|facing=north,waterlogged=false;9:minecraft:ender_chest|facing=west,waterlogged=false;10:minecraft:ender_chest|facing=south,waterlogged=false;11:minecraft:ender_chest|facing=north,waterlogged=false;13:minecraft:ender_chest|facing=west,waterlogged=false;14:minecraft:ender_chest|facing=south,waterlogged=false;15:minecraft:ender_chest|facing=north,waterlogged=false",
+    131: "minecraft:tripwire_hook|",
+    132: "minecraft:tripwire|",
+    133: "minecraft:emerald_block|",
+    134: "minecraft:spruce_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:spruce_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:spruce_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:spruce_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:spruce_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:spruce_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:spruce_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:spruce_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:spruce_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:spruce_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:spruce_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:spruce_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:spruce_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:spruce_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:spruce_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    135: "minecraft:birch_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:birch_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:birch_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:birch_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:birch_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:birch_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:birch_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:birch_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:birch_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:birch_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:birch_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:birch_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:birch_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:birch_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:birch_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    136: "minecraft:jungle_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:jungle_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:jungle_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:jungle_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:jungle_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:jungle_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:jungle_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:jungle_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:jungle_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:jungle_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:jungle_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:jungle_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:jungle_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:jungle_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:jungle_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    137: "minecraft:command_block|",
+    138: "minecraft:beacon|",
+    139: "minecraft:cobblestone_wall|",
+    140: "minecraft:flower_pot|",
+    141: "minecraft:carrots|age=0 #1:minecraft:carrots|age=1;2:minecraft:carrots|age=2;3:minecraft:carrots|age=3;4:minecraft:carrots|age=3;5:minecraft:carrots|age=3;6:minecraft:carrots|age=3;7:minecraft:carrots|age=3;8:minecraft:carrots|age=3;9:minecraft:carrots|age=3;10:minecraft:carrots|age=3;11:minecraft:carrots|age=3;12:minecraft:carrots|age=3;13:minecraft:carrots|age=3;14:minecraft:carrots|age=3;15:minecraft:carrots|age=3",
+    142: "minecraft:potatoes|age=0 #1:minecraft:potatoes|age=1;2:minecraft:potatoes|age=2;3:minecraft:potatoes|age=3;4:minecraft:potatoes|age=3;5:minecraft:potatoes|age=3;6:minecraft:potatoes|age=3;7:minecraft:potatoes|age=3;8:minecraft:potatoes|age=3;9:minecraft:potatoes|age=3;10:minecraft:potatoes|age=3;11:minecraft:potatoes|age=3;12:minecraft:potatoes|age=3;13:minecraft:potatoes|age=3;14:minecraft:potatoes|age=3;15:minecraft:potatoes|age=3",
+    143: "minecraft:oak_button|face=wall,facing=east,powered=false #1:minecraft:oak_button|face=wall,facing=west,powered=false;2:minecraft:oak_button|face=wall,facing=south,powered=false;3:minecraft:oak_button|face=wall,facing=north,powered=false;5:minecraft:oak_button|face=wall,facing=west,powered=false;6:minecraft:oak_button|face=wall,facing=south,powered=false;7:minecraft:oak_button|face=wall,facing=north,powered=false;9:minecraft:oak_button|face=wall,facing=west,powered=false;10:minecraft:oak_button|face=wall,facing=south,powered=false;11:minecraft:oak_button|face=wall,facing=north,powered=false;13:minecraft:oak_button|face=wall,facing=west,powered=false;14:minecraft:oak_button|face=wall,facing=south,powered=false;15:minecraft:oak_button|face=wall,facing=north,powered=false",
+    144: "minecraft:skeleton_skull|",
+    145: "minecraft:anvil|",
+    146: "minecraft:trapped_chest|facing=east,type=single,waterlogged=false #1:minecraft:trapped_chest|facing=west,type=single,waterlogged=false;2:minecraft:trapped_chest|facing=south,type=single,waterlogged=false;3:minecraft:trapped_chest|facing=north,type=single,waterlogged=false;5:minecraft:trapped_chest|facing=west,type=single,waterlogged=false;6:minecraft:trapped_chest|facing=south,type=single,waterlogged=false;7:minecraft:trapped_chest|facing=north,type=single,waterlogged=false;9:minecraft:trapped_chest|facing=west,type=single,waterlogged=false;10:minecraft:trapped_chest|facing=south,type=single,waterlogged=false;11:minecraft:trapped_chest|facing=north,type=single,waterlogged=false;13:minecraft:trapped_chest|facing=west,type=single,waterlogged=false;14:minecraft:trapped_chest|facing=south,type=single,waterlogged=false;15:minecraft:trapped_chest|facing=north,type=single,waterlogged=false",
+    147: "minecraft:light_weighted_pressure_plate|",
+    148: "minecraft:heavy_weighted_pressure_plate|",
+    149: "minecraft:comparator|facing=south,mode=compare,powered=false #1:minecraft:comparator|facing=west,mode=compare,powered=false;2:minecraft:comparator|facing=north,mode=compare,powered=false;3:minecraft:comparator|facing=east,mode=compare,powered=false;4:minecraft:comparator|facing=south,mode=subtract,powered=false;5:minecraft:comparator|facing=west,mode=subtract,powered=false;6:minecraft:comparator|facing=north,mode=subtract,powered=false;7:minecraft:comparator|facing=east,mode=subtract,powered=false;9:minecraft:comparator|facing=west,mode=compare,powered=false;10:minecraft:comparator|facing=north,mode=compare,powered=false;11:minecraft:comparator|facing=east,mode=compare,powered=false;12:minecraft:comparator|facing=south,mode=subtract,powered=false;13:minecraft:comparator|facing=west,mode=subtract,powered=false;14:minecraft:comparator|facing=north,mode=subtract,powered=false;15:minecraft:comparator|facing=east,mode=subtract,powered=false",
+    150: "minecraft:comparator|facing=south,mode=compare,powered=true #1:minecraft:comparator|facing=west,mode=compare,powered=true;2:minecraft:comparator|facing=north,mode=compare,powered=true;3:minecraft:comparator|facing=east,mode=compare,powered=true;4:minecraft:comparator|facing=south,mode=subtract,powered=true;5:minecraft:comparator|facing=west,mode=subtract,powered=true;6:minecraft:comparator|facing=north,mode=subtract,powered=true;7:minecraft:comparator|facing=east,mode=subtract,powered=true;9:minecraft:comparator|facing=west,mode=compare,powered=true;10:minecraft:comparator|facing=north,mode=compare,powered=true;11:minecraft:comparator|facing=east,mode=compare,powered=true;12:minecraft:comparator|facing=south,mode=subtract,powered=true;13:minecraft:comparator|facing=west,mode=subtract,powered=true;14:minecraft:comparator|facing=north,mode=subtract,powered=true;15:minecraft:comparator|facing=east,mode=subtract,powered=true",
+    151: "minecraft:daylight_detector|",
+    152: "minecraft:redstone_block|",
+    153: "minecraft:nether_quartz_ore|",
+    154: "minecraft:hopper|enabled=true,facing=down",
+    155: "minecraft:quartz_block|",
+    156: "minecraft:quartz_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:quartz_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:quartz_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:quartz_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:quartz_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:quartz_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:quartz_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:quartz_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:quartz_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:quartz_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:quartz_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:quartz_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:quartz_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:quartz_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:quartz_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    157: "minecraft:activator_rail|shape=north_south #1:minecraft:activator_rail|shape=east_west;2:minecraft:activator_rail|shape=ascending_east;3:minecraft:activator_rail|shape=ascending_west;4:minecraft:activator_rail|shape=ascending_north;5:minecraft:activator_rail|shape=ascending_south",
+    158: "minecraft:dropper|",
+    159: "minecraft:white_terracotta| #1:minecraft:orange_terracotta|;2:minecraft:magenta_terracotta|;3:minecraft:light_blue_terracotta|;4:minecraft:yellow_terracotta|;5:minecraft:lime_terracotta|;6:minecraft:pink_terracotta|;7:minecraft:gray_terracotta|;8:minecraft:light_gray_terracotta|;9:minecraft:cyan_terracotta|;10:minecraft:purple_terracotta|;11:minecraft:blue_terracotta|;12:minecraft:brown_terracotta|;13:minecraft:green_terracotta|;14:minecraft:red_terracotta|;15:minecraft:black_terracotta|",
+    160: "minecraft:white_stained_glass_pane| #1:minecraft:orange_stained_glass_pane|;2:minecraft:magenta_stained_glass_pane|;3:minecraft:light_blue_stained_glass_pane|;4:minecraft:yellow_stained_glass_pane|;5:minecraft:lime_stained_glass_pane|;6:minecraft:pink_stained_glass_pane|;7:minecraft:gray_stained_glass_pane|;8:minecraft:light_gray_stained_glass_pane|;9:minecraft:cyan_stained_glass_pane|;10:minecraft:purple_stained_glass_pane|;11:minecraft:blue_stained_glass_pane|;12:minecraft:brown_stained_glass_pane|;13:minecraft:green_stained_glass_pane|;14:minecraft:red_stained_glass_pane|;15:minecraft:black_stained_glass_pane|",
+    161: "minecraft:dark_oak_leaves|distance=7,persistent=false",
+    162: "minecraft:dark_oak_log|axis=y #4:minecraft:dark_oak_log|axis=x;5:minecraft:dark_oak_log|axis=x;6:minecraft:dark_oak_log|axis=x;7:minecraft:dark_oak_log|axis=x;8:minecraft:dark_oak_log|axis=z;9:minecraft:dark_oak_log|axis=z;10:minecraft:dark_oak_log|axis=z;11:minecraft:dark_oak_log|axis=z",
+    163: "minecraft:acacia_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:acacia_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:acacia_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:acacia_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:acacia_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:acacia_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:acacia_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:acacia_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:acacia_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:acacia_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:acacia_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:acacia_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:acacia_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:acacia_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:acacia_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    164: "minecraft:dark_oak_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:dark_oak_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:dark_oak_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:dark_oak_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:dark_oak_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:dark_oak_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:dark_oak_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:dark_oak_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:dark_oak_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:dark_oak_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:dark_oak_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:dark_oak_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:dark_oak_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:dark_oak_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:dark_oak_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    165: "minecraft:slime_block|",
+    166: "minecraft:barrier|",
+    167: "minecraft:iron_trapdoor|facing=south,half=bottom,open=false,powered=false,waterlogged=false #1:minecraft:iron_trapdoor|facing=west,half=bottom,open=false,powered=false,waterlogged=false;2:minecraft:iron_trapdoor|facing=north,half=bottom,open=false,powered=false,waterlogged=false;3:minecraft:iron_trapdoor|facing=east,half=bottom,open=false,powered=false,waterlogged=false;4:minecraft:iron_trapdoor|facing=south,half=bottom,open=true,powered=false,waterlogged=false;5:minecraft:iron_trapdoor|facing=west,half=bottom,open=true,powered=false,waterlogged=false;6:minecraft:iron_trapdoor|facing=north,half=bottom,open=true,powered=false,waterlogged=false;7:minecraft:iron_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false;8:minecraft:iron_trapdoor|facing=south,half=top,open=false,powered=false,waterlogged=false;9:minecraft:iron_trapdoor|facing=west,half=top,open=false,powered=false,waterlogged=false;10:minecraft:iron_trapdoor|facing=north,half=top,open=false,powered=false,waterlogged=false;11:minecraft:iron_trapdoor|facing=east,half=top,open=false,powered=false,waterlogged=false;12:minecraft:iron_trapdoor|facing=south,half=top,open=true,powered=false,waterlogged=false;13:minecraft:iron_trapdoor|facing=west,half=top,open=true,powered=false,waterlogged=false;14:minecraft:iron_trapdoor|facing=north,half=top,open=true,powered=false,waterlogged=false;15:minecraft:iron_trapdoor|facing=east,half=top,open=true,powered=false,waterlogged=false",
+    168: "minecraft:prismarine|",
+    169: "minecraft:sea_lantern|",
+    170: "minecraft:hay_block|",
+    171: "minecraft:white_carpet| #1:minecraft:orange_carpet|;2:minecraft:magenta_carpet|;3:minecraft:light_blue_carpet|;4:minecraft:yellow_carpet|;5:minecraft:lime_carpet|;6:minecraft:pink_carpet|;7:minecraft:gray_carpet|;8:minecraft:light_gray_carpet|;9:minecraft:cyan_carpet|;10:minecraft:purple_carpet|;11:minecraft:blue_carpet|;12:minecraft:brown_carpet|;13:minecraft:green_carpet|;14:minecraft:red_carpet|;15:minecraft:black_carpet|",
+    172: "minecraft:terracotta|",
+    173: "minecraft:coal_block|",
+    174: "minecraft:packed_ice|",
+    175: "minecraft:tall_grass|",
+    176: "minecraft:white_banner|",
+    177: "minecraft:white_banner|",
+    178: "minecraft:daylight_detector|",
+    179: "minecraft:red_sandstone|",
+    180: "minecraft:red_sandstone_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:red_sandstone_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:red_sandstone_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:red_sandstone_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:red_sandstone_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:red_sandstone_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:red_sandstone_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:red_sandstone_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:red_sandstone_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:red_sandstone_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:red_sandstone_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:red_sandstone_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:red_sandstone_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:red_sandstone_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:red_sandstone_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    181: "minecraft:red_sandstone_slab|",
+    182: "minecraft:red_sandstone_slab|type=bottom,waterlogged=false #8:minecraft:red_sandstone_slab|type=top,waterlogged=false;9:minecraft:red_sandstone_slab|type=top,waterlogged=false;10:minecraft:red_sandstone_slab|type=top,waterlogged=false;11:minecraft:red_sandstone_slab|type=top,waterlogged=false;12:minecraft:red_sandstone_slab|type=top,waterlogged=false;13:minecraft:red_sandstone_slab|type=top,waterlogged=false;14:minecraft:red_sandstone_slab|type=top,waterlogged=false;15:minecraft:red_sandstone_slab|type=top,waterlogged=false",
+    183: "minecraft:spruce_fence_gate|facing=south,in_wall=false,open=false,powered=false #1:minecraft:spruce_fence_gate|facing=west,in_wall=false,open=false,powered=false;2:minecraft:spruce_fence_gate|facing=north,in_wall=false,open=false,powered=false;3:minecraft:spruce_fence_gate|facing=east,in_wall=false,open=false,powered=false;4:minecraft:spruce_fence_gate|facing=south,in_wall=false,open=true,powered=false;5:minecraft:spruce_fence_gate|facing=west,in_wall=false,open=true,powered=false;6:minecraft:spruce_fence_gate|facing=north,in_wall=false,open=true,powered=false;7:minecraft:spruce_fence_gate|facing=east,in_wall=false,open=true,powered=false;9:minecraft:spruce_fence_gate|facing=west,in_wall=false,open=false,powered=false;10:minecraft:spruce_fence_gate|facing=north,in_wall=false,open=false,powered=false;11:minecraft:spruce_fence_gate|facing=east,in_wall=false,open=false,powered=false;12:minecraft:spruce_fence_gate|facing=south,in_wall=false,open=true,powered=false;13:minecraft:spruce_fence_gate|facing=west,in_wall=false,open=true,powered=false;14:minecraft:spruce_fence_gate|facing=north,in_wall=false,open=true,powered=false;15:minecraft:spruce_fence_gate|facing=east,in_wall=false,open=true,powered=false",
+    184: "minecraft:birch_fence_gate|facing=south,in_wall=false,open=false,powered=false #1:minecraft:birch_fence_gate|facing=west,in_wall=false,open=false,powered=false;2:minecraft:birch_fence_gate|facing=north,in_wall=false,open=false,powered=false;3:minecraft:birch_fence_gate|facing=east,in_wall=false,open=false,powered=false;4:minecraft:birch_fence_gate|facing=south,in_wall=false,open=true,powered=false;5:minecraft:birch_fence_gate|facing=west,in_wall=false,open=true,powered=false;6:minecraft:birch_fence_gate|facing=north,in_wall=false,open=true,powered=false;7:minecraft:birch_fence_gate|facing=east,in_wall=false,open=true,powered=false;9:minecraft:birch_fence_gate|facing=west,in_wall=false,open=false,powered=false;10:minecraft:birch_fence_gate|facing=north,in_wall=false,open=false,powered=false;11:minecraft:birch_fence_gate|facing=east,in_wall=false,open=false,powered=false;12:minecraft:birch_fence_gate|facing=south,in_wall=false,open=true,powered=false;13:minecraft:birch_fence_gate|facing=west,in_wall=false,open=true,powered=false;14:minecraft:birch_fence_gate|facing=north,in_wall=false,open=true,powered=false;15:minecraft:birch_fence_gate|facing=east,in_wall=false,open=true,powered=false",
+    185: "minecraft:jungle_fence_gate|facing=south,in_wall=false,open=false,powered=false #1:minecraft:jungle_fence_gate|facing=west,in_wall=false,open=false,powered=false;2:minecraft:jungle_fence_gate|facing=north,in_wall=false,open=false,powered=false;3:minecraft:jungle_fence_gate|facing=east,in_wall=false,open=false,powered=false;4:minecraft:jungle_fence_gate|facing=south,in_wall=false,open=true,powered=false;5:minecraft:jungle_fence_gate|facing=west,in_wall=false,open=true,powered=false;6:minecraft:jungle_fence_gate|facing=north,in_wall=false,open=true,powered=false;7:minecraft:jungle_fence_gate|facing=east,in_wall=false,open=true,powered=false;9:minecraft:jungle_fence_gate|facing=west,in_wall=false,open=false,powered=false;10:minecraft:jungle_fence_gate|facing=north,in_wall=false,open=false,powered=false;11:minecraft:jungle_fence_gate|facing=east,in_wall=false,open=false,powered=false;12:minecraft:jungle_fence_gate|facing=south,in_wall=false,open=true,powered=false;13:minecraft:jungle_fence_gate|facing=west,in_wall=false,open=true,powered=false;14:minecraft:jungle_fence_gate|facing=north,in_wall=false,open=true,powered=false;15:minecraft:jungle_fence_gate|facing=east,in_wall=false,open=true,powered=false",
+    186: "minecraft:dark_oak_fence_gate|facing=south,in_wall=false,open=false,powered=false #1:minecraft:dark_oak_fence_gate|facing=west,in_wall=false,open=false,powered=false;2:minecraft:dark_oak_fence_gate|facing=north,in_wall=false,open=false,powered=false;3:minecraft:dark_oak_fence_gate|facing=east,in_wall=false,open=false,powered=false;4:minecraft:dark_oak_fence_gate|facing=south,in_wall=false,open=true,powered=false;5:minecraft:dark_oak_fence_gate|facing=west,in_wall=false,open=true,powered=false;6:minecraft:dark_oak_fence_gate|facing=north,in_wall=false,open=true,powered=false;7:minecraft:dark_oak_fence_gate|facing=east,in_wall=false,open=true,powered=false;9:minecraft:dark_oak_fence_gate|facing=west,in_wall=false,open=false,powered=false;10:minecraft:dark_oak_fence_gate|facing=north,in_wall=false,open=false,powered=false;11:minecraft:dark_oak_fence_gate|facing=east,in_wall=false,open=false,powered=false;12:minecraft:dark_oak_fence_gate|facing=south,in_wall=false,open=true,powered=false;13:minecraft:dark_oak_fence_gate|facing=west,in_wall=false,open=true,powered=false;14:minecraft:dark_oak_fence_gate|facing=north,in_wall=false,open=true,powered=false;15:minecraft:dark_oak_fence_gate|facing=east,in_wall=false,open=true,powered=false",
+    187: "minecraft:acacia_fence_gate|facing=south,in_wall=false,open=false,powered=false #1:minecraft:acacia_fence_gate|facing=west,in_wall=false,open=false,powered=false;2:minecraft:acacia_fence_gate|facing=north,in_wall=false,open=false,powered=false;3:minecraft:acacia_fence_gate|facing=east,in_wall=false,open=false,powered=false;4:minecraft:acacia_fence_gate|facing=south,in_wall=false,open=true,powered=false;5:minecraft:acacia_fence_gate|facing=west,in_wall=false,open=true,powered=false;6:minecraft:acacia_fence_gate|facing=north,in_wall=false,open=true,powered=false;7:minecraft:acacia_fence_gate|facing=east,in_wall=false,open=true,powered=false;9:minecraft:acacia_fence_gate|facing=west,in_wall=false,open=false,powered=false;10:minecraft:acacia_fence_gate|facing=north,in_wall=false,open=false,powered=false;11:minecraft:acacia_fence_gate|facing=east,in_wall=false,open=false,powered=false;12:minecraft:acacia_fence_gate|facing=south,in_wall=false,open=true,powered=false;13:minecraft:acacia_fence_gate|facing=west,in_wall=false,open=true,powered=false;14:minecraft:acacia_fence_gate|facing=north,in_wall=false,open=true,powered=false;15:minecraft:acacia_fence_gate|facing=east,in_wall=false,open=true,powered=false",
+    188: "minecraft:spruce_fence|east=false,north=false,south=false,waterlogged=false,west=false #1:minecraft:spruce_fence|east=false,north=true,south=false,waterlogged=false,west=false;2:minecraft:spruce_fence|east=true,north=false,south=false,waterlogged=false,west=false;3:minecraft:spruce_fence|east=true,north=true,south=false,waterlogged=false,west=false;4:minecraft:spruce_fence|east=false,north=false,south=true,waterlogged=false,west=false;5:minecraft:spruce_fence|east=false,north=true,south=true,waterlogged=false,west=false;6:minecraft:spruce_fence|east=true,north=false,south=true,waterlogged=false,west=false;7:minecraft:spruce_fence|east=true,north=true,south=true,waterlogged=false,west=false;8:minecraft:spruce_fence|east=false,north=false,south=false,waterlogged=false,west=true;9:minecraft:spruce_fence|east=false,north=true,south=false,waterlogged=false,west=true;10:minecraft:spruce_fence|east=true,north=false,south=false,waterlogged=false,west=true;11:minecraft:spruce_fence|east=true,north=true,south=false,waterlogged=false,west=true;12:minecraft:spruce_fence|east=false,north=false,south=true,waterlogged=false,west=true;13:minecraft:spruce_fence|east=false,north=true,south=true,waterlogged=false,west=true;14:minecraft:spruce_fence|east=true,north=false,south=true,waterlogged=false,west=true;15:minecraft:spruce_fence|east=true,north=true,south=true,waterlogged=false,west=true",
+    189: "minecraft:birch_fence|east=false,north=false,south=false,waterlogged=false,west=false #1:minecraft:birch_fence|east=false,north=true,south=false,waterlogged=false,west=false;2:minecraft:birch_fence|east=true,north=false,south=false,waterlogged=false,west=false;3:minecraft:birch_fence|east=true,north=true,south=false,waterlogged=false,west=false;4:minecraft:birch_fence|east=false,north=false,south=true,waterlogged=false,west=false;5:minecraft:birch_fence|east=false,north=true,south=true,waterlogged=false,west=false;6:minecraft:birch_fence|east=true,north=false,south=true,waterlogged=false,west=false;7:minecraft:birch_fence|east=true,north=true,south=true,waterlogged=false,west=false;8:minecraft:birch_fence|east=false,north=false,south=false,waterlogged=false,west=true;9:minecraft:birch_fence|east=false,north=true,south=false,waterlogged=false,west=true;10:minecraft:birch_fence|east=true,north=false,south=false,waterlogged=false,west=true;11:minecraft:birch_fence|east=true,north=true,south=false,waterlogged=false,west=true;12:minecraft:birch_fence|east=false,north=false,south=true,waterlogged=false,west=true;13:minecraft:birch_fence|east=false,north=true,south=true,waterlogged=false,west=true;14:minecraft:birch_fence|east=true,north=false,south=true,waterlogged=false,west=true;15:minecraft:birch_fence|east=true,north=true,south=true,waterlogged=false,west=true",
+    190: "minecraft:jungle_fence|east=false,north=false,south=false,waterlogged=false,west=false #1:minecraft:jungle_fence|east=false,north=true,south=false,waterlogged=false,west=false;2:minecraft:jungle_fence|east=true,north=false,south=false,waterlogged=false,west=false;3:minecraft:jungle_fence|east=true,north=true,south=false,waterlogged=false,west=false;4:minecraft:jungle_fence|east=false,north=false,south=true,waterlogged=false,west=false;5:minecraft:jungle_fence|east=false,north=true,south=true,waterlogged=false,west=false;6:minecraft:jungle_fence|east=true,north=false,south=true,waterlogged=false,west=false;7:minecraft:jungle_fence|east=true,north=true,south=true,waterlogged=false,west=false;8:minecraft:jungle_fence|east=false,north=false,south=false,waterlogged=false,west=true;9:minecraft:jungle_fence|east=false,north=true,south=false,waterlogged=false,west=true;10:minecraft:jungle_fence|east=true,north=false,south=false,waterlogged=false,west=true;11:minecraft:jungle_fence|east=true,north=true,south=false,waterlogged=false,west=true;12:minecraft:jungle_fence|east=false,north=false,south=true,waterlogged=false,west=true;13:minecraft:jungle_fence|east=false,north=true,south=true,waterlogged=false,west=true;14:minecraft:jungle_fence|east=true,north=false,south=true,waterlogged=false,west=true;15:minecraft:jungle_fence|east=true,north=true,south=true,waterlogged=false,west=true",
+    191: "minecraft:dark_oak_fence|east=false,north=false,south=false,waterlogged=false,west=false #1:minecraft:dark_oak_fence|east=false,north=true,south=false,waterlogged=false,west=false;2:minecraft:dark_oak_fence|east=true,north=false,south=false,waterlogged=false,west=false;3:minecraft:dark_oak_fence|east=true,north=true,south=false,waterlogged=false,west=false;4:minecraft:dark_oak_fence|east=false,north=false,south=true,waterlogged=false,west=false;5:minecraft:dark_oak_fence|east=false,north=true,south=true,waterlogged=false,west=false;6:minecraft:dark_oak_fence|east=true,north=false,south=true,waterlogged=false,west=false;7:minecraft:dark_oak_fence|east=true,north=true,south=true,waterlogged=false,west=false;8:minecraft:dark_oak_fence|east=false,north=false,south=false,waterlogged=false,west=true;9:minecraft:dark_oak_fence|east=false,north=true,south=false,waterlogged=false,west=true;10:minecraft:dark_oak_fence|east=true,north=false,south=false,waterlogged=false,west=true;11:minecraft:dark_oak_fence|east=true,north=true,south=false,waterlogged=false,west=true;12:minecraft:dark_oak_fence|east=false,north=false,south=true,waterlogged=false,west=true;13:minecraft:dark_oak_fence|east=false,north=true,south=true,waterlogged=false,west=true;14:minecraft:dark_oak_fence|east=true,north=false,south=true,waterlogged=false,west=true;15:minecraft:dark_oak_fence|east=true,north=true,south=true,waterlogged=false,west=true",
+    192: "minecraft:acacia_fence|east=false,north=false,south=false,waterlogged=false,west=false #1:minecraft:acacia_fence|east=false,north=true,south=false,waterlogged=false,west=false;2:minecraft:acacia_fence|east=true,north=false,south=false,waterlogged=false,west=false;3:minecraft:acacia_fence|east=true,north=true,south=false,waterlogged=false,west=false;4:minecraft:acacia_fence|east=false,north=false,south=true,waterlogged=false,west=false;5:minecraft:acacia_fence|east=false,north=true,south=true,waterlogged=false,west=false;6:minecraft:acacia_fence|east=true,north=false,south=true,waterlogged=false,west=false;7:minecraft:acacia_fence|east=true,north=true,south=true,waterlogged=false,west=false;8:minecraft:acacia_fence|east=false,north=false,south=false,waterlogged=false,west=true;9:minecraft:acacia_fence|east=false,north=true,south=false,waterlogged=false,west=true;10:minecraft:acacia_fence|east=true,north=false,south=false,waterlogged=false,west=true;11:minecraft:acacia_fence|east=true,north=true,south=false,waterlogged=false,west=true;12:minecraft:acacia_fence|east=false,north=false,south=true,waterlogged=false,west=true;13:minecraft:acacia_fence|east=false,north=true,south=true,waterlogged=false,west=true;14:minecraft:acacia_fence|east=true,north=false,south=true,waterlogged=false,west=true;15:minecraft:acacia_fence|east=true,north=true,south=true,waterlogged=false,west=true",
+    193: "minecraft:spruce_door|facing=east,half=lower,hinge=left,open=false,powered=false #1:minecraft:spruce_door|facing=south,half=lower,hinge=left,open=false,powered=false;2:minecraft:spruce_door|facing=west,half=lower,hinge=left,open=false,powered=false;3:minecraft:spruce_door|facing=north,half=lower,hinge=left,open=false,powered=false;4:minecraft:spruce_door|facing=east,half=lower,hinge=left,open=true,powered=false;5:minecraft:spruce_door|facing=south,half=lower,hinge=left,open=true,powered=false;6:minecraft:spruce_door|facing=west,half=lower,hinge=left,open=true,powered=false;7:minecraft:spruce_door|facing=north,half=lower,hinge=left,open=true,powered=false;8:minecraft:spruce_door|facing=east,half=upper,hinge=left,open=false,powered=false;9:minecraft:spruce_door|facing=south,half=upper,hinge=left,open=false,powered=false;10:minecraft:spruce_door|facing=west,half=upper,hinge=left,open=false,powered=false;11:minecraft:spruce_door|facing=north,half=upper,hinge=left,open=false,powered=false;12:minecraft:spruce_door|facing=east,half=upper,hinge=left,open=true,powered=false;13:minecraft:spruce_door|facing=south,half=upper,hinge=left,open=true,powered=false;14:minecraft:spruce_door|facing=west,half=upper,hinge=left,open=true,powered=false;15:minecraft:spruce_door|facing=north,half=upper,hinge=left,open=true,powered=false",
+    194: "minecraft:birch_door|facing=east,half=lower,hinge=left,open=false,powered=false #1:minecraft:birch_door|facing=south,half=lower,hinge=left,open=false,powered=false;2:minecraft:birch_door|facing=west,half=lower,hinge=left,open=false,powered=false;3:minecraft:birch_door|facing=north,half=lower,hinge=left,open=false,powered=false;4:minecraft:birch_door|facing=east,half=lower,hinge=left,open=true,powered=false;5:minecraft:birch_door|facing=south,half=lower,hinge=left,open=true,powered=false;6:minecraft:birch_door|facing=west,half=lower,hinge=left,open=true,powered=false;7:minecraft:birch_door|facing=north,half=lower,hinge=left,open=true,powered=false;8:minecraft:birch_door|facing=east,half=upper,hinge=left,open=false,powered=false;9:minecraft:birch_door|facing=south,half=upper,hinge=left,open=false,powered=false;10:minecraft:birch_door|facing=west,half=upper,hinge=left,open=false,powered=false;11:minecraft:birch_door|facing=north,half=upper,hinge=left,open=false,powered=false;12:minecraft:birch_door|facing=east,half=upper,hinge=left,open=true,powered=false;13:minecraft:birch_door|facing=south,half=upper,hinge=left,open=true,powered=false;14:minecraft:birch_door|facing=west,half=upper,hinge=left,open=true,powered=false;15:minecraft:birch_door|facing=north,half=upper,hinge=left,open=true,powered=false",
+    195: "minecraft:jungle_door|facing=east,half=lower,hinge=left,open=false,powered=false #1:minecraft:jungle_door|facing=south,half=lower,hinge=left,open=false,powered=false;2:minecraft:jungle_door|facing=west,half=lower,hinge=left,open=false,powered=false;3:minecraft:jungle_door|facing=north,half=lower,hinge=left,open=false,powered=false;4:minecraft:jungle_door|facing=east,half=lower,hinge=left,open=true,powered=false;5:minecraft:jungle_door|facing=south,half=lower,hinge=left,open=true,powered=false;6:minecraft:jungle_door|facing=west,half=lower,hinge=left,open=true,powered=false;7:minecraft:jungle_door|facing=north,half=lower,hinge=left,open=true,powered=false;8:minecraft:jungle_door|facing=east,half=upper,hinge=left,open=false,powered=false;9:minecraft:jungle_door|facing=south,half=upper,hinge=left,open=false,powered=false;10:minecraft:jungle_door|facing=west,half=upper,hinge=left,open=false,powered=false;11:minecraft:jungle_door|facing=north,half=upper,hinge=left,open=false,powered=false;12:minecraft:jungle_door|facing=east,half=upper,hinge=left,open=true,powered=false;13:minecraft:jungle_door|facing=south,half=upper,hinge=left,open=true,powered=false;14:minecraft:jungle_door|facing=west,half=upper,hinge=left,open=true,powered=false;15:minecraft:jungle_door|facing=north,half=upper,hinge=left,open=true,powered=false",
+    196: "minecraft:acacia_door|facing=east,half=lower,hinge=left,open=false,powered=false #1:minecraft:acacia_door|facing=south,half=lower,hinge=left,open=false,powered=false;2:minecraft:acacia_door|facing=west,half=lower,hinge=left,open=false,powered=false;3:minecraft:acacia_door|facing=north,half=lower,hinge=left,open=false,powered=false;4:minecraft:acacia_door|facing=east,half=lower,hinge=left,open=true,powered=false;5:minecraft:acacia_door|facing=south,half=lower,hinge=left,open=true,powered=false;6:minecraft:acacia_door|facing=west,half=lower,hinge=left,open=true,powered=false;7:minecraft:acacia_door|facing=north,half=lower,hinge=left,open=true,powered=false;8:minecraft:acacia_door|facing=east,half=upper,hinge=left,open=false,powered=false;9:minecraft:acacia_door|facing=south,half=upper,hinge=left,open=false,powered=false;10:minecraft:acacia_door|facing=west,half=upper,hinge=left,open=false,powered=false;11:minecraft:acacia_door|facing=north,half=upper,hinge=left,open=false,powered=false;12:minecraft:acacia_door|facing=east,half=upper,hinge=left,open=true,powered=false;13:minecraft:acacia_door|facing=south,half=upper,hinge=left,open=true,powered=false;14:minecraft:acacia_door|facing=west,half=upper,hinge=left,open=true,powered=false;15:minecraft:acacia_door|facing=north,half=upper,hinge=left,open=true,powered=false",
+    197: "minecraft:dark_oak_door|facing=east,half=lower,hinge=left,open=false,powered=false #1:minecraft:dark_oak_door|facing=south,half=lower,hinge=left,open=false,powered=false;2:minecraft:dark_oak_door|facing=west,half=lower,hinge=left,open=false,powered=false;3:minecraft:dark_oak_door|facing=north,half=lower,hinge=left,open=false,powered=false;4:minecraft:dark_oak_door|facing=east,half=lower,hinge=left,open=true,powered=false;5:minecraft:dark_oak_door|facing=south,half=lower,hinge=left,open=true,powered=false;6:minecraft:dark_oak_door|facing=west,half=lower,hinge=left,open=true,powered=false;7:minecraft:dark_oak_door|facing=north,half=lower,hinge=left,open=true,powered=false;8:minecraft:dark_oak_door|facing=east,half=upper,hinge=left,open=false,powered=false;9:minecraft:dark_oak_door|facing=south,half=upper,hinge=left,open=false,powered=false;10:minecraft:dark_oak_door|facing=west,half=upper,hinge=left,open=false,powered=false;11:minecraft:dark_oak_door|facing=north,half=upper,hinge=left,open=false,powered=false;12:minecraft:dark_oak_door|facing=east,half=upper,hinge=left,open=true,powered=false;13:minecraft:dark_oak_door|facing=south,half=upper,hinge=left,open=true,powered=false;14:minecraft:dark_oak_door|facing=west,half=upper,hinge=left,open=true,powered=false;15:minecraft:dark_oak_door|facing=north,half=upper,hinge=left,open=true,powered=false",
+    198: "minecraft:white_concrete| #1:minecraft:orange_concrete|;2:minecraft:magenta_concrete|;3:minecraft:light_blue_concrete|;4:minecraft:yellow_concrete|;5:minecraft:lime_concrete|;6:minecraft:pink_concrete|;7:minecraft:gray_concrete|;8:minecraft:light_gray_concrete|;9:minecraft:cyan_concrete|;10:minecraft:purple_concrete|;11:minecraft:blue_concrete|;12:minecraft:brown_concrete|;13:minecraft:green_concrete|;14:minecraft:red_concrete|;15:minecraft:black_concrete|",
+    199: "minecraft:white_concrete_powder| #1:minecraft:orange_concrete_powder|;2:minecraft:magenta_concrete_powder|;3:minecraft:light_blue_concrete_powder|;4:minecraft:yellow_concrete_powder|;5:minecraft:lime_concrete_powder|;6:minecraft:pink_concrete_powder|;7:minecraft:gray_concrete_powder|;8:minecraft:light_gray_concrete_powder|;9:minecraft:cyan_concrete_powder|;10:minecraft:purple_concrete_powder|;11:minecraft:blue_concrete_powder|;12:minecraft:brown_concrete_powder|;13:minecraft:green_concrete_powder|;14:minecraft:red_concrete_powder|;15:minecraft:black_concrete_powder|",
+    200: "minecraft:chorus_plant|",
+    201: "minecraft:chorus_flower|",
+    202: "minecraft:purpur_block|",
+    203: "minecraft:purpur_pillar|",
+    204: "minecraft:purpur_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:purpur_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:purpur_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:purpur_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:purpur_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:purpur_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:purpur_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:purpur_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:purpur_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:purpur_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:purpur_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:purpur_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:purpur_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:purpur_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:purpur_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    205: "minecraft:purpur_slab|type=bottom,waterlogged=false #8:minecraft:purpur_slab|type=top,waterlogged=false;9:minecraft:purpur_slab|type=top,waterlogged=false;10:minecraft:purpur_slab|type=top,waterlogged=false;11:minecraft:purpur_slab|type=top,waterlogged=false;12:minecraft:purpur_slab|type=top,waterlogged=false;13:minecraft:purpur_slab|type=top,waterlogged=false;14:minecraft:purpur_slab|type=top,waterlogged=false;15:minecraft:purpur_slab|type=top,waterlogged=false",
+    206: "minecraft:purpur_slab|type=bottom,waterlogged=false #8:minecraft:purpur_slab|type=top,waterlogged=false;9:minecraft:purpur_slab|type=top,waterlogged=false;10:minecraft:purpur_slab|type=top,waterlogged=false;11:minecraft:purpur_slab|type=top,waterlogged=false;12:minecraft:purpur_slab|type=top,waterlogged=false;13:minecraft:purpur_slab|type=top,waterlogged=false;14:minecraft:purpur_slab|type=top,waterlogged=false;15:minecraft:purpur_slab|type=top,waterlogged=false",
+    207: "minecraft:end_stone_bricks|",
+    208: "minecraft:dirt_path|",
+    209: "minecraft:end_gateway|",
+    210: "minecraft:frosted_ice|",
+    211: "minecraft:end_rod|",
+    212: "minecraft:beetroots|age=0 #1:minecraft:beetroots|age=1;2:minecraft:beetroots|age=2;3:minecraft:beetroots|age=3;4:minecraft:beetroots|age=3;5:minecraft:beetroots|age=3;6:minecraft:beetroots|age=3;7:minecraft:beetroots|age=3;8:minecraft:beetroots|age=3;9:minecraft:beetroots|age=3;10:minecraft:beetroots|age=3;11:minecraft:beetroots|age=3;12:minecraft:beetroots|age=3;13:minecraft:beetroots|age=3;14:minecraft:beetroots|age=3;15:minecraft:beetroots|age=3",
+    213: "minecraft:magma_block|",
+    214: "minecraft:nether_wart_block|",
+    215: "minecraft:red_nether_bricks|",
+    216: "minecraft:bone_block|",
+    217: "minecraft:structure_block|",
+    218: "minecraft:observer|",
+    219: "minecraft:white_shulker_box| #1:minecraft:orange_shulker_box|;2:minecraft:magenta_shulker_box|;3:minecraft:light_blue_shulker_box|;4:minecraft:yellow_shulker_box|;5:minecraft:lime_shulker_box|;6:minecraft:pink_shulker_box|;7:minecraft:gray_shulker_box|;8:minecraft:light_gray_shulker_box|;9:minecraft:cyan_shulker_box|;10:minecraft:purple_shulker_box|;11:minecraft:blue_shulker_box|;12:minecraft:brown_shulker_box|;13:minecraft:green_shulker_box|;14:minecraft:red_shulker_box|;15:minecraft:black_shulker_box|",
+    220: "minecraft:white_glazed_terracotta|",
+    221: "minecraft:orange_glazed_terracotta|",
+    222: "minecraft:magenta_glazed_terracotta|",
+    223: "minecraft:light_blue_glazed_terracotta|",
+    224: "minecraft:yellow_glazed_terracotta|",
+    225: "minecraft:lime_glazed_terracotta|",
+    226: "minecraft:pink_glazed_terracotta|",
+    227: "minecraft:gray_glazed_terracotta|",
+    228: "minecraft:light_gray_glazed_terracotta|",
+    229: "minecraft:cyan_glazed_terracotta|",
+    230: "minecraft:purple_glazed_terracotta|",
+    231: "minecraft:blue_glazed_terracotta|",
+    232: "minecraft:brown_glazed_terracotta|",
+    233: "minecraft:green_glazed_terracotta|",
+    234: "minecraft:red_glazed_terracotta|",
+    235: "minecraft:black_glazed_terracotta|",
+    236: "minecraft:white_bed|",
+    237: "minecraft:orange_bed|",
+    238: "minecraft:magenta_bed|",
+    239: "minecraft:light_blue_bed|",
+    240: "minecraft:yellow_bed|",
+    241: "minecraft:lime_bed|",
+    242: "minecraft:pink_bed|",
+    243: "minecraft:gray_bed|",
+    244: "minecraft:light_gray_bed|",
+    245: "minecraft:cyan_bed|",
+    246: "minecraft:purple_bed|",
+    247: "minecraft:blue_bed|",
+    248: "minecraft:brown_bed|",
+    249: "minecraft:green_bed|",
+    250: "minecraft:red_bed|",
+    251: "minecraft:black_bed|",
+    252: "minecraft:kelp|",
+    253: "minecraft:kelp_plant|",
+    254: "minecraft:seagrass|",
+    255: "minecraft:tall_seagrass|",
+    256: "minecraft:sea_pickle|",
+    257: "minecraft:turtle_egg|",
+    258: "minecraft:tube_coral|",
+    259: "minecraft:brain_coral|",
+    260: "minecraft:bubble_coral|",
+    261: "minecraft:fire_coral|",
+    262: "minecraft:horn_coral|",
+    263: "minecraft:dead_tube_coral|",
+    264: "minecraft:dead_brain_coral|",
+    265: "minecraft:dead_bubble_coral|",
+    266: "minecraft:dead_fire_coral|",
+    267: "minecraft:dead_horn_coral|",
+    268: "minecraft:tube_coral_fan|",
+    269: "minecraft:brain_coral_fan|",
+    270: "minecraft:bubble_coral_fan|",
+    271: "minecraft:fire_coral_fan|",
+    272: "minecraft:horn_coral_fan|",
+    273: "minecraft:dead_tube_coral_fan|",
+    274: "minecraft:dead_brain_coral_fan|",
+    275: "minecraft:dead_bubble_coral_fan|",
+    276: "minecraft:dead_fire_coral_fan|",
+    277: "minecraft:dead_horn_coral_fan|",
+    278: "minecraft:conduit|",
+    279: "minecraft:bubble_column|",
+    280: "minecraft:prismarine_stairs|facing=east,half=bottom,shape=straight,waterlogged=false #1:minecraft:prismarine_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;2:minecraft:prismarine_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;3:minecraft:prismarine_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;4:minecraft:prismarine_stairs|facing=east,half=top,shape=straight,waterlogged=false;5:minecraft:prismarine_stairs|facing=west,half=top,shape=straight,waterlogged=false;6:minecraft:prismarine_stairs|facing=south,half=top,shape=straight,waterlogged=false;7:minecraft:prismarine_stairs|facing=north,half=top,shape=straight,waterlogged=false;9:minecraft:prismarine_stairs|facing=west,half=bottom,shape=straight,waterlogged=false;10:minecraft:prismarine_stairs|facing=south,half=bottom,shape=straight,waterlogged=false;11:minecraft:prismarine_stairs|facing=north,half=bottom,shape=straight,waterlogged=false;12:minecraft:prismarine_stairs|facing=east,half=top,shape=straight,waterlogged=false;13:minecraft:prismarine_stairs|facing=west,half=top,shape=straight,waterlogged=false;14:minecraft:prismarine_stairs|facing=south,half=top,shape=straight,waterlogged=false;15:minecraft:prismarine_stairs|facing=north,half=top,shape=straight,waterlogged=false",
+    281: "minecraft:prismarine_slab|type=bottom,waterlogged=false #8:minecraft:prismarine_slab|type=top,waterlogged=false;9:minecraft:prismarine_slab|type=top,waterlogged=false;10:minecraft:prismarine_slab|type=top,waterlogged=false;11:minecraft:prismarine_slab|type=top,waterlogged=false;12:minecraft:prismarine_slab|type=top,waterlogged=false;13:minecraft:prismarine_slab|type=top,waterlogged=false;14:minecraft:prismarine_slab|type=top,waterlogged=false;15:minecraft:prismarine_slab|type=top,waterlogged=false",
+    282: "minecraft:prismarine_slab|type=bottom,waterlogged=false #8:minecraft:prismarine_slab|type=top,waterlogged=false;9:minecraft:prismarine_slab|type=top,waterlogged=false;10:minecraft:prismarine_slab|type=top,waterlogged=false;11:minecraft:prismarine_slab|type=top,waterlogged=false;12:minecraft:prismarine_slab|type=top,waterlogged=false;13:minecraft:prismarine_slab|type=top,waterlogged=false;14:minecraft:prismarine_slab|type=top,waterlogged=false;15:minecraft:prismarine_slab|type=top,waterlogged=false",
+    283: "minecraft:smooth_stone|",
+    284: "minecraft:smooth_sandstone|",
+    285: "minecraft:smooth_quartz|",
+    286: "minecraft:smooth_red_sandstone|",
+    287: "minecraft:stripped_oak_log|axis=y #4:minecraft:stripped_oak_log|axis=x;5:minecraft:stripped_oak_log|axis=x;6:minecraft:stripped_oak_log|axis=x;7:minecraft:stripped_oak_log|axis=x;8:minecraft:stripped_oak_log|axis=z;9:minecraft:stripped_oak_log|axis=z;10:minecraft:stripped_oak_log|axis=z;11:minecraft:stripped_oak_log|axis=z",
+    288: "minecraft:stripped_spruce_log|axis=y #4:minecraft:stripped_spruce_log|axis=x;5:minecraft:stripped_spruce_log|axis=x;6:minecraft:stripped_spruce_log|axis=x;7:minecraft:stripped_spruce_log|axis=x;8:minecraft:stripped_spruce_log|axis=z;9:minecraft:stripped_spruce_log|axis=z;10:minecraft:stripped_spruce_log|axis=z;11:minecraft:stripped_spruce_log|axis=z",
+    289: "minecraft:stripped_birch_log|axis=y #4:minecraft:stripped_birch_log|axis=x;5:minecraft:stripped_birch_log|axis=x;6:minecraft:stripped_birch_log|axis=x;7:minecraft:stripped_birch_log|axis=x;8:minecraft:stripped_birch_log|axis=z;9:minecraft:stripped_birch_log|axis=z;10:minecraft:stripped_birch_log|axis=z;11:minecraft:stripped_birch_log|axis=z",
+    290: "minecraft:stripped_jungle_log|axis=y #4:minecraft:stripped_jungle_log|axis=x;5:minecraft:stripped_jungle_log|axis=x;6:minecraft:stripped_jungle_log|axis=x;7:minecraft:stripped_jungle_log|axis=x;8:minecraft:stripped_jungle_log|axis=z;9:minecraft:stripped_jungle_log|axis=z;10:minecraft:stripped_jungle_log|axis=z;11:minecraft:stripped_jungle_log|axis=z",
+    291: "minecraft:stripped_acacia_log|axis=y #4:minecraft:stripped_acacia_log|axis=x;5:minecraft:stripped_acacia_log|axis=x;6:minecraft:stripped_acacia_log|axis=x;7:minecraft:stripped_acacia_log|axis=x;8:minecraft:stripped_acacia_log|axis=z;9:minecraft:stripped_acacia_log|axis=z;10:minecraft:stripped_acacia_log|axis=z;11:minecraft:stripped_acacia_log|axis=z",
+    292: "minecraft:stripped_dark_oak_log|axis=y #4:minecraft:stripped_dark_oak_log|axis=x;5:minecraft:stripped_dark_oak_log|axis=x;6:minecraft:stripped_dark_oak_log|axis=x;7:minecraft:stripped_dark_oak_log|axis=x;8:minecraft:stripped_dark_oak_log|axis=z;9:minecraft:stripped_dark_oak_log|axis=z;10:minecraft:stripped_dark_oak_log|axis=z;11:minecraft:stripped_dark_oak_log|axis=z",
+    293: "minecraft:spruce_trapdoor|facing=south,half=bottom,open=false,powered=false,waterlogged=false #1:minecraft:spruce_trapdoor|facing=west,half=bottom,open=false,powered=false,waterlogged=false;2:minecraft:spruce_trapdoor|facing=north,half=bottom,open=false,powered=false,waterlogged=false;3:minecraft:spruce_trapdoor|facing=east,half=bottom,open=false,powered=false,waterlogged=false;4:minecraft:spruce_trapdoor|facing=south,half=bottom,open=true,powered=false,waterlogged=false;5:minecraft:spruce_trapdoor|facing=west,half=bottom,open=true,powered=false,waterlogged=false;6:minecraft:spruce_trapdoor|facing=north,half=bottom,open=true,powered=false,waterlogged=false;7:minecraft:spruce_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false;8:minecraft:spruce_trapdoor|facing=south,half=top,open=false,powered=false,waterlogged=false;9:minecraft:spruce_trapdoor|facing=west,half=top,open=false,powered=false,waterlogged=false;10:minecraft:spruce_trapdoor|facing=north,half=top,open=false,powered=false,waterlogged=false;11:minecraft:spruce_trapdoor|facing=east,half=top,open=false,powered=false,waterlogged=false;12:minecraft:spruce_trapdoor|facing=south,half=top,open=true,powered=false,waterlogged=false;13:minecraft:spruce_trapdoor|facing=west,half=top,open=true,powered=false,waterlogged=false;14:minecraft:spruce_trapdoor|facing=north,half=top,open=true,powered=false,waterlogged=false;15:minecraft:spruce_trapdoor|facing=east,half=top,open=true,powered=false,waterlogged=false",
+    294: "minecraft:birch_trapdoor|facing=south,half=bottom,open=false,powered=false,waterlogged=false #1:minecraft:birch_trapdoor|facing=west,half=bottom,open=false,powered=false,waterlogged=false;2:minecraft:birch_trapdoor|facing=north,half=bottom,open=false,powered=false,waterlogged=false;3:minecraft:birch_trapdoor|facing=east,half=bottom,open=false,powered=false,waterlogged=false;4:minecraft:birch_trapdoor|facing=south,half=bottom,open=true,powered=false,waterlogged=false;5:minecraft:birch_trapdoor|facing=west,half=bottom,open=true,powered=false,waterlogged=false;6:minecraft:birch_trapdoor|facing=north,half=bottom,open=true,powered=false,waterlogged=false;7:minecraft:birch_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false;8:minecraft:birch_trapdoor|facing=south,half=top,open=false,powered=false,waterlogged=false;9:minecraft:birch_trapdoor|facing=west,half=top,open=false,powered=false,waterlogged=false;10:minecraft:birch_trapdoor|facing=north,half=top,open=false,powered=false,waterlogged=false;11:minecraft:birch_trapdoor|facing=east,half=top,open=false,powered=false,waterlogged=false;12:minecraft:birch_trapdoor|facing=south,half=top,open=true,powered=false,waterlogged=false;13:minecraft:birch_trapdoor|facing=west,half=top,open=true,powered=false,waterlogged=false;14:minecraft:birch_trapdoor|facing=north,half=top,open=true,powered=false,waterlogged=false;15:minecraft:birch_trapdoor|facing=east,half=top,open=true,powered=false,waterlogged=false",
+    295: "minecraft:jungle_trapdoor|facing=south,half=bottom,open=false,powered=false,waterlogged=false #1:minecraft:jungle_trapdoor|facing=west,half=bottom,open=false,powered=false,waterlogged=false;2:minecraft:jungle_trapdoor|facing=north,half=bottom,open=false,powered=false,waterlogged=false;3:minecraft:jungle_trapdoor|facing=east,half=bottom,open=false,powered=false,waterlogged=false;4:minecraft:jungle_trapdoor|facing=south,half=bottom,open=true,powered=false,waterlogged=false;5:minecraft:jungle_trapdoor|facing=west,half=bottom,open=true,powered=false,waterlogged=false;6:minecraft:jungle_trapdoor|facing=north,half=bottom,open=true,powered=false,waterlogged=false;7:minecraft:jungle_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false;8:minecraft:jungle_trapdoor|facing=south,half=top,open=false,powered=false,waterlogged=false;9:minecraft:jungle_trapdoor|facing=west,half=top,open=false,powered=false,waterlogged=false;10:minecraft:jungle_trapdoor|facing=north,half=top,open=false,powered=false,waterlogged=false;11:minecraft:jungle_trapdoor|facing=east,half=top,open=false,powered=false,waterlogged=false;12:minecraft:jungle_trapdoor|facing=south,half=top,open=true,powered=false,waterlogged=false;13:minecraft:jungle_trapdoor|facing=west,half=top,open=true,powered=false,waterlogged=false;14:minecraft:jungle_trapdoor|facing=north,half=top,open=true,powered=false,waterlogged=false;15:minecraft:jungle_trapdoor|facing=east,half=top,open=true,powered=false,waterlogged=false",
+    296: "minecraft:acacia_trapdoor|facing=south,half=bottom,open=false,powered=false,waterlogged=false #1:minecraft:acacia_trapdoor|facing=west,half=bottom,open=false,powered=false,waterlogged=false;2:minecraft:acacia_trapdoor|facing=north,half=bottom,open=false,powered=false,waterlogged=false;3:minecraft:acacia_trapdoor|facing=east,half=bottom,open=false,powered=false,waterlogged=false;4:minecraft:acacia_trapdoor|facing=south,half=bottom,open=true,powered=false,waterlogged=false;5:minecraft:acacia_trapdoor|facing=west,half=bottom,open=true,powered=false,waterlogged=false;6:minecraft:acacia_trapdoor|facing=north,half=bottom,open=true,powered=false,waterlogged=false;7:minecraft:acacia_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false;8:minecraft:acacia_trapdoor|facing=south,half=top,open=false,powered=false,waterlogged=false;9:minecraft:acacia_trapdoor|facing=west,half=top,open=false,powered=false,waterlogged=false;10:minecraft:acacia_trapdoor|facing=north,half=top,open=false,powered=false,waterlogged=false;11:minecraft:acacia_trapdoor|facing=east,half=top,open=false,powered=false,waterlogged=false;12:minecraft:acacia_trapdoor|facing=south,half=top,open=true,powered=false,waterlogged=false;13:minecraft:acacia_trapdoor|facing=west,half=top,open=true,powered=false,waterlogged=false;14:minecraft:acacia_trapdoor|facing=north,half=top,open=true,powered=false,waterlogged=false;15:minecraft:acacia_trapdoor|facing=east,half=top,open=true,powered=false,waterlogged=false",
+    297: "minecraft:dark_oak_trapdoor|facing=south,half=bottom,open=false,powered=false,waterlogged=false #1:minecraft:dark_oak_trapdoor|facing=west,half=bottom,open=false,powered=false,waterlogged=false;2:minecraft:dark_oak_trapdoor|facing=north,half=bottom,open=false,powered=false,waterlogged=false;3:minecraft:dark_oak_trapdoor|facing=east,half=bottom,open=false,powered=false,waterlogged=false;4:minecraft:dark_oak_trapdoor|facing=south,half=bottom,open=true,powered=false,waterlogged=false;5:minecraft:dark_oak_trapdoor|facing=west,half=bottom,open=true,powered=false,waterlogged=false;6:minecraft:dark_oak_trapdoor|facing=north,half=bottom,open=true,powered=false,waterlogged=false;7:minecraft:dark_oak_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false;8:minecraft:dark_oak_trapdoor|facing=south,half=top,open=false,powered=false,waterlogged=false;9:minecraft:dark_oak_trapdoor|facing=west,half=top,open=false,powered=false,waterlogged=false;10:minecraft:dark_oak_trapdoor|facing=north,half=top,open=false,powered=false,waterlogged=false;11:minecraft:dark_oak_trapdoor|facing=east,half=top,open=false,powered=false,waterlogged=false;12:minecraft:dark_oak_trapdoor|facing=south,half=top,open=true,powered=false,waterlogged=false;13:minecraft:dark_oak_trapdoor|facing=west,half=top,open=true,powered=false,waterlogged=false;14:minecraft:dark_oak_trapdoor|facing=north,half=top,open=true,powered=false,waterlogged=false;15:minecraft:dark_oak_trapdoor|facing=east,half=top,open=true,powered=false,waterlogged=false",
+    298: "minecraft:spruce_pressure_plate|",
+    299: "minecraft:birch_pressure_plate|",
+    300: "minecraft:jungle_pressure_plate|",
+    301: "minecraft:acacia_pressure_plate|",
+    302: "minecraft:dark_oak_pressure_plate|",
+    303: "minecraft:spruce_button|",
+    304: "minecraft:birch_button|",
+    305: "minecraft:jungle_button|",
+    306: "minecraft:acacia_button|",
+    307: "minecraft:dark_oak_button|",
+    308: "minecraft:dried_kelp_block|",
+    309: "minecraft:tube_coral_wall_fan|",
+    310: "minecraft:brain_coral_wall_fan|",
+    311: "minecraft:bubble_coral_wall_fan|",
+    312: "minecraft:fire_coral_wall_fan|",
+    313: "minecraft:horn_coral_wall_fan|",
+    314: "minecraft:dead_tube_coral_wall_fan|",
+    315: "minecraft:dead_brain_coral_wall_fan|",
+    316: "minecraft:dead_bubble_coral_wall_fan|",
+    317: "minecraft:dead_fire_coral_wall_fan|",
+    318: "minecraft:dead_horn_coral_wall_fan|",
+    319: "minecraft:tube_coral_block|",
+    320: "minecraft:brain_coral_block|",
+    321: "minecraft:bubble_coral_block|",
+    322: "minecraft:fire_coral_block|",
+    323: "minecraft:horn_coral_block|",
+    324: "minecraft:dead_tube_coral_block|",
+    325: "minecraft:dead_brain_coral_block|",
+    326: "minecraft:dead_bubble_coral_block|",
+    327: "minecraft:dead_fire_coral_block|",
+    328: "minecraft:dead_horn_coral_block|",
+    329: "minecraft:ancient_debris|",
+    330: "minecraft:nether_gold_ore|",
+    331: "minecraft:basalt|",
+    332: "minecraft:polished_basalt|",
+    333: "minecraft:blackstone|",
+    334: "minecraft:blast_furnace|",
+    335: "minecraft:blast_furnace|",
+    336: "minecraft:smoker|",
+    337: "minecraft:smoker|",
+    340: "minecraft:copper_ore|",
+    341: "minecraft:deepslate_copper_ore|",
+    342: "minecraft:shulker_box|"
+  };
+  var parsed = /* @__PURE__ */ new Map();
+  function entriesFor(id) {
+    let e = parsed.get(id);
+    if (e) return e;
+    const raw = DATA[id];
+    if (raw === void 0) {
+      parsed.set(id, null);
+      return null;
+    }
+    const [base2, extra] = raw.split(" #");
+    const list = new Array(16).fill(base2);
+    for (const part of extra ? extra.split(";") : []) {
+      if (!part) continue;
+      const i = part.indexOf(":");
+      list[Number(part.slice(0, i)) & 15] = part.slice(i + 1);
+    }
+    const split = (s) => {
+      const bar = s.indexOf("|");
+      const name = s.slice(0, bar);
+      const props = {};
+      for (const kv of (s.slice(bar + 1) || "").split(",")) {
+        if (!kv) continue;
+        const eq = kv.indexOf("=");
+        const k = kv.slice(0, eq), v = kv.slice(eq + 1);
+        props[k] = v;
+      }
+      return { name, properties: props };
+    };
+    e = list.map(split);
+    parsed.set(id, e);
+    return e;
+  }
+  function blockStateFor(id, meta) {
+    const e = entriesFor(id | 0);
+    return e ? e[meta & 15] : null;
+  }
+
   // ws:/app/js/world/codec-wasm263.js
   init_biomes();
   var TENC = new TextEncoder();
@@ -25225,12 +25688,12 @@ def mc_dispatch(name, json_text):
   }
   function codecWasmStats() {
     const forced = codecForcedJs();
-    const ready = !!codecReady;
-    const error = forced ? "codec=js" : ready ? null : codecError || "codec wasm not ready";
+    const ready2 = !!codecReady;
+    const error = forced ? "codec=js" : ready2 ? null : codecError || "codec wasm not ready";
     return {
-      ok: ready && !forced,
+      ok: ready2 && !forced,
       forced,
-      ready,
+      ready: ready2,
       error,
       errors: stats.errors,
       lastError: stats.lastError,
@@ -25238,6 +25701,1022 @@ def mc_dispatch(name, json_text):
       chunk: { rust: stats.chunk.rust, js: stats.chunk.js, fallback: stats.chunk.fallback }
     };
   }
+
+  // ws:/app/js/world/ids263.js
+  init_blocks263();
+
+  // ws:/app/js/world/items263.js
+  var items = [];
+  var byName3 = /* @__PURE__ */ new Map();
+  function initItems263(data) {
+    const src = Array.isArray(data) ? data : data?.items;
+    if (!Array.isArray(src) || src.length !== 1658) {
+      throw new Error("mc263 items: expected 1,658 entries, got " + (src ? src.length : "none"));
+    }
+    items = src.slice();
+    byName3 = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      if (!Number.isInteger(item.id) || item.id < 0 || item.id >= items.length) throw new Error("bad item id " + item.id);
+      byName3.set(item.name, item);
+    }
+    return api3;
+  }
+  async function loadItems263(url = "data/mc263-items.json") {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("mc263 items fetch failed: " + res.status);
+    return initItems263(await res.json());
+  }
+  function getItem263(id) {
+    return items[id] || null;
+  }
+  function getItem263ByName(name) {
+    return byName3.get(name) || null;
+  }
+  function itemCount263() {
+    return items.length;
+  }
+  function itemStackSize263(name) {
+    const i = byName3.get(name);
+    if (!i) throw new Error("unknown 26.3 item: " + name);
+    return i.stackSize;
+  }
+  function isItem263(name) {
+    return byName3.has(name);
+  }
+  var api3 = { initItems263, loadItems263, getItem263, getItem263ByName, itemCount263, itemStackSize263, isItem263 };
+
+  // ws:/app/js/world/entities263.js
+  var entities = [];
+  var byName4 = /* @__PURE__ */ new Map();
+  function initEntities263(data) {
+    const src = Array.isArray(data) ? data : data?.entities;
+    if (!Array.isArray(src) || src.length !== 161) {
+      throw new Error("mc263 entities: expected 161 entries, got " + (src ? src.length : "none"));
+    }
+    entities = src.slice();
+    byName4 = /* @__PURE__ */ new Map();
+    for (const entity of entities) {
+      if (!Number.isInteger(entity.id) || entity.id < 0 || entity.id >= entities.length) throw new Error("bad entity id " + entity.id);
+      byName4.set(entity.name, entity);
+    }
+    return api4;
+  }
+  async function loadEntities263(url = "data/mc263-entities.json") {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("mc263 entities fetch failed: " + res.status);
+    return initEntities263(await res.json());
+  }
+  function getEntity263(id) {
+    return entities[id] || null;
+  }
+  function getEntity263ByName(name) {
+    return byName4.get(name) || null;
+  }
+  function entityCount263() {
+    return entities.length;
+  }
+  function entitySize263(name) {
+    const e = byName4.get(name);
+    if (!e) throw new Error("unknown 26.3 entity: " + name);
+    return { width: e.width, height: e.height };
+  }
+  var api4 = { initEntities263, loadEntities263, getEntity263, getEntity263ByName, entityCount263, entitySize263 };
+
+  // ws:/app/js/world/itemDefaults263.js
+  var items2 = [];
+  var byName5 = /* @__PURE__ */ new Map();
+  var attributeNames = [];
+  var componentNames = /* @__PURE__ */ new Set();
+  function initItemDefaults263(data) {
+    const src = Array.isArray(data) ? data : data?.items;
+    if (!Array.isArray(src) || src.length !== 1658) {
+      throw new Error("mc263 item defaults: expected 1,658 entries, got " + (src ? src.length : "none"));
+    }
+    items2 = src.slice();
+    byName5 = /* @__PURE__ */ new Map();
+    componentNames = /* @__PURE__ */ new Set();
+    attributeNames = data?.attributeNames || [];
+    for (const item of items2) {
+      if (!item.name || !item.defaults || typeof item.defaults !== "object") throw new Error("bad item defaults " + item.name);
+      byName5.set(item.name, item);
+      for (const k of Object.keys(item.defaults)) componentNames.add(k);
+    }
+    return api5;
+  }
+  async function loadItemDefaults263(url = "data/mc263-item-defaults.json") {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("mc263 item defaults fetch failed: " + res.status);
+    return initItemDefaults263(await res.json());
+  }
+  function getItemDefaults263(name) {
+    return byName5.get(name) || null;
+  }
+  function itemDefault263(name, component) {
+    return byName5.get(name)?.defaults?.[component];
+  }
+  function itemDefaultMaxStack263(name) {
+    const v = itemDefault263(name, "max_stack_size");
+    return v === void 0 ? 64 : v;
+  }
+  function itemDefaultsCount263() {
+    return items2.length;
+  }
+  function itemComponentNames263() {
+    return [...componentNames];
+  }
+  function itemAttributeNames263() {
+    return attributeNames.slice();
+  }
+  var api5 = {
+    initItemDefaults263,
+    loadItemDefaults263,
+    getItemDefaults263,
+    itemDefault263,
+    itemDefaultMaxStack263,
+    itemDefaultsCount263,
+    itemComponentNames263,
+    itemAttributeNames263
+  };
+
+  // ws:/app/js/world/ids263.js
+  var COLORS3 = [
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black"
+  ];
+  var WOODS2 = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak"];
+  var RENAME = {
+    grass: "grass_block",
+    planks: "oak_planks",
+    sapling: "oak_sapling",
+    log: "oak_log",
+    leaves: "oak_leaves",
+    noteblock: "note_block",
+    golden_rail: "powered_rail",
+    web: "cobweb",
+    tallgrass: "short_grass",
+    deadbush: "dead_bush",
+    yellow_flower: "dandelion",
+    brick_block: "bricks",
+    mob_spawner: "spawner",
+    wooden_pressure_plate: "oak_pressure_plate",
+    snow_layer: "snow",
+    fence: "oak_fence",
+    lit_pumpkin: "jack_o_lantern",
+    trapdoor: "oak_trapdoor",
+    stonebrick: "stone_bricks",
+    melon_block: "melon",
+    fence_gate: "oak_fence_gate",
+    waterlily: "lily_pad",
+    wooden_slab: "oak_slab",
+    wooden_button: "oak_button",
+    quartz_ore: "nether_quartz_ore",
+    slime: "slime_block",
+    hardened_clay: "terracotta",
+    sign: "oak_sign",
+    wooden_door: "oak_door",
+    boat: "oak_boat",
+    reeds: "sugar_cane",
+    speckled_melon: "glistering_melon_slice",
+    fireworks: "firework_rocket",
+    firework_charge: "firework_star",
+    netherbrick: "nether_brick",
+    double_purpur_slab: "purpur_slab",
+    end_bricks: "end_stone_bricks",
+    grass_path: "dirt_path",
+    // Technical 1.8 items with no 26.3 item form map to their closest real item.
+    end_gateway: "end_stone_bricks",
+    frosted_ice: "ice",
+    beetroots: "beetroot",
+    magma: "magma_block",
+    kelp_plant: "kelp",
+    tall_seagrass: "seagrass",
+    double_prismarine_slab: "prismarine_slab",
+    scute: "turtle_scute",
+    // 1.8 records -> 26.3 music discs.
+    record_13: "music_disc_13",
+    record_cat: "music_disc_cat",
+    record_blocks: "music_disc_blocks",
+    record_chirp: "music_disc_chirp",
+    record_far: "music_disc_far",
+    record_mall: "music_disc_mall",
+    record_mellohi: "music_disc_mellohi",
+    record_stal: "music_disc_stal",
+    record_strad: "music_disc_strad",
+    record_ward: "music_disc_ward",
+    record_11: "music_disc_11",
+    record_wait: "music_disc_wait"
+  };
+  var VARIANT_NAMES = {
+    1: (m) => ["stone", "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite"][m & 7] || "stone",
+    3: (m) => ["dirt", "coarse_dirt", "podzol"][m & 3] || "dirt",
+    5: (m) => (WOODS2[m % 6] || "oak") + "_planks",
+    6: (m) => (WOODS2[m % 6] || "oak") + "_sapling",
+    12: (m) => m & 1 ? "red_sand" : "sand",
+    17: (m) => (WOODS2[m & 3] || "oak") + "_log",
+    18: (m) => (WOODS2[m & 3] || "oak") + "_leaves",
+    24: (m) => ["sandstone", "chiseled_sandstone", "smooth_sandstone"][m % 3] || "sandstone",
+    26: (m) => COLORS3[m & 15] + "_bed",
+    35: (m) => COLORS3[m & 15] + "_wool",
+    38: (m) => ["poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy"][m & 15] || "poppy",
+    43: (m) => ["stone_slab", "sandstone_slab", "oak_slab", "cobblestone_slab", "brick_slab", "stone_brick_slab", "nether_brick_slab", "quartz_slab"][m & 7] || "stone_slab",
+    44: (m) => ["stone_slab", "sandstone_slab", "oak_slab", "cobblestone_slab", "brick_slab", "stone_brick_slab", "nether_brick_slab", "quartz_slab"][m & 7] || "stone_slab",
+    60: (m) => COLORS3[m & 15] + "_stained_glass",
+    95: (m) => COLORS3[m & 15] + "_stained_glass",
+    97: (m) => ["infested_stone", "infested_cobblestone", "infested_stone_bricks", "infested_mossy_stone_bricks", "infested_cracked_stone_bricks", "infested_chiseled_stone_bricks"][m & 7] || "infested_stone",
+    98: (m) => ["stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks", "chiseled_stone_bricks"][m & 3] || "stone_bricks",
+    125: (m) => (WOODS2[m % 6] || "oak") + "_planks",
+    126: (m) => (WOODS2[m % 6] || "oak") + "_slab",
+    155: (m) => ["quartz_block", "chiseled_quartz_block", "quartz_pillar", "quartz_pillar", "quartz_pillar"][m & 7] || "quartz_block",
+    159: (m) => COLORS3[m & 15] + "_terracotta",
+    160: (m) => COLORS3[m & 15] + "_stained_glass_pane",
+    161: (m) => (m & 1 ? "dark_oak" : "acacia") + "_leaves",
+    162: (m) => (m & 1 ? "dark_oak" : "acacia") + "_log",
+    168: (m) => ["prismarine", "prismarine_bricks", "dark_prismarine"][m % 3] || "prismarine",
+    171: (m) => COLORS3[m & 15] + "_carpet",
+    175: (m) => ["sunflower", "lilac", "tall_grass", "large_fern", "rose_bush", "peony"][m % 6] || "sunflower",
+    179: (m) => ["red_sandstone", "chiseled_red_sandstone", "smooth_red_sandstone"][m % 3] || "red_sandstone",
+    181: (m) => "red_sandstone_slab",
+    182: (m) => "red_sandstone_slab",
+    198: (m) => COLORS3[m & 15] + "_concrete",
+    199: (m) => COLORS3[m & 15] + "_concrete_powder",
+    251: (m) => COLORS3[m & 15] + "_concrete",
+    252: (m) => COLORS3[m & 15] + "_concrete_powder",
+    322: (m) => m & 1 ? "enchanted_golden_apple" : "golden_apple",
+    349: (m) => ["cod", "salmon", "tropical_fish", "pufferfish"][m & 3] || "cod",
+    350: (m) => m & 1 ? "cooked_salmon" : "cooked_cod",
+    351: (m) => ["ink_sac", "red_dye", "green_dye", "cocoa_beans", "lapis_lazuli", "purple_dye", "cyan_dye", "light_gray_dye", "gray_dye", "pink_dye", "lime_dye", "yellow_dye", "light_blue_dye", "magenta_dye", "orange_dye", "bone_meal"][m & 15] || "ink_sac",
+    355: (m) => COLORS3[m & 15] + "_bed",
+    383: (m) => spawnEggName263(m),
+    397: (m) => ["skeleton_skull", "wither_skeleton_skull", "zombie_head", "player_head", "creeper_head", "dragon_head", "piglin_head"][m % 7] || "skeleton_skull",
+    425: (m) => {
+      const order = [
+        "black",
+        "red",
+        "green",
+        "brown",
+        "blue",
+        "purple",
+        "cyan",
+        "light_gray",
+        "gray",
+        "pink",
+        "lime",
+        "yellow",
+        "light_blue",
+        "magenta",
+        "orange",
+        "white"
+      ];
+      return (order[m & 15] || "white") + "_banner";
+    },
+    2256: () => "music_disc_13",
+    2257: () => "music_disc_cat",
+    2258: () => "music_disc_blocks",
+    2259: () => "music_disc_chirp",
+    2260: () => "music_disc_far",
+    2261: () => "music_disc_mall",
+    2262: () => "music_disc_mellohi",
+    2263: () => "music_disc_stal",
+    2264: () => "music_disc_strad",
+    2265: () => "music_disc_ward",
+    2266: () => "music_disc_11",
+    2267: () => "music_disc_wait"
+  };
+  var SPAWN_EGG_BY_TYPE = {
+    50: "creeper",
+    51: "skeleton",
+    52: "spider",
+    54: "zombie",
+    55: "slime",
+    56: "ghast",
+    57: "zombified_piglin",
+    58: "enderman",
+    59: "cave_spider",
+    60: "silverfish",
+    61: "blaze",
+    62: "magma_cube",
+    65: "bat",
+    66: "witch",
+    67: "endermite",
+    68: "guardian",
+    90: "pig",
+    91: "sheep",
+    92: "cow",
+    93: "chicken",
+    94: "squid",
+    95: "wolf",
+    96: "mooshroom",
+    97: "snow_golem",
+    98: "ocelot",
+    99: "iron_golem",
+    100: "horse",
+    101: "rabbit",
+    102: "turtle",
+    103: "drowned",
+    104: "phantom",
+    105: "cod",
+    106: "salmon",
+    107: "pufferfish",
+    108: "tropical_fish",
+    109: "dolphin",
+    110: "husk",
+    111: "stray",
+    112: "polar_bear",
+    113: "vindicator",
+    114: "evoker",
+    115: "vex",
+    116: "llama",
+    117: "parrot",
+    120: "villager"
+  };
+  function spawnEggName263(meta) {
+    const mob = SPAWN_EGG_BY_TYPE[meta];
+    if (mob) {
+      const eggs = { snow_golem: "snow_golem", mooshroom: "mooshroom", zombified_piglin: "zombified_piglin" };
+      const name = (eggs[mob] || mob) + "_spawn_egg";
+      if (getItem263ByName(name)) return name;
+    }
+    return "pig_spawn_egg";
+  }
+  var ENTITY_BY_TYPE = {
+    50: "creeper",
+    51: "skeleton",
+    52: "spider",
+    53: "giant",
+    54: "zombie",
+    55: "slime",
+    56: "ghast",
+    57: "zombified_piglin",
+    58: "enderman",
+    59: "cave_spider",
+    60: "silverfish",
+    61: "blaze",
+    62: "magma_cube",
+    63: "ender_dragon",
+    64: "wither",
+    65: "bat",
+    66: "witch",
+    67: "endermite",
+    68: "guardian",
+    69: "shulker",
+    90: "pig",
+    91: "sheep",
+    92: "cow",
+    93: "chicken",
+    94: "squid",
+    95: "wolf",
+    96: "mooshroom",
+    97: "snow_golem",
+    98: "ocelot",
+    99: "iron_golem",
+    100: "horse",
+    101: "rabbit",
+    102: "turtle",
+    103: "drowned",
+    104: "phantom",
+    105: "cod",
+    106: "salmon",
+    107: "pufferfish",
+    108: "tropical_fish",
+    109: "dolphin",
+    110: "husk",
+    111: "stray",
+    112: "polar_bear",
+    113: "vindicator",
+    114: "evoker",
+    115: "vex",
+    116: "llama",
+    117: "parrot",
+    118: "zombie_horse",
+    119: "donkey",
+    120: "villager"
+  };
+  var ABSENT_BLOCKS_263 = ["mossy_deepslate_bricks"];
+  var ready = false;
+  var blockNames263 = null;
+  var itemNameSet263 = /* @__PURE__ */ new Set();
+  var blocks18ById = /* @__PURE__ */ new Map();
+  var blocks18Names = /* @__PURE__ */ new Map();
+  var itemNameByIdDamage = /* @__PURE__ */ new Map();
+  var reverseStateCell = null;
+  var convertCells = null;
+  var missingItemLog = [];
+  var stateCache = /* @__PURE__ */ new Map();
+  function bare(name) {
+    return String(name || "").replace(/^minecraft:/, "");
+  }
+  function full(name) {
+    return "minecraft:" + bare(name);
+  }
+  function parseConvertCells(bytes) {
+    if (!bytes || !bytes.length) return null;
+    const dv2 = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    if (magic !== "C263") throw new Error("convert tables: bad header");
+    const version = dv2.getUint32(4, true);
+    if (version !== 1 && version !== 2) throw new Error("convert tables: version " + version);
+    const nStates = dv2.getUint32(8, true);
+    if (12 + nStates * 2 > bytes.length) throw new Error("convert tables: truncated state table");
+    const out = new Uint16Array(nStates);
+    for (let i = 0; i < nStates; i++) out[i] = dv2.getUint16(12 + i * 2, true);
+    return out;
+  }
+  function hasBlock263(name) {
+    const b = bare(name);
+    if (blockNames263) return blockNames263.has(b);
+    return !!getBlock263ByName(b);
+  }
+  function safeStateWith263(name, props) {
+    const b = bare(name);
+    try {
+      return stateWith263(b, props || {});
+    } catch (e1) {
+      const def = getBlock263ByName(b);
+      if (def && def.states && def.states.length) {
+        const allowed = new Set(def.states.map((p2) => p2.name));
+        const filtered = {};
+        for (const [k, v] of Object.entries(props || {})) if (allowed.has(k)) filtered[k] = v;
+        try {
+          return stateWith263(b, filtered);
+        } catch (e2) {
+        }
+      }
+      return defaultState263(b);
+    }
+  }
+  function initIds263(opts = {}) {
+    const blocks263 = opts.blocks263;
+    const items263Data = opts.items263 || opts.items263Data;
+    const entities263Data = opts.entities263;
+    const blocks18 = opts.blocks18;
+    const items18 = opts.items18 || opts.items18Data;
+    if (blocks263) initBlocks263(blocks263);
+    if (items263Data) initItems263(items263Data);
+    if (entities263Data) initEntities263(entities263Data);
+    blockNames263 = blocks263 ? new Set((Array.isArray(blocks263) ? blocks263 : blocks263.blocks).map((b) => bare(b.name))) : null;
+    if (blocks18) {
+      const arr = Array.isArray(blocks18) ? blocks18 : blocks18.blocks;
+      blocks18ById = /* @__PURE__ */ new Map();
+      blocks18Names = /* @__PURE__ */ new Map();
+      for (const b of arr) {
+        blocks18ById.set(b.id, b);
+        if (!blocks18Names.has(b.name)) blocks18Names.set(b.name, b.id);
+      }
+    }
+    if (items18) {
+      const arr = Array.isArray(items18) ? items18 : items18.items;
+      blocks18ById = blocks18ById.size ? blocks18ById : blocks18ById;
+      itemNameSet263 = /* @__PURE__ */ new Set();
+      if (items263Data) {
+        const ia = Array.isArray(items263Data) ? items263Data : items263Data.items;
+        for (const it of ia) itemNameSet263.add(it.name);
+      } else {
+        itemNameSet263 = null;
+      }
+      itemNameByIdDamage = /* @__PURE__ */ new Map();
+      for (const it of arr) itemNameByIdDamage.set(it.id, it);
+    }
+    if (!itemNameSet263) {
+      itemNameSet263 = /* @__PURE__ */ new Set();
+      if (items263Data) {
+        const ia = Array.isArray(items263Data) ? items263Data : items263Data.items;
+        for (const it of ia) itemNameSet263.add(it.name);
+      }
+    }
+    convertCells = opts.convertTables || opts.convertTable ? parseConvertCells(opts.convertTables || opts.convertTable) : null;
+    reverseStateCell = null;
+    stateCache.clear();
+    missingItemLog = [];
+    if (!getBlock263ByName("air")) throw new Error("ids263: 26.3 block registry is not initialized");
+    if (!getBlock263ByName("stone")) throw new Error("ids263: 26.3 block registry is missing stone");
+    ready = true;
+    return api6;
+  }
+  function isIds263Ready() {
+    return ready;
+  }
+  function blockName263(id, meta = 0) {
+    const bid = id | 0;
+    const m = meta & 15;
+    const s = blockStateFor(bid, m);
+    if (s) {
+      const name = bare(s.name);
+      if (hasBlock263(name) || !blockNames263) return name;
+    }
+    const b = blocks18ById.get(bid);
+    if (b) {
+      const name = RENAME[b.name] || b.name;
+      if (hasBlock263(name) || !blockNames263) return name;
+    }
+    return null;
+  }
+  function blockState263FromCell(cell) {
+    const c = cell & 65535;
+    const hit = stateCache.get(c);
+    if (hit !== void 0) return hit;
+    const id = c >> 4, meta = c & 15;
+    const name = blockName263(id, meta);
+    if (!name) {
+      stateCache.set(c, 0);
+      return 0;
+    }
+    let state = 0;
+    try {
+      const s = blockStateFor(id, meta);
+      if (s && bare(s.name) === name) state = safeStateWith263(name, s.properties);
+      else state = defaultState263(name);
+    } catch {
+      try {
+        state = defaultState263(name);
+      } catch {
+        state = 0;
+      }
+    }
+    stateCache.set(c, state);
+    return state;
+  }
+  function buildReverse() {
+    if (reverseStateCell) return reverseStateCell;
+    reverseStateCell = /* @__PURE__ */ new Map();
+    if (blocks18ById.size) {
+      for (let id = 0; id < 4096; id++) {
+        const b = blocks18ById.get(id);
+        if (!b) continue;
+        for (let m = 0; m < 16; m++) {
+          const cell = (id << 4 | m) & 65535;
+          const st3 = blockState263FromCell(cell);
+          if (!st3 && id !== 0) continue;
+          if (!reverseStateCell.has(st3)) reverseStateCell.set(st3, cell);
+        }
+      }
+    }
+    return reverseStateCell;
+  }
+  function cellFromState263(state) {
+    const st3 = state | 0;
+    const rev = buildReverse();
+    if (rev.has(st3)) return rev.get(st3);
+    if (convertCells && st3 >= 0 && st3 < convertCells.length) return convertCells[st3] & 65535;
+    const b = blockForState(st3);
+    if (!b) return 0;
+    if (b.name === "air" || b.name === "cave_air" || b.name === "void_air") return 0;
+    if (blocks18Names.has(b.name)) return blocks18Names.get(b.name) << 4 & 65535;
+    for (const [oldName, newName] of Object.entries(RENAME)) {
+      if (newName === b.name && blocks18Names.has(oldName)) return blocks18Names.get(oldName) << 4 & 65535;
+    }
+    if (/^music_disc_/.test(b.name)) {
+      const rec = b.name.replace(/^music_disc_/, "record_");
+      if (blocks18Names.has(rec)) return blocks18Names.get(rec) << 4 & 65535;
+    }
+    if (/deepslate|tuff|calcite|dripstone|amethyst/.test(b.name)) {
+      if (blocks18Names.has("stone")) return blocks18Names.get("stone") << 4 & 65535;
+    }
+    if (blocks18Names.has("stone")) return blocks18Names.get("stone") << 4 & 65535;
+    return 0;
+  }
+  function block263InfoFromCell(cell) {
+    const state = blockState263FromCell(cell);
+    const block = blockForState(state);
+    return { name: block ? block.name : blockName263(cell >> 4 & 4095, cell & 15), state, block: block || null };
+  }
+  function hasItem263(name) {
+    const b = bare(name);
+    if (getItem263ByName(b)) return true;
+    if (itemNameSet263 && itemNameSet263.size) return itemNameSet263.has(b);
+    return false;
+  }
+  function itemName263(id, damage = 0) {
+    const iid = id | 0;
+    const dmg = damage | 0;
+    const meta = iid === 383 ? dmg : dmg & 15;
+    let name = null;
+    if (VARIANT_NAMES[iid]) {
+      name = VARIANT_NAMES[iid](meta);
+      if (name && hasItem263(name)) return full(name);
+    }
+    const it = itemNameByIdDamage.get(iid);
+    if (it) {
+      const mapped = RENAME[it.name] || it.name;
+      if (hasItem263(mapped)) return full(mapped);
+      const blk = blocks18ById.get(iid);
+      if (blk && blk.name === it.name) {
+        const s = blockStateFor(iid, meta);
+        if (s) {
+          const bn = bare(s.name);
+          if (hasItem263(bn)) return full(bn);
+        }
+      }
+    }
+    if (it) name = RENAME[it.name] || it.name;
+    else if (blocks18ById.get(iid)) name = RENAME[blocks18ById.get(iid).name] || blocks18ById.get(iid).name;
+    if (name && hasItem263(name)) return full(name);
+    missingItemLog.push(iid + (dmg ? ":" + dmg : ""));
+    return "minecraft:stone";
+  }
+  function item263Data(id, damage = 0) {
+    const name = itemName263(id, damage);
+    const star = bare(name);
+    const def = getItem263ByName(star);
+    const defaults = getItemDefaults263(star)?.defaults || null;
+    const stackSize = def ? def.stackSize : defaults?.max_stack_size ?? 64;
+    return {
+      id263: def ? def.id : null,
+      name: star,
+      fullName: name,
+      stackSize,
+      defaults
+    };
+  }
+  function itemId263(name) {
+    const def = getItem263ByName(bare(name));
+    return def ? def.id : null;
+  }
+  function entityName263(legacyType) {
+    const name = ENTITY_BY_TYPE[legacyType | 0];
+    if (!name) return null;
+    return getEntity263ByName(name) ? "minecraft:" + name : null;
+  }
+  function entityId263(legacyType) {
+    const name = ENTITY_BY_TYPE[legacyType | 0];
+    if (!name) return null;
+    const e = getEntity263ByName(name);
+    return e ? e.id : null;
+  }
+  function entityLegacyFrom263(name) {
+    const b = bare(name);
+    for (const [type, n] of Object.entries(ENTITY_BY_TYPE)) if (n === b) return Number(type);
+    return null;
+  }
+  function isKnownBlock263(name) {
+    return hasBlock263(name);
+  }
+  function isKnownItem263(name) {
+    return hasItem263(name);
+  }
+  function validateRegistry263() {
+    const errors = [];
+    if (!ready) return { ok: false, errors: ["ids263 not initialized"] };
+    for (const absent of ABSENT_BLOCKS_263) {
+      if (hasBlock263(absent)) errors.push("26.3 registry unexpectedly contains " + absent);
+    }
+    const maxId = blocks18ById.size ? Math.max(...blocks18ById.keys()) : 342;
+    for (let id = 0; id <= maxId; id++) {
+      if (!blocks18ById.size || !blocks18ById.has(id)) continue;
+      for (let m = 0; m < 16; m++) {
+        const cell = (id << 4 | m) & 65535;
+        const name = blockName263(id, m);
+        if (!name || !hasBlock263(name)) {
+          errors.push(`block ${id}:${m} -> unknown 26.3 block ${name}`);
+          continue;
+        }
+        if (ABSENT_BLOCKS_263.includes(name)) errors.push(`block ${id}:${m} emits absent 26.3 block ${name}`);
+        const st3 = blockState263FromCell(cell);
+        const b = blockForState(st3);
+        if (!b) {
+          errors.push(`block ${id}:${m} -> invalid state ${st3}`);
+          continue;
+        }
+        if (b.name !== name) errors.push(`block ${id}:${m} state ${st3} is ${b.name}, expected ${name}`);
+        if (!Number.isInteger(st3) || st3 < 0 || st3 > 35722) errors.push(`block ${id}:${m} state out of range ${st3}`);
+      }
+    }
+    for (const [id, it] of itemNameByIdDamage) {
+      const metas = /* @__PURE__ */ new Set([0]);
+      if (Array.isArray(it.variations)) for (const v of it.variations) metas.add(v.metadata | 0);
+      else if (VARIANT_NAMES[id]) for (let m = 0; m < 16; m++) metas.add(m);
+      for (const m of metas) {
+        const n = itemName263(id, m);
+        if (!n || !n.startsWith("minecraft:")) {
+          errors.push(`item ${id}:${m} -> bad name ${n}`);
+          continue;
+        }
+        const b = bare(n);
+        if (ABSENT_BLOCKS_263.includes(b)) errors.push(`item ${id}:${m} emits absent 26.3 name ${b}`);
+        if (!getItem263ByName(b)) errors.push(`item ${id}:${m} -> unknown 26.3 item ${b}`);
+      }
+    }
+    if (missingItemLog.length) errors.push("fallback items hit: " + [...new Set(missingItemLog)].slice(0, 20).join(", "));
+    for (const [type, name] of Object.entries(ENTITY_BY_TYPE)) {
+      if (!getEntity263ByName(name)) {
+        errors.push(`entity ${type} -> unknown 26.3 entity ${name}`);
+        continue;
+      }
+      if (entityLegacyFrom263(name) !== Number(type)) errors.push(`entity ${type} reverse mismatch`);
+      if (entityName263(Number(type)) !== "minecraft:" + name) errors.push(`entity ${type} name mismatch`);
+    }
+    return { ok: errors.length === 0, errors };
+  }
+  var api6 = {
+    initIds263,
+    isIds263Ready,
+    blockName263,
+    blockState263FromCell,
+    cellFromState263,
+    block263InfoFromCell,
+    itemName263,
+    item263Data,
+    itemId263,
+    entityName263,
+    entityId263,
+    entityLegacyFrom263,
+    isKnownBlock263,
+    isKnownItem263,
+    validateRegistry263,
+    ABSENT_BLOCKS_263
+  };
+
+  // ws:/app/js/world/itemStack263.js
+  var EMPTY_ITEM = "air";
+  var ItemStack263 = class _ItemStack263 {
+    constructor(item, count = 1, patch = null) {
+      const def = typeof item === "string" ? getItem263ByName(item) : getItem263(item);
+      if (!def) throw new Error("unknown 26.3 item: " + item);
+      this.itemId = def.id;
+      this.name = def.name;
+      const defaults = getItemDefaults263(def.name)?.defaults || {};
+      this.defaults = defaults;
+      this.components = patch ? { ...patch } : {};
+      this.count = 0;
+      this.setCount(count);
+    }
+    static empty() {
+      return new _ItemStack263(EMPTY_ITEM, 0);
+    }
+    get maxStack() {
+      const n = this.defaults.max_stack_size;
+      return Number.isInteger(n) ? n : 64;
+    }
+    get maxDamage() {
+      return this.getComponent("max_damage") || 0;
+    }
+    get damage() {
+      return this.getComponent("damage") || 0;
+    }
+    get isDamageable() {
+      return this.maxDamage > 0;
+    }
+    get isEmpty() {
+      return this.itemId === 0 || this.count <= 0;
+    }
+    get isStackable() {
+      return this.maxStack > 1;
+    }
+    getComponent(name) {
+      return Object.prototype.hasOwnProperty.call(this.components, name) ? this.components[name] : this.defaults[name];
+    }
+    hasComponent(name) {
+      return this.getComponent(name) !== void 0;
+    }
+    setComponent(name, value) {
+      this.components[name] = value;
+      return this;
+    }
+    removeComponent(name) {
+      delete this.components[name];
+      return this;
+    }
+    setCount(count) {
+      const n = Number.isFinite(count) ? Math.trunc(count) : 0;
+      this.count = Math.max(0, Math.min(n, this.maxStack));
+      return this;
+    }
+    setDamage(damage) {
+      if (!this.isDamageable) return this;
+      const n = Number.isFinite(damage) ? Math.trunc(damage) : 0;
+      this.setComponent("damage", Math.max(0, Math.min(n, this.maxDamage)));
+      return this;
+    }
+    grow(n) {
+      this.setCount(this.count + (Number.isFinite(n) ? Math.trunc(n) : 0));
+      return this;
+    }
+    copy() {
+      return new _ItemStack263(this.itemId, this.count, { ...this.components });
+    }
+    split(n) {
+      const take = Math.max(0, Math.min(Number.isFinite(n) ? Math.trunc(n) : 0, this.count));
+      if (take === 0) return _ItemStack263.empty();
+      this.count -= take;
+      return new _ItemStack263(this.itemId, take, { ...this.components });
+    }
+    matches(other) {
+      if (!(other instanceof _ItemStack263) || other.itemId !== this.itemId) return false;
+      return stableComponents(this.components) === stableComponents(other.components);
+    }
+    toString() {
+      return this.count + "x " + this.name + (this.components && Object.keys(this.components).length ? " " + JSON.stringify(this.components) : "");
+    }
+  };
+  function stableComponents(components) {
+    const keys = Object.keys(components).sort();
+    return JSON.stringify(keys.map((k) => [k, components[k]]));
+  }
+
+  // ws:/app/js/world/inventory263.js
+  var legacyItems = [];
+  var legacyIds = /* @__PURE__ */ new Set();
+  var legacyReverse = null;
+  var legacyByKey = null;
+  var bareOf = (name) => {
+    if (typeof name !== "string") return null;
+    return name.startsWith("minecraft:") ? name.slice(10) : name;
+  };
+  var fullOf = (name) => {
+    if (typeof name !== "string") return null;
+    return name.startsWith("minecraft:") ? name : "minecraft:" + name;
+  };
+  var clampInt = (v, d = 0) => {
+    const n = Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : d;
+    return n;
+  };
+  function legacyIdKnown(id) {
+    if (legacyIds.size) return legacyIds.has(id | 0);
+    return (id | 0) > 0 && (id | 0) < 4096;
+  }
+  function nameOfLegacy(id, damage) {
+    if (!legacyIdKnown(id)) return null;
+    try {
+      const n = itemName263(id | 0, damage | 0);
+      if (n) return fullOf(n);
+    } catch {
+    }
+    return null;
+  }
+  function rebuildLegacyMaps() {
+    legacyReverse = /* @__PURE__ */ new Map();
+    legacyByKey = /* @__PURE__ */ new Map();
+    legacyIds = /* @__PURE__ */ new Set();
+    for (const it of legacyItems) {
+      if (it && it.id !== void 0) legacyIds.add(it.id | 0);
+    }
+    for (const it of legacyItems) {
+      if (!it || it.id === void 0) continue;
+      const maxD = it.variations && it.variations.length ? 16 : 1;
+      for (let d = 0; d < maxD; d++) {
+        const full2 = nameOfLegacy(it.id, d);
+        if (!full2) continue;
+        legacyByKey.set(it.id + ":" + d, full2);
+        if (!legacyReverse.has(full2)) legacyReverse.set(full2, { id: it.id, damage: d });
+      }
+    }
+    for (const it of legacyItems) {
+      if (!it || it.id === void 0 || legacyByKey.has(it.id + ":0")) continue;
+      const full2 = nameOfLegacy(it.id, 0);
+      if (!full2) continue;
+      legacyByKey.set(it.id + ":0", full2);
+      if (!legacyReverse.has(full2)) legacyReverse.set(full2, { id: it.id, damage: 0 });
+    }
+  }
+  function initInventory263(opts = {}) {
+    if (opts.items) initItems263(opts.items);
+    if (opts.defaults) initItemDefaults263(opts.defaults);
+    if (opts.ids) {
+      try {
+        initIds263(opts.ids);
+      } catch {
+      }
+    }
+    if (Array.isArray(opts.legacyItems)) legacyItems = opts.legacyItems.slice();
+    legacyIds = /* @__PURE__ */ new Set();
+    for (const it of legacyItems) if (it && it.id !== void 0) legacyIds.add(it.id | 0);
+    legacyReverse = null;
+    legacyByKey = null;
+    return api7;
+  }
+  function ensureLegacyMaps() {
+    if (!legacyReverse || !legacyByKey) rebuildLegacyMaps();
+  }
+  function item263Identity(id, damage = 0) {
+    const fullName = nameOfLegacy(id, damage);
+    if (!fullName) return { name: null, bareName: null, id263: null, legacyId: id | 0, legacyDamage: damage | 0 };
+    const bareName = bareOf(fullName);
+    const def = getItem263ByName(bareName);
+    let id263 = def ? def.id : null;
+    if (id263 === null) {
+      try {
+        const v = itemId263(fullName);
+        if (Number.isInteger(v)) id263 = v;
+      } catch {
+      }
+    }
+    return { name: fullName, bareName, id263, legacyId: id | 0, legacyDamage: damage | 0 };
+  }
+  function item263Components(name, patch = null) {
+    const bare2 = bareOf(name);
+    if (!bare2) return null;
+    const def = getItem263ByName(bare2);
+    if (!def) return null;
+    const defaults = getItemDefaults263(bare2)?.defaults || {};
+    return { ...defaults, ...patch || {} };
+  }
+  function toStack263(item) {
+    if (!item || typeof item !== "object") return null;
+    const legacyId = clampInt(item.id, 0);
+    const legacyDamage = Math.max(0, clampInt(item.damage, 0));
+    const count = Math.max(0, clampInt(item.count, 1));
+    if (legacyId === 0 || count === 0) return null;
+    const ident = item263Identity(legacyId, legacyDamage);
+    if (!ident.name || !ident.bareName) return null;
+    const def = getItem263ByName(ident.bareName);
+    if (!def) return null;
+    const defaults = getItemDefaults263(ident.bareName)?.defaults || {};
+    const maxDamage = Number.isInteger(defaults.max_damage) ? defaults.max_damage : 0;
+    const patch = {};
+    if (maxDamage > 0 && legacyDamage > 0) {
+      patch.damage = Math.min(legacyDamage, maxDamage);
+    }
+    let stack2;
+    try {
+      stack2 = new ItemStack263(ident.bareName, count, patch);
+    } catch {
+      return null;
+    }
+    const effective = { ...stack2.defaults, ...stack2.components };
+    return {
+      itemId: def.id,
+      name: ident.name,
+      bareName: ident.bareName,
+      count: stack2.count,
+      components: effective,
+      damage: Number.isInteger(effective.damage) ? effective.damage : 0,
+      maxDamage,
+      maxStack: itemDefaultMaxStack263(ident.bareName),
+      legacyId,
+      legacyDamage,
+      nbt: item.nbt || null
+    };
+  }
+  function fromStack263(stack2) {
+    if (!stack2 || typeof stack2 !== "object") return null;
+    const bare2 = bareOf(stack2.bareName || stack2.name);
+    if (bare2 === "air") return null;
+    const count = Math.max(0, clampInt(stack2.count, 1));
+    if (count === 0) return null;
+    const comps = stack2.components || {};
+    const damage = Number.isInteger(comps.damage) ? comps.damage : Math.max(0, clampInt(stack2.damage, clampInt(stack2.legacyDamage, 0)));
+    let id = Number.isInteger(stack2.legacyId) ? stack2.legacyId : null;
+    let mappedDamage = Number.isInteger(stack2.legacyDamage) ? stack2.legacyDamage : damage;
+    if (id === null) {
+      ensureLegacyMaps();
+      const full2 = fullOf(stack2.name || stack2.bareName);
+      const hit = legacyReverse && full2 ? legacyReverse.get(full2) : null;
+      if (!hit) return null;
+      id = hit.id;
+      const mapped = legacyByKey ? legacyByKey.get(id + ":" + hit.damage) : null;
+      mappedDamage = mapped ? hit.damage : damage;
+    }
+    return { id: id | 0, count, damage: mappedDamage | 0, nbt: stack2.nbt || null };
+  }
+  function inventoryTo263(main = [], armor = [], craft = [], cursor = null) {
+    return {
+      main: (main || []).map((it) => toStack263(it)),
+      armor: (armor || []).map((it) => toStack263(it)),
+      craft: (craft || []).map((it) => toStack263(it)),
+      cursor: toStack263(cursor)
+    };
+  }
+  function normalizeItemStack263(item) {
+    if (!item || typeof item !== "object") return item;
+    const ident = item263Identity(clampInt(item.id, 0), Math.max(0, clampInt(item.damage, 0)));
+    item.name263 = ident.name;
+    item.id263 = ident.id263;
+    return item;
+  }
+  function itemStack263Valid(item) {
+    if (!item || typeof item !== "object") return false;
+    const count = clampInt(item.count, 0);
+    if (count < 1) return false;
+    const ident = item263Identity(clampInt(item.id, 0), Math.max(0, clampInt(item.damage, 0)));
+    if (!ident.bareName || ident.id263 === null) return false;
+    const def = getItem263ByName(ident.bareName);
+    if (!def) return false;
+    const max = itemDefaultMaxStack263(ident.bareName);
+    return count <= max;
+  }
+  var api7 = {
+    initInventory263,
+    item263Identity,
+    item263Components,
+    toStack263,
+    fromStack263,
+    inventoryTo263,
+    normalizeItemStack263,
+    itemStack263Valid
+  };
 
   // ws:/app/js/modules/shared.js
   init_mod_api();
@@ -25401,6 +26880,7 @@ def mc_dispatch(name, json_text):
   var blockForState2 = pick("blockForState", blockForState);
   var defaultState2632 = pick("defaultState263", defaultState263);
   var initBlocks2632 = pick("initBlocks263", initBlocks263);
+  var getBlock263ByName2 = pick("getBlock263ByName", getBlock263ByName);
   var isAir2632 = pick("isAir263", isAir263);
   var stateCount2632 = pick("stateCount263", stateCount263);
   var stateRange2632 = pick("stateRange263", stateRange263);
@@ -25426,6 +26906,18 @@ def mc_dispatch(name, json_text):
   var mcrsSync2 = pick("mcrsSync", mcrsSync);
   var initCodecWasm2 = pick("initCodecWasm", initCodecWasm);
   var codecWasmStats2 = pick("codecWasmStats", codecWasmStats);
+  var initIds2632 = pick("initIds263", initIds263);
+  var isIds263Ready2 = pick("isIds263Ready", isIds263Ready);
+  var itemName2632 = pick("itemName263", itemName263);
+  var itemId2632 = pick("itemId263", itemId263);
+  var entityName2632 = pick("entityName263", entityName263);
+  var blockState263FromCell2 = pick("blockState263FromCell", blockState263FromCell);
+  var cellFromState2632 = pick("cellFromState263", cellFromState263);
+  var blockName2632 = pick("blockName263", blockName263);
+  var initInventory2632 = pick("initInventory263", initInventory263);
+  var normalizeItemStack2632 = pick("normalizeItemStack263", normalizeItemStack263);
+  var toStack2632 = pick("toStack263", toStack263);
+  var inventoryTo2632 = pick("inventoryTo263", inventoryTo263);
   var emitModEvent2 = pick("emitModEvent", emitModEvent);
   var runModCommand2 = pick("runModCommand", runModCommand);
   var tickModBlockEntities2 = pick("tickModBlockEntities", tickModBlockEntities);
@@ -33561,7 +35053,7 @@ def mc_dispatch(name, json_text):
     if (y <= 4) return false;
     y -= 4;
     const bx = x, by = y, bz = z;
-    const full = new Uint8Array(2048);
+    const full2 = new Uint8Array(2048);
     const n = rand.nextInt(4) + 4;
     for (let i = 0; i < n; ++i) {
       const d0 = rand.nextDouble() * 6 + 3;
@@ -33572,17 +35064,17 @@ def mc_dispatch(name, json_text):
       const d5 = rand.nextDouble() * (16 - d2 - 2) + 1 + d2 / 2;
       for (let l = 1; l < 15; ++l) for (let i1 = 1; i1 < 15; ++i1) for (let j1 = 1; j1 < 7; ++j1) {
         const d6 = (l - d3) / (d0 / 2), d7 = (j1 - d4) / (d1 / 2), d8 = (i1 - d5) / (d2 / 2);
-        if (d6 * d6 + d7 * d7 + d8 * d8 < 1) full[(l * 16 + i1) * 8 + j1] = 1;
+        if (d6 * d6 + d7 * d7 + d8 * d8 < 1) full2[(l * 16 + i1) * 8 + j1] = 1;
       }
     }
     const edge = (k1, k, l2) => {
-      if (full[(k1 * 16 + l2) * 8 + k]) return false;
-      if (k1 < 15 && full[((k1 + 1) * 16 + l2) * 8 + k]) return true;
-      if (k1 > 0 && full[((k1 - 1) * 16 + l2) * 8 + k]) return true;
-      if (l2 < 15 && full[(k1 * 16 + l2 + 1) * 8 + k]) return true;
-      if (l2 > 0 && full[(k1 * 16 + l2 - 1) * 8 + k]) return true;
-      if (k < 7 && full[(k1 * 16 + l2) * 8 + k + 1]) return true;
-      if (k > 0 && full[(k1 * 16 + l2) * 8 + k - 1]) return true;
+      if (full2[(k1 * 16 + l2) * 8 + k]) return false;
+      if (k1 < 15 && full2[((k1 + 1) * 16 + l2) * 8 + k]) return true;
+      if (k1 > 0 && full2[((k1 - 1) * 16 + l2) * 8 + k]) return true;
+      if (l2 < 15 && full2[(k1 * 16 + l2 + 1) * 8 + k]) return true;
+      if (l2 > 0 && full2[(k1 * 16 + l2 - 1) * 8 + k]) return true;
+      if (k < 7 && full2[(k1 * 16 + l2) * 8 + k + 1]) return true;
+      if (k > 0 && full2[(k1 * 16 + l2) * 8 + k - 1]) return true;
       return false;
     };
     for (let k1 = 0; k1 < 16; ++k1) for (let l2 = 0; l2 < 16; ++l2) for (let k = 0; k < 8; ++k) {
@@ -33595,7 +35087,7 @@ def mc_dispatch(name, json_text):
     }
     const isLava = lakeState === ST_LAVA2;
     for (let l1 = 0; l1 < 16; ++l1) for (let i3 = 0; i3 < 16; ++i3) for (let i4 = 0; i4 < 8; ++i4) {
-      if (full[(l1 * 16 + i3) * 8 + i4]) set(bx + l1, by + i4, bz + i3, i4 >= 4 ? 0 : lakeState);
+      if (full2[(l1 * 16 + i3) * 8 + i4]) set(bx + l1, by + i4, bz + i3, i4 >= 4 ? 0 : lakeState);
     }
     if (isLava) {
       for (let j2 = 0; j2 < 16; ++j2) for (let k3 = 0; k3 < 16; ++k3) for (let k4 = 0; k4 < 8; ++k4) {
@@ -36599,9 +38091,9 @@ def mc_dispatch(name, json_text):
     const u = BigInt.asUintN(64, BigInt(v));
     return [Number(u & 0xffffffffn) | 0, Number(u >> 32n & 0xffffffffn) | 0];
   }
-  function readString(api3, buf, idx) {
-    const p2 = api3.structures2.strPtr(idx);
-    const l = api3.structures2.strLen(idx);
+  function readString(api8, buf, idx) {
+    const p2 = api8.structures2.strPtr(idx);
+    const l = api8.structures2.strLen(idx);
     if (p2 < 0 || l <= 0) return "";
     if (!decoder) decoder = new TextDecoder();
     return decoder.decode(new Uint8Array(buf, p2, l));
@@ -36624,22 +38116,22 @@ def mc_dispatch(name, json_text):
       const s = chunkStats.get(id);
       return s ? { chunks: s.chunks, placed: s.placed, blocks: s.blocks, starts: s.starts } : zeroStats();
     };
-    let ready = false;
-    let api3 = null;
+    let ready2 = false;
+    let api8 = null;
     let slo = 0, shi = 0;
     const squareCache = /* @__PURE__ */ new Map();
     const heightCache = /* @__PURE__ */ new Map();
     function fail(e) {
       info.error = String(e && e.message || e);
-      ready = false;
+      ready2 = false;
       ACTIVE = null;
     }
     function memBuf() {
-      return api3.mcrsMemory().buffer;
+      return api8.mcrsMemory().buffer;
     }
     function doSetup() {
-      api3 = mcrsSync();
-      if (!api3 || api3.impl !== "wasm" || !api3.structures2 || typeof api3.structures2.chunk !== "function") {
+      api8 = mcrsSync();
+      if (!api8 || api8.impl !== "wasm" || !api8.structures2 || typeof api8.structures2.chunk !== "function") {
         throw new Error("core has no structures2 exports");
       }
       if (!tables2 || !tables2.length) throw new Error("structures2 tables missing");
@@ -36651,16 +38143,16 @@ def mc_dispatch(name, json_text):
         throw new Error("structures2: tables do not fit in core memory (" + tables2.length + ")");
       }
       new Uint8Array(D, TABLE_BASE, tables2.length).set(tables2);
-      const rc = api3.structures2.setup(TABLE_BASE, tables2.length, slo, shi, dim | 0);
+      const rc = api8.structures2.setup(TABLE_BASE, tables2.length, slo, shi, dim | 0);
       if (rc !== 0) throw new Error("structures2_setup rc " + rc);
-      api3.structures2.reset(0);
-      api3.structures2.reset(1);
-      ACTIVE = { api: api3, dim: dim | 0, slo, shi, tables: tables2 };
-      ready = true;
+      api8.structures2.reset(0);
+      api8.structures2.reset(1);
+      ACTIVE = { api: api8, dim: dim | 0, slo, shi, tables: tables2 };
+      ready2 = true;
     }
     function ensureActive() {
-      if (!ready) return false;
-      if (ACTIVE && ACTIVE.api === api3 && ACTIVE.dim === (dim | 0) && ACTIVE.slo === slo && ACTIVE.shi === shi && ACTIVE.tables === tables2) {
+      if (!ready2) return false;
+      if (ACTIVE && ACTIVE.api === api8 && ACTIVE.dim === (dim | 0) && ACTIVE.slo === slo && ACTIVE.shi === shi && ACTIVE.tables === tables2) {
         return true;
       }
       try {
@@ -36679,7 +38171,7 @@ def mc_dispatch(name, json_text):
     } catch (e) {
       fail(e);
     }
-    if (ready && (MIN_Y2 !== -64 || HEIGHT !== 384)) {
+    if (ready2 && (MIN_Y2 !== -64 || HEIGHT !== 384)) {
       fail(new Error("structures2: unsupported world height"));
     }
     function heightsFor(cx, cz, mode) {
@@ -36746,11 +38238,11 @@ def mc_dispatch(name, json_text):
       return out;
     }
     function provide() {
-      const kind = api3.structures2.reqKind();
-      const cx = api3.structures2.reqCx();
-      const cz = api3.structures2.reqCz();
-      const a = api3.structures2.reqA();
-      const ptr = api3.structures2.scratchPtr();
+      const kind = api8.structures2.reqKind();
+      const cx = api8.structures2.reqCx();
+      const cz = api8.structures2.reqCz();
+      const a = api8.structures2.reqA();
+      const ptr = api8.structures2.scratchPtr();
       const len = kind === 4 ? SQ_N : kind === 2 ? 256 : 1;
       const buf = new Int32Array(memBuf(), ptr, len);
       if (kind === 1) {
@@ -36764,13 +38256,13 @@ def mc_dispatch(name, json_text):
       } else {
         throw new Error("structures2: unknown request kind " + kind);
       }
-      api3.structures2.provide();
+      api8.structures2.provide();
     }
     function run(fn, ...args) {
       let rc = 0;
       for (let n = 0; n < 5e4; n++) {
         rc = fn(...args);
-        const k = api3.structures2.reqKind();
+        const k = api8.structures2.reqKind();
         if (k !== 0) {
           provide();
           if (n > 4096) {
@@ -36789,16 +38281,16 @@ def mc_dispatch(name, json_text):
         return run(fn, ...args);
       } catch (e) {
         if (!e || !e.s2Reset) throw e;
-        api3.structures2.reset(ctx);
+        api8.structures2.reset(ctx);
         return run(fn, ...args);
       }
     }
     function placeChunk(ctx, cx, cz, world, count = true) {
       if (!ensureActive()) return false;
       try {
-        const rc = runReset(ctx, api3.structures2.chunk, ctx, cx, cz);
+        const rc = runReset(ctx, api8.structures2.chunk, ctx, cx, cz);
         if (rc !== 0) throw new Error("structures2_chunk rc " + rc);
-        const ptr = api3.structures2.outPtr(ctx);
+        const ptr = api8.structures2.outPtr(ctx);
         if (ptr < 0) throw new Error("structures2: bad out pointer");
         const out = new Uint16Array(memBuf(), ptr, OUT_SIZE);
         let blocks3 = 0;
@@ -36812,7 +38304,7 @@ def mc_dispatch(name, json_text):
         }
         let starts = 0;
         if (blocks3) {
-          const sc = runReset(ctx, api3.structures2.startCount, ctx, cx, cz);
+          const sc = runReset(ctx, api8.structures2.startCount, ctx, cx, cz);
           if (sc > 0) starts = sc;
         }
         if (count) {
@@ -36835,13 +38327,13 @@ def mc_dispatch(name, json_text):
     function startsForChunk(cx, cz, ctx = 0, retry = true) {
       if (!ensureActive()) return [];
       try {
-        const cnt = runReset(ctx, api3.structures2.startCount, ctx, cx, cz);
+        const cnt = runReset(ctx, api8.structures2.startCount, ctx, cx, cz);
         if (!(cnt > 0)) return [];
         const out = [];
         for (let si = 0; si < cnt; si++) {
-          const rc = runReset(ctx, api3.structures2.startFields, ctx, cx, cz, si);
+          const rc = runReset(ctx, api8.structures2.startFields, ctx, cx, cz, si);
           if (rc !== 0) continue;
-          const sf = Array.from(new Int32Array(memBuf(), api3.structures2.serPtr(), 12));
+          const sf = Array.from(new Int32Array(memBuf(), api8.structures2.serPtr(), 12));
           const ty = sf[0] | 0;
           const start = {
             id: "minecraft:" + (TYPE_NAMES[ty] || "type_" + ty),
@@ -36858,11 +38350,11 @@ def mc_dispatch(name, json_text):
           };
           const pcnt = sf[10] | 0;
           for (let pi = 0; pi < pcnt; pi++) {
-            const prc = runReset(ctx, api3.structures2.pieceFields, ctx, cx, cz, si, pi);
+            const prc = runReset(ctx, api8.structures2.pieceFields, ctx, cx, cz, si, pi);
             if (prc !== 1) break;
-            const pf = Array.from(new Int32Array(memBuf(), api3.structures2.serPtr(), 16));
+            const pf = Array.from(new Int32Array(memBuf(), api8.structures2.serPtr(), 16));
             start.pieces.push({
-              id: readString(api3, memBuf(), pf[1]),
+              id: readString(api8, memBuf(), pf[1]),
               kind: pf[0],
               ty: pf[2],
               frame: pf[3],
@@ -36876,7 +38368,7 @@ def mc_dispatch(name, json_text):
         return out;
       } catch (e) {
         if (retry && e && e.s2Reset) {
-          api3.structures2.reset(ctx);
+          api8.structures2.reset(ctx);
           return startsForChunk(cx, cz, ctx, false);
         }
         fail(e);
@@ -36886,7 +38378,7 @@ def mc_dispatch(name, json_text):
     return {
       info,
       get ready() {
-        return ready;
+        return ready2;
       },
       fail,
       placeChunk,

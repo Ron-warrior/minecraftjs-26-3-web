@@ -181,6 +181,48 @@ their JS paths.
   `placementCalls/placementRust/placementFallback`,
   `detachCalls/detachRust/detachFallback`. `ticks = rust + fallback`; a forced
   JS tick increments `fallback` and each helper's fallback counter.
+- `entity_*` — live generic entity ticks through
+  `app/js/local/vanilla26/entity-wasm263.js` (loader wrapper `api.entity`):
+  `entity_mobs_tick` (generic land mobs), `entity_mobs_hurt`,
+  `entity_items_tick` (drops/pickups) and `entity_projectiles_tick` (arrows,
+  snowballs, eggs, pearls, potions, rockets). The bridge fills a dense
+  32x48x32 world grid anchored at the player's chunk and the adjacent -X/-Z
+  chunk (x0/z0 = playerChunk*16 - 16, y from playerY-16 to playerY+31) and
+  uses scratch memory just above the sim bridge end (33,038,336 bytes, about
+  258 KiB up to ~33.30 MiB, inside the initial 32 MiB core; no memory growth
+  in normal play). Only entities inside `bridge.covers()` and in the supported
+  subset use Rust; everything else takes the JavaScript fallback. `?mobs=js`,
+  `?items=js` and `?proj=js` (or the server override fields `mobsPathOverride`,
+  `itemsPathOverride`, `projPathOverride`) force the JS path. Stats:
+  `genStats().wasm.entity` (bool),
+  `genStats().wasm.entityError` (`'js path selected'` only when all three are
+  forced js), `genStats().wasm.entityStats` with `{mobs, items, proj}` each
+  `{calls, rust, js, fallback, entities, events}`, and top-level
+  `genStats().entity` -> `{path, mobs, items, proj}`. Live limits: the mob
+  kernel covers the 18 generic land mob types and only runs when every mob in
+  the tick is eligible and covered (no active effects, riding/jockey, leash,
+  baby/love/breeding, charged creeper, tamed wolf, nearby tame cat, hard-mode
+  door battering, or named unpersisted mob); otherwise the whole JS tick runs.
+  The kernel excludes endermen, ghasts, witches, guardians, fish, dragon,
+  wither, villager trading, riding, breeding, fishing rods, eyes of ender and
+  natural spawn scans. When the kernel removes a mob, the JS clean-up uses a
+  sun-burn/burn heuristic to choose loot `kill()` versus plain `remove()`; a
+  generic melee death that the kernel removes directly uses `remove()`.
+  Live `Mobs.hurt` stays JS and rows are rebuilt from
+  live mob state each tick; live player damage from kernel melee events goes
+  through the normal JS `damage()` path (armour, blocking, hurt cooldown,
+  totem, death). Item drops run one batch per tick with the JS pickup merge
+  logic around the kernel event. Projectiles run one row per call through
+  `entity_projectiles_tick`: potions, pearls, rockets, arrows and snow/eggs
+  are routed when covered, but stuck or non-plain (tipped/spectral) arrows,
+  snowballs/eggs while live mobs exist (mob-collision order), and out-of-grid
+  entities fall back to the JS tick. Arrow player/mob/LAN hit checks stay in
+  JS after the kernel moves/sticks the arrow; the `entity_mobs_hurt` wrapper
+  exists in the loader/bridge but live mob hurt is not routed through it.
+  Loot tables, sounds, packets, inventory merge/pickup and creative gating
+  stay in JS around the kernel events. A Rust call failure increments
+  `calls`/`fallback` once (the bridge owns the count), and the remaining
+  projectiles of that map finish on the JS tick so none stay unticked.
 - `codec_*` — NBT and chunk save/load in a dedicated second wasm instance
   (`app/js/world/codec-wasm263.js`), called from `app/js/world/nbt.js`
   (`writeNbt`/`readNbt`) and `app/js/world/anvil.js`
@@ -208,18 +250,11 @@ reference `end-ref263.js` with 0 differences). The live Nether stage runs the sa
 carver inside `nether26_chunk`; the `nether_cave26_*` loader wrapper remains
 available for direct calls. The modules below remain harness/snapshot-only.
 
-- `entity_*` — the mob/item/projectile tick kernel (`entity_mobs_tick`,
-  `entity_mobs_hurt`, `entity_items_tick`, `entity_projectiles_tick`, stride
-  and max-hp exports). No loader wrapper or live caller. `entity-diff.mjs`
-  compares 367 scenarios x 5000 ticks = 1,835,000 scenario ticks / 13,085,000
-  entity ticks over 18 mob types with 0 mismatches. It is left harness-only:
-  the kernel works on a dense u16 grid and 4096-entry tables, and explicitly
-  excludes endermen, ghasts, witches, guardians, fish, dragon, wither, villager
-  trading, riding, breeding, fishing rods, eyes of ender and natural spawn
-  scans. Live `mobs.js`/`server.js` also own packets, sounds, loot, creative
-  gating, special mobs, inventory merge/pickup and tick order. Wiring only the
-  generic subset would split live mob lists and risk divergence; static
-  `entity_mob_max_hp` is already duplicated in JS `MAXHP`.
+- `entity_*` is no longer in this group: it is live (see "Live Rust paths"
+  above) and `entity-diff.mjs` still compares 367 scenarios x 5000 ticks =
+  1,835,000 scenario ticks / 13,085,000 entity ticks over 18 mob types with 0
+  mismatches. The live path uses the same kernel on the generic subset; the
+  excluded special mobs and effects keep the JS path.
 - Physics boat exports (`physics_boat_init/tick/set_server`) are verified by
   `physics-diff.mjs` but stay JS: live `BoatController` collides through
   `world.entityCollider` with other entities, moving pistons and the world
@@ -231,8 +266,33 @@ available for direct calls. The modules below remain harness/snapshot-only.
 - JS fallback generators for Nether and End (`nethergen.js`, `endergen.js`,
   selected with `?nether=js` / `?end=js`) and the legacy Nether fortress
   overlay used when `structures2` is off or fails.
-- Gameplay, inventory, mobs, drops and interactions still read legacy 1.8
-  block ids; 26.3-only blocks/properties map to legacy stand-ins there.
+- Gameplay, inventory, mobs, drops and interactions still store legacy 1.8
+  block cells and item damage values internally. `app/js/world/ids263.js`
+  maps every legacy block cell to a real 26.3 block state (via
+  `lib/blocktable263.js` + `stateWith263`), maps all 475 legacy items and
+  metadata variants to real 26.3 item names/ids/defaults, and maps legacy mob
+  ids to 26.3 entity type names/ids. Live server item naming/saves
+  (`itemNameOf`/`itemIdOf`/`entityName`) use it and are damage-aware, so
+  metadata variants (wool colour, planks type, potion damage) round-trip
+  through `itemTag`/`itemFromTag`; `app/js/world/inventory263.js`
+  adds 26.3 component views over live stacks (server helpers `stack263Of`,
+  `normalizeItem263`, `inventory263`). Live stacks normalize when they enter
+  the inventory or a drop (spawnDrop, addToPlayer, pickup, `/give`, item NBT
+  load), which adds `name263`/`id263` beside the legacy fields; wire and save
+  shapes stay legacy. `app/js/local/vanilla26/gameplay263.js`
+  reads/writes native 26.3 block states (server helpers `state263At`,
+  `block263At`, `setState263At`), and `app/js/local/vanilla26/entities-live263.js`
+  supplies 26.3 entity type names for live mobs and projectiles. Inventory
+  slots are not yet stored natively; the helpers expose the 26.3 view. 26.3-only
+  blocks/properties still map to legacy stand-ins where the 1.8 simulation has
+  no equivalent. `tools/check-registry263.mjs` checks registry consistency
+  across blocks, items, entities and the mapping tables, including that
+  `mossy_deepslate_bricks` (absent from the 26.3 registry) is never emitted.
+  The singleplayer module reaches the id/inventory helpers through
+  `app/js/modules/shared.js`; `publish.js`, the `runtime.js` facade and the
+  generated gen-bundle facade publish the same names. `initSimCore` loads the
+  26.3 tables before `loadSaved` so the browser has them on the first save or
+  inventory write.
 - 1.8 worlds keep the 1.8 generator and y 0..255; 26.3 worlds use y -64..319
   for the Overworld and their real 26.3 dimension height 256 / min_y 0
   (y 0..255, sections 4..19) for Nether and End. The Nether native stage
@@ -250,7 +310,9 @@ available for direct calls. The modules below remain harness/snapshot-only.
 - Client renderer, browser writer, UI and the JS fallback paths
   (`?terrain=js`, `?carve=js`, `?aquifer=js`, `?surface=js`, `?features=js`,
   `?structures=js`, `?structures2=js`, `?convert=js`, `?fluids=js`,
-  `?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`).
+  `?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`, `?mobs=js`,
+  `?items=js`, `?proj=js`), and the special mob/entity paths outside the Rust
+  entity subset.
 - The WAT core and pure-JS twin remain load fallbacks.
 
 ## Flags and stats
@@ -258,14 +320,16 @@ available for direct calls. The modules below remain harness/snapshot-only.
 URL flags parsed by `server.js`/`engine-wasm263.js`/`codec-wasm263.js`:
 `?terrain=js`, `?carve=js`, `?aquifer=js`, `?surface=js`, `?features=js`,
 `?structures=js`, `?structures2=js`, `?convert=js`, `?fluids=js`,
-`?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`, `?nether=js`,
-`?end=js`, plus `?genw=N`, `?gent=N` and `?genbench=2,4,8`.
+`?redstone=js`, `?mesh=js`, `?physics=js`, `?codec=js`, `?mobs=js`,
+`?items=js`, `?proj=js`, `?nether=js`, `?end=js`, plus `?genw=N`, `?gent=N`
+and `?genbench=2,4,8`.
 
 `genStats().wasm` reports the worker's `impl/core` and per-stage flags/errors
 (`density`, `terrain`, `features`, `structures`, `structures2`, `convert`,
-`fluids`, `redstone`, `mesh`, `light`, `physics`, `nether`, `end`), plus
-`meshStats`, `lightStats`, `physicsStats`, the `aquifer`/`surface`/`carver`
-objects, and the `codec` stats object (its `ok` field is the codec flag;
+`fluids`, `redstone`, `mesh`, `light`, `physics`, `entity`, `nether`, `end`),
+plus `meshStats`, `lightStats`, `physicsStats`, `entityStats` (`{mobs, items,
+proj}` each `{calls, rust, js, fallback, entities, events}`), the
+`aquifer`/`surface`/`carver` objects, and the `codec` stats object (its `ok` field is the codec flag;
 `codecError` is at the top level). `genStats().nether` and `genStats().end`
 report real per-dimension counts `{chunks, rust, js, path, error}` from the
 worker/sync chunk path that actually generated each chunk (no fake numbers;
