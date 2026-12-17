@@ -11,6 +11,7 @@
 // `beardifier` is zero until structure pieces feed it.
 
 import { Xoroshiro263, NormalNoise263, createFbm263, F263 } from './noise263.js';
+import { EndIslandNoise263 } from './end-simplex263.js';
 
 const { f, fadd, fsub, fmul, flerp } = F263;
 const sqrt = Math.sqrt;
@@ -384,7 +385,17 @@ class Cache2D263 extends Node263 {
 class BlendAlpha263 extends Node263 { sample() { return 1; } }
 class BlendOffset263 extends Node263 { sample() { return 0; } }
 class Beardifier263 extends Node263 { sample() { return 0; } }
-class EndOuterIslands263 extends Node263 { sample() { return 0; } }
+// 26.3 `minecraft:end_outer_islands` (EndIslandFunction): the outer-islands
+// simplex field, seeded from the world seed. The main island is a separate
+// density node in `end/islands` (slice + clamp), so this node only returns the
+// outer contribution as a float, matching the jar's float sampler.
+class EndOuterIslands263 extends Node263 {
+  constructor(ctx) { super(); this.ctx = ctx; this.noise = null; }
+  sample(ctx, x, y, z) {
+    if (!this.noise) this.noise = new EndIslandNoise263(this.ctx.seed);
+    return this.noise.density(Math.trunc(x), Math.trunc(z));
+  }
+}
 
 export class DensityContext263 {
   constructor({ seed, density, noise }) {
@@ -459,7 +470,7 @@ export class DensityContext263 {
       case 'blend_alpha': return new BlendAlpha263();
       case 'blend_offset': return new BlendOffset263();
       case 'beardifier': return new Beardifier263();
-      case 'end_outer_islands': return new EndOuterIslands263();
+      case 'end_outer_islands': return new EndOuterIslands263(this);
       case 'spline': return this.parseSpline(node.spline);
       case 'find_top_surface':
         return new FindTopSurface263(this.parse(node.density), this.parse(node.upper_bound), node.lower_bound | 0, node.cell_height | 0);
@@ -662,7 +673,11 @@ export function compileDensity263(ctx, rootId) {
       idx = pushOp(D263_OP.PASS, emit(node.input));
     } else if (node instanceof BlendAlpha263) {
       idx = pushOp(D263_OP.ONE);
-    } else if (node instanceof BlendOffset263 || node instanceof Beardifier263 || node instanceof EndOuterIslands263) {
+    } else if (node instanceof EndOuterIslands263) {
+      // The d263 op table has no EndIslandFunction op (the native End stage
+      // evaluates it directly in end.rs), so never compile it to a wrong zero.
+      fail('end_outer_islands');
+    } else if (node instanceof BlendOffset263 || node instanceof Beardifier263) {
       idx = pushOp(D263_OP.ZERO);
     } else if (node instanceof FindTopSurface263) {
       const dens = emit(node.density);

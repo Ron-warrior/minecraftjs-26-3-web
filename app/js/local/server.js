@@ -5412,12 +5412,18 @@ export class LocalServer {
         rust: st.netherRust || 0, js: st.netherJs || 0,
         path: this.generator === '263' ? this.gen263NetherPath() : 'js',
         error: (this.gen263DimErrors && this.gen263DimErrors.nether) || null,
+        logicalHeight: 128, terrainHeight: 128, fillHeight: 128,
       },
       end: {
         chunks: (st.endRust || 0) + (st.endJs || 0),
         rust: st.endRust || 0, js: st.endJs || 0,
         path: this.generator === '263' ? this.gen263EndPath() : 'js',
         error: (this.gen263DimErrors && this.gen263DimErrors.end) || null,
+        terrainHeight: this.generator === '263' && this.gen263EndPath() !== 'js' ? 256 : 128,
+        fillHeight: this.generator === '263' && this.gen263EndPath() !== 'js' ? 256 : 128,
+        version: this.generator === '263' && this.gen263EndPath() !== 'js' ? 2 : 1,
+        vanillaBiomes: this.generator === '263' && this.gen263EndPath() !== 'js',
+        vanillaOuterIslands: this.generator === '263' && this.gen263EndPath() !== 'js',
       },
       structures2: {
         chunks: st.s2Chunks || 0, placed: st.s2Placed || 0,

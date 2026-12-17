@@ -8,9 +8,13 @@
 // chunk stage, converts its 26.3 states/biomes into the engine chunk layout,
 // and runs the structures2 overlay on top of the native terrain.
 // (The Rust fixed caches live at 24.0625..28 MiB: structures2, structures26,
-// terrain26 and physics; convert uses 28..~28.48 MiB and sim starts at 30 MiB.) The 26.3 dimension types are both height 256 (min_y 0): sections
-// 4..19 (y = 0..255), while the noise stage itself fills y = 0..127
-// (sections 4..11). End cities above y = 127 stay in sections 12..19.
+// terrain26 and physics; convert uses 28..~28.48 MiB and sim starts at 30 MiB.)
+// The 26.3 dimension types are both height 256 (min_y 0), sections 4..19
+// (y = 0..255). The Nether native stage fills its logical height 128
+// (y = 0..127, sections 4..11). The End native stage fills the full dimension
+// height 256 (y = 0..255, sections 4..19) with exact 26.3 outer islands and
+// End biome selection; End cities still build above the terrain in sections
+// 12..19.
 //
 // The returned generator mirrors the legacy nethergen/endergen shape:
 //   { genChunk(cx, cz), seed, structures2Info, structures2Chunk(cx, cz),
@@ -37,9 +41,12 @@ import {
 export const DIM_MIN_Y = 0;
 export const DIM_HEIGHT = 256; // 26.3 dimension_type height (min_y 0)
 export const TERRAIN_MIN_Y = 0;
-export const TERRAIN_HEIGHT = 128; // nether/end noise_settings height
+export const TERRAIN_HEIGHT = 128; // Nether logical height (noise_settings height)
+export const END_TERRAIN_HEIGHT = 256; // End fills the full dimension height
 const NBLOCKS = 16 * TERRAIN_HEIGHT * 16;
 const NCELLS = (TERRAIN_HEIGHT >> 4) * 64;
+const END_NBLOCKS = 16 * END_TERRAIN_HEIGHT * 16;
+const END_NCELLS = (END_TERRAIN_HEIGHT >> 4) * 64;
 const DIM_REGION = 384 * 1024;
 // Convert tables + scratch occupy 28 MiB .. ~28.48 MiB; sim starts at 30 MiB.
 // Keep both dimension plans out of every fixed Rust arena and convert scratch.
@@ -51,7 +58,7 @@ const GRADIENT = [
   1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0,
   1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
   0, 1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1,
-  1, 1, 0, 0, -1, 1, -1, 1, 0, -1, -1, -1,
+  1, 1, 0, 0, -1, 1, -1, 1, 0, 0, -1, -1,
 ];
 
 const NETHER_STATE_NAMES = [
@@ -290,16 +297,18 @@ function writeColumnBlock(sections263, sections, cx, cz, x, y, z, state263, stat
   return true;
 }
 
-function convertTerrain(raw, stateTable) {
+function convertTerrain(raw, stateTable, height = TERRAIN_HEIGHT) {
   const sections263 = new Array(24).fill(null);
   const sections = new Array(24).fill(null);
-  const present = new Uint8Array(8);
-  for (let i = 0; i < NBLOCKS; i++) {
+  const secCount = height >> 4;
+  const blocksLen = 16 * height * 16;
+  const present = new Uint8Array(secCount);
+  for (let i = 0; i < blocksLen; i++) {
     const s = raw.blocks[i];
     if (!s || isAir263(s)) continue;
     present[(i >> 8) >> 4] = 1;
   }
-  for (let sy = 0; sy < 8; sy++) {
+  for (let sy = 0; sy < secCount; sy++) {
     if (!present[sy]) continue;
     const sec = 4 + sy;
     const n = sections263[sec] = new Uint16Array(4096);
@@ -318,10 +327,11 @@ function convertTerrain(raw, stateTable) {
   return { sections263, sections };
 }
 
-function surfaceNativeBiomes(raw, seaLevel) {
+function surfaceNativeBiomes(raw, seaLevel, height = TERRAIN_HEIGHT) {
   const out = new Uint8Array(256);
-  const quartY = Math.max(0, Math.min(31, seaLevel >> 2));
-  const sy = Math.min(7, quartY >> 2);
+  const maxQuartY = (height >> 2) - 1;
+  const quartY = Math.max(0, Math.min(maxQuartY, seaLevel >> 2));
+  const sy = Math.min((height >> 4) - 1, quartY >> 2);
   const qy = Math.max(0, Math.min(3, quartY - sy * 4));
   const base = (sy * 4 + qy) * 16;
   for (let lz = 0; lz < 16; lz++) {
@@ -341,7 +351,7 @@ export function createNether263Generator(opts = {}) {
   const info = {
     used: false, error: null, roots: 0, ops: 0, dim: -1,
     minY: DIM_MIN_Y, height: DIM_HEIGHT, terrainHeight: TERRAIN_HEIGHT,
-    logicalHeight: 128,
+    fillHeight: TERRAIN_HEIGHT, logicalHeight: 128,
   };
   let ready = false;
   let plan = null, ptrs = null, rootsPtr = 0, nroots = 0;
@@ -589,7 +599,7 @@ export function createNether263Generator(opts = {}) {
   function genChunk(cx, cz) {
     if (!ready) throw new Error(info.error || 'nether26 not ready');
     const raw = rawFor(cx, cz);
-    const { sections263, sections } = convertTerrain(raw, stateTable);
+    const { sections263, sections } = convertTerrain(raw, stateTable, TERRAIN_HEIGHT);
     const starts = {};
     if (structuresEnabled) {
       let placed = false;
@@ -606,7 +616,7 @@ export function createNether263Generator(opts = {}) {
       sections,
       sections263,
       biomes: new Uint8Array(256).fill(8), // 8 = hell
-      nativeBiomes: surfaceNativeBiomes(raw, seaLevel),
+      nativeBiomes: surfaceNativeBiomes(raw, seaLevel, TERRAIN_HEIGHT),
       nativeBiomeCells: raw.biomes.slice(),
       structures: { starts, References: {} },
       fast: false,
@@ -619,6 +629,7 @@ export function createNether263Generator(opts = {}) {
     fail(e) { info.error = String((e && e.message) || e); ready = false; },
     seed, dim: -1, minY: DIM_MIN_Y, height: DIM_HEIGHT,
     terrainMinY: TERRAIN_MIN_Y, terrainHeight: TERRAIN_HEIGHT,
+    fillHeight: TERRAIN_HEIGHT,
     logicalHeight: 128, seaLevel,
     genChunk,
     _rawFor: rawFor,
@@ -636,27 +647,13 @@ export function createNether263Generator(opts = {}) {
 
 // ---- End ------------------------------------------------------------------
 
-const END_BIOME_THE_END = 58;
-const END_BIOME_HIGHLANDS = 18;
-const END_BIOME_MIDLANDS = 19;
-const END_BIOME_SMALL_ISLANDS = 45;
-const END_BIOME_BARRENS = 17;
-
-function mix64(h) {
-  h ^= h >> 30n;
-  h = BigInt.asUintN(64, h * 0xBF58476D1CE4E5B9n);
-  h ^= h >> 27n;
-  h = BigInt.asUintN(64, h * 0x94D049BB133111EBn);
-  h ^= h >> 31n;
-  return h;
-}
-
 export function createEnd263Generator(opts = {}) {
   const seed = opts.seed;
   const info = {
     used: false, error: null, roots: 0, ops: 0, dim: 1,
-    minY: DIM_MIN_Y, height: DIM_HEIGHT, terrainHeight: TERRAIN_HEIGHT,
-    logicalHeight: 256,
+    minY: DIM_MIN_Y, height: DIM_HEIGHT, terrainHeight: END_TERRAIN_HEIGHT,
+    fillHeight: END_TERRAIN_HEIGHT, logicalHeight: 256, version: 2,
+    outerIslands: 'vanilla26.3', biomeSource: 'vanilla26.3-erosion',
   };
   let ready = false;
   let plan = null, ptrs = null, rootsPtr = 0, nroots = 0;
@@ -711,7 +708,8 @@ export function createEnd263Generator(opts = {}) {
     plan = compileDensity263(ctx, rootIds);
     info.roots = plan.roots.length;
     info.ops = plan.opCount;
-    const up = uploadPlan(api, END_BASE, plan, TERRAIN_HEIGHT, [NBLOCKS * 2, NCELLS]);
+    const up = uploadPlan(api, END_BASE, plan, END_TERRAIN_HEIGHT,
+      [END_NBLOCKS * 2, END_NCELLS]);
     ptrs = up.ptrs;
     debugPtrs = { ptrs: up.ptrs, rootsPtr: up.rootsPtr, extraPtrs: up.extraPtrs };
     rootsPtr = up.rootsPtr;
@@ -749,34 +747,32 @@ export function createEnd263Generator(opts = {}) {
     if (rc !== 0) throw new Error('end26_chunk rc ' + rc + ' at ' + cx + ',' + cz);
     const D2 = api.mcrsMemory().buffer;
     const raw = {
-      blocks: new Uint16Array(D2, blocksPtr, NBLOCKS).slice(),
-      biomes: new Uint8Array(D2, biomesPtr, NCELLS).slice(),
+      blocks: new Uint16Array(D2, blocksPtr, END_NBLOCKS).slice(),
+      biomes: new Uint8Array(D2, biomesPtr, END_NCELLS).slice(),
     };
     rawCache.set(key, raw);
     if (rawCache.size > RAW_MAX) rawCache.delete(rawCache.keys().next().value);
     return raw;
   }
 
-  // Exact JS port of end.rs end_biome_at (verified 0 mismatches).
+  // Native 26.3 End biome source: 4x4x4 quart cells over the full 256 height
+  // (64 quart-y cells, index ((iyCell * 4 + qz) * 4 + qx)).
   function biomeAtQuart(qx, qy, qz) {
-    const wx = qx * 4, wz = qz * 4;
-    if (wx * wx + wz * wz <= 100 * 100) return biomeIds.the_end || END_BIOME_THE_END;
-    const rx = BigInt(floorDiv(wx, 256));
-    const rz = BigInt(floorDiv(wz, 256));
-    const h = mix64(BigInt.asUintN(64,
-      seedBig ^ BigInt.asUintN(64, rx * 0x9E3779B97F4A7C15n) ^
-      BigInt.asUintN(64, rz * 0xC2B2AE3D27D4EB4Fn)));
-    switch (Number(h & 3n)) {
-      case 0: return biomeIds.end_highlands || END_BIOME_HIGHLANDS;
-      case 1: return biomeIds.end_midlands || END_BIOME_MIDLANDS;
-      case 2: return biomeIds.small_end_islands || END_BIOME_SMALL_ISLANDS;
-      default: return biomeIds.end_barrens || END_BIOME_BARRENS;
-    }
+    if (!ready) return biomeIds.the_end;
+    const cx = floorDiv(qx, 4), cz = floorDiv(qz, 4);
+    const lx = qx - cx * 4, lz = qz - cz * 4;
+    const cy = Math.max(TERRAIN_MIN_Y,
+      Math.min(TERRAIN_MIN_Y + END_TERRAIN_HEIGHT - 1, qy * 4));
+    const sy = Math.max(0, Math.min((END_TERRAIN_HEIGHT >> 4) - 1,
+      Math.floor((cy - TERRAIN_MIN_Y) / 16)));
+    const qyl = Math.max(0, Math.min(3, (cy - TERRAIN_MIN_Y - sy * 16) >> 2));
+    const raw = rawFor(cx, cz);
+    return raw.biomes[((sy * 4 + qyl) << 4) + (lz << 2) + lx] | 0;
   }
 
   function columnTopRaw(raw, lx, lz) {
     const col = (lz << 4) | lx;
-    for (let y = 127; y >= 0; y--) {
+    for (let y = END_TERRAIN_HEIGHT - 1; y >= 0; y--) {
       const s = raw.blocks[(y << 8) | col];
       if (s && !isAir263(s)) return y;
     }
@@ -817,7 +813,7 @@ export function createEnd263Generator(opts = {}) {
   function genChunk(cx, cz) {
     if (!ready) throw new Error(info.error || 'end26 not ready');
     const raw = rawFor(cx, cz);
-    const { sections263, sections } = convertTerrain(raw, stateTable);
+    const { sections263, sections } = convertTerrain(raw, stateTable, END_TERRAIN_HEIGHT);
     const x0 = cx * 16, z0 = cz * 16;
     // Precompute native terrain tops of this chunk for the overlays.
     const tops = new Int16Array(256);
@@ -865,7 +861,7 @@ export function createEnd263Generator(opts = {}) {
       sections,
       sections263,
       biomes: new Uint8Array(256).fill(9), // 9 = sky
-      nativeBiomes: surfaceNativeBiomes(raw, 0),
+      nativeBiomes: surfaceNativeBiomes(raw, 0, END_TERRAIN_HEIGHT),
       nativeBiomeCells: raw.biomes.slice(),
       structures: { starts, References: {} },
       fast: false,
@@ -877,8 +873,8 @@ export function createEnd263Generator(opts = {}) {
     get ready() { return ready; },
     fail(e) { info.error = String((e && e.message) || e); ready = false; },
     seed, dim: 1, minY: DIM_MIN_Y, height: DIM_HEIGHT,
-    terrainMinY: TERRAIN_MIN_Y, terrainHeight: TERRAIN_HEIGHT,
-    logicalHeight: 256,
+    terrainMinY: TERRAIN_MIN_Y, terrainHeight: END_TERRAIN_HEIGHT,
+    fillHeight: END_TERRAIN_HEIGHT, logicalHeight: 256,
     genChunk,
     _rawFor: rawFor,
     _debug: debugPtrs,

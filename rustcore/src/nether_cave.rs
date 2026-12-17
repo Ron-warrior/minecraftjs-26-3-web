@@ -18,9 +18,11 @@
 //   y (uniform)                       absolute 0 .. below_top 1  (= 0 .. 126)
 //   weird_thickness_bias              absent (false)
 //
-// Noise settings nether.json: min_y 0, height 128. Anchors use the inclusive
-// `below_top` rule from carver263.js: min_y + height - 1 - below_top, so the
-// upper y anchor is 0 + 128 - 1 - 1 = 126.
+// Noise settings nether.json: min_y 0, height 128. The Nether dimension_type
+// is height 256 / logical_height 128, so this stage (like nether.rs) covers the
+// full used height y = 0..127. Anchors use the inclusive `below_top` rule from
+// carver263.js: min_y + height - 1 - below_top, so the upper y anchor is
+// 0 + 128 - 1 - 1 = 126.
 //
 // The algorithm is a deterministic line-for-line port of the cave path in
 // rustcore/src/carver.rs (which was diffed against the JS 26.3 cave carver):

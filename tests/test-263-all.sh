@@ -134,6 +134,12 @@ node tests/test-native263-path.mjs
 echo '== 26.3 native Nether/End wiring, flags, genStats and legacy saves =='
 node tests/test-nether-end263.mjs
 
+echo '== 26.3 End vanilla outer islands, biomes and full height 256 =='
+node tests/test-end263-vanilla.mjs
+
+echo '== End/Nether JS fallbacks and genStats =='
+node tests/test-end-fallback263.mjs
+
 node tests/test-gen263-worker.mjs
 node tests/test-nbt-save.mjs
 node tests/test-gen263-harness.mjs

@@ -48,7 +48,8 @@ mod nether_cave;
 mod nether;
 pub use nether_cave::{nether_cave26_version, nether_cave26_chunk};
 pub use nether::{nether26_version, nether26_setup, nether26_chunk};
-// 26.3 end terrain stage (end26_*).
+// 26.3 end terrain stage (end26_*) with its exact vanilla LegacyRandomSource/SimplexNoise.
+mod end_noise;
 mod end;
 pub use end::{end26_version, end26_setup, end26_chunk};
 // 26.3 decoration stage: placement modifiers, ores and vegetal features (features26_*).

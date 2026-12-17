@@ -2,8 +2,10 @@
 //
 // Checks:
 //   1. bridge raw hashes match the nether/end snapshots (seed 42, chunk 0,0);
-//   2. native terrain uses the 26.3 height (height 256, min_y 0; noise y 0..127),
-//      native 26.3 states in sections263 and legacy cells in sections;
+//   2. native terrain uses the 26.3 height (dimension height 256, min_y 0;
+//      End noise/material fills the full y 0..255 with exact vanilla 26.3
+//      outer islands and End biomes; Nether logical/noise height 128 fills
+//      y 0..127), native 26.3 states in sections263 and legacy cells in sections;
 //   3. Nether structures2 starts/placement and the legacy fortress fallback;
 //   4. End overlays (exit fountain/portal, entry platform, pillars) and End
 //      city blocks above y=127 (sections 12..19);
@@ -117,6 +119,18 @@ function maxY(secs) {
   }
   return top;
 }
+function rawTop(raw, airState) {
+  const ys = raw.blocks.length >> 8;
+  for (let y = ys - 1; y >= 0; y--) {
+    const base = y << 8;
+    for (let col = 0; col < 256; col++) {
+      const s = raw.blocks[base | col];
+      if (s && s !== airState) return y;
+    }
+  }
+  return -1;
+}
+const END_BIOME_IDS_ALLOWED = new Set([58, 18, 19, 45, 17]);
 function sectionBytes(sec) {
   if (!sec) return Buffer.alloc(8192);
   if (ArrayBuffer.isView(sec)) return Buffer.from(sec.buffer, sec.byteOffset, sec.byteLength);
@@ -137,9 +151,12 @@ const ng = createNether263Generator({
   structures2: { tables: tables2, stateTable, biomes263 }, biomes263,
 });
 ok(ng.ready && !ng.info.error, 'native Nether bridge is ready (' + (ng.info.error || 'ok') + ')');
-ok(ng.height === 256 && ng.minY === 0 && ng.logicalHeight === 128 && ng.terrainHeight === 128,
-  'Nether reports height 256, min_y 0, logical_height 128, noise height 128');
+ok(ng.height === 256 && ng.minY === 0 && ng.logicalHeight === 128 && ng.terrainHeight === 128 &&
+   ng.fillHeight === 128 && ng.info.fillHeight === 128,
+  'Nether reports height 256, min_y 0, logical_height 128, noise/fill height 128');
 const rawN = ng._rawFor(0, 0);
+ok(rawN.blocks.length === 16 * 128 * 16 && rawN.biomes.length === 512,
+  'Nether raw stage covers its full logical height 128 (512 biome cells)');
 const hashN = rawHashes(rawN);
 const snapN42 = snapN.chunks.find((c) => c.seed === 42 && c.cx === 0 && c.cz === 0);
 ok(!!snapN42 && hashN.blockHash === snapN42.blockHash && hashN.biomeHash === snapN42.biomeHash,
@@ -220,9 +237,28 @@ const eg = createEnd263Generator({
   structures2: { tables: tables2, stateTable, biomes263 }, biomes263,
 });
 ok(eg.ready && !eg.info.error, 'native End bridge is ready (' + (eg.info.error || 'ok') + ')');
-ok(eg.height === 256 && eg.minY === 0 && eg.logicalHeight === 256,
-  'End reports height 256, min_y 0, logical_height 256');
+ok(eg.height === 256 && eg.minY === 0 && eg.logicalHeight === 256 &&
+   eg.terrainHeight === 256 && eg.fillHeight === 256,
+  'End reports height 256, min_y 0, logical_height 256, noise/fill height 256');
+ok(eg.info.version === 2 && eg.info.outerIslands === 'vanilla26.3' &&
+   eg.info.biomeSource === 'vanilla26.3-erosion',
+  'End bridge reports vanilla 26.3 outer islands and biome source');
 const rawE = eg._rawFor(0, 0);
+ok(rawE.blocks.length === 16 * 256 * 16 && rawE.biomes.length === 1024,
+  'End raw stage fills height 256 (16*256*16 blocks, 1024 biome cells)');
+{
+  const top = rawTop(rawE, air);
+  let highNonAir = 0;
+  for (let y = 128; y < 256; y++) {
+    for (let col = 0; col < 256; col++) {
+      if (rawE.blocks[(y << 8) | col] !== air) highNonAir++;
+    }
+  }
+  ok(top > 30 && top < 128 && highNonAir === 0,
+    'End native terrain fills y 0..255 with air above the terrain (top y=' + top + ', y>=128 non-air=' + highNonAir + ')');
+  ok(rawE.biomes.every((b) => b === 58),
+    'End origin chunk selects the_end (58) across the full 256 height');
+}
 const hashE = rawHashes(rawE);
 const snapE42 = snapE.chunks.find((c) => c.seed === 42 && c.cx === 0 && c.cz === 0);
 ok(!!snapE42 && hashE.blockHash === snapE42.blockHash && hashE.biomeHash === snapE42.biomeHash,
@@ -231,7 +267,51 @@ let badE = 0;
 for (let i = 0; i < rawE.blocks.length; i++) if (rawE.blocks[i] !== air && rawE.blocks[i] !== endStone) badE++;
 ok(badE === 0, 'End raw stage returns only native air and end_stone states');
 
+// Poison the output buffers with 0xffff/0xff before a fresh chunk so an End
+// stage that still filled only y 0..127 would leave stale cells behind.
+{
+  const D = api.mcrsMemory().buffer;
+  const [bp, bmp] = eg._debug.extraPtrs;
+  new Uint16Array(D, bp, 16 * 256 * 16).fill(0xffff);
+  new Uint8Array(D, bmp, 1024).fill(0xff);
+  const rawOuter = eg._rawFor(40, 50);
+  let staleBlocks = 0, staleBiomes = 0, endStones = 0, badOuter = 0;
+  for (let i = 0; i < rawOuter.blocks.length; i++) {
+    const s = rawOuter.blocks[i];
+    if (s === 0xffff) staleBlocks++;
+    if (s === endStone) endStones++;
+    else if (s !== air) badOuter++;
+  }
+  for (let i = 0; i < rawOuter.biomes.length; i++) if (rawOuter.biomes[i] === 0xff) staleBiomes++;
+  ok(staleBlocks === 0, 'End native stage writes all y 0..255 blocks (not only y 0..127)');
+  ok(staleBiomes === 0, 'End native stage writes all 1024 biome cells over the full height');
+  ok(badOuter === 0 && endStones > 0,
+    'End outer chunk returns end_stone and air only (' + endStones + ' end_stone)');
+  const top = rawTop(rawOuter, air);
+  ok(top >= 40 && top < 128, 'End outer island shape/height sits in the vanilla range (top y=' + top + ')');
+  const outerBiomes = new Set();
+  let badBiome = 0;
+  for (const b of rawOuter.biomes) {
+    outerBiomes.add(b);
+    if (!END_BIOME_IDS_ALLOWED.has(b)) badBiome++;
+  }
+  ok(badBiome === 0 && [...outerBiomes].some((b) => b !== 58),
+    'End outer chunk uses only vanilla End biome ids: [' + [...outerBiomes].sort((a, b) => a - b).join(',') + ']');
+  ok(eg.biomeAtQuart(160, 0, 200) === rawOuter.biomes[0] &&
+     eg.biomeAtQuart(160, 63, 200) === rawOuter.biomes[(63 * 4) * 4],
+    'End biomeAtQuart covers the full 256 height (quart y 0..63)');
+  ok(eg.biomeAtQuart(0, 0, 0) === 58 && eg.biomeAtQuart(3, 63, 3) === 58,
+    'End origin quart cells select the_end from y=0 to y=255');
+}
+
 const ec = eg.genChunk(0, 0);
+ok(ec.nativeBiomeCells.length === 1024 && ec.nativeBiomeCells.every((b) => b === 58),
+  'End chunk exposes 1024 native biome cells over y 0..255');
+{
+  const ehc = eg.heightChunk(0, 0);
+  ok(ehc.height === 256 && ehc.blocks.length === 16 * 256 * 16 && eg.columnTop(0, 0) > 30,
+    'End heightChunk/columnTop cover the full 256 height');
+}
 ok(nativeAt(ec.sections263, 2, 64, 2) === endPortal, 'End exit fountain has native end_portal at (2,64,2)');
 ok(nativeAt(ec.sections263, 2, 63, 2) === bedrock, 'End exit fountain has bedrock at y=63');
 ok(nativeAt(ec.sections263, 1, 64, 2) === bedrock && nativeAt(ec.sections263, 2, 64, 1) === bedrock,
@@ -252,14 +332,16 @@ ok(nativeAt(ep.sections263, 100, 48, 0) === obsidian, 'End entry platform has ob
 ok(nativeAt(ep.sections263, 100, 49, 0) === air && nativeAt(ep.sections263, 100, 50, 0) === air &&
    nativeAt(ep.sections263, 100, 51, 0) === air, 'End entry platform has air above it (y 49..51)');
 
-const city = eg.genChunk(-81, -36);
+// Seed 42 End city chunk: vanilla 26.3 end_highlands terrain with a valid
+// potential city (20/11, salt 10387313) reaching above y=127.
+const city = eg.genChunk(-676, -280);
 const citySecs = nonEmptySections(city.sections263);
 ok(citySecs.some((i) => i >= 12 && i <= 19),
   'End city builds into sections 12..19 above the noise height: [' + citySecs.join(',') + ']');
 ok(maxY(city.sections263) > 127 && maxY(city.sections263) <= 255,
   'End city reaches above y=127 (max y=' + maxY(city.sections263) + ')');
-ok(eg.structures2Chunk(-81, -36).placed > 0 && eg.structures2Chunk(-81, -36).blocks > 0,
-  'End structures2 places real End city blocks on (-81,-36)');
+ok(eg.structures2Chunk(-676, -280).placed > 0 && eg.structures2Chunk(-676, -280).blocks > 0,
+  'End structures2 places real End city blocks on (-676,-280)');
 ok(nonEmptySections(city.sections).some((i) => i >= 12),
   'End city high blocks also have legacy cells for gameplay');
 
@@ -425,6 +507,8 @@ function enterDim(s, dim) {
   ok(st.nether && st.nether.chunks === 1 && st.nether.rust === 1 && st.nether.js === 0 &&
      st.nether.path === 'auto' && st.nether.error === null,
     'genStats().nether counts 1 Rust / 0 JS with path auto: ' + JSON.stringify(st.nether));
+  ok(st.nether.fillHeight === 128 && st.nether.terrainHeight === 128 && st.nether.logicalHeight === 128,
+    'genStats().nether reports fill/terrain height 128 and logical height 128');
   ok(wasm.nether === true && !wasm.end, 'genStats().wasm.nether becomes true after native Nether');
   s.getChunk(0, 0);
   ok(s.genStats().nether.chunks === 1, 'repeat getChunk does not double-count Nether chunks');
@@ -451,7 +535,7 @@ function enterDim(s, dim) {
   enterDim(s, 1);
   const c0 = s.getChunk(0, 0);
   const entry = s.getChunk(6, 0);
-  const city = s.getChunk(-81, -36);
+  const city = s.getChunk(-676, -280);
   const st = s.genStats();
   const wasm = st.wasm || {};
   ok(s.genFor(1).dimPath === 'rust', 'server End generator selects rust by default');
@@ -469,6 +553,9 @@ function enterDim(s, dim) {
   ok(st.end && st.end.chunks === 3 && st.end.rust === 3 && st.end.js === 0 &&
      st.end.path === 'auto' && st.end.error === null,
     'genStats().end counts 3 Rust / 0 JS with path auto: ' + JSON.stringify(st.end));
+  ok(st.end.terrainHeight === 256 && st.end.fillHeight === 256 &&
+     st.end.vanillaBiomes === true && st.end.vanillaOuterIslands === true,
+    'genStats().end reports full 256 fill and vanilla End outer islands/biomes');
   ok(wasm.end === true && !wasm.nether, 'genStats().wasm.end becomes true after native End');
   s.setBlock(100, 48, 0, 1 << 4);
   ok(s.getBlock(100, 48, 0) === (1 << 4), 'placing a block on the End entry platform works');
@@ -516,6 +603,17 @@ function enterDim(s, dim) {
   const st = s.genStats();
   ok(st.end && st.end.rust === 1 && st.end.js === 0 && st.nether && st.nether.chunks === 0,
     '?nether=js genStats keeps End Rust count separate from Nether JS mode');
+}
+{
+  const s = serverHarness('42', 'http://localhost/?end=js&structures2=js');
+  enterDim(s, 1);
+  const c = s.getChunk(0, 0);
+  const st = s.genStats();
+  ok(s.genFor(1).dimPath === 'js' && !c.sections263 && nonEmptySections(c.secs).length > 0,
+    '?end=js&structures2=js keeps the legacy End generator path');
+  ok(st.end && st.end.chunks === 1 && st.end.rust === 0 && st.end.js === 1 &&
+     st.structures2 && st.structures2.end.chunks === 0,
+    '?end=js&structures2=js reports JS End chunks and no native structures2 End chunks');
 }
 
 // ---- 5. legacy saved Nether/End chunks still load ---------------------------

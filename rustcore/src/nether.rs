@@ -6,6 +6,14 @@
 //                                    default_block netherrack,
 //                                    default_fluid lava, material_rule nether,
 //                                    no aquifers (aquifers disabled)
+//   dimension_type/the_nether.json  height 256, min_y 0, logical_height 128
+//
+// Height note: the Nether dimension is 256 blocks tall (sections 4..19 in the
+// engine layout), but its logical_height and noise_settings height are both
+// 128. Vanilla therefore fills only y = 0..127 (sections 4..11) with noise,
+// material rules and nether_cave carving; everything above y = 127 stays air.
+// This stage fills that full used height (y = 0..127) and rejects larger
+// heights in nether26_setup because MAX_HEIGHT == 128.
 //   noise_router.final_density      add(squeeze(interpolated(4,8,
 //                                    mul(blend_density(lerp(gradient y -8..24,
 //                                    0..1, 2.5, lerp(gradient y 104..128,

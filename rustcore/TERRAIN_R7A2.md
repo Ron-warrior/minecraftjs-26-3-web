@@ -111,12 +111,15 @@ Exports: `nether_cave26_version()`, `nether_cave26_chunk(seed_lo, seed_hi, cx, c
 min_y, height, out_mask) -> i32` (writes `u8[16*height*16]`, 1 = carved; returns
 carved count), plus internal `carve_mask` used by `nether.rs`.
 
-## End terrain — `end.rs`
+## End terrain — `end.rs` + `end_noise.rs`
 
-From `noise_settings/end.json` and `material_rule/end.json`:
-- Height 128, min_y 0, sea_level 0; default block `end_stone`, default fluid `air`;
-  material rule is a single `end_stone` rule; aquifers disabled. Density > 0 ->
-  `end_stone`, else `air`.
+From `noise_settings/end.json`, `dimension_type/the_end.json` and
+`material_rule/end.json`:
+- Dimension height 256, min_y 0 (sections 4..19, y 0..255), sea_level 0; default
+  block `end_stone`, default fluid `air`; material rule is a single `end_stone`
+  rule; aquifers disabled. Density > 0 -> `end_stone`, else `air`. The stage
+  fills the full dimension height y 0..255 (air above the terrain), so native
+  output covers End cities up to y 177.
 - `end/islands`: main island term = `(clamp(100 - distance_to_point(0,0,0), -100,
   80) - 8) * 0.0078125` sampled at y=0, maxed with `end_outer_islands`.
   `end/sloped_cheese = end/islands + end/base_3d_noise`; base_3d_noise is
@@ -125,20 +128,26 @@ From `noise_settings/end.json` and `material_rule/end.json`:
 - Final density: `add(squeeze(interpolated(cell_xz=8, cell_y=4,
   blend_density(lerp(gradient y 4..32 0..1, -0.234375, lerp(gradient y 56..312 1..0,
   -23.4375, end/sloped_cheese))) * 0.64))), beardifier(0))`.
-- Biomes: the_end (id 58) on the main island; outer cells use end_highlands (18),
-  end_midlands (19), small_end_islands (45), end_barrens (17).
+- **Exact 26.3 outer islands** (`minecraft:end_outer_islands` = EndIslandFunction):
+  `LegacyRandomSource(seed).consumeCount(17292)` seeds a 2D `SimplexNoise`.
+  `getHeightValue(noise, sectionX, sectionZ)` starts at `-100.0F`, scans chunk
+  offsets -12..12, and for every chunk with `x^2+z^2 > 4096` and simplex
+  `< -0.9F` raises the height to `clamp(100 - dist * islandSize, -100, 80)`
+  with `islandSize = (abs(x)*3439 + abs(z)*147) % 13 + 9`. Density is
+  `(height - 8) / 128`. No main island inside this function (the main slab is
+  the separate `slice(clamp(...))` branch in `end/islands`).
+- **Exact 26.3 End biomes** (`TheEndBiomeSource`): quart -> block -> chunk;
+  `chunkX^2 + chunkZ^2 <= 4096` -> `the_end` (58); otherwise erosion
+  `end/islands` sampled at `((chunkX*2+1)*8, blockY, (chunkZ*2+1)*8)`:
+  `> 0.25` -> `end_highlands` (18), `>= -0.0625` -> `end_midlands` (19),
+  `< -0.21875` -> `small_end_islands` (45), else `end_barrens` (17).
 - **No End carvers in 26.3:** every End biome JSON has `"carvers": []`.
-- **Approximation note:** JS has no 26.3 End generator, fixture `end_outer_islands`
-  has no parameters, and `biome-parameters.json` has no `minecraft:end` rows.
-  `end.rs` uses deterministic, seed-based, 26.3-shaped outer islands and outer biome
-  selection. Main island, sloped-cheese constants, old_blended base noise, gradients,
-  interpolation, squeeze and material rule follow the fixture; exact vanilla
-  outer-island art is not claimed.
 
-Exports: `end26_version()`, `end26_setup(seed_lo, seed_hi, base_noise_root,
+Exports: `end26_version() -> 2`, `end26_setup(seed_lo, seed_hi, base_noise_root,
 end_stone, air) -> i32`, `end26_chunk(cx, cz, out_blocks, out_biomes) -> i32`.
 `base_noise_root` is the d263 op index for `minecraft:end/base_3d_noise` compiled by
-the harness; `out_blocks` is `u16[16*128*16]`, `out_biomes` is `u8[512]`.
+the harness; `out_blocks` is `u16[16*256*16]` (y 0..255), `out_biomes` is
+`u8[64*16] = u8[1024]`.
 
 ## Harnesses and snapshots
 
@@ -148,17 +157,20 @@ After `node tools/build-rust.mjs`, run from repo root:
 - `node rustcore/tools/nether-diff.mjs [--json]` — nether determinism, structural
   checks, timings and snapshot compare; `--update-snapshots` writes
   `rustcore/tools/snapshots/nether.json`.
-- `node rustcore/tools/end-diff.mjs [--json]` — end determinism, structural checks,
-  timings and snapshot compare; `--update-snapshots` writes
+- `node rustcore/tools/end-diff.mjs [--json]` — end determinism, bit-exact
+  Rust-vs-JS reference diff (`end-ref263.js`), structural checks, timings and
+  snapshot compare; `--update-snapshots` writes
   `rustcore/tools/snapshots/end.json`.
 
 ## Diffed vs new, and limits
 
 - **Diffed against current JS:** overworld surface/material rules only
   (`surface.rs` vs `MaterialContext263`, 420 chunks, 0 blocks differ required).
-- **New / deterministic snapshot-only:** nether terrain + material rules,
-  `minecraft:nether_cave`, end terrain. JS has no 26.3 nether/end generators, so
-  these use determinism checks, structural assertions and snapshot hashes.
-- **Not done:** nothing is wired into `generateChunk`; decoration, features,
-  structures, mobs, portals and lighting are out of scope; end outer islands and
-  outer biome selection are approximations.
+- **Diffed against the pure-JS 26.3 reference:** End terrain, outer islands,
+  full 256 height and biome grid (`end-diff.mjs` vs `end-ref263.js`: 420 chunks /
+  5 seeds, 0 block and 0 biome differences). Nether terrain, material rules and
+  `minecraft:nether_cave` are deterministic snapshot-tested (no JS 26.3 nether
+  generator exists), 420 chunks / 5 seeds, snapshot match.
+- **Wired live:** `nether-end-wasm263.js` runs both stages through the
+  worker/server pool; Nether fills logical height 128 (y 0..127), End fills the
+  full 256 height (y 0..255) with exact vanilla outer islands and biomes.

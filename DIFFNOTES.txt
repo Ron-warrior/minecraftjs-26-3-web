@@ -103,3 +103,73 @@ tests/test-nether-end263.mjs (new)
 tests/test-263-all.sh
   - Added tests/test-nether-end263.mjs to the 26.3 gate (now 76 node commands
     plus the 30-test parity loop).
+
+-------------------------------------------------------------------------------
+Follow-up piece: exact vanilla End outer islands/biomes + full End height
+-------------------------------------------------------------------------------
+
+Files changed / added
+---------------------
+rustcore/src/end_noise.rs (new)
+  - Exact Mojang 26.x LegacyRandomSource (48-bit LCG, consumeCount,
+    nextInt(bound), nextDouble), SimplexNoise (2D getValue + permutation) and
+    26.3 end_outer_islands height/density (doffs=-100, -12..12 scan, >4096,
+    simplex < -0.9, island size formula, (h-8)/128).
+
+rustcore/src/end.rs
+  - Rewrote the End stage to exact vanilla 26.3: end/islands = max(main slab,
+    end_outer_islands), TheEndBiomeSource selection (4096 chunk^2 center,
+    erosion=end/islands at ((chunkX*2+1)*8, blockY, (chunkZ*2+1)*8), thresholds
+    0.25/-0.0625/-0.21875 -> highlands/midlands/small_end_islands/end_barrens),
+    full dimension height 256 (y 0..255, blocks u16[16*256*16], biomes
+    u8[64*16]=1024), fixed interpolation grid indexing (ix0=lz>>3 etc.),
+    end26_version()=2. end26_setup keeps its 5-arg ABI.
+rustcore/src/lib.rs
+  - Added mod end_noise.
+rustcore/src/nether.rs, rustcore/src/nether_cave.rs
+  - Comment-only height semantics (Nether fills its logical height 128).
+
+app/js/local/vanilla26/end-simplex263.js (new)
+app/js/local/vanilla26/end-ref263.js (new)
+  - Pure-JS exact 26.3 End reference (LegacyRandomSource/SimplexNoise/outer
+    islands, full 256 chunk generator and vanilla biomes) used by density263.js
+    and the diff harness/new tests.
+app/js/local/vanilla26/density263.js
+  - EndOuterIslands263 now evaluates the real seeded outer-islands density;
+    compileDensity263 rejects end_outer_islands instead of compiling to zero.
+app/js/local/vanilla26/nether-end-wasm263.js
+  - End full-height bridge (END_TERRAIN_HEIGHT=256, 65536 blocks, 1024 biome
+    cells, End base noise plan height 256, native biomeAtQuart over quart y
+    0..63, columnTop/heightChunk up to 255, info.version=2/outerIslands/
+    biomeSource/fillHeight), Nether fillHeight 128; fixed the copied GRADIENT
+    row-15 typo (-1,-1,-1 -> 0,-1,-1) so noise matches vanilla/JS.
+app/js/local/server.js
+  - genStats().nether adds logicalHeight/terrainHeight/fillHeight=128;
+    genStats().end adds terrainHeight/fillHeight/version/vanillaBiomes/
+    vanillaOuterIslands on the native path (legacy values under ?end=js).
+
+rustcore/tools/dim-harness.mjs
+  - Fixed the same GRADIENT row-15 typo to match noise263/terrain-wasm/density.
+rustcore/tools/end-diff.mjs
+  - Height 256, bit-exact JS-reference diff (blocks + biomes, 0 diffs),
+    snapshot version 2, y>=128 pure air check, outer biome coverage.
+rustcore/tools/snapshots/end.json, nether.json
+  - Regenerated snapshots for the exact End stage and corrected gradient.
+
+tests/test-nether-end263.mjs
+  - Updated for full-height End raw/biomes, vanilla End info, genStats fields,
+    buffer-poison full-height check, vanilla End city chunk (-676,-280).
+tests/test-end263-vanilla.mjs (new)
+  - 37 checks: outer island formula/range/shape, void gaps, exact biome
+    selection/thresholds, full-height fill, bit-exact Rust-vs-JS match.
+tests/test-end-fallback263.mjs (new)
+  - 24 checks: safe native failure, ?end=js/?nether=js/?structures2=js,
+    truthful genStats and error fallback to legacy JS.
+tests/test-263-all.sh
+  - Runs both new focused tests after test-nether-end263.mjs.
+docs/README updates: README.md, docs/parity.md, docs/rust-core-26.3.md,
+  rustcore/TERRAIN_R7A2.md, DIFFNOTES.txt; docs/*.html regenerated.
+app/js/local/gen-bundle.js
+  - Rebuilt with node tools/build-gen-bundle.mjs (new wasm + bridge/reference).
+app/mcrs/pkg/mcjs_core.wasm
+  - Rebuilt with node tools/build-rust.mjs (end26 version 2).
