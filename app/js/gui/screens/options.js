@@ -289,6 +289,7 @@ const KEY_BINDINGS = {
   back: ['key.back', 'key.categories.movement'], right: ['key.right', 'key.categories.movement'],
   jump: ['key.jump', 'key.categories.movement'], sneak: ['key.sneak', 'key.categories.movement'], sprint: ['key.sprint', 'key.categories.movement'],
   drop: ['key.drop', 'key.categories.gameplay'], inventory: ['key.inventory', 'key.categories.inventory'],
+  recipeBook: ['minecraftjs.key.recipeBook', 'key.categories.inventory'],
   chat: ['key.chat', 'key.categories.multiplayer'], playerlist: ['key.playerlist', 'key.categories.multiplayer'],
   pickItem: ['key.pickItem', 'key.categories.gameplay'], command: ['key.command', 'key.categories.multiplayer'],
   screenshot: ['key.screenshot', 'key.categories.misc'], perspective: ['key.togglePerspective', 'key.categories.misc'],

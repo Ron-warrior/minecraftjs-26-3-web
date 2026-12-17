@@ -1,0 +1,780 @@
+// Pure DOM-free index and logic for the 26.3 recipe book UI.
+// Reads the four data tables already loaded into game.assets.data:
+// recipes263, cooking263, stonecutting263 and smithing263.
+// No rendering or container side effects live here so Node tests can import it.
+
+export const RECIPE_BOOK_CATEGORIES = [
+  { id: 'crafting', label: 'Crafting' },
+  { id: 'cooking', label: 'Cooking' },
+  { id: 'stonecutting', label: 'Stonecutting' },
+  { id: 'smithing', label: 'Smithing' },
+];
+
+const WILDCARD_META = new Set([-1, 32767]);
+const SPECIAL_FIELDS = [
+  'input', 'material', 'target', 'dye', 'banner', 'source', 'shell', 'fuel', 'star',
+  'map', 'template', 'base', 'addition', 'back', 'front', 'left', 'right',
+];
+const OPTIONAL_SPECIAL_FIELDS = new Set(['star', 'trail', 'twinkle', 'shapes']);
+
+const asInt = (n) => (Number.isFinite(Number(n)) ? Number(n) | 0 : null);
+const uniqueIds = (list) => {
+  const out = [];
+  const seen = new Set();
+  for (const value of Array.isArray(list) ? list : [list]) {
+    const id = asInt(value);
+    if (id === null || id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+};
+
+function nilMeta(raw) {
+  if (!raw || typeof raw !== 'object') return -1;
+  const meta = raw.damage !== undefined ? raw.damage
+    : raw.meta !== undefined ? raw.meta
+      : raw.metadata !== undefined ? raw.metadata : -1;
+  const n = asInt(meta);
+  return n === null ? -1 : n;
+}
+
+// Normalize any recipe ingredient shape (direct id, tag ids, meta/damage) to:
+// { ref, ids:[...], meta, label? }. meta -1 / 32767 means any damage.
+export function normalizeIngredient(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') {
+    const id = asInt(raw);
+    return id !== null && id > 0 ? { ref: raw, ids: [id], meta: -1 } : null;
+  }
+  if (typeof raw === 'string') return null;
+  if (Array.isArray(raw)) {
+    const ids = uniqueIds(raw.map((r) => (r && typeof r === 'object' ? (r.id !== undefined ? r.id : r.item) : r)));
+    return ids.length ? { ref: raw, ids, meta: -1 } : null;
+  }
+  if (typeof raw !== 'object') return null;
+  let ids = [];
+  if (Array.isArray(raw.ids)) ids = uniqueIds(raw.ids);
+  else if (Array.isArray(raw.values)) ids = uniqueIds(raw.values);
+  else if (Array.isArray(raw.items)) ids = uniqueIds(raw.items);
+  else if (raw.id !== undefined) ids = uniqueIds([raw.id]);
+  else if (raw.item !== undefined) ids = uniqueIds([raw.item]);
+  if (!ids.length) return null;
+  return { ref: raw, ids, meta: nilMeta(raw) };
+}
+
+function normalizeIngredientList(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    const ing = normalizeIngredient(raw);
+    if (ing) out.push(ing);
+  }
+  return out;
+}
+
+function ingredientStack(ing) {
+  if (!ing || !ing.ids || !ing.ids.length) return null;
+  const id = ing.ids[0];
+  const meta = Number.isFinite(ing.meta) ? ing.meta : -1;
+  return { id: id | 0, count: 1, damage: meta >= 0 ? meta | 0 : 0, nbt: null };
+}
+
+function ingredientNames(ing, nameFor) {
+  if (!ing || !ing.ids) return [];
+  return ing.ids.map((id) => nameFor(ingredientStack({ ids: [id], meta: ing.meta })));
+}
+
+function labelIngredient(ing, nameFor) {
+  const names = ingredientNames(ing, nameFor);
+  if (!names.length) return 'Unknown ingredient';
+  if (names.length === 1) return names[0];
+  const first = names[0];
+  const extra = names.length - 1;
+  return `${first} or ${extra} more`;
+}
+
+function decorateIngredient(ing, nameFor) {
+  if (!ing) return null;
+  const label = labelIngredient(ing, nameFor);
+  return { ...ing, label, names: ingredientNames(ing, nameFor) };
+}
+
+export function matchesIngredient(stack, ingredientOrRef) {
+  if (!stack || ingredientOrRef === null || ingredientOrRef === undefined) return false;
+  const id = asInt(stack.id);
+  if (id === null) return false;
+  const damageRaw = stack.damage !== undefined ? stack.damage : (stack.meta !== undefined ? stack.meta : 0);
+  const damage = asInt(damageRaw) ?? 0;
+  const ing = normalizeIngredient(ingredientOrRef);
+  if (!ing || !ing.ids.includes(id)) return false;
+  const meta = ing.meta;
+  if (WILDCARD_META.has(meta)) return true;
+  return damage === meta;
+}
+
+function stackCountOf(stack) {
+  if (!stack || asInt(stack.id) === null) return 0;
+  const n = Number(stack.count);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(0, Math.floor(n));
+}
+
+function aggregateInventory(inventoryStacks) {
+  const groups = new Map();
+  if (!Array.isArray(inventoryStacks)) return [];
+  for (const stack of inventoryStacks) {
+    const count = stackCountOf(stack);
+    if (count <= 0) continue;
+    const id = asInt(stack.id);
+    const damage = asInt(stack.damage !== undefined ? stack.damage : 0) ?? 0;
+    const key = id + ':' + damage;
+    const prev = groups.get(key);
+    if (prev) prev.count += count;
+    else groups.set(key, { id, damage, count });
+  }
+  return [...groups.values()];
+}
+
+function candidateGroups(ing, groups) {
+  if (!ing) return [];
+  const cands = [];
+  for (let i = 0; i < groups.length; i++) {
+    if (matchesIngredient(groups[i], ing)) cands.push(i);
+  }
+  return cands;
+}
+
+function canAssignAll(reqs, groups) {
+  if (!reqs.length) return true;
+  const candidates = reqs.map((req) => candidateGroups(req, groups));
+  const order = reqs.map((_, i) => i).sort((a, b) => candidates[a].length - candidates[b].length);
+  const remaining = groups.map((g) => g.count);
+  const failed = new Set();
+  const visit = (step) => {
+    if (step === order.length) return true;
+    const stateKey = step + '|' + remaining.join(',');
+    if (failed.has(stateKey)) return false;
+    const cands = candidates[order[step]];
+    for (const gi of cands) {
+      if (remaining[gi] <= 0) continue;
+      remaining[gi]--;
+      if (visit(step + 1)) return true;
+      remaining[gi]++;
+    }
+    failed.add(stateKey);
+    return false;
+  };
+  return visit(0);
+}
+
+function reqSignature(req) {
+  const ids = (req.ids || []).slice().sort((a, b) => a - b).join(',');
+  return `${ids}|${req.meta}`;
+}
+
+export function analyzeCraftability(entry, inventoryStacks = []) {
+  if (!entry) return { craftable: false, missing: [{ ingredient: null, need: 1, have: 0, label: 'Unknown recipe' }] };
+  const reqs = entry.requirements || [];
+  if (!reqs.length) {
+    if (entry.category === 'crafting' && entry.special === true) {
+      return {
+        craftable: false,
+        missing: [{ ingredient: null, need: 1, have: 0, label: entry.generic ? 'Two damaged items of the same type' : 'Craft manually' }],
+      };
+    }
+    return { craftable: true, missing: [] };
+  }
+  const groups = aggregateInventory(inventoryStacks);
+  if (canAssignAll(reqs, groups)) return { craftable: true, missing: [] };
+
+  // Build a readable missing list. Group identical requirements first; this
+  // gives "need 4, have 1" for repeated cells like four planks.
+  const grouped = new Map();
+  for (const req of reqs) {
+    const sig = reqSignature(req);
+    const prev = grouped.get(sig);
+    if (prev) prev.need++;
+    else grouped.set(sig, { req, need: 1 });
+  }
+  const missing = [];
+  for (const { req, need } of grouped.values()) {
+    let have = 0;
+    for (const g of groups) if (matchesIngredient(g, req)) have += g.count;
+    if (have < need) {
+      missing.push({
+        ingredient: req,
+        need,
+        have,
+        label: req.label || (req.ids && req.ids.length ? `Item ${req.ids[0]}` : 'Ingredient'),
+      });
+    }
+  }
+  if (!missing.length) {
+    // Overlapping tags can fail even when each ingredient alone has enough.
+    // Report whichever requirements cannot be placed in a greedy pass.
+    const remaining = groups.map((g) => g.count);
+    const unmatched = new Map();
+    for (const req of reqs) {
+      const cands = candidateGroups(req, groups);
+      let placed = false;
+      for (const gi of cands) {
+        if (remaining[gi] > 0) { remaining[gi]--; placed = true; break; }
+      }
+      if (!placed) {
+        const sig = reqSignature(req);
+        const prev = unmatched.get(sig);
+        if (prev) prev.need++;
+        else unmatched.set(sig, { ingredient: req, need: 1, have: 0, label: req.label || 'Ingredient' });
+      }
+    }
+    if (unmatched.size) missing.push(...unmatched.values());
+    else {
+      const first = reqs[0];
+      missing.push({ ingredient: first, need: 1, have: 0, label: first.label || 'Ingredient' });
+    }
+  }
+  return { craftable: false, missing };
+}
+
+function fallbackNameFor(stack) {
+  return stack && stack.id !== undefined ? `Item ${stack.id}` : 'Item';
+}
+
+function makeNameFor(opts) {
+  const user = opts && typeof opts.nameFor === 'function' ? opts.nameFor : null;
+  const itemNames = opts && opts.itemNames;
+  return (stack) => {
+    if (!stack) return 'Item';
+    if (user) {
+      try {
+        const n = user(stack);
+        if (n !== undefined && n !== null && String(n).length) return String(n);
+      } catch { /* fall through */ }
+    }
+    if (itemNames) {
+      if (typeof itemNames.get === 'function') {
+        const hit = itemNames.get(stack.id);
+        if (typeof hit === 'string' && hit) return hit;
+        if (hit && hit.displayName) return String(hit.displayName);
+      } else if (itemNames[stack.id] !== undefined) {
+        const hit = itemNames[stack.id];
+        return typeof hit === 'string' ? hit : String(hit.displayName || itemNames[stack.id]);
+      }
+    }
+    return fallbackNameFor(stack);
+  };
+}
+
+function makeStack(raw, fallbackId = null, defaultCount = 1) {
+  let id = fallbackId;
+  let count = defaultCount;
+  let damage = 0;
+  if (raw && typeof raw === 'object') {
+    if (raw.id !== undefined && asInt(raw.id) !== null) id = asInt(raw.id);
+    else if (raw.item !== undefined && asInt(raw.item) !== null) id = asInt(raw.item);
+    if (raw.count !== undefined && Number.isFinite(Number(raw.count))) count = Math.max(1, Math.floor(Number(raw.count)));
+    if (raw.damage !== undefined && asInt(raw.damage) !== null) damage = asInt(raw.damage);
+    else if (raw.meta !== undefined && asInt(raw.meta) !== null) damage = asInt(raw.meta);
+  } else if (typeof raw === 'number') {
+    const n = asInt(raw);
+    if (n !== null) id = n;
+  }
+  if (id === null || id === undefined) id = 0;
+  return { id: id | 0, count: count | 0, damage: damage < 0 ? 0 : damage | 0, nbt: null };
+}
+
+function trimPattern(pattern) {
+  if (!Array.isArray(pattern) || !pattern.length) return [];
+  let rows = pattern.map((r) => String(r ?? ''));
+  const filled = (row) => /[^ .]/.test(row);
+  while (rows.length && !filled(rows[0])) rows = rows.slice(1);
+  while (rows.length && !filled(rows[rows.length - 1])) rows = rows.slice(0, -1);
+  if (!rows.length) return [];
+  let minX = Infinity, maxX = -1;
+  for (const row of rows) {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] !== ' ' && row[x] !== '.') {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+  if (maxX < minX) return [];
+  return rows.map((row) => row.slice(minX, maxX + 1));
+}
+
+function shapedGrid(recipe) {
+  const rows = trimPattern(recipe.pattern);
+  if (!rows.length) return null;
+  const key = recipe.key || recipe.keys || {};
+  const width = Math.max(...rows.map((r) => r.length));
+  const height = rows.length;
+  const cells = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const ch = rows[y][x];
+      if (ch === undefined || ch === ' ' || ch === '.') { cells.push(null); continue; }
+      cells.push(normalizeIngredient(key[ch]));
+    }
+  }
+  return { width, height, cells };
+}
+
+function specialSubtitle(recipe) {
+  const type = String(recipe && recipe.type || '');
+  if (type.includes('bannerduplicate')) return 'Banner Duplicate';
+  if (recipe && recipe.add_material_count_to_result) return 'Map Cloning';
+  if (type.endsWith('crafting_transmute')) return 'Transmute';
+  if (type.includes('bookcloning')) return 'Book Cloning';
+  if (type.includes('decorated_pot')) return 'Decorated Pot';
+  if (type.includes('firework_rocket')) return 'Firework Rocket';
+  if (type.includes('firework_star_fade')) return 'Firework Fade';
+  if (type.includes('firework_star')) return 'Firework Star';
+  if (type.endsWith('crafting_dye')) return 'Dye';
+  if (type.includes('mapextending')) return 'Map Extending';
+  if (type.includes('repairitem')) return 'Repair';
+  if (type.includes('shielddecoration')) return 'Shield Decoration';
+  if (type.includes('crafting_imbue')) return 'Tipped Arrow';
+  return 'Special';
+}
+
+function specialRequirements(recipe) {
+  const type = String(recipe && recipe.type || '');
+  const get = (name) => normalizeIngredient(recipe ? recipe[name] : null);
+  const push = (out, ing, times = 1) => {
+    if (!ing) return;
+    for (let i = 0; i < times; i++) out.push(ing);
+  };
+  const out = [];
+  if (type.includes('bannerduplicate')) {
+    push(out, get('banner'), 2);
+  } else if (type.endsWith('crafting_transmute')) {
+    push(out, get('input'), 1);
+    let count = 1;
+    if (recipe && recipe.add_material_count_to_result) {
+      count = Math.max(1, Number(recipe.material_count && recipe.material_count.min) || 1);
+    }
+    push(out, get('material'), count);
+  } else if (type.includes('bookcloning')) {
+    push(out, get('source'), 1);
+    push(out, get('material'), 1);
+  } else if (type.includes('decorated_pot')) {
+    for (const k of ['back', 'front', 'left', 'right']) push(out, get(k), 1);
+  } else if (type.includes('firework_rocket')) {
+    push(out, get('shell'), 1);
+    push(out, get('fuel'), 1);
+  } else if (type.includes('firework_star_fade')) {
+    push(out, get('target'), 1);
+    push(out, get('dye'), 1);
+  } else if (type.includes('firework_star')) {
+    push(out, get('fuel'), 1);
+    push(out, get('dye'), 1);
+  } else if (type.endsWith('crafting_dye')) {
+    push(out, get('target'), 1);
+    push(out, get('dye'), 1);
+  } else if (type.includes('mapextending')) {
+    push(out, get('map'), 1);
+    push(out, get('material'), 8);
+  } else if (type.includes('repairitem')) {
+    // Generic two-item repair has no fixed item fields: ghost-only.
+  } else if (type.includes('shielddecoration')) {
+    push(out, get('target'), 1);
+    push(out, get('banner'), 1);
+  } else if (type.includes('crafting_imbue')) {
+    push(out, get('source'), 1);
+    push(out, get('material'), 1);
+  } else {
+    let added = false;
+    for (const key of SPECIAL_FIELDS) {
+      if (OPTIONAL_SPECIAL_FIELDS.has(key)) continue;
+      const ing = get(key);
+      if (ing) { push(out, ing, 1); added = true; }
+    }
+    if (!added && recipe && recipe.shapes && typeof recipe.shapes === 'object') {
+      for (const raw of Object.values(recipe.shapes)) push(out, normalizeIngredient(raw), 1);
+    }
+  }
+  return out;
+}
+
+function specialTitle(recipe, result, nameFor) {
+  const type = String(recipe && recipe.type || '');
+  if (type.includes('repairitem')) return 'Repair Item';
+  if (result && result.id > 0 && !(type.endsWith('trim'))) return nameFor(result);
+  return nameFor(result);
+}
+
+function baseEntry(fields) {
+  return {
+    key: fields.key,
+    id: fields.id,
+    category: fields.category,
+    type: fields.type,
+    station: fields.station,
+    subtitle: fields.subtitle,
+    title: fields.title,
+    result: fields.result,
+    recipe: fields.recipe,
+    requirements: fields.requirements,
+    grid: fields.grid,
+    ingredientStacks: fields.ingredientStacks,
+    ingredientNames: fields.ingredientNames,
+    special: !!fields.special,
+    generic: !!fields.generic,
+  };
+}
+
+function prepareRequirements(rawRequirements, nameFor, entry) {
+  const requirements = rawRequirements
+    .map((ing) => decorateIngredient(ing, nameFor))
+    .filter(Boolean);
+  const ingredientStacks = requirements.map((req) => ingredientStack(req));
+  const names = new Set();
+  for (const req of requirements) {
+    for (const n of req.names || []) if (n) names.add(n);
+  }
+  entry.requirements = requirements;
+  entry.ingredientStacks = ingredientStacks;
+  entry.ingredientNames = [...names];
+  return entry;
+}
+
+function buildCraftingEntries(recipes263, nameFor, out) {
+  const list = Array.isArray(recipes263 && recipes263.recipes) ? recipes263.recipes : [];
+  for (const recipe of list) {
+    if (!recipe || typeof recipe !== 'object') continue;
+    const type = String(recipe.type || '');
+    const id = String(recipe.id || '');
+    const isShaped = type.includes('crafting_shaped');
+    const isShapeless = type.includes('crafting_shapeless');
+    const rawResult = recipe.result;
+    let result = makeStack(rawResult, null, 1);
+    let title = null;
+    let subtitle;
+    let grid = null;
+    let reqs = [];
+    let special = false;
+    let generic = false;
+    if (isShaped) {
+      subtitle = 'Shaped';
+      grid = shapedGrid(recipe);
+      if (grid) {
+        for (const cell of grid.cells) if (cell) reqs.push(cell);
+      }
+    } else if (isShapeless) {
+      subtitle = 'Shapeless';
+      const ingredients = normalizeIngredientList(recipe.ingredients);
+      reqs = ingredients;
+      grid = { width: 3, height: 3, cells: [...ingredients, ...new Array(Math.max(0, 9 - ingredients.length)).fill(null)], shapeless: true, count: ingredients.length };
+    } else {
+      subtitle = specialSubtitle(recipe);
+      special = true;
+      reqs = specialRequirements(recipe);
+      if (type.includes('repairitem')) generic = true;
+    }
+
+    // Recipes whose jar result is empty or absent still need an icon/title.
+    if (!(result.id > 0)) {
+      if (id === 'map_cloning' || id === 'map_extending') {
+        result = makeStack(null, 358, 1);
+        title = nameFor(result);
+      } else if (type.includes('repairitem')) {
+        result = makeStack(null, 145, 1);
+        title = 'Repair Item';
+      } else {
+        // Fall back to a representative ingredient icon if one exists.
+        const fallback = reqs[0] ? ingredientStack(reqs[0]) : null;
+        result = fallback || makeStack(null, 340, 1);
+        title = nameFor(result);
+      }
+    }
+    if (!title) title = specialTitle(recipe, result, nameFor);
+
+    const entry = baseEntry({
+      key: 'crafting:' + id,
+      id,
+      category: 'crafting',
+      type,
+      station: 'crafting',
+      subtitle,
+      title,
+      result,
+      recipe,
+      requirements: [],
+      grid,
+      ingredientStacks: [],
+      ingredientNames: [],
+      special,
+      generic,
+    });
+    prepareRequirements(reqs, nameFor, entry);
+    out.crafting.push(entry);
+  }
+}
+
+function buildCookingEntries(cooking263, nameFor, out) {
+  const kinds = [
+    ['smelting', 'furnace', 'Smelting'],
+    ['blasting', 'blast_furnace', 'Blasting'],
+    ['smoking', 'smoker', 'Smoking'],
+    ['campfire', 'campfire', 'Campfire'],
+  ];
+  for (const [tableKey, station, subtitle] of kinds) {
+    const list = Array.isArray(cooking263 && cooking263[tableKey]) ? cooking263[tableKey] : [];
+    for (const recipe of list) {
+      if (!recipe || typeof recipe !== 'object') continue;
+      const type = String(recipe.type || '');
+      const id = String(recipe.id || '');
+      const result = makeStack(recipe.result, null, 1);
+      const ing = normalizeIngredient(recipe.ingredient);
+      const entry = baseEntry({
+        key: 'cooking:' + id,
+        id,
+        category: 'cooking',
+        type,
+        station,
+        subtitle,
+        title: nameFor(result),
+        result,
+        recipe,
+        requirements: [],
+        grid: null,
+        ingredientStacks: [],
+        ingredientNames: [],
+        special: false,
+        generic: false,
+      });
+      prepareRequirements(ing ? [ing] : [], nameFor, entry);
+      out.cooking.push(entry);
+    }
+  }
+}
+
+function buildStonecuttingEntries(stonecutting263, nameFor, out) {
+  const list = Array.isArray(stonecutting263 && stonecutting263.recipes) ? stonecutting263.recipes : [];
+  for (const recipe of list) {
+    if (!recipe || typeof recipe !== 'object') continue;
+    const type = String(recipe.type || 'minecraft:stonecutting');
+    const id = String(recipe.id || '');
+    const result = makeStack(recipe.result, null, 1);
+    const ing = normalizeIngredient(recipe.ingredient);
+    const entry = baseEntry({
+      key: 'stonecutting:' + id,
+      id,
+      category: 'stonecutting',
+      type,
+      station: 'stonecutter',
+      subtitle: 'Stonecutting',
+      title: nameFor(result),
+      result,
+      recipe,
+      requirements: [],
+      grid: null,
+      ingredientStacks: [],
+      ingredientNames: [],
+      special: false,
+      generic: false,
+    });
+    prepareRequirements(ing ? [ing] : [], nameFor, entry);
+    out.stonecutting.push(entry);
+  }
+}
+
+function patternTitle(recipe, nameFor) {
+  const pattern = String(recipe && recipe.pattern || '').replace(/^minecraft:/, '').trim();
+  if (!pattern) return null;
+  const words = pattern.split(/[_\-]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+  if (!words.length) return null;
+  // "Bolt Armor Trim" uses the 26.3 trim pattern id and the item class.
+  return `${words.join(' ')} Armor Trim`;
+}
+
+function buildSmithingEntries(smithing263, nameFor, out) {
+  const transform = Array.isArray(smithing263 && smithing263.transform) ? smithing263.transform : [];
+  for (const recipe of transform) {
+    if (!recipe || typeof recipe !== 'object') continue;
+    const type = String(recipe.type || 'minecraft:smithing_transform');
+    const id = String(recipe.id || '');
+    const result = makeStack(recipe.result, null, 1);
+    const reqs = [normalizeIngredient(recipe.template), normalizeIngredient(recipe.base), normalizeIngredient(recipe.addition)].filter(Boolean);
+    const entry = baseEntry({
+      key: 'smithing:' + id,
+      id,
+      category: 'smithing',
+      type,
+      station: 'smithing',
+      subtitle: 'Transform',
+      title: nameFor(result),
+      result,
+      recipe,
+      requirements: [],
+      grid: null,
+      ingredientStacks: [],
+      ingredientNames: [],
+      special: false,
+      generic: false,
+    });
+    prepareRequirements(reqs, nameFor, entry);
+    out.smithing.push(entry);
+  }
+  const trim = Array.isArray(smithing263 && smithing263.trim) ? smithing263.trim : [];
+  for (const recipe of trim) {
+    if (!recipe || typeof recipe !== 'object') continue;
+    const type = String(recipe.type || 'minecraft:smithing_trim');
+    const id = String(recipe.id || '');
+    const templateIng = normalizeIngredient(recipe.template);
+    const result = ingredientStack(templateIng) || makeStack(null, 6343, 1);
+    const reqs = [templateIng, normalizeIngredient(recipe.base), normalizeIngredient(recipe.addition)].filter(Boolean);
+    const title = patternTitle(recipe, nameFor) || nameFor(result);
+    const entry = baseEntry({
+      key: 'smithing:' + id,
+      id,
+      category: 'smithing',
+      type,
+      station: 'smithing',
+      subtitle: 'Trim',
+      title,
+      result,
+      recipe,
+      requirements: [],
+      grid: null,
+      ingredientStacks: [],
+      ingredientNames: [],
+      special: false,
+      generic: false,
+    });
+    prepareRequirements(reqs, nameFor, entry);
+    out.smithing.push(entry);
+  }
+}
+
+export function buildRecipeBook(data, opts = {}) {
+  const source = data || {};
+  const nameFor = makeNameFor(opts);
+  const out = { crafting: [], cooking: [], stonecutting: [], smithing: [] };
+  buildCraftingEntries(source.recipes263, nameFor, out);
+  buildCookingEntries(source.cooking263, nameFor, out);
+  buildStonecuttingEntries(source.stonecutting263, nameFor, out);
+  buildSmithingEntries(source.smithing263, nameFor, out);
+  const entries = [...out.crafting, ...out.cooking, ...out.stonecutting, ...out.smithing];
+  // Keys must stay unique even if a future data file repeats an id.
+  const seenKeys = new Map();
+  for (const e of entries) {
+    const n = seenKeys.get(e.key) || 0;
+    seenKeys.set(e.key, n + 1);
+    if (n > 0) e.key = `${e.key}#${n}`;
+  }
+  const categoryCounts = {
+    crafting: out.crafting.length,
+    cooking: out.cooking.length,
+    stonecutting: out.stonecutting.length,
+    smithing: out.smithing.length,
+  };
+  return { entries, byCategory: out, categoryCounts };
+}
+
+function normalizeSearch(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[_\-/:]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function searchHaystack(entry, nameFor) {
+  const parts = [
+    entry.title, entry.id, entry.type, entry.subtitle, entry.station, entry.category,
+    entry.recipe && entry.recipe.group,
+  ];
+  for (const n of entry.ingredientNames || []) parts.push(n);
+  // Search also covers every tag option name even if a tag label is abbreviated.
+  for (const req of entry.requirements || []) {
+    if (!req || !req.ids) continue;
+    for (const id of req.ids) parts.push(nameFor({ id, damage: req.meta >= 0 ? req.meta : 0, count: 1 }));
+  }
+  return normalizeSearch(parts.filter(Boolean).join(' '));
+}
+
+export function filterEntries(entriesOrIndex, opts = {}) {
+  const index = entriesOrIndex && !Array.isArray(entriesOrIndex) && Array.isArray(entriesOrIndex.entries)
+    ? entriesOrIndex : null;
+  const source = index ? index.entries : (Array.isArray(entriesOrIndex) ? entriesOrIndex : []);
+  const category = opts.category === undefined ? 'crafting' : opts.category;
+  const query = normalizeSearch(opts.query || '');
+  const tokens = query ? query.split(' ').filter(Boolean) : [];
+  const nameFor = makeNameFor(opts);
+  const inventory = Array.isArray(opts.inventory) ? opts.inventory : [];
+  const out = [];
+  for (const entry of source) {
+    if (!entry) continue;
+    if (category && category !== 'all' && entry.category !== category) continue;
+    if (tokens.length) {
+      const hay = searchHaystack(entry, nameFor);
+      if (!tokens.every((t) => hay.includes(t))) continue;
+    }
+    if (opts.craftableOnly) {
+      if (!analyzeCraftability(entry, inventory).craftable) continue;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
+export function getEntryGrid(entry, size = 3) {
+  if (!entry || !entry.grid) return null;
+  const n = Math.max(1, Math.min(3, Math.floor(Number(size) || 3)));
+  const grid = entry.grid;
+  const out = new Array(n * n).fill(null);
+  if (grid.shapeless) {
+    const reqs = entry.requirements || [];
+    if (reqs.length > n * n) return null;
+    for (let i = 0; i < reqs.length; i++) out[i] = reqs[i];
+    return out;
+  }
+  const w = grid.width | 0;
+  const h = grid.height | 0;
+  if (!w || !h || w > n || h > n) return null;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      out[y * n + x] = grid.cells[y * w + x] || null;
+    }
+  }
+  return out;
+}
+
+export function compatibleStation(entry, contextKind) {
+  if (!entry) return false;
+  const kind = String(contextKind || '').toLowerCase().replace(/^minecraft:/, '');
+  if (entry.category === 'crafting') {
+    return kind === 'inventory' || kind === 'crafting_table' || kind === 'crafting';
+  }
+  if (entry.category === 'cooking') {
+    if (entry.station === 'furnace') return kind === 'furnace';
+    if (entry.station === 'blast_furnace') return kind === 'blast_furnace';
+    if (entry.station === 'smoker') return kind === 'smoker';
+    if (entry.station === 'campfire') return kind === 'campfire';
+    return false;
+  }
+  if (entry.category === 'stonecutting') return kind === 'stonecutter';
+  if (entry.category === 'smithing') return kind === 'smithing' || kind === 'smithing_table';
+  return false;
+}
+
+export function getIngredientRefs(entry) {
+  if (!entry || !Array.isArray(entry.requirements)) return [];
+  return entry.requirements.map((r) => r.ref ?? r);
+}
+
+export default {
+  RECIPE_BOOK_CATEGORIES,
+  buildRecipeBook,
+  matchesIngredient,
+  analyzeCraftability,
+  filterEntries,
+  getEntryGrid,
+  getIngredientRefs,
+  compatibleStation,
+  normalizeIngredient,
+};

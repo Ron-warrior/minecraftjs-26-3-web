@@ -65,6 +65,7 @@ export const MINECRAFTJS_EN = {
   'minecraftjs.packs.defaultDescription': 'The default look of MinecraftJS',
   'minecraftjs.loading': 'Loading...',
   'minecraftjs.key.zoom': 'Zoom',
+  'minecraftjs.key.recipeBook': 'Recipe Book',
   'minecraftjs.key.hideGui': 'Hide GUI',
   'minecraftjs.deathScreen.spectate': 'Spectate world',
   'options.advancedTooltips': 'Advanced Tooltips',

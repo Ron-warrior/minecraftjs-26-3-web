@@ -196,7 +196,7 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe book (shaped/shapeless, banners, firework recipes). The full 26.3 recipe data is now loaded (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) with the full 26.3 block and item tables (1,360 blocks, 1,737 items, see `docs/full-263-audit.md`). Missing: the recipe-book UI of modern versions and a campfire block cooking timer. |
+| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe table and the full 26.3 recipe data (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) and the full 26.3 block and item tables (1,360 blocks, 1,737 items, see `docs/full-263-audit.md`). The 26.3 recipe-book UI is now live on survival screens: a Recipe Book button sits above the top-right of the container GUI, and the default `R` key (`recipeBook` binding) opens it on the player inventory (2x2), crafting table (3x3), furnace, blast furnace, smoker, stonecutter and smithing table. It is not shown on the creative inventory, chests or other containers. Tabs list Crafting (1,266), Cooking (116: 73 smelting, 25 blasting, 9 smoking, 9 campfire), Stonecutting (351) and Smithing (30: 12 transform, 18 trim), with live 26.3 item/block display names and icons from `app/data/items.json` and the four recipe tables. It has a search box, craftable-only toggle, paged list, persistent selected/ghost state, and touch-sized targets with no hover-only actions; touch search also has an on-screen QWERTY keypad. Craftable rows fill the current crafting grid or set the matching station input/recipe through normal container clicks (the server stays authoritative). Missing-ingredient rows and wrong-station rows show as dimmed ghosts and leave slots unchanged. Remaining gaps: campfire recipes are listed but cannot be applied because there is no campfire station screen or block cooking timer; special crafting recipes without a fixed grid (including generic repair) and 3x3 recipes on the 2x2 inventory stay ghost/station-hint states; a desktop Chromium run on a local build checked the button, `R` key, tabs, search, pager, ghost state, a server-authoritative stick fill and the touch-sized 390x844 layout with its close button and on-screen QWERTY keypad, but a real-phone play-through has not been recorded yet. Save format is unchanged and the old stonecutter grid UI still works. |
 | Furnace | Exists | — | Smelting/fuel tables, 200-tick cook, lit state, hopper interaction exist. |
 | Blast furnace / smoker | Exists | — | Fixed since this document: block ids, half-time smelting (2x speed), 2x blast XP, own GUI state, saved with the world. |
 | Brewing / enchanting | Partly | M | Brewing stands and enchanting tables work in 1.8 form. 26.3 changes (e.g. enchantment tags, new enchantments like Swift Sneak, Mending differences) are missing. |
@@ -302,7 +302,13 @@ and the 26.3 generator are already live; see the dated log).
    terrain, End outer islands and biomes already run exact vanilla 26.3 on the
    native Rust stages). (XL)
 5. **Remaining survival polish** — modern combat/offhand, 26.3 weather details,
-   full waterlogging, cross-chunk lighting, and modern UI/recipe book. (M)
+   full waterlogging, cross-chunk lighting. The 26.3 recipe-book UI landed
+   (crafting, cooking, stonecutting and smithing tabs; live 26.3 names/icons;
+   search, craftable-only filter, ghost rows, server-authoritative grid/station
+   fill, touch targets and on-screen keypad); what remains is the campfire
+   station screen/timer, a real-phone play-through (desktop Chromium and an
+   emulated 390x844 touch viewport were checked on a local build), and
+   exact modern recipe-book parity for special recipes. (M)
 
 ## Fixed alongside this document (2026-12-12)
 

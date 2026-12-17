@@ -4,7 +4,7 @@ import { skullModel, shulkerBoxNode, shulkerColor, conduitShellNode } from './ti
 import { blockModel } from './entity-models.js';
 import { composeBanner, bannerLayers, buildBanner, bannerSwing } from './banner.js';
 import { itemModelName } from '../world/blockstates.js';
-import { blocks } from '../world/blocks.js';
+import { blocks, blocksByName } from '../world/blocks.js';
 import { FORMAT, colorParams } from '../gfx/device.js';
 import { mat4, D2R } from '../gfx/math.js';
 import { Node } from '../gfx/scene.js';
@@ -33,6 +33,24 @@ const ICON_DEPTH_STATE = { blend: 'none', depthTest: true, depthWrite: true, col
 const DIR_N = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 const SHADE_GUI = [0.5, 1.0, 0.8, 0.8, 0.6, 0.6];
 const rgbOf = (c) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+
+// Resolve the block def whose model a block item should use. 26.3 item ids do
+// not follow the old 1.8 "block + 2100" rule: prefer the item row's
+// legacyBlockId, then the block table by name, then a matching legacy id.
+// Never return a block whose name disagrees with the item row.
+export function blockDefForItem(item, game) {
+  if (!item) return null;
+  const row = (game && game.assets && game.assets.itemsById && game.assets.itemsById.get(item.id)) ||
+    (game && game.items && typeof game.items.def === 'function' && game.items.def(item.id)) || null;
+  const itemName = (row && (row.name || row.name263)) ||
+    (game && game.items && typeof game.items.name === 'function' ? game.items.name(item.id) : null);
+  const matches = (b) => !!b && (!itemName || b.name === itemName || b.name263 === itemName);
+  if (row && Number.isInteger(row.legacyBlockId) && matches(blocks[row.legacyBlockId])) return blocks[row.legacyBlockId];
+  if (itemName && matches(blocksByName[itemName])) return blocksByName[itemName];
+  if (matches(blocks[item.id])) return blocks[item.id];
+  if (item.id >= 2300 && item.id < 6196 && matches(blocks[item.id - 2100])) return blocks[item.id - 2100];
+  return null;
+}
 
 export class ItemRenderer {
   constructor(game) {
@@ -103,7 +121,7 @@ export class ItemRenderer {
       // renderers (chest/skull/banner), compass/clock frames, else bake from
       // the blockstate (first variant, else unconditional multipart parts),
       // trying damage-aware name, file alias, then the raw 1.8 name.
-      const b = blocks[item.id];
+      const b = blockDefForItem(item, g);
       const mapped = b ? itemModelName(b.name, item.damage) : mname;
       if (mapped === 'chest' || mapped === 'trapped_chest' || mapped === 'ender_chest' ||
           mapped === 'banner' || (mapped.startsWith && mapped.startsWith('skull_')) ||
@@ -114,9 +132,12 @@ export class ItemRenderer {
         m = { kind: 'generated', layers: ['item/compass_00'], display: res.display, name: 'compass' };
       } else if (item.id === 347 || mapped.startsWith('clock')) {
         m = { kind: 'generated', layers: ['item/clock_00'], display: res.display, name: 'clock' };
-      } else if (b || ((item.id >= 2300 && item.id < 6196) && blocks[item.id - 2100])) {
-        // post-1.8 block items (N + 2100) bake from their block's blockstate
-        const bb = b || blocks[item.id - 2100];
+      } else if (item.id === 6079 || mapped === 'recovery_compass' || mname === 'recovery_compass') {
+        // Recovery compass only has numbered models (recovery_compass_00..31)
+        m = { kind: 'generated', layers: ['item/recovery_compass_00'], display: res.display, name: 'recovery_compass' };
+      } else if (b) {
+        // block items bake from their block's blockstate
+        const bb = b;
         let hit = null, baked = null;
         const f = this.store.resolveFile(bb.name);
         const fm = this.store.resolveFile(mapped);

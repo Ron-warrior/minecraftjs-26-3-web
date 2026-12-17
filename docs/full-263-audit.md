@@ -1,5 +1,7 @@
 # Full vanilla 26.3 content gap audit
 
+> **Status note (2026-12-17):** This file records the earlier content-gap audit. The 26.3 recipe tables, station handlers and recipe-book UI are now tracked in `docs/parity.md` and the README; the counts below are historical and are not rewritten.
+
 Date: 2026-12-17  
 Baseline: `cb782b01866c01a5490e03e8325eff99b7df0a3b` (live data frozen with `git show HEAD:`).  
 Vanilla source: official Mojang 26.3 client jar extracted under `external/vanilla263/jar/` (2,042 recipe files, 1,447 loot tables, 300 block tag files), plus `app/data/mc263-blocks.json`, `mc263-items.json`, `mc263-item-defaults.json` and `app/js/world/ids263.js`. Read-only audit; no source changes.

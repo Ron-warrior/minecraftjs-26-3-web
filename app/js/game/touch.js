@@ -107,7 +107,12 @@ export class TouchControls {
   // and never over death (Respawn is mandatory).
   closeVisible() {
     const g = this.game;
-    return this.active && g.inWorld && !!g.screens.current && !g.dead;
+    if (!this.active || !g.inWorld || !g.screens.current || g.dead) return false;
+    // The recipe book is a modal with its own large close button; keep the
+    // global top-left X hidden so a tap there cannot close the whole container.
+    const book = g.screens.current.recipeBook;
+    if (book && book.isOpen) return false;
+    return true;
   }
 
   // ---------------------------------------------------------------- layout

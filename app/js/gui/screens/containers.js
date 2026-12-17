@@ -14,8 +14,10 @@ import { C } from '../../protocol/packets.js';
 import { Writer } from '../../protocol/buffer.js';
 import { copy, stackable, stonecutterRecipesFor, stonecutterResult } from '../../game/container.js';
 import { blocks } from '../../world/blocks.js';
+import { RecipeBookUI } from '../recipe-book-ui.js';
 
 const quickcraft = (stage, mode) => (stage & 3) | ((mode & 3) << 2);
+const slotRange = (start, count) => Array.from({ length: count }, (_, i) => start + i);
 
 function playerInvSlots(start, x0, y0, hotbarY) {
   const out = [];
@@ -45,9 +47,23 @@ export class ContainerScreen extends Screen {
     this.doubleClick = false;
     this.shiftClickedItem = null;
     this.hovered = null;
+    this.recipeBook = null;
+    this._recipeBookMouseDown = false;
   }
 
   get inv() { return this.game.inventory; }
+
+  // Survival container screens that support the 26.3 recipe book override these.
+  recipeBookEnabled() { return false; }
+  recipeBookContext() { return null; }
+
+  _ensureRecipeBook() {
+    if (!this.recipeBookEnabled()) return null;
+    const ctx = this.recipeBookContext();
+    if (!ctx) return null;
+    if (!this.recipeBook) this.recipeBook = new RecipeBookUI(this);
+    return this.recipeBook;
+  }
 
   init() {
     this.guiLeft = Math.floor((this.width - this.xSize) / 2);
@@ -101,6 +117,12 @@ export class ContainerScreen extends Screen {
     for (const b of this.buttons) b.render(gui, mx, my);
     for (const f of this.fields) f.render(gui);
     this.drawOverlay && this.drawOverlay(gui, mx, my);
+    const rb = this._ensureRecipeBook();
+    if (rb && rb.isOpen) {
+      rb.render(gui, mx, my);
+      return;
+    }
+    if (rb) rb.renderButton(gui, mx, my);
     // Cursor item
     if (cursor) {
       let shown = cursor;
@@ -134,6 +156,15 @@ export class ContainerScreen extends Screen {
   }
 
   mouseDown(mx, my, button, e) {
+    const rb = this._ensureRecipeBook();
+    if (rb) {
+      if (rb.isOpen) {
+        this._recipeBookMouseDown = true;
+        rb.mouseDown(mx, my, button, e);
+        return true;
+      }
+      if (button === 0 && rb.mouseDownButton(mx, my)) return true;
+    }
     for (const b of this.buttons) if (button === 0 && b.mouseDown(mx, my, this.game)) return true;
     for (const f of this.fields) f.mouseDown(mx, my, this.gui);
     if (this.extraMouseDown && this.extraMouseDown(mx, my, button)) return true;
@@ -180,12 +211,25 @@ export class ContainerScreen extends Screen {
   }
 
   mouseMove(mx, my) {
+    const rb = this._ensureRecipeBook();
+    if (rb && rb.isOpen) { rb.mouseMove(mx, my); return; }
     if (!this.dragSplitting) return;
     const slot = this.slotAt(mx, my);
     if (slot !== null) this._tryAddDrag(slot);
   }
 
   mouseUp(mx, my, button, e) {
+    const rb = this._ensureRecipeBook();
+    if (rb && (rb.isOpen || this._recipeBookMouseDown)) {
+      if (this._recipeBookMouseDown) rb.mouseUp(mx, my, button, e);
+      this._recipeBookMouseDown = false;
+      this._mouseIsDown = false;
+      this.dragSplitting = false;
+      this.dragSlots.clear();
+      this.ignoreMouseUp = true;
+      this.doubleClick = false;
+      return;
+    }
     for (const b of this.buttons) if (b.mouseUp) b.mouseUp();
     if (!this._mouseIsDown) return;
     this._mouseIsDown = false;
@@ -238,8 +282,21 @@ export class ContainerScreen extends Screen {
 
   key(e) {
     const g = this.game;
+    const rb = this._ensureRecipeBook();
+    if (rb && rb.isOpen) {
+      if (rb.key(e)) return true;
+      if (e.code === 'Escape') { rb.closeBook(); return true; }
+      const searchFocused = !!(rb.searchField && rb.searchField.focused) || !!(rb.search && rb.search.focused);
+      if (!searchFocused && e.code === (g.settings.keys.recipeBook || 'KeyR')) { rb.closeBook(); return true; }
+      return true;
+    }
     for (const f of this.fields) if (f.focused && f.key(e)) return true;
     if (this.fields.some((f) => f.focused) && e.code !== 'Escape') return true;
+    if (rb && e.code === (g.settings.keys.recipeBook || 'KeyR')) {
+      rb.openBook();
+      if (g.sound && g.sound.playUi) g.sound.playUi('gui.button.press', 1);
+      return true;
+    }
     if (e.code === 'Escape' || e.code === g.settings.keys.inventory) { this.close(); return true; }
     if (this.hovered !== null && !this.inv.cursor) {
       for (let i = 0; i < 9; i++) {
@@ -250,6 +307,17 @@ export class ContainerScreen extends Screen {
       if (e.code === g.settings.keys.drop) { this.handleClick(this.hovered, this.hovered, e.ctrl ? 1 : 0, 4); return true; }
     }
     return true;
+  }
+
+  char(c) {
+    const rb = this._ensureRecipeBook();
+    if (rb && rb.isOpen) return rb.char(c);
+    return super.char(c);
+  }
+
+  wheel(d) {
+    const rb = this._ensureRecipeBook();
+    if (rb && rb.isOpen) return rb.wheel(d);
   }
 
   close() {
@@ -303,6 +371,11 @@ export class InventoryScreen extends ContainerScreen {
   }
 
   drawForeground(gui) { this.title(gui, this.game.assets.translate('container.crafting'), 86, 16); }
+
+  recipeBookEnabled() { return true; }
+  recipeBookContext() {
+    return { kind: 'inventory', stationType: 'inventory', gridSize: 2, gridSlots: [1, 2, 3, 4], outputSlot: 0, playerSlots: slotRange(9, 36) };
+  }
 }
 
 const POTION_ICON = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 8: 10, 9: 11, 10: 7, 11: 14, 12: 15, 13: 16, 14: 8, 15: 13, 16: 12, 17: 9, 18: 5, 19: 6, 20: 17, 21: 23, 22: 18, 29: 16 };
@@ -370,6 +443,20 @@ class SimpleScreen extends ContainerScreen {
     const x = this.titleX !== undefined ? this.titleX : this.xSize / 2 - gui.textWidth(t) / 2;
     this.title(gui, t, x, this.titleY);
     this.title(gui, this.game.assets.translate('container.inventory'), 8, this.ySize - 96 + 2);
+  }
+  recipeBookEnabled() {
+    const t = this.container && this.container.type;
+    return t === 'minecraft:crafting_table' || t === 'minecraft:furnace' || t === 'minecraft:blast_furnace' || t === 'minecraft:smoker';
+  }
+  recipeBookContext() {
+    const t = this.container && this.container.type;
+    if (t === 'minecraft:crafting_table') {
+      return { kind: 'crafting_table', stationType: t, gridSize: 3, gridSlots: slotRange(1, 9), outputSlot: 0, playerSlots: slotRange(10, 36) };
+    }
+    if (t === 'minecraft:furnace' || t === 'minecraft:blast_furnace' || t === 'minecraft:smoker') {
+      return { kind: t.slice('minecraft:'.length), stationType: t, inputSlots: [0], outputSlot: 2, playerSlots: slotRange(3, 36) };
+    }
+    return null;
   }
 }
 
@@ -684,9 +771,16 @@ class StonecutterScreen extends SimpleScreen {
   }
 
   wheel(d) {
+    const rb = this._ensureRecipeBook();
+    if (rb && rb.isOpen) return rb.wheel(d);
     const list = this._syncInput();
     const pages = Math.max(1, Math.ceil(list.length / 16));
     this.page = (this.page + (d > 0 ? 1 : -1) + pages) % pages;
+  }
+
+  recipeBookEnabled() { return true; }
+  recipeBookContext() {
+    return { kind: 'stonecutter', stationType: this.container.type, inputSlots: [0], outputSlot: 1, playerSlots: slotRange(2, 36), selectRecipe: (index) => this.selectRecipe(index) };
   }
 }
 
@@ -698,6 +792,10 @@ class SmithingScreen extends SimpleScreen {
     super.drawBackground(gui);
     const any = [0, 1, 2].some((i) => !!this.container.get(i));
     if (any && !this.container.get(3)) gui.blit(this.tex, this.guiLeft + 65, this.guiTop + 46, 176, 0, 28, 21);
+  }
+  recipeBookEnabled() { return true; }
+  recipeBookContext() {
+    return { kind: 'smithing', stationType: this.container.type, inputSlots: [0, 1, 2], outputSlot: 3, playerSlots: slotRange(4, 36) };
   }
 }
 
