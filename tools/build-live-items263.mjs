@@ -262,7 +262,7 @@ const creativeAdded = [];
 // stone_stairs row) to its tab and to search. This is idempotent and also
 // rebuilds the tabs from the base creative file if a tab lost entries.
 for (const row of allItems) {
-  if (row.name === 'air' || row.itemId263 === undefined) continue;
+  if (row.name === 'air' || (row.itemId263 === undefined && row.id < 6000)) continue;
   const src = items263.find((x) => x.name === row.name);
   const label = tabFor(row.name, src, row);
   addToTab(label, row);

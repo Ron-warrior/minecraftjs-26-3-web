@@ -187,10 +187,11 @@ ok('itemId263 unique per live row', (() => {
 
 // ---- creative tab coverage -------------------------------------------------
 const search = creative.tabs.find((t) => t.label === 'search');
-ok('creative search holds all live items', !!search && search.items.length === 2064, String(search && search.items.length));
+ok('creative search holds all live items', !!search && search.items.length === 2065, String(search && search.items.length));
 const searchIds = new Set(search ? search.items.map((x) => (Array.isArray(x) ? x[0] : x.id)) : []);
 ok('creative search contains every new block item', blockItems.filter((r) => r.name !== 'air').every((r) => searchIds.has(r.id)));
 ok('creative search contains every new plain item', newPlainItems.every((r) => searchIds.has(r.id)));
+ok('creative materials tab holds raw_copper', (creative.tabs.find((t) => t.label === 'materials').items || []).some((x) => (Array.isArray(x) ? x[0] : x.id) === 7003));
 
 // ---- recipe / cooking / stonecutting / smithing / loot data ----------------
 ok('crafting recipes total 1266', recipes263.recipes.length === 1266, String(recipes263.recipes.length));
