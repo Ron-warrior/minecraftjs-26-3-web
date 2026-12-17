@@ -5533,9 +5533,9 @@ globalThis.__MCRS_WASM_BYTES__="AGFzbQEAAAABjQhhYAF/AXxgAX8Bf2ABfwF+YAJ/fwF/YAJ/
       exports: decoded.exports,
       memory: decoded.memory,
       bridge: host,
-      async activate(api9) {
+      async activate(api10) {
         if (!entry) throw new Error(`wasm pack ${manifest.id}: glue exports no activate(api)`);
-        return entry(api9);
+        return entry(api10);
       },
       call: (fnName, ...args) => host.call(fnName, ...args),
       dispose() {
@@ -5618,13 +5618,13 @@ mc._host_call_sync = __mc_host_call_sync
       return v;
     };
     host.register({
-      mc_activate: (api9) => call("mc_activate", api9)
+      mc_activate: (api10) => call("mc_activate", api10)
       // Register python functions under their names too, when present.
     });
     return {
       pyodide: py,
       bridge: host,
-      async activate(api9) {
+      async activate(api10) {
         py.globals.set("__mc_entry_source", entrySource);
         await py.runPythonAsync(`
 import builtins
@@ -5632,7 +5632,7 @@ _ns = {"__name__": "__main__", "__builtins__": builtins}
 exec(compile(__mc_entry_source, "main.py", "exec"), _ns)
 `);
         try {
-          return await call("mc_activate", api9 == null ? null : api9);
+          return await call("mc_activate", api10 == null ? null : api10);
         } catch (e) {
           if (e && /no such module function: mc_activate/.test(String(e.message || e))) return null;
           throw e;
@@ -6254,68 +6254,68 @@ def mc_dispatch(name, json_text):
     }
     return true;
   }
-  function attachContentApi(api9, manifest) {
+  function attachContentApi(api10, manifest) {
     const m = manifestOf(manifest);
     validateApiManifest(m, { installed: [...registry.mods.keys(), ...m.dependencies || []] });
     registry.mods.set(m.id, m);
     const bus = createEventBus(m.id);
-    api9.manifest = m;
-    api9.apiVersion = MOD_API_VERSION;
-    api9.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [], creative: [] };
-    api9.registerBlock = (opts) => {
+    api10.manifest = m;
+    api10.apiVersion = MOD_API_VERSION;
+    api10.content = { blocks: [], items: [], recipes: [], smelting: [], blockEntities: [], loot: [], dispensers: [], creative: [] };
+    api10.registerBlock = (opts) => {
       checkPermission(m, "content");
       const e = registerBlock(m, opts);
-      api9.content.blocks.push(e);
+      api10.content.blocks.push(e);
       return e;
     };
-    api9.registerItem = (opts) => {
+    api10.registerItem = (opts) => {
       checkPermission(m, "content");
       const e = registerItem(m, opts);
-      api9.content.items.push(e);
+      api10.content.items.push(e);
       return e;
     };
-    api9.registerRecipe = (opts) => {
+    api10.registerRecipe = (opts) => {
       checkPermission(m, "content");
       const e = registerRecipe(m, opts);
-      api9.content.recipes.push(e);
+      api10.content.recipes.push(e);
       return e;
     };
-    api9.registerSmelting = (opts) => {
+    api10.registerSmelting = (opts) => {
       checkPermission(m, "content");
       const e = registerSmelting(m, opts);
-      api9.content.smelting.push(e);
+      api10.content.smelting.push(e);
       return e;
     };
-    api9.registerBlockEntity = (opts) => {
+    api10.registerBlockEntity = (opts) => {
       checkPermission(m, "content");
       const e = registerBlockEntity(m, opts);
-      api9.content.blockEntities.push(e);
+      api10.content.blockEntities.push(e);
       return e;
     };
-    api9.registerLoot = (opts) => {
+    api10.registerLoot = (opts) => {
       checkPermission(m, "content");
       const e = registerLoot(m, opts);
-      api9.content.loot.push(e);
+      api10.content.loot.push(e);
       return e;
     };
-    api9.registerDispenserBehavior = (opts) => {
+    api10.registerDispenserBehavior = (opts) => {
       checkPermission(m, "content");
       const e = registerDispenserBehavior(m, opts);
-      api9.content.dispensers.push(e);
+      api10.content.dispensers.push(e);
       return e;
     };
-    api9.registerCreativeItem = (opts) => {
+    api10.registerCreativeItem = (opts) => {
       checkPermission(m, "content");
       const e = registerCreativeItem(m, opts);
-      api9.content.creative.push(e);
+      api10.content.creative.push(e);
       return e;
     };
-    api9.provide = (name, impl) => provideService(m.id, name, impl);
-    api9.service = (name) => getService(name);
-    api9.services = () => listServices();
-    api9.on = (name, fn) => bus.on(name, fn);
-    api9.off = (name, fn) => bus.off(name, fn);
-    api9.data = {
+    api10.provide = (name, impl) => provideService(m.id, name, impl);
+    api10.service = (name) => getService(name);
+    api10.services = () => listServices();
+    api10.on = (name, fn) => bus.on(name, fn);
+    api10.off = (name, fn) => bus.off(name, fn);
+    api10.data = {
       get(key, fallback = null) {
         checkPermission(m, "storage");
         const d = dataOf(m.id);
@@ -6346,7 +6346,7 @@ def mc_dispatch(name, json_text):
         return saveData(m.id);
       }
     };
-    api9.command = (name, fn) => {
+    api10.command = (name, fn) => {
       checkPermission(m, "commands");
       if (typeof name !== "string" || !NAME_RE.test(name)) throw new Error('Bad command name "' + name + '"');
       if (typeof fn !== "function") throw new Error("api.command needs a function");
@@ -6356,14 +6356,14 @@ def mc_dispatch(name, json_text):
       };
     };
     for (const [name, perm] of [["world", "world"], ["player", "player"], ["chat", "chat"]]) {
-      const orig = api9[name];
+      const orig = api10[name];
       if (typeof orig !== "function") continue;
-      api9[name] = (...args) => {
+      api10[name] = (...args) => {
         checkPermission(m, perm);
-        return orig.apply(api9, args);
+        return orig.apply(api10, args);
       };
     }
-    return api9;
+    return api10;
   }
   function modQualifiedName(id) {
     const n = id | 0;
@@ -6562,39 +6562,39 @@ def mc_dispatch(name, json_text):
     const s = typeof globalThis !== "undefined" ? globalThis.mcjsserver : null;
     return s && s.server && typeof s.server.addEffect === "function" ? s.server : null;
   }
-  function gameOf(api9) {
+  function gameOf(api10) {
     try {
-      return api9 && api9.game && api9.game() || globalThis.game || null;
+      return api10 && api10.game && api10.game() || globalThis.game || null;
     } catch {
       return globalThis.game || null;
     }
   }
-  function needWorld(api9) {
-    const g = gameOf(api9);
+  function needWorld(api10) {
+    const g = gameOf(api10);
     if (!g || !g.world) throw new Error("No world yet: start or join a world first");
     return g.world;
   }
-  function needPlayer(api9) {
-    const g = gameOf(api9);
+  function needPlayer(api10) {
+    const g = gameOf(api10);
     if (!g || !g.player) throw new Error("No player yet: start or join a world first");
     return g.player;
   }
-  function worldHelper(api9) {
+  function worldHelper(api10) {
     return {
       // Raw world object (escape hatch). Throws when there is no world.
       get raw() {
-        return needWorld(api9);
+        return needWorld(api10);
       },
       available() {
-        const g = gameOf(api9);
+        const g = gameOf(api10);
         return !!(g && g.world);
       },
       getState(x, y, z) {
-        return needWorld(api9).getState(x, y, z);
+        return needWorld(api10).getState(x, y, z);
       },
       // { id, state, name, def } — id is state >> 4, def is the block table row.
       getBlock(x, y, z) {
-        const w = needWorld(api9);
+        const w = needWorld(api10);
         const state = w.getState(x, y, z);
         let def = null;
         try {
@@ -6605,7 +6605,7 @@ def mc_dispatch(name, json_text):
         return { id: state >> 4, state, name: def ? def.name ?? null : null, def };
       },
       getBlockId(x, y, z) {
-        return needWorld(api9).getState(x, y, z) >> 4;
+        return needWorld(api10).getState(x, y, z) >> 4;
       },
       // Write a block state. In singleplayer this goes through the local server,
       // so the change is authoritative (it reaches the save and the client).
@@ -6616,11 +6616,11 @@ def mc_dispatch(name, json_text):
           s.setBlock(x | 0, y | 0, z | 0, state | 0);
           return;
         }
-        needWorld(api9).setState(x, y, z, state);
+        needWorld(api10).setState(x, y, z, state);
       },
       // Client-side only: for a look that needs no save (an animation frame).
       setBlockClient(x, y, z, state) {
-        needWorld(api9).setState(x, y, z, state);
+        needWorld(api10).setState(x, y, z, state);
       },
       setBlockId(x, y, z, id) {
         this.setBlock(x, y, z, id << 4 | 0);
@@ -6679,30 +6679,30 @@ def mc_dispatch(name, json_text):
       // Highest non-air block top (y+1) in the column, or -1 when empty.
       // A plain scan: cheap enough for occasional calls, not per-frame.
       heightAt(x, z) {
-        const w = needWorld(api9);
+        const w = needWorld(api10);
         for (let y = 255; y >= 0; y--) if (w.getState(x, y, z) >> 4 !== 0) return y + 1;
         return -1;
       },
       // Delegates to World.raycast; returns its hit object ({x,y,z,face,dist..}) or null.
       raycast(ox, oy, oz, dx, dy, dz, maxDist = 6, hitLiquids = false) {
-        return needWorld(api9).raycast(ox, oy, oz, dx, dy, dz, maxDist, hitLiquids);
+        return needWorld(api10).raycast(ox, oy, oz, dx, dy, dz, maxDist, hitLiquids);
       },
       biomeAt(x, z) {
-        return needWorld(api9).getBiome(x, z);
+        return needWorld(api10).getBiome(x, z);
       },
       lightAt(x, y, z) {
-        const w = needWorld(api9);
+        const w = needWorld(api10);
         return {
           sky: w.getSkyLight ? w.getSkyLight(x, y, z) : 0,
           block: w.getBlockLight ? w.getBlockLight(x, y, z) : 0
         };
       },
       isLoaded(x, z) {
-        const w = needWorld(api9);
+        const w = needWorld(api10);
         return w.isLoaded ? w.isLoaded(x, z) : !!w.getChunk(x >> 4, z >> 4);
       },
       getChunk(cx, cz) {
-        return needWorld(api9).getChunk(cx, cz);
+        return needWorld(api10).getChunk(cx, cz);
       },
       // A hopper at (x,y,z): { slots, facing, facingIndex, locked, cooldown },
       // or null when there is no hopper there. The item stacks are copies, so a
@@ -6713,8 +6713,8 @@ def mc_dispatch(name, json_text):
       }
     };
   }
-  function playerHelper(api9) {
-    const get = () => needPlayer(api9);
+  function playerHelper(api10) {
+    const get = () => needPlayer(api10);
     const opt = (fn, fallback) => {
       try {
         return fn(get());
@@ -6792,7 +6792,7 @@ def mc_dispatch(name, json_text):
       // Best effort: the held stack via the inventory, or null.
       heldItem() {
         return opt((p2) => {
-          const g = gameOf(api9);
+          const g = gameOf(api10);
           const inv = g && g.inventory;
           if (!inv) return null;
           if (typeof inv.held === "function") return inv.held();
@@ -6825,34 +6825,34 @@ def mc_dispatch(name, json_text):
       }
     };
   }
-  function augmentApi(api9, deps = {}) {
-    if (!api9 || typeof api9 !== "object") throw new Error("augmentApi: base api object required");
+  function augmentApi(api10, deps = {}) {
+    if (!api10 || typeof api10 !== "object") throw new Error("augmentApi: base api object required");
     const id = deps.id || "mod";
     const sharedTable = () => deps.shared || (typeof window !== "undefined" ? window.__mcShared || null : null);
-    api9.apiLevel = 2;
-    boundApi = api9;
-    if (typeof api9.game !== "function") api9.game = () => globalThis.game || null;
-    if (typeof api9.platform !== "function") api9.platform = () => platform();
-    if (typeof api9.registerScreen !== "function") {
-      api9.registerScreen = (name, factory) => {
-        (api9._screens ||= {})[name] = factory;
+    api10.apiLevel = 2;
+    boundApi = api10;
+    if (typeof api10.game !== "function") api10.game = () => globalThis.game || null;
+    if (typeof api10.platform !== "function") api10.platform = () => platform();
+    if (typeof api10.registerScreen !== "function") {
+      api10.registerScreen = (name, factory) => {
+        (api10._screens ||= {})[name] = factory;
       };
     }
-    if (typeof api9.openScreen !== "function") {
-      api9.openScreen = (name, ...args) => {
-        const f3 = api9._screens && api9._screens[name];
+    if (typeof api10.openScreen !== "function") {
+      api10.openScreen = (name, ...args) => {
+        const f3 = api10._screens && api10._screens[name];
         if (!f3) throw new Error("No such module screen: " + name);
-        const g = gameOf(api9);
+        const g = gameOf(api10);
         if (!g) throw new Error("Game is not running yet");
         g.screens.open(f3(g, ...args));
       };
     }
-    api9.closeScreen = () => {
-      const g = gameOf(api9);
+    api10.closeScreen = () => {
+      const g = gameOf(api10);
       if (g && g.screens) g.screens.close();
     };
-    api9.shared = () => sharedTable();
-    Object.defineProperty(api9, "blocks", {
+    api10.shared = () => sharedTable();
+    Object.defineProperty(api10, "blocks", {
       configurable: true,
       enumerable: true,
       get() {
@@ -6860,10 +6860,10 @@ def mc_dispatch(name, json_text):
         return s ? s.blocks ?? null : null;
       }
     });
-    api9.world = () => worldHelper(api9);
-    api9.player = () => playerHelper(api9);
-    api9.camera = () => {
-      const g = gameOf(api9);
+    api10.world = () => worldHelper(api10);
+    api10.player = () => playerHelper(api10);
+    api10.camera = () => {
+      const g = gameOf(api10);
       if (!g) return null;
       const pl = g.player || { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, prevYaw: 0, prevPitch: 0 };
       const partial = Number.isFinite(g.partial) ? g.partial : 0;
@@ -6890,8 +6890,8 @@ def mc_dispatch(name, json_text):
         look
       };
     };
-    api9.input = () => {
-      const g = gameOf(api9);
+    api10.input = () => {
+      const g = gameOf(api10);
       if (!g || !g.input) return null;
       const inp = g.input;
       return {
@@ -6912,14 +6912,14 @@ def mc_dispatch(name, json_text):
         raw: inp
       };
     };
-    api9.renderer = () => {
-      const g = gameOf(api9);
+    api10.renderer = () => {
+      const g = gameOf(api10);
       return g ? g.renderer || null : null;
     };
     let originalRenderer = null;
-    api9.setRenderer = (custom) => {
+    api10.setRenderer = (custom) => {
       if (typeof deps.setRenderer === "function") return deps.setRenderer(custom);
-      const g = gameOf(api9);
+      const g = gameOf(api10);
       if (!g) throw new Error("Game is not running yet");
       if (custom === null || custom === void 0) {
         if (originalRenderer) g.renderer = originalRenderer;
@@ -6929,16 +6929,16 @@ def mc_dispatch(name, json_text):
       g.renderer = custom;
       return custom;
     };
-    api9.onFrame = (fn) => prio(registry2.frame, fn);
-    api9.onTick = (fn) => prio(registry2.tick, fn);
-    api9.onKey = (fn) => prio(registry2.key, fn);
-    api9.onChat = (fn) => prio(registry2.chat, fn);
-    api9.onBlockBreak = (fn) => prio(registry2.blockBreak, fn);
-    api9.onBlockPlace = (fn) => prio(registry2.blockPlace, fn);
-    api9.onUseBlock = (fn) => prio(registry2.useBlock, fn);
-    api9.onUseEntity = (fn) => prio(registry2.useEntity, fn);
-    api9.consumeHeldItem = (count = 1) => {
-      const g = gameOf(api9);
+    api10.onFrame = (fn) => prio(registry2.frame, fn);
+    api10.onTick = (fn) => prio(registry2.tick, fn);
+    api10.onKey = (fn) => prio(registry2.key, fn);
+    api10.onChat = (fn) => prio(registry2.chat, fn);
+    api10.onBlockBreak = (fn) => prio(registry2.blockBreak, fn);
+    api10.onBlockPlace = (fn) => prio(registry2.blockPlace, fn);
+    api10.onUseBlock = (fn) => prio(registry2.useBlock, fn);
+    api10.onUseEntity = (fn) => prio(registry2.useEntity, fn);
+    api10.consumeHeldItem = (count = 1) => {
+      const g = gameOf(api10);
       const inv = g && g.inventory;
       if (!inv || typeof inv.held !== "function") return false;
       const held = inv.held();
@@ -6958,31 +6958,31 @@ def mc_dispatch(name, json_text):
       }
       return left > 0 ? left : 0;
     };
-    api9.onHud = (fn) => prio(registry2.hud, fn);
-    const baseStart = typeof api9.onWorldStart === "function" ? api9.onWorldStart.bind(api9) : null;
-    const baseStop = typeof api9.onWorldStop === "function" ? api9.onWorldStop.bind(api9) : null;
-    api9.onWorldStart = (fn) => {
+    api10.onHud = (fn) => prio(registry2.hud, fn);
+    const baseStart = typeof api10.onWorldStart === "function" ? api10.onWorldStart.bind(api10) : null;
+    const baseStop = typeof api10.onWorldStop === "function" ? api10.onWorldStop.bind(api10) : null;
+    api10.onWorldStart = (fn) => {
       if (baseStart) return baseStart(fn);
       return prio(registry2.worldStart, fn);
     };
-    api9.onWorldStop = (fn) => {
+    api10.onWorldStop = (fn) => {
       if (baseStop) return baseStop(fn);
       return prio(registry2.worldStop, fn);
     };
-    api9.chat = (text2) => {
-      const g = gameOf(api9);
+    api10.chat = (text2) => {
+      const g = gameOf(api10);
       const s = String(text2);
       if (g && g.hud && typeof g.hud.addChat === "function") g.hud.addChat(s, null, true);
       else console.log("[chat]", s);
     };
-    api9.say = api9.chat;
-    api9.actionBar = (text2) => {
-      const g = gameOf(api9);
+    api10.say = api10.chat;
+    api10.actionBar = (text2) => {
+      const g = gameOf(api10);
       if (g && g.hud && typeof g.hud.setActionBar === "function") g.hud.setActionBar(String(text2));
-      else api9.chat(text2);
+      else api10.chat(text2);
     };
-    api9.sound = (name, opts = {}) => {
-      const g = gameOf(api9);
+    api10.sound = (name, opts = {}) => {
+      const g = gameOf(api10);
       if (!g || !g.sound) return false;
       const volume = opts.volume ?? 1, pitch = opts.pitch ?? 1;
       try {
@@ -6999,8 +6999,8 @@ def mc_dispatch(name, json_text):
       }
       return false;
     };
-    api9.soundAt = (name, x, y, z, volume = 1, pitch = 1) => {
-      const g = gameOf(api9);
+    api10.soundAt = (name, x, y, z, volume = 1, pitch = 1) => {
+      const g = gameOf(api10);
       if (!g || !g.sound || typeof g.sound.play !== "function") return false;
       try {
         g.sound.play(name, x, y, z, volume, pitch, {});
@@ -7017,7 +7017,7 @@ def mc_dispatch(name, json_text):
         return null;
       }
     };
-    api9.storage = {
+    api10.storage = {
       get(key, fallback = null) {
         const p2 = store2();
         if (!p2) return fallback;
@@ -7053,10 +7053,10 @@ def mc_dispatch(name, json_text):
         }
       }
     };
-    api9.log = (...a) => console.log("[mod " + id + "]", ...a);
-    api9.warn = (...a) => console.warn("[mod " + id + "]", ...a);
-    api9.error = (...a) => console.error("[mod " + id + "]", ...a);
-    api9.once = (fn) => {
+    api10.log = (...a) => console.log("[mod " + id + "]", ...a);
+    api10.warn = (...a) => console.warn("[mod " + id + "]", ...a);
+    api10.error = (...a) => console.error("[mod " + id + "]", ...a);
+    api10.once = (fn) => {
       let done = false;
       return (...args) => {
         if (!done) {
@@ -7066,38 +7066,38 @@ def mc_dispatch(name, json_text):
         return void 0;
       };
     };
-    api9.every = (ms, fn) => {
+    api10.every = (ms, fn) => {
       if (typeof setInterval !== "function") return () => {
       };
       const t = setInterval(() => {
         try {
-          fn(api9, gameOf(api9));
+          fn(api10, gameOf(api10));
         } catch (e) {
           console.warn("[mod " + id + "]", e);
         }
       }, Math.max(1, ms | 0));
       return () => clearInterval(t);
     };
-    api9.after = (ms, fn) => {
+    api10.after = (ms, fn) => {
       if (typeof setTimeout !== "function") return () => {
       };
       const t = setTimeout(() => {
         try {
-          fn(api9, gameOf(api9));
+          fn(api10, gameOf(api10));
         } catch (e) {
           console.warn("[mod " + id + "]", e);
         }
       }, Math.max(0, ms | 0));
       return () => clearTimeout(t);
     };
-    api9.now = () => {
+    api10.now = () => {
       try {
         return platform().now();
       } catch {
         return typeof performance !== "undefined" ? performance.now() : Date.now();
       }
     };
-    return api9;
+    return api10;
   }
   var registry2, boundApi, EFFECT_IDS;
   var init_game_api = __esm({
@@ -8717,6 +8717,11 @@ def mc_dispatch(name, json_text):
   });
 
   // ws:/app/js/render/tint263.js
+  function initTint263(grassPixels, foliagePixels) {
+    grassMap2 = grassPixels || null;
+    foliageMap2 = foliagePixels || null;
+    return api2;
+  }
   function sample2(map, temp, rain) {
     if (!map) return 8368696;
     temp = Math.min(1, Math.max(0, Math.fround(temp)));
@@ -8753,13 +8758,14 @@ def mc_dispatch(name, json_text):
     const e = b && b.effects;
     return e && e.water_color !== void 0 ? e.water_color : 4159204;
   }
-  var grassMap2, foliageMap2;
+  var grassMap2, foliageMap2, api2;
   var init_tint263 = __esm({
     "ws:/app/js/render/tint263.js"() {
       init_biomes263();
       init_biome_info_noise();
       grassMap2 = null;
       foliageMap2 = null;
+      api2 = { initTint263, grassColor263, foliageColor263, dryFoliageColor263, waterColor263 };
     }
   });
 
@@ -8873,7 +8879,7 @@ def mc_dispatch(name, json_text):
       if (!b) throw new Error("missing air block " + name);
       for (let s = b.minStateId; s <= b.maxStateId; s++) airStates.add(s);
     }
-    return api2;
+    return api3;
   }
   function getBlock263(id) {
     return blockList[id] || null;
@@ -8981,7 +8987,7 @@ def mc_dispatch(name, json_text):
     }
     return { name: "minecraft:" + b.name, props };
   }
-  var blockList, byName2, stateToBlock, airStates, stateCount, SOLID_RENDER_B64, solidRenderBits, api2;
+  var blockList, byName2, stateToBlock, airStates, stateCount, SOLID_RENDER_B64, solidRenderBits, api3;
   var init_blocks263 = __esm({
     "ws:/app/js/world/blocks263.js"() {
       blockList = [];
@@ -8991,7 +8997,7 @@ def mc_dispatch(name, json_text):
       stateCount = 0;
       SOLID_RENDER_B64 = "/v//PwAAAAAAAAABAAAA/v//////+f//////////////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANj//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AMA+AEAAP7/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAYhmEYhmEYhmEYhgEAAMD//////////////////////////////////////////w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg/38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACABwD4BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAcAAAAAUAAAAQAGAAAA+A9A/gEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////////////////////////////////8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAQAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAaAAAAAAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAHwAAAAAAAAAAAAAAACA////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAYfgCAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAQAAAAAAAAAAAGAYhmEYhmEYhmEYhmEYhmEYhsMHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgPABAAAAAAAAAAAAAgDA//8//P4fAAAAAAAAAAAAAAAA+P///////////wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAYRiGYRiGYRiGYRj+/wcAAEAAAAAAAMD/AAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhmEYhmEYhmEYBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA/////wEAACAAAAAAAAAAAAAAAAAAAAAAAMD/l/8vAAAAAAAAYBgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA//8H4P/////////ffxgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOCHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQAAAAAAwgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgGEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPjDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAABvj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIZhGIZhGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD///8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAA+AEAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwP/8FAPj//////wcAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
       solidRenderBits = null;
-      api2 = {
+      api3 = {
         initBlocks263,
         getBlock263,
         getBlock263ByName,
@@ -11742,7 +11748,7 @@ def mc_dispatch(name, json_text):
   }
   function sharedBlobUrl() {
     if (_sharedBlobUrl) return _sharedBlobUrl;
-    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,staticCollisionBoxes=S.staticCollisionBoxes,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,stateCount263=S.stateCount263,stateRange263=S.stateRange263,resolveState263=S.resolveState263,renderStateCount263=S.renderStateCount263,faceMask263=S.faceMask263,shade263=S.shade263,renderShape263=S.renderShape263,solidRender263=S.solidRender263,emission263=S.emission263,lightOpacity263=S.lightOpacity263,grassColor263=S.grassColor263,foliageColor263=S.foliageColor263,dryFoliageColor263=S.dryFoliageColor263,waterColor263=S.waterColor263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,initCodecWasm=S.initCodecWasm,codecWasmStats=S.codecWasmStats,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser,modBlockEntityData=S.modBlockEntityData,setModBlockEntityData=S.setModBlockEntityData,getBlock263ByName=S.getBlock263ByName,cellFromState263=S.cellFromState263,blockName263=S.blockName263,initIds263=S.initIds263,isIds263Ready=S.isIds263Ready,itemName263=S.itemName263,itemId263=S.itemId263,entityName263=S.entityName263,blockState263FromCell=S.blockState263FromCell,initInventory263=S.initInventory263,normalizeItemStack263=S.normalizeItemStack263,toStack263=S.toStack263,inventoryTo263=S.inventoryTo263;\n";
+    const src = "const S = window.__mcShared || {};\nexport const platform=S.platform,tr=S.tr,Screen=S.Screen,TitleScreen=S.TitleScreen,ConfirmScreen=S.ConfirmScreen,DownloadingTerrainScreen=S.DownloadingTerrainScreen,Button=S.Button,TextField=S.TextField,Slider=S.Slider,SlotList=S.SlotList,ListOf=S.ListOf,Reader=S.Reader,Writer=S.Writer,TAG=S.TAG,nbt=S.nbt,writeNbt=S.writeNbt,readNbt=S.readNbt,simplify=S.simplify,C=S.C,decodePacket=S.decodePacket,MODERN_PROTOCOL=S.MODERN_PROTOCOL,createModernSession=S.createModernSession,handleModernLoginPacket=S.handleModernLoginPacket,handleModernConfigPacket=S.handleModernConfigPacket,parseAddress=S.parseAddress,isEaglerAddress=S.isEaglerAddress,formatAddress=S.formatAddress,parseProxyUrl=S.parseProxyUrl,proxyHttpBase=S.proxyHttpBase,decodeBase64=S.decodeBase64,JavaRandom=S.JavaRandom,Cfb8=S.Cfb8,serverHash=S.serverHash,rsaEncrypt=S.rsaEncrypt,decodePng=S.decodePng,decodeUtf8=S.decodeUtf8,encodeUtf8=S.encodeUtf8,nameUuid=S.nameUuid,md5Bytes=S.md5Bytes,Inventory=S.Inventory,ContainerWindow=S.ContainerWindow,copy=S.copy,craftResult=S.craftResult,bannerItem=S.bannerItem,bannerBaseOf=S.bannerBaseOf,bannerPatternsOf=S.bannerPatternsOf,fwFlightOf=S.fwFlightOf,shulkerItem=S.shulkerItem,shulkerSlotsOf=S.shulkerSlotsOf,getPotionEffects=S.getPotionEffects,pairs=S.pairs,blocks=S.blocks,initBlocks=S.initBlocks,staticCollisionBoxes=S.staticCollisionBoxes,initBiomes263=S.initBiomes263,getBiome263=S.getBiome263,getBiome263ByName=S.getBiome263ByName,biomeCount263=S.biomeCount263,mapPixelRgb263=S.mapPixelRgb263,MAP_BASE_COLORS=S.MAP_BASE_COLORS,LEGACY_WATER_MAP=S.LEGACY_WATER_MAP,blockForState=S.blockForState,defaultState263=S.defaultState263,initBlocks263=S.initBlocks263,isAir263=S.isAir263,isSolidRender263=S.isSolidRender263,properties263=S.properties263,stateWith263=S.stateWith263,valueOfState263=S.valueOfState263,stateCount263=S.stateCount263,stateRange263=S.stateRange263,resolveState263=S.resolveState263,renderStateCount263=S.renderStateCount263,faceMask263=S.faceMask263,shade263=S.shade263,renderShape263=S.renderShape263,solidRender263=S.solidRender263,emission263=S.emission263,lightOpacity263=S.lightOpacity263,grassColor263=S.grassColor263,foliageColor263=S.foliageColor263,dryFoliageColor263=S.dryFoliageColor263,waterColor263=S.waterColor263,initTint263=S.initTint263,inflate=S.inflate,deflate=S.deflate,mcrsSync=S.mcrsSync,initCodecWasm=S.initCodecWasm,codecWasmStats=S.codecWasmStats,blockDefs=S.blocks,regBlocks=S.blocks,SLAB_PAIRS=S.pairs,writeLevelDat=S.writeLevelDat,writeRegions=S.writeRegions,readRegion=S.readRegion,buildWorldArchive=S.buildWorldArchive,readWorldArchive=S.readWorldArchive,encodeBase64=S.encodeBase64,generatedTexture=S.generatedTexture,NbtByte=S.NbtByte,NbtShort=S.NbtShort,NbtInt=S.NbtInt,NbtLong=S.NbtLong,NbtFloat=S.NbtFloat,NbtDouble=S.NbtDouble,NbtList=S.NbtList,NBT_TAG=S.NBT_TAG,plain=S.plain,itemToNbt=S.itemToNbt,itemFromNbt=S.itemFromNbt,canonItemNbt=S.canonItemNbt,scoreboardToNbt=S.scoreboardToNbt,scoreboardFromNbt=S.scoreboardFromNbt,advancementsToJson=S.advancementsToJson,advancementsFromJson=S.advancementsFromJson,offlineUuid=S.offlineUuid,mapToNbt=S.mapToNbt,mapFromNbt=S.mapFromNbt,poiToRegion=S.poiToRegion,poiFromRegion=S.poiFromRegion,shulkerBoxEntity=S.shulkerBoxEntity,shulkerSlotsFromEntity=S.shulkerSlotsFromEntity,emitModEvent=S.emitModEvent,runModCommand=S.runModCommand,tickModBlockEntities=S.tickModBlockEntities,spawnModBlockEntity=S.spawnModBlockEntity,removeModBlockEntity=S.removeModBlockEntity,modBlockEntityFor=S.modBlockEntityFor,modLootDrops=S.modLootDrops,modQualifiedName=S.modQualifiedName,modContent=S.modContent,modSmeltingFor=S.modSmeltingFor,modPlacementOf=S.modPlacementOf,runModDispenser=S.runModDispenser,modBlockEntityData=S.modBlockEntityData,setModBlockEntityData=S.setModBlockEntityData,getBlock263ByName=S.getBlock263ByName,cellFromState263=S.cellFromState263,blockName263=S.blockName263,initIds263=S.initIds263,isIds263Ready=S.isIds263Ready,itemName263=S.itemName263,itemId263=S.itemId263,entityName263=S.entityName263,blockState263FromCell=S.blockState263FromCell,initInventory263=S.initInventory263,normalizeItemStack263=S.normalizeItemStack263,toStack263=S.toStack263,inventoryTo263=S.inventoryTo263;\n";
     _sharedBlobUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
     return _sharedBlobUrl;
   }
@@ -11763,57 +11769,57 @@ def mc_dispatch(name, json_text):
       throw e;
     }
   }
-  function makeBridge(id, api9) {
+  function makeBridge(id, api10) {
     const bridge = createBridge({ name: id });
     const on = (name, fn) => bridge.on(name, fn);
     const argText = (a) => typeof a === "string" ? a : a && typeof a.text === "string" ? a.text : a && typeof a.message === "string" ? a.message : "";
     on("chat", (a) => {
-      api9.chat(argText(a));
+      api10.chat(argText(a));
       return true;
     });
     on("say", (a) => {
-      api9.chat(argText(a));
+      api10.chat(argText(a));
       return true;
     });
     on("actionBar", (a) => {
-      api9.actionBar(argText(a));
+      api10.actionBar(argText(a));
       return true;
     });
     on("log", (a) => {
-      api9.log(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      api10.log(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
       return true;
     });
     on("warn", (a) => {
-      api9.warn(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      api10.warn(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
       return true;
     });
     on("error", (a) => {
-      api9.error(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
+      api10.error(Array.isArray(a) ? a.join(" ") : String(a == null ? "" : a));
       return true;
     });
-    on("sound", (a) => api9.sound(typeof a === "string" ? a : a && a.name || "", a && typeof a === "object" ? a : {}));
-    on("soundAt", (a) => Array.isArray(a) ? api9.soundAt(a[0], a[1], a[2], a[3], a[4], a[5]) : api9.soundAt(a.name, a.x, a.y, a.z, a.volume, a.pitch));
-    on("storage.get", (a) => api9.storage.get(typeof a === "string" ? a : a.key, null));
+    on("sound", (a) => api10.sound(typeof a === "string" ? a : a && a.name || "", a && typeof a === "object" ? a : {}));
+    on("soundAt", (a) => Array.isArray(a) ? api10.soundAt(a[0], a[1], a[2], a[3], a[4], a[5]) : api10.soundAt(a.name, a.x, a.y, a.z, a.volume, a.pitch));
+    on("storage.get", (a) => api10.storage.get(typeof a === "string" ? a : a.key, null));
     on("storage.set", (a) => {
-      api9.storage.set(a.key, a.value);
+      api10.storage.set(a.key, a.value);
       return true;
     });
     on("storage.remove", (a) => {
-      api9.storage.remove(typeof a === "string" ? a : a.key);
+      api10.storage.remove(typeof a === "string" ? a : a.key);
       return true;
     });
-    on("world.getBlock", (a) => api9.world().getBlock(a.x, a.y, a.z));
-    on("world.getBlockId", (a) => api9.world().getBlockId(a.x, a.y, a.z));
-    on("world.heightAt", (a) => api9.world().heightAt(a.x, a.z));
-    on("world.biomeAt", (a) => api9.world().biomeAt(a.x, a.z));
-    on("player.pos", () => api9.player().pos);
+    on("world.getBlock", (a) => api10.world().getBlock(a.x, a.y, a.z));
+    on("world.getBlockId", (a) => api10.world().getBlockId(a.x, a.y, a.z));
+    on("world.heightAt", (a) => api10.world().heightAt(a.x, a.z));
+    on("world.biomeAt", (a) => api10.world().biomeAt(a.x, a.z));
+    on("player.pos", () => api10.player().pos);
     on("player.teleport", (a) => {
-      api9.player().teleport(a.x, a.y, a.z, a.yaw, a.pitch);
+      api10.player().teleport(a.x, a.y, a.z, a.yaw, a.pitch);
       return true;
     });
-    on("now", () => api9.now());
+    on("now", () => api10.now());
     on("game", () => {
-      const g = api9.game();
+      const g = api10.game();
       if (!g) return null;
       return {
         inWorld: !!g.inWorld,
@@ -11857,37 +11863,37 @@ def mc_dispatch(name, json_text):
           installed: await listInstalled().catch(() => []).then((names) => names.map(idOfFile))
         });
       }
-      const api9 = builtin ? moduleApi() : perModuleApi(manifest.id);
-      api9.apiVersion = MOD_API_VERSION;
+      const api10 = builtin ? moduleApi() : perModuleApi(manifest.id);
+      api10.apiVersion = MOD_API_VERSION;
       try {
-        api9.manifest = Object.freeze({ ...manifest });
+        api10.manifest = Object.freeze({ ...manifest });
       } catch {
-        api9.manifest = manifest;
+        api10.manifest = manifest;
       }
       if (!builtin) {
         try {
-          attachContentApi(api9, manifest);
+          attachContentApi(api10, manifest);
         } catch (e) {
           console.warn("[mcjs-mod] content api:", e && e.message ? e.message : e);
         }
         try {
-          if (api9.manifest && !Object.isFrozen(api9.manifest)) Object.freeze(api9.manifest);
+          if (api10.manifest && !Object.isFrozen(api10.manifest)) Object.freeze(api10.manifest);
         } catch {
         }
       }
       if (kind === "zip") {
         const type = manifest.type;
         if (type === "wasm") {
-          const bridge = makeBridge(manifest.id, api9);
+          const bridge = makeBridge(manifest.id, api10);
           const pack = await loadWasmPack(files, manifest, bridge);
-          await pack.activate(api9);
-          return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge, instance: pack.instance }, manifest, bytes, api: api9, bridge: pack.bridge };
+          await pack.activate(api10);
+          return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge, instance: pack.instance }, manifest, bytes, api: api10, bridge: pack.bridge };
         }
         const prevPackFiles = globalThis.__mcPackFiles;
-        const prevLoadPy = api9.loadPythonModule || globalThis.__mcLoadPythonModule || null;
+        const prevLoadPy = api10.loadPythonModule || globalThis.__mcLoadPythonModule || null;
         globalThis.__mcPackFiles = files;
-        api9.loadPythonModule = async (entrySource, packFiles, bridge) => loadPythonModule(entrySource, packFiles || files, bridge || makeBridge(manifest.id, api9));
-        api9.packFiles = () => files;
+        api10.loadPythonModule = async (entrySource, packFiles, bridge) => loadPythonModule(entrySource, packFiles || files, bridge || makeBridge(manifest.id, api10));
+        api10.packFiles = () => files;
         let prevWasmBytes;
         let prevWasmImports;
         try {
@@ -11895,36 +11901,36 @@ def mc_dispatch(name, json_text):
           const entryBytes = files.get(entryName);
           if (!entryBytes) throw new Error("Module pack " + manifest.id + ": missing entry file " + entryName);
           if (type === "py" || /\.py$/i.test(entryName)) {
-            const bridge = makeBridge(manifest.id, api9);
+            const bridge = makeBridge(manifest.id, api10);
             const pack = await loadPythonModule(new TextDecoder().decode(entryBytes), files, bridge);
-            await pack.activate(api9);
-            return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api9, bridge: pack.bridge };
+            await pack.activate(api10);
+            return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api10, bridge: pack.bridge };
           }
           const wasmName = [...files.keys()].find((k) => /\.wasm$/i.test(k));
           prevWasmBytes = globalThis.__mcWasmBytes;
           prevWasmImports = globalThis.__mcWasmImports;
           if (wasmName && !prevWasmBytes) globalThis.__mcWasmBytes = files.get(wasmName);
           const mod2 = await importJsText(new TextDecoder().decode(entryBytes));
-          if (mod2 && typeof mod2.activate === "function") await mod2.activate(api9);
-          return { mod: mod2, manifest, bytes, api: api9 };
+          if (mod2 && typeof mod2.activate === "function") await mod2.activate(api10);
+          return { mod: mod2, manifest, bytes, api: api10 };
         } finally {
           globalThis.__mcPackFiles = prevPackFiles;
           if (!prevWasmBytes) delete globalThis.__mcWasmBytes;
           if (prevWasmBytes) globalThis.__mcWasmBytes = prevWasmBytes;
-          if (prevLoadPy) api9.loadPythonModule = prevLoadPy;
-          else delete api9.loadPythonModule;
-          delete api9.packFiles;
+          if (prevLoadPy) api10.loadPythonModule = prevLoadPy;
+          else delete api10.loadPythonModule;
+          delete api10.packFiles;
         }
       }
       if (kind === "py") {
-        const bridge = makeBridge(manifest.id, api9);
+        const bridge = makeBridge(manifest.id, api10);
         const pack = await loadPythonModule(new TextDecoder().decode(bytes), null, bridge);
-        await pack.activate(api9);
-        return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api9, bridge: pack.bridge };
+        await pack.activate(api10);
+        return { mod: { activate: pack.activate, call: pack.call, dispose: pack.dispose, bridge: pack.bridge }, manifest, bytes, api: api10, bridge: pack.bridge };
       }
       const mod = await importJsText(new TextDecoder().decode(bytes));
-      if (mod && typeof mod.activate === "function") await mod.activate(api9);
-      return { mod, manifest, bytes, api: api9 };
+      if (mod && typeof mod.activate === "function") await mod.activate(api10);
+      return { mod, manifest, bytes, api: api10 };
     })().catch((e) => {
       try {
         console.error("[module " + id + "] " + (e && e.message ? e.message : e));
@@ -11952,26 +11958,26 @@ def mc_dispatch(name, json_text):
   }
   function moduleApi() {
     if (apiSingleton) return apiSingleton;
-    const api9 = baseApiObject();
-    apiSingleton = api9;
-    augmentApi(api9, {
+    const api10 = baseApiObject();
+    apiSingleton = api10;
+    augmentApi(api10, {
       id: "core",
       shared: typeof window !== "undefined" && window.__mcShared || null,
       setRenderer: setRendererForApi
     });
-    return api9;
+    return api10;
   }
   function baseApiObject() {
-    const api9 = {
+    const api10 = {
       version: 1,
       game: () => globalThis.game || null,
       platform: () => platform(),
       // Announce a new screen factory: api.registerScreen('my-screen', (game, parent) => ...)
       registerScreen(name, factory) {
-        (api9._screens ||= {})[name] = factory;
+        (api10._screens ||= {})[name] = factory;
       },
       openScreen(name, ...args) {
-        const f3 = api9._screens && api9._screens[name];
+        const f3 = api10._screens && api10._screens[name];
         if (!f3) throw new Error("No such module screen: " + name);
         const g = globalThis.game;
         if (!g) throw new Error("Game is not running yet");
@@ -11979,32 +11985,32 @@ def mc_dispatch(name, json_text):
       },
       // Run code when the game world starts / stops.
       onWorldStart(fn) {
-        (api9._worldStart ||= []).push(fn);
+        (api10._worldStart ||= []).push(fn);
       },
       onWorldStop(fn) {
-        (api9._worldStop ||= []).push(fn);
+        (api10._worldStop ||= []).push(fn);
       }
     };
-    return api9;
+    return api10;
   }
   function perModuleApi(id) {
     const single = moduleApi();
-    const api9 = baseApiObject();
-    api9._screens = single._screens ||= {};
-    api9._worldStart = single._worldStart ||= [];
-    api9._worldStop = single._worldStop ||= [];
-    augmentApi(api9, {
+    const api10 = baseApiObject();
+    api10._screens = single._screens ||= {};
+    api10._worldStart = single._worldStart ||= [];
+    api10._worldStop = single._worldStop ||= [];
+    augmentApi(api10, {
       id,
       shared: typeof window !== "undefined" && window.__mcShared || null,
       setRenderer: setRendererForApi
     });
-    return api9;
+    return api10;
   }
   function callWorldStart() {
-    const api9 = apiSingleton;
-    if (api9 && api9._worldStart) for (const fn of api9._worldStart) {
+    const api10 = apiSingleton;
+    if (api10 && api10._worldStart) for (const fn of api10._worldStart) {
       try {
-        fn(api9);
+        fn(api10);
       } catch (e) {
         console.warn("module world-start hook", e);
       }
@@ -12015,10 +12021,10 @@ def mc_dispatch(name, json_text):
     }
   }
   function callWorldStop() {
-    const api9 = apiSingleton;
-    if (api9 && api9._worldStop) for (const fn of api9._worldStop) {
+    const api10 = apiSingleton;
+    if (api10 && api10._worldStop) for (const fn of api10._worldStop) {
       try {
-        fn(api9);
+        fn(api10);
       } catch (e) {
         console.warn("module world-stop hook", e);
       }
@@ -20121,7 +20127,7 @@ def mc_dispatch(name, json_text):
     allShapeless = modShapeless.concat(allShapeless);
   }
   function initRecipes263(json) {
-    if (!json) return api3;
+    if (!json) return api4;
     const base2 = json && json.base || null;
     if (base2) initRecipes(base2);
     else {
@@ -20149,7 +20155,7 @@ def mc_dispatch(name, json_text):
     for (const e of entries) addCraftEntry(e, e.type);
     allShaped = modShaped.concat(allShaped, legacyShaped);
     allShapeless = modShapeless.concat(allShapeless, legacyShapeless);
-    return api3;
+    return api4;
   }
   function addShapedRecipe(opts = {}) {
     const res = opts.result;
@@ -20525,7 +20531,7 @@ def mc_dispatch(name, json_text):
     if (item.id === 373 && false) return { id: 374, count: 1, damage: 0, nbt: null };
     return null;
   }
-  var recipesByResult, allShaped, allShapeless, special263, source263, modShaped, modShapeless, BANNER_TEMPLATES, BANNER_SPECIALS, DYE_COLORS, matchIng, SPECIAL_FIREWORK, SPECIAL_BANNER, SPECIAL_SHIELD, SPECIAL_REPAIR, SPECIAL_MAP, SPECIAL_BOOK, SPECIAL_POT, SPECIAL_TRANSMUTE, SPECIAL_DYE, SPECIAL_IMBUE, api3, crafting_default;
+  var recipesByResult, allShaped, allShapeless, special263, source263, modShaped, modShapeless, BANNER_TEMPLATES, BANNER_SPECIALS, DYE_COLORS, matchIng, SPECIAL_FIREWORK, SPECIAL_BANNER, SPECIAL_SHIELD, SPECIAL_REPAIR, SPECIAL_MAP, SPECIAL_BOOK, SPECIAL_POT, SPECIAL_TRANSMUTE, SPECIAL_DYE, SPECIAL_IMBUE, api4, crafting_default;
   var init_crafting = __esm({
     "ws:/app/js/game/crafting.js"() {
       recipesByResult = null;
@@ -20594,7 +20600,7 @@ def mc_dispatch(name, json_text):
       SPECIAL_TRANSMUTE = /* @__PURE__ */ new Set(["minecraft:crafting_transmute", "crafting_transmute"]);
       SPECIAL_DYE = /* @__PURE__ */ new Set(["minecraft:crafting_dye", "crafting_dye"]);
       SPECIAL_IMBUE = /* @__PURE__ */ new Set(["minecraft:crafting_imbue", "crafting_imbue"]);
-      api3 = {
+      api4 = {
         initRecipes,
         initRecipes263,
         craftResult,
@@ -20615,7 +20621,7 @@ def mc_dispatch(name, json_text):
         shulkerItem,
         shulkerSlotsOf
       };
-      crafting_default = api3;
+      crafting_default = api4;
     }
   });
 
@@ -24197,19 +24203,19 @@ def mc_dispatch(name, json_text):
         return mcrsJs;
       }
       loadError = "ok";
-      const api9 = wrapWasm(instance.exports, instance.exports.memory);
-      api9.core = coreFile;
-      return api9;
+      const api10 = wrapWasm(instance.exports, instance.exports.memory);
+      api10.core = coreFile;
+      return api10;
     } catch (e) {
       loadError = String(e && e.message || e);
       return mcrsJs;
     }
   }
   async function loadMcrs() {
-    const api9 = await loadMcrsImpl();
+    const api10 = await loadMcrsImpl();
     loadStarted = true;
-    current2 = api9;
-    return api9;
+    current2 = api10;
+    return api10;
   }
   var current2 = mcrsJs;
   var loadStarted = false;
@@ -26020,6 +26026,106 @@ def mc_dispatch(name, json_text):
   // ws:/app/js/modules/shared.js
   init_blocks();
   init_biomes263();
+
+  // ws:/app/js/world/map-colours263.js
+  init_tint263();
+  var MAP_BASE_COLORS = [
+    [0, 0, 0],
+    [127, 178, 56],
+    [247, 233, 163],
+    [199, 199, 199],
+    [255, 0, 0],
+    [160, 160, 255],
+    [167, 167, 167],
+    [0, 124, 0],
+    [255, 255, 255],
+    [164, 168, 184],
+    [151, 109, 77],
+    [112, 112, 112],
+    [64, 64, 255],
+    [143, 119, 72],
+    [255, 252, 245],
+    [216, 127, 51],
+    [178, 76, 216],
+    [102, 153, 216],
+    [229, 229, 51],
+    [127, 204, 25],
+    [242, 127, 165],
+    [76, 76, 76],
+    [153, 153, 153],
+    [76, 127, 153],
+    [127, 63, 178],
+    [51, 76, 178],
+    [102, 76, 51],
+    [102, 127, 51],
+    [153, 51, 51],
+    [25, 25, 25],
+    [250, 238, 77],
+    [92, 219, 213],
+    [74, 128, 255],
+    [0, 217, 58],
+    [129, 86, 49],
+    [112, 2, 0]
+  ];
+  var LEAF_SPRUCE = 6396257;
+  var LEAF_BIRCH = 8431445;
+  var LILY_PAD = 2129968;
+  var LEGACY_WATER_MAP = [64, 64, 255];
+  var GRASS_IDS = /* @__PURE__ */ new Set([2, 31, 83, 175, 349, 440]);
+  var FOLIAGE_IDS = /* @__PURE__ */ new Set([18, 161, 106, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431]);
+  var WATER_IDS = /* @__PURE__ */ new Set([8, 9]);
+  var LILY_IDS = /* @__PURE__ */ new Set([111]);
+  function mapTintKind263(id, meta = 0) {
+    if (GRASS_IDS.has(id)) {
+      if (id === 175) return (meta & 7) === 2 || (meta & 7) === 3 ? "grass" : null;
+      return "grass";
+    }
+    if (FOLIAGE_IDS.has(id)) {
+      if (id === 18) {
+        const t = meta & 3;
+        if (t === 1) return "spruce";
+        if (t === 2) return "birch";
+      }
+      if (id === 419) return "spruce";
+      if (id === 420) return "birch";
+      return "foliage";
+    }
+    if (WATER_IDS.has(id)) return "water";
+    if (LILY_IDS.has(id)) return "lily";
+    return null;
+  }
+  function biomeTintRgb263(id, meta, biomeId, x = 0, z = 0) {
+    if (biomeId === null || biomeId === void 0 || biomeId < 0) return null;
+    const kind = mapTintKind263(id, meta);
+    if (!kind) return null;
+    switch (kind) {
+      case "grass":
+        return intToRgb(grassColor263(biomeId, x, z));
+      case "foliage":
+        return intToRgb(foliageColor263(biomeId));
+      case "spruce":
+        return intToRgb(LEAF_SPRUCE);
+      case "birch":
+        return intToRgb(LEAF_BIRCH);
+      case "lily":
+        return intToRgb(LILY_PAD);
+      case "water":
+        return intToRgb(waterColor263(biomeId));
+      default:
+        return null;
+    }
+  }
+  function intToRgb(c) {
+    return [c >> 16 & 255, c >> 8 & 255, c & 255];
+  }
+  function mapPixelRgb263(baseIndex, id, meta, biomeId, x = 0, z = 0) {
+    const tint = biomeTintRgb263(id, meta, biomeId, x, z);
+    if (tint) return tint;
+    if (WATER_IDS.has(id) && (biomeId === null || biomeId === void 0 || biomeId < 0)) return LEGACY_WATER_MAP.slice();
+    return (MAP_BASE_COLORS[baseIndex] || MAP_BASE_COLORS[11]).slice();
+  }
+
+  // ws:/app/js/modules/shared.js
   init_blocks263();
 
   // ws:/app/js/protocol/mc-states.js
@@ -27670,7 +27776,7 @@ def mc_dispatch(name, json_text):
       if (!Number.isInteger(item.id) || item.id < 0 || item.id >= items.length) throw new Error("bad item id " + item.id);
       byName3.set(item.name, item);
     }
-    return api4;
+    return api5;
   }
   async function loadItems263(url = "data/mc263-items.json") {
     const res = await fetch(url);
@@ -27694,7 +27800,7 @@ def mc_dispatch(name, json_text):
   function isItem263(name) {
     return byName3.has(name);
   }
-  var api4 = { initItems263, loadItems263, getItem263, getItem263ByName, itemCount263, itemStackSize263, isItem263 };
+  var api5 = { initItems263, loadItems263, getItem263, getItem263ByName, itemCount263, itemStackSize263, isItem263 };
 
   // ws:/app/js/world/entities263.js
   var entities = [];
@@ -27710,7 +27816,7 @@ def mc_dispatch(name, json_text):
       if (!Number.isInteger(entity.id) || entity.id < 0 || entity.id >= entities.length) throw new Error("bad entity id " + entity.id);
       byName4.set(entity.name, entity);
     }
-    return api5;
+    return api6;
   }
   async function loadEntities263(url = "data/mc263-entities.json") {
     const res = await fetch(url);
@@ -27731,7 +27837,7 @@ def mc_dispatch(name, json_text):
     if (!e) throw new Error("unknown 26.3 entity: " + name);
     return { width: e.width, height: e.height };
   }
-  var api5 = { initEntities263, loadEntities263, getEntity263, getEntity263ByName, entityCount263, entitySize263 };
+  var api6 = { initEntities263, loadEntities263, getEntity263, getEntity263ByName, entityCount263, entitySize263 };
 
   // ws:/app/js/world/itemDefaults263.js
   var items2 = [];
@@ -27752,7 +27858,7 @@ def mc_dispatch(name, json_text):
       byName5.set(item.name, item);
       for (const k of Object.keys(item.defaults)) componentNames.add(k);
     }
-    return api6;
+    return api7;
   }
   async function loadItemDefaults263(url = "data/mc263-item-defaults.json") {
     const res = await fetch(url);
@@ -27778,7 +27884,7 @@ def mc_dispatch(name, json_text):
   function itemAttributeNames263() {
     return attributeNames.slice();
   }
-  var api6 = {
+  var api7 = {
     initItemDefaults263,
     loadItemDefaults263,
     getItemDefaults263,
@@ -28156,7 +28262,7 @@ def mc_dispatch(name, json_text):
     if (!getBlock263ByName("air")) throw new Error("ids263: 26.3 block registry is not initialized");
     if (!getBlock263ByName("stone")) throw new Error("ids263: 26.3 block registry is missing stone");
     ready = true;
-    return api7;
+    return api8;
   }
   function isIds263Ready() {
     return ready;
@@ -28372,7 +28478,7 @@ def mc_dispatch(name, json_text):
     }
     return { ok: errors.length === 0, errors };
   }
-  var api7 = {
+  var api8 = {
     initIds263,
     isIds263Ready,
     blockName263,
@@ -28547,7 +28653,7 @@ def mc_dispatch(name, json_text):
     for (const it of legacyItems) if (it && it.id !== void 0) legacyIds.add(it.id | 0);
     legacyReverse = null;
     legacyByKey = null;
-    return api8;
+    return api9;
   }
   function ensureLegacyMaps() {
     if (!legacyReverse || !legacyByKey) rebuildLegacyMaps();
@@ -28659,7 +28765,7 @@ def mc_dispatch(name, json_text):
     const max = itemDefaultMaxStack263(ident.bareName);
     return count <= max;
   }
-  var api8 = {
+  var api9 = {
     initInventory263,
     item263Identity,
     item263Components,
@@ -28829,6 +28935,10 @@ def mc_dispatch(name, json_text):
   var initBiomes2632 = pick("initBiomes263", initBiomes263);
   var getBiome2632 = pick("getBiome263", getBiome263);
   var getBiome263ByName2 = pick("getBiome263ByName", getBiome263ByName);
+  var biomeCount2632 = pick("biomeCount263", biomeCount263);
+  var mapPixelRgb2632 = pick("mapPixelRgb263", mapPixelRgb263);
+  var MAP_BASE_COLORS2 = pick("MAP_BASE_COLORS", MAP_BASE_COLORS);
+  var LEGACY_WATER_MAP2 = pick("LEGACY_WATER_MAP", LEGACY_WATER_MAP);
   var blockForState2 = pick("blockForState", blockForState);
   var defaultState2632 = pick("defaultState263", defaultState263);
   var initBlocks2632 = pick("initBlocks263", initBlocks263);
@@ -28853,6 +28963,7 @@ def mc_dispatch(name, json_text):
   var foliageColor2632 = pick("foliageColor263", foliageColor263);
   var dryFoliageColor2632 = pick("dryFoliageColor263", dryFoliageColor263);
   var waterColor2632 = pick("waterColor263", waterColor263);
+  var initTint2632 = pick("initTint263", initTint263);
   var inflate2 = pick("inflate", inflate_1);
   var deflate2 = pick("deflate", deflate_1);
   var mcrsSync2 = pick("mcrsSync", mcrsSync);
@@ -40043,9 +40154,9 @@ def mc_dispatch(name, json_text):
     const u = BigInt.asUintN(64, BigInt(v));
     return [Number(u & 0xffffffffn) | 0, Number(u >> 32n & 0xffffffffn) | 0];
   }
-  function readString(api9, buf, idx) {
-    const p2 = api9.structures2.strPtr(idx);
-    const l = api9.structures2.strLen(idx);
+  function readString(api10, buf, idx) {
+    const p2 = api10.structures2.strPtr(idx);
+    const l = api10.structures2.strLen(idx);
     if (p2 < 0 || l <= 0) return "";
     if (!decoder) decoder = new TextDecoder();
     return decoder.decode(new Uint8Array(buf, p2, l));
@@ -40069,7 +40180,7 @@ def mc_dispatch(name, json_text):
       return s ? { chunks: s.chunks, placed: s.placed, blocks: s.blocks, starts: s.starts } : zeroStats();
     };
     let ready2 = false;
-    let api9 = null;
+    let api10 = null;
     let slo = 0, shi = 0;
     const squareCache = /* @__PURE__ */ new Map();
     const heightCache = /* @__PURE__ */ new Map();
@@ -40079,11 +40190,11 @@ def mc_dispatch(name, json_text):
       ACTIVE = null;
     }
     function memBuf() {
-      return api9.mcrsMemory().buffer;
+      return api10.mcrsMemory().buffer;
     }
     function doSetup() {
-      api9 = mcrsSync();
-      if (!api9 || api9.impl !== "wasm" || !api9.structures2 || typeof api9.structures2.chunk !== "function") {
+      api10 = mcrsSync();
+      if (!api10 || api10.impl !== "wasm" || !api10.structures2 || typeof api10.structures2.chunk !== "function") {
         throw new Error("core has no structures2 exports");
       }
       if (!tables2 || !tables2.length) throw new Error("structures2 tables missing");
@@ -40095,16 +40206,16 @@ def mc_dispatch(name, json_text):
         throw new Error("structures2: tables do not fit in core memory (" + tables2.length + ")");
       }
       new Uint8Array(D, TABLE_BASE, tables2.length).set(tables2);
-      const rc = api9.structures2.setup(TABLE_BASE, tables2.length, slo, shi, dim | 0);
+      const rc = api10.structures2.setup(TABLE_BASE, tables2.length, slo, shi, dim | 0);
       if (rc !== 0) throw new Error("structures2_setup rc " + rc);
-      api9.structures2.reset(0);
-      api9.structures2.reset(1);
-      ACTIVE = { api: api9, dim: dim | 0, slo, shi, tables: tables2 };
+      api10.structures2.reset(0);
+      api10.structures2.reset(1);
+      ACTIVE = { api: api10, dim: dim | 0, slo, shi, tables: tables2 };
       ready2 = true;
     }
     function ensureActive() {
       if (!ready2) return false;
-      if (ACTIVE && ACTIVE.api === api9 && ACTIVE.dim === (dim | 0) && ACTIVE.slo === slo && ACTIVE.shi === shi && ACTIVE.tables === tables2) {
+      if (ACTIVE && ACTIVE.api === api10 && ACTIVE.dim === (dim | 0) && ACTIVE.slo === slo && ACTIVE.shi === shi && ACTIVE.tables === tables2) {
         return true;
       }
       try {
@@ -40190,11 +40301,11 @@ def mc_dispatch(name, json_text):
       return out;
     }
     function provide() {
-      const kind = api9.structures2.reqKind();
-      const cx = api9.structures2.reqCx();
-      const cz = api9.structures2.reqCz();
-      const a = api9.structures2.reqA();
-      const ptr = api9.structures2.scratchPtr();
+      const kind = api10.structures2.reqKind();
+      const cx = api10.structures2.reqCx();
+      const cz = api10.structures2.reqCz();
+      const a = api10.structures2.reqA();
+      const ptr = api10.structures2.scratchPtr();
       const len = kind === 4 ? SQ_N : kind === 2 ? 256 : 1;
       const buf = new Int32Array(memBuf(), ptr, len);
       if (kind === 1) {
@@ -40208,13 +40319,13 @@ def mc_dispatch(name, json_text):
       } else {
         throw new Error("structures2: unknown request kind " + kind);
       }
-      api9.structures2.provide();
+      api10.structures2.provide();
     }
     function run(fn, ...args) {
       let rc = 0;
       for (let n = 0; n < 5e4; n++) {
         rc = fn(...args);
-        const k = api9.structures2.reqKind();
+        const k = api10.structures2.reqKind();
         if (k !== 0) {
           provide();
           if (n > 4096) {
@@ -40233,16 +40344,16 @@ def mc_dispatch(name, json_text):
         return run(fn, ...args);
       } catch (e) {
         if (!e || !e.s2Reset) throw e;
-        api9.structures2.reset(ctx);
+        api10.structures2.reset(ctx);
         return run(fn, ...args);
       }
     }
     function placeChunk(ctx, cx, cz, world, count = true) {
       if (!ensureActive()) return false;
       try {
-        const rc = runReset(ctx, api9.structures2.chunk, ctx, cx, cz);
+        const rc = runReset(ctx, api10.structures2.chunk, ctx, cx, cz);
         if (rc !== 0) throw new Error("structures2_chunk rc " + rc);
-        const ptr = api9.structures2.outPtr(ctx);
+        const ptr = api10.structures2.outPtr(ctx);
         if (ptr < 0) throw new Error("structures2: bad out pointer");
         const out = new Uint16Array(memBuf(), ptr, OUT_SIZE);
         let blocks3 = 0;
@@ -40256,7 +40367,7 @@ def mc_dispatch(name, json_text):
         }
         let starts = 0;
         if (blocks3) {
-          const sc = runReset(ctx, api9.structures2.startCount, ctx, cx, cz);
+          const sc = runReset(ctx, api10.structures2.startCount, ctx, cx, cz);
           if (sc > 0) starts = sc;
         }
         if (count) {
@@ -40279,13 +40390,13 @@ def mc_dispatch(name, json_text):
     function startsForChunk(cx, cz, ctx = 0, retry = true) {
       if (!ensureActive()) return [];
       try {
-        const cnt = runReset(ctx, api9.structures2.startCount, ctx, cx, cz);
+        const cnt = runReset(ctx, api10.structures2.startCount, ctx, cx, cz);
         if (!(cnt > 0)) return [];
         const out = [];
         for (let si = 0; si < cnt; si++) {
-          const rc = runReset(ctx, api9.structures2.startFields, ctx, cx, cz, si);
+          const rc = runReset(ctx, api10.structures2.startFields, ctx, cx, cz, si);
           if (rc !== 0) continue;
-          const sf = Array.from(new Int32Array(memBuf(), api9.structures2.serPtr(), 12));
+          const sf = Array.from(new Int32Array(memBuf(), api10.structures2.serPtr(), 12));
           const ty = sf[0] | 0;
           const start = {
             id: "minecraft:" + (TYPE_NAMES[ty] || "type_" + ty),
@@ -40302,11 +40413,11 @@ def mc_dispatch(name, json_text):
           };
           const pcnt = sf[10] | 0;
           for (let pi = 0; pi < pcnt; pi++) {
-            const prc = runReset(ctx, api9.structures2.pieceFields, ctx, cx, cz, si, pi);
+            const prc = runReset(ctx, api10.structures2.pieceFields, ctx, cx, cz, si, pi);
             if (prc !== 1) break;
-            const pf = Array.from(new Int32Array(memBuf(), api9.structures2.serPtr(), 16));
+            const pf = Array.from(new Int32Array(memBuf(), api10.structures2.serPtr(), 16));
             start.pieces.push({
-              id: readString(api9, memBuf(), pf[1]),
+              id: readString(api10, memBuf(), pf[1]),
               kind: pf[0],
               ty: pf[2],
               frame: pf[3],
@@ -40320,7 +40431,7 @@ def mc_dispatch(name, json_text):
         return out;
       } catch (e) {
         if (retry && e && e.s2Reset) {
-          api9.structures2.reset(ctx);
+          api10.structures2.reset(ctx);
           return startsForChunk(cx, cz, ctx, false);
         }
         fail(e);

@@ -258,7 +258,7 @@ try {
   check('map leaves uses 26.3 foliage_color', cherryLeaf && cherryLeaf[0] === ((11983713 >> 16) & 255) && cherryLeaf[1] === ((11983713 >> 8) & 255) && cherryLeaf[2] === (11983713 & 255), JSON.stringify(cherryLeaf));
   check('map legacy fallback has no 26.3 tint', mapMod.biomeTintRgb263(2, 0, -1, 0, 0) === null && mapMod.biomeTintRgb263(2, 0, null, 0, 0) === null);
   const mapSrc = fs.readFileSync(root + 'app/js/local/server.js', 'utf8');
-  check('server map path uses map-colours263', /map-colours263|biomeTintRgb263/.test(mapSrc));
+  check('server map path uses map-colours263', /map-colours263|biomeTintRgb263|mapPixelRgb263/.test(mapSrc));
 } catch (e) {
   check('map-colours263 module exists', false, e.message);
 }

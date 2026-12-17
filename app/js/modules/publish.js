@@ -30,11 +30,12 @@ import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, sh
 import { getPotionEffects } from '../game/potionhelper.js';
 import { pairs } from '../game/slab-placement.js';
 import { blocks, initBlocks, staticCollisionBoxes } from '../world/blocks.js';
-import { getBiome263, getBiome263ByName, initBiomes263 } from '../world/biomes263.js';
+import { getBiome263, getBiome263ByName, initBiomes263, biomeCount263 } from '../world/biomes263.js';
+import { mapPixelRgb263, MAP_BASE_COLORS, LEGACY_WATER_MAP } from '../world/map-colours263.js';
 import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263, stateCount263, stateRange263, getBlock263ByName } from '../world/blocks263.js';
 import { resolveState263 } from '../world/blockstates263.js';
 import { renderStateCount263, faceMask263, shade263, renderShape263, solidRender263, emission263, lightOpacity263 } from '../world/render263.js';
-import { grassColor263, foliageColor263, dryFoliageColor263, waterColor263 } from '../render/tint263.js';
+import { grassColor263, foliageColor263, dryFoliageColor263, waterColor263, initTint263 } from '../render/tint263.js';
 import { inflate, deflate } from '../lib/pako.esm.mjs';
 import { FORMAT, vertexLayout } from '../gfx/device.js';
 import { mat4, D2R, frustumPlanes } from '../gfx/math.js';
@@ -73,11 +74,12 @@ export function publishShared() {
     removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modContent, modSmeltingFor,
     modPlacementOf, runModDispenser,
     modBlockEntityData: _modBlockEntityData, setModBlockEntityData: _setModBlockEntityData,
-    getBiome263, getBiome263ByName, initBiomes263,
+    getBiome263, getBiome263ByName, initBiomes263, biomeCount263,
+    mapPixelRgb263, MAP_BASE_COLORS, LEGACY_WATER_MAP,
     blockForState, defaultState263, initBlocks263, getBlock263ByName, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263,
     stateCount263, stateRange263,
     resolveState263, renderStateCount263, faceMask263, shade263, renderShape263, solidRender263,
-    emission263, lightOpacity263, grassColor263, foliageColor263, dryFoliageColor263, waterColor263,
+    emission263, lightOpacity263, grassColor263, foliageColor263, dryFoliageColor263, waterColor263, initTint263,
     inflate, deflate, mcrsSync, initCodecWasm, codecWasmStats,
     initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, blockName263,
     initInventory263, normalizeItemStack263, toStack263, inventoryTo263,
