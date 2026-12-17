@@ -165,8 +165,10 @@ export function buildStateTable(blocks263, blocks18) {
   const byName = new Map();
   for (let i = 0; i < blocks18.length; i++) {
     const b = blocks18[i];
-    // The array index is the id for the shipped 1.8 table, but appended
-    // 26.3-only blocks carry their own id (copper ore is 340, not index 338).
+    // Legacy 1.8 conversion must only target the 1.8 rows (id <= 342).
+    // Appended full-26.3 rows carry name263 and stay on the native path so
+    // legacy chunk bytes never change when the live table grows.
+    if (b && (b.name263 || (b.id !== undefined && b.id > 342))) continue;
     if (b && !byName.has(b.name)) byName.set(b.name, b.id !== undefined ? b.id : i);
   }
   let max = 0;

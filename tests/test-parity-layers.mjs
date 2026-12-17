@@ -35,10 +35,12 @@ eq('slime is not opaque', blocksByName.slime.opaque, false);
 eq('stained glass is not opaque', blocksByName.stained_glass.opaque, false);
 eq('portal is not opaque', blocksByName.portal.opaque, false);
 
-// The note's modern additions are absent from this table, so they are not a gap
-// that a name list can fix here.
-ok('honey block is not in this block table', !blocksByName.honey_block);
-ok('tinted glass is not in this block table', !blocksByName.tinted_glass);
+// The full 26.3 table now carries these modern additions; they are not part of
+// the 1.8 blend pass, but must exist and stay non-opaque.
+ok('honey block is in the full 26.3 block table', !!blocksByName.honey_block);
+ok('tinted glass is in the full 26.3 block table', !!blocksByName.tinted_glass);
+if (blocksByName.honey_block) eq('honey block is not opaque', blocksByName.honey_block.opaque, false);
+if (blocksByName.tinted_glass) eq('tinted glass is not opaque', blocksByName.tinted_glass.opaque, false);
 
 // Blocks that must stay in the cutout or solid pass, never the blend pass.
 for (const name of ['glass', 'stone', 'leaves', 'packed_ice', 'end_portal_frame']) {

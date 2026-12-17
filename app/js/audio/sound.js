@@ -26,7 +26,15 @@ const SOUND_TYPES = {
 
 function soundTypeOf(b) {
   if (!b) return SOUND_TYPES.stone;
+  // Expanded 26.3 rows carry their vanilla SoundType events directly.
+  if (Array.isArray(b.sound) && b.sound.length >= 3) return b.sound;
+  if (b.sound && typeof b.sound === 'object' && b.sound.step && b.sound.break && b.sound.place) {
+    return [b.sound.step, b.sound.break, b.sound.place,
+      Number.isFinite(b.sound.volume) ? b.sound.volume : 1,
+      Number.isFinite(b.sound.pitch) ? b.sound.pitch : 1];
+  }
   const n = b.name;
+  if (b.sound && typeof b.sound.type === 'string' && SOUND_TYPES[b.sound.type]) return SOUND_TYPES[b.sound.type];
   if (n === 'slime') return SOUND_TYPES.slime;
   if (n === 'anvil') return SOUND_TYPES.anvil;
   if (n === 'ladder') return SOUND_TYPES.ladder;

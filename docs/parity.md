@@ -195,7 +195,7 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe book (shaped/shapeless, banners, firework recipes). Missing: 26.3 recipe additions (smithing templates, new wood sets, decorated pots, etc.) and the recipe-book UI of modern versions. |
+| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe book (shaped/shapeless, banners, firework recipes). The full 26.3 recipe data is now loaded (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) with the full 26.3 block and item tables (1,360 blocks, 1,737 items, see `docs/full-263-audit.md`). Missing: the recipe-book UI of modern versions and a campfire block cooking timer. |
 | Furnace | Exists | — | Smelting/fuel tables, 200-tick cook, lit state, hopper interaction exist. |
 | Blast furnace / smoker | Exists | — | Fixed since this document: block ids, half-time smelting (2x speed), 2x blast XP, own GUI state, saved with the world. |
 | Brewing / enchanting | Partly | M | Brewing stands and enchanting tables work in 1.8 form. 26.3 changes (e.g. enchantment tags, new enchantments like Swift Sneak, Mending differences) are missing. |

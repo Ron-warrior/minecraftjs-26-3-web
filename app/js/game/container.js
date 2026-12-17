@@ -33,6 +33,192 @@ function stackTag(item) { return item.nbt || (item.nbtRaw ? new Reader(item.nbtR
 function tagsEqual(a, b) { return nbtEqual(stackTag(a), stackTag(b)); }
 export function stackable(a, b) { return sameItem(a, b) && tagsEqual(a, b); }
 
+
+// ---------------------------------------------------------------- 26.3 processing recipes
+// Stonecutting and smithing tables are data driven in 26.3. The client only
+// needs them to preview the output slot and to draw the stonecutter recipe
+// grid; the server owns the authoritative consume/result rules.
+const SMITHING_ROLES = ['template', 'base', 'addition'];
+
+function bareName(value) {
+  return String(value == null ? '' : value).replace(/^minecraft:/, '');
+}
+
+function lookupItemId(value, game) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value | 0;
+  if (typeof value === 'string') {
+    if (/^\d+$/.test(value)) return parseInt(value, 10);
+    const name = bareName(value);
+    const maps = [game && game.assets && game.assets.itemsByName, game && game.itemsByName];
+    for (const map of maps) {
+      if (!map) continue;
+      let hit;
+      if (typeof map.get === 'function') hit = map.get(name) || map.get('minecraft:' + name);
+      else hit = map[name] || map['minecraft:' + name];
+      if (hit !== undefined) return typeof hit === 'number' ? hit : hit.id;
+    }
+    return null;
+  }
+  if (value && typeof value === 'object') {
+    if (value.id !== undefined) return lookupItemId(value.id, game);
+    if (value.item !== undefined) return lookupItemId(value.item, game);
+    if (value.name !== undefined) return lookupItemId(value.name, game);
+  }
+  return null;
+}
+
+function refIdList(ref, game) {
+  if (ref === null || ref === undefined) return [];
+  if (typeof ref === 'number' || typeof ref === 'string') {
+    const id = lookupItemId(ref, game);
+    return id === null ? [] : [id];
+  }
+  if (Array.isArray(ref)) {
+    const out = [];
+    for (const r of ref) out.push(...refIdList(r, game));
+    return out;
+  }
+  if (typeof ref !== 'object') return [];
+  // A tag may already be resolved to live item ids by the data builder.
+  for (const key of ['ids', 'values', 'items', 'members']) {
+    if (Array.isArray(ref[key])) return refIdList(ref[key], game);
+  }
+  const single = lookupItemId(ref, game);
+  return single === null ? [] : [single];
+}
+
+export function ingredientMatches(item, ref, game) {
+  if (!item || ref === null || ref === undefined) return false;
+  if (typeof ref === 'number' || typeof ref === 'string') {
+    const id = lookupItemId(ref, game);
+    return id !== null && (item.id | 0) === id;
+  }
+  if (Array.isArray(ref)) return ref.some((r) => ingredientMatches(item, r, game));
+  if (typeof ref !== 'object') return false;
+  // Tag-shaped ingredient: {tag, ids:[...]} or just {ids:[...]}.
+  const ids = refIdList(ref, game);
+  if (ids.length) {
+    if (!ids.includes(item.id | 0)) return false;
+  } else if (ref.id !== undefined || ref.item !== undefined || ref.name !== undefined) {
+    return false;
+  } else {
+    return false;
+  }
+  const meta = ref.damage !== undefined ? ref.damage : ref.meta !== undefined ? ref.meta : ref.metadata;
+  if (meta !== undefined && meta !== null && (meta | 0) !== -1 && (item.damage | 0) !== (meta | 0)) return false;
+  return true;
+}
+
+function getDataTable(game, keys) {
+  const roots = [game && game.assets && game.assets.data, game && game.data, game];
+  for (const root of roots) {
+    if (!root || typeof root !== 'object') continue;
+    for (const key of keys) if (root[key]) return root[key];
+  }
+  return null;
+}
+
+function walkRecipeCollection(raw, out, seen, depth = 0) {
+  if (!raw || depth > 5) return;
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (Array.isArray(entry)) { walkRecipeCollection(entry, out, seen, depth + 1); continue; }
+      if (seen.has(entry)) continue;
+      seen.add(entry);
+      out.push(entry);
+    }
+    return;
+  }
+  if (typeof raw !== 'object') return;
+  if (raw.ingredient !== undefined || raw.input !== undefined || raw.template !== undefined ||
+      raw.base !== undefined || raw.addition !== undefined || raw.item !== undefined) {
+    if (!seen.has(raw)) { seen.add(raw); out.push(raw); }
+    return;
+  }
+  for (const value of Object.values(raw)) {
+    if (value && typeof value === 'object') walkRecipeCollection(value, out, seen, depth + 1);
+  }
+}
+
+function typeAllowed(record, kind) {
+  const t = record && record.type;
+  if (!t) return true;
+  const s = String(t).toLowerCase();
+  if (kind === 'stonecutting') return s.includes('stonecut') || s === 'minecraft:stonecutting';
+  if (kind === 'smithing') return s.includes('smithing') || s.includes('trim');
+  return true;
+}
+
+export function stonecutterRecipes(game) {
+  const raw = getDataTable(game, ['stonecutting263', 'stonecutter263', 'stonecutter', 'stonecutting']);
+  const all = [];
+  walkRecipeCollection(raw, all, new Set());
+  return all.filter((r) => typeAllowed(r, 'stonecutting') && (r.result !== undefined || r.output !== undefined));
+}
+
+export function stonecutterRecipesFor(input, game) {
+  if (!input) return [];
+  const all = stonecutterRecipes(game);
+  return all.filter((r) => ingredientMatches(input, r.ingredient !== undefined ? r.ingredient : (r.input !== undefined ? r.input : r.item), game));
+}
+
+export function recipeResultStack(result, defaultCount = 1, game = null) {
+  if (result === null || result === undefined) return null;
+  let id = lookupItemId(result, game);
+  let count = defaultCount;
+  let damage = 0;
+  if (typeof result === 'object') {
+    if (result.count !== undefined) count = result.count;
+    if (result.damage !== undefined) damage = result.damage;
+    else if (result.meta !== undefined) damage = result.meta;
+    else if (result.metadata !== undefined) damage = result.metadata;
+  }
+  if (id === null || !Number.isFinite(id)) return null;
+  return { id: id | 0, count: Math.max(1, count | 0), damage: damage | 0, nbt: null };
+}
+
+export function stonecutterResult(recipe, game) {
+  if (!recipe) return null;
+  const res = recipe.result !== undefined ? recipe.result : recipe.output;
+  const count = res && typeof res === 'object' && res.count !== undefined ? res.count : 1;
+  return recipeResultStack(res, count, game);
+}
+
+export function smithingRecipes(game) {
+  const raw = getDataTable(game, ['smithing263', 'smithing', 'smithing_table263', 'smithing_recipes263']);
+  const all = [];
+  walkRecipeCollection(raw, all, new Set());
+  return all.filter((r) => typeAllowed(r, 'smithing') && (r.template !== undefined || r.base !== undefined || r.addition !== undefined || r.kind === 'trim' || r.kind === 'transform'));
+}
+
+export function smithingSlotAccepts(slotIndex, item, game) {
+  if (!item || slotIndex < 0 || slotIndex > 2) return false;
+  const role = SMITHING_ROLES[slotIndex];
+  const recs = smithingRecipes(game);
+  if (!recs.length) return true; // no table loaded in this context: leave it to the server
+  return recs.some((r) => r[role] !== undefined ? ingredientMatches(item, r[role], game) : true);
+}
+
+export function smithingResult(game, template, base, addition) {
+  if (!template || !base || !addition) return null;
+  const recs = smithingRecipes(game);
+  for (const r of recs) {
+    const tm = r.template !== undefined ? ingredientMatches(template, r.template, game) : false;
+    const ba = r.base !== undefined ? ingredientMatches(base, r.base, game) : false;
+    const ad = r.addition !== undefined ? ingredientMatches(addition, r.addition, game) : false;
+    if (!tm || !ba || !ad) continue;
+    if (r.result !== undefined) {
+      const out = recipeResultStack(r.result, r.result && r.result.count ? r.result.count : 1, game);
+      if (out) return out;
+    }
+    // Trim recipes carry no replacement item; the base item is returned with
+    // the trim component applied on the server.
+    if (r.type && String(r.type).includes('trim')) return copy(base);
+  }
+  return null;
+}
+
 const ARMOR = {
   helmet: new Set([298, 302, 306, 310, 314]),
   chest: new Set([299, 303, 307, 311, 315]),
@@ -466,6 +652,13 @@ export class Inventory extends ContainerBase {
   }
 }
 
+function consumeOne(container, slot) {
+  const it = container.slots[slot] && container.slots[slot].item;
+  if (!it) return;
+  if ((it.count | 0) <= 1) container.slots[slot].item = null;
+  else it.count = (it.count | 0) - 1;
+}
+
 function consumeGrid(container, from, to) {
   for (let s = from; s <= to; s++) {
     const it = container.get(s);
@@ -490,9 +683,12 @@ export class ContainerWindow extends ContainerBase {
     this.type = type;
     this.title = title;
     this.entityId = entityId;
-    const fixed = { 'minecraft:crafting_table': 10, 'minecraft:enchanting_table': 2, 'minecraft:anvil': 3, 'minecraft:villager': 3, 'minecraft:beacon': 1 };
+    const fixed = { 'minecraft:crafting_table': 10, 'minecraft:enchanting_table': 2, 'minecraft:anvil': 3, 'minecraft:villager': 3, 'minecraft:beacon': 1,
+      'minecraft:stonecutter': 2, 'minecraft:smithing': 4, 'minecraft:smithing_table': 4 };
     this.size = fixed[type] !== undefined ? fixed[type] : slotCount;
     if (type === 'EntityHorse') this.size = slotCount;
+    this.selectedRecipe = -1;
+    this._stoneInputKey = null;
     this.container = new Array(this.size).fill(null);
     this._buildSlots();
   }
@@ -535,6 +731,15 @@ export class ContainerWindow extends ContainerBase {
         if (i === 0) { slot.valid = (it) => !!it && it.id === 329; slot.limit = 1; }
         if (i === 1) { slot.valid = (it) => !!it && it.id >= 417 && it.id <= 419; slot.limit = 1; }
         break;
+      case 'minecraft:stonecutter':
+        if (i === 0) slot.valid = (it) => !!it && (stonecutterRecipes(this.game).length === 0 || stonecutterRecipesFor(it, this.game).length > 0);
+        if (i === 1) { slot.output = true; slot.valid = () => false; }
+        break;
+      case 'minecraft:smithing':
+      case 'minecraft:smithing_table':
+        if (i === 3) { slot.output = true; slot.valid = () => false; }
+        else if (i >= 0 && i <= 2) { slot.limit = 1; slot.valid = (it) => !!it && smithingSlotAccepts(i, it, this.game); }
+        break;
       default: break;
     }
   }
@@ -542,11 +747,62 @@ export class ContainerWindow extends ContainerBase {
   onSlotChanged(i) {
     if (this.type === 'minecraft:crafting_table' && i >= 1 && i <= 9) {
       this.container[0] = craftResult(this.container.slice(1, 10), 3, this.items);
+    } else if (this.type === 'minecraft:stonecutter' && (i === 0 || i === 1)) {
+      this._recomputeStonecutter();
+    } else if ((this.type === 'minecraft:smithing' || this.type === 'minecraft:smithing_table') && i >= 0 && i <= 3) {
+      this._recomputeSmithing();
     }
+  }
+
+  _recomputeStonecutter() {
+    const input = this.container[0];
+    const key = input ? (input.id | 0) + ':' + (input.damage | 0) : null;
+    if (key !== this._stoneInputKey) {
+      this._stoneInputKey = key;
+      this.selectedRecipe = -1;
+    }
+    if (!stonecutterRecipes(this.game).length) {
+      // No table in this context (for example the server's inventory stub):
+      // keep an output the server already computed.
+      return this.container[1] || null;
+    }
+    const list = stonecutterRecipesFor(input, this.game);
+    if (!list.length) { this.selectedRecipe = -1; this.container[1] = null; return null; }
+    if (!Number.isInteger(this.selectedRecipe) || this.selectedRecipe < 0 || this.selectedRecipe >= list.length) this.selectedRecipe = 0;
+    const out = stonecutterResult(list[this.selectedRecipe], this.game);
+    this.container[1] = out ? copy(out) : null;
+    return this.container[1];
+  }
+
+  _recomputeSmithing() {
+    if (!smithingRecipes(this.game).length) return this.container[3] || null;
+    const out = smithingResult(this.game, this.container[0], this.container[1], this.container[2]);
+    this.container[3] = out ? copy(out) : null;
+    return this.container[3];
+  }
+
+  // Server-selected stonecutter recipe (payload index into the recipes that
+  // match the current input). Invalid indices leave the first output chosen.
+  selectStonecutterRecipe(index) {
+    const list = stonecutterRecipesFor(this.container[0], this.game);
+    if (!Number.isInteger(index) || index < 0 || index >= list.length) return false;
+    this.selectedRecipe = index;
+    this._stoneInputKey = this.container[0] ? (this.container[0].id | 0) + ':' + (this.container[0].damage | 0) : null;
+    this._recomputeStonecutter();
+    return true;
   }
 
   onPickupFromSlot(i, taken) {
     if (this.type === 'minecraft:crafting_table' && i === 0) consumeGrid(this, 1, 9);
+    else if (this.type === 'minecraft:stonecutter' && i === 1) {
+      consumeOne(this, 0);
+      // The server resets its selected stonecutter recipe after each take.
+      this.selectedRecipe = 0;
+      this._recomputeStonecutter();
+    } else if ((this.type === 'minecraft:smithing' || this.type === 'minecraft:smithing_table') && i === 3) {
+      consumeOne(this, 0); consumeOne(this, 1); consumeOne(this, 2);
+      this._recomputeSmithing();
+    }
   }
 
   canMergeSlot(i) { return !this.slots[i].output; }
@@ -612,6 +868,36 @@ export class ContainerWindow extends ContainerBase {
         else if (!m(1, 37, false)) return false;
         return true;
       }
+      if (t === 'minecraft:stonecutter') {
+        const reorder = () => {
+          if (i >= n && i < n + 27) return m(n + 27, total, false);
+          if (i >= n + 27 && i < total) return m(n, n + 27, false);
+          return m(n, total, false);
+        };
+        if (i === 1) { if (!m(n, total, true)) return false; }
+        else if (i === 0) { if (!m(n, total, false)) return false; }
+        else if (this.isValid(0, it) && (!this.get(0) || stackable(this.get(0), it)) && m(0, 1, false)) return true;
+        else if (!reorder()) return false;
+        return true;
+      }
+      if (t === 'minecraft:smithing' || t === 'minecraft:smithing_table') {
+        const reorder = () => {
+          if (i >= n && i < n + 27) return m(n + 27, total, false);
+          if (i >= n + 27 && i < total) return m(n, n + 27, false);
+          return m(n, total, false);
+        };
+        if (i === 3) { if (!m(n, total, true)) return false; }
+        else if (i >= 0 && i < 3) { if (!m(n, total, false)) return false; }
+        else {
+          let placed = false;
+          for (let s = 0; s < 3; s++) {
+            const cur = this.get(s);
+            if ((!cur || stackable(cur, it)) && this.isValid(s, it) && m(s, s + 1, false)) { placed = true; break; }
+          }
+          if (!placed && !reorder()) return false;
+        }
+        return true;
+      }
       if (t === 'EntityHorse') {
         if (i < n) { if (!m(n, total, true)) return false; }
         else if (this.slots[1] && this.isValid(1, it) && !this.get(1)) { if (!m(1, 2, false)) return false; }
@@ -628,11 +914,31 @@ export class ContainerWindow extends ContainerBase {
 
   setAll(items) {
     for (let i = 0; i < items.length && i < this.slots.length; i++) this.slots[i].item = items[i];
+    // A server snapshot already carries the authoritative output stack (with
+    // any component/NBT payload). Only fill it locally when it is empty.
+    if (this.type === 'minecraft:stonecutter') {
+      if (!this.container[1] && this.container[0]) this._recomputeStonecutter();
+      else if (this.container[1] && this.container[0] && stonecutterRecipes(this.game).length) {
+        // Keep the highlighted grid recipe in step with the server's output.
+        const list = stonecutterRecipesFor(this.container[0], this.game);
+        const out = this.container[1];
+        const hit = list.findIndex((r) => {
+          const st = stonecutterResult(r, this.game);
+          return st && st.id === (out.id | 0) && st.damage === (out.damage | 0);
+        });
+        if (hit >= 0) this.selectedRecipe = hit;
+        this._stoneInputKey = (this.container[0].id | 0) + ':' + (this.container[0].damage | 0);
+      }
+    } else if (this.type === 'minecraft:smithing' || this.type === 'minecraft:smithing_table') {
+      if (!this.container[3] && (this.container[0] || this.container[1] || this.container[2])) this._recomputeSmithing();
+    }
   }
 
   // Closing the window returns grid items in vanilla server-side; mirror locally
   onClose() {
     if (this.type === 'minecraft:crafting_table') for (let i = 0; i <= 9; i++) this.container[i] = null;
+    else if (this.type === 'minecraft:stonecutter') { this.container[0] = null; this.container[1] = null; this.selectedRecipe = -1; }
+    else if (this.type === 'minecraft:smithing' || this.type === 'minecraft:smithing_table') { for (let i = 0; i < 4; i++) this.container[i] = null; }
   }
 }
 

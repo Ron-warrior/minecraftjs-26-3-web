@@ -23,8 +23,8 @@ function check(name, cond, detail = '') {
 // --- where the two blocks exist -----------------------------------------
 const liveBlocks = read('app/data/blocks.json');
 const liveNames = new Set((liveBlocks.blocks || liveBlocks).map((b) => (typeof b === 'string' ? b : b.name)));
-check('chiseled_bookshelf is not in the 1.8 live table', !liveNames.has('chiseled_bookshelf'));
-check('decorated_pot is not in the 1.8 live table', !liveNames.has('decorated_pot'));
+check('chiseled_bookshelf is in the full 26.3 live table', liveNames.has('chiseled_bookshelf'));
+check('decorated_pot is in the full 26.3 live table', liveNames.has('decorated_pot'));
 
 const mc263 = read('app/data/mc263-blocks.json');
 const names263 = new Set(mc263.blocks.map((b) => b.name));

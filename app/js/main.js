@@ -6,7 +6,7 @@ import { BrowserPlatform } from './platform/browser.js';
 import { Assets } from './assets.js';
 import { Settings } from './game/settings.js';
 import { Game } from './game/game.js';
-import { initRecipes } from './game/crafting.js';
+import { initRecipes, initRecipes263 } from './game/crafting.js';
 import { TitleScreen } from './gui/screens/menus.js';
 import { Splash } from './render/splash.js';
 import { parseAddress, parseProxyUrl } from './util/address.js';
@@ -72,6 +72,7 @@ async function startGame(settings, proxies, preference) {
   }
   if (device.lostInfo) { try { splash.stop(); } catch {} throw bootLostError(); }
   if (assets.data.recipes) initRecipes(assets.data.recipes);
+  if (assets.data.recipes263) initRecipes263(assets.data.recipes263);
   const game = new Game(assets, settings, device,{deferStart:true});
   // Tell the platform the live game before any more async work: a device loss
   // from here on is handled in place by Game.replaceGraphicsDevice, no reload.

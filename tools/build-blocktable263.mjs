@@ -27,8 +27,29 @@ import { vanillaProperties } from '../app/js/world/blockprops.js';
 const blocks18 = read('app/data/blocks.json');
 const blocks263 = read('app/data/mc263-blocks.json');
 const SUPPORTED = new Map();
+const BLOCK263_BY_ID = new Map();
 
-for (const b of blocks263.blocks) SUPPORTED.set(b.name, b);
+for (const b of blocks263.blocks) { SUPPORTED.set(b.name, b); BLOCK263_BY_ID.set(b.id, b); }
+
+// Exact property set for one state id of a native 26.3 block. Vanilla state
+// ids are the cartesian product of the block's properties in declaration
+// order (first property most significant; bool order true,false).
+function propsForState263(block, stateId) {
+  const out = {};
+  const schema = block.states || [];
+  let idx = (stateId | 0) - block.minStateId;
+  if (idx < 0 || idx >= block.maxStateId - block.minStateId + 1) return out;
+  for (let i = 0; i < schema.length; i++) {
+    const p = schema[i];
+    let stride = 1;
+    for (let j = i + 1; j < schema.length; j++) stride *= schema[j].num_values;
+    const pos = Math.floor(idx / stride);
+    idx %= stride;
+    if (p.type === 'bool') out[p.name] = pos === 0 ? 'true' : 'false';
+    else out[p.name] = String((p.values || [])[pos] ?? '');
+  }
+  return out;
+}
 SUPPORTED.set('air', { name: 'air', states: [] });
 
 // Dye order vanilla uses (0 = white).
@@ -184,7 +205,21 @@ for (let index = 0; index < blocks18.length; index++) {
   const id = b.id !== undefined ? b.id : index;
   const perMeta = new Map();
   const usedNames = new Set();
+  // Full 26.3 rows carry their exact meta -> global state mapping.
+  if (b.name263) {
+    const block = BLOCK263_BY_ID.get(b.block263Id) || SUPPORTED.get(b.name263);
+    if (block) {
+      const declared = new Map((block.states || []).map((p) => [p.name, p]));
+      for (let meta = 0; meta < 16; meta++) {
+        const st = Array.isArray(b.metaStates) ? b.metaStates[meta] : block.defaultState;
+        const props = propsForState263(block, st);
+        perMeta.set(meta, 'minecraft:' + block.name + '|' + propString(props, declared));
+        usedNames.add(block.name);
+      }
+    }
+  }
   for (let meta = 0; meta < 16; meta++) {
+    if (perMeta.get(meta)) continue;
     let entry = null;
     for (const name of modernNames(b.name, meta)) {
       const short = name.replace('minecraft:', '');

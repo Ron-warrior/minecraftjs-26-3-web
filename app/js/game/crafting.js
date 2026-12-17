@@ -3,6 +3,11 @@
 let recipesByResult = null;
 let allShaped = [];
 let allShapeless = [];
+// 26.3 special crafting recipes (bundle dye/transmute, shield, repair, etc.)
+// parsed from recipes263.json and matched before the generic shaped/shapeless
+// table. Each entry keeps its original type and resolved live item ids.
+let special263 = [];
+let source263 = null;
 // Modding API v1 recipes live here, because initRecipes() rebuilds the engine
 // lists from the data tables (and runs again on a resource reload). Keeping our
 // own copy means a mod recipe survives every rebuild without touching the data.
@@ -105,7 +110,7 @@ function fwCraft(grid, n) {
     const exs = [];
     for (const st of stars) { const ex = fwExplosionOf(st); if (ex) exs.push(ex); }
     return {
-      id: 402, count: 1, damage: 0,
+      id: 401, count: 3, damage: 0,
       nbt: { t: 10, v: { Fireworks: { t: 10, v: { Flight: { t: 1, v: powder }, Explosions: { t: 9, v: { et: 10, items: exs.map(fwExplosionNbt) } } } } } },
     };
   }
@@ -281,36 +286,212 @@ function bannerCraft(grid, n) {
 function norm(ing) {
   if (ing === null || ing === undefined) return null;
   if (typeof ing === 'number') return { id: ing, meta: -1 };
-  return { id: ing.id, meta: ing.metadata === undefined ? -1 : ing.metadata };
+  if (Array.isArray(ing)) {
+    const ids = ing.map((v) => (typeof v === 'number' ? v : (v && (v.id ?? v.item))) | 0).filter((n) => Number.isFinite(n));
+    return ids.length ? { ids: [...new Set(ids)] } : null;
+  }
+  if (typeof ing === 'string') return null;
+  // Tag ingredient with pre-resolved live ids (recipes263.json).
+  if (Array.isArray(ing.ids)) {
+    const ids = ing.ids.map((n) => n | 0).filter((n) => Number.isFinite(n));
+    if (ing.meta !== undefined || ing.metadata !== undefined) {
+      const meta = ing.meta !== undefined ? ing.meta : ing.metadata;
+      return { ids: [...new Set(ids)], meta: meta === undefined ? -1 : meta | 0 };
+    }
+    return { ids: [...new Set(ids)] };
+  }
+  if (Array.isArray(ing.items)) return { ids: [...new Set(ing.items.map(norm).filter(Boolean).map((x) => x.id))] };
+  if (ing.item !== undefined && ing.id === undefined) return norm(ing.item);
+  const meta = ing.metadata !== undefined ? ing.metadata : (ing.damage !== undefined ? ing.damage : (ing.meta !== undefined ? ing.meta : -1));
+  const id = ing.id !== undefined ? ing.id : ing.item;
+  if (typeof id !== 'number' || !Number.isFinite(id)) return null;
+  return { id: id | 0, meta: meta === undefined ? -1 : meta | 0 };
+}
+
+function normResult(r) {
+  if (!r) return null;
+  const id = typeof r === 'number' ? r : (r.id !== undefined ? r.id : r.item);
+  if (typeof id !== 'number' || !Number.isFinite(id)) return null;
+  const meta = r.metadata !== undefined ? r.metadata : (r.damage !== undefined ? r.damage : (r.meta !== undefined ? r.meta : 0));
+  return { id: id | 0, count: Math.max(1, (r.count | 0) || 1), damage: meta | 0 };
+}
+
+function shapedFromPattern(pattern, key) {
+  if (!Array.isArray(pattern) || !pattern.length || !key) return null;
+  // Vanilla patterns may carry empty padding rows/columns (" # ", " I ").
+  // Trim to the bounding box of the non-empty cells before matching.
+  let rows = pattern.map((r) => String(r));
+  const filled = (row) => /[^ .]/.test(row);
+  while (rows.length && !filled(rows[0])) rows = rows.slice(1);
+  while (rows.length && !filled(rows[rows.length - 1])) rows = rows.slice(0, -1);
+  if (!rows.length) return null;
+  let minX = Infinity, maxX = -1;
+  for (const row of rows) for (let x = 0; x < row.length; x++) {
+    if (row[x] !== ' ' && row[x] !== '.') { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+  }
+  if (maxX < minX) return null;
+  rows = rows.map((r) => r.slice(minX, maxX + 1));
+  const w = maxX - minX + 1;
+  if (!w || w > 3 || rows.length > 3) return null;
+  const shape = rows.map((row) => {
+    const out = new Array(w).fill(null);
+    for (let x = 0; x < w; x++) {
+      const ch = row[x];
+      if (ch === undefined || ch === ' ' || ch === '.') continue;
+      const k = key[ch];
+      out[x] = k === undefined ? null : norm(k);
+    }
+    return out;
+  });
+  return { shape, w, h: rows.length };
+}
+
+function shapedFromCompact(entry) {
+  if (Array.isArray(entry.inShape)) {
+    const shape = entry.inShape.map((row) => (Array.isArray(row) ? row.map(norm) : []));
+    if (!shape.length) return null;
+    const w = Math.max(...shape.map((row) => row.length));
+    if (!w) return null;
+    for (const row of shape) while (row.length < w) row.push(null);
+    return { shape, w, h: shape.length };
+  }
+  if (Array.isArray(entry.pattern) && (entry.key || entry.keys)) return shapedFromPattern(entry.pattern, entry.key || entry.keys);
+  if (Array.isArray(entry.shape) && (entry.key || entry.keys)) {
+    // Mod-style keys can be objects ({id,meta}) or numeric ids.
+    const keys = entry.key || entry.keys;
+    const rows = entry.shape.map((r) => String(r));
+    const w = Math.max(...rows.map((r) => r.length));
+    const shape = rows.map((row) => {
+      const out = new Array(w).fill(null);
+      for (let x = 0; x < row.length; x++) {
+        const ch = row[x];
+        if (ch === ' ' || ch === '.') continue;
+        const k = keys[ch];
+        out[x] = k === undefined ? null : (typeof k === 'number' ? { id: k, meta: -1 } : norm(k));
+      }
+      return out;
+    });
+    return { shape, w, h: rows.length };
+  }
+  return null;
+}
+
+function addCraftEntry(entry, fallbackType) {
+  if (!entry || typeof entry !== 'object') return;
+  const type = entry.type || fallbackType || '';
+  const isSpecial = /crafting_special|crafting_transmute|crafting_decorated_pot|crafting_dye|crafting_imbue/.test(type);
+  const result = normResult(entry.result);
+  // Banner/firework NBT recipes computed by bannerCraft/fwCraft in the 1.8
+  // table stay out of generic matching. 26.3 special entries carry their own
+  // resolved result and are matched by craftSpecial263.
+  if (!isSpecial && result && (result.id === 425 || result.id === 401 || result.id === 402)) return;
+  if (isSpecial || (!entry.inShape && !entry.pattern && !entry.shape && !entry.ingredients && entry.type)) {
+    special263.push({ ...entry, type: type || 'minecraft:crafting_special' });
+    return;
+  }
+  const shaped = shapedFromCompact(entry);
+  if (shaped && result) {
+    allShaped.push({ ...shaped, result });
+    return;
+  }
+  if (Array.isArray(entry.ingredients) && result) {
+    allShapeless.push({ ingredients: entry.ingredients.map(norm), result });
+  }
+}
+
+function collectRecipeEntries(json) {
+  const out = [];
+  if (!json) return out;
+  if (Array.isArray(json)) {
+    for (const e of json) out.push({ entry: e, type: null });
+    return out;
+  }
+  if (Array.isArray(json.recipes)) {
+    for (const e of json.recipes) out.push({ entry: e, type: null });
+    return out;
+  }
+  if (Array.isArray(json.crafting)) {
+    for (const e of json.crafting) out.push({ entry: e, type: null });
+    return out;
+  }
+  if (json.special && typeof json.special === 'object') {
+    const vals = Array.isArray(json.special) ? json.special : Object.values(json.special).flat();
+    for (const e of vals) if (e && typeof e === 'object') out.push({ entry: e, type: null });
+  }
+  // Legacy 1.8 shape: result id -> [recipes]. Some 26.3 builders keep this
+  // shape too, with optional `type` on each entry.
+  for (const [key, list] of Object.entries(json)) {
+    if (['recipes', 'crafting', 'special', 'version', 'source', 'counts', 'meta'].includes(key)) continue;
+    if (!Array.isArray(list)) continue;
+    for (const r of list) {
+      if (r && typeof r === 'object' && !r.type && r.inShape && r.result) out.push({ entry: r, type: 'minecraft:crafting_shaped' });
+      else if (r && typeof r === 'object' && (!r.type || /crafting_shaped|shaped/.test(r.type))) out.push({ entry: r, type: r.type || 'minecraft:crafting_shaped' });
+      else if (r && typeof r === 'object' && /crafting_shapeless|shapeless/.test(r.type || '')) out.push({ entry: r, type: r.type });
+      else if (r && typeof r === 'object') out.push({ entry: r, type: r.type || null });
+    }
+  }
+  return out;
 }
 
 export function initRecipes(json) {
   recipesByResult = json;
+  source263 = null;
   allShaped = [];
   allShapeless = [];
-  for (const list of Object.values(json)) {
-    for (const r of list) {
-      // banner outputs are computed by bannerCraft above (damage + NBT);
-      // generic matching would mint metadata-0 results and also match
-      // 425-as-ingredient templates with the wrong semantics — skip all.
-      // Firework stars/rockets (401/402) likewise computed by fwCraft.
-      if (r.result.id === 425 || r.result.id === 401 || r.result.id === 402) continue;
-      const result = { id: r.result.id, count: r.result.count, damage: r.result.metadata || 0 };
-      if (r.inShape) {
-        const shape = r.inShape.map((row) => row.map(norm));
-        const h = shape.length, w = Math.max(...shape.map((row) => row.length));
-        for (const row of shape) while (row.length < w) row.push(null);
-        allShaped.push({ shape, w, h, result });
-      } else if (r.ingredients) {
-        allShapeless.push({ ingredients: r.ingredients.map(norm), result });
-      }
-    }
+  special263 = [];
+  for (const { entry, type } of collectRecipeEntries(json)) {
+    if (!entry || typeof entry !== 'object') continue;
+    // Present in recipes263.json as a top-level list plus counts/metadata:
+    // mark 26.3 sources for recipeCount263().
+    const t = entry.type || type;
+    addCraftEntry(entry, t);
   }
+  if (json && json.special && typeof json.special === 'object' && (Array.isArray(json.recipes) || Array.isArray(json.crafting))) {
+    const vals = Array.isArray(json.special) ? json.special : Object.values(json.special).flat();
+    for (const e of vals) if (e && typeof e === 'object') addCraftEntry(e, e.type);
+  }
+  if (json && (Array.isArray(json.recipes) || Array.isArray(json.crafting) || json.version === '26.3')) source263 = json;
   // Mod recipes come first: same arrays, same matching, but an explicit mod
   // recipe wins over a vanilla one for the same grid (a generated "4 stone ->
   // gold ingot" must not lose to vanilla stone bricks).
   allShaped = modShaped.concat(allShaped);
   allShapeless = modShapeless.concat(allShapeless);
+}
+
+// Load the 26.3 recipe table on top of the existing 1.8 table. Accepts a
+// recipes263.json object produced by tools/build-recipes263.mjs. Both tables
+// remain active so old 1.8 recipes and new 26.3 recipes keep working.
+export function initRecipes263(json) {
+  if (!json) return api;
+  const base = (json && json.base) || null;
+  if (base) initRecipes(base);
+  else { special263 = []; }
+  source263 = json;
+  const entries = [];
+  if (Array.isArray(json.recipes)) entries.push(...json.recipes);
+  if (Array.isArray(json.crafting)) entries.push(...json.crafting);
+  if (json.special && typeof json.special === 'object') {
+    const vals = Array.isArray(json.special) ? json.special : Object.values(json.special).flat();
+    for (const e of vals) if (e && typeof e === 'object') entries.push(e);
+  }
+  if (!entries.length && json.categories && typeof json.categories === 'object') {
+    for (const [k, list] of Object.entries(json.categories)) {
+      if (!Array.isArray(list)) continue;
+      for (const e of list) if (e && typeof e === 'object') entries.push({ ...e, category: e.category || k });
+    }
+  }
+  if (!entries.length && Array.isArray(json)) entries.push(...json);
+  // 26.3 recipes take priority over the older 1.8 table for the same grid
+  // (e.g. 2x2 red sandstone cuts to 26.3 cut_red_sandstone, not the legacy
+  // smooth sandstone meta variant); mod recipes still come first.
+  const legacyShaped = allShaped.slice(modShaped.length);
+  const legacyShapeless = allShapeless.slice(modShapeless.length);
+  allShaped = [];
+  allShapeless = [];
+  for (const e of entries) addCraftEntry(e, e.type);
+  allShaped = modShaped.concat(allShaped, legacyShaped);
+  allShapeless = modShapeless.concat(allShapeless, legacyShapeless);
+  return api;
 }
 
 // Add a shaped mod recipe: { result:{id,count,damage}, shape:['XXX','X X','XXX'],
@@ -373,13 +554,256 @@ export function addShapelessRecipe(opts = {}) {
 // Test hook: how many recipes the table holds right now.
 export function modRecipeCount() { return modShaped.length + modShapeless.length; }
 
+// 26.3 recipe inventory for tests and audit tools.
+export function recipeCount263() { return allShaped.length + allShapeless.length + special263.length; }
+export function specialRecipeCount263() { return special263.length; }
+export function recipeStats263() {
+  return { shaped: allShaped.length, shapeless: allShapeless.length, special: special263.length, total: recipeCount263(), loaded263: !!source263 };
+}
+export function recipeTypes263() {
+  const out = {};
+  for (const r of special263) { const t = r.type || 'special'; out[t] = (out[t] || 0) + 1; }
+  return out;
+}
+
 const matchIng = (ing, item) => {
   if (!ing) return !item;
   if (!item) return false;
   // A tag ingredient (converted from a jar's data tag) matches any listed id.
-  if (Array.isArray(ing.ids)) return ing.ids.includes(item.id);
-  return item.id === ing.id && (ing.meta === -1 || ing.meta === 32767 || ing.meta === item.damage);
+  if (Array.isArray(ing.ids)) return ing.ids.includes(item.id) && (ing.meta === undefined || ing.meta === -1 || ing.meta === 32767 || (item.damage | 0) === ing.meta);
+  return item.id === ing.id && (ing.meta === -1 || ing.meta === 32767 || ing.meta === undefined || (item.damage | 0) === ing.meta);
 };
+
+// ---- 26.3 special crafting recipes -----------------------------------------
+// The jar describes these with ingredient names instead of a 3x3 pattern.
+// recipes263.json resolves those names to live ids; the helpers below match
+// the grids and return the correct live result stack.
+const SPECIAL_FIREWORK = new Set(['minecraft:crafting_special_firework_rocket', 'minecraft:crafting_special_firework_star', 'minecraft:crafting_special_firework_star_fade', 'crafting_special_firework_rocket', 'crafting_special_firework_star', 'crafting_special_firework_star_fade']);
+const SPECIAL_BANNER = new Set(['minecraft:crafting_special_bannerduplicate', 'crafting_special_bannerduplicate']);
+const SPECIAL_SHIELD = new Set(['minecraft:crafting_special_shielddecoration', 'crafting_special_shielddecoration']);
+const SPECIAL_REPAIR = new Set(['minecraft:crafting_special_repairitem', 'crafting_special_repairitem']);
+const SPECIAL_MAP = new Set(['minecraft:crafting_special_mapextending', 'crafting_special_mapextending']);
+const SPECIAL_BOOK = new Set(['minecraft:crafting_special_bookcloning', 'crafting_special_bookcloning']);
+const SPECIAL_POT = new Set(['minecraft:crafting_decorated_pot', 'crafting_decorated_pot']);
+const SPECIAL_TRANSMUTE = new Set(['minecraft:crafting_transmute', 'crafting_transmute']);
+const SPECIAL_DYE = new Set(['minecraft:crafting_dye', 'crafting_dye']);
+const SPECIAL_IMBUE = new Set(['minecraft:crafting_imbue', 'crafting_imbue']);
+
+function specIng(entry, ...names) {
+  for (const n of names) {
+    if (entry && entry[n] !== undefined) return norm(entry[n]);
+  }
+  return null;
+}
+function specResult(entry) { return normResult(entry && entry.result); }
+function specCountMatches(ing, present) {
+  if (!ing) return 0;
+  return present.filter((it) => matchIng(ing, it)).length;
+}
+function allMatch(ing, present) {
+  if (!ing) return false;
+  return present.length > 0 && present.every((it) => matchIng(ing, it));
+}
+function copyNbt(nbt) { return nbt ? JSON.parse(JSON.stringify(nbt)) : null; }
+
+function craftSpecial263(grid, n, items) {
+  if (!special263.length) return null;
+  const present = grid.filter(Boolean);
+  if (!present.length) return null;
+  for (const e of special263) {
+    const type = e.type || '';
+    const res = specResult(e);
+    // Banner duplicate: two banners of the same base moving patterns onto a blank one.
+    if (SPECIAL_BANNER.has(type)) {
+      if (present.length !== 2 || present[0].id !== present[1].id) continue;
+      const ing = specIng(e, 'banner');
+      if (ing && !matchIng(ing, present[0])) continue;
+      const a = present[0], b = present[1];
+      const ap = bannerPatternsOf(a), bp = bannerPatternsOf(b);
+      if (ap.length === 0 && bp.length >= 1) return { ...(res || { id: b.id, count: 1, damage: b.damage }), count: res ? res.count : 1, damage: b.damage | 0, nbt: copyNbt(b.nbt) };
+      if (bp.length === 0 && ap.length >= 1) return { ...(res || { id: a.id, count: 1, damage: a.damage }), count: res ? res.count : 1, damage: a.damage | 0, nbt: copyNbt(a.nbt) };
+      continue;
+    }
+    // Shield decoration: shield + banner copies the banner BlockEntityTag.
+    if (SPECIAL_SHIELD.has(type)) {
+      if (present.length !== 2 || !res) continue;
+      const target = specIng(e, 'target');
+      const banner = specIng(e, 'banner');
+      const t = present.find((it) => target && matchIng(target, it));
+      const b = present.find((it) => it !== t && banner && matchIng(banner, it));
+      if (t && b) {
+        const tag = b.nbt && b.nbt.v && b.nbt.v.BlockEntityTag ? copyNbt(b.nbt) : null;
+        return { id: res.id, count: 1, damage: 0, nbt: tag };
+      }
+      continue;
+    }
+    // Firework rocket/star/fade: resolve the named parts. The legacy 1.8 fwCraft
+    // handles old ids before this path; this covers the 26.3 live item ids.
+    if (SPECIAL_FIREWORK.has(type)) {
+      const shell = specIng(e, 'shell', 'paper');
+      const fuel = specIng(e, 'fuel', 'gunpowder');
+      const star = specIng(e, 'star');
+      if (type.endsWith('firework_star_fade')) {
+        const target = specIng(e, 'target');
+        const dye = specIng(e, 'dye');
+        const tgt = present.find((it) => target && matchIng(target, it));
+        const dyes = present.filter((it) => it !== tgt && dye && matchIng(dye, it));
+        if (tgt && dyes.length >= 1 && present.length === dyes.length + 1 && res) {
+          return { id: res.id, count: 1, damage: 0, nbt: copyNbt(tgt.nbt) };
+        }
+        continue;
+      }
+      if (type.endsWith('firework_star')) {
+        const dye = specIng(e, 'dye');
+        const trail = specIng(e, 'trail');
+        const twinkle = specIng(e, 'twinkle');
+        const shapes = e.shapes && typeof e.shapes === 'object' ? Object.values(e.shapes).map(norm).filter(Boolean) : [];
+        if (!fuel || !dye || !res) continue;
+        const used = new Array(present.length).fill(false);
+        const takeOne = (ing) => {
+          const i = present.findIndex((it, idx) => !used[idx] && ing && matchIng(ing, it));
+          if (i < 0) return false;
+          used[i] = true; return true;
+        };
+        if (!takeOne(fuel)) continue;
+        let dyes = 0;
+        for (let i = 0; i < present.length; i++) if (!used[i] && matchIng(dye, present[i])) { used[i] = true; dyes++; }
+        if (!dyes) continue;
+        let shapeCount = 0;
+        for (const shape of shapes) {
+          const idx = present.findIndex((it, i) => !used[i] && matchIng(shape, it));
+          if (idx >= 0 && shapeCount === 0) { used[idx] = true; shapeCount++; }
+        }
+        if (trail) { const idx = present.findIndex((it, i) => !used[i] && matchIng(trail, it)); if (idx >= 0) used[idx] = true; }
+        if (twinkle) { const idx = present.findIndex((it, i) => !used[i] && matchIng(twinkle, it)); if (idx >= 0) used[idx] = true; }
+        if (used.every(Boolean)) return { id: res.id, count: 1, damage: 0, nbt: null };
+        continue;
+      }
+      if (shell && fuel && res) {
+        const shells = present.filter((it) => matchIng(shell, it)).length;
+        const fuels = present.filter((it) => matchIng(fuel, it)).length;
+        const stars = present.filter((it) => !matchIng(shell, it) && !matchIng(fuel, it) && (star ? matchIng(star, it) : it.nbt && it.nbt.v && it.nbt.v.Explosion)).length;
+        if (shells === 1 && fuels >= 1 && fuels <= 3 && shells + fuels + stars === present.length) {
+          return { id: res.id, count: res.count || 1, damage: 0, nbt: null };
+        }
+      }
+      continue;
+    }
+    if (SPECIAL_REPAIR.has(type)) {
+      if (present.length !== 2 || present[0].id !== present[1].id || !items) continue;
+      const maxD = items.maxDurability ? items.maxDurability(present[0].id) : 0;
+      if (maxD <= 0) continue;
+      const total = (maxD - (present[0].damage | 0)) + (maxD - (present[1].damage | 0)) + Math.floor(maxD * 5 / 100);
+      return { id: present[0].id, count: 1, damage: Math.max(0, maxD - total), nbt: null };
+    }
+    if (SPECIAL_MAP.has(type)) {
+      // The jar recipe has an empty result: the copied map keeps the source
+      // item id and component data.
+      const map = specIng(e, 'map');
+      const mat = specIng(e, 'material');
+      const maps = present.filter((it) => map && matchIng(map, it));
+      const mats = present.filter((it) => mat && matchIng(mat, it));
+      if (maps.length === 1 && mats.length === 8 && maps.length + mats.length === 9) {
+        return { id: maps[0].id, count: 1, damage: maps[0].damage | 0, nbt: copyNbt(maps[0].nbt) };
+      }
+      continue;
+    }
+    if (SPECIAL_BOOK.has(type)) {
+      if (!res) continue;
+      const source = specIng(e, 'source');
+      const material = specIng(e, 'material');
+      const src = present.find((it) => source && matchIng(source, it));
+      const mats = present.filter((it) => material && matchIng(material, it));
+      if (src && mats.length >= 1 && mats.length <= 8 && present.length === mats.length + 1) {
+        // Vanilla RecipeBookCloning: one copy per material plus the original.
+        return { id: res.id, count: mats.length + 1, damage: 0, nbt: copyNbt(src.nbt) };
+      }
+      continue;
+    }
+    if (SPECIAL_POT.has(type)) {
+      if (!res || present.length !== 4) continue;
+      // Four plain bricks are the classic 2x2 bricks block recipe; leave that
+      // grid to the shaped table (pottery sherds or mixed sides make the pot).
+      if (present.every((it) => it.id === 336)) continue;
+      const back = specIng(e, 'back'), front = specIng(e, 'front'), left = specIng(e, 'left'), right = specIng(e, 'right');
+      const ings = [back, front, left, right];
+      if (ings.some((x) => !x)) continue;
+      // Four-sided decorated pot recipe: each side ingredient may be a tag;
+      // all four sides in the grid must match one of the four ingredient slots.
+      const used = new Array(4).fill(false);
+      let ok = true;
+      for (const it of present) {
+        let hit = -1;
+        for (let i = 0; i < 4; i++) if (!used[i] && matchIng(ings[i], it)) { hit = i; break; }
+        if (hit < 0) { ok = false; break; }
+        used[hit] = true;
+      }
+      if (ok) {
+        const tags = present.map((it) => it.nbt).filter(Boolean);
+        return { id: res.id, count: 1, damage: 0, nbt: tags.length ? copyNbt(tags[0]) : null };
+      }
+      continue;
+    }
+    if (SPECIAL_TRANSMUTE.has(type)) {
+      const input = specIng(e, 'input');
+      const material = specIng(e, 'material');
+      const inp = present.find((it) => input && matchIng(input, it));
+      const mats = present.filter((it) => it !== inp && material && matchIng(material, it));
+      if (e.add_material_count_to_result) {
+        // Vanilla map cloning (crafting_transmute + add_material_count_to_result):
+        // one output per empty map plus the source map, keeping the source
+        // item id and NBT.
+        const min = (e.material_count && e.material_count.min) || 1;
+        const max = (e.material_count && e.material_count.max) || 8;
+        if (inp && mats.length >= min && mats.length <= max && present.length === mats.length + 1) {
+          return { id: inp.id, count: mats.length + 1, damage: inp.damage | 0, nbt: copyNbt(inp.nbt) };
+        }
+        continue;
+      }
+      if (!res) continue;
+      if (inp && mats.length === 1 && present.length === 2) {
+        return { id: res.id, count: 1, damage: 0, nbt: copyNbt(inp.nbt) };
+      }
+      continue;
+    }
+    if (SPECIAL_DYE.has(type)) {
+      if (!res) continue;
+      const target = specIng(e, 'target');
+      const dye = specIng(e, 'dye');
+      const tgt = present.find((it) => target && matchIng(target, it));
+      const dyes = present.filter((it) => it !== tgt && dye && matchIng(dye, it));
+      if (tgt && dyes.length >= 1 && present.length === dyes.length + 1) {
+        // Vanilla averages the RGB dye colours into display.color.
+        const colors = dyes.map((d) => DYE_COLORS[(d.damage | 0) & 15]).filter((c) => c !== undefined);
+        let nbt = copyNbt(tgt.nbt);
+        if (colors.length) {
+          let r = 0, g = 0, b = 0;
+          for (const c of colors) { r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; }
+          const color = ((r / colors.length) | 0) << 16 | ((g / colors.length) | 0) << 8 | ((b / colors.length) | 0);
+          if (!nbt) nbt = { t: 10, v: {} };
+          if (!nbt.v) nbt.v = {};
+          if (!nbt.v.display) nbt.v.display = { t: 10, v: {} };
+          if (!nbt.v.display.v) nbt.v.display.v = {};
+          nbt.v.display.v.color = { t: 3, v: color | 0 };
+        }
+        return { id: res.id, count: 1, damage: 0, nbt };
+      }
+      continue;
+    }
+    if (SPECIAL_IMBUE.has(type)) {
+      if (!res) continue;
+      const source = specIng(e, 'source');
+      const material = specIng(e, 'material');
+      const src = present.find((it) => source && matchIng(source, it));
+      const mats = present.filter((it) => material && matchIng(material, it));
+      if (src && mats.length === 1 && present.length === 2) {
+        return { id: res.id, count: res.count || 1, damage: 0, nbt: copyNbt(src.nbt) };
+      }
+      continue;
+    }
+  }
+  return null;
+}
 
 // grid: array of items (row-major), size n x n
 export function craftResult(grid, n, items) {
@@ -416,8 +840,8 @@ export function craftResult(grid, n, items) {
   if (srcMaps.length === 1 && cells.length >= 2 && cells.every((it) => it.id === 358 || it.id === 395 || it.id === 339)) {
     const empties = cells.filter((it) => it.id === 395).length;
     const papers = cells.filter((it) => it.id === 339).length;
-    if (empties >= 1 && papers === 0 && empties + 1 === cells.length) return { id: 358, count: empties + 1, damage: srcMaps[0].damage, nbt: null };
-    if (papers === 8 && empties === 0 && cells.length === 9 && grid[4] && grid[4].id === 358) return { id: 358, count: 1, damage: srcMaps[0].damage, nbt: null };
+    if (empties >= 1 && papers === 0 && empties + 1 === cells.length) return { id: 358, count: empties + 1, damage: srcMaps[0].damage, nbt: copyNbt(srcMaps[0].nbt) };
+    if (papers === 8 && empties === 0 && cells.length === 9 && grid[4] && grid[4].id === 358) return { id: 358, count: 1, damage: srcMaps[0].damage, nbt: copyNbt(srcMaps[0].nbt) };
   }
 
   // Banners (vanilla RecipesBanners): base / duplicate / pattern-add all
@@ -430,6 +854,10 @@ export function craftResult(grid, n, items) {
   // rocket all mint NBT the data tables can't express — same shape.
   const fwOut = fwCraft(grid, n);
   if (fwOut) return fwOut;
+
+  // 26.3 special recipes (bundle transmute, shield, leather dye, etc.).
+  const specialOut = craftSpecial263(grid, n, items);
+  if (specialOut) return specialOut;
 
   for (const r of allShaped) {
     if (r.w !== w || r.h !== h) continue;
@@ -461,6 +889,10 @@ export function craftResult(grid, n, items) {
   return null;
 }
 
+// 26.3 entry point: matches the 26.3 tables loaded by initRecipes263 and the
+// legacy 1.8 table together. Kept as an alias so callers can opt in clearly.
+export function craft263(grid, n, items) { return craftResult(grid, n, items); }
+
 // Items left in the grid after crafting (buckets etc.)
 export function containerItem(item) {
   if (!item) return null;
@@ -468,3 +900,12 @@ export function containerItem(item) {
   if (item.id === 373 && false) return { id: 374, count: 1, damage: 0, nbt: null };
   return null;
 }
+
+const api = {
+  initRecipes, initRecipes263, craftResult, craft263, containerItem,
+  addShapedRecipe, addShapelessRecipe, modRecipeCount,
+  recipeCount263, specialRecipeCount263, recipeStats263, recipeTypes263,
+  fwFlightOf, bannerItem, bannerBaseOf, bannerPatternsOf, bannerNbt,
+  shulkerItem, shulkerSlotsOf,
+};
+export default api;

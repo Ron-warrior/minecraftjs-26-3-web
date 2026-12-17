@@ -21,7 +21,8 @@ const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_
   'magenta_bed', 'light_blue_bed', 'yellow_bed', 'lime_bed', 'pink_bed', 'gray_bed', 'light_gray_bed', 'cyan_bed',
   'purple_bed', 'blue_bed', 'brown_bed', 'green_bed', 'red_bed', 'black_bed', 'noteblock', 'jukebox',
   'unpowered_repeater', 'powered_repeater', 'unpowered_comparator', 'powered_comparator', 'cake', 'cauldron', 'flower_pot',
-  'daylight_detector', 'daylight_detector_inverted', 'command_block', 'dragon_egg', 'standing_sign', 'wall_sign']);
+  'daylight_detector', 'daylight_detector_inverted', 'command_block', 'dragon_egg', 'standing_sign', 'wall_sign',
+  'stonecutter', 'smithing_table']);
 
 // Items whose onItemUse places/acts on the clicked block (returns true in vanilla)
 
@@ -535,6 +536,9 @@ export class Interaction {
   _itemBlockId(itemId) {
     // B3b colored beds place via the 2-block 355 path (placeBed), not ItemBlock
     if (itemId >= 2336 && itemId <= 2351) return -1;
+    if (itemId === 3461) return 332; // polished_basalt (pre-26.3 post-1.8 item id)
+    if (itemId === 3462) return 308; // dried_kelp_block
+    if (itemId === 3463) return 1361; // stone_stairs (free-id fallback for block 1361)
     if (itemId > 0 && itemId < 256) return itemId;
     // A mod block's creative item uses the block id as its item id, so the
     // player can put the block down straight from the creative tab.

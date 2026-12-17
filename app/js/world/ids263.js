@@ -49,6 +49,7 @@ const RENAME = {
   deadbush: 'dead_bush',
   yellow_flower: 'dandelion',
   brick_block: 'bricks',
+  stone_stairs: 'cobblestone_stairs',
   mob_spawner: 'spawner',
   wooden_pressure_plate: 'oak_pressure_plate',
   snow_layer: 'snow',
@@ -426,7 +427,10 @@ export function itemName263(id, damage = 0) {
   }
   const it = itemNameByIdDamage.get(iid);
   if (it) {
-    const mapped = RENAME[it.name] || it.name;
+    // Direct appended rows already carry their canonical 26.3 name; only
+    // legacy rows need the 1.8 -> 26.3 rename map (old stone_stairs item 67
+    // is cobblestone_stairs in 26.3, while the direct row is stone_stairs).
+    const mapped = it.itemId263 !== undefined ? it.name : (RENAME[it.name] || it.name);
     if (hasItem263(mapped)) return full(mapped);
     // Block-item fallback: the legacy item id matches a legacy block id with
     // the same name (e.g. post-1.8 blocks whose 26.3 item name differs).

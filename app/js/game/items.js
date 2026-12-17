@@ -2,6 +2,9 @@ import {appendAdventureTooltips,tooltipHideFlags} from './adventure-tooltip.js';
 // Item metadata helpers: names, tooltips, stack sizes, durability, use actions, tool speeds.
 import { simplify } from '../protocol/nbt.js';
 import { blocks } from '../world/blocks.js';
+import {
+  initLive263, itemToolInfo, isRichBlockDef, tierCanHarvest,
+} from '../world/live263.js';
 import { ItemNames } from './itemnames.js';
 import { POTIONS, getPotionEffects, liquidColor, modifierAmount } from './potionhelper.js';
 
@@ -37,11 +40,23 @@ export function componentText(v) {
 
 const FOOD_IDS = new Set([260, 282, 297, 319, 320, 322, 349, 350, 357, 360, 363, 364, 365, 366, 367, 375, 391, 392, 393, 394, 396, 400, 411, 412, 413, 423, 424, 7001, 7002, 2408]);
 const SWORDS = new Set([267, 268, 272, 276, 283]);
+// Legacy 1.8 tool item ids used by the old harvestTools/material tables.
+const OLD_TOOL_TIER = new Map();
+for (const [id, name] of [
+  [256, 'iron_shovel'], [257, 'iron_pickaxe'], [258, 'iron_axe'], [267, 'iron_sword'], [292, 'iron_hoe'],
+  [269, 'wooden_shovel'], [270, 'wooden_pickaxe'], [271, 'wooden_axe'], [268, 'wooden_sword'], [290, 'wooden_hoe'],
+  [273, 'stone_shovel'], [274, 'stone_pickaxe'], [275, 'stone_axe'], [272, 'stone_sword'], [291, 'stone_hoe'],
+  [277, 'diamond_shovel'], [278, 'diamond_pickaxe'], [279, 'diamond_axe'], [276, 'diamond_sword'], [293, 'diamond_hoe'],
+  [284, 'golden_shovel'], [285, 'golden_pickaxe'], [286, 'golden_axe'], [283, 'golden_sword'], [294, 'golden_hoe'],
+]) OLD_TOOL_TIER.set(id, name);
 const RARITY_UNCOMMON = new Set([384, 399, 2256, 2257, 2258, 2259, 2260, 2261, 2262, 2263, 2264, 2265, 2266, 2267, 397, 138, 116, 322]);
 
 export class Items {
   constructor(assets) {
     this.assets = assets;
+    try {
+      if (assets && assets.data) initLive263({ blocks: assets.data.blocks, items: assets.data.items });
+    } catch {}
     this.names = new ItemNames(assets, this);
     this.byId = assets.itemsById;
     this.byName = assets.itemsByName;
@@ -62,7 +77,7 @@ export class Items {
 
   maxDurability(id) {
     const d = this.def(id);
-    return d && d.maxDurability ? d.maxDurability : 0;
+    return d && (d.maxDurability || d.max_damage || (d.defaults && d.defaults.max_damage)) || 0;
   }
 
   // A 26.3 stack (world/itemStack263.js) carries its values as data components;
@@ -270,7 +285,10 @@ export class Items {
     if (item.id === 373 && !(item.damage & 16384)) return 'drink';
     if (item.id === 335) return 'drink';
     if (FOOD_IDS.has(item.id)) return 'eat';
+    const d = this.def(item.id);
+    if (d && d.defaults && d.defaults.food) return 'eat';
     if (SWORDS.has(item.id)) return 'block';
+    if (d && /_sword$/.test(d.name || '')) return 'block';
     if (item.id === 261) return 'bow';
     return 'none';
   }
@@ -282,30 +300,121 @@ export class Items {
     return 0;
   }
 
-  isFood(item) { return item && FOOD_IDS.has(item.id); }
+  isFood(item) {
+    if (!item) return false;
+    if (FOOD_IDS.has(item.id)) return true;
+    const d = this.def(item.id);
+    return !!(d && d.defaults && d.defaults.food);
+  }
+
+  // Legacy tool class of an old block, inferred from its harvestTools keys
+  // and material when a post-1.8 tool id is used on a 1.8-shaped block.
+  _legacyBlockTool(blockDef) {
+    if (!blockDef) return 'none';
+    const ht = blockDef.harvestTools || {};
+    for (const k of Object.keys(ht)) {
+      const name = OLD_TOOL_TIER.get(k | 0);
+      if (name) return name.split('_').pop();
+    }
+    const m = blockDef.material;
+    if (m === 'rock' || m === 'iron' || m === 'anvil' || m === 'ore') return 'pickaxe';
+    if (m === 'wood') return 'axe';
+    if (m === 'dirt' || m === 'sand' || m === 'snow' || m === 'clay') return 'shovel';
+    if (m === 'plant' || m === 'leaves' || m === 'vine') return 'hoe';
+    if (m === 'cloth') return 'shears';
+    return 'none';
+  }
 
   // ItemTool.getStrVsBlock
   strVsBlock(item, blockDef) {
     if (!item) return 1;
-    if (item.id === 359) { // shears
-      if (blockDef.name === 'web' || blockDef.material === 'leaves') return 15;
-      if (blockDef.material === 'wool') return 5;
+    const def = this.def(item.id);
+    const info = itemToolInfo(item, def);
+    const rich = isRichBlockDef(blockDef);
+    const name = blockDef && blockDef.name;
+    const material = blockDef && blockDef.material;
+
+    // Shears keep their vanilla exceptions on both old and new blocks.
+    if (item.id === 359 || (info && info.isShears)) {
+      if (name === 'web' || name === 'cobweb' || material === 'leaves' || material === 'plant' ||
+          (rich && blockDef.tool === 'shears' && /leaves|vine|wool/.test(name || ''))) return 15;
+      if (material === 'wool' || material === 'cloth' || (rich && blockDef.tool === 'shears')) return 5;
       return 1;
     }
-    if (SWORDS.has(item.id)) {
-      if (blockDef.name === 'web') return 15;
-      const m = blockDef.material;
-      if (m === 'plant' || m === 'leaves' || blockDef.name === 'vine' || blockDef.name === 'pumpkin' || blockDef.name === 'melon_block') return 1.5;
+    // Sword block speeds.
+    if (SWORDS.has(item.id) || (info && info.isSword)) {
+      if (name === 'web' || name === 'cobweb') return 15;
+      const m = material;
+      if (m === 'plant' || m === 'leaves' || name === 'vine' || name === 'pumpkin' || name === 'melon_block' ||
+          (rich && (blockDef.tool === 'none' || /leaves|plant|flower|grass/.test(name || '')))) return 1.5;
       return 1;
     }
-    const table = blockDef.material ? this.materials[blockDef.material] : null;
-    if (table && table[item.id] !== undefined) return table[item.id];
+
+    if (rich) {
+      if (!info || !info.kind) return 1;
+      if (blockDef.tool && blockDef.tool !== 'none' && blockDef.tool !== info.kind) return 1;
+      if (!blockDef.tool || blockDef.tool === 'none') return 1;
+      if (Number.isFinite(info.speed)) return info.speed;
+      const speeds = { 0: 2, 1: 4, 2: 6, 3: 8, 4: 9 };
+      if (/^golden_/.test(info.name || '')) return 12;
+      return speeds[info.tier] ?? 2;
+    }
+
+    // Legacy 1.8 block: old material table first (all 1.8 tool ids).
+    const table = material ? this.materials[material] : null;
+    if (table && info && typeof table[info.id] === 'number') return table[info.id];
+    // A new 26.3 tool mining a 1.8-shaped block: infer the class and use the
+    // tool's own 26.3 speed rule/tier.
+    if (info && info.kind) {
+      const need = this._legacyBlockTool(blockDef);
+      if (need !== 'none' && need === info.kind) {
+        if (Number.isFinite(info.speed)) return info.speed;
+        if (/^golden_/.test(info.name || '')) return 12;
+        return ({ 0: 2, 1: 4, 2: 6, 3: 8, 4: 9 })[info.tier] ?? 2;
+      }
+    }
     return 1;
   }
 
   canHarvest(item, blockDef) {
-    if (!blockDef.harvestTools) return true;
-    return !!(item && blockDef.harvestTools[item.id]);
+    if (!blockDef) return true;
+    const ht = blockDef.harvestTools;
+    const hasHt = ht && typeof ht === 'object' && Object.keys(ht).length > 0;
+    const level = Number.isFinite(blockDef.harvestLevel) ? blockDef.harvestLevel : -1;
+    // Expanded 26.3 rows: harvestLevel <= 0 means no tool tier is required.
+    // (Their harvestTools map only lists tools that speed up mining.)
+    if (isRichBlockDef(blockDef) && level <= 0) return true;
+    const def = item ? this.def(item.id) : null;
+    const info = item ? itemToolInfo(item, def) : null;
+    // Expanded 26.3 rows carry harvestLevel + tool + a harvestTools map.
+    // An empty map with harvestLevel <= 0 means no tool is required.
+    if (hasHt) {
+      if (item && ht[item.id]) return true;
+      if (blockDef.tool && blockDef.tool !== 'none' && info && info.kind && info.kind !== blockDef.tool && !info.isSword) return false;
+      if (!hasHt && level > 0) return tierCanHarvest(item, level, def);
+      // Old 1.8 harvestTools list old tier ids: also accept a valid new tool
+      // tier at or above the minimum tier represented in the old map.
+      if (info && info.tier >= 0) {
+        let minTier = 99;
+        for (const k of Object.keys(ht)) {
+          const nm = OLD_TOOL_TIER.get(k | 0);
+          if (!nm) continue;
+          const w = nm.split('_')[0];
+          const t = w === 'iron' ? 2 : w === 'stone' ? 1 : w === 'diamond' ? 3 : w === 'netherite' ? 4 : w === 'copper' ? 1 : 0;
+          if (t < minTier) minTier = t;
+        }
+        if (minTier < 99) {
+          if (blockDef.tool && blockDef.tool !== 'none' && info.kind && info.kind !== blockDef.tool && !info.isSword) return false;
+          return info.tier >= minTier;
+        }
+      }
+      return false;
+    }
+    if (level > 0) {
+      if (blockDef.tool && blockDef.tool !== 'none' && info && info.kind && info.kind !== blockDef.tool && !info.isSword) return false;
+      return tierCanHarvest(item, level, def);
+    }
+    return true;
   }
 
   isBlockItem(id) {

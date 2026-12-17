@@ -253,6 +253,12 @@ node tests/test-entity-full263.mjs
 echo '== live IDs integration (server gameplay, inventory, drops) =='
 node tests/test-ids-integration263.mjs
 
+echo '== full 26.3 registry against official vanilla data =='
+node tests/test-full263-registry.mjs || exit 1
+
+echo '== full 26.3 crafting, cooking, stonecutting, smithing, placement and drops =='
+node tests/test-full263-gameplay.mjs || exit 1
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"

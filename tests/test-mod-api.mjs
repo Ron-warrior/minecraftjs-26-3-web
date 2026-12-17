@@ -48,10 +48,10 @@ ok('qualified ids are namespaced', qualifiedId('api-test', 'gem_block') === 'api
 throws('a name with a space is rejected by qualifiedId', () => qualifiedId('api-test', 'Gem Block'), /Bad content name/);
 
 // ---- 3. id allocation -----------------------------------------------------
-ok('block ids start above the engine maximum 342', MOD_BLOCK_BASE > 342);
+ok('block ids start above the engine maximum 1360', MOD_BLOCK_BASE > 1360);
 ok('item ids start above the engine maximum 441', MOD_ITEM_BASE > 441);
-ok('the first mod block id is 1000', allocBlockId() === 1000 && registry.nextBlockId === 1001);
-ok('ids keep climbing', allocBlockId() === 1001 && allocBlockId() === 1002);
+ok('the first mod block id is ' + MOD_BLOCK_BASE, allocBlockId() === MOD_BLOCK_BASE && registry.nextBlockId === MOD_BLOCK_BASE + 1);
+ok('ids keep climbing', allocBlockId() === MOD_BLOCK_BASE + 1 && allocBlockId() === MOD_BLOCK_BASE + 2);
 ok('the first mod item id is 10000', allocItemId() === 10000 && registry.nextItemId === 10001);
 ok('block ids stop at 4095', MOD_BLOCK_MAX === 4095);
 {
@@ -63,7 +63,7 @@ ok('block ids stop at 4095', MOD_BLOCK_MAX === 4095);
 // ---- 4. block registration ------------------------------------------------
 clearModState();
 const block = registerBlock(mod, { name: 'gem_block', displayName: 'Gem Block', texture: PNG });
-ok('a block gets an id above the engine ids', block.id >= MOD_BLOCK_BASE && block.id > 342);
+ok('a block gets an id above the engine ids', block.id >= MOD_BLOCK_BASE && block.id > 1360);
 ok('the block is its own item', block.itemId === block.id);
 ok('the block name is namespaced', block.qualified === 'api-test:gem_block' && block.name === 'api_test_gem_block');
 ok('the block is in the registry', registry.blocks.length === 1 && registry.blocks[0].id === block.id);

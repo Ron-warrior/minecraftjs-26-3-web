@@ -12,7 +12,7 @@ import { Screen } from './manager.js';
 import { Button, TextField } from '../widgets.js';
 import { C } from '../../protocol/packets.js';
 import { Writer } from '../../protocol/buffer.js';
-import { copy, stackable } from '../../game/container.js';
+import { copy, stackable, stonecutterRecipesFor, stonecutterResult } from '../../game/container.js';
 import { blocks } from '../../world/blocks.js';
 
 const quickcraft = (stage, mode) => (stage & 3) | ((mode & 3) << 2);
@@ -606,6 +606,101 @@ class AnvilScreen extends SimpleScreen {
 // GuiBeacon: primary powers in three tiers, secondary (regeneration or level II of the primary), payment slot
 const BEACON_TEX = 'gui/container/beacon.png';
 const BEACON_EFFECTS = [[1, 3], [11, 8], [5], [10]]; // TileEntityBeacon.effectsList
+// ---------------------------------------------------------------- 26.3 processing screens
+
+class StonecutterScreen extends SimpleScreen {
+  constructor(game, win) {
+    super(game, win, 'gui/container/stonecutter.png', [[0, 20, 33], [1, 143, 33]]);
+    this.page = 0;
+    this._inputKey = null;
+  }
+
+  recipeList() {
+    return stonecutterRecipesFor(this.container.get(0), this.game);
+  }
+
+  _syncInput() {
+    const it = this.container.get(0);
+    const key = it ? (it.id | 0) + ':' + (it.damage | 0) : null;
+    if (key !== this._inputKey) { this._inputKey = key; this.page = 0; }
+    const list = this.recipeList();
+    const pages = Math.max(1, Math.ceil(list.length / 16));
+    if (this.page >= pages) this.page = pages - 1;
+    if (this.page < 0) this.page = 0;
+    return list;
+  }
+
+  recipeAt(mx, my) {
+    const list = this._syncInput();
+    const x = mx - (this.guiLeft + 52), y = my - (this.guiTop + 15);
+    if (x < 0 || y < 0 || x >= 4 * 18 || y >= 4 * 18) return null;
+    const col = Math.floor(x / 18), row = Math.floor(y / 18);
+    const idx = this.page * 16 + row * 4 + col;
+    if (idx >= list.length) return null;
+    return { idx, x: 52 + col * 18, y: 15 + row * 18, recipe: list[idx] };
+  }
+
+  selectRecipe(index) {
+    const win = this.container;
+    if (win.selectStonecutterRecipe && !win.selectStonecutterRecipe(index)) return false;
+    try {
+      const w = new Writer().u8(win.windowId & 0xff).i16(index | 0).build();
+      this.game.send(C.customPayload('MC|Stonecutter', w));
+    } catch {}
+    if (this.game.sound && this.game.sound.playUi) this.game.sound.playUi('gui.button.press', 1);
+    return true;
+  }
+
+  drawBackground(gui, mx, my) {
+    super.drawBackground(gui);
+    const list = this._syncInput();
+    const sel = this.container.selectedRecipe;
+    for (let i = 0; i < 16; i++) {
+      const recipe = list[this.page * 16 + i];
+      if (!recipe) continue;
+      const x = this.guiLeft + 52 + (i % 4) * 18, y = this.guiTop + 15 + Math.floor(i / 4) * 18;
+      const out = stonecutterResult(recipe, this.game);
+      if (!out) continue;
+      if (this.page * 16 + i === sel) gui.rect(x - 1, y - 1, x + 17, y + 17, 0x80ffffff);
+      else if (mx >= this.guiLeft + x && my >= this.guiTop + y && mx < this.guiLeft + x + 16 && my < this.guiTop + y + 16) gui.rect(x, y, x + 16, y + 16, 0x40ffffff);
+      this.game.itemRenderer.drawItem(gui, out, x, y, false);
+    }
+    if (this.page > 0) gui.text('<', this.guiLeft + 43, this.guiTop + 76, 0x404040, false);
+    if ((this.page + 1) * 16 < list.length) gui.text('>', this.guiLeft + 125, this.guiTop + 76, 0x404040, false);
+  }
+
+  drawOverlay(gui, mx, my) {
+    const hit = this.recipeAt(mx, my);
+    if (!hit) return;
+    const out = stonecutterResult(hit.recipe, this.game);
+    if (out) gui.tooltip(this.game.items.tooltip(out, this.game.settings.advancedItemTooltips), mx, my);
+  }
+
+  extraMouseDown(mx, my, button) {
+    if (button !== 0) return false;
+    const hit = this.recipeAt(mx, my);
+    if (!hit) return false;
+    return this.selectRecipe(hit.idx);
+  }
+
+  wheel(d) {
+    const list = this._syncInput();
+    const pages = Math.max(1, Math.ceil(list.length / 16));
+    this.page = (this.page + (d > 0 ? 1 : -1) + pages) % pages;
+  }
+}
+
+class SmithingScreen extends SimpleScreen {
+  constructor(game, win) {
+    super(game, win, 'gui/container/smithing.png', [[0, 8, 48], [1, 26, 48], [2, 44, 48], [3, 98, 48]]);
+  }
+  drawBackground(gui) {
+    super.drawBackground(gui);
+    const any = [0, 1, 2].some((i) => !!this.container.get(i));
+    if (any && !this.container.get(3)) gui.blit(this.tex, this.guiLeft + 65, this.guiTop + 46, 176, 0, 28, 21);
+  }
+}
+
 class BeaconScreen extends ContainerScreen {
   constructor(game, win) {
     super(game, win);
@@ -804,6 +899,8 @@ export function openContainerScreen(game, win) {
     case 'minecraft:brewing_stand': s = new BrewingScreen(game, win); break;
     case 'minecraft:enchanting_table': s = new EnchantScreen(game, win); break;
     case 'minecraft:anvil': s = new AnvilScreen(game, win); break;
+    case 'minecraft:stonecutter': s = new StonecutterScreen(game, win); break;
+    case 'minecraft:smithing': case 'minecraft:smithing_table': s = new SmithingScreen(game, win); break;
     case 'minecraft:beacon': s = new BeaconScreen(game, win); break;
     case 'minecraft:villager': s = new VillagerScreen(game, win); break;
     case 'EntityHorse': s = new HorseScreen(game, win); break;

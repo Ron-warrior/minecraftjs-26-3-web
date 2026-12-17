@@ -27,9 +27,10 @@
 // No DOM is touched at import time, so tests import this file in plain Node.
 
 export const MOD_API_VERSION = 1;
-// First mod block id. The engine's last block id is 342 (1.8.9 plus this
-// build's post-1.8 blocks), so mod ids start well above it.
-export const MOD_BLOCK_BASE = 1000;
+// First mod block id. The live table now carries the full 26.3 block set up
+// to id 1360, so mod ids start above it (1500) and keep clear of every
+// vanilla block.
+export const MOD_BLOCK_BASE = 1500;
 // First mod item id. The engine's last item id is 441 (the lingering potion),
 // and post-1.8 block items use block id + 2100, so plain items start higher.
 export const MOD_ITEM_BASE = 10000;
@@ -222,7 +223,7 @@ export function checkPermission(manifest, perm) {
 export function allocBlockId(ref = registry) {
   const id = ref.nextBlockId;
   if (!Number.isInteger(id) || id < MOD_BLOCK_BASE) throw new Error('Mod block ids must start at ' + MOD_BLOCK_BASE);
-  if (id > MOD_BLOCK_MAX) throw new Error('Out of block ids: the mod block range 1000..' + MOD_BLOCK_MAX + ' is full');
+  if (id > MOD_BLOCK_MAX) throw new Error('Out of block ids: the mod block range ' + MOD_BLOCK_BASE + '..' + MOD_BLOCK_MAX + ' is full');
   ref.nextBlockId = id + 1;
   return id;
 }

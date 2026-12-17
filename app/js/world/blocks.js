@@ -23,7 +23,7 @@ export function engineMaxBlockId() { return engineMaxId; }
 // and throws, so two mods can never take each other's block.
 export function registerBlockDef(def) {
   if (!def || typeof def.id !== 'number' || !Number.isFinite(def.id)) throw new Error('registerBlockDef needs a numeric id');
-  if (def.id < 343) throw new Error('Block id ' + def.id + ' is inside the engine range (343 and up only)');
+  if (def.id <= engineMaxId) throw new Error('Block id ' + def.id + ' is inside the engine range (' + (engineMaxId + 1) + ' and up only)');
   if (def.id >= blocks.length) throw new Error('Block id ' + def.id + ' is above the block table (' + (blocks.length - 1) + ')');
   if (typeof def.name !== 'string' || !def.name) throw new Error('registerBlockDef needs a name');
   const prev = blocks[def.id];
@@ -100,33 +100,54 @@ function patchShapes(s) {
 export function initBlocks(blocksJson, shapesJson) {
   patchShapes(shapesJson);
   shapesData = shapesJson;
+  engineMaxId = 0;
   if(shapesJson?.modelOffsets&&shapesJson.modelOffsets.source.blockCount>blocksJson.length)throw Error("Incomplete native model offset data");
   for (const b of blocksJson) {
     // Track the engine range, so the mod table can start above it.
     if (b && b.id > engineMaxId) engineMaxId = b.id;
     const name = b.name;
+    const rich = b.name263 !== undefined || b.block263Id !== undefined;
     const def = {
       id: b.id,
       name,
+      name263: b.name263 || undefined,
+      block263Id: b.block263Id,
+      defaultState: b.defaultState,
+      state0: b.state0,
+      minStateId: b.minStateId,
+      maxStateId: b.maxStateId,
+      states263: b.states,
+      metaStates: b.metaStates,
       displayName: b.displayName,
       // A mod block: the renderer looks its look up by the state meta.
       modBlock: b.modBlock === true,
       hardness: b.hardness === null || b.hardness === undefined ? -1 : b.hardness,
+      resistance: b.resistance,
       material: b.material || null,
       harvestTools: b.harvestTools || null,
+      harvestLevel: b.harvestLevel,
+      tool: b.tool,
+      sound: b.sound || null,
+      shapeBoxes: Array.isArray(b.shapeBoxes) ? b.shapeBoxes : undefined,
+      drops: b.drops || null,
+      noDrop: b.noDrop === true,
+      dropSelf: b.dropSelf === true,
+      silkSelf: b.silkSelf === true,
       variations: b.variations || null,
       emitLight: b.emitLight || 0,
       filterLight: b.filterLight === undefined ? 15 : b.filterLight,
       boundingBox: b.boundingBox,
-      opaque: b.boundingBox === 'block' && !NOT_OPAQUE.has(name) && b.id !== 0,
+      opaque: rich
+        ? (b.transparent === false && b.boundingBox === 'block' && b.id !== 0 && !NOT_OPAQUE.has(name))
+        : (b.boundingBox === 'block' && !NOT_OPAQUE.has(name) && b.id !== 0),
       translucent: TRANSLUCENT.has(name),
       hasModel: !NO_MODEL.has(name),
-      isStairs: STAIRS.has(name),
-      isFence: FENCES.has(name),
-      isFenceGate: FENCE_GATES.has(name),
-      isPane: PANES.has(name),
-      isWall: name === 'cobblestone_wall',
-      isDoor: DOORS.has(name),
+      isStairs: STAIRS.has(name) || /_stairs$/.test(name),
+      isFence: FENCES.has(name) || /_fence$/.test(name),
+      isFenceGate: FENCE_GATES.has(name) || /_fence_gate$/.test(name),
+      isPane: PANES.has(name) || /_pane$/.test(name),
+      isWall: name === 'cobblestone_wall' || /_wall$/.test(name),
+      isDoor: DOORS.has(name) || /_door$/.test(name),
       isLiquid: name === 'water' || name === 'flowing_water' || name === 'lava' || name === 'flowing_lava' || name === 'bubble_column',
       isWater: name === 'water' || name === 'flowing_water' || name === 'bubble_column',
       isLava: name === 'lava' || name === 'flowing_lava',
@@ -187,6 +208,7 @@ export function getBlock(id) { return blocks[id] || blocks[0]; }
 export function staticCollisionBoxes(id, meta) {
   const b = blocks[id];
   if (b && b.name === 'turtle_egg') return (meta & 3) === 0 ? TURTLE_EGG_ONE : TURTLE_EGG_MANY;
+  if (b && Array.isArray(b.shapeBoxes)) return b.shapeBoxes.length ? b.shapeBoxes : (b.boundingBox === 'block' ? [[0, 0, 0, 1, 1, 1]] : []);
   if (!b || !b.shapes && b.shapes !== 0) return b && b.boundingBox === 'block' ? [[0, 0, 0, 1, 1, 1]] : [];
   let shapeId = b.shapes;
   if (Array.isArray(shapeId)) shapeId = shapeId[meta] !== undefined ? shapeId[meta] : shapeId[0];
@@ -202,8 +224,10 @@ export function isFullOpaque(state) {
 export function jarSelectionBox(state,x=0,y=0,z=0) {
   const bed = blocks[state >> 4];
   if (bed) {
+    if (bed.name === 'straw_bed' && Array.isArray(bed.shapeBoxes) && bed.shapeBoxes.length) return bed.shapeBoxes[0];
     if (bed.name.endsWith('_bed') && bedBox) return bedBox;
     if (bed.name === 'turtle_egg') return (state & 3) === 0 ? TURTLE_EGG_ONE[0] : TURTLE_EGG_MANY[0];
+    if (Array.isArray(bed.shapeBoxes)) return bed.shapeBoxes.length ? bed.shapeBoxes[0] : undefined;
   }
   const selection = shapesData?.selection, index = selection?.states[state];
   if (typeof index !== 'number') {

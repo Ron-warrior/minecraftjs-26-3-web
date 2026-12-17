@@ -27,25 +27,28 @@ initBlocks(blockJson, shapesJson);
 // "Beds use the jar's full 1 x 9/16 x 1 selection box, independently of model
 // bounds or the visible legs." (docs/bed-selection-fixes-2026-10-24.md)
 const BED_BOX = [[0, 0, 0, 1, 0.5625, 1]];
+// 1.8 aliases: bed + 16 colours = 17; 26.3 adds straw_bed (18 total).
 const bedNames = Object.keys(blocksByName).filter((n) => n === 'bed' || n.endsWith('_bed'));
-check('bed family present', bedNames.length === 17, String(bedNames.length));
+check('bed family present', bedNames.length === 18, String(bedNames.length));
 
+const STRAW_BED_BOX = [[0, 0, 0, 1, 0.25, 1]];
 for (const name of bedNames) {
   const def = blocksByName[name];
+  const expected = name === 'straw_bed' ? STRAW_BED_BOX : BED_BOX;
   check(name + ' is not opaque', def.opaque === false);
   check(name + ' light opacity 0', def.filterLight === 0, String(def.filterLight));
   for (const meta of [0, 1, 7, 8, 11, 15]) {
     check(name + ' collision meta ' + meta + ' is 1 x 9/16 x 1',
-      same(staticCollisionBoxes(def.id, meta), BED_BOX), JSON.stringify(staticCollisionBoxes(def.id, meta)));
+      same(staticCollisionBoxes(def.id, meta), expected), JSON.stringify(staticCollisionBoxes(def.id, meta)));
     check(name + ' selection meta ' + meta + ' is 1 x 9/16 x 1',
-      same(jarSelectionBox((def.id << 4) | meta), BED_BOX[0]), JSON.stringify(jarSelectionBox((def.id << 4) | meta)));
+      same(jarSelectionBox((def.id << 4) | meta), expected[0]), JSON.stringify(jarSelectionBox((def.id << 4) | meta)));
   }
 }
 
 // Both halves and both facing pairs share one box, so the box is deduplicated.
 const bedSel = new Set();
 for (const name of bedNames) for (let m = 0; m < 16; m++) bedSel.add(JSON.stringify(jarSelectionBox((blocksByName[name].id << 4) | m)));
-check('every bed state shares one box', bedSel.size === 1, JSON.stringify([...bedSel]));
+check('every bed state shares one box', bedSel.size === 2, JSON.stringify([...bedSel]));
 
 // ---- turtle egg -------------------------------------------------------
 // "Turtle eggs are not opaque and have light opacity 0" and the collision

@@ -234,6 +234,260 @@ const B = {
 const st = (id, meta = 0) => (id << 4) | meta;
 const idOf = (s) => s >> 4;
 const metaOf = (s) => s & 15;
+
+// ---- full 26.3 vanilla data (cooking, stonecutting, smithing, block loot) ---
+// app/data/cooking263.json, stonecutting263.json, smithing263.json and the
+// live block rows (name263 / drops) carry the full vanilla 26.3 recipe and
+// drop set. Node reads them synchronously; the browser fetches them in
+// loadFull263Data() during initSimCore. The older 1.8 tables stay as fallback.
+let FULL263 = null;
+let FULL263_READY = false;
+const bare263 = (s) => String(s == null ? '' : s).replace(/^#/, '').replace(/^minecraft:/, '');
+function readData263Sync(name) {
+  try {
+    if (typeof process === 'undefined' || typeof process.getBuiltinModule !== 'function') return null;
+    const fs = process.getBuiltinModule('node:fs');
+    const path = process.getBuiltinModule('node:path');
+    const url = process.getBuiltinModule('node:url');
+    const dir = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '../../data');
+    return JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+  } catch { return null; }
+}
+function nameMap263(self) {
+  const map = new Map();
+  const add = (row, isBlock) => {
+    if (!row || row.id === undefined) return;
+    const names = [row.name, row.name263, bare263(row.name), bare263(row.name263)];
+    for (const n of names) {
+      if (!n) continue;
+      const key = bare263(n);
+      if (!map.has(key)) map.set(key, { id: row.id | 0, damage: 0, isBlock });
+    }
+  };
+  for (const b of (self && self.blocks) || []) add(b, true);
+  for (const it of (self && self.itemsData) || []) add(it, false);
+  return map;
+}
+function resolveRef263(ref, self, map) {
+  if (ref === null || ref === undefined) return null;
+  if (typeof ref === 'number') return { id: ref | 0, damage: 0 };
+  if (typeof ref === 'string') {
+    let s = ref;
+    if (s.startsWith('#')) s = s.slice(1);
+    const hit = map.get(bare263(s));
+    return hit ? { id: hit.id, damage: hit.damage || 0 } : null;
+  }
+  if (Array.isArray(ref)) {
+    const ids = [];
+    for (const r of ref) { const x = resolveRef263(r, self, map); if (x) ids.push(x.id); }
+    return ids.length ? { ids, damage: -1 } : null;
+  }
+  if (typeof ref === 'object') {
+    if (Array.isArray(ref.ids)) return { ids: ref.ids.map((x) => x | 0), damage: -1 };
+    const inner = ref.item !== undefined ? ref.item : (ref.id !== undefined && typeof ref.id !== 'number' ? ref.id : (ref.name !== undefined && typeof ref.id !== 'number' ? ref.name : null));
+    if (inner !== null) {
+      const x = resolveRef263(inner, self, map);
+      if (!x) return null;
+      const meta = ref.meta !== undefined ? ref.meta : (ref.metadata !== undefined ? ref.metadata : (ref.damage !== undefined && ref.damage !== null ? ref.damage : x.damage));
+      return { id: x.id, damage: Number.isFinite(meta) ? meta | 0 : 0 };
+    }
+    if (ref.id !== undefined) {
+      const meta = ref.meta !== undefined ? ref.meta : (ref.metadata !== undefined ? ref.metadata : (ref.damage !== undefined && ref.damage !== null ? ref.damage : 0));
+      return { id: ref.id | 0, damage: Number.isFinite(meta) ? meta | 0 : 0 };
+    }
+  }
+  return null;
+}
+function refMatches263(ref, item) {
+  if (!ref || !item) return false;
+  if (Array.isArray(ref.ids)) return ref.ids.includes(item.id | 0);
+  if (ref.id !== undefined) {
+    if ((ref.id | 0) !== (item.id | 0)) return false;
+    return ref.damage === undefined || ref.damage < 0 || (ref.damage | 0) === (item.damage | 0);
+  }
+  return false;
+}
+function normalizeCookingList263(raw, kind, self) {
+  const map = nameMap263(self);
+  let arr = null;
+  const src0 = raw && raw.recipes ? raw.recipes : raw;
+  const src = src0 && src0.cooking && typeof src0.cooking === 'object' ? src0.cooking : src0;
+  if (Array.isArray(src)) arr = src;
+  else if (src && Array.isArray(src[kind])) arr = src[kind];
+  else if (src && src[kind] && Array.isArray(src[kind].recipes)) arr = src[kind].recipes;
+  else if (src && src[kind] && typeof src[kind] === 'object') arr = Object.values(src[kind]).filter((e) => e && typeof e === 'object');
+  else if (src && typeof src === 'object') {
+    // map keyed by recipe name or id: accept only entries of this kind
+    const vals = Object.values(src).filter((e) => e && typeof e === 'object' && !Array.isArray(e));
+    const typed = vals.filter((e) => bare263(e.type || '').endsWith(kind));
+    if (typed.length) arr = typed;
+  }
+  if (!arr) return [];
+  const out = [];
+  for (const e of arr) {
+    if (!e || typeof e !== 'object') continue;
+    const type = bare263(e.type || e.recipeType || '');
+    if (type && !type.includes(kind) && !type.includes('crafting') && !type.includes('cook')) continue;
+    const inRef = e.ingredient !== undefined ? e.ingredient : (e.input !== undefined ? e.input : e.item);
+    const outRef = e.result !== undefined ? e.result : (e.output !== undefined ? e.output : null);
+    const input = resolveRef263(inRef, self, map);
+    const result = resolveRef263(outRef, self, map);
+    if (!input || !result) continue;
+    const count = (outRef && typeof outRef === 'object' && outRef.count !== undefined) ? outRef.count | 0 : (e.count !== undefined ? e.count | 0 : 1);
+    const cookTotal = e.cookingtime !== undefined ? e.cookingtime | 0 : (e.cookingTime !== undefined ? e.cookingTime | 0 : (e.cookTime !== undefined ? e.cookTime | 0 : (e.cookTotal !== undefined ? e.cookTotal | 0 : (kind === 'smelting' ? 200 : 100))));
+    const xp = Number.isFinite(e.experience) ? e.experience : (Number.isFinite(e.xp) ? e.xp : 0);
+    out.push({ input, result, count: Math.max(1, count), cookTotal, xp, kind: bare263(e.type || kind) });
+  }
+  return out;
+}
+function normalizeStonecutting263(raw, self) {
+  const map = nameMap263(self);
+  let arr = null;
+  const src = raw && raw.recipes ? raw.recipes : raw;
+  if (Array.isArray(src)) arr = src;
+  else if (src && Array.isArray(src.stonecutting)) arr = src.stonecutting;
+  else if (src && src.stonecutting && Array.isArray(src.stonecutting.recipes)) arr = src.stonecutting.recipes;
+  else if (src && src.stonecutting && typeof src.stonecutting === 'object') arr = Object.values(src.stonecutting).filter((e) => e && typeof e === 'object');
+  else if (src && Array.isArray(src.recipes)) arr = src.recipes;
+  else if (src && typeof src === 'object') arr = Object.values(src).filter((e) => e && typeof e === 'object' && bare263(e.type || '').includes('stonecutting'));
+  if (!arr) return [];
+  const out = [];
+  for (const e of arr) {
+    if (!e || typeof e !== 'object') continue;
+    const inRef = e.ingredient !== undefined ? e.ingredient : e.input;
+    const outRef = e.result !== undefined ? e.result : e.output;
+    const input = resolveRef263(inRef, self, map);
+    const result = resolveRef263(outRef, self, map);
+    if (!input || !result) continue;
+    const count = (outRef && typeof outRef === 'object' && outRef.count !== undefined) ? outRef.count | 0 : (e.count !== undefined ? e.count | 0 : 1);
+    out.push({ input, result, count: Math.max(1, count) });
+  }
+  return out;
+}
+function normalizeSmithing263(raw, self) {
+  const map = nameMap263(self);
+  const out = { transform: [], trim: [] };
+  const src = raw && raw.recipes ? raw.recipes : raw;
+  const arrays = [];
+  if (Array.isArray(src)) arrays.push(src);
+  else if (src && typeof src === 'object') {
+    for (const k of ['transform', 'transforms', 'smithing_transform', 'trim', 'trims', 'smithing_trim']) {
+      if (Array.isArray(src[k])) arrays.push(src[k]);
+      else if (src[k] && Array.isArray(src[k].recipes)) arrays.push(src[k].recipes);
+    }
+    if (!arrays.length) arrays.push(Object.values(src).filter((e) => e && typeof e === 'object'));
+  }
+  for (const arr of arrays) for (const e of arr) {
+    if (!e || typeof e !== 'object') continue;
+    const type = bare263(e.type || '');
+    if (type.includes('trim')) {
+      out.trim.push({ template: resolveRef263(e.template, self, map), base: resolveRef263(e.base, self, map), addition: resolveRef263(e.addition, self, map), pattern: e.pattern });
+    } else if (e.base !== undefined && e.result !== undefined) {
+      out.transform.push({ template: resolveRef263(e.template, self, map), base: resolveRef263(e.base, self, map), addition: resolveRef263(e.addition, self, map), result: resolveRef263(e.result, self, map), count: ((e.result && e.result.count) || 1) | 0 });
+    }
+  }
+  return out;
+}
+function indexFull263(raw, self) {
+  const data = raw || {};
+  const cookingRaw = data.cooking || {};
+  const full = {
+    cookingRaw, stonecuttingRaw: data.stonecutting || {}, smithingRaw: data.smithing || {},
+    cooking: { smelting: [], blasting: [], smoking: [], campfire: [] },
+    stonecutting: [], smithing: { transform: [], trim: [] },
+  };
+  for (const kind of ['smelting', 'blasting', 'smoking', 'campfire']) full.cooking[kind] = normalizeCookingList263(cookingRaw, kind, self);
+  full.stonecutting = normalizeStonecutting263(full.stonecuttingRaw, self);
+  full.smithing = normalizeSmithing263(full.smithingRaw, self);
+  return full;
+}
+function ensureFull263(self) {
+  const keyBlocks = ((self && self.blocks) || []).length;
+  const keyItems = ((self && self.itemsData) || []).length;
+  if (FULL263 && FULL263._blocksKey === keyBlocks && FULL263._itemsKey === keyItems) return FULL263;
+  if (!FULL263_READY) {
+    FULL263_READY = true;
+    const raw = {
+      cooking: readData263Sync('cooking263.json'),
+      stonecutting: readData263Sync('stonecutting263.json'),
+      smithing: readData263Sync('smithing263.json'),
+    };
+    FULL263 = { _raw: raw, _blocksKey: -1, _itemsKey: -1 };
+    Object.assign(FULL263, indexFull263(raw, self));
+  }
+  // Re-index when self supplies the newly loaded tables (or after an async fetch).
+  if (FULL263._raw && (FULL263._blocksKey !== keyBlocks || FULL263._itemsKey !== keyItems)) {
+    const was = { cookingRaw: FULL263.cookingRaw, stonecuttingRaw: FULL263.stonecuttingRaw, smithingRaw: FULL263.smithingRaw };
+    Object.assign(FULL263, indexFull263(FULL263._raw || was, self));
+    FULL263._blocksKey = keyBlocks; FULL263._itemsKey = keyItems;
+  }
+  return FULL263;
+}
+function setFull263Data(raw) {
+  FULL263 = { _raw: raw || {}, _blocksKey: -1, _itemsKey: -1 };
+  Object.assign(FULL263, indexFull263(FULL263._raw, null));
+  FULL263_READY = true;
+  return FULL263;
+}
+
+function stonecutRecipes263(input, self) {
+  if (!input) return [];
+  const data = ensureFull263(self);
+  const dmg = input.damage | 0;
+  return data.stonecutting.filter((r) => refMatches263(r.input, input) || (r.input && r.input.id === (input.id | 0) && (r.input.damage === undefined || r.input.damage < 0))).map((r) => ({ result: r.result.id, meta: r.result.damage || 0, count: r.count || 1 }));
+}
+function smithingResult263(slots, self) {
+  const data = ensureFull263(self);
+  const [tpl, base, add] = slots || [];
+  for (const r of data.smithing.transform) {
+    if (!refMatches263(r.template, tpl) && !(r.template && r.template.id === (tpl && tpl.id) && (r.template.damage === undefined || r.template.damage < 0))) continue;
+    if (!refMatches263(r.base, base) && !(r.base && r.base.id === (base && base.id) && (r.base.damage === undefined || r.base.damage < 0))) continue;
+    if (!refMatches263(r.addition, add) && !(r.addition && r.addition.id === (add && add.id) && (r.addition.damage === undefined || r.addition.damage < 0))) continue;
+    return { id: r.result.id, count: r.count || 1, damage: r.result.damage || 0, nbt: null };
+  }
+  // Trim recipes keep the base item and add the trim pattern; preserve base NBT.
+  for (const r of data.smithing.trim) {
+    if (!refMatches263(r.template, tpl) && !(r.template && r.template.id === (tpl && tpl.id) && (r.template.damage === undefined || r.template.damage < 0))) continue;
+    if (!refMatches263(r.base, base) && !(r.base && r.base.id === (base && base.id) && (r.base.damage === undefined || r.base.damage < 0))) continue;
+    if (!refMatches263(r.addition, add) && !(r.addition && r.addition.id === (add && add.id) && (r.addition.damage === undefined || r.addition.damage < 0))) continue;
+    const out = copy(base);
+    out.nbt = out.nbt || { t: 10, v: {} };
+    try { out.nbt.v.trim = { t: 10, v: { pattern: { t: 8, v: String(r.pattern || '') } } }; } catch {}
+    return out;
+  }
+  return null;
+}
+// 26.3 fuel values by item name (vanilla AbstractFurnaceBlockEntity fuel table).
+const FUEL_NAMES263 = {
+  coal: 1600, charcoal: 1600, coal_block: 16000, lava_bucket: 20000,
+  blaze_rod: 2400, dried_kelp_block: 4000, bamboo: 50, scaffolding: 400,
+  oak_planks: 300, spruce_planks: 300, birch_planks: 300, jungle_planks: 300,
+  acacia_planks: 300, dark_oak_planks: 300, mangrove_planks: 300, cherry_planks: 300,
+  pale_oak_planks: 300, bamboo_planks: 300, crimson_planks: 300, warped_planks: 300,
+  poplar_planks: 300, bamboo_mosaic: 300, crafting_table: 300, chest: 300, trapped_chest: 300,
+  bookshelf: 300, lectern: 300, composter: 300, ladder: 300, wooden_pickaxe: 200,
+  wooden_sword: 200, wooden_shovel: 200, wooden_axe: 200, wooden_hoe: 200,
+  oak_slab: 150, spruce_slab: 150, birch_slab: 150, jungle_slab: 150, acacia_slab: 150,
+  dark_oak_slab: 150, mangrove_slab: 150, cherry_slab: 150, pale_oak_slab: 150,
+  bamboo_slab: 150, crimson_slab: 150, warped_slab: 150, poplar_slab: 150,
+  oak_stairs: 300, spruce_stairs: 300, birch_stairs: 300, jungle_stairs: 300,
+  acacia_stairs: 300, dark_oak_stairs: 300, mangrove_stairs: 300, cherry_stairs: 300,
+  pale_oak_stairs: 300, bamboo_stairs: 300, crimson_stairs: 300, warped_stairs: 300, poplar_stairs: 300,
+  stick: 100, oak_sapling: 100, spruce_sapling: 100, birch_sapling: 100, jungle_sapling: 100,
+  acacia_sapling: 100, dark_oak_sapling: 100, mangrove_propagule: 100, cherry_sapling: 100, pale_oak_sapling: 100,
+  bowl: 100, fishing_rod: 300, crossbow: 300, bow: 300, dead_bush: 100,
+};
+function fuelValue263(item, self) {
+  if (!item) return 0;
+  const legacy = LocalServer.FUEL[item.id] || 0;
+  if (legacy > 0) return legacy;
+  const label = (self && typeof self.itemLabel === 'function') ? self.itemLabel(item.id) : '';
+  const name = bare263(label);
+  if (FUEL_NAMES263[name]) return FUEL_NAMES263[name];
+  const def = (self && self.itemsData || []).find((x) => x && (x.id | 0) === (item.id | 0));
+  if (def && def.name) return FUEL_NAMES263[bare263(def.name)] || 0;
+  return 0;
+}
 // B3b: red bed 26 plus the 16 colored beds
 const isBedId = (id) => id === B.BED || (id >= B.BED2_0 && id <= B.BED2_1);
 // 1.8 doors (D6): 7 variants share one meta shape (lower: facing + open<<2;
@@ -695,10 +949,23 @@ export class LocalServer {
    this.chestLoot = new Map(); // "x,y,z" -> items array (generated on first open)
    this.enderInv = new Array(27).fill(null); // per-player ender chest contents (vanilla InventoryEnderChest: global across dims, survives death)
    this.blocks = game.assets.data.blocks;
+    // The raw data array may have id gaps (e.g. 338/339): index by row id so
+    // this.blocks[id] and for..of both work for every 26.3 block.
+    if (Array.isArray(this.blocks) && this.blocks.some((b, i) => b && b.id !== undefined && b.id !== i)) {
+      const byId = [];
+      for (const b of this.blocks) if (b && b.id !== undefined) byId[b.id] = b;
+      this.blocks = byId;
+    }
     this.itemsData = game.assets.data.items;
     this.stackSize = new Map();
     for (const b of this.blocks) if (b && b.id !== undefined) this.stackSize.set(b.id, b.stackSize || 64);
     for (const it of this.itemsData) if (it && it.id !== undefined) this.stackSize.set(it.id, it.stackSize || 64);
+    // Register the full 26.3 fuel values beside the legacy 1.8 table.
+    for (const it of this.itemsData) {
+      if (!it || it.id === undefined || !it.name) continue;
+      const fv = FUEL_NAMES263[bare263(it.name)];
+      if (fv) LocalServer.FUEL[it.id] = fv;
+    }
     this.maxDura = new Map();
     for (const it of this.itemsData) if (it && it.id !== undefined) {
       const d = it.maxDurability || it.durability || 0;
@@ -709,7 +976,7 @@ export class LocalServer {
     // The real item registry, not a cut-down copy: container code calls more
     // than maxStack (craftResult asks maxDurability), and a missing method
     // threw in the middle of a click and lost the stack.
-    const stub = { player: { creative: this.gameMode === 1 }, items: this.game.items, inventory: null };
+    const stub = { player: { creative: this.gameMode === 1 }, items: this.game.items, inventory: null, assets: this.game.assets };
     this.sinv = new Inventory(stub);
     stub.inventory = this.sinv;
     this.sinv.game = stub;
@@ -785,8 +1052,16 @@ export class LocalServer {
     this._genReadyRes = null;
   }
 
+  blockRow(id) {
+    const arr = this.blocks || [];
+    const hit = arr[id | 0];
+    if (hit && (hit.id === undefined || hit.id === (id | 0))) return hit;
+    for (const b of arr) if (b && b.id === (id | 0)) return b;
+    return null;
+  }
+
   assertIds() {
-    const byId = (id) => (this.blocks[id] || {}).name;
+    const byId = (id) => (this.blockRow(id) || {}).name;
     const expect = [[1, 'stone'], [2, 'grass'], [7, 'bedrock'], [9, 'water'], [12, 'sand'], [17, 'log'], [50, 'torch'], [54, 'chest'], [63, 'standing_sign'], [130, 'ender_chest']];
     for (const [id, nm] of expect) {
       if (byId(id) !== nm) throw new Error('blocks.json id mismatch: ' + id + ' is ' + byId(id) + ', want ' + nm);
@@ -4431,7 +4706,7 @@ export class LocalServer {
   saveCtx() {
     return {
       nameForId: (id) => (regBlocks && regBlocks[id] && regBlocks[id].name)
-        || (this.blocks && this.blocks[id] && this.blocks[id].name)
+        || (this.blockRow(id) && this.blockRow(id).name)
         || 'stone',
       itemName: (id) => this.itemNameOf(id),
       itemId: (name) => this.itemIdOf(name),
@@ -4440,7 +4715,7 @@ export class LocalServer {
       // real per-state flags for the heightmaps (does it block motion, is it
       // a fluid) straight from the block table, not from its name
       blockFlags: (id) => {
-        const b = (this.blocks && this.blocks[id]) || {};
+        const b = this.blockRow(id) || {};
         const fluid = b.material === 'water' || b.material === 'lava' || b.name === 'water' || b.name === 'lava' || b.name === 'flowing_water' || b.name === 'flowing_lava';
         const box = b.boundingBox;
         return { motion: fluid || (box !== undefined && box !== 'empty' && box !== 'none'), fluid };
@@ -5593,10 +5868,39 @@ export class LocalServer {
     try { return inventoryTo263(inv.main || [], inv.armor || [], inv.craft || [], inv.cursor || null); } catch { return null; }
   }
 
+  async loadFull263Data() {
+    // Browser path: fetch the full vanilla 26.3 processing tables once. Node
+    // tests read the same files synchronously in ensureFull263().
+    if (FULL263_READY && FULL263 && FULL263._raw && FULL263._raw.cooking) { ensureFull263(this); return true; }
+    try {
+      if (this.game && this.game.assets && this.game.assets.data) {
+        const d = this.game.assets.data;
+        if (d.cooking263 || d.stonecutting263 || d.smithing263) {
+          setFull263Data({ cooking: d.cooking263 || readData263Sync('cooking263.json'), stonecutting: d.stonecutting263 || readData263Sync('stonecutting263.json'), smithing: d.smithing263 || readData263Sync('smithing263.json') });
+          ensureFull263(this);
+          return true;
+        }
+      }
+      if (typeof fetch !== 'function') { ensureFull263(this); return true; }
+      const base = (typeof location !== 'undefined' && location.href) ? location.href : undefined;
+      const get = async (n) => {
+        try {
+          const r = await fetch(base ? new URL('data/' + n, base) : 'data/' + n);
+          return r.ok ? r.json() : null;
+        } catch { return null; }
+      };
+      const [cooking, stonecutting, smithing] = await Promise.all([get('cooking263.json'), get('stonecutting263.json'), get('smithing263.json')]);
+      setFull263Data({ cooking, stonecutting, smithing });
+      ensureFull263(this);
+      return true;
+    } catch { ensureFull263(this); return false; }
+  }
+
   async initSimCore() {
     await loadMcrs();
     try { this.ensureIds263Sync(); } catch {}
     try { await this.loadIds263Data(); } catch {}
+    try { await this.loadFull263Data(); } catch {}
     try { this.ensureEntityBridge(); } catch {}
     // Codec runs on its own wasm instance; start it before the first save/load
     // so the first NBT write does not take the JS fallback.
@@ -7442,7 +7746,7 @@ export class LocalServer {
     for (const id of tickEffects(this.effects)) this.send({ name: 'remove_entity_effect', entityId: 1, effectId: id });
   }
 
-  blockDef(id) { return this.blocks[id] || this.blocks[0] || {}; }
+  blockDef(id) { return this.blockRow(id) || regBlocks[id] || (this.blocks && this.blocks[0]) || {}; }
 
   enchLvlOf(stack, id) {
     // total level of one 1.8 numeric ench on a stack (ench/StoredEnchantments)
@@ -8678,8 +8982,8 @@ export class LocalServer {
 
   // ---- fireworks (P5; vanilla EntityFireworkRocket shape, no damage in 1.8)
   launchRocket(x, y, z, item, motion) {
-    // item is the full rocket stack entry (id 402 + Fireworks NBT); the
-    // client renders the explosion from metadata slot 8 on status 17
+    // item is the full rocket stack entry (id 401 + Fireworks NBT; keep the
+    // legacy 402 serialization id); the client renders from metadata slot 8
     const flight = item ? fwFlightOf(item) : 1;
     const id = this.nextEid++;
     const life = 10 * Math.max(0, flight) + ((Math.random() * 6) | 0) + ((Math.random() * 7) | 0);
@@ -8689,7 +8993,7 @@ export class LocalServer {
       vy: motion ? motion[1] : 0.05,
       vz: motion ? motion[2] : (Math.random() - Math.random()) * 0.001,
       age: 0, life,
-      item: { id: 402, count: 1, damage: 0, nbt: (item && item.nbt) || null },
+      item: { id: 401, count: 1, damage: 0, nbt: (item && item.nbt) || null },
     };
     if (!this.rockets) this.rockets = new Map();
     this.rockets.set(id, r);
@@ -9533,6 +9837,24 @@ export class LocalServer {
           this.send({ name: 'entity_metadata', entityId: eid, metadata: { 23: cart.cmd } });
           this.markDirty();
         }
+      } catch {}
+      return;
+    }
+    // MC|Stonecutter: u8 windowId + i16 selected recipe index (client button)
+    if (p.channel === 'MC|Stonecutter') {
+      try {
+        const w = this.openWin;
+        if (!w || w.win.type !== 'minecraft:stonecutter') return;
+        const r = new Reader(p.data);
+        let winId = w.id, index = 0;
+        if (p.data && p.data.length >= 3) { winId = r.u8(); index = r.i16(); }
+        else if (p.data && p.data.length >= 2) { index = r.i16(); }
+        if ((winId | 0) !== (w.id | 0)) return;
+        const list = w.win.container[0] ? this.stonecuttingRecipes(w.win.container[0]) : [];
+        if (!list.length) { w.stonecutterIndex = -1; w.win.container[1] = null; }
+        else { w.stonecutterIndex = ((index | 0) % list.length + list.length) % list.length; this.refreshStonecutter(); }
+        const items = []; for (let i = 0; i < w.win.slots.length; i++) items.push(w.win.get(i));
+        this.send({ name: 'window_items', windowId: w.id, items });
       } catch {}
       return;
     }
@@ -11129,6 +11451,91 @@ export class LocalServer {
     return b ? b.name : String(id);
   }
 
+  // Resolve a 26.3 drop item name to its live item id (block items ride
+  // blockId + 2100; plain 26.3 items use their live 6000+ ids).
+  itemId263ForDrop(name) {
+    const n = bare263(name);
+    if (!n) return null;
+    // Canonical 26.3 names belong to the direct live item rows (e.g. granite
+    // is block item 2443, not legacy stone id 1 with damage 1). Only fall back
+    // to the variant-name map when no row carries the exact name.
+    for (const it of this.itemsData || []) if (it && bare263(it.name) === n) return it.id | 0;
+    try { const id = this.itemIdOf('minecraft:' + n); if (id !== null && id !== undefined) return id | 0; } catch {}
+    for (const it of this.itemsData || []) if (it && bare263(it.name) === n) return it.id | 0;
+    for (const b of this.blocks || []) if (b && bare263(b.name263 || b.name) === n) return (b.id < 200 ? b.id : b.id + 2100) | 0;
+    return null;
+  }
+
+  // Evaluate the compact vanilla 26.3 block loot rules stored on each new
+  // block row (generated from the official block loot tables). Handles Silk
+  // Touch, shears, Fortune, chances and tool predicates.
+  dropsFor263Row(def, heldTool, randInt) {
+    const drops = Array.isArray(def.drops) ? def.drops : [];
+    const silk = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
+    const fortune = heldTool ? (this.enchLvlOf(heldTool, 35) | 0) : 0;
+    const toolName = heldTool ? bare263((typeof this.itemLabel === 'function' && this.itemLabel(heldTool.id)) || '') : '';
+    const isShears = !!heldTool && (heldTool.id === 359 || toolName === 'shears');
+    const isSilk = silk > 0;
+    const isSilkRule = (r) => !!(r.silk || r.condition === 'silk' || r.condition === 'silk_or_shears');
+    const isShearsRule = (r) => !!(r.shears || r.condition === 'shears' || r.condition === 'silk_or_shears');
+    let pool;
+    if (isSilk) pool = drops.filter(isSilkRule);
+    else if (isShears && drops.some(isShearsRule)) pool = drops.filter(isShearsRule);
+    else pool = drops.filter((r) => !isSilkRule(r) && !isShearsRule(r) && !((isSilk || isShears) && r.excludeSilkShears));
+    const toolTagOk = (tag) => {
+      const t = bare263(tag);
+      if (!heldTool) return false;
+      if (t === 'shears') return isShears;
+      const isPick = /_pickaxe$/.test(toolName) || [257, 270, 274, 278, 285].includes(heldTool.id);
+      const isAxe = /_axe$/.test(toolName);
+      const isShovel = /_shovel$/.test(toolName);
+      const isHoe = /_hoe$/.test(toolName);
+      const isSword = /_sword$/.test(toolName) || SWORDS.has(heldTool.id);
+      if (t.includes('pickaxe') || t.includes('pickaxes') || t === 'cluster_max_harvestables') return isPick;
+      if (t.includes('sword')) return isSword;
+      if (t.includes('shovel')) return isShovel;
+      if (t.includes('axe')) return isAxe;
+      if (t.includes('hoe')) return isHoe;
+      return true;
+    };
+    // Nested alternatives: a matching tool-conditioned branch wins over the
+    // unrelated plain fallback rule (e.g. amethyst cluster: pickaxe 4 shards,
+    // otherwise 2 shards).
+    const toolRules = pool.filter((r) => r.toolTag && toolTagOk(r.toolTag));
+    if (toolRules.length) pool = toolRules;
+    const out = [];
+    for (const r of pool) {
+      if (!r) continue;
+      if (r.toolTag && !toolTagOk(r.toolTag)) continue;
+      if (r.chance) {
+        const arr = Array.isArray(r.chance) ? r.chance : [r.chance];
+        const p = Number(arr[Math.min(fortune, arr.length - 1)]);
+        if (!(Math.random() < (Number.isFinite(p) ? p : 0))) continue;
+      }
+      let count = (r.min !== undefined ? r.min : (r.count !== undefined ? r.count : 1)) | 0;
+      const max = (r.max !== undefined ? r.max : count) | 0;
+      if (max > count) count += randInt(max - count + 1);
+      if (fortune > 0 && r.fortune && !isSilk && !isShears) {
+        if (r.fortune === 'ore') {
+          const j = randInt(fortune + 2) - 1;
+          count *= Math.max(0, j) + 1;
+        } else if (r.fortune === 'bonus' || r.fortune === 'uniform_bonus_count') {
+          count += randInt(fortune + 1);
+        } else if (r.fortune === 'fortune') {
+          count += randInt(fortune + 1);
+        }
+      }
+      if (count <= 0) continue;
+      // Dynamic loot (decorated pot sherds) needs block-entity contents and a
+      // cracked-state check the row model cannot supply; the plain item rule
+      // in the same table already drops the default-state pot.
+      if (r.item === 'dynamic') continue;
+      const iid = this.itemId263ForDrop(r.item);
+      if (iid !== null) out.push({ id: iid, count, damage: (r.meta || 0) | 0 });
+    }
+    return out;
+  }
+
   dropForBlock(id, meta, x, y, z, tool = undefined) {
     // tool: undefined = read the held item (player dig); null = no tool
     // (explosion / command path); object = explicit tool stack.
@@ -11156,6 +11563,30 @@ export class LocalServer {
     // and Block.dropXpOnBlockBreak). Container contents that vanilla spawns with
     // spawnAsEntity (flower pot contents, jukebox disc) stay ungated.
     const tileDrops = this.rules.doTileDrops !== false;
+    // New 26.3 block rows: use the official block loot table rules stored on
+    // the row (Silk Touch, Fortune, shears, chances, tool predicates).
+    {
+      const row263 = this.blockDef(id);
+      if (row263 && row263.name263 && Array.isArray(row263.drops)) {
+        if (tileDrops) {
+          const drops = this.dropsFor263Row(row263, heldTool, randInt);
+          for (const d of drops) put(d.id, d.count, d.damage || 0);
+          // Vanilla ore XP (only without Silk Touch).
+          const silkOn = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
+          const xp = {
+            coal_ore: [0, 2], deepslate_coal_ore: [0, 2], diamond_ore: [3, 7], deepslate_diamond_ore: [3, 7],
+            emerald_ore: [3, 7], deepslate_emerald_ore: [3, 7], lapis_ore: [2, 5], deepslate_lapis_ore: [2, 5],
+            redstone_ore: [1, 5], deepslate_redstone_ore: [1, 5], nether_quartz_ore: [2, 5], nether_gold_ore: [0, 1],
+            copper_ore: [0, 0], deepslate_copper_ore: [0, 0],
+          }[bare263(row263.name263)];
+          if (Array.isArray(xp) && !silkOn && xp[1] > 0 && typeof this.spawnXp === 'function') {
+            const a = xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1));
+            if (a > 0) this.spawnXp(x + 0.5, y + 0.5, z + 0.5, a);
+          }
+        }
+        return;
+      }
+    }
     // banners drop the banner item (425 — block ids 176/177 have no item
     // form) with the base color as damage and patterns in BlockEntityTag;
     // shared by dig/wash/blast/piston-destroy paths
@@ -11329,7 +11760,9 @@ export class LocalServer {
     // right-click a UI block opens it (unless sneaking with something placeable).
     // Before the held check: vanilla opens chests etc. with an empty hand.
     const clickedId = idOf(this.getBlock(x, y, z));
-    if (!this.sneaking && (clickedId === B.CHEST || clickedId === B.TRAPPED || clickedId === B.ENDER || clickedId === B.CRAFTING || clickedId === B.FURNACE || clickedId === B.FURNACE_LIT || clickedId === B.HOPPER || clickedId === B.DISPENSER || clickedId === B.DROPPER || clickedId === B.BREWING || clickedId === B.BEACON || clickedId === B.ANVIL || clickedId === B.ENCHANT)) {
+    const cdef = this.blockDef ? this.blockDef(clickedId) : null;
+    const cname = cdef ? (cdef.name263 || cdef.name) : '';
+    if (!this.sneaking && (clickedId === B.CHEST || clickedId === B.TRAPPED || clickedId === B.ENDER || clickedId === B.CRAFTING || clickedId === B.FURNACE || clickedId === B.FURNACE_LIT || clickedId === B.BLAST_FURNACE || clickedId === B.BLAST_FURNACE_LIT || clickedId === B.SMOKER || clickedId === B.SMOKER_LIT || clickedId === B.HOPPER || clickedId === B.DISPENSER || clickedId === B.DROPPER || clickedId === B.BREWING || clickedId === B.BEACON || clickedId === B.ANVIL || clickedId === B.ENCHANT || cname === 'stonecutter' || cname === 'smithing_table')) {
       if (this.interactBlock(x, y, z)) return;
     }
     // command blocks: creative right-click refreshes the editor cache
@@ -11406,9 +11839,9 @@ export class LocalServer {
       if (this.placeCart(x + o0[0], y + o0[1], z + o0[2], held.id)) return;
       return;
     }
-    // firework rockets (402): used on a block face, launch from the
-    // face-adjacent cell (vanilla ItemFirework; air-use does nothing)
-    if (held && held.id === 402) {
+    // firework rockets (401; keep legacy 402 alias): used on a block face,
+    // launch from the face-adjacent cell (vanilla ItemFirework; air-use does nothing)
+    if (held && (held.id === 401 || held.id === 402)) {
       const o1 = FACE[face] || [0, 1, 0];
       this.launchRocket(x + o1[0] + 0.5, y + o1[1] + 0.5, z + o1[2] + 0.5, held, null);
       if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
@@ -12610,13 +13043,18 @@ export class LocalServer {
   itemToBlock(itemId) {
     if (itemId === 34 || itemId === 36) return B.PISTON; // head/extension items place a base (client predicts 33)
     if (itemId < 256) return itemId; // block items share ids
+    // New direct 26.3 item rows carry their live block id explicitly (needed
+    // for a few legacy post-1.8 blocks whose item id collided with N+2100).
+    for (const it of this.itemsData || []) {
+      if (it && (it.id | 0) === (itemId | 0) && it.legacyBlockId !== undefined) return it.legacyBlockId | 0;
+    }
     // A mod block's creative item uses the block id as its item id, so the
     // server accepts the block the player took from the creative tab. The
     // shared block table holds the mod defs; this.blocks is the raw data rows.
     if (regBlocks[itemId] && regBlocks[itemId].modBlock) return itemId;
     // post-1.8 convention: block N >= 200 has item N + 2100 (clear of 1.8's 256-2267)
     const c = itemId - 2100;
-    if (c >= 200 && c < 4096 && this.blocks[c]) return c;
+    if (c >= 200 && c < 4096 && this.blockRow(c)) return c;
     // item -> block mapping for placeable items
     const map = { 324: 64, 330: 71, 427: 193, 428: 194, 429: 195, 430: 196, 431: 197, 355: 26, 323: 63, 326: 68, 331: 55, 328: 65, 392: 142, 295: 83, 361: 104, 362: 105, 391: 141, 372: 115, 356: 93, 404: 149, 287: 132, 379: 117, 380: 118, 397: 144, 354: 92, 390: 140, 425: 176 };
     if (map[itemId] !== undefined) return map[itemId];
@@ -13239,7 +13677,7 @@ export class LocalServer {
           // remember which furnace made it: blast furnace pays 2x XP (vanilla)
           let mul = 1;
           try { const fk = this.openWin && this.openWin.furnaceKey; const ff = fk && this.furnaces && this.furnaces.get(fk); if (ff && ff.kind === 'blast') mul = 2; } catch {}
-          return { kind, id: o.id, dmg: o.damage | 0, before: this.countId(o.id), xpMul: mul };
+          return { kind, id: o.id, dmg: o.damage | 0, before: this.countId(o.id), xpMul: mul, xp: o.smeltXp || 0 };
         }
       } else if (kind === 'brew') {
         return { kind, before: [0, 1, 2].map((i) => w.container[i] ? { id: w.container[i].id, dmg: w.container[i].damage | 0, n: this.countId(w.container[i].id, w.container[i].damage | 0) } : null) };
@@ -13256,7 +13694,7 @@ export class LocalServer {
         if (n > 0) this.onCraftTake(snap.id, n, snap.dmg);
       } else if (snap.kind === 'smelt') {
         const n = this.countId(snap.id) - snap.before;
-        if (n > 0) this.onTakeSmelt(snap.id, n, snap.xpMul || 1);
+        if (n > 0) this.onTakeSmelt(snap.id, n, snap.xpMul || 1, snap.xp || 0);
       } else if (snap.kind === 'brew') {
         for (const b of snap.before) {
           if (!b) continue;
@@ -13265,13 +13703,20 @@ export class LocalServer {
       }
     } catch {}
   }
-  onTakeSmelt(id, n, xpMul = 1) {
+  onTakeSmelt(id, n, xpMul = 1, xpOverride = 0) {
     // furnace output take (vanilla: smelting completion triggers).
     // XP is granted on take, in fractional recipe amounts held in a bank.
     // Blast-furnace output pays 2x (vanilla).
     try {
       if (!(n > 0)) return;
-      const xp = { 1: 0.1, 20: 0.1, 5: 0.2, 265: 0.7, 266: 1.0, 351: 0.35, 320: 0.35, 364: 0.35, 366: 0.35, 350: 0.35, 393: 0.35, 263: 0.15, 2408: 0.15, 336: 0.35, 19: 0.35, 6: 0.15, 712: 1.0 }[id] || 0;
+      let xp = xpOverride || { 1: 0.1, 20: 0.1, 5: 0.2, 265: 0.7, 266: 1.0, 351: 0.35, 320: 0.35, 364: 0.35, 366: 0.35, 350: 0.35, 393: 0.35, 263: 0.15, 2408: 0.15, 336: 0.35, 19: 0.35, 6: 0.15, 712: 1.0 }[id] || 0;
+      if (!xp) {
+        const full = ensureFull263(this);
+        for (const k of ['smelting', 'blasting', 'smoking', 'campfire']) {
+          const hit = (full.cooking[k] || []).find((r) => r.result && r.result.id === (id | 0));
+          if (hit && hit.xp) { xp = hit.xp; break; }
+        }
+      }
       if (xp > 0) {
         this._smeltXp = (this._smeltXp || 0) + xp * n * (xpMul || 1);
         const whole = Math.floor(this._smeltXp);
@@ -14210,6 +14655,25 @@ export class LocalServer {
       const cookTotal = kind === 'furnace' ? mod.cookTime : Math.max(1, Math.round(mod.cookTime / 2));
       return { result: mod.result.id, meta: mod.result.damage || 0, count: mod.result.count || 1, cookTotal, xpMul: kind === 'furnace' ? 1 : 2 };
     }
+    // Legacy 1.8 recycled metal gear keeps its ingot result (old worlds and
+    // saves depend on it); 26.3 smelting recipes handle everything else.
+    const legacyGear = LocalServer.GEAR_TO_INGOT[input.id];
+    if (legacyGear && kind !== 'smoker') {
+      return { result: legacyGear, meta: 0, cookTotal: kind === 'blast' ? 100 : 200, xpMul: kind === 'blast' ? 2 : 1 };
+    }
+    // Full vanilla 26.3 cooking tables (smelting / blasting / smoking).
+    // A matching 26.3 recipe wins over the legacy 1.8 fallback below.
+    const full = ensureFull263(this);
+    const cookKind = kind === 'blast' ? 'blasting' : kind === 'smoker' ? 'smoking' : 'smelting';
+    const list = full.cooking && full.cooking[cookKind];
+    if (list && list.length) {
+      const hit = list.find((r) => refMatches263(r.input, input) || (r.input && r.input.id === (input.id | 0) && (r.input.damage === undefined || r.input.damage < 0)));
+      if (hit) {
+        const rawCook = hit.cookTotal || (kind === 'furnace' ? 200 : 100);
+        const cookTotal = kind === 'furnace' ? rawCook : Math.min(rawCook, 100);
+        return { result: hit.result.id, meta: hit.result.damage || 0, count: hit.count || 1, cookTotal, xpMul: kind === 'blast' ? 2 : 1, xp: hit.xp || 0 };
+      }
+    }
     const gearResult = LocalServer.GEAR_TO_INGOT[input.id];
     const isFood = LocalServer.SMELTABLE_FOOD.has(input.id);
     const isOre = LocalServer.SMELT_ORE.has(input.id);
@@ -14253,24 +14717,26 @@ export class LocalServer {
       if (f.burn > 0) f.burn--;
       if (f.burn <= 0) this.setFurnaceLit(key, false);
       const resultCount = rec && rec.count ? rec.count : 1;
-      if (f.burn <= 0 && result !== undefined && fuel && (LocalServer.FUEL[fuel.id] || 0) > 0 && (!out || (out.id === result && out.count + resultCount <= 64))) {
-        f.burn = f.burnMax = LocalServer.FUEL[fuel.id];
+      const fv = fuel ? fuelValue263(fuel, this) : 0;
+      const maxOut = result !== undefined ? ((this.stackSize && this.stackSize.get(result)) || 64) : 64;
+      if (f.burn <= 0 && result !== undefined && fuel && fv > 0 && (!out || (out.id === result && (out.damage || 0) === (rec.meta || 0) && out.count + resultCount <= maxOut))) {
+        f.burn = f.burnMax = fv;
         if (fuel.id === 327) fuel.id = 325; // lava bucket -> bucket
         else { fuel.count--; if (fuel.count <= 0) f.slots[1] = null; }
         this.setFurnaceLit(key, true);
       }
-      if (f.burn > 0 && result !== undefined && (!out || (out.id === result && out.count + resultCount <= 64))) {
+      if (f.burn > 0 && result !== undefined && (!out || (out.id === result && (out.damage || 0) === (rec.meta || 0) && out.count + resultCount <= maxOut))) {
         f.cook++;
         if (f.cook >= cookTotal) {
           f.cook = 0;
           const meta = rec.meta;
           if (out) { if ((out.damage || 0) !== meta) { f.cook = 0; continue; } out.count += resultCount; }
-          else f.slots[2] = { id: result, count: resultCount, damage: meta, nbt: null };
+          else { f.slots[2] = { id: result, count: resultCount, damage: meta, nbt: null }; if (rec.xp) f.slots[2].smeltXp = rec.xp; }
           input.count--;
           if (input.count <= 0) f.slots[0] = null;
           if (this.openWin && this.openWin.furnaceKey === key) this.syncFurnace(key);
         }
-      } else if (result === undefined || (out && out.count >= 64)) {
+      } else if (result === undefined || (out && out.count >= maxOut)) {
         f.cook = 0;
       }
       if ((this.tickN & 63) === 0 && this.openWin && this.openWin.furnaceKey === key) this.syncFurnace(key);
@@ -14685,9 +15151,9 @@ export class LocalServer {
       after(); return;
     }
     if (it.id === B.TNT) { this.spawnPrimedTNT(tx + 0.5, ty + 0.5, tz + 0.5); after(); return; }
-    // firework rockets (402): launch along facing with an upward bias
-    // (vanilla BehaviorDispenseFireworks arcs side shots skyward)
-    if (it.id === 402) {
+    // firework rockets (401; keep legacy 402 alias): launch along facing with
+    // an upward bias (vanilla BehaviorDispenseFireworks arcs side shots skyward)
+    if (it.id === 401 || it.id === 402) {
       this.launchRocket(tx + 0.5, ty + 0.5, tz + 0.5, it, [dx * 1.2, dy * 1.2 + 0.5, dz * 1.2]);
       after(); return;
     }
@@ -14768,7 +15234,7 @@ export class LocalServer {
     if (by < -64 || by > 319) return 1200;
     const s = this.getBlock(bx, by, bz), id = idOf(s);
     if (!id) return null;
-    const def = this.blocks && this.blocks[id];
+    const def = this.blockRow(id);
     return def && def.resistance !== undefined ? (+def.resistance || 0) : 0.3;
   }
 
@@ -15741,14 +16207,21 @@ export class LocalServer {
       }
       // output takes grant stats/achievements: snapshot first, diff after
       let takeSnap = null;
+      let stoneBefore = null, smithBefore = null;
       try {
         const wt = this.openWin.win.type;
         if (wt === 'minecraft:crafting_table' && p.slot === 0) takeSnap = this.takeSnap('craft');
         else if ((wt === 'minecraft:furnace' || wt === 'minecraft:blast_furnace' || wt === 'minecraft:smoker') && p.slot === 2) takeSnap = this.takeSnap('smelt');
         else if (wt === 'minecraft:brewing_stand' && (p.slot === 0 || p.slot === 1 || p.slot === 2)) takeSnap = this.takeSnap('brew');
+        else if (wt === 'minecraft:stonecutter') stoneBefore = { out: copy(this.openWin.win.container[1]), input: copy(this.openWin.win.container[0]) };
+        else if (wt === 'minecraft:smithing') smithBefore = { out: copy(this.openWin.win.container[3]), inputs: [0, 1, 2].map((i) => copy(this.openWin.win.container[i])) };
       } catch {}
       this.openWin.win.slotClick(p.slot, p.button, p.mode);
       try { if (takeSnap) this.takeFire(takeSnap); } catch {}
+      try {
+        if (stoneBefore) this.afterStonecutterClick(stoneBefore.out, stoneBefore.input);
+        if (smithBefore) this.afterSmithingClick(smithBefore.out, smithBefore.inputs);
+      } catch {}
       // villager inputs changed: refresh the output slot (never free)
       if (this.openWin.villagerId !== undefined) this.tradeRecompute();
       // horse gear changed: validate + mirror to the mob + metadata
@@ -15822,6 +16295,19 @@ export class LocalServer {
           const it = this.openWin.win.container[i];
           if (it) { this.openWin.win.container[i] = null; this.addToPlayer(it); }
         }
+      }
+      // Stonecutter and smithing table hold no items when closed: return inputs.
+      if (this.openWin.stonecutterKey) {
+        const it = this.openWin.win.container[0];
+        if (it) { this.openWin.win.container[0] = null; this.addToPlayer(it); }
+        this.openWin.win.container[1] = null;
+      }
+      if (this.openWin.smithingKey) {
+        for (let i = 0; i < 3; i++) {
+          const it = this.openWin.win.container[i];
+          if (it) { this.openWin.win.container[i] = null; this.addToPlayer(it); }
+        }
+        this.openWin.win.container[3] = null;
       }
       if (this.openWin.chestKey) this.chestWriteBack();
       if (this.openWin.enderKey) {
@@ -16085,8 +16571,100 @@ export class LocalServer {
     }
   }
 
+  // ---- stonecutter + smithing table (full vanilla 26.3 recipes) -----------
+  stonecuttingRecipes(input) { return stonecutRecipes263(input, this); }
+  stonecutterRecipe(input, index = 0) {
+    const list = this.stonecuttingRecipes(input);
+    if (!list.length) return null;
+    const i = ((index | 0) % list.length + list.length) % list.length;
+    return list[i];
+  }
+  smithingResult(slots) { return smithingResult263(slots, this); }
+  refreshStonecutter() {
+    const w = this.openWin;
+    if (!w || w.win.type !== 'minecraft:stonecutter') return null;
+    const c = w.win.container;
+    const input = c[0];
+    const list = input ? this.stonecuttingRecipes(input) : [];
+    if (!list.length) { w.stonecutterIndex = -1; c[1] = null; return null; }
+    let idx = w.stonecutterIndex | 0;
+    if (idx < 0 || idx >= list.length) idx = 0;
+    w.stonecutterIndex = idx;
+    const r = list[idx];
+    c[1] = { id: r.result, count: r.count || 1, damage: r.meta || 0, nbt: null };
+    return c[1];
+  }
+  refreshSmithing() {
+    const w = this.openWin;
+    if (!w || w.win.type !== 'minecraft:smithing') return null;
+    const c = w.win.container;
+    c[3] = smithingResult263([c[0], c[1], c[2]], this);
+    return c[3];
+  }
+  openStonecutter(x, y, z) {
+    const key = x + ',' + y + ',' + z;
+    const idW = 14;
+    const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:stonecutter', 'Stonecutter', 2, 0);
+    win.container = [null, null];
+    this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: null, stonecutterKey: key, stonecutterIndex: -1 };
+    this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:stonecutter', windowTitle: chatJson('Stonecutter'), slotCount: 2 });
+    const items = []; for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+    this.send({ name: 'window_items', windowId: idW, items });
+    try { this.stat('stat.interactWithStonecutter'); } catch {}
+    return true;
+  }
+  openSmithingTable(x, y, z) {
+    const key = x + ',' + y + ',' + z;
+    const idW = 15;
+    const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:smithing', 'Smithing', 4, 0);
+    win.container = [null, null, null, null];
+    this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: null, smithingKey: key };
+    this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:smithing', windowTitle: chatJson('Smithing'), slotCount: 4 });
+    const items = []; for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+    this.send({ name: 'window_items', windowId: idW, items });
+    try { this.stat('stat.interactWithSmithingTable'); } catch {}
+    return true;
+  }
+  afterStonecutterClick(beforeOut, beforeInput) {
+    const w = this.openWin;
+    if (!w || w.win.type !== 'minecraft:stonecutter') return;
+    const c = w.win.container;
+    const nowOut = c[1], input = c[0];
+    // Output was taken through any path: consume one input per result stack.
+    if (beforeOut && (nowOut === null || (nowOut.count | 0) < (beforeOut.count | 0))) {
+      if (input && beforeInput && (input.count | 0) === (beforeInput.count | 0)) {
+        input.count--; if (input.count <= 0) c[0] = null;
+      }
+      w.stonecutterIndex = -1;
+    } else if (beforeOut && beforeInput && input && (input.count | 0) < (beforeInput.count | 0)) {
+      // The shared ContainerWindow consumed the input and reset its own choice.
+      w.stonecutterIndex = (w.win.selectedRecipe !== undefined && w.win.selectedRecipe >= 0) ? w.win.selectedRecipe : 0;
+    }
+    // Output is server-computed; never accept a client-inserted item there.
+    this.refreshStonecutter();
+  }
+  afterSmithingClick(beforeOut, beforeInputs) {
+    const w = this.openWin;
+    if (!w || w.win.type !== 'minecraft:smithing') return;
+    const c = w.win.container;
+    const nowOut = c[3];
+    if (beforeOut && (nowOut === null || (nowOut.count | 0) < (beforeOut.count | 0))) {
+      for (let i = 0; i < 3; i++) {
+        const b = beforeInputs && beforeInputs[i];
+        const now = c[i];
+        // Only consume if the shared container path did not already do it.
+        if (now && b && (now.count | 0) === (b.count | 0)) { now.count--; if (now.count <= 0) c[i] = null; }
+      }
+    }
+    this.refreshSmithing();
+  }
+
   interactBlock(x, y, z) {
     const id = idOf(this.getBlock(x, y, z));
+    const bdef = this.blockDef ? this.blockDef(id) : null;
+    const bname263 = bdef ? (bdef.name263 || bdef.name) : '';
+    if (bname263 === 'stonecutter') return this.openStonecutter(x, y, z);
+    if (bname263 === 'smithing_table') return this.openSmithingTable(x, y, z);
     if (id === B.CAKE) return this.eatCake(x, y, z);
     if (id === B.CHEST || id === B.TRAPPED) {
       const key = x + ',' + y + ',' + z;
