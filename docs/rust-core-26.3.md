@@ -189,7 +189,10 @@ their JS paths.
   `globalThis.__mcCodecPath === 'js'`) disables both NBT and chunk Rust paths.
   Native 26.3 chunks (`stateFormat === 'mc263'`, `sections263`, or `secs263`)
   fall back to JS chunk encode because their light tables differ from the
-  legacy save tables. Stats: `genStats().wasm.codec` ->
+  legacy save tables, and save `sections263` plus matching `minY`/`height` in
+  `Freebuff`. Reload restores `sections263` through the 26.3 codec path (Rust
+  CDEC v2 decode, or JS decode with `?codec=js`); old legacy-cell saves still
+  decode through the legacy path. Stats: `genStats().wasm.codec` ->
   `{ok, forced, ready, error, errors, lastError, nbt:{rust,js,fallback},
   chunk:{rust,js,fallback}}`, with aggregate `rust/js/fallback` totals, plus
   `codecError`. `fallback` counts JS calls where Rust was wanted but
@@ -239,7 +242,11 @@ available for direct calls. The modules below remain harness/snapshot-only.
   terrain (End cities to y 177).
 - Live biome colour/effect selection uses the legacy biome table.
 - Live saves keep legacy 24-section cell form and a `Freebuff` palette inside
-  base64 `level.dat` + region `.mca` in the IndexedDB JSON save.
+  base64 `level.dat` + region `.mca` in the IndexedDB JSON save; native 26.3
+  chunks (Overworld, Nether and End) also save `sections263` plus matching
+  `minY`/`height` in `Freebuff` and restore it on reload. Old saves still load
+  through the legacy path, and `?codec=js` / `?convert=js` remain supported
+  fallbacks.
 - Client renderer, browser writer, UI and the JS fallback paths
   (`?terrain=js`, `?carve=js`, `?aquifer=js`, `?surface=js`, `?features=js`,
   `?structures=js`, `?structures2=js`, `?convert=js`, `?fluids=js`,

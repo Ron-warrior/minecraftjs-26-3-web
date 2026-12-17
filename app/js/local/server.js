@@ -1600,13 +1600,26 @@ export class LocalServer {
         });
       }
     }
+    const dimNum = dim | 0;
+    const dimMinY = (dimNum === -1 || dimNum === 1) ? 0 : -64;
+    const dimHeight = (dimNum === -1 || dimNum === 1) ? 256 : 384;
+    const nativeMinY = Number.isFinite(g.minY) ? g.minY : dimMinY;
+    const nativeHeight = Number.isFinite(g.height) ? g.height : dimHeight;
     let c = map.get(k);
     if (c) {
       if (!c.sections263 && native) c.sections263 = native;
+      if (c.sections263) {
+        if (!Number.isFinite(c.minY)) c.minY = nativeMinY;
+        if (!Number.isFinite(c.height)) c.height = nativeHeight;
+      }
       return c;
     }
     c = { secs: legacy, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, structures: g.structures || { starts: {}, References: {} } };
-    if (native) c.sections263 = native;
+    if (native) {
+      c.sections263 = native;
+      c.minY = nativeMinY;
+      c.height = nativeHeight;
+    }
     if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
       map.set(k, c);
       this.chunkVer++;
@@ -4247,7 +4260,13 @@ export class LocalServer {
   }
 
   chunkRecord(c) {
-    return { cx: c.x, cz: c.z, dim: c.d | 0, sections: c.secs, biomes: c.biomes, inhabitedTime: c.inhabited || 0, structures: c.structures || { starts: {}, References: {} } };
+    const d = c.d | 0;
+    const rec = { cx: c.x, cz: c.z, dim: d, sections: c.secs, sections263: c.sections263 || null, biomes: c.biomes, inhabitedTime: c.inhabited || 0, structures: c.structures || { starts: {}, References: {} } };
+    if (rec.sections263) {
+      rec.minY = Number.isFinite(c.minY) ? c.minY : ((d === -1 || d === 1) ? 0 : -64);
+      rec.height = Number.isFinite(c.height) ? c.height : ((d === -1 || d === 1) ? 256 : 384);
+    }
+    return rec;
   }
 
   // Chunks to write on save: every modified chunk. A dirty chunk that was
@@ -5095,7 +5114,12 @@ export class LocalServer {
       try { chunks = readRegion(decodeBase64(saved.regions[name]), dim); } catch { chunks = []; }
       for (const c of chunks) {
         try {
-          this.storeChunk(c.cx, c.cz, dim, { sections: c.sections, biomes: c.biomes, structures: c.structures || { starts: {}, References: {} }, fast: false });
+          const g = { sections: c.sections, sections263: c.sections263 || c.secs263 || null, biomes: c.biomes, structures: c.structures || { starts: {}, References: {} }, fast: false };
+          if (g.sections263) {
+            if (Number.isFinite(c.minY)) g.minY = c.minY;
+            if (Number.isFinite(c.height)) g.height = c.height;
+          }
+          this.storeChunk(c.cx, c.cz, dim, g);
           try { this.restoreBlockEntities(c, dim); } catch {}
           // waterlogging and stair shapes read from the file
           if (c.props && c.props.size) {

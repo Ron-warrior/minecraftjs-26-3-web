@@ -1656,10 +1656,40 @@ fn decode_chunk(b: &[u8]) -> Result<Vec<u8>, i32> {
     };
     let mut sections: Vec<Option<Vec<u16>>> = vec![None; 24];
     let mut props: Vec<DecProps> = Vec::new();
-    let palettes = as_list(cget(v, "Freebuff").and_then(|fb| match fb {
-        Val::Compound(e) => cget(e, "palettes"),
+    let fb = match cget(v, "Freebuff") {
+        Some(Val::Compound(e)) => Some(e),
         _ => None,
-    }));
+    };
+    let palettes = as_list(fb.and_then(|e| cget(e, "palettes")));
+    // Optional native 26.3 sections263 + matching dimension height. Chunks
+    // without this tag keep the legacy 24-section decode and v1 CDEC bytes.
+    let mut sections263: Vec<Option<Vec<u16>>> = vec![None; 24];
+    let mut native_min_y: i32 = -64;
+    let mut native_height: i32 = 384;
+    if let Some(e) = fb {
+        if let Some(x) = cget(e, "minY").and_then(as_i64) {
+            native_min_y = x as i32;
+        }
+        if let Some(x) = cget(e, "height").and_then(as_i64) {
+            native_height = x as i32;
+        }
+        let nlist = as_list(cget(e, "sections263"));
+        for (si, item) in nlist.iter().enumerate().take(24) {
+            let bytes = match item {
+                Val::ByteArray(a) => a.as_slice(),
+                _ => continue,
+            };
+            if bytes.len() != 8192 {
+                continue;
+            }
+            let mut sec = vec![0u16; 4096];
+            for i in 0..4096usize {
+                sec[i] = (bytes[i * 2] as u16) | ((bytes[i * 2 + 1] as u16) << 8);
+            }
+            sections263[si] = Some(sec);
+        }
+    }
+    let has_native = sections263.iter().any(|s| s.is_some());
     let list = as_list(cget(v, "sections"));
     for raw in list {
         let re = match raw {
@@ -1751,10 +1781,7 @@ fn decode_chunk(b: &[u8]) -> Result<Vec<u8>, i32> {
     }
     // biomes
     let mut biomes = vec![0u8; 256];
-    let bf = as_list(cget(v, "Freebuff").and_then(|fb| match fb {
-        Val::Compound(e) => cget(e, "biomes"),
-        _ => None,
-    }));
+    let bf = as_list(fb.and_then(|e| cget(e, "biomes")));
     for i in 0..256usize {
         if i < bf.len() {
             let x = as_i64(&bf[i]).unwrap_or(0);
@@ -1799,7 +1826,7 @@ fn decode_chunk(b: &[u8]) -> Result<Vec<u8>, i32> {
     // output blob
     let mut w = Wtr::new(65536);
     w.bytes(b"CDEC");
-    w.u32le(1);
+    w.u32le(if has_native { 2 } else { 1 });
     let cx = cget(v, "xPos").and_then(as_i64).unwrap_or(0) as i32;
     let cz = cget(v, "zPos").and_then(as_i64).unwrap_or(0) as i32;
     w.bytes(&cx.to_le_bytes());
@@ -1851,6 +1878,21 @@ fn decode_chunk(b: &[u8]) -> Result<Vec<u8>, i32> {
     for blob in [&block_entities, &entities, &scheduled, &fluid, &structures] {
         w.u32le(blob.len() as u32);
         w.bytes(blob);
+    }
+    if has_native {
+        w.bytes(&native_min_y.to_le_bytes());
+        w.bytes(&native_height.to_le_bytes());
+        for s in 0..24 {
+            match &sections263[s] {
+                Some(sec) => {
+                    w.u8(1);
+                    for x in sec {
+                        w.u16le(*x);
+                    }
+                }
+                None => w.u8(0),
+            }
+        }
     }
     Ok(w.o)
 }

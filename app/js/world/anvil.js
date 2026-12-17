@@ -22,6 +22,18 @@ const HEADER = 2 * SECTOR;
 
 // The generated 26.3 block name + Properties table (vanilla 26.3 data).
 import { blockStateFor } from '../lib/blocktable263.js';
+import { describeState263 } from '../modules/shared.js';
+
+// 26.3 dimension heights: Overworld is y -64..319 (height 384); the Nether
+// and End are y 0..255 (height 256, min_y 0).
+export function dimensionHeightInfo(dim) {
+  const d = dim | 0;
+  return (d === -1 || d === 1) ? { minY: 0, height: 256 } : { minY: -64, height: 384 };
+}
+
+function isNativeChunk(chunk) {
+  return !!(chunk && Array.isArray(chunk.sections263) && chunk.sections263.some(Boolean));
+}
 
 // 1.8 registry names -> the modern names a 26.3 reader knows.
 const RENAME_263 = {
@@ -143,15 +155,17 @@ function stateName(id, ctx) {
 //   WORLD_SURFACE  any non-air block
 //   MOTION_BLOCKING blocks motion: anything but plants and the like
 //   OCEAN_FLOOR    solid ground: motion blocking but not a fluid
-export function heightmapLongs(chunk, kind = 'WORLD_SURFACE', ctx = {}) {
+export function heightmapLongs(chunk, kind = 'WORLD_SURFACE', ctx = {}, range = null) {
   const values = new Uint16Array(256);
   const names = new Map();
   const flags = ctx.blockFlags || null;
   const flagged = new Map();
+  const topY = range ? (range.maxY | 0) : 319;
+  const bottomY = range ? (range.minY | 0) : -64;
   for (let z = 0; z < 16; z++) {
     for (let x = 0; x < 16; x++) {
       let h = 0;
-      for (let y = 319; y >= -64; y--) {
+      for (let y = topY; y >= bottomY; y--) {
         const id = stateAt(chunk, x, y, z) >> 4;
         if (!id) continue;
         let f = flags ? flagged.get(id) : null;
@@ -252,8 +266,17 @@ function normalizeStructurePiece(p) {
   if (!p || typeof p !== 'object') return p;
   const out = { ...p };
   if (Array.isArray(out.BB)) out.BB = new IntArray(out.BB);
-  for (const key of ['GD', 'Depth', 'depth', 'O']) {
-    if (typeof out[key] === 'number') out[key] = new Int(out[key]);
+  // Wrap every bare number in a piece (kind/ty/frame/rot/depth for the
+  // Nether/End structure records, plus the older GD/Depth/O fields).
+  for (const key of Object.keys(out)) {
+    const v = out[key];
+    if (typeof v === 'number') out[key] = new Int(v);
+    else if (v && typeof v === 'object' && !Array.isArray(v)
+      && !(v instanceof Int) && !(v instanceof IntArray) && !(v instanceof ListTag)) {
+      const nv = { ...v };
+      for (const kk of Object.keys(nv)) if (typeof nv[kk] === 'number') nv[kk] = new Int(nv[kk]);
+      out[key] = nv;
+    }
   }
   // nested entrances (int arrays)
   if (Array.isArray(out.Entrances)) {
@@ -293,19 +316,58 @@ function normalizeStructureStart(start) {
 
 export function chunkToNbt(chunk, ctx = {}) {
   const nameForId = ctx.nameForId || (() => 'stone');
+  const native = isNativeChunk(chunk);
+  const dim = chunk.dim !== undefined ? chunk.dim : chunk.d;
+  const dimInfo = dimensionHeightInfo(dim);
+  const minY = native && Number.isFinite(chunk.minY) ? (chunk.minY | 0) : dimInfo.minY;
+  const height = native && Number.isFinite(chunk.height) ? (chunk.height | 0) : dimInfo.height;
+  const syStart = native ? (minY >> 4) : -4;
+  const syEnd = native ? ((minY + height) >> 4) - 1 : 19;
   const sections = [];
-  const palettes = [];
+  const palettes = native ? new Array(24).fill(null) : [];
   const lights = computeLights(chunk, ctx);
   // per-chunk extras (block entities and the state the engine keeps outside
   // the meta: waterlogging, stair shape) are computed once
   const extras = ctx.extras ? ctx.extras(chunk) : {};
-  for (let sy = -4; sy <= 19; sy++) {
-    const sec = chunk.sections && chunk.sections[sy + 4];
+  for (let sy = syStart; sy <= syEnd; sy++) {
+    const si = sy + 4;
+    const sec = chunk.sections && chunk.sections[si];
+    const nsec = native ? (chunk.sections263 && chunk.sections263[si]) : null;
     // air is palette[0] by construction, so an all-air section is one entry
-    const palette = [{ name: 'minecraft:air', meta: 0, id: 0, props: {} }];
-    const index = new Map([['minecraft:air@0', 0]]);
+    const palette = native
+      ? [{ name: 'minecraft:air', meta: 0, id: 0, props: {}, legacyId: 0, legacyMeta: 0 }]
+      : [{ name: 'minecraft:air', meta: 0, id: 0, props: {} }];
+    const index = new Map(native ? [['minecraft:air||0', 0]] : [['minecraft:air@0', 0]]);
     const values = new Uint16Array(4096);
     for (let i = 0; i < 4096; i++) {
+      if (native) {
+        const state = nsec ? (nsec[i] >>> 0) : 0;
+        const lst = sec ? sec[i] : 0;
+        const legacy = lst & 0xffff;
+        const desc = state !== 0 ? describeState263(state) : { name: 'minecraft:air', props: {} };
+        let name, props;
+        if (desc) {
+          name = desc.name;
+          props = { ...(desc.props || {}) };
+        } else {
+          const id = lst >> 4, meta = lst & 15;
+          const t = blockStateFor(id, meta);
+          name = t ? t.name : modernName(id, nameForId);
+          props = t ? { ...t.properties } : vanillaProperties(id, meta, nameForId(id));
+        }
+        const ex = extras.props && extras.props.get((si * 4096) + i);
+        if (ex) Object.assign(props, ex);
+        if (state === 0 && legacy === 0 && !ex) { values[i] = 0; continue; }
+        const key = name + '|' + propKey(props) + '|' + legacy;
+        let pi = index.get(key);
+        if (pi === undefined) {
+          pi = palette.length;
+          index.set(key, pi);
+          palette.push({ name, meta: legacy & 15, id: legacy >> 4, props, legacyId: legacy >> 4, legacyMeta: legacy & 15 });
+        }
+        values[i] = pi;
+        continue;
+      }
       const st = sec ? sec[i] : 0;
       if (!st) { values[i] = 0; continue; }
       const id = st >> 4, meta = st & 15;
@@ -354,7 +416,7 @@ export function chunkToNbt(chunk, ctx = {}) {
       for (let z = 0; z < 16; z++) {
         for (let x = 0; x < 16; x++) {
           const gy = (sy << 4) | ly;
-          const i = (gy << 8) | (z << 4) | x;
+          const i = native ? (((gy + 64) << 8) | (z << 4) | x) : ((gy << 8) | (z << 4) | x);
           const si = (ly << 8) | (z << 4) | x;
           const byteI = si >> 1;
           const vSky = lights.sky[i] & 15;
@@ -386,10 +448,17 @@ export function chunkToNbt(chunk, ctx = {}) {
       SkyLight: new ByteArray(skyArr),
       BlockLight: new ByteArray(blkArr),
     });
-    palettes.push(palette.map((p) => ({ engineId: new Int(p.id), meta: new Int(p.meta) })));
+    if (native) {
+      palettes[si] = palette.map((p) => ({ engineId: new Int(p.legacyId !== undefined ? p.legacyId : p.id), meta: new Int(p.legacyMeta !== undefined ? p.legacyMeta : p.meta) }));
+    } else {
+      palettes.push(palette.map((p) => ({ engineId: new Int(p.id), meta: new Int(p.meta) })));
+    }
   }
   const biomes = new ListTag(TAG.BYTE, Array.from(chunk.biomes || new Uint8Array(256), (b) => new Byte(b & 0xff)));
-  const hmLongs = (kind) => new ListTag(TAG.LONG, Array.from(heightmapLongs(chunk, kind), (v) => new Long(v)));
+  const hmRange = native ? { minY, maxY: minY + height - 1 } : null;
+  const hmLongs = (kind) => new ListTag(TAG.LONG, Array.from(
+    native ? heightmapLongs(chunk, kind, ctx, hmRange) : heightmapLongs(chunk, kind),
+    (v) => new Long(v)));
   const blockEntities = extras.blockEntities || chunk.blockEntities || [];
   const rawReferences = (extras.structures && extras.structures.References) || (chunk.structures && chunk.structures.References) || {};
   const rawStarts = (extras.structures && extras.structures.starts) || (chunk.structures && chunk.structures.starts) || {};
@@ -406,11 +475,36 @@ export function chunkToNbt(chunk, ctx = {}) {
     starts[k] = normalizeStructureStart(v);
   }
   const structures = { References: references, starts: starts };
+  let nativeSections = null;
+  if (native) {
+    nativeSections = [];
+    for (let i = 0; i < 24; i++) {
+      const ns = chunk.sections263 && chunk.sections263[i];
+      if (!ns) { nativeSections.push(new ByteArray(new Uint8Array(0))); continue; }
+      const buf = new Uint8Array(8192);
+      for (let j = 0; j < 4096; j++) {
+        const v = ns[j] || 0;
+        buf[j * 2] = v & 255;
+        buf[j * 2 + 1] = (v >> 8) & 255;
+      }
+      nativeSections.push(new ByteArray(buf));
+    }
+  }
+  const freebuff = {
+    format: new Int(2),
+    palettes: new ListTag(TAG.COMPOUND, palettes.map((p) => ({ entries: new ListTag(TAG.COMPOUND, p || []) }))),
+    biomes: biomes,
+  };
+  if (native) {
+    freebuff.minY = new Int(minY);
+    freebuff.height = new Int(height);
+    freebuff.sections263 = new ListTag(TAG.BYTE_ARRAY, nativeSections);
+  }
   return {
     DataVersion: new Int(ctx.dataVersion ?? 5023),
     xPos: new Int(chunk.cx | 0),
     zPos: new Int(chunk.cz | 0),
-    yPos: new Int(0),
+    yPos: new Int(native ? (minY >> 4) : 0),
     Status: 'minecraft:full',
     LastUpdate: new Long(BigInt(ctx.lastUpdate ?? chunk.lastUpdate ?? 0)),
     InhabitedTime: new Long(BigInt(ctx.inhabitedTime ?? chunk.inhabitedTime ?? 0)),
@@ -427,11 +521,7 @@ export function chunkToNbt(chunk, ctx = {}) {
     PostProcessing: new ListTag(TAG.LIST, []),
     structures: structures,
     // our own tags: engine palettes per section and the 256 column biomes
-    Freebuff: {
-      format: new Int(2),
-      palettes: new ListTag(TAG.COMPOUND, palettes.map((p) => ({ entries: new ListTag(TAG.COMPOUND, p) }))),
-      biomes: biomes,
-    },
+    Freebuff: freebuff,
   };
 }
 
@@ -532,11 +622,27 @@ export function readRegion(bytes, dim = 0) {
 }
 
 const asArray = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.value) ? v.value : []));
+const asNumber = (v, fallback) => {
+  if (v === undefined || v === null) return fallback;
+  const x = (typeof v === 'object' && v.value !== undefined) ? v.value : v;
+  const n = Number(x);
+  return Number.isFinite(n) ? (n | 0) : fallback;
+};
+const asBytes = (v) => {
+  if (!v) return null;
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v) && v.BYTES_PER_ELEMENT === 1) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (Array.isArray(v)) return Uint8Array.from(v);
+  if (typeof v === 'object' && v.value !== undefined) return asBytes(v.value);
+  return null;
+};
 
 function nbtToChunk(v) {
   const sections = new Array(24).fill(null);
   let chunkProps = null;
-  const palettes = asArray(v.Freebuff && v.Freebuff.palettes);
+  const fb = v.Freebuff || {};
+  const palettes = asArray(fb.palettes);
   const list = asArray(v.sections);
   for (const raw of list) {
     const sy = raw.Y | 0;
@@ -572,13 +678,30 @@ function nbtToChunk(v) {
     sections[sy + 4] = sec;
   }
   const biomes = new Uint8Array(256);
-  const bf = asArray(v.Freebuff && v.Freebuff.biomes);
+  const bf = asArray(fb.biomes);
   for (let i = 0; i < 256 && i < bf.length; i++) biomes[i] = bf[i] & 0xff;
   const sectionBiomes = [];
   for (const raw of list) {
     sectionBiomes.push(raw && raw.biomes ? raw.biomes : null);
   }
-  return {
+  // Native 26.3 sections live beside the legacy 24-section cells so a reload
+  // keeps the exact 26.3 palette copy as well as gameplay's 1.8 states.
+  let nativeSections = null;
+  const nativeList = asArray(fb.sections263);
+  if (nativeList.length) {
+    const ns = new Array(24).fill(null);
+    let anyNative = false;
+    for (let i = 0; i < 24 && i < nativeList.length; i++) {
+      const bytes = asBytes(nativeList[i]);
+      if (!bytes || bytes.length !== 8192) continue;
+      const sec = new Uint16Array(4096);
+      for (let j = 0; j < 4096; j++) sec[j] = bytes[j * 2] | (bytes[j * 2 + 1] << 8);
+      ns[i] = sec;
+      anyNative = true;
+    }
+    if (anyNative) nativeSections = ns;
+  }
+  const out = {
     cx: v.xPos | 0, cz: v.zPos | 0, sections, biomes, dim: 0,
     props: chunkProps,
     blockEntities: asArray(v.block_entities),
@@ -588,4 +711,11 @@ function nbtToChunk(v) {
     structures: v.structures || { References: {}, starts: {} },
     sectionBiomes,
   };
+  if (nativeSections) {
+    out.sections263 = nativeSections;
+    out.minY = asNumber(fb.minY, -64);
+    out.height = asNumber(fb.height, 384);
+    out.stateFormat = 'mc263';
+  }
+  return out;
 }

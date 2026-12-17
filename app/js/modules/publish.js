@@ -31,7 +31,7 @@ import { getPotionEffects } from '../game/potionhelper.js';
 import { pairs } from '../game/slab-placement.js';
 import { blocks, initBlocks, staticCollisionBoxes } from '../world/blocks.js';
 import { getBiome263, getBiome263ByName, initBiomes263 } from '../world/biomes263.js';
-import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, stateCount263, stateRange263 } from '../world/blocks263.js';
+import { blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263, stateCount263, stateRange263 } from '../world/blocks263.js';
 import { resolveState263 } from '../world/blockstates263.js';
 import { renderStateCount263, faceMask263, shade263, renderShape263, solidRender263, emission263, lightOpacity263 } from '../world/render263.js';
 import { grassColor263, foliageColor263, dryFoliageColor263, waterColor263 } from '../render/tint263.js';
@@ -72,7 +72,7 @@ export function publishShared() {
     modPlacementOf, runModDispenser,
     modBlockEntityData: _modBlockEntityData, setModBlockEntityData: _setModBlockEntityData,
     getBiome263, getBiome263ByName, initBiomes263,
-    blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263,
+    blockForState, defaultState263, initBlocks263, isAir263, isSolidRender263, properties263, stateWith263, valueOfState263, describeState263,
     stateCount263, stateRange263,
     resolveState263, renderStateCount263, faceMask263, shade263, renderShape263, solidRender263,
     emission263, lightOpacity263, grassColor263, foliageColor263, dryFoliageColor263, waterColor263,

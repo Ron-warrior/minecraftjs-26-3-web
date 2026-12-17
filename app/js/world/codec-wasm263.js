@@ -569,6 +569,11 @@ function ensureTable(ctx, raw) {
 
 // ---------------------------------------------------------------------------
 // chunk input building and decoded-output parsing
+//
+// The Rust decoder writes CDEC v1 for legacy chunks and CDEC v2 when the NBT
+// carries native 26.3 sections (Freebuff.sections263/minY/height). CDEC v2 is
+// the v1 layout followed by: i32 minY, i32 height, 24 u8 presence flags and
+// 4096 little-endian u16 26.3 state ids per present native section.
 
 function buildChunkInput(chunk, extras, ctx) {
   const w = new WBuf(131072);
@@ -631,7 +636,7 @@ function parseDecoded(bytes) {
   const magic = TDEC.decode(r.bytes(4));
   if (magic !== 'CDEC') throw new Error('decoded blob: bad magic ' + magic);
   const ver = r.u32le();
-  if (ver !== 1) throw new Error('decoded blob: bad version ' + ver);
+  if (ver !== 1 && ver !== 2) throw new Error('decoded blob: bad version ' + ver);
   const cx = r.i32le();
   const cz = r.i32le();
   const props = new Map();
@@ -675,11 +680,34 @@ function parseDecoded(bytes) {
   const scheduledTicks = readField();
   const fluidTicks = readField();
   const structures = readField();
+  let sections263 = null;
+  let minY;
+  let height;
+  let anyNative = false;
+  if (ver === 2) {
+    minY = r.i32le();
+    height = r.i32le();
+    sections263 = new Array(24).fill(null);
+    for (let s = 0; s < 24; s++) {
+      if (!r.u8()) continue;
+      const sec = new Uint16Array(4096);
+      for (let i = 0; i < 4096; i++) sec[i] = r.u16le();
+      sections263[s] = sec;
+      anyNative = true;
+    }
+  }
   if (r.p !== bytes.length) throw new Error('decoded blob: trailing bytes ' + (bytes.length - r.p));
-  return {
+  const out = {
     cx, cz, props: props.size ? props : null, sections, biomes, sectionBiomes,
     blockEntities, entities, scheduledTicks, fluidTicks, structures,
   };
+  if (ver === 2) {
+    out.sections263 = sections263;
+    out.minY = minY;
+    out.height = height;
+    if (anyNative) out.stateFormat = 'mc263';
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -725,7 +753,9 @@ export function codecEncodeChunk(chunk, extras, ctx = {}) {
   if (!codecReady) { maybeStartInit(); stats.chunk.js++; stats.chunk.fallback++; return null; }
   // A native 26.3 chunk makes anvil.computeLights use the 26.3 opacity and
   // emission tables; the codec table carries the legacy chunk tables the live
-  // save path uses. Fall back to JS so the bytes stay identical.
+  // save path uses. Fall back to JS so the bytes stay identical. Native chunks
+  // still decode through Rust (CDEC v2 returns sections263/minY/height);
+  // ?codec=js forces both encode and decode onto the JS codec.
   if (chunk && (chunk.stateFormat === 'mc263' || chunk.sections263 || chunk.secs263 || ctx.stateFormat === 'mc263')) {
     stats.chunk.js++; stats.chunk.fallback++;
     return null;

@@ -16,12 +16,18 @@
 //      long strings and long arrays inside block entities, structures,
 //      heightmap edge columns and custom light filter/emit maps.
 //      For every chunk:
-//        * JS chunkToNbt + writeNbt bytes must equal Rust codec_chunk_encode
+//        * legacy parity: JS chunkToNbt + writeNbt bytes must equal Rust
+//          codec_chunk_encode (for native chunks, sections263 is stripped from
+//          a shallow copy so the legacy JS encoder is still compared)
 //        * JS readRegion(JS region) decoded data must equal Rust
 //          codec_chunk_decode of the same NBT (sections, biomes, props,
 //          section biomes, block entities, entities, ticks, structures)
 //        * JS readRegion of a region file built from the Rust NBT bytes must
 //          agree with both (so the JS reader loads the Rust bytes)
+//        * native 26.3 chunks also go through JS native encode -> JS
+//          readRegion vs Rust codec_chunk_decode CDEC v2, comparing
+//          sections263, minY, height and stateFormat (Rust chunk encode is
+//          legacy-only by design)
 //      Timing covers only the codec calls (encode: chunk NBT bytes; decode:
 //      Rust raw NBT decode vs JS readRegion, which also inflates zlib).
 //
@@ -502,7 +508,7 @@ function parseDecoded(bytes) {
   const magic = TDEC.decode(r.bytes(4));
   if (magic !== 'CDEC') throw new Error('decoded blob: bad magic ' + magic);
   const ver = r.u32le();
-  if (ver !== 1) throw new Error('decoded blob: bad version ' + ver);
+  if (ver !== 1 && ver !== 2) throw new Error('decoded blob: bad version ' + ver);
   const cx = r.i32le();
   const cz = r.i32le();
   const props = new Map();
@@ -546,8 +552,22 @@ function parseDecoded(bytes) {
   const scheduledTicks = readField();
   const fluidTicks = readField();
   const structures = readField();
+  const out = { cx, cz, props, sections, biomes, sectionBiomes, blockEntities, entities, scheduledTicks, fluidTicks, structures };
+  if (ver === 2) {
+    // Native 26.3 chunks: dimension height plus raw sections263 (engine-indexed).
+    out.minY = r.i32le();
+    out.height = r.i32le();
+    out.sections263 = new Array(24).fill(null);
+    for (let s = 0; s < 24; s++) {
+      if (!r.u8()) continue;
+      const sec = new Uint16Array(4096);
+      for (let i = 0; i < 4096; i++) sec[i] = r.u16le();
+      out.sections263[s] = sec;
+    }
+    out.stateFormat = 'mc263';
+  }
   if (r.p !== bytes.length) throw new Error('decoded blob: trailing bytes ' + (bytes.length - r.p));
-  return { cx, cz, props, sections, biomes, sectionBiomes, blockEntities, entities, scheduledTicks, fluidTicks, structures };
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -602,9 +622,10 @@ function compareDecoded(jsd, rustd, label, bad) {
     if (jsd.biomes[i] !== rustd.biomes[i]) return fail('biome ' + i + ' js=' + jsd.biomes[i] + ' rust=' + rustd.biomes[i]);
   }
   const jp = jsd.props || new Map();
-  if (jp.size !== rustd.props.size) return fail('props size js=' + jp.size + ' rust=' + rustd.props.size);
+  const rp = rustd.props || new Map();
+  if (jp.size !== rp.size) return fail('props size js=' + jp.size + ' rust=' + rp.size);
   for (const [k, v] of jp) {
-    const rv = rustd.props.get(k);
+    const rv = rp.get(k);
     if (!rv) return fail('props missing cell ' + k);
     if (!!v.waterlogged !== !!rv.waterlogged) return fail('prop waterlogged cell ' + k);
     const jsShape = v.shape == null ? null : v.shape;
@@ -619,6 +640,30 @@ function compareDecoded(jsd, rustd, label, bad) {
   for (const f of ['blockEntities', 'entities', 'scheduledTicks', 'fluidTicks', 'structures']) {
     if (!deepEq(jsd[f], rustd[f])) {
       return fail(f + ' differs: js=' + safeStringify(jsd[f]).slice(0, 160) + ' rust=' + safeStringify(rustd[f]).slice(0, 160));
+    }
+  }
+  const jsNative = jsd.sections263 || null;
+  const rustNative = rustd.sections263 || null;
+  if (!!jsNative !== !!rustNative) {
+    return fail('native sections263 presence js=' + !!jsNative + ' rust=' + !!rustNative);
+  }
+  if (jsNative) {
+    if (jsNative.length !== 24 || rustNative.length !== 24) {
+      return fail('native sections263 length js=' + jsNative.length + ' rust=' + rustNative.length);
+    }
+    for (let s = 0; s < 24; s++) {
+      const a = jsNative[s], b = rustNative[s];
+      if (!a !== !b) return fail('native section ' + s + ' presence js=' + !!a + ' rust=' + !!b);
+      if (!a) continue;
+      for (let i = 0; i < 4096; i++) {
+        if (a[i] !== b[i]) return fail('native section ' + s + ' cell ' + i + ' js=' + a[i] + ' rust=' + b[i]);
+      }
+    }
+    if (jsd.minY !== rustd.minY || jsd.height !== rustd.height) {
+      return fail('native height js=' + jsd.minY + '/' + jsd.height + ' rust=' + rustd.minY + '/' + rustd.height);
+    }
+    if (jsd.stateFormat !== rustd.stateFormat) {
+      return fail('native stateFormat js=' + jsd.stateFormat + ' rust=' + rustd.stateFormat);
     }
   }
   return true;
@@ -709,13 +754,17 @@ const stats = {
   structuresChunks: 0,
   propsChunks: 0,
   customLights: 0,
+  nativeChunks: 0,
   sectionsEncoded: 0,
   palettesMax: 0,
   jsEncodeMs: 0,
+  jsNativeEncodeMs: 0,
   rustEncodeMs: 0,
+  rustNativeDecodeMs: 0,
   jsDecodeMs: 0,
   rustDecodeMs: 0,
   jsDecodeTdfMs: 0,
+  bytesNativeDecodeBlob: 0,
   bytesNbt: 0,
   bytesRegion: 0,
   bytesDecodeBlob: 0,
@@ -730,23 +779,48 @@ function ensureTable(blob) {
   activeTable = blob;
 }
 
+function hasNativeSections(chunk) {
+  return !!(chunk && Array.isArray(chunk.sections263) && chunk.sections263.some(Boolean));
+}
+
+function legacyOnlyChunk(chunk) {
+  if (!hasNativeSections(chunk)) return chunk;
+  const c = { ...chunk };
+  delete c.sections263;
+  delete c.secs263;
+  delete c.stateFormat;
+  delete c.minY;
+  delete c.height;
+  return c;
+}
+
+function expectedHeightInfo(chunk) {
+  const netherOrEnd = chunk.dim === -1 || chunk.dim === 1;
+  const minY = Number.isFinite(chunk.minY) ? chunk.minY : (netherOrEnd ? 0 : -64);
+  const height = Number.isFinite(chunk.height) ? chunk.height : (netherOrEnd ? 256 : 384);
+  return { minY, height };
+}
+
 function compareChunk(chunk, extras, label, ctx, tag = {}) {
   extras = extras || {};
   ctx = { ...ctx, extras: () => extras };
   try {
     ensureTable(tag.table || baseTable);
-    // --- encode
+    const isNative = hasNativeSections(chunk);
+    const legacyChunk = legacyOnlyChunk(chunk);
+    // --- legacy encode parity (Rust chunk encode is legacy-only by design)
     let t0 = performance.now();
-    const jsTree = chunkToNbt(chunk, ctx);
+    const jsTree = chunkToNbt(legacyChunk, ctx);
     const jsNbt = writeNbt('', jsTree);
     stats.jsEncodeMs += performance.now() - t0;
 
-    const input = buildChunkInput(chunk, extras, ctx);
+    const input = buildChunkInput(legacyChunk, extras, ctx);
     t0 = performance.now();
     const rustNbt = codecCall('codec_chunk_encode', input);
     stats.rustEncodeMs += performance.now() - t0;
 
     stats.chunks++;
+    if (isNative) stats.nativeChunks++;
     stats.bytesNbt += rustNbt.length;
     let ok = true;
     const eq = bytesEqual(jsNbt, rustNbt);
@@ -793,8 +867,8 @@ function compareChunk(chunk, extras, label, ctx, tag = {}) {
     if (tag.customLights) stats.customLights++;
     if (tag.generated) stats.generated++; else stats.edge++;
 
-    // --- decode: JS readRegion of the JS region vs Rust chunk_decode
-    const region = writeRegion({ rx: chunk.cx >> 5, rz: chunk.cz >> 5, chunks: [chunk] }, ctx);
+    // --- decode: JS readRegion of the JS legacy region vs Rust chunk_decode
+    const region = writeRegion({ rx: chunk.cx >> 5, rz: chunk.cz >> 5, chunks: [legacyChunk] }, ctx);
     stats.bytesRegion += region.length;
     t0 = performance.now();
     const jsDec = readRegion(region, 0)[0];
@@ -805,13 +879,128 @@ function compareChunk(chunk, extras, label, ctx, tag = {}) {
     stats.rustDecodeMs += performance.now() - t0;
     stats.bytesDecodeBlob += rustDecRaw.length;
     const rustDec = parseDecoded(rustDecRaw);
+    if (rustDec.stateFormat) {
+      ok = false;
+      if (bad.length < 40) bad.push(label + ': legacy NBT unexpectedly decoded as native ' + rustDec.stateFormat);
+    }
     if (!compareDecoded(jsDec, rustDec, label + ' (decode)', bad)) ok = false;
 
-    // --- JS reads a region built from the Rust NBT bytes
+    // --- JS reads a region built from the Rust legacy NBT bytes
     const regionR = regionFromNbt(chunk.cx | 0, chunk.cz | 0, rustNbt);
     const jsBack = readRegion(regionR, 0)[0];
     if (!jsBack) { ok = false; if (bad.length < 40) bad.push(label + ': JS readRegion of Rust bytes returned nothing'); }
     else if (!compareDecoded(jsBack, rustDec, label + ' (JS reads Rust bytes)', bad)) ok = false;
+
+    // --- native 26.3 path: JS native encode -> JS readRegion vs Rust CDEC v2
+    if (isNative) {
+      let nativeOk = true;
+      const nfail = (msg) => {
+        nativeOk = false;
+        if (bad.length < 40) bad.push(label + ' (native): ' + msg);
+      };
+      const expHeight = expectedHeightInfo(chunk);
+      t0 = performance.now();
+      const nativeTree = chunkToNbt(chunk, ctx);
+      const nativeNbt = writeNbt('', nativeTree);
+      stats.jsNativeEncodeMs += performance.now() - t0;
+
+      // NBT marker checks (Freebuff.sections263 + minY/height + yPos)
+      try {
+        const tree = plain(readNbt(nativeNbt).value);
+        const fb = tree && tree.Freebuff;
+        const yPos = tree && tree.yPos;
+        if (!fb) nfail('missing Freebuff');
+        else {
+          if (!Array.isArray(fb.sections263)) nfail('Freebuff.sections263 is not a list');
+          else {
+            if (fb.sections263.length !== 24) nfail('Freebuff.sections263 length ' + fb.sections263.length);
+            let present = 0;
+            for (let s = 0; s < 24; s++) {
+              const src = chunk.sections263[s];
+              const raw = fb.sections263[s];
+              const len = raw && raw.length !== undefined ? raw.length : -1;
+              if (src) {
+                present++;
+                if (len !== 8192) nfail('Freebuff.sections263[' + s + '] length ' + len);
+              } else if (len !== 0) nfail('Freebuff.sections263[' + s + '] empty length ' + len);
+            }
+            if (present === 0) nfail('Freebuff.sections263 has no present sections');
+          }
+          if (fb.minY !== expHeight.minY) nfail('Freebuff.minY ' + fb.minY + ' != ' + expHeight.minY);
+          if (fb.height !== expHeight.height) nfail('Freebuff.height ' + fb.height + ' != ' + expHeight.height);
+          if (yPos !== (expHeight.minY >> 4)) nfail('yPos ' + yPos + ' != ' + (expHeight.minY >> 4));
+        }
+      } catch (e) {
+        nfail('NBT parse threw ' + e.message);
+      }
+
+      // JS readRegion of the native region
+      const nregion = writeRegion({ rx: chunk.cx >> 5, rz: chunk.cz >> 5, chunks: [chunk] }, ctx);
+      const jsNativeDec = readRegion(nregion, 0)[0];
+      if (!jsNativeDec) {
+        nfail('JS readRegion of native region returned nothing');
+      } else {
+        if (jsNativeDec.stateFormat !== 'mc263') nfail('JS native stateFormat ' + jsNativeDec.stateFormat);
+        if (jsNativeDec.minY !== expHeight.minY || jsNativeDec.height !== expHeight.height) {
+          nfail('JS native height ' + jsNativeDec.minY + '/' + jsNativeDec.height);
+        }
+        if (!Array.isArray(jsNativeDec.sections263)) {
+          nfail('JS native readRegion missing sections263');
+        } else {
+          for (let s = 0; s < 24; s++) {
+            const a = chunk.sections263[s], b = jsNativeDec.sections263[s];
+            if (!a !== !b) { nfail('JS native section ' + s + ' presence mismatch'); continue; }
+            if (!a) continue;
+            for (let i = 0; i < 4096; i++) {
+              if (a[i] !== b[i]) { nfail('JS native section ' + s + ' cell ' + i + ' ' + b[i] + ' != ' + a[i]); break; }
+            }
+          }
+        }
+        // Native decode must keep the legacy cell sections identical to the
+        // source chunk's legacy cells (all-air sections are stored as zeros in
+        // the source and stay present in the native palette).
+        if (Array.isArray(legacyChunk.sections)) {
+          for (let s = 0; s < 24; s++) {
+            const a = legacyChunk.sections[s], b = jsNativeDec.sections[s];
+            if (!a !== !b) { nfail('native legacy cells section ' + s + ' presence mismatch'); continue; }
+            if (!a) continue;
+            for (let i = 0; i < 4096; i++) {
+              if ((a[i] | 0) !== (b[i] | 0)) { nfail('native legacy cells section ' + s + ' cell ' + i + ' ' + b[i] + ' != ' + a[i]); break; }
+            }
+          }
+        }
+      }
+
+      // Rust CDEC v2 decode of the native NBT
+      t0 = performance.now();
+      const rustNativeRaw = codecCall('codec_chunk_decode', nativeNbt);
+      stats.rustNativeDecodeMs += performance.now() - t0;
+      stats.bytesNativeDecodeBlob += rustNativeRaw.length;
+      const ver = rustNativeRaw.length >= 8
+        ? new DataView(rustNativeRaw.buffer, rustNativeRaw.byteOffset, rustNativeRaw.byteLength).getUint32(4, true)
+        : -1;
+      if (ver !== 2) nfail('Rust CDEC version ' + ver + ' (expected 2)');
+      let rustNativeDec = null;
+      try {
+        rustNativeDec = parseDecoded(rustNativeRaw);
+      } catch (e) {
+        nfail('Rust CDEC parse threw ' + e.message);
+      }
+      if (rustNativeDec) {
+        if (rustNativeDec.stateFormat !== 'mc263') nfail('Rust native stateFormat ' + rustNativeDec.stateFormat);
+        if (rustNativeDec.minY !== expHeight.minY || rustNativeDec.height !== expHeight.height) {
+          nfail('Rust native height ' + rustNativeDec.minY + '/' + rustNativeDec.height);
+        }
+        if (jsNativeDec && !compareDecoded(jsNativeDec, rustNativeDec, label + ' (native decode)', bad)) nativeOk = false;
+        const jsBackNative = readRegion(regionFromNbt(chunk.cx | 0, chunk.cz | 0, nativeNbt), 0)[0];
+        if (!jsBackNative) nfail('JS readRegion of native NBT returned nothing');
+        else if (!compareDecoded(jsBackNative, rustNativeDec, label + ' (JS reads Rust-native bytes)', bad)) nativeOk = false;
+      }
+      if (!nativeOk) {
+        ok = false;
+        stats.mismatches++;
+      }
+    }
 
     if (!ok) stats.seedFailures.push(label);
     return ok;
@@ -1255,6 +1444,7 @@ const out = {
   nbtCases: stats.nbtCases,
   nbtMismatches: stats.nbtMismatches,
   chunksCompared: nChunks,
+  nativeChunks: stats.nativeChunks,
   generatedChunks: stats.generated,
   edgeChunks: stats.edge,
   mismatches: stats.mismatches,
@@ -1290,6 +1480,9 @@ if (JSON_OUT) {
 } else {
   console.log(`codec-diff: NBT ${stats.nbtCases} cases, ${stats.nbtMismatches} mismatches`);
   console.log(`codec-diff: chunks ${nChunks} compared (${stats.generated} generated + ${stats.edge} edge), ${stats.mismatches} mismatches`);
+  if (stats.nativeChunks) {
+    console.log(`codec-diff: native 26.3 ${stats.nativeChunks} chunks checked (JS encode + Rust CDEC v2 decode)`);
+  }
   console.log(`codec-diff: encode ${out.msPerChunk.rustEncode} ms/chunk (Rust) vs ${out.msPerChunk.jsEncode} ms/chunk (JS); ` +
     `decode ${out.msPerChunk.rustDecode} ms/chunk (Rust, raw NBT) vs ${out.msPerChunk.jsDecodeRegion} ms/chunk (JS readRegion)`);
   console.log(`codec-diff: size ${out.bytesPerChunk.nbt} B/chunk NBT, ${out.bytesPerChunk.region} B/chunk region, ` +

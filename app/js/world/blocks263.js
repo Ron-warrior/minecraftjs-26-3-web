@@ -160,10 +160,30 @@ export function valueOfState263(state, propName) {
   return undefined;
 }
 
+// Inverse of stateWith263: a native state id back to its block name and
+// string-valued properties (the shape vanilla NBT palettes use).
+export function describeState263(state) {
+  if (!Number.isInteger(state) || state < 0 || state >= stateCount) return null;
+  const b = blockForState(state);
+  if (!b) return null;
+  const props = {};
+  let index = state - b.minStateId;
+  const schema = b.states || [];
+  for (let i = 0; i < schema.length; i++) {
+    const p = schema[i];
+    let stride = 1;
+    for (let j = i + 1; j < schema.length; j++) stride *= schema[j].num_values;
+    const pos = Math.floor(index / stride) % p.num_values;
+    if (p.type === 'bool') props[p.name] = pos === 0 ? 'true' : 'false';
+    else props[p.name] = p.values ? String(p.values[pos]) : String(pos);
+  }
+  return { name: 'minecraft:' + b.name, props };
+}
+
 const api = {
   initBlocks263, getBlock263, getBlock263ByName, blockForState, blockIdForState,
   isAir263, airStateSet263, stateCount263, stateRange263, defaultState263, properties263,
-  stateWith263, valueOfState263,
+  stateWith263, valueOfState263, describeState263,
 };
 
 export default api;

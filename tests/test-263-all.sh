@@ -133,6 +133,7 @@ node tests/test-chunkio263.mjs
 node tests/test-native263-path.mjs
 echo '== 26.3 native Nether/End wiring, flags, genStats and legacy saves =='
 node tests/test-nether-end263.mjs
+node tests/test-nether-end-save263.mjs
 
 echo '== 26.3 End vanilla outer islands, biomes and full height 256 =='
 node tests/test-end263-vanilla.mjs

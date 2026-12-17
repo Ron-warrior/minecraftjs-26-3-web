@@ -2,7 +2,7 @@
 // 1:1 from vanilla 1.8.9 GuiSelectWorld / GuiRenameWorld / GuiCreateWorld /
 // GuiScreenWorking (OxideWaveLength MCP decompile). No upstream changes needed
 // except the one-line Singleplayer button hook in menus.js.
-import { tr } from '../modules/shared.js';
+import { tr, initBlocks263 } from '../modules/shared.js';
 import { Screen } from '../modules/shared.js';
 import { Button, TextField, Slider } from '../modules/shared.js';
 import { ConfirmScreen, TitleScreen } from '../modules/shared.js';
@@ -194,6 +194,12 @@ export class SingleplayerScreen extends Screen {
     let save = null;
     try { save = await kv.get(w.key); } catch { save = null; }
     if (!save) return;
+    // Native chunk encoding needs the 26.3 block table; make sure it is
+    // loaded on this thread even if title warmup never reached enableGen263.
+    try {
+      const b263 = this.game && this.game.assets && this.game.assets.data && this.game.assets.data['mc263-blocks'];
+      if (b263) initBlocks263(b263);
+    } catch {}
     const chunks = [];
     if (save.regions) {
       for (const name of Object.keys(save.regions)) {
