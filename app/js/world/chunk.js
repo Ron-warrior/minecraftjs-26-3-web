@@ -61,6 +61,9 @@ export class Chunk {
     this.sections263 = null;
     this.stateFormat = 'legacy';
     this.biomes = new Uint8Array(256);
+    // Native 26.3 biome ids (0..66) per column, sent alongside the legacy 1.8
+    // biome map. null for legacy chunks/saves so callers fall back to biomes.
+    this.biomes263 = null;
     this.heightMap = new Uint16Array(256); // y of highest light-blocking block + 1
     this.tileEntities = new Map(); // "x,y,z" -> nbt (simplified)
   }
@@ -157,6 +160,14 @@ export class Chunk {
   // Load the native 26.3 state sections that rode along with the legacy
   // packet. Returns true when the native copy is complete enough to mesh with;
   // otherwise falls back to legacy cells for the whole column.
+  // Store the native 26.3 biome columns (256 ids, 0..66). Accepts a typed
+  // array or plain array; keeps the previous value when absent.
+  loadBiomes263(biomes) {
+    if (!biomes || biomes.length !== 256) return false;
+    this.biomes263 = (biomes instanceof Uint8Array) ? new Uint8Array(biomes) : Uint8Array.from(biomes);
+    return true;
+  }
+
   loadNative(nativeData, nativeBitMap) {
     if (!nativeData || !nativeBitMap) { this.sections263 = null; this.stateFormat = 'legacy'; return false; }
     const secs = new Array(SECTION_COUNT).fill(null);

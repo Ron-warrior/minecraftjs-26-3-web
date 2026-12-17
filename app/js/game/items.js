@@ -426,13 +426,24 @@ export class Items {
 
   updateMap(p) {
     let m = this.maps.get(p.itemDamage);
-    if (!m) { m = { colors: new Uint8Array(128 * 128), icons: [], scale: p.scale, version: 0 }; this.maps.set(p.itemDamage, m); }
+    if (!m) { m = { colors: new Uint8Array(128 * 128), rgb: null, icons: [], scale: p.scale, version: 0 }; this.maps.set(p.itemDamage, m); }
     m.scale = p.scale;
     m.icons = p.icons;
     if (p.columns > 0 && p.data) {
       for (let i = 0; i < p.columns; i++) {
         for (let j = 0; j < p.rows; j++) {
           m.colors[(p.y + j) * 128 + p.x + i] = p.data[j * p.columns + i];
+        }
+      }
+    }
+    // Exact 26.3 biome-tinted RGB (optional; legacy packets omit it).
+    if (p.columns > 0 && p.rgb) {
+      if (!m.rgb) m.rgb = new Uint8Array(128 * 128 * 3);
+      for (let j = 0; j < p.rows; j++) {
+        for (let i = 0; i < p.columns; i++) {
+          const src = (j * p.columns + i) * 3;
+          const dst = ((p.y + j) * 128 + p.x + i) * 3;
+          m.rgb[dst] = p.rgb[src]; m.rgb[dst + 1] = p.rgb[src + 1]; m.rgb[dst + 2] = p.rgb[src + 2];
         }
       }
     }

@@ -15,6 +15,9 @@ import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
 import { createNether263Generator, createEnd263Generator } from './vanilla26/nether-end-wasm263.js';
 import { serializeChunk, serializeNativeSections } from './chunkio.js';
+import { initBiomes263, biomeCount263 } from '../world/biomes263.js';
+import { initTint263 } from '../render/tint263.js';
+import { mapPixelRgb263, MAP_BASE_COLORS, LEGACY_WATER_MAP } from '../world/map-colours263.js';
 import { FakeConn } from './transport.js';
 import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
@@ -1939,15 +1942,18 @@ export class LocalServer {
     const nativeMinY = Number.isFinite(g.minY) ? g.minY : dimMinY;
     const nativeHeight = Number.isFinite(g.height) ? g.height : dimHeight;
     let c = map.get(k);
+    const nativeBios = (g.biomes263 || g.nativeBiomes) ?
+      (((g.biomes263 || g.nativeBiomes).length === 256) ? (g.biomes263 || g.nativeBiomes).slice() : null) : null;
     if (c) {
       if (!c.sections263 && native) c.sections263 = native;
+      if (!c.biomes263 && nativeBios) c.biomes263 = nativeBios;
       if (c.sections263) {
         if (!Number.isFinite(c.minY)) c.minY = nativeMinY;
         if (!Number.isFinite(c.height)) c.height = nativeHeight;
       }
       return c;
     }
-    c = { secs: legacy, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1, structures: g.structures || { starts: {}, References: {} } };
+    c = { secs: legacy, biomes: g.biomes, biomes263: nativeBios, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1, structures: g.structures || { starts: {}, References: {} } };
     if (native) {
       c.sections263 = native;
       c.minY = nativeMinY;
@@ -5497,7 +5503,7 @@ export class LocalServer {
       try { chunks = readRegion(decodeBase64(saved.regions[name]), dim); } catch { chunks = []; }
       for (const c of chunks) {
         try {
-          const g = { sections: c.sections, sections263: c.sections263 || c.secs263 || null, biomes: c.biomes, structures: c.structures || { starts: {}, References: {} }, fast: false };
+          const g = { sections: c.sections, sections263: c.sections263 || c.secs263 || null, biomes: c.biomes, biomes263: c.biomes263 || null, structures: c.structures || { starts: {}, References: {} }, fast: false };
           if (g.sections263) {
             if (Number.isFinite(c.minY)) g.minY = c.minY;
             if (Number.isFinite(c.height)) g.height = c.height;
@@ -5582,6 +5588,7 @@ export class LocalServer {
     }
     const pkt = { name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap, chunkData: data };
     if (nativeData) { pkt.nativeData = nativeData; pkt.nativeBitMap = nativeBitMap; }
+    if (c && c.biomes263 && c.biomes263.length === 256) pkt.biomes263 = c.biomes263.slice();
     this.send(pkt);
     this.sendCmdbChunk(cx, cz);
     this.sendPotsChunk(cx, cz);
@@ -6613,7 +6620,7 @@ export class LocalServer {
       const dp = m.dimPath === 'rust' ? 'rust' : 'js';
       this.noteDimPath(mdim, dp, m.cx | 0, m.cz | 0, m.dimError || null);
     }
-    const g = { sections: m.sections, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
+    const g = { sections: m.sections, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, biomes263: m.biomes263 || m.nativeBiomes || null, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
     // Count structures2 for this real target chunk once. Prefer the worker's
     // explicit per-chunk table; older workers only send stage deltas. Keep the
     // normalized contribution on g so the spawn-cache prewarm can persist it.
@@ -10818,6 +10825,51 @@ export class LocalServer {
     if (this.mapNext === undefined) this.mapNext = 0;
     if (!this.mapSentVer) this.mapSentVer = {};
   }
+  // Maps: 26.3 biome tints. The 26.3 biome registry + grass/foliage colormaps
+  // are shared helpers; initialise them once the server has the datapack and
+  // the client has loaded its colormap textures. Until then mapRender falls
+  // back to the flat 1.8 MapColor palette.
+  mapEnsureTint263() {
+    if (!this.biomes263) return;
+    const a = this.game && this.game.assets;
+    const grass = a && a.grassPixels, foliage = a && a.foliagePixels;
+    if (this._mapTint263Init && this._mapTint263Maps === (grass && foliage)) return;
+    try {
+      // Do not clobber a registry the main thread already initialised.
+      let haveRegistry = false;
+      try { haveRegistry = biomeCount263() === 67; } catch {}
+      if (!haveRegistry) initBiomes263(this.biomes263);
+      // Latch only once both colormap textures are loaded; until then the
+      // patchy fallback colour would be cached for the whole session.
+      if (grass && foliage) {
+        initTint263(grass, foliage);
+        this._mapTint263Maps = grass;
+        this._mapTint263Init = true;
+      }
+    } catch {}
+  }
+  // Native 26.3 biome id (0..66) for a map column, or -1 when the chunk has
+  // no native biome column (legacy 1.8 world / save).
+  mapBiome263(wx, wz) {
+    const c = this.chunkAt(wx >> 4, wz >> 4);
+    const b = c && c.biomes263;
+    if (!b) return -1;
+    return b[((wz & 15) << 4) | (wx & 15)];
+  }
+  // Rebuild the per-pixel RGB buffer from the base palette indices when a map
+  // loaded from a save has colours but no exact-colour buffer yet.
+  mapEnsureRgb(m) {
+    if (m.rgb && m.rgb.length === 128 * 128 * 3) return m.rgb;
+    const rgb = new Uint8Array(128 * 128 * 3);
+    for (let i = 0; i < 128 * 128; i++) {
+      const c = m.colors[i], base = c >> 2;
+      if (!base) continue;
+      const col = MAP_BASE_COLORS[base] || MAP_BASE_COLORS[11];
+      rgb[i * 3] = col[0]; rgb[i * 3 + 1] = col[1]; rgb[i * 3 + 2] = col[2];
+    }
+    m.rgb = rgb;
+    return rgb;
+  }
   mapBase(id, meta = 0) {
     // vanilla per-state colors (Block.getMapColor overrides, MCP 1.8.9):
     // dyed blocks (wool/glass/clay/carpet) follow the dye table, sand /
@@ -10865,12 +10917,16 @@ export class LocalServer {
     return id;
   }
   mapRender(m) {
+    this.mapEnsureTint263();
     const step = 1 << m.scale;
+    const rgb = (m.rgb && m.rgb.length === 128 * 128 * 3) ? m.rgb : (m.rgb = new Uint8Array(128 * 128 * 3));
     for (let pz = 0; pz < 128; pz++) {
       const wz = m.cz + (pz - 64) * step;
       for (let px = 0; px < 128; px++) {
         const wx = m.cx + (px - 64) * step;
         const s = this.mapSurface(wx, wz);
+        const i = pz * 128 + px;
+        const biome = s ? this.mapBiome263(wx, wz) : -1;
         let v;
         if (!s) v = 0;
         else if (s.id === 8 || s.id === 9) {
@@ -10881,8 +10937,16 @@ export class LocalServer {
           const b = this.mapBase(s.id, s.meta | 0);
           v = b ? (b << 2) | 1 : 0;
         }
-        const i = pz * 128 + px;
         m.colors[i] = v; m.h[i] = s ? s.y : -64;
+        if (!s) { rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = 0; continue; }
+        let col;
+        if (s.id === 8 || s.id === 9) {
+          col = biome >= 0 ? mapPixelRgb263(12, 9, 0, biome, wx, wz) : LEGACY_WATER_MAP;
+        } else {
+          const base = v >> 2;
+          col = mapPixelRgb263(base, s.id, s.meta | 0, biome, wx, wz);
+        }
+        rgb[i * 3] = col[0]; rgb[i * 3 + 1] = col[1]; rgb[i * 3 + 2] = col[2];
       }
     }
     // relief shading from neighbor heights (vanilla darkens downhill sides)
@@ -10916,9 +10980,18 @@ export class LocalServer {
   mapSend(id, x0, y0, w, h) {
     const m = this.mapData.get(id);
     if (!m) return;
+    const rgbAll = this.mapEnsureRgb(m);
     const data = new Uint8Array(w * h);
-    for (let j = 0; j < h; j++) data.set(m.colors.subarray((y0 + j) * 128 + x0, (y0 + j) * 128 + x0 + w), j * w);
-    this.send({ name: 'map', itemDamage: id, scale: m.scale, icons: this.mapIcon(m), columns: w, rows: h, data, x: x0, y: y0 });
+    const rgb = new Uint8Array(w * h * 3);
+    for (let j = 0; j < h; j++) {
+      const src = (y0 + j) * 128 + x0;
+      data.set(m.colors.subarray(src, src + w), j * w);
+      for (let i = 0; i < w; i++) {
+        const s = (src + i) * 3, d = (j * w + i) * 3;
+        rgb[d] = rgbAll[s]; rgb[d + 1] = rgbAll[s + 1]; rgb[d + 2] = rgbAll[s + 2];
+      }
+    }
+    this.send({ name: 'map', itemDamage: id, scale: m.scale, icons: this.mapIcon(m), columns: w, rows: h, data, rgb, x: x0, y: y0 });
   }
   mapSendFull(id) {
     this.mapSend(id, 0, 0, 128, 128);

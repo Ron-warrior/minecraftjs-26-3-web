@@ -39,6 +39,7 @@ import { blocks } from '../world/blocks.js';
 import { computeVisibility } from '../render/visgraph.js';
 import { resolveState } from '../world/blockstates.js';
 import { biomeInfo } from '../world/biomes.js';
+import { biomeInfoLive } from '../world/biome-live263.js';
 import { LocalPlayer } from './physics.js';
 import { Input } from './input.js';
 import { Renderer } from '../render/renderer.js';
@@ -1295,7 +1296,7 @@ export class Game {
   on_map_chunk(p) {
     if (p.groundUp && p.bitMap === 0) { this.world.unloadChunk(p.x, p.z); return; }
     const sky = this.world.hasSky;
-    this.world.loadChunk(p.x, p.z, p.groundUp, p.bitMap, p.chunkData, 0, sky, p.nativeData || null, p.nativeBitMap || 0);
+    this.world.loadChunk(p.x, p.z, p.groundUp, p.bitMap, p.chunkData, 0, sky, p.nativeData || null, p.nativeBitMap || 0, p.biomes263 || null);
   }
 
   on_map_chunk_bulk(p) {
@@ -2182,11 +2183,12 @@ export class Game {
     fov = zoomFov(this,fov);
     r.renderDistance = this.settings.renderDistance;
     r.setCamera(ex, ey, ez, camYaw, camPitch, roll, fov, pre,portalWarp(portal,this.ticks+partial,this.effects.has(9)));
-    const temp = biomeInfo(this.world.getBiome(Math.floor(ex), Math.floor(ez))).temperature;
+    const temp = (this.world.getBiome263 ? biomeInfoLive(this.world, Math.floor(ex), Math.floor(ez)) : biomeInfo(this.world.getBiome(Math.floor(ex), Math.floor(ez)))).temperature;
+    const biome263 = this.world.getBiome263 ? this.world.getBiome263(Math.floor(ex), Math.floor(ez)) : null;
     const rain = this.world.prevRain !== undefined ? this.world.prevRain + (this.world.rainStrength - this.world.prevRain) * partial : this.world.rainStrength;
     r.updateEnvironment({
       fullBright:!!this.settings.fullBright,dynamicLights:collectDynamicLights(this,[ex,ey,ez],partial),
-      worldTime: this.world.timeOfDay, partial, rain, thunder: this.world.thunderStrength * rain, temperature: temp,
+      worldTime: this.world.timeOfDay, partial, rain, thunder: this.world.thunderStrength * rain, temperature: temp, biome263,
       camPos: [ex, ey, ez], lookDir: look, dimension: this.dimension, underwater, inLava,
       blindness: this.effects.has(15), nightVision: (this.effects.has(16) || (underwater && this.effects.has(29))) ? 1 : 0, clouds: this.settings.clouds,
       horizon: String(this.levelType).toLowerCase() === 'flat' ? 0 : 63,

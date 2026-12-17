@@ -66,6 +66,11 @@ GATE=1 node tests/test-features263.mjs
 echo '== 26.3 biomes =='
 node tests/test-biomes263.mjs
 
+echo '== 26.3 biome colours =='
+node tests/test-biome-colours263.mjs
+node tests/test-biome-plumbing263.mjs
+node tests/test-map-colours263.mjs
+
 echo '== 26.3 worldgen: WASM density path vs JS path, byte for byte (200 chunks x 3 seeds) =='
 echo '== 26.3 terrain sharing: shared terrain must decorate to the same bytes =='
 node tests/test-gen263-terrain-share.mjs

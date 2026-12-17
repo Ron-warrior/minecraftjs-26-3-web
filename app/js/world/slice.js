@@ -93,12 +93,29 @@ export function buildSlice(world, cx, sy, cz, tileProps) {
       }
     }
   }
+  // Native 26.3 biomes are copied only when the centre chunk and every
+  // loaded neighbour carry them. Unloaded edge columns fall back to the
+  // centre chunk's clamped column (never biome id 0 / badlands).
+  const centre263 = !!(center && center.biomes263 && center.biomes263.length === 256);
+  const have263 = centre263 && chunks.every((c) => !c || !!(c.biomes263 && c.biomes263.length === 256));
+  const biomes263 = have263 ? new Uint8Array(SLICE_AREA) : null;
+  const fallbackBiome263 = have263 ? center.biomes263[(((cz & 15) & 15) << 4) | ((cx & 15) & 15)] : 0;
   for (let lz = 0; lz < SLICE; lz++) {
     const z = oz + lz, czOff = Math.floor(z / 16) - cz;
     for (let lx = 0; lx < SLICE; lx++) {
       const x = ox + lx, cxOff = Math.floor(x / 16) - cx;
       const c = chunks[(czOff + 1) * 3 + cxOff + 1];
-      biomes[lz * SLICE + lx] = c ? c.biomes[((z & 15) << 4) | (x & 15)] : 1;
+      const idx = ((z & 15) << 4) | (x & 15);
+      biomes[lz * SLICE + lx] = c ? c.biomes[idx] : 1;
+      if (biomes263) {
+        if (c) biomes263[lz * SLICE + lx] = c.biomes263[idx];
+        else {
+          // clamp the missing column into the centre chunk's local range
+          const bz = z < cz * 16 ? 0 : z > cz * 16 + 15 ? 15 : (z & 15);
+          const bx = x < cx * 16 ? 0 : x > cx * 16 + 15 ? 15 : (x & 15);
+          biomes263[lz * SLICE + lx] = center.biomes263[(bz << 4) | bx] ?? fallbackBiome263;
+        }
+      }
     }
   }
   let props = null;
@@ -109,6 +126,7 @@ export function buildSlice(world, cx, sy, cz, tileProps) {
     }
   }
   const sl = { x: cx, y: sy, z: cz, ox, oy, oz, hasSky, states, light, biomes, props };
+  if (biomes263) sl.biomes263 = biomes263;
   if (native) sl.stateFormat = 'mc263';
   return sl;
 }
@@ -119,6 +137,8 @@ export class SliceWorld {
     this.sl = sl;
     this.ox = sl.ox; this.oy = sl.oy; this.oz = sl.oz;
     this.states = sl.states; this.light = sl.light; this.biomes = sl.biomes;
+    this.biomes263 = sl.biomes263 || null;
+    this.hasBiomes263 = !!this.biomes263;
     this.stateFormat = sl.stateFormat || 'legacy';
     this.tileProps = new Map();
     if (sl.props) for (const [x, y, z, v] of sl.props) this.tileProps.set(x + ',' + y + ',' + z, v);
@@ -148,6 +168,16 @@ export class SliceWorld {
     if (lx < 0) lx = 0; else if (lx >= SLICE) lx = SLICE - 1;
     if (lz < 0) lz = 0; else if (lz >= SLICE) lz = SLICE - 1;
     return this.biomes[lz * SLICE + lx];
+  }
+
+  // Native 26.3 biome id (0..66) for the column, or -1 when the slice carries
+  // no native biome data (legacy world): callers then use getBiome.
+  getBiome263(x, z) {
+    if (!this.biomes263) return -1;
+    let lx = x - this.ox, lz = z - this.oz;
+    if (lx < 0) lx = 0; else if (lx >= SLICE) lx = SLICE - 1;
+    if (lz < 0) lz = 0; else if (lz >= SLICE) lz = SLICE - 1;
+    return this.biomes263[lz * SLICE + lx];
   }
 
   // Raw states of the section itself (16^3, vanilla index order y, z, x)

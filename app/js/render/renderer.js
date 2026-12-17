@@ -7,8 +7,9 @@ import { mat4, D2R, frustumPlanes, aabbInFrustum } from '../gfx/math.js';
 import { Node, drawTree } from '../gfx/scene.js';
 import {
   celestialAngle, sunBrightness, starBrightness, skyColor, baseFogColor, sunriseColors, cloudColor,
-  updateLightmap, buildStarPositions,
+  biomeSkyFog263, rgbFromPacked, updateLightmap, buildStarPositions,
 } from './sky.js';
+import { biomeEffects263 } from '../world/biomes263.js';
 import { platform } from '../platform/platform.js';
 import { MIN_Y, SECTION_COUNT } from '../world/chunk.js';
 import { SectionCuller, sectionKey } from './culling.js';
@@ -291,32 +292,62 @@ export class Renderer {
     if (lmDirty) { lmB.set(lmA); this.device.updateTexture(this.lightmap, this.lightmapData); }
 
     const renderDistBlocks = this.renderDistance * 16;
+    // 26.3 biome effects for the camera's biome (null on legacy worlds or when
+    // the native biome id is unavailable -> keep the 1.8 formulas below).
+    let effects = state.biomeEffects263 || null;
+    if (!effects && state.biome263 !== undefined && state.biome263 !== null) {
+      try { effects = biomeEffects263(state.biome263); } catch { effects = null; }
+    }
+    const b263 = biomeSkyFog263(effects, angle, rain, thunder);
     let fogR, fogG, fogB;
     let sky = [0, 0, 0];
     if (dimension === 0) {
-      sky = skyColor(angle, temperature, rain, thunder);
-      [fogR, fogG, fogB] = baseFogColor(angle);
-      if (this.renderDistance >= 4) {
-        const sunDir = Math.sin(angle * Math.PI * 2) > 0 ? -1 : 1;
-        let f5 = state.lookDir[0] * sunDir;
-        if (f5 < 0) f5 = 0;
-        if (f5 > 0) {
-          const sr = sunriseColors(angle);
-          if (sr) { f5 *= sr[3]; fogR = fogR * (1 - f5) + sr[0] * f5; fogG = fogG * (1 - f5) + sr[1] * f5; fogB = fogB * (1 - f5) + sr[2] * f5; }
+      if (b263 && b263.sky && b263.fog) {
+        sky = b263.sky;
+        [fogR, fogG, fogB] = b263.fog;
+        if (this.renderDistance >= 4) {
+          const sunDir = Math.sin(angle * Math.PI * 2) > 0 ? -1 : 1;
+          let f5 = state.lookDir[0] * sunDir;
+          if (f5 < 0) f5 = 0;
+          if (f5 > 0) {
+            const sr = sunriseColors(angle);
+            if (sr) { f5 *= sr[3]; fogR = fogR * (1 - f5) + sr[0] * f5; fogG = fogG * (1 - f5) + sr[1] * f5; fogB = fogB * (1 - f5) + sr[2] * f5; }
+          }
         }
+        let f = 0.25 + 0.75 * this.renderDistance / 32;
+        f = 1 - Math.pow(f, 0.25);
+        fogR += (sky[0] - fogR) * f; fogG += (sky[1] - fogG) * f; fogB += (sky[2] - fogB) * f;
+      } else {
+        sky = skyColor(angle, temperature, rain, thunder);
+        [fogR, fogG, fogB] = baseFogColor(angle);
+        if (this.renderDistance >= 4) {
+          const sunDir = Math.sin(angle * Math.PI * 2) > 0 ? -1 : 1;
+          let f5 = state.lookDir[0] * sunDir;
+          if (f5 < 0) f5 = 0;
+          if (f5 > 0) {
+            const sr = sunriseColors(angle);
+            if (sr) { f5 *= sr[3]; fogR = fogR * (1 - f5) + sr[0] * f5; fogG = fogG * (1 - f5) + sr[1] * f5; fogB = fogB * (1 - f5) + sr[2] * f5; }
+          }
+        }
+        let f = 0.25 + 0.75 * this.renderDistance / 32;
+        f = 1 - Math.pow(f, 0.25);
+        fogR += (sky[0] - fogR) * f; fogG += (sky[1] - fogG) * f; fogB += (sky[2] - fogB) * f;
+        if (rain > 0) { const f4 = 1 - rain * 0.5, f10 = 1 - rain * 0.4; fogR *= f4; fogG *= f4; fogB *= f10; }
+        if (thunder > 0) { const f11 = 1 - thunder * 0.5; fogR *= f11; fogG *= f11; fogB *= f11; }
       }
-      let f = 0.25 + 0.75 * this.renderDistance / 32;
-      f = 1 - Math.pow(f, 0.25);
-      fogR += (sky[0] - fogR) * f; fogG += (sky[1] - fogG) * f; fogB += (sky[2] - fogB) * f;
-      if (rain > 0) { const f4 = 1 - rain * 0.5, f10 = 1 - rain * 0.4; fogR *= f4; fogG *= f4; fogB *= f10; }
-      if (thunder > 0) { const f11 = 1 - thunder * 0.5; fogR *= f11; fogG *= f11; fogB *= f11; }
     } else if (dimension === -1) {
-      fogR = 0.2; fogG = 0.03; fogB = 0.03;
+      if (b263 && b263.fog) [fogR, fogG, fogB] = b263.fog;
+      else { fogR = 0.2; fogG = 0.03; fogB = 0.03; }
     } else {
-      fogR = 0.627 * 0.15; fogG = 0.5 * 0.15; fogB = 0.627 * 0.15;
+      if (b263 && b263.fog) [fogR, fogG, fogB] = b263.fog;
+      else { fogR = 0.627 * 0.15; fogG = 0.5 * 0.15; fogB = 0.627 * 0.15; }
     }
     let fogMode = 0, fogStart = renderDistBlocks * 0.75, fogEnd = renderDistBlocks, fogDensity = 0.1;
-    if (state.underwater) { fogR = 0.02; fogG = 0.02; fogB = 0.2; fogMode = 1; fogDensity = 0.1 - (state.respiration || 0) * 0.03; }
+    if (state.underwater) {
+      if (b263 && b263.waterFog) [fogR, fogG, fogB] = b263.waterFog;
+      else { fogR = 0.02; fogG = 0.02; fogB = 0.2; }
+      fogMode = 1; fogDensity = 0.1 - (state.respiration || 0) * 0.03;
+    }
     else if (state.inLava) { fogR = 0.6; fogG = 0.1; fogB = 0; fogMode = 1; fogDensity = 2.0; }
     else if (dimension === -1) { fogStart = 0; fogEnd = renderDistBlocks * 0.5; }
     if (state.blindness) { fogMode = 0; fogStart = 0; fogEnd = 5; fogR *= 0.1; fogG *= 0.1; fogB *= 0.1; }
@@ -332,6 +363,9 @@ export class Renderer {
     env.endSkyVisible = dimension === 1;
     env.skyVisible = dimension === 0 && !state.underwater && !state.inLava;
     env.sky = sky;
+    env.skyColor = sky;
+    env.waterColor = b263 && b263.water ? b263.water : (effects && Number.isInteger(effects.water_color) ? rgbFromPacked(effects.water_color) : null);
+    env.waterFog = b263 && b263.waterFog ? b263.waterFog : null;
     env.angle = angle;
     env.rain = rain;
     env.horizon = state.horizon !== undefined ? state.horizon : 63;
@@ -340,7 +374,7 @@ export class Renderer {
     env.starBrightness = starBrightness(angle) * (1 - rain);
     const phase = Number((BigInt(Math.floor(worldTime)) / 24000n) % 8n);
     if (phase !== this.moonPhase) this._setMoonPhase(phase);
-    env.cloudColor = cloudColor(angle, rain, thunder);
+    env.cloudColor = b263 && b263.cloud ? b263.cloud : cloudColor(angle, rain, thunder);
     // GameSettings.shouldRenderClouds: 0 off, 1 fast, 2 fancy (only with render distance >= 4)
     const cloudMode = state.clouds === true ? 2 : state.clouds === false ? 0 : (state.clouds | 0);
     env.cloudMode = this.renderDistance >= 4 ? cloudMode : 0;

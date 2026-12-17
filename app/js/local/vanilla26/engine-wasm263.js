@@ -679,6 +679,9 @@ export class WasmMesh263 {
           vis: new Uint8Array([63, 63, 63, 63, 63, 63]), lod: !!mesher.options.lod };
       }
       const sl = world.sl;
+      // Native 26.3 biome columns drive the 26.3 tints; a slice without them
+      // (mixed/legacy columns) keeps the 1.8 palette as fallback.
+      const nativeBiomes = sl.biomes263 || null;
       // Tile properties (signs, chests, flower pots) need the JS mesher's
       // dynamic model override path; return null so MeshService uses it.
       if (sl.props && sl.props.length) { st.fallback++; return null; }
@@ -687,17 +690,24 @@ export class WasmMesh263 {
       const u8 = new Uint8Array(mem.buffer), u16 = new Uint16Array(mem.buffer), u32 = new Uint32Array(mem.buffer);
       u16.set(sl.states, m.statesPtr >> 1);
       u8.set(sl.light, m.lightPtr);
-      u8.set(sl.biomes, m.biomesPtr);
+      u8.set(nativeBiomes || sl.biomes, m.biomesPtr);
       const grass = new Uint32Array(400), foliage = new Uint32Array(400);
       const dry = new Uint32Array(400), water = new Uint32Array(400);
       for (let lz = 0; lz < 20; lz++) for (let lx = 0; lx < 20; lx++) {
         const i = lz * 20 + lx;
-        const b = sl.biomes[i];
+        const b = nativeBiomes ? nativeBiomes[i] : sl.biomes[i];
         const x = sl.ox + lx, z = sl.oz + lz;
-        grass[i] = grassColor263(b, x, z) >>> 0;
-        foliage[i] = foliageColor263(b) >>> 0;
-        dry[i] = dryFoliageColor263(b) >>> 0;
-        water[i] = waterColor263(b) >>> 0;
+        if (nativeBiomes) {
+          grass[i] = grassColor263(b, x, z) >>> 0;
+          foliage[i] = foliageColor263(b) >>> 0;
+          dry[i] = dryFoliageColor263(b) >>> 0;
+          water[i] = waterColor263(b) >>> 0;
+        } else {
+          grass[i] = grassColor(b, sl.oy + 8, x, z) >>> 0;
+          foliage[i] = foliageColor(b, sl.oy + 8) >>> 0;
+          dry[i] = foliageColor(b, sl.oy + 8) >>> 0;
+          water[i] = waterColor(b) >>> 0;
+        }
       }
       u32.set(grass, m.grassPtr >> 2);
       u32.set(foliage, m.foliagePtr >> 2);

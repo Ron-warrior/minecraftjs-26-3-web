@@ -83,6 +83,8 @@ import { ZipArchive } from './util/zip.js';
 import { Atlas } from './render/atlas.js';
 import { initBlocks } from './world/blocks.js';
 import { initBiomes } from './world/biomes.js';
+import { initBiomes263 } from './world/biomes263.js';
+import { initTint263 } from './render/tint263.js';
 import { ModelStore } from './render/models.js';
 import { MeshPool } from './render/mesh-service.js';
 import { MINECRAFTJS_EN } from './gui/i18n.js';
@@ -356,6 +358,8 @@ export class Assets {
     mergeModItems(this);
     applyModCreative(this);
     initBiomes(this.data.biomes, this.grassPixels, this.foliagePixels);
+    try { initBiomes263(this.data['mc263-biomes']); } catch {}
+    try { initTint263(this.grassPixels, this.foliagePixels); } catch {}
     this.modelStore = new ModelStore(this.models, this.blockstates, this.atlas);
 
     step('Loading language...', 70);

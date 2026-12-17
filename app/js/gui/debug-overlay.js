@@ -1,6 +1,7 @@
 import {VANILLA_UI} from './vanilla-layout.js';
 import {platform} from '../platform/platform.js';
 import {biomeInfo} from '../world/biomes.js';
+import {biomeInfoLive} from '../world/biome-live263.js';
 const version=VANILLA_UI.version;
 const since=minor=>Number(version.split('.')[1])>=minor;
 const namespace=name=>name?.includes(':')?name:'minecraft:'+(name||'plains');
@@ -74,7 +75,7 @@ export function debugLeft(hud){
  lines.push(`Facing: ${['south','west','north','east'][direction]} (Towards ${['positive Z','negative X','negative Z','positive X'][direction]}) (${wrap(pl.yaw).toFixed(1)} / ${wrap(pl.pitch).toFixed(1)})`);
  const chunk=w.getChunk?.(bx>>4,bz>>4),inBounds=by>=0&&by<256;
  if(chunk&&(inBounds||since(17))){
-  const biome=biomeInfo(w.getBiome(bx,bz,by)),sky=w.getSkyLight(bx,by,bz),block=w.getBlockLight(bx,by,bz);
+  const biome=w.getBiome263?biomeInfoLive(w,bx,bz,by):biomeInfo(w.getBiome(bx,bz,by)),sky=w.getSkyLight(bx,by,bz),block=w.getBlockLight(bx,by,bz);
   if(since(14)){
    lines.push(`Client Light: ${Math.max(sky,block)} (${sky} sky, ${block} block)`);
    if(['1.15.2','1.16.5'].includes(version))lines.push(`Server Light: (${sky} sky, ${block} block)`);

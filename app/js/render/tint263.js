@@ -4,8 +4,9 @@
 // `grass_color` / `foliage_color` / `dry_foliage_color` / `water_color`, a
 // `grass_color_modifier` (swamp noise, dark forest darkening), or the shared
 // grass/foliage colormaps sampled by the biome's temperature and downfall.
-// This replaces the 1.8 biome table for the native mesher; the legacy path
-// keeps using world/biomes.js.
+// Both the native 26.3 mesher and the live legacy mesher (when the world
+// carries native 26.3 biome ids) use these colours; the 1.8 palette in
+// world/biomes.js is fallback only, for columns or worlds with no 26.3 biome.
 
 import { getBiome263 } from '../world/biomes263.js';
 import { biomeInfoNoise } from '../world/biome-info-noise.js';

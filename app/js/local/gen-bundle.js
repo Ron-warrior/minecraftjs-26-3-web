@@ -8672,6 +8672,97 @@ def mc_dispatch(name, json_text):
     }
   });
 
+  // ws:/app/js/world/biomes263.js
+  function initBiomes263(data) {
+    const src = Array.isArray(data) ? data : data?.biomes;
+    if (!Array.isArray(src) || src.length !== 67) {
+      throw new Error("mc263 biomes: expected 67 entries, got " + (src ? src.length : "none"));
+    }
+    biomes = src.slice().sort((a, b) => a.id - b.id);
+    byName = /* @__PURE__ */ new Map();
+    for (let i = 0; i < biomes.length; i++) {
+      if (biomes[i].id !== i) throw new Error("mc263 biomes: expected id " + i + ", got " + biomes[i].id);
+      byName.set(biomes[i].name, biomes[i]);
+      byName.set("minecraft:" + biomes[i].name, biomes[i]);
+    }
+    return api;
+  }
+  async function loadBiomes263(url = "data/mc263-biomes.json") {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("mc263 biomes fetch failed: " + res.status);
+    return initBiomes263(await res.json());
+  }
+  function getBiome263(id) {
+    return biomes[id] || null;
+  }
+  function getBiome263ByName(name) {
+    return byName.get(name) || null;
+  }
+  function biomeCount263() {
+    return biomes.length;
+  }
+  function biomeColor263(id) {
+    return biomes[id]?.color ?? 16777215;
+  }
+  function biomeEffects263(id) {
+    return biomes[id]?.effects || null;
+  }
+  var biomes, byName, api;
+  var init_biomes263 = __esm({
+    "ws:/app/js/world/biomes263.js"() {
+      biomes = [];
+      byName = /* @__PURE__ */ new Map();
+      api = { initBiomes263, loadBiomes263, getBiome263, getBiome263ByName, biomeCount263, biomeColor263, biomeEffects263 };
+    }
+  });
+
+  // ws:/app/js/render/tint263.js
+  function sample2(map, temp, rain) {
+    if (!map) return 8368696;
+    temp = Math.min(1, Math.max(0, Math.fround(temp)));
+    rain = Math.min(1, Math.max(0, Math.fround(rain))) * temp;
+    const i = (1 - temp) * 255 | 0;
+    const j = (1 - rain) * 255 | 0;
+    const k = (j << 8 | i) * 4;
+    return map[k] << 16 | map[k + 1] << 8 | map[k + 2];
+  }
+  function grassColor263(id, x = 0, z = 0) {
+    const b = getBiome263(id);
+    if (!b) return 8368696;
+    const e = b.effects || {};
+    const modifier = e.grass_color_modifier;
+    if (modifier === "swamp") return biomeInfoNoise(x * 0.0225, z * 0.0225) < -0.1 ? 5011004 : 6975545;
+    let c = e.grass_color !== void 0 ? e.grass_color : sample2(grassMap2, b.temperature, b.rainfall);
+    if (modifier === "dark_forest") c = (c & 16711422) + 2634762 >> 1;
+    return c;
+  }
+  function foliageColor263(id) {
+    const b = getBiome263(id);
+    if (!b) return 4764952;
+    const e = b.effects || {};
+    return e.foliage_color !== void 0 ? e.foliage_color : sample2(foliageMap2, b.temperature, b.rainfall);
+  }
+  function dryFoliageColor263(id) {
+    const b = getBiome263(id);
+    if (!b) return 10387789;
+    const e = b.effects || {};
+    return e.dry_foliage_color !== void 0 ? e.dry_foliage_color : foliageColor263(id);
+  }
+  function waterColor263(id) {
+    const b = getBiome263(id);
+    const e = b && b.effects;
+    return e && e.water_color !== void 0 ? e.water_color : 4159204;
+  }
+  var grassMap2, foliageMap2;
+  var init_tint263 = __esm({
+    "ws:/app/js/render/tint263.js"() {
+      init_biomes263();
+      init_biome_info_noise();
+      grassMap2 = null;
+      foliageMap2 = null;
+    }
+  });
+
   // ws:/app/js/render/visgraph.js
   function allVisible() {
     return ALL.slice();
@@ -8751,14 +8842,14 @@ def mc_dispatch(name, json_text):
       throw new Error("mc263 blocks: expected 1,286 entries, got " + (src ? src.length : "none"));
     }
     blockList = new Array(1286);
-    byName = /* @__PURE__ */ new Map();
+    byName2 = /* @__PURE__ */ new Map();
     stateCount = 0;
     let maxState = -1;
     for (const b of src) {
       if (!Number.isInteger(b.id) || b.id < 0 || b.id >= 1286) throw new Error("bad block id " + b.id);
       if (blockList[b.id]) throw new Error("duplicate block id " + b.id);
       blockList[b.id] = b;
-      byName.set(b.name, b);
+      byName2.set(b.name, b);
       if (!Number.isInteger(b.minStateId) || !Number.isInteger(b.maxStateId) || b.maxStateId < b.minStateId) {
         throw new Error("bad state range for " + b.name);
       }
@@ -8778,17 +8869,17 @@ def mc_dispatch(name, json_text):
     for (let s = 0; s < stateCount; s++) if (!seen2[s]) throw new Error("unowned state " + s);
     airStates = /* @__PURE__ */ new Set();
     for (const name of ["air", "cave_air", "void_air"]) {
-      const b = byName.get(name);
+      const b = byName2.get(name);
       if (!b) throw new Error("missing air block " + name);
       for (let s = b.minStateId; s <= b.maxStateId; s++) airStates.add(s);
     }
-    return api;
+    return api2;
   }
   function getBlock263(id) {
     return blockList[id] || null;
   }
   function getBlock263ByName(name) {
-    return byName.get(name) || null;
+    return byName2.get(name) || null;
   }
   function blockForState(state) {
     return stateToBlock ? blockList[stateToBlock[state] ?? 0] : null;
@@ -8806,11 +8897,11 @@ def mc_dispatch(name, json_text):
     return stateCount;
   }
   function stateRange263(name) {
-    const b = byName.get(name);
+    const b = byName2.get(name);
     return b ? { start: b.minStateId, count: b.maxStateId - b.minStateId + 1, def: b.defaultState } : null;
   }
   function defaultState263(name) {
-    const b = byName.get(name);
+    const b = byName2.get(name);
     if (!b) throw new Error("unknown 26.3 block: " + name);
     return b.defaultState;
   }
@@ -8823,11 +8914,11 @@ def mc_dispatch(name, json_text):
     return (solidRenderBits[state >> 3] >> (state & 7) & 1) === 1;
   }
   function properties263(name) {
-    const b = byName.get(name);
+    const b = byName2.get(name);
     return b ? b.states || [] : null;
   }
   function stateWith263(name, props = {}) {
-    const b = byName.get(name);
+    const b = byName2.get(name);
     if (!b) throw new Error("unknown 26.3 block: " + name);
     const schema = b.states || [];
     if (!schema.length) return b.defaultState;
@@ -8890,17 +8981,17 @@ def mc_dispatch(name, json_text):
     }
     return { name: "minecraft:" + b.name, props };
   }
-  var blockList, byName, stateToBlock, airStates, stateCount, SOLID_RENDER_B64, solidRenderBits, api;
+  var blockList, byName2, stateToBlock, airStates, stateCount, SOLID_RENDER_B64, solidRenderBits, api2;
   var init_blocks263 = __esm({
     "ws:/app/js/world/blocks263.js"() {
       blockList = [];
-      byName = /* @__PURE__ */ new Map();
+      byName2 = /* @__PURE__ */ new Map();
       stateToBlock = null;
       airStates = null;
       stateCount = 0;
       SOLID_RENDER_B64 = "/v//PwAAAAAAAAABAAAA/v//////+f//////////////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANj//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8AMA+AEAAP7/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAYhmEYhmEYhmEYhgEAAMD//////////////////////////////////////////w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg/38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACABwD4BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAcAAAAAUAAAAQAGAAAA+A9A/gEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////////////////////////////////8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAQAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAaAAAAAAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAHwAAAAAAAAAAAAAAACA////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAYfgCAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAQAAAAAAAAAAAGAYhmEYhmEYhmEYhmEYhmEYhsMHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgPABAAAAAAAAAAAAAgDA//8//P4fAAAAAAAAAAAAAAAA+P///////////wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAYRiGYRiGYRiGYRj+/wcAAEAAAAAAAMD/AAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhmEYhmEYhmEYBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA/////wEAACAAAAAAAAAAAAAAAAAAAAAAAMD/l/8vAAAAAAAAYBgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA//8H4P/////////ffxgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOCHAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQAAAAAAwgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgGEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPjDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAABvj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIZhGIZhGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD///8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAA+AEAAAAAAAAAAABgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwP/8FAPj//////wcAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
       solidRenderBits = null;
-      api = {
+      api2 = {
         initBlocks263,
         getBlock263,
         getBlock263ByName,
@@ -8964,6 +9055,8 @@ def mc_dispatch(name, json_text):
       init_blocks();
       init_blockstates();
       init_biomes();
+      init_biomes263();
+      init_tint263();
       init_visgraph();
       init_slice();
       BYTES_PER_VERTEX = 20;
@@ -9136,6 +9229,7 @@ def mc_dispatch(name, json_text):
         tintFor(state, tint, x, y, z) {
           if (tint < 0) return 16777215;
           const b = blocks[state >> 4];
+          if (!b) return 16777215;
           const n = b.name;
           const meta = state & 15;
           switch (n) {
@@ -9143,17 +9237,44 @@ def mc_dispatch(name, json_text):
             case "tallgrass":
             case "reeds":
             case "double_plant":
-              return this.biomeBlend(x, y, z, grassColor);
+            case "short_grass":
+            case "tall_grass":
+            case "fern":
+            case "large_fern":
+            case "sugar_cane":
+            case "potted_fern":
+            case "potted_short_grass":
+              return this.biomeBlend(x, y, z, grassColor, (id, bx, bz) => grassColor263(id, bx, bz));
+            case "short_dry_grass":
+            case "tall_dry_grass":
+              return this.biomeBlend(x, y, z, grassColor, (id) => dryFoliageColor263(id));
             case "leaves": {
               const t = meta & 3;
               if (t === 1) return 6396257;
               if (t === 2) return 8431445;
-              return this.biomeBlend(x, y, z, foliageColor);
+              return this.biomeBlend(x, y, z, foliageColor, (id) => foliageColor263(id));
             }
             case "leaves2":
             case "vine":
-              return this.biomeBlend(x, y, z, foliageColor);
+            case "oak_leaves":
+            case "jungle_leaves":
+            case "acacia_leaves":
+            case "dark_oak_leaves":
+            case "cherry_leaves":
+            case "mangrove_leaves":
+            case "pale_oak_leaves":
+            case "azalea_leaves":
+            case "flowering_azalea_leaves":
+            case "red_poplar_leaves":
+            case "orange_poplar_leaves":
+            case "yellow_poplar_leaves":
+              return this.biomeBlend(x, y, z, foliageColor, (id) => foliageColor263(id));
+            case "spruce_leaves":
+              return 6396257;
+            case "birch_leaves":
+              return 8431445;
             case "waterlily":
+            case "lily_pad":
               return 2129968;
             case "pumpkin_stem":
             case "melon_stem": {
@@ -9172,11 +9293,23 @@ def mc_dispatch(name, json_text):
               return 16777215;
           }
         }
-        biomeBlend(x, y, z, fn) {
+        // 3x3 biome blend. `fn` is the legacy 1.8 palette; `fn263` (when given)
+        // reads the real 26.3 biome effects and is used whenever the world carries
+        // a 26.3 biome id for that column. The 1.8 palette is fallback only.
+        biomeBlend(x, y, z, fn, fn263) {
           let r = 0, g = 0, b = 0;
+          const w = this.world;
+          const has263 = !!fn263 && typeof w.getBiome263 === "function";
           for (let dz = -1; dz <= 1; dz++) {
             for (let dx = -1; dx <= 1; dx++) {
-              const c = fn(this.world.getBiome(x + dx, z + dz), y, x + dx, z + dz);
+              let c;
+              if (has263) {
+                const id263 = w.getBiome263(x + dx, z + dz);
+                if (id263 !== null && id263 !== void 0 && id263 >= 0 && getBiome263(id263)) {
+                  c = fn263(id263, x + dx, z + dz);
+                }
+              }
+              if (c === void 0) c = fn(w.getBiome(x + dx, z + dz), y, x + dx, z + dz);
               r += c >> 16 & 255;
               g += c >> 8 & 255;
               b += c & 255;
@@ -9501,7 +9634,7 @@ def mc_dispatch(name, json_text):
           const still = lava ? this.lavaStill : this.waterStill;
           const flow = lava ? this.lavaFlow : this.waterFlow;
           if (!still || !flow) return;
-          const col = lava ? 16777215 : this.biomeBlend(x, y, z, (bio) => waterColor(bio));
+          const col = lava ? 16777215 : this.biomeBlend(x, y, z, (bio) => waterColor(bio), (id) => waterColor263(id));
           const cr = (col >> 16 & 255) / 255, cg = (col >> 8 & 255) / 255, cb = (col & 255) / 255;
           const up = w.getState(x, y + 1, z);
           const renderTop = !this.fluidMatches(up, lava);
@@ -10032,6 +10165,55 @@ def mc_dispatch(name, json_text):
     b *= 1 - thunder * 0.5;
     return [r, g, b];
   }
+  function rgbFromPacked(col) {
+    return [(col >> 16 & 255) / 255, (col >> 8 & 255) / 255, (col & 255) / 255];
+  }
+  function skyDaylight(angle) {
+    let f3 = Math.cos(angle * Math.PI * 2) * 2 + 0.5;
+    return Math.min(1, Math.max(0, f3));
+  }
+  function weatherTint(r, g, b, rain, thunder) {
+    if (rain > 0) {
+      const l = (r * 0.3 + g * 0.59 + b * 0.11) * 0.6;
+      const f3 = 1 - rain * 0.75;
+      r = r * f3 + l * (1 - f3);
+      g = g * f3 + l * (1 - f3);
+      b = b * f3 + l * (1 - f3);
+    }
+    if (thunder > 0) {
+      const l = (r * 0.3 + g * 0.59 + b * 0.11) * 0.2;
+      const f3 = 1 - thunder * 0.75;
+      r = r * f3 + l * (1 - f3);
+      g = g * f3 + l * (1 - f3);
+      b = b * f3 + l * (1 - f3);
+    }
+    return [r, g, b];
+  }
+  function biomeSkyFog263(effects, angle, rain = 0, thunder = 0) {
+    if (!effects) return null;
+    const day = 0.18 + 0.82 * skyDaylight(angle);
+    let sky = null, fog = null, waterFog = null, cloud = null, water = null;
+    if (Number.isInteger(effects.sky_color)) {
+      const [r, g, b] = rgbFromPacked(effects.sky_color);
+      sky = weatherTint(r * day, g * day, b * day, rain, thunder);
+    }
+    if (Number.isInteger(effects.fog_color)) {
+      const [r, g, b] = rgbFromPacked(effects.fog_color);
+      fog = weatherTint(r, g, b, rain, thunder);
+    }
+    if (Number.isInteger(effects.water_fog_color)) waterFog = rgbFromPacked(effects.water_fog_color);
+    if (Number.isInteger(effects.water_color)) water = rgbFromPacked(effects.water_color);
+    if (Number.isInteger(effects.cloud_color)) {
+      cloud = rgbFromPacked(effects.cloud_color);
+      if (rain > 0) {
+        const l = (cloud[0] * 0.3 + cloud[1] * 0.59 + cloud[2] * 0.11) * 0.6;
+        const f3 = 1 - rain * 0.95;
+        cloud = [cloud[0] * f3 + l * (1 - f3), cloud[1] * f3 + l * (1 - f3), cloud[2] * f3 + l * (1 - f3)];
+      }
+      cloud = [cloud[0] * (1 - thunder * 0.5), cloud[1] * (1 - thunder * 0.5), cloud[2] * (1 - thunder * 0.5)];
+    }
+    return { sky, fog, waterFog, cloud, water };
+  }
   function brightnessTable(dimension) {
     const f3 = dimension === -1 ? 0.1 : 0;
     const t = [];
@@ -10329,6 +10511,7 @@ def mc_dispatch(name, json_text):
       init_math();
       init_scene();
       init_sky();
+      init_biomes263();
       init_platform();
       init_chunk();
       init_culling();
@@ -10611,56 +10794,98 @@ def mc_dispatch(name, json_text):
             this.device.updateTexture(this.lightmap, this.lightmapData);
           }
           const renderDistBlocks = this.renderDistance * 16;
+          let effects = state.biomeEffects263 || null;
+          if (!effects && state.biome263 !== void 0 && state.biome263 !== null) {
+            try {
+              effects = biomeEffects263(state.biome263);
+            } catch {
+              effects = null;
+            }
+          }
+          const b263 = biomeSkyFog263(effects, angle, rain, thunder);
           let fogR, fogG, fogB;
           let sky = [0, 0, 0];
           if (dimension === 0) {
-            sky = skyColor(angle, temperature, rain, thunder);
-            [fogR, fogG, fogB] = baseFogColor(angle);
-            if (this.renderDistance >= 4) {
-              const sunDir = Math.sin(angle * Math.PI * 2) > 0 ? -1 : 1;
-              let f5 = state.lookDir[0] * sunDir;
-              if (f5 < 0) f5 = 0;
-              if (f5 > 0) {
-                const sr = sunriseColors(angle);
-                if (sr) {
-                  f5 *= sr[3];
-                  fogR = fogR * (1 - f5) + sr[0] * f5;
-                  fogG = fogG * (1 - f5) + sr[1] * f5;
-                  fogB = fogB * (1 - f5) + sr[2] * f5;
+            if (b263 && b263.sky && b263.fog) {
+              sky = b263.sky;
+              [fogR, fogG, fogB] = b263.fog;
+              if (this.renderDistance >= 4) {
+                const sunDir = Math.sin(angle * Math.PI * 2) > 0 ? -1 : 1;
+                let f5 = state.lookDir[0] * sunDir;
+                if (f5 < 0) f5 = 0;
+                if (f5 > 0) {
+                  const sr = sunriseColors(angle);
+                  if (sr) {
+                    f5 *= sr[3];
+                    fogR = fogR * (1 - f5) + sr[0] * f5;
+                    fogG = fogG * (1 - f5) + sr[1] * f5;
+                    fogB = fogB * (1 - f5) + sr[2] * f5;
+                  }
                 }
               }
-            }
-            let f3 = 0.25 + 0.75 * this.renderDistance / 32;
-            f3 = 1 - Math.pow(f3, 0.25);
-            fogR += (sky[0] - fogR) * f3;
-            fogG += (sky[1] - fogG) * f3;
-            fogB += (sky[2] - fogB) * f3;
-            if (rain > 0) {
-              const f4 = 1 - rain * 0.5, f10 = 1 - rain * 0.4;
-              fogR *= f4;
-              fogG *= f4;
-              fogB *= f10;
-            }
-            if (thunder > 0) {
-              const f11 = 1 - thunder * 0.5;
-              fogR *= f11;
-              fogG *= f11;
-              fogB *= f11;
+              let f3 = 0.25 + 0.75 * this.renderDistance / 32;
+              f3 = 1 - Math.pow(f3, 0.25);
+              fogR += (sky[0] - fogR) * f3;
+              fogG += (sky[1] - fogG) * f3;
+              fogB += (sky[2] - fogB) * f3;
+            } else {
+              sky = skyColor(angle, temperature, rain, thunder);
+              [fogR, fogG, fogB] = baseFogColor(angle);
+              if (this.renderDistance >= 4) {
+                const sunDir = Math.sin(angle * Math.PI * 2) > 0 ? -1 : 1;
+                let f5 = state.lookDir[0] * sunDir;
+                if (f5 < 0) f5 = 0;
+                if (f5 > 0) {
+                  const sr = sunriseColors(angle);
+                  if (sr) {
+                    f5 *= sr[3];
+                    fogR = fogR * (1 - f5) + sr[0] * f5;
+                    fogG = fogG * (1 - f5) + sr[1] * f5;
+                    fogB = fogB * (1 - f5) + sr[2] * f5;
+                  }
+                }
+              }
+              let f3 = 0.25 + 0.75 * this.renderDistance / 32;
+              f3 = 1 - Math.pow(f3, 0.25);
+              fogR += (sky[0] - fogR) * f3;
+              fogG += (sky[1] - fogG) * f3;
+              fogB += (sky[2] - fogB) * f3;
+              if (rain > 0) {
+                const f4 = 1 - rain * 0.5, f10 = 1 - rain * 0.4;
+                fogR *= f4;
+                fogG *= f4;
+                fogB *= f10;
+              }
+              if (thunder > 0) {
+                const f11 = 1 - thunder * 0.5;
+                fogR *= f11;
+                fogG *= f11;
+                fogB *= f11;
+              }
             }
           } else if (dimension === -1) {
-            fogR = 0.2;
-            fogG = 0.03;
-            fogB = 0.03;
+            if (b263 && b263.fog) [fogR, fogG, fogB] = b263.fog;
+            else {
+              fogR = 0.2;
+              fogG = 0.03;
+              fogB = 0.03;
+            }
           } else {
-            fogR = 0.627 * 0.15;
-            fogG = 0.5 * 0.15;
-            fogB = 0.627 * 0.15;
+            if (b263 && b263.fog) [fogR, fogG, fogB] = b263.fog;
+            else {
+              fogR = 0.627 * 0.15;
+              fogG = 0.5 * 0.15;
+              fogB = 0.627 * 0.15;
+            }
           }
           let fogMode = 0, fogStart = renderDistBlocks * 0.75, fogEnd = renderDistBlocks, fogDensity = 0.1;
           if (state.underwater) {
-            fogR = 0.02;
-            fogG = 0.02;
-            fogB = 0.2;
+            if (b263 && b263.waterFog) [fogR, fogG, fogB] = b263.waterFog;
+            else {
+              fogR = 0.02;
+              fogG = 0.02;
+              fogB = 0.2;
+            }
             fogMode = 1;
             fogDensity = 0.1 - (state.respiration || 0) * 0.03;
           } else if (state.inLava) {
@@ -10697,6 +10922,9 @@ def mc_dispatch(name, json_text):
           env.endSkyVisible = dimension === 1;
           env.skyVisible = dimension === 0 && !state.underwater && !state.inLava;
           env.sky = sky;
+          env.skyColor = sky;
+          env.waterColor = b263 && b263.water ? b263.water : effects && Number.isInteger(effects.water_color) ? rgbFromPacked(effects.water_color) : null;
+          env.waterFog = b263 && b263.waterFog ? b263.waterFog : null;
           env.angle = angle;
           env.rain = rain;
           env.horizon = state.horizon !== void 0 ? state.horizon : 63;
@@ -10705,7 +10933,7 @@ def mc_dispatch(name, json_text):
           env.starBrightness = starBrightness(angle) * (1 - rain);
           const phase = Number(BigInt(Math.floor(worldTime)) / 24000n % 8n);
           if (phase !== this.moonPhase) this._setMoonPhase(phase);
-          env.cloudColor = cloudColor(angle, rain, thunder);
+          env.cloudColor = b263 && b263.cloud ? b263.cloud : cloudColor(angle, rain, thunder);
           const cloudMode = state.clouds === true ? 2 : state.clouds === false ? 0 : state.clouds | 0;
           env.cloudMode = this.renderDistance >= 4 ? cloudMode : 0;
           env.cloudsVisible = dimension === 0 && env.cloudMode > 0;
@@ -13003,13 +13231,21 @@ def mc_dispatch(name, json_text):
     }
   });
 
+  // ws:/app/js/world/biome-live263.js
+  var init_biome_live263 = __esm({
+    "ws:/app/js/world/biome-live263.js"() {
+      init_biomes();
+      init_biomes263();
+    }
+  });
+
   // ws:/app/js/render/shader-frame.js
   var FINAL_UNIFORMS;
   var init_shader_frame = __esm({
     "ws:/app/js/render/shader-frame.js"() {
       init_sky();
       init_math();
-      init_biomes();
+      init_biome_live263();
       FINAL_UNIFORMS = new Set("gbufferProjection gbufferProjectionInverse cameraPosition view_res view_pixel_size near far eyeAltitude worldDay cloudHeight fogColor skyColor isElytraFlying heavyFog viewWidth viewHeight aspectRatio frameTimeCounter frameTime worldTime frameCounter isEyeInWater screenBrightness rainStrength eyeBrightnessSmooth mcjsEyeBrightness sunAngle gbufferModelView gbufferModelViewInverse blindness sprintingSmooth sneakSmooth burningSmooth rainStrengthS rainStrengthS2 biomeHasRainSmooth biomeisNotColdSmooth biomeHasHeatSmooth biomeHasHeatSmooth2 biomeHasHeatSmooth3 moonPhase wetness isEyeInCave nightVision starter touchmybody".split(" "));
     }
   });
@@ -19885,7 +20121,7 @@ def mc_dispatch(name, json_text):
     allShapeless = modShapeless.concat(allShapeless);
   }
   function initRecipes263(json) {
-    if (!json) return api2;
+    if (!json) return api3;
     const base2 = json && json.base || null;
     if (base2) initRecipes(base2);
     else {
@@ -19913,7 +20149,7 @@ def mc_dispatch(name, json_text):
     for (const e of entries) addCraftEntry(e, e.type);
     allShaped = modShaped.concat(allShaped, legacyShaped);
     allShapeless = modShapeless.concat(allShapeless, legacyShapeless);
-    return api2;
+    return api3;
   }
   function addShapedRecipe(opts = {}) {
     const res = opts.result;
@@ -20289,7 +20525,7 @@ def mc_dispatch(name, json_text):
     if (item.id === 373 && false) return { id: 374, count: 1, damage: 0, nbt: null };
     return null;
   }
-  var recipesByResult, allShaped, allShapeless, special263, source263, modShaped, modShapeless, BANNER_TEMPLATES, BANNER_SPECIALS, DYE_COLORS, matchIng, SPECIAL_FIREWORK, SPECIAL_BANNER, SPECIAL_SHIELD, SPECIAL_REPAIR, SPECIAL_MAP, SPECIAL_BOOK, SPECIAL_POT, SPECIAL_TRANSMUTE, SPECIAL_DYE, SPECIAL_IMBUE, api2, crafting_default;
+  var recipesByResult, allShaped, allShapeless, special263, source263, modShaped, modShapeless, BANNER_TEMPLATES, BANNER_SPECIALS, DYE_COLORS, matchIng, SPECIAL_FIREWORK, SPECIAL_BANNER, SPECIAL_SHIELD, SPECIAL_REPAIR, SPECIAL_MAP, SPECIAL_BOOK, SPECIAL_POT, SPECIAL_TRANSMUTE, SPECIAL_DYE, SPECIAL_IMBUE, api3, crafting_default;
   var init_crafting = __esm({
     "ws:/app/js/game/crafting.js"() {
       recipesByResult = null;
@@ -20358,7 +20594,7 @@ def mc_dispatch(name, json_text):
       SPECIAL_TRANSMUTE = /* @__PURE__ */ new Set(["minecraft:crafting_transmute", "crafting_transmute"]);
       SPECIAL_DYE = /* @__PURE__ */ new Set(["minecraft:crafting_dye", "crafting_dye"]);
       SPECIAL_IMBUE = /* @__PURE__ */ new Set(["minecraft:crafting_imbue", "crafting_imbue"]);
-      api2 = {
+      api3 = {
         initRecipes,
         initRecipes263,
         craftResult,
@@ -20379,7 +20615,7 @@ def mc_dispatch(name, json_text):
         shulkerItem,
         shulkerSlotsOf
       };
-      crafting_default = api2;
+      crafting_default = api3;
     }
   });
 
@@ -25783,47 +26019,7 @@ def mc_dispatch(name, json_text):
 
   // ws:/app/js/modules/shared.js
   init_blocks();
-
-  // ws:/app/js/world/biomes263.js
-  var biomes = [];
-  var byName2 = /* @__PURE__ */ new Map();
-  function initBiomes263(data) {
-    const src = Array.isArray(data) ? data : data?.biomes;
-    if (!Array.isArray(src) || src.length !== 67) {
-      throw new Error("mc263 biomes: expected 67 entries, got " + (src ? src.length : "none"));
-    }
-    biomes = src.slice().sort((a, b) => a.id - b.id);
-    byName2 = /* @__PURE__ */ new Map();
-    for (let i = 0; i < biomes.length; i++) {
-      if (biomes[i].id !== i) throw new Error("mc263 biomes: expected id " + i + ", got " + biomes[i].id);
-      byName2.set(biomes[i].name, biomes[i]);
-      byName2.set("minecraft:" + biomes[i].name, biomes[i]);
-    }
-    return api3;
-  }
-  async function loadBiomes263(url = "data/mc263-biomes.json") {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("mc263 biomes fetch failed: " + res.status);
-    return initBiomes263(await res.json());
-  }
-  function getBiome263(id) {
-    return biomes[id] || null;
-  }
-  function getBiome263ByName(name) {
-    return byName2.get(name) || null;
-  }
-  function biomeCount263() {
-    return biomes.length;
-  }
-  function biomeColor263(id) {
-    return biomes[id]?.color ?? 16777215;
-  }
-  function biomeEffects263(id) {
-    return biomes[id]?.effects || null;
-  }
-  var api3 = { initBiomes263, loadBiomes263, getBiome263, getBiome263ByName, biomeCount263, biomeColor263, biomeEffects263 };
-
-  // ws:/app/js/modules/shared.js
+  init_biomes263();
   init_blocks263();
 
   // ws:/app/js/protocol/mc-states.js
@@ -25929,48 +26125,8 @@ def mc_dispatch(name, json_text):
     return faceMask[state];
   }
 
-  // ws:/app/js/render/tint263.js
-  init_biome_info_noise();
-  var grassMap2 = null;
-  var foliageMap2 = null;
-  function sample2(map, temp, rain) {
-    if (!map) return 8368696;
-    temp = Math.min(1, Math.max(0, Math.fround(temp)));
-    rain = Math.min(1, Math.max(0, Math.fround(rain))) * temp;
-    const i = (1 - temp) * 255 | 0;
-    const j = (1 - rain) * 255 | 0;
-    const k = (j << 8 | i) * 4;
-    return map[k] << 16 | map[k + 1] << 8 | map[k + 2];
-  }
-  function grassColor263(id, x = 0, z = 0) {
-    const b = getBiome263(id);
-    if (!b) return 8368696;
-    const e = b.effects || {};
-    const modifier = e.grass_color_modifier;
-    if (modifier === "swamp") return biomeInfoNoise(x * 0.0225, z * 0.0225) < -0.1 ? 5011004 : 6975545;
-    let c = e.grass_color !== void 0 ? e.grass_color : sample2(grassMap2, b.temperature, b.rainfall);
-    if (modifier === "dark_forest") c = (c & 16711422) + 2634762 >> 1;
-    return c;
-  }
-  function foliageColor263(id) {
-    const b = getBiome263(id);
-    if (!b) return 4764952;
-    const e = b.effects || {};
-    return e.foliage_color !== void 0 ? e.foliage_color : sample2(foliageMap2, b.temperature, b.rainfall);
-  }
-  function dryFoliageColor263(id) {
-    const b = getBiome263(id);
-    if (!b) return 10387789;
-    const e = b.effects || {};
-    return e.dry_foliage_color !== void 0 ? e.dry_foliage_color : foliageColor263(id);
-  }
-  function waterColor263(id) {
-    const b = getBiome263(id);
-    const e = b && b.effects;
-    return e && e.water_color !== void 0 ? e.water_color : 4159204;
-  }
-
   // ws:/app/js/modules/shared.js
+  init_tint263();
   init_pako_esm();
 
   // ws:/app/js/world/nbt.js

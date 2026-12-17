@@ -1,6 +1,7 @@
 // Rain/snow rendering, rain splashes + sound, and random block display ticks (ambience).
 import { blocks } from '../world/blocks.js';
 import { biomeRainType } from '../world/biomes.js';
+import { biomeRainTypeLive } from '../world/biome-live263.js';
 import { FORMAT, litParams } from '../gfx/device.js';
 
 const RADIUS = 10;
@@ -82,7 +83,7 @@ export class Weather {
       const x = px + Math.floor(Math.random() * 21) - 10, z = pz + Math.floor(Math.random() * 21) - 10;
       const top = this.precipHeight(x, z);
       if (top > py + 10 || top < py - 10) continue;
-      if (biomeRainType(w.getBiome(x, z), top) !== 'rain') continue;
+      if (biomeRainTypeLive(w, x, z, top) !== 'rain') continue;
       const below = blocks[w.getState(x, top - 1, z) >> 4];
       const rx = Math.random(), rz = Math.random();
       if (below && below.isLava) g.particles.smoke(x + rx, top + 0.1, z + rz, 0, 0, 0);
@@ -131,7 +132,7 @@ export class Weather {
         if (y0 < top) y0 = top;
         if (y1 < top) y1 = top;
         if (y0 === y1) continue;
-        const type = biomeRainType(w.getBiome(x, z), Math.max(top, by));
+        const type = biomeRainTypeLive(w, x, z, Math.max(top, by));
         if (type === 'none') continue;
         const kind = type === 'snow' ? 'snow' : 'rain';
         const L = this.layers[kind];

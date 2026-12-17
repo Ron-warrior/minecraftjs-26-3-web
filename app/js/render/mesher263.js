@@ -120,7 +120,15 @@ export function buildSlice263(world, cx, sy, cz, opts = {}) {
         states[ly * SLICE_AREA + lz * SLICE + lx] = sec.get(bx, y & 15, bz);
       }
       // Native biomes are 4x4x4; sample the section's middle for the column.
-      biomes[col] = c.getBiome(x, sy * 16 + MIN_Y + 8, z);
+      // Client chunks carry the 16x16 native biome column array (biomes263);
+      // 26.3 Chunk263 sections expose getBiome(worldX, worldY, worldZ).
+      if (c.biomes263 && c.biomes263.length === 256) {
+        biomes[col] = c.biomes263[((z & 15) << 4) | (x & 15)];
+      } else if (typeof c.getBiome === 'function') {
+        biomes[col] = c.getBiome(x, sy * 16 + MIN_Y + 8, z);
+      } else if (c.biomes && c.biomes.length >= 256) {
+        biomes[col] = c.biomes[((z & 15) << 4) | (x & 15)];
+      }
     }
   }
   return { x: cx, y: sy, z: cz, ox, oy, oz, hasSky: true, states, light, biomes };
@@ -130,7 +138,10 @@ export class SliceWorld263 {
   constructor(sl) {
     this.sl = sl;
     this.ox = sl.ox; this.oy = sl.oy; this.oz = sl.oz;
-    this.states = sl.states; this.light = sl.light; this.biomes = sl.biomes;
+    this.states = sl.states; this.light = sl.light;
+    this.biomes = sl.biomes263 || sl.biomes; // native 26.3 ids when present
+    this.biomes263 = sl.biomes263 || null;
+    this.hasBiomes263 = !!this.biomes263;
   }
 
   getState(x, y, z) {
@@ -152,6 +163,15 @@ export class SliceWorld263 {
     if (lx < 0) lx = 0; else if (lx >= SLICE) lx = SLICE - 1;
     if (lz < 0) lz = 0; else if (lz >= SLICE) lz = SLICE - 1;
     return this.biomes[lz * SLICE + lx];
+  }
+
+  // Native 26.3 biome id (0..66), or -1 for legacy slices without it.
+  getBiome263(x, z) {
+    if (!this.biomes263) return -1;
+    let lx = x - this.ox, lz = z - this.oz;
+    if (lx < 0) lx = 0; else if (lx >= SLICE) lx = SLICE - 1;
+    if (lz < 0) lz = 0; else if (lz >= SLICE) lz = SLICE - 1;
+    return this.biomes263[lz * SLICE + lx];
   }
 
   getSectionBlocks(out) {

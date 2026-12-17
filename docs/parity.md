@@ -121,8 +121,9 @@ What is **still not 26.3** on the live path:
 - The 26.3 generator is not fully vanilla: trial chambers and abandoned camps
   are procedural approximations of the 26.3 jigsaw layouts/pools (no `.nbt`
   templates or chest/vault loot tables exist in the repo; see the table),
-  Nether/End saves keep the legacy cell form, and live biome colour/effect
-  selection still uses the legacy biome table.
+  Nether/End saves keep the legacy cell form. Live 26.3 biome colour/effect
+  selection now uses the native 26.3 biome table (see the 2026-12-17 note at
+  the end of this file); legacy 1.8 saves/worlds keep the 1.8 palette.
 
 Almost every gap below is one of two kinds:
 
@@ -136,21 +137,21 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Live terrain/biomes | Partly ★ | XL | 26.3 worlds use the 26.3 generator over y -64..319 (24 sections) through the staged Rust terrain path (`aquifer26_*`/`surface26_*`/`carver26_*` in `terrain-wasm263.js`, with `terrain26_*` fallback), with native state ids (deepslate below y=0, copper, amethyst, sculk and the rest of the 26.3 palette) in `sections263`; 1.8 saves keep the 1.8 GenLayer and 0..255. `?terrain=js`, `?carve=js`, `?aquifer=js` and `?surface=js` keep the JS stages. Live biome colour/effects still use the legacy biome table, and structures are incomplete (below). |
-| Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Live 26.3 worldgen uses it for biome names, ids, placement and structures (`gen263.js`, `generator263.js`); live biome colour/effect selection still uses the legacy 1.8 biome table (`biomes.js`). |
+| Live terrain/biomes | Partly ★ | XL | 26.3 worlds use the 26.3 generator over y -64..319 (24 sections) through the staged Rust terrain path (`aquifer26_*`/`surface26_*`/`carver26_*` in `terrain-wasm263.js`, with `terrain26_*` fallback), with native state ids (deepslate below y=0, copper, amethyst, sculk and the rest of the 26.3 palette) in `sections263`; 1.8 saves keep the 1.8 GenLayer and 0..255. `?terrain=js`, `?carve=js`, `?aquifer=js` and `?surface=js` keep the JS stages. Native 26.3 biome id columns now flow to the client (`Chunk.biomes263`, `World.getBiome263`, `SliceWorld.getBiome263`, `map_chunk` `pkt.biomes263`); live mesher tints, sky/fog/cloud/water-fog colours and map colours use the 26.3 biome effects with the 1.8 palette only as fallback when no 26.3 biome exists (see the 2026-12-17 note at the end). Structures are incomplete (below). |
+| Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Live 26.3 worldgen uses it for biome names, ids, placement and structures (`gen263.js`, `generator263.js`). Native 26.3 biome ids are stored on server/client chunks (`c.biomes263`, `Chunk.biomes263`) and mesh slices, so the live legacy mesher (`mesher.js`) takes grass/foliage/dry-foliage/water tint from `render/tint263.js` (swamp/dark-forest modifiers, fixed spruce/birch leaf colours, lily pad), the renderer takes sky/fog/water-fog/cloud colours from biome effects via `sky.js biomeSkyFog263`, and map colours use `world/map-colours263.js`. `world/biomes.js` is only the fallback for legacy 1.8 saves/worlds or missing 26.3 biome data. Live climate consumers (`world/biome-live263.js`, used by `render/weather.js` rain/snow type, `render/shader-frame.js` temperature/precipitation uniforms, `render/entity-renderer.js` temperature, the `game.js` eye temperature and the F3 biome line) also prefer 26.3 biome data with the legacy table as fallback. The main thread initialises `biomes263` and `tint263` in `assets.js` so renderer/particle lookups have the table. |
 | Structures | Partly ★ | L | Live 26.3: `structures263.js` defines all 14 sets / 44 entries — the 12 original sets / 25 entries (mineshafts normal and mesa, buried treasure, desert pyramids, jungle temples, igloos, swamp huts, ocean monuments, ocean ruins cold and warm, shipwrecks and beached shipwrecks, ruined portals with 7 variants, pillager outposts, villages with 5 variants), plus `trial_chambers` (1 entry) and `abandoned_camp` (18 biome variants) — run by Rust `structures26_*` with `?structures=js` fallback. Rust `structures2_*` adds strongholds, ancient cities, woodland mansions, trail ruins, nether fortresses/bastions/fossils and end cities. All 21 vanilla 26.3 sets / 52 types are covered. Trial chambers and abandoned camps follow the fixture spacing/separation, biome tags, start height, copper-bulb degradation rules and terrain adaptation and place chests, dispensers, trial spawners and vaults, but their geometry is procedural (no `.nbt` templates exist in repo) and no trial-chamber/reward/camp chest loot tables exist in repo data. Covered by `rustcore/tools/structures3-diff.mjs` and `tests/test-structures3-263.mjs`. 1.8 worlds keep their legacy structure set. |
 | Caves | Partly | M | 1.8 saves keep seed-exact worm caves + ravines. 26.3 worlds run the staged Rust aquifer, material rules and carvers across the full -64..319 range (`aquifer26_*`, `surface26_*`, `carver26_*` via `terrain-wasm263.js`, with monolithic `terrain26_*` fallback); parity is covered by the terrain/aquifer/carver diff harnesses. |
 | Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; drops and interactions still resolve through legacy block ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
 | Spawn point | Partly | S | `gen263.js findSpawn` walks a spiral up to 64 chunk rings (16 blocks per ring, up to 1024 blocks; fallback 128 rings = 2048), rejecting water/lava surfaces and heights above 200. Vanilla 26.3 keeps searching with biome viability rules, so spawns can still differ. |
-| Nether / End | Partly ★ | M | Live Nether/End run on the native 26.3 Rust stages `nether26_*` (its chunk call runs the 26.3 nether cave carver) and `end26_*` through the same worker/wasm pool as the Overworld (`app/js/local/vanilla26/nether-end-wasm263.js`; loader wrappers `api.nether26`/`api.end26`). They use the real 26.3 dimension height y = 0..255 (dimension_type height 256, min_y 0; sections 4..19 of the 24-section engine layout). The Nether native stage fills its logical height 128 (y = 0..127, sections 4..11). The End native stage fills the full 256 height (y = 0..255, sections 4..19) with exact vanilla 26.3 outer islands (`EndIslandFunction` + `SimplexNoise` seeded from `LegacyRandomSource(seed).consumeCount(17292)`) and exact `TheEndBiomeSource` biome selection (4096 chunk^2 center; erosion `end/islands` at chunk-center samples; thresholds 0.25 / -0.0625 / -0.21875); structures2/overlays still write above the terrain (End cities reach y = 177). Chunks carry native 26.3 flattened states in `sections263` (plus legacy 1.8 cells in `sections` for gameplay); the native 4x4x4 biome grids from the Rust stages drive `structures2` placement and are exposed on the generator (`nativeBiomes`/`nativeBiomeCells`), while the wire still sends the legacy biome columns. `structures2` still runs on top for nether fortress/bastion/fossil and end city with native-height/biome providers; the End overlays (10 obsidian pillars, bedrock exit fountain with end portal, obsidian entry platform at x=100,y=48) and the legacy Nether fortress fallback (when `structures2` is off or fails) are kept and write native states. `?nether=js` and `?end=js` select the old legacy JS generators (`nethergen.js`/`endergen.js`). Verified by `nether-diff.mjs`/`end-diff.mjs` (420 chunks, 5 seeds each, deterministic, snapshots match) and the focused wiring test. `end-diff.mjs` also diffs the End stage bit-for-bit against the pure-JS reference `end-ref263.js` (0 block and 0 biome differences). Nether/End chunks save in the 26.3 section format (`sections263` plus `minY = 0` / `height = 256` in `Freebuff`) and reload with their native 26.3 sections; old legacy-cell Nether/End saves still load through the legacy path. |
+| Nether / End | Partly ★ | M | Live Nether/End run on the native 26.3 Rust stages `nether26_*` (its chunk call runs the 26.3 nether cave carver) and `end26_*` through the same worker/wasm pool as the Overworld (`app/js/local/vanilla26/nether-end-wasm263.js`; loader wrappers `api.nether26`/`api.end26`). They use the real 26.3 dimension height y = 0..255 (dimension_type height 256, min_y 0; sections 4..19 of the 24-section engine layout). The Nether native stage fills its logical height 128 (y = 0..127, sections 4..11). The End native stage fills the full 256 height (y = 0..255, sections 4..19) with exact vanilla 26.3 outer islands (`EndIslandFunction` + `SimplexNoise` seeded from `LegacyRandomSource(seed).consumeCount(17292)`) and exact `TheEndBiomeSource` biome selection (4096 chunk^2 center; erosion `end/islands` at chunk-center samples; thresholds 0.25 / -0.0625 / -0.21875); structures2/overlays still write above the terrain (End cities reach y = 177). Chunks carry native 26.3 flattened states in `sections263` (plus legacy 1.8 cells in `sections` for gameplay); the native 4x4x4 biome grids from the Rust stages drive `structures2` placement and are exposed on the generator (`nativeBiomes`/`nativeBiomeCells`); the wire keeps sending the legacy biome columns and now also sends native 26.3 biome columns as `pkt.biomes263` (see the 2026-12-17 biome colours note). `structures2` still runs on top for nether fortress/bastion/fossil and end city with native-height/biome providers; the End overlays (10 obsidian pillars, bedrock exit fountain with end portal, obsidian entry platform at x=100,y=48) and the legacy Nether fortress fallback (when `structures2` is off or fails) are kept and write native states. `?nether=js` and `?end=js` select the old legacy JS generators (`nethergen.js`/`endergen.js`). Verified by `nether-diff.mjs`/`end-diff.mjs` (420 chunks, 5 seeds each, deterministic, snapshots match) and the focused wiring test. `end-diff.mjs` also diffs the End stage bit-for-bit against the pure-JS reference `end-ref263.js` (0 block and 0 biome differences). Nether/End chunks save in the 26.3 section format (`sections263` plus `minY = 0` / `height = 256` in `Freebuff`) and reload with their native 26.3 sections; old legacy-cell Nether/End saves still load through the legacy path. |
 
 ## Lighting and sky
 
 | Area | Status | Size | Note |
 |---|---|---|---|
 | Block/sky light | Partly ★ | L | Server-side generation lighting is clamped to one chunk; the client relights across loaded chunks, so seams can show as wrong darkness at chunk borders until relight catches up. A full cross-chunk server light engine is missing. |
-| Sky, sun, moon, stars | Partly | M | Live sky uses the 1.8 formula. Stars, moon phases and clouds work. 26.3 per-biome sky/fog/water colours exist as data but the live renderer does not use them. |
+| Sky, sun, moon, stars | Partly | M | Stars, moon phases and clouds work. `renderer.js updateEnvironment` now uses 26.3 biome effects for sky, fog, underwater water-fog and cloud colours (`sky.js biomeSkyFog263`, camera biome passed from `game.js`), keeping the 1.8 formulas as fallback when no 26.3 biome exists. Not checked in a browser or on a GPU. |
 | Smooth lighting / AO | Exists | — | Client mesher does smooth light + ambient occlusion. |
 
 ## Mobs and their AI
@@ -424,3 +425,43 @@ water vs knockback, TNT persistence, redstone reload, trampling, snow,
 brewing). The status and priority rows above were updated on 2026-12-16 to
 match these landed fixes and the Rust core wiring; the dated paragraphs below
 are the original log.
+
+## Biome colours 26.3 (2026-12-17)
+
+- **Data.** `app/data/mc263-biomes.json` (all 67 biomes: 57 Overworld, 5
+  Nether, 5 End) carries the vanilla 26.3 colours/effects cross-checked against
+  the checked-in vanilla data under `tests/fixtures/263-data/`: sparse
+  `grass_color`, `grass_color_modifier` (`swamp` for swamp/mangrove_swamp,
+  `dark_forest`), `foliage_color`, `dry_foliage_color`; per-biome
+  `water_color`, `water_fog_color`, `sky_color`, `fog_color`, `cloud_color`
+  (dimension-effective ARGB `#ccffffff`), plus temperature/rainfall and the
+  other effects. End `fog_color` now uses the 26.3 `the_end` default
+  `#181318`; `water_fog_end_distance` was added for swamp/mangrove_swamp. See
+  `docs/biome-colours.md`.
+- **Live path.** Native 26.3 biome id columns are stored on chunks
+  (`c.biomes263`, `Chunk.biomes263`), sent in `map_chunk` as `pkt.biomes263`,
+  read through `World.getBiome263`, copied into mesh slices (`sl.biomes263`)
+  and exposed as `SliceWorld.getBiome263`. The live legacy mesher uses
+  `tint263.js` colours for grass, tall grass, ferns, sugar cane, leaves, vines,
+  lily pads and water with the 1.8 colormap only as fallback; the native
+  26.3 mesher path (`SliceWorld263`/`Mesher263` and the Rust `mesher26` tint
+  arrays in `engine-wasm263.js`) reads the slice's native 26.3 biome columns;
+  the renderer uses 26.3 sky/fog/water-fog/cloud effects; maps use 26.3 biome
+  tints via `world/map-colours263.js`.
+- **Live consumers.** `app/js/world/biome-live263.js` reads the native biome
+  through `World.getBiome263` and falls back to the legacy table. Weather
+  rain/snow type (`render/weather.js`), shader-frame temperature/precipitation
+  uniforms (`render/shader-frame.js`), entity temperature
+  (`render/entity-renderer.js`), the eye temperature in `game.js` and the F3
+  biome line (`gui/debug-overlay.js`) now use it. `assets.js` initialises
+  `biomes263` and `tint263` on the main thread so renderer and particle
+  lookups see the 26.3 table.
+- **Limits.** Legacy 1.8 saves/worlds and chunks without native biomes keep
+  the 1.8 palette. Screenshots are plain canvas/GL captures with no separate
+  colour path. No browser/GPU visual check was run.
+- **Tests.** `tests/test-biome-colours263.mjs` (655 checks: data values, biome
+  lookups for plains, desert, swamp, badlands, cherry grove, taiga, jungle,
+  savanna, ocean, warped forest, crimson forest and the End, mesher tints,
+  biome transport, sky/fog helper, map colours, native mesher tint path) and
+  `tests/test-biome-plumbing263.mjs` (23 checks), `tests/test-map-colours263.mjs`
+  (19 checks); `tests/test-biomes263.mjs` still passes.

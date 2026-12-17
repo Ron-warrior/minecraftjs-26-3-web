@@ -16,7 +16,7 @@ import { entityMaterial, entityMesh, modelDevice } from './boxmodel.js';
 import { applyTransform } from './item-renderer.js';
 import { buildTextMeshes, destroyTextMeshes } from './text-mesh.js';
 import { blocks } from '../world/blocks.js';
-import { biomeInfo } from '../world/biomes.js';
+import { biomeInfoLive } from '../world/biome-live263.js';
 import { resolveState } from '../world/blockstates.js';
 import { FORMAT, colorParams, EntityParams } from '../gfx/device.js';
 import { mat4, D2R, aabbInFrustum } from '../gfx/math.js';
@@ -61,7 +61,7 @@ function farmVariant(game, e) {
   try {
     const w = game && game.world;
     if (!w || e.x === undefined || e.z === undefined) return 'temperate';
-    const t = (biomeInfo(w.getBiome(Math.floor(e.x), Math.floor(e.z))) || {}).temperature;
+    const t = (biomeInfoLive(w, Math.floor(e.x), Math.floor(e.z)) || {}).temperature;
     if (t === undefined) return 'temperate';
     if (t <= 0.15) return 'cold';
     if (t >= 0.95) return 'warm';
@@ -1731,7 +1731,7 @@ export class EntityRenderer {
         const c = m.colors[i];
         const base = c >> 2;
         if (base === 0) { rgba[i * 4 + 3] = ((i + (i >> 7)) & 1) * 8 + 16; continue; } // MapColor.airColor: faint checker
-        const col = MAP_BASE_COLORS[base] || [0, 0, 0];
+        const col = m.rgb ? [m.rgb[i * 3], m.rgb[i * 3 + 1], m.rgb[i * 3 + 2]] : (MAP_BASE_COLORS[base] || [0, 0, 0]);
         const mul = MAP_SHADES[c & 3];
         rgba[i * 4] = (col[0] * mul / 255) | 0;
         rgba[i * 4 + 1] = (col[1] * mul / 255) | 0;

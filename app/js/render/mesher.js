@@ -3,6 +3,8 @@
 import { nativeModelOffset, blocks, DIR_OFFSETS } from '../world/blocks.js';
 import { resolveState } from '../world/blockstates.js';
 import { grassColor, foliageColor, waterColor } from '../world/biomes.js';
+import { getBiome263 } from '../world/biomes263.js';
+import { grassColor263, foliageColor263, dryFoliageColor263, waterColor263 } from './tint263.js';
 import { computeVisibility } from './visgraph.js';
 import { SLICE } from '../world/slice.js';
 
@@ -170,20 +172,31 @@ export class Mesher {
   tintFor(state, tint, x, y, z) {
     if (tint < 0) return 0xffffff;
     const b = blocks[state >> 4];
+    if (!b) return 0xffffff;
     const n = b.name;
     const meta = state & 15;
     switch (n) {
       case 'grass': case 'tallgrass': case 'reeds': case 'double_plant':
-        return this.biomeBlend(x, y, z, grassColor);
+      case 'short_grass': case 'tall_grass': case 'fern': case 'large_fern':
+      case 'sugar_cane': case 'potted_fern': case 'potted_short_grass':
+        return this.biomeBlend(x, y, z, grassColor, (id, bx, bz) => grassColor263(id, bx, bz));
+      case 'short_dry_grass': case 'tall_dry_grass':
+        return this.biomeBlend(x, y, z, grassColor, (id) => dryFoliageColor263(id));
       case 'leaves': {
         const t = meta & 3;
         if (t === 1) return 0x619961;
         if (t === 2) return 0x80a755;
-        return this.biomeBlend(x, y, z, foliageColor);
+        return this.biomeBlend(x, y, z, foliageColor, (id) => foliageColor263(id));
       }
       case 'leaves2': case 'vine':
-        return this.biomeBlend(x, y, z, foliageColor);
-      case 'waterlily': return 0x208030;
+      case 'oak_leaves': case 'jungle_leaves': case 'acacia_leaves': case 'dark_oak_leaves':
+      case 'cherry_leaves': case 'mangrove_leaves': case 'pale_oak_leaves':
+      case 'azalea_leaves': case 'flowering_azalea_leaves':
+      case 'red_poplar_leaves': case 'orange_poplar_leaves': case 'yellow_poplar_leaves':
+        return this.biomeBlend(x, y, z, foliageColor, (id) => foliageColor263(id));
+      case 'spruce_leaves': return 0x619961;
+      case 'birch_leaves': return 0x80a755;
+      case 'waterlily': case 'lily_pad': return 0x208030;
       case 'pumpkin_stem': case 'melon_stem': {
         const age = meta & 7;
         return ((age * 32) << 16) | ((255 - age * 8) << 8) | (age * 4);
@@ -200,11 +213,23 @@ export class Mesher {
     }
   }
 
-  biomeBlend(x, y, z, fn) {
+  // 3x3 biome blend. `fn` is the legacy 1.8 palette; `fn263` (when given)
+  // reads the real 26.3 biome effects and is used whenever the world carries
+  // a 26.3 biome id for that column. The 1.8 palette is fallback only.
+  biomeBlend(x, y, z, fn, fn263) {
     let r = 0, g = 0, b = 0;
+    const w = this.world;
+    const has263 = !!fn263 && typeof w.getBiome263 === 'function';
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const c = fn(this.world.getBiome(x + dx, z + dz), y, x + dx, z + dz);
+        let c;
+        if (has263) {
+          const id263 = w.getBiome263(x + dx, z + dz);
+          if (id263 !== null && id263 !== undefined && id263 >= 0 && getBiome263(id263)) {
+            c = fn263(id263, x + dx, z + dz);
+          }
+        }
+        if (c === undefined) c = fn(w.getBiome(x + dx, z + dz), y, x + dx, z + dz);
         r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255;
       }
     }
@@ -520,7 +545,7 @@ export class Mesher {
     const still = lava ? this.lavaStill : this.waterStill;
     const flow = lava ? this.lavaFlow : this.waterFlow;
     if (!still || !flow) return;
-    const col = lava ? 0xffffff : this.biomeBlend(x, y, z, (bio) => waterColor(bio));
+    const col = lava ? 0xffffff : this.biomeBlend(x, y, z, (bio) => waterColor(bio), (id) => waterColor263(id));
     const cr = ((col >> 16) & 255) / 255, cg = ((col >> 8) & 255) / 255, cb = (col & 255) / 255;
     const up = w.getState(x, y + 1, z);
     const renderTop = !this.fluidMatches(up, lava);

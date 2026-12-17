@@ -85,6 +85,64 @@ export function cloudColor(angle, rain, thunder) {
   return [r, g, b];
 }
 
+// ---- 26.3 per-biome sky/fog/cloud colours ---------------------------------
+// The 26.3 biome registry stores packed RGB effects (sky_color, fog_color,
+// water_color, water_fog_color, cloud_color). These helpers turn them into the
+// normalized [r, g, b] values the renderer uses, with the same daylight, rain
+// and thunder shaping the 1.8 formula applies. They are pure so tests can
+// check the exact biome values.
+
+export function rgbFromPacked(col) {
+  return [((col >> 16) & 255) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255];
+}
+
+function skyDaylight(angle) {
+  let f = Math.cos(angle * Math.PI * 2) * 2 + 0.5;
+  return Math.min(1, Math.max(0, f));
+}
+
+function weatherTint(r, g, b, rain, thunder) {
+  if (rain > 0) {
+    const l = (r * 0.3 + g * 0.59 + b * 0.11) * 0.6;
+    const f = 1 - rain * 0.75;
+    r = r * f + l * (1 - f); g = g * f + l * (1 - f); b = b * f + l * (1 - f);
+  }
+  if (thunder > 0) {
+    const l = (r * 0.3 + g * 0.59 + b * 0.11) * 0.2;
+    const f = 1 - thunder * 0.75;
+    r = r * f + l * (1 - f); g = g * f + l * (1 - f); b = b * f + l * (1 - f);
+  }
+  return [r, g, b];
+}
+
+// BiomeSpecialEffects -> final colours for the current time and weather.
+// Missing fields fall back to the caller's legacy 1.8 values (null here).
+export function biomeSkyFog263(effects, angle, rain = 0, thunder = 0) {
+  if (!effects) return null;
+  const day = 0.18 + 0.82 * skyDaylight(angle);
+  let sky = null, fog = null, waterFog = null, cloud = null, water = null;
+  if (Number.isInteger(effects.sky_color)) {
+    const [r, g, b] = rgbFromPacked(effects.sky_color);
+    sky = weatherTint(r * day, g * day, b * day, rain, thunder);
+  }
+  if (Number.isInteger(effects.fog_color)) {
+    const [r, g, b] = rgbFromPacked(effects.fog_color);
+    fog = weatherTint(r, g, b, rain, thunder);
+  }
+  if (Number.isInteger(effects.water_fog_color)) waterFog = rgbFromPacked(effects.water_fog_color);
+  if (Number.isInteger(effects.water_color)) water = rgbFromPacked(effects.water_color);
+  if (Number.isInteger(effects.cloud_color)) {
+    cloud = rgbFromPacked(effects.cloud_color);
+    if (rain > 0) {
+      const l = (cloud[0] * 0.3 + cloud[1] * 0.59 + cloud[2] * 0.11) * 0.6;
+      const f = 1 - rain * 0.95;
+      cloud = [cloud[0] * f + l * (1 - f), cloud[1] * f + l * (1 - f), cloud[2] * f + l * (1 - f)];
+    }
+    cloud = [cloud[0] * (1 - thunder * 0.5), cloud[1] * (1 - thunder * 0.5), cloud[2] * (1 - thunder * 0.5)];
+  }
+  return { sky, fog, waterFog, cloud, water };
+}
+
 export function brightnessTable(dimension) {
   const f = dimension === -1 ? 0.1 : 0;
   const t = [];

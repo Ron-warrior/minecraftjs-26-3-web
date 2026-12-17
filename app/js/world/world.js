@@ -56,7 +56,7 @@ export class World {
     this.thunderStrength = 0;
   }
 
-  loadChunk(x, z, groundUp, bitMap, data, offset, skyLight, nativeData, nativeBitMap) {
+  loadChunk(x, z, groundUp, bitMap, data, offset, skyLight, nativeData, nativeBitMap, nativeBiomes) {
     let c = this.getChunk(x, z);
     if (groundUp && bitMap === 0) {
       if (c) { this.chunks.delete(x + ',' + z); this._gen++; this.emit('chunkUnloaded', c); }
@@ -72,6 +72,8 @@ export class World {
     }
     const n = c.load(data, offset, bitMap, groundUp, skyLight);
     c.loadNative(nativeData, nativeBitMap);
+    if (nativeBiomes && nativeBiomes.length === 256) c.loadBiomes263(nativeBiomes);
+    else if (groundUp && bitMap === 0) c.biomes263 = null;
     this._computeHeights(c);
     this.emit('chunkLoaded', c, bitMap, groundUp);
     return n;
@@ -100,6 +102,14 @@ export class World {
   getBiome(x, z) {
     const c = this._chunk(x >> 4, z >> 4);
     return c ? c.biomes[((z & 15) << 4) | (x & 15)] : 1;
+  }
+
+  // Native 26.3 biome id (0..66) for the column, or null when the chunk has
+  // no native biome data (old save / 1.8 world): callers then use getBiome.
+  getBiome263(x, z) {
+    const c = this._chunk(x >> 4, z >> 4);
+    if (!c || !c.biomes263) return null;
+    return c.biomes263[((z & 15) << 4) | (x & 15)];
   }
 
   getSkyLight(x, y, z) {
