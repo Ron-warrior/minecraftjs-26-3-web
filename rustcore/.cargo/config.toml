@@ -4,6 +4,6 @@
 # so the module needs at least 10.5 MiB. 32 MiB initial leaves room for the
 # lights queue and the scratch area; growth is allowed up to 512 MiB.
 rustflags = [
-  "-C", "link-arg=--initial-memory=33554432",
+  "-C", "link-arg=--initial-memory=58720256",
   "-C", "link-arg=--max-memory=536870912",
 ]

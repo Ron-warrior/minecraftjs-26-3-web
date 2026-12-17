@@ -241,6 +241,15 @@ node tests/test-entity-rows263.mjs
 echo '== live mobs/items/projectiles on Rust paths, flags and genStats =='
 node tests/test-entity-live263.mjs
 
+echo '== production entity bridge smoke + paged world check =='
+node rustcore/tools/entity-live-check.mjs
+
+echo '== real 26.3 mob loot tables Rust vs JS =='
+node tests/test-loot263.mjs
+
+echo '== every mob type, stuck arrows, snowballs and death loot Rust vs JS =='
+node tests/test-entity-full263.mjs
+
 echo '== live IDs integration (server gameplay, inventory, drops) =='
 node tests/test-ids-integration263.mjs
 

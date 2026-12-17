@@ -69,12 +69,19 @@ mod structures2;
 mod convert;
 mod codec;
 // R9: entity ticks and mob AI (entity_*).
+mod loot;
+mod loot_tables;
+mod entity_special;
+mod entity_extra_ai;
 mod entity;
 pub use entity::{
     entity_mobs_tick, entity_mobs_hurt, entity_items_tick, entity_projectiles_tick,
+    entity_projectiles_tick_ext, entity_world_paged_setup, entity_world_paged_clear,
+    entity_mobs_extra_setup, entity_mobs_spawn_extra_setup, entity_proj_extra_setup,
     entity_mob_stride, entity_item_stride, entity_proj_stride, entity_event_stride,
     entity_mob_max_hp,
 };
+pub use loot::{entity_loot_roll, entity_loot_table_for_mob};
 // 26.3 fluid rules (fluids26_*).
 mod fluids;
 // scheduled block-tick queues (ticks26_*).

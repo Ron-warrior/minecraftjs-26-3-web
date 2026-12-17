@@ -1,31 +1,49 @@
 // entity-rows263.js — pure row/event conversion helpers for the live Rust
 // entity kernels (rustcore/src/entity.rs, app/js/local/vanilla26/entity-wasm263.js).
 //
-// The kernels use flat f64 rows: mobs 32 fields, items 12 fields, projectiles
-// 16 fields, events 12 fields. These helpers map live JS mob/item/projectile
-// objects to rows and back, and translate event rows to named descriptors.
-// Row layouts match rustcore/tools/entity-diff.mjs exactly so live output stays
-// bit-identical to the parity harness.
+// The kernels use flat f64 rows: mobs 32 fields + 64 extras, items 12 fields,
+// projectiles 16 fields + 8 extras, events 12 fields. These helpers map live JS
+// mob/item/projectile objects to rows and back, and translate event rows to
+// named descriptors. Row layouts match rustcore/tools/entity-diff.mjs exactly
+// so live output stays bit-identical to the parity harness.
 import { MOB, ITEM, PROJ } from './entity-wasm263.js';
 
-// The 18 generic land-mob types the Rust kernel covers.
-export const SUPPORTED_MOB_TYPES = new Set([50, 51, 52, 54, 55, 57, 59, 60, 62, 90, 91, 92, 93, 95, 101, 103, 110, 111]);
+// Every live legacy mob type (50..69 and 90..120).
+export const SUPPORTED_MOB_TYPES = new Set([
+  50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
+  90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
+  108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+]);
+
+// ---- mob extras (companion stride 64 f64) ----------------------------------
+export const MOBX = {
+  FLAGS: 0, CARRIED: 1, FLEECE: 2, CATTYPE: 3, PROF: 4, TRADESEED: 5,
+  WILLING: 6, TARGET: 7, OWNER: 8, TELECD: 9, THROWCD: 10, DRINKCD: 11,
+  BEAMCD: 12, SPELLCD: 13, BURST: 14, BURSTT: 15, GRAZET: 16, DOORT: 17,
+  DOORSTAGE: 18, RIDER: 19, RIDEROF: 20, RIDING: 21, LIFE: 22, PHASE: 23,
+  SWOOPCD: 24, HITCD: 25, STRENGTH: 26, COAT: 27, VARIANT: 28, ARMOR: 29,
+  MOIST: 30, PUFF: 31, DIGT: 32, HOMEX: 33, HOMEZ: 34, HASEGG: 35,
+  PHANTOMSIZE: 36, TEMPER: 37, MAXTEMPER: 38, RESERVED: 39, EFFECTS: 40,
+  FXTIMER: 41, SPITCD: 42, SHOOTCD: 43, CHARGE: 44, FLYPHASE: 45, FLYT: 46,
+  LEN: 64,
+};
+export const MOBX_FLAG = {
+  CHARGED: 1 << 0, SITTING: 1 << 1, SHEARED: 1 << 2, SADDLED: 1 << 3,
+  ELDER: 1 << 4, TAME: 1 << 5, ANGRY: 1 << 6, NOCLIP: 1 << 7,
+  SHOULDERED: 1 << 8, HASCHEST: 1 << 9, RIDING: 1 << 10, PERSISTNAME: 1 << 11,
+};
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 export function mobEligible(m) {
   if (!m || typeof m !== 'object') return false;
-  if (!SUPPORTED_MOB_TYPES.has(m.type)) return false;
-  for (const k of ['id', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'health']) {
+  for (const k of ['id', 'type', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'health']) {
     if (typeof m[k] !== 'number' || !Number.isFinite(m[k])) return false;
   }
-  if (m.rider || m.riderOf || m.passenger || m.jockey) return false;
-  if (m.riding !== undefined && m.riding !== null && !(m.riding < 0)) return false;
-  if (m.noClip) return false;
   return true;
 }
 
-// Live mob -> 32-field row. Sentinels match entity-diff.mjs mobRow:
+// Live mob -> 32-field core row. Sentinels match entity-diff.mjs mobRow:
 // fuse/size/eggT undefined -> -1, booleans -> 0/1, non-finite numbers -> 0.
 export function mobToRow(m) {
   return [
@@ -37,6 +55,83 @@ export function mobToRow(m) {
   ];
 }
 
+// Live mob -> 64-field companion extras row.
+export function mobToExtras(m) {
+  const e = new Array(MOBX.LEN).fill(0);
+  if (!m || typeof m !== 'object') return e;
+  let flags = 0;
+  if (m.charged) flags |= MOBX_FLAG.CHARGED;
+  if (m.sitting) flags |= MOBX_FLAG.SITTING;
+  if (m.sheared) flags |= MOBX_FLAG.SHEARED;
+  if (m.saddled) flags |= MOBX_FLAG.SADDLED;
+  if (m.elder) flags |= MOBX_FLAG.ELDER;
+  if (m.tame) flags |= MOBX_FLAG.TAME;
+  if (m.angry || (m.type === 58 && (m.anger || 0) > 0)) flags |= MOBX_FLAG.ANGRY;
+  if (m.noClip) flags |= MOBX_FLAG.NOCLIP;
+  if (m.shouldered) flags |= MOBX_FLAG.SHOULDERED;
+  if (m.hasChest) flags |= MOBX_FLAG.HASCHEST;
+  if (m.riding !== undefined && m.riding !== null && m.riding >= 0) flags |= MOBX_FLAG.RIDING;
+  if ((m.customName || m.name) && !m.persisted) flags |= MOBX_FLAG.PERSISTNAME;
+  e[MOBX.FLAGS] = flags;
+  e[MOBX.CARRIED] = num(m.carried);
+  e[MOBX.FLEECE] = m.fleece === undefined ? 0 : num(m.fleece);
+  e[MOBX.CATTYPE] = num(m.catType);
+  e[MOBX.PROF] = num(m.prof);
+  e[MOBX.TRADESEED] = num(m.tradeSeed);
+  e[MOBX.WILLING] = m.willing ? 1 : 0;
+  e[MOBX.TARGET] = num(m.target);
+  e[MOBX.OWNER] = num(m.owner);
+  e[MOBX.TELECD] = num(m.teleCd);
+  e[MOBX.THROWCD] = num(m.throwCd);
+  e[MOBX.DRINKCD] = num(m.drinkCd);
+  e[MOBX.BEAMCD] = num(m.beamCd);
+  e[MOBX.SPELLCD] = num(m.spellCd);
+  e[MOBX.BURST] = num(m.burst);
+  e[MOBX.BURSTT] = num(m.burstT);
+  e[MOBX.GRAZET] = num(m.grazeT);
+  e[MOBX.DOORT] = num(m.doorT);
+  e[MOBX.DOORSTAGE] = m.doorStage === undefined ? -1 : num(m.doorStage);
+  e[MOBX.RIDER] = num(m.rider);
+  e[MOBX.RIDEROF] = num(m.riderOf);
+  e[MOBX.RIDING] = m.riding === undefined || m.riding === null ? -1 : num(m.riding);
+  e[MOBX.LIFE] = num(m.life);
+  e[MOBX.PHASE] = num(m.phase);
+  e[MOBX.SWOOPCD] = num(m.swoopCd);
+  e[MOBX.HITCD] = num(m.hitCd);
+  e[MOBX.STRENGTH] = num(m.strength);
+  e[MOBX.COAT] = num(m.coat);
+  e[MOBX.VARIANT] = num(m.variant);
+  e[MOBX.ARMOR] = num(m.armor);
+  e[MOBX.MOIST] = num(m.moist);
+  e[MOBX.PUFF] = num(m.puff);
+  e[MOBX.DIGT] = num(m.digT);
+  if (m.homeBeach && typeof m.homeBeach === 'object') {
+    e[MOBX.HOMEX] = num(m.homeBeach.x);
+    e[MOBX.HOMEZ] = num(m.homeBeach.z);
+  }
+  e[MOBX.HASEGG] = m.hasEgg ? 1 : 0;
+  e[MOBX.PHANTOMSIZE] = num(m.phantomSize);
+  e[MOBX.TEMPER] = num(m.temper);
+  e[MOBX.MAXTEMPER] = num(m.maxTemper);
+  let fx = 0;
+  try {
+    if (m.effects && typeof m.effects.has === 'function') {
+      if (m.effects.has(19)) fx |= 1 << 0;
+      if (m.effects.has(20)) fx |= 1 << 1;
+      if (m.effects.has(10)) fx |= 1 << 2;
+      if (m.effects.has(1)) fx |= 1 << 3;
+      if (m.effects.has(2)) fx |= 1 << 4;
+    }
+  } catch { }
+  e[MOBX.EFFECTS] = fx;
+  e[MOBX.FXTIMER] = num(m.fxTimer);
+  e[MOBX.SPITCD] = num(m.spitCd);
+  e[MOBX.SHOOTCD] = num(m.shootCd);
+  e[MOBX.FLYPHASE] = num(m.flyPhase);
+  e[MOBX.FLYT] = num(m.flyT);
+  return e;
+}
+
 const MOB_NUM_FIELDS = [
   [MOB.X, 'x'], [MOB.Y, 'y'], [MOB.Z, 'z'], [MOB.YAW, 'yaw'], [MOB.VX, 'vx'], [MOB.VY, 'vy'], [MOB.VZ, 'vz'],
   [MOB.HEALTH, 'health'], [MOB.AGE, 'age'], [MOB.ATKCD, 'atkCd'], [MOB.WANDERT, 'wanderT'], [MOB.WX, 'wx'],
@@ -44,8 +139,8 @@ const MOB_NUM_FIELDS = [
   [MOB.BABY, 'baby'], [MOB.RABBITTYPE, 'rabbitType'], [MOB.BURNT, 'burnT'], [MOB.DROWNT, 'drownT'], [MOB.LEAPCD, 'leapCd'],
 ];
 
-// Apply a Rust row back to a live mob object.
-export function rowToMob(row, m) {
+// Apply a Rust row (+ optional extras row) back to a live mob object.
+export function rowToMob(row, m, extra) {
   if (!row || !m) return m;
   for (const [idx, key] of MOB_NUM_FIELDS) m[key] = row[idx];
   m.onGround = !!row[MOB.ONGROUND];
@@ -58,6 +153,67 @@ export function rowToMob(row, m) {
   m.wither = !!row[MOB.WITHER];
   m.tame = !!row[MOB.TAME];
   m.persisted = !!row[MOB.PERSISTED];
+  if (extra && extra.length >= MOBX.LEN) {
+    const f = extra[MOBX.FLAGS] | 0;
+    m.charged = !!(f & MOBX_FLAG.CHARGED);
+    m.sitting = !!(f & MOBX_FLAG.SITTING);
+    m.sheared = !!(f & MOBX_FLAG.SHEARED);
+    m.saddled = !!(f & MOBX_FLAG.SADDLED);
+    m.elder = !!(f & MOBX_FLAG.ELDER);
+    m.shouldered = !!(f & MOBX_FLAG.SHOULDERED);
+    m.hasChest = !!(f & MOBX_FLAG.HASCHEST);
+    if (f & MOBX_FLAG.TAME) m.tame = true;
+    if (f & MOBX_FLAG.NOCLIP) m.noClip = true;
+    if (f & MOBX_FLAG.ANGRY) { if (m.type === 58) m.angry = true; }
+    else if (m.type === 58) m.angry = false;
+    m.carried = extra[MOBX.CARRIED] || 0;
+    if (extra[MOBX.FLEECE] !== undefined) m.fleece = extra[MOBX.FLEECE];
+    m.catType = extra[MOBX.CATTYPE];
+    m.prof = extra[MOBX.PROF];
+    m.tradeSeed = extra[MOBX.TRADESEED];
+    m.willing = !!extra[MOBX.WILLING];
+    m.target = extra[MOBX.TARGET] || 0;
+    m.owner = extra[MOBX.OWNER] || null;
+    m.teleCd = extra[MOBX.TELECD];
+    m.throwCd = extra[MOBX.THROWCD];
+    m.drinkCd = extra[MOBX.DRINKCD];
+    m.beamCd = extra[MOBX.BEAMCD];
+    m.spellCd = extra[MOBX.SPELLCD];
+    m.burst = extra[MOBX.BURST];
+    m.burstT = extra[MOBX.BURSTT];
+    m.grazeT = extra[MOBX.GRAZET];
+    m.doorT = extra[MOBX.DOORT];
+    m.doorStage = extra[MOBX.DOORSTAGE];
+    m.rider = extra[MOBX.RIDER] > 0 ? extra[MOBX.RIDER] : 0;
+    m.riderOf = extra[MOBX.RIDEROF] > 0 ? extra[MOBX.RIDEROF] : 0;
+    if (extra[MOBX.RIDING] >= 0) m.riding = extra[MOBX.RIDING];
+    else if (m.riding === undefined) m.riding = -1;
+    m.life = extra[MOBX.LIFE];
+    m.phase = extra[MOBX.PHASE];
+    m.swoopCd = extra[MOBX.SWOOPCD];
+    m.hitCd = extra[MOBX.HITCD];
+    m.strength = extra[MOBX.STRENGTH];
+    m.coat = extra[MOBX.COAT];
+    m.variant = extra[MOBX.VARIANT];
+    m.armor = extra[MOBX.ARMOR];
+    m.moist = extra[MOBX.MOIST];
+    m.puff = extra[MOBX.PUFF];
+    m.digT = extra[MOBX.DIGT];
+    if (m.homeBeach && typeof m.homeBeach === 'object') {
+      m.homeBeach.x = extra[MOBX.HOMEX];
+      m.homeBeach.z = extra[MOBX.HOMEZ];
+    } else if (m.type === 102) {
+      m.homeBeach = { x: extra[MOBX.HOMEX], z: extra[MOBX.HOMEZ] };
+    }
+    m.hasEgg = !!extra[MOBX.HASEGG];
+    m.phantomSize = extra[MOBX.PHANTOMSIZE];
+    m.temper = extra[MOBX.TEMPER];
+    m.maxTemper = extra[MOBX.MAXTEMPER];
+    m.spitCd = extra[MOBX.SPITCD];
+    m.shootCd = extra[MOBX.SHOOTCD];
+    m.flyPhase = extra[MOBX.FLYPHASE];
+    m.flyT = extra[MOBX.FLYT];
+  }
   return m;
 }
 
@@ -99,8 +255,6 @@ export function projectileToRow(id, kind, a) {
     row[PROJ.STUCK] = a.stuck ? 1 : 0;
     row[PROJ.STUCKAGE] = num(a.stuckAge);
     row[PROJ.BASEDMG] = a.baseDamage === undefined ? 2 : num(a.baseDamage);
-    // Harness arrows are always player arrows; live arrows carry fromPlayer
-    // and owner explicitly, so honour them and default to the harness value.
     row[PROJ.FROMPLAYER] = a.fromPlayer === undefined ? 1 : (a.fromPlayer ? 1 : 0);
     row[PROJ.CREATIVE] = a.creative ? 1 : 0;
     row[PROJ.SLOW] = a.slow ? 1 : 0;
@@ -109,6 +263,25 @@ export function projectileToRow(id, kind, a) {
     row[PROJ.LIFE] = a.life === undefined ? 20 : num(a.life);
   }
   return row;
+}
+
+// Companion projectile extras row (stride 8): [itemId, itemDamage, potion,
+// spectral, punch, flame, bane, crit].
+export function projectileToExtra(a, kind = 0) {
+  const e = new Array(8).fill(0);
+  if (!a) return e;
+  const it = a.item || {};
+  if (kind === 0) {
+    e[0] = it.id === undefined ? 262 : num(it.id);
+    e[1] = num(it.damage);
+    e[2] = a.potion === null || a.potion === undefined ? 0 : num(a.potion);
+    e[3] = a.spectral ? 1 : 0;
+    e[4] = num(a.punch);
+    e[5] = num(a.flame);
+    e[6] = num(a.bane);
+    e[7] = a.crit ? 1 : 0;
+  }
+  return e;
 }
 
 // Apply shared fields of a Rust projectile row back to the live object.
@@ -142,7 +315,7 @@ export function eventToLive(ev) {
     case 2:
       return { kind: 'addFx', effectId: ev[1], duration: ev[2], amplifier: ev[3] };
     case 3:
-      return { kind: 'spawnDrop', itemId: ev[1], count: ev[2], x: ev[3], y: ev[4], z: ev[5] };
+      return { kind: 'spawnDrop', itemId: ev[1], count: ev[2], x: ev[3], y: ev[4], z: ev[5], damage: ev[6] || 0, potion: ev[7] || 0 };
     case 4:
       return {
         kind: 'fireArrow', x: ev[1], y: ev[2], z: ev[3], dx: ev[4], dy: ev[5], dz: ev[6],
@@ -151,15 +324,31 @@ export function eventToLive(ev) {
     case 5:
       return { kind: 'explode', x: ev[1], y: ev[2], z: ev[3], radius: ev[4], sourceId: ev[5] };
     case 6:
-      return { kind: 'arrowPickup', itemId: ev[1] };
+      return { kind: 'arrowPickup', itemId: ev[1], damage: ev[2] || 0, potion: ev[3] || 0 };
     case 7:
-      return { kind: 'snowHit', kindCode: ev[1], x: ev[2], y: ev[3], z: ev[4] };
+      return { kind: 'snowHit', kindCode: ev[1], x: ev[2], y: ev[3], z: ev[4], mobId: ev[5] || 0 };
     case 8:
       return { kind: 'pearlHit', x: ev[1], y: ev[2], z: ev[3] };
     case 9:
       return { kind: 'potionHit', x: ev[1], y: ev[2], z: ev[3] };
     case 10:
       return { kind: 'itemPickup', itemId: ev[1], damage: ev[2] };
+    case 11:
+      return { kind: 'death', mobId: ev[1], mobType: ev[2], x: ev[3], y: ev[4], z: ev[5], flags: ev[6] | 0, killedByPlayer: !!ev[7] };
+    case 12:
+      return { kind: 'fireball', x: ev[1], y: ev[2], z: ev[3], vx: ev[4], vy: ev[5], vz: ev[6], power: ev[7], ownerId: ev[8], fireKind: ev[9] | 0 };
+    case 13:
+      return { kind: 'teleport', mobId: ev[1], x: ev[2], y: ev[3], z: ev[4], yaw: ev[5] || 0 };
+    case 14:
+      return { kind: 'setBlock', x: ev[1], y: ev[2], z: ev[3], state: ev[4] | 0 };
+    case 15:
+      return { kind: 'potionThrow', x: ev[1], y: ev[2], z: ev[3], vx: ev[4], vy: ev[5], vz: ev[6], itemId: ev[7], damage: ev[8] | 0, ownerId: ev[9] };
+    case 16:
+      return { kind: 'hurtMob', targetId: ev[1] | 0, amount: ev[2], attackerId: ev[3] | 0 };
+    case 17:
+      return { kind: 'sound', soundCode: ev[1] | 0, x: ev[2], y: ev[3], z: ev[4], volume: ev[5] || 1, pitch: ev[6] || 1 };
+    case 18:
+      return { kind: 'meta', mobId: ev[1] | 0, metaKind: ev[2] | 0, value: ev[3] };
     default:
       return { kind: 'unknown', raw: ev };
   }
@@ -171,6 +360,6 @@ export function isNightTime(time) {
 }
 
 export default {
-  SUPPORTED_MOB_TYPES, mobEligible, mobToRow, rowToMob,
-  itemToRow, rowToItem, projectileToRow, projectileApplyRow, eventToLive, isNightTime,
+  SUPPORTED_MOB_TYPES, MOBX, MOBX_FLAG, mobEligible, mobToRow, mobToExtras, rowToMob,
+  itemToRow, rowToItem, projectileToRow, projectileToExtra, projectileApplyRow, eventToLive, isNightTime,
 };

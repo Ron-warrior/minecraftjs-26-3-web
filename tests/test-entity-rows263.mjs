@@ -15,26 +15,25 @@ function check(name, cond, detail = '') {
 const near = (a, b) => Math.abs(a - b) < 1e-12;
 
 // ---- supported set / eligibility ----
-check('supported set size 18', SUPPORTED_MOB_TYPES.size === 18);
-for (const t of [50, 51, 52, 54, 55, 57, 59, 60, 62, 90, 91, 92, 93, 95, 101, 103, 110, 111]) {
-  check('supported type ' + t, SUPPORTED_MOB_TYPES.has(t));
-}
-check('unsupported type 56 (ghast)', !SUPPORTED_MOB_TYPES.has(56));
+check('supported set size 51', SUPPORTED_MOB_TYPES.size === 51);
+for (let t = 50; t <= 69; t++) check('supported type ' + t, SUPPORTED_MOB_TYPES.has(t));
+for (let t = 90; t <= 120; t++) check('supported type ' + t, SUPPORTED_MOB_TYPES.has(t));
+check('ghast type 56 supported', SUPPORTED_MOB_TYPES.has(56));
 const baseMob = () => ({
   id: 7, type: 50, x: 10.5, y: 41, z: -2.25, yaw: 30, vx: 0.1, vy: 0, vz: -0.2, health: 20,
   age: 12, onGround: true, atkCd: 3, wanderT: 40, wx: 1.5, wz: -3.5, panic: 0, anger: 0,
   love: 0, cool: 0, baby: 0, rabbitType: 0, burnT: 5, drownT: 6, leapCd: 7, persisted: true,
 });
 check('eligible basic creeper', mobEligible(baseMob()));
-check('ineligible ghast type', !mobEligible({ ...baseMob(), type: 56 }));
+check('eligible ghast type 56', mobEligible({ ...baseMob(), type: 56 }));
 check('ineligible NaN position', !mobEligible({ ...baseMob(), x: NaN }));
 check('ineligible missing health', !mobEligible({ ...baseMob(), health: undefined }));
-check('ineligible rider', !mobEligible({ ...baseMob(), rider: 9 }));
-check('ineligible riderOf', !mobEligible({ ...baseMob(), riderOf: 9 }));
-check('ineligible riding', !mobEligible({ ...baseMob(), riding: 3 }));
+check('eligible rider extras', mobEligible({ ...baseMob(), rider: 9 }));
+check('eligible riderOf extras', mobEligible({ ...baseMob(), riderOf: 9 }));
+check('eligible riding extras', mobEligible({ ...baseMob(), riding: 3 }));
 check('riding -1 ok', mobEligible({ ...baseMob(), riding: -1 }));
-check('ineligible noClip', !mobEligible({ ...baseMob(), noClip: true }));
-check('ineligible jockey', !mobEligible({ ...baseMob(), jockey: true }));
+check('eligible noClip extras', mobEligible({ ...baseMob(), noClip: true }));
+check('eligible jockey extras', mobEligible({ ...baseMob(), jockey: true }));
 check('null mob ineligible', !mobEligible(null));
 
 // ---- mob row round trip ----

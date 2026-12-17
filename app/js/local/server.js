@@ -81,7 +81,7 @@ import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityO
 import { loadMcrs, mcrsSync } from '../../mcrs/loader.js';
 import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
 import { createEntityWasm263 } from './vanilla26/entity-wasm263.js';
-import { itemToRow, rowToItem, projectileToRow, projectileApplyRow, eventToLive } from './vanilla26/entity-rows263.js';
+import { itemToRow, rowToItem, mobToRow, projectileToRow, projectileApplyRow, eventToLive } from './vanilla26/entity-rows263.js';
 import { state263At as gameplayState263At, block263At as gameplayBlock263At, blockDef263At as gameplayBlockDef263At, blockName263At as gameplayBlockName263At, setState263At as gameplaySetState263At } from './vanilla26/gameplay263.js';
 import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, initInventory263, normalizeItemStack263, toStack263 as toStackObj263, inventoryTo263 } from '../modules/shared.js';
 import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
@@ -1672,7 +1672,7 @@ export class LocalServer {
       }
       return c;
     }
-    c = { secs: legacy, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, structures: g.structures || { starts: {}, References: {} } };
+    c = { secs: legacy, biomes: g.biomes, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1, structures: g.structures || { starts: {}, References: {} } };
     if (native) {
       c.sections263 = native;
       c.minY = nativeMinY;
@@ -1792,6 +1792,9 @@ export class LocalServer {
   }
 
   rawSet(c, x, y, z, state) {
+    // Per-chunk edit version for the paged entity world cache (the bridge
+    // skips copying unchanged 16x16x16 sections on every tick).
+    c.ver = (c.ver || 0) + 1;
     // Keep the native 26.3 copy in sync with the legacy store on edits when
     // the 26.3 ID mapping is available. A chunk with no native copy stays
     // legacy-only; when the mapping is unavailable the old fallback clears
@@ -5502,6 +5505,21 @@ export class LocalServer {
         isLoaded: (cx, cz) => {
           try { return !!(s.chunks && s.chunks.has((s.dim ?? 0) + ':' + cx + ',' + cz)); } catch { return false; }
         },
+        // Unbounded loaded-chunk access for the paged Rust world: hand the
+        // bridge the live section view and a per-chunk edit version instead
+        // of copying a fixed 32x48x32 box around the player.
+        getSection: (cx, cz, sy) => {
+          try {
+            const c = s.chunkAt(cx, cz);
+            if (!c || !c.secs) return null;
+            const sec = c.secs[sy];
+            return sec || null;
+          } catch { return null; }
+        },
+        chunkVersion: (cx, cz) => {
+          try { const c = s.chunkAt(cx, cz); return c ? (c.ver || 0) : 0; } catch { return 0; }
+        },
+        getDim: () => s.dim ?? 0,
         tables: { solid, sky, opaque },
       });
     } catch (e) {
@@ -7820,8 +7838,25 @@ export class LocalServer {
     const bridge = this.entityBridge;
     if (!bridge || !bridge.ready) return null;
     const row = projectileToRow(id, rowKind, a);
+    // Arrow extras: item stack + tipped/spectral/flame/punch/bane/crit are
+    // not in the 16-field row, so carry them in the parallel extras slot.
+    const extra = [
+      rowKind === 0 ? ((a.item && a.item.id !== undefined ? a.item.id : ARROW_ITEM) | 0) : 0,
+      rowKind === 0 ? ((a.item && a.item.damage) | 0) : 0,
+      rowKind === 0 && a.potion !== null && a.potion !== undefined ? (a.potion | 0) : 0,
+      rowKind === 0 && a.spectral ? 1 : 0,
+      rowKind === 0 ? (a.punch | 0) : 0,
+      rowKind === 0 ? (a.flame | 0) : 0,
+      rowKind === 0 ? (a.bane | 0) : 0,
+      rowKind === 0 && a.crit ? 1 : 0,
+    ];
+    const mobs = (this.mobs && this.mobs.list && this.mobs.list.size)
+      ? [...this.mobs.list.values()].map((m) => mobToRow(m)) : undefined;
+    const creative = this.isCreative() ? 1 : 0;
     const res = bridge.projectilesTick([row], {
       playerX: this.pos.x, playerY: this.pos.y, playerZ: this.pos.z, playerHealth: this.health,
+      creative, playerCreative: creative, gameMode: this.gameMode || 0,
+      extras: [extra], projExtras: [extra], extra, projExtra: extra, mobs,
     });
     return res && res.rc >= 0 ? res : null;
   }
@@ -7852,8 +7887,6 @@ export class LocalServer {
     const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
     if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.potionsTickJS.call(this); }
     if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.potionsTickJS.call(this); }
-    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
-    if (!this.projEntriesOk(bridge, this.potions)) { this.markEntityFallback('proj'); return LocalServer.prototype.potionsTickJS.call(this); }
     const entries = [...this.potions];
     for (let i = 0; i < entries.length; i++) {
       const [id, a] = entries[i];
@@ -8551,8 +8584,6 @@ export class LocalServer {
     const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
     if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.pearlsTickJS.call(this); }
     if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.pearlsTickJS.call(this); }
-    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
-    if (!this.projEntriesOk(bridge, this.pearls)) { this.markEntityFallback('proj'); return LocalServer.prototype.pearlsTickJS.call(this); }
     const entries = [...this.pearls];
     for (let i = 0; i < entries.length; i++) {
       const [id, a] = entries[i];
@@ -8672,8 +8703,6 @@ export class LocalServer {
     const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
     if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.rocketsTickJS.call(this); }
     if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.rocketsTickJS.call(this); }
-    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
-    if (!this.projEntriesOk(bridge, this.rockets)) { this.markEntityFallback('proj'); return LocalServer.prototype.rocketsTickJS.call(this); }
     const entries = [...this.rockets];
     for (let i = 0; i < entries.length; i++) {
       const [id, r] = entries[i];
@@ -8829,11 +8858,6 @@ export class LocalServer {
     const bridge = this.entityBridge || (typeof this.ensureEntityBridge === 'function' ? this.ensureEntityBridge() : null);
     if (entityPathFor(this, 'proj') === 'js') { if (bridge) bridge.markJs('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
     if (!bridge || !bridge.ready) { if (bridge) this.markEntityFallback('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
-    // Mob collision is checked before block collision in the JS path; when
-    // live mobs exist the JS loop owns that ordering.
-    if (this.mobs && this.mobs.list && this.mobs.list.size > 0) { this.markEntityFallback('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
-    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
-    if (!this.projEntriesOk(bridge, this.snows)) { this.markEntityFallback('proj'); return LocalServer.prototype.snowsTickJS.call(this); }
     const entries = [...this.snows];
     for (let i = 0; i < entries.length; i++) {
       const [id, a] = entries[i];
@@ -8841,13 +8865,17 @@ export class LocalServer {
       const rowKind = a.kind === 'egg' ? 2 : 1;
       const res = this.rustProjCall(id, a, rowKind);
       if (!res) { this.projectilesJsRemainder(rowKind, entries.slice(i).map(([rid]) => rid)); return; }
-      let hit = null;
-      for (const ev of res.events || []) { const e = eventToLive(ev); if (e.kind === 'snowHit') hit = e; }
+      let hit = null, hitMobId;
+      for (const ev of res.events || []) {
+        if (!ev || (ev[0] | 0) !== 7) continue;
+        hit = { kindCode: ev[1] | 0, x: ev[2], y: ev[3], z: ev[4] };
+        hitMobId = ev[5] ? (ev[5] | 0) : undefined;
+      }
       if (res.rows && res.rows.length) {
         projectileApplyRow(res.rows[0], rowKind, a);
         if ((this.tickN + id) % 2 === 0) this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
       } else if (hit) {
-        this.snowHit(id, { ...a, x: hit.x, y: hit.y, z: hit.z, kind: (hit.kindCode | 0) === 2 ? 'egg' : 'snow' });
+        this.snowHit(id, { ...a, x: hit.x, y: hit.y, z: hit.z, kind: (hit.kindCode | 0) === 2 ? 'egg' : 'snow', mobId: hitMobId });
       } else {
         this.snows.delete(id);
         this.send({ name: 'entity_destroy', entityIds: [id] });
@@ -9066,22 +9094,41 @@ export class LocalServer {
     const entries = [...this.shots.entries()];
     let ok = true;
     for (const [, a] of entries) {
-      if (!a || a.stuck || (a.item && (a.item.id | 0) !== ARROW_ITEM) ||
-          !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(a.z)) { ok = false; break; }
+      if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(a.z)) { ok = false; break; }
     }
-    bridge.beginWorld(this.pos.x, this.pos.y, this.pos.z);
-    if (!ok || !this.projEntriesOk(bridge, this.shots)) { this.markEntityFallback('proj'); return LocalServer.prototype.shotsTickJS.call(this); }
+    if (!ok) { this.markEntityFallback('proj'); return LocalServer.prototype.shotsTickJS.call(this); }
     for (let i = 0; i < entries.length; i++) {
       const [id, a] = entries[i];
       if (!this.shots.has(id)) continue;
       const res = this.rustProjCall(id, a, 0);
       if (!res) { this.projectilesJsRemainder(0, entries.slice(i).map(([rid]) => rid)); return; }
+      // Rust stuck-arrow pickup event 6 carries the item stack to give.
+      let pick = null;
+      for (const ev of res.events || []) {
+        if (ev && (ev[0] | 0) === 6) pick = { id: ev[1] | 0, damage: ev[2] | 0, potion: ev[3] | 0 };
+      }
+      if (pick) {
+        this.shots.delete(id);
+        this.send({ name: 'entity_destroy', entityIds: [id] });
+        const give = pick.id === TIPPED_ARROW_ITEM && a.item && a.item.id === TIPPED_ARROW_ITEM
+          ? { id: pick.id, count: 1, damage: a.item.damage | 0, nbt: a.item.nbt || null }
+          : { id: pick.id, count: 1, damage: pick.damage | 0, nbt: null };
+        this.addToPlayer(give);
+        this.syncInventory();
+        this.send({ name: 'named_sound_effect', soundName: 'random.pop', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1 });
+        continue;
+      }
       if (!res.rows || !res.rows.length) {
         this.shots.delete(id);
         this.send({ name: 'entity_destroy', entityIds: [id] });
         continue;
       }
       projectileApplyRow(res.rows[0], 0, a);
+      // A stuck tipped arrow reverts to a plain arrow after 600 ticks so a
+      // later pickup gives the plain arrow (JS shotsTickJS parity).
+      if (a.stuck && a.item && (a.item.id | 0) === TIPPED_ARROW_ITEM && (a.stuckAge || 0) > TIPPED_REVERT_TICKS) {
+        a.item = plainArrowItem();
+      }
       // The Rust arrow kernel moves and sticks the arrow; player/mob/LAN
       // hit checks stay in JS (same order as shotsTickJS).
       if (!a.fromPlayer && this.health > 0 && !this.noHarm()) {
@@ -10149,16 +10196,10 @@ export class LocalServer {
       let countedByBridge = false;
       try {
         const entries = [...this.drops.entries()];
-        if (entries.length <= 200 && entries.length <= 256) {
-          bridge.beginWorld(px, py, pz);
+        if (entries.length <= 512) {
           let ok = true;
           for (const [id, d] of entries) {
-            if (!d || !d.item || !Number.isFinite(d.x) || !Number.isFinite(d.y) || !Number.isFinite(d.z) || !bridge.covers(d.x, d.y, d.z)) { ok = false; break; }
-            const dx = d.x - px, dy = (d.y + 0.3) - (py + 0.5), dz = d.z - pz;
-            const near = dx * dx + dy * dy + dz * dz < 2.25 && (d.age + 1) > 10 && this.health > 0 && this.gameMode !== 3;
-            const emptyInv = !this.sinv || !this.sinv.main || this.sinv.main.every((s) => !s);
-            const max = this.stackSize ? (this.stackSize.get(d.item.id) || 64) : 64;
-            if (near && (!emptyInv || (d.item.count || 1) > max)) { ok = false; break; }
+            if (!d || !d.item || !Number.isFinite(d.x) || !Number.isFinite(d.y) || !Number.isFinite(d.z)) { ok = false; break; }
           }
           if (ok) {
             const rows = entries.map(([id, d]) => itemToRow(id, d));

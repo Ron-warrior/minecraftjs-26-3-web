@@ -63,7 +63,7 @@ if (spawnSync('rustc', ['--print', 'target-list'], { env, encoding: 'utf8' }).st
 env.RUSTFLAGS = [
   env.RUSTFLAGS || '',
   '-C target-feature=+simd128',
-  '-C link-arg=--initial-memory=33554432',
+  '-C link-arg=--initial-memory=58720256',
   '-C link-arg=--max-memory=536870912',
 ].join(' ').trim();
 console.log('[rust] cargo build --release --target ' + TARGET);

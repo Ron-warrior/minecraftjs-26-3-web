@@ -118,6 +118,10 @@ const EV_STRIDE: usize = 12;
 // 9 potion hit    [9, x, y, z]
 // 10 item pickup  [10, itemId, damage]
 
+use crate::entity_extra_ai;
+use crate::entity_special;
+use crate::loot::{self, Ctx as LootCtx};
+
 const JAVA_MULT: u64 = 0x5DEECE66D;
 const JAVA_ADD: u64 = 0xB;
 const JAVA_MASK: u64 = (1u64 << 48) - 1;
@@ -394,6 +398,129 @@ fn melee_of(t: i32) -> Option<f64> {
     })
 }
 
+// ---- paged world configuration (unbounded loaded chunks) ----
+#[derive(Clone, Copy)]
+struct PagedCfg {
+    active: bool,
+    pages: *const u16,
+    pages_cap: u32,
+    page_dir: *const i32,
+    page_slots: u32,
+    sky_top: *const i16,
+    sky_cap: u32,
+    sky_dir: *const i32,
+    sky_slots: u32,
+    min_y: i32,
+    max_y: i32,
+}
+static mut PAGED_CFG: PagedCfg = PagedCfg {
+    active: false,
+    pages: std::ptr::null(),
+    pages_cap: 0,
+    page_dir: std::ptr::null(),
+    page_slots: 0,
+    sky_top: std::ptr::null(),
+    sky_cap: 0,
+    sky_dir: std::ptr::null(),
+    sky_slots: 0,
+    min_y: -64,
+    max_y: 319,
+};
+#[derive(Clone, Copy)]
+struct ExtraCfg {
+    ptr: *mut f64,
+    cap: usize,
+    stride: usize,
+}
+static mut MOB_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 64 };
+static mut SPAWN_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 64 };
+static mut PROJ_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 8 };
+
+#[inline(always)]
+fn paged_hash(cx: i32, sy: i32, cz: i32) -> u32 {
+    (cx as u32).wrapping_mul(73856093)
+        ^ (sy as u32).wrapping_mul(83492791)
+        ^ (cz as u32).wrapping_mul(19349663)
+}
+
+#[no_mangle]
+pub extern "C" fn entity_world_paged_setup(
+    pages: *const u16, pages_cap: u32,
+    page_dir: *const i32, page_slots: u32,
+    sky_top: *const i16, sky_cap: u32,
+    sky_dir: *const i32, sky_slots: u32,
+    min_y: i32, max_y: i32,
+) -> i32 {
+    if pages.is_null() || page_dir.is_null() || pages_cap == 0 || page_slots == 0 {
+        return -1;
+    }
+    if page_slots & (page_slots - 1) != 0 {
+        return -1;
+    }
+    if !sky_dir.is_null() && sky_slots != 0 && sky_slots & (sky_slots - 1) != 0 {
+        return -1;
+    }
+    unsafe {
+        PAGED_CFG = PagedCfg {
+            active: true, pages, pages_cap, page_dir, page_slots,
+            sky_top, sky_cap, sky_dir, sky_slots, min_y, max_y,
+        };
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn entity_world_paged_clear() -> i32 {
+    unsafe { PAGED_CFG.active = false; }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn entity_mobs_extra_setup(ptr: *mut f64, cap: usize, stride: usize) -> i32 {
+    if stride < 64 {
+        return -1;
+    }
+    unsafe { MOB_EXTRA = ExtraCfg { ptr: if cap == 0 { std::ptr::null_mut() } else { ptr }, cap, stride }; }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn entity_mobs_spawn_extra_setup(ptr: *mut f64, cap: usize, stride: usize) -> i32 {
+    if stride < 64 {
+        return -1;
+    }
+    unsafe { SPAWN_EXTRA = ExtraCfg { ptr: if cap == 0 { std::ptr::null_mut() } else { ptr }, cap, stride }; }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn entity_proj_extra_setup(ptr: *mut f64, cap: usize, stride: usize) -> i32 {
+    if stride < 8 {
+        return -1;
+    }
+    unsafe { PROJ_EXTRA = ExtraCfg { ptr: if cap == 0 { std::ptr::null_mut() } else { ptr }, cap, stride }; }
+    0
+}
+
+#[inline(always)]
+fn paged_active() -> bool {
+    unsafe { PAGED_CFG.active }
+}
+
+#[inline(always)]
+unsafe fn read_extra(cfg: ExtraCfg, i: usize, out: &mut [f64; 64]) {
+    for k in 0..64 { out[k] = 0.0; }
+    if cfg.ptr.is_null() || i >= cfg.cap || cfg.stride < 64 { return; }
+    let p = cfg.ptr.add(i * cfg.stride);
+    for k in 0..64 { out[k] = *p.add(k); }
+}
+#[inline(always)]
+unsafe fn write_extra(cfg: ExtraCfg, i: usize, x: &[f64; 64]) {
+    if cfg.ptr.is_null() || i >= cfg.cap || cfg.stride < 64 { return; }
+    let p = cfg.ptr.add(i * cfg.stride);
+    for k in 0..64 { *p.add(k) = x[k]; }
+}
+
 // ---- immutable world view ----
 struct World<'a> {
     world: &'a [u16],
@@ -409,10 +536,63 @@ struct World<'a> {
     solid: &'a [u8],
     sky: &'a [u8],
     opaque: &'a [u8],
+    paged: bool,
+    row_loaded: &'a [u8],
+    min_y: i32,
+    max_y: i32,
 }
 impl<'a> World<'a> {
+    fn dense(world: &'a [u16], ox: i32, oy: i32, oz: i32, nx: i32, ny: i32, nz: i32,
+             loaded: &'a [u8], nchx: i32, nchz: i32,
+             solid: &'a [u8], sky: &'a [u8], opaque: &'a [u8]) -> World<'a> {
+        World { world, ox, oy, oz, nx, ny, nz, loaded, nchx, nchz, solid, sky, opaque,
+            paged: false, row_loaded: &[], min_y: -64, max_y: 255 }
+    }
+    fn paged_world(row_loaded: &'a [u8], solid: &'a [u8], sky: &'a [u8], opaque: &'a [u8]) -> World<'a> {
+        let cfg = unsafe { PAGED_CFG };
+        World { world: &[], ox: 0, oy: 0, oz: 0, nx: 0, ny: 0, nz: 0,
+            loaded: &[], nchx: 0, nchz: 0, solid, sky, opaque,
+            paged: true, row_loaded, min_y: cfg.min_y, max_y: cfg.max_y }
+    }
     #[inline(always)]
     fn block(&self, x: i32, y: i32, z: i32) -> i32 {
+        if self.paged {
+            if y < self.min_y || y > self.max_y {
+                return 0;
+            }
+            let cfg = unsafe { PAGED_CFG };
+            if !cfg.active || cfg.pages.is_null() || cfg.page_dir.is_null()
+                || cfg.pages_cap == 0 || cfg.page_slots == 0 {
+                return 0;
+            }
+            let cx = x >> 4;
+            let cz = z >> 4;
+            let yy = y + 64;
+            let sy = yy >> 4;
+            let mask = cfg.page_slots - 1;
+            let mut s = paged_hash(cx, sy, cz) & mask;
+            let dir = unsafe { std::slice::from_raw_parts(cfg.page_dir, cfg.page_slots as usize * 4) };
+            let mut probe = 0u32;
+            while probe < cfg.page_slots {
+                let o = (s as usize) * 4;
+                let pi = dir[o + 3];
+                if pi < 0 {
+                    return 0;
+                }
+                if dir[o] == cx && dir[o + 1] == sy && dir[o + 2] == cz {
+                    if (pi as u32) >= cfg.pages_cap {
+                        return 0;
+                    }
+                    let pages = unsafe { std::slice::from_raw_parts(cfg.pages, cfg.pages_cap as usize * 4096) };
+                    let ly = (yy & 15) as usize;
+                    let idx = (ly << 8) | (((z & 15) as usize) << 4) | ((x & 15) as usize);
+                    return pages[pi as usize * 4096 + idx] as i32;
+                }
+                s = (s + 1) & mask;
+                probe += 1;
+            }
+            return 0;
+        }
         if x < self.ox || z < self.oz || y < self.oy {
             return 0;
         }
@@ -445,11 +625,55 @@ impl<'a> World<'a> {
         }
         self.solid[id as usize] != 0
     }
+    fn sky_top_at(&self, x: i32, z: i32) -> Option<i32> {
+        if !self.paged {
+            return None;
+        }
+        let cfg = unsafe { PAGED_CFG };
+        if !cfg.active || cfg.sky_top.is_null() || cfg.sky_dir.is_null()
+            || cfg.sky_cap == 0 || cfg.sky_slots == 0 {
+            return None;
+        }
+        let cx = x >> 4;
+        let cz = z >> 4;
+        let mask = cfg.sky_slots - 1;
+        let mut s = paged_hash(cx, 0, cz) & mask;
+        let dir = unsafe { std::slice::from_raw_parts(cfg.sky_dir, cfg.sky_slots as usize * 4) };
+        let mut probe = 0u32;
+        while probe < cfg.sky_slots {
+            let o = (s as usize) * 4;
+            let ci = dir[o + 3];
+            if ci < 0 {
+                return None;
+            }
+            if dir[o] == cx && dir[o + 2] == cz {
+                if (ci as u32) >= cfg.sky_cap {
+                    return None;
+                }
+                let tops = unsafe { std::slice::from_raw_parts(cfg.sky_top, cfg.sky_cap as usize * 256) };
+                let v = tops[ci as usize * 256 + ((((x & 15) as usize) << 4) | ((z & 15) as usize))];
+                if v == i16::MIN {
+                    return Some(i32::MIN);
+                }
+                return Some(v as i32);
+            }
+            s = (s + 1) & mask;
+            probe += 1;
+        }
+        None
+    }
     fn sky_open(&self, x: f64, y: f64, z: f64) -> bool {
         let fx = x.floor() as i32;
         let fz = z.floor() as i32;
-        let mut yy = (y.floor() as i32) + 1;
-        while yy < 256 {
+        let yf = y.floor() as i32;
+        if yf >= self.max_y {
+            return true;
+        }
+        if let Some(top) = self.sky_top_at(fx, fz) {
+            return yf >= top;
+        }
+        let mut yy = yf + 1;
+        while yy <= self.max_y {
             let s = self.block(fx, yy, fz);
             if s != 0 {
                 let id = (s >> 4) as usize;
@@ -497,6 +721,123 @@ impl<'a> Ev<'a> {
             }
         }
         self.n += 1;
+    }
+}
+
+struct MobHost<'a, 'b> {
+    w: &'a World<'b>,
+    px: f64,
+    py: f64,
+    pz: f64,
+    tick_n: i32,
+    difficulty: i32,
+    dim: i32,
+    night: i32,
+    raining: i32,
+    ph: f64,
+    rng: u64,
+    events: Vec<[f64; 12]>,
+    spawns: Vec<([f64; 32], [f64; 64])>,
+    next_eid: f64,
+    snap: &'a [([f64; 32], [f64; 64])],
+}
+impl<'a, 'b> MobHost<'a, 'b> {
+    fn push_ev(&mut self, v: [f64; 12]) {
+        if self.events.len() < 256 {
+            self.events.push(v);
+        }
+    }
+    fn take_eid(&mut self) -> f64 {
+        let id = self.next_eid;
+        self.next_eid += 1.0;
+        id
+    }
+}
+impl<'a, 'b> entity_special::Host for MobHost<'a, 'b> {
+    fn block(&self, x: i32, y: i32, z: i32) -> i32 { self.w.block(x, y, z) }
+    fn solid_at(&self, x: f64, y: f64, z: f64) -> bool { self.w.solid_at(x, y, z) }
+    fn sky_open(&self, x: f64, y: f64, z: f64) -> bool { self.w.sky_open(x, y, z) }
+    fn player_pos(&self) -> (f64, f64, f64) { (self.px, self.py, self.pz) }
+    fn player_health(&self) -> f64 { self.ph }
+    fn no_harm(&self) -> bool { false }
+    fn difficulty(&self) -> i32 { self.difficulty }
+    fn dim(&self) -> i32 { self.dim }
+    fn tick_n(&self) -> i32 { self.tick_n }
+    fn raining(&self) -> bool { self.raining != 0 }
+    fn mob_griefing(&self) -> bool { true }
+    fn rnd_int(&mut self, bound: u32) -> u32 { rnd_int(&mut self.rng, bound) }
+    fn rnd_float(&mut self) -> f64 { rnd_float(&mut self.rng) }
+    fn push_event(&mut self, ev: [f64; 12]) { self.push_ev(ev); }
+    fn spawn_mob(&mut self, row: [f64; 32], extra: [f64; 64]) { self.spawns.push((row, extra)); }
+    fn next_eid(&mut self) -> f64 { self.take_eid() }
+    fn for_each_mob(&self, f: &mut dyn FnMut(&[f64; 32], &[f64; 64])) {
+        for (r, x) in self.snap {
+            if r[M_DEAD] == 0.0 && r[M_HEALTH] > 0.0 {
+                f(r, x);
+            }
+        }
+    }
+}
+impl<'a, 'b> entity_extra_ai::Host for MobHost<'a, 'b> {
+    fn block(&self, x: i32, y: i32, z: i32) -> i32 { self.w.block(x, y, z) }
+    fn solid(&self, x: f64, y: f64, z: f64) -> bool { self.w.solid_at(x, y, z) }
+    fn rnd_int(&mut self, bound: u32) -> u32 { rnd_int(&mut self.rng, bound) }
+    fn rnd_float(&mut self) -> f64 { rnd_float(&mut self.rng) }
+    fn push_event(&mut self, ev: [f64; 12]) { self.push_ev(ev); }
+    fn spawn_mob(&mut self, row: &[f64; 32], extra: &[f64; 64]) {
+        let mut r = [0.0f64; 32];
+        r.copy_from_slice(row);
+        let mut x = [0.0f64; 64];
+        x.copy_from_slice(extra);
+        self.spawns.push((r, x));
+    }
+    fn next_eid(&mut self) -> f64 { self.take_eid() }
+    fn player_pos(&self) -> (f64, f64, f64) { (self.px, self.py, self.pz) }
+    fn player_health(&self) -> f64 { self.ph }
+    fn difficulty(&self) -> i32 { self.difficulty }
+    fn dim(&self) -> i32 { self.dim }
+    fn tick_n(&self) -> i32 { self.tick_n }
+    fn sky_open(&self, x: f64, y: f64, z: f64) -> bool { self.w.sky_open(x, y, z) }
+    fn ground_y(&self, x: i32, z: i32, y: i32) -> i32 {
+        let mut yy = y.min(self.w.max_y);
+        while yy >= self.w.min_y {
+            if self.w.solid_cell(x, yy, z) {
+                return yy + 1;
+            }
+            yy -= 1;
+        }
+        self.w.min_y
+    }
+    fn for_each_mob(&self, f: &mut dyn FnMut(&entity_extra_ai::MobRef)) {
+        for (r, x) in self.snap {
+            if r[M_DEAD] != 0.0 || !(r[M_HEALTH] > 0.0) {
+                continue;
+            }
+            let flags = x[0];
+            f(&entity_extra_ai::MobRef {
+                id: r[M_ID],
+                typ: r[M_TYPE] as i32,
+                x: r[M_X],
+                y: r[M_Y],
+                z: r[M_Z],
+                health: r[M_HEALTH],
+                baby: r[M_BABY],
+                flags,
+                owner: x[8],
+                fleece: x[2],
+                shouldered: if (flags as i32 & (1 << 8)) != 0 { 1.0 } else { 0.0 },
+                variant: x[28],
+            });
+        }
+    }
+    fn mob_pos(&self, id: f64) -> Option<(f64, f64, f64)> {
+        self.snap.iter().find(|(r, _)| r[M_ID] == id).map(|(r, _)| (r[M_X], r[M_Y], r[M_Z]))
+    }
+    fn mob_health(&self, id: f64) -> f64 {
+        self.snap.iter().find(|(r, _)| r[M_ID] == id).map(|(r, _)| r[M_HEALTH]).unwrap_or(0.0)
+    }
+    fn mob_type(&self, id: f64) -> i32 {
+        self.snap.iter().find(|(r, _)| r[M_ID] == id).map(|(r, _)| r[M_TYPE] as i32).unwrap_or(0)
     }
 }
 
@@ -722,18 +1063,23 @@ pub extern "C" fn entity_mobs_tick(
     if ents.is_null() || rng.is_null() || player_health.is_null() || counts.is_null() {
         return -1;
     }
-    if n > 0 && (w_world.is_null() || solid.is_null() || sky.is_null() || opaque.is_null()) {
+    let paged = paged_active();
+    if n > 0 && ((!paged && w_world.is_null()) || solid.is_null() || sky.is_null() || opaque.is_null()) {
         return -1;
     }
-    let wlen = (nx.max(0) as usize) * (ny.max(0) as usize) * (nz.max(0) as usize);
-    let llen = (nchx.max(0) as usize) * (nchz.max(0) as usize);
+    let wlen = if paged { 0 } else { (nx.max(0) as usize) * (ny.max(0) as usize) * (nz.max(0) as usize) };
+    let llen = if paged { n } else { (nchx.max(0) as usize) * (nchz.max(0) as usize) };
     unsafe {
         let world = if w_world.is_null() { &[][..] } else { std::slice::from_raw_parts(w_world, wlen) };
         let loaded = if w_loaded.is_null() { &[][..] } else { std::slice::from_raw_parts(w_loaded, llen) };
         let solid_s = if solid.is_null() { &[][..] } else { std::slice::from_raw_parts(solid, 4096) };
         let sky_s = if sky.is_null() { &[][..] } else { std::slice::from_raw_parts(sky, 4096) };
         let opaque_s = if opaque.is_null() { &[][..] } else { std::slice::from_raw_parts(opaque, 4096) };
-        let w = World { world, ox, oy, oz, nx, ny, nz, loaded, nchx, nchz, solid: solid_s, sky: sky_s, opaque: opaque_s };
+        let w = if paged {
+            World::paged_world(loaded, solid_s, sky_s, opaque_s)
+        } else {
+            World::dense(world, ox, oy, oz, nx, ny, nz, loaded, nchx, nchz, solid_s, sky_s, opaque_s)
+        };
         let data = std::slice::from_raw_parts_mut(ents, n * MSTRIDE);
         let ev_buf = if events.is_null() || max_events == 0 { &mut [][..] } else { std::slice::from_raw_parts_mut(events, max_events * EV_STRIDE) };
         let mut ev = Ev { buf: ev_buf, cap: max_events, n: 0 };
@@ -742,25 +1088,73 @@ pub extern "C" fn entity_mobs_tick(
         let mut next_eid_v = *next_eid;
         let ph = &mut *player_health;
         let no_harm = false; // harness/game: survival; creative gating stays in JS
+        let special_on = paged || unsafe { !MOB_EXTRA.ptr.is_null() };
+        let mut spawned: Vec<([f64; 32], [f64; 64])> = Vec::new();
+        let mut snap: Vec<([f64; 32], [f64; 64])> = Vec::with_capacity(n);
+        for i in 0..n {
+            let mut r = [0.0f64; 32];
+            let row = &data[i * MSTRIDE..(i + 1) * MSTRIDE];
+            r.copy_from_slice(row);
+            let mut sx = [0.0f64; 64];
+            read_extra(MOB_EXTRA, i, &mut sx);
+            snap.push((r, sx));
+        }
 
         for i in 0..n {
             let mut m = [0f64; MSTRIDE];
+            let mut mx = [0f64; 64];
             {
                 let row = &data[i * MSTRIDE..(i + 1) * MSTRIDE];
                 for k in 0..MSTRIDE {
                     m[k] = row[k];
                 }
+                read_extra(MOB_EXTRA, i, &mut mx);
             }
             if m[M_DEAD] != 0.0 {
+                write_extra(MOB_EXTRA, i, &mx);
                 continue;
             }
             m[M_DEAD] = 0.0;
             let ty = m[M_TYPE] as i32;
             m[M_AGE] += 1.0;
+            let was_burning = m[M_BURNT] > 0.0;
+            let mut special_early = false;
+            let mut remove_flags: f64 = 0.0;
+            if special_on {
+                let mut host = MobHost {
+                    w: &w,
+                    px,
+                    py,
+                    pz,
+                    tick_n,
+                    difficulty,
+                    dim,
+                    night,
+                    raining,
+                    ph: *ph,
+                    rng: rng_state,
+                    events: Vec::new(),
+                    spawns: Vec::new(),
+                    next_eid: next_eid_v,
+                    snap: &snap,
+                };
+                let e1 = entity_special::special_tick(&mut host, &mut m, &mut mx, px, py, pz, night != 0, raining != 0);
+                let e2 = entity_extra_ai::special_tick(&mut host, &mut m, &mut mx, px, py, pz, night != 0, raining != 0);
+                special_early = e1 || e2;
+                rng_state = host.rng;
+                next_eid_v = host.next_eid;
+                for e in host.events.drain(..) {
+                    ev.push(&e);
+                }
+                for sp in host.spawns.drain(..) {
+                    spawned.push(sp);
+                }
+            }
 
             'mob: {
                 if difficulty == 0 && is_hostile(ty) {
                     m[M_DEAD] = 1.0;
+                    remove_flags = 2.0;
                     break 'mob;
                 }
                 let mut dx = px - m[M_X];
@@ -772,7 +1166,11 @@ pub extern "C" fn entity_mobs_tick(
                 let _ = &mut dx;
                 let _ = &mut dz;
                 let dist = v8_hypot(dx, dz);
-                let mob_chunk_loaded = w.chunk_loaded((m[M_X] / 16.0).floor() as i32, (m[M_Z] / 16.0).floor() as i32);
+                let mob_chunk_loaded = if w.paged {
+                    w.row_loaded.get(i).copied().unwrap_or(0) != 0
+                } else {
+                    w.chunk_loaded((m[M_X] / 16.0).floor() as i32, (m[M_Z] / 16.0).floor() as i32)
+                };
                 let mob_persistent = m[M_PERSISTED] != 0.0;
                 if mob_chunk_loaded
                     && dist > 128.0
@@ -784,6 +1182,7 @@ pub extern "C" fn entity_mobs_tick(
                     && !(m[M_BABY] > 0.0)
                 {
                     m[M_DEAD] = 1.0;
+                    remove_flags = 2.0;
                     break 'mob;
                 }
                 let wolf_foe = ty == 95 && m[M_ANGER] > 0.0 && m[M_TAME] == 0.0;
@@ -858,6 +1257,7 @@ pub extern "C" fn entity_mobs_tick(
                         if m[M_DROWNT] >= 600.0 {
                             let hp = m[M_HEALTH];
                             m[M_DEAD] = 1.0;
+                            remove_flags = 2.0;
                             // Mobs.spawn(103, m.x, m.y, m.z): yaw = rnd.nextFloat() * 360
                             let yaw = rnd_float(&mut rng_state) * 360.0;
                             let nid = next_eid_v;
@@ -873,11 +1273,7 @@ pub extern "C" fn entity_mobs_tick(
                             nm[M_FUSE] = -1.0;
                             nm[M_SIZE] = -1.0;
                             nm[M_EGGT] = -1.0;
-                            if nspawn < max_spawns && !spawns.is_null() {
-                                let out = std::slice::from_raw_parts_mut(spawns, max_spawns * MSTRIDE);
-                                write_row(&mut out[nspawn * MSTRIDE..(nspawn + 1) * MSTRIDE], &nm);
-                            }
-                            nspawn += 1;
+                            spawned.push((nm, [0f64; 64]));
                             break 'mob;
                         }
                     } else {
@@ -895,6 +1291,7 @@ pub extern "C" fn entity_mobs_tick(
                         ev.push(&[3.0, 344.0, 1.0, m[M_X], m[M_Y] + 0.5, m[M_Z]]);
                     }
                 }
+                if !special_early {
                 let pig_angry = ty == 57 && m[M_ANGER] > 0.0;
                 // creeper fuse
                 if ty == 50 && dist < 4.0 && m[M_FUSE] < 0.0 && *ph > 0.0 {
@@ -906,6 +1303,7 @@ pub extern "C" fn entity_mobs_tick(
                         // explode(): charged creepers are not in this state
                         ev.push(&[5.0, m[M_X], m[M_Y], m[M_Z], 3.0, m[M_ID]]);
                         m[M_DEAD] = 1.0;
+                        remove_flags = 4.0;
                         break 'mob;
                     }
                 } else if (hostile_now || pig_angry) && dist < 16.0 && *ph > 0.0 && (!no_harm || ty == 95 || ty == 99) {
@@ -1035,13 +1433,117 @@ pub extern "C" fn entity_mobs_tick(
                 if ty == 101 && m[M_ONGROUND] != 0.0 {
                     m[M_VY] = 0.5;
                 }
-                let removed = move_mob(&w, &mut m);
-                if removed {
+                } // !special_early
+                if special_on && !special_early && m[M_DEAD] == 0.0 {
+                    let mut host = MobHost {
+                        w: &w,
+                        px,
+                        py,
+                        pz,
+                        tick_n,
+                        difficulty,
+                        dim,
+                        night,
+                        raining,
+                        ph: *ph,
+                        rng: rng_state,
+                        events: Vec::new(),
+                        spawns: Vec::new(),
+                        next_eid: next_eid_v,
+                        snap: &snap,
+                    };
+                    let _ = entity_special::special_post_tick(&mut host, &mut m, &mut mx, px, py, pz, night != 0, raining != 0);
+                    rng_state = host.rng;
+                    next_eid_v = host.next_eid;
+                    for e in host.events.drain(..) {
+                        ev.push(&e);
+                    }
+                    for sp in host.spawns.drain(..) {
+                        spawned.push(sp);
+                    }
+                }
+                if !special_early {
+                    let removed = move_mob(&w, &mut m);
+                    if removed {
+                        m[M_DEAD] = 1.0;
+                        remove_flags = 2.0;
+                    }
+                }
+                if m[M_DEAD] == 0.0 && !(m[M_HEALTH] > 0.0) {
                     m[M_DEAD] = 1.0;
-                    break 'mob;
                 }
             }
+            if special_on && m[M_DEAD] != 0.0 {
+                let mut death_idx: i32 = -1;
+                let mut death_flags = remove_flags;
+                let lim = ev.n.min(ev.cap);
+                for k in 0..lim {
+                    let o = k * EV_STRIDE;
+                    if ev.buf[o] == 11.0 && ev.buf[o + 1] == m[M_ID] {
+                        death_idx = k as i32;
+                        death_flags = ev.buf[o + 6];
+                        break;
+                    }
+                }
+                let mut host = MobHost {
+                    w: &w,
+                    px,
+                    py,
+                    pz,
+                    tick_n,
+                    difficulty,
+                    dim,
+                    night,
+                    raining,
+                    ph: *ph,
+                    rng: rng_state,
+                    events: Vec::new(),
+                    spawns: Vec::new(),
+                    next_eid: next_eid_v,
+                    snap: &snap,
+                };
+                let consumed = entity_special::special_death(&mut host, &mut m, &mut mx);
+                rng_state = host.rng;
+                next_eid_v = host.next_eid;
+                for e in host.events.drain(..) {
+                    ev.push(&e);
+                }
+                for sp in host.spawns.drain(..) {
+                    spawned.push(sp);
+                }
+                if consumed {
+                    death_flags = ((death_flags as i32) | 2) as f64; // split parent: remove without kill/loot
+                } else {
+                    death_flags = ((death_flags as i32) | (remove_flags as i32)) as f64;
+                }
+                if death_idx >= 0 {
+                    let o = death_idx as usize * EV_STRIDE;
+                    if consumed || remove_flags != 0.0 && (ev.buf[o + 6] as i32 & 6) == 0 {
+                        ev.buf[o + 6] = death_flags;
+                    }
+                } else {
+                    ev.push(&[11.0, m[M_ID], m[M_TYPE], m[M_X], m[M_Y], m[M_Z], death_flags, 0.0]);
+                }
+                if !consumed && (death_flags as i32 & 6) == 0 {
+                    let lflags = if ty == 51 && m[M_WITHER] != 0.0 { 1 } else if ty == 68 && (mx[0] as i32 & 16) != 0 { 2 } else { 0 };
+                    let mut c = [0.0f64; 16];
+                    c[0] = m[M_TYPE];
+                    c[2] = 0.0;
+                    c[3] = if was_burning { 1.0 } else { 0.0 };
+                    c[5] = if m[M_BABY] > 0.0 { 1.0 } else { 0.0 };
+                    c[6] = mx[2];
+                    c[7] = if (mx[0] as i32 & 4) != 0 { 1.0 } else { 0.0 };
+                    c[8] = if m[M_SIZE] >= 0.0 { m[M_SIZE] } else { 1.0 };
+                    let lctx = LootCtx::from_slice(&c);
+                    let drops = loot::roll_mob_loot(ty, lflags, &lctx, &mut rng_state);
+                    for d in drops {
+                        ev.push(&[3.0, d[0], d[1], m[M_X], m[M_Y], m[M_Z], d[2], d[3]]);
+                    }
+                }
+                m[M_DEAD] = 1.0;
+            }
             write_row(&mut data[i * MSTRIDE..(i + 1) * MSTRIDE], &m);
+            write_extra(MOB_EXTRA, i, &mx);
         }
 
         // separateMobs(px, pz)
@@ -1094,6 +1596,14 @@ pub extern "C" fn entity_mobs_tick(
             }
         }
 
+        for (si, (r, x)) in spawned.iter().enumerate() {
+            if si < max_spawns && !spawns.is_null() {
+                let out = std::slice::from_raw_parts_mut(spawns, max_spawns * MSTRIDE);
+                write_row(&mut out[si * MSTRIDE..(si + 1) * MSTRIDE], r);
+            }
+            write_extra(SPAWN_EXTRA, si, x);
+        }
+        nspawn = spawned.len();
         *rng = rng_state;
         *next_eid = next_eid_v;
         let c = std::slice::from_raw_parts_mut(counts, 2);
@@ -1237,25 +1747,24 @@ pub extern "C" fn entity_items_tick(
     if items.is_null() || counts.is_null() {
         return -1;
     }
-    if n > 0 && (w_world.is_null() || opaque.is_null()) {
+    let paged = paged_active();
+    if n > 0 && ((!paged && w_world.is_null()) || opaque.is_null()) {
         return -1;
     }
-    let wlen = (nx.max(0) as usize) * (ny.max(0) as usize) * (nz.max(0) as usize);
+    let wlen = if paged { 0 } else { (nx.max(0) as usize) * (ny.max(0) as usize) * (nz.max(0) as usize) };
     unsafe {
         let world = if w_world.is_null() { &[][..] } else { std::slice::from_raw_parts(w_world, wlen) };
         let op = if opaque.is_null() { &[][..] } else { std::slice::from_raw_parts(opaque, 4096) };
-        let w = World {
-            world, ox, oy, oz, nx, ny, nz,
-            loaded: &[], nchx: 0, nchz: 0,
-            solid: &[], sky: &[], opaque: op,
+        let w = if paged {
+            World::paged_world(&[], &[], &[], op)
+        } else {
+            World::dense(world, ox, oy, oz, nx, ny, nz, &[], 0, 0, &[], &[], op)
         };
         let data = std::slice::from_raw_parts_mut(items, n * ITEM_STRIDE);
         let ev_buf = if events.is_null() || max_events == 0 { &mut [][..] } else { std::slice::from_raw_parts_mut(events, max_events * EV_STRIDE) };
         let mut ev = Ev { buf: ev_buf, cap: max_events, n: 0 };
         let health = *player_health;
-        // JS: if (drops.size > 200) break at the end of the first iteration.
-        let count_i = if n > 200 { 1 } else { n };
-        for i in 0..count_i {
+        for i in 0..n {
             let o = i * ITEM_STRIDE;
             if data[o + I_DEAD] != 0.0 {
                 continue;
@@ -1339,8 +1848,7 @@ pub extern "C" fn entity_items_tick(
 /// stuck/solid/age/pickup), snowballs and eggs, ender pearls, splash/lingering
 /// potions, and firework rockets. Events: 6 arrow pickup, 7 snow/egg hit,
 /// 8 pearl hit, 9 potion hit. Mob/player hit damage stays in JS.
-#[no_mangle]
-pub extern "C" fn entity_projectiles_tick(
+fn projectiles_tick_inner(
     proj: *mut f64,
     n: usize,
     w_world: *const u16,
@@ -1358,29 +1866,41 @@ pub extern "C" fn entity_projectiles_tick(
     events: *mut f64,
     max_events: usize,
     counts: *mut u32,
+    proj_extra: *const f64,
+    proj_extra_stride: usize,
+    mobs_rows: *const f64,
+    nmobs: usize,
+    player_creative: i32,
 ) -> i32 {
     if proj.is_null() || counts.is_null() {
         return -1;
     }
-    if n > 0 && (w_world.is_null() || solid.is_null()) {
+    let paged = paged_active();
+    if n > 0 && ((!paged && w_world.is_null()) || solid.is_null()) {
         return -1;
     }
-    let wlen = (nx.max(0) as usize) * (ny.max(0) as usize) * (nz.max(0) as usize);
+    let wlen = if paged { 0 } else { (nx.max(0) as usize) * (ny.max(0) as usize) * (nz.max(0) as usize) };
     unsafe {
         let world = if w_world.is_null() { &[][..] } else { std::slice::from_raw_parts(w_world, wlen) };
         let so = if solid.is_null() { &[][..] } else { std::slice::from_raw_parts(solid, 4096) };
-        let w = World {
-            world, ox, oy, oz, nx, ny, nz,
-            loaded: &[], nchx: 0, nchz: 0,
-            solid: so, sky: &[], opaque: &[],
+        let w = if paged {
+            World::paged_world(&[], so, &[], &[])
+        } else {
+            World::dense(world, ox, oy, oz, nx, ny, nz, &[], 0, 0, so, &[], &[])
         };
         let data = std::slice::from_raw_parts_mut(proj, n * PROJ_STRIDE);
         let ev_buf = if events.is_null() || max_events == 0 { &mut [][..] } else { std::slice::from_raw_parts_mut(events, max_events * EV_STRIDE) };
         let mut ev = Ev { buf: ev_buf, cap: max_events, n: 0 };
+        let mobs: &[f64] = if mobs_rows.is_null() || nmobs == 0 { &[] } else { std::slice::from_raw_parts(mobs_rows, nmobs * MSTRIDE) };
         for i in 0..n {
             let o = i * PROJ_STRIDE;
             let kind = data[o + P_KIND] as i32;
             let mut dead = false;
+            let mut pxrow = [0f64; 8];
+            if !proj_extra.is_null() && i < n && proj_extra_stride >= 8 {
+                let ep = proj_extra.add(i * proj_extra_stride);
+                for k in 0..8 { pxrow[k] = *ep.add(k); }
+            }
             match kind {
                 0 => {
                     // arrow (shotsTick)
@@ -1394,16 +1914,17 @@ pub extern "C" fn entity_projectiles_tick(
                             let ay = data[o + P_Y];
                             let az = data[o + P_Z];
                             if player_health > 0.0 {
-                                let creative = data[o + P_CREATIVE] != 0.0;
+                                let arrow_creative = data[o + P_CREATIVE] != 0.0;
                                 // pickup shape: player AABB expanded by 1
                                 let fy0 = py;
                                 let fy1 = py + 1.8;
                                 let ox_ = (0.0f64).max((ax - px).abs() - 0.3);
                                 let oy_ = if ay < fy0 { fy0 - ay } else if ay > fy1 { ay - fy1 } else { 0.0 };
                                 let oz_ = (0.0f64).max((az - pz).abs() - 0.3);
-                                if !creative && v8_hypot3(ox_, oy_, oz_) < 1.0 {
+                                if !(arrow_creative && player_creative == 0) && v8_hypot3(ox_, oy_, oz_) < 1.0 {
                                     dead = true;
-                                    ev.push(&[6.0, 262.0]);
+                                    let item_id = if pxrow[0] > 0.0 { pxrow[0] } else { 262.0 };
+                                    ev.push(&[6.0, item_id, pxrow[1], pxrow[2]]);
                                 }
                             }
                         }
@@ -1458,12 +1979,33 @@ pub extern "C" fn entity_projectiles_tick(
                     data[o + P_Y] = y;
                     data[o + P_Z] = z;
                     data[o + P_VY] = vy;
-                    let solid_hit = w.solid_at(x, y, z);
-                    if solid_hit || data[o + P_AGE] > 200.0 || y < -64.0 {
-                        if solid_hit {
-                            ev.push(&[7.0, kind as f64, x, y, z]);
+                    // mob collision first (matches JS snowsTickJS: closest mob
+                    // within squared distance 1.44, iteration order of live list)
+                    let mut hit_mob = 0.0f64;
+                    let mut best = 1.44f64;
+                    for j in 0..nmobs {
+                        let mo = j * MSTRIDE;
+                        if mobs[mo + M_HEALTH] <= 0.0 || mobs[mo + M_DEAD] != 0.0 { continue; }
+                        let mdx = x - mobs[mo + M_X];
+                        let mdy = (y - 0.5) - (mobs[mo + M_Y] + 0.5);
+                        let mdz = z - mobs[mo + M_Z];
+                        let d2 = mdx * mdx + mdy * mdy + mdz * mdz;
+                        if d2 < best {
+                            best = d2;
+                            hit_mob = mobs[mo + M_ID];
                         }
+                    }
+                    if hit_mob != 0.0 {
+                        ev.push(&[7.0, kind as f64, x, y, z, hit_mob]);
                         dead = true;
+                    } else {
+                        let solid_hit = w.solid_at(x, y, z);
+                        if solid_hit || data[o + P_AGE] > 200.0 || y < -64.0 {
+                            if solid_hit {
+                                ev.push(&[7.0, kind as f64, x, y, z, 0.0]);
+                            }
+                            dead = true;
+                        }
                     }
                 }
                 3 => {
@@ -1551,6 +2093,59 @@ pub extern "C" fn entity_projectiles_tick(
         c[0] = ev.n as u32;
         ev.n as i32
     }
+}
+
+#[no_mangle]
+pub extern "C" fn entity_projectiles_tick(
+    proj: *mut f64,
+    n: usize,
+    w_world: *const u16,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+    nx: i32,
+    ny: i32,
+    nz: i32,
+    solid: *const u8,
+    px: f64,
+    py: f64,
+    pz: f64,
+    player_health: f64,
+    events: *mut f64,
+    max_events: usize,
+    counts: *mut u32,
+) -> i32 {
+    projectiles_tick_inner(proj, n, w_world, ox, oy, oz, nx, ny, nz, solid, px, py, pz,
+        player_health, events, max_events, counts, std::ptr::null(), 0, std::ptr::null(), 0, 0)
+}
+
+#[no_mangle]
+pub extern "C" fn entity_projectiles_tick_ext(
+    proj: *mut f64,
+    n: usize,
+    w_world: *const u16,
+    ox: i32,
+    oy: i32,
+    oz: i32,
+    nx: i32,
+    ny: i32,
+    nz: i32,
+    solid: *const u8,
+    px: f64,
+    py: f64,
+    pz: f64,
+    player_health: f64,
+    events: *mut f64,
+    max_events: usize,
+    counts: *mut u32,
+    proj_extra: *const f64,
+    proj_extra_stride: usize,
+    mobs_rows: *const f64,
+    nmobs: usize,
+    player_creative: i32,
+) -> i32 {
+    projectiles_tick_inner(proj, n, w_world, ox, oy, oz, nx, ny, nz, solid, px, py, pz,
+        player_health, events, max_events, counts, proj_extra, proj_extra_stride, mobs_rows, nmobs, player_creative)
 }
 
 #[no_mangle]

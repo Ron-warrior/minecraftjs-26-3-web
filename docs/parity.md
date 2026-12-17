@@ -84,13 +84,23 @@ What is **still not 26.3** on the live path:
   -64..319 in the Overworld and 0..255 in 26.3 Nether/End (1.8 worlds keep
   -64..319 bounds), but 26.3-only blocks and state properties still map to
   legacy stand-ins for the 1.8 simulation where it has no equivalent.
-- Live generic mobs, item drops and projectiles run the Rust entity kernels
-  through `entity-wasm263.js` when inside the 32x48x32 grid (player chunk plus
-  the -X/-Z neighbour, y = playerY-16..+31), with the JS path as fallback
-  (`?mobs=js`, `?items=js`, `?proj=js`). Special/unsupported mobs, out-of-grid
-  entities, stuck or tipped arrows, and snowballs/eggs while live mobs exist
-  stay JS; mob hurt and arrow hit checks stay in JS around kernel movement.
-  Loot tables, packets, sounds and pickup merging stay in JS.
+- All 51 live mob types, item drops, arrows, snowballs, eggs and stuck arrows
+  run the Rust entity kernels through `entity-wasm263.js` across the whole
+  loaded world, with no spatial window (the old 32x48x32 grid fallback is
+  gone) and the JS path as safety fallback (`?mobs=js`, `?items=js`,
+  `?proj=js`). The bridge holds up to 512 live mobs, 512 item drops and 512
+  projectiles each; above that the safety fallback is used. Special AI (slime
+  and magma splits, ghast and blaze fireballs, enderman teleport and block
+  pickup, spider climbing, skeleton bows, creeper fuse and explosion, witch
+  potions, villagers, passive animals) is in Rust (`entity_special.rs`,
+  `entity_extra_ai.rs`). Mob deaths roll the real 26.3 loot tables in Rust
+  (`loot.rs`, `loot_tables.rs`) and in JS (`loot263.js`); burning deaths use
+  the furnace-smelt rule, and removal-only deaths emit remove flags without
+  loot or XP. Limits: Rust live death context passes killer, looting and
+  vehicle as zero (player kills use the JS `kill` path with the same tables),
+  and the wasm host uses defaults for player look direction, the mob-griefing
+  gamerule and villager inventory stock. Mob hurt and arrow hit checks stay in
+  JS around kernel movement; packets, sounds and pickup merging stay in JS.
 - Saves keep the 24-section legacy cell form plus a `Freebuff` palette inside
   base64 `level.dat` + region `.mca` payloads in the IndexedDB JSON save
   (`saveFormat 2`). Native 26.3 chunks (Overworld, Nether and End) also save

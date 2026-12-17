@@ -20,7 +20,7 @@ const mem = api.mcrsMemory();
 ok('scratch fits in initial memory', ENTITY_SCRATCH.end <= mem.buffer.byteLength,
   `${ENTITY_SCRATCH.end} <= ${mem.buffer.byteLength}`);
 ok('scratch does not overlap sim end', ENTITY_SCRATCH.base >= 30 * 1024 * 1024 + 1544 * 1024);
-ok('scratch size under half a MiB', ENTITY_SCRATCH.bytes < 512 * 1024, String(ENTITY_SCRATCH.bytes));
+ok('paged scratch (sections + extras) under 20 MiB', ENTITY_SCRATCH.bytes < 20 * 1024 * 1024, String(ENTITY_SCRATCH.bytes));
 
 // Simple world: stone floor at y=40, air everywhere else. Player far away
 // for item/projectile tests (no magnet/pickup).
@@ -33,9 +33,9 @@ ok('bridge ready', b.ready && !b.error, String(b.error));
 ok('stats start at zero', b.stats.mobs.calls === 0 && b.stats.items.calls === 0 && b.stats.proj.calls === 0);
 
 const bounds = b.beginWorld(8.5, 41, 8.5);
-ok('beginWorld returns bounds', bounds && bounds.x0 === -16 && bounds.x1 === 15 && bounds.y0 === 25 && bounds.y1 === 72 && bounds.z0 === -16 && bounds.z1 === 15,
+ok('beginWorld returns paged loaded-world bounds', bounds && bounds.world === 'paged' && bounds.x0 <= -30000000 && bounds.x1 >= 30000000 && bounds.y0 <= -64 && bounds.y1 >= 319,
   JSON.stringify(bounds));
-ok('covers inside', b.covers(8, 41, 8) && !b.covers(16, 41, 8) && !b.covers(8, 24, 8));
+ok('covers any finite coordinate (no fixed window)', b.covers(8, 41, 8) && b.covers(1000000, 41, -1000000) && !b.covers(NaN, 41, 8));
 
 // ---- items: fall onto the stone floor, then pickup near the player ----
 {

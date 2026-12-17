@@ -41,9 +41,10 @@ ok('bridge stats start at zero', bridge.stats.items.calls === 0 && bridge.stats.
 
 const px = 8.5, py = 65, pz = 8.5;
 const bounds = bridge.beginWorld(px, py, pz);
-ok('beginWorld covers the 2x2 chunk region', !!bounds && bounds.x0 === -16 && bounds.y0 === 49 && bounds.z0 === -16);
+ok('beginWorld reports paged loaded-world coverage', !!bounds && bounds.world === 'paged' && bounds.x0 <= -30000000 && bounds.x1 >= 30000000);
 ok('covers inside', bridge.covers(px, py, pz) === true);
-ok('covers outside', bridge.covers(100, py, pz) === false);
+ok('covers far loaded-world coord (no fixed window)', bridge.covers(100000, py, -250000) === true);
+ok('does not claim coverage for non-finite coords', bridge.covers(NaN, py, pz) === false);
 
 // ---- item entities: motion, pickup event, row compaction ----
 {

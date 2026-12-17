@@ -5,7 +5,8 @@ import { chunkRandom, JavaRandom } from './random.js';
 import { newEffects, addEffect, effectAmp, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { SKELETON_SPEED, skeletonUncertainty, skeletonArrowDamage, tippedDuration } from './vanilla/arrow.js';
 import { getPotionEffects } from '../modules/shared.js';
-import { mobEligible, mobToRow, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
+import { mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
+import { rollMobLoot } from './vanilla26/loot263.js';
 // (S5: the custom-ring stronghold gate is retired — exact portal-room
 // spawners arrive pre-typed via rec.spawners in server getChunk.)
 
@@ -565,7 +566,48 @@ export class Mobs {
     if (m.health <= 0) this.kill(id, loot, pk);
   }
 
-  kill(id, loot = 0, pk = 0) {
+  _lootRngState() {
+    const r = this.rnd;
+    return (BigInt(r.s0 || 0) | (BigInt(r.s1 || 0) << 16n) | (BigInt(r.s2 || 0) << 32n)) & ((1n << 48n) - 1n);
+  }
+
+  _setLootRngState(state) {
+    const s = BigInt(state) & ((1n << 48n) - 1n);
+    this.rnd.s0 = Number(s & 0xffffn);
+    this.rnd.s1 = Number((s >> 16n) & 0xffffn);
+    this.rnd.s2 = Number((s >> 32n) & 0xffffn);
+  }
+
+  _lootCtx(m, pk = 0, loot = 0) {
+    const ctx = new Array(17).fill(0);
+    ctx[0] = m.type | 0;
+    ctx[1] = pk ? 1 : 0;
+    ctx[2] = loot | 0;
+    ctx[3] = (m.burnT || 0) > 0 ? 1 : 0;
+    ctx[4] = 0;
+    ctx[5] = (m.baby || 0) > 0 ? 1 : 0;
+    ctx[6] = m.fleece === undefined ? 0 : (m.fleece | 0);
+    ctx[7] = m.sheared ? 1 : 0;
+    ctx[8] = m.size === undefined ? 1 : (m.size | 0);
+    const mount = m.riderOf ? this.list.get(m.riderOf) : null;
+    ctx[9] = mount ? (mount.type | 0) : 0;
+    ctx[16] = (m.type === 51 && m.wither ? 1 : 0) | (m.type === 68 && m.elder ? 2 : 0);
+    return ctx;
+  }
+
+  // Drop real 26.3 loot-table stacks with the shared Java LCG stream.
+  _dropLootTable(m, pk = 0, loot = 0) {
+    const { drops, rngState } = rollMobLoot(this._lootCtx(m, pk, loot), this._lootRngState());
+    this._setLootRngState(rngState);
+    for (const d of drops) {
+      this.s.spawnDrop(m.x, m.y + 0.5, m.z, {
+        id: d.id, count: d.count, damage: d.damage || 0,
+        potion: d.potion || 0, nbt: null,
+      });
+    }
+  }
+
+  kill(id, loot = 0, pk = 0, opts = {}) {
     const m = this.list.get(id);
     if (!m) return;
     // 1.8 gates dropFewItems/dropEquipment and the death XP in onDeathUpdate
@@ -611,15 +653,10 @@ export class Mobs {
       this.s.onDragonKilled(m);
       return;
     }
-    // witch drops (vanilla): 1-3 rolls of 1-2 from the hut set
-    if (m.type === 66) {
-      const set = [280, 374, 348, 289, 331, 375, 353];
-      const n = 1 + this.rnd.nextInt(3);
-      if (lootOn) for (let k = 0; k < n; k++) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: set[this.rnd.nextInt(set.length)], count: 1 + this.rnd.nextInt(2), damage: 0, nbt: null });
-    }
     // slime/magma split (vanilla): 2-4 children at half size, no loot
-    // for the parent (children drop on their own kills)
-    if ((m.type === 55 || m.type === 62) && (m.size || 1) > 1) {
+    // for the parent (children drop on their own kills). On Rust deaths the
+    // kernel already spawned the split children and emitted the sound.
+    if (!opts.rustLoot && (m.type === 55 || m.type === 62) && (m.size || 1) > 1) {
       const half = Math.max(1, (m.size || 2) >> 1);
       const n = 2 + Math.floor(Math.random() * 3);
       for (let k = 0; k < n; k++) {
@@ -631,81 +668,17 @@ export class Mobs {
       this.remove(id);
       return;
     }
-    // drops (wither skeletons: coal/bones + 2.5% skull on player
-    // kills; elders: shards + fish — vanilla)
-    const drops = {
-      90: [[319, 1, 3]], 91: [[35, 1, 1], [423, 1, 2]], 92: [[363, 1, 3], [334, 0, 2]], 96: [[363, 1, 3], [334, 0, 2]], 93: [[365, 1, 1], [288, 0, 2]],
-      94: [[351, 1, 3]], // ink sacs 1-3 (vanilla)
-      97: [[332, 0, 15]], // snowballs 0-15 (vanilla)
-      101: [[415, 0, 1], [411, 0, 1]], // rabbit hide + raw rabbit 0-1 each (vanilla; foot 10% + cooked rule below)
-      54: [[367, 0, 2]], 51: [[262, 0, 2], [352, 0, 2]], 52: [[287, 0, 2], [375, 0, 1]], 59: [[287, 0, 2], [375, 0, 1]], 50: [[289, 0, 2]], 58: [[368, 0, 1]],
-      56: [[370, 0, 1]], 61: [[369, 0, 1]], 57: [[367, 0, 1], [371, 0, 1]], 62: [[378, 0, 1]],
-      100: [[334, 0, 2]],
-      55: [[341, 0, 2]],
-      68: [[409, 0, 2]], // prismarine shards 0-2 (vanilla; elder adds fish below)
-      102: [[2354, 0, 2]], // turtle: seagrass 0-2 (vanilla)
-      103: [[367, 0, 2]], // drowned: flesh 0-2 (vanilla; copper/trident/nautilus are post-1.8 items — gap, see CURRENT_TASK)
-      105: [[349, 1, 1, 0]], // cod: 1x raw cod + 5% bone meal below (vanilla)
-      106: [[349, 1, 1, 1]], // salmon: 1x raw salmon + 5% bone meal (vanilla)
-      107: [[349, 1, 1, 3]], // pufferfish: 1x pufferfish + 5% bone meal (vanilla; never cooks)
-      108: [[349, 1, 1, 2]], // tropical fish: 1x tropical + 5% bone meal (vanilla)
-      109: [[349, 0, 1, 0]], // dolphin: raw cod 0-1 + looting 0-1 (vanilla)
-      110: [[367, 0, 2]], // husk: flesh 0-2 (vanilla, same as zombie)
-      111: [[262, 0, 2], [352, 0, 2]], // stray: arrows + bones 0-2 (vanilla, same as skeleton)
-      113: [[263, 0, 1]], // vindicator: emerald 0-1 (vanilla)
-      114: [[263, 0, 1]], // evoker: emerald 0-1 + always-drops-totem below (vanilla)
-      99: [[265, 3, 5], [38, 0, 2]], // iron 3-5 + poppy 0-2 (vanilla)
-      116: [[334, 0, 2]], // llama: leather 0-2 (vanilla)
-      117: [[288, 1, 2]], // parrot: feathers 1-2 (vanilla, Pumpkin-verified: no cooking, no looting bonus)
-    };
-    let rows = drops[m.type] || [];
-    // phantom membrane: player kill only, 0-1 + looting 0-1 (vanilla)
-    if (m.type === 104) {
-      if (pk && lootOn) {
-        const n = Math.floor(Math.random() * (2 + (loot || 0)));
-        if (n > 0) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 2431, count: n, damage: 0, nbt: null });
-      }
-      rows = [];
+    // Real 26.3 loot tables (all mob types, looting, burning/Fire-Aspect
+    // smelt, sheep colour, slime size, frog variants, skeleton tags, etc.).
+    // On Rust deaths the kernel already emitted the table drops as event 3.
+    if (lootOn && !opts.rustLoot) this._dropLootTable(m, pk, loot);
+    // Code-only drops that are not in the vanilla entity tables.
+    if (lootOn) {
+      // enderman drops its carried block (vanilla)
+      if (m.type === 58 && m.carried) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: m.carried, count: 1, damage: 0, nbt: null });
+      // saddled pig drops its saddle (vanilla)
+      if (m.type === 90 && m.saddled) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 329, count: 1, damage: 0, nbt: null });
     }
-    // evoker: always drops a totem of undying, kill credit or not (vanilla)
-    if (m.type === 114 && lootOn) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 2432, count: 1, damage: 0, nbt: null });
-    // polar bear: 0-2 raw cod (75%) or raw salmon (vanilla)
-    if (m.type === 112) {
-      const n = this.rnd.nextInt(3);
-      if (lootOn && n > 0) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 349, count: n, damage: this.rnd.nextInt(4) === 0 ? 1 : 0, nbt: null });
-      rows = [];
-    }
-    if (m.type === 51 && m.wither) rows = [[263, 0, 1], [352, 0, 2]];
-    if (m.type === 68 && m.elder) rows = [...rows, [349, 0, 1]];
-    if (m.type === 51 && m.wither && pk && lootOn && Math.random() < 0.025)
-      this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 397, count: 1, damage: 1, nbt: null });
-    // enderman drops its carried block (vanilla)
-    if (m.type === 58 && m.carried && lootOn) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: m.carried, count: 1, damage: 0, nbt: null });
-    // saddled pig drops its saddle (vanilla)
-    if (m.type === 90 && m.saddled && lootOn) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 329, count: 1, damage: 0, nbt: null });
-    if (lootOn) for (let [did, lo, hi, dd] of rows) {
-      dd = dd || 0;
-      // looting raises the roll ceiling (vanilla; bows can't carry it in 1.8,
-      // so only the melee path passes loot)
-      // burning deaths cook raw meats (vanilla EntityLivingBase.dropFewItems
-      // isBurning check: pork/beef/chicken/rabbit/mutton arrive cooked)
-      if ((m.burnT || 0) > 0) {
-        if (did === 319) did = 320; else if (did === 363) did = 364;
-        else if (did === 365) did = 366; else if (did === 411) did = 412;
-        else if (did === 423) did = 424;
-        else if (did === 349 && (dd === 0 || dd === 1)) did = 350; // cod/salmon cook (damage kept); tropical/puffer never cook
-      }
-      const hb = hi + (loot || 0);
-      const n = lo + Math.floor(Math.random() * (hb - lo + 1));
-      if (n > 0) this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: did, count: n, damage: dd, nbt: null });
-    }
-    // fish bone meal: 5% flat (vanilla; looting-independent)
-    if (lootOn && m.type >= 105 && m.type <= 108 && Math.random() < 0.05)
-      this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 351, count: 1, damage: 3, nbt: null });
-    // rabbit's foot: 10% flat on any rabbit kill (vanilla EntityRabbit
-    // dropFewItems rare-drop roll, looting-independent here)
-    if (lootOn && m.type === 101 && Math.random() < 0.1)
-      this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 414, count: 1, damage: 0, nbt: null });
     if (lootOn) {
       // mob-kill XP becomes real orbs at the corpse (vanilla)
       let xpAmt = 0;
@@ -3017,27 +2990,15 @@ export class Mobs {
   _mobsRustEligible(px, py, pz) {
     const s = this.s, b = s.entityBridge;
     if (!b || !b.ready) return false;
-    if (this.list.size === 0 || this.list.size > 128) return false;
-    if (s.noHarm() || s.testNoHarm || !(s.health > 0)) return false;
-    const bounds = b.beginWorld(px, py, pz);
-    if (!bounds) return false;
+    if (this.list.size === 0 || this.list.size > 512) return false;
+    if (!b.beginWorld(px, py, pz)) return false;
     for (const m of this.list.values()) {
       if (!mobEligible(m)) return false;
-      if (!b.covers(m.x, m.y, m.z)) return false;
-      if (m.effects && m.effects.size > 0) return false;
-      if (m.charged || m.target || m.sitting || m.sheared) return false;
-      if (m.leashHolder != null) return false;
-      if ((m.customName || m.name) && !m.persisted) return false;
-      if ((m.baby || 0) > 0 || (m.love || 0) > 0) return false;
-      if ((m.type === 54 || m.type === 110) && s.difficulty === 3) return false; // door battering
-      if (m.doorT) return false;
-      if (m.type === 95 && m.tame) return false; // tamed wolf focus/teleport is JS
-      if (m.type === 50 && typeof this.nearestTameCat === 'function' && this.nearestTameCat(m.x, m.z, 6)) return false;
     }
     return true;
   }
 
-  _spawnRustRow(row) {
+  _spawnRustRow(row, extra) {
     const s = this.s;
     const id = row[0] | 0;
     const type = row[1] | 0;
@@ -3046,14 +3007,17 @@ export class Mobs {
       health: row[9], age: row[10], atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0,
       onGround: false, uuid: this.mobUuid(), persisted: false, effects: newEffects(),
     };
-    rowToMob(row, m);
+    rowToMob(row, m, extra);
     if (m.fuse === undefined) m.fuse = -1;
+    if (m.eggT === undefined) m.eggT = -1;
     if (s.nextEid <= id) s.nextEid = id + 1;
     this.list.set(id, m);
+    const slime = type === 55 || type === 62;
+    const maxHp = slime && (m.size || 0) > 0 ? m.size * m.size : (MAXHP[type] || 10);
     s.send({ name: 'spawn_entity_living', entityId: id, type, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, metadata: {} });
-    s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: MAXHP[type] || 10 }] });
+    s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: maxHp }] });
     m.hpSent = Math.ceil(m.health);
-    s.send({ name: 'entity_metadata', entityId: id, metadata: { 6: m.hpSent } });
+    s.send({ name: 'entity_metadata', entityId: id, metadata: slime ? { 6: m.hpSent, 16: m.size || 1 } : { 6: m.hpSent } });
     if (type === 103) {
       // zombie -> drowned conversion (the kernel's only spawn path)
       s.send({ name: 'entity_status', entityId: id, entityStatus: 2 });
@@ -3082,7 +3046,7 @@ export class Mobs {
         if (s.health > 0) s.addFx(e.effectId, e.duration, e.amplifier || 0);
         break;
       case 'spawnDrop':
-        s.spawnDrop(e.x, e.y, e.z, { id: e.itemId, count: e.count, damage: 0, nbt: null });
+        s.spawnDrop(e.x, e.y, e.z, { id: e.itemId, count: e.count, damage: e.damage || 0, potion: e.potion || 0, nbt: null });
         if (e.itemId === 344) {
           // chicken egg plop (kernel event 3 carries the drop only)
           try { s.send({ name: 'named_sound_effect', soundName: 'mob.chicken.plop', x: e.x, y: e.y - 0.5, z: e.z, volume: 1, pitch: 1 }); } catch {}
@@ -3105,6 +3069,105 @@ export class Mobs {
       case 'explode':
         this.blast(e.x, e.y, e.z, e.radius, 1, e.sourceId);
         break;
+      case 'death': {
+        const m = this.list.get(e.mobId | 0);
+        if (!m) break;
+        if (e.flags & 6) { this.remove(m.id); break; }
+        this.kill(m.id, 0, e.killedByPlayer ? 1 : 0, { rustLoot: true });
+        break;
+      }
+      case 'fireball': {
+        const id = s.nextEid++;
+        if (e.fireKind === 3) {
+          // snow golem snowball (vanilla EntitySnowman attack)
+          if (!s.snows) s.snows = new Map();
+          s.snows.set(id, { x: e.x, y: e.y, z: e.z, vx: e.vx, vy: e.vy, vz: e.vz, age: 0, kind: 'snow' });
+          s.send({ name: 'spawn_entity', entityId: id, type: 61, x: e.x, y: e.y, z: e.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+          break;
+        }
+        const objType = e.fireKind === 0 ? 63 : e.fireKind === 1 ? 64 : 66;
+        this.fireballs.set(id, {
+          x: e.x, y: e.y, z: e.z, vx: e.vx, vy: e.vy, vz: e.vz, age: 0,
+          power: e.power, skull: e.fireKind === 2, src: e.ownerId,
+        });
+        s.send({ name: 'spawn_entity', entityId: id, type: objType, x: e.x, y: e.y, z: e.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+        try { s.send({ name: 'named_sound_effect', soundName: objType === 66 ? 'mob.wither.shoot' : objType === 63 ? 'mob.ghast.fireball' : 'mob.blaze.breathe', x: e.x, y: e.y - 1.5, z: e.z, volume: 1, pitch: 1 }); } catch {}
+        break;
+      }
+      case 'teleport': {
+        const m = this.list.get(e.mobId | 0);
+        if (m) {
+          m.x = e.x; m.y = e.y; m.z = e.z;
+          if (Number.isFinite(e.yaw)) m.yaw = e.yaw;
+          s.send({ name: 'entity_teleport', entityId: m.id, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, onGround: false });
+        }
+        break;
+      }
+      case 'setBlock': {
+        try { s.setBlock(e.x, e.y, e.z, e.state | 0, { noGravity: true }); } catch {}
+        break;
+      }
+      case 'potionThrow': {
+        try {
+          const id = s.nextEid++;
+          const dmg = e.damage || 24588;
+          if (!s.potions) s.potions = new Map();
+          s.potions.set(id, { x: e.x, y: e.y, z: e.z, vx: e.vx, vy: e.vy, vz: e.vz, age: 0, dmg });
+          s.send({ name: 'spawn_entity', entityId: id, type: 73, x: e.x, y: e.y, z: e.z, pitch: 0, yaw: 0, objectData: dmg, velocity: { x: 0, y: 0, z: 0 } });
+        } catch {}
+        break;
+      }
+      case 'hurtMob': {
+        const t = this.list.get(e.targetId | 0);
+        if (t && (t.health || 0) > 0) this.hurt(e.targetId | 0, e.amount || 0, e.attackerId ? (this.list.get(e.attackerId)?.x ?? t.x) : t.x, e.attackerId ? (this.list.get(e.attackerId)?.z ?? t.z) : t.z, 1, 0);
+        break;
+      }
+      case 'sound': {
+        const names = {
+          1: 'random.bow', 2: 'mob.chicken.plop', 3: 'mob.zombie.remedy', 4: 'mob.witch.drink',
+          5: 'mob.witch.throw', 6: 'mob.ghast.charge', 7: 'mob.blaze.breathe', 8: 'mob.endermen.portal',
+          9: 'mob.endermen.scream', 10: 'game.potion.smash', 11: 'random.explode', 12: 'mob.sheep.say',
+          13: 'mob.villager.yes', 14: 'mob.villager.haggle', 15: 'mob.slime.big', 16: 'entity.turtle.lay_egg',
+          17: 'mob.pufferfish.blow', 18: 'mob.pufferfish.sting', 19: 'mob.dolphin.jump',
+          20: 'mob.evocation_illager.prepare_attack', 21: 'mob.evocation_illager.prepare_wololo',
+          22: 'mob.evocation_illager.prepare_summon', 23: 'mob.evocation_illager.cast_spell',
+          24: 'mob.vex.charge', 25: 'mob.vex.hurt', 26: 'mob.wither.spawn', 27: 'mob.wither.shoot',
+          29: 'mob.parrot.imitate', 30: 'mob.parrot.idle', 31: 'mob.parrot.fly', 32: 'mob.horse.leather',
+          33: 'entity.phantom.flap', 34: 'entity.phantom.swoop',
+        };
+        const sn = names[e.soundCode] || null;
+        if (sn) { try { s.send({ name: 'named_sound_effect', soundName: sn, x: e.x, y: e.y, z: e.z, volume: e.volume || 1, pitch: e.pitch || 1 }); } catch {} }
+        break;
+      }
+      case 'meta': {
+        const m = this.list.get(e.mobId | 0);
+        if (!m) break;
+        const sendMeta = (md) => { try { s.send({ name: 'entity_metadata', entityId: m.id, metadata: md }); } catch {} };
+        const kind = e.metaKind | 0, v = e.value;
+        if (m.type === 58 && kind === 12) { m.angry = 1; sendMeta({ 18: 1 }); break; }
+        if (m.type === 58 && kind === 13) { m.carried = v | 0; sendMeta({ 16: m.carried, 17: 0 }); break; }
+        if (m.type === 66 && kind === 14) { m.wag = v; sendMeta({ 21: v }); break; }
+        if (m.type === 64 && kind === 12) { m.armorT = v; sendMeta({ 20: v }); break; }
+        if (m.type === 68 && kind === 13) { m.beamT = v; sendMeta({ 17: v }); break; }
+        switch (kind) {
+          case 0: m.age = v; break;
+          case 1: m.sheared = !!v; m.fleece = v; sendMeta({ 16: (m.fleece || 0) & 15 | (m.sheared ? 16 : 0) }); break;
+          case 2: m.prof = v; sendMeta({ 16: v }); break;
+          case 3: m.fuse = v; sendMeta({ 16: v > 0 ? 1 : 0 }); break;
+          case 4: m.rabbitType = v; sendMeta({ 18: v }); break;
+          case 5: m.size = v; sendMeta({ 16: v }); break;
+          case 6: m.puff = v; sendMeta({ 16: v }); break;
+          case 7: m.variant = v; sendMeta({ 16: v }); break;
+          case 10: m.elder = !!v; break;
+          case 11: m.sitting = !!v; break;
+          case 15: m.hpWolfSent = v; sendMeta({ 18: v }); break;
+          case 18: m.bearStand = v; sendMeta({ 16: v }); break;
+          case 19: m.phase = v; sendMeta({ 16: v }); break;
+          case 20: m.parrotParty = v; sendMeta({ 22: v ? 1 : 0 }); break;
+          default: break;
+        }
+        break;
+      }
       default:
         break;
     }
@@ -3114,6 +3177,7 @@ export class Mobs {
     const s = this.s, b = s.entityBridge;
     const old = [];
     const rows = [];
+    const extras = [];
     const byId = new Map();
     for (const m of this.list.values()) {
       byId.set(m.id, m);
@@ -3123,6 +3187,7 @@ export class Mobs {
         burn: (m.burnT || 0) > 0,
       });
       rows.push(mobToRow(m));
+      extras.push(mobToExtras(m));
     }
     const rnd = this.rnd;
     const rngState = BigInt(rnd.s0) + (BigInt(rnd.s1) << 16n) + (BigInt(rnd.s2) << 32n);
@@ -3135,7 +3200,7 @@ export class Mobs {
       playerX: px, playerY: py, playerZ: pz, playerHealth: 1e9,
       tickN: s.tickN, difficulty: s.difficulty, dim: s.dim,
       night: night ? 1 : 0, raining: (s.raining || s.thundering) ? 1 : 0,
-      rngState, nextEid: s.nextEid,
+      rngState, nextEid: s.nextEid, extras,
     });
     if (!res || res.rc < 0) return false;
     // shared RNG + entity id counter stay in lockstep with the kernel
@@ -3148,16 +3213,20 @@ export class Mobs {
     const applied = new Set();
     const spawned = new Set();
     const rowIds = new Set();
+    const resExtras = res.extras || [];
+    let ri = 0;
     for (const row of res.rows || []) {
       const id = row[0] | 0;
       rowIds.add(id);
+      const ex = resExtras[ri++];
       let m = byId.get(id);
       if (m) {
-        rowToMob(row, m);
+        rowToMob(row, m, ex);
         if (m.fuse === undefined) m.fuse = -1;
+        if (m.eggT === undefined) m.eggT = -1;
         applied.add(m);
       } else {
-        m = this._spawnRustRow(row);
+        m = this._spawnRustRow(row, ex);
         spawned.add(m);
       }
     }
