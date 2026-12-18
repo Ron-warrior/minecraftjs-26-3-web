@@ -1,6 +1,10 @@
 import {sectionKey,sectionCoords} from './section-key.js';
 // Client world: chunk storage, block access, light propagation, collision and raycasting.
-import { Chunk, Section, MIN_Y, MAX_Y, SECTION_COUNT } from './chunk.js';
+import { Chunk, Section, MIN_Y, MAX_Y, SECTION_COUNT, legacyCellFromState263, expandSurfaceTo263 } from './chunk.js';
+import { isAir263 } from './blocks263.js';
+import { lightOpacity263 } from './render263.js';
+import { getBiome263 } from './biomes263.js';
+import { biomeInfo } from './biomes.js';
 import { blocks, DIR_OFFSETS, staticCollisionBoxes } from './blocks.js';
 import { stairsShape, stairsFacing, stairsHalf, doorProps } from './blockstates.js';
 
@@ -63,17 +67,19 @@ export class World {
       return 0;
     }
     if (!c) {
-      if (!groundUp) {
-        // Partial update for a chunk we don't have; create it anyway
-      }
       c = new Chunk(x, z, this.hasSky);
       this.chunks.set(x + ',' + z, c);
       this._gen++;
     }
-    const n = c.load(data, offset, bitMap, groundUp, skyLight);
-    c.loadNative(nativeData, nativeBitMap);
-    if (nativeBiomes && nativeBiomes.length === 256) c.loadBiomes263(nativeBiomes);
-    else if (groundUp && bitMap === 0) c.biomes263 = null;
+    let n = 0;
+    if (nativeBiomes && typeof nativeBiomes === 'object' && nativeBiomes.stateFormat === 'mc263') {
+      n = c.load263(data, { ...nativeBiomes, dim: this.dimension });
+    } else {
+      n = c.load(data, offset, bitMap, groundUp, skyLight);
+      c.loadNative(nativeData, nativeBitMap);
+      if (nativeBiomes && nativeBiomes.length === 256) c.loadBiomes263(nativeBiomes);
+      else if (groundUp && bitMap === 0) c.biomes263 = null;
+    }
     this._computeHeights(c);
     this.emit('chunkLoaded', c, bitMap, groundUp);
     return n;
@@ -90,9 +96,18 @@ export class World {
     if (y < MIN_Y || y > MAX_Y) return 0;
     const c = this._chunk(x >> 4, z >> 4);
     if (!c) return 0;
+    if (c.sections263) return legacyCellFromState263(c.getState263(x & 15, y, z & 15));
     const sy = (y - MIN_Y) >> 4, ly = (y - MIN_Y) & 15;
-    const s = c.sections[sy];
+    const s = c.sections && c.sections[sy];
     return s ? s.blocks[(ly << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+  }
+
+  getState263(x, y, z) {
+    if (y < MIN_Y || y > MAX_Y) return 0;
+    const c = this._chunk(x >> 4, z >> 4);
+    if (!c) return 0;
+    if (c.sections263) return c.getState263(x & 15, y, z & 15);
+    return 0;
   }
 
   getBlockId(x, y, z) { return this.getState(x, y, z) >> 4; }
@@ -109,7 +124,38 @@ export class World {
   getBiome263(x, z) {
     const c = this._chunk(x >> 4, z >> 4);
     if (!c || !c.biomes263) return null;
-    return c.biomes263[((z & 15) << 4) | (x & 15)];
+    const idx = ((z & 15) << 4) | (x & 15);
+    if (c.biomes263.length === 256) return c.biomes263[idx];
+    if (c.biomes263.length === 1536) {
+      if (c.biomes && c.biomes.length >= 256 && c.stateFormat === 'mc263') return c.biomes[idx];
+      const sy = 8, qy = 0;
+      return c.biomes263[sy * 64 + ((qy << 4) | (((z & 15) >> 2) << 2) | ((x & 15) >> 2))] | 0;
+    }
+    return null;
+  }
+
+  // 26.3 4x4x4 biome id at world y (falls back to the column surface id).
+  getBiome263At(x, y, z) {
+    const c = this._chunk(x >> 4, z >> 4);
+    if (!c) return 41;
+    const g = c.biomesGrid263 || (c.biomes263 && c.biomes263.length === 1536 ? c.biomes263 : null);
+    if (g) {
+      const si = Math.max(0, Math.min(23, (y + 64) >> 4));
+      const qy = ((y + 64) & 15) >> 2;
+      const idx = si * 64 + ((qy << 4) | (((z & 15) >> 2) << 2) | ((x & 15) >> 2));
+      return g[idx] | 0;
+    }
+    const surf = this.getBiome263(x, z);
+    return surf === null ? 41 : surf;
+  }
+
+  // Biome record for the active storage format (26.3 ids for native chunks,
+  // legacy 1.8 ids for legacy chunks).
+  getBiomeInfo(x, z) {
+    const id = this.getBiome263(x, z);
+    if (id !== null) return getBiome263(id) || biomeInfo(1);
+    const c = this._chunk(x >> 4, z >> 4);
+    return biomeInfo(c ? c.biomes[((z & 15) << 4) | (x & 15)] : 1);
   }
 
   getSkyLight(x, y, z) {
@@ -133,9 +179,8 @@ export class World {
     const old = c.getState(x & 15, y, z & 15);
     if (old === state) return;
     c.setState(x & 15, y, z & 15, state);
-    // Any local edit falls back to legacy meshing for this column (the edit
-    // packet carries a 1.8 state and cannot update the native state copy).
-    if (c.sections263) { c.sections263 = null; c.stateFormat = 'legacy'; }
+    // Native 26.3 chunks stay native: Chunk.setState writes the real 26.3
+    // state for the edited cell; no fallback legacy copy is created.
     this._updateHeight(c, x & 15, y, z & 15, state);
     const change = [x, y, z, old, state];
     if (this._batch) { this._batch.push(change); return; }
@@ -188,13 +233,28 @@ export class World {
     return b.filterLight || 0;
   }
 
+  // Native light opacity with a safe fallback before render263 is initialized.
+  _nativeOpacity(st) {
+    if (!st) return 0;
+    try { return lightOpacity263(st); } catch { return isAir263(st) ? 0 : 15; }
+  }
+
   // Height map: y of the highest light-blocking block + 1 (columns at or above it see the sky)
   _computeHeights(c) {
     let mn = MAX_Y, mx = MIN_Y;
     for (let i = 0; i < 256; i++) {
       const lx = i & 15, lz = i >> 4;
       let h = MIN_Y;
-      for (let sy = SECTION_COUNT - 1; sy >= 0 && h === MIN_Y; sy--) {
+      if (c.sections263) {
+        for (let sy = SECTION_COUNT - 1; sy >= 0 && h === MIN_Y; sy--) {
+          const sec = c.sections263[sy];
+          if (!sec) continue;
+          for (let ly = 15; ly >= 0; ly--) {
+            const st = sec[(ly << 8) | (lz << 4) | lx] | 0;
+            if (st && this._nativeOpacity(st) > 0) { h = sy * 16 - 64 + ly + 1; break; }
+          }
+        }
+      } else for (let sy = SECTION_COUNT - 1; sy >= 0 && h === MIN_Y; sy--) {
         const s = c.sections[sy];
         if (!s || !s.nonAir) continue;
         for (let ly = 15; ly >= 0; ly--) {
@@ -210,10 +270,11 @@ export class World {
   _updateHeight(c, lx, y, lz, state) {
     const i = (lz << 4) | lx;
     const h = c.heightMap[i];
-    if (this.opacity(state) > 0) { if (y + 1 > h) { c.heightMap[i] = y + 1; c._farMM = undefined; } return; }
+    const opaque = c.sections263 ? ((st) => { const s = c.getState263(lx, st, lz); return s ? this._nativeOpacity(s) : 0; }) : ((st) => this.opacity(st));
+    if (opaque(state) > 0) { if (y + 1 > h) { c.heightMap[i] = y + 1; c._farMM = undefined; } return; }
     if (y + 1 !== h) return;
     let ny = y - 1;
-    while (ny >= MIN_Y && this.opacity(c.getState(lx, ny, lz)) === 0) ny--;
+    while (ny >= MIN_Y && opaque(c.getState(lx, ny, lz)) === 0) ny--;
     c.heightMap[i] = ny + 1;
     c._farMM = undefined;
   }

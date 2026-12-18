@@ -7,6 +7,7 @@ import { FakeConn } from '../app/js/local/transport.js';
 import { createGenerator263Adapter } from '../app/js/local/gen263.js';
 import { readRegion } from '../app/js/world/anvil.js';
 import { decodeBase64 } from '../app/js/util/base64.js';
+import { buildStateTable } from '../app/js/local/gen263.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -28,6 +29,7 @@ for (const b of blocks18) {
   if (!idByName.has(b.name)) idByName.set(b.name, b.id);
 }
 const id = (name) => idByName.get(name);
+const { table: stateTable263 } = buildStateTable(blocks263, blocks18);
 
 // The five sets named in the task. Each palette lists the blocks the set must
 // paint. Water and the biome shell are included only where they are inside the
@@ -81,10 +83,13 @@ function harness(seed) {
 }
 
 function cellId(chunk, x, y, z) {
-  const sections = chunk.sections || chunk.secs;
-  const sec = sections[(y + 64) >> 4];
+  const native = Array.isArray(chunk.sections263);
+  const sections = native ? chunk.sections263 : (chunk.sections || chunk.secs);
+  const sec = sections && sections[(y + 64) >> 4];
   if (!sec) return 0;
-  return sec[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] >> 4;
+  const v = sec[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)];
+  if (!v) return 0;
+  return native ? ((stateTable263[v] >> 4) & 0xfff) : (v >> 4);
 }
 
 function collectIds(chunk, box) {

@@ -106,14 +106,27 @@ export function buildSlice(world, cx, sy, cz, tileProps) {
       const x = ox + lx, cxOff = Math.floor(x / 16) - cx;
       const c = chunks[(czOff + 1) * 3 + cxOff + 1];
       const idx = ((z & 15) << 4) | (x & 15);
-      biomes[lz * SLICE + lx] = c ? c.biomes[idx] : 1;
+      const nativeCol = (cc) => {
+        if (!cc || !cc.biomes263) return null;
+        if (cc.biomes263.length === 256) return cc.biomes263[idx];
+        if (cc.biomes263.length === 1536) {
+          if (cc.biomes && cc.biomes.length >= 256 && cc.stateFormat === 'mc263') return cc.biomes[idx];
+          const qy = 2;
+          return cc.biomes263[sy * 64 + ((qy << 4) | (((z & 15) >> 2) << 2) | ((x & 15) >> 2))];
+        }
+        return null;
+      };
+      const nb = c ? nativeCol(c) : null;
+      biomes[lz * SLICE + lx] = c ? (c.sections263 ? nb : c.biomes[idx]) : 1;
       if (biomes263) {
-        if (c) biomes263[lz * SLICE + lx] = c.biomes263[idx];
-        else {
-          // clamp the missing column into the centre chunk's local range
+        if (nb !== null && nb !== undefined) biomes263[lz * SLICE + lx] = nb;
+        else if (!c) {
           const bz = z < cz * 16 ? 0 : z > cz * 16 + 15 ? 15 : (z & 15);
           const bx = x < cx * 16 ? 0 : x > cx * 16 + 15 ? 15 : (x & 15);
-          biomes263[lz * SLICE + lx] = center.biomes263[(bz << 4) | bx] ?? fallbackBiome263;
+          const cidx = (bz << 4) | bx;
+          let cb = nativeCol(center);
+          if (cb === null || cb === undefined) cb = center && center.biomes ? center.biomes[cidx] : fallbackBiome263;
+          biomes263[lz * SLICE + lx] = cb ?? fallbackBiome263;
         }
       }
     }

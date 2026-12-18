@@ -79,7 +79,7 @@ const loaded = await cache.load(sig);
 ok('load validates and returns chunks', loaded.ok && loaded.chunks.length === 2);
 const c0 = loaded.chunks.find((c) => c.cx === 0 && c.cz === 0);
 const c1 = loaded.chunks.find((c) => c.cx === 1 && c.cz === 0);
-ok('legacy sections byte-identical', bytesEqual(c0.g.sections[0], g0.sections[0]) && bytesEqual(c0.g.sections[3], g0.sections[3]));
+ok('native-only record omits legacy sections', c0.g.sections === null);
 ok('native sections byte-identical', bytesEqual(c0.g.sections263[0], g0.sections263[0]) && bytesEqual(c0.g.sections263[3], g0.sections263[3]));
 ok('biomes byte-identical', bytesEqual(c0.g.biomes, g0.biomes));
 ok('structures/loot/spawns survive', JSON.stringify(c0.g.structures) === JSON.stringify(g0.structures)
@@ -90,9 +90,9 @@ ok('structures/loot/spawns survive', JSON.stringify(c0.g.structures) === JSON.st
 ok('fast flag survives', c1.g.fast === true && c0.g.fast === false);
 
 // Mutating the source generator result after store must not change the cache.
-g0.sections[0][10] = 65000;
+g0.sections263[0][10] = 35722;
 const loaded2 = await cache.load(sig);
-ok('stored record is cloned, not aliased to live chunks', loaded2.chunks.find((c) => c.cx === 0 && c.cz === 0).g.sections[0][10] !== 65000);
+ok('stored record is cloned, not aliased to live chunks', loaded2.chunks.find((c) => c.cx === 0 && c.cz === 0).g.sections263[0][10] !== 35722);
 
 // ---- missing-only restore: saved chunks always win --------------------------
 const restoreSig = spawnCacheSignature({ seed: '77' });
@@ -110,7 +110,7 @@ const fakeServer = {
 const restore = await cache.loadIntoServer(restoreSig, fakeServer);
 ok('restore fills only missing chunks', restore.ok && restore.restored === 1 && restore.skipped === 1);
 ok('saved chunk is not overwritten', calls.length === 1 && calls[0].cx === 1 && chunksMap.get('0:0,0').saved === true);
-ok('restored chunk carries native + legacy sections', !!calls[0].g.sections263 && !!calls[0].g.sections[0]);
+ok('restored chunk carries native sections only', !!calls[0].g.sections263 && !calls[0].g.sections);
 
 // ---- per-chunk structures2 contribution survives the cache ----------------
 const s2Kv = new FakeKv();
@@ -285,7 +285,7 @@ ok('pickWarmEntry picks the newest world', picked.entry.key === 'b' && picked.me
 const def = pickWarmEntry([]);
 ok('pickWarmEntry falls back to the fixed default seed', def.entry === null && def.isDefault === true && def.meta.seed === DEFAULT_WARM_META.seed);
 const ser = serializeSpawnChunk(2, -3, g0);
-ok('serializeSpawnChunk preserves coordinates and typed arrays', ser.cx === 2 && ser.cz === -3 && ser.sections[0] instanceof Uint16Array);
+ok('serializeSpawnChunk preserves coordinates and native typed arrays', ser.cx === 2 && ser.cz === -3 && ser.sections263[0] instanceof Uint16Array && ser.sections === null);
 
 console.log(fails ? `\n${checks} checks, ${fails} failed` : `\n${checks} checks, 0 failed`);
 process.exit(fails ? 1 : 0);

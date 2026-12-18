@@ -38,7 +38,7 @@ const DIRS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0
 const ZERO_OFFSET = Object.freeze([0, 0, 0]);
 
 // Far thin geometry skipped only in LOD passes (full geometry returns on approach).
-const LOD_SKIP = new Set([
+export const LOD_SKIP = new Set([
   'short_grass', 'tall_grass', 'fern', 'large_fern', 'dandelion', 'poppy', 'blue_orchid',
   'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip',
   'oxeye_daisy', 'cornflower', 'lily_of_the_valley', 'torchflower', 'wither_rose',
@@ -51,11 +51,11 @@ const LOD_SKIP = new Set([
 
 // 26.3 grass-tinted blocks (BlockColors.register for grass). Leaves are handled
 // by species because spruce/birch use fixed colours.
-const GRASS_TINT = new Set([
+export const GRASS_TINT = new Set([
   'grass_block', 'short_grass', 'tall_grass', 'fern', 'large_fern', 'sugar_cane',
   'potted_fern', 'potted_short_grass',
 ]);
-const DRY_GRASS_TINT = new Set(['short_dry_grass', 'tall_dry_grass']);
+export const DRY_GRASS_TINT = new Set(['short_dry_grass', 'tall_dry_grass']);
 
 const ALL_VISIBLE = new Uint8Array([63, 63, 63, 63, 63, 63]);
 const visStack = new Int32Array(4096);
@@ -115,9 +115,12 @@ export function buildSlice263(world, cx, sy, cz, opts = {}) {
         const y = oy + ly;
         const si = (y - MIN_Y) >> 4;
         if (si < 0 || si >= SECTION_COUNT) continue;
-        const sec = c.sections[si];
+        const sec = (c.sections263 && c.sections263[si]) || (c.sections && c.sections[si]);
         if (!sec) continue;
-        states[ly * SLICE_AREA + lz * SLICE + lx] = sec.get(bx, y & 15, bz);
+        const lly = (y - MIN_Y) & 15;
+        const st = sec.blocks && typeof sec.blocks.get === "function" ? sec.blocks.get((lly << 8) | (bz << 4) | bx)
+          : (typeof sec.get === "function" ? sec.get(bx, lly, bz) : sec[((lly << 8) | (bz << 4) | bx)]);
+        states[ly * SLICE_AREA + lz * SLICE + lx] = st | 0;
       }
       // Native biomes are 4x4x4; sample the section's middle for the column.
       // Client chunks carry the 16x16 native biome column array (biomes263);

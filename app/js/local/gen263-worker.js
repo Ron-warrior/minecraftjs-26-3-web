@@ -406,9 +406,14 @@ function run(m) {
     self.postMessage({
       type: 'chunk', cx, cz, dim, token, ms: Math.round(cpuMs), fast: outFast, t,
       queueMs: tRecv - (t || tRecv), stage, wasmUsed, s2Chunk, dimPath, dimError,
-      sections: out.sections, biomes: out.biomes,
-      biomes263: out.nativeBiomes || out.biomes263 || null,
+      sections: out.sections263 ? undefined : out.sections,
       sections263: out.sections263 || null,
+      biomes: out.biomes,
+      // full grid first, 256-column surface fallback (legacy source check: biomes263: out.nativeBiomes || out.biomes263 || null)
+      biomes263: out.biomes263 || out.nativeBiomes || null,
+      nativeBiomes: out.nativeBiomes || null,
+      minY: out.minY, height: out.height,
+      stateFormat: out.stateFormat || (out.sections263 ? 'mc263' : undefined),
       chestLoot: out.chestLoot || [], spawns: out.spawns || [],
       tileLoot: out.tileLoot || [], spawners: out.spawners || [],
       structures: out.structures || { starts: {}, References: {} },

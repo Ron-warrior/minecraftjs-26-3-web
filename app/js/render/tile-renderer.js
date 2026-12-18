@@ -10,6 +10,7 @@ import { colorParams, FORMAT } from '../gfx/device.js';
 import { D2R, aabbInFrustum } from '../gfx/math.js';
 import { Node, material } from '../gfx/scene.js';
 import { resolveState } from '../world/blockstates.js';
+import { legacyCellFromState263 } from '../world/chunk.js';
 import { Pistons } from '../game/pistons.js';
 import { JavaRandom } from '../util/jrandom.js';
 const FLOWER_POT = {
@@ -127,14 +128,17 @@ export class TileEntityRenderer {
 
   // Scan a newly loaded chunk for tile blocks
   scanChunk(c) {
+    const native = !!c.sections263;
     for (let sy = 0; sy < 24; sy++) {
-      const s = c.sections[sy];
-      if (!s || s.nonAir === 0) continue;
+      const s = native ? c.sections263[sy] : c.sections && c.sections[sy];
+      if (!s || (!native && s.nonAir === 0)) continue;
       for (let i = 0; i < 4096; i++) {
-        const id = s.blocks[i] >> 4;
+        const cell = native ? legacyCellFromState263(s[i] | 0) : s.blocks[i];
+        if (native && !cell) continue;
+        const id = cell >> 4;
         if (id === 54 || id === 146 || id === 130 || id === 63 || id === 68 || id === 144 || id === 176 || id === 177 || id === 116 || id === 138 || id === 119 || id === 219 || id === 278) {
           const x = c.x * 16 + (i & 15), y = sy * 16 - 64 + (i >> 8), z = c.z * 16 + ((i >> 4) & 15);
-          this._ensure(x, y, z, s.blocks[i]);
+          this._ensure(x, y, z, cell);
         }
       }
     }

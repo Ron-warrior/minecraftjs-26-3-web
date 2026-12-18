@@ -22,7 +22,7 @@ const HEADER = 2 * SECTOR;
 
 // The generated 26.3 block name + Properties table (vanilla 26.3 data).
 import { blockStateFor } from '../lib/blocktable263.js';
-import { describeState263 } from '../modules/shared.js';
+import { describeState263, getBiome263, isAir263, lightOpacity263, emission263 } from '../modules/shared.js';
 
 // 26.3 dimension heights: Overworld is y -64..319 (height 384); the Nether
 // and End are y 0..255 (height 256, min_y 0).
@@ -155,6 +155,14 @@ function stateName(id, ctx) {
 //   WORLD_SURFACE  any non-air block
 //   MOTION_BLOCKING blocks motion: anything but plants and the like
 //   OCEAN_FLOOR    solid ground: motion blocking but not a fluid
+function nativeStateAt(chunk, x, y, z) {
+  const sec = chunk.sections263 && chunk.sections263[(y + 64) >> 4];
+  if (!sec) return 0;
+  const i = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+  if (sec.blocks && typeof sec.blocks.get === 'function') return sec.blocks.get(i) | 0;
+  return (sec[i] | 0);
+}
+
 export function heightmapLongs(chunk, kind = 'WORLD_SURFACE', ctx = {}, range = null) {
   const values = new Uint16Array(256);
   const names = new Map();
@@ -162,10 +170,26 @@ export function heightmapLongs(chunk, kind = 'WORLD_SURFACE', ctx = {}, range = 
   const flagged = new Map();
   const topY = range ? (range.maxY | 0) : 319;
   const bottomY = range ? (range.minY | 0) : -64;
+  const native = isNativeChunk(chunk);
   for (let z = 0; z < 16; z++) {
     for (let x = 0; x < 16; x++) {
       let h = 0;
       for (let y = topY; y >= bottomY; y--) {
+        if (native) {
+          const st = nativeStateAt(chunk, x, y, z);
+          if (!st || isAir263(st)) continue;
+          if (kind === 'WORLD_SURFACE') { h = y + 1; break; }
+          let f = names.get(st);
+          if (f === undefined) {
+            const d = describeState263(st);
+            const name = d ? d.name.replace('minecraft:', '') : 'stone';
+            f = { motion: !NON_BLOCKING.test(name), fluid: FLUID.has(name) };
+            names.set(st, f);
+          }
+          if (kind === 'MOTION_BLOCKING') { if (f.motion) { h = y + 1; break; } }
+          else if (kind === 'OCEAN_FLOOR') { if (f.motion && !f.fluid) { h = y + 1; break; } }
+          continue;
+        }
         const id = stateAt(chunk, x, y, z) >> 4;
         if (!id) continue;
         let f = flags ? flagged.get(id) : null;
@@ -202,12 +226,20 @@ export function computeLights(chunk, ctx = {}) {
   const sky = new Uint8Array(16 * 16 * 384);
   const blk = new Uint8Array(16 * 16 * 384);
   const idx = (x, y, z) => ((y + 64) << 8) | (z << 4) | x;
-  const stateAt2 = (x, y, z) => {
-    const sec = chunk.sections && chunk.sections[(y + 64) >> 4];
-    return sec ? sec[(((y + 64) & 15) << 8) | (z << 4) | x] : 0;
+  const native = isNativeChunk(chunk);
+  const stateAt2 = (x, y, z) => native
+    ? nativeStateAt(chunk, x, y, z)
+    : ((chunk.sections && chunk.sections[(y + 64) >> 4]) ? chunk.sections[(y + 64) >> 4][(((y + 64) & 15) << 8) | (z << 4) | x] : 0);
+  const nativeOpacity = (st) => {
+    try { return lightOpacity263(st) & 255; }
+    catch { return st && !isAir263(st) ? 15 : 0; }
   };
-  const filterOfState = (st) => filterOf(st >> 4, st & 15, nameForId(st >> 4));
-  const emitOfState = (st) => emitOf(st >> 4, st & 15, nameForId(st >> 4));
+  const nativeEmit = (st) => {
+    try { return emission263(st) & 255; }
+    catch { return 0; }
+  };
+  const filterOfState = (st) => native ? nativeOpacity(st) : filterOf(st >> 4, st & 15, nameForId(st >> 4));
+  const emitOfState = (st) => native ? nativeEmit(st) : emitOf(st >> 4, st & 15, nameForId(st >> 4));
   const isOpaque = (st) => filterOfState(st) >= 15;
   const atten = (st) => { const f = filterOfState(st); return f + 1 < 1 ? 1 : (f + 1); };
   const inBounds = (x, y, z) => x >= 0 && x < 16 && z >= 0 && z < 16 && y >= -64 && y < 320;
@@ -325,6 +357,7 @@ export function chunkToNbt(chunk, ctx = {}) {
   const syEnd = native ? ((minY + height) >> 4) - 1 : 19;
   const sections = [];
   const palettes = native ? new Array(24).fill(null) : [];
+  const nativeDescCache = native ? new Map() : null;
   const lights = computeLights(chunk, ctx);
   // per-chunk extras (block entities and the state the engine keeps outside
   // the meta: waterlogging, stair shape) are computed once
@@ -344,7 +377,12 @@ export function chunkToNbt(chunk, ctx = {}) {
         const state = nsec ? (nsec[i] >>> 0) : 0;
         const lst = sec ? sec[i] : 0;
         const legacy = lst & 0xffff;
-        const desc = state !== 0 ? describeState263(state) : { name: 'minecraft:air', props: {} };
+        let desc;
+        if (state === 0) desc = { name: 'minecraft:air', props: {} };
+        else {
+          desc = nativeDescCache.get(state);
+          if (desc === undefined) { desc = describeState263(state) || null; nativeDescCache.set(state, desc); }
+        }
         let name, props;
         if (desc) {
           name = desc.name;
@@ -391,7 +429,8 @@ export function chunkToNbt(chunk, ctx = {}) {
     const bits = bitsFor(palette.length);
     const data = packLongs(values, bits, 4096);
     // per-section biomes in the 4x4x4 form real Minecraft uses: 64 entries,
-    // one per 4x4x4 cell, sampled from the column biome map.
+    // one per 4x4x4 cell. Native chunks read the stored 26.3 grid; legacy
+    // chunks sample the 1.8 column map.
     const biomeNames = [];
     const biomeIndex = new Map();
     const biomeValues = new Uint16Array(64);
@@ -399,8 +438,18 @@ export function chunkToNbt(chunk, ctx = {}) {
       for (let bz = 0; bz < 4; bz++) {
         for (let bx = 0; bx < 4; bx++) {
           const cell = (by << 4) | (bz << 2) | bx;
-          const col = chunk.biomes ? (chunk.biomes[(bz * 4) * 16 + (bx * 4)] & 0xff) : 1;
-          const name = 'minecraft:' + ((biomeInfo(col).name) || 'plains');
+          let name;
+          if (native) {
+            const nid = chunk.biomes263 && chunk.biomes263.length >= si * 64 + 64
+              ? (chunk.biomes263[si * 64 + cell] & 0xff)
+              : (chunk.biomes ? chunk.biomes[((bz * 4) << 4) | (bx * 4)] & 0xff : 1);
+            let b = null; try { b = getBiome263(nid); } catch {}
+            const bn = (b && b.name ? b.name : 'plains').replace(/^minecraft:/, '');
+            name = 'minecraft:' + bn;
+          } else {
+            const col = chunk.biomes ? (chunk.biomes[(bz * 4) * 16 + (bx * 4)] & 0xff) : 1;
+            name = 'minecraft:' + ((biomeInfo(col).name) || 'plains');
+          }
           let pi = biomeIndex.get(name);
           if (pi === undefined) { pi = biomeNames.length; biomeIndex.set(name, pi); biomeNames.push(name); }
           biomeValues[cell] = pi;
@@ -499,6 +548,8 @@ export function chunkToNbt(chunk, ctx = {}) {
     freebuff.minY = new Int(minY);
     freebuff.height = new Int(height);
     freebuff.sections263 = new ListTag(TAG.BYTE_ARRAY, nativeSections);
+    const b263 = chunk.biomes263 && chunk.biomes263.length === 1536 ? chunk.biomes263 : null;
+    if (b263) freebuff.biomes263 = new ByteArray(b263);
   }
   return {
     DataVersion: new Int(ctx.dataVersion ?? 5023),
@@ -680,6 +731,8 @@ function nbtToChunk(v) {
   const biomes = new Uint8Array(256);
   const bf = asArray(fb.biomes);
   for (let i = 0; i < 256 && i < bf.length; i++) biomes[i] = bf[i] & 0xff;
+  const biomes263raw = asBytes(fb.biomes263);
+  let biomes263 = biomes263raw && biomes263raw.length === 1536 ? new Uint8Array(biomes263raw) : null;
   const sectionBiomes = [];
   for (const raw of list) {
     sectionBiomes.push(raw && raw.biomes ? raw.biomes : null);
@@ -712,10 +765,21 @@ function nbtToChunk(v) {
     sectionBiomes,
   };
   if (nativeSections) {
+    if (!biomes263) {
+      biomes263 = new Uint8Array(1536);
+      for (let s = 0; s < 24; s++) for (let c = 0; c < 64; c++) {
+        const ci = c >> 4, cz = (c >> 2) & 3, cx = c & 3;
+        biomes263[s * 64 + c] = biomes[(cz * 4) * 16 + (cx * 4)] | 0;
+      }
+    }
     out.sections263 = nativeSections;
+    out.biomes = biomes;
+    out.biomes263 = biomes263;
     out.minY = asNumber(fb.minY, -64);
     out.height = asNumber(fb.height, 384);
     out.stateFormat = 'mc263';
+    // Native 26.3 chunks are stored and loaded without a legacy cell copy.
+    delete out.sections;
   }
   return out;
 }

@@ -80,7 +80,7 @@ function makeAdapter(seed, structuresPath) {
 
 function stateAtNative(chunk, x, y, z) {
   if (y < -64 || y > 319) return 0;
-  const sec = chunk.sections[(y + 64) >> 4];
+  const sec = (chunk.sections263 || chunk.sections)[(y + 64) >> 4];
   if (!sec) return 0;
   return sec[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] | 0;
 }
@@ -197,7 +197,7 @@ function compareNativeChunks(a, b) {
   let diffs = 0;
   let first = null;
   for (let s = 0; s < 24; s++) {
-    const sa = a.sections[s], sb = b.sections[s];
+    const sa = (a.sections263 || a.sections)[s], sb = (b.sections263 || b.sections)[s];
     if (!sa && !sb) continue;
     for (let i = 0; i < 4096; i++) {
       const va = sa ? sa[i] : 0, vb = sb ? sb[i] : 0;

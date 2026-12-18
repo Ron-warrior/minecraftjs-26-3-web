@@ -61,6 +61,7 @@ const {
 } = await import('../app/js/local/vanilla26/nether-end-wasm263.js');
 const { LocalServer } = await import('../app/js/local/server.js');
 const { FakeConn } = await import('../app/js/local/transport.js');
+import { blockForState } from '../app/js/world/blocks263.js';
 const { createNetherGenerator } = await import('../app/js/local/nethergen.js');
 const { createEndGenerator } = await import('../app/js/local/endergen.js');
 
@@ -239,7 +240,8 @@ ok(Array.isArray(nc.sections263) && nc.sections263.length === 24,
 ok(ncSecs.length > 0 && ncSecs.every((i) => i >= 4 && i <= 11),
   'Nether native chunk terrain stays in sections 4..11 (y 0..127): [' + ncSecs.join(',') + ']');
 ok(countState(nc.sections263, netherrack) > 0, 'Nether sections263 hold native netherrack state ' + netherrack);
-ok(nonEmptySections(nc.sections).length > 0, 'Nether output also carries legacy 1.8 cells for gameplay');
+ok(nc.sections === undefined && nc.stateFormat === 'mc263' && nc.biomes263 && nc.biomes263.length === 1536,
+  'Nether output is native-only (no legacy 1.8 cell copy)');
 ok(!!nc.structures && !!nc.structures.starts && !!nc.structures.starts['minecraft:fortress'],
   'Nether structures2 places a minecraft:fortress start on chunk (0,0)');
 ok(countState(nc.sections263, bricks) > 0, 'Nether structures2 writes native nether_bricks on top');
@@ -258,41 +260,23 @@ ok(!!fb.structures.starts['minecraft:fortress'], 'structures2=js keeps the legac
 ok(countState(fb.sections263, bricks) > 0, 'legacy fortress fallback writes native nether_bricks');
 ok(nativeAt(fb.sections263, fbOrigin.ox, fbOrigin.deckY, fbOrigin.oz) === bricks,
   'legacy fortress fallback deck is native nether_bricks at (' + fbOrigin.ox + ',' + fbOrigin.deckY + ',' + fbOrigin.oz + ')');
-ok(legacyAt(fb.sections, fbOrigin.ox, fbOrigin.deckY, fbOrigin.oz) === (stateTable[bricks] | 0),
-  'legacy fortress fallback also writes the matching legacy cell');
+ok(fb.sections === undefined && fb.stateFormat === 'mc263',
+  'legacy fortress fallback output is also native-only');
 
 // Legacy gameplay cells for the Nether-only blocks: spawner must be 1.8
 // mob_spawner (52), not stone; nether_wart age 3 must keep meta 3.
 const spawnerState = defaultState263('spawner');
 const wart3State = stateWith263('nether_wart', { age: 3 });
-function legacyMatches(secs263, secs, target, expectedCell) {
-  let n = 0, bad = 0;
-  for (let sec = 0; sec < 24; sec++) {
-    const ns = secs263[sec];
-    if (!ns) continue;
-    const ls = secs[sec];
-    for (let i = 0; i < 4096; i++) {
-      if (ns[i] !== target) continue;
-      n++;
-      if (!ls || ls[i] !== expectedCell) bad++;
-    }
-  }
-  return { n, bad };
-}
 {
   const fcx = Math.floor(fbOrigin.ox / 16), fcz = Math.floor(fbOrigin.oz / 16);
-  let spawnerN = 0, spawnerBad = 0, wartN = 0, wartBad = 0;
+  let spawnerN = 0, wartN = 0;
   for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
     const c = ngJs.genChunk(fcx + dx, fcz + dz);
-    const a = legacyMatches(c.sections263, c.sections, spawnerState, 52 << 4);
-    const b = legacyMatches(c.sections263, c.sections, wart3State, (115 << 4) | 3);
-    spawnerN += a.n; spawnerBad += a.bad;
-    wartN += b.n; wartBad += b.bad;
+    spawnerN += countState(c.sections263, spawnerState);
+    wartN += countState(c.sections263, wart3State);
   }
-  ok(spawnerN > 0 && spawnerBad === 0,
-    'legacy fortress spawners keep legacy mob_spawner cells (' + spawnerN + ' checked)');
-  ok(wartN > 0 && wartBad === 0,
-    'legacy fortress nether_wart age 3 keeps legacy meta 3 (' + wartN + ' checked)');
+  ok(spawnerN > 0, 'legacy fortress spawners keep native spawner states (' + spawnerN + ' checked)');
+  ok(wartN > 0, 'legacy fortress nether_wart age 3 keeps its native state (' + wartN + ' checked)');
 }
 
 // ---- 2. direct bridge: End raw, overlays, End city above y=127 -------------
@@ -406,8 +390,8 @@ ok(maxY(city.sections263) > 127 && maxY(city.sections263) <= 255,
   'End city reaches above y=127 (max y=' + maxY(city.sections263) + ')');
 ok(eg.structures2Chunk(-676, -280).placed > 0 && eg.structures2Chunk(-676, -280).blocks > 0,
   'End structures2 places real End city blocks on (-676,-280)');
-ok(nonEmptySections(city.sections).some((i) => i >= 12),
-  'End city high blocks also have legacy cells for gameplay');
+ok(city.sections === undefined && nonEmptySections(city.sections263).some((i) => i >= 12),
+  'End city output is native-only with high blocks in sections263');
 
 // The native dimension plans must not share memory with the Overworld Rust
 // arenas (structures26/terrain26) or the convert scratch. Run a decorated
@@ -416,8 +400,8 @@ ok(nonEmptySections(city.sections).some((i) => i >= 12),
 {
   const ow = createGenerator263Adapter({ seed: '42', data, blocks263, biomes263, blocks18, biomes18 });
   const oc = ow.genChunk(0, 0);
-  ok(Array.isArray(oc.sections) && nonEmptySections(oc.sections).length > 0,
-    'Overworld decorated chunk runs between the native dimension stages');
+  ok(Array.isArray(oc.sections263) && nonEmptySections(oc.sections263).length > 0 && oc.sections === undefined,
+    'Overworld decorated chunk runs native-only between the native dimension stages');
   const sn17 = snapN.chunks.find((c) => c.seed === 42 && c.cx === 17 && c.cz === 0);
   const se17 = snapE.chunks.find((c) => c.seed === 42 && c.cx === 17 && c.cz === 0);
   const hn17 = rawHashes(ng._rawFor(17, 0));
@@ -472,8 +456,8 @@ ok(Array.isArray(wn.sections263) && wn.sections263.length === 24 &&
    nonEmptySections(wn.sections263).length > 0 &&
    nonEmptySections(wn.sections263).every((i) => i >= 4 && i <= 11),
   'worker posts native Nether sections263 in y 0..127 (sections 4..11)');
-ok(Array.isArray(wn.sections) && nonEmptySections(wn.sections).length > 0,
-  'worker posts legacy Nether cells too');
+ok(wn.sections === undefined && wn.stateFormat === 'mc263' && wn.biomes263 instanceof Uint8Array && wn.minY === 0 && wn.height === 256,
+  'worker posts native-only Nether fields (biomes263, minY, height)');
 const we = await workerGen(6, 0, 1, 102);
 ok(we.dimPath === 'rust' && !we.dimError, 'worker End uses the native rust path');
 ok(we.wasmUsed && we.wasmUsed.end === true && we.wasmUsed.nether === false,
@@ -583,7 +567,9 @@ function enterDim(s, dim) {
   // block placing/breaking on a native chunk, including the top of y 0..255
   s.setBlock(5, 255, 5, 1 << 4);
   ok(s.getBlock(5, 255, 5) === (1 << 4), 'placing a block at y=255 in the Nether works');
-  ok(stored.sections263 === null, 'a local edit clears the native copy so meshing uses legacy cells');
+  ok(Array.isArray(stored.sections263) && stored.secs === undefined &&
+     blockForState(nativeAt(stored.sections263, 5, 255, 5))?.name === 'stone',
+    'a local edit writes the native state in place and keeps the chunk native-only');
   s.setBlock(5, 255, 5, 0);
   ok(s.getBlock(5, 255, 5) === 0, 'breaking a block at y=255 in the Nether works');
   ok(s.setBlock(5, 256, 5, 1 << 4) === false && s.getBlock(5, 256, 5) === 0,
@@ -638,8 +624,8 @@ function enterDim(s, dim) {
   const st = s.genStats();
   const wasm = st.wasm || {};
   ok(s.genFor(-1).dimPath === 'js', '?nether=js selects the legacy Nether generator');
-  ok(!c.sections263 && nonEmptySections(c.secs).length > 0,
-    '?nether=js Nether chunk has legacy cells only');
+  ok(Array.isArray(c.sections263) && nonEmptySections(c.sections263).length > 0 && c.secs === undefined,
+    '?nether=js Nether chunk is converted and stored native-only');
   ok(st.nether && st.nether.chunks === 1 && st.nether.rust === 0 && st.nether.js === 1 &&
      st.nether.path === 'js' && st.nether.error === 'js path selected',
     'genStats().nether truthfully counts 1 JS / 0 Rust under ?nether=js: ' + JSON.stringify(st.nether));
@@ -652,8 +638,8 @@ function enterDim(s, dim) {
   const st = s.genStats();
   const wasm = st.wasm || {};
   ok(s.genFor(1).dimPath === 'js', '?end=js selects the legacy End generator');
-  ok(!c.sections263 && nonEmptySections(c.secs).length > 0,
-    '?end=js End chunk has legacy cells only');
+  ok(Array.isArray(c.sections263) && nonEmptySections(c.sections263).length > 0 && c.secs === undefined,
+    '?end=js End chunk is converted and stored native-only');
   ok(st.end && st.end.chunks === 1 && st.end.rust === 0 && st.end.js === 1 &&
      st.end.path === 'js' && st.end.error === 'js path selected',
     'genStats().end truthfully counts 1 JS / 0 Rust under ?end=js: ' + JSON.stringify(st.end));
@@ -674,8 +660,8 @@ function enterDim(s, dim) {
   enterDim(s, 1);
   const c = s.getChunk(0, 0);
   const st = s.genStats();
-  ok(s.genFor(1).dimPath === 'js' && !c.sections263 && nonEmptySections(c.secs).length > 0,
-    '?end=js&structures2=js keeps the legacy End generator path');
+  ok(s.genFor(1).dimPath === 'js' && Array.isArray(c.sections263) && nonEmptySections(c.sections263).length > 0 && c.secs === undefined,
+    '?end=js&structures2=js keeps the legacy End generator path (native stored)');
   ok(st.end && st.end.chunks === 1 && st.end.rust === 0 && st.end.js === 1 &&
      st.structures2 && st.structures2.end.chunks === 0,
     '?end=js&structures2=js reports JS End chunks and no native structures2 End chunks');
@@ -698,32 +684,36 @@ function enterDim(s, dim) {
   const legacyNbtN = firstChunkNbt(saved.regions['DIM-1/region/r.0.0.mca']);
   const legacyNbtE = firstChunkNbt(saved.regions['DIM1/region/r.0.0.mca']);
   ok(legacyNbtN.yPos === 0 && legacyNbtE.yPos === 0 &&
-     !('sections263' in (legacyNbtN.Freebuff || {})) && !('minY' in (legacyNbtN.Freebuff || {})) &&
-     !('sections263' in (legacyNbtE.Freebuff || {})) && !('minY' in (legacyNbtE.Freebuff || {})),
-    'legacy Nether/End NBT keeps the old shape and has no native 26.3 fields');
+     legacyNbtN.Freebuff && legacyNbtN.Freebuff.minY === 0 && legacyNbtN.Freebuff.height === 256 &&
+     legacyNbtE.Freebuff && legacyNbtE.Freebuff.minY === 0 && legacyNbtE.Freebuff.height === 256 &&
+     Array.isArray(legacyNbtN.Freebuff.sections263) && Array.isArray(legacyNbtE.Freebuff.sections263),
+    'legacy generator chunks stored in a 26.3 world save as native sections263 + minY/height');
+  const legacyDecN = readRegion(decodeBase64(saved.regions['DIM-1/region/r.0.0.mca']), -1);
+  const legacyDecE = readRegion(decodeBase64(saved.regions['DIM1/region/r.0.0.mca']), 1);
   const fresh = serverHarness('42', 'http://localhost/');
   const restored = fresh.restoreNbtChunks(saved);
-  ok(restored === 2, 'a 26.3 server restores 2 legacy Nether/End chunks from the save (' + restored + ')');
+  ok(restored === 2, 'a 26.3 server restores 2 converted Nether/End chunks from the save (' + restored + ')');
   const backN = fresh.dimChunks.get(-1) && fresh.dimChunks.get(-1).get('-1:0,0');
   const backE = fresh.dimChunks.get(1) && fresh.dimChunks.get(1).get('1:0,0');
-  ok(!!backN && !backN.sections263 && !!backE && !backE.sections263,
-    'restored legacy Nether/End chunks have legacy cells and no native copy');
-  ok(!!backN && chunkBytes(backN.secs, backN.biomes).equals(chunkBytes(oldN.sections, oldN.biomes)),
-    'restored legacy Nether chunk blocks/biomes match what was saved');
-  ok(!!backE && chunkBytes(backE.secs, backE.biomes).equals(chunkBytes(oldE.sections, oldE.biomes)),
-    'restored legacy End chunk blocks/biomes match what was saved');
+  ok(!!backN && !!backN.sections263 && backN.secs === undefined &&
+     !!backE && !!backE.sections263 && backE.secs === undefined,
+    'restored converted Nether/End chunks are native-only');
+  ok(!!backN && sameNativeSections(backN.sections263, legacyDecN[0].sections263),
+    'restored converted Nether chunk blocks/biomes match what was saved');
+  ok(!!backE && sameNativeSections(backE.sections263, legacyDecE[0].sections263),
+    'restored converted End chunk blocks/biomes match what was saved');
   // switch to the restored Nether and End maps: the saved chunks load in place
   fresh.dimChunks.set(0, fresh.chunks);
   fresh.chunks = fresh.dimChunks.get(-1);
   fresh._dimSwitch = true; fresh.dim = -1; fresh._dimSwitch = false;
   const gotN = fresh.getChunk(0, 0);
-  ok(gotN === backN && !gotN.sections263 && fresh.genStats().nether.chunks === 0,
-    'legacy Nether chunk loads without native regeneration (count stays 0)');
+  ok(gotN === backN && !!gotN.sections263 && fresh.genStats().nether.chunks === 0,
+    'converted Nether chunk loads without native regeneration (count stays 0)');
   fresh.chunks = fresh.dimChunks.get(1);
   fresh._dimSwitch = true; fresh.dim = 1; fresh._dimSwitch = false;
   const gotE = fresh.getChunk(0, 0);
-  ok(gotE === backE && !gotE.sections263 && fresh.genStats().end.chunks === 0,
-    'legacy End chunk loads without native regeneration (count stays 0)');
+  ok(gotE === backE && !!gotE.sections263 && fresh.genStats().end.chunks === 0,
+    'converted End chunk loads without native regeneration (count stays 0)');
 
   // Resume directly in the Nether / End through loadSaved(): the restored
   // chunks must be in the active store, not stranded in dimChunks.
@@ -749,8 +739,8 @@ function enterDim(s, dim) {
     ok(r.dim === dim && r.chunks === r.dimChunks.get(dim) && !!active,
       'loadSaved resumes directly in ' + key + ' with its restored chunk in the active store');
     const got = r.getChunk(0, 0);
-    ok(got === active && !got.sections263 && r.genStats()[key].chunks === 0,
-      'resumed ' + key + ' chunk loads without native regeneration');
+    ok(got === active && !!got.sections263 && got.secs === undefined && r.genStats()[key].chunks === 0,
+      'resumed ' + key + ' native chunk loads without regeneration');
   }
 }
 
@@ -922,9 +912,8 @@ function enterDim(s, dim) {
     '?convert=js adapter selects the JS conversion path');
   const ow = convAdapter.genChunk(0, 0);
   ok(Array.isArray(ow.sections263) && ow.sections263.length === 24 &&
-     nonEmptySections(ow.sections263).length > 0 && Array.isArray(ow.sections) &&
-     nonEmptySections(ow.sections).length > 0,
-    '?convert=js Overworld chunk still has native sections263 and legacy cells');
+     nonEmptySections(ow.sections263).length > 0 && ow.sections === undefined && ow.stateFormat === 'mc263',
+    '?convert=js Overworld chunk is native-only with sections263');
 
   const os = serverHarness('42', 'http://localhost/?convert=js');
   os.storeChunk(0, 0, 0, nativeChunkForSave(ow.sections263, ow.sections, ow.biomes, ow.structures));
@@ -960,8 +949,8 @@ function enterDim(s, dim) {
   const backOwNether = freshOw.dimChunks.get(-1) && freshOw.dimChunks.get(-1).get('-1:0,0');
   ok(!!backOw && backOw.minY === -64 && backOw.height === 384 &&
      sameNativeSections(backOw.sections263, ow.sections263) &&
-     chunkBytes(backOw.secs, backOw.biomes).equals(chunkBytes(ow.sections, ow.biomes)),
-    'restored native Overworld chunk keeps sections263, height and legacy cells');
+     backOw.secs === undefined && !!backOw.biomes263,
+    'restored native Overworld chunk keeps sections263 and height only');
   ok(!!backOwNether && backOwNether.minY === 0 && backOwNether.height === 256 &&
      sameNativeSections(backOwNether.sections263, nc.sections263),
     'restored ?convert=js Nether chunk keeps native sections263 and height');

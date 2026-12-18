@@ -50,11 +50,11 @@ export class Weather {
     const w = this.game.world;
     const chunk = w.getChunk?.(x >> 4, z >> 4);
     for (let sy = 23; sy >= 0; sy--) {
-      const section = chunk?.sections[sy];
+      const section = chunk?.getSection ? chunk.getSection(sy) : chunk?.sections?.[sy];
       if (chunk && (!section || section.nonAir === 0)) continue;
       for (let y = 15; y >= 0; y--) {
         const wy = sy * 16 - 64 + y;
-        const state = section ? section.get(x & 15, y, z & 15) : w.getState(x, wy, z);
+        const state = w.getState(x, wy, z);
         const b = blocks[state >> 4];
         if (b && b.id !== 0 && (b.boundingBox === 'block' || b.isLiquid) && b.name !== 'leaves_never') return wy + 1;
       }

@@ -20,7 +20,7 @@
 //   `rust` = calls served by Rust; `js` = calls whose result came from the JS
 //   codec; `fallback` = JS calls where Rust was wanted but unavailable/failed
 //   (a forced `?codec=js` call counts as js, not as a fallback).
-import { Byte, Short, Int, Long, Float, Double, ByteArray, IntArray, LongArray, ListTag, TAG, plain } from './nbt.js';
+import { Byte, Short, Int, Long, Float, Double, ByteArray, IntArray, LongArray, ListTag, TAG, plain, readNbt } from './nbt.js';
 import { blockStateFor } from '../lib/blocktable263.js';
 import { vanillaProperties } from './blockprops.js';
 import { biomeInfo } from './biomes.js';
@@ -705,7 +705,17 @@ function parseDecoded(bytes) {
     out.sections263 = sections263;
     out.minY = minY;
     out.height = height;
-    if (anyNative) out.stateFormat = 'mc263';
+    if (anyNative) {
+      out.stateFormat = 'mc263';
+      const b263 = new Uint8Array(1536);
+      for (let s = 0; s < 24; s++) for (let c = 64 * s; c < 64 * s + 64; c++) {
+        const cell = c & 63, qy = cell >> 4, qz = (cell >> 2) & 3, qx = cell & 3;
+        const col = ((qz * 4) << 4) | (qx * 4);
+        b263[c] = biomes[col] ?? 41;
+      }
+      out.biomes263 = b263;
+      delete out.sections;
+    }
   }
   return out;
 }
@@ -779,6 +789,13 @@ export function codecDecodeChunk(nbtBytes) {
   try {
     const raw = codecCall('codec_chunk_decode', nbtBytes);
     const parsed = parseDecoded(raw);
+    if (parsed && parsed.stateFormat === 'mc263') {
+      try {
+        const { value } = readNbt(nbtBytes);
+        const fb = plain(value).Freebuff;
+        if (fb && fb.biomes263 && fb.biomes263.length === 1536) parsed.biomes263 = Uint8Array.from(fb.biomes263);
+      } catch {}
+    }
     stats.chunk.rust++;
     return parsed;
   } catch (e) {

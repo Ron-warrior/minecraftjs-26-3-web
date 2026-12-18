@@ -240,12 +240,12 @@ ok(stats1.chunk.rust - stats0.chunk.rust >= 2,
   'native Nether/End reloads decode through Rust CDEC v2 (' + (stats1.chunk.rust - stats0.chunk.rust) + ' calls)');
 ok(decN.length === 1 && decN[0].dim === -1 && decN[0].minY === 0 && decN[0].height === 256 &&
    decN[0].stateFormat === 'mc263' && sameNativeSections(decN[0].sections263, nc.sections263) &&
-   chunkBytes(decN[0].sections, decN[0].biomes).equals(chunkBytes(nc.sections, nc.biomes)),
-  'Rust decode restores exact native Nether sections263, height and legacy cells');
+   decN[0].sections === undefined && !!decN[0].biomes263 && decN[0].biomes263.length === 1536,
+  'Rust decode restores exact native Nether sections263 and height without legacy cells');
 ok(decE.length === 1 && decE[0].dim === 1 && decE[0].minY === 0 && decE[0].height === 256 &&
    decE[0].stateFormat === 'mc263' && sameNativeSections(decE[0].sections263, ec.sections263) &&
-   chunkBytes(decE[0].sections, decE[0].biomes).equals(chunkBytes(ec.sections, ec.biomes)),
-  'Rust decode restores exact native End sections263, height and legacy cells');
+   decE[0].sections === undefined && !!decE[0].biomes263 && decE[0].biomes263.length === 1536,
+  'Rust decode restores exact native End sections263 and height without legacy cells');
 
 globalThis.location = { href: 'http://localhost/?codec=js', search: '?codec=js' };
 delete globalThis.__mcCodecPath;
@@ -256,11 +256,9 @@ const jsDecE = readRegion(decodeBase64(saved.regions['DIM1/region/r.0.0.mca']), 
 ok(codecWasmStats().chunk.rust === forcedRust0,
   '?codec=js does not call the Rust chunk decoder');
 ok(jsDecN.length === 1 && jsDecN[0].stateFormat === 'mc263' && jsDecN[0].minY === 0 && jsDecN[0].height === 256 &&
-   sameNativeSections(jsDecN[0].sections263, nc.sections263) &&
-   chunkBytes(jsDecN[0].sections, jsDecN[0].biomes).equals(chunkBytes(nc.sections, nc.biomes)) &&
+   sameNativeSections(jsDecN[0].sections263, nc.sections263) && jsDecN[0].sections === undefined &&
    jsDecE.length === 1 && jsDecE[0].stateFormat === 'mc263' && jsDecE[0].minY === 0 && jsDecE[0].height === 256 &&
-   sameNativeSections(jsDecE[0].sections263, ec.sections263) &&
-   chunkBytes(jsDecE[0].sections, jsDecE[0].biomes).equals(chunkBytes(ec.sections, ec.biomes)),
+   sameNativeSections(jsDecE[0].sections263, ec.sections263) && jsDecE[0].sections === undefined,
   '?codec=js JS decode restores the same native Nether/End chunks');
 globalThis.location = savedLoc;
 if (savedCodecFlag !== undefined) globalThis.__mcCodecPath = savedCodecFlag;
@@ -273,13 +271,11 @@ ok(restored === 2, 'fresh server restores 2 native Nether/End chunks (' + restor
 const backN = fresh.dimChunks.get(-1) && fresh.dimChunks.get(-1).get('-1:0,0');
 const backE = fresh.dimChunks.get(1) && fresh.dimChunks.get(1).get('1:0,0');
 ok(!!backN && backN.d === -1 && backN.minY === 0 && backN.height === 256 &&
-   sameNativeSections(backN.sections263, nc.sections263) &&
-   chunkBytes(backN.secs, backN.biomes).equals(chunkBytes(nc.sections, nc.biomes)),
-  'restored Nether chunk keeps sections263, height and legacy cells');
+   sameNativeSections(backN.sections263, nc.sections263) && backN.secs === undefined,
+  'restored Nether chunk keeps sections263 and height only');
 ok(!!backE && backE.d === 1 && backE.minY === 0 && backE.height === 256 &&
-   sameNativeSections(backE.sections263, ec.sections263) &&
-   chunkBytes(backE.secs, backE.biomes).equals(chunkBytes(ec.sections, ec.biomes)),
-  'restored End chunk keeps sections263, height and legacy cells');
+   sameNativeSections(backE.sections263, ec.sections263) && backE.secs === undefined,
+  'restored End chunk keeps sections263 and height only');
 
 const saved2 = fresh.writeNbtSave({
   name: 'NativeNetherEndSave2', seed: '42', spawn: { x: 0, y: 64, z: 0 }, player: {}, generator: '263',
@@ -319,24 +315,24 @@ const legacySaved = old.writeNbtSave({
 const legacyNbtN = firstChunkNbt(legacySaved.regions['DIM-1/region/r.0.0.mca']);
 const legacyNbtE = firstChunkNbt(legacySaved.regions['DIM1/region/r.0.0.mca']);
 ok(legacyNbtN.yPos === 0 && legacyNbtE.yPos === 0 &&
-   !('sections263' in (legacyNbtN.Freebuff || {})) && !('minY' in (legacyNbtN.Freebuff || {})) &&
-   !('height' in (legacyNbtN.Freebuff || {})) &&
-   !('sections263' in (legacyNbtE.Freebuff || {})) && !('minY' in (legacyNbtE.Freebuff || {})),
-  'legacy Nether/End NBT keeps the old shape without native fields');
+   legacyNbtN.Freebuff && legacyNbtN.Freebuff.minY === 0 && legacyNbtN.Freebuff.height === 256 &&
+   legacyNbtE.Freebuff && legacyNbtE.Freebuff.minY === 0 && legacyNbtE.Freebuff.height === 256 &&
+   Array.isArray(legacyNbtN.Freebuff.sections263) && Array.isArray(legacyNbtE.Freebuff.sections263),
+  'legacy generator chunks stored in a 26.3 world save as native sections263 with minY/height');
 const legacyDecN = readRegion(decodeBase64(legacySaved.regions['DIM-1/region/r.0.0.mca']), -1);
 const legacyDecE = readRegion(decodeBase64(legacySaved.regions['DIM1/region/r.0.0.mca']), 1);
-ok(legacyDecN.length === 1 && !legacyDecN[0].sections263 &&
-   legacyDecE.length === 1 && !legacyDecE[0].sections263,
-  'legacy Nether/End region chunks decode without sections263');
+ok(legacyDecN.length === 1 && !!legacyDecN[0].sections263 && legacyDecN[0].minY === 0 && legacyDecN[0].height === 256 &&
+   legacyDecE.length === 1 && !!legacyDecE[0].sections263 && legacyDecE[0].minY === 0 && legacyDecE[0].height === 256,
+  'converted legacy Nether/End region chunks store native sections263');
 const legacyFresh = serverHarness('42', 'http://localhost/');
 ok(legacyFresh.restoreNbtChunks(legacySaved) === 2, 'legacy Nether/End save restores 2 chunks');
 const legacyBackN = legacyFresh.dimChunks.get(-1) && legacyFresh.dimChunks.get(-1).get('-1:0,0');
 const legacyBackE = legacyFresh.dimChunks.get(1) && legacyFresh.dimChunks.get(1).get('1:0,0');
-ok(!!legacyBackN && !legacyBackN.sections263 &&
-   chunkBytes(legacyBackN.secs, legacyBackN.biomes).equals(chunkBytes(oldN.sections, oldN.biomes)) &&
-   !!legacyBackE && !legacyBackE.sections263 &&
-   chunkBytes(legacyBackE.secs, legacyBackE.biomes).equals(chunkBytes(oldE.sections, oldE.biomes)),
-  'restored legacy Nether/End chunks keep legacy cells only');
+ok(!!legacyBackN && !!legacyBackN.sections263 && legacyBackN.secs === undefined &&
+   sameNativeSections(legacyBackN.sections263, legacyDecN[0].sections263) &&
+   !!legacyBackE && !!legacyBackE.sections263 && legacyBackE.secs === undefined &&
+   sameNativeSections(legacyBackE.sections263, legacyDecE[0].sections263),
+  'restored converted Nether/End chunks are native-only and match the save');
 
 // ---- 4. ?convert=js and Overworld native save no-regression -----------------
 const convAdapter = createGenerator263Adapter({
@@ -347,8 +343,8 @@ ok(convAdapter.convertInfo && convAdapter.convertInfo.used === false &&
   '?convert=js adapter selects the JS conversion path');
 const ow = convAdapter.genChunk(0, 0);
 ok(Array.isArray(ow.sections263) && ow.sections263.length === 24 && nonEmptySections(ow.sections263).length > 0 &&
-   Array.isArray(ow.sections) && nonEmptySections(ow.sections).length > 0,
-  '?convert=js Overworld chunk still has native sections263 and legacy cells');
+   ow.sections === undefined && ow.stateFormat === 'mc263',
+  '?convert=js Overworld chunk is native-only with sections263');
 const os = serverHarness('42', 'http://localhost/?convert=js');
 os.storeChunk(0, 0, 0, nativeChunkForSave(ow.sections263, ow.sections, ow.biomes, ow.structures));
 os.markChunkDirty('0:0,0');
@@ -370,18 +366,18 @@ ok(ysOw.length === 24 && ysOw[0] === -4 && ysOw[ysOw.length - 1] === 19 &&
 const owDec = readRegion(decodeBase64(owSaved.regions['region/r.0.0.mca']), 0);
 ok(owDec.length === 1 && owDec[0].minY === -64 && owDec[0].height === 384 &&
    owDec[0].stateFormat === 'mc263' && sameNativeSections(owDec[0].sections263, ow.sections263) &&
-   chunkBytes(owDec[0].sections, owDec[0].biomes).equals(chunkBytes(ow.sections, ow.biomes)),
-  'Overworld native region decodes with sections263, height and legacy cells');
+   owDec[0].sections === undefined && !!owDec[0].biomes263,
+  'Overworld native region decodes with sections263 and height only');
 const freshOw = serverHarness('42', 'http://localhost/');
 ok(freshOw.restoreNbtChunks(owSaved) === 2, 'fresh server restores native Overworld and Nether chunks');
 const backOw = freshOw.chunks.get('0:0,0');
 const backOwN = freshOw.dimChunks.get(-1) && freshOw.dimChunks.get(-1).get('-1:0,0');
 ok(!!backOw && backOw.minY === -64 && backOw.height === 384 &&
    sameNativeSections(backOw.sections263, ow.sections263) &&
-   chunkBytes(backOw.secs, backOw.biomes).equals(chunkBytes(ow.sections, ow.biomes)) &&
+   backOw.secs === undefined && !!backOw.biomes263 && backOw.biomes263.length === 1536 &&
    !!backOwN && backOwN.minY === 0 && backOwN.height === 256 &&
-   sameNativeSections(backOwN.sections263, nc.sections263),
-  'restored native Overworld/Nether chunks keep sections263, height and legacy cells');
+   sameNativeSections(backOwN.sections263, nc.sections263) && backOwN.secs === undefined,
+  'restored native Overworld/Nether chunks keep sections263 and height without legacy cells');
 const gotOw = freshOw.getChunk(0, 0);
 ok(gotOw === backOw && sameNativeSections(gotOw.sections263, ow.sections263),
   'restored native Overworld chunk loads in place');

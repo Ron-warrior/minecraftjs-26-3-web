@@ -19,6 +19,10 @@ import { readLevelDat } from '../app/js/world/leveldat.js';
 import { readRegion } from '../app/js/world/anvil.js';
 import { decodeBase64 } from '../app/js/util/base64.js';
 import { generatedTexture } from '../app/js/render/gen-textures.js';
+import { parseChunkColumnValidated } from '../app/js/protocol/chunk-modern.js';
+import { blockForState } from '../app/js/world/blocks263.js';
+import { Chunk } from '../app/js/world/chunk.js';
+import { inflate, readNbt, plain } from '../app/js/modules/shared.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -90,6 +94,20 @@ function harness(seed) {
 function countOres(chunk) {
   const tally = {};
   let ores = 0;
+  if (Array.isArray(chunk.sections263)) {
+    for (const sec of chunk.sections263) {
+      if (!sec) continue;
+      for (let i = 0; i < sec.length; i++) {
+        const st = sec[i];
+        if (!st) continue;
+        const name = (blockForState(st) || {}).name || '';
+        if (!/_ore$/.test(name) && name !== 'ancient_debris') continue;
+        ores++;
+        tally[name] = (tally[name] || 0) + 1;
+      }
+    }
+    return { ores, tally };
+  }
   for (const sec of chunk.secs || []) {
     if (!sec) continue;
     for (let i = 0; i < sec.length; i++) {
@@ -107,8 +125,13 @@ function countOres(chunk) {
 
 const bytes = (chunk) => {
   const parts = [];
-  for (const sec of chunk.secs) parts.push(Buffer.from(sec ? sec.buffer : new Uint16Array(4096).buffer));
-  parts.push(Buffer.from(chunk.biomes.buffer));
+  const secs = chunk.sections263 || [];
+  for (let s = 0; s < 24; s++) {
+    const sec = secs[s];
+    parts.push(Buffer.from(sec ? sec.buffer : new Uint16Array(4096).buffer));
+  }
+  const b = chunk.biomes263 || new Uint8Array(1536);
+  parts.push(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
   return Buffer.concat(parts);
 };
 
@@ -130,12 +153,30 @@ ok(!!stored && stored.exact === true, 'the decorated chunk replaces the terrain 
 ok(!!stored && Array.isArray(stored.sections263) && stored.sections263.length === 24, 'stored chunk keeps native 26.3 sections');
 const sentAfter = a.sent.filter((p) => p && p.name === 'map_chunk').length;
 ok(sentAfter > sentBefore, 'the decorated chunk goes to the client as map_chunk');
-const nativeSent = a.sent.filter((p) => p && p.name === 'map_chunk' && p.nativeData && p.nativeBitMap);
-ok(nativeSent.length > 0 && nativeSent[nativeSent.length - 1].nativeData.length > 0, 'map_chunk carries native 26.3 sections and bitmap');
+const nativeSent = a.sent.filter((p) => p && p.name === 'map_chunk' && p.stateFormat === 'mc263');
+const lastMap = nativeSent[nativeSent.length - 1];
+ok(nativeSent.length > 0 && lastMap && lastMap.nativeData === undefined && lastMap.nativeBitMap === undefined &&
+   lastMap.sectionCount === 24 && lastMap.minY === -64 && lastMap.height === 384,
+  'map_chunk uses standard 26.3 native metadata without raw nativeData fields');
+const parsedMap = lastMap ? parseChunkColumnValidated(lastMap.chunkData, lastMap.sectionCount, { registrySize: 35723, biomeSize: 67 }) : null;
+ok(!!parsedMap && parsedMap.sections.length === 24 && parsedMap.sections.some((s) => s && s.blocks),
+  'map_chunk chunkData parses as standard 26.3 native sections with block containers');
+const netChunk = lastMap ? new Chunk(0, 0, true) : null;
+if (netChunk) netChunk.load263(lastMap.chunkData, { sectionCount: lastMap.sectionCount, minY: lastMap.minY, height: lastMap.height, dim: 0 });
+let netSame = 0, netTotal = 0;
+for (let s = 0; s < 24 && netChunk && netChunk.sections263; s++) {
+  const x = stored.sections263[s], y = netChunk.sections263[s];
+  if (!x || !y) continue;
+  for (let i = 0; i < 4096; i++) { netTotal++; if (x[i] === y[i]) netSame++; }
+}
+ok(!!netChunk && netChunk.stateFormat === 'mc263' && netChunk.sections === null &&
+   Array.isArray(netChunk.sections263) && netChunk.sections263.length === 24 &&
+   netTotal > 0 && netSame === netTotal,
+  'client receives and loads native sections from the standard map_chunk packet');
 const oreA = countOres(stored);
 ok(oreA.ores > 0, `the world chunk holds ore blocks (${oreA.ores}: ${JSON.stringify(oreA.tally)})`);
-ok((oreA.tally.copper_ore || 0) > 0, `the chunk holds real copper ore blocks (${oreA.tally.copper_ore || 0})`);
-const baseOres = countOres({ secs: base.secs, biomes: base.biomes });
+ok((oreA.tally.copper_ore || 0) > 0 || (oreA.tally.deepslate_copper_ore || 0) > 0, `the chunk holds real copper ore blocks (${JSON.stringify(oreA.tally)})`);
+const baseOres = countOres(base);
 ok(baseOres.ores === 0, 'terrain-only chunk holds no ore blocks (the decoration added them)');
 
 // 4. same seed, same chunk, second server -> identical bytes
@@ -170,17 +211,33 @@ ok(!bytes(stored).equals(bytes(storedC)), 'a different seed gives a different ch
   ok(lv.seed === '42' && lv.name === 'Harness', 'level.dat carries the same seed and name');
   ok(lv.spawn && lv.spawn.x === 0, 'level.dat carries the spawn');
   ok(lv.extra && lv.extra.saveN === 3, 'our Freebuff tag keeps the JSON save');
-  const fromRegion = readRegion(decodeBase64(dataWithNbt.regions[names[0]]));
+  const regionBytes = decodeBase64(dataWithNbt.regions[names[0]]);
+  // Read the raw region NBT for (0,0) and check the edited chunk's Freebuff fields.
+  const rdv = new DataView(regionBytes.buffer, regionBytes.byteOffset, regionBytes.byteLength);
+  const loc = rdv.getUint32(0);
+  const start = (loc >>> 8) * 4096;
+  const nbtLen = rdv.getUint32(start);
+  const nbtComp = regionBytes[start + 4];
+  const payload = regionBytes.subarray(start + 5, start + 4 + nbtLen);
+  const rawNbt = plain(readNbt(nbtComp === 2 ? inflate(payload) : payload).value);
+  const rawFb = rawNbt.Freebuff || {};
+  ok(rawNbt.yPos === -4 && rawFb.minY === -64 && rawFb.height === 384 &&
+     Array.isArray(rawFb.sections263) && rawFb.sections263.length === 24 &&
+     rawFb.sections263.some((b) => b && b.length === 8192) && rawFb.biomes263,
+    'edited chunk saved NBT stores sections263, minY and height in Freebuff');
+  const fromRegion = readRegion(regionBytes);
   const back = fromRegion.find((c) => c.cx === 0 && c.cz === 0);
   ok(!!back, 'chunk (0,0) reads back from the region file');
-  const chunkBytes = (c) => Buffer.concat([...c.sections].map((sec) => Buffer.from(sec ? sec.buffer : new ArrayBuffer(8192))).concat([Buffer.from(c.biomes)]));
-  ok(chunkBytes(back).equals(chunkBytes({ sections: stored.secs, biomes: stored.biomes })), 'the saved chunk is byte-identical to the live chunk');
+  ok(bytes(back).equals(bytes(stored)), 'the saved chunk is byte-identical to the live chunk');
+  ok(Array.isArray(back.sections263) && back.sections263.length === 24 && back.sections === undefined &&
+     back.minY === -64 && back.height === 384 && back.stateFormat === 'mc263',
+    'saved region NBT stores Freebuff.sections263/minY/height without legacy sections');
   // reload: a fresh server restores the saved chunks instead of regenerating
   const d = harness('42');
   const restored = d.restoreNbtChunks(dataWithNbt);
   ok(restored === 1, 'reload restores one chunk from the region data (' + restored + ')');
   const gotIt = d.chunks.get('0:0,0');
-  ok(!!gotIt && chunkBytes({ sections: gotIt.secs, biomes: gotIt.biomes }).equals(chunkBytes(back)), 'the restored chunk is byte-identical to the saved one');
+  ok(!!gotIt && bytes(gotIt).equals(bytes(back)) && gotIt.secs === undefined, 'the restored native chunk is byte-identical to the saved one');
   ok((countOres(gotIt).tally.copper_ore || 0) > 0, 'copper ore is still in the chunk after the save/reload');
 }
 // 6. a pack without a copper sprite must not fall back to the stone placeholder:
@@ -203,13 +260,13 @@ ok(!bytes(stored).equals(bytes(storedC)), 'a different seed gives a different ch
   const e = harness('42');
   for (const [cx, cz] of [[0, 0], [40, 0], [0, 40]]) {
     const g = e.gen.genChunkExact(cx, cz);
-    e.storeChunk(cx, cz, 0, { sections: g.sections, biomes: g.biomes, fast: false });
+    e.storeChunk(cx, cz, 0, g);
     e.setBlock(cx * 16 + 2, 120, cz * 16 + 2, 1 << 4); // above the terrain: a real change
   }
   ok(e.dirtyChunks.size === 3, 'three edited chunks are dirty (' + e.dirtyChunks.size + ')');
   // a scheduled redstone tick in chunk (2,2)
   const g22 = e.gen.genChunkExact(2, 2);
-  e.storeChunk(2, 2, 0, { sections: g22.sections, biomes: g22.biomes, fast: false });
+  e.storeChunk(2, 2, 0, g22);
   e.setBlock(34, 120, 34, 75 << 4);
   e.rsTorchQ = new Map([['34,120,34', { x: 34, y: 120, z: 34, until: e.tickN + 2, want: 1 }]]);
   const d = e.writeNbtSave({ name: 'Dirty', seed: '42', spawn: { x: 0, y: 64, z: 0 }, player: {} });

@@ -36,6 +36,7 @@ globalThis.__MCRS_WASM_BYTES__ = new Uint8Array(fs.readFileSync(ROOT + 'app/mcrs
 const { loadMcrs } = await import(ROOT + 'app/mcrs/loader.js');
 const { createGenerator263Adapter } = await import(ROOT + 'app/js/local/gen263.js');
 const { JavaRandom } = await import(ROOT + 'app/js/util/jrandom.js');
+const { isAir263 } = await import(ROOT + 'app/js/world/blocks263.js');
 
 const load = (p) => JSON.parse(fs.readFileSync(ROOT + p, 'utf8'));
 const data = load('app/data/gen263.json');
@@ -123,7 +124,9 @@ function makeOverworld(seed) {
     if (out) return out;
     const ch = adapter.genChunkBase(cx, cz);
     out = new Int32Array(256);
-    const secs = ch.sections;
+    const native = Array.isArray(ch.sections263);
+    const secs = native ? ch.sections263 : ch.sections;
+    const solidAt = (v) => (native ? v && !isAir263(v) : !!v);
     for (let lz = 0; lz < 16; lz++) {
       for (let lx = 0; lx < 16; lx++) {
         let found = -64;
@@ -131,13 +134,13 @@ function makeOverworld(seed) {
           for (let yy = 319; yy >= -64; yy--) {
             const s = secs[(yy + 64) >> 4];
             if (!s) continue;
-            if (s[(((yy + 64) & 15) << 8) | (lz << 4) | lx]) { found = yy; break; }
+            if (solidAt(s[(((yy + 64) & 15) << 8) | (lz << 4) | lx])) { found = yy; break; }
           }
         } else {
           for (let yy = -64; yy <= 319; yy++) {
             const s = secs[(yy + 64) >> 4];
             if (!s) continue;
-            if (s[(((yy + 64) & 15) << 8) | (lz << 4) | lx]) { found = yy; break; }
+            if (solidAt(s[(((yy + 64) & 15) << 8) | (lz << 4) | lx])) { found = yy; break; }
           }
         }
         out[lz * 16 + lx] = found;

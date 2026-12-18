@@ -8,5 +8,6 @@
 export { initBiomes263, getBiome263, getBiome263ByName } from '../world/biomes263.js';
 export { initBlocks263, blockForState, defaultState263, isAir263, stateCount263, stateRange263, stateWith263, valueOfState263 } from '../world/blocks263.js';
 export { resolveState263 } from '../world/blockstates263.js';
+export { blockState263FromCell } from '../world/ids263.js';
 export { renderStateCount263, faceMask263, shade263, renderShape263, solidRender263, emission263, lightOpacity263 } from '../world/render263.js';
 export { grassColor263, foliageColor263, dryFoliageColor263, waterColor263 } from '../render/tint263.js';

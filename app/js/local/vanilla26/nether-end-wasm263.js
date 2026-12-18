@@ -252,7 +252,7 @@ function pushTables(api, ptrs) {
     ptrs.valPtr, ptrs.stampPtr, ptrs.gradPtr, ptrs.dblPtr);
 }
 
-function makeWorldWriter(sections263, sections, cx, cz, stateTable) {
+function makeWorldWriter(sections263, cx, cz) {
   return {
     setState(x, y, z, state263) {
       if (y < DIM_MIN_Y || y >= DIM_MIN_Y + DIM_HEIGHT) return false;
@@ -261,45 +261,35 @@ function makeWorldWriter(sections263, sections, cx, cz, stateTable) {
       const sec = (y + 64) >> 4;
       if (sec < 4 || sec > 19) return false;
       let n = sections263[sec];
-      let l = sections[sec];
       if (!n) {
+        if (isAir263(state263)) return true;
         n = sections263[sec] = new Uint16Array(4096);
-        l = sections[sec] = new Uint16Array(4096);
-      } else if (!l) {
-        l = sections[sec] = new Uint16Array(4096);
       }
       const idx = (((y + 64) & 15) << 8) | (lz << 4) | lx;
       n[idx] = state263;
-      l[idx] = stateTable[state263] || 0;
       return true;
     },
   };
 }
 
-function writeColumnBlock(sections263, sections, cx, cz, x, y, z, state263, stateTable) {
+function writeColumnBlock(sections263, cx, cz, x, y, z, state263) {
   if (x < cx * 16 || x >= cx * 16 + 16 || z < cz * 16 || z >= cz * 16 + 16) return false;
   if (y < DIM_MIN_Y || y >= DIM_MIN_Y + DIM_HEIGHT) return false;
   const sec = (y + 64) >> 4;
   if (sec < 4 || sec > 19) return false;
   const air = isAir263(state263);
   let n = sections263[sec];
-  let l = sections[sec];
   if (!n) {
     if (air) return true;
     n = sections263[sec] = new Uint16Array(4096);
-    l = sections[sec] = new Uint16Array(4096);
-  } else if (!l) {
-    l = sections[sec] = new Uint16Array(4096);
   }
   const idx = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
   n[idx] = state263;
-  l[idx] = stateTable[state263] || 0;
   return true;
 }
 
 function convertTerrain(raw, stateTable, height = TERRAIN_HEIGHT) {
   const sections263 = new Array(24).fill(null);
-  const sections = new Array(24).fill(null);
   const secCount = height >> 4;
   const blocksLen = 16 * height * 16;
   const present = new Uint8Array(secCount);
@@ -312,34 +302,37 @@ function convertTerrain(raw, stateTable, height = TERRAIN_HEIGHT) {
     if (!present[sy]) continue;
     const sec = 4 + sy;
     const n = sections263[sec] = new Uint16Array(4096);
-    const l = sections[sec] = new Uint16Array(4096);
     for (let ly = 0; ly < 16; ly++) {
       const yi = sy * 16 + ly;
       const src = yi << 8;
       const dst = ly << 8;
-      for (let col = 0; col < 256; col++) {
-        const s = raw.blocks[src | col];
-        n[dst | col] = s;
-        l[dst | col] = stateTable[s] || 0;
-      }
+      for (let col = 0; col < 256; col++) n[dst | col] = raw.blocks[src | col];
     }
   }
-  return { sections263, sections };
+  return { sections263 };
 }
 
-function surfaceNativeBiomes(raw, seaLevel, height = TERRAIN_HEIGHT) {
+// 24-section aligned 4x4x4 native biome grid from the dimension raw grid.
+function alignedNativeBiomes(raw, terrainHeight, fallback) {
+  const out = new Uint8Array(24 * 64);
+  out.fill(fallback | 0);
+  const secs = Math.min(16, terrainHeight >> 4);
+  for (let rs = 0; rs < secs; rs++) {
+    const si = 4 + rs;
+    if (si >= 24) break;
+    if (raw.biomes && raw.biomes.length >= rs * 64 + 64) out.set(raw.biomes.subarray(rs * 64, rs * 64 + 64), si * 64);
+  }
+  return out;
+}
+
+function surfaceFromAlignedBiomes(full, sampleY) {
   const out = new Uint8Array(256);
-  const maxQuartY = (height >> 2) - 1;
-  const quartY = Math.max(0, Math.min(maxQuartY, seaLevel >> 2));
-  const sy = Math.min((height >> 4) - 1, quartY >> 2);
-  const qy = Math.max(0, Math.min(3, quartY - sy * 4));
-  const base = (sy * 4 + qy) * 16;
-  for (let lz = 0; lz < 16; lz++) {
-    const qz = (lz >> 2) << 2;
-    for (let lx = 0; lx < 16; lx++) {
-      const qx = lx >> 2;
-      out[lz * 16 + lx] = raw.biomes[base + qz + qx] | 0;
-    }
+  const y = Math.max(0, Math.min(255, sampleY | 0));
+  const si = Math.max(0, Math.min(23, (y + 64) >> 4));
+  const qy = ((y + 64) & 15) >> 2;
+  for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+    const cell = (qy << 4) | ((lz >> 2) << 2) | (lx >> 2);
+    out[lz * 16 + lx] = full[si * 64 + cell] | 0;
   }
   return out;
 }
@@ -532,8 +525,8 @@ export function createNether263Generator(opts = {}) {
   const nWart3 = stateWith('nether_wart', { age: 3 });
   const nSpawner = defaultState263('spawner');
 
-  function fortSet(sections263, sections, cx, cz, x, y, z, state263) {
-    return writeColumnBlock(sections263, sections, cx, cz, x, y, z, state263, stateTable);
+  function fortSet(sections263, cx, cz, x, y, z, state263) {
+    return writeColumnBlock(sections263, cx, cz, x, y, z, state263);
   }
   function fortGet(sections263, raw, cx, cz, x, y, z) {
     if (x < cx * 16 || x >= cx * 16 + 16 || z < cz * 16 || z >= cz * 16 + 16) return 0;
@@ -549,14 +542,14 @@ export function createNether263Generator(opts = {}) {
 
   // Legacy fortress fallback, only when structures2 is off/failing (same
   // trigger as the legacy generator). Writes both native and legacy cells.
-  function applyLegacyFortress(sections263, sections, raw, cx, cz, starts) {
+  function applyLegacyFortress(sections263, raw, cx, cz, starts) {
     const lfx = Math.floor(cx / FORT_LATTICE), lfz = Math.floor(cz / FORT_LATTICE);
     for (let dfx = -1; dfx <= 1; dfx++) for (let dfz = -1; dfz <= 1; dfz++) {
       const f = fortressOriginFor(lfx + dfx, lfz + dfz);
       if (!f) continue;
       const { ox, oz, deckY } = f;
       if (cx * 16 + 15 < ox - 21 || cx * 16 > ox + 21 || cz * 16 + 15 < oz - 21 || cz * 16 > oz + 21) continue;
-      const set = (x, y, z, s) => fortSet(sections263, sections, cx, cz, x, y, z, s);
+      const set = (x, y, z, s) => fortSet(sections263, cx, cz, x, y, z, s);
       const onDeck = (x, z) =>
         (x >= ox - 20 && x <= ox + 20 && z >= oz - 8 && z <= oz + 8) ||
         (x >= ox - 6 && x <= ox + 6 && z >= oz - 20 && z <= oz + 20);
@@ -599,25 +592,25 @@ export function createNether263Generator(opts = {}) {
   function genChunk(cx, cz) {
     if (!ready) throw new Error(info.error || 'nether26 not ready');
     const raw = rawFor(cx, cz);
-    const { sections263, sections } = convertTerrain(raw, stateTable, TERRAIN_HEIGHT);
+    const { sections263 } = convertTerrain(raw, stateTable, TERRAIN_HEIGHT);
     const starts = {};
     if (structuresEnabled) {
       let placed = false;
       if (s2Bridge && s2Bridge.ready) {
-        const world = makeWorldWriter(sections263, sections, cx, cz, stateTable);
+        const world = makeWorldWriter(sections263, cx, cz);
         placed = s2Bridge.placeChunk(0, cx, cz, world);
         if (placed) {
           for (const start of s2Bridge.startsForChunk(cx, cz)) starts[start.id] = start;
         }
       }
-      if (!placed) applyLegacyFortress(sections263, sections, raw, cx, cz, starts);
+      if (!placed) applyLegacyFortress(sections263, raw, cx, cz, starts);
     }
+    const biomes263 = alignedNativeBiomes(raw, TERRAIN_HEIGHT, raw.biomes && raw.biomes[0] || 8);
+    const biomes = surfaceFromAlignedBiomes(biomes263, seaLevel);
     return {
-      sections,
       sections263,
-      biomes: new Uint8Array(256).fill(8), // 8 = hell
-      nativeBiomes: surfaceNativeBiomes(raw, seaLevel, TERRAIN_HEIGHT),
-      nativeBiomeCells: raw.biomes.slice(),
+      biomes, biomes263, nativeBiomes: biomes, nativeBiomeCells: raw.biomes.slice(),
+      minY: DIM_MIN_Y, height: DIM_HEIGHT, stateFormat: 'mc263',
       structures: { starts, References: {} },
       fast: false,
     };
@@ -813,7 +806,7 @@ export function createEnd263Generator(opts = {}) {
   function genChunk(cx, cz) {
     if (!ready) throw new Error(info.error || 'end26 not ready');
     const raw = rawFor(cx, cz);
-    const { sections263, sections } = convertTerrain(raw, stateTable, END_TERRAIN_HEIGHT);
+    const { sections263 } = convertTerrain(raw, stateTable, END_TERRAIN_HEIGHT);
     const x0 = cx * 16, z0 = cz * 16;
     // Precompute native terrain tops of this chunk for the overlays.
     const tops = new Int16Array(256);
@@ -824,7 +817,7 @@ export function createEnd263Generator(opts = {}) {
       const x = x0 + lx, z = z0 + lz;
       const d = Math.hypot(x, z);
       const top = tops[(lz << 4) | lx];
-      const set = (y, s) => writeColumnBlock(sections263, sections, cx, cz, x, y, z, s, stateTable);
+      const set = (y, s) => writeColumnBlock(sections263, cx, cz, x, y, z, s);
       // Obsidian pillars (same 10 columns as the legacy generator), extended
       // down to the native terrain top so none float above the island.
       for (const p of pillars) {
@@ -852,17 +845,17 @@ export function createEnd263Generator(opts = {}) {
     }
     const starts = {};
     if (structuresEnabled && s2Bridge && s2Bridge.ready) {
-      const world = makeWorldWriter(sections263, sections, cx, cz, stateTable);
+      const world = makeWorldWriter(sections263, cx, cz);
       if (s2Bridge.placeChunk(0, cx, cz, world)) {
         for (const start of s2Bridge.startsForChunk(cx, cz)) starts[start.id] = start;
       }
     }
+    const biomes263 = alignedNativeBiomes(raw, END_TERRAIN_HEIGHT, raw.biomes && raw.biomes[0] || 9);
+    const biomes = surfaceFromAlignedBiomes(biomes263, 0);
     return {
-      sections,
       sections263,
-      biomes: new Uint8Array(256).fill(9), // 9 = sky
-      nativeBiomes: surfaceNativeBiomes(raw, 0, END_TERRAIN_HEIGHT),
-      nativeBiomeCells: raw.biomes.slice(),
+      biomes, biomes263, nativeBiomes: biomes, nativeBiomeCells: raw.biomes.slice(),
+      minY: DIM_MIN_Y, height: DIM_HEIGHT, stateFormat: 'mc263',
       structures: { starts, References: {} },
       fast: false,
     };

@@ -25,7 +25,8 @@ const opts = (seed) => ({ seed, data, blocks263, biomes263, blocks18, biomes18 }
 function bytes(chunk) {
   // Concatenate the section arrays + biomes so a byte compare covers all cells.
   const parts = [];
-  for (const s of chunk.sections) parts.push(Buffer.from(s ? s.buffer : new Uint16Array(4096).buffer));
+  for (const s of (chunk.sections263 || chunk.sections || [])) parts.push(Buffer.from(s ? s.buffer : new Uint16Array(4096).buffer));
+  if (chunk.biomes263) parts.push(Buffer.from(chunk.biomes263.buffer));
   parts.push(Buffer.from(chunk.biomes.buffer));
   return Buffer.concat(parts);
 }

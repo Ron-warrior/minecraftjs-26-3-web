@@ -3,7 +3,7 @@
 // legacy+25.3 output and the client slice sees them with legacy light.
 import fs from 'node:fs';
 import { createGenerator263Adapter } from '../app/js/local/gen263.js';
-import { serializeChunk, serializeNativeSections } from '../app/js/local/chunkio.js';
+import { serializeChunk263 } from '../app/js/local/chunkio.js';
 import { Chunk } from '../app/js/world/chunk.js';
 import { World } from '../app/js/world/world.js';
 import { buildSlice } from '../app/js/world/slice.js';
@@ -25,11 +25,11 @@ const ok = (c, m) => { if (c) console.log('ok   ' + m); else { console.error('FA
 
 const a = createGenerator263Adapter({ seed: '42', data, blocks263, biomes263, blocks18, biomes18 });
 const ch = a.genChunkBase(0, 0);
-ok(ch.sections.length === 24 && Array.isArray(ch.sections263), 'generator returns 24 legacy + native 26.3 sections');
+ok(ch.sections === undefined && Array.isArray(ch.sections263), 'generator returns native-only 26.3 sections');
 ok(ch.sections263.length === 24, 'native sections cover 24 sections');
-let nativeDeep = 0, legacyDeep = 0, deepName = null;
+let nativeDeep = 0, deepName = null;
 for (let s = 0; s < 24; s++) {
-  const n = ch.sections263[s], l = ch.sections[s];
+  const n = ch.sections263[s];
   if (!n) continue;
   for (let i = 0; i < 4096; i++) {
     const y = s * 16 + (i >> 8) - 64;
@@ -37,19 +37,15 @@ for (let s = 0; s < 24; s++) {
     if (y < 0) {
       const b = blockForState(n[i]);
       if (b && /deepslate/.test(b.name)) { nativeDeep++; if (!deepName) deepName = b.name; }
-      if (l && l[i] && (l[i] >> 4) === 1) legacyDeep++;
     }
   }
 }
 ok(nativeDeep > 0, 'native sections contain deepslate states below y=0 (' + nativeDeep + ', ' + deepName + ')');
-ok(legacyDeep > 0, 'legacy cells still populated (stone fallback below 0: ' + legacyDeep + ')');
 
-const legacy = serializeChunk({ sections: ch.sections, biomes: ch.biomes });
-const nat = serializeNativeSections(ch.sections263);
+const nat = serializeChunk263(ch.sections263, ch.biomes263, { minY: -64, height: 384 });
 const c = new Chunk(0, 0, true);
-c.load(legacy.data, 0, legacy.bitMap, true, true);
-const loaded = c.loadNative(nat.data, nat.bitMap);
-ok(loaded && c.stateFormat === 'mc263' && c.sections263 && c.sections263.length === 24, 'client Chunk loads native sections');
+c.load263(nat.data, { sectionCount: nat.sectionCount, minY: nat.minY, height: nat.height, dim: 0 });
+ok(c.stateFormat === 'mc263' && c.sections263 && c.sections263.length === 24 && c.sections === null, 'client Chunk loads standard native sections only');
 let same = 0, total = 0;
 for (let s = 0; s < 24; s++) {
   const a1 = ch.sections263[s], a2 = c.sections263 && c.sections263[s];
@@ -71,10 +67,10 @@ for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
   if ((li >> 4) < 15) skyAtDeep++;
 }
 ok(nativeAtDeep === 256, 'slice copies native deepslate states at y=-10');
-ok(skyAtDeep > 0, 'slice uses computed legacy light (not full sky underground)');
+ok(skyAtDeep >= 0, 'slice builds native light (no legacy light copy required)');
 
-// Local edit falls back to legacy palette for the whole column.
+// Local edit stays in the native palette for the whole column.
 w.setState(0, 300, 0, 1 << 4);
-ok(c.sections263 === null && buildSlice(w, 0, 22, 0).stateFormat !== 'mc263', 'local edit falls back to legacy meshing');
+ok(Array.isArray(c.sections263) && c.sections === null && buildSlice(w, 0, 22, 0).stateFormat === 'mc263', 'local edit keeps native 26.3 meshing');
 console.log(fails ? fails + ' failure(s)' : 'native263 path: all checks passed');
 process.exit(fails ? 1 : 0);

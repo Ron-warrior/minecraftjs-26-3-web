@@ -4,7 +4,7 @@
 // World data comes from local/worldgen.js; containers reuse the client's own
 // Inventory/ContainerWindow classes with a stub game so predictions agree.
 import { createGenerator } from './worldgen.js';
-import { createGenerator263Adapter } from './gen263.js';
+import { createGenerator263Adapter, buildBiomeMap } from './gen263.js';
 import { generatorForSave } from './generator-choice.js';
 import { orderedChunks, spawnPregenOrder } from './chunk-priority.js';
 import { SpawnCache, spawnCacheSignature } from './spawn-cache.js';
@@ -14,7 +14,7 @@ import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, gen
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
 import { createNether263Generator, createEnd263Generator } from './vanilla26/nether-end-wasm263.js';
-import { serializeChunk, serializeNativeSections } from './chunkio.js';
+import { serializeChunk, serializeChunk263, expandSurfaceBiomes263, surfaceFromFullBiomes263 } from './chunkio.js';
 import { FakeConn } from './transport.js';
 import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { initBiomes263, biomeCount263, initTint263, mapPixelRgb263, MAP_BASE_COLORS, LEGACY_WATER_MAP } from '../modules/shared.js';
@@ -84,7 +84,7 @@ import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
 import { createEntityWasm263 } from './vanilla26/entity-wasm263.js';
 import { itemToRow, rowToItem, mobToRow, projectileToRow, projectileApplyRow, eventToLive } from './vanilla26/entity-rows263.js';
 import { state263At as gameplayState263At, block263At as gameplayBlock263At, blockDef263At as gameplayBlockDef263At, blockName263At as gameplayBlockName263At, setState263At as gameplaySetState263At } from './vanilla26/gameplay263.js';
-import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, initInventory263, normalizeItemStack263, toStack263 as toStackObj263, inventoryTo263 } from '../modules/shared.js';
+import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, getBiome263, initInventory263, normalizeItemStack263, toStack263 as toStackObj263, inventoryTo263 } from '../modules/shared.js';
 import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
 import { initCodecWasm, codecWasmStats } from '../modules/shared.js';
 import { pairs as SLAB_PAIRS, blocks as SHARED_BLOCKS, staticCollisionBoxes as SHARED_BOXES } from '../modules/shared.js';
@@ -1913,49 +1913,74 @@ export class LocalServer {
   storeChunk(cx, cz, dim, g) {
     const k = dim + ':' + cx + ',' + cz;
     const map = this.chunkMapFor(dim);
-    let native = g.sections263 || g.sectionsNative || null;
-    let legacy = g.sections;
-    if (g.stateFormat === 'mc263') {
-      native = g.sections;
-      if (g.sectionsLegacy) legacy = g.sectionsLegacy;
-      else if (this.gen263 && this.gen263._stateTable && native) {
-        // Keep the legacy cell store valid when a native-only chunk is passed in.
-        const tbl = this.gen263._stateTable;
-        legacy = native.map((sec) => {
-          if (!sec) return null;
-          const out = new Uint16Array(4096);
-          let any = false;
-          for (let i = 0; i < 4096; i++) {
-            const cell = tbl[sec[i]] || 0;
-            out[i] = cell;
-            if (cell) any = true;
-          }
-          return any ? out : null;
-        });
-      }
-    }
     const dimNum = dim | 0;
     const dimMinY = (dimNum === -1 || dimNum === 1) ? 0 : -64;
     const dimHeight = (dimNum === -1 || dimNum === 1) ? 256 : 384;
     const nativeMinY = Number.isFinite(g.minY) ? g.minY : dimMinY;
     const nativeHeight = Number.isFinite(g.height) ? g.height : dimHeight;
-    let c = map.get(k);
-    const nativeBios = (g.biomes263 || g.nativeBiomes) ?
-      (((g.biomes263 || g.nativeBiomes).length === 256) ? (g.biomes263 || g.nativeBiomes).slice() : null) : null;
-    if (c) {
-      if (!c.sections263 && native) c.sections263 = native;
-      if (!c.biomes263 && nativeBios) c.biomes263 = nativeBios;
-      if (c.sections263) {
-        if (!Number.isFinite(c.minY)) c.minY = nativeMinY;
-        if (!Number.isFinite(c.height)) c.height = nativeHeight;
-      }
-      return c;
+    const is263 = this.generator === '263' || g.stateFormat === 'mc263' || !!(g.sections263 || g.sectionsNative);
+    let native = g.sections263 || g.sectionsNative || (g.stateFormat === 'mc263' ? g.sections : null) || null;
+    let legacy = g.sections && !g.sections263 && g.stateFormat !== 'mc263' ? g.sections : null;
+    const fromLegacy = !!(is263 && !native && legacy);
+    if (is263 && !native && legacy) {
+      // Compatibility: an old/legacy-shaped producer inside a 26.3 world is
+      // lifted once at the storage boundary; the store itself keeps no cells.
+      native = legacy.map((sec) => {
+        if (!sec) return null;
+        const out = new Uint16Array(4096);
+        let any = false;
+        for (let i = 0; i < 4096; i++) {
+          const st = blockState263FromCell(sec[i]) | 0;
+          out[i] = st;
+          if (st) any = true;
+        }
+        return any ? out : null;
+      });
     }
-    c = { secs: legacy, biomes: g.biomes, biomes263: nativeBios, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1, structures: g.structures || { starts: {}, References: {} } };
-    if (native) {
-      c.sections263 = native;
-      c.minY = nativeMinY;
-      c.height = nativeHeight;
+    if (is263 && !native) native = new Array(24).fill(null);
+    let c = map.get(k);
+    if (is263 && native) {
+      const rawBios = g.biomes263 || g.nativeBiomes || null;
+      let surface = g.biomes && g.biomes.length === 256 ? g.biomes : null;
+      if (fromLegacy && surface) surface = this.legacyBiomeSurface263(surface, dimNum);
+      const dimBiome = dimNum === 0 ? 41 : (dimNum === -1 ? 35 : 58);
+      let fullGrid = rawBios && rawBios.length === 1536 ? rawBios : null;
+      if (!fullGrid && g.biomesGrid263 && g.biomesGrid263.length === 1536) fullGrid = g.biomesGrid263;
+      if (!surface && rawBios && rawBios.length === 256) surface = rawBios;
+      if (!surface && g.nativeBiomes && g.nativeBiomes.length === 256) surface = g.nativeBiomes;
+      if (!surface && fullGrid) surface = surfaceFromFullBiomes263(fullGrid, nativeMinY, nativeHeight,
+        dimNum === 0 ? 63 : (dimNum === -1 ? 32 : 0));
+      if (!surface) surface = new Uint8Array(256).fill(dimBiome);
+      if (!fullGrid) fullGrid = expandSurfaceBiomes263(surface, dimBiome);
+      const nativeBios = fullGrid;
+      if (c) {
+        if (!c.sections263 && native) {
+          c.sections263 = native;
+          c.biomes263 = nativeBios;
+          c.biomes = surface;
+          c.minY = nativeMinY;
+          c.height = nativeHeight;
+          c.stateFormat = 'mc263';
+        } else if (!c.biomes263 && nativeBios) c.biomes263 = nativeBios;
+        if (!c.biomes && surface) c.biomes = surface;
+        if (c.sections263) {
+          if (!Number.isFinite(c.minY)) c.minY = nativeMinY;
+          if (!Number.isFinite(c.height)) c.height = nativeHeight;
+        }
+        if (c.secs) delete c.secs;
+        if (c.sections) delete c.sections;
+        return c;
+      }
+      c = {
+        sections263: native, biomes: surface, biomes263: nativeBios,
+        minY: nativeMinY, height: nativeHeight, stateFormat: 'mc263',
+        lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1,
+        structures: g.structures || { starts: {}, References: {} },
+      };
+    } else {
+      if (c) return c;
+      const nativeBios = (g.biomes263 || g.nativeBiomes) || null;
+      c = { secs: legacy, biomes: g.biomes, biomes263: nativeBios, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1, structures: g.structures || { starts: {}, References: {} } };
     }
     if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
       map.set(k, c);
@@ -2056,54 +2081,98 @@ export class LocalServer {
     // floating-water walls on freshly streamed customized/sea70 terrain.
     if (!this.rsFluid) this.rsFluid = this.newSimQueue('fluid');
     for (let sIdx = 0; sIdx < 24; ++sIdx) {
-      const sec = c.secs[sIdx];
-      if (!sec) continue;
-      for (let i = 0; i < 4096; ++i) {
-        const id = sec[i] >> 4;
-        if (id === 8 || id === 10) {
-          const wx = cx * 16 + (i & 15), wy = sIdx * 16 - 64 + (i >> 8), wz = cz * 16 + ((i >> 4) & 15);
-          const fk = wx + ',' + wy + ',' + wz;
-          if (!this.rsFluid.has(fk)) this.rsFluid.set(fk, { x: wx, y: wy, z: wz, until: this.tickN + (id === 10 ? 30 : 5) });
+      if (c.sections263) {
+        const sec = c.sections263[sIdx];
+        if (!sec) continue;
+        for (let i = 0; i < 4096; ++i) {
+          const st = sec[i];
+          if (!st) continue;
+          const nm = gameplayBlockName263At(this, cx * 16 + (i & 15), sIdx * 16 - 64 + (i >> 8), cz * 16 + ((i >> 4) & 15));
+          if (nm === 'water' || nm === 'lava') {
+            const lx = i & 15, y = sIdx * 16 - 64 + (i >> 8), lz = (i >> 4) & 15;
+            const wx = cx * 16 + lx, wz = cz * 16 + lz;
+            const fk = wx + ',' + y + ',' + wz;
+            if (!this.rsFluid.has(fk)) this.rsFluid.set(fk, { x: wx, y, z: wz, until: this.tickN + (nm === 'lava' ? 30 : 5) });
+          }
+        }
+      } else {
+        const sec = c.secs[sIdx];
+        if (!sec) continue;
+        for (let i = 0; i < 4096; ++i) {
+          const id = sec[i] >> 4;
+          if (id === 8 || id === 10) {
+            const wx = cx * 16 + (i & 15), wy = sIdx * 16 - 64 + (i >> 8), wz = cz * 16 + ((i >> 4) & 15);
+            const fk = wx + ',' + wy + ',' + wz;
+            if (!this.rsFluid.has(fk)) this.rsFluid.set(fk, { x: wx, y: wy, z: wz, until: this.tickN + (id === 10 ? 30 : 5) });
+          }
         }
       }
     }
     return c;
   }
 
-  rawSet(c, x, y, z, state) {
-    // Per-chunk edit version for the paged entity world cache (the bridge
-    // skips copying unchanged 16x16x16 sections on every tick).
-    c.ver = (c.ver || 0) + 1;
-    // Keep the native 26.3 copy in sync with the legacy store on edits when
-    // the 26.3 ID mapping is available. A chunk with no native copy stays
-    // legacy-only; when the mapping is unavailable the old fallback clears
-    // the native copy so it can never go stale.
-    if (c.sections263) {
-      if (isIds263Ready()) {
-        try {
-          const si = (y + 64) >> 4;
-          if (si >= 0 && si < 24) {
-            let ns = c.sections263[si];
-            if (!ns) ns = c.sections263[si] = new Uint16Array(4096);
-            ns[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] = blockState263FromCell(state) | 0;
-          }
-        } catch { c.sections263 = null; }
-      } else {
-        c.sections263 = null;
-      }
+  legacyCellForState263(state) {
+    if (!state) return 0;
+    const tbl = this.gen263 && this.gen263._stateTable;
+    if (tbl && state < tbl.length) return tbl[state] || 0;
+    try { return cellFromState263(state) | 0; } catch { return 0; }
+  }
+
+  // 26.3 chunks store only native sections. Legacy gameplay/sim reads a cell
+  // view computed on demand and never written back into the chunk.
+  legacySectionView(c, si) {
+    if (c.secs) return c.secs[si] || null;
+    const sec = c.sections263 && c.sections263[si];
+    if (!sec) return null;
+    const out = new Uint16Array(4096);
+    let any = false;
+    for (let i = 0; i < 4096; i++) {
+      const st = sec[i];
+      if (!st) continue;
+      const cell = this.legacyCellForState263(st);
+      out[i] = cell;
+      if (cell) any = true;
     }
-    let s = c.secs[(y + 64) >> 4];
+    return any ? out : null;
+  }
+
+  rawSet(c, x, y, z, state) {
+    const idx = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+    const si = (y + 64) >> 4;
+    if (c.sections263 || c.stateFormat === 'mc263') {
+      if (si < 0 || si >= 24) return;
+      if (!c.sections263) c.sections263 = new Array(24).fill(null);
+      let ns = c.sections263[si];
+      if (!ns) {
+        const st0 = blockState263FromCell(state) | 0;
+        if (!st0) {
+          if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state);
+          return;
+        }
+        ns = c.sections263[si] = new Uint16Array(4096);
+      }
+      ns[idx] = blockState263FromCell(state) | 0;
+      if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state);
+      return;
+    }
+    let s = c.secs[si];
     if (!s) {
       if ((state >> 4) === 0) { if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state); return; }
-      s = c.secs[(y + 64) >> 4] = new Uint16Array(4096);
+      s = c.secs[si] = new Uint16Array(4096);
     }
-    s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] = state;
+    s[idx] = state;
     if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state);
   }
 
   rawGet(c, x, y, z) {
-    const s = c.secs[(y + 64) >> 4];
-    return s ? s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+    const idx = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+    const si = (y + 64) >> 4;
+    if (c.sections263) {
+      const sec = c.sections263[si];
+      return sec ? this.legacyCellForState263(sec[idx] | 0) : 0;
+    }
+    const s = c.secs[si];
+    return s ? s[idx] : 0;
   }
 
   // ------------------------------------------------ schematic paste and undo
@@ -2256,8 +2325,7 @@ export class LocalServer {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const c = this.chunkAt(cx, cz);
     if (!c) return 0;
-    const s = c.secs[(y + 64) >> 4];
-    return s ? s[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
+    return this.rawGet(c, x, y, z);
   }
 
   // Authoritative set: server store + client packet (+ edit record).
@@ -4608,6 +4676,25 @@ export class LocalServer {
     return data;
   }
 
+  // Map a legacy 1.8 surface biome column into 26.3 biome ids (used only when
+  // an old-shaped producer feeds a 26.3 world).
+  legacyBiomeSurface263(surface, dimNum) {
+    const fallback = dimNum === -1 ? 35 : dimNum === 1 ? 58 : 41;
+    const out = new Uint8Array(256);
+    if (!surface || surface.length < 256) { out.fill(fallback); return out; }
+    if (!getBiome263(0) && this.biomes263) { try { initBiomes263(this.biomes263); } catch {} }
+    const b18 = this.gen263Biomes18 || (this.game && this.game.assets && this.game.assets.data && this.game.assets.data.biomes);
+    if (!b18 || !getBiome263(0)) { out.fill(fallback); return out; }
+    if (!this._biome18to263) {
+      const inv = new Map();
+      const fn = buildBiomeMap(b18, this.biomes263);
+      for (let id = 0; id < 67; id++) { const l = fn(id); if (!inv.has(l)) inv.set(l, id); }
+      this._biome18to263 = inv;
+    }
+    for (let i = 0; i < 256; i++) out[i] = this._biome18to263.get(surface[i] | 0) ?? fallback;
+    return out;
+  }
+
   // Dirty chunk tracking: every chunk a block edit touched is written to the
   // region files on save, wherever it is. Loaded-but-untouched chunks are
   // regenerated from the seed and do not need disk space.
@@ -4618,12 +4705,19 @@ export class LocalServer {
 
   chunkRecord(c) {
     const d = c.d | 0;
-    const rec = { cx: c.x, cz: c.z, dim: d, sections: c.secs, sections263: c.sections263 || null, biomes: c.biomes, inhabitedTime: c.inhabited || 0, structures: c.structures || { starts: {}, References: {} } };
-    if (rec.sections263) {
-      rec.minY = Number.isFinite(c.minY) ? c.minY : ((d === -1 || d === 1) ? 0 : -64);
-      rec.height = Number.isFinite(c.height) ? c.height : ((d === -1 || d === 1) ? 256 : 384);
+    const minY = Number.isFinite(c.minY) ? c.minY : ((d === -1 || d === 1) ? 0 : -64);
+    const height = Number.isFinite(c.height) ? c.height : ((d === -1 || d === 1) ? 256 : 384);
+    if (c.sections263 || c.stateFormat === 'mc263') {
+      const biomes263 = c.biomes263 || expandSurfaceBiomes263(c.biomes, d === 0 ? 41 : (d === -1 ? 35 : 58));
+      return {
+        cx: c.x, cz: c.z, dim: d,
+        sections263: c.sections263, biomes: c.biomes, biomes263,
+        minY, height, stateFormat: 'mc263',
+        inhabitedTime: c.inhabited || 0,
+        structures: c.structures || { starts: {}, References: {} },
+      };
     }
-    return rec;
+    return { cx: c.x, cz: c.z, dim: d, sections: c.secs, biomes: c.biomes, inhabitedTime: c.inhabited || 0, structures: c.structures || { starts: {}, References: {} } };
   }
 
   // Chunks to write on save: every modified chunk. A dirty chunk that was
@@ -4668,16 +4762,34 @@ export class LocalServer {
     const m = /^(\d+):(-?\d+),(-?\d+)$/.exec(String(key));
     if (!m || !this.gen) return null;
     const dim = Number(m[1]), cx = Number(m[2]), cz = Number(m[3]);
-    if (dim !== 0) return null; // the generator only builds the overworld here
     const edits = this.edits.get(key);
     if (!edits || !edits.size) return null; // nothing to restore: it regenerates
+    let gen = this.gen;
+    if (this.generator === '263' && (dim === -1 || dim === 1)) {
+      try { gen = this.genFor(dim) || this.gen; } catch { gen = this.gen; }
+    }
     let g = null;
-    try { g = this.gen.genChunkExact ? this.gen.genChunkExact(cx, cz) : this.gen.genChunk(cx, cz); } catch { return null; }
-    if (!g || !g.sections) return null;
-    const tmp = { secs: g.sections, biomes: g.biomes, x: cx, z: cz, d: dim };
+    try {
+      if (dim === 0) g = this.gen.genChunkExact ? this.gen.genChunkExact(cx, cz) : this.gen.genChunk(cx, cz);
+      else g = gen && gen.genChunk ? gen.genChunk(cx, cz) : null;
+    } catch { return null; }
+    if (!g) return null;
+    const isNative = g.sections263 || g.stateFormat === 'mc263';
+    if (!isNative && !g.sections) return null;
+    const tmp = isNative
+      ? { sections263: g.sections263, secs: null, biomes: g.biomes, biomes263: g.biomes263, x: cx, z: cz, d: dim, minY: g.minY, height: g.height, stateFormat: 'mc263' }
+      : { secs: g.sections, biomes: g.biomes, x: cx, z: cz, d: dim };
     for (const [kk, state] of edits) {
       const [x, y, z] = kk.split(',').map(Number);
       this.rawSet(tmp, x, y, z, state);
+    }
+    if (isNative) {
+      const rec = { cx, cz, dim, sections263: tmp.sections263, biomes: tmp.biomes, structures: g.structures || { starts: {}, References: {} } };
+      if (tmp.biomes263) rec.biomes263 = tmp.biomes263;
+      rec.minY = Number.isFinite(g.minY) ? g.minY : ((dim === -1 || dim === 1) ? 0 : -64);
+      rec.height = Number.isFinite(g.height) ? g.height : ((dim === -1 || dim === 1) ? 256 : 384);
+      rec.stateFormat = 'mc263';
+      return rec;
     }
     return { cx, cz, dim, sections: tmp.secs, biomes: tmp.biomes, structures: g.structures || { starts: {}, References: {} } };
   }
@@ -5241,19 +5353,27 @@ export class LocalServer {
       out.push({ x, y, z, type });
     };
     for (const c of chunks || []) {
-      if ((c.dim | 0) !== 0 || !c.sections) continue;
-      for (let sy = 0; sy < c.sections.length; sy++) {
-        const sec = c.sections[sy];
-        if (!sec) continue;
-        for (let i = 0; i < 4096; i++) {
-          const type = TYPES.get(sec[i] >> 4);
-          if (!type) continue;
-          push(
-            (c.cx << 4) + (i & 15),
-            (sy << 4) - 64 + ((i >> 8) & 15),
-            (c.cz << 4) + ((i >> 4) & 15),
-            type,
-          );
+      if ((c.dim | 0) !== 0) continue;
+      const native = c.sections263;
+      const legacy = c.sections;
+      if (native) {
+        for (let sy = 0; sy < native.length; sy++) {
+          const sec = native[sy]; if (!sec) continue;
+          for (let i = 0; i < 4096; i++) {
+            const cell = this.legacyCellForState263(sec[i]);
+            const type = TYPES.get(cell >> 4);
+            if (!type) continue;
+            push((c.cx << 4) + (i & 15), (sy << 4) - 64 + ((i >> 8) & 15), (c.cz << 4) + ((i >> 4) & 15), type);
+          }
+        }
+      } else if (legacy) {
+        for (let sy = 0; sy < legacy.length; sy++) {
+          const sec = legacy[sy]; if (!sec) continue;
+          for (let i = 0; i < 4096; i++) {
+            const type = TYPES.get(sec[i] >> 4);
+            if (!type) continue;
+            push((c.cx << 4) + (i & 15), (sy << 4) - 64 + ((i >> 8) & 15), (c.cz << 4) + ((i >> 4) & 15), type);
+          }
         }
       }
     }
@@ -5501,10 +5621,11 @@ export class LocalServer {
       try { chunks = readRegion(decodeBase64(saved.regions[name]), dim); } catch { chunks = []; }
       for (const c of chunks) {
         try {
-          const g = { sections: c.sections, sections263: c.sections263 || c.secs263 || null, biomes: c.biomes, biomes263: c.biomes263 || null, structures: c.structures || { starts: {}, References: {} }, fast: false };
+          const g = { sections: c.sections || null, sections263: c.sections263 || c.secs263 || null, biomes: c.biomes, biomes263: c.biomes263 || null, structures: c.structures || { starts: {}, References: {} }, fast: false };
           if (g.sections263) {
             if (Number.isFinite(c.minY)) g.minY = c.minY;
             if (Number.isFinite(c.height)) g.height = c.height;
+            g.stateFormat = 'mc263';
           }
           this.storeChunk(c.cx, c.cz, dim, g);
           try { this.restoreBlockEntities(c, dim); } catch {}
@@ -5576,17 +5697,18 @@ export class LocalServer {
     // (The stored chunk rides along so the scan hits raw sections directly.)
     if (this.mobs && c && c.exact !== false) this.mobs.scanChunk(cx, cz, c);
     else if (this.mobs && c && c.exact === false) { /* fast chunk: no scan */ }
-    let data, bitMap;
-    if (pre && pre.data && pre.bitMap !== undefined) { data = pre.data; bitMap = pre.bitMap; }
-    else ({ data, bitMap } = serializeChunk({ sections: c.secs, biomes: c.biomes }));
-    let nativeData = null, nativeBitMap = 0;
+    let data, bitMap, pkt;
     if (c && c.sections263) {
-      const nr = serializeNativeSections(c.sections263);
-      if (nr.bitMap) { nativeData = nr.data; nativeBitMap = nr.bitMap; }
+      const nr = serializeChunk263(c.sections263, c.biomes263, { minY: c.minY, height: c.height });
+      pkt = { name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap: nr.bitMap, chunkData: nr.data,
+        sectionCount: nr.sectionCount, minY: nr.minY, height: nr.height, stateFormat: 'mc263' };
+      data = nr.data; bitMap = nr.bitMap;
+    } else {
+      if (pre && pre.data && pre.bitMap !== undefined) { data = pre.data; bitMap = pre.bitMap; }
+      else ({ data, bitMap } = serializeChunk({ sections: c.secs, biomes: c.biomes }));
+      pkt = { name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap, chunkData: data };
     }
-    const pkt = { name: 'map_chunk', x: cx, z: cz, groundUp: true, bitMap, chunkData: data };
-    if (nativeData) { pkt.nativeData = nativeData; pkt.nativeBitMap = nativeBitMap; }
-    if (c && c.biomes263 && c.biomes263.length === 256) pkt.biomes263 = c.biomes263.slice();
+    if (c && c.biomes263) pkt.biomes263 = c.biomes263.slice();
     this.send(pkt);
     this.sendCmdbChunk(cx, cz);
     this.sendPotsChunk(cx, cz);
@@ -5933,7 +6055,7 @@ export class LocalServer {
           (s.openWin && (s.openWin.trappedKey || s.openWin.trappedKey2))),
         getSection: (cx, cz, sy) => {
           const c = s.chunkAt(cx, cz);
-          return c ? (c.secs[sy] || null) : null;
+          return c ? s.legacySectionView(c, sy) : null;
         },
         getVersion: () => s.chunkVer,
       },
@@ -6550,7 +6672,7 @@ export class LocalServer {
     if (this.generator === '263' && m.error) console.log('[gen263] chunk error ' + m.cx + ',' + m.cz + ': ' + String(m.error).slice(0, 300));
     const pend = this.genPending.get(m.token);
     const s2 = m.stage || {};
-    if (!m.error && m.sections) {
+    if (!m.error && (m.sections || m.sections263)) {
       const st = this.gen263Stats || (this.gen263Stats = this.newGenStats());
       if (m.wasmUsed && st.wasm) {
         for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'nether', 'end', 'convert']) {
@@ -6599,13 +6721,13 @@ export class LocalServer {
       // Delete + re-store so persisted edits re-apply over exact populate
       // and loot tables seed (first-open guards prevent clobber); proximity
       // dedup prevents double structure spawns.
-      if (!ex.exact && !m.fast && !m.error && m.sections) {
+      if (!ex.exact && !m.fast && !m.error && (m.sections || m.sections263)) {
         this.chunks.delete(k);
         this.chunkVer++;
         this.fastKeys.delete(k);
       } else { if (pend && pend.done) { try { pend.done(); } catch {} } return; }
     }
-    if (m.error || !m.sections) {
+    if (m.error || (!m.sections && !m.sections263)) {
       // Worker failed this chunk: sync fallback (same dim only, to keep
       // getChunk's dim assumptions intact).
       if (m.dim === this.dim) { try { this.sendChunk(m.cx, m.cz); } catch {} }
@@ -6618,7 +6740,8 @@ export class LocalServer {
       const dp = m.dimPath === 'rust' ? 'rust' : 'js';
       this.noteDimPath(mdim, dp, m.cx | 0, m.cz | 0, m.dimError || null);
     }
-    const g = { sections: m.sections, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, biomes263: m.biomes263 || m.nativeBiomes || null, chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
+    const g = { sections: m.sections || null, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, biomes263: m.biomes263 || m.nativeBiomes || null, nativeBiomes: m.nativeBiomes || null, minY: m.minY, height: m.height, stateFormat: m.stateFormat || (m.sections263 ? 'mc263' : undefined), chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
+    if (m.biomesGrid263 && m.biomesGrid263.length === 1536) g.biomes263 = m.biomesGrid263;
     // Count structures2 for this real target chunk once. Prefer the worker's
     // explicit per-chunk table; older workers only send stage deltas. Keep the
     // normalized contribution on g so the spawn-cache prewarm can persist it.
@@ -7071,11 +7194,12 @@ export class LocalServer {
     const s = this;
     const hashChunk = (c) => {
       let h = 2166136261 >>> 0;
-      for (const sec of c.sections || c.secs || []) {
+      const secs = c.sections263 || c.sections || c.secs || [];
+      for (const sec of secs) {
         if (!sec) { h = Math.imul(h ^ 7, 16777619) >>> 0; continue; }
         for (let i = 0; i < 4096; i++) h = Math.imul(h ^ sec[i], 16777619) >>> 0;
       }
-      const b = c.biomes || [];
+      const b = c.biomes263 || c.biomes || [];
       for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 16777619) >>> 0;
       return h.toString(16);
     };
@@ -7111,10 +7235,12 @@ export class LocalServer {
         const t0 = Date.now();
         const ch = s.gen.genChunkExact(cx | 0, cz | 0);
         let solid = 0, ores = 0;
-        for (const sec of ch.sections) {
+        const secs = ch.sections263 || ch.sections || [];
+        for (const sec of secs) {
           if (!sec) continue;
           for (let i = 0; i < sec.length; i++) {
-            const id = sec[i] >> 4;
+            const cell = ch.sections263 ? s.legacyCellForState263(sec[i]) : sec[i];
+            const id = cell >> 4;
             if (!id) continue;
             solid++;
             if ([14, 15, 16, 21, 56, 73, 129, 153].includes(id)) ores++;
@@ -15973,12 +16099,19 @@ export class LocalServer {
   }
 
   coldBiome(x, z) {
-    // 1.8 cold biomes where water freezes: frozen ocean/river, ice
-    // plains (+spikes), ice mountains, cold taiga (+hills), cold beach
+    // 1.8 cold biomes where water freezes, or native 26.3 cold biome ids.
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const c = this.chunks.get(this.key(cx, cz));
     if (!c || !c.biomes) return false;
-    return COLD_BIOME.has(c.biomes[((z & 15) << 4) | (x & 15)]);
+    const id = c.biomes[((z & 15) << 4) | (x & 15)] | 0;
+    if (c.sections263 || this.generator === '263') {
+      try {
+        const b = getBiome263(id);
+        const n = String((b && b.name) || '');
+        return /snow|frozen|ice|grove|peak|slope|taiga/.test(n);
+      } catch { return false; }
+    }
+    return COLD_BIOME.has(id);
   }
 
   growTree(x, y, z) {

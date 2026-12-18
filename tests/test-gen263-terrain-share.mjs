@@ -31,8 +31,14 @@ const make = (extra = {}) => createGenerator263Adapter({
 
 const hash = (ch) => {
   const h = crypto.createHash('sha256');
-  for (const s of ch.sections) h.update(s ? Buffer.from(s.buffer, s.byteOffset, s.byteLength) : Buffer.alloc(0));
-  h.update(Buffer.from(ch.biomes));
+  const secs = ch.sections263 || [];
+  for (let i = 0; i < 24; i++) {
+    const s = secs[i];
+    h.update(s ? Buffer.from(s.buffer, s.byteOffset, s.byteLength) : Buffer.alloc(0));
+  }
+  const b = ch.biomes263 || ch.biomes;
+  h.update(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
+  if (ch.biomes263) h.update(Buffer.from(ch.biomes.buffer, ch.biomes.byteOffset, ch.biomes.byteLength));
   return h.digest('hex');
 };
 

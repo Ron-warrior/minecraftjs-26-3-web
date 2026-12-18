@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadMcrs } from '../app/mcrs/loader.js';
-import { createGenerator263Adapter } from '../app/js/local/gen263.js';
+import { createGenerator263Adapter, buildStateTable, buildBiomeMap } from '../app/js/local/gen263.js';
 
 const ROOT = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(ROOT + p, 'utf8'));
@@ -71,16 +71,21 @@ const featureStepsWrote = new Set();
 const golden = JSON.parse(fs.readFileSync(ROOT + 'tests/fixtures/263-deco-parity.json', 'utf8'));
 
 // FNV-1a over the 24 section arrays and the biome array, same as the golden
-// fixture generator (out/gen-deco-golden.mjs).
+// fixture generator (out/gen-deco-golden.mjs). Native state/biome ids are
+// mapped back through the same legacy tables so the fixture stays valid.
+const { table: legacyCellTable } = buildStateTable(tables.blocks263, tables.blocks18);
+const biomeLegacy = buildBiomeMap(tables.biomes18, tables.biomes263);
 function decoHash(ch) {
   let h = 0x811c9dc5;
   const mix = (v) => { h = Math.imul(h ^ (v & 0xffff), 16777619) >>> 0; };
+  const native = Array.isArray(ch.sections263);
+  const secs = native ? ch.sections263 : ch.sections;
   for (let s = 0; s < 24; s++) {
-    const sec = ch.sections[s];
+    const sec = secs && secs[s];
     if (!sec) { h = Math.imul(h ^ 0xffff, 16777619) >>> 0; continue; }
-    for (let i = 0; i < sec.length; i++) mix(sec[i]);
+    for (let i = 0; i < sec.length; i++) mix(native ? legacyCellTable[sec[i]] : sec[i]);
   }
-  for (let i = 0; i < ch.biomes.length; i++) mix(ch.biomes[i]);
+  for (let i = 0; i < ch.biomes.length; i++) mix(native ? biomeLegacy(ch.biomes[i]) : ch.biomes[i]);
   return h >>> 0;
 }
 
@@ -108,8 +113,10 @@ for (let si = 0; si < seeds.length; si++) {
     if (!raw.densityInfo.used) break;
     if (!raw.climateInfo.used) climateJs = true;
     if (!raw.biomeInfo.used) biomeJs = true;
+    const aSecs = a.sections263, bSecs = b.sections263;
+    if ((!aSecs || !bSecs) && !wasmGen._raw().densityInfo.used) break;
     for (let s = 0; s < 24; s++) {
-      const A = a.sections[s], B = b.sections[s];
+      const A = aSecs && aSecs[s], B = bSecs && bSecs[s];
       if (!A && !B) continue;
       if (!!A !== !!B || A.length !== B.length) { sectionDiffs++; if (!firstDiff) firstDiff = { cx, cz, s, why: 'shape' }; continue; }
       for (let i = 0; i < A.length; i++) {
@@ -167,7 +174,7 @@ for (let si = 0; si < seeds.length; si++) {
     if (!jsCompare.some(([x, z]) => x === cx && z === cz)) continue;
     const b = jsGen.genChunk(cx, cz);
     for (let s = 0; s < 24; s++) {
-      const A = a.sections[s], B = b.sections[s];
+      const A = a.sections263[s], B = b.sections263[s];
       if (!A && !B) continue;
       if (!!A !== !!B) { decoDiffs++; decoFirst = decoFirst || { cx, cz, s, why: 'section-shape' }; continue; }
       for (let i = 0; i < A.length; i++) {

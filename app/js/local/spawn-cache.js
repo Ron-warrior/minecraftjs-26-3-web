@@ -120,6 +120,11 @@ function normalizeBiomes(b) {
   return Uint8Array.from(b.subarray ? b.subarray(0, 256) : b.slice(0, 256));
 }
 
+function normalizeBiomes263(b) {
+  if (!b || typeof b.length !== 'number' || b.length < 1536) return null;
+  return Uint8Array.from(b.subarray ? b.subarray(0, 1536) : b.slice(0, 1536));
+}
+
 function cloneValue(v) {
   if (v === null || v === undefined) return v;
   if (ArrayBuffer.isView(v)) return v.slice ? v.slice() : new v.constructor(v);
@@ -168,13 +173,20 @@ function normalizeS2Stats(v) {
 export function serializeSpawnChunk(cx, cz, g) {
   if (!g || typeof g !== 'object') return null;
   const sections = normalizeSections(g.sections);
-  const native = normalizeSections(g.sections263 || g.sectionsNative || null);
+  const native = normalizeSections(g.sections263 || g.sectionsNative || (g.stateFormat === 'mc263' ? g.sections : null));
+  const legacyOk = sections && sections.some(Boolean);
+  const nativeOk = native && native.some(Boolean);
+  if (!legacyOk && !nativeOk) return null;
   const rec = {
     cx: Math.trunc(Number(cx)) || 0,
     cz: Math.trunc(Number(cz)) || 0,
-    sections,
-    sections263: native,
+    sections: legacyOk && !nativeOk ? sections : null,
+    sections263: nativeOk ? native : null,
     biomes: normalizeBiomes(g.biomes),
+    biomes263: normalizeBiomes263(g.biomes263),
+    minY: Number.isFinite(g.minY) ? g.minY : undefined,
+    height: Number.isFinite(g.height) ? g.height : undefined,
+    stateFormat: nativeOk ? 'mc263' : undefined,
     structures: cloneValue(g.structures || { starts: {}, References: {} }),
     chestLoot: cloneValue(g.chestLoot || []),
     spawns: cloneValue(g.spawns || []),
@@ -194,8 +206,11 @@ function isValidChunkRecord(r) {
   if (!r || typeof r !== 'object') return false;
   if (!Number.isFinite(r.cx) || !Number.isFinite(r.cz)) return false;
   if (Math.abs(r.cx) > 1e6 || Math.abs(r.cz) > 1e6) return false;
-  if (!Array.isArray(r.sections)) return false;
+  const legacy = normalizeSections(r.sections);
+  const native = normalizeSections(r.sections263 || r.nativeSections || null);
+  if (!(legacy && legacy.some(Boolean)) && !(native && native.some(Boolean))) return false;
   if (r.biomes && typeof r.biomes.length !== 'number') return false;
+  if (r.biomes263 && typeof r.biomes263.length !== 'number') return false;
   return true;
 }
 
@@ -203,13 +218,19 @@ function isValidChunkRecord(r) {
 function chunkFromRecord(r) {
   const sections = normalizeSections(r.sections);
   const native = normalizeSections(r.sections263 || r.nativeSections || null);
-  if (!sections || !sections.some(Boolean)) return null;
+  const legacyOk = !!(sections && sections.some(Boolean));
+  const nativeOk = !!(native && native.some(Boolean));
+  if (!legacyOk && !nativeOk) return null;
   return {
     cx: Math.trunc(r.cx), cz: Math.trunc(r.cz),
     g: {
-      sections,
-      sections263: native && native.some(Boolean) ? native : null,
+      sections: legacyOk ? sections : null,
+      sections263: nativeOk ? native : null,
       biomes: normalizeBiomes(r.biomes),
+      biomes263: normalizeBiomes263(r.biomes263),
+      minY: Number.isFinite(r.minY) ? r.minY : undefined,
+      height: Number.isFinite(r.height) ? r.height : undefined,
+      stateFormat: nativeOk ? 'mc263' : undefined,
       structures: cloneValue(r.structures || { starts: {}, References: {} }),
       chestLoot: cloneValue(r.chestLoot || []),
       spawns: cloneValue(r.spawns || []),
@@ -219,7 +240,7 @@ function chunkFromRecord(r) {
       s2Chunk: r.s2 ? normalizeS2Stats(r.s2) : null,
     },
     bytes: chunkBytes({
-      sections, sections263: native, biomes: r.biomes,
+      sections, sections263: native, biomes: r.biomes, biomes263: r.biomes263,
       structures: r.structures, chestLoot: r.chestLoot, spawns: r.spawns,
       tileLoot: r.tileLoot, spawners: r.spawners,
     }),

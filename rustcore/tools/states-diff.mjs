@@ -156,8 +156,8 @@ function compareChunk(raw, label, counts) {
     fail(`${label}: native conversion returned null (rust=${!!outR} js=${!!outJ})`);
     return;
   }
-  if (outR.sections.length !== 24) fail(`${label}: Rust section count ${outR.sections.length} != 24`);
-  if (outJ.sections.length !== 24) fail(`${label}: JS section count ${outJ.sections.length} != 24`);
+  if (!Array.isArray(outR.sections263) || outR.sections263.length !== 24) fail(`${label}: Rust section count ${outR.sections263 && outR.sections263.length} != 24`);
+  if (!Array.isArray(outJ.sections263) || outJ.sections263.length !== 24) fail(`${label}: JS section count ${outJ.sections263 && outJ.sections263.length} != 24`);
 
   let expectedMask = 0;
   for (let i = 0; i < raw.blocks.length; i++) {
@@ -167,7 +167,7 @@ function compareChunk(raw, label, counts) {
   let diffs = 0, exactBad = 0, presentCells = 0;
   let first = null;
   for (let s = 0; s < 24; s++) {
-    const a = outR.sections[s], b = outJ.sections[s];
+    const a = outR.sections263[s], b = outJ.sections263[s];
     if ((expectedMask & (1 << s)) === 0) {
       if (a || b) fail(`${label}: section ${s} should be null (all air), rust=${!!a} js=${!!b}`);
       continue;
@@ -183,6 +183,9 @@ function compareChunk(raw, label, counts) {
   let biomeDiffs = 0;
   if (outR.biomes.length !== 256 || outJ.biomes.length !== 256) fail(`${label}: biome length is not 256`);
   else for (let i = 0; i < 256; i++) if (outR.biomes[i] !== outJ.biomes[i]) biomeDiffs++;
+  if (!outR.biomes263 || !outJ.biomes263 || outR.biomes263.length !== 1536 || outJ.biomes263.length !== 1536) {
+    fail(`${label}: native biome grid is not 1536 cells`);
+  } else for (let i = 0; i < 1536; i++) if (outR.biomes263[i] !== outJ.biomes263[i]) biomeDiffs++;
   counts.chunks++;
   counts.cellDiffs += diffs;
   counts.exactBad += exactBad;

@@ -15,6 +15,7 @@ import { initShapes263 } from '../world/shapes263.js';
 import { initTint263 } from './tint263.js';
 import { platform } from '../platform/platform.js';
 import { WasmMesh263, setEngineDeps } from '../local/vanilla26/engine-wasm263.js';
+import { WasmSection263 } from './mesh-wasm263.js';
 
 export class MeshService {
   constructor(post) {
@@ -24,6 +25,7 @@ export class MeshService {
     this.pendingOptions = null;
     this.wasmMesh = null;
     this.wasmMesh263 = null;
+    this.wasmSection263 = null;
     this.meshJs = false;
   }
 
@@ -53,7 +55,7 @@ export class MeshService {
         // Optional native 26.3 mesher: the page init message must carry the
         // 26.3 registries/assets (see the report / game init wiring). Without
         // them the legacy mesher above still runs unchanged.
-        this.mesher263 = null; this.wasmMesh263 = null;
+        this.mesher263 = null; this.wasmMesh263 = null; this.wasmSection263 = null;
         try {
           const m = msg.mc263 || {};
           if (m.blocks || msg.blocks263) { try { initBlocks263(m.blocks || msg.blocks263); } catch {} }
@@ -67,15 +69,23 @@ export class MeshService {
           if (statesData && renderStateCount263() > 0) {
             this.mesher263 = new Mesher263(store, statesData);
             if (opts) Object.assign(this.mesher263.options, opts);
+            // Default 26.3 fast path: the ported Rust section builder
+            // (k_section_build); the JS Mesher263 is the fallback on any error.
             if (!this.meshJs && wasmModule) {
               try {
                 const inst = new WebAssembly.Instance(wasmModule, {});
-                this.wasmMesh263 = new WasmMesh263(inst.exports, inst.exports.memory, this.mesher263);
-                this.wasmMesh263.native = true;
-              } catch { this.wasmMesh263 = null; }
+                const section = new WasmSection263(inst.exports, inst.exports.memory, this.mesher263, {
+                  grassPixels: grassMap || msg.grass || null,
+                  foliagePixels: foliageMap || msg.foliage || null,
+                });
+                this.wasmSection263 = section.ok ? section : null;
+              } catch (e) {
+                console.warn('[mesh] Rust 26.3 section builder unavailable, using JS', e);
+                this.wasmSection263 = null;
+              }
             }
           }
-        } catch (e) { this.mesher263 = null; this.wasmMesh263 = null; }
+        } catch (e) { this.mesher263 = null; this.wasmMesh263 = null; this.wasmSection263 = null; }
         this.post({ type: 'ready' });
         break;
       }
@@ -105,20 +115,32 @@ export class MeshService {
         const native = sl.stateFormat === 'mc263';
         const world = native ? new SliceWorld263(sl) : new SliceWorld(sl);
         const mesher = native ? this.mesher263 : this.mesher;
-        const wasm = native ? this.wasmMesh263 : this.wasmMesh;
-        try {
-          if (mesher) {
-            if (msg.lod && wasm && wasm.stats) wasm.stats.lodSkip = (wasm.stats.lodSkip || 0) + 1;
-            if (wasm && wasm.ok && !msg.lod && !this.meshJs && mesher.options.alt !== false) {
-              res = wasm.build(mesher, world, sl.x, sl.y, sl.z);
+        const wasm = native ? this.wasmSection263 : this.wasmMesh;
+        if (mesher) {
+          try {
+            let useWasm = wasm && wasm.ok && !this.meshJs && mesher.options.alt !== false;
+            if (useWasm) {
+              try {
+                res = wasm.build(native ? mesher : mesher, world, sl.x, sl.y, sl.z, !!msg.lod);
+              } catch (err) {
+                if (err && err.truncated) {
+                  // Dense section exceeded the fixed layer cap: rebuild in JS.
+                  res = null;
+                } else {
+                  console.warn('[mesh] Rust section build failed, falling back to JS', err);
+                  if (native) { if (this.wasmSection263) this.wasmSection263.ok = false; }
+                  else this.wasmMesh = null;
+                  res = null;
+                }
+              }
             }
             if (!res) res = mesher.buildSection(world, sl.x, sl.y, sl.z, !!msg.lod);
-          }
-        } catch (err) { console.error('mesh error', err); }
+          } catch (err) { console.error('mesh error', err); }
+        }
         const ms = Date.now() - t0;
         const wm = wasm
           ? { ok: wasm.ok, error: wasm.error, stats: { ...wasm.stats, error: wasm.error } }
-          : { ok: false, error: native ? '26.3 mesh assets unavailable' : (this.meshJs ? 'mesh=js' : 'wasm unavailable'), stats: { builds: 0, rust: 0, fallback: 0, rustMs: 0 } };
+          : { ok: false, error: native ? (this.meshJs ? 'mesh=js' : '26.3 wasm unavailable') : (this.meshJs ? 'mesh=js' : 'wasm unavailable'), stats: { builds: 0, rust: 0, fallback: 0, rustMs: 0 } };
         const head = { type: 'built', x: sl.x, y: sl.y, z: sl.z, gen: msg.gen, token: msg.token, ms, wm };
         if (!res) { this.post({ ...head, empty: true }); break; }
         this.post({ ...head, ...res }, [res.solid.buffer, res.cutout.buffer, res.translucent.buffer]);

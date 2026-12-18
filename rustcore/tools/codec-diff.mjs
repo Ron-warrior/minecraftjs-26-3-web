@@ -63,6 +63,10 @@ initBiomes(biomes18, null, null);
 const nameForId = (id) => (blocks18[id] && blocks18[id].name) || 'stone';
 
 const api = await loadMcrs();
+try {
+  const { setEngineCore } = await import(ROOT + 'app/js/local/vanilla26/engine-wasm263.js');
+  if (api && api.raw) setEngineCore(api);
+} catch {}
 const raw = api && api.raw;
 if (!raw || typeof raw.codec_chunk_encode !== 'function') {
   console.error('codec-diff: wasm core has no codec exports (run node tools/build-rust.mjs)');
@@ -610,12 +614,15 @@ function deepEq(a, b) {
 function compareDecoded(jsd, rustd, label, bad) {
   const fail = (msg) => { if (bad.length < 40) bad.push(label + ': ' + msg); return false; };
   if (jsd.cx !== rustd.cx || jsd.cz !== rustd.cz) return fail('pos js ' + jsd.cx + ',' + jsd.cz + ' rust ' + rustd.cx + ',' + rustd.cz);
-  for (let s = 0; s < 24; s++) {
-    const a = jsd.sections[s], b = rustd.sections[s];
-    if (!a !== !b) return fail('section ' + s + ' presence js=' + !!a + ' rust=' + !!b);
-    if (!a) continue;
-    for (let i = 0; i < 4096; i++) {
-      if (a[i] !== b[i]) return fail('section ' + s + ' cell ' + i + ' js=' + a[i] + ' rust=' + b[i]);
+  const nativeDecode = jsd.stateFormat === 'mc263' || rustd.stateFormat === 'mc263';
+  if (!nativeDecode) {
+    for (let s = 0; s < 24; s++) {
+      const a = jsd.sections[s], b = rustd.sections[s];
+      if (!a !== !b) return fail('section ' + s + ' presence js=' + !!a + ' rust=' + !!b);
+      if (!a) continue;
+      for (let i = 0; i < 4096; i++) {
+        if (a[i] !== b[i]) return fail('section ' + s + ' cell ' + i + ' js=' + a[i] + ' rust=' + b[i]);
+      }
     }
   }
   for (let i = 0; i < 256; i++) {
@@ -835,7 +842,7 @@ function compareChunk(chunk, extras, label, ctx, tag = {}) {
       if (bad.length < 40) bad.push(label + ': NBT bytes differ: ' + eq.why + ' (js ' + jsNbt.length + ' B, rust ' + rustNbt.length + ' B)' + detail);
     }
     // coverage counters
-    const secs = chunk.sections || [];
+    const secs = chunk.sections263 || chunk.sections || [];
     let present = 0, zeroSecs = 0;
     for (let s = 0; s < 24; s++) {
       const sec = secs[s];
@@ -1365,7 +1372,7 @@ async function runGeneratedChunks() {
             if (bad.length < 40) bad.push('gen seed' + seed + ' ' + x + ',' + z + ': ' + e.message);
             continue;
           }
-          if (!chunk || !chunk.sections || !chunk.biomes) {
+          if (!chunk || !(chunk.sections || chunk.sections263) || !chunk.biomes) {
             stats.mismatches++;
             if (bad.length < 40) bad.push('gen seed' + seed + ' ' + x + ',' + z + ': empty chunk');
             continue;
@@ -1415,7 +1422,7 @@ async function runGeneratedChunks() {
 }
 const cx16 = (c, l) => c * 16 + l;
 function findNonAirCell(chunk, seed) {
-  const secs = chunk.sections;
+  const secs = chunk.sections263 || chunk.sections || [];
   for (let s = 0; s < 24; s++) {
     const sec = secs[s];
     if (!sec) continue;

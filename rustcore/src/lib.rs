@@ -104,6 +104,29 @@ pub use physics::{
 };
 // 26.3 chunk-section mesher (mesher26_*).
 mod mesher;
+// Friend's 26.3 section builder port (mc-render) + its wasm entry (k_*).
+pub mod mc_render;
+mod models_abi;
+mod section_abi;
+mod section_batch_abi;
+
+/// Allocate `len` zero-free bytes for the wasm ABI (leaks until `mc_free`).
+#[no_mangle]
+pub extern "C" fn mc_alloc(len: usize) -> *mut u8 {
+    let mut v: Vec<u8> = Vec::with_capacity(len);
+    let p = v.as_mut_ptr();
+    core::mem::forget(v);
+    p
+}
+
+/// Free a buffer from [`mc_alloc`].
+#[no_mangle]
+pub unsafe extern "C" fn mc_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    drop(unsafe { Vec::from_raw_parts(ptr, 0, len) });
+}
 // 26.3-height sky/block light flood fill (light_*).
 mod light;
 

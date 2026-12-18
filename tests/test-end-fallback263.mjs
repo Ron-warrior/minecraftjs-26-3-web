@@ -146,8 +146,9 @@ function enterDim(s, dim) {
   enterDim(s, 1);
   const c = s.getChunk(0, 0);
   const st = s.genStats();
-  ok(s.genFor(1).dimPath === 'js' && !c.sections263 && nonEmptySections(c.secs).length > 0,
-    '?end=js keeps the legacy End generator path');
+  ok(s.genFor(1).dimPath === 'js' && Array.isArray(c.sections263) && nonEmptySections(c.sections263).length > 0 &&
+     c.secs === undefined,
+    '?end=js keeps the legacy End generator path and stores native-only chunks');
   ok(st.end.rust === 0 && st.end.js === 1 && st.end.path === 'js' &&
      st.end.error === 'js path selected',
     '?end=js genStats truthfully counts JS only: ' + JSON.stringify(st.end));
@@ -176,9 +177,9 @@ function enterDim(s, dim) {
   enterDim(s, -1);
   const n = s.getChunk(0, 0);
   const stN = s.genStats();
-  ok(s.genFor(-1).dimPath === 'js' && !n.sections263 &&
-     (nonEmptySections(n.secs).length > 0 || nonEmptySections(n.sections).length > 0),
-    '?nether=js keeps the legacy Nether generator path');
+  ok(s.genFor(-1).dimPath === 'js' && Array.isArray(n.sections263) &&
+     nonEmptySections(n.sections263).length > 0 && n.secs === undefined,
+    '?nether=js keeps the legacy Nether generator path and stores native-only chunks');
   ok(stN.nether.js === 1 && stN.nether.rust === 0 && stN.nether.path === 'js',
     '?nether=js genStats truthfully counts JS only');
   enterDim(s, 1);
@@ -215,8 +216,8 @@ function enterDim(s, dim) {
   g.fail(new Error('simulated end26 error'));
   const c = s.getChunk(0, 0);
   const st = s.genStats();
-  ok(c && !c.sections263 && nonEmptySections(c.secs).length > 0,
-    'a failed native End chunk falls back to the legacy JS generator');
+  ok(c && Array.isArray(c.sections263) && nonEmptySections(c.sections263).length > 0 && c.secs === undefined,
+    'a failed native End chunk falls back to the legacy JS generator and stores native-only');
   ok(st.end.error && /simulated end26 error/.test(String(st.end.error)),
     'genStats().end surfaces the recorded native End error (' + st.end.error + ')');
   ok(st.end.js === 1 && st.end.rust === 0 && st.end.path === 'auto',

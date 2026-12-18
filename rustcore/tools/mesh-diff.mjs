@@ -23,9 +23,10 @@ import { execFileSync } from 'node:child_process';
 const ROOT = new URL('../../', import.meta.url).pathname;
 const ALL = process.argv.includes('--all');
 const JSON_OUT = process.argv.includes('--json');
+const NO_BUILD = process.argv.includes('--no-build');
 
 // ---- build the wasm ----
-execFileSync(process.execPath, ['tools/build-rust.mjs'], { cwd: ROOT, stdio: 'inherit' });
+if (!NO_BUILD) execFileSync(process.execPath, ['tools/build-rust.mjs'], { cwd: ROOT, stdio: 'inherit' });
 const wasmBytes = fs.readFileSync(ROOT + 'app/mcrs/pkg/mcjs_core.wasm');
 globalThis.__MCRS_WASM_BYTES__ = new Uint8Array(wasmBytes);
 const { instance } = await WebAssembly.instantiate(wasmBytes, {});

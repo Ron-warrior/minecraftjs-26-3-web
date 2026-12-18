@@ -155,6 +155,8 @@ export function collisionFull263(state) { requireInit(); return collisionFull[st
 export function faceMask263(state) { requireInit(); return faceMask[state]; }
 // Direct table for hot loops that visit every state of a section.
 export function faceMaskTable263() { requireInit(); return faceMask; }
+// Same-state culling flag for a global state id (glass, stained glass, ice...).
+export function sameStateCull263(state) { requireInit(); const b = blockForState(state); return !!(b && sameStateCullIds[b.id]); }
 
 // Is the full touching plane covered for `dir` (so a neighbour face can be culled)?
 export function coversFace263(state, dir) { requireInit(); return (faceMask[state] & (1 << dir)) !== 0; }

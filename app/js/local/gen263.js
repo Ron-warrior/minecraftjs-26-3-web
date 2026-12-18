@@ -50,7 +50,7 @@ import {
 } from './vanilla26/presets263.js';
 // core registries go through the module boundary (build rule: modules reach
 // core files only through js/modules/shared.js)
-import { initBiomes263, getBiome263, initBlocks263, blockForState, isAir263 } from '../modules/shared.js';
+import { initBiomes263, getBiome263, initBlocks263, blockForState, isAir263, blockState263FromCell } from '../modules/shared.js';
 
 export const GEN263_SEA_LEVEL = 63;
 export const GEN263_MIN_Y = -64;
@@ -103,6 +103,22 @@ const NAME_ALIAS = {
   deepslate_lapis_ore: 'lapis_ore', deepslate_emerald_ore: 'emerald_ore',
   copper_grate: 'iron_bars',
 };
+
+// Sample the 256-column surface biome array from the full 4x4x4 section grid.
+// Keeps the same sea-level quart sample the old surface helper used so the
+// surface map matches the stored native grid.
+function surfaceFromFullBiomes263(full, dimMinY, dimHeight, sampleY) {
+  const out = new Uint8Array(256);
+  let y = sampleY;
+  if (!(y >= dimMinY && y < dimMinY + dimHeight)) y = dimMinY + Math.floor(dimHeight / 2);
+  const sy = Math.max(0, Math.min(23, Math.floor((y + 64) / 16)));
+  const qy = ((y + 64) & 15) >> 2;
+  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+    const bx = x >> 2, bz = z >> 2;
+    out[(z << 4) | x] = full[sy * 64 + ((qy << 4) | (bz << 2) | bx)] || 0;
+  }
+  return out;
+}
 
 const PREFIXES = ['waxed_', 'exposed_', 'weathered_', 'oxidized_', 'cut_', 'polished_',
   'chiseled_', 'smooth_', 'mossy_', 'cracked_', 'infested_', 'stripped_', 'dead_',
@@ -329,11 +345,14 @@ export function createGenerator263Adapter(opts) {
   // functions in the same adapter interface as the default 26.3 generator.
   const simpleAdapter = (impl) => {
     const convInfo = { used: false, error: 'preset ' + wt + ' has no noise conversion' };
+    const wrap = (c) => nativeFromLegacy(c, {
+      biome263Id: impl.biome263Id, minY: GEN263_MIN_Y, height: GEN263_HEIGHT,
+    });
     return {
       seed, kind: '263', preset: wt, minY: GEN263_MIN_Y,
       height: GEN263_HEIGHT, seaLevel: GEN263_SEA_LEVEL, yOffset,
-      genChunk: (cx, cz) => { const c = impl.genChunk(cx, cz); const st = impl._stats ? impl._stats() : null; void st; return c; },
-      genChunkBase: (cx, cz) => impl.genChunkBase(cx, cz),
+      genChunk: (cx, cz) => { const c = wrap(impl.genChunk(cx, cz)); const st = impl._stats ? impl._stats() : null; void st; return c; },
+      genChunkBase: (cx, cz) => wrap(impl.genChunkBase(cx, cz)),
       biomeAt: (x, z) => impl.biomeAt(x, z),
       heightAt: (x, z) => impl.heightAt(x, z),
       findSpawn: () => impl.findSpawn(),
@@ -515,21 +534,22 @@ export function createGenerator263Adapter(opts) {
   // Native 26.3 conversion: exact global state ids (0..35722) in the same
   // 24-section layout. Uses Rust when ready, else the JS copy below.
   function convertNative(raw) {
-    let sections = null, biomes = null;
+    let sections = null;
     if (wasmConvert && wasmConvert.nativeReady) {
       const r = wasmConvert.convertNative(raw.blocks, raw.biomes);
-      if (r) { sections = r.sections; biomes = r.biomes; }
+      if (r) sections = r.sections;
     }
+    const rawMinY = Number.isFinite(raw.minY) ? raw.minY : minY;
+    const rawHeight = Number.isFinite(raw.height) ? raw.height : height;
     if (!sections) {
       sections = new Array(24).fill(null);
-      biomes = new Uint8Array(256);
-      const yMax = Math.min(ENGINE_MAX_Y, minY + height - 1 + yOffset);
-      const yStart = Math.max(GEN263_MIN_Y, minY + yOffset);
+      const yMax = Math.min(ENGINE_MAX_Y, rawMinY + rawHeight - 1 + yOffset);
+      const yStart = Math.max(GEN263_MIN_Y, rawMinY + yOffset);
       for (let i = 0; i < raw.blocks.length; i++) {
         const cell = raw.blocks[i];
         if (!cell || isAir263(cell)) continue;
         const lx = i & 15, lz = (i >> 4) & 15, yi = i >> 8;
-        const y = minY + yi + yOffset;
+        const y = rawMinY + yi + yOffset;
         if (y < yStart || y > yMax) continue;
         const sec = Math.floor((y + 64) / 16), off = ((y + 64) & 15) << 8;
         let s = sections[sec];
@@ -540,37 +560,74 @@ export function createGenerator263Adapter(opts) {
       // so cave_air/void_air ids are preserved exactly.
       for (let i = 0; i < raw.blocks.length; i++) {
         const yi = i >> 8;
-        const y = minY + yi + yOffset;
+        const y = rawMinY + yi + yOffset;
         if (y < yStart || y > yMax) continue;
         const sec = Math.floor((y + 64) / 16);
         const s = sections[sec];
         if (!s) continue;
         s[((y + 64) & 15) << 8 | ((i >> 4) & 15) << 4 | (i & 15)] = raw.blocks[i];
       }
-      for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
-        biomes[lz * 16 + lx] = biomeId18(biomeIndexAt(raw, lx, lz));
-      }
     }
-    // Surface native biome ids (26.3 ids) alongside the legacy 1.8 map.
+    // Full 4x4x4 native biome grid aligned to the engine's 24-section layout.
+    const biomes263 = new Uint8Array(24 * 64);
+    const srcBiomes = raw.biomes || new Uint8Array(0);
+    const rawSecs = Math.min(24, Math.floor(Math.min(rawHeight, (srcBiomes.length / 64) * 16) / 16));
+    for (let rs = 0; rs < rawSecs; rs++) {
+      const destSi = ((rawMinY + rs * 16 + 64) >> 4);
+      if (destSi < 0 || destSi >= 24) continue;
+      biomes263.set(srcBiomes.subarray(rs * 64, rs * 64 + 64), destSi * 64);
+    }
     const nativeBiomes = new Uint8Array(256);
     for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
-      nativeBiomes[lz * 16 + lx] = raw.biomes[biomeIndexAt(raw, lx, lz)] ?? 0;
+      nativeBiomes[lz * 16 + lx] = raw.biomes ? biomeIndexAt(raw, lx, lz) : 0;
     }
     return {
-      sections, biomes, nativeBiomes, stateFormat: 'mc263',
+      sections263: sections, biomes: nativeBiomes, biomes263, nativeBiomes,
+      minY, height, stateFormat: 'mc263',
       chestLoot: [], spawns: [], tileLoot: [], spawners: [],
       structures: raw.structures || { starts: {}, References: {} },
     };
   }
 
+  // Preset generators still build engine cells internally; lift their result
+  // into the single native 26.3 shape (real states + 26.3 biome ids).
+  function nativeFromLegacy(out, opts = {}) {
+    if (!out) return out;
+    if (Array.isArray(out.sections263)) return out;
+    const sections263 = new Array(24).fill(null);
+    for (let s = 0; s < 24; s++) {
+      const sec = out.sections && out.sections[s];
+      if (!sec) continue;
+      const ns = new Uint16Array(4096);
+      let any = false;
+      for (let i = 0; i < 4096; i++) {
+        const cell = sec[i];
+        if (!cell) continue;
+        const st = blockState263FromCell(cell) | 0;
+        ns[i] = st;
+        if (st) any = true;
+      }
+      if (any) sections263[s] = ns;
+    }
+    const id = opts.biome263Id !== undefined && opts.biome263Id !== null ? (opts.biome263Id | 0) : 41;
+    const biomes = new Uint8Array(256).fill(id);
+    const biomes263 = new Uint8Array(24 * 64);
+    for (let s = 0; s < 24; s++) for (let c = 0; c < 64; c++) biomes263[s * 64 + c] = id;
+    const res = { ...out, sections263, biomes, biomes263, nativeBiomes: biomes, stateFormat: 'mc263' };
+    delete res.sections;
+    return res;
+  }
+
   // Attach the native 26.3 state sections (same raw chunk) to a legacy result
-  // so workers/servers can store both formats without generating the chunk
-  // twice. `sections` stays legacy for the 1.8 gameplay path.
+  // so workers/servers can store native data without generating it twice.
   function attachNative(raw, out) {
     if (!out || out.sections263) return out;
     const n = convertNative(raw);
-    out.sections263 = n.sections;
+    out.sections263 = n.sections263;
     out.nativeBiomes = n.nativeBiomes;
+    out.biomes263 = n.biomes263;
+    out.stateFormat = 'mc263';
+    delete out.sections;
     return out;
   }
 
@@ -591,8 +648,7 @@ export function createGenerator263Adapter(opts) {
       raw = terrainFor(cx, cz);
     }
     const tConv = prof ? nowMs() : 0;
-    const out = convert(raw);
-    attachNative(raw, out);
+    const out = convertNative(raw);
     if (prof) prof.convert += nowMs() - tConv;
     chunks.set(k, out);
     if (chunks.size > CHUNK_MAX) chunks.delete(chunks.keys().next().value);
@@ -602,7 +658,7 @@ export function createGenerator263Adapter(opts) {
   // Terrain + carvers only (no features, no structures), converted. Height and
   // biome lookups use this so a painted provisional chunk never changes them.
   function terrainOut(cx, cz) {
-    const out = convert(terrainFor(cx, cz));
+    const out = convertNative(terrainFor(cx, cz));
     out.fast = true;
     return out;
   }
@@ -621,8 +677,7 @@ export function createGenerator263Adapter(opts) {
       stats.lastError = String((e && e.message) || e);
     }
     const tConv = prof ? nowMs() : 0;
-    const out = convert(raw);
-    attachNative(raw, out);
+    const out = convertNative(raw);
     if (prof) prof.convert += nowMs() - tConv;
     out.fast = true;
     return out;
@@ -630,26 +685,7 @@ export function createGenerator263Adapter(opts) {
 
   // Native-state variants of genChunk/genChunkBase. Same raw chunk, exact
   // 26.3 global state ids; legacy IDs/caches above are untouched.
-  function genChunkNative(cx, cz) {
-    const k = cx + ',' + cz;
-    const hit = nativeChunks.get(k);
-    if (hit) return hit;
-    let raw;
-    try {
-      raw = gen.generateDecoratedChunk(cx, cz);
-      stats.decorated++;
-    } catch (e) {
-      stats.featureErrors++;
-      stats.lastError = String((e && e.message) || e);
-      raw = terrainFor(cx, cz);
-    }
-    const tConv = prof ? nowMs() : 0;
-    const out = convertNative(raw);
-    if (prof) prof.convert += nowMs() - tConv;
-    nativeChunks.set(k, out);
-    if (nativeChunks.size > CHUNK_MAX) nativeChunks.delete(nativeChunks.keys().next().value);
-    return out;
-  }
+  function genChunkNative(cx, cz) { return genChunk(cx, cz); }
 
   function genChunkBaseNative(cx, cz) {
     let raw = terrainFor(cx, cz);
@@ -672,23 +708,27 @@ export function createGenerator263Adapter(opts) {
     const ch = terrainOut(cx, cz); // terrain height: decorations only add on top
     const lx = x & 15, lz = z & 15;
     for (let y = ENGINE_MAX_Y; y >= GEN263_MIN_Y; y--) {
-      const s = ch.sections[(y + 64) >> 4];
-      if (s && s[((y & 15) << 8) | (lz << 4) | lx]) return y;
+      const s = ch.sections263[(y + 64) >> 4];
+      if (s && !isAir263(s[((y & 15) << 8) | (lz << 4) | lx])) return y;
     }
     return -1;
   }
 
   function biomeAt(x, z) {
     const ch = terrainOut(Math.floor(x / 16), Math.floor(z / 16));
-    return ch.biomes[(z & 15) * 16 + (x & 15)];
+    return biomeId18(ch.biomes[(z & 15) * 16 + (x & 15)]);
   }
 
   // Block id at (x,y,z) from the terrain chunk (1.8 id, water=8/9).
   function blockAt(x, y, z) {
     const ch = terrainOut(Math.floor(x / 16), Math.floor(z / 16));
-    const s = ch.sections[(y + 64) >> 4];
+    const s = ch.sections263[(y + 64) >> 4];
     if (!s) return 0;
-    return (s[((y + 64) & 15) << 8 | (z & 15) << 4 | (x & 15)] >> 4) | 0;
+    const st = s[((y + 64) & 15) << 8 | (z & 15) << 4 | (x & 15)];
+    const name = (blockForState(st) || {}).name;
+    if (name === 'water' || name === 'bubble_column') return waterId;
+    if (name === 'lava') return lavaId;
+    return st ? 1 : 0;
   }
 
   // Vanilla-style spiral spawn search on the engine surface. Reject water /

@@ -41,6 +41,9 @@ node tests/test-render263.mjs
 echo '== 26.3 native mesher (real assets + real Java chunks) =='
 node tests/test-mesher263.mjs
 
+echo '== 26.3 Rust section builder parity + speed (k_section_build) =='
+node tests/test-mesh-wasm263.mjs
+
 echo '== 26.3 native world store (both captures) =='
 node tests/test-world263.mjs
 

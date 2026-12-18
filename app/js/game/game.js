@@ -578,7 +578,7 @@ export class Game {
         const nk = (c.x + dx) + ',' + (c.z + dz);
         if (this.meshedChunks.has(nk)) {
           const n = w.getChunk(c.x + dx, c.z + dz);
-          if (n) for (let y = 0; y < 24; y++) if (n.sections[y]) this.dirty.add(n.x + ',' + y + ',' + n.z);
+          if (n) for (let y = 0; y < 24; y++) if (n.getSection(y)) this.dirty.add(n.x + ',' + y + ',' + n.z);
         }
       }
     });
@@ -670,6 +670,7 @@ export class Game {
   // data — no slice alloc, no worker roundtrip, no GPU upload. Returns the
   // vis graph, or null when the section must mesh normally.
   _buriedVis(chunk, cx, sy, cz) {
+    if (chunk && chunk.sections263) return null; // native 26.3 path uses the native mesher
     const sec = chunk.getSection ? chunk.getSection(sy) : chunk.sections[sy];
     if (!sec || !sec.blocks) return null;
     const blk = sec.blocks;
@@ -1296,7 +1297,12 @@ export class Game {
   on_map_chunk(p) {
     if (p.groundUp && p.bitMap === 0) { this.world.unloadChunk(p.x, p.z); return; }
     const sky = this.world.hasSky;
-    this.world.loadChunk(p.x, p.z, p.groundUp, p.bitMap, p.chunkData, 0, sky, p.nativeData || null, p.nativeBitMap || 0, p.biomes263 || null);
+    if (p && p.stateFormat === 'mc263') {
+      this.world.loadChunk(p.x, p.z, p.groundUp, p.bitMap, p.chunkData, 0, sky, null, 0,
+        { stateFormat: 'mc263', sectionCount: p.sectionCount, minY: p.minY, height: p.height, biomes263: p.biomes263 || null });
+    } else {
+      this.world.loadChunk(p.x, p.z, p.groundUp, p.bitMap, p.chunkData, 0, sky, p.nativeData || null, p.nativeBitMap || 0, p.biomes263 || null);
+    }
   }
 
   on_map_chunk_bulk(p) {

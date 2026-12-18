@@ -7,7 +7,108 @@
 // array keeps the old y = s<<4 indexing so old saves and generators still
 // serialize bit-identically.
 import { blocks as blockDefs } from '../modules/shared.js';
-import { mcrsSync } from '../modules/shared.js';
+import { mcrsSync, Writer, isAir263, blockForState } from '../modules/shared.js';
+
+const B263 = 35723, BIOME263 = 67;
+const ceilLog2n = (n) => { let b = 0, v = 1; while (v < n) { v <<= 1; b++; } return b; };
+const packLongs263 = (get, count, bits) => {
+  const per = Math.floor(64 / bits);
+  const out = new Array(Math.ceil(count / per)).fill(0n);
+  for (let i = 0; i < count; i++) out[(i / per) | 0] |= BigInt(get(i)) << BigInt((i % per) * bits);
+  return out;
+};
+function writeContainer263(w, get, count, directLimit, registrySize, minBits, values) {
+  const pal = [];
+  const map = new Map();
+  const idx = new Uint16Array(count);
+  for (let i = 0; i < count; i++) {
+    const v = get(i) | 0;
+    let k = map.get(v);
+    if (k === undefined) { k = pal.length; map.set(v, k); pal.push(v); }
+    idx[i] = k;
+  }
+  if (pal.length === 1) { w.varint(0).varint(pal[0]); return; }
+  if (pal.length <= (1 << directLimit)) {
+    const bits = Math.max(minBits, ceilLog2n(pal.length));
+    w.varint(bits).varint(pal.length);
+    for (const v of pal) w.varint(v);
+    for (const L of packLongs263((i) => idx[i], count, bits)) w.i64(BigInt.asIntN(64, L));
+    return;
+  }
+  const bits = Math.max(directLimit + 1, ceilLog2n(registrySize));
+  w.varint(bits);
+  for (const L of packLongs263((i) => values[i] | 0, count, bits)) w.i64(BigInt.asIntN(64, L));
+}
+
+// Standard 26.3 chunkData column: `height >> 4` sections starting at minY;
+// each section = i16 nonEmpty, i16 fluids, block container, biome container.
+// Works on native state arrays (or Section263) and the flat 24*64 biome grid.
+export function serializeChunk263(sections263, biomes263, opts = {}) {
+  const minY = Number.isFinite(opts.minY) ? opts.minY : -64;
+  const height = Number.isFinite(opts.height) ? opts.height : 384;
+  const count = height >> 4;
+  const w = new Writer(4096);
+  const zero = new Uint16Array(4096);
+  let bitMap = 0;
+  for (let k = 0; k < count; k++) {
+    const worldY = minY + k * 16;
+    const si = (worldY + 64) >> 4;
+    const sec = sections263 && sections263[si];
+    let states = zero, getBlock;
+    if (sec) {
+      if (sec.blocks && typeof sec.blocks.get === 'function') {
+        states = new Uint16Array(4096);
+        for (let i = 0; i < 4096; i++) states[i] = sec.blocks.get(i) | 0;
+      } else if (typeof sec.get === 'function') {
+        states = new Uint16Array(4096);
+        for (let i = 0; i < 4096; i++) states[i] = sec.get(i & 15, i >> 8, (i >> 4) & 15) | 0;
+      } else states = sec;
+      getBlock = (i) => states[i] | 0;
+    } else getBlock = () => 0;
+    let nonEmpty = 0, fluids = 0;
+    for (let i = 0; i < 4096; i++) {
+      const st = getBlock(i);
+      if (!st || isAir263(st)) continue;
+      nonEmpty++;
+      const nm = (blockForState(st) || {}).name;
+      if (nm === 'water' || nm === 'lava' || nm === 'bubble_column') fluids++;
+    }
+    if (nonEmpty) bitMap |= 1 << si;
+    w.i16(nonEmpty); w.i16(fluids);
+    writeContainer263(w, getBlock, 4096, 8, B263, 4, states);
+    const bs = new Uint8Array(64);
+    if (biomes263 && biomes263.length >= si * 64 + 64) bs.set(biomes263.subarray(si * 64, si * 64 + 64));
+    else bs.fill(41);
+    writeContainer263(w, (i) => bs[i], 64, 3, BIOME263, 1, bs);
+  }
+  return { data: w.build(), bitMap, sectionCount: count, minY, height };
+}
+
+// Rebuild the 4x4x4 native biome grid from a 16x16 surface column map.
+export function expandSurfaceBiomes263(surface, lastId = 41) {
+  const out = new Uint8Array(24 * 64);
+  for (let s = 0; s < 24; s++) for (let cz = 0; cz < 4; cz++) for (let cx = 0; cx < 4; cx++) {
+    const v = surface ? (surface[((cz * 4) << 4) | (cx * 4)] ?? lastId) : lastId;
+    for (let qy = 0; qy < 4; qy++) out[s * 64 + ((qy << 4) | (cz << 2) | cx)] = v;
+  }
+  return out;
+}
+export function surfaceFromFullBiomes263(full, minY = -64, height = 384, sampleY = 64) {
+  const out = new Uint8Array(256);
+  if (!full) { out.fill(41); return out; }
+  let y = sampleY;
+  if (!(y >= minY && y < minY + height)) y = minY + (height >> 1);
+  const sy = Math.max(0, Math.min(23, (y + 64) >> 4));
+  const qy = ((y + 64) & 15) >> 2;
+  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+    const idx = sy * 64 + ((qy << 4) | ((z >> 2) << 2) | (x >> 2));
+    out[(z << 4) | x] = full[idx] ?? 41;
+  }
+  return out;
+}
+export function nativeBiomeIdsFromLegacy(biomes18, legacyId) {
+  return null;
+}
 
 export const MAX_SECTIONS = 24;
 export const MIN_WORLD_Y = -64;
