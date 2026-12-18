@@ -1,6 +1,6 @@
 # Full vanilla 26.3 content gap audit
 
-> **Status note (2026-12-17):** This file records the earlier content-gap audit. The 26.3 recipe tables, station handlers and recipe-book UI are now tracked in `docs/parity.md` and the README; the counts below are historical and are not rewritten.
+> **Status note (2026-12-18):** This file records the earlier content-gap audit. The 26.3 recipe tables, station handlers and recipe-book UI are now tracked in `docs/parity.md` and the README; the counts below are historical and are not rewritten. See `docs/parity-audit-26.3.md` for the current gap list, sizes and file references (blocks, items, recipes, loot, mobs, sounds, tags, worldgen).
 
 Date: 2026-12-17  
 Baseline: `cb782b01866c01a5490e03e8325eff99b7df0a3b` (live data frozen with `git show HEAD:`).  

@@ -15,6 +15,7 @@ const DOOR_FACING = ['east', 'south', 'west', 'north'];
 
 const STAIR_IDS = new Set([53, 67, 108, 109, 114, 128, 134, 135, 136, 156, 163, 164, 180, 203]);
 const SLAB_IDS = new Set([44, 126, 182, 205]);
+const DOUBLE_SLAB_IDS = new Set([43, 125, 181]);
 const LOG_IDS = new Set([17, 162]);
 const TORCH_IDS = new Set([50, 75, 76]);
 const CROP_IDS = new Set([59, 60, 103, 104, 105, 115, 127, 141, 142, 244]);
@@ -46,8 +47,20 @@ export function vanillaProperties(id, meta, name) {
       waterlogged: 'false',
     };
   }
+  if (DOUBLE_SLAB_IDS.has(id) || /^double_.*_slab$/.test(base)) {
+    return { type: 'double', waterlogged: 'false' };
+  }
   if (SLAB_IDS.has(id) || /_slab$/.test(base)) {
     return { type: (m & 8) ? 'top' : 'bottom', waterlogged: 'false' };
+  }
+  if (base === 'double_plant') {
+    return { half: (m & 8) ? 'upper' : 'lower' };
+  }
+  if (base === 'anvil') {
+    return { facing: ['south', 'west', 'north', 'east'][(m >> 2) & 3], damage: String((m & 3) < 3 ? (m & 3) : 0) };
+  }
+  if (base === 'quartz_block' && m >= 2 && m <= 4) {
+    return { axis: m === 2 ? 'y' : m === 3 ? 'z' : 'x' };
   }
   // 1.8 stores fence connections in the meta bits: 1 north, 2 east, 4 south,
   // 8 west.
@@ -171,7 +184,8 @@ export function vanillaProperties(id, meta, name) {
       return { enabled: 'true', facing: 'down' };
     case 'leaves':
     case 'leaves2':
-      return { persistent: 'false', distance: '7' };
+      // 1.8 meta bit 2 (value 4) is the player-placed / no-decay flag.
+      return { persistent: (m & 4) ? 'true' : 'false', distance: '7' };
     case 'bed':
       return { facing: FACING_4[m & 3], part: (m & 8) ? 'head' : 'foot', occupied: 'false' };
     case 'cake':

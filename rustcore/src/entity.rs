@@ -436,6 +436,65 @@ static mut MOB_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, s
 static mut SPAWN_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 64 };
 static mut PROJ_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 8 };
 
+// Host defaults for the special-mob bridge (entity_special / entity_extra_ai).
+// entity_mobs_host_setup feeds the live player look direction and the world's
+// mob-griefing rule. Before any setup call these keep the old defaults
+// (yaw 0, pitch 0, griefing on) so the parity harness stays bit-identical.
+static mut HOST_YAW: f64 = 0.0;
+static mut HOST_PITCH: f64 = 0.0;
+static mut HOST_MOB_GRIEFING: bool = true;
+
+// Optional per-mob villager stock buffer. Layout: `cap` rows, `slots` slots per
+// row, two f64 per slot [itemId, count]. The bridge writes it before the tick
+// and reads consumed/planted changes back after.
+#[derive(Clone, Copy)]
+struct VillagerCfg {
+    ptr: *mut f64,
+    cap: usize,
+    slots: usize,
+}
+static mut VILLAGER_CFG: VillagerCfg = VillagerCfg {
+    ptr: std::ptr::null_mut(), cap: 0, slots: 0,
+};
+
+#[no_mangle]
+pub extern "C" fn entity_mobs_host_setup(yaw: f64, pitch: f64, mob_griefing: i32) -> i32 {
+    if !yaw.is_finite() || !pitch.is_finite() {
+        return -1;
+    }
+    unsafe {
+        HOST_YAW = yaw;
+        HOST_PITCH = pitch;
+        HOST_MOB_GRIEFING = mob_griefing != 0;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn entity_mobs_host_reset() -> i32 {
+    unsafe {
+        HOST_YAW = 0.0;
+        HOST_PITCH = 0.0;
+        HOST_MOB_GRIEFING = true;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn entity_mobs_villager_setup(ptr: *mut f64, cap: usize, slots: usize) -> i32 {
+    if slots > 8 {
+        return -1;
+    }
+    unsafe {
+        VILLAGER_CFG = VillagerCfg {
+            ptr: if cap == 0 || slots == 0 || ptr.is_null() { std::ptr::null_mut() } else { ptr },
+            cap,
+            slots,
+        };
+    }
+    0
+}
+
 #[inline(always)]
 fn paged_hash(cx: i32, sy: i32, cz: i32) -> u32 {
     (cx as u32).wrapping_mul(73856093)
@@ -752,6 +811,59 @@ impl<'a, 'b> MobHost<'a, 'b> {
         self.next_eid += 1.0;
         id
     }
+    fn snap_index(&self, mob_id: f64) -> Option<usize> {
+        self.snap.iter().position(|(r, _)| r[M_ID] == mob_id)
+    }
+    fn villager_inv(&self, mob_id: f64) -> Vec<(i32, i32)> {
+        let Some(idx) = self.snap_index(mob_id) else { return Vec::new() };
+        unsafe {
+            let cfg = VILLAGER_CFG;
+            if cfg.ptr.is_null() || cfg.slots == 0 || idx >= cfg.cap {
+                return Vec::new();
+            }
+            let base = cfg.ptr.add(idx * cfg.slots * 2);
+            let mut out = Vec::with_capacity(cfg.slots);
+            for s in 0..cfg.slots {
+                let id = *base.add(s * 2);
+                let count = *base.add(s * 2 + 1);
+                if id > 0.0 && count > 0.0 {
+                    out.push((id as i32, count as i32));
+                }
+            }
+            out
+        }
+    }
+    fn consume_villager(&mut self, mob_id: f64, item_id: i32, n: i32) {
+        if n <= 0 {
+            return;
+        }
+        let Some(idx) = self.snap_index(mob_id) else { return };
+        unsafe {
+            let cfg = VILLAGER_CFG;
+            if cfg.ptr.is_null() || cfg.slots == 0 || idx >= cfg.cap {
+                return;
+            }
+            let base = cfg.ptr.add(idx * cfg.slots * 2);
+            let mut left = n;
+            for s in 0..cfg.slots {
+                if left <= 0 {
+                    break;
+                }
+                let id = *base.add(s * 2);
+                if id.round() as i32 != item_id {
+                    continue;
+                }
+                let count = *base.add(s * 2 + 1);
+                if count <= 0.0 {
+                    continue;
+                }
+                let take = if count < left as f64 { count } else { left as f64 };
+                let remain = count - take;
+                *base.add(s * 2 + 1) = if remain > 0.0 { remain } else { 0.0 };
+                left -= take as i32;
+            }
+        }
+    }
 }
 impl<'a, 'b> entity_special::Host for MobHost<'a, 'b> {
     fn block(&self, x: i32, y: i32, z: i32) -> i32 { self.w.block(x, y, z) }
@@ -764,12 +876,17 @@ impl<'a, 'b> entity_special::Host for MobHost<'a, 'b> {
     fn dim(&self) -> i32 { self.dim }
     fn tick_n(&self) -> i32 { self.tick_n }
     fn raining(&self) -> bool { self.raining != 0 }
-    fn mob_griefing(&self) -> bool { true }
+    fn player_look(&self) -> (f64, f64) { unsafe { (HOST_YAW, HOST_PITCH) } }
+    fn mob_griefing(&self) -> bool { unsafe { HOST_MOB_GRIEFING } }
     fn rnd_int(&mut self, bound: u32) -> u32 { rnd_int(&mut self.rng, bound) }
     fn rnd_float(&mut self) -> f64 { rnd_float(&mut self.rng) }
     fn push_event(&mut self, ev: [f64; 12]) { self.push_ev(ev); }
     fn spawn_mob(&mut self, row: [f64; 32], extra: [f64; 64]) { self.spawns.push((row, extra)); }
     fn next_eid(&mut self) -> f64 { self.take_eid() }
+    fn villager_inventory(&self, mob_id: f64) -> Vec<(i32, i32)> { self.villager_inv(mob_id) }
+    fn villager_consume(&mut self, mob_id: f64, item_id: i32, n: i32) {
+        self.consume_villager(mob_id, item_id, n);
+    }
     fn for_each_mob(&self, f: &mut dyn FnMut(&[f64; 32], &[f64; 64])) {
         for (r, x) in self.snap {
             if r[M_DEAD] == 0.0 && r[M_HEALTH] > 0.0 {
@@ -797,6 +914,9 @@ impl<'a, 'b> entity_extra_ai::Host for MobHost<'a, 'b> {
     fn difficulty(&self) -> i32 { self.difficulty }
     fn dim(&self) -> i32 { self.dim }
     fn tick_n(&self) -> i32 { self.tick_n }
+    fn player_yaw(&self) -> f64 { unsafe { HOST_YAW } }
+    fn player_pitch(&self) -> f64 { unsafe { HOST_PITCH } }
+    fn mob_griefing(&self) -> bool { unsafe { HOST_MOB_GRIEFING } }
     fn sky_open(&self, x: f64, y: f64, z: f64) -> bool { self.w.sky_open(x, y, z) }
     fn ground_y(&self, x: i32, z: i32, y: i32) -> i32 {
         let mut yy = y.min(self.w.max_y);

@@ -46,6 +46,9 @@ export function getRecipeBookContext(screen) {
   if (type === 'furnace' || type === 'blast_furnace' || type === 'smoker') {
     return { kind: type, inputSlots: [0], outputSlot: 2, playerSlots: range(3, 39) };
   }
+  if (type === 'campfire') {
+    return { kind: 'campfire', inputSlots: [0, 1, 2, 3], playerSlots: range(4, 40) };
+  }
   if (type === 'stonecutter') {
     return {
       kind: 'stonecutter', inputSlots: [0], outputSlot: 1, playerSlots: range(2, 38),
@@ -241,6 +244,7 @@ export function canApplyRecipe(entry, context) {
     if (ctx.kind !== 'inventory' && ctx.kind !== 'crafting_table') {
       return { ok: false, reason: 'Open a crafting table' };
     }
+    if (entry.generic && entry.special) return { ok: true, reason: '' };
     const size = ctx.gridSize || (ctx.kind === 'crafting_table' ? 3 : 2);
     const grid = entryGrid(entry, size, ctx.game);
     if (!grid || !gridCellCount(grid)) {
@@ -253,15 +257,15 @@ export function canApplyRecipe(entry, context) {
     return { ok: true, reason: '' };
   }
   const want = stationFor(entry);
-  if (category === 'cooking' && want === 'campfire') {
-    return { ok: false, reason: 'Requires a campfire' };
-  }
   if (!want) return { ok: false, reason: 'Unknown station' };
   const label = STATION_LABEL[want] || 'station';
   const current = ctx.kind === 'smithing_table' ? 'smithing' : ctx.kind;
   if (current !== want) return { ok: false, reason: 'Requires ' + label };
   if (ctx.kind === 'smithing' && (!Array.isArray(ctx.inputSlots) || ctx.inputSlots.length < 3)) {
     return { ok: false, reason: 'Smithing slots unavailable' };
+  }
+  if (ctx.kind === 'campfire' && (!Array.isArray(ctx.inputSlots) || ctx.inputSlots.length < 1)) {
+    return { ok: false, reason: 'Campfire slots unavailable' };
   }
   return { ok: true, reason: '' };
 }
@@ -334,9 +338,41 @@ function missingMessage(entry, missing, game) {
   return parts.length ? 'Missing: ' + parts.join(', ') : 'Missing ingredients';
 }
 
+function isRepairEntry(entry) {
+  if (!entry) return false;
+  if (entry.generic) return true;
+  const t = recipeType(entry);
+  return t.includes('repairitem') || t.includes('repair_item') || t.includes('repair');
+}
+
+// Find two damaged, single-count items of the same type for the generic repair
+// recipe. Returns exact cells so placeOne picks those specific damaged items.
+function repairCells(entry, stacks, game) {
+  const list = (stacks || []).filter((s) => s && (s.count | 0) === 1);
+  const items = game && game.items;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    const aid = a.id | 0;
+    const maxA = items && typeof items.maxDurability === 'function' ? Number(items.maxDurability(aid)) || 0 : 0;
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      if ((b.id | 0) !== aid) continue;
+      const maxB = items && typeof items.maxDurability === 'function' ? Number(items.maxDurability(aid)) || 0 : 0;
+      const damageable = maxA > 0 || maxB > 0 || (items && typeof items.maxDurability !== 'function');
+      const damaged = (a.damage | 0) > 0 || (b.damage | 0) > 0;
+      if (!(damageable && damaged) && !(maxA > 0 && maxB > 0)) continue;
+      return [
+        { ids: [aid], meta: a.damage | 0 },
+        { ids: [aid], meta: b.damage | 0 },
+      ];
+    }
+  }
+  return null;
+}
+
 function checkCraft(entry, stacks, game) {
   try {
-    const r = analyzeCraftability(entry, stacks, game);
+    const r = analyzeCraftability(entry, stacks, { items: game && game.items, game });
     if (r && typeof r === 'object') {
       const craftable = !!(r.craftable !== undefined ? r.craftable : r.canCraft !== undefined ? r.canCraft : r.ok);
       return { craftable, missing: Array.isArray(r.missing) ? r.missing : [] };
@@ -462,13 +498,32 @@ function placeOne(screen, ctx, target, cell, game) {
 
 function applyCrafting(screen, entry, ctx, game, inv, container) {
   const size = ctx.gridSize || (ctx.kind === 'crafting_table' ? 3 : 2);
-  const grid = entryGrid(entry, size, game);
-  if (!grid || !gridCellCount(grid)) return ghostResult(entry, game, 'Special recipe: craft manually');
+  const repair = isRepairEntry(entry) && !entry.requirements?.length;
+  let grid = entryGrid(entry, size, game);
+  if (!grid || !gridCellCount(grid)) {
+    if (repair) {
+      if (size !== 2 && size !== 3) return ghostResult(entry, game, 'Recipe does not fit this grid');
+      grid = null; // built from the available items below
+    } else {
+      if (size === 2) {
+        const big = entryGrid(entry, 3, game);
+        if (big && gridCellCount(big)) return ghostResult(entry, game, 'Requires a 3x3 crafting table');
+      }
+      return ghostResult(entry, game, 'Special recipe: craft manually');
+    }
+  }
 
   // Existing grid items are returned to the player inventory first, so they
   // count as available ingredients and never get overwritten or lost.
   const available = [...stacksInSlots(container, ctx.playerSlots), ...stacksInSlots(container, ctx.gridSlots)];
-  const check = checkCraft(entry, available, game);
+  if (repair && !grid) {
+    const cells = repairCells(entry, available, game);
+    if (!cells) return ghostResult(entry, game, 'Missing ingredients', [{ need: 1, have: 0, label: 'Two damaged items of the same type' }]);
+    grid = Array.from({ length: size }, () => new Array(size).fill(null));
+    grid[0][0] = cells[0];
+    grid[0][1] = cells[1];
+  }
+  const check = repair ? { craftable: true, missing: [] } : checkCraft(entry, available, game);
   if (!check.craftable) return ghostResult(entry, game, 'Missing ingredients', check.missing);
 
   for (const slot of ctx.gridSlots) {
@@ -580,7 +635,7 @@ function applyStation(screen, entry, ctx, game, inv, container) {
     return { applied: true, ghost: false, kind: 'smithing', message: 'Set smithing recipe' };
   }
 
-  const station = ctx.kind === 'blast_furnace' ? 'blast furnace' : ctx.kind === 'smoker' ? 'smoker' : 'furnace';
+  const station = ctx.kind === 'blast_furnace' ? 'blast furnace' : ctx.kind === 'smoker' ? 'smoker' : ctx.kind === 'campfire' ? 'campfire' : 'furnace';
   return { applied: true, ghost: false, kind: ctx.kind, message: 'Set ' + station + ' recipe' };
 }
 

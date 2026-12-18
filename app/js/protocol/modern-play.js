@@ -216,3 +216,11 @@ export function unframedMoveRot(yaw, pitch, onGround) {
 export function unframedMoveStatus(onGround) {
   return new Writer().varint(PLAY_SERVER_IDS.MOVE_PLAYER_STATUS_ONLY).u8(onGround ? 1 : 0).build();
 }
+// 26.3 player_command (0x2a): entityId VarInt, action VarInt, jumpBoost VarInt.
+// Vanilla actions: 0 start sneaking, 1 stop sneaking, 3 start sprinting, 4 stop
+// sprinting. The 1.8 C.entityAction (0x0b) collides with chunk_batch_received on
+// the 777 wire, so modern movement must use this packet instead.
+export function unframedPlayerCommand(entityId, action, jumpBoost = 0) {
+  return new Writer().varint(PLAY_SERVER_IDS.PLAYER_COMMAND)
+    .varint(entityId).varint(action).varint(jumpBoost).build();
+}

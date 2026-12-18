@@ -30,8 +30,9 @@ import { tr } from '../gui/i18n.js';
 import { isEaglerAddress } from '../util/address.js';
 import { C } from '../protocol/packets.js';
 import { Writer, Reader } from '../protocol/buffer.js';
-import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMoveRot, unframedMoveStatus } from '../protocol/modern-play.js';
-import { unframedClientTickEnd } from '../protocol/proto-modern.js';
+import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMoveRot, unframedMoveStatus, unframedPlayerCommand } from '../protocol/modern-play.js';
+import { unframedClientTickEnd, unframedPlayerAction, unframedUseItemOn, unframedSetCarriedItem, unframedSetCreativeSlot, unframedPunch } from '../protocol/proto-modern.js';
+import { initIds263, isIds263Ready, item263Data } from '../world/ids263.js';
 import { loadStates } from '../protocol/mc-states.js';
 import { simplify } from '../protocol/nbt.js';
 import { World } from '../world/world.js';
@@ -998,6 +999,60 @@ export class Game {
 
   send(bytes) { if (this.conn) this.conn.send(bytes); }
 
+  // 26.3 interaction packets on the modern wire; legacy 1.8 ids otherwise.
+  sendBlockDig(status, x, y, z, face) {
+    if (this.modernServer) this.send(unframedPlayerAction(status, x, y, z, face));
+    else this.send(C.blockDig(status, x, y, z, face));
+  }
+  sendBlockPlace(x, y, z, face, item, cx, cy, cz) {
+    if (this.modernServer) this.send(unframedUseItemOn(x, y, z, face, cx / 16, cy / 16, cz / 16));
+    else this.send(C.blockPlace(x, y, z, face, item, cx, cy, cz));
+  }
+  sendHeldSlot(slot) {
+    if (this.modernServer) this.send(unframedSetCarriedItem(slot));
+    else this.send(C.heldItemSlot(slot));
+  }
+  sendCreativeSlot(slot, item) {
+    if (!this.modernServer) { this.send(C.creativeSlot(slot, item)); return; }
+    let id263 = null;
+    if (item && item.id >= 0) {
+      try { id263 = item263Data(item.id, item.damage || 0).id263; } catch { id263 = null; }
+    }
+    this.send(unframedSetCreativeSlot(slot, id263, item ? (item.count || 1) : 0));
+  }
+  sendArmAnimation() {
+    if (this.modernServer) this.send(unframedPunch());
+    else this.send(C.armAnimation());
+  }
+  // 26.3 item id for a legacy stack (needs ids263 data loaded once).
+  async ensureModernIds263() {
+    if (this._modernIds) return true;
+    if (isIds263Ready()) { this._modernIds = true; return true; }
+    if (this._modernIdsPromise) return this._modernIdsPromise;
+    this._modernIdsPromise = (async () => {
+      try {
+        const get = async (n, file) => {
+          if (this.assets && this.assets.data && this.assets.data[n]) return this.assets.data[n];
+          if (typeof fetch !== 'function') return null;
+          try {
+            const base = (typeof document !== 'undefined' && document.baseURI) ? document.baseURI : location.href;
+            const r = await fetch(new URL('data/' + file + '.json', base));
+            return r.ok ? await r.json() : null;
+          } catch { return null; }
+        };
+        const [blocks263, items263, entities263, blocks18, items18] = await Promise.all([
+          get('mc263-blocks', 'mc263-blocks'), get('mc263-items', 'mc263-items'),
+          get('mc263-entities', 'mc263-entities'), get('blocks', 'blocks'), get('items', 'items'),
+        ]);
+        if (!blocks263 || !items263) return false;
+        initIds263({ blocks263, items263, entities263, blocks18, items18 });
+        this._modernIds = true;
+        return true;
+      } catch (e) { return false; } finally { this._modernIdsPromise = null; }
+    })();
+    return this._modernIdsPromise;
+  }
+
   // ---------------------------------------------------------------- Packet handling
 
   handlePacket(p) {
@@ -1011,10 +1066,10 @@ export class Game {
   async handleModernPacket(bytes) {
     try {
       if (!this.modernBridge) {
-        this.modernBridge = { queue: [], ready: false, cache: new Map(), baseByName: null, statesData: null };
+        this.modernBridge = { queue: [bytes], ready: false, cache: new Map(), baseByName: null, statesData: null };
         const byName = new Map();
         for (const b of this.assets.data.blocks) byName.set(b.name, b.id);
-        const { data } = await loadStates();
+        const [{ data }] = await Promise.all([loadStates(), this.ensureModernIds263()]);
         if (!this.modernBridge) return;
         Object.assign(this.modernBridge, { baseByName: byName, statesData: data, ready: true });
         this.modernServer = true;
@@ -1693,7 +1748,7 @@ export class Game {
   selectSlot(i) {
     if (i === this.heldSlot) return;
     this.heldSlot = i;
-    this.send(C.heldItemSlot(i));
+    this.sendHeldSlot(i);
     this.interaction.onSlotChanged();
   }
 
@@ -1932,12 +1987,15 @@ export class Game {
     const pl = this.player;
     const lr = this.lastReported;
     if (pl.sprinting !== lr.sprint) {
-      this.send(C.entityAction(this.entityId, pl.sprinting ? 3 : 4));
+      // 1.8 entity_action is id 0x0b, which is chunk_batch_received on 777.
+      const action = pl.sprinting ? 3 : 4;
+      this.send(this.modernServer ? unframedPlayerCommand(this.entityId, action) : C.entityAction(this.entityId, action));
       lr.sprint = pl.sprinting;
     }
     const sneak = pl.sneaking && !this.player.ridingEntity;
     if (pl.sneaking !== lr.sneak) {
-      this.send(C.entityAction(this.entityId, pl.sneaking ? 0 : 1));
+      const action = pl.sneaking ? 0 : 1;
+      this.send(this.modernServer ? unframedPlayerCommand(this.entityId, action) : C.entityAction(this.entityId, action));
       lr.sneak = pl.sneaking;
     }
     void sneak;

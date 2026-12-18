@@ -119,7 +119,7 @@ export class Interaction {
   }
 
   swing() {
-    this.game.send(C.armAnimation());
+    this.game.sendArmAnimation();
     // EntityLivingBase.swingItem: restart only past half of getArmSwingAnimationEnd()
     if (!this.swinging || this.swingTicks >= Math.floor((this.swingLength || 6) / 2) || this.swingTicks < 0) {
       this.swingTicks = -1;
@@ -265,14 +265,14 @@ export class Interaction {
     if(g.gameMode===3||g.gameMode===2&&!adventureAllows(g,g.inventory.held(),'CanDestroy',pos))return false;
     if(this._creativeSwordBlocksMining(pos,face)){this.resetBreaking();return false;}
     if (g.gameMode === 1) {
-      g.send(C.blockDig(0, pos.x, pos.y, pos.z, face));
+      g.sendBlockDig(0, pos.x, pos.y, pos.z, face);
       if (!this._extinguishFire(pos, face)) this.destroyBlockClient(pos);
       this.blockHitDelay = 5;
       return;
     }
     if (!this.isHitting || !this._isHittingPos(pos)) {
-      if (this.isHitting) g.send(C.blockDig(1, this.curBlock.x, this.curBlock.y, this.curBlock.z, face));
-      g.send(C.blockDig(0, pos.x, pos.y, pos.z, face));
+      if (this.isHitting) g.sendBlockDig(1, this.curBlock.x, this.curBlock.y, this.curBlock.z, face);
+      g.sendBlockDig(0, pos.x, pos.y, pos.z, face);
       const state = g.world.getState(pos.x, pos.y, pos.z);
       const b = blocks[state >> 4];
       const notAir = b && b.id !== 0;
@@ -367,7 +367,7 @@ export class Interaction {
     if(this._creativeSwordBlocksMining(pos,face)){this.resetBreaking();return false;}
     if (g.gameMode === 1) {
       this.blockHitDelay = 5;
-      g.send(C.blockDig(0, pos.x, pos.y, pos.z, face));
+      g.sendBlockDig(0, pos.x, pos.y, pos.z, face);
       if (!this._extinguishFire(pos, face)) this.destroyBlockClient(pos);
       return true;
     }
@@ -382,7 +382,7 @@ export class Interaction {
       this.stepSoundCounter++;
       if (this.curDamage >= 1) {
         this.isHitting = false;
-        g.send(C.blockDig(2, pos.x, pos.y, pos.z, face));
+        g.sendBlockDig(2, pos.x, pos.y, pos.z, face);
         this.destroyBlockClient(pos);
         this.curDamage = 0;
         this.prevDamage = 0;
@@ -397,7 +397,7 @@ export class Interaction {
 
   resetBreaking() {
     if (this.isHitting && this.curBlock) {
-      this.game.send(C.blockDig(1, this.curBlock.x, this.curBlock.y, this.curBlock.z, this.curFace || 0));
+      this.game.sendBlockDig(1, this.curBlock.x, this.curBlock.y, this.curBlock.z, this.curFace || 0);
     }
     this.isHitting = false;
     this.curDamage = 0;
@@ -514,7 +514,7 @@ export class Interaction {
       // ItemBlock.canPlaceBlockOnSide: no packet at all when the block could not go there
       if (!activated && held && this._itemBlock(held) && !this._canPlaceBlockOnSide(t, held)) return false;
     }
-    g.send(C.blockPlace(t.x, t.y, t.z, t.face, held, Math.floor(fx * 16), Math.floor(fy * 16), Math.floor(fz * 16)));
+    g.sendBlockPlace(t.x, t.y, t.z, t.face, held, Math.floor(fx * 16), Math.floor(fy * 16), Math.floor(fz * 16));
     if (activated) {
       if (b.name === 'command_block') g.openCommandBlock({ pos: { x: t.x, y: t.y, z: t.z } });
       if (b.isDoor || b.name === 'trapdoor' || b.name.endsWith('_trapdoor') || b.isFenceGate) this.predictToggle(t, b);
@@ -695,7 +695,7 @@ export class Interaction {
       // ItemWritableBook opens the editor client-side
       import('../gui/screens/book.js').then((m) => g.screens.open(new m.BookScreen(g, held, true)));
     }
-    g.send(C.blockPlace(-1, -1, -1, 255, held, 0, 0, 0));
+    g.sendBlockPlace(-1, -1, -1, 255, held, 0, 0, 0);
     const action = g.items.useAction(held);
     if (action !== 'none') {
       // ItemFood.onItemRightClick -> EntityPlayer.canEat(alwaysEdible): hungry (golden apples always) and not
@@ -736,7 +736,7 @@ export class Interaction {
 
   stopUsingItem() {
     const g = this.game;
-    g.send(C.blockDig(5, 0, 0, 0, 0));
+    g.sendBlockDig(5, 0, 0, 0, 0);
     this.player.usingItem = false;
     this.useTicks = 0;
   }
@@ -783,14 +783,14 @@ export class Interaction {
     item.count = 1;
     inv.main[slot] = item;
     g.selectSlot(slot);
-    g.send(C.creativeSlot(36 + slot, item));
+    g.sendCreativeSlot(36 + slot, item);
   }
 
   dropItem(all) {
     const g = this.game;
     const held = g.inventory.held();
     if (!held || g.gameMode === 3) return;
-    g.send(C.blockDig(all ? 3 : 4, 0, 0, 0, 0));
+    g.sendBlockDig(all ? 3 : 4, 0, 0, 0, 0);
     if (all) g.inventory.setHeld(null);
     else { held.count--; if (held.count <= 0) g.inventory.setHeld(null); }
     this.swing();

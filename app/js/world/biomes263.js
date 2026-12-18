@@ -33,7 +33,12 @@ export async function loadBiomes263(url = 'data/mc263-biomes.json') {
 export function getBiome263(id) { return biomes[id] || null; }
 export function getBiome263ByName(name) { return byName.get(name) || null; }
 export function biomeCount263() { return biomes.length; }
-export function biomeColor263(id) { return biomes[id]?.color ?? 0xffffff; }
+export function biomeColor263(id) {
+  // Some 26.3 biome reports carry color 0 (no grass tint set). Treat 0 as
+  // missing so the map does not render those biomes black.
+  const c = biomes[id]?.color;
+  return (Number.isInteger(c) && c > 0) ? c : 0x79c05a;
+}
 export function biomeEffects263(id) { return biomes[id]?.effects || null; }
 export { biomes as biomes263 };
 

@@ -168,6 +168,7 @@ const B = {
    TORCH: 50, CHEST: 54, CRAFTING: 58, FURNACE: 61,   FURNACE_LIT: 62,
   // Post-1.8 single-id furnaces (B5): lit state is a separate id like 61/62
   BLAST_FURNACE: 334, BLAST_FURNACE_LIT: 335, SMOKER: 336, SMOKER_LIT: 337,
+  CAMPFIRE: 1029, SOUL_CAMPFIRE: 1030,
   ANCIENT_DEBRIS: 329, NETHER_GOLD_ORE: 330, BASALT: 331, BLACKSTONE: 333,
    ENDER: 130,
    SIGN_STAND: 63, SIGN_WALL: 68, BED: 26, DOOR_WOOD: 64, DOOR_IRON: 71,
@@ -235,6 +236,7 @@ const B = {
 const st = (id, meta = 0) => (id << 4) | meta;
 const idOf = (s) => s >> 4;
 const metaOf = (s) => s & 15;
+const yOfKey = (k) => { const p = String(k).split(','); return Number(p[1]); };
 
 // ---- full 26.3 vanilla data (cooking, stonecutting, smithing, block loot) ---
 // app/data/cooking263.json, stonecutting263.json, smithing263.json and the
@@ -1271,7 +1273,7 @@ export class LocalServer {
     // has its own hoppers/furnaces/registries/queues). Edits need no
     // swap: chunk keys already carry the dimension.
     this.dimState[this.dim] = {
-      hoppers: this.hoppers, furnaces: this.furnaces, disp: this.disp,
+      hoppers: this.hoppers, furnaces: this.furnaces, campfires: this.campfires, disp: this.disp,
       brews: this.brews, beacons: this.beacons, anvils: this.anvils, enchants: this.enchants,
       signs: this.signs, chestLoot: this.chestLoot, noteTune: this.noteTune, cmdb: this.cmdb,
       rsWeighted: this.rsWeighted, rsSens: this.rsSens, rsRails: this.rsRails,
@@ -1321,7 +1323,7 @@ export class LocalServer {
     this.carts = this.carts || new Map();
     this.skulls = this.skulls || null;
     const st8 = this.dimState[dim] || {};
-    this.hoppers = st8.hoppers || new Map(); this.furnaces = st8.furnaces || new Map();
+    this.hoppers = st8.hoppers || new Map(); this.furnaces = st8.furnaces || new Map(); this.campfires = st8.campfires || new Map();
     this.disp = st8.disp || new Map(); this.signs = st8.signs || new Map();
     this.brews = st8.brews || new Map(); this.beacons = st8.beacons || new Map(); this.anvils = st8.anvils || new Map(); this.enchants = st8.enchants || new Map();
     this.chestLoot = st8.chestLoot || new Map(); this.noteTune = st8.noteTune || new Map();
@@ -1801,7 +1803,7 @@ export class LocalServer {
   // would let one dimension's chest appear in another dimension's file (the
   // Nether chest leaking into the overworld), so every container map is copied.
   packContainerMaps(st) {
-    for (const key of ['signs', 'chestLoot', 'furnaces', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'conduits', 'anvils', 'enchants', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes']) {
+    for (const key of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'conduits', 'anvils', 'enchants', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes']) {
       const v = st[key];
       st[key] = (v instanceof Map) ? new Map(v) : new Map(Object.entries(v || {}));
     }
@@ -2209,6 +2211,12 @@ export class LocalServer {
       const f = this.furnaces.get(key);
       return { kind: 'furnace', slots: s, variant: (f && f.kind) || 'furnace' };
     }
+    if (id === B.CAMPFIRE || id === B.SOUL_CAMPFIRE) {
+      const s = slotsOf(this.campfires, 4);
+      if (!s) return null;
+      const c = this.campfires.get(key);
+      return { kind: 'campfire', slots: s, cook: (c && c.cook) ? c.cook.slice(0, 4) : [0, 0, 0, 0] };
+    }
     if (id === B.HOPPER) { const s = slotsOf(this.hoppers, 5); return s ? { kind: 'hopper', slots: s } : null; }
     if (id === B.DISPENSER || id === B.DROPPER) { const s = slotsOf(this.disp, 9); return s ? { kind: 'disp', slots: s } : null; }
     if (id === B.BREWING) { const s = slotsOf(this.brews, 4); return s ? { kind: 'brew', slots: s } : null; }
@@ -2240,6 +2248,11 @@ export class LocalServer {
     } else if (data.kind === 'furnace' && (id === 61 || id === 62 || id === 334 || id === 335)) {
       if (!this.furnaces) this.furnaces = new Map();
       this.furnaces.set(key, { slots: items(3), burn: 0, burnMax: 0, cook: 0, kind: (data.variant === 'blast' || id === 334 || id === 335) ? 'blast' : 'furnace' });
+    } else if (data.kind === 'campfire' && (id === B.CAMPFIRE || id === B.SOUL_CAMPFIRE)) {
+      if (!this.campfires) this.campfires = new Map();
+      const cook = new Array(4).fill(0);
+      if (Array.isArray(data.cook)) for (let i = 0; i < 4 && i < data.cook.length; i++) cook[i] = data.cook[i] | 0;
+      this.campfires.set(key, { slots: items(4), cook });
     } else if (data.kind === 'hopper' && id === B.HOPPER) {
       if (!this.hoppers) this.hoppers = new Map();
       this.hoppers.set(key, { slots: items(5), cd: 0 });
@@ -2274,7 +2287,7 @@ export class LocalServer {
   // change; undo calls it first so no stale container entry survives.
   clearBlockEntityAt(x, y, z) {
     const key = x + ',' + y + ',' + z;
-    for (const m of [this.signs, this.chestLoot, this.furnaces, this.hoppers, this.disp, this.brews,
+    for (const m of [this.signs, this.chestLoot, this.furnaces, this.campfires, this.hoppers, this.disp, this.brews,
       this.beacons, this.shulkers, this.anvils, this.enchants, this.jukes, this.banners, this.skulls, this.pots]) {
       if (m && m.delete) m.delete(key);
     }
@@ -2412,6 +2425,19 @@ export class LocalServer {
       const h = this.hoppers && this.hoppers.get(x + ',' + y + ',' + z);
       if (h) for (const s of h.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
       if (this.hoppers) this.hoppers.delete(x + ',' + y + ',' + z);
+    }
+    // campfire registry follows the block (4 cooking slots like a furnace)
+    if ((idOf(state) === B.CAMPFIRE || idOf(state) === B.SOUL_CAMPFIRE) &&
+        !(idOf(prev) === B.CAMPFIRE || idOf(prev) === B.SOUL_CAMPFIRE)) {
+      if (!this.campfires) this.campfires = new Map();
+      const ck = x + ',' + y + ',' + z;
+      if (!this.campfires.has(ck)) this.campfires.set(ck, { slots: [null, null, null, null], cook: [0, 0, 0, 0] });
+    } else if (!(idOf(state) === B.CAMPFIRE || idOf(state) === B.SOUL_CAMPFIRE) &&
+        (idOf(prev) === B.CAMPFIRE || idOf(prev) === B.SOUL_CAMPFIRE)) {
+      const ck = x + ',' + y + ',' + z;
+      const cf = this.campfires && this.campfires.get(ck);
+      if (cf) for (const slot of cf.slots) if (slot) this.spawnDrop(x + 0.5, y + 1.0, z + 0.5, slot);
+      if (this.campfires) this.campfires.delete(ck);
     }
     // dispenser/dropper registry follows the block (9-slot inventory, like hoppers)
     if ((idOf(state) === B.DISPENSER || idOf(state) === B.DROPPER) &&
@@ -4219,6 +4245,7 @@ export class LocalServer {
     if (saved.jukes) this.jukes = new Map(Object.entries(saved.jukes));
     if (saved.chests) this.chestLoot = new Map(Object.entries(saved.chests));
     if (saved.furnaces) this.furnaces = new Map(Object.entries(saved.furnaces).map(([k, f]) => [k, { ...f, kind: f.kind || 'furnace' }]));
+    if (saved.campfires) this.campfires = new Map(Object.entries(saved.campfires));
     if (saved.hoppers) this.hoppers = new Map(Object.entries(saved.hoppers));
     if (saved.disp) this.disp = new Map(Object.entries(saved.disp));
     if (saved.brews) this.brews = new Map(Object.entries(saved.brews));
@@ -4475,7 +4502,7 @@ export class LocalServer {
     const m = (v) => v ? Object.fromEntries(v) : {};
     const s = (v) => v ? [...v] : [];
     return {
-      hoppers: m(src.hoppers), furnaces: m(src.furnaces), disp: m(src.disp), brews: m(src.brews), beacons: m(src.beacons), conduits: m(src.conduits), anvils: m(src.anvils), enchants: m(src.enchants),
+      hoppers: m(src.hoppers), furnaces: m(src.furnaces), campfires: m(src.campfires), disp: m(src.disp), brews: m(src.brews), beacons: m(src.beacons), conduits: m(src.conduits), anvils: m(src.anvils), enchants: m(src.enchants),
       signs: m(src.signs), chestLoot: m(src.chestLoot), noteTune: m(src.noteTune), cmdb: m(src.cmdb),
       rsWeighted: s(src.rsWeighted), rsSens: s(src.rsSens), rsRails: s(src.rsRails),
       rsHooks: s(src.rsHooks), rsNote: s(src.rsNote),
@@ -4563,7 +4590,7 @@ export class LocalServer {
     const m = (o) => new Map(Object.entries(o || {}));
     const t = (a) => (a && a.length ? new Set(a) : null);
     return {
-      hoppers: m(s.hoppers), furnaces: m(s.furnaces), disp: m(s.disp), brews: m(s.brews), beacons: m(s.beacons), conduits: m(s.conduits), anvils: m(s.anvils), enchants: m(s.enchants),
+      hoppers: m(s.hoppers), furnaces: m(s.furnaces), campfires: m(s.campfires), disp: m(s.disp), brews: m(s.brews), beacons: m(s.beacons), conduits: m(s.conduits), anvils: m(s.anvils), enchants: m(s.enchants),
       signs: m(s.signs), chestLoot: m(s.chestLoot), noteTune: m(s.noteTune), cmdb: m(s.cmdb),
       rsWeighted: t(s.rsWeighted), rsSens: t(s.rsSens), rsRails: t(s.rsRails),
       rsHooks: t(s.rsHooks), rsNote: t(s.rsNote),
@@ -4652,6 +4679,7 @@ export class LocalServer {
       pots: this.pots ? Object.fromEntries(this.pots) : {},
       jukes: this.jukes ? Object.fromEntries(this.jukes) : {},
       furnaces: this.furnaces ? Object.fromEntries([...this.furnaces.entries()].map(([k, f]) => [k, { slots: f.slots, burn: f.burn, burnMax: f.burnMax, cook: f.cook, kind: f.kind || 'furnace' }])) : {},
+      campfires: this.campfires ? Object.fromEntries([...this.campfires.entries()].map(([k, c]) => [k, { slots: c.slots, cook: c.cook }])) : {},
       hoppers: this.hoppers ? Object.fromEntries(this.hoppers) : {},
       disp: this.disp ? Object.fromEntries(this.disp) : {},
       brews: this.brews ? Object.fromEntries(this.brews) : {},
@@ -4809,7 +4837,7 @@ export class LocalServer {
   // never thrown away while its dimension is not loaded.
   chunkHasContainers(cx, cz) {
     const here = (k) => { const [x, , z] = k.split(',').map(Number); return (Math.floor(x) >> 4) === cx && (Math.floor(z) >> 4) === cz; };
-    for (const m of [this.signs, this.chestLoot, this.furnaces, this.hoppers, this.disp, this.brews, this.beacons, this.shulkers, this.anvils, this.enchants]) {
+    for (const m of [this.signs, this.chestLoot, this.furnaces, this.campfires, this.hoppers, this.disp, this.brews, this.beacons, this.shulkers, this.anvils, this.enchants]) {
       if (!m) continue;
       for (const k of m.keys()) if (here(String(k))) return true;
     }
@@ -4941,7 +4969,7 @@ export class LocalServer {
     if ((dim | 0) === this.dim) return this;
     if (!this.dimState) this.dimState = {};
     const st = this.dimState[dim] || (this.dimState[dim] = {});
-    for (const k of ['signs', 'chestLoot', 'furnaces', 'hoppers', 'disp', 'brews', 'beacons', 'conduits', 'anvils', 'enchants', 'shulkers']) {
+    for (const k of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'conduits', 'anvils', 'enchants', 'shulkers']) {
       if (!st[k]) st[k] = new Map();
     }
     return st;
@@ -5037,7 +5065,7 @@ export class LocalServer {
     const dim = chunk.dim | 0;
     if (dim === this.dim) return this.chunkExtrasNow(chunk, false);
     const st = this.containerState(dim);
-    const keys = ['signs', 'chestLoot', 'furnaces', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes', 'skulls', 'conduits', 'anvils', 'enchants'];
+    const keys = ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes', 'skulls', 'conduits', 'anvils', 'enchants'];
     const saved = {};
     for (const k of keys) { saved[k] = this[k]; this[k] = st[k]; }
     try { return this.chunkExtrasNow(chunk, true); } finally { for (const k of keys) this[k] = saved[k]; }
@@ -7697,6 +7725,7 @@ export class LocalServer {
     this.streamingTick();
     this.playerTick();
     this.furnacesTick();
+    this.campfiresTick();
     this.hoppersTick();
     this.brewsTick();
     this.potionsTick();
@@ -10649,7 +10678,8 @@ export class LocalServer {
       let countedByBridge = false;
       try {
         const entries = [...this.drops.entries()];
-        if (entries.length <= 512) {
+        const itemCap = (bridge.caps && bridge.caps.items) || 4096;
+        if (entries.length <= itemCap) {
           let ok = true;
           for (const [id, d] of entries) {
             if (!d || !d.item || !Number.isFinite(d.x) || !Number.isFinite(d.y) || !Number.isFinite(d.z)) { ok = false; break; }
@@ -10658,7 +10688,7 @@ export class LocalServer {
             const rows = entries.map(([id, d]) => itemToRow(id, d));
             countedByBridge = true; // itemsTick counts calls+fallback on failure
             const res = bridge.itemsTick(rows, { playerX: px, playerY: py, playerZ: pz, playerHealth: this.health, gameMode: this.gameMode || 0 });
-            if (res.rc >= 0) { this.applyRustDrops(entries, res); return; }
+            if (res.rc >= 0 && !res.truncated) { this.applyRustDrops(entries, res); return; }
             this.markEntityFallback && this.markEntityFallback('items', true);
           } else {
             this.markEntityFallback && this.markEntityFallback('items');
@@ -11437,7 +11467,9 @@ export class LocalServer {
     if (!creative) {
       const def = this.blockDef(id);
       const held = this.sinv.main[this.game.heldSlot];
-      const need = (def.hardness ?? 0) >= 1.5 && def.harvestTools;
+      const need = def.requiresTool !== undefined
+        ? def.requiresTool && !!def.harvestTools
+        : ((def.hardness ?? 0) >= 1.5 && !!def.harvestTools);
       if (need && (!held || !def.harvestTools[held.id])) noDrop = true;
       // damage the tool
       if (held && (this.maxDura.get(held.id) || 0) > 0 && def.hardness > 0) {
@@ -11464,7 +11496,8 @@ export class LocalServer {
     if (isBedId(id)) this.bedPairClear(x, y, z, id, meta); // head/foot partner goes too (vanilla)
     this.popPaintings(x, y, z); // support gone: hung paintings pop
     this.popFrames(x, y, z); // support gone: hung item frames pop with contents
-    this.send({ name: 'named_sound_effect', soundName: 'dig.' + this.digSound(id), x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.9 + Math.random() * 0.2 });
+    const brkSound = (this.blockDef(id)?.sound?.break) || ('dig.' + this.digSound(id));
+    this.send({ name: 'named_sound_effect', soundName: brkSound, x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.9 + Math.random() * 0.2 });
     // infested stone: no drop, hatches a silverfish (vanilla, any gamemode)
     if (id === B.MONSTER_EGG) { if (this.mobs) this.mobs.spawn(60, x + 0.5, y, z + 0.5); }
     if (id === 257 && this.eggHatch) this.eggHatch.delete(x + ',' + y + ',' + z); // dug eggs keep no crack stage
@@ -12369,7 +12402,8 @@ export class LocalServer {
     // the world and not from setBlock, so a mod can read and rewrite the state
     // it just placed and no mod write can start a second event.
     try { emitModEvent('block:place', { x: tx, y: ty, z: tz, state: this.getBlock(tx, ty, tz) }); } catch {}
-    this.send({ name: 'named_sound_effect', soundName: 'dig.' + this.digSound(placed >> 4), x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 0.9 });
+    const placeSound = (this.blockDef(placed >> 4)?.sound?.place) || ('dig.' + this.digSound(placed >> 4));
+    this.send({ name: 'named_sound_effect', soundName: placeSound, x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 0.9 });
     // placing a block counts as using the held item (vanilla)
     try { if (held) this.stat('stat.useItem.' + held.id); } catch {}
     // skulls: track kind for render + ritual (block state can't hold it)
@@ -14940,6 +14974,95 @@ export class LocalServer {
     }
   }
 
+  campfireRecipe(input) {
+    if (!input) return null;
+    const full = ensureFull263(this);
+    const list = full.cooking && full.cooking.campfire;
+    if (!list || !list.length) return null;
+    const hit = list.find((r) => refMatches263(r.input, input) || (r.input && r.input.id === (input.id | 0) && (r.input.damage === undefined || r.input.damage < 0)));
+    if (!hit) return null;
+    return { result: hit.result.id, meta: hit.result.damage || 0, count: hit.count || 1, cookTotal: hit.cookTotal || 600, xp: hit.xp || 0 };
+  }
+
+  ensureCampfire(key) {
+    if (!this.campfires) this.campfires = new Map();
+    let c = this.campfires.get(key);
+    if (!c) { c = { slots: [null, null, null, null], cook: [0, 0, 0, 0] }; this.campfires.set(key, c); }
+    if (!Array.isArray(c.slots)) c.slots = [null, null, null, null];
+    while (c.slots.length < 4) c.slots.push(null);
+    if (!Array.isArray(c.cook)) c.cook = [0, 0, 0, 0];
+    while (c.cook.length < 4) c.cook.push(0);
+    return c;
+  }
+
+  campfireLit(state) {
+    const id = idOf(state);
+    if (id !== B.CAMPFIRE && id !== B.SOUL_CAMPFIRE) return false;
+    // blocktable263 1029/1030: meta 0-3 and 8-11 are lit=true, 4-7/12-15 lit=false
+    return (metaOf(state) & 4) === 0;
+  }
+
+  campfiresTick() {
+    if (!this.campfires) this.campfires = new Map();
+    for (const [key, c0] of this.campfires) {
+      const [x, , z] = key.split(',').map(Number);
+      if (Math.abs(x - this.pos.x) > 96 || Math.abs(z - this.pos.z) > 96) continue;
+      const state = this.getBlock(x, yOfKey(key), z);
+      const id = idOf(state);
+      if (id !== B.CAMPFIRE && id !== B.SOUL_CAMPFIRE) continue;
+      const c = this.ensureCampfire(key);
+      const lit = this.campfireLit(state);
+      if (!c._keys) c._keys = [undefined, undefined, undefined, undefined];
+      let changed = false;
+      for (let i = 0; i < 4; i++) {
+        const it = c.slots[i];
+        if (!it || !(it.count > 0)) { c.cook[i] = 0; c._keys[i] = undefined; continue; }
+        const rec = this.campfireRecipe(it);
+        if (!rec) { c.cook[i] = 0; c._keys[i] = undefined; continue; }
+        const k = (it.id | 0) + ':' + (it.damage | 0);
+        if (c._keys[i] === undefined) c._keys[i] = k;
+        else if (c._keys[i] !== k) { c.cook[i] = 0; c._keys[i] = k; }
+        if (!lit) continue;
+        c.cook[i] = (c.cook[i] | 0) + 1;
+        if (c.cook[i] >= rec.cookTotal) {
+          const stack = { id: rec.result, count: rec.count || 1, damage: rec.meta || 0, nbt: null };
+          if (rec.xp) stack.smeltXp = rec.xp;
+          c.slots[i] = null;
+          c.cook[i] = 0;
+          c._keys[i] = undefined;
+          changed = true;
+          try {
+            if (typeof this.spawnDrop === 'function') this.spawnDrop(x + 0.5, yOfKey(key) + 1.0, z + 0.5, stack);
+            else if (typeof this.addToPlayer === 'function') this.addToPlayer(stack);
+          } catch {}
+          try { if (typeof this.spawnXp === 'function' && rec.xp > 0) this.spawnXp(x + 0.5, yOfKey(key) + 1.0, z + 0.5, Math.max(1, Math.round(rec.xp))); } catch {}
+          if (this.openWin && this.openWin.campfireKey === key) this.syncCampfire(key);
+        }
+      }
+      if (changed) { try { this.markDirty(); } catch {} }
+    }
+  }
+
+  syncCampfire(key) {
+    const w = this.openWin;
+    if (!w || !w.campfireKey || w.campfireKey !== key || !w.win) return;
+    const items = [];
+    for (let i = 0; i < w.win.slots.length; i++) items.push(w.win.get(i));
+    this.send({ name: 'window_items', windowId: w.id, items });
+  }
+
+  openCampfire(x, y, z) {
+    const key = x + ',' + y + ',' + z;
+    const c = this.ensureCampfire(key);
+    const idW = 16;
+    const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:campfire', 'Campfire', 4, 0);
+    win.container = c.slots;
+    this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, campfireKey: key };
+    this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:campfire', windowTitle: chatJson('Campfire'), slotCount: 4 });
+    this.syncCampfire(key);
+    return true;
+  }
+
   setFurnaceLit(key, lit) {
     const [fx, fy, fz] = key.split(',').map(Number);
     const cur = idOf(this.getBlock(fx, fy, fz));
@@ -15113,6 +15236,10 @@ export class LocalServer {
       let loot = this.chestLoot.get(k);
       if (!loot) { loot = this.genChestLoot(x, z); this.chestLoot.set(k, loot); }
       return loot;
+    }
+    if (id === B.CAMPFIRE || id === B.SOUL_CAMPFIRE) {
+      const c = this.ensureCampfire(x + ',' + y + ',' + z);
+      return c.slots;
     }
     if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT || id === B.SMOKER || id === B.SMOKER_LIT) {
       const f = this.furnaces && this.furnaces.get(x + ',' + y + ',' + z);
@@ -16458,6 +16585,13 @@ export class LocalServer {
         const [fx, fy, fz] = this.openWin.furnaceKey.split(',').map(Number);
         this.notifyRS(fx, fy, fz);
         this.syncFurnace(this.openWin.furnaceKey);
+      } else if (this.openWin.campfireKey) {
+        const cf = this.ensureCampfire(this.openWin.campfireKey);
+        cf.slots = this.openWin.win.container;
+        const [cx, cy, cz] = this.openWin.campfireKey.split(',').map(Number);
+        try { this.notifyRS(cx, cy, cz); } catch {}
+        this.markDirty();
+        this.syncCampfire(this.openWin.campfireKey);
       } else if (this.openWin.brewKey) {
         const b = this.brews && this.brews.get(this.openWin.brewKey);
         if (b) for (let i = 0; i < 4; i++) b.slots[i] = this.openWin.win.container[i];
@@ -16718,7 +16852,7 @@ export class LocalServer {
       this.markDirty();
       return true;
     }
-    if (!held || held.id < 2256 || held.id > 2267) return false;
+    if (!held || !((held.id >= 2256 && held.id <= 2267) || (held.id >= 6275 && held.id <= 6296))) return false;
     this.jukes.set(k, held.id);
     this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: held.id, global: false });
     // a record played (vanilla stat)
@@ -16935,6 +17069,7 @@ export class LocalServer {
       try { this.stat('stat.craftingTableInteraction'); } catch {}
       return true;
     }
+    if (id === B.CAMPFIRE || id === B.SOUL_CAMPFIRE) return this.openCampfire(x, y, z);
     if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT || id === B.SMOKER || id === B.SMOKER_LIT) {
       if (!this.furnaces) this.furnaces = new Map();
       const key = x + ',' + y + ',' + z;

@@ -107,6 +107,69 @@ const COLORED = {
   bed: (c) => c + '_bed',
 };
 
+// 1.8 metadata variants where the wood/stone/flower type lives in the low
+// bits. Without these, every meta cell maps to the base block (oak planks,
+// dark oak leaves, ...) and legacy saves and names show the wrong 26.3 block.
+const WOODS4 = ['oak', 'spruce', 'birch', 'jungle'];
+const WOODS6 = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak'];
+const SLABS7 = ['stone_slab', 'sandstone_slab', 'oak_slab', 'cobblestone_slab',
+  'brick_slab', 'stone_brick_slab', 'nether_brick_slab', 'quartz_slab'];
+const FLOWERS = ['poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip',
+  'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy'];
+const INFESTED = ['infested_stone', 'infested_cobblestone', 'infested_stone_bricks',
+  'infested_mossy_stone_bricks', 'infested_cracked_stone_bricks', 'infested_chiseled_stone_bricks'];
+const LARGE_FLOWERS = ['sunflower', 'lilac', 'tall_grass', 'large_fern', 'rose_bush', 'peony'];
+const POTTED = ['flower_pot', 'potted_poppy', 'potted_dandelion', 'potted_oak_sapling',
+  'potted_spruce_sapling', 'potted_birch_sapling', 'potted_jungle_sapling',
+  'potted_red_mushroom', 'potted_brown_mushroom', 'potted_cactus', 'potted_dead_bush',
+  'potted_fern', 'potted_acacia_sapling', 'potted_dark_oak_sapling'];
+const SKULLS = ['skeleton_skull', 'wither_skeleton_skull', 'zombie_head', 'player_head', 'creeper_head'];
+const ANVILS = ['anvil', 'chipped_anvil', 'damaged_anvil'];
+
+function variantName(engineName, meta) {
+  const m = meta & 15;
+  switch (engineName) {
+    case 'stone': return ['stone', 'granite', 'polished_granite', 'diorite', 'polished_diorite', 'andesite', 'polished_andesite'][m] || 'stone';
+    case 'dirt': return ['dirt', 'coarse_dirt', 'podzol'][m] || 'dirt';
+    case 'planks': return WOODS6[m % 6] + '_planks';
+    case 'sapling': return WOODS6[m % 6] + '_sapling';
+    case 'sand': return (m & 1) ? 'red_sand' : 'sand';
+    case 'log': return (m & 12) === 12 ? WOODS4[m & 3] + '_wood' : WOODS4[m & 3] + '_log';
+    case 'leaves': return WOODS4[m & 3] + '_leaves';
+    case 'sandstone': return ['sandstone', 'chiseled_sandstone', 'smooth_sandstone'][m % 3] || 'sandstone';
+    case 'tallgrass': return ['dead_bush', 'short_grass', 'fern'][m <= 2 ? m : 1];
+    case 'red_flower': return FLOWERS[m] || 'poppy';
+    case 'double_stone_slab': {
+      if (m < 8) return SLABS7[m];
+      if (m === 8) return 'smooth_stone_slab';
+      if (m === 9) return 'smooth_sandstone_slab';
+      if (m === 15) return 'smooth_quartz_slab';
+      return SLABS7[m & 7];
+    }
+    case 'stone_slab': return SLABS7[m & 7];
+    case 'monster_egg': return INFESTED[m] || 'infested_stone';
+    case 'stonebrick': return ['stone_bricks', 'mossy_stone_bricks', 'cracked_stone_bricks', 'chiseled_stone_bricks'][m & 3] || 'stone_bricks';
+    case 'double_wooden_slab': return WOODS6[m % 6] + '_slab';
+    case 'wooden_slab': return WOODS6[(m & 7) < 6 ? (m & 7) : 0] + '_slab';
+    case 'cobblestone_wall': return (m & 1) ? 'mossy_cobblestone_wall' : 'cobblestone_wall';
+    case 'flower_pot': return POTTED[m] || 'flower_pot';
+    case 'skull': return SKULLS[m] || 'skeleton_skull';
+    case 'anvil': return ANVILS[(m & 3) < 3 ? (m & 3) : 0];
+    case 'quartz_block': return ['quartz_block', 'chiseled_quartz_block', 'quartz_pillar', 'quartz_pillar', 'quartz_pillar'][m] || 'quartz_block';
+    case 'red_sandstone': return ['red_sandstone', 'chiseled_red_sandstone', 'smooth_red_sandstone'][m % 3] || 'red_sandstone';
+    case 'double_stone_slab2': return (m & 8) ? 'smooth_red_sandstone_slab' : 'red_sandstone_slab';
+    case 'stone_slab2': return 'red_sandstone_slab';
+    case 'leaves2': return (m & 1) ? 'dark_oak_leaves' : 'acacia_leaves';
+    case 'log2': {
+      const wood = (m & 1) ? 'dark_oak' : 'acacia';
+      return (m & 12) === 12 ? wood + '_wood' : wood + '_log';
+    }
+    case 'prismarine': return ['prismarine', 'prismarine_bricks', 'dark_prismarine'][m] || 'prismarine';
+    case 'double_plant': return LARGE_FLOWERS[m & 7] || 'tall_grass';
+    default: return null;
+  }
+}
+
 const FACE_H = ['east', 'west', 'south', 'north']; // 1.8 stairs/door facing 0-3
 const DIR_8 = ['north', 'east', 'south', 'west'];
 
@@ -134,8 +197,15 @@ function propsFor(engineName, modernName, meta) {
   const m = meta & 15;
   if (/_fence$/.test(modernName) || modernName === 'oak_fence' || modernName === 'nether_brick_fence') return fenceProps(m);
   if (/_stairs$/.test(modernName)) return stairsProps(m);
+  if (/^(double_stone_slab|double_wooden_slab|double_stone_slab2|double_prismarine_slab|double_purpur_slab)$/.test(n)) {
+    return { type: 'double', waterlogged: false };
+  }
   if (/_slab$/.test(modernName)) return slabProps(m);
   if (n === 'shulker_box') return {}; // the colour is in the name
+  if (n === 'leaves' || n === 'leaves2') return { distance: '7', persistent: (m & 4) ? 'true' : 'false' };
+  if (n === 'double_plant') return { half: (m & 8) ? 'upper' : 'lower' };
+  if (n === 'anvil') return { facing: ['south', 'west', 'north', 'east'][(m >> 2) & 3] };
+  if (n === 'quartz_block') return (m === 2 || m === 3 || m === 4) ? { axis: m === 2 ? 'y' : m === 3 ? 'z' : 'x' } : {};
   if (/_bed$/.test(modernName)) return { facing: FACE_H[m & 3] || 'north', occupied: false, part: (m & 8) ? 'head' : 'foot' };
   if (/_door$/.test(modernName)) {
     const upper = (m & 8) !== 0;
@@ -173,6 +243,8 @@ function propsFor(engineName, modernName, meta) {
 function modernNames(engineName, meta) {
   if (engineName === 'shulker_box') return ['minecraft:' + COLORS[meta & 15] + '_shulker_box'];
   if (COLORED[engineName]) return ['minecraft:' + COLORED[engineName](COLORS[meta & 15])];
+  const variant = variantName(engineName, meta);
+  if (variant) return ['minecraft:' + variant];
   const base = RENAME[engineName] || engineName;
   return ['minecraft:' + base];
 }

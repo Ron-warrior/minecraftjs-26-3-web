@@ -7,8 +7,9 @@
 // entity-diff harness; this bridge always uses the paged path.
 //
 // Memory layout: fixed arenas below 30 MiB + sim bridge (ends 33,038,336),
-// then this bridge scratch (~17.3 MiB) up to ~50.3 MiB inside the 56 MiB
-// initial wasm memory.
+// then this bridge scratch (~22.6 MiB, raised caps + villager stock) up to
+// ~53.6 MiB inside the 56 MiB initial wasm memory so the buffer never grows
+// and detaches views held by the other bridges.
 import { mcrsSync } from '../../../mcrs/loader.js';
 
 export const ENTITY_NX = 32;
@@ -16,11 +17,12 @@ export const ENTITY_NY = 48;
 export const ENTITY_NZ = 32;
 export const ENTITY_NCHX = 2;
 export const ENTITY_NCHZ = 2;
-export const ENTITY_MAX_MOBS = 512;
+export const ENTITY_MAX_MOBS = 4096;
 export const ENTITY_MAX_SPAWN = 64;
-export const ENTITY_MAX_ITEMS = 512;
-export const ENTITY_MAX_PROJ = 512;
+export const ENTITY_MAX_ITEMS = 4096;
+export const ENTITY_MAX_PROJ = 4096;
 export const ENTITY_MAX_EV = 1024;
+export const ENTITY_VILLAGER_SLOTS = 8;
 export const ENTITY_MOB_STRIDE = 32;
 export const ENTITY_ITEM_STRIDE = 12;
 export const ENTITY_PROJ_STRIDE = 16;
@@ -97,6 +99,7 @@ const PTRS = (() => {
   take('projExtra', ENTITY_MAX_PROJ * ENTITY_PROJX_STRIDE * 8, 8);
   take('projMobs', ENTITY_MAX_MOBS * ENTITY_MOB_STRIDE * 8, 8);
   take('rowLoaded', ENTITY_MAX_MOBS, 8);
+  take('vstock', ENTITY_MAX_MOBS * ENTITY_VILLAGER_SLOTS * 2 * 8, 8);
   take('pages', PAGES * 4096 * 2, 16);
   take('pageDir', PAGE_DIR_SLOTS * 4 * 4, 8);
   take('skyTop', SKY_CHUNKS * 256 * 2, 8);
@@ -153,7 +156,7 @@ export function createEntityWasm263(opts = {}) {
   let solidView = null, skyView = null, opaqueView = null;
   let entsView = null, spawnsView = null, itemsView = null, projView = null, evView = null;
   let mobExtraView = null, spawnExtraView = null, projExtraView = null, projMobsView = null;
-  let rowLoadedView = null, pagesView = null, pageDirView = null, skyTopView = null, skyDirView = null;
+  let rowLoadedView = null, vstockView = null, pagesView = null, pageDirView = null, skyTopView = null, skyDirView = null;
   let rngView = null, phView = null, eidView = null, cntView = null;
   let tables = deriveTables(env.tables ? null : (env.blocks || env.blockDef || null));
   if (env.tables) {
@@ -196,6 +199,7 @@ export function createEntityWasm263(opts = {}) {
       projExtraView = new Float64Array(b, PTRS.projExtra, ENTITY_MAX_PROJ * ENTITY_PROJX_STRIDE);
       projMobsView = new Float64Array(b, PTRS.projMobs, ENTITY_MAX_MOBS * ENTITY_MOB_STRIDE);
       rowLoadedView = new Uint8Array(b, PTRS.rowLoaded, ENTITY_MAX_MOBS);
+      vstockView = new Float64Array(b, PTRS.vstock, ENTITY_MAX_MOBS * ENTITY_VILLAGER_SLOTS * 2);
       pagesView = new Uint16Array(b, PTRS.pages, PAGES * 4096);
       pageDirView = new Int32Array(b, PTRS.pageDir, PAGE_DIR_SLOTS * 4);
       skyTopView = new Int16Array(b, PTRS.skyTop, SKY_CHUNKS * 256);
@@ -223,6 +227,62 @@ export function createEntityWasm263(opts = {}) {
     if (typeof raw.entity_proj_extra_setup === 'function') {
       raw.entity_proj_extra_setup(PTRS.projExtra, ENTITY_MAX_PROJ, ENTITY_PROJX_STRIDE);
     }
+    if (typeof raw.entity_mobs_villager_setup === 'function') {
+      raw.entity_mobs_villager_setup(PTRS.vstock, ENTITY_MAX_MOBS, ENTITY_VILLAGER_SLOTS);
+    }
+  }
+
+  // Host look direction + mob-griefing rule for the Rust special-mob kernels.
+  function writeHostOpts(ctx = {}) {
+    if (typeof raw.entity_mobs_host_setup !== 'function') return;
+    const yaw = Number.isFinite(Number(ctx.playerYaw)) ? Number(ctx.playerYaw) : 0;
+    const pitch = Number.isFinite(Number(ctx.playerPitch)) ? Number(ctx.playerPitch) : 0;
+    const grief = ctx.mobGriefing === undefined ? 1 : (ctx.mobGriefing ? 1 : 0);
+    raw.entity_mobs_host_setup(yaw, pitch, grief);
+  }
+
+  // Per-mob villager inventory <-> Rust buffer (8 slots x [id, count]).
+  function writeVillagers(villagers, n) {
+    if (!vstockView) return;
+    vstockView.fill(0, 0, n * ENTITY_VILLAGER_SLOTS * 2);
+    if (!Array.isArray(villagers)) return;
+    const rowsN = Math.min(n, villagers.length);
+    for (let i = 0; i < rowsN; i++) {
+      const inv = villagers[i];
+      if (!Array.isArray(inv) || !inv.length) continue;
+      let slot = 0;
+      const put = (id, count) => {
+        if (!(id > 0) || !(count > 0) || slot >= ENTITY_VILLAGER_SLOTS) return;
+        const o = (i * ENTITY_VILLAGER_SLOTS + slot) * 2;
+        vstockView[o] = id;
+        vstockView[o + 1] = count;
+        slot++;
+      };
+      if (typeof inv[0] === 'object') {
+        for (const sl of inv) {
+          if (!sl) continue;
+          put(Array.isArray(sl) ? sl[0] : sl.id, Array.isArray(sl) ? sl[1] : sl.count);
+        }
+      } else if (inv.length >= 2) {
+        for (let k = 0; k + 1 < inv.length; k += 2) put(inv[k], inv[k + 1]);
+      }
+    }
+  }
+
+  function readVillagers(n) {
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const slots = [];
+      if (vstockView) {
+        for (let s = 0; s < ENTITY_VILLAGER_SLOTS; s++) {
+          const o = (i * ENTITY_VILLAGER_SLOTS + s) * 2;
+          const id = vstockView[o], count = vstockView[o + 1];
+          if (id > 0 && count > 0) slots.push([id, count]);
+        }
+      }
+      out[i] = slots;
+    }
+    return out;
   }
 
   function setTables(t) {
@@ -502,7 +562,11 @@ export function createEntityWasm263(opts = {}) {
       ensure();
       const list = rows || [];
       const n = writeRows(entsView, list, ENTITY_MOB_STRIDE, ENTITY_MAX_MOBS);
+      const truncated = Math.max(0, list.length - n);
+      if (truncated) (st.truncated = (st.truncated || 0) + truncated);
       writeExtras(mobExtraView, ctx.extras, n, ENTITY_MOBX_STRIDE);
+      writeHostOpts(ctx);
+      writeVillagers(ctx.villagers, n);
       const points = rowsPoints(list, MOB.X, MOB.Y, MOB.Z);
       points.push([Number(ctx.playerX ?? 0), Number(ctx.playerY ?? 64), Number(ctx.playerZ ?? 0)]);
       fillWorld(points);
@@ -555,6 +619,8 @@ export function createEntityWasm263(opts = {}) {
         playerHealth: phView[0],
         rngState: rngView[0],
         nextEid: eidView[0],
+        villagers: readVillagers(n),
+        truncated,
       };
     } catch (e) {
       st.fallback++;
@@ -593,6 +659,8 @@ export function createEntityWasm263(opts = {}) {
       ensure();
       const list = rows || [];
       const n = writeRows(itemsView, list, ENTITY_ITEM_STRIDE, ENTITY_MAX_ITEMS);
+      const truncated = Math.max(0, list.length - n);
+      if (truncated) (st.truncated = (st.truncated || 0) + truncated);
       const points = rowsPoints(list, ITEM.X, ITEM.Y, ITEM.Z);
       points.push([Number(ctx.playerX ?? 0), Number(ctx.playerY ?? 64), Number(ctx.playerZ ?? 0)]);
       fillWorld(points);
@@ -612,7 +680,7 @@ export function createEntityWasm263(opts = {}) {
       st.rust++;
       st.entities += n;
       st.events += events.length;
-      return { rc, rows: outRows, events };
+      return { rc, rows: outRows, events, truncated };
     } catch (e) {
       st.fallback++;
       return { rc: -1, error: String((e && e.message) || e), rows: rows || [], events: [] };
@@ -630,6 +698,8 @@ export function createEntityWasm263(opts = {}) {
       ensure();
       const list = rows || [];
       const n = writeRows(projView, list, ENTITY_PROJ_STRIDE, ENTITY_MAX_PROJ);
+      const truncated = Math.max(0, list.length - n);
+      if (truncated) (st.truncated = (st.truncated || 0) + truncated);
       const pe = ctx.projExtras || ctx.extras || null;
       if (pe) {
         writeExtras(projExtraView, pe, n, ENTITY_PROJX_STRIDE);
@@ -680,7 +750,7 @@ export function createEntityWasm263(opts = {}) {
       st.rust++;
       st.entities += n;
       st.events += events.length;
-      return { rc, rows: outRows, extras: outExtras, events };
+      return { rc, rows: outRows, extras: outExtras, events, truncated };
     } catch (e) {
       st.fallback++;
       return { rc: -1, error: String((e && e.message) || e), rows: rows || [], events: [] };
@@ -697,6 +767,10 @@ export function createEntityWasm263(opts = {}) {
     get error() { return info.error; },
     info,
     stats,
+    caps: Object.freeze({
+      mobs: ENTITY_MAX_MOBS, spawn: ENTITY_MAX_SPAWN, items: ENTITY_MAX_ITEMS,
+      proj: ENTITY_MAX_PROJ, ev: ENTITY_MAX_EV, villagerSlots: ENTITY_VILLAGER_SLOTS,
+    }),
     gridBounds: () => (grid ? { ...grid } : null),
     beginWorld,
     covers,

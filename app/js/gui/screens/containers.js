@@ -446,7 +446,7 @@ class SimpleScreen extends ContainerScreen {
   }
   recipeBookEnabled() {
     const t = this.container && this.container.type;
-    return t === 'minecraft:crafting_table' || t === 'minecraft:furnace' || t === 'minecraft:blast_furnace' || t === 'minecraft:smoker';
+    return t === 'minecraft:crafting_table' || t === 'minecraft:furnace' || t === 'minecraft:blast_furnace' || t === 'minecraft:smoker' || t === 'minecraft:campfire';
   }
   recipeBookContext() {
     const t = this.container && this.container.type;
@@ -455,6 +455,9 @@ class SimpleScreen extends ContainerScreen {
     }
     if (t === 'minecraft:furnace' || t === 'minecraft:blast_furnace' || t === 'minecraft:smoker') {
       return { kind: t.slice('minecraft:'.length), stationType: t, inputSlots: [0], outputSlot: 2, playerSlots: slotRange(3, 36) };
+    }
+    if (t === 'minecraft:campfire') {
+      return { kind: 'campfire', stationType: t, inputSlots: [0, 1, 2, 3], playerSlots: slotRange(4, 36) };
     }
     return null;
   }
@@ -475,6 +478,12 @@ class FurnaceScreen extends SimpleScreen {
     const cook = p[2] || 0, totalCook = p[3] || 0;
     const l = cook && totalCook ? Math.floor(cook * 24 / totalCook) : 0;
     gui.blit(this.tex, this.guiLeft + 79, this.guiTop + 34, 176, 14, l + 1, 16);
+  }
+}
+
+class CampfireScreen extends SimpleScreen {
+  constructor(game, win) {
+    super(game, win, 'gui/container/inventory.png', [[0, 52, 35], [1, 70, 35], [2, 88, 35], [3, 106, 35]], { titleX: 8, titleY: 6 });
   }
 }
 
@@ -982,6 +991,7 @@ export function openContainerScreen(game, win) {
       break;
     }
     case 'minecraft:furnace': case 'minecraft:blast_furnace': case 'minecraft:smoker': s = new FurnaceScreen(game, win); break;
+    case 'minecraft:campfire': s = new CampfireScreen(game, win); break;
     case 'minecraft:dispenser': case 'minecraft:dropper': {
       const slots = [];
       for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) slots.push([j + i * 3, 62 + j * 18, 17 + i * 18]);
@@ -1204,7 +1214,7 @@ export class CreativeScreen extends ContainerScreen {
     }
     // Destroy slot
     if (TABS[this.tab] === 'inventory' && mx >= L + 172 && mx < L + 190 && my >= T + 111 && my < T + 129) {
-      if (shift) { for (let i = 0; i < 45; i++) { if (inv.get(i)) { inv.setSlot(i, null); g.send(C.creativeSlot(i, null)); } } }
+      if (shift) { for (let i = 0; i < 45; i++) { if (inv.get(i)) { inv.setSlot(i, null); g.sendCreativeSlot(i, null); } } }
       inv.cursor = null;
       return true;
     }
@@ -1223,14 +1233,14 @@ export class CreativeScreen extends ContainerScreen {
       }
       for (let i = 0; i < 45; i++) {
         const now = inv.get(i) ? JSON.stringify([inv.get(i).id, inv.get(i).count, inv.get(i).damage]) : null;
-        if (now !== before[i]) g.send(C.creativeSlot(i, inv.get(i)));
+        if (now !== before[i]) g.sendCreativeSlot(i, inv.get(i));
       }
       return true;
     }
     if (this.isOutside(mx, my) && t < 0 && inv.cursor) {
       // Drop the cursor stack
-      if (btn === 0) { g.send(C.creativeSlot(-1, inv.cursor)); inv.cursor = null; }
-      else { const one = copy(inv.cursor); one.count = 1; g.send(C.creativeSlot(-1, one)); inv.cursor.count--; if (inv.cursor.count <= 0) inv.cursor = null; }
+      if (btn === 0) { g.sendCreativeSlot(-1, inv.cursor); inv.cursor = null; }
+      else { const one = copy(inv.cursor); one.count = 1; g.sendCreativeSlot(-1, one); inv.cursor.count--; if (inv.cursor.count <= 0) inv.cursor = null; }
     }
     return true;
   }
@@ -1259,12 +1269,12 @@ export class CreativeScreen extends ContainerScreen {
         if (grid && grid.item) {
           const c = copy(grid.item); c.count = g.items.maxStack(c.id);
           this.inv.main[i] = c;
-          g.send(C.creativeSlot(36 + i, c));
+          g.sendCreativeSlot(36 + i, c);
         } else if (this.hovered !== null) {
           const before = this.inv.get(36 + i);
           const cur = this.inv.get(this.hovered);
           this.inv.setSlot(36 + i, cur); this.inv.setSlot(this.hovered, before);
-          g.send(C.creativeSlot(36 + i, cur)); g.send(C.creativeSlot(this.hovered, before));
+          g.sendCreativeSlot(36 + i, cur); g.sendCreativeSlot(this.hovered, before);
         }
         return true;
       }
@@ -1276,7 +1286,7 @@ export class CreativeScreen extends ContainerScreen {
 
   close() {
     const g = this.game;
-    if (this.inv.cursor) { g.send(C.creativeSlot(-1, this.inv.cursor)); this.inv.cursor = null; }
+    if (this.inv.cursor) { g.sendCreativeSlot(-1, this.inv.cursor); this.inv.cursor = null; }
     g.send(C.closeWindow(0));
     g.screens.current = null;
     if (g.inWorld) g.input.lock();

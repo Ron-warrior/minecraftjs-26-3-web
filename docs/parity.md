@@ -1,6 +1,8 @@
 # Parity gap list: this build vs vanilla Minecraft Java 26.3
 
-Written 2026-12-12. Updated 2026-12-16 for the 26.3 world-height and native
+Written 2026-12-12. Updated 2026-12-18 for the legacy block row names, sounds
+and tools, and the fresh 26.3 data audit in `docs/parity-audit-26.3.md`.
+Updated 2026-12-16 for the 26.3 world-height and native
 block-state path, the Rust core wiring, and an honest live-vs-harness map.
 This is the honest map of what exists, what partly exists, and what does not
 exist yet. Job sizes: S = hours, M = days, L = one to two
@@ -197,7 +199,7 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe table and the full 26.3 recipe data (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) and the full 26.3 block and item tables (1,360 blocks, 1,737 items, see `docs/full-263-audit.md`). The 26.3 recipe-book UI is now live on survival screens: a Recipe Book button sits above the top-right of the container GUI, and the default `R` key (`recipeBook` binding) opens it on the player inventory (2x2), crafting table (3x3), furnace, blast furnace, smoker, stonecutter and smithing table. It is not shown on the creative inventory, chests or other containers. Tabs list Crafting (1,266), Cooking (116: 73 smelting, 25 blasting, 9 smoking, 9 campfire), Stonecutting (351) and Smithing (30: 12 transform, 18 trim), with live 26.3 item/block display names and icons from `app/data/items.json` and the four recipe tables. It has a search box, craftable-only toggle, paged list, persistent selected/ghost state, and touch-sized targets with no hover-only actions; touch search also has an on-screen QWERTY keypad. Craftable rows fill the current crafting grid or set the matching station input/recipe through normal container clicks (the server stays authoritative). Missing-ingredient rows and wrong-station rows show as dimmed ghosts and leave slots unchanged. Remaining gaps: campfire recipes are listed but cannot be applied because there is no campfire station screen or block cooking timer; special crafting recipes without a fixed grid (including generic repair) and 3x3 recipes on the 2x2 inventory stay ghost/station-hint states; a desktop Chromium run on a local build checked the button, `R` key, tabs, search, pager, ghost state, a server-authoritative stick fill and the touch-sized 390x844 layout with its close button and on-screen QWERTY keypad, but a real-phone play-through has not been recorded yet. Save format is unchanged and the old stonecutter grid UI still works. |
+| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe table and the full 26.3 recipe data (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) and the full 26.3 block and item tables (1,360 blocks, 1,737 items, see `docs/full-263-audit.md`). The 26.3 recipe-book UI is now live on survival screens: a Recipe Book button sits above the top-right of the container GUI, and the default `R` key (`recipeBook` binding) opens it on the player inventory (2x2), crafting table (3x3), furnace, blast furnace, smoker, stonecutter and smithing table. It is not shown on the creative inventory, chests or other containers. Tabs list Crafting (1,266), Cooking (116: 73 smelting, 25 blasting, 9 smoking, 9 campfire), Stonecutting (351) and Smithing (30: 12 transform, 18 trim), with live 26.3 item/block display names and icons from `app/data/items.json` and the four recipe tables. It has a search box, craftable-only toggle, paged list, persistent selected/ghost state, and touch-sized targets with no hover-only actions; touch search also has an on-screen QWERTY keypad. Craftable rows fill the current crafting grid or set the matching station input/recipe through normal container clicks (the server stays authoritative). Missing-ingredient rows and wrong-station rows show as dimmed ghosts and leave slots unchanged. Campfire cooking recipes apply through the campfire screen, and placed campfire/soul campfire blocks cook four slots (600 ticks per item, popping cooked items out as drops, saved with the world). Special crafting recipes with up to four ingredients (firework rocket/star/fade, banner duplicate, map cloning, repair item, book cloning, transmute, dye, shield decoration, decorated pot, tipped arrow, suspicious stew) fill and craft on the 2x2 inventory grid; 3x3-only special recipes such as map extending use the 3x3 crafting table. Remaining gaps: a desktop Chromium run on a local build checked the button, `R` key, tabs, search, pager, ghost state, a server-authoritative stick fill and the touch-sized 390x844 layout with its close button and on-screen QWERTY keypad, but a real-phone play-through has not been recorded yet. Save format is unchanged and the old stonecutter grid UI still works. |
 | Furnace | Exists | — | Smelting/fuel tables, 200-tick cook, lit state, hopper interaction exist. |
 | Blast furnace / smoker | Exists | — | Fixed since this document: block ids, half-time smelting (2x speed), 2x blast XP, own GUI state, saved with the world. |
 | Brewing / enchanting | Partly | M | Brewing stands and enchanting tables work in 1.8 form. 26.3 changes (e.g. enchantment tags, new enchantments like Swift Sneak, Mending differences) are missing. |
@@ -465,3 +467,32 @@ are the original log.
   biome transport, sky/fog helper, map colours, native mesher tint path) and
   `tests/test-biome-plumbing263.mjs` (23 checks), `tests/test-map-colours263.mjs`
   (19 checks); `tests/test-biomes263.mjs` still passes.
+
+## 26.3 data parity audit (2026-12-18)
+
+See `docs/parity-audit-26.3.md` for the full gap list with sizes and file
+references. Short status of the areas it covers:
+
+- **Legacy block rows 0..342:** now carry 26.3 display names, variation
+  names, sounds, tool/harvest data and `requiresTool`. Legacy ids, names and
+  drops stay the same. `tools/enrich-legacy-blocks263.mjs` fills the fields.
+  `tests/test-legacy-mapping263.mjs` locks the mapping with a snapshot.
+- **Recipes:** 1,266 crafting, 116 cooking, 351 stonecutting and 30 smithing
+  recipes match the 26.3 files. The 279 `recipes/brewing/*.json` definitions
+  are still missing; brewing uses the 1.8 table. Item recipe tags are
+  pre-expanded, not kept at runtime.
+- **Loot:** 1,201 block tables are in `loot263.json`. Compiled new-row drops
+  ignore `match_block` (slabs, doors, crops), `random_chance`,
+  `limit_count`, `copy_components` and `copy_state`. Legacy rows still use
+  1.8 drops. 40 entity tables and 8 loot item names are missing.
+- **Mobs:** 51 of 87 mobs exist. 39 mobs are missing (XL). Named spawn egg
+  items do nothing. 40 entity loot tables follow the missing mobs.
+- **Sounds:** 0 ogg files missing. Modern events now use the right volume
+  category, End/Nether/credits music and all 22 music discs work. 21 ambient,
+  ~117 item and 9 UI events are not wired yet.
+- **Tags:** 296 block tags and 86 biome tags are in `gen263.json`; the 4
+  `mineable/*` block tags and the full item/entity/enchantment/damage tag
+  sets are not in runtime data.
+- **Worldgen:** 240 features / 273 placed features, 52 structure types,
+  21 structure sets and 67 biomes all match the fixture data. 0 of 1,286
+  structure NBT templates exist, so structure geometry is procedural.

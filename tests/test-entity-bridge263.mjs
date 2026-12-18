@@ -20,7 +20,7 @@ const mem = api.mcrsMemory();
 ok('scratch fits in initial memory', ENTITY_SCRATCH.end <= mem.buffer.byteLength,
   `${ENTITY_SCRATCH.end} <= ${mem.buffer.byteLength}`);
 ok('scratch does not overlap sim end', ENTITY_SCRATCH.base >= 30 * 1024 * 1024 + 1544 * 1024);
-ok('paged scratch (sections + extras) under 20 MiB', ENTITY_SCRATCH.bytes < 20 * 1024 * 1024, String(ENTITY_SCRATCH.bytes));
+ok('paged scratch (sections + extras + raised caps) under 24 MiB', ENTITY_SCRATCH.bytes < 24 * 1024 * 1024, String(ENTITY_SCRATCH.bytes));
 
 // Simple world: stone floor at y=40, air everywhere else. Player far away
 // for item/projectile tests (no magnet/pickup).

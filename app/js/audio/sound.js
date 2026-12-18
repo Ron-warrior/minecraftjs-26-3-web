@@ -72,6 +72,10 @@ const MOB_SOUNDS = {
   115: ['entity.vex.hurt', 'entity.vex.death'], 116: ['entity.llama.hurt', 'entity.llama.death'],
   117: ['entity.parrot.hurt', 'entity.parrot.death'],
   120: ['entity.villager.hurt', 'entity.villager.death'],
+  53: ['entity.zombie.hurt', 'entity.zombie.death'],
+  69: ['entity.shulker.hurt', 'entity.shulker.death'],
+  118: ['entity.zombie_horse.hurt', 'entity.zombie_horse.death'],
+  119: ['entity.donkey.hurt', 'entity.donkey.death'],
 };
 
 // 1.8 event name -> 26.3 sounds.json event (all targets verified in-jar).
@@ -146,6 +150,17 @@ const LEGACY_SOUND = {
   'mob.villager.hit': 'entity.villager.hurt', 'mob.villager.death': 'entity.villager.death',
   'mob.villager.yes': 'entity.villager.yes', 'mob.villager.no': 'entity.villager.no', 'mob.villager.trade': 'entity.villager.trade',
   'damage.thorns': 'enchant.thorns.hit', 'music.game.creative': 'music.creative',
+  // 26.3 event names that legacy callers still spell the old way.
+  'fire.fire': 'block.fire.ambient', 'portal.portal': 'block.portal.ambient',
+  'game.potion.smash': 'entity.splash_potion.break',
+  'fireworks.blast': 'entity.firework_rocket.blast',
+  'fireworks.largeBlast': 'entity.firework_rocket.large_blast',
+  'fireworks.blast_far': 'entity.firework_rocket.blast_far',
+  'fireworks.largeBlast_far': 'entity.firework_rocket.large_blast_far',
+  'fireworks.twinkle': 'entity.firework_rocket.twinkle',
+  'fireworks.twinkle_far': 'entity.firework_rocket.twinkle_far',
+  'music.game.end': 'music.end', 'music.game.end.dragon': 'music.dragon',
+  'music.game.end.credits': 'music.credits', 'music.nether': 'music.nether.nether_wastes',
 };
 // dig.X/step.X (server digSound + footsteps), note.X (noteblock), records.X (jukebox)
 const DIG_ROOT = { cloth: 'wool' };
@@ -172,6 +187,29 @@ const CATEGORY_OF = (name) => {
   if (name.startsWith('ambient.')) return 'ambient';
   return 'master';
 };
+
+// SoundSource of a modern 26.3 event name. sounds.json has no category field,
+// so the source comes from the event prefix and the vanilla mob class.
+const HOSTILE_SOUND = /^entity\.(creeper|skeleton|wither_skeleton|stray|bogged|spider|cave_spider|zombie|husk|drowned|zombie_villager|giant|blaze|ghast|enderman|slime|magma_cube|silverfish|witch|wither|ender_dragon|guardian|elder_guardian|shulker|phantom|vindicator|evoker|vex|pillager|ravager|zoglin|hoglin|piglin|piglin_brute|breeze|warden|creaking|parched|zombie_nautilus|mannequin|illusioner)\./;
+function modernCategoryOf(name) {
+  if (!name) return 'master';
+  const n = String(name).replace(/^minecraft:/, '');
+  if (n.startsWith('block.')) return 'block';
+  if (n.startsWith('item.')) return 'player';
+  if (n.startsWith('entity.player.')) return 'player';
+  if (n.startsWith('entity.lightning_bolt.')) return 'weather';
+  if (n.startsWith('entity.')) return HOSTILE_SOUND.test(n) ? 'hostile' : 'neutral';
+  if (n.startsWith('music_disc.')) return 'record';
+  if (n.startsWith('music.')) return 'music';
+  if (n.startsWith('weather.')) return 'weather';
+  if (n.startsWith('ambient.')) return 'ambient';
+  if (n.startsWith('ui.') || n.startsWith('gui.')) return 'master';
+  if (n.startsWith('enchant.')) return 'player';
+  return CATEGORY_OF(n);
+}
+function categoryOf(name) {
+  return modernCategoryOf(modernSound(name));
+}
 
 export class SoundManager {
   constructor(game) {
@@ -247,7 +285,7 @@ export class SoundManager {
     if (!this.audio) return null;
     const def = this._pick(name);
     if (!def) return null;
-    const cat = opts.category || def.category || CATEGORY_OF(name);
+    const cat = opts.category || def.category || categoryOf(name);
     const catVol = this.volumeFor(cat);
     if (catVol <= 0) return null;
     const generation = this.generation;
@@ -454,7 +492,7 @@ export class SoundManager {
         this.playBlockBreak(x, y, z, (id << 4) | meta);
         break;
       }
-      case 2002: this.play('game.potion.smash', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 2002: this.play('entity.splash_potion.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
       default: break;
     }
   }
@@ -462,21 +500,22 @@ export class SoundManager {
   async playRecord(itemId, x, y, z) {
     if (this.record) { this.record.voice.stop(); this.record = null; }
     if (!itemId) return;
-    const names = { 2256: '13', 2257: 'cat', 2258: 'blocks', 2259: 'chirp', 2260: 'far', 2261: 'mall', 2262: 'mellohi', 2263: 'stal', 2264: 'strad', 2265: 'ward', 2266: '11', 2267: 'wait' };
+    const names = { 2256: '13', 2257: 'cat', 2258: 'blocks', 2259: 'chirp', 2260: 'far', 2261: 'mall', 2262: 'mellohi', 2263: 'stal', 2264: 'strad', 2265: 'ward', 2266: '11', 2267: 'wait',
+      6275: '13', 6276: 'cat', 6277: 'blocks', 6278: 'bounce', 6279: 'chirp', 6280: 'creator', 6281: 'creator_music_box', 6282: 'far', 6283: 'lava_chicken', 6284: 'mall', 6285: 'mellohi', 6286: 'stal', 6287: 'strad', 6288: 'ward', 6289: '11', 6290: 'wait', 6291: 'otherside', 6292: 'relic', 6293: '5', 6294: 'pigstep', 6295: 'precipice', 6296: 'tears' };
     const n = names[itemId];
     if (!n) return;
-    this.game.hud.setActionBar('§dNow playing: C418 - ' + n);
-    this.record = await this.play('records.' + n, x, y, z, 4, 1);
+    this.game.hud.setActionBar('§dNow playing: ' + n);
+    this.record = await this.play('music_disc.' + n, x, y, z, 4, 1);
   }
 
   // Minecraft.getAmbientMusicType: [event, minDelay, maxDelay]
   _musicType() {
     const g = this.game, scr = g.screens.current;
-    if (scr && scr.isCredits) return ['music.game.end.credits', 2147483647, 2147483647];
+    if (scr && scr.isCredits) return ['music.credits', 2147483647, 2147483647];
     if (!g.inWorld) return ['music.menu', 20, 600];
-    if (g.dimension === -1) return ['music.nether', 1200, 3600];
-    if (g.dimension === 1) return g.entities.boss && g.entities.boss() ? ['music.game.end.dragon', 0, 0] : ['music.game.end', 6000, 24000];
-    if (g.player.creative && g.player.allowFlying) return ['music.game.creative', 1200, 3600];
+    if (g.dimension === -1) return ['music.nether.nether_wastes', 1200, 3600];
+    if (g.dimension === 1) return g.entities.boss && g.entities.boss() ? ['music.dragon', 0, 0] : ['music.end', 6000, 24000];
+    if (g.player.creative && g.player.allowFlying) return ['music.creative', 1200, 3600];
     return ['music.game', 12000, 24000];
   }
 

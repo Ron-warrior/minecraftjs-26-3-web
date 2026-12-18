@@ -173,14 +173,39 @@ function reqSignature(req) {
   return `${ids}|${req.meta}`;
 }
 
-export function analyzeCraftability(entry, inventoryStacks = []) {
+export function analyzeCraftability(entry, inventoryStacks = [], opts = {}) {
   if (!entry) return { craftable: false, missing: [{ ingredient: null, need: 1, have: 0, label: 'Unknown recipe' }] };
   const reqs = entry.requirements || [];
   if (!reqs.length) {
     if (entry.category === 'crafting' && entry.special === true) {
+      if (entry.generic) {
+        const items = opts && (opts.items || (typeof opts.maxDurability === 'function' ? opts : null));
+        const list = Array.isArray(inventoryStacks) ? inventoryStacks : [];
+        for (let i = 0; i < list.length; i++) {
+          const a = list[i];
+          if (!a || stackCountOf(a) !== 1) continue;
+          const aid = asInt(a.id);
+          if (aid === null) continue;
+          const maxA = items && typeof items.maxDurability === 'function' ? Number(items.maxDurability(aid)) || 0 : 0;
+          for (let j = i + 1; j < list.length; j++) {
+            const b = list[j];
+            if (!b || stackCountOf(b) !== 1 || asInt(b.id) !== aid) continue;
+            if (items) {
+              const maxB = typeof items.maxDurability === 'function' ? Number(items.maxDurability(aid)) || 0 : 0;
+              if (maxA > 0 || maxB > 0) return { craftable: true, missing: [] };
+            } else if ((asInt(a.damage) || 0) > 0 || (asInt(b.damage) || 0) > 0) {
+              return { craftable: true, missing: [] };
+            }
+          }
+        }
+        return {
+          craftable: false,
+          missing: [{ ingredient: null, need: 1, have: 0, label: 'Two damaged items of the same type' }],
+        };
+      }
       return {
         craftable: false,
-        missing: [{ ingredient: null, need: 1, have: 0, label: entry.generic ? 'Two damaged items of the same type' : 'Craft manually' }],
+        missing: [{ ingredient: null, need: 1, have: 0, label: 'Craft manually' }],
       };
     }
     return { craftable: true, missing: [] };
@@ -723,8 +748,21 @@ export function filterEntries(entriesOrIndex, opts = {}) {
 }
 
 export function getEntryGrid(entry, size = 3) {
-  if (!entry || !entry.grid) return null;
+  if (!entry) return null;
   const n = Math.max(1, Math.min(3, Math.floor(Number(size) || 3)));
+  if (!entry.grid) {
+    // Special recipes without a shaped pattern still have an ordered list of
+    // ingredients (shield, firework, map, dye, ...). They are shapeless: place
+    // them row-major when they fit this grid size.
+    if (entry.category === 'crafting' && entry.special && !entry.generic) {
+      const reqs = entry.requirements || [];
+      if (!reqs.length || reqs.length > n * n) return null;
+      const out = new Array(n * n).fill(null);
+      for (let i = 0; i < reqs.length; i++) out[i] = reqs[i];
+      return out;
+    }
+    return null;
+  }
   const grid = entry.grid;
   const out = new Array(n * n).fill(null);
   if (grid.shapeless) {

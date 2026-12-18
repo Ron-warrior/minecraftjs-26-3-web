@@ -381,9 +381,13 @@ export class Items {
     const ht = blockDef.harvestTools;
     const hasHt = ht && typeof ht === 'object' && Object.keys(ht).length > 0;
     const level = Number.isFinite(blockDef.harvestLevel) ? blockDef.harvestLevel : -1;
+    // Legacy rows enriched from 26.3 data carry requiresTool explicitly.
+    // requiresTool false means the block drops by hand even when it has a
+    // preferred tool (planks, logs, dirt, ...).
+    if (blockDef.requiresTool === false) return true;
     // Expanded 26.3 rows: harvestLevel <= 0 means no tool tier is required.
     // (Their harvestTools map only lists tools that speed up mining.)
-    if (isRichBlockDef(blockDef) && level <= 0) return true;
+    if (isRichBlockDef(blockDef) && level <= 0 && blockDef.requiresTool !== true) return true;
     const def = item ? this.def(item.id) : null;
     const info = item ? itemToolInfo(item, def) : null;
     // Expanded 26.3 rows carry harvestLevel + tool + a harvestTools map.

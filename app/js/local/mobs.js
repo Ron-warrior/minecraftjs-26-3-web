@@ -2990,7 +2990,7 @@ export class Mobs {
   _mobsRustEligible(px, py, pz) {
     const s = this.s, b = s.entityBridge;
     if (!b || !b.ready) return false;
-    if (this.list.size === 0 || this.list.size > 512) return false;
+    if (this.list.size === 0 || this.list.size > ((b.caps && b.caps.mobs) || 4096)) return false;
     if (!b.beginWorld(px, py, pz)) return false;
     for (const m of this.list.values()) {
       if (!mobEligible(m)) return false;
@@ -3178,6 +3178,7 @@ export class Mobs {
     const old = [];
     const rows = [];
     const extras = [];
+    const villagers = [];
     const byId = new Map();
     for (const m of this.list.values()) {
       byId.set(m.id, m);
@@ -3188,6 +3189,7 @@ export class Mobs {
       });
       rows.push(mobToRow(m));
       extras.push(mobToExtras(m));
+      villagers.push(m.type === 120 && Array.isArray(m.vinv) ? m.vinv : null);
     }
     const rnd = this.rnd;
     const rngState = BigInt(rnd.s0) + (BigInt(rnd.s1) << 16n) + (BigInt(rnd.s2) << 32n);
@@ -3201,8 +3203,13 @@ export class Mobs {
       tickN: s.tickN, difficulty: s.difficulty, dim: s.dim,
       night: night ? 1 : 0, raining: (s.raining || s.thundering) ? 1 : 0,
       rngState, nextEid: s.nextEid, extras,
+      playerYaw: s.pos?.yaw ?? 0, playerPitch: s.pos?.pitch ?? 0,
+      mobGriefing: s.rules ? !!s.rules.mobGriefing : true,
+      villagers,
     });
     if (!res || res.rc < 0) return false;
+    // Too many rows for the kernel: fall back to the JS loop so nothing is dropped.
+    if (res.truncated) return false;
     // shared RNG + entity id counter stay in lockstep with the kernel
     const st = BigInt(res.rngState);
     rnd.s0 = Number(st & 0xffffn);
@@ -3232,6 +3239,17 @@ export class Mobs {
     }
     // events run after state sync so blast/damage see the final rows
     for (const ev of res.events || []) this._applyRustMobEvent(ev);
+    // Farmer villagers consume seeds/crops inside the kernel; copy the updated
+    // stock back to the live mobs (same slots as the JS farmerTick path).
+    if (Array.isArray(res.villagers)) {
+      for (let i = 0; i < old.length && i < res.villagers.length; i++) {
+        const m = old[i].m;
+        if (m.type !== 120 || !Array.isArray(m.vinv)) continue;
+        const stock = res.villagers[i];
+        if (!Array.isArray(stock)) continue;
+        m.vinv = stock.map(([id, count]) => ({ id, count, damage: 0, nbt: null }));
+      }
+    }
     // mobs the kernel removed: damage deaths (daylight/fire) use kill() for
     // loot/XP/sound; void, despawn, creeper blast and drowned conversion use
     // remove() like the JS tick does.

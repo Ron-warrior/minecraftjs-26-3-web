@@ -63,6 +63,9 @@ echo '== 26.3 packet self-tests =='
 node --input-type=module -e "import {runChunkModernSelfTest} from './app/js/protocol/chunk-modern.js'; const r=runChunkModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
 node --input-type=module -e "import {runConfigModernSelfTest} from './app/js/protocol/config-modern.js'; const r=runConfigModernSelfTest(); console.log(JSON.stringify(r)); if(r.failed.length) process.exit(1)"
 
+echo '== Pumpkin 26.3 WASM network path (connect, join, chunk batch, keep-alive, tick end, teleport) =='
+node tests/test-pumpkin-network263.mjs
+
 echo '== real Java-server chunks (seed 42) =='
 ORACLE_NAME=seed42 node tests/test-oracle263.mjs
 
@@ -222,6 +225,15 @@ node tests/test-touch.mjs
 echo '== 26.3 recipe book: tabs, search, craftable-only, ghost/action, touch keypad =='
 node tests/test-recipe-book.mjs
 
+echo '== campfire block cooking: four slots, 600-tick timer, pop-out drops, save =='
+node tests/test-campfire-block.mjs
+
+echo '== campfire screen and four-slot container =='
+node tests/test-campfire-screen.mjs
+
+echo '== special recipes and campfire recipe-book actions =='
+node tests/test-special-recipes.mjs
+
 echo '== create-machines mod: shafts, cogwheels, belts, press, save and resume =='
 node tests/test-machines-mod.mjs
 
@@ -241,6 +253,9 @@ node tests/test-registry-consistency263.mjs
 echo '== legacy 1.8 -> 26.3 ID mapping (blocks, items, entities) =='
 node tests/test-ids263.mjs
 
+echo '== legacy block rows: 26.3 names, sounds, tools and mapping stability =='
+node tests/test-legacy-mapping263.mjs
+
 echo '== 26.3 item data components for the live inventory =='
 node tests/test-inventory263.mjs
 
@@ -255,6 +270,9 @@ node tests/test-loader-entity263.mjs
 
 echo '== Rust entity live bridge =='
 node tests/test-entity-bridge263.mjs
+
+echo '== entity bridge host defaults, villager stock and raised caps =='
+node tests/test-entity-host263.mjs
 
 echo '== entity kernel row/event conversion =='
 node tests/test-entity-rows263.mjs

@@ -1,0 +1,177 @@
+# 26.3 parity audit (2026-12-18)
+
+Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
+Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
+
+Sources used:
+- `app/data/mc263-blocks.json`, `mc263-items.json`, `mc263-item-defaults.json`,
+  `mc263-states.json`, `mc263-shapes.json`, `mc263-render.json`,
+  `mc263-entities.json`, `mc263-biomes.json`.
+- `app/assets/minecraft/`: `lang/en_us.json.gz`, `sounds.json`, `sounds/**`,
+  `recipes/**` (2,042 files), `items/*.json`, `blockstates/*.json`.
+- `tests/fixtures/263-data/data/minecraft/`: block/biome tags, loot tables,
+  worldgen features/placed features/structures/template pools/processor lists.
+
+The unpacked client jar (`external/vanilla263/jar`) is not in the repo.
+Jar-derived tables can not be rebuilt from alone. Size key: S = hours,
+M = days, L = 1-2 weeks, XL = a month or more.
+
+## Headline table
+
+| Area | Official 26.3 | Live / mapped | Gap | Size | File reference |
+|---|---:|---:|---|---|---|
+| Blocks | 1,286 blocks / 35,723 states | 1,360 rows: 341 legacy ids 0..342 + 1,019 rows 343..1361 | 0 block names missing; all 1,286 names present | - | `app/data/blocks.json` |
+| Legacy block rows 0..342 | 26.3 names, sounds, tool tags | Fixed in this pass: all 341 rows now have 26.3 `displayName`, `sound`, `tool`, `harvestLevel`, `harvestTools`, `harvestToolNames`, `requiresTool`; legacy `id`/`name` and no `name263` kept | 0 for names/sound/tool; old 1.8 drops kept | S | `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs` |
+| Legacy meta -> 26.3 block table | 1.8 meta selects block variant | Fixed in this pass: variant names and extra state props added for ~20 families (planks, logs, leaves, slabs, stone, infested, stone bricks, sandstone, prismarine, flowers, pots, skulls, anvils, quartz, tall plants) | 0 known wrong family names | - | `tools/build-blocktable263.mjs`, `app/js/world/blockprops.js`, `app/js/lib/blocktable263.js` |
+| New block rows 343..1361 | 26.3 fields | 1,019 rows with displayName, states, sound, tool, drops | 0 field gaps | - | `tools/build-live-blocks263.mjs` |
+| Legacy block opacity | render opacity | 0/341 legacy rows have `opacity`; `blocks.js` falls back to `filterLight` | field gap, no known visual break | S | `app/data/blocks.json` |
+| Item rows | 1,658 items | 1,737 rows: 475 legacy + 1,262 with `itemId263` | 0 26.3 item names or stack sizes missing | - | `app/data/items.json` |
+| Legacy item display names | 26.3 lang | 81/475 legacy rows and ~100 variation labels still use 1.8 names | item names only | S | `app/data/items.json` |
+| Legacy item defaults | `mc263-item-defaults.json` | 475 legacy rows have no inline `defaults`; runtime lookup works by 26.3 name | inline field gap | S | `app/data/items.json`, `app/js/world/itemDefaults263.js` |
+| Creative tabs | 16 vanilla groups | 12 live tabs | 41 items missing from search, 25 in no non-search tab, 6 legacy-only tabs | M | `app/data/creative.json`, `tools/build-live-items263.mjs` |
+| Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 / 351 / 30; all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
+| Brewing recipes | 279 files | 0 in data; legacy 1.8 table in server | 279 brewing recipes missing | M | `app/assets/minecraft/recipes/brewing/**`, `app/js/local/server.js:14968-15075` |
+| Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids | tags lost at runtime; fixture has 1 item tag | S | `recipes263.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
+| Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled rules drop some conditions | M | `app/data/loot263.json`, `tools/build-live-blocks263.mjs:251-411` |
+| Loot `match_block` | 89 tables | condition ignored; 154 new rows affected | slabs drop 2, doors drop from both halves | M | `tools/build-live-blocks263.mjs` `compactDrops`, `app/js/local/server.js:11669` |
+| Loot `random_chance` / `limit_count` | 7 / 6 tables | conditions ignored | 4 rows always drop seeds; 2 rows have no count cap | S | `tools/build-live-blocks263.mjs`, `app/js/local/server.js:11669` |
+| Loot `copy_components` / `copy_state` | 71 / 10 | ignored | 59 rows lose banner/shulker/skull/hive payload | M | `tools/build-live-blocks263.mjs` |
+| Legacy block drops | 26.3 loot rules | 341 legacy rows use 1.8 drops | 341 rows on old rules | L | `app/js/local/server.js:11847-11888` |
+| Entity loot tables | 109 in fixture | 69 live + fishing + 16 sheep colour tables | 40 missing (39 missing mobs + armor_stand, mannequin, player) | L | `rustcore/src/loot_tables.rs`, `app/js/local/vanilla26/loot-data263.js` |
+| Loot item name map | 26.3 items | 8 names in `unmapped` | 8 loot item names fall back | S | `app/data/mc263-loot.json`, `tools/build-loot-tables.mjs` |
+| Mobs | 87 `type: mob` | 51 legacy mob ids | 39 mobs missing (4 exist only as flags/variants) | XL | `app/js/local/vanilla26/entities-live263.js:34`, `app/js/world/ids263.js:183` |
+| Other entities | 161 entity types | mobs + item, arrow, snowball, egg, pearl, splash potion, firework, spectral arrow, tnt | boats, minecarts, frames, display entities, bobber, area cloud, painting, conduit absent | XL | `entities-live263.js`, `app/js/render/entity-renderer.js:457` |
+| Mob models | 87 mobs | legacy switch covers 51 type ids | no models for new mobs | XL | `app/js/render/entity-renderer.js:457-513` |
+| Spawn eggs | 87 mob eggs | 88 named egg items + legacy id 383 | named eggs do nothing; server checks id 383 only | M | `app/js/local/server.js:12062-12070`, `app/js/game/interaction.js:652` |
+| Entity metadata | 44 data serializers | legacy 1.8 metadata indices | modern variants/poses/components not wired | L | `app/js/game/entity-metadata-777.js` |
+| Sound events | 1,991 events / 4,941 oggs | 0 ogg files missing; all block sound events valid | 4 bad live event names fixed in this pass | - | `app/js/audio/sound.js`, `app/js/render/particles.js` |
+| Sound categories | 8 volume sliders | modern events played on `master` | Fixed in this pass: modern events map to block, hostile, neutral, player, weather, music, record, ambient | - | `app/js/audio/sound.js` |
+| Music / jukebox | 32 `music.*`, 22 `music_disc.*` | 7 music names used (4 invalid); jukebox accepts 12 old disc ids | Fixed in this pass: valid End/Nether/credits music, all 22 discs playable | - | `app/js/audio/sound.js`, `app/js/local/server.js:16707-16730` |
+| Mob sounds | 929 `entity.*` events | 45 legacy ids in `MOB_SOUNDS` | Fixed in this pass: added giant, shulker, zombie_horse, donkey; new mob events unused | M | `app/js/audio/sound.js` |
+| Ambient / item / UI / weather | 22 / 117 / 10 / 3 events | only `ambient.cave`, rain/thunder | 21 ambient, ~117 item, 9 UI events unused | M | `app/js/audio/sound.js` |
+| Block tags | 300 files | 296 top-level in `gen263.featureTags` | 4 `mineable/*` tags not in runtime table; no tag API | S | `app/data/gen263.json`, `tools/build-gen263-data.mjs:62` |
+| Biome tags | 86 | 86, 0 value diffs | 0 | - | `app/data/gen263.json` |
+| Item / entity / enchantment / damage tags | full jar sets | not in repo fixtures | runtime tags missing | M | `tests/fixtures/263-data/data/minecraft/tags/` |
+| Biomes | 67 | 67 | Fixed in this pass: `biomeColor263` no longer returns black for 4 color-0 biomes | - | `app/js/world/biomes263.js` |
+| Features / placed features | 240 / 273 | 240 / 273; Rust 373 placed all supported | 4 template-backed no-ops | S with templates | `app/data/mc263-features.bin`, `docs/content-gap.md` |
+| Structures | 52 types / 21 sets | 52 / 21; geometry procedural | 0 types missing | L-XL | `app/js/local/vanilla26/structures263.js`, `rustcore/src/structures2.rs` |
+| Structure NBT templates | 1,286 locations (245 pools, 2,190 refs) | 0 `.nbt` files | all templates absent; 245 pool + 40 processor JSON unused | L-XL | `tests/fixtures/263-data/data/minecraft/worldgen/template_pool` |
+| States / shapes / render | 1,286 blocks / 35,723 states | 1,286 / 35,723; shapes and render complete | 0 | - | `app/data/mc263-states.json`, `mc263-shapes.json`, `mc263-render.json` |
+| Visual assets | 1,286 blockstates, 1,658 item models | 1,288 blockstates (2 stale extras), 0 missing models/textures | 64 empty multipart states, 2 stale blockstate files | S | `app/assets/minecraft/blockstates` |
+
+## Fixed in this pass
+
+1. Legacy block rows 0..342 now carry 26.3 `displayName`, variation
+   `displayName`, `sound` (events, volume, pitch), `tool`, `harvestLevel`,
+   `harvestTools`, `harvestToolNames` and `requiresTool`.
+   New tool: `tools/enrich-legacy-blocks263.mjs`.
+   Legacy `id`, `name`, `drops`, `material` and the absence of `name263` stay
+   the same, so old saves and the legacy code paths do not change.
+   Old 1.8 `harvestTools` ids are merged with the 26.3 tool ids.
+2. `tools/build-blocktable263.mjs` and `app/js/world/blockprops.js` now map
+   legacy meta to the right 26.3 variant for ~20 families. Extra state
+   properties: double slabs (`type=double`), leaves `persistent`, tall plant
+   `half`, anvil `facing`, quartz pillar `axis`.
+3. `app/js/game/items.js` `canHarvest` and `app/js/local/server.js` `onDig`
+   use `requiresTool`. Planks, logs and dirt no longer need a tool.
+   Break and place sounds use the 26.3 event names from the row.
+4. `app/js/world/ids263.js`: removed `VARIANT_NAMES[60]` so item 60
+   maps to `farmland` (it was white stained glass).
+5. `app/js/audio/sound.js`: fixed 7 legacy event names (`fire.fire`,
+   `portal.portal`, `game.potion.smash`, `fireworks.*`), added modern sound
+   category resolution, fixed `_musicType` names, added shulker, zombie_horse,
+   donkey and giant mob sounds, and made all 22 music discs playable.
+   `app/js/local/server.js` accepts the 10 new disc ids (6275..6296).
+6. `app/js/world/biomes263.js`: `biomeColor263` returns the default grass
+   color instead of black when the 26.3 biome `color` is 0.
+7. New test `tests/test-legacy-mapping263.mjs` (in `tests/test-263-all.sh`)
+   with snapshot `tests/fixtures/legacy-mapping263.json`. It checks mapping
+   stability, 26.3 names/sounds/tools on legacy rows, variant anchors, state
+   round trips and the item 60 fix.
+
+## Remaining gaps and sizes
+
+### Blocks and items
+- **Legacy item display names (S).** 81/475 legacy rows and ~100 variation
+  labels use 1.8 names. Fix with the same lang lookup as blocks.
+  File: `app/data/items.json`, `app/js/world/ids263.js`.
+- **Legacy inline item defaults (S).** 475 legacy rows have no `defaults`.
+  Runtime lookup works. File: `app/data/items.json`.
+- **Legacy row opacity (S).** 341 legacy rows have no `opacity`; fallback is
+  `filterLight`. File: `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs`.
+- **Creative tabs (M).** 41 items absent from search, 25 in no non-search tab,
+  12 legacy tabs instead of 16 vanilla groups. File: `app/data/creative.json`,
+  `tools/build-live-items263.mjs`.
+- **In-repo rebuild (S-M).** `tools/build-live-blocks263.mjs` and
+  `build-live-items263.mjs` read the absent `external/vanilla263/jar`.
+  The repo has block tags in fixtures and lang in `app/assets`; block loot
+  tables are baked only. File: `tools/build-live-blocks263.mjs:14-26`.
+
+### Recipes and loot
+- **Brewing table (M).** 279 `recipes/brewing/*.json` files are not loaded.
+  Server uses the 1.8 potion damage table. New potions (infested, oozing,
+  weaving, wind_charged and long/strong forms) are absent. No brewing tab.
+  File: `app/assets/minecraft/recipes/brewing/`,
+  `app/js/local/server.js:14968-15075`, `app/js/game/recipe-book.js:6-11`.
+- **Recipe tag rebuild (S).** 21 item tags are pre-expanded in recipe ids; the
+  fixture has only 1 item tag. File: `tools/build-data263.mjs`.
+- **Loot `match_block` (M).** 154 new block rows: 98 slabs drop 2 from one
+  slab, 16 doors drop from both halves, crops/vines ignore age. Fix in
+  `compactDrops`/`dropsFor263Row`. File: `tools/build-live-blocks263.mjs:317`,
+  `app/js/local/server.js:11669`.
+- **Loot `random_chance` and `limit_count` (S).** 4 rows always drop seeds;
+  melon and creaking_heart have no count cap. Same files.
+- **Loot `copy_components` / `copy_state` (M).** 59 rows lose block-entity
+  data (banners, shulker boxes, skulls, beehives). Same files.
+- **Legacy block drops (L).** 341 legacy rows still use 1.8 drop rules.
+  File: `app/js/local/server.js:11847-11888`.
+- **Entity loot tables (L).** 40 of 109 fixture tables missing; 37 belong to
+  missing mobs. Files: `rustcore/src/loot_tables.rs`,
+  `app/js/local/vanilla26/loot-data263.js`.
+- **8 unmapped loot item names (S).** `copper_ingot`,
+  `music_disc_lava_chicken`, `music_disc_tears`, `ochre_froglight`,
+  `pearlescent_froglight`, `shulker_shell`,
+  `tide_armor_trim_smithing_template`, `verdant_froglight`.
+  File: `app/data/mc263-loot.json` `unmapped`.
+
+### Mobs and sounds
+- **39 missing mobs (XL).** allay, armadillo, axolotl, bee, bogged, breeze,
+  camel, camel_husk, cat, copper_golem, creaking, elder_guardian, fox, frog,
+  happy_ghast, glow_squid, goat, hoglin, illusioner, mule, nautilus, panda,
+  parched, piglin, piglin_brute, pillager, ravager, skeleton_horse, sniffer,
+  strider, sulfur_cube, tadpole, trader_llama, wandering_trader, warden,
+  wither_skeleton, zoglin, zombie_nautilus, zombie_villager. Each needs AI,
+  model and loot. Files: `app/js/local/vanilla26/entities-live263.js`,
+  `app/js/local/mobs.js`, `app/js/render/entity-renderer.js`.
+- **Other missing entities (XL).** boats, minecarts, item frame, painting,
+  display entities, fishing bobber, area effect cloud, conduit.
+- **Named spawn eggs (M).** 88 named egg items do nothing; server accepts
+  only id 383 with damage. File: `app/js/local/server.js:12062-12070`,
+  `app/js/game/interaction.js:652`.
+- **Entity metadata (L).** 44 serializers exist in data; live mobs use 1.8
+  indices. File: `app/js/game/entity-metadata-777.js`.
+- **Unused ambient / item / UI sounds (M).** 21 ambient, ~117 item, 9 UI
+  events are not wired. File: `app/js/audio/sound.js`.
+
+### Tags and worldgen
+- **Runtime block tags (S).** 4 `mineable/*` tags are not in
+  `gen263.featureTags`; no generic tag lookup for mods.
+  File: `app/data/gen263.json`, `tools/build-gen263-data.mjs:62`.
+- **Item / entity / enchantment / damage tags (M).** Full sets are not in
+  repo fixtures or runtime data. File: `tests/fixtures/263-data/data/minecraft/tags/`.
+- **Structure NBT templates (L-XL).** 0 of 1,286 locations exist; 245 pool and
+  40 processor JSON are not shipped; geometry is procedural. File:
+  `tests/fixtures/263-data/data/minecraft/worldgen/template_pool`.
+- **4 no-op template features (S with templates).** `desert_well`,
+  `fossil_lower`, `fossil_upper`, `sulfur_spring` template part.
+  File: `tools/build-feature-tables.mjs`.
+- **Visual edge cases (S).** 2 stale blockstate files (`item_frame`,
+  `glow_item_frame`), 64 empty multipart states.
+  File: `app/assets/minecraft/blockstates`.
+
+## Checks run
+
+- `node tests/test-legacy-mapping263.mjs`: 4,315 passed, 0 failed.
+- `node tests/test-ids263.mjs`: 55 passed, 0 failed.
+- `node tests/test-blockstates263.mjs`: 142,914 passed, 0 failed.
+- `bash tests/test-263-all.sh`: see `out/test-all.log` for this pass.

@@ -115,7 +115,6 @@ const VARIANT_NAMES = {
   38: (m) => ['poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy'][m & 15] || 'poppy',
   43: (m) => (['stone_slab', 'sandstone_slab', 'oak_slab', 'cobblestone_slab', 'brick_slab', 'stone_brick_slab', 'nether_brick_slab', 'quartz_slab'][m & 7]) || 'stone_slab',
   44: (m) => (['stone_slab', 'sandstone_slab', 'oak_slab', 'cobblestone_slab', 'brick_slab', 'stone_brick_slab', 'nether_brick_slab', 'quartz_slab'][m & 7]) || 'stone_slab',
-  60: (m) => COLORS[m & 15] + '_stained_glass',
   95: (m) => COLORS[m & 15] + '_stained_glass',
   97: (m) => ['infested_stone', 'infested_cobblestone', 'infested_stone_bricks', 'infested_mossy_stone_bricks', 'infested_cracked_stone_bricks', 'infested_chiseled_stone_bricks'][m & 7] || 'infested_stone',
   98: (m) => ['stone_bricks', 'mossy_stone_bricks', 'cracked_stone_bricks', 'chiseled_stone_bricks'][m & 3] || 'stone_bricks',

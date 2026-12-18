@@ -200,6 +200,31 @@ export function smithingSlotAccepts(slotIndex, item, game) {
   return recs.some((r) => r[role] !== undefined ? ingredientMatches(item, r[role], game) : true);
 }
 
+export function campfireRecipes(game) {
+  const raw = getDataTable(game, ['cooking263', 'cooking263_campfire', 'cooking']);
+  let root = raw;
+  if (root && root.campfire !== undefined) root = root.campfire;
+  const all = [];
+  walkRecipeCollection(root, all, new Set());
+  return all.filter((r) => {
+    const t = String(r && r.type || '').toLowerCase();
+    return (t.includes('campfire') || !t) && (r.ingredient !== undefined || r.input !== undefined || r.item !== undefined) &&
+      (r.result !== undefined || r.output !== undefined);
+  });
+}
+
+export function campfireRecipeFor(item, game) {
+  if (!item) return null;
+  const recs = campfireRecipes(game);
+  for (const r of recs) {
+    const t = String(r.type || '').toLowerCase();
+    if (t && !t.includes('campfire')) continue;
+    const ing = r.ingredient !== undefined ? r.ingredient : (r.input !== undefined ? r.input : r.item);
+    if (ingredientMatches(item, ing, game)) return r;
+  }
+  return null;
+}
+
 export function smithingResult(game, template, base, addition) {
   if (!template || !base || !addition) return null;
   const recs = smithingRecipes(game);
@@ -684,7 +709,7 @@ export class ContainerWindow extends ContainerBase {
     this.title = title;
     this.entityId = entityId;
     const fixed = { 'minecraft:crafting_table': 10, 'minecraft:enchanting_table': 2, 'minecraft:anvil': 3, 'minecraft:villager': 3, 'minecraft:beacon': 1,
-      'minecraft:stonecutter': 2, 'minecraft:smithing': 4, 'minecraft:smithing_table': 4 };
+      'minecraft:stonecutter': 2, 'minecraft:smithing': 4, 'minecraft:smithing_table': 4, 'minecraft:campfire': 4 };
     this.size = fixed[type] !== undefined ? fixed[type] : slotCount;
     if (type === 'EntityHorse') this.size = slotCount;
     this.selectedRecipe = -1;
@@ -710,6 +735,9 @@ export class ContainerWindow extends ContainerBase {
   _configureSlot(i, slot) {
     switch (this.type) {
       case 'minecraft:crafting_table': if (i === 0) { slot.output = true; slot.valid = () => false; } break;
+      case 'minecraft:campfire':
+        if (i >= 0 && i < 4) slot.valid = (it) => !!it && (campfireRecipes(this.game).length === 0 || !!campfireRecipeFor(it, this.game));
+        break;
       case 'minecraft:furnace':
       case 'minecraft:blast_furnace':
       case 'minecraft:smoker':
@@ -828,6 +856,18 @@ export class ContainerWindow extends ContainerBase {
           else if (i >= 3 && i < 30) { if (!m(30, 39, false)) return false; }
           else if (i >= 30 && i < 39 && !m(3, 30, false)) return false;
         } else if (!m(3, 39, false)) return false;
+        return true;
+      }
+      if (t === 'minecraft:campfire') {
+        const reorder = () => {
+          if (i >= n && i < n + 27) return m(n + 27, total, false);
+          if (i >= n + 27 && i < total) return m(n, n + 27, false);
+          return m(n, total, false);
+        };
+        if (i >= 0 && i < n) { if (!m(n, total, true)) return false; }
+        else if (campfireRecipeFor(it, this.game)) {
+          if (!m(0, n, false)) return false;
+        } else if (!reorder()) return false;
         return true;
       }
       if (t === 'minecraft:brewing_stand') {

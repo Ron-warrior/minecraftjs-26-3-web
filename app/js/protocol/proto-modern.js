@@ -90,7 +90,7 @@ export const PLAY_SERVER_IDS = {                                       // toServ
   MOVE_PLAYER_STATUS_ONLY: 0x21, MOVE_VEHICLE: 0x22, PADDLE_BOAT: 0x23,
   PICK_ITEM_FROM_BLOCK: 0x24, PICK_ITEM_FROM_ENTITY: 0x25, PING_REQUEST: 0x26,
   PLAYER_ABILITIES: 0x28, PLAYER_ACTION: 0x29, PLAYER_COMMAND: 0x2a,
-  PLAYER_INPUT: 0x2b, PLAYER_LOADED: 0x2c, PONG: 0x2d,
+  PLAYER_INPUT: 0x2b, PLAYER_LOADED: 0x2c, PONG: 0x2d, PUNCH: 0x2e,
   RESOURCE_PACK: 0x32, SET_CARRIED_ITEM: 0x36, SET_CREATIVE_MODE_SLOT: 0x39,
   USE_ITEM_ON: 0x42, USE_ITEM: 0x43,
 };
@@ -168,6 +168,57 @@ export function unframedChunkBatchReceived(chunksPerTick) {
 export function buildKeepAliveResponse(keepAliveId) {
   const body = new Writer().i64(BigInt(keepAliveId)).build();
   return framePacket(PLAY_SERVER_IDS.KEEP_ALIVE, body);
+}
+
+// ---- 26.3 interaction builders (client -> server) ----
+// 26.3 inserted ChangeDestroyDirection as wire status 1 and shifted every
+// later legacy status by one (Pumpkin player_action.rs status_to_version).
+export function playerActionStatus263(status) {
+  const s = Number(status) | 0;
+  if (s === 0) return 0;
+  if (s === 8) return 1;
+  return s + 1;
+}
+
+// Modern 1.14+ Position packing: x:26 high, z:26 middle, y:12 low.
+// (Writer.position is the legacy 1.8 x/y/z layout used by 1.8 packets.)
+function writeModernBlockPos(w, x, y, z) {
+  const v = ((BigInt(x) & 0x3ffffffn) << 38n) | ((BigInt(z) & 0x3ffffffn) << 12n) | (BigInt(y) & 0xfffn);
+  return w.i64(BigInt.asIntN(64, v));
+}
+
+// ServerboundPlayerAction: status VarInt, position Position, face u8, sequence VarInt.
+export function unframedPlayerAction(status, x, y, z, face, sequence = 0) {
+  return writeModernBlockPos(new Writer().varint(PLAY_SERVER_IDS.PLAYER_ACTION)
+    .varint(playerActionStatus263(status)), x, y, z)
+    .u8(face & 0xff).varint(sequence | 0).build();
+}
+
+// ServerboundUseItemOn: hand VarInt, position Position, face VarInt, cursor f32 x3,
+// inside_block bool, is_against_world_border bool, sequence VarInt.
+export function unframedUseItemOn(x, y, z, face, cursorX = 0, cursorY = 0, cursorZ = 0, sequence = 0) {
+  return writeModernBlockPos(new Writer().varint(PLAY_SERVER_IDS.USE_ITEM_ON)
+    .varint(0), x, y, z).varint(face | 0)
+    .f32(cursorX).f32(cursorY).f32(cursorZ)
+    .bool(false).bool(false).varint(sequence | 0).build();
+}
+
+// ServerboundSetCarriedItem: slot i16 (big-endian).
+export function unframedSetCarriedItem(slot) {
+  return new Writer().varint(PLAY_SERVER_IDS.SET_CARRIED_ITEM).i16((slot | 0) & 0xffff).build();
+}
+
+// ServerboundSetCreativeModeSlot: slot u16, then a 26.3 data-component item
+// stack (count VarInt; 0 = empty; item registry id VarInt; to_add 0; to_remove 0).
+export function unframedSetCreativeSlot(slot, itemId263 = null, count = 1) {
+  const w = new Writer().varint(PLAY_SERVER_IDS.SET_CREATIVE_MODE_SLOT).u16((slot | 0) & 0xffff);
+  if (itemId263 === null || itemId263 === undefined || !(count > 0)) return w.varint(0).build();
+  return w.varint(count | 0).varint(itemId263 | 0).varint(0).varint(0).build();
+}
+
+// 26.3 replaced swing_arm with PUNCH (no payload).
+export function unframedPunch() {
+  return new Writer().varint(PLAY_SERVER_IDS.PUNCH).build();
 }
 
 // ---- decoders (server -> client), play state ----

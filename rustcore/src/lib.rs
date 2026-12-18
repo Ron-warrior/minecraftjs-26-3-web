@@ -78,6 +78,7 @@ pub use entity::{
     entity_mobs_tick, entity_mobs_hurt, entity_items_tick, entity_projectiles_tick,
     entity_projectiles_tick_ext, entity_world_paged_setup, entity_world_paged_clear,
     entity_mobs_extra_setup, entity_mobs_spawn_extra_setup, entity_proj_extra_setup,
+    entity_mobs_host_setup, entity_mobs_host_reset, entity_mobs_villager_setup,
     entity_mob_stride, entity_item_stride, entity_proj_stride, entity_event_stride,
     entity_mob_max_hp,
 };

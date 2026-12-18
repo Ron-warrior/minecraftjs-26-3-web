@@ -259,7 +259,7 @@ export class RecipeBookUI {
     for (const entry of entries) {
       const key = this._entryKey(entry);
       let ingredientsReady = true;
-      try { ingredientsReady = normalizeResult(analyzeCraftability(entry, stacks)); } catch { ingredientsReady = true; }
+      try { ingredientsReady = normalizeResult(analyzeCraftability(entry, stacks, { items: this.game && this.game.items })); } catch { ingredientsReady = true; }
       let compat = { ok: true, reason: '' };
       try { compat = canApplyRecipe(entry, ctx) || { ok: false, reason: 'Recipe unavailable' }; } catch { compat = { ok: false, reason: 'Recipe unavailable' }; }
       const ready = ingredientsReady && compat.ok;
@@ -781,7 +781,7 @@ export class RecipeBookUI {
       return;
     }
     let craftable = true;
-    try { craftable = normalizeResult(analyzeCraftability(entry, stacks)); } catch { craftable = this._isCraftable(entry); }
+    try { craftable = normalizeResult(analyzeCraftability(entry, stacks, { items: this.game && this.game.items })); } catch { craftable = this._isCraftable(entry); }
     this._craftability.set(this.selectedKey, craftable);
     if (!craftable) {
       let detail = null;
