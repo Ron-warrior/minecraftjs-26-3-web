@@ -1,7 +1,8 @@
 # Parity gap list: this build vs vanilla Minecraft Java 26.3
 
 Written 2026-12-12. Updated 2026-12-18 for the legacy block row names, sounds
-and tools, and the fresh 26.3 data audit in `docs/parity-audit-26.3.md`.
+and tools, the block loot condition fixes, and the fresh 26.3 data audit in
+`docs/parity-audit-26.3.md`.
 Updated 2026-12-16 for the 26.3 world-height and native
 block-state path, the Rust core wiring, and an honest live-vs-harness map.
 This is the honest map of what exists, what partly exists, and what does not
@@ -482,9 +483,12 @@ references. Short status of the areas it covers:
   are still missing; brewing uses the 1.8 table. Item recipe tags are
   pre-expanded, not kept at runtime.
 - **Loot:** 1,201 block tables are in `loot263.json`. Compiled new-row drops
-  ignore `match_block` (slabs, doors, crops), `random_chance`,
-  `limit_count`, `copy_components` and `copy_state`. Legacy rows still use
-  1.8 drops. 40 entity tables and 8 loot item names are missing.
+  now keep and apply `match_block` (slabs, doors, crops, vines),
+  `random_chance`, `limit_count`, `copy_components` and `copy_state` in
+  `tools/build-live-blocks263.mjs` and `app/js/local/server.js`, including
+  copied banner/shulker/skull/hive block-entity data and copied block state.
+  Legacy rows still use 1.8 drops. 40 entity tables and 8 loot item names are
+  missing.
 - **Mobs:** 51 of 87 mobs exist. 39 mobs are missing (XL). Named spawn egg
   items do nothing. 40 entity loot tables follow the missing mobs.
 - **Sounds:** 0 ogg files missing. Modern events now use the right volume

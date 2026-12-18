@@ -313,6 +313,18 @@ node tests/test-full263-registry.mjs || exit 1
 echo '== full 26.3 crafting, cooking, stonecutting, smithing, placement and drops =='
 node tests/test-full263-gameplay.mjs || exit 1
 
+echo '== 26.3 block loot condition data (match_block, random_chance, limit_count, copy_components, copy_state) =='
+node tests/test-loot-data263.mjs
+
+echo '== 26.3 block loot conditions: match_block =='
+node tests/test-loot-match-block263.mjs
+
+echo '== 26.3 block loot conditions: random_chance and limit_count =='
+node tests/test-loot-chance-limit263.mjs
+
+echo '== 26.3 block loot conditions: copy_components and copy_state =='
+node tests/test-loot-copy263.mjs
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"

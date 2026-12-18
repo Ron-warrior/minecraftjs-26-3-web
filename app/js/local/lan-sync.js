@@ -245,7 +245,7 @@ export function installHostSync(bridge) {
       for (const [id, d] of S.drops || []) {
         if (!d || !d.item) continue;
         if (dist2(d.x, d.y, d.z, p.x, p.y, p.z) > 48 * 48) continue;
-        items.push([id | 0, d.item.id | 0, d.item.count | 0, d.item.damage | 0, r(d.x), r(d.y), r(d.z)]);
+        items.push([id | 0, d.item.id | 0, d.item.count | 0, d.item.damage | 0, r(d.x), r(d.y), r(d.z), d.item.nbt || null]);
       }
       session.broadcastItems(items);
     } catch {}
@@ -466,7 +466,7 @@ function applyItemList(game, list) {
   const map = game._lanItems;
   const seen = new Set();
   for (const row of list) {
-    const [id, itemId, count, damage, x, y, z] = row;
+    const [id, itemId, count, damage, x, y, z, nbt] = row;
     if (!itemId) continue;
     seen.add(id);
     let eid = map.get(id);
@@ -474,7 +474,7 @@ function applyItemList(game, list) {
       eid = 400000 + (map.size % 100000);
       map.set(id, eid);
       game.entities.spawnObject({ entityId: eid, type: 2, x, y, z, yaw: 0, pitch: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-      try { game.entities.metadata({ entityId: eid, metadata: { 10: { id: itemId, count: count || 1, damage: damage | 0 } } }); } catch {}
+      try { game.entities.metadata({ entityId: eid, metadata: { 10: { id: itemId, count: count || 1, damage: damage | 0, nbt: nbt || null } } }); } catch {}
     } else {
       game.entities.teleport({ entityId: eid, x, y, z, yaw: 0, pitch: 0, onGround: false });
     }

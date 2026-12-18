@@ -32,10 +32,10 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 / 351 / 30; all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
 | Brewing recipes | 279 files | 0 in data; legacy 1.8 table in server | 279 brewing recipes missing | M | `app/assets/minecraft/recipes/brewing/**`, `app/js/local/server.js:14968-15075` |
 | Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids | tags lost at runtime; fixture has 1 item tag | S | `recipes263.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
-| Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled rules drop some conditions | M | `app/data/loot263.json`, `tools/build-live-blocks263.mjs:251-411` |
-| Loot `match_block` | 89 tables | condition ignored; 154 new rows affected | slabs drop 2, doors drop from both halves | M | `tools/build-live-blocks263.mjs` `compactDrops`, `app/js/local/server.js:11669` |
-| Loot `random_chance` / `limit_count` | 7 / 6 tables | conditions ignored | 4 rows always drop seeds; 2 rows have no count cap | S | `tools/build-live-blocks263.mjs`, `app/js/local/server.js:11669` |
-| Loot `copy_components` / `copy_state` | 71 / 10 | ignored | 59 rows lose banner/shulker/skull/hive payload | M | `tools/build-live-blocks263.mjs` |
+| Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled new-row rules keep the listed conditions | - | `app/data/loot263.json`, `tools/build-live-blocks263.mjs:251-411` |
+| Loot `match_block` | 89 tables | Fixed in this pass: 154 new rows carry block-state guards; slabs use single/double count, doors drop from the lower half, crops/vines check age/state | 0 for new rows | - | `tools/build-live-blocks263.mjs` `compactDrops`, `app/js/local/server.js:11669` |
+| Loot `random_chance` / `limit_count` | 7 / 6 tables | Fixed in this pass: 4 new rows roll seed chance; melon and creaking_heart cap at 9 | 0 for new rows | - | `tools/build-live-blocks263.mjs`, `app/js/local/server.js:11669` |
+| Loot `copy_components` / `copy_state` | 71 / 10 | Fixed in this pass: 59 new rows copy banner/shulker/skull/hive block-entity data and copied block state | 0 for new rows | - | `tools/build-live-blocks263.mjs` |
 | Legacy block drops | 26.3 loot rules | 341 legacy rows use 1.8 drops | 341 rows on old rules | L | `app/js/local/server.js:11847-11888` |
 | Entity loot tables | 109 in fixture | 69 live + fishing + 16 sheep colour tables | 40 missing (39 missing mobs + armor_stand, mannequin, player) | L | `rustcore/src/loot_tables.rs`, `app/js/local/vanilla26/loot-data263.js` |
 | Loot item name map | 26.3 items | 8 names in `unmapped` | 8 loot item names fall back | S | `app/data/mc263-loot.json`, `tools/build-loot-tables.mjs` |
@@ -88,6 +88,19 @@ M = days, L = 1-2 weeks, XL = a month or more.
    with snapshot `tests/fixtures/legacy-mapping263.json`. It checks mapping
    stability, 26.3 names/sounds/tools on legacy rows, variant anchors, state
    round trips and the item 60 fix.
+8. `tools/build-live-blocks263.mjs` now keeps `match_block`,
+   `random_chance`, `limit_count`, `copy_components` and `copy_state` in the
+   compiled drop rules, and `app/data/blocks.json` was regenerated. The
+   server (`app/js/local/server.js`) applies the conditions for real: it
+   matches the actual block state for slabs, doors, crops and vines, rolls
+   `random_chance`, applies `limit_count` caps, and copies block-entity and
+   block-state data into dropped item NBT (banners, shulker boxes, skulls,
+   beehives and the other affected new rows).
+9. New tests cover each condition: `tests/test-loot-match-block263.mjs`
+   (slabs, doors, crops), `tests/test-loot-chance-limit263.mjs` (seed chance
+   and count caps), and `tests/test-loot-copy263.mjs` (banner, shulker, skull
+   and beehive payloads). Legacy 1.8 block drops and the other loot gaps
+   below are unchanged.
 
 ## Remaining gaps and sizes
 
@@ -115,14 +128,6 @@ M = days, L = 1-2 weeks, XL = a month or more.
   `app/js/local/server.js:14968-15075`, `app/js/game/recipe-book.js:6-11`.
 - **Recipe tag rebuild (S).** 21 item tags are pre-expanded in recipe ids; the
   fixture has only 1 item tag. File: `tools/build-data263.mjs`.
-- **Loot `match_block` (M).** 154 new block rows: 98 slabs drop 2 from one
-  slab, 16 doors drop from both halves, crops/vines ignore age. Fix in
-  `compactDrops`/`dropsFor263Row`. File: `tools/build-live-blocks263.mjs:317`,
-  `app/js/local/server.js:11669`.
-- **Loot `random_chance` and `limit_count` (S).** 4 rows always drop seeds;
-  melon and creaking_heart have no count cap. Same files.
-- **Loot `copy_components` / `copy_state` (M).** 59 rows lose block-entity
-  data (banners, shulker boxes, skulls, beehives). Same files.
 - **Legacy block drops (L).** 341 legacy rows still use 1.8 drop rules.
   File: `app/js/local/server.js:11847-11888`.
 - **Entity loot tables (L).** 40 of 109 fixture tables missing; 37 belong to

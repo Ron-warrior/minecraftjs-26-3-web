@@ -33,6 +33,18 @@ const ICON_DEPTH_STATE = { blend: 'none', depthTest: true, depthWrite: true, col
 const DIR_N = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 const SHADE_GUI = [0.5, 1.0, 0.8, 0.8, 0.6, 0.6];
 const rgbOf = (c) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+const BANNER_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
+const SKULL_BUILTINS = {
+  skeleton_skull: 'skull_skeleton', wither_skeleton_skull: 'skull_wither', zombie_head: 'skull_zombie',
+  player_head: 'skull_char', creeper_head: 'skull_creeper',
+};
+// 26.3 uses colour-prefixed banner item names and *_skull/*_head names; map
+// them onto the built-in renderers that already carry NBT patterns/profiles.
+function builtinNameFor(name) {
+  if (name === 'banner' || (typeof name === 'string' && name.endsWith('_banner'))) return 'banner';
+  if (name === 'skull') return 'skull_skeleton';
+  return SKULL_BUILTINS[name] || name;
+}
 
 // Resolve the block def whose model a block item should use. 26.3 item ids do
 // not follow the old 1.8 "block + 2100" rule: prefer the item row's
@@ -122,7 +134,8 @@ export class ItemRenderer {
       // the blockstate (first variant, else unconditional multipart parts),
       // trying damage-aware name, file alias, then the raw 1.8 name.
       const b = blockDefForItem(item, g);
-      const mapped = b ? itemModelName(b.name, item.damage) : mname;
+      const mappedRaw = b ? itemModelName(b.name, item.damage) : mname;
+      const mapped = builtinNameFor(mappedRaw);
       if (mapped === 'chest' || mapped === 'trapped_chest' || mapped === 'ender_chest' ||
           mapped === 'banner' || (mapped.startsWith && mapped.startsWith('skull_')) ||
           mapped === 'shulker_box' || (mapped.endsWith && mapped.endsWith('_shulker_box')) ||
@@ -197,11 +210,14 @@ export class ItemRenderer {
       k += ':' + JSON.stringify(tag ? (tag.CustomPotionEffects || tag.Potion || tag.CustomPotionColor || null) : null);
     }
     if (item.id === 261 || item.id === 346) k += ':' + this.modelFor(item).name;
-    if (item.id === 425) {
-      const tag = this.game.items.nbt(item);
-      k += ':' + JSON.stringify((tag && tag.BlockEntityTag) || null);
+    const items = this.game.items;
+    const itemName = items && typeof items.name === 'function' ? items.name(item.id) : '';
+    const builtin = builtinNameFor(itemName);
+    if (builtin === 'banner' || (builtin.startsWith && builtin.startsWith('skull_'))) {
+      const tag = items && typeof items.nbt === 'function' ? items.nbt(item) : null;
+      const data = tag && (tag.BlockEntityTag || tag.SkullOwner || tag.Profile || tag.profile || null);
+      k += ':' + JSON.stringify(data || null);
     }
-    if(item.id===397)k+=':'+JSON.stringify(this.game.items.nbt(item)?.SkullOwner||null);
     return k;
   }
 
@@ -379,8 +395,11 @@ export class ItemRenderer {
         char: 'entity/steve.png', creeper: 'entity/creeper/creeper.png' }[which];
       const type = { skeleton: 0, wither: 1, zombie: 2, char: 3, creeper: 4 }[which];
       // the skull node is in scale(-1, -1, 1) 1/16 units; this item space flips z instead of x
+      const tag = this.game.items.nbt(item);
+      const owner = tag && (tag.SkullOwner || tag.Profile || tag.profile ||
+        (tag.BlockEntityTag && (tag.BlockEntityTag.SkullOwner || tag.BlockEntityTag.Profile || tag.BlockEntityTag.profile)));
       const g = new Node();
-      const sk = skullModel(type, mat(type===3&&this.game.items.nbt(item)?.SkullOwner?this.game.entityRenderer.skullTexture(this.game.items.nbt(item).SkullOwner):texPath));
+      const sk = skullModel(type, mat(type===3&&owner?this.game.entityRenderer.skullTexture(owner):texPath));
       sk.scale.set(1, 1, 1); g.add(sk);
       g.scale.set(2 / 16, -2 / 16, -2 / 16);
       g.position.set(0.5, 0, 0.5);
@@ -391,7 +410,9 @@ export class ItemRenderer {
       // TileEntityBannerRenderer with no world: standing, rotation 0, flag at time 0, colours from the item
       const tag = this.game.items.nbt(item);
       const bet = tag && tag.BlockEntityTag;
-      const base = bet && bet.Base !== undefined ? bet.Base : (item.damage & 15);
+      const colorName = String(this.game.items.name(item.id) || '').replace(/_banner$/, '');
+      const colorIdx = BANNER_COLORS.indexOf(colorName);
+      const base = bet && bet.Base !== undefined ? bet.Base : (colorIdx >= 0 ? colorIdx : (item.damage & 15));
       const img = composeBanner(this.assets, bannerLayers(base, bet && bet.Patterns));
       if (!img) return null;
       const key = 'banneritem:' + base + ':' + JSON.stringify((bet && bet.Patterns) || []);
@@ -401,9 +422,11 @@ export class ItemRenderer {
       return b.node;
     }
     if (name === 'shulker_box' || name.endsWith('_shulker_box')) {
-      // TileEntityItemStackRenderer shulker: closed box, color rides the
-      // item damage (contents don't change the icon — vanilla)
-      const sb = shulkerBoxNode(shulkerColor(item.damage), gui);
+      // TileEntityItemStackRenderer shulker: closed box; 26.3 items carry
+      // their colour in the item name, older rows in damage.
+      const colorName = String(this.game.items.name(item.id) || '').replace(/_shulker_box$/, '');
+      const color = BANNER_COLORS.includes(colorName) ? colorName : shulkerColor(item.damage);
+      const sb = shulkerBoxNode(color, gui);
       return sb.node;
     }
     if (name === 'conduit') {

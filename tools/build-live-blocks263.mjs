@@ -27,8 +27,9 @@ const TAG_DIR = path.join(JAR, 'data/minecraft/tags/block');
 const LOOT_DIR = path.join(JAR, 'data/minecraft/loot_table/blocks');
 const LANG_FILE = path.join(JAR, 'assets/minecraft/lang/en_us.json');
 
-if (!fs.existsSync(TAG_DIR) || !fs.existsSync(LOOT_DIR) || !fs.existsSync(LANG_FILE)) {
-  throw new Error('26.3 vanilla data missing under ' + JAR + ' (set VANILLA263_JAR_DIR to an extracted 26.3 client jar)');
+const hasJar = fs.existsSync(TAG_DIR) && fs.existsSync(LOOT_DIR) && fs.existsSync(LANG_FILE);
+if (!hasJar) {
+  console.warn('26.3 vanilla data missing under ' + JAR + '; using the checked-in app/data/loot263.json tables for drops only');
 }
 
 const blocks263 = readJson(path.join(ROOT, 'app/data/mc263-blocks.json')).blocks;
@@ -248,10 +249,43 @@ function condKind(c) {
   return x.type || 'other';
 }
 
+function matchBlockStateOf(c) {
+  const x = LOOT_ENTRY_COND(c);
+  if (!x) return null;
+  if (x.type === 'minecraft:match_block') {
+    return x.state && typeof x.state === 'object' ? { ...x.state } : null;
+  }
+  if (x.type === 'minecraft:all_of') {
+    let out = null;
+    for (const t of x.terms || []) {
+      const s = matchBlockStateOf(t);
+      if (s) out = { ...(out || {}), ...s };
+    }
+    return out;
+  }
+  return null;
+}
+
 function applyCondition(ctx, c) {
   const x = LOOT_ENTRY_COND(c);
   if (!x) return ctx;
+  if (x.type === 'minecraft:all_of') {
+    let out = { ...ctx };
+    for (const t of x.terms || []) out = applyCondition(out, t);
+    return out;
+  }
   const out = { ...ctx };
+  if (x.type === 'minecraft:match_block') {
+    if (x.state && typeof x.state === 'object') {
+      out.blockState = { ...(out.blockState || {}), ...x.state };
+    }
+    return out;
+  }
+  if (x.type === 'minecraft:random_chance') {
+    const p = Number(x.chance);
+    if (Number.isFinite(p)) out.randomChance = p;
+    return out;
+  }
   const kind = condKind(x);
   if (kind === 'silk') out.cond = out.cond === 'silk_or_shears' ? 'silk_or_shears' : 'silk';
   else if (kind === 'shears') out.cond = out.cond === 'silk_or_shears' ? 'silk_or_shears' : 'shears';
@@ -286,17 +320,34 @@ function applyCondition(ctx, c) {
   return out;
 }
 
-function modifiersOf(entry) {
-  let min = 1, max = 1, fortune = null, setCount = false;
-  let mods = entry.modifier !== undefined ? entry.modifier : entry.functions;
-  if (mods === undefined || mods === null) mods = [];
-  if (!Array.isArray(mods)) mods = [mods];
+function modsArray(m) {
+  if (m === undefined || m === null) return [];
+  return Array.isArray(m) ? m : [m];
+}
+
+function modifiersOf(entry, inheritedMods = []) {
+  let min = 1, max = 1, fortune = null, setCount = false, addCount = 0;
+  const setCountIf = [], addCountIf = [];
+  let limit = null, copyComponents = null, copySource = null, copyState = null;
+  const own = entry.modifier !== undefined ? entry.modifier : entry.functions;
+  const mods = [...inheritedMods, ...modsArray(own)];
   for (const m of mods) {
     if (!m || !m.type) continue;
     if (m.type === 'minecraft:set_count') {
-      // Conditional add modifiers (e.g. resin_clump's per-face +1 then -1)
-      // depend on live block state; a single drop keeps the base count 1.
-      if (m.add) continue;
+      const st = matchBlockStateOf(m.condition);
+      if (m.add) {
+        const n = Number(m.count);
+        if (Number.isFinite(n)) {
+          if (st) addCountIf.push({ state: st, count: n });
+          else addCount += n;
+        }
+        continue;
+      }
+      if (st) {
+        const n = Number(m.count);
+        if (Number.isFinite(n)) setCountIf.push({ state: st, count: n });
+        continue;
+      }
       const c = m.count;
       if (typeof c === 'number' && c >= 0) { setCount = true; min = max = c; }
       else if (c && typeof c === 'object') {
@@ -309,59 +360,87 @@ function modifiersOf(entry) {
         const f = bare(m.formula || '');
         fortune = f === 'ore_drops' ? 'ore' : (f === 'uniform_bonus_count' ? 'bonus' : (f || 'fortune'));
       }
+    } else if (m.type === 'minecraft:limit_count') {
+      const l = m.limit || {};
+      const o = {};
+      if (l.min !== undefined && Number.isFinite(Number(l.min))) o.min = Number(l.min);
+      if (l.max !== undefined && Number.isFinite(Number(l.max))) o.max = Number(l.max);
+      if (Object.keys(o).length) limit = o;
+    } else if (m.type === 'minecraft:copy_components') {
+      if (Array.isArray(m.include)) copyComponents = m.include.map((s) => bare(s));
+      copySource = bare(m.source || 'block_entity');
+    } else if (m.type === 'minecraft:copy_state') {
+      copyState = { block: bare(m.block), properties: (m.properties || []).map((s) => bare(s)) };
     }
   }
-  return { min, max, fortune, setCount };
+  return { min, max, fortune, setCount, setCountIf, addCountIf, addCount, limit, copyComponents, copySource, copyState };
 }
 
-function compactDrops(blockName) {
-  const file = path.join(LOOT_DIR, blockName + '.json');
-  if (!fs.existsSync(file)) return { drops: [], noDrop: true, dropSelf: false, silkSelf: false };
-  let table;
-  try { table = readJson(file); } catch { return { drops: [], noDrop: true, dropSelf: false, silkSelf: false }; }
+function compactDrops(blockName, tableOverride) {
+  let table = tableOverride;
+  if (!table) {
+    const file = path.join(LOOT_DIR, blockName + '.json');
+    if (!fs.existsSync(file)) return { drops: [], noDrop: true, dropSelf: false, silkSelf: false };
+    try { table = readJson(file); } catch { return { drops: [], noDrop: true, dropSelf: false, silkSelf: false }; }
+  }
   const rules = [];
-  const walk = (entry, ctx) => {
+  const walk = (entry, ctx, inheritedMods = []) => {
     if (!entry || typeof entry !== 'object') return;
     if (entry.type === 'minecraft:alternatives' || entry.type === 'alternatives') {
       for (const ch of entry.children || []) {
         let c2 = ctx;
         if (ch.condition !== undefined) c2 = applyCondition(c2, ch.condition);
         // conditions on the alternative entry itself (not child) are common
-        walk({ ...ch, condition: undefined }, c2);
+        walk({ ...ch, condition: undefined }, c2, inheritedMods);
       }
       return;
     }
     if (entry.type === 'minecraft:item' || entry.type === 'item') {
       const name = bare(entry.name || entry.item || '');
       if (!name) return;
-      const mods = modifiersOf(entry);
+      const mods = modifiersOf(entry, inheritedMods);
       const r = { item: name, count: mods.min, min: mods.min, max: mods.max };
       if (ctx.cond) r.condition = ctx.cond;
       if (ctx.cond === 'silk') r.silk = true;
       if (ctx.cond === 'shears') r.shears = true;
       if (ctx.cond === 'silk_or_shears') { r.silk = true; r.shears = true; }
       if (ctx.chance) { r.chance = ctx.chance.slice(); r.fortune = ctx.fortune || 'table_bonus'; }
+      if (ctx.randomChance !== undefined) r.randomChance = ctx.randomChance;
+      if (ctx.blockState && Object.keys(ctx.blockState).length) r.blockState = { ...ctx.blockState };
       if (mods.fortune) r.fortune = mods.fortune;
       if (ctx.toolTag) r.toolTag = ctx.toolTag;
       if (ctx.excludeToolDrop) r.excludeSilkShears = true;
+      if (mods.setCountIf.length) r.setCountIf = mods.setCountIf;
+      if (mods.addCountIf.length) r.addCountIf = mods.addCountIf;
+      if (mods.addCount) r.addCount = mods.addCount;
+      if (mods.limit) r.limit = mods.limit;
+      if (mods.copyComponents && mods.copyComponents.length) {
+        r.copyComponents = mods.copyComponents;
+        if (mods.copySource) r.copySource = mods.copySource;
+      }
+      if (mods.copyState) r.copyState = mods.copyState;
       rules.push(r);
       return;
     }
     if (entry.type === 'minecraft:dynamic' || entry.type === 'dynamic') {
-      rules.push({ item: 'dynamic', count: 1, min: 1, max: 1, condition: ctx.cond || 'normal', dynamic: bare(entry.name || '') });
+      const d = { item: 'dynamic', count: 1, min: 1, max: 1, condition: ctx.cond || 'normal', dynamic: bare(entry.name || '') };
+      if (ctx.blockState && Object.keys(ctx.blockState).length) d.blockState = { ...ctx.blockState };
+      if (ctx.randomChance !== undefined) d.randomChance = ctx.randomChance;
+      rules.push(d);
       return;
     }
     if (entry.type === 'minecraft:loot_table' || entry.type === 'loot_table') return;
     // Nested container entry
-    if (entry.children) for (const ch of entry.children) walk(ch, ctx);
+    if (entry.children) for (const ch of entry.children) walk(ch, ctx, inheritedMods);
   };
   for (const pool of table.pools || []) {
     let base = {};
     if (pool.condition !== undefined) base = applyCondition(base, pool.condition);
+    const poolMods = modsArray(pool.modifier !== undefined ? pool.modifier : pool.functions);
     for (const entry of pool.entries || []) {
       let ctx = base;
       if (entry.condition !== undefined) ctx = applyCondition(ctx, entry.condition);
-      walk(entry, ctx);
+      walk(entry, ctx, poolMods);
     }
   }
   // Deduplicate identical rules, keep compact
@@ -418,6 +497,20 @@ function renderOpacity(defaultState) {
 }
 
 // ---- build new rows --------------------------------------------------------
+const outFile = path.join(ROOT, 'app/data/blocks.json');
+if (!hasJar) {
+  const loot263 = readJson(path.join(ROOT, 'app/data/loot263.json'));
+  const updated = liveRowsAll.map((row) => {
+    if (row.name263 === undefined) return row;
+    const table = loot263.tables && loot263.tables[row.name263];
+    if (!table) return row;
+    const loot = compactDrops(row.name263, table);
+    return { ...row, drops: loot.drops, noDrop: loot.noDrop, dropSelf: loot.dropSelf, silkSelf: loot.silkSelf };
+  });
+  fs.writeFileSync(outFile, JSON.stringify(updated));
+  console.log(JSON.stringify({ mode: 'loot263-fallback', rows: updated.length, bytes: fs.statSync(outFile).size }, null, 1));
+  process.exit(0);
+}
 const existingNames = new Set(liveRows.map((r) => r.name));
 // Legacy 1.8 id 67 is named stone_stairs but maps to cobblestone_stairs in
 // 26.3; the real 26.3 stone_stairs block is appended after the 343..1360
@@ -477,7 +570,6 @@ for (const b of missing) {
 }
 
 const out = liveRows.concat(appended);
-const outFile = path.join(ROOT, 'app/data/blocks.json');
 fs.writeFileSync(outFile, JSON.stringify(out));
 
 const coveredByName = new Set(out.map((r) => r.name));

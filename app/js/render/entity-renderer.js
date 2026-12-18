@@ -1506,7 +1506,7 @@ export class EntityRenderer {
 
   _renderItem(e, v, p, partial) {
     const it = e.item;
-    const key = it ? it.id + ':' + it.damage + ':' + Math.min(5, it.count) + ':' + (this.game.items.hasEffect(it) ? 1 : 0) : null;
+    const key = it ? this.game.itemRenderer.iconKey(it) + ':' + Math.min(5, it.count) + ':' + (this.game.items.hasEffect(it) ? 1 : 0) : null;
     if (key !== v.itemKey) {
       v.itemKey = key;
       if (v.inner) v.root.remove(v.inner);

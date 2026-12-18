@@ -20,6 +20,7 @@ import { Inventory, ContainerWindow, copy } from '../modules/shared.js';
 import { initBiomes263, biomeCount263, initTint263, mapPixelRgb263, MAP_BASE_COLORS, LEGACY_WATER_MAP } from '../modules/shared.js';
 import { getPotionEffects, DownloadingTerrainScreen } from '../modules/shared.js';
 import { craftResult, bannerItem, bannerBaseOf, bannerPatternsOf, fwFlightOf, shulkerItem, shulkerSlotsOf } from '../modules/shared.js';
+import { blockStateFor } from '../lib/blocktable263.js';
 import { chunkRandom, seedString } from './random.js';
 import { emitModEvent, runModCommand, runModDispenser, tickModBlockEntities, spawnModBlockEntity, removeModBlockEntity, modBlockEntityFor, modLootDrops, modQualifiedName, modSmeltingFor, modPlacementOf, modBlockEntityData, setModBlockEntityData } from '../modules/shared.js';
 import { pasteMapped, undoPaste } from './schematic-paste.js';
@@ -247,6 +248,170 @@ const yOfKey = (k) => { const p = String(k).split(','); return Number(p[1]); };
 let FULL263 = null;
 let FULL263_READY = false;
 const bare263 = (s) => String(s == null ? '' : s).replace(/^#/, '').replace(/^minecraft:/, '');
+
+// Legacy banner damage order (0 black .. 15 white), used by the new coloured
+// banner block rows whose item id already names the colour.
+const BANNER_BASE_BY_NAME = {
+  black_banner: 0, red_banner: 1, green_banner: 2, brown_banner: 3,
+  blue_banner: 4, purple_banner: 5, cyan_banner: 6, light_gray_banner: 7,
+  gray_banner: 8, pink_banner: 9, lime_banner: 10, yellow_banner: 11,
+  light_blue_banner: 12, magenta_banner: 13, orange_banner: 14, white_banner: 15,
+};
+const SKULL_KIND_BY_NAME = {
+  skeleton_skull: 0, wither_skeleton_skull: 1, zombie_head: 2, player_head: 3,
+  creeper_head: 4, dragon_head: 5, piglin_head: 6,
+};
+
+// Typed NBT helper for the compact block-loot copy_* modifiers. Existing
+// bannerNbt/shulkerItem already return typed trees; plain values from server
+// maps are wrapped here.
+function nbtTag263(v) {
+  if (v && typeof v === 'object' && typeof v.t === 'number' && 'v' in v) return v;
+  if (typeof v === 'string') return { t: 8, v };
+  if (typeof v === 'boolean') return { t: 1, v: v ? 1 : 0 };
+  if (typeof v === 'number') return Number.isInteger(v) ? { t: 4, v } : { t: 5, v };
+  if (Array.isArray(v)) {
+    const items = v.map(nbtTag263);
+    return { t: 9, v: { et: items.length ? items[0].t : 10, items } };
+  }
+  if (v && typeof v === 'object') {
+    const out = {};
+    for (const [k, val] of Object.entries(v)) if (val !== undefined) out[k] = nbtTag263(val);
+    return { t: 10, v: out };
+  }
+  return { t: 8, v: String(v) };
+}
+
+// Resolve the block state properties for a drop. `opts.props` is the test /
+// direct-call override. Otherwise opts.meta (captured before dig removes the
+// block) wins over opts.state, which may already be air at drop time.
+function statePropsForDrop263(def, opts = {}) {
+  if (opts.props && typeof opts.props === 'object') return opts.props;
+  let meta = 0;
+  if (opts.meta !== undefined && opts.meta !== null) meta = opts.meta | 0;
+  else if (opts.state !== undefined && opts.state !== null) meta = opts.state & 15;
+  try {
+    const st = blockStateFor(def.id, meta);
+    if (st && st.properties) return st.properties;
+  } catch {}
+  return {};
+}
+
+function stateMatches263(required, props) {
+  if (!required || typeof required !== 'object') return true;
+  for (const [k, v] of Object.entries(required)) {
+    if (!props || props[k] === undefined) return false;
+    if (String(props[k]) !== String(v)) return false;
+  }
+  return true;
+}
+
+function slotsFromBlockMap263(map, key, n) {
+  if (!map || !key) return null;
+  const v = map.get(key);
+  if (!v) return null;
+  const src = Array.isArray(v) ? v : (v.slots || []);
+  const out = new Array(n).fill(null);
+  for (let i = 0; i < n && i < src.length; i++) out[i] = src[i] || null;
+  return out;
+}
+
+// Build the item NBT copied by copy_components / copy_state. Block entity data
+// rides BlockEntityTag (same shape as bannerNbt/shulkerItem); copied block
+// state properties ride a top-level BlockState compound.
+function copyNbtForRule263(self, def, r, opts = {}, props = {}) {
+  const comps = Array.isArray(r.copyComponents) ? r.copyComponents.map((c) => bare263(c)) : [];
+  const key = opts && opts.x !== undefined ? opts.x + ',' + opts.y + ',' + opts.z : null;
+  const blockName = bare263(def.name263 || def.name || r.item);
+  let nbt = null;
+  const ensure = () => (nbt || (nbt = { t: 10, v: {} }));
+  const ensureBet = () => {
+    const n = ensure();
+    if (!n.v.BlockEntityTag) n.v.BlockEntityTag = { t: 10, v: {} };
+    return n.v.BlockEntityTag.v;
+  };
+  if (comps.includes('banner_patterns')) {
+    const t = key && self.banners ? self.banners.get(key) : null;
+    const baseName = blockName.replace(/_wall_banner$/, '_banner');
+    const base = t && t.base !== undefined
+      ? (t.base | 0) & 15
+      : (BANNER_BASE_BY_NAME[baseName] !== undefined ? BANNER_BASE_BY_NAME[baseName] : 0);
+    const patterns = (t && Array.isArray(t.patterns)) ? t.patterns : [];
+    const bn = bannerItem(base, patterns).nbt;
+    Object.assign(ensureBet(), bn.v.BlockEntityTag.v);
+  }
+  if (comps.includes('container')) {
+    let slots = null;
+    if (/shulker/.test(blockName)) slots = slotsFromBlockMap263(self.shulkers, key, 27);
+    else if (blockName === 'beacon') slots = slotsFromBlockMap263(self.beacons, key, 1);
+    else if (/chest|barrel/.test(blockName)) slots = slotsFromBlockMap263(self.chestLoot, key, 27);
+    if (!slots) slots = new Array(27).fill(null);
+    const sn = shulkerItem(0, slots).nbt;
+    Object.assign(ensureBet(), sn.v.BlockEntityTag.v);
+  }
+  if (comps.includes('bees')) {
+    const h = key && self.beehives ? self.beehives.get(key) : null;
+    const bees = Array.isArray(h) ? h : ((h && (h.bees || h.Bees)) || []);
+    ensureBet().Bees = nbtTag263(bees);
+  }
+  if (comps.includes('pot_decorations')) {
+    const p = key && self.decoratedPots ? self.decoratedPots.get(key) : null;
+    const dec = (p && (p.decorations || p.sherds || p.pot_decorations)) || [];
+    ensureBet().PotDecorations = nbtTag263(dec);
+  }
+  const extra = key && self.blockEntityExtra ? self.blockEntityExtra.get(key) : null;
+  if (comps.includes('profile')) {
+    const prof = (key && self.skullProfiles ? self.skullProfiles.get(key) : null) || (extra && extra.profile);
+    if (prof) ensureBet().profile = nbtTag263(prof);
+  }
+  if (comps.includes('note_block_sound')) {
+    const snd = (key && self.noteBlockSounds ? self.noteBlockSounds.get(key) : null) || (extra && extra.note_block_sound);
+    if (snd) ensureBet().note_block_sound = nbtTag263(snd);
+  }
+  if (comps.includes('custom_name')) {
+    const names = self.customNames || self.blockEntityNames;
+    const nm = (key && names ? names.get(key) : null) || (extra && extra.custom_name);
+    if (nm) {
+      ensureBet().custom_name = nbtTag263(nm);
+      const n = ensure();
+      if (!n.v.display) n.v.display = { t: 10, v: {} };
+      n.v.display.v.Name = nbtTag263(nm);
+    }
+  }
+  if (extra) {
+    for (const k of ['item_name', 'tooltip_display', 'rarity', 'lock', 'container_loot']) {
+      if (comps.includes(k) && extra[k] !== undefined) ensureBet()[k] = nbtTag263(extra[k]);
+    }
+  }
+  // Skull block entities keep their kind outside the block state. Copy it so
+  // the dropped head keeps its type even after the block entity entry is gone.
+  if (/skull|head$/.test(blockName) &&
+      (comps.includes('profile') || comps.includes('note_block_sound') || comps.includes('custom_name'))) {
+    const sk = key && self.skulls ? self.skulls.get(key) : undefined;
+    const kind = sk !== undefined ? (typeof sk === 'object' ? sk.kind : sk)
+      : SKULL_KIND_BY_NAME[blockName.replace(/_wall_/, '_')];
+    if (kind !== undefined) ensureBet().SkullType = { t: 1, v: kind | 0 };
+    if (props && props.rotation !== undefined) ensureBet().Rot = { t: 1, v: Number(props.rotation) | 0 };
+  }
+  if (r.copyState && typeof r.copyState === 'object') {
+    const list = Array.isArray(r.copyState.properties) ? r.copyState.properties : [];
+    const bs = {};
+    for (const p of list) {
+      const k = bare263(p);
+      if (props && props[k] !== undefined) bs[k] = nbtTag263(String(props[k]));
+    }
+    if (Object.keys(bs).length) ensure().v.BlockState = { t: 10, v: bs };
+  }
+  return nbt;
+}
+function bannerColorFromName(name) {
+  const n = bare263(name).replace(/_wall_banner$/, '_banner');
+  return BANNER_BASE_BY_NAME[n] !== undefined ? BANNER_BASE_BY_NAME[n] : 0;
+}
+function skullKindFromName(name) {
+  const n = bare263(name).replace(/_wall_/, '_');
+  return SKULL_KIND_BY_NAME[n] !== undefined ? SKULL_KIND_BY_NAME[n] : 0;
+}
 function readData263Sync(name) {
   try {
     if (typeof process === 'undefined' || typeof process.getBuiltinModule !== 'function') return null;
@@ -1004,6 +1169,9 @@ export class LocalServer {
     this.stairShape = new Map();
     this.pots = new Map(); // "x,y,z" -> {item, data} flower-pot contents (tile action 5)
     this.banners = new Map(); // "x,y,z" -> {base, patterns:[{Color,Pattern}]} banner contents (tile action 6)
+    this.beehives = new Map(); // "x,y,z" -> {bees:[...]} beehive/bee_nest block entity data
+    this.decoratedPots = new Map(); // "x,y,z" -> {sherds:[...]} decorated pot block entity data
+    this.blockEntityExtra = new Map(); // "x,y,z" -> extra copied block-entity components
     this.jukes = new Map(); // "x,y,z" -> record item id 2256-2267 (playing disc)
    this.chestLoot = new Map(); // "x,y,z" -> items array (generated on first open)
    this.enderInv = new Array(27).fill(null); // per-player ender chest contents (vanilla InventoryEnderChest: global across dims, survives death)
@@ -2350,7 +2518,8 @@ export class LocalServer {
   clearBlockEntityAt(x, y, z) {
     const key = x + ',' + y + ',' + z;
     for (const m of [this.signs, this.chestLoot, this.furnaces, this.campfires, this.hoppers, this.disp, this.brews,
-      this.beacons, this.shulkers, this.anvils, this.enchants, this.jukes, this.banners, this.skulls, this.pots]) {
+      this.beacons, this.shulkers, this.anvils, this.enchants, this.jukes, this.banners, this.skulls, this.pots,
+      this.beehives, this.decoratedPots, this.blockEntityExtra]) {
       if (m && m.delete) m.delete(key);
     }
     if (modBlockEntityFor(idOf(this.getBlock(x, y, z)))) removeModBlockEntity(this, x, y, z);
@@ -4541,6 +4710,7 @@ export class LocalServer {
     if (!this.drops) return;
     for (const [id, d] of this.drops) {
       this.send({ name: 'spawn_entity', entityId: id, type: 2, x: d.x, y: d.y, z: d.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+      if (d.item) this.send({ name: 'entity_metadata', entityId: id, metadata: { 10: d.item } });
     }
   }
 
@@ -10726,8 +10896,14 @@ export class LocalServer {
 
   spawnDrop(x, y, z, item, motion) {
     const id = this.nextEid++;
-    this.drops.set(id, { x, y, z, vx: (motion ? motion[0] : (Math.random() - 0.5) * 0.2), vy: (motion ? motion[1] : 0.25), vz: (motion ? motion[2] : (Math.random() - 0.5) * 0.2), item: this.normalizeItem263(copy(item)), age: 0 });
-    this.send({ name: 'spawn_entity', entityId: id, type: 2, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    const stack = this.normalizeItem263(copy(item));
+    this.drops.set(id, { x, y, z, vx: (motion ? motion[0] : (Math.random() - 0.5) * 0.2), vy: (motion ? motion[1] : 0.25), vz: (motion ? motion[2] : (Math.random() - 0.5) * 0.2), item: stack, age: 0 });
+    if (typeof this.send === 'function') {
+      this.send({ name: 'spawn_entity', entityId: id, type: 2, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+      // EntityItem metadata slot 10 carries the stack, including the NBT that
+      // copy_components / copy_state put on the drop.
+      this.send({ name: 'entity_metadata', entityId: id, metadata: { 10: stack } });
+    }
     return id;
   }
 
@@ -11767,13 +11943,35 @@ export class LocalServer {
   // Evaluate the compact vanilla 26.3 block loot rules stored on each new
   // block row (generated from the official block loot tables). Handles Silk
   // Touch, shears, Fortune, chances and tool predicates.
-  dropsFor263Row(def, heldTool, randInt) {
+  dropsFor263Row(def, heldTool, randInt, opts = null) {
     const drops = Array.isArray(def.drops) ? def.drops : [];
     const silk = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
     const fortune = heldTool ? (this.enchLvlOf(heldTool, 35) | 0) : 0;
     const toolName = heldTool ? bare263((typeof this.itemLabel === 'function' && this.itemLabel(heldTool.id)) || '') : '';
     const isShears = !!heldTool && (heldTool.id === 359 || toolName === 'shears');
     const isSilk = silk > 0;
+    const ri = typeof randInt === 'function' ? randInt : (n) => Math.floor(Math.random() * n);
+    // Direct 3-arg calls (the older full-gameplay test) carry no block state
+    // context. Keep their old state-agnostic result; real drops pass opts.
+    const hasStateContext = opts !== null && opts !== undefined;
+    opts = opts || {};
+    let props = opts.props || null;
+    if (!props) {
+      let meta = opts.meta;
+      if (meta === undefined && opts.state !== undefined) meta = opts.state & 15;
+      if (meta === undefined) meta = 0;
+      const stt = blockStateFor(def.id, meta);
+      props = (stt && stt.properties) || {};
+    }
+    const stateMatches = (req) => {
+      if (!req) return true;
+      for (const [k, v] of Object.entries(req)) {
+        if (String(props[k]) !== String(v)) return false;
+      }
+      return true;
+    };
+    const key = (opts && opts.x !== undefined && opts.y !== undefined && opts.z !== undefined)
+      ? `${opts.x},${opts.y},${opts.z}` : null;
     const isSilkRule = (r) => !!(r.silk || r.condition === 'silk' || r.condition === 'silk_or_shears');
     const isShearsRule = (r) => !!(r.shears || r.condition === 'shears' || r.condition === 'silk_or_shears');
     let pool;
@@ -11804,7 +12002,12 @@ export class LocalServer {
     const out = [];
     for (const r of pool) {
       if (!r) continue;
+      if (hasStateContext && r.blockState && !stateMatches(r.blockState)) continue;
       if (r.toolTag && !toolTagOk(r.toolTag)) continue;
+      if (r.randomChance !== undefined) {
+        const p = Number(r.randomChance);
+        if (!(p >= 1 || (p > 0 && ri(1000000) < Math.floor(p * 1000000)))) continue;
+      }
       if (r.chance) {
         const arr = Array.isArray(r.chance) ? r.chance : [r.chance];
         const p = Number(arr[Math.min(fortune, arr.length - 1)]);
@@ -11812,16 +12015,27 @@ export class LocalServer {
       }
       let count = (r.min !== undefined ? r.min : (r.count !== undefined ? r.count : 1)) | 0;
       const max = (r.max !== undefined ? r.max : count) | 0;
-      if (max > count) count += randInt(max - count + 1);
+      if (max > count) count += ri(max - count + 1);
+      if (hasStateContext && Array.isArray(r.setCountIf)) {
+        for (const sc of r.setCountIf) if (sc && stateMatches(sc.state || sc.blockState || sc.match)) count = sc.count | 0;
+      }
+      if (hasStateContext && Array.isArray(r.addCountIf)) {
+        for (const ac of r.addCountIf) if (ac && stateMatches(ac.state || ac.blockState || ac.match)) count += ac.count | 0;
+      }
+      if (hasStateContext && r.addCount) count += r.addCount | 0;
       if (fortune > 0 && r.fortune && !isSilk && !isShears) {
         if (r.fortune === 'ore') {
-          const j = randInt(fortune + 2) - 1;
+          const j = ri(fortune + 2) - 1;
           count *= Math.max(0, j) + 1;
         } else if (r.fortune === 'bonus' || r.fortune === 'uniform_bonus_count') {
-          count += randInt(fortune + 1);
+          count += ri(fortune + 1);
         } else if (r.fortune === 'fortune') {
-          count += randInt(fortune + 1);
+          count += ri(fortune + 1);
         }
+      }
+      if (r.limit) {
+        if (r.limit.min !== undefined) count = Math.max(r.limit.min | 0, count);
+        if (r.limit.max !== undefined) count = Math.min(r.limit.max | 0, count);
       }
       if (count <= 0) continue;
       // Dynamic loot (decorated pot sherds) needs block-entity contents and a
@@ -11829,7 +12043,14 @@ export class LocalServer {
       // in the same table already drops the default-state pot.
       if (r.item === 'dynamic') continue;
       const iid = this.itemId263ForDrop(r.item);
-      if (iid !== null) out.push({ id: iid, count, damage: (r.meta || 0) | 0 });
+      if (iid !== null) {
+        const nbt = copyNbtForRule263(this, def, r, opts, props);
+        let damage = (r.meta || 0) | 0;
+        if (iid === 425 && nbt && nbt.v && nbt.v.BlockEntityTag && nbt.v.BlockEntityTag.v && nbt.v.BlockEntityTag.v.Base) {
+          damage = nbt.v.BlockEntityTag.v.Base.v | 0;
+        }
+        out.push({ id: iid, count, damage, nbt: nbt || null });
+      }
     }
     return out;
   }
@@ -11837,9 +12058,9 @@ export class LocalServer {
   dropForBlock(id, meta, x, y, z, tool = undefined) {
     // tool: undefined = read the held item (player dig); null = no tool
     // (explosion / command path); object = explicit tool stack.
-    const put = (iid, count = 1, damage = 0) => {
+    const put = (iid, count = 1, damage = 0, nbt = null) => {
       if (count <= 0) return;
-      this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: iid, count, damage, nbt: null });
+      this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: iid, count, damage, nbt });
     };
     const heldTool = tool === undefined ? (this.sinv && this.sinv.main ? this.sinv.main[this.game.heldSlot] : null) : tool;
     const randInt = (n) => Math.floor(Math.random() * n);
@@ -11867,8 +12088,17 @@ export class LocalServer {
       const row263 = this.blockDef(id);
       if (row263 && row263.name263 && Array.isArray(row263.drops)) {
         if (tileDrops) {
-          const drops = this.dropsFor263Row(row263, heldTool, randInt);
-          for (const d of drops) put(d.id, d.count, d.damage || 0);
+          const state = this.getBlock(x, y, z);
+          const drops = this.dropsFor263Row(row263, heldTool, randInt, { x, y, z, state, meta });
+          for (const d of drops) put(d.id, d.count, d.damage || 0, d.nbt || null);
+          const key = x + ',' + y + ',' + z;
+          const n263 = bare263(row263.name263);
+          if (this.banners && (/_banner$|_wall_banner$/.test(n263))) this.banners.delete(key);
+          if (this.shulkers && /_shulker_box$/.test(n263)) this.shulkers.delete(key);
+          if (this.skulls && (/_head$|_skull$/.test(n263))) this.skulls.delete(key);
+          if (this.beehives && (n263 === 'beehive' || n263 === 'bee_nest')) this.beehives.delete(key);
+          if (this.chestLoot && (n263 === 'barrel' || /_copper_chest$/.test(n263))) this.chestLoot.delete(key);
+          if (this.decoratedPots && n263 === 'decorated_pot') this.decoratedPots.delete(key);
           // Vanilla ore XP (only without Silk Touch).
           const silkOn = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
           const xp = {
@@ -12503,6 +12733,41 @@ export class LocalServer {
       if (!slots || slots.length !== 27) slots = new Array(27).fill(null);
       this.shulkers.set(tx + ',' + ty + ',' + tz, { slots });
       this.markDirty();
+    }
+    // New 26.3 block rows: keep the same block-entity data on placement so
+    // copy_components/copy_state can put it back on the dropped item.
+    const placedRow263 = this.blockDef(placed >> 4);
+    const placedName263 = placedRow263 && placedRow263.name263 ? bare263(placedRow263.name263) : '';
+    if (placedName263) {
+      const key = tx + ',' + ty + ',' + tz;
+      if (/_skull$|_head$/.test(placedName263)) {
+        if (!this.skulls) this.skulls = new Map();
+        const kind = skullKindFromName(placedName263);
+        this.skulls.set(key, kind);
+        this.send({ name: 'tile_entity_data', location: { x: tx, y: ty, z: tz }, action: 4, nbtData: { t: 10, v: { SkullType: { t: 1, v: kind }, Rot: { t: 1, v: placed & 15 } } } });
+        this.markDirty();
+      }
+      if (/_banner$|_wall_banner$/.test(placedName263)) {
+        if (!this.banners) this.banners = new Map();
+        const pats = held ? bannerPatternsOf(held) : [];
+        this.banners.set(key, {
+          base: bannerColorFromName(placedName263),
+          patterns: pats.map((p) => ({ Color: p.Color & 15, Pattern: String(p.Pattern) })),
+        });
+        this.sendBanner(tx, ty, tz);
+        this.markDirty();
+      }
+      if (/_shulker_box$/.test(placedName263)) {
+        if (!this.shulkers) this.shulkers = new Map();
+        let slots = held ? shulkerSlotsOf(held) : null;
+        if (!slots || slots.length !== 27) slots = new Array(27).fill(null);
+        this.shulkers.set(key, { slots });
+        this.markDirty();
+      }
+      if (placedName263 === 'beehive' || placedName263 === 'bee_nest') {
+        if (!this.beehives) this.beehives = new Map();
+        if (!this.beehives.has(key)) this.beehives.set(key, { bees: [] });
+      }
     }
     if (!this.isCreative()) {
       held.count--;
