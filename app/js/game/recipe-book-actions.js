@@ -17,6 +17,7 @@ const STATION_LABEL = {
   campfire: 'Campfire',
   stonecutter: 'Stonecutter',
   smithing: 'Smithing Table',
+  brewing_stand: 'Brewing Stand',
 };
 const COOKING_STATION = {
   smelting: 'furnace',
@@ -58,17 +59,21 @@ export function getRecipeBookContext(screen) {
   if (type === 'smithing' || type === 'smithing_table') {
     return { kind: 'smithing', inputSlots: [0, 1, 2], outputSlot: 3, playerSlots: range(4, 40) };
   }
+  if (type === 'brewing_stand') {
+    return { kind: 'brewing', inputSlots: [0, 1, 2, 3], playerSlots: range(5, 41) };
+  }
   return { kind: 'unsupported', playerSlots: [] };
 }
 
 function categoryOf(entry) {
   const cat = String(entry && entry.category || '').toLowerCase();
-  if (cat === 'crafting' || cat === 'cooking' || cat === 'stonecutting' || cat === 'smithing') return cat;
+  if (cat === 'crafting' || cat === 'cooking' || cat === 'stonecutting' || cat === 'smithing' || cat === 'brewing') return cat;
   const type = bare((entry && (entry.type || (entry.recipe && entry.recipe.type))) || '');
   if (type === 'crafting_shaped' || type === 'crafting_shapeless' || type.startsWith('crafting_')) return 'crafting';
   if (type === 'smelting' || type === 'blasting' || type === 'smoking' || type === 'campfire_cooking') return 'cooking';
   if (type === 'stonecutting') return 'stonecutting';
   if (type === 'smithing_transform' || type === 'smithing_trim') return 'smithing';
+  if (type === 'brewing') return 'brewing';
   return '';
 }
 
@@ -96,12 +101,22 @@ function localMatch(stack, cell) {
   let ok = false;
   if (Array.isArray(ref.ids)) ok = ref.ids.some((v) => (v | 0) === id);
   else if (ref.id !== undefined || ref.item !== undefined) ok = ((ref.id !== undefined ? ref.id : ref.item) | 0) === id;
-  if (!ok) return false;
-  const meta = ref.meta !== undefined ? ref.meta : ref.damage !== undefined ? ref.damage : ref.metadata;
-  if (meta !== undefined && meta !== null && (meta | 0) !== -1 && (meta | 0) !== 32767) {
+  if (ok) {
+    const meta = ref.meta !== undefined ? ref.meta : ref.damage !== undefined ? ref.damage : ref.metadata;
+    if (meta === undefined || meta === null || (meta | 0) === -1 || (meta | 0) === 32767) return true;
     return (stack.damage | 0) === (meta | 0);
   }
-  return true;
+  if (Array.isArray(ref.aliases)) {
+    for (const a of ref.aliases) {
+      if (!a) continue;
+      const aid = Array.isArray(a) ? a[0] : a.id;
+      const admg = Array.isArray(a) ? a[1] : a.damage;
+      if ((aid | 0) !== id) continue;
+      if (admg === undefined || admg === null || (admg | 0) === -1) return true;
+      if ((stack.damage | 0) === (admg | 0)) return true;
+    }
+  }
+  return false;
 }
 
 function stackMatches(stack, cell, game) {
@@ -218,6 +233,9 @@ function stationRefs(entry, ctx, category) {
     const direct = [pick('template'), pick('base'), pick('addition')];
     return direct.map((ref, i) => ref || normalized[i] || null);
   }
+  if (category === 'brewing' || ctx.kind === 'brewing') {
+    return [normalized[0] || null, normalized[1] || null];
+  }
   const first = normalized[0] || null;
   return [pick('ingredient', 'input', 'item') || first];
 }
@@ -231,6 +249,7 @@ function stationFor(entry) {
   }
   if (cat === 'stonecutting') return 'stonecutter';
   if (cat === 'smithing') return 'smithing';
+  if (cat === 'brewing') return 'brewing_stand';
   return '';
 }
 
@@ -259,13 +278,17 @@ export function canApplyRecipe(entry, context) {
   const want = stationFor(entry);
   if (!want) return { ok: false, reason: 'Unknown station' };
   const label = STATION_LABEL[want] || 'station';
-  const current = ctx.kind === 'smithing_table' ? 'smithing' : ctx.kind;
-  if (current !== want) return { ok: false, reason: 'Requires ' + label };
+  const current = ctx.kind === 'smithing_table' ? 'smithing' : ctx.kind === 'brewing_stand' ? 'brewing' : ctx.kind;
+  const wantKind = want === 'brewing_stand' ? 'brewing' : want;
+  if (current !== wantKind) return { ok: false, reason: 'Requires ' + label };
   if (ctx.kind === 'smithing' && (!Array.isArray(ctx.inputSlots) || ctx.inputSlots.length < 3)) {
     return { ok: false, reason: 'Smithing slots unavailable' };
   }
   if (ctx.kind === 'campfire' && (!Array.isArray(ctx.inputSlots) || ctx.inputSlots.length < 1)) {
     return { ok: false, reason: 'Campfire slots unavailable' };
+  }
+  if (want === 'brewing_stand' && (!Array.isArray(ctx.inputSlots) || ctx.inputSlots.length < 4)) {
+    return { ok: false, reason: 'Brewing slots unavailable' };
   }
   return { ok: true, reason: '' };
 }
@@ -563,8 +586,37 @@ function applyCrafting(screen, entry, ctx, game, inv, container) {
   return { applied: true, ghost: false, kind: 'crafting', message: 'Filled crafting grid' };
 }
 
+function applyBrewing(screen, entry, ctx, game, inv, container) {
+  const reqs = (entry.requirements || []).map(ingredientOf);
+  if (reqs.length < 2 || !reqs[0] || !reqs[1]) return ghostResult(entry, game, 'Recipe data unavailable for this station');
+  const bottleSlots = [0, 1, 2];
+  const reagentSlot = 3;
+  const available = [...stacksInSlots(container, ctx.playerSlots), ...stacksInSlots(container, ctx.inputSlots)];
+  const check = checkCraft(entry, available, game);
+  if (!check.craftable) return ghostResult(entry, game, 'Missing ingredients', check.missing);
+  if (container.get(reagentSlot)) return ghostResult(entry, game, 'Ingredient slot is not empty');
+  const bottleSlot = bottleSlots.find((s) => !container.get(s));
+  if (bottleSlot === undefined) return ghostResult(entry, game, 'Bottle slots are full');
+  if (inv.cursor) {
+    returnCursorToPlayer(screen, ctx);
+    if (inv.cursor) return ghostResult(entry, game, 'Put down the held item first');
+  }
+  const placedBottle = placeOne(screen, ctx, bottleSlot, reqs[0], game);
+  if (!placedBottle.ok) {
+    rollbackSlots(screen, ctx, [bottleSlot]);
+    return placedBottle.reason === 'Missing ingredients' ? ghostResult(entry, game, placedBottle.reason) : { applied: false, ghost: false, reason: placedBottle.reason, message: placedBottle.reason };
+  }
+  const placedReagent = placeOne(screen, ctx, reagentSlot, reqs[1], game);
+  if (!placedReagent.ok) {
+    rollbackSlots(screen, ctx, [bottleSlot, reagentSlot]);
+    return placedReagent.reason === 'Missing ingredients' ? ghostResult(entry, game, placedReagent.reason) : { applied: false, ghost: false, reason: placedReagent.reason, message: placedReagent.reason };
+  }
+  return { applied: true, ghost: false, kind: 'brewing', message: 'Set brewing recipe' };
+}
+
 function applyStation(screen, entry, ctx, game, inv, container) {
   const category = categoryOf(entry);
+  if (category === 'brewing') return applyBrewing(screen, entry, ctx, game, inv, container);
   const inputSlots = ctx.inputSlots || [];
   const refs = stationRefs(entry, ctx, category);
   if (!refs.length || refs.length > inputSlots.length || refs.some((r) => !r)) {

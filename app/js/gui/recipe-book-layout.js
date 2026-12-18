@@ -6,6 +6,7 @@ export const RECIPE_BOOK_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'cooking', label: 'Cooking' }),
   Object.freeze({ id: 'stonecutting', label: 'Stonecutting' }),
   Object.freeze({ id: 'smithing', label: 'Smithing' }),
+  Object.freeze({ id: 'brewing', label: 'Brewing' }),
 ]);
 
 // TouchControls draws and intercepts its own close button at this GUI rect.
@@ -157,8 +158,10 @@ export function computeRecipeBookLayout(opts = {}) {
   // 12 glyphs fit "Page 116/116" (the most pages in the 1,266 crafting tab).
   const pageLabelW = 74;
   const tabGap = touch ? 4 : 3;
-  const tabW = Math.floor((innerW - tabGap * 3) / 4);
-  const tabsX = innerX + Math.floor((innerW - (tabW * 4 + tabGap * 3)) / 2);
+  const tabCount = RECIPE_BOOK_CATEGORIES.length;
+  const tabW = Math.floor((innerW - tabGap * (tabCount - 1)) / tabCount);
+  const tabsTotalW = tabW * tabCount + tabGap * (tabCount - 1);
+  const tabsX = innerX + Math.floor((innerW - tabsTotalW) / 2);
   const tabsY = headerBottom + gap;
   const tabs = RECIPE_BOOK_CATEGORIES.map((cat, i) => ({
     id: cat.id, label: cat.label,

@@ -222,6 +222,21 @@ node tests/test-select-world.mjs
 echo '== touch + controller mapping, icons, options and wiring =='
 node tests/test-touch.mjs
 
+echo '== 26.3 brewing table: 279 recipes, potion codes, new effect potions =='
+node tests/test-brewing-table263.mjs
+
+echo '== 26.3 brewing stand: 5 slots, blaze powder fuel, 400-tick batches, table wiring =='
+node tests/test-brewing-stand263.mjs
+
+echo '== 26.3 brewing stand: save and load round trip =='
+node tests/test-brewing-save263.mjs
+
+echo '== 26.3 potion effects: infested, oozing, weaving, wind charged =='
+node tests/test-brewing-effects263.mjs
+
+echo '== 26.3 recipe book brewing tab =='
+node tests/test-recipe-book-brewing263.mjs
+
 echo '== 26.3 recipe book: tabs, search, craftable-only, ghost/action, touch keypad =='
 node tests/test-recipe-book.mjs
 

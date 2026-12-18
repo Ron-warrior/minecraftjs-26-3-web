@@ -26,6 +26,7 @@ const recipes263 = load('app/data/recipes263.json');
 const cooking263 = load('app/data/cooking263.json');
 const stonecutting263 = load('app/data/stonecutting263.json');
 const smithing263 = load('app/data/smithing263.json');
+const brewing263 = load('app/data/brewing263.json');
 const recipes = load('app/data/recipes.json');
 const itemsJson = load('app/data/items.json');
 initRecipes(recipes);
@@ -42,7 +43,7 @@ const nameFor = (stack) => {
   if (typeof stack === 'number') return names.get(stack) || ('Item ' + stack);
   return names.get(stack.id) || (itemById.get(stack.id)?.name ? `Item ${stack.id}` : `Item ${stack.id}`);
 };
-const data = { recipes263, cooking263, stonecutting263, smithing263, creative: { tabs: [] } };
+const data = { recipes263, cooking263, stonecutting263, smithing263, brewing263, creative: { tabs: [] } };
 const book = buildRecipeBook(data, { nameFor });
 const allEntries = book.entries;
 const entryBy = (category, id) => allEntries.find((e) => {
@@ -270,11 +271,12 @@ function openStation(game, type, size, title) {
   const game = makeGame();
   const screen = initScreen(game, new InventoryScreen(game));
   const rb = openBook(screen);
-  ok('index has the four required categories', RECIPE_BOOK_CATEGORIES.map((c) => c.id).join(',') === 'crafting,cooking,stonecutting,smithing');
-  ok('category counts are 1266/116/351/30',
+  ok('index has the five required categories', RECIPE_BOOK_CATEGORIES.map((c) => c.id).join(',') === 'crafting,cooking,stonecutting,smithing,brewing');
+  ok('category counts are 1266/116/351/30/279',
     rb.index.categoryCounts.crafting === 1266 && rb.index.categoryCounts.cooking === 116 &&
-    rb.index.categoryCounts.stonecutting === 351 && rb.index.categoryCounts.smithing === 30);
-  ok('four visible tabs exist in layout', rb._layout.tabs.length === 4 && rb._layout.tabs.every((t) => t.w > 0 && t.h >= 18));
+    rb.index.categoryCounts.stonecutting === 351 && rb.index.categoryCounts.smithing === 30 &&
+    rb.index.categoryCounts.brewing === 279);
+  ok('five visible tabs exist in layout', rb._layout.tabs.length === 5 && rb._layout.tabs.every((t) => t.w > 0 && t.h >= 18));
   ok('crafting tab starts with 1266 recipes', rb.category === 'crafting' && rb.filtered.length === 1266);
   ok('pager draws the full page count, not a clipped label',
     game.gui.texts.some((t) => t.text === 'Page 1/116') && rb._layout.pageLabel.w >= 72, String(rb._layout.pageLabel.w));
@@ -289,6 +291,8 @@ function openStation(game, type, size, title) {
   ok('smithing tab selects 30 recipes', rb.category === 'smithing' && rb.filtered.length === 30);
   const subs = new Set(rb.filtered.map((e) => e.subtitle));
   ok('smithing tab includes transforms and trims', subs.has('Transform') && subs.has('Trim'));
+  clickRect(screen, tabRect(screen, 'brewing'));
+  ok('brewing tab selects 279 recipes', rb.category === 'brewing' && rb.filtered.length === 279, `${rb.category}:${rb.filtered.length}`);
   clickRect(screen, tabRect(screen, 'crafting'));
   ok('crafting tab returns to 1266 recipes', rb.category === 'crafting' && rb.filtered.length === 1266);
 }
@@ -533,7 +537,7 @@ function openStation(game, type, size, title) {
     const label = `${w}x${h}`;
     ok(`${label} touch panel fits and avoids the top close strip`, layout.panel.x >= 0 && layout.panel.y >= 28 && layout.panel.x + layout.panel.w <= w && layout.panel.y + layout.panel.h <= h);
     ok(`${label} touch close target is large`, layout.close.w >= 44 && layout.close.h >= 30);
-    ok(`${label} four touch tabs are large enough`, layout.tabs.length === 4 && layout.tabs.every((t) => t.w >= 44 && t.h >= 28));
+    ok(`${label} five touch tabs are large enough`, layout.tabs.length === 5 && layout.tabs.every((t) => t.w >= 44 && t.h >= 28));
     ok(`${label} search and clear targets are large enough`, layout.search.h >= 30 && layout.clearSearch.w >= 28 && layout.clearSearch.h >= 28);
     ok(`${label} craftable toggle and pager targets are large enough`, layout.craftableToggle.h >= 28 && layout.prev.w >= 36 && layout.prev.h >= 28 && layout.next.w >= 36 && layout.next.h >= 28);
     ok(`${label} touch rows are thumb-sized`, layout.rowHeight >= 30 && layout.rows.length >= 1 && layout.rows.every((r) => r.h >= 30));
@@ -627,7 +631,7 @@ function openStation(game, type, size, title) {
     /mouseDownButton\(mx, my\)/.test(src) && /rb\.key\(e\)/.test(src) &&
     /rb\.char\(c\)/.test(src) && /rb\.wheel\(d\)/.test(src) &&
     /recipeBook:\s*'KeyR'/.test(fs.readFileSync(new URL('../app/js/game/settings.js', import.meta.url), 'utf8')));
-  ok('layout categories match the UI labels', RECIPE_BOOK_CATEGORIES.map((c) => c.id).join(',') === 'crafting,cooking,stonecutting,smithing');
+  ok('layout categories match the UI labels', RECIPE_BOOK_CATEGORIES.map((c) => c.id).join(',') === 'crafting,cooking,stonecutting,smithing,brewing');
 }
 
 function intersects(a, b) {

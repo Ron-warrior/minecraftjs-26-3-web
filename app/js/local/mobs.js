@@ -5,6 +5,7 @@ import { chunkRandom, JavaRandom } from './random.js';
 import { newEffects, addEffect, effectAmp, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { SKELETON_SPEED, skeletonUncertainty, skeletonArrowDamage, tippedDuration } from './vanilla/arrow.js';
 import { getPotionEffects } from '../modules/shared.js';
+import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
 import { mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
 import { rollMobLoot } from './vanilla26/loot263.js';
 // (S5: the custom-ring stronghold gate is retired — exact portal-room
@@ -511,6 +512,10 @@ export class Mobs {
     }
     m.health -= n;
     m.panic = 40;
+    // 26.3 infested: a hurt holder can spawn silverfish (10% per level)
+    if (m.effects && m.effects.has(31) && n > 0) {
+      try { applyInfestedOnHurt(this.s, { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height }, m.effects.get(31)); } catch {}
+    }
     if (m.type === 57) {
       // zombie pigmen: group anger (vanilla ~20-40s + nearby pack joins)
       m.anger = 400;
@@ -610,6 +615,10 @@ export class Mobs {
   kill(id, loot = 0, pk = 0, opts = {}) {
     const m = this.list.get(id);
     if (!m) return;
+    // 26.3 oozing / weaving / wind_charged trigger on death.
+    if (m.effects && m.effects.size) {
+      try { applyDeathEffects(this.s, { x: m.x, y: m.y, z: m.z, id: m.id }, m.effects); } catch {}
+    }
     // 1.8 gates dropFewItems/dropEquipment and the death XP in onDeathUpdate
     // with doMobLoot. Slime splits, the dragon egg and horse chest spills are
     // outside that gate in vanilla.
@@ -3072,7 +3081,13 @@ export class Mobs {
       case 'death': {
         const m = this.list.get(e.mobId | 0);
         if (!m) break;
-        if (e.flags & 6) { this.remove(m.id); break; }
+        if (e.flags & 6) {
+          if (m.effects && m.effects.size) {
+            try { applyDeathEffects(s, { x: m.x, y: m.y, z: m.z, id: m.id }, m.effects); } catch {}
+          }
+          this.remove(m.id);
+          break;
+        }
         this.kill(m.id, 0, e.killedByPlayer ? 1 : 0, { rustLoot: true });
         break;
       }

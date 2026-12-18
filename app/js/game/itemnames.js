@@ -66,7 +66,15 @@ const EFFECTS = ['', 'moveSpeed', 'moveSlowdown', 'digSpeed', 'digSlowDown', 'da
   'weakness', 'poison', 'wither', 'healthBoost', 'absorption', 'saturation',
   // 24-28 have no 1.8 potion items; filled with vanilla post-1.8 ids so the
   // effect HUD/tooltips can name them (B4d2: 29 conduitPower).
-  'glowing', 'levitation', 'luck', 'unluck', 'slowFalling', 'conduitPower', 'dolphinsGrace'];
+  'glowing', 'levitation', 'luck', 'unluck', 'slowFalling', 'conduitPower', 'dolphinsGrace',
+  'infested', 'oozing', 'weaving', 'windCharged'];
+// 26.3 effect.minecraft.* keys (snake_case) indexed like EFFECTS.
+const EFFECT_SNAKE = ['', 'speed', 'slowness', 'haste', 'mining_fatigue', 'strength',
+  'instant_health', 'instant_damage', 'jump_boost', 'nausea', 'regeneration', 'resistance',
+  'fire_resistance', 'water_breathing', 'invisibility', 'blindness', 'night_vision', 'hunger',
+  'weakness', 'poison', 'wither', 'health_boost', 'absorption', 'saturation', 'glowing',
+  'levitation', 'luck', 'unluck', 'slow_falling', 'conduit_power', 'dolphins_grace',
+  'infested', 'oozing', 'weaving', 'wind_charged'];
 // PotionHelper.potionPrefixes, indexed by PotionHelper.getPotionPrefixIndex
 const POTION_PREFIXES = ['mundane', 'uninteresting', 'bland', 'clear', 'milky', 'diffuse', 'artless', 'thin', 'awkward', 'flat', 'bulky',
   'bungling', 'buttered', 'smooth', 'suave', 'debonair', 'thick', 'elegant', 'fancy', 'charming', 'dashing', 'refined', 'cordial',
@@ -145,13 +153,25 @@ export class ItemNames {
     const splash = (d & 16384) ? this.t('potion.prefix.grenade') + ' ' : '';
     const effects = this.items.potionEffects(item);
     if (effects.length) {
-      const k = 'potion.' + (EFFECTS[effects[0].id] || 'empty') + '.postfix';
-      return splash + this.t(k);
+      const eid = effects[0].id;
+      const k = 'potion.' + (EFFECTS[eid] || 'empty') + '.postfix';
+      if (this.has(k)) return splash + this.t(k);
+      const snake = EFFECT_SNAKE[eid] || EFFECTS[eid] || 'empty';
+      const form = (d & 16384) ? 'splash_potion' : (item.id === 441 ? 'lingering_potion' : 'potion');
+      const lk = 'item.minecraft.' + form + '.effect.' + snake;
+      if (this.has(lk)) return this.t(lk);
+      const ek = 'effect.minecraft.' + snake;
+      return splash + (this.has(ek) ? this.t(ek) : this.t(k));
     }
     const prefix = POTION_PREFIXES[potionPrefixIndex(d)] || 'mundane';
     return splash + this.t('potion.prefix.' + prefix) + ' ' + this.t('item.potion.name');
   }
 
-  effectName(id) { return this.t('potion.' + (EFFECTS[id] || 'empty')); }
+  effectName(id) {
+    const k = 'potion.' + (EFFECTS[id] || 'empty');
+    if (this.has(k)) return this.t(k);
+    const ek = 'effect.minecraft.' + (EFFECT_SNAKE[id] || EFFECTS[id] || 'empty');
+    return this.has(ek) ? this.t(ek) : this.t(k);
+  }
   recordDescription(id) { return RECORDS[id] ? this.t('item.record.' + RECORDS[id] + '.desc') : null; }
 }

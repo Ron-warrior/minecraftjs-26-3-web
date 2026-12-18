@@ -90,6 +90,8 @@ const EFFECT_NAMES = {
   14: 'invisibility', 15: 'blindness', 16: 'night_vision', 17: 'hunger', 18: 'weakness',
   19: 'poison', 20: 'wither', 21: 'health_boost', 22: 'absorption', 23: 'saturation',
   24: 'glowing', 25: 'levitation', 26: 'luck', 27: 'unluck',
+  28: 'slow_falling', 29: 'conduit_power', 30: 'dolphins_grace',
+  31: 'infested', 32: 'oozing', 33: 'weaving', 34: 'wind_charged',
 };
 const EFFECT_IDS = Object.fromEntries(Object.entries(EFFECT_NAMES).map(([k, v]) => [v, Number(k)]));
 // Dye order used by Minecraft (0 = white). Team colours use another order.

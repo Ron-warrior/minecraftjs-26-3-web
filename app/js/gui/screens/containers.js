@@ -488,7 +488,14 @@ class CampfireScreen extends SimpleScreen {
 }
 
 class BrewingScreen extends SimpleScreen {
-  constructor(game, win) { super(game, win, 'gui/container/brewing_stand.png', [[0, 56, 46], [1, 79, 53], [2, 102, 46], [3, 79, 17]]); }
+  constructor(game, win) {
+    // 26.3 slots: 0-2 potion bottles, 3 ingredient, 4 blaze powder fuel.
+    super(game, win, 'gui/container/brewing_stand.png', [[0, 56, 46], [1, 79, 53], [2, 102, 46], [3, 79, 17], [4, 17, 17]]);
+  }
+  recipeBookEnabled() { return true; }
+  recipeBookContext() {
+    return { kind: 'brewing', stationType: 'minecraft:brewing_stand', inputSlots: [0, 1, 2, 3], playerSlots: slotRange(5, 36) };
+  }
   drawBackground(gui) {
     super.drawBackground(gui);
     const t = this.container.properties[0] || 0;

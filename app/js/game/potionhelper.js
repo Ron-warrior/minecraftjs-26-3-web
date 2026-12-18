@@ -30,9 +30,106 @@ export const POTIONS = {
   21: { name: 'potion.healthBoost', bad: false, color: 16284963, eff: 1, mods: [['generic.maxHealth', 4, 0]] },
   22: { name: 'potion.absorption', bad: false, color: 0x2552a5, eff: 1 },
   23: { name: 'potion.saturation', bad: false, color: 16262179, eff: 1, instant: true },
+  28: { name: 'potion.slowFalling', bad: false, color: 0x8bd6ff, eff: 1 },
   29: { name: 'potion.conduitPower', bad: false, color: 0x1dc5d1, eff: 1 },
   30: { name: 'potion.dolphinsGrace', bad: false, color: 0x7dd4ff, eff: 1 },
+  31: { name: 'potion.infested', bad: true, color: 0x8c9b8c, eff: 1 },
+  32: { name: 'potion.oozing', bad: true, color: 0x17550b, eff: 1 },
+  33: { name: 'potion.weaving', bad: true, color: 0x7f5b21, eff: 1 },
+  34: { name: 'potion.windCharged', bad: true, color: 0x5db4ff, eff: 1 },
 };
+
+// 26.3 potion names -> engine damage value (without the 0x4000 splash bit).
+// Legacy 1.8 potions keep their historical damage values so old saves and
+// tests keep working. Potions with no 1.8 encoding (slow falling, turtle
+// master, infested, oozing, weaving, wind charged) live in bits 7-12:
+// base = 0x2000 | (index << 7), long adds 0x40, strong adds 0x20.
+const LEGACY_BASE_DAMAGE = {
+  water: 0, awkward: 16, thick: 32, mundane: 8192,
+  regeneration: 8193, swiftness: 8194, fire_resistance: 8195, poison: 8196,
+  healing: 8197, night_vision: 8198, weakness: 8200, strength: 8201,
+  slowness: 8202, leaping: 8203, harming: 8204, water_breathing: 8205,
+  invisibility: 8206,
+};
+const NAMED_BASE_DAMAGE = {
+  slow_falling: 0x2000 | (1 << 7),
+  turtle_master: 0x2000 | (2 << 7),
+  infested: 0x2000 | (3 << 7),
+  oozing: 0x2000 | (4 << 7),
+  weaving: 0x2000 | (5 << 7),
+  wind_charged: 0x2000 | (6 << 7),
+};
+const LONG_NAMES = ['fire_resistance', 'invisibility', 'leaping', 'night_vision', 'poison',
+  'regeneration', 'slow_falling', 'slowness', 'strength', 'swiftness', 'turtle_master',
+  'water_breathing', 'weakness'];
+const STRONG_NAMES = ['harming', 'healing', 'leaping', 'poison', 'regeneration', 'slowness',
+  'strength', 'swiftness', 'turtle_master'];
+const POTION_BASE_BARE = {};
+for (const [name, dmg] of Object.entries(LEGACY_BASE_DAMAGE)) POTION_BASE_BARE[name] = dmg;
+for (const [name, dmg] of Object.entries(NAMED_BASE_DAMAGE)) POTION_BASE_BARE[name] = dmg;
+for (const name of LONG_NAMES) POTION_BASE_BARE['long_' + name] = POTION_BASE_BARE[name] + 0x40;
+for (const name of STRONG_NAMES) POTION_BASE_BARE['strong_' + name] = POTION_BASE_BARE[name] + 0x20;
+
+export const POTION_NAMES = Object.freeze([
+  'water', 'mundane', 'thick', 'awkward',
+  'night_vision', 'invisibility', 'leaping', 'fire_resistance', 'swiftness',
+  'slowness', 'turtle_master', 'water_breathing', 'healing', 'harming',
+  'poison', 'regeneration', 'strength', 'weakness', 'slow_falling',
+  'infested', 'oozing', 'weaving', 'wind_charged',
+  ...LONG_NAMES.map((n) => 'long_' + n),
+  ...STRONG_NAMES.map((n) => 'strong_' + n),
+]);
+
+const POTION_NAME_REVERSE = new Map();
+for (const [name, dmg] of Object.entries(POTION_BASE_BARE)) POTION_NAME_REVERSE.set(dmg, name);
+
+const barePotionName = (name) => String(name === undefined || name === null ? '' : name).replace(/^minecraft:/, '');
+
+// potionDamageFor('minecraft:long_swiftness', { splash: true })
+export function potionDamageFor(name, opts = {}) {
+  const bare = barePotionName(name);
+  if (!Object.prototype.hasOwnProperty.call(POTION_BASE_BARE, bare)) return null;
+  let dmg = POTION_BASE_BARE[bare];
+  if (opts && opts.splash) dmg |= 0x4000;
+  return dmg;
+}
+
+// potionNameForDamage(8258) -> 'long_swiftness' (splash bit ignored)
+export function potionNameForDamage(damage) {
+  const base = (damage | 0) & ~0x4000;
+  if (POTION_NAME_REVERSE.has(base)) return POTION_NAME_REVERSE.get(base);
+  return null;
+}
+
+function namedPotionEffects(index, damage) {
+  const long = (damage & 0x40) !== 0;
+  const strong = (damage & 0x20) !== 0;
+  const splash = (damage & 0x4000) !== 0;
+  let list;
+  if (index === 1) {
+    list = [{ id: 28, duration: long ? 4800 : 1800, amplifier: 0, particles: true }];
+  } else if (index === 2) {
+    const slowness = strong ? 5 : 3;
+    const resistance = strong ? 3 : 2;
+    const duration = long ? 800 : 400;
+    list = [
+      { id: 2, duration, amplifier: slowness, particles: true },
+      { id: 11, duration, amplifier: resistance, particles: true },
+    ];
+  } else if (index === 3) {
+    list = [{ id: 31, duration: 3600, amplifier: 0, particles: true }];
+  } else if (index === 4) {
+    list = [{ id: 32, duration: 3600, amplifier: 0, particles: true }];
+  } else if (index === 5) {
+    list = [{ id: 33, duration: 3600, amplifier: 0, particles: true }];
+  } else if (index === 6) {
+    list = [{ id: 34, duration: 3600, amplifier: 0, particles: true }];
+  } else {
+    return [];
+  }
+  if (splash) for (const e of list) e.duration = Math.round(e.duration * 0.75 + 0.5);
+  return list;
+}
 
 // Potion.getAttributeModifierAmount (PotionAttackDamage: strength 1.3, weakness -0.5F per level)
 export function modifierAmount(id, amplifier, amount) {
@@ -119,6 +216,12 @@ const cache = new Map();
 export function getPotionEffects(damage) {
   let list = cache.get(damage);
   if (list) return list;
+  const namedIdx = (damage >> 7) & 63;
+  if (namedIdx >= 1 && namedIdx <= 6 && (damage & 0x1f80) !== 0) {
+    list = namedPotionEffects(namedIdx, damage);
+    cache.set(damage, list);
+    return list;
+  }
   list = [];
   for (let id = 1; id < 32; id++) {
     const p = POTIONS[id], req = REQUIREMENTS[id];

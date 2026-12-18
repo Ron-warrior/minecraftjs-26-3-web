@@ -8,6 +8,7 @@ export const RECIPE_BOOK_CATEGORIES = [
   { id: 'cooking', label: 'Cooking' },
   { id: 'stonecutting', label: 'Stonecutting' },
   { id: 'smithing', label: 'Smithing' },
+  { id: 'brewing', label: 'Brewing' },
 ];
 
 const WILDCARD_META = new Set([-1, 32767]);
@@ -60,7 +61,12 @@ export function normalizeIngredient(raw) {
   else if (raw.id !== undefined) ids = uniqueIds([raw.id]);
   else if (raw.item !== undefined) ids = uniqueIds([raw.item]);
   if (!ids.length) return null;
-  return { ref: raw, ids, meta: nilMeta(raw) };
+  const aliases = Array.isArray(raw.aliases)
+    ? raw.aliases.map((a) => (Array.isArray(a) ? { id: asInt(a[0]), damage: asInt(a[1]) ?? -1 }
+      : (a && typeof a === 'object' ? { id: asInt(a.id), damage: a.damage !== undefined ? asInt(a.damage) : (a.meta !== undefined ? asInt(a.meta) : -1) } : null)))
+      .filter((a) => a && a.id !== null && a.id > 0)
+    : [];
+  return { ref: raw, ids, meta: nilMeta(raw), aliases };
 }
 
 function normalizeIngredientList(list) {
@@ -107,10 +113,20 @@ export function matchesIngredient(stack, ingredientOrRef) {
   const damageRaw = stack.damage !== undefined ? stack.damage : (stack.meta !== undefined ? stack.meta : 0);
   const damage = asInt(damageRaw) ?? 0;
   const ing = normalizeIngredient(ingredientOrRef);
-  if (!ing || !ing.ids.includes(id)) return false;
-  const meta = ing.meta;
-  if (WILDCARD_META.has(meta)) return true;
-  return damage === meta;
+  if (!ing) return false;
+  if (ing.ids.includes(id)) {
+    const meta = ing.meta;
+    if (WILDCARD_META.has(meta)) return true;
+    if (damage === meta) return true;
+  }
+  if (Array.isArray(ing.aliases)) {
+    for (const a of ing.aliases) {
+      if ((a.id | 0) !== id) continue;
+      if (a.damage === undefined || a.damage === null || WILDCARD_META.has(a.damage)) return true;
+      if (damage === (a.damage | 0)) return true;
+    }
+  }
+  return false;
 }
 
 function stackCountOf(stack) {
@@ -615,6 +631,52 @@ function patternTitle(recipe, nameFor) {
   return `${words.join(' ')} Armor Trim`;
 }
 
+function buildBrewingEntries(brewing263, nameFor, out) {
+  const list = Array.isArray(brewing263 && brewing263.recipes) ? brewing263.recipes : (Array.isArray(brewing263) ? brewing263 : []);
+  for (const recipe of list) {
+    if (!recipe || typeof recipe !== 'object') continue;
+    const type = String(recipe.type || 'minecraft:brewing');
+    const id = String(recipe.id || '');
+    const rawOut = recipe.output || recipe.result || {};
+    const rawIn = recipe.input || {};
+    const rawReagent = recipe.reagent || {};
+    const result = makeStack({ id: rawOut.itemId !== undefined ? rawOut.itemId : rawOut.id, count: 1, damage: rawOut.damage || 0 }, null, 1);
+    const subtitle = rawIn.item === 'splash_potion' ? 'Splash' : rawIn.item === 'lingering_potion' ? 'Lingering' : 'Brewing';
+    const entry = baseEntry({
+      key: 'brewing:' + id,
+      id,
+      category: 'brewing',
+      type,
+      station: 'brewing_stand',
+      subtitle,
+      title: nameFor(result),
+      result,
+      recipe,
+      requirements: [],
+      grid: null,
+      ingredientStacks: [],
+      ingredientNames: [],
+      special: false,
+      generic: false,
+    });
+    entry.potion = rawOut.potion || '';
+    entry.inputPotion = rawIn.potion || '';
+    entry.inputItem = rawIn.item || 'potion';
+    entry.reagent = rawReagent.name || String(rawReagent.item || '').replace(/^minecraft:/, '');
+    const inputIng = normalizeIngredient({
+      id: rawIn.itemId !== undefined ? rawIn.itemId : rawIn.id,
+      damage: rawIn.damage || 0,
+    });
+    const reagentIng = normalizeIngredient({
+      id: rawReagent.id !== undefined ? rawReagent.id : rawReagent.itemId,
+      damage: rawReagent.damage !== undefined ? rawReagent.damage : 0,
+      aliases: rawReagent.aliases,
+    });
+    prepareRequirements([inputIng, reagentIng].filter(Boolean), nameFor, entry);
+    out.brewing.push(entry);
+  }
+}
+
 function buildSmithingEntries(smithing263, nameFor, out) {
   const transform = Array.isArray(smithing263 && smithing263.transform) ? smithing263.transform : [];
   for (const recipe of transform) {
@@ -677,12 +739,13 @@ function buildSmithingEntries(smithing263, nameFor, out) {
 export function buildRecipeBook(data, opts = {}) {
   const source = data || {};
   const nameFor = makeNameFor(opts);
-  const out = { crafting: [], cooking: [], stonecutting: [], smithing: [] };
+  const out = { crafting: [], cooking: [], stonecutting: [], smithing: [], brewing: [] };
   buildCraftingEntries(source.recipes263, nameFor, out);
   buildCookingEntries(source.cooking263, nameFor, out);
   buildStonecuttingEntries(source.stonecutting263, nameFor, out);
   buildSmithingEntries(source.smithing263, nameFor, out);
-  const entries = [...out.crafting, ...out.cooking, ...out.stonecutting, ...out.smithing];
+  buildBrewingEntries(source.brewing263, nameFor, out);
+  const entries = [...out.crafting, ...out.cooking, ...out.stonecutting, ...out.smithing, ...out.brewing];
   // Keys must stay unique even if a future data file repeats an id.
   const seenKeys = new Map();
   for (const e of entries) {
@@ -695,6 +758,7 @@ export function buildRecipeBook(data, opts = {}) {
     cooking: out.cooking.length,
     stonecutting: out.stonecutting.length,
     smithing: out.smithing.length,
+    brewing: out.brewing.length,
   };
   return { entries, byCategory: out, categoryCounts };
 }
@@ -711,7 +775,11 @@ function normalizeSearch(value) {
 function searchHaystack(entry, nameFor) {
   const parts = [
     entry.title, entry.id, entry.type, entry.subtitle, entry.station, entry.category,
+    entry.potion, entry.inputPotion, entry.reagent, entry.inputItem,
     entry.recipe && entry.recipe.group,
+    entry.recipe && entry.recipe.input && entry.recipe.input.potion,
+    entry.recipe && entry.recipe.reagent && entry.recipe.reagent.name,
+    entry.recipe && entry.recipe.output && entry.recipe.output.potion,
   ];
   for (const n of entry.ingredientNames || []) parts.push(n);
   // Search also covers every tag option name even if a tag label is abbreviated.
@@ -797,6 +865,7 @@ export function compatibleStation(entry, contextKind) {
   }
   if (entry.category === 'stonecutting') return kind === 'stonecutter';
   if (entry.category === 'smithing') return kind === 'smithing' || kind === 'smithing_table';
+  if (entry.category === 'brewing') return kind === 'brewing_stand' || kind === 'brewing';
   return false;
 }
 

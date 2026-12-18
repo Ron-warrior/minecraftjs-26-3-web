@@ -262,7 +262,12 @@ export function armorType(item) {
 const SMELTABLE = new Set([15, 14, 12, 4, 17, 162, 81, 337, 87, 82, 98, 319, 363, 365, 349, 423, 411, 392, 16, 73, 74, 21, 56, 129, 153, 19, 24, 2352]);
 const FUEL = new Set([5, 6, 17, 162, 47, 53, 54, 58, 65, 72, 84, 85, 96, 107, 126, 134, 135, 136, 143, 146, 151, 163, 164, 173, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192,
   263, 268, 269, 270, 271, 290, 280, 327, 369, 346, 281, 323, 324, 333, 427, 428, 429, 430, 431, 425, 25, 308]);
-const BREWING_INGREDIENTS = new Set([372, 348, 331, 289, 376, 353, 370, 382, 377, 378, 396, 375, 349, 414, 437, 441]);
+// 26.3 brewing reagents (data/brewing263.json) plus legacy ids that map to the
+// same items (382 glistering melon, 349:3 pufferfish). Blaze powder (377) is
+// the fuel in slot 4, not an ingredient.
+const BREWING_POTIONS = new Set([373, 374, 441, 6261, 262]);
+const BREWING_INGREDIENTS = new Set([372, 348, 331, 289, 376, 353, 370, 382, 378, 396, 375, 349, 414, 437, 441,
+  6157, 6117, 2431, 6040, 6247, 2539, 2869, 1]);
 const BEACON_PAYMENT = new Set([388, 264, 266, 265]);
 
 // Base container: slots with rules; also used for the player inventory (window 0)
@@ -745,8 +750,9 @@ export class ContainerWindow extends ContainerBase {
         if (i === 1) slot.valid = (it) => !!it && (FUEL.has(it.id) || it.id === 325);
         break;
       case 'minecraft:brewing_stand':
-        if (i < 3) { slot.valid = (it) => !!it && (it.id === 373 || it.id === 374 || it.id === 262); slot.limit = 1; }
-        else slot.valid = (it) => !!it && BREWING_INGREDIENTS.has(it.id);
+        if (i < 3) { slot.valid = (it) => !!it && BREWING_POTIONS.has(it.id); slot.limit = 1; }
+        else if (i === 3) slot.valid = (it) => !!it && BREWING_INGREDIENTS.has(it.id) && it.id !== 377;
+        else if (i === 4) slot.valid = (it) => !!it && it.id === 377;
         break;
       case 'minecraft:enchanting_table':
         if (i === 0) { slot.limit = 1; }
@@ -871,13 +877,13 @@ export class ContainerWindow extends ContainerBase {
         return true;
       }
       if (t === 'minecraft:brewing_stand') {
-        if ((i < 0 || i > 2) && i !== 3) {
-          if (BREWING_INGREDIENTS.has(it.id) && !this.get(3)) { if (!m(3, 4, false)) return false; }
-          else if (it.id === 373 || it.id === 374) { if (!m(0, 3, false)) return false; }
-          else if (i >= 4 && i < 31) { if (!m(31, 40, false)) return false; }
-          else if (i >= 31 && i < 40) { if (!m(4, 31, false)) return false; }
-          else if (!m(4, 40, false)) return false;
-        } else if (!m(4, 40, true)) return false;
+        if (i >= 0 && i < n) { if (!m(n, total, true)) return false; }
+        else if (it.id === 377) { if (!m(4, 5, false)) return false; }
+        else if (BREWING_INGREDIENTS.has(it.id) && it.id !== 377) { if (!m(3, 4, false)) return false; }
+        else if (BREWING_POTIONS.has(it.id)) { if (!m(0, 3, false)) return false; }
+        else if (i >= n && i < n + 27) { if (!m(n + 27, total, false)) return false; }
+        else if (i >= n + 27 && i < total) { if (!m(n, n + 27, false)) return false; }
+        else if (!m(n, total, false)) return false;
         return true;
       }
       if (t === 'minecraft:enchanting_table') {

@@ -57,6 +57,7 @@ import { staticCollisionBoxes } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
 import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
 import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
+import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
 import { blastBlocks, blockExposure, blastDamage, blastKnockback, entityBox } from './vanilla/explosion.js';
 
 // Arrow items: plain (1.8 id), spectral + tipped (post-1.8 ids the engine
@@ -391,17 +392,71 @@ function normalizeSmithing263(raw, self) {
   }
   return out;
 }
+function normalizeBrewing263(raw, self) {
+  const out = {
+    recipes: [], potions: (raw && raw.potions) || {},
+    brewTime: (raw && (raw.brewTime | 0)) || 400,
+    fuelPerBlazePowder: (raw && (raw.fuelPerBlazePowder | 0)) || 20,
+  };
+  let arr = null;
+  if (Array.isArray(raw)) arr = raw;
+  else if (raw && Array.isArray(raw.recipes)) arr = raw.recipes;
+  else if (raw && Array.isArray(raw.brewing)) arr = raw.brewing;
+  if (!arr) return out;
+  const side = (v, fallbackItemId) => {
+    if (!v || typeof v !== 'object') return null;
+    let id = v.itemId !== undefined ? v.itemId | 0 : 0;
+    if (!id && typeof v.item === 'string') {
+      const n = bare263(v.item);
+      if (n === 'lingering_potion') id = 441;
+      else if (n === 'potion' || n === 'splash_potion') id = 373;
+    }
+    if (!id) id = fallbackItemId;
+    let damage = v.damage !== undefined ? v.damage | 0 : 0;
+    if (v.potion && typeof v.potion === 'string' && !numberDamageGiven(v)) {
+      const pm = out.potions[bare263(v.potion)];
+      if (pm && pm.damage !== undefined) damage = pm.damage | 0;
+    }
+    if (typeof v.item === 'string' && bare263(v.item) === 'splash_potion' && !(damage & 0x4000)) damage |= 0x4000;
+    return { item: typeof v.item === 'string' ? v.item : '', itemId: id, damage, potion: v.potion !== undefined ? bare263(v.potion) : null };
+  };
+  const numberDamageGiven = (v) => v.damage !== undefined && v.damage !== null;
+  for (const e of arr) {
+    if (!e || typeof e !== 'object') continue;
+    const input = side(e.input, 373);
+    const output = side(e.output, 373);
+    const r = e.reagent && typeof e.reagent === 'object' ? e.reagent : {};
+    let rid = r.id !== undefined ? r.id | 0 : 0;
+    if (!rid && typeof r.item === 'string') {
+      const hit = nameMap263(self).get(bare263(r.item));
+      if (hit) rid = hit.id;
+    }
+    if (!input || !output || !rid) continue;
+    const reagent = {
+      item: typeof r.item === 'string' ? r.item : ('minecraft:' + bare263(r.name || '')),
+      name: bare263(r.name || r.item || ''),
+      id: rid,
+      damage: r.damage !== undefined && r.damage !== null ? r.damage | 0 : 0,
+      aliases: Array.isArray(r.aliases) ? r.aliases.filter((a) => Array.isArray(a) && a.length >= 1).map((a) => [a[0] | 0, a[1] !== undefined ? a[1] | 0 : 0]) : [],
+    };
+    out.recipes.push({ id: String(e.id || ''), type: 'minecraft:brewing', input, reagent, output });
+  }
+  return out;
+}
 function indexFull263(raw, self) {
   const data = raw || {};
   const cookingRaw = data.cooking || {};
   const full = {
     cookingRaw, stonecuttingRaw: data.stonecutting || {}, smithingRaw: data.smithing || {},
+    brewingRaw: data.brewing || data.brewing263 || null,
     cooking: { smelting: [], blasting: [], smoking: [], campfire: [] },
     stonecutting: [], smithing: { transform: [], trim: [] },
+    brewing: { recipes: [], potions: {}, brewTime: 400, fuelPerBlazePowder: 20 },
   };
   for (const kind of ['smelting', 'blasting', 'smoking', 'campfire']) full.cooking[kind] = normalizeCookingList263(cookingRaw, kind, self);
   full.stonecutting = normalizeStonecutting263(full.stonecuttingRaw, self);
   full.smithing = normalizeSmithing263(full.smithingRaw, self);
+  full.brewing = normalizeBrewing263(full.brewingRaw, self);
   return full;
 }
 function ensureFull263(self) {
@@ -414,13 +469,14 @@ function ensureFull263(self) {
       cooking: readData263Sync('cooking263.json'),
       stonecutting: readData263Sync('stonecutting263.json'),
       smithing: readData263Sync('smithing263.json'),
+      brewing: readData263Sync('brewing263.json'),
     };
     FULL263 = { _raw: raw, _blocksKey: -1, _itemsKey: -1 };
     Object.assign(FULL263, indexFull263(raw, self));
   }
   // Re-index when self supplies the newly loaded tables (or after an async fetch).
   if (FULL263._raw && (FULL263._blocksKey !== keyBlocks || FULL263._itemsKey !== keyItems)) {
-    const was = { cookingRaw: FULL263.cookingRaw, stonecuttingRaw: FULL263.stonecuttingRaw, smithingRaw: FULL263.smithingRaw };
+    const was = { cookingRaw: FULL263.cookingRaw, stonecuttingRaw: FULL263.stonecuttingRaw, smithingRaw: FULL263.smithingRaw, brewingRaw: FULL263.brewingRaw };
     Object.assign(FULL263, indexFull263(FULL263._raw || was, self));
     FULL263._blocksKey = keyBlocks; FULL263._itemsKey = keyItems;
   }
@@ -2219,7 +2275,13 @@ export class LocalServer {
     }
     if (id === B.HOPPER) { const s = slotsOf(this.hoppers, 5); return s ? { kind: 'hopper', slots: s } : null; }
     if (id === B.DISPENSER || id === B.DROPPER) { const s = slotsOf(this.disp, 9); return s ? { kind: 'disp', slots: s } : null; }
-    if (id === B.BREWING) { const s = slotsOf(this.brews, 4); return s ? { kind: 'brew', slots: s } : null; }
+    if (id === B.BREWING) {
+      const b = this.brews && this.brews.get(key);
+      if (!b) return null;
+      this.normalizeBrew(b);
+      const s = b.slots.map((it) => (it ? { ...it, nbt: it.nbt || null } : null));
+      return { kind: 'brew', slots: s };
+    }
     if (modBlockEntityFor(id)) {
       const mod = modBlockEntityData(this, x, y, z);
       return mod ? { kind: 'mod', modData: mod.data || {} } : null;
@@ -2261,7 +2323,7 @@ export class LocalServer {
       this.disp.set(key, { slots: items(9) });
     } else if (data.kind === 'brew' && id === B.BREWING) {
       if (!this.brews) this.brews = new Map();
-      this.brews.set(key, { slots: items(4), time: 0, ing: null });
+      this.brews.set(key, this.normalizeBrew({ slots: items(5), time: 0, ing: null, fuel: 0 }));
     } else if (data.kind === 'sign' && (id === B.SIGN_STAND || id === B.SIGN_WALL)) {
       const lines = (data.lines || []).slice(0, 4).map((s) => String(s == null ? '' : s));
       while (lines.length < 4) lines.push('');
@@ -2451,11 +2513,11 @@ export class LocalServer {
       if (d) for (const s of d.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
       if (this.disp) this.disp.delete(x + ',' + y + ',' + z);
     }
-    // brewing-stand registry follows the block (4 slots: 0-2 bottles, 3 ingredient)
+    // brewing-stand registry follows the block (5 slots: 0-2 bottles, 3 ingredient, 4 blaze powder)
     if (idOf(state) === B.BREWING && idOf(prev) !== B.BREWING) {
       if (!this.brews) this.brews = new Map();
       const k = x + ',' + y + ',' + z;
-      if (!this.brews.has(k)) this.brews.set(k, { slots: [null, null, null, null], time: 0, ing: null });
+      if (!this.brews.has(k)) this.brews.set(k, this.normalizeBrew({ slots: [null, null, null, null, null], time: 0, ing: null, fuel: 0 }));
     } else if (idOf(state) !== B.BREWING && idOf(prev) === B.BREWING) {
       const b = this.brews && this.brews.get(x + ',' + y + ',' + z);
       if (b) for (const s of b.slots) if (s) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, s);
@@ -4248,7 +4310,7 @@ export class LocalServer {
     if (saved.campfires) this.campfires = new Map(Object.entries(saved.campfires));
     if (saved.hoppers) this.hoppers = new Map(Object.entries(saved.hoppers));
     if (saved.disp) this.disp = new Map(Object.entries(saved.disp));
-    if (saved.brews) this.brews = new Map(Object.entries(saved.brews));
+    if (saved.brews) this.brews = new Map(Object.entries(saved.brews).map(([k, b]) => [k, this.normalizeBrew(b)]));
     if (saved.beacons) this.beacons = new Map(Object.entries(saved.beacons));
     if (saved.anvils) this.anvils = new Map(Object.entries(saved.anvils));
     if (saved.enchants) this.enchants = new Map(Object.entries(saved.enchants));
@@ -4590,7 +4652,7 @@ export class LocalServer {
     const m = (o) => new Map(Object.entries(o || {}));
     const t = (a) => (a && a.length ? new Set(a) : null);
     return {
-      hoppers: m(s.hoppers), furnaces: m(s.furnaces), campfires: m(s.campfires), disp: m(s.disp), brews: m(s.brews), beacons: m(s.beacons), conduits: m(s.conduits), anvils: m(s.anvils), enchants: m(s.enchants),
+      hoppers: m(s.hoppers), furnaces: m(s.furnaces), campfires: m(s.campfires), disp: m(s.disp), brews: new Map(Object.entries(s.brews || {}).map(([k, b]) => [k, this.normalizeBrew(b)])), beacons: m(s.beacons), conduits: m(s.conduits), anvils: m(s.anvils), enchants: m(s.enchants),
       signs: m(s.signs), chestLoot: m(s.chestLoot), noteTune: m(s.noteTune), cmdb: m(s.cmdb),
       rsWeighted: t(s.rsWeighted), rsSens: t(s.rsSens), rsRails: t(s.rsRails),
       rsHooks: t(s.rsHooks), rsNote: t(s.rsNote),
@@ -5605,7 +5667,7 @@ export class LocalServer {
         tgt.furnaces.set(key, cur);
       } else if (name === 'hopper') tgt.hoppers.set(key, { slots: pad(5), cd: 0 });
       else if (name === 'dispenser' || name === 'dropper') tgt.disp.set(key, { slots: pad(9) });
-      else if (name === 'brewing_stand') tgt.brews.set(key, { slots: pad(4) });
+      else       if (name === 'brewing_stand') tgt.brews.set(key, tgt.normalizeBrew ? tgt.normalizeBrew({ slots: pad(5), time: 0, ing: null, fuel: 0 }) : { slots: pad(5), time: 0, ing: null, fuel: 0 });
     }
   }
 
@@ -6030,8 +6092,8 @@ export class LocalServer {
     try {
       if (this.game && this.game.assets && this.game.assets.data) {
         const d = this.game.assets.data;
-        if (d.cooking263 || d.stonecutting263 || d.smithing263) {
-          setFull263Data({ cooking: d.cooking263 || readData263Sync('cooking263.json'), stonecutting: d.stonecutting263 || readData263Sync('stonecutting263.json'), smithing: d.smithing263 || readData263Sync('smithing263.json') });
+        if (d.cooking263 || d.stonecutting263 || d.smithing263 || d.brewing263) {
+          setFull263Data({ cooking: d.cooking263 || readData263Sync('cooking263.json'), stonecutting: d.stonecutting263 || readData263Sync('stonecutting263.json'), smithing: d.smithing263 || readData263Sync('smithing263.json'), brewing: d.brewing263 || readData263Sync('brewing263.json') });
           ensureFull263(this);
           return true;
         }
@@ -6044,8 +6106,8 @@ export class LocalServer {
           return r.ok ? r.json() : null;
         } catch { return null; }
       };
-      const [cooking, stonecutting, smithing] = await Promise.all([get('cooking263.json'), get('stonecutting263.json'), get('smithing263.json')]);
-      setFull263Data({ cooking, stonecutting, smithing });
+      const [cooking, stonecutting, smithing, brewing] = await Promise.all([get('cooking263.json'), get('stonecutting263.json'), get('smithing263.json'), get('brewing263.json')]);
+      setFull263Data({ cooking, stonecutting, smithing, brewing });
       ensureFull263(this);
       return true;
     } catch { ensureFull263(this); return false; }
@@ -7433,7 +7495,7 @@ export class LocalServer {
         api.testplace(x, y, z, 'brewing_stand');
         const key = x + ',' + y + ',' + z;
         if (!s.brews) s.brews = new Map();
-        const b = { slots: [{ id: 262, count: 1, damage: 0, nbt: null }, null, null, { id: 441, count: 1, damage: arrowPotionDamage, nbt: null }], time: 0, ing: null };
+        const b = { slots: [{ id: 262, count: 1, damage: 0, nbt: null }, null, null, { id: 441, count: 1, damage: arrowPotionDamage, nbt: null }, { id: 377, count: 1, damage: 0, nbt: null }], time: 0, ing: null, fuel: 0 };
         s.brews.set(key, b);
         const t0 = s.tickN;
         while (s.brews.get(key) && s.brews.get(key).time > 0 && s.tickN < t0 + 600) s.tick();
@@ -8064,6 +8126,9 @@ export class LocalServer {
       } catch {}
     }
    this.health = Math.max(0, this.health - n);
+   if (n > 0 && this.effects && this.effects.has(31)) {
+     try { applyInfestedOnHurt(this, { x: this.pos.x, y: this.pos.y, z: this.pos.z }, this.effects.get(31)); } catch {}
+   }
    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
     this.scoreAuto('health', this.game.username || 'Player', Math.ceil(this.health));
     try { if (n > 0) this.stat('stat.damageTaken', Math.round(n * 10)); } catch {}
@@ -8163,7 +8228,7 @@ export class LocalServer {
     // colour as the bottle. The table is the vanilla effect colour list; the
     // shared module does not export liquidColor, so it stays here.
     const tagColor = item && item.nbt && item.nbt.CustomPotionColor;
-    return { effects: effs, color: tagColor !== undefined ? (tagColor | 0) : this.localLiquidColor(effs) };
+    return { effects: effs, color: tagColor !== undefined && tagColor !== null ? (tagColor | 0) : this.localLiquidColor(effs) };
   }
 
   // Two stacks merge only when the whole payload matches: id, damage and nbt.
@@ -10505,6 +10570,9 @@ export class LocalServer {
   }
 
   onDeath(cause) {
+    try {
+      if (this.effects && this.effects.size) applyDeathEffects(this, { x: this.pos.x, y: this.pos.y, z: this.pos.z }, this.effects);
+    } catch {}
     if (this.ridingBoat >= 0) { this.ridingBoat = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
     if (this.ridingCart >= 0) { this.ridingCart = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
     if (this.ridingHorse >= 0) { this.ridingHorse = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
@@ -15088,12 +15156,10 @@ export class LocalServer {
     this.send({ name: 'window_items', windowId: this.openWin.id, items });
   }
 
-  // ---- brewing stands (E-2: 1.8 rules — 4 slots, NO fuel, 400-tick batches)
-  // 1.8 damage-value table (stolen shape: wk7194 BREW_MIX/batch/cancel,
-  // re-keyed: NBT potion names -> 1.8 damage ints, fuel deleted).
-  // Bases: water 0, awkward 16, mundane 8192, thick 32. Effect potions
-  // carry bit 13 (8192); +64 extended (redstone), +32 level II
-  // (glowstone), +16384 splash (gunpowder). Instant heal/harm ignore redstone.
+  // ---- brewing stands (26.3: 5 slots, blaze powder fuel, 400-tick batches)
+  // Slots 0-2 are bottles, slot 3 is the reagent, slot 4 is blaze powder.
+  // Recipes come from app/data/brewing263.json (279 official 26.3 recipes).
+  // The legacy 1.8 damage table stays below as a fallback only.
   static BREW_BASE = {
     372: { 0: 16, 8192: 16, 32: 16, 16: 16 }, // wart -> awkward (any base)
     331: { 0: 8192, 16: 8256, 8192: 8256, 32: 96 }, // redstone
@@ -15107,6 +15173,7 @@ export class LocalServer {
   static BREW_CORRUPT = { 8194: 8202, 8258: 8266, 8197: 8204, 8229: 8236, 8196: 8204, 8260: 8204, 8198: 8206, 8262: 8270 };
 
   brewOutput(dmg, ingId) {
+    // Legacy 1.8 damage-value fallback for old saves and callers with no table.
     dmg |= 0;
     if (ingId === 289) return (dmg & 16384) ? -1 : dmg | 16384; // gunpowder -> splash
     const spl = dmg & 16384, base = dmg & ~16384;
@@ -15136,24 +15203,111 @@ export class LocalServer {
     }
     return -1;
   }
+
+  brewTable() {
+    try {
+      const full = ensureFull263(this);
+      return full && full.brewing ? full.brewing : null;
+    } catch { return null; }
+  }
+
+  normalizeBrew(b) {
+    const out = (b && typeof b === 'object') ? b : {};
+    let slots = Array.isArray(out.slots) ? out.slots : [];
+    // Old 4-slot saves: [b0,b1,b2,ing] -> append a null fuel slot.
+    while (slots.length < 5) slots.push(null);
+    if (slots.length > 5) slots.length = 5;
+    out.slots = slots;
+    out.time = Math.max(0, Math.min(400, (out.time | 0) || 0));
+    out.ing = out.ing === undefined ? null : out.ing;
+    out.fuel = Math.max(0, (out.fuel | 0) || 0);
+    return out;
+  }
+
+  ensureBrew(key) {
+    if (!this.brews) this.brews = new Map();
+    let b = this.brews.get(key);
+    if (!b) { b = this.normalizeBrew({ slots: [null, null, null, null, null], time: 0, ing: null, fuel: 0 }); this.brews.set(key, b); }
+    else this.normalizeBrew(b);
+    return b;
+  }
+
+  brewReagentMatches(reagent, ing) {
+    if (!reagent || !ing) return false;
+    const id = ing.id | 0, dmg = ing.damage | 0;
+    if ((reagent.id | 0) === id && (reagent.damage === undefined || reagent.damage < 0 || (reagent.damage | 0) === dmg)) return true;
+    for (const a of reagent.aliases || []) {
+      if ((a[0] | 0) === id && (a[1] === undefined || (a[1] | 0) === dmg)) return true;
+    }
+    if (reagent.name && isIds263Ready()) {
+      try {
+        const n = itemName263(id, dmg);
+        if (n && bare263(n) === bare263(reagent.name)) {
+          // itemName263 falls back to stone for unknown ids: reject that case.
+          const back = itemId263(n);
+          if (back === null || back === undefined || (back | 0) === id) return true;
+        }
+      } catch {}
+    }
+    return false;
+  }
+
+  brewRecipeFor(slot, ing) {
+    if (!slot || !ing) return null;
+    const table = this.brewTable();
+    if (!table || !table.recipes || !table.recipes.length) return null;
+    const sid = slot.id | 0, sdmg = slot.damage | 0;
+    for (const r of table.recipes) {
+      if (!r || !r.input || !r.output || !r.reagent) continue;
+      if ((r.input.itemId | 0) !== sid || (r.input.damage | 0) !== sdmg) continue;
+      if (this.brewReagentMatches(r.reagent, ing)) return r;
+    }
+    return null;
+  }
+
+  brewSlotAccepts(slotIndex, stack) {
+    if (!stack) return true;
+    const id = stack.id | 0;
+    if (slotIndex >= 0 && slotIndex <= 2) return id === 373 || id === 374 || id === 441 || id === 6261 || id === 262;
+    if (slotIndex === 3) {
+      if (id === 377) return false;
+      const table = this.brewTable();
+      if (table && table.recipes && table.recipes.length) {
+        for (const r of table.recipes) {
+          if (r && r.reagent && this.brewReagentMatches(r.reagent, stack)) return true;
+        }
+      }
+      return false;
+    }
+    if (slotIndex === 4) return id === 377;
+    return true;
+  }
+
+  syncBrew(key) {
+    const w = this.openWin;
+    if (!w || w.brewKey !== key || !w.win) return;
+    const b = this.brews && this.brews.get(key);
+    const items = [];
+    for (let i = 0; i < w.win.slots.length; i++) items.push(w.win.get(i));
+    this.send({ name: 'window_items', windowId: w.id, items });
+    if (b) this.send({ name: 'craft_progress_bar', windowId: w.id, property: 0, value: Math.min(32767, b.time | 0) });
+  }
+
   brewsTick() {
-    // vanilla TileEntityBrewingStand.updateEntity (1.8: no fuel): a batch
-    // starts when an ingredient + a convertible bottle meet, runs 400
-    // ticks, converts every convertible bottle, eats 1 ingredient.
-    // Swap/yank cancels (time reset); finishing with no fuel... n/a in 1.8.
     if (!this.brews) return;
-    for (const [key, b] of this.brews) {
+    for (const [key, b0] of this.brews) {
       const [x, y, z] = key.split(',').map(Number);
       if (Math.abs(x - this.pos.x) > 96 || Math.abs(z - this.pos.z) > 96) continue;
       if (idOf(this.getBlock(x, y, z)) !== B.BREWING) continue; // dug away
-      // pull player edits first (their survival.js order): the window owns
-      // the live array while open; element-wise so the ref never breaks
+      const b = this.normalizeBrew(b0);
+      // pull player edits first: the window owns the live array while open;
+      // element-wise so the ref never breaks
       const w = (this.openWin && this.openWin.brewKey === key) ? this.openWin.win : null;
       let dirty = false;
-      if (w) for (let i = 0; i < 4; i++) {
+      if (w) for (let i = 0; i < 5; i++) {
         const a = w.container[i], c = b.slots[i];
         if ((a && a.id) !== (c && c.id) || (a && a.count) !== (c && c.count) || (a && a.damage) !== (c && c.damage)) dirty = true;
-        b.slots[i] = a;
+        b.slots[i] = a || null;
       }
       const ing = b.slots[3];
       const ingId = ing && ing.id;
@@ -15171,24 +15325,44 @@ export class LocalServer {
           if (brewable) {
             for (let i = 0; i < 3; i++) {
               const s = b.slots[i];
-              if (!this.brewConvertible(s, ing)) continue;
+              if (!s || !this.brewConvertible(s, ing)) continue;
               const out = this.brewApply(s, ing);
               if (out) { b.slots[i] = out; dirty = true; }
             }
             ing.count--;
             if (ing.count <= 0) b.slots[3] = null;
+            b.fuel = Math.max(0, (b.fuel | 0) - 1);
             dirty = true;
             this.send({ name: 'named_sound_effect', soundName: 'block.brewing_stand.brew', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+            if (w) this.syncBrew(key);
           }
         } else if (!brewable || ingId !== b.ing) { b.time = 0; dirty = true; } // swap/yank cancels
       } else if (brewable) {
-        b.time = 400;
-        b.ing = ingId;
-        dirty = true;
+        // Fuel: consume one blaze powder when the reserve is empty.
+        if ((b.fuel | 0) <= 0) {
+          const fuelStack = b.slots[4];
+          if (fuelStack && (fuelStack.id | 0) === 377 && (fuelStack.count | 0) > 0) {
+            fuelStack.count--;
+            if (fuelStack.count <= 0) b.slots[4] = null;
+            b.fuel = 20;
+            dirty = true;
+          }
+        }
+        if ((b.fuel | 0) > 0) {
+          b.time = 400;
+          b.ing = ingId;
+          dirty = true;
+          if (w) this.syncBrew(key);
+        }
       }
       if (w) {
-        for (let i = 0; i < 4; i++) w.container[i] = b.slots[i];
+        for (let i = 0; i < 5; i++) w.container[i] = b.slots[i];
         if (dirty || (this.tickN & 63) === 0) this.syncHopperWindows();
+        else if (b.time > 0 && (this.tickN % 5) === 0) {
+          this.send({ name: 'craft_progress_bar', windowId: w.id, property: 0, value: Math.min(32767, b.time | 0) });
+        }
+      } else if (dirty) {
+        try { this.markDirty(); } catch {}
       }
     }
   }
@@ -15250,7 +15424,7 @@ export class LocalServer {
       return d ? d.slots : null;
     }
     if (id === B.BREWING) {
-      const b = this.brews && this.brews.get(x + ',' + y + ',' + z);
+      const b = this.ensureBrew(x + ',' + y + ',' + z);
       return b ? b.slots : null;
     }
     return null;
@@ -16033,33 +16207,46 @@ export class LocalServer {
     return false;
   }
 
-  // ---- brewing to tipped arrows (lingering potion path) ------------------
+  // ---- brewing recipes and tipped arrows ---------------------------------
   brewConvertible(slot, ing) {
     if (!slot || !ing) return false;
+    if (this.brewRecipeFor(slot, ing)) return true;
+    if (slot.id === 262 && ing.id === 441) return true; // arrow + lingering
+    const table = this.brewTable();
+    if (table && table.recipes && table.recipes.length) return false;
+    // Legacy fallback only when the 26.3 table is absent.
     if (slot.id === 373) {
-      if (ing.id === 437) return !!((slot.damage | 0) & 16384); // splash + dragon breath
+      if (ing.id === 437) return !!((slot.damage | 0) & 16384);
       return this.brewOutput(slot.damage || 0, ing.id) >= 0;
     }
-    if (slot.id === 262 && ing.id === 441) return true; // arrow + lingering
     return false;
   }
 
   brewApply(slot, ing) {
     // returns the replacement slot item, or null when the mix is invalid
+    if (!slot || !ing) return null;
+    const recipe = this.brewRecipeFor(slot, ing);
+    if (recipe && recipe.output) {
+      const out = recipe.output;
+      return { id: out.itemId | 0, count: slot.count || 1, damage: out.damage | 0, nbt: null };
+    }
+    if (slot.id === 262 && ing.id === 441) {
+      // vanilla: one arrow + one lingering potion makes 8 tipped arrows
+      return { id: 440, damage: (ing.damage | 0) & 0x3fff, count: 8, nbt: null };
+    }
+    const table = this.brewTable();
+    if (table && table.recipes && table.recipes.length) return null;
+    // Legacy fallback only when the 26.3 table is absent.
     if (slot.id === 373) {
       const d = slot.damage | 0;
       if (ing.id === 437) {
         if (!(d & 16384)) return null;
-        return { id: 441, damage: d & ~16384, count: 1 }; // lingering potion
+        return { id: 441, damage: d & ~16384, count: 1 };
       }
       const out = this.brewOutput(d, ing.id);
       if (out < 0) return null;
       slot.damage = out;
       return slot;
-    }
-    if (slot.id === 262 && ing.id === 441) {
-      // vanilla: one arrow + one lingering potion makes 8 tipped arrows
-      return { id: 440, damage: (ing.damage | 0) & 0x3fff, count: 8 };
     }
     return null;
   }
@@ -16594,9 +16781,13 @@ export class LocalServer {
         this.syncCampfire(this.openWin.campfireKey);
       } else if (this.openWin.brewKey) {
         const b = this.brews && this.brews.get(this.openWin.brewKey);
-        if (b) for (let i = 0; i < 4; i++) b.slots[i] = this.openWin.win.container[i];
+        if (b) {
+          this.normalizeBrew(b);
+          for (let i = 0; i < 5; i++) b.slots[i] = this.openWin.win.container[i] || null;
+        }
         const [bx, by, bz] = this.openWin.brewKey.split(',').map(Number);
         this.notifyRS(bx, by, bz);
+        this.syncBrew(this.openWin.brewKey);
       } else if (this.openWin.beaconKey) {
         const bc = this.beacons && this.beacons.get(this.openWin.beaconKey);
         if (bc) bc.slots[0] = this.openWin.win.container[0];
@@ -16674,7 +16865,10 @@ export class LocalServer {
       }
       if (this.openWin.brewKey) {
         const b = this.brews && this.brews.get(this.openWin.brewKey);
-        if (b) for (let i = 0; i < 4; i++) b.slots[i] = this.openWin.win.container[i];
+        if (b) {
+          this.normalizeBrew(b);
+          for (let i = 0; i < 5; i++) b.slots[i] = this.openWin.win.container[i] || null;
+        }
         const [bx, by, bz] = this.openWin.brewKey.split(',').map(Number);
         this.notifyRS(bx, by, bz);
       }
@@ -17127,18 +17321,17 @@ export class LocalServer {
       return true;
     }
     if (id === B.BREWING) {
-      if (!this.brews) this.brews = new Map();
       const key = x + ',' + y + ',' + z;
-      let b = this.brews.get(key);
-      if (!b) { b = { slots: [null, null, null, null], time: 0, ing: null }; this.brews.set(key, b); }
+      const b = this.ensureBrew(key);
       const idW = 7;
-      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:brewing_stand', 'Brewing Stand', 4, 0);
+      const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:brewing_stand', 'Brewing Stand', 5, 0);
       win.container = b.slots;
       this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: key };
-      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:brewing_stand', windowTitle: chatJson('Brewing Stand'), slotCount: 4 });
+      this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:brewing_stand', windowTitle: chatJson('Brewing Stand'), slotCount: 5 });
       const items = [];
       for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
       this.send({ name: 'window_items', windowId: idW, items });
+      this.send({ name: 'craft_progress_bar', windowId: idW, property: 0, value: Math.min(32767, b.time | 0) });
       // opening the stand (vanilla stat)
       try { this.stat('stat.brewingstandInteraction'); } catch {}
       return true;

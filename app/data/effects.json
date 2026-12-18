@@ -136,5 +136,35 @@
     "name": "Saturation",
     "displayName": "Saturation",
     "type": "good"
+  },
+  {
+    "id": 28,
+    "name": "SlowFalling",
+    "displayName": "Slow Falling",
+    "type": "good"
+  },
+  {
+    "id": 31,
+    "name": "Infested",
+    "displayName": "Infested",
+    "type": "bad"
+  },
+  {
+    "id": 32,
+    "name": "Oozing",
+    "displayName": "Oozing",
+    "type": "bad"
+  },
+  {
+    "id": 33,
+    "name": "Weaving",
+    "displayName": "Weaving",
+    "type": "bad"
+  },
+  {
+    "id": 34,
+    "name": "WindCharged",
+    "displayName": "Wind Charged",
+    "type": "bad"
   }
 ]

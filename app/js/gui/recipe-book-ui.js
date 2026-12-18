@@ -28,12 +28,13 @@ import {
   keypadCharacter,
 } from './recipe-book-layout.js';
 
-const CATEGORY_ORDER = ['crafting', 'cooking', 'stonecutting', 'smithing'];
+const CATEGORY_ORDER = ['crafting', 'cooking', 'stonecutting', 'smithing', 'brewing'];
 const CATEGORY_LABELS = {
   crafting: 'Crafting',
   cooking: 'Cooking',
   stonecutting: 'Stonecutting',
   smithing: 'Smithing',
+  brewing: 'Brewing',
 };
 const BOOK_ICON = { id: 340, count: 1, damage: 0, nbt: null };
 const recipeIndexCache = new WeakMap();
@@ -306,6 +307,7 @@ export class RecipeBookUI {
     if (kind === 'furnace' || kind === 'blast_furnace' || kind === 'smoker' || kind === 'campfire') return 'cooking';
     if (kind === 'stonecutter') return 'stonecutting';
     if (kind === 'smithing' || kind === 'smithing_table') return 'smithing';
+    if (kind === 'brewing' || kind === 'brewing_stand' || kind === 'brewing_table') return 'brewing';
     return 'crafting';
   }
 
