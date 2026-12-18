@@ -1,0 +1,36 @@
+[package]
+name = "reqwest"
+version = "0.13.5"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Compat stub: the browser sandbox has no HTTP stack."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[features]
+default = ["json"]
+json = []
+blocking = []
+stream = []
+gzip = []
+brotli = []
+deflate = []
+multipart = []
+cookies = []
+charset = []
+http2 = []
+socks = []
+native-tls = []
+default-tls = []
+rustls-tls = []
+rustls-no-provider = []
+__rustls = []
+webpki-roots = []
+macos-system-configuration = []
+trust-dns = []

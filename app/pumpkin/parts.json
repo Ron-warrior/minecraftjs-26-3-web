@@ -1,0 +1,17 @@
+{
+  "total": 57404329,
+  "parts": [
+    {
+      "name": "parts/server-0.bin",
+      "size": 20971520
+    },
+    {
+      "name": "parts/server-1.bin",
+      "size": 20971520
+    },
+    {
+      "name": "parts/server-2.bin",
+      "size": 15461289
+    }
+  ]
+}

@@ -31,7 +31,7 @@
 // tests/test-chunk263.mjs). No Mojang bytes are stored here.
 
 import { Reader, Writer } from "../protocol/buffer.js";
-import { readPalettedContainer } from "../protocol/chunk-modern.js";
+import { readPalettedContainer, parseChunkColumnValidated } from "../protocol/chunk-modern.js";
 import { Chunk, Section } from "./chunk.js";
 
 export const MIN_Y = -64;
@@ -341,12 +341,15 @@ export class Chunk263 {
   }
 
   static decodeColumn(bytes, opts = {}) {
-    const r = new Reader(bytes);
+    // Use the shared validated column parser (Rust decoder when ready, JS
+    // fallback otherwise), then build the compact native section objects.
     const c = new Chunk263(opts.x | 0, opts.z | 0, opts);
+    const parsed = parseChunkColumnValidated(bytes, SECTION_COUNT, {
+      registrySize: c.registrySize, biomeSize: c.biomeSize,
+    });
     for (let i = 0; i < SECTION_COUNT; i++) {
-      c.sections[i] = Section263.decode(r, c.registrySize, c.biomeSize);
+      c.sections[i] = Section263.fromParsed(parsed.sections[i], c.registrySize, c.biomeSize);
     }
-    if (r.remaining() !== 0) throw new Error("Trailing chunk column bytes: " + r.remaining());
     return c;
   }
 

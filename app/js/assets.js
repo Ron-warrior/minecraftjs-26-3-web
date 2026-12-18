@@ -524,8 +524,12 @@ export class Assets {
   // All languages: the game's list plus the "language" sections of active resource packs
   async loadLanguageList() {
     const list = { ...((this.defaultPackMeta && this.defaultPackMeta.language) || {}) };
-    if (!list.en_US) list.en_US = { name: 'English', region: 'US', bidirectional: false };
     for (const p of [...this.packs].reverse()) if (p.languages) Object.assign(list, p.languages);
+    // 26.3 pack.mcmeta keys are lowercase (en_us); the client default and
+    // saved settings use en_US. Keep one English entry under en_US while
+    // layer() still reads lang/en_us.json.
+    if (list.en_us && !list.en_US) { list.en_US = list.en_us; delete list.en_us; }
+    if (!list.en_US) list.en_US = { name: 'English', region: 'US', bidirectional: false };
     this.languages = list;
     return list;
   }
@@ -533,7 +537,14 @@ export class Assets {
   // en_US is always loaded first so untranslated keys fall back to English (vanilla Locale behaviour);
   // the selected language and every active pack's .lang files are layered on top.
   async loadLanguage(code) {
-    if (!this.languages[code]) code = 'en_US';
+    // Resolve the en_US default to the vanilla en_us key when a pack has only
+    // the lowercase key; any unknown code falls back to English.
+    if (!this.languages[code]) {
+      if (code === 'en_US' && this.languages.en_us) code = 'en_us';
+      else if (this.languages.en_US) code = 'en_US';
+      else if (this.languages.en_us) code = 'en_us';
+      else { code = 'en_US'; this.languages.en_US = { name: 'English', region: 'US', bidirectional: false }; }
+    }
     const packsLowFirst = [...this.packs].reverse();
     const lang = { ...MINECRAFTJS_EN };
     const own = {};
@@ -564,7 +575,13 @@ export class Assets {
     };
     await layer('en_US', lang);
     this.langEn = { ...lang }; // English table, used to map English data names to keys
-    if (code !== 'en_US') { await layer(code, own); Object.assign(lang, own); }
+    // The English default was already loaded by layer('en_US'); do not load it twice.
+    if (code.toLowerCase().replace('-', '_') !== 'en_us') {
+      await layer(code, own);
+      Object.assign(lang, own);
+    } else {
+      Object.assign(own, lang);
+    }
     this.lang = lang;
     this.language = code;
     // Locale.checkUnicode: more than 10% of the characters are outside Latin-1

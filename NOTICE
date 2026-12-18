@@ -1,11 +1,14 @@
 MCJS 26.3 — third-party notice
 ================================
 
+This file is the summary notice. The consolidated component list is in
+`THIRD_PARTY_NOTICES.md`. The project as a whole is licensed under GPL-3.0
+(see `LICENSE`); the bundled Minecraft: Java Edition 26.3 assets are not
+GPL-licensed and remain the property of Mojang Studios / Microsoft.
+
 Portions derived from the MinecraftJS 1.20.6 client port ("minecraftjs-1.20.6"),
 GPL-3.0.
-
-What was taken
---------------
+-----------------------------------------------------------------------------
 Measured vanilla behaviour and the numbers behind it, recorded in that project's
 parity notes (`docs/*.md`) and produced by its `tools/Extract*.java` extractors:
 entity pick radius, item-collection flight, dropped-item collision, bubble-column
@@ -14,9 +17,66 @@ sword mining, bed and turtle-egg shapes, mining-hit sound category, portal dwell
 the explosion sound parameters, distant-animation defaults and the inventory
 player-preview light vectors.
 
-No source code, no Mojang assets and no game data files were copied. The values
-are re-expressed in this project's own modules and pinned by tests
-(`tests/test-parity-*.mjs`).
+Those values are re-expressed in this project's own modules and pinned by tests
+(`tests/test-parity-*.mjs`). No Mojang assets or game data files were taken from
+that project.
+
+Bundled Minecraft 26.3 assets and game data
+-------------------------------------------
+`app/assets/` contains the official Minecraft: Java Edition 26.3 resource files
+(textures, models, blockstates, items, recipes, font, particles, atlases,
+equipment, sounds, language files and touch icons). They were extracted from the
+official 26.3 client jar by `tools/import-assets263.mjs`:
+
+- minecraftVersion: 26.3
+- clientJarSha1: e877b6a07acd633fb3bb475002175cec036e7b87
+- assetIndex: 34
+- provenance and hashes: `app/assets/asset-manifest.json`
+
+These files are copyrighted by Mojang Studios / Microsoft and are subject to the
+Minecraft End User License Agreement and Mojang's asset usage terms. They are
+not covered by GPL-3.0. This project is not affiliated with Mojang or Microsoft.
+Language files are stored gzip-compressed and sounds/other assets load lazily;
+the importer can rebuild the folder from an official 26.3 extraction.
+
+The data tables under `app/data/` and `tests/fixtures/` were produced by this
+project's converters from the official 26.3 jar and Java server captures. Their
+field names, state ids and registry data describe Mojang's game; they are
+included for interoperability and are not a grant of any right in Mojang's
+copyrights or trademarks.
+
+Gravrust 26.3 code ports (GPL-3.0-only)
+---------------------------------------
+The friend repository provided for the 26.3 work ("Gravrust 26.3", checkout
+commit 01c724b1) declares `"license": "GPL-3.0-only"` in its `package.json`.
+The checkout did not contain a standalone LICENSE file at that commit; the
+license declaration and the project's GPL-3.0 distribution are recorded here for
+attribution. No friend assets are redistributed outside `app/assets/` (the
+source of that folder is the official 26.3 client jar, as above).
+
+Code adapted or ported from that repository:
+
+- `rustcore/src/mc_render/` (section builder, visibility graph and section
+  batching), `rustcore/src/section_abi.rs`, `rustcore/src/section_batch_abi.rs`
+  and `rustcore/src/models_abi.rs` — Rust ports of the friend's `mc-render`
+  and `mc-wasm-perf` ABI, tested for byte parity against the JS reference.
+- `app/js/render/mesh-wasm263.js` and `app/js/render/section-batches.js` — JS
+  bridges/client halves adapted from the friend's section meshing and batching
+  modules. `app/js/render/section-batches.js` is adapted from
+  `client/js/render/section-batches.js` (GPL-3.0).
+- `app/js/render/mesh-service.js` — 26.3 worker batch/section routing follows
+  the friend's worker layout; existing legacy code stays as it was.
+- `rustcore/src/chunk26_abi.rs` and `app/js/protocol/chunk-wasm263.js` — our
+  strict 26.3 chunk decoder and bridge, laid out after the friend's chunk ABI
+  and this project's `chunk-modern.js` validation rules.
+
+The Rust core otherwise contains our own translations of this project's JS/WAT
+core as listed in `docs/rust-core-26.3.md`. No code was copied from Horizon
+(LGPL-3.0-or-later) or Pumpkin (GPL-3.0); `rustcore/src/lib.rs` is our own
+`app/mcrs/mcrs.rs`, `rustcore/src/d263.rs` is our own Rust translation of our own
+`app/mcrs/mcrs.wat`, and the flat-array density design follows Pumpkin's
+published approach. No Pumpkin source file, asset or datapack was read into the
+crate.
 
 World generation design and parts of the 26.3 density router ported from Pumpkin (GPL-3.0), https://github.com/Pumpkin-MC/Pumpkin
 ----------------------------------------------------------------------------------------------------
@@ -33,15 +93,32 @@ The implementation is our own: `app/mcrs/mcrs.wat` (hand-written WAT),
 assets or datapacks were copied; the density trees and biome parameters come
 from our own `app/data/gen263.json` dump.
 
-The full GPL-3.0 text is in LICENSE at the repository root. This project is not
-affiliated with Mojang or Microsoft.
+Pumpkin 26.3 WASM server (app/pumpkin/parts/*)
+------------------------------------------------
+The optional real-server singleplayer mode runs the real Pumpkin 26.3 server
+(upstream https://github.com/Pumpkin-MC/Pumpkin, tag 0.2.2+26.3-26.60,
+protocol 777) compiled to WebAssembly. The binary is split into three parts
+under app/pumpkin/parts/ (57,404,329 bytes total). Pumpkin is GPL-3.0; the
+license text is LICENSE at the repository root. Available build/compat source
+is in third_party/pumpkin-wasm/. The wrapper crate tools/pumpkin-wasm/server/
+from the friend repository is missing from git; see
+third_party/pumpkin-wasm/SOURCE-NOTE.md and THIRD_PARTY_NOTICES.md for the
+GPL source-availability gap that must be closed before public distribution.
 
-Rust core (rustcore/) — no third-party code
--------------------------------------------
-The Rust core added for modapi31 copies nothing from Horizon (LGPL-3.0-or-later)
-or Pumpkin (GPL-3.0). `rustcore/src/lib.rs` is our own `app/mcrs/mcrs.rs`, and
-`rustcore/src/d263.rs` is our own Rust translation of our own
-`app/mcrs/mcrs.wat`. The flat-array density design still follows Pumpkin's
-published approach described above, but no Pumpkin source file, asset or
-datapack was read into the crate. See `docs/rust-core-26.3.md`.
+@bjorn3/browser_wasi_shim 0.4.2 (app/vendor/browser_wasi_shim/)
+----------------------------------------------------------------
+Vendored WASI preview1 shim used by the in-tab Pumpkin server. License: MIT OR
+Apache-2.0; copyright bjorn3 and contributors. License texts are in
+app/vendor/browser_wasi_shim/LICENSE-MIT and LICENSE-APACHE.
 
+Other third-party components
+----------------------------
+- pako 2.2.0 (`app/js/lib/pako.esm.mjs`) — MIT AND Zlib; header retained in
+  that file; used to gunzip the bundled language files.
+- The friend repository's `THIRD_PARTY_NOTICES.md` lists qrcode-generator
+  2.0.4 (MIT), but that library is not included in this repository.
+- MinecraftJS 1.8.9 base (`app/LICENSE-MinecraftJS`, GPL-3.0), see
+  `THIRD_PARTY_NOTICES.md`.
+
+The full GPL-3.0 text is in `LICENSE` at the repository root. This project is
+not affiliated with Mojang or Microsoft.

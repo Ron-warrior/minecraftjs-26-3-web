@@ -8,8 +8,10 @@
 // Packet IDs are EXACT for 777 (horizon ids777.rs); state table is
 // data/mc263-states.json (35,723 states).
 //
-// No Mojang bytes are vendored anywhere: jars and indexes load at runtime
-// from Mojang's CDNs, sha1-verified, cached in kv (IndexedDB).
+// 26.3 assets are bundled under app/assets (extracted from the official
+// client jar; see NOTICE and THIRD_PARTY_NOTICES.md). This adapter still
+// loads jars and indexes at runtime from Mojang's CDNs, sha1-verified,
+// cached in kv (IndexedDB), as the fallback when the bundle is absent.
 
 export const MC_VERSIONS = {
   "1.8.9": {

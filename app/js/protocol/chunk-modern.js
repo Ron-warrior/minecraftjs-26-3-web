@@ -23,6 +23,7 @@
 
 import { Reader } from "./buffer.js";
 import { mcrsSync } from "../../mcrs/loader.js";
+import { decodeChunkColumnWasm } from "./chunk-wasm263.js";
 
 export const BLOCKS_PER_SECTION = 4096;
 export const BIOMES_PER_SECTION = 64;
@@ -230,6 +231,8 @@ export function readChunkSection(r) {
 }
 
 export function parseChunkColumn(chunkDataBytes, sectionCount) {
+  const wasm = decodeChunkColumnWasm(chunkDataBytes, sectionCount, {});
+  if (wasm) return wasm;
   const r = new Reader(chunkDataBytes);
   const sections = [];
   for (let s = 0; s < sectionCount; s++) {
@@ -246,6 +249,10 @@ export function parseChunkColumn(chunkDataBytes, sectionCount) {
 // Validated variant with registry bounds + per-section error context.
 // registrySize: block state count (35,723 for 26.3); biomeSize: biome count.
 export function parseChunkColumnValidated(chunkDataBytes, sectionCount, opts = {}) {
+  const wasm = decodeChunkColumnWasm(chunkDataBytes, sectionCount, {
+    stateLimit: opts.registrySize || 0, biomeLimit: opts.biomeSize || 0,
+  });
+  if (wasm) return wasm;
   const r = new Reader(chunkDataBytes);
   const sections = [];
   for (let s = 0; s < sectionCount; s++) {

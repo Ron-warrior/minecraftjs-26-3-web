@@ -1,7 +1,7 @@
 $meta
   title = Minecraft (web — 26.3 single-mode)
   shortTitle = MC web
-  description = Browser client for Minecraft: Java Edition 26.3 (protocol 777). Built on the 1.8.9 base with no legacy support — single modern mode only. Official Mojang assets load from Mojang servers after an ownership confirm.
+  description = Browser client for Minecraft: Java Edition 26.3 (protocol 777). Built on the 1.8.9 base with no legacy support — single modern mode only. Official Mojang 26.3 assets ship in the local asset bundle and fall back to Mojang servers if absent, after an ownership confirm.
   image = https://user.uploads.dev/file/8c80b9861944a5da9adb8ba286798b40.png
   tags = minecraft, multiplayer, voxel, 3d, game
 

@@ -12,14 +12,20 @@ There is no version switch and no legacy (pre-777) protocol path.
 `globalThis.__mcjsVersion` records the booted version.
 
 ## Asset rule (hard)
-No Mojang bytes in the repo. At runtime, after the ownership gate:
-26.3 `client.jar` (sha1 `e877b6a07acd633fb3bb475002175cec036e7b87`,
-41,483,720 B) + asset index 34 from official Mojang CDNs → sha1-verified →
-unzipped in memory (`app/adapter/`). Block/item/entity textures come
-straight from the jar (`textures/block/`, `textures/item/`, `textures/entity/`);
-anything the jar lacks but the asset index carries (sounds.json, oggs)
-streams from `resources.download.minecraft.net` with kv caching, falling back
-to `root.superFetch`. Everything caches in `kv` (IndexedDB) by content hash.
+Official 26.3 assets from the client jar (sha1
+`e877b6a07acd633fb3bb475002175cec036e7b87`, asset index 34) are bundled only
+under `app/assets/` (provenance in `app/assets/asset-manifest.json`; rebuild
+with `tools/import-assets263.mjs`; terms and attribution in `NOTICE` and
+`THIRD_PARTY_NOTICES.md`). At runtime, after the ownership gate, the local
+bundle loads first (`FolderSource`): language files lazily from gzip, sounds as
+loose `.ogg` on demand, models/textures/items from the bundle. If the bundle is
+absent, the client falls back to downloading the 26.3 `client.jar`
+(41,483,720 B) + asset index 34 from official Mojang CDNs → sha1-verified →
+unzipped in memory (`app/adapter/`); missing sounds.json/oggs stream from
+`resources.download.minecraft.net` with kv caching, falling back to
+`root.superFetch`. Everything caches in `kv` (IndexedDB) by content hash.
+Do not add Mojang files outside `app/assets/`; keep data tables to derived
+facts and fixtures already covered by the notices.
 
 ## Compatibility targets (my job to confirm, with evidence)
 1. **Singleplayer 26.3**: integrated local server (`app/js/local/`) with

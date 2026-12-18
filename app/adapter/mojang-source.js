@@ -1,10 +1,12 @@
 // mojang-source.js — AssetSource fed straight from Mojang's CDN at runtime.
 // Implements the interface client/js/asset-source.js expects:
 //   bytes(rel) / data(name) / textureIndex() / models() / entityModels() / blockTextures()
-// Nothing Mojang is vendored: the 1.8.9 jar is downloaded, sha1-verified and
-// unzipped in memory; entity models are extracted from the jar's own classes
-// with the vendored JVM (adapter/jvm.js); ogg sounds stream from
-// resources.download.minecraft.net and are cached in kv (IndexedDB).
+// This is the CDN fallback. 26.3 assets normally come from the bundled
+// app/assets folder (see NOTICE / THIRD_PARTY_NOTICES.md); if that folder is
+// absent, the jars are downloaded, sha1-verified and unzipped in memory;
+// entity models are extracted from the jar's own classes with the vendored
+// JVM (adapter/jvm.js); ogg sounds stream from resources.download.minecraft.net
+// and are cached in kv (IndexedDB).
 
 import { ZipArchive } from "../js/util/zip.js";
 import { decodeUtf8 } from "../js/util/utf8.js";

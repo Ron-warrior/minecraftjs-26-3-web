@@ -146,6 +146,24 @@ export class MeshService {
         this.post({ ...head, ...res }, [res.solid.buffer, res.cutout.buffer, res.translucent.buffer]);
         break;
       }
+      case 'batch': {
+        // Terrain draw batching: merge one bucket's sections with the Rust
+        // batcher (k_section_batch_build) inside this worker. Never throw.
+        const id = msg.id;
+        try {
+          const b = this.wasmSection263;
+          if (!b || !b.ok || !b.batchSupported) {
+            this.post({ type: 'batch', id, unsupported: true });
+            break;
+          }
+          const blob = b.buildBatch(msg.blob);
+          if (!blob) { this.post({ type: 'batch', id, failed: true }); break; }
+          this.post({ type: 'batch', id, blob }, [blob.buffer]);
+        } catch (e) {
+          this.post({ type: 'batch', id, failed: true });
+        }
+        break;
+      }
       default: break;
     }
   }
@@ -197,6 +215,13 @@ export class MeshPool {
   }
 
   postMessage(msg, transfer) {
+    if (msg.type === 'batch') {
+      // A merge goes to one worker (least busy); replies carry the request id.
+      let best = this.workers[0];
+      for (const w of this.workers) if ((w.busy || 0) < (best.busy || 0)) best = w;
+      best.postMessage(msg, transfer || (msg.blob ? [msg.blob.buffer] : undefined));
+      return;
+    }
     if (msg.type === 'build') {
       let best = this.workers[0];
       for (const w of this.workers) if (w.busy < best.busy) best = w;

@@ -109,6 +109,9 @@ pub mod mc_render;
 mod models_abi;
 mod section_abi;
 mod section_batch_abi;
+// Strict 26.3 chunk column decoder (k_chunk26_decode_into), live network path.
+mod chunk26_abi;
+pub use chunk26_abi::{k_chunk26_decode_into, k_chunk26_error, k_chunk26_version};
 
 /// Allocate `len` zero-free bytes for the wasm ABI (leaks until `mc_free`).
 #[no_mangle]

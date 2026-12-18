@@ -1,0 +1,15 @@
+[package]
+name = "notify"
+version = "8.2.1"
+edition = "2021"
+license = "CC0-1.0"
+description = "Compat stub: no filesystem notifications in a browser sandbox."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+serde = []
+macos_fsevent = []
+macos_kqueue = []

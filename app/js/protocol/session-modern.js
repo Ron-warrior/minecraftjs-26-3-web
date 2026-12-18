@@ -100,9 +100,13 @@ export function handleModernConfigPacket(s, packetId, bytes) {
       return { name: "select_known_packs", next: [buildSelectKnownPacks()] };
     }
     case CONFIG_CLIENT_IDS.FINISH_CONFIGURATION: {
+      // Client information belongs to the configuration state; it must go out
+      // BEFORE finishing configuration. Sending it afterwards puts config id 0
+      // on the play wire, where the server reads it as accept_teleportation and
+      // disconnects with "failed to fill whole buffer".
       s.phase = "play";
       s.onEvent({ type: "config_finished" });
-      return { name: "finish_configuration", next: [buildConfigFinish(), buildClientInformation()] };
+      return { name: "finish_configuration", next: [buildClientInformation(), buildConfigFinish()] };
     }
     case CONFIG_CLIENT_IDS.KEEP_ALIVE: {
       const id = Number(r.i64());

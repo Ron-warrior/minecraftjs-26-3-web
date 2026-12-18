@@ -1,0 +1,18 @@
+[package]
+name = "rustyline"
+version = "19.0.0"
+edition = "2021"
+license = "MIT"
+description = "Compat stub: a browser tab has no terminal line editor."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+derive = []
+with-dirs = []
+with-file-history = []
+custom-bindings = []
+case_insensitive_history_search = []
+signal-hook = []

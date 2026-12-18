@@ -25,13 +25,14 @@
       <h2>Before you play</h2>
       <p>This is a web client for <b>Minecraft: Java Edition 26.3</b> (built on the 1.8.9 base,
       single-mode — no legacy version support).
-      On first launch it downloads the official game assets (textures, models, sounds, language files)
-      <b>directly from Mojang's servers</b>, verifies them, and caches them in your browser. No Mojang files are
-      shipped with this page.</p>
+      It ships the official 26.3 game assets (textures, models, sounds, language files) in its local
+      asset bundle, loads them lazily, and caches them in your browser. If the bundle is absent it downloads
+      them <b>from Mojang's servers</b> and verifies them. The game assets belong to Mojang/Microsoft; see
+      NOTICE and THIRD_PARTY_NOTICES.md in the project.</p>
       <p>To join full servers, use a public relay/Eaglercraft server from the in-game list.</p>
       <label><input type="checkbox" id="ownChk"> I own a copy of Minecraft: Java Edition and understand the game
       assets belong to Mojang/Microsoft.</label>
-      <button id="ownBtn" disabled>Download assets &amp; play</button>
+      <button id="ownBtn" disabled>Play</button>
     </div>
   </div>
 </div>

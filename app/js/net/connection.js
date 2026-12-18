@@ -13,15 +13,20 @@ import { MODERN_PROTOCOL } from '../modules/shared.js';
 const NO_PROXY = 'No proxy selected: add one in Proxy Servers on the title screen (or join an Eaglercraft wss:// server)';
 
 // A socket to the selected proxy (MinecraftJS proxy, or a relay / Wisp link handled in the client)
-async function openProxySocket() {
-  const p = currentProxy();
+async function openProxySocket(options = {}) {
+  // Explicit transport entries (singleplayer's in-tab server, LAN) bypass the
+  // saved proxy list. Local uses a pre-opened Pumpkin stream supplied by
+  // playWorld, so no proxy or WebSocket is needed.
+  const p = options.entry || currentProxy();
   if (!p) throw new Error(NO_PROXY);
+  if (p.type === 'local') return new VanillaSocket(p);
   if (proxyType(p) !== 'minecraftjs') return new VanillaSocket({ ...p, type: proxyType(p) });
   try { return await platform().openSocket(p.url); } catch (e) { throw new Error('Could not reach the MinecraftJS proxy'); }
 }
 
 export class Connection {
-  constructor() {
+  constructor(options = {}) {
+    this.options = options;
     this.ws = null;
     this.handlers = {};
     this.state = 'idle';
@@ -37,7 +42,7 @@ export class Connection {
     if (this.ws) return;
     let sock;
     if (eagler) sock = await openEaglerSocket(eagler);
-    else sock = await openProxySocket();
+    else sock = await openProxySocket(this.options);
     this.ws = sock;
     sock.on('close', () => {
       const was = this.state;
@@ -74,7 +79,8 @@ export class Connection {
   // auth: { accessToken, uuid } for online-mode servers (Microsoft accounts), else null.
   // host may be an Eaglercraft address (then port is ignored).
   async connect(host, port, username, auth = null) {
-    const a = parseAddress(host);
+    const local = this.options?.entry?.type === 'local';
+    const a = local ? null : parseAddress(host);
     const eagler = a && a.kind === 'eagler' ? a : null;
     await this.open(eagler);
     this.state = 'login';

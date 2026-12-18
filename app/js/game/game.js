@@ -31,6 +31,7 @@ import { isEaglerAddress } from '../util/address.js';
 import { C } from '../protocol/packets.js';
 import { Writer, Reader } from '../protocol/buffer.js';
 import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMoveRot, unframedMoveStatus } from '../protocol/modern-play.js';
+import { unframedClientTickEnd } from '../protocol/proto-modern.js';
 import { loadStates } from '../protocol/mc-states.js';
 import { simplify } from '../protocol/nbt.js';
 import { World } from '../world/world.js';
@@ -354,6 +355,7 @@ export class Game {
       this.applyLanguage();
       this.gui.resize();
       const r = new Renderer(device, this.assets);
+      r.batchPool = this.worker;
       r.renderDistance = this.settings.renderDistance;
       r.gamma = this.settings.gamma;
       if (oldRenderer) {
@@ -442,6 +444,7 @@ export class Game {
 
   _setupWorker() {
     this.worker = this.assets.worker;
+    if (this.renderer) this.renderer.batchPool = this.worker;
     this.dirty = new DirtySections();
     this.inFlight = new Map();
     this.buildTokens = new Map(); this.buildSerial = 0;
@@ -460,6 +463,12 @@ export class Game {
     // both are filtered by the same gen/token checks.
     this._meshHandler = (e) => {
       const m = e.data;
+      if (m.type === 'batch') {
+        if (m.unsupported) this.renderer.failBatch?.(m.id, { unsupported: true });
+        else if (m.failed || !m.blob) this.renderer.failBatch?.(m.id);
+        else this.renderer.acceptBatch?.(m.id, m.blob);
+        return;
+      }
       if (m.type !== 'built') return;
       if (m.wm) this.meshWasm = m.wm;
       const key = m.x + ',' + m.y + ',' + m.z;
@@ -490,6 +499,7 @@ export class Game {
   _adoptMeshPool(pool) {
     if (!pool || pool === this.worker) return;
     this.worker = pool;
+    if (this.renderer) this.renderer.batchPool = pool;
     pool.onmessage = (e) => this._meshHandler(e);
     this.maxInFlightBase = 3 * (pool.size || 1) + 2;
   }
@@ -856,8 +866,9 @@ export class Game {
   // ---------------------------------------------------------------- Connection
 
   // Connect as the active account (or as an explicit offline username)
-  async connect(host, port, username = null) {
+  async connect(host, port, username = null, entry = null) {
     this.disconnect(true);
+    const local = !!(entry && entry.type === 'local');
     const attempt=this.connectAttempt=(this.connectAttempt||0)+1;
     this.reset();
     this.serverAddress = { host, port };
@@ -866,7 +877,7 @@ export class Game {
     if (!username) {
       let acc = this.accounts.active();
       // Eaglercraft servers log in by name only (no Mojang session check)
-      if (acc.type === 'microsoft' && !isEaglerAddress(host)) {
+      if (acc.type === 'microsoft' && !local && !isEaglerAddress(host)) {
         try { acc = await this.accounts.ensureFresh(acc); } catch (e) {
           if(attempt!==this.connectAttempt)return;
           this.screens.open(new DisconnectedScreen(this, tr('disconnect.loginFailed'), e.message));
@@ -889,7 +900,7 @@ export class Game {
       return;
     }
     if (attempt !== this.connectAttempt) return;
-    const conn = this.conn = new ConnectionClass();
+    const conn = this.conn = new ConnectionClass(local ? { entry } : {});
     conn.on('control', (m) => this.onControl(m, conn));
     conn.on('packet', (p) => { if (this.conn === conn) this.handlePacket(p); });
     conn.on('modern_packet', (bytes) => { if (this.conn === conn) this.handleModernPacket(bytes); });
@@ -1948,6 +1959,8 @@ export class Game {
       this.positionUpdateTicks++;
       if (moved) { lr.x = pl.x; lr.y = pl.y; lr.z = pl.z; this.positionUpdateTicks = 0; }
       if (rotated) { lr.yaw = pl.yaw; lr.pitch = pl.pitch; }
+      // 26.3 clears the server's per-tick position flag on client_tick_end.
+      this.send(unframedClientTickEnd());
       return;
     }
     if (pl.ridingEntity) {

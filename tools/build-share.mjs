@@ -43,7 +43,7 @@ const corePath = () => {
 // fallback, and the loader accepts either one.
 const rustNeeded = () => {
   const out = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
-  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/src/convert.rs", "rustcore/src/fluids.rs", "rustcore/src/ticks.rs", "rustcore/src/redstone.rs", "rustcore/Cargo.toml"]
+  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/src/convert.rs", "rustcore/src/fluids.rs", "rustcore/src/ticks.rs", "rustcore/src/redstone.rs", "rustcore/src/chunk26_abi.rs", "rustcore/Cargo.toml"]
     .map((p) => join(ROOT, p)).filter(existsSync);
   if (!src.length) return false;
   if (!existsSync(out)) return true;
@@ -189,8 +189,8 @@ function manifestLine(entryRel) {
   });
 }
 
-async function buildModule(id, entryRel) {
-  const { text, metafile } = await bundle(entryRel, { format: "esm", minify: true, plugins: [sharedPlugin] });
+async function buildModule(id, entryRel, defines = {}) {
+  const { text, metafile } = await bundle(entryRel, { format: "esm", minify: true, plugins: [sharedPlugin], define: defines });
   // Guard: a core file must never be copied into a module bundle by
   // accident (that is how state would split). shared.js is external, so
   // every input must live in the module trees or lib/.
@@ -201,7 +201,9 @@ async function buildModule(id, entryRel) {
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
     const ok = rel.includes("/js/local/") || rel.includes("/js/net/") || rel.includes("/js/modules/entry-")
-      || rel.includes("/js/lib/") || rel.includes("/mcrs/") || rel.startsWith("mcshared:")
+      || rel.includes("/js/lib/") || rel.includes("/js/util/base85.js") || rel.includes("/mcrs/")
+      || rel.startsWith("mcshared:") || rel.includes("/vendor/browser_wasi_shim/")
+      || rel.endsWith("app/js/shared-cache.js") || rel.endsWith("app/js/platform/player-scope.js")
       || ENGINE_DEPS.has(rel);
     if (!ok) throw new Error(`module ${id}: unexpected input ${rel} (route it through js/modules/shared.js)`);
   }
@@ -215,8 +217,13 @@ const build = async () => {
   const meshWorkerRaw = (await bundle("app/js/render/mesh-worker.js", { format: "iife", minify: true, plugins: [gen263ShimPlugin] })).text;
   const meshWorker = `globalThis.__MCRS_WASM_BYTES__="${wasmB64}";\n` + meshWorkerRaw;
 
+  console.log("bundling pumpkin worker…");
+  const pumpkinWorker = (await bundle("app/js/net/pumpkin-worker.js", { format: "iife", minify: true })).text;
+
   console.log("bundling modules…");
-  const singleplayer = await buildModule("singleplayer", "app/js/modules/entry-singleplayer.js");
+  const singleplayer = await buildModule("singleplayer", "app/js/modules/entry-singleplayer.js", {
+    __PUMPKIN_WORKER_SOURCE__: JSON.stringify(pumpkinWorker),
+  });
   const multiplayer = await buildModule("multiplayer", "app/js/modules/entry-multiplayer.js");
 
   // 26.3 worldgen worker: a separate file the page loads on demand. Never
@@ -392,11 +399,19 @@ const build = async () => {
     await cp(join("app/data", f), join(dataOut, f));
   }
   console.log(`wrote ${dataOut} (26.3 datapack)`);
-  // Also land the touch PNGs next to the page for a plain static dist host.
-  const touchOut = join(dirname(OUT), "assets", "touch");
-  await mkdir(touchOut, { recursive: true });
-  for (const name of Object.keys(touch)) await writeFile(join(touchOut, name + ".png"), Buffer.from(touch[name], "base64"));
-  console.log(`wrote ${touchOut} (${Object.keys(touch).length} touch icons)`);
+  // Pumpkin WASM workspace: the worker fetches parts.json and the 3 parts
+  // relative to the page, so they must sit next to play.html in dist/.
+  const pumpkinOut = join(dirname(OUT), "pumpkin");
+  await cp(join(ROOT, "app/pumpkin"), pumpkinOut, { recursive: true });
+  console.log(`wrote ${pumpkinOut} (Pumpkin WASM server parts)`);
+  // Native 26.3 assets live next to the page (assets/): pack files, bundles,
+  // textures/models/blockstates/items/recipes/font/particles, gzip language
+  // files, loose lazy .ogg sounds, and the touch icons. The built page boots
+  // from these with createLocalAssetSource() and falls back to the Mojang CDN
+  // only when the folder is absent.
+  const assetsOut = join(dirname(OUT), "assets");
+  await cp(join(ROOT, "app/assets"), assetsOut, { recursive: true, force: true });
+  console.log(`wrote ${assetsOut} (native 26.3 assets + ${Object.keys(touch).length} touch icons)`);
   console.log(`inlined ${Object.keys(examples).length} example pack(s): ${Object.keys(examples).join(", ")}`);
   console.log(INLINE ? "modules embedded inline" : `modules fetched from ${MODULE_BASE}`);
 };

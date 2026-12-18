@@ -1,0 +1,9 @@
+[package]
+name = "webpki-root-certs"
+version = "1.0.11"
+edition = "2021"
+license = "CDLA-Permissive-2.0"
+description = "Compat stub: the browser sandbox has its own trust store."
+
+[lib]
+path = "src/lib.rs"

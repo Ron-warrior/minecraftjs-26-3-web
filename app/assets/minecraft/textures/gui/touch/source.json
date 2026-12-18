@@ -1,0 +1,52 @@
+{
+  "page": "https://minecraft.wiki/w/Controls",
+  "art": "tools/touch-art",
+  "icons": {
+    "sprint": {
+      "file": "Sprint_Button.png",
+      "size": "88x88"
+    },
+    "jump": {
+      "file": "Jump_Button_BE2.png",
+      "size": "88x88"
+    },
+    "sneak": {
+      "file": "Sneak_Button_BE2.png",
+      "size": "88x88"
+    },
+    "chat": {
+      "file": "Chat_button_BE2.png",
+      "size": "108x108"
+    },
+    "menu": {
+      "file": "Menu_button.png",
+      "size": "90x90"
+    },
+    "perspective": {
+      "file": "Perspective_Button.png",
+      "size": "90x90"
+    },
+    "interact": {
+      "file": "Interact_Button.png",
+      "size": "88x88"
+    },
+    "pick_block": {
+      "file": "Pick_Block_Button.png",
+      "size": "88x88"
+    },
+    "emote": {
+      "file": "Emote_button_BE2.png",
+      "size": "90x90"
+    },
+    "joystick_base": {
+      "file": "Joystick_BE.png",
+      "size": "128x128",
+      "knobSquare": "32,32,64x64"
+    },
+    "joystick_knob": {
+      "file": "Joystick_BE.png",
+      "crop": "32,32,64x64",
+      "size": "64x64"
+    }
+  }
+}

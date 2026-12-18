@@ -1,0 +1,13 @@
+[package]
+name = "libloading"
+version = "0.9.0"
+edition = "2021"
+license = "ISC"
+description = "Compat stub: native plugin libraries cannot be loaded in a browser sandbox."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

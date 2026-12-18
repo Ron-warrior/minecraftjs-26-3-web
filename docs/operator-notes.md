@@ -11,8 +11,13 @@ pipeline and renderer fixes layered on top (`app/adapter/`,
 `app/data/mc263-states.json`). The integrated singleplayer server lives
 under `app/js/local/` (gameplay authority: redstone, fluids, fire,
 growth, dimensions, bosses, enchanting, commands, vehicles, mobs, breeding,
-trading, structures). No Mojang bytes are vendored anywhere: jars and indexes
-load at runtime from Mojang's CDNs, sha1-verified, cached in kv (IndexedDB).
+trading, structures). Official 26.3 assets are bundled under `app/assets/`
+(extracted from the official 26.3 client jar, sha1
+`e877b6a07acd633fb3bb475002175cec036e7b87`; see `NOTICE` and
+`THIRD_PARTY_NOTICES.md`). Boot loads the bundle first (`FolderSource` in
+`app/js/asset-source.js`) and falls back to jars and indexes from Mojang's
+CDNs, sha1-verified and cached in kv (IndexedDB), only when the bundle is
+absent. Language files are gzip and decoded lazily; sounds stay loose `.ogg`.
 Authoritative task log: `docs/CURRENT_TASK.md`.
 
 ## Modern 26.3 stack (all ours, all verified in-page)
@@ -61,7 +66,11 @@ Authoritative task log: `docs/CURRENT_TASK.md`.
   blockstates (`render/item-renderer.js` fallback); 1.8 sound names remapped to
   modern events + ogg superFetch fallback (`audio/sound.js`,
   `adapter/mojang-source.js`).
-- Ground rules still hold: never vendor Mojang bytes (runtime CDN + sha1 + kv cache).
+- Asset rule: bundled 26.3 assets live only under `app/assets/` with provenance in
+  `app/assets/asset-manifest.json` and notices in `NOTICE` / `THIRD_PARTY_NOTICES.md`;
+  rebuild them with `node tools/import-assets263.mjs`. Do not add Mojang files
+  elsewhere in source, data tables or fixtures; runtime CDN + sha1 + kv cache is
+  the fallback when `app/assets/` is absent.
 
 ## Adapter (ours, the only code we own)
 - `app/mc-boot.js` — ownership gate → asset build → dynamic `import("./js/main.js")`.

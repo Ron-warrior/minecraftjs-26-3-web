@@ -44,6 +44,15 @@ node tests/test-mesher263.mjs
 echo '== 26.3 Rust section builder parity + speed (k_section_build) =='
 node tests/test-mesh-wasm263.mjs
 
+echo '== 26.3 Rust chunk decoder parity + speed (chunk26_abi) =='
+node tests/test-chunk-wasm263.mjs
+
+echo '== 26.3 native assets import + bundled/gzip source =='
+node tests/test-assets263.mjs
+
+echo '== 26.3 terrain section batching (section_batch + renderer/worker) =='
+node tests/test-section-batch263.mjs
+
 echo '== 26.3 native world store (both captures) =='
 node tests/test-world263.mjs
 

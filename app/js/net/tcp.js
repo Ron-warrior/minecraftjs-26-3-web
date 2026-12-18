@@ -129,7 +129,13 @@ async function resolveSrv(host, port) {
   return { host, port };
 }
 
-export function openStream(entry, host, port) {
+export async function openStream(entry, host, port) {
+  // Singleplayer in-tab Pumpkin server: playWorld opens the stream (so it can
+  // fall back to JS singleplayer if boot fails) and passes it as entry.stream.
+  if (entry.type === 'local') {
+    if (entry.stream) return entry.stream;
+    throw new Error('The in-tab Pumpkin server was not started.');
+  }
   return entry.type === 'wisp' ? openWisp(entry, host, port) : openRelay(entry, host, port);
 }
 

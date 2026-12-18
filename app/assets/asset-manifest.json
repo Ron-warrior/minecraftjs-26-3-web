@@ -1,0 +1,38 @@
+{
+  "layoutVersion": 4,
+  "minecraftVersion": "26.3",
+  "clientJarSha1": "e877b6a07acd633fb3bb475002175cec036e7b87",
+  "assetIndex": "34",
+  "generatedBy": "tools/import-assets263.mjs",
+  "source": "native 26.3 client assets (official 26.3 client.jar extraction)",
+  "counts": {
+    "textures": 4195,
+    "models": 4192,
+    "blockstates": 1288,
+    "items": 1658,
+    "recipes": 2042,
+    "font": 11,
+    "particles": 115,
+    "atlases": 12,
+    "equipment": 45,
+    "sounds": 4961,
+    "soundBytes": 188274558,
+    "langFiles": 146,
+    "langRawBytes": 94278991,
+    "langGzipBytes": 18477664,
+    "touchIcons": 11
+  },
+  "compressed": {
+    "lang": "gzip",
+    "sounds": "none (lazy loose .ogg)",
+    "soundsJson": "none (lazy fetch)"
+  },
+  "hashes": {
+    "pack.mcmeta": "bc002f26e9dce0b286335bb02cd53817e91e45d259c72c7a3f67a4b3fd20d2fe",
+    "bundles/models.json": "7ea2352488f51e644642c9053d8f7e45c74a2020aba8bf24e9849808c3ea2de1",
+    "bundles/textures.bin": "f51df3980af935fed7f725196d061ba01d93edb101cb08b5aa42f7793c4c6901",
+    "bundles/entity-models.json": "f1285789b1be46f5b8c7c929404177a390e8ec0b9c9cf7eb23fde7c42b728038",
+    "minecraft/sounds.json": "fe9bcabb6be22ac2887082aa88a717ed7f48b079fde0039ca346dcf0d6ef4099",
+    "minecraft/lang/en_us.json.gz": "a8eeabd2370040f20ca03040a27f42f5f13295eb64041ae8382276f84ca6b77a"
+  }
+}

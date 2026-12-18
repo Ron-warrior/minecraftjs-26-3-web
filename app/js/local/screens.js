@@ -3,6 +3,7 @@
 // GuiScreenWorking (OxideWaveLength MCP decompile). No upstream changes needed
 // except the one-line Singleplayer button hook in menus.js.
 import { tr, initBlocks263 } from '../modules/shared.js';
+import { buildPumpkinWorldOptions, mapFlatPreset, mapSingleBiome } from '../net/pumpkin-options.js';
 import { Screen } from '../modules/shared.js';
 import { Button, TextField, Slider } from '../modules/shared.js';
 import { ConfirmScreen, TitleScreen } from '../modules/shared.js';
@@ -17,7 +18,7 @@ import {
 import {
   customDefaults, parseCustomSettings, customToString, CUSTOM_PRESETS,
 } from './vanilla/custom.js';
-import { buildWorldArchive, readWorldArchive, readRegion, encodeBase64, decodeBase64, blocks as regBlocks } from '../modules/shared.js';
+import { buildWorldArchive, readWorldArchive, readRegion, encodeBase64, decodeBase64, writeLevelDat, blocks as regBlocks } from '../modules/shared.js';
 import { joinLan } from './lan.js';
 
 // tr() echoes the key when the lang entry is missing — never render a raw
@@ -64,7 +65,100 @@ export function worldFolderFor(list, name) {
   return f;
 }
 
+export function wantsPumpkinServer(entry) {
+  return !!(entry && (entry.realServer === true || entry.server === 'pumpkin' || entry.engine === 'pumpkin'));
+}
+
+function levelDatForEntry(entry) {
+  try {
+    return writeLevelDat({
+      name: entry.name || 'World',
+      seed: entry.seed,
+      generator: '263',
+      worldType: entry.worldType || 'default',
+      gameMode: entry.hardcore ? 'survival' : (entry.gameMode || 'survival'),
+      difficulty: entry.hardcore ? 3 : (entry.difficulty ?? 2),
+      hardcore: !!entry.hardcore,
+      allowCheats: !!(entry.allowCheats !== undefined ? entry.allowCheats : entry.allowCommands),
+      generateStructures: entry.generateStructures !== false,
+      bonusChest: !!(entry.bonusChest && !entry.hardcore),
+      rules: entry.rules || entry.gameRules || {},
+      experiments: entry.experiments || [],
+      dataPacks: entry.dataPacks || [],
+      spawn: { x: 0, y: 64, z: 0 },
+      age: 0, time: 1000, player: {},
+    }, { gzip: true, now: Date.now() });
+  } catch (e) {
+    console.warn('[pumpkin] could not build level.dat: ' + ((e && e.message) || e));
+    return null;
+  }
+}
+
+// Optional real-server mode: boot the Pumpkin 26.3 WASM server in its worker,
+// then connect the normal 777 connection stack to the pre-opened stream. If
+// boot fails, return false so playWorld falls back to the existing JS server.
+async function playPumpkinWorld(game, root, entry) {
+  let stream = null;
+  try {
+    if (typeof window === 'undefined' || typeof document === 'undefined') throw new Error('browser required');
+    const { openPumpkinLocal } = await import('../net/pumpkin-local.js');
+    const levelDat = levelDatForEntry(entry);
+    const world = buildPumpkinWorldOptions(entry, game, levelDat);
+    const wasmUrl = new URL('pumpkin/pumpkin_server.wasm', document.baseURI).href;
+    stream = await openPumpkinLocal({ url: wasmUrl, world });
+    if (stream && stream.ready) {
+      let bootTimer = null;
+      try {
+        await Promise.race([
+          stream.ready,
+          new Promise((_, reject) => { bootTimer = setTimeout(() => reject(new Error('Pumpkin server boot timed out')), 120000); }),
+        ]);
+      } finally { if (bootTimer) clearTimeout(bootTimer); }
+    }
+    await game.connect('localhost', 25565, null, { type: 'local', stream, wasmUrl, world });
+    if (!game.conn) throw new Error('The local connection did not start');
+    game.pumpkinServer = stream;
+    const saveNow = () => (stream && typeof stream.saveNow === 'function' ? stream.saveNow() : Promise.resolve(false));
+    const saveSoon = () => { saveNow().catch(() => {}); };
+    const onVisibility = () => { if (document.hidden) saveSoon(); };
+    window.addEventListener('beforeunload', saveSoon);
+    document.addEventListener('visibilitychange', onVisibility);
+    const orig = game.disconnect.bind(game);
+    let leaving = false;
+    const finish = (silent, reason) => {
+      window.removeEventListener('beforeunload', saveSoon);
+      document.removeEventListener('visibilitychange', onVisibility);
+      game.pumpkinServer = null;
+      game.disconnect = orig;
+      try { stream?.close?.(); } catch {}
+      try { game.conn?.close?.(); } catch {}
+      return orig(silent, reason);
+    };
+    game.disconnect = (silent, reason) => {
+      if (leaving) return orig(silent, reason);
+      leaving = true;
+      if (silent) { saveSoon(); return finish(silent, reason); }
+      // Wait for the real world files to reach IndexedDB before a reload.
+      return Promise.resolve().then(saveNow).catch(() => {}).then(() => finish(silent, reason));
+    };
+    return true;
+  } catch (e) {
+    console.warn('[pumpkin] real-server mode failed; using JS singleplayer: ' + ((e && e.message) || e));
+    try { stream?.close?.(); } catch {}
+    try { if (game.conn) { game.conn.close(); game.conn = null; } } catch {}
+    return false;
+  }
+}
+
 export async function playWorld(game, root, entry) {
+  if (wantsPumpkinServer(entry)) {
+    const ok = await playPumpkinWorld(game, root, entry);
+    if (ok) return;
+  }
+  return playJsWorld(game, root, entry);
+}
+
+async function playJsWorld(game, root, entry) {
   const kv = kvFolder(root);
   let saved = null;
   if (kv) { try { saved = await kv.get(entry.key); } catch { saved = null; } }
@@ -296,6 +390,9 @@ export class SingleplayerScreen extends Screen {
       if (yes) {
         const kv = kvFolder(this.root);
         if (kv) { try { await kv.delete(w.key); } catch {} }
+        if (wantsPumpkinServer(w)) {
+          try { const s = await import('../net/pumpkin-storage.js'); await s.deleteWorldFiles(w.key); } catch {}
+        }
         const list = (await loadIndex(this.root)).filter((e) => e.key !== w.key);
         await saveIndex(this.root, list);
       }
@@ -520,6 +617,7 @@ export class CreateWorldScreen extends Screen {
     this.generatorOptions = '';
     this.singleBiome = 'minecraft:plains';
     this.bonus = false;
+    this.realServer = false;
     this.more = false;
     this.rules = { ...GAME_RULE_DEFAULTS };
     this.experiments = [];
@@ -549,6 +647,7 @@ export class CreateWorldScreen extends Screen {
       if (this.worldType === 'debug') this.mode = 'spectator';
       if (this.hardcore) { this.hardcore = true; this.difficulty = 3; }
       this.bonus = !!w.bonusChest;
+      this.realServer = wantsPumpkinServer(w);
       if (w.rules && typeof w.rules === 'object') this.rules = { ...GAME_RULE_DEFAULTS, ...w.rules };
       if (Array.isArray(w.experiments)) this.experiments = [...w.experiments];
       if (Array.isArray(w.dataPacks) && w.dataPacks.length) this.dataPacks = [...w.dataPacks];
@@ -621,6 +720,7 @@ export class CreateWorldScreen extends Screen {
     if (this.dpBtn) this.dpBtn.label = 'Data Packs';
     if (this.expBtn) this.expBtn.label = 'Experiments';
     if (this.rulesBtn) this.rulesBtn.label = 'Game Rules';
+    if (this.serverBtn) this.serverBtn.label = 'Server: ' + (this.realServer ? 'Pumpkin WASM (real server)' : 'JS singleplayer (default)');
     if (this.tabBtns) for (const [id, b] of Object.entries(this.tabBtns)) b.enabled = id !== this.page;
     if (this.createBtn && this.nameField) this.createBtn.enabled = this.nameField.text.trim().length > 0;
   }
@@ -697,6 +797,7 @@ export class CreateWorldScreen extends Screen {
     if (this._warmTimer) { clearTimeout(this._warmTimer); this._warmTimer = null; }
     const run = () => {
       this._warmTimer = null;
+      if (this.realServer) return;
       try {
         const raw = this.seedField ? this.seedField.text : this.seedText;
         const text = raw === undefined || raw === null ? '' : String(raw);
@@ -770,7 +871,13 @@ export class CreateWorldScreen extends Screen {
     this.dpBtn = new Button(20, x0, y, panelW, bh, 'Data Packs', () => this.game.screens.open(new DataPacksScreen(this.game, this)));
     this.expBtn = new Button(21, x0, y + bh + gap, panelW, bh, 'Experiments', () => this.game.screens.open(new ExperimentsScreen(this.game, this)));
     this.rulesBtn = new Button(22, x0, y + 2 * (bh + gap), panelW, bh, 'Game Rules', () => this.game.screens.open(new GameRulesScreen(this.game, this)));
-    this.buttons.push(this.dpBtn, this.expBtn, this.rulesBtn);
+    this.serverBtn = new Button(23, x0, y + 3 * (bh + gap), panelW, bh, '', () => {
+      this.realServer = !this.realServer;
+      this.updateLabels();
+      if (this.realServer) { try { cancelTitleWarmup('pumpkin server selected'); } catch {} }
+      else this.scheduleWarmRetarget(0);
+    });
+    this.buttons.push(this.dpBtn, this.expBtn, this.rulesBtn, this.serverBtn);
   }
 
   cycleType() {
@@ -892,6 +999,10 @@ export class CreateWorldScreen extends Screen {
       dataPacks: [...this.dataPacks],
       updated: Date.now(),
     };
+    entry.realServer = !!this.realServer;
+    entry.server = this.realServer ? 'pumpkin' : 'js';
+    entry.flatPreset = mapFlatPreset({ generatorOptions: entry.generatorOptions, worldType: entry.worldType });
+    entry.singleBiome = mapSingleBiome({ generatorOptions: entry.generatorOptions, worldType: entry.worldType });
     list.push({ ...entry, rules: { ...entry.rules }, experiments: [...entry.experiments], dataPacks: [...entry.dataPacks] });
     await saveIndex(this.root, list);
     this.game.screens.open(new WorkingScreen(this.game));
@@ -943,7 +1054,7 @@ export class CreateWorldScreen extends Screen {
       }
     }
     if (this.page === 'more' && this.rulesBtn) {
-      let y = this.rulesBtn.y + bh + 12;
+      let y = (this.serverBtn ? this.serverBtn.y : this.rulesBtn.y) + bh + 12;
       const dp = ['Vanilla', ...this.dataPacks.filter((x) => x !== 'vanilla').map(expName)];
       gui.text(gui.font.trimToWidth('Data Packs: ' + dp.join(', ') + ' (enabled)', panelW), x0, y, 0xa0a0a0, false);
       y += 11;

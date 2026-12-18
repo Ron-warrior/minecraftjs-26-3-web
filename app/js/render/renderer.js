@@ -13,6 +13,9 @@ import { biomeEffects263 } from '../world/biomes263.js';
 import { platform } from '../platform/platform.js';
 import { MIN_Y, SECTION_COUNT } from '../world/chunk.js';
 import { SectionCuller, sectionKey } from './culling.js';
+import {
+  BatchCache, batchingRequested, batchModelMatrix,
+} from './section-batches.js';
 
 const P_SOLID = terrainParams(0, 1);
 const P_CUTOUT = terrainParams(0.1, 1);
@@ -70,6 +73,19 @@ export class Renderer {
     this.visibilityCache=new VisibilityCache();this.visibilityRevision=0;
     this.sections = new Map(); // sectionKey -> { cx, sy, cz, solid, cutout, translucent, vis }
     this.culler = new SectionCuller();
+    // Terrain draw batching: source bytes are retained by BatchCache and
+    // merged in a mesh worker (k_section_batch_build). Falls back per-section
+    // until a bucket is ready, and disables itself when the worker says the
+    // batcher is absent. `?batch=off` / MC_SECTION_BATCH=false turn it off.
+    this.batchPool = null;
+    this._batchSeq = 0;
+    this.batches = batchingRequested() ? new BatchCache({
+      onDispose: (mesh) => { try { this.device.destroyMesh(mesh); } catch {} },
+      now: () => {
+        try { const p = platform(); return p && typeof p.now === 'function' ? p.now() : Date.now(); }
+        catch { return Date.now(); }
+      },
+    }) : null;
     this.columnLoaded = () => true; // set by the game
     this.opaqueAt = () => false;
     this.entityRoot = new Node();
@@ -135,18 +151,27 @@ export class Renderer {
     const key = sectionKey(cx, sy, cz);
     this.removeSection(key);
     if (!data || data.empty) return;
-    const s = { cx, sy, cz, vis: data.vis || null, lod: !!data.lod };
+    const s = { key: String(key), cx, sy, cz, vis: data.vis || null, lod: !!data.lod };
     for (const layer of ['solid', 'cutout', 'translucent']) {
       const arr = data[layer];
       if (arr && arr.length) s[layer] = this.device.createMesh(FORMAT.terrain, arr, { quads: true });
     }
     s.model = mat4.translate(mat4.create(), mat4.create(), cx * 16, sy * 16 + MIN_Y, cz * 16);
     this.sections.set(key, s);this.invalidateVisibility();
+    if (this.batches) {
+      this.batches.setSection(String(key), {
+        cx, sy, cz, lod: !!data.lod, version: ++this._batchSeq,
+        // Vertex positions are section-local; the world corner includes MIN_Y.
+        origin: [cx * 16, sy * 16 + MIN_Y, cz * 16],
+        layers: { solid: data.solid, cutout: data.cutout },
+      });
+    }
   }
 
   // key: sectionKey number or 'cx,sy,cz'
   removeSection(key) {
     if (typeof key === 'string') { const p = key.split(','); key = sectionKey(+p[0], +p[1], +p[2]); }
+    if (this.batches) this.batches.removeSection(String(key));
     const s = this.sections.get(key);
     if (!s) return;
     for (const layer of ['solid', 'cutout', 'translucent']) if (s[layer]) this.device.destroyMesh(s[layer]);
@@ -154,7 +179,49 @@ export class Renderer {
   }
 
   removeChunk(cx, cz) { for (let y = 0; y < SECTION_COUNT; y++) this.removeSection(sectionKey(cx, y, cz)); }
-  clearSections() { for (const k of [...this.sections.keys()]) this.removeSection(k); this.breaking.clear(); for (const overlay of this.breakOverlays?.values() || []) overlay.clear(); this.breakOverlays?.clear(); this.breakStates=[]; this.breakState=null; }
+  clearSections() { if (this.batches) this.batches.clear(); for (const k of [...this.sections.keys()]) this.removeSection(k); this.breaking.clear(); for (const overlay of this.breakOverlays?.values() || []) overlay.clear(); this.breakOverlays?.clear(); this.breakStates=[]; this.breakState=null; }
+
+  // A worker batch reply: upload the merged meshes and mark the bucket ready.
+  acceptBatch(id, bytes) {
+    const bc = this.batches;
+    if (!bc) return false;
+    const parsed = bc.accept(id, bytes);
+    if (!parsed) return false;
+    const meshes = [];
+    try {
+      for (const b of parsed) {
+        const mesh = this.device.createMesh(FORMAT.terrain, b.vertices, { indices: b.indices });
+        meshes.push({ mesh, model: batchModelMatrix(b.posScale, b.origin), lod: b.lod, byteLength: b.vertices.byteLength, posScale: b.posScale });
+      }
+    } catch (e) {
+      for (const m of meshes) { try { this.device.destroyMesh(m.mesh); } catch {} }
+      bc.fail(id);
+      return false;
+    }
+    return bc.setMeshes(id, meshes);
+  }
+
+  failBatch(id, opts = {}) { if (this.batches) this.batches.fail(id, opts); }
+
+  // Ask the mesh pool for merges of visible dirty buckets; never blocks.
+  _batchFrame(vis) {
+    const bc = this.batches;
+    if (!bc) return;
+    bc.beginFrame();
+    const list = (vis && vis.solid) || vis || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (s && s.key !== undefined) bc.markSectionVisible(s.key);
+    }
+    if (!this.batchPool || !bc.enabled) return;
+    let reqs;
+    try { reqs = bc.requestBuilds(undefined, 2); } catch { return; }
+    for (const req of reqs) {
+      try {
+        this.batchPool.postMessage({ type: 'batch', id: req.id, blob: req.blob }, [req.blob.buffer]);
+      } catch (e) { bc.fail(req.id); }
+    }
+  }
 
   // ---------------------------------------------------------------- sky geometry
 
@@ -550,10 +617,22 @@ export class Renderer {
     this.visibleList = null;
     const solid = vis.solid || vis, trans = vis.trans;
     this.visibleSections = vis.count ?? vis.length;
-    const solidState = S_OPAQUE_CULL;
-    for (const s of solid) if (s.solid) d.draw({ mesh: s.solid, pipeline: 'terrain', textures: atlas, params: s.lod ? P_SOLID_LOD : P_SOLID, model: s.model, state: solidState });
-    const cutState = S_OPAQUE_CULL;
-    for (const s of solid) if (s.cutout) d.draw({ mesh: s.cutout, pipeline: 'terrain', textures: atlas, params: s.lod ? P_CUTOUT_LOD : P_CUTOUT, model: s.model, state: cutState });
+    this._batchFrame(vis);
+    // Draw ready merged buckets first, then the sections no ready bucket
+    // covers. Batches and sections never double-draw (pick() is disjoint).
+    const drawLayer = (layerName, state, params, paramsLod) => {
+      const pick = this.batches ? this.batches.pick(layerName, solid) : null;
+      if (pick) {
+        for (const b of pick.batches) d.draw({ mesh: b.mesh, pipeline: 'terrain', textures: atlas, params: b.lod ? paramsLod : params, model: b.model, state });
+      }
+      const list = pick ? pick.sections : solid;
+      for (const s of list) {
+        const mesh = s[layerName];
+        if (mesh) d.draw({ mesh, pipeline: 'terrain', textures: atlas, params: s.lod ? paramsLod : params, model: s.model, state });
+      }
+    };
+    drawLayer('solid', S_OPAQUE_CULL, P_SOLID, P_SOLID_LOD);
+    drawLayer('cutout', S_OPAQUE_CULL, P_CUTOUT, P_CUTOUT_LOD);
     // Entities + tile entities
     if (this.drawEntities) this.drawEntities(d, this.camRot);
     else drawTree(d, this.entityRoot, { camRot: this.camRot });

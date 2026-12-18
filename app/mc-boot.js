@@ -1,9 +1,11 @@
-// mc-boot.js — ownership gate -> Mojang CDN assets -> MinecraftJS client boot.
+// mc-boot.js — ownership gate -> bundled native 26.3 assets (Mojang CDN
+// fallback when the bundled assets are absent) -> MinecraftJS client boot.
 // The client (GPL-3.0, app/LICENSE-MinecraftJS) runs unmodified apart
 // from the two-line source hook in js/main.js.
 
 import { buildSource } from "./adapter/mojang-source.js";
 import { LATEST_VERSION } from "./adapter/mc-versions.js";
+import { createLocalAssetSource } from "./js/asset-source.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,8 +31,15 @@ async function boot() {
     if (p.total) setProgress(0.02 + 0.96 * Math.min(1, p.done / p.total), p.label);
     else setProgress(0.5, p.label);
   };
-  showPct({ label: `Contacting Mojang CDN (Minecraft ${version})…`, done: 0, total: 1 });
-  const source = await buildSource(root, showPct, version);
+  showPct({ label: `Loading bundled Minecraft ${version} assets…`, done: 0, total: 1 });
+  let source = null;
+  try { source = await createLocalAssetSource("assets/"); } catch (e) { console.warn("bundled assets unavailable:", e); }
+  if (source) {
+    showPct({ label: `Using bundled Minecraft ${version} assets`, done: 1, total: 1 });
+  } else {
+    showPct({ label: `Contacting Mojang CDN (Minecraft ${version})…`, done: 0, total: 1 });
+    source = await buildSource(root, showPct, version);
+  }
   globalThis.__mcjsAssetSource = source;
   globalThis.__mcjsVersion = version;
   // Single-mode: the modern game boots on 26.3 assets. The engine underneath

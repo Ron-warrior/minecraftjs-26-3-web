@@ -15,13 +15,17 @@ only, what is still JavaScript, and where the code came from.
   (block-state conversion), `nether.rs`, `nether_cave.rs` and `end.rs` (live
   native 26.3 Nether/End stages), `fluids.rs`, `ticks.rs`,
   `redstone.rs`, `physics.rs`, `entity.rs`, `mesher.rs`, `light.rs`, `simd.rs`
-  and `fixedmem.rs`.
+  and `fixedmem.rs`; the ported 26.3 render core lives in `mc_render/` with
+  `section_abi.rs`, `section_batch_abi.rs`, `models_abi.rs`, and the strict
+  chunk-column decoder is `chunk26_abi.rs`. `mc_render/` and the section/model
+  ABI follow the friend repository's `mc-render` port (GPL-3.0-only; see
+  `NOTICE` and `THIRD_PARTY_NOTICES.md`).
 - Build: `node tools/build-rust.mjs`. It installs rustup into `$HOME` when
   `rustc`/`cargo` are missing (minimal profile, target
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,119,766 bytes, 240 exports). The
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,494,147 bytes, 299 exports). The
   hand-written WAT fallback `app/mcrs/pkg/mcrs_core.wasm` is 20,212 bytes with
   50 exports. The crate is a plain `cdylib` with `extern "C"` exports and no
   `wasm-bindgen`, so the page instantiates it with a bare
@@ -247,6 +251,35 @@ their JS paths.
   `codecError`. `fallback` counts JS calls where Rust was wanted but
   unavailable/failed; a forced `?codec=js` call counts as `js`, not `fallback`.
 
+### 26.3 assets, chunk decoding and terrain batching
+
+- `app/assets/` holds the official 26.3 resource files extracted by
+  `tools/import-assets263.mjs` (manifest `app/assets/asset-manifest.json`:
+  4,195 textures, 4,192 models, 1,288 blockstates, 1,658 items, 2,042
+  recipes, 4,961 ogg sounds, 146 gzip language files, 11 touch icons; 224,370,319
+  bytes on disk). `app/mc-boot.js` probes and loads this local folder first
+  (`FolderSource` in `app/js/asset-source.js`) and only falls back to the
+  Mojang CDN when the bundle is missing. Language files are fetched lazily,
+  gunzipped with pako on demand; sounds stay loose `.ogg` and load on demand.
+- `chunk26_abi.rs` (`k_chunk26_decode_into`) is a strict, allocation-free
+  26.3 paletted chunk-column decoder wired through
+  `app/js/protocol/chunk-wasm263.js` into `parseChunkColumn`,
+  `parseChunkColumnValidated` and `Chunk263.decodeColumn`. It uses its own
+  wasm instance (like `codec-wasm263.js`) so allocations never touch the main
+  arenas. `?chunk=js` or `MC_CHUNK_WASM=false` forces the JS decoder.
+  `tests/test-chunk-wasm263.mjs`: 213 checks passed; measured 0.142 ms per
+  column (Rust) vs 0.429 ms (JS) in that test run.
+- `mc_render/section_batch.rs` + `section_batch_abi.rs` back terrain draw
+  batching. `app/js/render/section-batches.js` keeps section source bytes and
+  groups visible dirty buckets (3x3x3 sections, same layer and LOD); the mesh
+  worker (`mesh-service.js`, `MeshPool`) runs `k_section_batch_build` on one
+  worker and the renderer (`acceptBatch`/`failBatch`) uploads indexed batch
+  meshes and draws them with `batchModelMatrix`. Uncovered or in-flight
+  buckets keep the per-section draw path; translucent terrain is never merged;
+  a worker without the batcher disables batching; `?batch=off` or
+  `MC_SECTION_BATCH=false` opts out. `tests/test-section-batch263.mjs`: 77
+  checks passed on a real 26.3 stone/glass/water/grass scene.
+
 ## Harness/snapshot-only modules (not live)
 
 `nether26_*` and `end26_*` are no longer in this group: they are live (see
@@ -381,7 +414,7 @@ Run the harnesses in `rustcore/tools/` directly (`node rustcore/tools/<name>.mjs
 | `mesh-diff.mjs` | 0 vertex/quad/visibility/light diffs; 87 light chunks; 1.8 mesher 1,669 real + 5,476 sweep sections, 0 diffs |
 
 The harnesses above ran against the checked-in `app/mcrs/pkg/mcjs_core.wasm`
-(1,119,766 bytes, 240 exports). The numbers above are harness comparison
+(1,494,147 bytes, 299 exports). The numbers above are harness comparison
 counts, not live world counts.
 
 ## Terrain sharing across the pool
@@ -409,7 +442,13 @@ conditions are in `README.md`.
 ## Licensing
 
 No code was copied from Horizon (LGPL-3.0-or-later) or from Pumpkin (GPL-3.0).
-`rustcore/` is our own Rust translation of our own core:
+`rustcore/src/mc_render/`, `section_abi.rs`, `section_batch_abi.rs` and
+`models_abi.rs` are ports of the friend repository's `mc-render` and
+`mc-wasm-perf` code (GPL-3.0-only; see `NOTICE` and
+`THIRD_PARTY_NOTICES.md`); `rustcore/src/chunk26_abi.rs` and
+`app/js/protocol/chunk-wasm263.js` are this project's strict 26.3 decoder,
+laid out after the friend chunk ABI. The rest of `rustcore/` is our own Rust
+translation of our own core:
 `rustcore/src/lib.rs` is the existing `app/mcrs/mcrs.rs`; `d263.rs` translates
 our own `app/mcrs/mcrs.wat` and density/climate/biome code; `aquifer.rs`,
 `surface.rs`, `carver.rs` and `terrain.rs` translate our own 26.3 terrain code

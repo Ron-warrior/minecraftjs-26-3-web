@@ -140,15 +140,29 @@ export function buildConfigFinish() {
   return framePacket(CONFIG_SERVER_IDS.FINISH_CONFIGURATION, new Uint8Array(0));
 }
 
-// 26.3 accept_teleportation carries the teleport id only; extra coordinates
-// desync the server's packet stream (it reads them as the next header).
-export function buildTeleportConfirm(teleportId) {
-  const body = new Writer().varint(teleportId).build();
+// 26.3 accept_teleportation echoes the resolved position and rotation along
+// with the teleport id (ServerboundAcceptTeleportationPacket: id, x, y, z, yRot, xRot).
+export function buildTeleportConfirm(teleportId, x = 0, y = 0, z = 0, yaw = 0, pitch = 0) {
+  const body = new Writer().varint(teleportId).f64(x).f64(y).f64(z).f32(yaw).f32(pitch).build();
   return framePacket(PLAY_SERVER_IDS.ACCEPT_TELEPORTATION, body);
 }
 
-export function unframedTeleportConfirm(teleportId) {
-  return new Writer().varint(PLAY_SERVER_IDS.ACCEPT_TELEPORTATION).varint(teleportId).build();
+export function unframedTeleportConfirm(teleportId, x = 0, y = 0, z = 0, yaw = 0, pitch = 0) {
+  return new Writer().varint(PLAY_SERVER_IDS.ACCEPT_TELEPORTATION)
+    .varint(teleportId).f64(x).f64(y).f64(z).f32(yaw).f32(pitch).build();
+}
+
+// 26.3 client -> server one-byte/empty control packets.
+export function unframedPlayerLoaded() {
+  return new Writer().varint(PLAY_SERVER_IDS.PLAYER_LOADED).build();
+}
+
+export function unframedClientTickEnd() {
+  return new Writer().varint(PLAY_SERVER_IDS.CLIENT_TICK_END).build();
+}
+
+export function unframedChunkBatchReceived(chunksPerTick) {
+  return new Writer().varint(PLAY_SERVER_IDS.CHUNK_BATCH_RECEIVED).f32(chunksPerTick).build();
 }
 
 export function buildKeepAliveResponse(keepAliveId) {

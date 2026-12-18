@@ -1,0 +1,18 @@
+[package]
+name = "rustls"
+version = "0.23.46"
+edition = "2021"
+license = "Apache-2.0 OR ISC OR MIT"
+description = "Compat stub: the browser sandbox has no TLS stack."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+ring = []
+aws_lc_rs = []
+std = []
+logging = []
+tls12 = []
+custom-provider = []

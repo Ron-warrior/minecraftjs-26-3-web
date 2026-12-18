@@ -1,0 +1,19 @@
+[package]
+name = "sysinfo"
+version = "0.40.1"
+edition = "2021"
+license = "MIT"
+description = "Compat stub: the browser sandbox exposes no host telemetry."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+system = []
+disk = []
+network = []
+component = []
+user = []
+multithread = []
+serde = []
