@@ -162,6 +162,22 @@ export class Chunk {
     s.set(x, this._ly(y), z, state);
   }
 
+  // Exact 26.3 state write (keeps states that do not round-trip through a
+  // legacy cell, e.g. most door facings and hinges).
+  setState263(x, y, z, state) {
+    if (y < MIN_Y || y > MAX_Y) return;
+    const si = this._si(y);
+    if (!this.sections263) this.sections263 = new Array(SECTION_COUNT).fill(null);
+    let ns = this.sections263[si];
+    if (!ns) {
+      if (!state) return;
+      ns = this.sections263[si] = new Uint16Array(4096);
+    }
+    const idx = (this._ly(y) << 8) | ((z & 15) << 4) | (x & 15);
+    if (ns.blocks && typeof ns.blocks.set === 'function') ns.blocks.set(idx, state | 0);
+    else ns[idx] = state | 0;
+  }
+
   // Section view used by the live game: native chunks return a small adapter
   // with the same nonAir/get surface, never a legacy cell array.
   getSection(sy) {

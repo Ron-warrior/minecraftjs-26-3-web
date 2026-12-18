@@ -325,6 +325,9 @@ node tests/test-loot-chance-limit263.mjs
 echo '== 26.3 block loot conditions: copy_components and copy_state =='
 node tests/test-loot-copy263.mjs
 
+echo '== 26.3 live break/place path: native state ids, slab/door loot, tool gate, legacy world =='
+node tests/test-breakplace263.mjs
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"

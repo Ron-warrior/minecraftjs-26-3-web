@@ -77,7 +77,11 @@ export function editsOf(server, dim = 0) {
     if (!key.startsWith(pre)) continue;
     for (const [pos, state] of map) {
       const [x, y, z] = pos.split(',').map(Number);
-      rows.push([x, y, z, state]);
+      let v = state;
+      if (v & 0x10000) { // native 26.3 edit: send the guest the legacy cell stand-in
+        try { v = server.legacyCellForState263 ? server.legacyCellForState263(v & ~0x10000) : 0; } catch { v = 0; }
+      }
+      rows.push([x, y, z, v]);
     }
   }
   return rows;

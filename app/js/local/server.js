@@ -86,7 +86,7 @@ import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
 import { createEntityWasm263 } from './vanilla26/entity-wasm263.js';
 import { itemToRow, rowToItem, mobToRow, projectileToRow, projectileApplyRow, eventToLive } from './vanilla26/entity-rows263.js';
 import { state263At as gameplayState263At, block263At as gameplayBlock263At, blockDef263At as gameplayBlockDef263At, blockName263At as gameplayBlockName263At, setState263At as gameplaySetState263At } from './vanilla26/gameplay263.js';
-import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, getBiome263, initInventory263, normalizeItemStack263, toStack263 as toStackObj263, inventoryTo263 } from '../modules/shared.js';
+import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, getBiome263, initInventory263, normalizeItemStack263, toStack263 as toStackObj263, inventoryTo263, initBlocks263, blockForState, describeState263, stateWith263, isAir263 } from '../modules/shared.js';
 import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
 import { initCodecWasm, codecWasmStats } from '../modules/shared.js';
 import { pairs as SLAB_PAIRS, blocks as SHARED_BLOCKS, staticCollisionBoxes as SHARED_BOXES } from '../modules/shared.js';
@@ -248,6 +248,9 @@ const yOfKey = (k) => { const p = String(k).split(','); return Number(p[1]); };
 let FULL263 = null;
 let FULL263_READY = false;
 const bare263 = (s) => String(s == null ? '' : s).replace(/^#/, '').replace(/^minecraft:/, '');
+// Edit-log value bit: the edit carries a real 26.3 global state id instead of
+// a legacy cell (the legacy cell view is lossy for many 26.3 states).
+const NATIVE_EDIT_FLAG = 0x10000;
 
 // Legacy banner damage order (0 black .. 15 white), used by the new coloured
 // banner block rows whose item id already names the colour.
@@ -2216,7 +2219,9 @@ export class LocalServer {
       const e = this.edits.get(k);
       if (e) for (const [kk, state] of e) {
         const [x, y, z] = kk.split(',').map(Number);
-        this.rawSet(c, x, y, z, state);
+        if ((state & NATIVE_EDIT_FLAG) && (c.sections263 || c.stateFormat === 'mc263'))
+          this.rawSet263(c, x, y, z, state & ~NATIVE_EDIT_FLAG);
+        else this.rawSet(c, x, y, z, state);
         this.markChunkDirty(k);
         if ((state >> 4) === B.BUBBLE) {
           if (!this.bubbleCols) this.bubbleCols = new Set();
@@ -2344,6 +2349,63 @@ export class LocalServer {
     try { return cellFromState263(state) | 0; } catch { return 0; }
   }
 
+  // Real 26.3 block at a position: { state, name (bare), props, air, row }.
+  // Returns null for legacy worlds/chunks (no native sections), so every
+  // legacy path keeps its old legacy-cell behaviour.
+  nativeBlock263At(x, y, z) {
+    if (!this.chunks || typeof this.chunkAt !== 'function') return null;
+    if (typeof this.yInWorld === 'function' && !this.yInWorld(y)) return null;
+    this.ensureIds263Sync();
+    const c = this.chunkAt(Math.floor(x / 16), Math.floor(z / 16));
+    if (!c || !(c.sections263 || c.stateFormat === 'mc263')) return null;
+    const si = (y + 64) >> 4;
+    if (si < 0 || si >= 24) return null;
+    const sec = c.sections263 && c.sections263[si];
+    const state = sec ? (sec[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] | 0) : 0;
+    const block = blockForState(state);
+    if (!block) return null;
+    const d = describeState263(state) || { name: 'minecraft:' + block.name, props: {} };
+    return {
+      state, name: bare263(block.name), props: d.props || {}, air: isAir263(state),
+      row: this.blockRow263ByName(block.name),
+    };
+  }
+
+  isNativeChunkAt(x, z) {
+    if (this.generator === '263') return true;
+    if (!this.chunks || typeof this.chunkAt !== 'function') return false;
+    try {
+      const c = this.chunkAt(Math.floor(x / 16), Math.floor(z / 16));
+      return !!(c && (c.sections263 || c.stateFormat === 'mc263'));
+    } catch { return false; }
+  }
+
+  // Block row for a 26.3 block name: rich rows (name263) win, then a legacy
+  // row with that exact name, then a legacy row whose meta variant names it.
+  blockRow263ByName(name) {
+    const n = bare263(name);
+    if (!n) return null;
+    const rows = this.blocks || [];
+    let legacy = null;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r) continue;
+      if (r.name263 !== undefined) {
+        if (bare263(r.name263) === n) return r;
+      } else if (!legacy && r.name && bare263(r.name) === n) legacy = r;
+    }
+    if (legacy) return legacy;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || r.id > 342) continue;
+      for (let m = 0; m < 16; m++) {
+        const s = blockStateFor(r.id, m);
+        if (s && bare263(s.name) === n) return r;
+      }
+    }
+    return null;
+  }
+
   // 26.3 chunks store only native sections. Legacy gameplay/sim reads a cell
   // view computed on demand and never written back into the chunk.
   legacySectionView(c, si) {
@@ -2388,6 +2450,100 @@ export class LocalServer {
     }
     s[idx] = state;
     if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, state);
+  }
+
+  // Exact native 26.3 state write (no legacy-cell round trip).
+  rawSet263(c, x, y, z, state263) {
+    const idx = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+    const si = (y + 64) >> 4;
+    if (si < 0 || si >= 24) return;
+    if (!(c.sections263 || c.stateFormat === 'mc263')) return;
+    if (!c.sections263) c.sections263 = new Array(24).fill(null);
+    const st = state263 | 0;
+    let ns = c.sections263[si];
+    if (!ns) {
+      if (!st) return;
+      ns = c.sections263[si] = new Uint16Array(4096);
+    }
+    ns[idx] = st;
+    if (this.sim && this.sim.redstoneGridSet) this.sim.redstoneGridSet(x, y, z, this.legacyCellForState263(st));
+  }
+
+  cellForRowState263(id, state263) {
+    const st = state263 | 0;
+    try {
+      for (let m = 0; m < 16; m++) {
+        const cell = ((id << 4) | m) & 0xffff;
+        if ((blockState263FromCell(cell) | 0) === st) return cell;
+      }
+    } catch {}
+    return null;
+  }
+
+  displayCell263(state263, preferRowId) {
+    const st = state263 | 0;
+    this.ensureIds263Sync();
+    try {
+      let row = preferRowId !== undefined && preferRowId !== null ? this.blockDef(preferRowId) : null;
+      if (!row) {
+        const b = blockForState(st);
+        if (b) row = this.blockRow263ByName(b.name);
+      }
+      if (row) {
+        const hit = this.cellForRowState263(row.id, st);
+        if (hit !== null) return hit;
+        return (row.id << 4) & 0xffff;
+      }
+    } catch {}
+    try { return cellFromState263(st) & 0xffff; } catch { return 0; }
+  }
+
+  setBlockState263(x, y, z, state263, preferRowId) {
+    const st = state263 | 0;
+    const cell = this.displayCell263(st, preferRowId);
+    return this.setBlock(x, y, z, cell, { state263: st });
+  }
+
+  cellForSlab263(id, type, name) {
+    const want = name ? bare263(name) : '';
+    for (let m = 0; m < 16; m++) {
+      const s = blockStateFor(id, m);
+      if (!s) continue;
+      const pr = s.properties || {};
+      if (String(pr.type) === type && String(pr.waterlogged ?? 'false') === 'false' &&
+          (!want || bare263(s.name) === want)) return (id << 4) | m;
+    }
+    return null;
+  }
+
+  // Native 26.3 door placement: both halves get real 26.3 states.
+  placeDoor263(tx, ty, tz, face, held, def, itemId) {
+    if (face !== 1) return false;
+    const here = this.nativeBlock263At(tx, ty, tz);
+    const up = this.nativeBlock263At(tx, ty + 1, tz);
+    if (!here || !up || !here.air || !up.air) return false;
+    if (!this.isOpaqueCube(tx, ty - 1, tz)) return false;
+    let name = def && def.name263 ? bare263(def.name263) : '';
+    if (!name) { const s0 = blockStateFor(def ? def.id : 0, 0); name = s0 ? bare263(s0.name) : ''; }
+    if (!/_door$/.test(name) || /_trapdoor$/.test(name)) return false;
+    const f = this.yawFace4();
+    const facing = f === 2 ? 'south' : f === 3 ? 'north' : f === 4 ? 'east' : 'west';
+    const legacyFacing = f === 2 ? 1 : f === 3 ? 3 : f === 4 ? 0 : 2;
+    const hinge = this.doorHinge(tx, ty, tz, legacyFacing) ? 'right' : 'left';
+    let lower, upper;
+    try {
+      lower = stateWith263(name, { facing, half: 'lower', hinge, open: false, powered: false });
+      upper = stateWith263(name, { facing, half: 'upper', hinge, open: false, powered: false });
+    } catch { return false; }
+    this.setBlockState263(tx, ty, tz, lower, def.id);
+    this.setBlockState263(tx, ty + 1, tz, upper, def.id);
+    if (!this.isCreative()) {
+      const h = this.sinv.main[this.game.heldSlot];
+      if (h) { h.count--; if (h.count <= 0) this.sinv.main[this.game.heldSlot] = null; }
+      this.syncInventory();
+    }
+    try { this.stat('stat.useItem.' + itemId); } catch {}
+    return true;
   }
 
   rawGet(c, x, y, z) {
@@ -2584,8 +2740,19 @@ export class LocalServer {
     const k = this.dim + ':' + cx + ',' + cz;
     const c = opts.noGen ? this.chunkAt(cx, cz) : this.getChunk(cx, cz);
     if (!c) return false;
+    const nativeChunk = !!(c.sections263 || c.stateFormat === 'mc263');
+    const want263 = nativeChunk && opts.state263 !== undefined ? (opts.state263 | 0) : null;
     const prev = this.rawGet(c, x, y, z);
-    if (prev === state) return true; // no-op: avoids packet spam
+    let same = prev === state;
+    if (nativeChunk) {
+      const si = (y + 64) >> 4;
+      const sec = c.sections263 && c.sections263[si];
+      const cur = sec ? (sec[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)] | 0) : 0;
+      let target = want263;
+      if (target === null) { try { target = blockState263FromCell(state) | 0; } catch { target = 0; } }
+      same = cur === target;
+    }
+    if (same) return true; // no-op: avoids packet spam
     // mod block entities follow their block: created when the block appears,
     // destroyed when it goes (place, dig, setblock, fill, world writes)
     try {
@@ -2596,7 +2763,8 @@ export class LocalServer {
       }
     } catch {}
     const prevId = idOf(prev), nextId = idOf(state);
-    this.rawSet(c, x, y, z, state);
+    if (want263 !== null) this.rawSet263(c, x, y, z, want263);
+    else this.rawSet(c, x, y, z, state);
     // breaking or replacing a block takes its extra state with it
     const extraKey = this.dim + ':' + x + ',' + y + ',' + z;
     if (this.waterlogged && !WATERLOG_IDS.has(nextId)) this.waterlogged.delete(extraKey);
@@ -2604,12 +2772,20 @@ export class LocalServer {
     let e = this.edits.get(k);
     if (!e) { e = new Map(); this.edits.set(k, e); }
     // compare against freshly generated value to keep the edit set minimal
-    e.set(x + ',' + y + ',' + z, state);
+    e.set(x + ',' + y + ',' + z, want263 !== null ? (NATIVE_EDIT_FLAG | want263) : state);
     if (this._editsCache) this._editsCache.delete(k);
     this.markChunkDirty(k);
-    if (!opts.silent) this.send({ name: 'block_change', location: { x, y, z }, state });
+    if (!opts.silent) {
+      const pkt = { name: 'block_change', location: { x, y, z }, state };
+      if (want263 !== null) pkt.state263 = want263;
+      this.send(pkt);
+    }
     // LAN: a real change (not the guest's own echo) goes to the other player
-    if (!opts.remote && this.lanOnBlock) { try { this.lanOnBlock(x, y, z, state); } catch {} }
+    if (!opts.remote && this.lanOnBlock) {
+      let lanState = state;
+      if (want263 !== null) { try { lanState = this.legacyCellForState263(want263); } catch { lanState = 0; } }
+      try { this.lanOnBlock(x, y, z, lanState); } catch {}
+    }
     if (!opts.noGravity) this.checkGravity(x, y, z);
     if (!opts.noPersist) this.markDirty();
     if (!opts.noRS) this.observerTrip(x, y, z);
@@ -4130,7 +4306,7 @@ export class LocalServer {
     // end of the tick, so the client relights each touched chunk once instead
     // of once per block. Outside tick() (player actions) changes go straight
     // out, preserving packet order with the action that caused them.
-    if (this._bcBatch && p.name === 'block_change') {
+    if (this._bcBatch && p.name === 'block_change' && p.state263 === undefined) {
       const x = p.location.x, y = p.location.y, z = p.location.z;
       const k = (x >> 4) + ',' + (z >> 4);
       let a = this._bcBatch.get(k);
@@ -5041,7 +5217,8 @@ export class LocalServer {
       : { secs: g.sections, biomes: g.biomes, x: cx, z: cz, d: dim };
     for (const [kk, state] of edits) {
       const [x, y, z] = kk.split(',').map(Number);
-      this.rawSet(tmp, x, y, z, state);
+      if ((state & NATIVE_EDIT_FLAG) && isNative) this.rawSet263(tmp, x, y, z, state & ~NATIVE_EDIT_FLAG);
+      else this.rawSet(tmp, x, y, z, state);
     }
     if (isNative) {
       const rec = { cx, cz, dim, sections263: tmp.sections263, biomes: tmp.biomes, structures: g.structures || { starts: {}, References: {} } };
@@ -6100,6 +6277,7 @@ export class LocalServer {
         blocks263, items263, entities263,
         blocks18: this.blocks || [], items18: this.itemsData || [],
       });
+      try { initBlocks263(blocks263); } catch {}
       try {
         initInventory263({ defaults, legacyItems: this.itemsData || [] });
       } catch {}
@@ -6137,6 +6315,7 @@ export class LocalServer {
           blocks263, items263, entities263,
           blocks18: this.blocks || [], items18: this.itemsData || [],
         });
+        try { initBlocks263(blocks263); } catch {}
         try { initInventory263({ defaults, legacyItems: this.itemsData || [] }); } catch {}
         this._itemNameById = null;
         this._idByItemName = null;
@@ -11635,7 +11814,11 @@ export class LocalServer {
   breakable(x, y, z) {
     const s = this.getBlock(x, y, z);
     const id = idOf(s);
-    if (id === 0) return false;
+    if (id === 0) {
+      const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null;
+      if (nb && !nb.air && nb.row) return nb.row.diggable !== false && (nb.row.hardness ?? 0) >= 0;
+      return false;
+    }
     if (id === B.BEDROCK) return false;
     return true;
   }
@@ -11706,15 +11889,29 @@ export class LocalServer {
     }
     const s = this.getBlock(x, y, z);
     const id = idOf(s), meta = metaOf(s);
+    // Real 26.3 block state when the chunk stores native sections. Legacy
+    // worlds return null here and keep the legacy-cell path unchanged.
+    const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null;
+    const nativeLive = !!(nb && !nb.air && nb.row);
+    const def = nativeLive ? nb.row : this.blockDef(id);
+    const blockId = nativeLive ? nb.row.id : id;
     // tool check (survival): hard blocks need the right tool class
     let noDrop = false;
     if (!creative) {
-      const def = this.blockDef(id);
       const held = this.sinv.main[this.game.heldSlot];
-      const need = def.requiresTool !== undefined
-        ? def.requiresTool && !!def.harvestTools
-        : ((def.hardness ?? 0) >= 1.5 && !!def.harvestTools);
-      if (need && (!held || !def.harvestTools[held.id])) noDrop = true;
+      let need;
+      if (nativeLive) {
+        // Rich 26.3 rows carry the official harvest level / tool tags; only
+        // the legacy rows carry requiresTool explicitly.
+        need = def.requiresTool !== undefined
+          ? def.requiresTool && !!def.harvestTools
+          : ((def.harvestLevel | 0) > 0);
+      } else {
+        need = def.requiresTool !== undefined
+          ? def.requiresTool && !!def.harvestTools
+          : ((def.hardness ?? 0) >= 1.5 && !!def.harvestTools);
+      }
+      if (need && (!held || !def.harvestTools || !def.harvestTools[held.id])) noDrop = true;
       // damage the tool
       if (held && (this.maxDura.get(held.id) || 0) > 0 && def.hardness > 0) {
         held.damage = (held.damage || 0) + 1;
@@ -11732,20 +11929,41 @@ export class LocalServer {
     }
     // mined-block stat + Taking Inventory (logs, vanilla)
     try {
-      this.stat('stat.mineBlock.' + id);
-      if (id === 17 || id === 162) this.achUnlock('mineWood');
+      this.stat('stat.mineBlock.' + blockId);
+      if (blockId === 17 || blockId === 162) this.achUnlock('mineWood');
     } catch {}
-    this.setBlock(x, y, z, (id === B.KELP || id === B.KELP_PLANT) ? st(B.WATER_S, 0) : 0); // B4d1: broken kelp leaves water (vanilla)
-    if (DOOR_IDS.has(id)) this.doorPairClear(x, y, z, id, meta); // partner goes too (vanilla)
+    if (nativeLive) {
+      // Write the exact 26.3 state into the native section, the edit log and
+      // the block_change packet (the legacy cell view is lossy here).
+      const isKelp = nb.name === 'kelp' || nb.name === 'kelp_plant';
+      if (isKelp) {
+        let ws = 0;
+        try { ws = stateWith263('water', { level: '0', waterlogged: false }); } catch { ws = 0; }
+        if (ws) this.setBlock(x, y, z, st(B.WATER_S, 0), { state263: ws });
+        else this.setBlock(x, y, z, 0, { state263: 0 });
+      } else {
+        this.setBlock(x, y, z, 0, { state263: 0 });
+      }
+      if (/_door$/.test(nb.name)) {
+        const py = nb.props.half === 'upper' ? y - 1 : y + 1;
+        const partner = this.nativeBlock263At(x, py, z);
+        if (partner && !partner.air && partner.name === nb.name) this.setBlock(x, py, z, 0, { state263: 0 });
+      }
+    } else {
+      this.setBlock(x, y, z, (id === B.KELP || id === B.KELP_PLANT) ? st(B.WATER_S, 0) : 0); // B4d1: broken kelp leaves water (vanilla)
+      if (DOOR_IDS.has(id)) this.doorPairClear(x, y, z, id, meta); // partner goes too (vanilla)
+    }
     if (isBedId(id)) this.bedPairClear(x, y, z, id, meta); // head/foot partner goes too (vanilla)
     this.popPaintings(x, y, z); // support gone: hung paintings pop
     this.popFrames(x, y, z); // support gone: hung item frames pop with contents
-    const brkSound = (this.blockDef(id)?.sound?.break) || ('dig.' + this.digSound(id));
+    const brkSound = (def && def.sound && def.sound.break) || ('dig.' + this.digSound(blockId));
     this.send({ name: 'named_sound_effect', soundName: brkSound, x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.9 + Math.random() * 0.2 });
     // infested stone: no drop, hatches a silverfish (vanilla, any gamemode)
-    if (id === B.MONSTER_EGG) { if (this.mobs) this.mobs.spawn(60, x + 0.5, y, z + 0.5); }
-    if (id === 257 && this.eggHatch) this.eggHatch.delete(x + ',' + y + ',' + z); // dug eggs keep no crack stage
-    else if (!noDrop) this.dropForBlock(id, meta, x, y, z);
+    const infested = nativeLive ? /^infested_/.test(nb.name) : id === B.MONSTER_EGG;
+    if (infested) { if (this.mobs) this.mobs.spawn(60, x + 0.5, y, z + 0.5); }
+    const isTurtleEgg = nativeLive ? nb.name === 'turtle_egg' : id === 257;
+    if (isTurtleEgg && this.eggHatch) this.eggHatch.delete(x + ',' + y + ',' + z); // dug eggs keep no crack stage
+    else if (!noDrop) this.dropForBlock(id, meta, x, y, z, undefined, nb);
     this.syncInventory();
   }
 
@@ -12055,23 +12273,31 @@ export class LocalServer {
     return out;
   }
 
-  dropForBlock(id, meta, x, y, z, tool = undefined) {
+  dropForBlock(id, meta, x, y, z, tool = undefined, native = null) {
     // tool: undefined = read the held item (player dig); null = no tool
     // (explosion / command path); object = explicit tool stack.
+    // native: optional real 26.3 block info captured before the block was
+    // cleared (onDig passes it); when absent and the block is still there in
+    // a native chunk, read it now so blast/piston paths use the same rules.
     const put = (iid, count = 1, damage = 0, nbt = null) => {
       if (count <= 0) return;
       this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: iid, count, damage, nbt });
     };
     const heldTool = tool === undefined ? (this.sinv && this.sinv.main ? this.sinv.main[this.game.heldSlot] : null) : tool;
     const randInt = (n) => Math.floor(Math.random() * n);
+    if (!native && this.chunks && typeof this.chunkAt === 'function' && typeof this.nativeBlock263At === 'function') {
+      try { const live = this.nativeBlock263At(x, y, z); if (live && !live.air) native = live; } catch {}
+    }
+    const nativeRow = native && !native.air ? native.row : null;
+    const effId = nativeRow ? nativeRow.id : id;
     // a mod loot rule owns this block's drops (it may override a vanilla id)
     try {
-      const modDrops = modLootDrops(id, { x, y, z, meta, tool: heldTool });
+      const modDrops = modLootDrops(effId, { x, y, z, meta, tool: heldTool });
       if (modDrops) { for (const d of modDrops) put(d.id, d.count, d.damage); return; }
     } catch {}
     // ancient debris bloom (vanilla 1.16+: mining it without Silk Touch has a
     // 1-in-5 chance to explode instead of dropping scrap; Silk Touch is safe)
-    if (id === B.ANCIENT_DEBRIS && tool !== null) {
+    if (effId === B.ANCIENT_DEBRIS && tool !== null) {
       const silkT = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
       if (!silkT && randInt(5) === 0) {
         this.explode(x + 0.5, y + 0.5, z + 0.5, 3.5);
@@ -12085,11 +12311,12 @@ export class LocalServer {
     // New 26.3 block rows: use the official block loot table rules stored on
     // the row (Silk Touch, Fortune, shears, chances, tool predicates).
     {
-      const row263 = this.blockDef(id);
+      const row263 = nativeRow && nativeRow.name263 !== undefined ? nativeRow : this.blockDef(effId);
       if (row263 && row263.name263 && Array.isArray(row263.drops)) {
         if (tileDrops) {
           const state = this.getBlock(x, y, z);
-          const drops = this.dropsFor263Row(row263, heldTool, randInt, { x, y, z, state, meta });
+          const props = native && native.props ? native.props : undefined;
+          const drops = this.dropsFor263Row(row263, heldTool, randInt, { x, y, z, state, meta, props });
           for (const d of drops) put(d.id, d.count, d.damage || 0, d.nbt || null);
           const key = x + ',' + y + ',' + z;
           const n263 = bare263(row263.name263);
@@ -12114,6 +12341,13 @@ export class LocalServer {
         }
         return;
       }
+    }
+    // Native 26.3 double slabs on a legacy row (stone_slab, purpur_slab,
+    // prismarine_slab have no rich row): the legacy drop row has no
+    // match_block metadata, so double the self drop here.
+    if (native && native.props && native.props.type === 'double' && /_slab$/.test(native.name || '')) {
+      if (tileDrops) put(effId, 2, this.dropMeta(effId, meta));
+      return;
     }
     // banners drop the banner item (425 — block ids 176/177 have no item
     // form) with the base color as damage and patterns in BlockEntityTag;
@@ -12685,6 +12919,50 @@ export class LocalServer {
     // placeState has side effects, so this runs before it)
     if (this.gameMode === 2 && held && !ADVENTURE_FREE_USE.has(held.id) &&
         !this.advCan(held, 'CanPlaceOn', idOf(this.getBlock(x, y, z)))) return;
+    // Native 26.3 placement: doors write both halves as real 26.3 states; a
+    // matching single slab merges into the double state in place (consuming
+    // one item). Legacy worlds keep the legacy placeDoor/placeState path.
+    if (this.isNativeChunkAt(tx, tz)) {
+      const bid = this.itemToBlock(held.id);
+      if (bid !== null && bid !== -1) {
+        const bdef = this.blockDef(bid);
+        let doorName = bdef && bdef.name263 ? bare263(bdef.name263) : '';
+        if (!doorName && (DOOR_BLOCK[held.id] !== undefined || /_door$/.test((bdef && bdef.name) || ''))) {
+          const s0 = blockStateFor(bid, 0);
+          doorName = s0 ? bare263(s0.name) : '';
+        }
+        if (/_door$/.test(doorName) && !/_trapdoor$/.test(doorName)) {
+          this.placeDoor263(tx, ty, tz, face, held, bdef, held.id);
+          return;
+        }
+        const slabName = bdef && bdef.name263 ? bare263(bdef.name263) : '';
+        if (/_slab$/.test(slabName)) {
+          let mergeAt = null;
+          if (face === 1) {
+            const below = this.nativeBlock263At(tx, ty - 1, tz);
+            if (below && !below.air && below.name === slabName && below.props.type === 'bottom') mergeAt = [tx, ty - 1, tz];
+          } else if (face === 0) {
+            const above = this.nativeBlock263At(tx, ty + 1, tz);
+            if (above && !above.air && above.name === slabName && above.props.type === 'top') mergeAt = [tx, ty + 1, tz];
+          }
+          if (mergeAt) {
+            try {
+              const dbl = stateWith263(slabName, { type: 'double', waterlogged: false });
+              this.setBlockState263(mergeAt[0], mergeAt[1], mergeAt[2], dbl, bid);
+              if (!this.isCreative()) {
+                held.count--;
+                if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+                this.syncInventory();
+              }
+              try { this.stat('stat.useItem.' + held.id); } catch {}
+              const ps = (bdef.sound && bdef.sound.place) || ('dig.' + this.digSound(bid));
+              this.send({ name: 'named_sound_effect', soundName: ps, x: mergeAt[0] + 0.5, y: mergeAt[1] + 0.5, z: mergeAt[2] + 0.5, volume: 1, pitch: 0.9 });
+            } catch {}
+            return;
+          }
+        }
+      }
+    }
     const placed = this.placeState(held.id, held.damage || 0, face, p, tx, ty, tz);
     if (placed === null) {
       // special interactions (hoe till, bucket, seeds on farmland handled inside)
@@ -13323,6 +13601,17 @@ export class LocalServer {
     if (blockForItem === null) { this.useHeldItem(); return null; }
     if (blockForItem === -1) return null; // non-placeable, no use action
     const id = blockForItem;
+    // 26.3 slabs: pick the exact bottom/top row meta for the clicked face or
+    // cursor height (blockState263FromCell maps this cell back to the state).
+    {
+      const slabRow = this.blockDef(id);
+      const slabName = slabRow && slabRow.name263 ? bare263(slabRow.name263) : '';
+      if (/_slab$/.test(slabName)) {
+        const top = face === 0 || (face !== 1 && p && (p.cy ?? 0) > 8);
+        const cell = this.cellForSlab263(id, top ? 'top' : 'bottom', slabName);
+        if (cell !== null) return cell;
+      }
+    }
     // A converted Fabric block: its blockstate says how it turns, and the
     // converter registered one model variant per meta value. The player's
     // look direction (or the clicked face) picks the meta, so a machine faces
@@ -13655,7 +13944,15 @@ export class LocalServer {
     const dz = facing === 1 ? 1 : facing === 3 ? -1 : 0;
     const lx = tx - dz, lz = tz + dx, rx = tx + dz, rz = tz - dx;
     const l0 = idOf(this.getBlock(lx, ty, lz)), l1 = idOf(this.getBlock(lx, ty + 1, lz));
-    if (DOOR_IDS.has(l0) || DOOR_IDS.has(l1)) return 0;
+    let doorNbr = DOOR_IDS.has(l0) || DOOR_IDS.has(l1);
+    if (!doorNbr && this.chunks && typeof this.chunkAt === 'function') {
+      try {
+        const n0 = this.nativeBlock263At(lx, ty, lz), n1 = this.nativeBlock263At(lx, ty + 1, lz);
+        doorNbr = !!((n0 && /_door$/.test(n0.name) && !/_trapdoor$/.test(n0.name)) ||
+                     (n1 && /_door$/.test(n1.name) && !/_trapdoor$/.test(n1.name)));
+      } catch {}
+    }
+    if (doorNbr) return 0;
     let i = 0, j = 0;
     if (this.isOpaqueCube(lx, ty, lz)) i++;
     if (this.isOpaqueCube(lx, ty + 1, lz)) i++;

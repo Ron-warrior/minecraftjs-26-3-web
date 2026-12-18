@@ -1383,13 +1383,19 @@ export class Game {
   on_multi_block_change(p) {
     // Relight all changed blocks together in one pass
     this.world.beginBatch();
-    try { for (const r of p.records) this.world.setState(p.chunkX * 16 + r.x, r.y, p.chunkZ * 16 + r.z, r.state);
+    try {
+      for (const r of p.records) {
+        const x = p.chunkX * 16 + r.x, y = r.y, z = p.chunkZ * 16 + r.z;
+        if (r.state263 !== undefined) this.world.setState263(x, y, z, r.state263);
+        else this.world.setState(x, y, z, r.state);
+      }
       for(const r of p.records)this.interaction.onBlockChange({x:p.chunkX*16+r.x,y:r.y,z:p.chunkZ*16+r.z},r.state);
     } finally { this.world.endBatch(); }
   }
 
   on_block_change(p) {
-    this.world.setState(p.location.x, p.location.y, p.location.z, p.state);
+    if (p.state263 !== undefined) this.world.setState263(p.location.x, p.location.y, p.location.z, p.state263);
+    else this.world.setState(p.location.x, p.location.y, p.location.z, p.state);
     this.interaction.onBlockChange(p.location, p.state);
   }
 

@@ -187,6 +187,24 @@ export class World {
     this._applyChanges([change]);
   }
 
+  // Exact 26.3 state write from a server block_change carrying state263.
+  // Native chunks store the real state id; legacy chunks still map to a cell.
+  setState263(x, y, z, state263) {
+    if (y < MIN_Y || y > MAX_Y) return;
+    const c = this._chunk(x >> 4, z >> 4);
+    if (!c) return;
+    const nst = state263 | 0;
+    const newCell = legacyCellFromState263(nst);
+    if (!c.sections263) { this.setState(x, y, z, newCell); return; }
+    if (c.getState263(x & 15, y, z & 15) === nst) return;
+    const old = c.getState(x & 15, y, z & 15);
+    c.setState263(x & 15, y, z & 15, nst);
+    this._updateHeight(c, x & 15, y, z & 15, newCell);
+    const change = [x, y, z, old, newCell];
+    if (this._batch) { this._batch.push(change); return; }
+    this._applyChanges([change]);
+  }
+
   beginBatch() { if (!this._batch) this._batch = []; }
 
   endBatch() {
