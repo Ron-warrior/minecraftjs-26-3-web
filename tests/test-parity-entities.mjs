@@ -5,9 +5,9 @@
 //  - docs/bat-shield-parity.md: 1.8.9 keeps the native 0.35 bat renderer scale
 //    and the hanging/flapping poses; the 1.20.6 feet/keyframe model is not part
 //    of an older target.
-//  - docs/leash-spawn-and-graphics-selection.md: the fence knot sits at
-//    floor(block)+0.5 and the rope is two crossed 24-segment brown strips with
-//    alternating colour and native sag.
+//  - docs/leash-spawn-and-graphics-selection.md: the fence knot sits at the
+//    block centre (X/Z floor+0.5; 26.3 OFFSET_Y is 0.375) and the rope is two
+//    crossed 24-segment brown strips with alternating colour and native sag.
 import { bat, squid, setJarModels } from '../app/js/render/entity-models.js';
 import { initSquid, tickSquid, squidTentacle, squidMatrix, isSquid } from '../app/js/game/squid-animation.js';
 import { mcSin } from '../app/js/game/physics.js'; // native MathHelper.sin table
@@ -136,12 +136,12 @@ check('leash sag follows the native quadratic + (24-i)/18 + 0.125 rule', close(y
 
 const knot = { kind: 'leash', x: 0, y: 0, z: 0 };
 placeLeashKnot(knot, 0, 4, 0);
-check('fence knot sits at floor(block)+0.5, never the block corner', knot.x === 0.5 && knot.y === 4.5 && knot.z === 0.5, `knot=${knot.x},${knot.y},${knot.z}`);
+check('fence knot sits at block centre X/Z and 26.3 Y + 0.375, never the block corner', knot.x === 0.5 && knot.y === 4.375 && knot.z === 0.5, `knot=${knot.x},${knot.y},${knot.z}`);
 check('fence knot keeps its native bounds and eye height', knot.width === 0.375 && knot.height === 0.5 && knot.eyeHeight === -0.0625, `w=${knot.width} h=${knot.height} eye=${knot.eyeHeight}`);
 placeLeashKnot(knot, -8, 70, -3);
-check('fence knot centres negative coordinates too', knot.x === -7.5 && knot.y === 70.5 && knot.z === -2.5, `knot=${knot.x},${knot.y},${knot.z}`);
-placeLeashKnot(knot, 3.5, 4.5, 3.5);
-check('fence knot already at a centre stays fixed', knot.x === 3.5 && knot.y === 4.5 && knot.z === 3.5);
+check('fence knot centres negative coordinates too', knot.x === -7.5 && knot.y === 70.375 && knot.z === -2.5, `knot=${knot.x},${knot.y},${knot.z}`);
+placeLeashKnot(knot, 3.5, 4.375, 3.5);
+check('fence knot already at its place stays fixed', knot.x === 3.5 && knot.y === 4.375 && knot.z === 3.5, `knot=${knot.x},${knot.y},${knot.z}`);
 
 console.log(`\n${pass + fail} checks, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -52,8 +52,8 @@ ok(/blockModel\('leash', \['knot'\]\)\.knot/.test(leashCase), 'it draws the nati
 ok(/scale\.set\(-1 \/ 16, -1 \/ 16, 1 \/ 16\)/.test(leashCase), 'the knot scales by (-1/16, -1/16, 1/16)');
 ok(!/position\.set/.test(leashCase), 'the knot adds no translation of its own');
 ok(!/\+\s*0\.5/.test(leashCase), 'no extra +0.5 Y survives on the knot: the root is already at the knot centre');
-ok(/case 'leash': \{[\s\S]{0,120}const mat = this\._mat\(v, 'entity\/lead_knot\.png'\)/.test(src),
-  'the knot uses the lead_knot texture');
+ok(/case 'leash': \{[\s\S]{0,160}const mat = this\._mat\(v, (?:\(\) => this\.game\.assets\.texture\(OTHER\.leashKnotTexturePath\(\)\)|'entity\/lead_knot\.png')/.test(src),
+  'the knot uses the lead_knot texture (26.3 asset or legacy literal)');
 
 console.log(`\n${checks} checks, ${failed} failed`);
 process.exit(failed ? 1 : 0);

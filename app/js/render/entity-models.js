@@ -1138,11 +1138,27 @@ export function boat() {
   return { parts: {}, roots: p.sides.filter(Boolean), animate() {} };
 }
 
+// 26.3 ModelBoat with chest: jar models boat_<wood> and chest_boat_<wood>.
+// Fields: sides (hull + chest parts), paddles, waterPatch (not drawn, as in boat()).
+// Returns native=false and the 1.8 model when the jar model is absent.
+export function boat263(wood = 'oak', chest = false) {
+  const name = (chest ? 'chest_boat_' : 'boat_') + wood;
+  try {
+    const p = J(name, ['sides', 'paddles', 'waterPatch']);
+    const roots = [...(p.sides || []), ...(p.paddles || [])].filter(Boolean);
+    if (!roots.length) throw new Error('empty ' + name);
+    return { parts: p, roots, native: true, name, animate() {} };
+  } catch {
+    return { ...boat(), native: false, name: 'boat' };
+  }
+}
+
 export function minecart() {
   const p = J('minecart', ['sides']);
   // RenderMinecart renders with ageInTicks -0.1 and ModelMinecart.render sets sideModels[5].rotationPointY = 4 - that:
-  // the floor sits 0.1 above the bottom plate instead of z-fighting with it
-  p.sides[5].py = 4.1;
+  // the floor sits 0.1 above the bottom plate instead of z-fighting with it.
+  // The 26.3 extracted model has only five sides (left/bottom/back/front/right), so guard the old 6th part.
+  if (Array.isArray(p.sides) && p.sides[5]) p.sides[5].py = 4.1;
   return { parts: {}, roots: p.sides.filter(Boolean), animate() {} };
 }
 

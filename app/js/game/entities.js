@@ -8,6 +8,12 @@ import { tickEntityEffects, tickDragonDeath, isDragon } from '../render/entity-e
 // Client-side entity tracking (positions, interpolation, metadata, animation state).
 import { simplify } from '../protocol/nbt.js';
 import { blocks } from '../world/blocks.js';
+import {
+  entity263FieldsFromPacket, boatFromPacket263, cartFromPacket263, frameFromPacket263,
+  frameBox263, bobberFromPacket263, leashKnotFromPacket263, paintingFromPacket263,
+  cloudFromPacket263, cloudRadiusUpdate263, displayFromPacket263, applyDisplayUpdate263,
+  normalizeLeashHolder263,
+} from './other-entities263.js';
 
 // Entity.moveEntity / EntityLivingBase.collideWithNearbyEntities / applyEntityCollision (1.8.9).
 // The docs call this the native nearby living-entity collision impulse and note that player
@@ -139,6 +145,14 @@ export class EntityManager {
     this.game = game;
     this.map = new Map();this.pickups=[];this.nextPickupId=-2147483649;
     this.fishingCast = false;
+    // Item 3 packets (cloud, display) are dispatched by Game.handlePacket
+    // through this['on_' + name]. Install those handlers on the game object
+    // once so game.js does not need per-packet stubs.
+    if (game && typeof game === 'object') {
+      if (typeof game.on_spawn_entity_cloud !== 'function') game.on_spawn_entity_cloud = (p) => this.spawnCloud(p);
+      if (typeof game.on_spawn_entity_display !== 'function') game.on_spawn_entity_display = (p) => this.spawnDisplay(p);
+      if (typeof game.on_display_update !== 'function') game.on_display_update = (p) => this.updateDisplay(p);
+    }
   }
 
   clear() {
@@ -172,7 +186,17 @@ export class EntityManager {
 
   add(e) {
     if(isSquid(e))initSquid(e);
-    if(e.kind==='leash')placeLeashKnot(e);
+    if(e.kind==='leash'){
+      placeLeashKnot(e);
+      // Fence holders that arrived before their knot (save load order) resolve now.
+      const fx = Math.floor(e.x), fy = Math.floor(e.y), fz = Math.floor(e.z);
+      for (const o of this.map.values()) {
+        const f = o.leashHolderFence263;
+        if (f && !Number.isInteger(o.leashHolder) && f.x === fx && f.y === fy && f.z === fz) {
+          o.leashHolder = e.id; o.leashHolderWire263 = e.id;
+        }
+      }
+    }
     const old = this.map.get(e.id);
     if (old) this.game.entityRenderer.remove(old);
     this.map.set(e.id, e);
@@ -207,6 +231,7 @@ export class EntityManager {
     e.metadata = p.metadata;
     this._applyMeta(e);
     this.add(e);
+    return e;
   }
 
   spawnObject(p) {
@@ -218,9 +243,27 @@ export class EntityManager {
     e.width = s[0]; e.height = s[1]; e.eyeHeight = s[1] * 0.85;
     if (p.velocity) { e.motionX = p.velocity.x / 8000; e.motionY = p.velocity.y / 8000; e.motionZ = p.velocity.z / 8000; }
     switch (p.type) {
-      case 1: e.kind = 'boat'; e.typeName = 'Boat'; break;
+      case 1: {
+        const b = boatFromPacket263(p);
+        e.kind = 'boat'; e.typeName = b.chest ? 'Chest Boat' : 'Boat';
+        e.width = b.width; e.height = b.height; e.eyeHeight = b.height * 0.85;
+        e.boatType = b.wood; e.boatIndex = b.index; e.chest = b.chest; e.isChestBoat = b.chest;
+        e.entityName263 = b.entityName; e.entity263 = b.entity263;
+        e.name263 = b.name263; e.kind263 = b.entityName;
+        e.width263 = b.width; e.height263 = b.height;
+        break;
+      }
       case 2: e.kind = 'item'; e.typeName = 'Item'; e.pickable = false; e.hoverStart = Math.random() * Math.PI * 2; break;
-      case 10: e.kind = 'minecart'; e.typeName = 'Minecart'; e.cartType = p.objectData; break;
+      case 10: {
+        const c = cartFromPacket263(p);
+        e.kind = 'minecart'; e.typeName = c.label; e.cartType = c.type; e.cartKind = c.kind;
+        e.cartHasChest = c.type === 1; e.cartHasHopper = c.type === 5;
+        e.width = c.width; e.height = c.height; e.eyeHeight = c.height * 0.85;
+        e.entityName263 = c.entityName; e.entity263 = c.entity263;
+        e.name263 = c.name263; e.kind263 = c.kind;
+        e.width263 = c.width; e.height263 = c.height;
+        break;
+      }
       case 50: e.kind = 'tnt'; e.typeName = 'PrimedTnt'; e.pickable = false; e.fuse = 80; break;
       case 51: e.kind = 'crystal'; e.typeName = 'EnderCrystal'; break;
       case 60: e.kind = 'arrow'; e.typeName = 'Arrow'; e.pickable = false; break;
@@ -233,31 +276,123 @@ export class EntityManager {
         break;
       }
       case 71: {
-        e.kind = 'itemframe'; e.typeName = 'ItemFrame';
+        const f = frameFromPacket263(p);
+        e.kind = 'itemframe'; e.typeName = f.typeName;
         e.facing = p.objectData; // 0 south, 1 west, 2 north, 3 east
+        e.glow = f.glow; e.frameKind = f.kind;
+        e.entityName263 = f.entityName; e.entity263 = f.entity263;
+        e.name263 = f.name263; e.kind263 = f.kind;
+        e.width = f.width; e.height = f.height; e.eyeHeight = f.height * 0.85;
+        e.width263 = f.width; e.height263 = f.height;
         e.x = e.prevX = e.newX = p.x; e.z = e.prevZ = e.newZ = p.z; e.y = e.prevY = e.newY = p.y;
-        e.box = hangingBox(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z), e.facing, 12, 12);
+        e.box = frameBox263(p.x, p.y, p.z, e.facing, f.width, f.height);
         break;
       }
-      case 77: e.kind = 'leash'; e.typeName = 'LeashKnot'; break;
+      case 77: {
+        const k = leashKnotFromPacket263(p);
+        e.kind = 'leash'; e.typeName = 'LeashKnot';
+        e.width263 = k.width; e.height263 = k.height;
+        e.entityName263 = k.entityName; e.entity263 = k.entity263;
+        e.name263 = k.name263;
+        break;
+      }
       case 78: e.kind = 'armorstand'; e.typeName = 'ArmorStand'; break;
-      case 90: e.kind = 'fishhook'; e.typeName = 'Fishing Float'; e.pickable = false; e.owner = p.objectData; break;
+      case 90: {
+        const b = bobberFromPacket263(p);
+        e.kind = 'fishhook'; e.typeName = 'Fishing Float'; e.pickable = false;
+        e.owner = p.objectData; e.ownerId = b.ownerId;
+        e.width = b.width; e.height = b.height; e.eyeHeight = b.height * 0.85;
+        e.width263 = b.width; e.height263 = b.height;
+        e.entityName263 = b.entityName; e.entity263 = b.entity263;
+        e.name263 = b.name263;
+        break;
+      }
       default: e.kind = 'projectile'; break;
+    }
+    const fields263 = entity263FieldsFromPacket(p);
+    if (fields263) {
+      if (!e.entity263) e.entity263 = fields263.entity263;
+      if (!e.entityName263) e.entityName263 = fields263.entityName263;
+      if (!e.name263) e.name263 = fields263.name263;
     }
     if(e.kind==='projectile'&&p.type===63)e.pickable=true; // Native large fireballs can be punched back.
     this.add(e);
+    return e;
   }
 
   spawnPainting(p) {
-    const e = this._base(p.entityId, p.location.x + 0.5, p.location.y + 0.5, p.location.z + 0.5);
+    const info = paintingFromPacket263(p);
+    const loc = info.location;
+    const e = this._base(p.entityId, loc.x + 0.5, loc.y + 0.5, loc.z + 0.5);
     e.kind = 'painting';
     e.typeName = 'Painting';
-    e.title = p.title;
-    e.facing = p.direction; // horizontal index: 0 south, 1 west, 2 north, 3 east
-    e.blockPos = p.location;
+    e.title = info.title;
+    e.legacyTitle = info.legacyTitle;
+    e.variant = info.variant; // 26.3 painting variant id (kebab, backyard, ...)
+    e.paintingWidth = info.width; e.paintingHeight = info.height;
+    e.texture = info.texture;
+    e.facing = info.facing; // horizontal index: 0 south, 1 west, 2 north, 3 east
+    e.blockPos = loc;
     e.width = 0.5; e.height = 0.5;
+    e.entityName263 = 'painting';
+    e.entity263 = info.entity263;
+    e.name263 = info.name263;
+    e.box = hangingBox(loc.x, loc.y, loc.z, info.facing, info.wPx, info.hPx);
     this.add(e);
+    return e;
   }
+
+  // Area effect cloud (spawn_entity_cloud packet). Server drives particles,
+  // radius and effect application; the client tracks radius for rendering.
+  spawnCloud(p) {
+    const e = this._base(p.entityId, p.x, p.y, p.z);
+    Object.assign(e, cloudFromPacket263(p));
+    e.entityName263 = 'area_effect_cloud';
+    e.name263 = 'minecraft:area_effect_cloud';
+    e.prevX = e.x; e.prevY = e.y; e.prevZ = e.z;
+    e.newX = e.x; e.newY = e.y; e.newZ = e.z;
+    this.add(e);
+    return e;
+  }
+  onSpawnEntityCloud(p) { return this.spawnCloud(p); }
+
+  // Display entities (spawn_entity_display packet + display_update).
+  spawnDisplay(p) {
+    const e = this._base(p.entityId, p.x, p.y, p.z, p.yaw || 0, p.pitch || 0);
+    const clientTick = this.game && Number.isFinite(this.game.ticks) ? (this.game.ticks | 0) : 0;
+    const info = displayFromPacket263(p, 0, clientTick);
+    e.kind = 'display';
+    e.typeName = info.typeName;
+    e.displayType = info.displayType;
+    e.displayKind = info.displayType;
+    e.entityName263 = info.entityName;
+    e.entity263 = info.entity263;
+    e.name263 = info.name263;
+    e.data = info.data;
+    e.prevData = null;
+    e.interpStart = info.interpStart;
+    e.interpolationStartTick = info.interpolationStartTick;
+    e.displayServerInterpolationStart = info.displayServerInterpolationStart;
+    e.interpolationDuration = info.interpolationDuration;
+    e.displayUpdateCount = 0;
+    e.width = info.data.width || 0;
+    e.height = info.data.height || 0;
+    e.eyeHeight = 0;
+    this.add(e);
+    return e;
+  }
+  onSpawnEntityDisplay(p) { return this.spawnDisplay(p); }
+
+  updateDisplay(p) {
+    const e = this.map.get(p.entityId);
+    if (!e || e.kind !== 'display') return null;
+    const clientTick = this.game && Number.isFinite(this.game.ticks) ? (this.game.ticks | 0) : undefined;
+    applyDisplayUpdate263(e, p, clientTick);
+    e.width = e.data.width || 0;
+    e.height = e.data.height || 0;
+    return e;
+  }
+  onDisplayUpdate(p) { return this.updateDisplay(p); }
 
   spawnXpOrb(p) {
     const e = this._base(p.entityId, p.x, p.y, p.z);
@@ -281,6 +416,7 @@ export class EntityManager {
 
   destroy(ids) {
     detachRemovedEntities(this, ids);
+    const removed = new Set(ids);
     for (const id of ids) {
       const e = this.map.get(id);
       if (!e) continue;
@@ -289,6 +425,11 @@ export class EntityManager {
       if (e.rollSound) e.rollSound.stop();
       if (e.insideSound) e.insideSound.stop();
       if (e.kind === 'fishhook') this.fishingCast = false;
+    }
+    // A removed holder (fence knot or mob) breaks its leash links.
+    for (const v of this.map.values()) {
+      if (v.leashHolder !== null && v.leashHolder !== undefined && removed.has(v.leashHolder)) v.leashHolder = null;
+      if (v.leashHolderWire263 !== null && v.leashHolderWire263 !== undefined && removed.has(v.leashHolderWire263)) v.leashHolderWire263 = null;
     }
   }
 
@@ -342,6 +483,19 @@ export class EntityManager {
     const e = this.map.get(p.entityId);
     if (!e) return;
     e.serverX = Math.round(p.x * 32); e.serverY = Math.round(p.y * 32); e.serverZ = Math.round(p.z * 32);
+    const td = e.kind === 'display' ? (p.teleport_duration | 0) : 0;
+    if (td > 0) {
+      // Display.teleportTo with teleport_duration: linear move over N ticks.
+      e.displayTeleport263 = {
+        start: e.ticks | 0, dur: Math.min(59, td),
+        x0: e.x, y0: e.y, z0: e.z, x1: p.x, y1: p.y, z1: p.z,
+        yaw0: e.yaw ?? 0, yaw1: p.yaw ?? e.yaw ?? 0,
+        pitch0: e.pitch ?? 0, pitch1: p.pitch ?? e.pitch ?? 0,
+      };
+      e.inc = 0;
+      e.onGround = p.onGround;
+      return;
+    }
     let y = p.y;
     // vanilla: if close enough to current, keep current y to avoid jitter on ground
     if (Math.abs(e.x - p.x) < 0.03125 && Math.abs(e.y - p.y) < 0.015625 && Math.abs(e.z - p.z) < 0.03125) y = e.y;
@@ -383,7 +537,8 @@ export class EntityManager {
       if (e.health <= 0 && prev > 0) e.dead = true;
     }
     if (e.kind === 'item' && m[10]) e.item = m[10];
-    if (e.kind === 'itemframe') { e.item = m[8] || null; e.rotation = m[9] || 0; }
+    if (e.kind === 'itemframe') { e.item = m[8] || null; e.rotation = m[9] || 0; e.box = frameBox263(e.x, e.y, e.z, e.facing, e.width, e.height, e.item); }
+    if (e.kind === 'cloud' && m[20] !== undefined) cloudRadiusUpdate263(e, m[20]);
     if (e.kind === 'armorstand' && m[10] !== undefined) {
       // EntityArmorStand.setSize: small = half size, marker = no box (name tag sits right at its feet + 0.5)
       e.armorFlags = m[10];
@@ -536,7 +691,22 @@ export class EntityManager {
 
   setLeash(id, holder) {
     const e = this.map.get(id);
-    if (e) e.leashHolder = holder;
+    if (!e) return;
+    const gid = this.game && Number.isFinite(this.game.entityId) ? this.game.entityId : 1;
+    const norm = normalizeLeashHolder263(holder, gid);
+    if (norm.fence) {
+      let knot = null;
+      for (const o of this.map.values()) {
+        if (o.kind === 'leash' && Math.floor(o.x) === norm.fence.x && Math.floor(o.y) === norm.fence.y && Math.floor(o.z) === norm.fence.z) { knot = o; break; }
+      }
+      e.leashHolderFence263 = norm.fence;
+      e.leashHolder = knot ? knot.id : null;
+      e.leashHolderWire263 = knot ? knot.id : null;
+      return;
+    }
+    delete e.leashHolderFence263;
+    e.leashHolder = norm.holder;
+    e.leashHolderWire263 = norm.holder === null ? null : (typeof holder === 'number' ? holder : null);
   }
 
   isHorse(id) { const e = this.map.get(id); return !!e && e.kind === 'mob' && e.type === 100; }
@@ -565,12 +735,16 @@ export class EntityManager {
   }
 
   isInteractive(e, held) {
+    const heldName = held ? String(held.name263 || held.itemName || held.name || '').replace(/^minecraft:/, '') : '';
+    const leadHeld = !!held && (held.id === 420 || Number(held.itemId263) === 1412 || heldName === 'lead');
+    const shearsHeld = !!held && (held.id === 359 || heldName === 'shears');
+    if (e.kind === 'leash') return leadHeld || shearsHeld;
     if (e.kind === 'mob') {
       if (e.type === 120 || e.type === 100) return true;
       if (held && (e.type === 92 || e.type === 96) && held.id === 325) return true;
-      if (held && e.type === 91 && held.id === 359) return true;
+      if (held && e.type === 91 && shearsHeld) return true;
       if (held && held.id === 421) return true;
-      if (held && held.id === 420) return true;
+      if (leadHeld) return true;
       if (e.type === 95 || e.type === 98) return !!e.tamed;
       if (e.type === 90 && e.saddled) return true;
     }
@@ -782,8 +956,20 @@ export class EntityManager {
         }
         continue;
       }
-      // Riding: placed on the vehicle after every vehicle has moved (second pass below)
-      if (e.riding >= 0 && this.map.get(e.riding)) {
+      // Display teleport interpolation (teleport_duration), then riding / move lerp.
+      if (e.kind === 'display' && e.displayTeleport263) {
+        const dt = e.displayTeleport263;
+        const t = Math.max(0, Math.min(1, ((e.ticks | 0) - (dt.start | 0)) / Math.max(1, dt.dur | 0)));
+        e.x = dt.x0 + (dt.x1 - dt.x0) * t;
+        e.y = dt.y0 + (dt.y1 - dt.y0) * t;
+        e.z = dt.z0 + (dt.z1 - dt.z0) * t;
+        e.yaw = dt.yaw0 + wrap(dt.yaw1 - dt.yaw0) * t;
+        e.pitch = dt.pitch0 + (dt.pitch1 - dt.pitch0) * t;
+        if (t >= 1) {
+          e.x = dt.x1; e.y = dt.y1; e.z = dt.z1; e.yaw = dt.yaw1; e.pitch = dt.pitch1;
+          e.displayTeleport263 = null;
+        }
+      } else if (e.riding >= 0 && this.map.get(e.riding)) {
         e.inc = 0;
       } else if (e.inc > 0) {
         e.x += (e.newX - e.x) / e.inc;
@@ -811,6 +997,8 @@ export class EntityManager {
       tickEntityEffects(e, this);
       if (e.kind === 'mob' && e.type === 63) this._dragonUpdate(e);
       if (e.kind === 'tnt') e.fuse = Math.max(0, (e.fuse || 80) - 1);
+      if (e.kind === 'display' && e.prevData && (e.data.interpolation_duration | 0) > 0 &&
+        (e.ticks | 0) >= (e.interpolationStartTick | 0) + (e.data.interpolation_duration | 0)) e.prevData = null;
       if (e.kind === 'boat') this._boatTick(e);
       if (e.kind === 'minecart') { // EntityMinecart.onUpdate: both count down on the client too
         if (e.rollingAmplitude > 0) e.rollingAmplitude--;

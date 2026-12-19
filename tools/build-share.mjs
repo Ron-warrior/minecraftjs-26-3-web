@@ -129,6 +129,10 @@ if (convertNeeded()) {
 const require = createRequire(join(ROOT, "package.json"));
 const esbuild = require("esbuild");
 
+// Optional build report: MCJS_BUILD_METAFILE=out/meta.json writes the esbuild
+// input list of every module bundle (used to check that new files ship).
+const META_OUT = process.env.MCJS_BUILD_METAFILE || "";
+const META_INPUTS = new Set();
 const arg = (name, fallback) => {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : fallback;
@@ -146,9 +150,49 @@ const scriptSafe = (s) => s.replace(/<(\/(script))/gi, "<\\/$1").replace(/<!--/g
 const common = { bundle: true, write: false, target: "es2022", legalComments: "none", logLevel: "warning" };
 
 async function bundle(entry, extra = {}) {
-  const r = await esbuild.build({ ...common, entryPoints: [join(ROOT, entry)], metafile: true, ...extra });
+  const entryPoint = entry.startsWith("/") ? entry : join(ROOT, entry);
+  const r = await esbuild.build({ ...common, entryPoints: [entryPoint], metafile: true, ...extra });
   return { text: r.outputFiles[0].text, metafile: r.metafile };
 }
+
+// Core wrapper: expose the core's 26.3 entity/item registry getters on
+// window.__mcShared when publishShared() creates it (mc-boot loads main.js
+// asynchronously, so install a setter instead of touching the global early).
+// Module bundles reach these getters through the forwarding shims above.
+const CORE_ENTRY = join(ROOT, "__mc_core_entry__.js");
+const coreExtrasPlugin = {
+  name: "mc-core-extras",
+  setup(build) {
+    build.onResolve({ filter: /__mc_core_entry__\.js$/ }, (args) => {
+      if (args.kind === "entry-point") return { path: CORE_ENTRY, namespace: "mc-core-entry" };
+      return null;
+    });
+    build.onLoad({ filter: /.*/, namespace: "mc-core-entry" }, () => ({
+      resolveDir: ROOT,
+      loader: "js",
+      contents: `import "./app/mc-boot.js";
+import * as __E263 from "./app/js/world/entities263.js";
+import * as __I263 from "./app/js/world/items263.js";
+const __extras = {};
+for (const __m of [__E263, __I263]) for (const __k of Object.keys(__m)) if (typeof __m[__k] === "function") __extras[__k] = __m[__k];
+if (typeof window !== "undefined") {
+  let __shared = window.__mcShared || null;
+  const __install = (v) => { if (v && typeof v === "object") Object.assign(v, __extras); };
+  if (__shared) __install(__shared);
+  else {
+    try {
+      Object.defineProperty(window, "__mcShared", {
+        configurable: true, enumerable: true,
+        get() { return __shared; },
+        set(v) { __shared = v; __install(v); },
+      });
+    } catch (e) {}
+  }
+}
+`,
+    }));
+  },
+};
 
 // Module builds: see sharedPlugin below.
 const SHARED_PATH = join(ROOT, "app/js/modules/shared.js");
@@ -158,7 +202,9 @@ const SHARED_PATH = join(ROOT, "app/js/modules/shared.js");
 // codec/wasm loaders into the bundle.
 const SHARED_WORLD_PATHS = new Set([
   resolve(ROOT, "app/js/world/nbt.js"),
+  resolve(ROOT, "app/js/protocol/nbt.js"),
   resolve(ROOT, "app/js/world/blocks263.js"),
+  resolve(ROOT, "app/js/world/ids263.js"),
 ]);
 // esbuild external: every import of shared.js becomes an import of the bare
 // specifier __mc_shared__, kept verbatim in the bundle. The runtime swaps
@@ -172,12 +218,36 @@ const sharedPlugin = {
       }
       return null;
     });
-    build.onResolve({ filter: /(?:^|\/)(?:nbt|blocks263)\.js$/ }, (args) => {
+    build.onResolve({ filter: /(?:^|\/)(?:nbt|blocks263|ids263)\.js$/ }, (args) => {
       const importer = (args.importer || "").replace(/\\/g, "/");
+      const spec = (args.path || "").replace(/\\/g, "/");
+      // protocol/snbt.js is pure and stays bundled in the module; it reads TAG
+      // from the core's nbt module through the shared boundary.
+      if (/\/js\/protocol\/snbt\.js$/.test(importer) && /(?:^|\/)nbt\.js$/.test(spec)) {
+        return { path: "__mc_shared__", external: true };
+      }
       if (!importer.includes("/js/local/vanilla26/")) return null;
       const abs = resolve(args.resolveDir || ROOT, args.path);
       if (SHARED_WORLD_PATHS.has(abs)) return { path: "__mc_shared__", external: true };
       return null;
+    });
+    // The 26.3 entity/item registries are stateful: they are initialized once
+    // in the core by initIds263. Module code asks the core copy through
+    // window.__mcShared instead of bundling an uninitialized second copy.
+    build.onResolve({ filter: /(?:^|\/)(?:entities263|items263)\.js$/ }, (args) => {
+      const importer = (args.importer || "").replace(/\\/g, "/");
+      if (!importer.includes("/js/local/vanilla26/")) return null;
+      const which = /items263\.js$/.test(args.path || "") ? "items263" : "entities263";
+      return { path: "mc-shared-" + which, namespace: "mc-shared-fwd" };
+    });
+    build.onLoad({ filter: /.*/, namespace: "mc-shared-fwd" }, async (args) => {
+      const file = args.path === "mc-shared-items263" ? "app/js/world/items263.js" : "app/js/world/entities263.js";
+      const src = await readFile(join(ROOT, file), "utf8");
+      const names = [...src.matchAll(/^export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
+      const body = names.map((n) =>
+        `export function ${n}(...a) { const S = (typeof window !== "undefined" && window.__mcShared) || null; return S && typeof S.${n} === "function" ? S.${n}(...a) : null; }`
+      ).join("\n");
+      return { contents: body + "\n", loader: "js" };
     });
   },
 };
@@ -221,17 +291,22 @@ async function buildModule(id, entryRel, defines = {}) {
   // Dependencies of the allowed vanilla26 engine bridge (biome colours).
   const ENGINE_DEPS = new Set([
     "app/js/world/biomes.js", "app/js/world/biome-info-noise.js", "app/js/util/jrandom.js",
+    "app/js/protocol/snbt.js",
   ]);
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
     const ok = rel.includes("/js/local/") || rel.includes("/js/net/") || rel.includes("/js/modules/entry-")
       || rel.includes("/js/lib/") || rel.includes("/js/util/base85.js") || rel.includes("/mcrs/")
-      || rel.startsWith("mcshared:") || rel.includes("/vendor/browser_wasi_shim/")
+      || rel.startsWith("mcshared:") || rel.startsWith("mc-shared-fwd:")
+      || rel.includes("/vendor/browser_wasi_shim/")
       || rel.endsWith("app/js/shared-cache.js") || rel.endsWith("app/js/platform/player-scope.js")
       || ENGINE_DEPS.has(rel);
     if (!ok) throw new Error(`module ${id}: unexpected input ${rel} (route it through js/modules/shared.js)`);
   }
   if (!text.includes("__mc_shared__")) console.warn(`module ${id}: no __mc_shared__ import found (nothing shared?)`);
+  if (META_OUT) {
+    for (const input of Object.keys(metafile.inputs)) META_INPUTS.add(id + ":" + input.replace(/\\/g, "/"));
+  }
   return (await manifestLine(entryRel)) + text;
 }
 
@@ -263,14 +338,21 @@ const build = async () => {
   console.log(`inlined core into 26.3 worker (${wasmB64.length} b64 chars)`);
 
   console.log("bundling core…");
-  const { text: client, metafile } = await bundle("app/mc-boot.js", {
+  const { text: client, metafile } = await bundle(CORE_ENTRY, {
     format: "esm",
     minify: true,
     define: { __MESH_WORKER_SOURCE__: JSON.stringify(meshWorker) },
+    plugins: [coreExtrasPlugin],
   });
+  // Pure data / bridge files under local/ that the core client renderer
+  // shares with the singleplayer module (no state, safe to bundle twice).
+  const CORE_LOCAL_ALLOWED = [
+    "/vanilla26/engine-wasm263.js",
+    "/vanilla26/painting-variants263-data.js",
+  ];
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
-    if ((rel.includes("/js/local/") && !rel.endsWith("/vanilla26/engine-wasm263.js")) || rel.includes("/js/net/connection") || rel.includes("/js/net/tcp") || rel.includes("/js/net/proxies")) {
+    if ((rel.includes("/js/local/") && !CORE_LOCAL_ALLOWED.some((s) => rel.endsWith(s))) || rel.includes("/js/net/connection") || rel.includes("/js/net/tcp") || rel.includes("/js/net/proxies")) {
       throw new Error(`core bundle pulled in module code: ${rel}`);
     }
   }
@@ -462,6 +544,11 @@ const build = async () => {
   console.log(`wrote ${assetsOut} (native 26.3 assets + ${Object.keys(touch).length} touch icons; raw templates and pack excluded)`);
   console.log(`inlined ${Object.keys(examples).length} example pack(s): ${Object.keys(examples).join(", ")}`);
   console.log(INLINE ? "modules embedded inline" : `modules fetched from ${MODULE_BASE}`);
+  if (META_OUT) {
+    const inputs = [...META_INPUTS].sort();
+    await writeFile(META_OUT, JSON.stringify({ inputs, core: Object.keys(metafile.inputs).map((p) => p.replace(/\\/g, "/")).sort() }, null, 2) + "\n");
+    console.log(`wrote build metafile ${META_OUT} (${inputs.length} module inputs)`);
+  }
 };
 
 build().catch((e) => {

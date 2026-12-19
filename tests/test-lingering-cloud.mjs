@@ -1,10 +1,13 @@
-// Lingering potions: a real area-effect cloud (radius 3, quarter of the drink
-// duration, at least 5 s) that re-applies its effects once a second, and the
-// spectral enchant / spectral arrow item on the arrow path.
+// Lingering potions: a real 26.3 area-effect cloud (radius 3, duration 600,
+// waitTime 10, reapplicationDelay 20, radiusOnUse -0.5, effect duration scale
+// 0.25) and the spectral enchant / spectral arrow item on the arrow path.
+// The cloud helpers are bound to the fake server here; server.js wires the
+// same module functions in item 3.
 // Run: node tests/test-lingering-cloud.mjs
 import { LocalServer } from '../app/js/local/server.js';
 import { Mobs } from '../app/js/local/mobs.js';
 import { getPotionEffects, liquidColor } from '../app/js/game/potionhelper.js';
+import { spawnLingeringCloud263, lingeredTick263, lingeredPuff263 } from '../app/js/local/vanilla26/area-cloud263.js';
 
 let fails = 0;
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); fails++; } else console.log('ok  ', m); };
@@ -29,6 +32,10 @@ function mkServer() {
   s.shots = new Map(); s.arrows = []; s.nextEid = 1000;
   s.potions = new Map(); s.lingered = new Map();
   s.dims = 1; s.dim = 0; s.hardcore = false;
+  // item 3 cloud module functions (server.js delegates to the same functions)
+  s.spawnLingeringCloud = (x, y, z, payload) => spawnLingeringCloud263(s, x, y, z, payload);
+  s.lingeredPuff = (cl, n) => lingeredPuff263(s, cl, n);
+  s.lingeredTick = () => lingeredTick263(s);
   s.rules = { keepInventory: false, showDeathMessages: true };
   s.wb = { damage: 0, buffer: 5 };
   s.drops = new Map(); s.disp = new Map();
@@ -87,8 +94,18 @@ function tick(s, n) { for (let i = 0; i < n; i++) { s.tickN++; s.lingeredTick();
   const cloud = [...s.lingered.values()][0];
   assert(!!cloud, 'impact leaves an area-effect cloud');
   assert(cloud.r === 3, 'cloud radius is 3 blocks');
-  assert(cloud.duration === 225, 'cloud lasts a quarter of the 900-tick potion (225 ticks)');
+  assert(cloud.duration === 600, 'cloud lasts the 26.3 lingering duration of 600 ticks');
+  assert(cloud.waitTime === 10, 'cloud wait time is 10 ticks');
+  assert(cloud.reapplicationDelay === 20, 'cloud reapplication delay is 20 ticks');
+  assert(cloud.radiusOnUse === -0.5, 'cloud radius shrinks by 0.5 on use');
+  assert(Math.abs(cloud.radiusPerTick - (-3 / 600)) < 1e-12, 'cloud radius shrinks by -radius / duration per tick');
+  assert(cloud.potionDurationScale === 0.25, 'lingering cloud applies effects at quarter duration');
   assert(cloud.color === liquidColor(getPotionEffects(POISON)), 'cloud keeps the potion colour');
+  const spawn = s.sent.find((p) => p.name === 'spawn_entity_cloud');
+  assert(!!spawn && spawn.entityId === cloud.id && spawn.radius === 3, 'cloud sends a spawn_entity_cloud packet');
+  assert(spawn && spawn.name263 === 'minecraft:area_effect_cloud' && spawn.entity263 && spawn.entity263.id === 3 &&
+    spawn.entity263.width === 6 && spawn.entity263.height === 0.5, 'cloud packet carries the real 26.3 area_effect_cloud entity data');
+  assert(s.sent.some((p) => p.name === 'named_sound_effect' && p.soundName === 'entity.splash_potion.break'), 'cloud plays the 26.3 break sound event');
   const puffs = s.sent.filter((p) => p.name === 'world_particles' && p.particleId === 15);
   assert(puffs.length > 0, 'the cloud sends coloured potion particles (mobSpell)');
   const c = cloud.color;
@@ -99,34 +116,54 @@ function tick(s, n) { for (let i = 0; i < n; i++) { s.tickN++; s.lingeredTick();
 // ---- 3. the cloud affects a mob inside and re-applies while it stays -------
 {
   const s = mkServer();
+  s.pos.x = 50; s.pos.z = 50; // keep the player out of the cloud for the mob-only checks
   const mobs = withMobs(s);
-  mobs.spawn(54, 0.5, 64, 0.5); // zombie at the cloud centre
+  mobs.spawn(90, 0.5, 64, 0.5); // pig (not undead) at the cloud centre
   const m = [...mobs.list.values()][0];
   const cloud = s.spawnLingeringCloud(0.5, 64.5, 0.5, s.potionPayload(item(441, 1, POISON)));
   assert(s.lingered.size === 1, 'cloud registered');
-  tick(s, 20);
-  assert(m.effects.has(19), 'the mob inside the cloud gets poison');
+  tick(s, 9);
+  assert(!m.effects.has(19), 'no effect during the cloud wait time');
+  assert(cloud.r === 3, 'radius does not shrink during the wait time');
+  tick(s, 1);
+  assert(m.effects.has(19), 'the mob inside the cloud gets poison after the wait time');
+  assert(m.effects.get(19).duration === 225, 'poison lasts a quarter of the 900-tick drink duration (225 ticks)');
+  assert(cloud.r < 2.6 && cloud.r > 2.4, 'radius shrinks by radiusPerTick and radiusOnUse on the first use');
   const first = m.effects.get(19).duration;
-  tick(s, 20);
+  tick(s, 19);
+  assert(s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === cloud.id && p.metadata && p.metadata[20] !== undefined),
+    'cloud radius changes are synced to the client');
+  tick(s, 1);
   assert(m.effects.get(19) && m.effects.get(19).duration >= first, 'the effect is re-applied while the mob stays inside');
   // the thrower standing in the cloud is affected too
   s.pos.x = 0.5; s.pos.y = 64; s.pos.z = 0.5;
   tick(s, 20);
   assert(s.effects.has(19), 'a player standing in the cloud gets the effect');
+  // undead mobs are immune to poison in 26.3
+  const s2 = mkServer();
+  s2.pos.x = 50; s2.pos.z = 50;
+  const mobs2 = withMobs(s2);
+  mobs2.spawn(54, 0.5, 64, 0.5); // zombie
+  const zm = [...mobs2.list.values()][0];
+  s2.spawnLingeringCloud(0.5, 64.5, 0.5, s2.potionPayload(item(441, 1, POISON)));
+  tick(s2, 20);
+  assert(!zm.effects.has(19), 'an undead zombie does not get poison from the cloud');
 }
 
 // ---- 4. expiry: the cloud fades and applies nothing after -------------------
 {
   const s = mkServer();
+  s.pos.x = 50; s.pos.z = 50;
   const mobs = withMobs(s);
-  mobs.spawn(54, 0.5, 64, 0.5);
+  mobs.spawn(90, 0.5, 64, 0.5);
   const m = [...mobs.list.values()][0];
   m.effects.clear();
   const cloud = s.spawnLingeringCloud(0.5, 64.5, 0.5, s.potionPayload(item(441, 1, POISON)));
-  tick(s, 20);
+  tick(s, 10);
   const dur = m.effects.get(19).duration;
   tick(s, cloud.duration + 5);
   assert(!s.lingered.size, 'the cloud is gone when its time is up');
+  assert(s.sent.some((p) => p.name === 'entity_destroy' && p.entityIds && p.entityIds.includes(cloud.id)), 'the expired cloud is destroyed on the client');
   const after = m.effects.get(19);
   assert(!after || after.duration <= dur, 'the effect is not refreshed after the cloud expires');
 }
@@ -134,13 +171,24 @@ function tick(s, n) { for (let i = 0; i < n; i++) { s.tickN++; s.lingeredTick();
 // ---- 5. instant damage cloud hurts a mob ----------------------------------
 {
   const s = mkServer();
+  s.pos.x = 50; s.pos.z = 50;
   const mobs = withMobs(s);
-  mobs.spawn(54, 0.5, 64, 0.5);
+  mobs.spawn(90, 0.5, 64, 0.5);
   const m = [...mobs.list.values()][0];
   const hp = m.health;
   s.spawnLingeringCloud(0.5, 64.5, 0.5, s.potionPayload(item(441, 1, HARMING)));
-  tick(s, 20);
-  assert(m.health < hp, 'a cloud of harming damages the mob inside');
+  tick(s, 10);
+  assert(m.health < hp, 'a cloud of harming damages a living mob inside at half potency');
+  // 26.3: instant damage heals undead instead of hurting them
+  const s2 = mkServer();
+  s2.pos.x = 50; s2.pos.z = 50;
+  const mobs2 = withMobs(s2);
+  mobs2.spawn(54, 0.5, 64, 0.5);
+  const zm = [...mobs2.list.values()][0];
+  zm.health = 10;
+  s2.spawnLingeringCloud(0.5, 64.5, 0.5, s2.potionPayload(item(441, 1, HARMING)));
+  tick(s2, 10);
+  assert(zm.health === 13, 'harming heals an undead zombie by half potency (3)');
 }
 
 // ---- 6. stacking: payload equality ---------------------------------------

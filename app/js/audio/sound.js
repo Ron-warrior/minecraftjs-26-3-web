@@ -162,6 +162,43 @@ const LEGACY_SOUND = {
   'music.game.end': 'music.end', 'music.game.end.dragon': 'music.dragon',
   'music.game.end.credits': 'music.credits', 'music.nether': 'music.nether.nether_wastes',
 };
+// Item-3 (26.3 entity) event names that a legacy or reduced sounds.json may
+// not define. Each alias points to a close 26.3 vanilla event that exists in
+// the default asset set (26.3 nibble uses FISHING_BOBBER_SPLASH; 26.3 leash
+// events are the item.lead.* names).
+export const MODERN_FALLBACK263 = {
+  'entity.fishing_bobber.bite': 'entity.fishing_bobber.splash',
+  'item.lead.attach': 'item.lead.tied',
+  'item.lead.untie': 'item.lead.untied',
+  'item.lead.release': 'item.lead.untied',
+  'entity.lead.attach': 'item.lead.tied',
+  'entity.lead.tied': 'item.lead.tied',
+  'entity.lead.untied': 'item.lead.untied',
+  'entity.lead.untie': 'item.lead.untied',
+  'entity.lead.break': 'item.lead.break',
+  'entity.boat.paddle': 'entity.boat.paddle_water',
+  'entity.boat.paddle_land263': 'entity.boat.paddle_land',
+  'entity.minecart.rolling': 'entity.minecart.riding',
+  'entity.minecart.inside263': 'entity.minecart.inside',
+  'entity.itemframe.add_item': 'entity.item_frame.add_item',
+  'entity.itemframe.remove_item': 'entity.item_frame.remove_item',
+  'entity.itemframe.rotate_item': 'entity.item_frame.rotate_item',
+  'entity.itemframe.break': 'entity.item_frame.break',
+  'entity.itemframe.place': 'entity.item_frame.place',
+  'block.conduit.attack': 'block.conduit.attack.target',
+  'block.conduit.ambient_short': 'block.conduit.ambient.short',
+};
+
+export function fallbackSoundEvent263(name) {
+  if (!name) return null;
+  name = String(name).replace(/^minecraft:/, '');
+  const direct = MODERN_FALLBACK263[name];
+  if (direct) return direct;
+  // Glow item frames share the item frame samples in 26.3 sounds.json.
+  if (name.startsWith('entity.glow_item_frame.')) return 'entity.item_frame.' + name.slice('entity.glow_item_frame.'.length);
+  return null;
+}
+
 // dig.X/step.X (server digSound + footsteps), note.X (noteblock), records.X (jukebox)
 const DIG_ROOT = { cloth: 'wool' };
 function modernSound(name) {
@@ -241,11 +278,25 @@ export class SoundManager {
     return s.masterVolume * v;
   }
 
+  // Resolve an event to its sound list, following MODERN_FALLBACK263 aliases
+  // (26.3 item-3 names, glow frame alias) when the event is not defined.
+  _entriesFor(name) {
+    let n = name;
+    for (let hop = 0; hop < 4; hop++) {
+      const entries = this.defs?.[n]?.sounds;
+      if (entries?.length) return entries;
+      const alt = fallbackSoundEvent263(n);
+      if (!alt || alt === n) return null;
+      n = alt;
+    }
+    return null;
+  }
+
   _weight(name, seen = new Set()) {
     name = modernSound(String(name || '').replace(/^minecraft:/, ''));
     if (seen.has(name)) return 0;
     const next = new Set(seen).add(name);
-    return (this.defs?.[name]?.sounds || []).reduce((sum, raw) => {
+    return (this._entriesFor(name) || []).reduce((sum, raw) => {
       const e = typeof raw === 'string' ? { name: raw } : raw;
       return sum + (e.type === 'event' ? this._weight(e.name, next) : e.weight ?? 1);
     }, 0);
@@ -254,7 +305,7 @@ export class SoundManager {
   _pick(name, seen = new Set()) {
     name = modernSound(String(name || '').replace(/^minecraft:/, ''));
     if (seen.has(name)) return null;
-    const entries = this.defs?.[name]?.sounds;
+    const entries = this._entriesFor(name);
     if (!entries?.length) return null;
     const next = new Set(seen).add(name), weighted = entries.map(raw => {
       const e = typeof raw === 'string' ? { name: raw } : raw;
@@ -557,4 +608,4 @@ export class SoundManager {
   }
 }
 
-export { soundTypeOf };
+export { soundTypeOf, modernSound };

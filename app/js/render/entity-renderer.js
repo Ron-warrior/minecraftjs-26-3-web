@@ -11,6 +11,8 @@ import { SWIM_POSE, swimState } from '../game/swim-pose.js';
 // Entity rendering (RenderManager + Render* classes) on the gfx scene graph.
 import * as M from './entity-models.js';
 import * as M263 from './entity-models263.js';
+import * as OTHER from './other-entities263.js';
+import { cellFromState263 } from '../world/ids263.js';
 
 const M_dragon = () => M.dragonParts();
 import { entityMaterial, entityMesh, modelDevice } from './boxmodel.js';
@@ -1013,16 +1015,46 @@ export class EntityRenderer {
       }
       case 'boat': case 'minecart': {
         v = atlasOnly(e.kind);
-        const model = e.kind === 'boat' ? M.boat() : M.minecart();
-        const mat = this._mat(v, e.kind === 'boat' ? 'entity/boat.png' : 'entity/minecart.png');
-        v.inner = new Node();
-        const mg = new Node();
-        mg.scale.set(-1 / 16, -1 / 16, 1 / 16);
-        mg.add(this._makeModelObject(model, mat));
-        v.inner.add(mg);
-        v.root.add(v.inner);
-        if (e.kind === 'minecart') {
-          const disp = e.customDisplay && e.displayBlock ? ((e.displayBlock & 0xfff) << 4) | ((e.displayBlock >> 12) & 15) : { 1: 54 << 4, 2: 61 << 4, 3: 46 << 4, 4: 52 << 4, 5: 154 << 4, 6: 137 << 4 }[e.cartType];
+        if (e.kind === 'boat') {
+          const info = OTHER.boatVisualInfo(e);
+          // 26.3 jar model boat_<wood> / chest_boat_<wood>; falls back to the 1.8
+          // hull if the jar model is missing. Textures: entity/boat/<wood>.png and
+          // entity/chest_boat/<wood>.png (no legacy entity/boat.png in 26.3 packs).
+          const model = M.boat263(info.wood, info.chest);
+          const texNames = info.chest ? [info.chestTexture, info.texture, info.fallbackTexture] : [info.texture, info.fallbackTexture];
+          const mat = this._mat(v, () => {
+            for (const t of texNames) { const tex = this.game.assets.texture(t); if (tex) return tex; }
+            return null;
+          });
+          v.inner = new Node();
+          const mg = new Node();
+          mg.scale.set(-1 / 16, -1 / 16, 1 / 16);
+          mg.add(this._makeModelObject(model, mat));
+          v.inner.add(mg);
+          if (info.chest && !model.native) {
+            // Only the 1.8 fallback hull needs a separate chest block: the 26.3
+            // chest_boat model and its 128x128 texture carry the chest boxes.
+            const chest = this._blockObject(54 << 4, v.atlasMat);
+            if (chest) {
+              chest.scale.set(0.55, 0.55, 0.55);
+              chest.position.set(0, 0.3, 0.05);
+              v.inner.add(chest);
+            }
+            v.chest = chest || null;
+          }
+          v.boatInfo = info;
+          v.boatModel = model.name;
+          v.root.add(v.inner);
+        } else {
+          const model = M.minecart();
+          const mat = this._mat(v, () => this.game.assets.texture(OTHER.minecartTexturePath()) || this.game.assets.texture(OTHER.minecartFallbackTexturePath()));
+          v.inner = new Node();
+          const mg = new Node();
+          mg.scale.set(-1 / 16, -1 / 16, 1 / 16);
+          mg.add(this._makeModelObject(model, mat));
+          v.inner.add(mg);
+          v.root.add(v.inner);
+          const disp = OTHER.cartDisplayCell(e);
           if (disp) {
             const bo = this._blockObject(disp, v.atlasMat);
             if (bo) { bo.scale.set(0.75, 0.75, 0.75); bo.position.set(0, (e.displayOffset !== undefined ? e.displayOffset : 6) / 16 + 0.375 * 0.75 - 0.375 + 0.0625, 0); v.inner.add(bo); }
@@ -1032,24 +1064,52 @@ export class EntityRenderer {
         break;
       }
       case 'painting': {
-        v={root:new Node(),kind:'painting',materials:[],tiles:[]};
-        const art = PAINTINGS[e.title] || PAINTINGS.Kebab;
-        const tiles=paintingTiles(art[0],art[1],[art[2],art[3],art[2]+art[0],art[3]+art[1]],[256,256],[192,0,208,16],[256,256]);const frontTexture='painting/paintings_kristoffer_zetterstrand.png',backTexture=frontTexture;
-        tiles.forEach((tile,index)=>{const front=this._mat(v,frontTexture,{alphaTest:.1}),back=this._mat(v,backTexture,{alphaTest:.1}),prefix='painting:'+(e.title||e.paintingName)+':'+art[0]+':'+art[1]+':'+index+':';
-          const frontMesh=this._cachedMesh(prefix+'front',()=>this.device.createMesh(FORMAT.entity,tile.front,{quads:true})),backMesh=this._cachedMesh(prefix+'back',()=>this.device.createMesh(FORMAT.entity,tile.back,{quads:true}));
-          v.root.add(new Node().addDrawable(frontMesh,front).addDrawable(backMesh,back));v.tiles.push({...tile,front,back});
+        v = { root: new Node(), kind: 'painting', materials: [], tiles: [] };
+        const variant = OTHER.paintingVariantFor(e);
+        const size = OTHER.paintingSize263(variant);
+        const wPx = size.wPx, hPx = size.hPx;
+        const tiles = paintingTiles(wPx, hPx, [0, 0, wPx, hPx], [wPx, hPx], [0, 0, 16, 16], [16, 16]);
+        const frontTexture = OTHER.paintingTexturePath(variant);
+        const backTexture = OTHER.paintingBackTexturePath();
+        tiles.forEach((tile, index) => {
+          const front = this._mat(v, frontTexture, { alphaTest: .1 });
+          const back = this._mat(v, backTexture, { alphaTest: .1 });
+          const prefix = 'painting263:' + variant.id + ':' + wPx + ':' + hPx + ':' + index + ':';
+          const frontMesh = this._cachedMesh(prefix + 'front', () => this.device.createMesh(FORMAT.entity, tile.front, { quads: true }));
+          const backMesh = this._cachedMesh(prefix + 'back', () => this.device.createMesh(FORMAT.entity, tile.back, { quads: true }));
+          v.root.add(new Node().addDrawable(frontMesh, front).addDrawable(backMesh, back));
+          v.tiles.push({ ...tile, front, back });
         });
-        e.width=art[0]/16;e.height=art[1]/16;break;
+        v.variant = variant; v.wPx = wPx; v.hPx = hPx;
+        e.width = size.width; e.height = size.height;
+        break;
       }
       case 'itemframe': {
         v = atlasOnly('itemframe');
-        const bm = this.game.assets.modelStore.bakeVariant('item_frame', {}, 'normal', 0);
+        v.glow = OTHER.frameGlow(e);
+        v.frameMat = v.glow ? this._mat(v, this.atlasTex, { alphaTest: 0.1, fullBright: true }) : v.atlasMat;
+        const plan = OTHER.frameBakePlan(v.glow, false);
+        const modelStore = this.game.assets.modelStore;
+        const bm = modelStore.bakeVariant(plan.modelName, {}, plan.variant, 0) || modelStore.bakeVariant(plan.fallbackModelName, {}, plan.variant, 0);
         if (bm) {
-          const mesh = this.game.itemRenderer.blockMesh({ baked: bm, name: 'item_frame' });
-          if (mesh) { v.frame = new Node().addDrawable(mesh, v.atlasMat); v.root.add(v.frame); }
+          const mesh = this.game.itemRenderer.blockMesh({ baked: bm, name: plan.modelName + '_' + plan.variant });
+          if (mesh) { v.frame = new Node().addDrawable(mesh, v.frameMat); v.root.add(v.frame); }
         }
         v.itemGroup = new Node();
         v.root.add(v.itemGroup);
+        break;
+      }
+      case 'display': case 'item_display': case 'block_display': case 'text_display': {
+        v = { root: new Node(), kind: 'display', materials: [], contentKey: null, textMeshes: [], textHolder: null };
+        v.atlasMat = this._mat(v, this.atlasTex, { alphaTest: 0.1, transparent: true });
+        v.transform = new Node();
+        v.content = new Node();
+        v.transform.add(v.content);
+        v.root.add(v.transform);
+        break;
+      }
+      case 'area_cloud': case 'cloud': case 'area_effect_cloud': {
+        v = { root: new Node(), kind: 'cloud', materials: [] };
         break;
       }
       case 'crystal': {
@@ -1075,11 +1135,14 @@ export class EntityRenderer {
       }
       case 'fishhook': {
         v = { root: new Node(), kind: 'fishhook', materials: [], ownMeshes: [] };
-        const mesh = this._cachedMesh('fishhook', () => spriteMesh(this.device, 8 / 128, 16 / 128, 16 / 128, 24 / 128));
+        // 26.3 fishing bobber: the whole 8x8 entity/fishing/fishing_hook.png sprite
+        // (the old 1.8 particle sheet does not exist in 26.3 packs).
+        const mesh = this._cachedMesh('fishhook263', () => spriteMesh(this.device, 0, 0, 1, 1));
         const sp = new Node();
         sp.billboard = true;
         sp.scale.setScalar(0.5);
-        sp.addDrawable(mesh, material('color', 'particle/particles.png', colorParams(1, 1, 1, 1, 0.1, 1), { blend: 'none' }));
+        const hookTex = () => this.game.assets.texture(OTHER.fishingHookTexturePath()) || this.game.assets.texture(OTHER.fishingHookFallbackTexturePath());
+        sp.addDrawable(mesh, material('color', hookTex, colorParams(1, 1, 1, 1, 0.1, 1), { blend: 'none' }));
         v.root.add(sp);
         const lineMesh = this.device.createMesh(FORMAT.color, new Float32Array(32 * 9), { dynamic: true });
         v.ownMeshes.push(lineMesh);
@@ -1091,7 +1154,7 @@ export class EntityRenderer {
       }
       case 'leash': {
         v = { root: new Node(), kind: 'leash', materials: [] };
-        const mat = this._mat(v, 'entity/lead_knot.png');
+        const mat = this._mat(v, () => this.game.assets.texture(OTHER.leashKnotTexturePath()) || this.game.assets.texture(OTHER.leashKnotFallbackTexturePath()));
         const p = M.blockModel('leash', ['knot']).knot; // ModelLeashKnot
         const g = new Node(); g.add(p.build()); p.setMaterial(mat); g.scale.set(-1 / 16, -1 / 16, 1 / 16); // Native knot is centred at the entity position.
         v.root.add(g);
@@ -1174,6 +1237,8 @@ export class EntityRenderer {
           case 'boat': case 'minecart': this._renderVehicle(e, v, p, partial); break;
           case 'painting': this._renderPainting(e, v); break;
           case 'itemframe': this._renderFrame(e, v); break;
+          case 'display': this._renderDisplay(e, v, p, partial); break;
+          case 'cloud': break;
           case 'crystal': this._renderCrystal(e, v, partial); break;
           case 'lightning': this._renderLightning(e, v); break;
           case 'fishhook': this._renderFishhook(e, v, p, partial); break;
@@ -1736,7 +1801,9 @@ export class EntityRenderer {
   }
 
   _renderPainting(e, v) {
-    const art = PAINTINGS[e.title] || PAINTINGS.Kebab;
+    const variant = OTHER.paintingVariantFor(e);
+    const size = OTHER.paintingSize263(variant);
+    const art = [size.wPx, size.hPx];
     const f = e.facing;
     const bp = e.blockPos;
     // EntityHanging position: block center pushed against the wall, offset for even sizes
@@ -1754,7 +1821,7 @@ export class EntityRenderer {
       const alongZ = fx === 0, hw = art[0] / 32, hh = art[1] / 32;
       e.box = [x - (alongZ ? hw : 1 / 32), y - hh, z - (alongZ ? 1 / 32 : hw), x + (alongZ ? hw : 1 / 32), y + hh, z + (alongZ ? 1 / 32 : hw)];
     }
-    for(const tile of v.tiles){const light=paintingTileLight((a,b,c)=>this._light(a,b,c),x,y,z,f,tile);tile.front.params.setLight(...light);tile.back.params.setLight(...light);}
+    for (const tile of v.tiles) { const light = paintingTileLight((a, b, c) => this._light(a, b, c), x, y, z, f, tile); tile.front.params.setLight(...light); tile.back.params.setLight(...light); }
   }
 
   _renderFrame(e, v) {
@@ -1762,19 +1829,26 @@ export class EntityRenderer {
     const bx = Math.floor(e.x), by = Math.floor(e.y), bz = Math.floor(e.z);
     v.root.position.set(bx + 0.5, by + 0.5, bz + 0.5);
     v.root.rotation.set(0, [Math.PI, Math.PI / 2, 0, -Math.PI / 2][f] || 0, 0);
-    const isMap = e.item && e.item.id === 358;
-    const mapId = isMap ? e.item.damage : -1;
+    const info = OTHER.frameMapInfo(e);
+    const isMap = info.isMap;
+    const mapId = isMap ? info.mapId : -1;
     const mapObj = isMap ? this.game.items.maps.get(mapId) : null;
-    const mapVer = mapObj ? mapObj.version : -1;
-    const key = e.item ? e.item.id + ':' + e.item.damage + ':' + (e.rotation || 0) : null;
-    void mapVer;
-    // ItemFrame model: the "map" variant has a full-size back so the map covers the whole face
-    const frameModel = isMap ? 'map' : 'normal';
-    if (v.frameModel !== frameModel && v.frame) {
-      const bm = this.game.assets.modelStore.bakeVariant('item_frame', {}, frameModel, 0);
-      const mesh = bm && this.game.itemRenderer.blockMesh({ baked: bm, name: 'item_frame_' + frameModel });
-      if (mesh) { v.frame.drawables = []; v.frame.addDrawable(mesh, v.atlasMat); v.frameModel = frameModel; }
+    const glow = OTHER.frameGlow(e);
+    const plan = OTHER.frameBakePlan(glow, isMap);
+    const frameModel = plan.modelName + ':' + plan.variant;
+    const frameMat = glow ? (v.frameMat || v.atlasMat) : v.atlasMat;
+    if (v.frameModel !== frameModel) {
+      const modelStore = this.game.assets.modelStore;
+      const bm = modelStore.bakeVariant(plan.modelName, {}, plan.variant, 0) || modelStore.bakeVariant(plan.fallbackModelName, {}, plan.variant, 0);
+      const mesh = bm && this.game.itemRenderer.blockMesh({ baked: bm, name: plan.modelName + '_' + plan.variant });
+      if (mesh) {
+        if (!v.frame) { v.frame = new Node(); v.root.add(v.frame); }
+        v.frame.drawables = [];
+        v.frame.addDrawable(mesh, frameMat);
+        v.frameModel = frameModel;
+      }
     }
+    const key = (e.item ? (e.item.id + ':' + (e.item.damage || 0) + ':' + (e.item.nbt ? JSON.stringify(e.item.nbt) : '') + ':' + (e.rotation || 0)) : 'none') + ':' + (glow ? 'g' : 'n');
     if (key !== v.itemKey) {
       v.itemKey = key;
       v.itemGroup.clear();
@@ -1783,7 +1857,7 @@ export class EntityRenderer {
         // translate (-64, -64, -1), then MapItemRenderer draws the 128x128 map (no background in frames)
         const h = new Node();
         h.position.set(0, 0, 0.4375);
-        h.rotation.set(0, 0, ((e.rotation || 0) % 4) * 2 * Math.PI / 4 + Math.PI);
+        h.rotation.set(0, 0, (info.rotationStep || 0) * 2 * Math.PI / 4 + Math.PI);
         h.scale.set(1 / 128, 1 / 128, 1 / 128);
         h.addDrawable(this.mapQuadMesh(), material('color', () => this.mapTexture(mapId), colorParams(1, 1, 1, 1, 0.01, 0), { blend: 'alpha', polygonOffset: true, cull: false }));
         v.itemGroup.add(h);
@@ -1805,6 +1879,127 @@ export class EntityRenderer {
         }
       }
     }
+  }
+
+  _applyDisplayBrightness(v, data) {
+    const b = data && data.brightness;
+    if (!b || !Number.isFinite(b.sky) || !Number.isFinite(b.block)) return;
+    for (const m of v.materials) if (m && m.params && m.params.setLight) m.params.setLight(b.sky | 0, b.block | 0);
+  }
+
+  _renderDisplay(e, v, p, partial) {
+    const tick = (this.game.ticks | 0) || 0;
+    const data = OTHER.sampleDisplayData(e, tick, partial);
+    const kind = OTHER.displayKindOf(e) || 'item';
+    const player = this.game.player || {};
+    const camYaw = (player.yaw || 0) + 180;
+    const camPitch = -(player.pitch || 0);
+    // interp() only returns x/y/z; fixed-billboard displays use the entity rotation.
+    const ey0 = Number.isFinite(e.prevYaw) ? e.prevYaw : (e.yaw || 0);
+    const ey1 = Number.isFinite(e.yaw) ? e.yaw : ey0;
+    const ep0 = Number.isFinite(e.prevPitch) ? e.prevPitch : (e.pitch || 0);
+    const ep1 = Number.isFinite(e.pitch) ? e.pitch : ep0;
+    const entYaw = ey0 + (ey1 - ey0) * partial;
+    const entPitch = ep0 + (ep1 - ep0) * partial;
+    const M = OTHER.displayRenderMatrix(data, camYaw, camPitch, entYaw, entPitch);
+    if (!v.transform) {
+      v.transform = new Node(); v.content = new Node(); v.transform.add(v.content); v.root.add(v.transform);
+    }
+    v.transform.matrix = new Float32Array(M);
+    const cam = this.r.camPos || [p.x, p.y, p.z];
+    const dist = Math.hypot(cam[0] - p.x, cam[1] - p.y, cam[2] - p.z);
+    const viewRange = (Number.isFinite(data.view_range) ? data.view_range : 1) * 64;
+    const visible = dist <= Math.max(1, viewRange);
+    v.content.visible = visible;
+    if (!visible) return;
+    if (kind === 'text') {
+      const font = this.game.gui && this.game.gui.font;
+      if (!font) return;
+      const lines = OTHER.wrapDisplayText(data, (s) => font.width(s));
+      const style = OTHER.displayTextStyle(data);
+      const key = 't:' + lines.join('\n') + ':' + JSON.stringify([style.opacity, style.shadow, style.seeThrough, style.alignment, style.background, data.shadow, data.flags | 0]);
+      if (v.contentKey === key) { this._applyDisplayBrightness(v, data); return; }
+      if (v.textMats && v.textMats.length) {
+        const old = new Set(v.textMats);
+        v.materials = v.materials.filter((m) => !old.has(m));
+        v.textMats = [];
+      }
+      v.contentKey = key;
+      destroyTextMeshes(this.device, v.textMeshes);
+      v.textMeshes = [];
+      v.content.clear();
+      const lineH = 9;
+      const widths = lines.map((l) => font.width(l));
+      const maxW = Math.max(1, ...widths);
+      const items = [];
+      for (let i = 0; i < lines.length; i++) {
+        const w = widths[i];
+        let x = -w / 2;
+        if (style.alignment === 'left') x = -maxW / 2;
+        else if (style.alignment === 'right') x = maxW / 2 - w;
+        items.push({ text: lines[i], x, y: i * lineH, color: 0xffffff, shadow: style.shadow, alpha: style.opacity / 255 });
+      }
+      const rects = [];
+      const bg = style.background >>> 0;
+      if (!style.seeThrough && (bg >>> 24) > 0) {
+        const a = ((bg >>> 24) & 255) / 255;
+        rects.push({ x0: -maxW / 2 - 1, y0: -1, x1: maxW / 2 + 1, y1: lines.length * lineH - 1, color: [((bg >> 16) & 255) / 255, ((bg >> 8) & 255) / 255, (bg & 255) / 255, a] });
+      }
+      const meshes = buildTextMeshes(this.device, font, items, rects, 0);
+      v.textMeshes = meshes;
+      const holder = new Node();
+      holder.rotation.set(0, Math.PI, 0);
+      holder.scale.set(0.025, -0.025, 0.025);
+      const white = this.game.gui.white;
+      const worldLight = this._light(p.x, p.y + (e.eyeHeight || 0.5), p.z);
+      const mats = [];
+      for (const m of meshes) {
+        const isBg = m.tex === null;
+        const tex = m.tex || white;
+        const mat = material('color', tex, colorParams(1, 1, 1, 1, isBg ? 0 : 0.004, 0), { blend: 'alpha', depthTest: !style.seeThrough, depthWrite: !style.seeThrough });
+        if (mat && mat.params && mat.params.setLight) mat.params.setLight(worldLight[0], worldLight[1]);
+        if (mat) mats.push(mat);
+        holder.addDrawable(m.mesh, mat, { order: isBg ? 20 : 21 });
+      }
+      v.textMats = mats;
+      for (const mat of mats) v.materials.push(mat);
+      v.content.add(holder);
+      v.textHolder = holder;
+      this._applyDisplayBrightness(v, data);
+      return;
+    }
+    if (kind === 'block') {
+      const cell = OTHER.displayBlockLegacyCell(data, (st) => { try { return cellFromState263(st); } catch { return null; } });
+      const key = 'b:' + (cell === null ? 'none' : cell);
+      if (v.contentKey === key) { this._applyDisplayBrightness(v, data); return; }
+      v.contentKey = key;
+      destroyTextMeshes(this.device, v.textMeshes);
+      v.textMeshes = [];
+      v.content.clear();
+      if (cell !== null) {
+        const bo = this._blockObject(cell, v.atlasMat);
+        if (bo) v.content.add(bo);
+      }
+      this._applyDisplayBrightness(v, data);
+      return;
+    }
+    const stack = OTHER.displayItemStack(data);
+    const key = 'i:' + (stack ? stack.id + ':' + stack.damage + ':' + (stack.nbt ? JSON.stringify(stack.nbt) : '') + ':' + stack.count : 'none');
+    if (v.contentKey === key) { this._applyDisplayBrightness(v, data); return; }
+    v.contentKey = key;
+    destroyTextMeshes(this.device, v.textMeshes);
+    v.textMeshes = [];
+    v.content.clear();
+    if (stack) {
+      const io = this._itemObject(stack, v.atlasMat);
+      if (io) {
+        const holder = new Node();
+        holder.scale.setScalar(0.5);
+        holder.add(io.obj);
+        v.content.add(holder);
+      }
+    }
+    this._applyDisplayBrightness(v, data);
   }
 
   // MapItemRenderer: one 128x128 texture per map id, refreshed when new map data arrives

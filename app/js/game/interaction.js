@@ -12,6 +12,7 @@ import { rayBox } from '../world/world.js';
 import { copy } from './container.js';
 import { runUseBlockHooks, runUseEntityHooks } from '../modules/game-api.js';
 import { legacyTypeForEggItem } from '../lib/spawn-eggs263.js';
+import { isIds263Ready, itemName263 } from '../world/ids263.js';
 
 const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_table', 'furnace', 'lit_furnace', 'dispenser', 'dropper',
   'hopper', 'brewing_stand', 'enchanting_table', 'anvil', 'beacon', 'wooden_door', 'spruce_door', 'birch_door', 'jungle_door',
@@ -30,6 +31,295 @@ const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_
 // EnumFacing index -> direction (down, up, north, south, west, east)
 const FACE_DIR = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 const EPS = 1e-6;
+
+// ---- item 3: other-entity item families (real 26.3 items) ------------------
+// Live stacks keep the 1.8 shape { id, count, damage, nbt }. 26.3 adds live
+// rows (boats 6018..6039, glow item frame 6249) and canonical fields
+// (itemId263/id263/name263); callers may also pass native 26.3 ids or names.
+// These tables resolve every stack to its real 26.3 item and entity without
+// importing the local-server modules (this file is part of the core page).
+const BOAT_DIMS263 = Object.freeze({ width: 1.375, height: 0.5625 });
+const CART_DIMS263 = Object.freeze({ width: 0.98, height: 0.7 });
+const FRAME_DIMS263 = Object.freeze({ width: 0.5, height: 0.5 });
+
+// [rowId, item263Id, itemName, wood, chest, entityId]. The row order is also
+// the server spawn packet objectData index (0..21) and matches boats263.js.
+const BOAT_ROWS263 = Object.freeze([
+  [6018, 975, 'oak_boat', 'oak', false, 90], [6019, 976, 'oak_chest_boat', 'oak', true, 91],
+  [6020, 977, 'spruce_boat', 'spruce', false, 128], [6021, 978, 'spruce_chest_boat', 'spruce', true, 129],
+  [6022, 979, 'birch_boat', 'birch', false, 12], [6023, 980, 'birch_chest_boat', 'birch', true, 13],
+  [6024, 981, 'jungle_boat', 'jungle', false, 75], [6025, 982, 'jungle_chest_boat', 'jungle', true, 76],
+  [6026, 983, 'acacia_boat', 'acacia', false, 0], [6027, 984, 'acacia_chest_boat', 'acacia', true, 1],
+  [6028, 985, 'cherry_boat', 'cherry', false, 23], [6029, 986, 'cherry_chest_boat', 'cherry', true, 24],
+  [6030, 987, 'dark_oak_boat', 'dark_oak', false, 34], [6031, 988, 'dark_oak_chest_boat', 'dark_oak', true, 35],
+  [6032, 989, 'pale_oak_boat', 'pale_oak', false, 95], [6033, 990, 'pale_oak_chest_boat', 'pale_oak', true, 96],
+  [6034, 991, 'mangrove_boat', 'mangrove', false, 82], [6035, 992, 'mangrove_chest_boat', 'mangrove', true, 83],
+  [6036, 993, 'poplar_boat', 'poplar', false, 106], [6037, 994, 'poplar_chest_boat', 'poplar', true, 107],
+  [6038, 995, 'bamboo_raft', 'bamboo', false, 9], [6039, 996, 'bamboo_chest_raft', 'bamboo', true, 8],
+]);
+const BOAT_INFO263 = BOAT_ROWS263.map(([rowId, item263Id, itemName, wood, chest, entityId], index) => Object.freeze({
+  kind: 'boat', itemName, entityName: itemName, wood, chest, index, rowId, item263Id, entityId,
+  planks: wood + '_planks', width: BOAT_DIMS263.width, height: BOAT_DIMS263.height,
+}));
+const BOAT_BY_NAME = new Map(BOAT_INFO263.map((b) => [b.itemName, b]));
+const BOAT_BY_ROW = new Map(BOAT_INFO263.map((b) => [b.rowId, b]));
+const BOAT_BY_263 = new Map(BOAT_INFO263.map((b) => [b.item263Id, b]));
+
+// Real 26.3 cart types 0..6. Spawner minecarts have no 26.3 item.
+const CART_INFO263 = Object.freeze([
+  { cartType: 0, kindName: 'minecart', itemName: 'minecart', rowId: 328, item263Id: 966, entityId: 86 },
+  { cartType: 1, kindName: 'chest_minecart', itemName: 'chest_minecart', rowId: 342, item263Id: 967, entityId: 25 },
+  { cartType: 2, kindName: 'furnace_minecart', itemName: 'furnace_minecart', rowId: 343, item263Id: 968, entityId: 57 },
+  { cartType: 3, kindName: 'tnt_minecart', itemName: 'tnt_minecart', rowId: 407, item263Id: 969, entityId: 137 },
+  { cartType: 4, kindName: 'spawner_minecart', itemName: null, rowId: null, item263Id: null, entityId: 125 },
+  { cartType: 5, kindName: 'hopper_minecart', itemName: 'hopper_minecart', rowId: 408, item263Id: 970, entityId: 66 },
+  { cartType: 6, kindName: 'command_block_minecart', itemName: 'command_block_minecart', rowId: 422, item263Id: 1414, entityId: 29 },
+].map((c) => Object.freeze({ ...c, kind: 'cart', entityName: c.kindName, width: CART_DIMS263.width, height: CART_DIMS263.height })));
+const CART_BY_ROW = new Map(CART_INFO263.filter((c) => c.rowId !== null).map((c) => [c.rowId, c]));
+const CART_BY_NAME = new Map(CART_INFO263.filter((c) => c.itemName).map((c) => [c.itemName, c]));
+const CART_BY_263 = new Map(CART_INFO263.filter((c) => c.item263Id !== null).map((c) => [c.item263Id, c]));
+const CART_BY_TYPE = new Map(CART_INFO263.map((c) => [c.cartType, c]));
+
+const FRAME_INFO263 = Object.freeze({
+  item_frame: Object.freeze({ kind: 'frame', frameKind: 'item_frame', itemName: 'item_frame', entityName: 'item_frame', rowId: 389, item263Id: 1375, entityId: 74, glow: false, width: FRAME_DIMS263.width, height: FRAME_DIMS263.height }),
+  glow_item_frame: Object.freeze({ kind: 'frame', frameKind: 'glow_item_frame', itemName: 'glow_item_frame', entityName: 'glow_item_frame', rowId: 6249, item263Id: 1376, entityId: 61, glow: true, width: FRAME_DIMS263.width, height: FRAME_DIMS263.height }),
+});
+const FRAME_BY_ROW = new Map([[389, FRAME_INFO263.item_frame], [6249, FRAME_INFO263.glow_item_frame]]);
+const FRAME_BY_263 = new Map([[1375, FRAME_INFO263.item_frame], [1376, FRAME_INFO263.glow_item_frame]]);
+const PAINTING_INFO263 = Object.freeze({ kind: 'painting', itemName: 'painting', entityName: 'painting', rowId: 321, item263Id: 1099, entityId: 94, width: 0.5, height: 0.5 });
+const LEAD_INFO263 = Object.freeze({ kind: 'lead', itemName: 'lead', entityName: 'leash_knot', rowId: 420, item263Id: 1412, entityId: 77, width: 0.375, height: 0.5 });
+const ROD_INFO263 = Object.freeze({ kind: 'fishing_rod', itemName: 'fishing_rod', entityName: 'fishing_bobber', rowId: 346, item263Id: 1186, entityId: 160, width: 0.25, height: 0.25 });
+const LINGERING_INFO263 = Object.freeze({ kind: 'lingering_potion', itemName: 'lingering_potion', entityName: 'area_effect_cloud', rowId: 441, item263Id: 1445, entityId: 3, width: 6, height: 0.5 });
+
+function bareName263(v) {
+  return typeof v === 'string' ? v.replace(/^minecraft:/, '') : '';
+}
+
+function nameInfo263(name) {
+  const n = bareName263(name);
+  if (!n) return null;
+  if (BOAT_BY_NAME.has(n)) return BOAT_BY_NAME.get(n);
+  if (CART_BY_NAME.has(n)) return CART_BY_NAME.get(n);
+  if (FRAME_INFO263[n]) return FRAME_INFO263[n];
+  if (n === 'painting') return PAINTING_INFO263;
+  if (n === 'lead') return LEAD_INFO263;
+  if (n === 'fishing_rod') return ROD_INFO263;
+  if (n === 'lingering_potion') return LINGERING_INFO263;
+  return null;
+}
+
+/** Resolve an inventory stack to its 26.3 other-entity item family, or null. */
+export function otherEntityItemInfo(stack) {
+  if (!stack || typeof stack !== 'object') return null;
+  // Explicit 26.3 names (server-normalised stacks carry name263).
+  for (const key of ['name263', 'itemName', 'name', 'fullName']) {
+    const hit = nameInfo263(stack[key]);
+    if (hit) return hit;
+  }
+  // Explicit 26.3 item ids from the canonical item stack fields.
+  for (const key of ['itemId263', 'id263']) {
+    const v = Number(stack[key]);
+    if (!Number.isFinite(v)) continue;
+    if (BOAT_BY_263.has(v)) return BOAT_BY_263.get(v);
+    if (CART_BY_263.has(v)) return CART_BY_263.get(v);
+    if (FRAME_BY_263.has(v)) return FRAME_BY_263.get(v);
+    if (v === PAINTING_INFO263.item263Id) return PAINTING_INFO263;
+    if (v === LEAD_INFO263.item263Id) return LEAD_INFO263;
+    if (v === ROD_INFO263.item263Id) return ROD_INFO263;
+    if (v === LINGERING_INFO263.item263Id) return LINGERING_INFO263;
+  }
+  // Live rows and 1.8 legacy ids.
+  if (Number.isFinite(stack.rowId) && BOAT_BY_ROW.has(stack.rowId | 0)) return BOAT_BY_ROW.get(stack.rowId | 0);
+  const id = stack.id | 0;
+  if (BOAT_BY_ROW.has(id)) return BOAT_BY_ROW.get(id);
+  if (CART_BY_ROW.has(id)) return CART_BY_ROW.get(id);
+  if (FRAME_BY_ROW.has(id)) return FRAME_BY_ROW.get(id);
+  if (id === PAINTING_INFO263.rowId) return PAINTING_INFO263;
+  if (id === LEAD_INFO263.rowId) return LEAD_INFO263;
+  if (id === ROD_INFO263.rowId) return ROD_INFO263;
+  if (id === LINGERING_INFO263.rowId) return LINGERING_INFO263;
+  if (id === 333 && !(stack.damage | 0)) return BOAT_BY_NAME.get('oak_boat');
+  // Native 26.3 numeric ids (no live legacy row uses 900..1500).
+  if (id >= 975 && id <= 996) return BOAT_BY_263.get(id) || null;
+  if (CART_BY_263.has(id)) return CART_BY_263.get(id);
+  if (FRAME_BY_263.has(id)) return FRAME_BY_263.get(id);
+  if (id === PAINTING_INFO263.item263Id) return PAINTING_INFO263;
+  if (id === LEAD_INFO263.item263Id) return LEAD_INFO263;
+  if (id === ROD_INFO263.item263Id) return ROD_INFO263;
+  if (id === LINGERING_INFO263.item263Id) return LINGERING_INFO263;
+  // Last: the shared 26.3 item mapping (covers any row an item table adds).
+  if (id && isIds263Ready()) {
+    try {
+      const hit = nameInfo263(itemName263(id, stack.damage || 0));
+      if (hit) return hit;
+    } catch { }
+  }
+  return null;
+}
+
+export function isBoatItem263(stack) { const i = otherEntityItemInfo(stack); return !!i && i.kind === 'boat'; }
+export function isMinecartItem263(stack) { const i = otherEntityItemInfo(stack); return !!i && i.kind === 'cart'; }
+export function isFrameItem263(stack) { const i = otherEntityItemInfo(stack); return !!i && i.kind === 'frame'; }
+export function isPaintingItem263(stack) { const i = otherEntityItemInfo(stack); return !!i && i.kind === 'painting'; }
+export function isLeadItem263(stack) { const i = otherEntityItemInfo(stack); return !!i && i.kind === 'lead'; }
+export function isFishingRodItem263(stack) { const i = otherEntityItemInfo(stack); return !!i && i.kind === 'fishing_rod'; }
+export function isLingeringPotionItem263(stack) { const i = otherEntityItemInfo(stack); return !!i && i.kind === 'lingering_potion'; }
+
+/** 26.3 block names a boat can be placed in: water and bubble columns. */
+export function isBoatWaterBlockName263(name) {
+  return /^(flowing_water|water|bubble_column)$/.test(bareName263(name));
+}
+/** 26.3 block names a minecart can be placed on: every rail. */
+export function isRailBlockName263(name) {
+  return /rail$/.test(bareName263(name));
+}
+/** 26.3 block names a lead can tie to: every fence (not fence gates). */
+export function isFenceBlockName263(name) {
+  const n = bareName263(name);
+  return n === 'fence' || /_fence$/.test(n) || /fence$/.test(n) && !/gate$/.test(n);
+}
+/** Hanging entities hang on the four side faces only (2..5). */
+export function isHangingSideFace263(face) {
+  return face >= 2 && face <= 5;
+}
+
+/** Item a middle-click on an item-3 entity gives in creative mode, or null. */
+export function pickStackForOtherEntity263(e) {
+  if (!e) return null;
+  const names = [e.name263, e.entityName263, e.entityName].map(bareName263);
+  const label = names.find(Boolean) || '';
+  if (e.kind === 'painting' || label === 'painting') return { id: PAINTING_INFO263.rowId, count: 1, damage: 0 };
+  if (e.kind === 'itemframe' || label === 'item_frame' || label === 'glow_item_frame') {
+    if (e.item) return copy(e.item);
+    const glow = !!(e.glow || label === 'glow_item_frame' || e.frameKind === 'glow_item_frame');
+    const info = glow ? FRAME_INFO263.glow_item_frame : FRAME_INFO263.item_frame;
+    return { id: info.rowId, count: 1, damage: 0 };
+  }
+  if (e.kind === 'minecart' || /_minecart$/.test(label) || label === 'minecart') {
+    let info = null;
+    if (label) info = CART_BY_NAME.get(label) || CART_INFO263.find((c) => c.kindName === label) || null;
+    if (!info) info = CART_BY_TYPE.get(e.cartType !== undefined ? (e.cartType | 0) : (e.objectData | 0)) || null;
+    if (!info || info.rowId === null) return null;
+    return { id: info.rowId, count: 1, damage: 0 };
+  }
+  if (e.kind === 'boat' || /(_boat|_chest_boat|_raft|_chest_raft)$/.test(label)) {
+    let info = label ? BOAT_BY_NAME.get(label) || null : null;
+    if (!info) {
+      const idx = Number.isFinite(e.boatIndex) ? (e.boatIndex | 0) : (Number.isFinite(e.objectData) ? (e.objectData | 0) : 0);
+      info = BOAT_INFO263[idx] || BOAT_INFO263[0];
+    }
+    return { id: info.rowId, count: 1, damage: 0 };
+  }
+  return null;
+}
+
+export const OTHER_ENTITY_ITEM263 = Object.freeze({
+  boats: BOAT_INFO263,
+  carts: CART_INFO263,
+  frames: FRAME_INFO263,
+  painting: PAINTING_INFO263,
+  lead: LEAD_INFO263,
+  fishingRod: ROD_INFO263,
+  lingeringPotion: LINGERING_INFO263,
+});
+
+// ---- item 3: right-click routing for 26.3 other entities -------------------
+// Spawn-packet / live boat index (0..21) when the boat is a chest boat or
+// chest raft, else -1.
+function chestBoatIndex263(e) {
+  if (!e || typeof e !== 'object') return -1;
+  let idx = -1;
+  if (Number.isFinite(e.boatIndex)) idx = e.boatIndex | 0;
+  else if (Number.isFinite(e.objectData)) idx = e.objectData | 0;
+  if (idx < 0 || idx >= BOAT_INFO263.length) return -1;
+  return BOAT_INFO263[idx] && BOAT_INFO263[idx].chest ? idx : -1;
+}
+
+/** True for a 26.3 chest boat / chest raft (flag, 26.3 name, or boat index). */
+export function isChestBoatEntity263(e) {
+  if (!e || typeof e !== 'object') return false;
+  const names = [e.name263, e.entityName263, e.entityName, e.entityType263, e.kind263].map(bareName263);
+  if (names.some((n) => /(_chest_boat|_chest_raft)$/.test(n))) return true;
+  const isBoat = e.kind === 'boat' || names.some((n) => /(_boat|_raft)$/.test(n));
+  if (e.kind !== undefined && !isBoat) return false;
+  if (e.chest === true || e.isChestBoat === true) return true;
+  return isBoat && chestBoatIndex263(e) >= 0;
+}
+
+/**
+ * 26.3 chest boats: use/right-click while riding opens the 27-slot chest even
+ * though the crosshair still targets the world. Returns { target, mouse, entity }
+ * for the ridden chest boat, or null for every other vehicle.
+ */
+export function ridingChestBoatUse263(game) {
+  const m = game || {};
+  const id = Number.isFinite(m.ridingEntityId) ? (m.ridingEntityId | 0) : -1;
+  if (id < 0) return null;
+  const v = (m.player && m.player.ridingEntity && m.player.ridingEntity.id === id ? m.player.ridingEntity : null) ||
+    (m.entities && typeof m.entities.get === 'function' ? m.entities.get(id) : null) || null;
+  if (!v || (v.kind !== undefined && v.kind !== 'boat')) return null;
+  if (!isChestBoatEntity263(v)) return null;
+  return { target: id, mouse: 0, entity: v };
+}
+
+function leadOrShearsHeld263(held) {
+  const n = held ? bareName263(held.name263 || held.itemName || held.name || '') : '';
+  return {
+    lead: !!held && (held.id === 420 || Number(held.itemId263) === 1412 || n === 'lead'),
+    shears: !!held && (held.id === 359 || n === 'shears'),
+  };
+}
+
+/**
+ * Pure right-click decision for item 3 (used by rightClickMouse and tests).
+ * - riding a chest boat: use_entity mouse 0 on the boat only; click consumed; arm swings
+ * - boat / chest boat / minecart / item frame / glow frame: use_entity 2 + 0; no item use
+ * - mob / leash knot: use_entity 2 + 0; item use only when the entity is not interactive (lead, shears, ...)
+ * - armor stand (non-marker): interact_at only (existing rule)
+ * Returns { route, target, entity, packets: [{ target, mouse, x?, y?, z? }], useItem, swing }.
+ */
+export function rightClickDecision263(game, target, held) {
+  const g = game || {};
+  const ride = ridingChestBoatUse263(g);
+  if (ride) {
+    return {
+      route: 'riding_chest_boat', target: ride.target, entity: ride.entity,
+      packets: [{ target: ride.target, mouse: 0 }], useItem: false, swing: true,
+    };
+  }
+  if (!target || target.type !== 'entity' || !target.entity) {
+    return { route: 'other', target: -1, entity: null, packets: [], useItem: true, swing: false };
+  }
+  const e = target.entity;
+  const hit = target.hit || [e.x || 0, e.y || 0, e.z || 0];
+  const p = (g.entities && typeof g.entities.interp === 'function') ? g.entities.interp(e, 1) : { x: e.x || 0, y: e.y || 0, z: e.z || 0 };
+  const at = { target: e.id, mouse: 2, x: hit[0] - p.x, y: hit[1] - p.y, z: hit[2] - p.z };
+  const use = { target: e.id, mouse: 0 };
+  const names = [e.name263, e.entityName263, e.entityName, e.entityType263, e.kind263].map(bareName263);
+  const label = names.find(Boolean) || '';
+  let route = 'entity';
+  if (e.kind === 'boat' || /(_boat|_raft)$/.test(label)) route = isChestBoatEntity263(e) ? 'chest_boat' : 'boat';
+  else if (e.kind === 'minecart' || /_minecart$/.test(label)) route = 'minecart';
+  else if (e.kind === 'itemframe' || label === 'item_frame' || label === 'glow_item_frame') {
+    route = (e.glow || e.frameKind === 'glow_item_frame' || label === 'glow_item_frame') ? 'glow_frame' : 'frame';
+  } else if (e.kind === 'leash' || label === 'leash_knot') route = 'knot';
+  else if (e.kind === 'mob') route = 'mob';
+  else if (e.kind === 'armorstand') route = 'armorstand';
+  else if (e.kind === 'painting') route = 'painting';
+  let interactive;
+  if (g.entities && typeof g.entities.isInteractive === 'function') interactive = !!g.entities.isInteractive(e, held);
+  else {
+    const h = leadOrShearsHeld263(held);
+    interactive = ['chest_boat', 'boat', 'minecart', 'frame', 'glow_frame', 'armorstand'].includes(route) ||
+      (route === 'knot' && (h.lead || h.shears)) || (route === 'mob' && h.lead);
+  }
+  if (route === 'armorstand') {
+    const takes = !((e.armorFlags || 0) & 16);
+    return { route, target: e.id, entity: e, packets: takes ? [at] : [at, use], useItem: false, swing: false };
+  }
+  const consumes = interactive || ['chest_boat', 'boat', 'minecart', 'frame', 'glow_frame'].includes(route);
+  return { route, target: e.id, entity: e, packets: [at, use], useItem: !consumes, swing: false };
+}
 
 // Block.canSupportCenter / BlockState.isFaceSturdy: a face holds an attachment
 // when the block's own collision geometry covers that whole face at its
@@ -457,8 +747,16 @@ export class Interaction {
     const g = this.game;
     if (this.isHitting) return;
     this.rightClickDelay = 4;
-    let useItem = true;
     const held = g.inventory.held();
+    // 26.3 chest boats: use/right-click while riding opens the 27-slot chest,
+    // even though the crosshair still targets the world (use_entity mouse 0).
+    const rideUse = ridingChestBoatUse263(g);
+    if (rideUse) {
+      g.send(C.useEntity(rideUse.target, rideUse.mouse));
+      this.swing();
+      return;
+    }
+    let useItem = true;
     const t = this.target;
     if (t && t.type === 'entity') {
       const e = t.entity;
@@ -469,17 +767,18 @@ export class Interaction {
         useItem = false;
         this.swing();
       } else {
-        const p = g.entities.interp(e, 1);
-        // isPlayerRightClickingOnEntity: INTERACT_AT; armor stands (not markers) accept it client-side
-        g.send(C.useEntity(e.id, 2, t.hit[0] - p.x, t.hit[1] - p.y, t.hit[2] - p.z));
-        const armorStandTakes = e.kind === 'armorstand' && !((e.armorFlags || 0) & 16);
-        if (armorStandTakes) useItem = false;
-        else {
-          g.send(C.useEntity(e.id, 0)); // interactWithEntitySendPacket
-          if (g.entities.isInteractive(e, held)) useItem = false;
-          // EntityMinecartCommandBlock.interactFirst
-          if (e.kind === 'minecart' && e.cartType === 6) g.openCommandBlock({ entity: e });
+        // isPlayerRightClickingOnEntity: INTERACT_AT + INTERACT; armor stands
+        // (not markers) accept interact_at only. 26.3 boats/carts/frames/knots
+        // and lead/shears routing follow rightClickDecision263.
+        const decision = rightClickDecision263(g, t, held);
+        for (const pk of decision.packets) {
+          if (pk.mouse === 2) g.send(C.useEntity(pk.target, 2, pk.x, pk.y, pk.z));
+          else g.send(C.useEntity(pk.target, pk.mouse));
         }
+        useItem = decision.useItem;
+        if (decision.swing) this.swing();
+        // EntityMinecartCommandBlock.interactFirst
+        if (e.kind === 'minecart' && e.cartType === 6) g.openCommandBlock({ entity: e });
       }
     } else if (t && t.type === 'block') {
       const b = blocks[g.world.getState(t.x, t.y, t.z) >> 4];
@@ -512,8 +811,10 @@ export class Interaction {
       if ((!this.player.sneaking || !held) && b && INTERACTIVE.has(b.name) && b.name !== 'iron_door' && b.name !== 'iron_trapdoor') activated = true;
       // BlockCommandBlock.onBlockActivated: tryOpenEditCommandBlock, creative only
       if (activated && b.name === 'command_block' && g.gameMode !== 1) activated = false;
-      // ItemBlock.canPlaceBlockOnSide: no packet at all when the block could not go there
-      if (!activated && held && this._itemBlock(held) && !this._canPlaceBlockOnSide(t, held)) return false;
+      // ItemBlock.canPlaceBlockOnSide: no packet at all when the block could not go there.
+      // Item-3 entities (boat, cart, frame, painting, lead) are never block items,
+      // even when a canonical stack carries a small placeholder id.
+      if (!activated && held && !otherEntityItemInfo(held) && this._itemBlock(held) && !this._canPlaceBlockOnSide(t, held)) return false;
     }
     g.sendBlockPlace(t.x, t.y, t.z, t.face, held, Math.floor(fx * 16), Math.floor(fy * 16), Math.floor(fz * 16));
     if (activated) {
@@ -638,14 +939,43 @@ export class Interaction {
     return true;
   }
 
+  // ItemBoat / ItemMinecart / ItemHangingEntity / lead on a block face: the
+  // client only predicts whether the use succeeds (the server places the
+  // entity and consumes the stack, so no block state changes here).
+  _boatUseTarget263(t) {
+    const g = this.game, w = g.world;
+    const nameAt = (x, y, z) => { const st = w.getState(x, y, z); const b = blocks[st >> 4]; return b ? b.name : ''; };
+    if (isBoatWaterBlockName263(nameAt(t.x, t.y, t.z))) return true;
+    const d = FACE_DIR[t.face] || [0, 1, 0];
+    const x = t.x + d[0], y = t.y + d[1], z = t.z + d[2];
+    return isBoatWaterBlockName263(nameAt(x, y, z)) || isBoatWaterBlockName263(nameAt(x, y - 1, z));
+  }
+
   // Item.onItemUse on the client: whether the click "worked" (decides the swing), with the client-side effects
   _onItemUse(t, held) {
     const g = this.game, w = g.world, id = held.id;
     const eggType = legacyTypeForEggItem(id, held.damage || 0);
-    if(g.gameMode===2&&!eggType&&!LEGACY_UNRESTRICTED_USE.has(id)&&!adventureAllows(g,held,'CanPlaceOn',t))return false;
+    const itemInfo = otherEntityItemInfo(held);
+    const unrestricted = LEGACY_UNRESTRICTED_USE.has(id) || (itemInfo && itemInfo.kind === 'cart');
+    if(g.gameMode===2&&!eggType&&!unrestricted&&!adventureAllows(g,held,'CanPlaceOn',t))return false;
     const st = w.getState(t.x, t.y, t.z), b = blocks[st >> 4];
     const above = (y) => blocks[w.getState(t.x, y, t.z) >> 4];
     const air = (bb) => !bb || bb.id === 0;
+    // Item-3 families (boats, carts, frames, paintings, lead) are never block
+    // items, even when a caller hands in a canonical item with a placeholder
+    // id; resolve them before the ItemBlock placer path.
+    if (itemInfo) {
+      switch (itemInfo.kind) {
+        case 'boat': return this._boatUseTarget263(t);
+        case 'cart': return !!(b && isRailBlockName263(b.name));
+        case 'frame':
+        case 'painting': return isHangingSideFace263(t.face);
+        case 'lead': return !!(b && isFenceBlockName263(b.name));
+        case 'fishing_rod': return false; // server casts through the use packet
+        case 'lingering_potion': return false; // thrown by rightClickMouse/sendUseItem
+        default: break;
+      }
+    }
     const placer = this._placedBlock(held);
     if (placer) {
       if (!this._canPlaceBlockOnSide(t, held)) return false;
@@ -730,11 +1060,11 @@ export class Interaction {
         this.useTicks = 0;
       }
     }
-    if (held.id === 346) this.swing(); // ItemFishingRod swings the arm itself
+    if (isFishingRodItem263(held)) this.swing(); // ItemFishingRod swings the arm itself
     const survival = g.gameMode !== 1;
     const t = this.target;
     const lookingAtFrame = t && t.type === 'block' && blocks[t.state >> 4] && blocks[t.state >> 4].name === 'end_portal_frame';
-    const thrown = [332, 344, 368, 384].includes(held.id) || (held.id === 373 && (held.damage & 16384)) || (held.id === 381 && !lookingAtFrame);
+    const thrown = [332, 344, 368, 384].includes(held.id) || (held.id === 373 && (held.damage & 16384)) || (held.id === 381 && !lookingAtFrame) || isLingeringPotionItem263(held);
     if (thrown) {
       if (survival) {
         held.count--;
@@ -773,11 +1103,8 @@ export class Interaction {
       item = pickBlockItem(st, g);
     } else if (t.type === 'entity') {
       const e = t.entity;
-      if (e.kind === 'painting') item = { id: 321, count: 1, damage: 0 };
-      else if (e.kind === 'itemframe') item = e.item ? copy(e.item) : { id: 389, count: 1, damage: 0 };
-      else if (e.kind === 'minecart') item = { id: 328, count: 1, damage: 0 };
-      else if (e.kind === 'boat') item = { id: 333, count: 1, damage: 0 };
-      else if (e.kind === 'mob' && e.type) item = { id: 383, count: 1, damage: e.type };
+      item = pickStackForOtherEntity263(e);
+      if (!item && e.kind === 'mob' && e.type) item = { id: 383, count: 1, damage: e.type };
     }
     if (!item) return;
     const inv = g.inventory;

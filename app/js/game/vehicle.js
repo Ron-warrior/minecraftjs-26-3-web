@@ -1,9 +1,15 @@
-// The boat the local player rides. In 1.8 the server moves the boat from the rider's steering input (C0C), but the
+// The boat the local player rides. The server moves the boat from the rider's steering input (C0C), and the
 // client runs EntityBoat.onUpdate's physics for a boat it sits in (isBoatEmpty false) and only takes the server's
 // position on a teleport: this is that simulation, moving with the player's collision code (a LocalPlayer as the body).
+//
+// 26.3 boats and chest boats are 1.375 x 0.5625 in the 26.3 entity registry
+// (all 11 wood types, boats and chest boats share one size). The paddle and
+// buoyancy constants stay the same; only the collision box changed.
 import { blocks } from '../world/blocks.js';
 import { LocalPlayer } from './physics.js';
 
+export const BOAT_WIDTH263 = 1.375;
+export const BOAT_HEIGHT263 = 0.5625;
 const f32 = Math.fround;
 const wrap = (a) => { a %= 360; if (a >= 180) a -= 360; if (a < -180) a += 360; return a; };
 
@@ -27,7 +33,7 @@ export class BoatController {
     this.e = e;
     const b = this.body = new LocalPlayer();
     b.entity = e; // collisions skip this boat and its rider
-    b.width = f32(1.5); b.height = f32(0.6); b.stepHeight = 0;
+    b.width = f32(BOAT_WIDTH263); b.height = f32(BOAT_HEIGHT263); b.stepHeight = 0;
     b.setPosition(e.x, e.y, e.z);
     b.motionX = e.motionX || 0; b.motionY = e.motionY || 0; b.motionZ = e.motionZ || 0;
     this.yaw = e.yaw;

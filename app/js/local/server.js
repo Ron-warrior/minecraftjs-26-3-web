@@ -9,7 +9,6 @@ import { generatorForSave } from './generator-choice.js';
 import { orderedChunks, spawnPregenOrder } from './chunk-priority.js';
 import { SpawnCache, spawnCacheSignature } from './spawn-cache.js';
 
-
 import { genTrees, genTaiga2, genForest, genSavanna, genCanopy, genMegaPine, genMegaJungle, genBigTree } from './vanilla/decorate.js';
 import { createNetherGenerator } from './nethergen.js';
 import { createEndGenerator } from './endergen.js';
@@ -74,9 +73,6 @@ const LINGERING_POTION_ITEM = 441;
 // The spectral enchant has no vanilla numeric id; this project models it as
 // enchant id 200. A bow that carries it makes every arrow spectral.
 const SPECTRAL_ENCH_ID = 200;
-// Area-effect cloud: radius 3 blocks, effect tick every second (vanilla
-// AreaEffectCloud radius and re-application cadence).
-const LINGER_RADIUS = 3, LINGER_APPLY_TICKS = 20;
 const plainArrowItem = () => ({ id: ARROW_ITEM, count: 1, damage: 0, nbt: null });
 const ARTHROPODS = [52, 59, 60, 67];
 import { Reader, Writer } from '../modules/shared.js';
@@ -87,6 +83,15 @@ import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
 import { createEntityWasm263 } from './vanilla26/entity-wasm263.js';
 import { itemToRow, rowToItem, mobToRow, projectileToRow, projectileApplyRow, eventToLive } from './vanilla26/entity-rows263.js';
 import { state263At as gameplayState263At, block263At as gameplayBlock263At, blockDef263At as gameplayBlockDef263At, blockName263At as gameplayBlockName263At, setState263At as gameplaySetState263At } from './vanilla26/gameplay263.js';
+// Item 3: real 26.3 other entities (server delegates).
+import { boatInfoForStack, boatInfoByName, boatSpawnPacket, placeBoat263, spawnBoats263, boatsTick263, tryBoardBoat263, dismountBoat263, boatUse263, openBoatChest263, syncBoatWindows263, boatBreakHit263, boatBreak263, packBoats263, loadBoats263, boatSaveNbt263 } from './vanilla26/boats263.js';
+import { cartInfoForStack, cartTypeOf263, cartItemOf263, spawnCarts263, spawnCmdCart263, summonCart263, placeCart263, useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263, fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263, cartMove263, cartDerailed263, cartsTick263, packCarts263, loadCarts263, cartNbt263 } from './vanilla26/minecarts263.js';
+import { isPaintingStack, paintingAt263, paintingLoc263, paintingVariants263, paintingVariant263, paintingSpawnPacket263, paintingFoot263, paintingFits263, placePainting263, breakPainting263, popPaintings263, spawnPaintings263, packPaintings263, loadPaintings263, paintingNbt263, frameAt263, frameMeta263, frameKindForName, frameSpawnPacket263, spawnFrames263, placeFrame263, frameUse263, frameHit263, popFrames263, packFrames263, loadFrames263, frameNbt263, frameInfoForStack } from './vanilla26/frames-paintings263.js';
+import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263 } from './vanilla26/fishing263.js';
+import { isLead263, isShears263, leashKnotSpawnPacket263, fenceKnotAt263, useLeadOnTarget263, useLeadOnFence263, cutLeash263, bindPlayerMobs263, tickLeash263, spawnLeashKnots263, spawnLeashLinks263, leashableTargets263, packLeashKnots263, loadLeashKnots263, packLeashLinks263, loadLeashLinks263, leashKnotNbt263 } from './vanilla26/leash263.js';
+import { lingeringDuration263, spawnLingeringCloud263, spawnCloud263, lingeredPuff263, lingeredTick263, packClouds263, loadClouds263, spawnClouds263, cloudNbt263 } from './vanilla26/area-cloud263.js';
+import { createDisplay263, displayTick263, spawnDisplays263, packDisplays263, loadDisplays263, displayNbt263 } from './vanilla26/display263.js';
+import { conduitFrameCount263, conduitsTick263, packConduits263, loadConduits263 } from './vanilla26/conduit263.js';
 import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, getBiome263, initInventory263, normalizeItemStack263, toStack263 as toStackObj263, inventoryTo263, initBlocks263, blockForState, describeState263, stateWith263, isAir263 } from '../modules/shared.js';
 import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
 import { initCodecWasm, codecWasmStats } from '../modules/shared.js';
@@ -289,6 +294,130 @@ function nbtTag263(v) {
 // Resolve the block state properties for a drop. `opts.props` is the test /
 // direct-call override. Otherwise opts.meta (captured before dig removes the
 // block) wins over opts.state, which may already be air at drop time.
+// ---- item 3: plain JSON -> NBT tags for display/cloud chunk entities ------
+// The chunk writer needs typed Nbt wrappers for every number. These convert
+// the module NBT helpers (displayNbt263, cloudNbt263) into real tag objects.
+const EFFECT_NAME263 = {
+  1: 'speed', 2: 'slowness', 3: 'haste', 4: 'mining_fatigue', 5: 'strength',
+  6: 'instant_health', 7: 'instant_damage', 8: 'jump_boost', 9: 'nausea',
+  10: 'regeneration', 11: 'resistance', 12: 'fire_resistance', 13: 'water_breathing',
+  14: 'invisibility', 15: 'blindness', 16: 'night_vision', 17: 'hunger', 18: 'weakness',
+  19: 'poison', 20: 'wither', 21: 'health_boost', 22: 'absorption', 23: 'saturation',
+  24: 'glowing', 25: 'levitation', 26: 'luck', 27: 'unluck', 28: 'slow_falling',
+  29: 'conduit_power', 30: 'dolphins_grace', 31: 'infested', 32: 'oozing',
+  33: 'weaving', 34: 'wind_charged',
+};
+
+function nbtAutoTag263(v) {
+  if (v === null || v === undefined) return null;
+  if (v instanceof NbtByte || v instanceof NbtInt || v instanceof NbtFloat || v instanceof NbtDouble || v instanceof NbtList) return v;
+  if (typeof v === 'string') return v;
+  if (typeof v === 'boolean') return new NbtByte(v ? 1 : 0);
+  if (typeof v === 'number') return Number.isInteger(v) ? new NbtInt(v) : new NbtDouble(v);
+  if (Array.isArray(v)) {
+    const items = v.map(nbtAutoTag263).filter((x) => x !== null && x !== undefined);
+    if (!items.length) return new NbtList(NBT_TAG.END, []);
+    const first = items[0];
+    const type = first instanceof NbtByte ? NBT_TAG.BYTE : first instanceof NbtInt ? NBT_TAG.INT :
+      first instanceof NbtFloat ? NBT_TAG.FLOAT : first instanceof NbtDouble ? NBT_TAG.DOUBLE :
+      typeof first === 'string' ? NBT_TAG.STRING : (first instanceof NbtList ? NBT_TAG.LIST : NBT_TAG.COMPOUND);
+    return new NbtList(type, items);
+  }
+  if (typeof v === 'object') {
+    const out = {};
+    for (const [k, val] of Object.entries(v)) { const t = nbtAutoTag263(val); if (t !== null) out[k] = t; }
+    return out;
+  }
+  return String(v);
+}
+
+function nbtFloatList263(a) {
+  return new NbtList(NBT_TAG.FLOAT, (Array.isArray(a) ? a : []).map((x) => new NbtFloat(Number(x) || 0)));
+}
+
+// Full 26.3 Display save tag (id, Pos, Rotation, transformation, billboard,
+// interpolation, view/shadow/width/height/glow, brightness and type fields).
+function displayChunkNbt263(d) {
+  const dn = displayNbt263(d);
+  if (!dn) return null;
+  const tr = dn.transformation || {};
+  const out = {
+    id: String(dn.id),
+    Pos: new NbtList(NBT_TAG.DOUBLE, dn.Pos.map((x) => new NbtDouble(x))),
+    Rotation: new NbtList(NBT_TAG.FLOAT, dn.Rotation.map((x) => new NbtFloat(x))),
+    transformation: {
+      translation: nbtFloatList263(tr.translation),
+      scale: nbtFloatList263(tr.scale),
+      left_rotation: nbtFloatList263(tr.left_rotation),
+      right_rotation: nbtFloatList263(tr.right_rotation),
+    },
+    billboard: String(dn.billboard || 'fixed'),
+    interpolation_duration: new NbtInt(dn.interpolation_duration | 0),
+    start_interpolation: new NbtInt(dn.start_interpolation | 0),
+    teleport_duration: new NbtInt(dn.teleport_duration | 0),
+    view_range: new NbtFloat(Number.isFinite(dn.view_range) ? dn.view_range : 1),
+    shadow_radius: new NbtFloat(Number.isFinite(dn.shadow_radius) ? dn.shadow_radius : 0),
+    shadow_strength: new NbtFloat(Number.isFinite(dn.shadow_strength) ? dn.shadow_strength : 1),
+    width: new NbtInt(dn.width | 0),
+    height: new NbtInt(dn.height | 0),
+    glow_color_override: new NbtInt(dn.glow_color_override | 0),
+  };
+  if (dn.brightness) out.brightness = { sky: new NbtInt(dn.brightness.sky | 0), block: new NbtInt(dn.brightness.block | 0) };
+  if (dn.block_state) {
+    out.block_state = {
+      Name: String(dn.block_state.Name || 'minecraft:air'),
+      Properties: nbtAutoTag263(dn.block_state.Properties || {}),
+    };
+  }
+  if (dn.item) {
+    const it = { id: String(dn.item.id || 'minecraft:air'), count: new NbtInt(dn.item.count | 0) };
+    if (dn.item.components) it.components = nbtAutoTag263(dn.item.components);
+    out.item = it;
+    out.item_display = String(dn.item_display || 'none');
+  }
+  if (dn.text !== undefined) {
+    out.text = nbtAutoTag263(dn.text);
+    out.line_width = new NbtInt(dn.line_width | 0);
+    out.background = new NbtInt(dn.background | 0);
+    out.text_opacity = new NbtInt(dn.text_opacity | 0);
+    out.shadow = new NbtByte(dn.shadow ? 1 : 0);
+    out.see_through = new NbtByte(dn.see_through ? 1 : 0);
+    out.default_background = new NbtByte(dn.default_background ? 1 : 0);
+    out.alignment = String(dn.alignment || 'center');
+  }
+  return out;
+}
+
+// Full 26.3 AreaEffectCloud save tag (Age, Duration, WaitTime,
+// ReapplicationDelay, DurationOnUse, Radius*, potion_duration_scale and
+// potion_contents with named custom_effects).
+function cloudChunkNbt263(c) {
+  const cn = cloudNbt263(c);
+  const pc = cn.potion_contents || {};
+  const effects = (pc.custom_effects || []).map((e) => {
+    const name = EFFECT_NAME263[e.id | 0];
+    return {
+      id: name ? 'minecraft:' + name : String(e.id | 0),
+      duration: new NbtInt(e.duration | 0),
+      amplifier: new NbtByte(e.amplifier | 0),
+      ambient: new NbtByte(0), show_particles: new NbtByte(1), show_icon: new NbtByte(1),
+    };
+  });
+  return {
+    id: String(cn.id),
+    Pos: new NbtList(NBT_TAG.DOUBLE, cn.Pos.map((x) => new NbtDouble(x))),
+    Age: new NbtInt(cn.Age | 0), Duration: new NbtInt(cn.Duration | 0), WaitTime: new NbtInt(cn.WaitTime | 0),
+    ReapplicationDelay: new NbtInt(cn.ReapplicationDelay | 0), DurationOnUse: new NbtInt(cn.DurationOnUse | 0),
+    RadiusOnUse: new NbtFloat(cn.RadiusOnUse), RadiusPerTick: new NbtFloat(cn.RadiusPerTick),
+    Radius: new NbtFloat(cn.Radius),
+    potion_duration_scale: new NbtFloat(cn.potion_duration_scale),
+    potion_contents: {
+      custom_color: new NbtInt(pc.custom_color | 0),
+      custom_effects: new NbtList(NBT_TAG.COMPOUND, effects),
+    },
+  };
+}
+
 function statePropsForDrop263(def, opts = {}) {
   if (opts.props && typeof opts.props === 'object') return opts.props;
   let meta = 0;
@@ -1255,6 +1384,9 @@ export class LocalServer {
     // P10: paintings [{x,y,z (min-corner hang cell),w,h (blocks),sx,sy,sz (primary support),facing,title,eid}] (eids transient, persisted below)
     this.paintings = [];
     this.frames = []; // item frames [{x,y,z (hang cell),sx,sy,sz (support),facing,item|null,rotation,eid}] (eids transient, persisted below)
+    this.displays = new Map(); // item/block/text display entities (item 3, persisted per dim)
+    this.leashKnots = new Map(); // fence leash knots keyed "x,y,z" (item 3, persisted per dim)
+    this.leashLinks = []; // packed leash holders for the current dim state (item 3)
     this.stands = []; // armor stands [{x,y,z (feet),yaw,vy,gear[5],name,eid}] (eids transient, persisted below)
     this.ridingCart = -1; // cart entityId we sit in (-1 = on foot)
     this.ridingHorse = -1; // horse mob id we sit on (-1 = on foot)
@@ -1510,6 +1642,10 @@ export class LocalServer {
       rsFluid: this.rsFluid, rsFire: this.rsFire, rsGrow: this.rsGrow,
      shulkers: this.shulkers,
       conduits: this.conduits,
+      boats: this.boats,
+      displays: this.displays,
+      leashKnots: this.leashKnots,
+      lingered: this.lingered,
       crystals: (this.crystals || []).map(({ x, y, z, alive }) => ({ x, y, z, alive })),
       dragonKilled: !!this.dragonKilled,
       savedMobs: this.savedMobs || [],
@@ -1527,8 +1663,9 @@ export class LocalServer {
     this.dimState[this.dim].banners = this.banners;
     this.dimState[this.dim].jukes = this.jukes;
     this.dimState[this.dim].eggHatch = this.eggHatch;
-    this.dimState[this.dim].paintings = (this.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, w: pt.w || 1, h: pt.h || 1, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title }));
-    this.dimState[this.dim].frames = (this.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item, rotation: fr.rotation }));
+    this.dimState[this.dim].leashLinks = packLeashLinks263(this);
+    this.dimState[this.dim].paintings = packPaintings263(this);
+    this.dimState[this.dim].frames = packFrames263(this);
     this.dimState[this.dim].stands = (this.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, gear: (st.gear || []).map((g) => (g ? { ...g } : null)), name: st.name || null }));
     // stuck arrows persist per-dimension (vanilla EntityArrow inGround saves
     // with the chunk); flying arrows are transient and die on swap
@@ -1563,8 +1700,17 @@ export class LocalServer {
     this.rsTorchOut = st8.rsTorchOut || null;
     this.rsFluid = st8.rsFluid || null; this.rsFire = st8.rsFire || null;
     this.rsGrow = st8.rsGrow || null;
-    if (!st8.carts) st8.carts = new Map();
-    this.carts = st8.carts;
+    this.carts = st8.carts instanceof Map ? st8.carts : loadCarts263(this, st8.carts || []);
+    this.boats = st8.boats instanceof Map ? st8.boats : loadBoats263(this, st8.boats || []);
+    this.displays = st8.displays instanceof Map ? st8.displays : loadDisplays263(this, st8.displays || []);
+    this.leashKnots = st8.leashKnots instanceof Map ? st8.leashKnots : loadLeashKnots263(this, st8.leashKnots || []);
+    // loadClouds263 clears s.lingered first, so pass a fresh holder: `this`
+    // still points at the outgoing dimension's map (also stored in dimState).
+    this.lingered = st8.lingered instanceof Map ? st8.lingered : loadClouds263({}, st8.lingered || []);
+    {
+      const cm = st8.conduits instanceof Map ? st8.conduits : loadConduits263(this, st8.conduits || {});
+      this.conduits = cm && cm.size ? cm : null;
+    }
     this.rsDetect = st8.rsDetect || null;
     this.skulls = st8.skulls || null;
     this.pots = st8.pots || new Map();
@@ -1572,9 +1718,8 @@ export class LocalServer {
     this.jukes = st8.jukes || new Map();
     this.eggHatch = st8.eggHatch || null; // turtle-egg crack stages "x,y,z" -> 1
     this.shulkers = st8.shulkers || null;
-    this.conduits = st8.conduits || null;
-    this.paintings = st8.paintings || [];
-    this.frames = st8.frames || [];
+    this.paintings = loadPaintings263(this, st8.paintings || []);
+    this.frames = loadFrames263(this, st8.frames || []);
     this.stands = st8.stands || [];
     this.arrows = st8.arrows || [];
     this.shots = new Map();
@@ -1593,6 +1738,9 @@ export class LocalServer {
       if (!this.mobs.savedMobs) this.mobs.savedMobs = new Map();
       this.mobs.savedMobs.set(dim, this.savedMobs);
     }
+    this.leashLinks = Array.isArray(st8.leashLinks) ? st8.leashLinks : [];
+    loadLeashLinks263(this, this.leashLinks);
+    this._leashSent = null; // links are re-sent for the new dimension's targets
     // rebuild live drops/pearls from saved rows (ids kept; re-emitted by
     // spawnDrops/spawnPearls after streaming, like carts/frames)
     this.drops = new Map((this.savedDrops || []).map((d) => [d.id, { x: d.x, y: d.y, z: d.z, vx: d.vx || 0, vy: d.vy || 0, vz: d.vz || 0, age: d.age || 0, item: { ...d.item } }]));
@@ -1634,221 +1782,6 @@ export class LocalServer {
     this.send({ name: 'entity_destroy', entityIds: [eid] });
     c.eid = null;
     this.explode(c.x, c.y, c.z, 6); // vanilla crystal blast (hurts the dragon too)
-  }
-
-  paintingAt(eid) {
-    return (this.paintings || []).find((pt) => pt.eid === eid) || null;
-  }
-
-  spawnPaintings() {
-    // (re)emit every painting of the current dimension (boot + dimension travel)
-    if (!this.paintings) return;
-    for (const pt of this.paintings) {
-      if (pt.eid) continue;
-      pt.eid = this.nextEid++;
-      this.send({ name: 'spawn_entity_painting', entityId: pt.eid, title: pt.title, location: this.paintingLoc(pt), direction: pt.facing });
-    }
-  }
-
-  // protocol hanging position: center-ish cell so the renderer's even-size
-  // +0.5 offset lands the motive on its footprint center (vanilla EntityHanging)
-  paintingLoc(pt) {
-    const w = pt.w || 1, h = pt.h || 1, alongX = (pt.facing === 0 || pt.facing === 2);
-    const ox = Math.floor((w - 1) / 2), oy = Math.floor((h - 1) / 2);
-    return alongX ? { x: pt.x + ox, y: pt.y + oy, z: pt.z } : { x: pt.x, y: pt.y + oy, z: pt.z + ox };
-  }
-
-  // P10: vanilla 1.8 EnumArt motives (title -> [w,h] blocks; renderer holds pixel rects)
-  paintingMotives() {
-    return [
-      ['Kebab', 1, 1], ['Aztec', 1, 1], ['Alban', 1, 1], ['Aztec2', 1, 1], ['Bomb', 1, 1], ['Plant', 1, 1], ['Wasteland', 1, 1],
-      ['Pool', 2, 1], ['Courbet', 2, 1], ['Sea', 2, 1], ['Sunset', 2, 1], ['Creebet', 2, 1],
-      ['Wanderer', 1, 2], ['Graham', 1, 2],
-      ['Match', 2, 2], ['Bust', 2, 2], ['Stage', 2, 2], ['Void', 2, 2], ['SkullAndRoses', 2, 2], ['Wither', 2, 2],
-      ['Fighters', 4, 2], ['Skeleton', 4, 3], ['DonkeyKong', 4, 3],
-      ['Pointer', 4, 4], ['Pigscene', 4, 4], ['BurningSkull', 4, 4],
-    ];
-  }
-  // hang-cell footprint for a w x h painting at min-corner (ax,ay,az), facing dir 0-3
-  // (dir: 0 south +z wall, 1 west -x wall, 2 north -z wall, 3 east +x wall; width runs along the wall)
-  paintingFoot(ax, ay, az, w, h, dir) {
-    const cells = [];
-    const alongX = (dir === 0 || dir === 2); // wall runs along X (south/north)
-    for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) {
-      cells.push(alongX ? [ax + u, ay + v, az] : [ax, ay + v, az + u]);
-    }
-    return cells;
-  }
-  paintingFits(ax, ay, az, w, h, dir) {
-    // every hang cell air + unclaimed; every support cell behind solid; y in bounds
-    const back = [[0, -1], [1, 0], [0, 1], [-1, 0]][dir] || [0, -1];
-    for (const [cx, cy, cz] of this.paintingFoot(ax, ay, az, w, h, dir)) {
-      if (cy < 1 || cy > 254) return false;
-      if (idOf(this.getBlock(cx, cy, cz)) !== 0) return false;
-      if (idOf(this.getBlock(cx + back[0], cy, cz + back[1])) === 0) return false;
-      if ((this.frames || []).some((fr) => fr.x === cx && fr.y === cy && fr.z === cz)) return false;
-      for (const q of (this.paintings || [])) {
-        const qw = q.w || 1, qh = q.h || 1;
-        for (const [qx, qy, qz] of this.paintingFoot(q.x, q.y, q.z, qw, qh, q.facing)) {
-          if (qx === cx && qy === cy && qz === cz) return false;
-        }
-      }
-    }
-    return true;
-  }
-  placePainting(x, y, z, face, held) {
-    // vanilla ItemPainting: side faces only; random motive among all that fit
-    // (footprint air + wall behind each cell + no overlap); min-corner anchored
-    if (face < 2 || face > 5) return false;
-    if (idOf(this.getBlock(x, y, z)) === 0) return false;
-    const o = FACE[face];
-    const tx = x + o[0], ty = y + o[1], tz = z + o[2];
-    const dir = face === 3 ? 0 : face === 4 ? 1 : face === 2 ? 2 : 3;
-    const cands = [];
-    for (const [title, w, h] of this.paintingMotives()) {
-      // anchor offsets so the clicked hang cell falls anywhere inside the footprint
-      const alongX = (dir === 0 || dir === 2);
-      for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) {
-        const ax = alongX ? tx - u : tx, ay = ty - v, az = alongX ? tz : tz - u;
-        if (this.paintingFits(ax, ay, az, w, h, dir)) cands.push([title, w, h, ax, ay, az]);
-      }
-    }
-    if (!cands.length) return false;
-    const [title, w, h, ax, ay, az] = cands[(Math.random() * cands.length) | 0];
-    const eid = this.nextEid++;
-    (this.paintings = this.paintings || []).push({ x: ax, y: ay, z: az, w, h, sx: x, sy: y, sz: z, facing: dir, title, eid });
-    this.send({ name: 'spawn_entity_painting', entityId: eid, title, location: this.paintingLoc({ x: ax, y: ay, z: az, w, h, facing: dir }), direction: dir });
-    if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
-    this.markDirty();
-    return true;
-  }
-
-  breakPainting(eid, drop = true) {
-    const pt = this.paintingAt(eid);
-    if (!pt) return;
-    this.paintings = this.paintings.filter((q) => q.eid !== eid);
-    this.send({ name: 'entity_destroy', entityIds: [eid] });
-    // drop at footprint center (vanilla pops the whole motive as one item)
-    const w = pt.w || 1, h = pt.h || 1;
-    const alongX = (pt.facing === 0 || pt.facing === 2);
-    const cx = alongX ? pt.x + w / 2 : pt.x + 0.5, cz = alongX ? pt.z + 0.5 : pt.z + w / 2;
-    if (drop && !this.isCreative() && this.rules.doEntityDrops !== false) this.spawnDrop(cx, pt.y + h / 2, cz, { id: 321, count: 1, damage: 0, nbt: null });
-    this.markDirty();
-  }
-
-  popPaintings(sx, sy, sz) {
-    // support dug away: hung paintings pop (vanilla onNeighborBlockChange shape)
-    // P10: any support cell in the footprint triggers the pop (multi-size)
-    if (!this.paintings) return;
-    for (const pt of [...this.paintings]) {
-      const w = pt.w || 1, h = pt.h || 1;
-      let hit = (pt.sx === sx && pt.sy === sy && pt.sz === sz);
-      if (!hit) {
-        const back = [[0, -1], [1, 0], [0, 1], [-1, 0]][pt.facing] || [0, -1];
-        for (const [cx, cy, cz] of this.paintingFoot(pt.x, pt.y, pt.z, w, h, pt.facing)) {
-          if (cx + back[0] === sx && cy === sy && cz + back[1] === sz) { hit = true; break; }
-        }
-      }
-      if (hit) this.breakPainting(pt.eid);
-    }
-  }
-
-  frameAt(eid) {
-    return (this.frames || []).find((fr) => fr.eid === eid) || null;
-  }
-
-  frameMeta(fr) {
-    this.send({ name: 'entity_metadata', entityId: fr.eid, metadata: { 8: fr.item, 9: fr.rotation || 0 } });
-  }
-
-  spawnFrames() {
-    // (re)emit every item frame of the current dimension (boot + dimension travel)
-    if (!this.frames) return;
-    for (const fr of this.frames) {
-      if (fr.eid) continue;
-      fr.eid = this.nextEid++;
-      this.send({ name: 'spawn_entity', entityId: fr.eid, type: 71, x: fr.x + 0.5, y: fr.y + 0.5, z: fr.z + 0.5, pitch: 0, yaw: 0, objectData: fr.facing, velocity: { x: 0, y: 0, z: 0 } });
-      if (fr.item || (fr.rotation | 0) > 0) this.frameMeta(fr);
-    }
-  }
-
-  placeFrame(x, y, z, face, held) {
-    // vanilla ItemFrame: side faces only (client hangingBox is horizontal),
-    // needs a wall + air + no overlap
-    if (face < 2 || face > 5) return false;
-    if (idOf(this.getBlock(x, y, z)) === 0) return false;
-    const o = FACE[face];
-    const tx = x + o[0], ty = y + o[1], tz = z + o[2];
-    if (idOf(this.getBlock(tx, ty, tz)) !== 0) return false;
-    if ((this.frames || []).some((q) => q.x === tx && q.y === ty && q.z === tz)) return false;
-    // P10: frames cannot share a cell with any multi-size painting footprint
-    for (const q of (this.paintings || [])) {
-      for (const [qx, qy, qz] of this.paintingFoot(q.x, q.y, q.z, q.w || 1, q.h || 1, q.facing)) {
-        if (qx === tx && qy === ty && qz === tz) return false;
-      }
-    }
-    const dir = face === 3 ? 0 : face === 4 ? 1 : face === 2 ? 2 : 3;
-    const eid = this.nextEid++;
-    (this.frames = this.frames || []).push({ x: tx, y: ty, z: tz, sx: x, sy: y, sz: z, facing: dir, item: null, rotation: 0, eid });
-    this.send({ name: 'spawn_entity', entityId: eid, type: 71, x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, pitch: 0, yaw: 0, objectData: dir, velocity: { x: 0, y: 0, z: 0 } });
-    if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
-    this.markDirty();
-    return true;
-  }
-
-  frameUse(fr, held) {
-    // right-click: item in hand -> display one (vanilla consumes 1);
-    // empty hand -> rotate the shown item (8 steps, vanilla)
-    if (held && held.id) {
-      if (fr.item) return false;
-      fr.item = { id: held.id, count: 1, damage: held.damage || 0, nbt: held.nbt || null };
-      fr.rotation = 0;
-      if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
-      this.frameMeta(fr);
-      this.markDirty();
-      return true;
-    }
-    if (fr.item) {
-      fr.rotation = ((fr.rotation | 0) + 1) % 8;
-      this.send({ name: 'named_sound_effect', soundName: 'random.click', x: fr.x + 0.5, y: fr.y + 0.5, z: fr.z + 0.5, volume: 0.6, pitch: 1 });
-      this.frameMeta(fr);
-      this.markDirty();
-      return true;
-    }
-    return false;
-  }
-
-  frameHit(eid) {
-    // left-click: first drops the shown item (frame survives), next breaks
-    // the frame itself (vanilla); both drop as items
-    const fr = this.frameAt(eid);
-    if (!fr) return;
-    if (fr.item) {
-      // EntityItemFrame.dropItemOrSelf: creative players remove without drops
-      if (!this.isCreative() && this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, fr.item);
-      fr.item = null; fr.rotation = 0;
-      this.frameMeta(fr);
-      this.markDirty();
-      return;
-    }
-    this.frames = this.frames.filter((q) => q.eid !== eid);
-    this.send({ name: 'entity_destroy', entityIds: [eid] });
-    if (!this.isCreative() && this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, { id: 389, count: 1, damage: 0, nbt: null });
-    this.markDirty();
-  }
-
-  popFrames(sx, sy, sz) {
-    // support dug away: hung frames pop with contents (vanilla)
-    if (!this.frames) return;
-    for (const fr of [...this.frames]) {
-      if (fr.sx === sx && fr.sy === sy && fr.sz === sz) {
-        this.frames = this.frames.filter((q) => q.eid !== fr.eid);
-        this.send({ name: 'entity_destroy', entityIds: [fr.eid] });
-        if (fr.item && this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, fr.item);
-        if (this.rules.doEntityDrops !== false) this.spawnDrop(fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, { id: 389, count: 1, damage: 0, nbt: null });
-        this.markDirty();
-      }
-    }
   }
 
   standAt(eid) {
@@ -4550,6 +4483,12 @@ export class LocalServer {
     this.spawnCarts(); // reboot: re-emit persisted carts client-side
     this.spawnPaintings(); // reboot: re-emit persisted paintings client-side
     this.spawnFrames(); // reboot: re-emit persisted item frames client-side
+    spawnBoats263(this); // item 3: persisted boats and chest boats
+    spawnDisplays263(this); // item 3: display entities
+    spawnClouds263(this); // item 3: area effect clouds
+    loadLeashLinks263(this, this.leashLinks || []);
+    spawnLeashKnots263(this); // item 3: fence leash knots and links
+    this._leashSent = null; this.syncLeashLinks(false); // seed; restored mobs link as they stream in
     this.spawnStands(); // reboot: re-emit persisted armor stands client-side
     this.spawnArrows(); // reboot: re-emit persisted stuck arrows client-side
     this.spawnTNTs(); // reboot: primed TNT survives the save
@@ -4788,6 +4727,7 @@ export class LocalServer {
     let maxEid = 1000;
     for (const d of Object.values(this.dimState)) {
       if (d && d.carts instanceof Map) for (const k of d.carts.keys()) if (k > maxEid) maxEid = k;
+      if (d && d.boats instanceof Map) for (const k of d.boats.keys()) if (k > maxEid) maxEid = k;
       if (d && Array.isArray(d.arrows)) for (const o of d.arrows) if (o && o.id > maxEid) maxEid = o.id;
       if (d && Array.isArray(d.savedDrops)) for (const o of d.savedDrops) if (o && o.id > maxEid) maxEid = o.id;
       if (d && Array.isArray(d.savedPearls)) for (const o of d.savedPearls) if (o && o.id > maxEid) maxEid = o.id;
@@ -4965,7 +4905,7 @@ export class LocalServer {
     const m = (v) => v ? Object.fromEntries(v) : {};
     const s = (v) => v ? [...v] : [];
     return {
-      hoppers: m(src.hoppers), furnaces: m(src.furnaces), campfires: m(src.campfires), disp: m(src.disp), brews: m(src.brews), beacons: m(src.beacons), conduits: m(src.conduits), anvils: m(src.anvils), enchants: m(src.enchants),
+      hoppers: m(src.hoppers), furnaces: m(src.furnaces), campfires: m(src.campfires), disp: m(src.disp), brews: m(src.brews), beacons: m(src.beacons), conduits: src.conduits instanceof Map ? packConduits263({ conduits: src.conduits, tickN: this.tickN }) : (src.conduits || {}), anvils: m(src.anvils), enchants: m(src.enchants),
       signs: m(src.signs), chestLoot: m(src.chestLoot), noteTune: m(src.noteTune), cmdb: m(src.cmdb),
       rsWeighted: s(src.rsWeighted), rsSens: s(src.rsSens), rsRails: s(src.rsRails),
       rsHooks: s(src.rsHooks), rsNote: s(src.rsNote),
@@ -4978,14 +4918,27 @@ export class LocalServer {
       tnts: src.tnts ? [...src.tnts.entries()].map(([id, t]) => ({ id, x: t.x, y: t.y, z: t.z, fuse: t.fuse })) : [],
       eggHatch: m(src.eggHatch),
       rsFluid: m(src.rsFluid), rsFire: m(src.rsFire), rsGrow: m(src.rsGrow),
-      carts: src.carts ? [...src.carts.entries()].map(([id, c]) => ({ id, ...c, slots: c.slots ? c.slots.slice() : null })) : [],
+      carts: src.carts instanceof Map ? packCarts263({ carts: src.carts }) : (Array.isArray(src.carts) ? src.carts : []),
+      boats: (() => {
+        if (!(src.boats instanceof Map)) return Array.isArray(src.boats) ? src.boats : [];
+        const rows = packBoats263({ boats: src.boats });
+        for (const row of rows) {
+          const b = src.boats.get(row.id);
+          if (b && b.leashHolder) row.leashHolder = { ...b.leashHolder };
+        }
+        return rows;
+      })(),
+      displays: src.displays instanceof Map ? packDisplays263({ displays: src.displays }) : (Array.isArray(src.displays) ? src.displays : []),
+      leashKnots: src.leashKnots instanceof Map ? packLeashKnots263({ leashKnots: src.leashKnots }) : (Array.isArray(src.leashKnots) ? src.leashKnots : []),
+      leashLinks: src === this ? packLeashLinks263(this) : (Array.isArray(src.leashLinks) ? src.leashLinks : []),
+      clouds: src.lingered instanceof Map ? packClouds263({ lingered: src.lingered }) : (Array.isArray(src.lingered) ? src.lingered : []),
       rsDetect: s(src.rsDetect),
       skulls: m(src.skulls),
       banners: m(src.banners),
       shulkers: m(src.shulkers),
       crystals: (src.crystals || []).map((c) => ({ x: c.x, y: c.y, z: c.z, alive: !!c.alive, eid: null })),
-      paintings: (src.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title })),
-      frames: (src.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item, rotation: fr.rotation || 0 })),
+      paintings: packPaintings263(src),
+      frames: packFrames263(src),
       stands: (src.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, gear: (st.gear || []).map((g) => (g ? { ...g } : null)), name: st.name || null })),
       arrows: (src.shots ? [...src.shots].filter(([, a]) => a && a.stuck).map(([id, a]) => this.packArrow(id, a)) : []),
       dragonKilled: !!src.dragonKilled,
@@ -5052,8 +5005,9 @@ export class LocalServer {
   unpackDimState(s) {
     const m = (o) => new Map(Object.entries(o || {}));
     const t = (a) => (a && a.length ? new Set(a) : null);
+    const tmp = { tickN: this.tickN };
     return {
-      hoppers: m(s.hoppers), furnaces: m(s.furnaces), campfires: m(s.campfires), disp: m(s.disp), brews: new Map(Object.entries(s.brews || {}).map(([k, b]) => [k, this.normalizeBrew(b)])), beacons: m(s.beacons), conduits: m(s.conduits), anvils: m(s.anvils), enchants: m(s.enchants),
+      hoppers: m(s.hoppers), furnaces: m(s.furnaces), campfires: m(s.campfires), disp: m(s.disp), brews: new Map(Object.entries(s.brews || {}).map(([k, b]) => [k, this.normalizeBrew(b)])), beacons: m(s.beacons), conduits: (() => { const cm = loadConduits263(tmp, s.conduits && typeof s.conduits === 'object' && !(s.conduits instanceof Map) ? s.conduits : (s.conduits instanceof Map ? Object.fromEntries(s.conduits) : {})); return cm.size ? cm : null; })(), anvils: m(s.anvils), enchants: m(s.enchants),
       signs: m(s.signs), chestLoot: m(s.chestLoot), noteTune: m(s.noteTune), cmdb: m(s.cmdb),
       rsWeighted: t(s.rsWeighted), rsSens: t(s.rsSens), rsRails: t(s.rsRails),
       rsHooks: t(s.rsHooks), rsNote: t(s.rsNote),
@@ -5066,7 +5020,16 @@ export class LocalServer {
       tnts: new Map((s.tnts || []).map((q) => [q.id, { x: q.x, y: q.y, z: q.z, fuse: q.fuse | 0 }])),
       eggHatch: m(s.eggHatch),
       rsFluid: this.rebaseQueue(s.rsFluid, 5),
-      carts: new Map((s.carts || []).map((c) => [c.id, { ...c, slots: c.slots ? c.slots.slice() : null }])),
+      carts: loadCarts263(tmp, s.carts || []),
+      boats: (() => {
+        const map = loadBoats263(tmp, s.boats || []);
+        this.applyBoatLeashRows({ boats: map }, s.boats || []);
+        return map;
+      })(),
+      displays: loadDisplays263(tmp, s.displays || []),
+      leashKnots: loadLeashKnots263(tmp, s.leashKnots || []),
+      leashLinks: Array.isArray(s.leashLinks) ? s.leashLinks : [],
+      lingered: loadClouds263(tmp, s.clouds || s.lingered || []),
       rsDetect: t(s.rsDetect),
       skulls: (s.skulls && Object.keys(s.skulls).length) ? m(s.skulls) : null,
       banners: m(s.banners),
@@ -5074,8 +5037,8 @@ export class LocalServer {
       rsFire: this.rebaseQueue(s.rsFire, 30),
       rsGrow: this.rebaseQueue(s.rsGrow, 120),
       crystals: (s.crystals || []).map((c) => ({ x: c.x, y: c.y, z: c.z, alive: !!c.alive, eid: null })),
-      paintings: (s.paintings || []).map((pt) => ({ x: pt.x, y: pt.y, z: pt.z, sx: pt.sx, sy: pt.sy, sz: pt.sz, facing: pt.facing, title: pt.title, eid: null })),
-      frames: (s.frames || []).map((fr) => ({ x: fr.x, y: fr.y, z: fr.z, sx: fr.sx, sy: fr.sy, sz: fr.sz, facing: fr.facing, item: fr.item || null, rotation: fr.rotation || 0, eid: null })),
+      paintings: loadPaintings263(tmp, s.paintings || []),
+      frames: loadFrames263(tmp, s.frames || []),
       stands: (s.stands || []).map((st) => ({ x: st.x, y: st.y, z: st.z, yaw: st.yaw || 0, vy: 0, gear: [0, 1, 2, 3, 4].map((i) => (st.gear && st.gear[i] ? { ...st.gear[i] } : null)), name: st.name || null, eid: null })),
       arrows: (s.arrows || []).map((o) => this.packArrow(o.id, o)),
       dragonKilled: !!s.dragonKilled,
@@ -5544,6 +5507,43 @@ export class LocalServer {
     try { return this.chunkExtrasNow(chunk, true); } finally { for (const k of keys) this[k] = saved[k]; }
   }
 
+  // Restore packed boat leash holders (fence knots / player) after a load.
+  applyBoatLeashRows(s, rows) {
+    if (!s || !(s.boats instanceof Map) || !Array.isArray(rows)) return;
+    for (const row of rows) {
+      if (!row || !row.leashHolder) continue;
+      const b = s.boats.get(row.id | 0);
+      const h = row.leashHolder;
+      if (!b || !h) continue;
+      if (h.type === 'fence') b.leashHolder = { type: 'fence', x: h.x | 0, y: h.y | 0, z: h.z | 0 };
+      else if (h.type === 'player') b.leashHolder = { type: 'player' };
+    }
+  }
+
+  // Re-send attach_entity leash links for saved player/fence-leashed mobs and
+  // boats once they come back (boot, dimension travel, or a saved mob
+  // restored when its chunk streams in). Emits only when the set changes.
+  syncLeashLinks(emit = true) {
+    if (!(this._leashSent instanceof Set)) this._leashSent = new Set();
+    const sent = this._leashSent;
+    const alive = new Set();
+    let fresh = false;
+    for (const t of leashableTargets263(this)) {
+      let h = t.entity.leashHolder;
+      if (!h) continue;
+      if (typeof h === 'number') {
+        if (h === 1) { h = { type: 'player' }; t.entity.leashHolder = h; }
+        else continue;
+      }
+      if (!h.type) continue;
+      const key = t.kind + ':' + t.id + ':' + (h.type === 'fence' ? ('f' + (h.x | 0) + ',' + (h.y | 0) + ',' + (h.z | 0)) : 'p');
+      alive.add(key);
+      if (!sent.has(key)) { sent.add(key); fresh = true; }
+    }
+    for (const k of [...sent]) if (!alive.has(k)) sent.delete(k);
+    if (fresh && emit) spawnLeashLinks263(this);
+  }
+
   chunkExtrasNow(chunk, containersOnly) {
     const cx = chunk.cx, cz = chunk.cz, dim = chunk.dim | 0;
     const out = { blockEntities: [], entities: [], scheduledTicks: [], fluidTicks: [], props: null };
@@ -5725,17 +5725,19 @@ export class LocalServer {
     }
     for (const p of this.paintings || []) {
       if (!here(p.x, p.z)) continue;
+      const pn = paintingNbt263(p);
       out.entities.push({
         id: String('minecraft:painting'),
         Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(p.x), new NbtDouble(p.y), new NbtDouble(p.z)]),
         TileX: new NbtInt(p.x), TileY: new NbtInt(p.y), TileZ: new NbtInt(p.z),
-        Facing: new NbtByte(p.facing | 0), variant: String('minecraft:kebab'),
+        facing: new NbtByte(p.facing | 0), variant: String(pn.variant || 'minecraft:kebab'),
       });
     }
     for (const fr of this.frames || []) {
       if (!here(fr.x, fr.z)) continue;
+      const fn = frameNbt263(fr);
       out.entities.push({
-        id: String('minecraft:item_frame'),
+        id: String(fn.id),
         Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(fr.x), new NbtDouble(fr.y), new NbtDouble(fr.z)]),
         Facing: new NbtByte(fr.facing | 0), ItemRotation: new NbtByte(fr.rotation | 0),
         Item: this.itemTag(fr.item),
@@ -5743,11 +5745,49 @@ export class LocalServer {
     }
     for (const [, cart] of this.carts || []) {
       if (!here(cart.x, cart.z)) continue;
+      const cn = cartNbt263(cart);
+      const items = [];
+      if (Array.isArray(cart.slots)) for (let i = 0; i < cart.slots.length; i++) { const tag = cart.slots[i] ? this.itemTag(cart.slots[i], i) : null; if (tag) items.push(tag); }
       out.entities.push({
-        id: String('minecraft:minecart'),
+        id: String(cn.id),
         Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(cart.x), new NbtDouble(cart.y), new NbtDouble(cart.z)]),
         Motion: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(cart.vx || 0), new NbtDouble(cart.vy || 0), new NbtDouble(cart.vz || 0)]),
-        Type: String(cart.type === 2 ? 'chest' : (cart.type === 1 ? 'chest' : 'minecart')),
+        Rotation: new NbtList(NBT_TAG.FLOAT, [new NbtFloat(cart.yaw || 0), new NbtFloat(cart.pitch || 0)]),
+        Type: String(cart.type === 1 ? 'chest' : cart.type === 2 ? 'furnace' : cart.type === 3 ? 'tnt' : cart.type === 4 ? 'spawner' : cart.type === 5 ? 'hopper' : cart.type === 6 ? 'command_block' : 'rideable'),
+        ...(items.length ? { Items: new NbtList(NBT_TAG.COMPOUND, items) } : {}),
+        ...(cart.type === 2 ? { Fuel: new NbtInt(cart.fuel | 0) } : {}),
+        ...(cart.type === 3 && cart.fuse !== undefined ? { fuse: new NbtInt(cart.fuse | 0) } : {}),
+        ...(cart.type === 5 ? { Enabled: new NbtByte(cart.enabled !== false ? 1 : 0) } : {}),
+        ...(cart.type === 6 ? { Command: String(cart.cmd || ''), CommandOutput: String(cart.cmdOut || '') } : {}),
+      });
+    }
+    for (const [, b] of this.boats || []) {
+      if (!here(b.x, b.z)) continue;
+      const bn = boatSaveNbt263(b, (id) => this.itemNameOf(id));
+      const items = [];
+      if (Array.isArray(b.slots)) for (let i = 0; i < b.slots.length; i++) { const tag = b.slots[i] ? this.itemTag(b.slots[i], i) : null; if (tag) items.push(tag); }
+      out.entities.push({
+        id: String(bn.id),
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(b.x), new NbtDouble(b.y), new NbtDouble(b.z)]),
+        Rotation: new NbtList(NBT_TAG.FLOAT, [new NbtFloat(b.yaw || 0), new NbtFloat(0)]),
+        ...(items.length ? { Items: new NbtList(NBT_TAG.COMPOUND, items) } : {}),
+      });
+    }
+    for (const [, d] of this.displays || []) {
+      if (!here(d.x, d.z)) continue;
+      const dn = displayChunkNbt263(d);
+      if (dn) out.entities.push(dn);
+    }
+    for (const [, c] of this.lingered || []) {
+      if (!here(c.x, c.z)) continue;
+      out.entities.push(cloudChunkNbt263(c));
+    }
+    for (const k of (this.leashKnots instanceof Map ? this.leashKnots.values() : [])) {
+      if (!here(k.x, k.z)) continue;
+      const kn = leashKnotNbt263(k);
+      out.entities.push({
+        id: String(kn.id),
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(kn.Pos[0]), new NbtDouble(kn.Pos[1]), new NbtDouble(kn.Pos[2])]),
       });
     }
     // scheduled ticks: the redstone torch queue (block ticks) and fluid queue
@@ -8250,6 +8290,9 @@ export class LocalServer {
     this.redstoneTick();
     this.cmdbTick();
     if (this.mobs) this.mobs.tick();
+    displayTick263(this); // item 3: display entity interpolation state
+    tickLeash263(this); // item 3: leash knots, snap checks
+    this.syncLeashLinks(); // item 3: re-link saved/restored leashed mobs and boats
     // mod block entities tick with the world (each mod's tick runs in its own try)
     try { tickModBlockEntities(this); } catch {}
     if (this.tickN === 1) { try { emitModEvent('player:join', { name: this.game && this.game.username, entityId: -1 }); } catch {} }
@@ -8741,74 +8784,6 @@ export class LocalServer {
     this.send({ name: 'named_sound_effect', soundName: 'random.glass', x, y, z, volume: 1, pitch: 1 });
   }
 
-  // ---- lingering potion cloud (vanilla AreaEffectCloud shape) -------------
-  // A lingering potion does not splash on impact: it leaves a cloud that runs
-  // for a quarter of the drink duration (at least 5 s = 100 ticks), colours its
-  // particles with the potion, and re-applies its effects to every living
-  // entity inside the radius once a second.
-  lingeringDuration(payload) {
-    let base = 0;
-    for (const e of payload.effects || []) base = Math.max(base, e.duration | 0);
-    return Math.max(100, Math.round(base / 4));
-  }
-
-  spawnLingeringCloud(x, y, z, payload) {
-    if (!this.lingered) this.lingered = new Map();
-    const id = this.nextEid++;
-    const cloud = {
-      id, x, y, z, r: LINGER_RADIUS, age: 0,
-      duration: this.lingeringDuration(payload),
-      color: payload.color | 0,
-      effects: (payload.effects || []).map((e) => ({ ...e })),
-    };
-    this.lingered.set(id, cloud);
-    this.lingeredPuff(cloud, 24);
-    this.send({ name: 'named_sound_effect', soundName: 'random.glass', x, y, z, volume: 1, pitch: 0.8 });
-    return cloud;
-  }
-
-  // Coloured potion swirls. particleId 15 (mobSpell) reads offsetX/Y/Z as the
-  // particle colour in 0..1 on the client, so the cloud keeps the potion colour.
-  lingeredPuff(c, count) {
-    const r = ((c.color >> 16) & 255) / 255, g = ((c.color >> 8) & 255) / 255, b = (c.color & 255) / 255;
-    const ring = Math.min(1, Math.max(0, c.r * 0.6));
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + c.age * 0.05;
-      this.send({
-        name: 'world_particles', particleId: 15, particles: Math.max(1, Math.round(count / 6)),
-        x: c.x + Math.cos(a) * ring, y: c.y + 0.15, z: c.z + Math.sin(a) * ring,
-        offsetX: r, offsetY: g, offsetZ: b, particleData: 0.15, data: [],
-      });
-    }
-  }
-
-  lingeredTick() {
-    if (!this.lingered || !this.lingered.size) return;
-    for (const [id, c] of [...this.lingered]) {
-      c.age++;
-      if (c.age > c.duration) {
-        this.lingered.delete(id);
-        this.lingeredPuff(c, 12); // the last puff
-        continue;
-      }
-      if (c.age % 5 === 0) this.lingeredPuff(c, 4);
-      if (c.age % LINGER_APPLY_TICKS !== 0) continue;
-      const dur = Math.max(20, c.duration);
-      // mobs inside
-      if (this.mobs) for (const [mid, m] of this.mobs.list) {
-        if (!m || m.health <= 0) continue;
-        const d = Math.hypot(m.x - c.x, (m.y + (m.height || 1.8) * 0.5) - c.y, m.z - c.z);
-        if (d > c.r) continue;
-        for (const e of c.effects) this.mobs.addEffect(m, e.id, dur, e.amplifier);
-      }
-      // the thrower and any player standing in it (creative included, vanilla)
-      if (this.health > 0) {
-        const d = Math.hypot(this.pos.x - c.x, (this.pos.y + 0.9) - c.y, this.pos.z - c.z);
-        if (d <= c.r) for (const e of c.effects) this.addEffect(e.id, dur, e.amplifier);
-      }
-    }
-  }
-
   // One projectile row through the Rust kernel (per-entity so events map to
   // the entity without needing an id field in the row). Returns null on error.
   rustProjCall(id, a, rowKind) {
@@ -8916,34 +8891,41 @@ export class LocalServer {
     const d = this.blockDef(id);
     return !!d && d.boundingBox === 'block';
   }
-  placeBoat(tx, ty, tz) {
-    const tid = idOf(this.getBlock(tx, ty, tz)), below = idOf(this.getBlock(tx, ty - 1, tz));
-    let waterY = -1;
-    if (tid === B.WATER || tid === B.WATER_S || tid === B.BUBBLE) waterY = ty;
-    else if (below === B.WATER || below === B.WATER_S || below === B.BUBBLE) waterY = ty - 1;
-    else return false;
-    const held = this.sinv.main[this.game.heldSlot];
-    if (!this.isCreative() && (!held || held.id !== 333)) return true;
-    const id = this.nextEid++;
-    // vanilla EntityBoat: punches accumulate 10x attack damage (decay 1/tick),
-    // break past 40 (~5 fist hits); crash shatters instead (see boatBreakHit)
-    const b = { x: tx + 0.5, y: waterY + 1, z: tz + 0.5, yaw: this.pos.yaw, vx: 0, vy: 0, vz: 0, speed: 0.07, age: 0, dmg: 0 };
-    this.boats.set(id, b);
-    this.send({ name: 'spawn_entity', entityId: id, type: 1, x: b.x, y: b.y, z: b.z, pitch: 0, yaw: b.yaw, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-    this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: b.x, y: b.y, z: b.z, volume: 0.6, pitch: 1 });
-    if (!this.isCreative() && held) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
-    return true;
-  }
   onUseEntity(p) {
     if (p.mouse === 1) this.blockT = 0; // attacking drops the block (vanilla)
-    if (p.mouse === 0 && this.boats && this.boats.has(p.target)) { this.tryBoard(p.target); return; }
-    if (p.mouse === 1 && this.boats && this.boats.has(p.target)) { this.boatBreakHit(p.target); return; }
+    const heldE = this.sinv && this.sinv.main ? this.sinv.main[this.game.heldSlot] : null;
+    // 26.3 leash knots: shears cut, a lead binds player-leashed mobs/boats
+    if (this.leashKnots && this.leashKnots.size) {
+      for (const k of this.leashKnots.values()) {
+        if (k.eid === p.target) {
+          if (p.mouse === 0) {
+            if (isShears263(heldE)) cutLeash263(this, { kind: 'knot', x: k.x, y: k.y, z: k.z }, heldE);
+            else if (isLead263(heldE)) bindPlayerMobs263(this, k.x, k.y, k.z);
+          }
+          return;
+        }
+      }
+    }
+    if (this.boats && this.boats.has(p.target)) {
+      if (p.mouse === 1) { this.boatBreakHit(p.target); return; }
+      if (heldE && isLead263(heldE)) { useLeadOnTarget263(this, p.target, heldE); return; }
+      if (heldE && isShears263(heldE)) { cutLeash263(this, p.target, heldE); return; }
+      // 26.3 chest boat: use while riding (or sneak-use on foot) opens the
+      // chest; normal use otherwise boards the boat.
+      if (p.mouse === 0 && this.ridingBoat === p.target && this.boats.get(p.target).chest) {
+        openBoatChest263(this, p.target);
+        return;
+      }
+      // 26.3 chest boat: sneak-use opens the chest, normal use rides
+      if (this.boatUse(p.target, heldE, this.sneaking)) return;
+      return;
+    }
     if (this.carts && this.carts.has(p.target)) { this.useCart(p.target, p.mouse); return; }
     if (p.mouse === 1 && this.paintings && this.paintingAt(p.target)) { this.breakPainting(p.target); return; } // left-click pops the painting (vanilla)
     if (this.frames && this.frameAt(p.target)) {
       if (p.mouse === 1) this.frameHit(p.target); // left-click: contents first, then the frame
       else {
-        const heldF = this.isCreative() ? (p.item || this.sinv.main[this.game.heldSlot]) : this.sinv.main[this.game.heldSlot];
+        const heldF = this.isCreative() ? (p.item || heldE) : heldE;
         this.frameUse(this.frameAt(p.target), heldF);
       }
       return;
@@ -8951,40 +8933,16 @@ export class LocalServer {
     if (this.stands && this.standAt(p.target)) {
       if (p.mouse === 1) this.standHit(p.target); // left-click breaks the stand (vanilla)
       else {
-        const heldS = this.isCreative() ? (p.item || this.sinv.main[this.game.heldSlot]) : this.sinv.main[this.game.heldSlot];
+        const heldS = this.isCreative() ? (p.item || heldE) : heldE;
         this.standUse(this.standAt(p.target), heldS);
       }
       return;
     }
-    if (this.mobs) this.mobs.onUseEntity(p);
-  }
-  tryBoard(id) {
-    const b = this.boats.get(id);
-    if (!b || this.ridingBoat >= 0 || this.gameMode === 3 || this.health <= 0) return;
-    if (Math.hypot(b.x - this.pos.x, b.y - this.pos.y, b.z - this.pos.z) > 6) return;
-    this.ridingBoat = id;
-    this.boatInput = { fwd: 0, side: 0 };
-    this.send({ name: 'attach_entity', entityId: 1, vehicleId: id, leash: false });
-  }
-  dismountBoat() {
-    const id = this.ridingBoat;
-    if (id < 0) return;
-    const b = this.boats.get(id);
-    this.ridingBoat = -1;
-    this.boatInput = { fwd: 0, side: 0 };
-    this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
-    if (b) {
-      const by = Math.floor(b.y);
-      let placed = false;
-      for (const [ox, oz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) {
-        const px = b.x + ox, pz = b.z + oz;
-        const bx = Math.floor(px), bz = Math.floor(pz);
-        const a1 = idOf(this.getBlock(bx, by + 1, bz)), a2 = idOf(this.getBlock(bx, by + 2, bz));
-        if (a1 === 0 && a2 === 0) { this.pos.x = px; this.pos.y = by + 1; this.pos.z = pz; placed = true; break; }
-      }
-      if (!placed) { this.pos.x = b.x; this.pos.y = b.y + 1; this.pos.z = b.z; }
-      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
-      this.markDirty();
+    if (this.mobs) {
+      const isMob = this.mobs.list && this.mobs.list.has(p.target);
+      if (isMob && p.mouse === 0 && heldE && isLead263(heldE)) { useLeadOnTarget263(this, p.target, heldE); return; }
+      if (isMob && p.mouse === 0 && heldE && isShears263(heldE)) { cutLeash263(this, p.target, heldE); return; }
+      this.mobs.onUseEntity(p);
     }
   }
   tryMountHorse(id) {
@@ -9097,109 +9055,7 @@ export class LocalServer {
     this.boatInput = { fwd: p.forward || 0, side: p.sideways || 0 };
     if ((p.flags & 2)) this.dismountBoat(); // sneak dismount (vanilla)
   }
-  boatBreakHit(id) {
-    // vanilla EntityBoat.attackEntityFrom: punches accumulate 10x attack
-    // damage on the hull and break past 40; damage decays 1 per tick
-    // (wobble). Creative breaking is engine-side (sim runs survival only).
-    const b = this.boats.get(id);
-    if (!b) return;
-    let atk = 1;
-    try {
-      const held = this.sinv.main[this.game.heldSlot];
-      atk = !held ? 1 : ({ 268: 4, 272: 5, 267: 6, 276: 7, 283: 4, 275: 5, 271: 1 }[held.id] || 1);
-    } catch {}
-    b.dmg = (b.dmg | 0) + Math.max(1, Math.round(atk * 10));
-    if ((b.dmg | 0) > 40) this.boatBreak(id, false, this.isCreative());
-  }
-  boatBreak(id, crash, noDrop = false) {
-    const b = this.boats.get(id);
-    if (!b) return;
-    const wasRiding = this.ridingBoat === id;
-    this.boats.delete(id);
-    this.send({ name: 'entity_destroy', entityIds: [id] });
-    // doEntityDrops gates boat/cart items (and crash debris) in 1.8; a
-    // creative punch removes the boat without the item (Source#isCreativePlayer)
-    if (!noDrop && this.rules.doEntityDrops !== false) {
-      if (crash) { this.spawnDrop(b.x, b.y + 0.5, b.z, { id: 5, count: 3, damage: 0, nbt: null }); this.spawnDrop(b.x, b.y + 0.5, b.z, { id: 280, count: 2, damage: 0, nbt: null }); }
-      else this.spawnDrop(b.x, b.y + 0.5, b.z, { id: 333, count: 1, damage: 0, nbt: null });
-    }
-    if (wasRiding) { this.ridingBoat = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); this.pos.x = b.x; this.pos.y = b.y + 1; this.pos.z = b.z; this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 }); this.markDirty(); }
-  }
-  boatsTick() {
-    if (!this.boats || !this.boats.size) return;
-    for (const [id, b] of [...this.boats]) {
-      b.age++;
-      if ((b.dmg | 0) > 0) b.dmg = Math.max(0, (b.dmg | 0) - 1); // hull wobble decay (vanilla 1/tick)
-      if (id !== this.ridingBoat) continue;
-      const F = Math.fround;
-      const inp = this.boatInput || { fwd: 0, side: 0 };
-      // water fraction in 5 slices (mirrors game/vehicle.js)
-      let d0 = 0;
-      for (let i = 0; i < 5; i++) {
-        const yy = b.y + 0.6 * i / 5 - 0.125;
-        const wid = idOf(this.getBlock(Math.floor(b.x), Math.floor(yy + 0.1), Math.floor(b.z)));
-        if (wid === B.WATER || wid === B.WATER_S || wid === B.BUBBLE) d0 += 0.2;
-      }
-      if (d0 < 1) b.vy = F(F(b.vy) + F(0.04 * (d0 * 2 - 1)));
-      else { if (b.vy < 0) b.vy = F(b.vy / 2); b.vy = F(F(b.vy) + F(0.007)); }
-      // B4d3: bubble columns suck down / eject boats (vanilla)
-      {
-        const cell = this.getBlock(Math.floor(b.x), Math.floor(b.y + 0.1), Math.floor(b.z));
-        if ((cell >> 4) === B.BUBBLE) {
-          if (cell & 1) b.vy = F(Math.max(-0.5, F(b.vy) - 0.1));
-          else b.vy = F(Math.min(0.7, F(b.vy) + 0.15));
-        }
-      }
-      const f = F(this.pos.yaw + F(-inp.side * 90));
-      const a = F(F(f * F(Math.PI)) / 180);
-      const d3 = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
-      b.vx = F(F(b.vx) + F(F(F(-Math.sin(a)) * b.speed) * inp.fwd * 0.05));
-      b.vz = F(F(b.vz) + F(F(Math.cos(a) * b.speed) * inp.fwd * 0.05));
-      let d4 = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
-      if (d4 > 0.35) { const k = 0.35 / d4; b.vx = F(b.vx * k); b.vz = F(b.vz * k); d4 = 0.35; }
-      if (d4 > d3 && b.speed < 0.35) { b.speed = Math.min(0.35, b.speed + (0.35 - b.speed) / 35); } else { b.speed = Math.max(0.07, b.speed - (b.speed - 0.07) / 35); }
-      // axis-separated collide (boat box 1.5 x 0.6)
-      let collH = false;
-      const hit = (nx, ny, nz) => {
-        for (const sx of [-0.75, 0.75]) for (const sz of [-0.75, 0.75]) for (const sy of [0, 0.6]) {
-          if (this.boatSolidAt(nx + sx, ny + sy, nz + sz)) return true;
-        }
-        return false;
-      };
-      const ox = b.x, oy = b.y, oz = b.z;
-      if (!hit(ox + b.vx, oy, oz)) b.x = ox + b.vx; else collH = true;
-      if (!hit(b.x, oy + b.vy, oz)) b.y = oy + b.vy; else b.vy = 0;
-      if (!hit(b.x, b.y, oz + b.vz)) b.z = oz + b.vz; else collH = true;
-      if (collH && d3 > 0.2975) { this.boatBreak(id, true); continue; } // fast crash shatters (vanilla)
-      if (!collH) { b.vx = F(b.vx * 0.99); b.vy = F(b.vy * 0.95); b.vz = F(b.vz * 0.99); }
-      // face travel direction (max 20 deg/tick, mirrors client)
-      const mdx = ox - b.x, mdz = oz - b.z;
-      if (mdx * mdx + mdz * mdz > 0.001) {
-        let want = Math.atan2(mdz, mdx) * 180 / Math.PI;
-        let d = want - b.yaw; d = ((d + 540) % 360) - 180;
-        b.yaw = (((b.yaw + Math.max(-20, Math.min(20, d))) + 540) % 360) - 180;
-        if (b.yaw < -180) b.yaw += 360;
-      }
-      // rider sits at getMountedYOffset(-0.3) + player(-0.35), 0.4 forward
-      const ra = b.yaw * Math.PI / 180;
-      this.pos.x = b.x + Math.cos(ra) * 0.4; this.pos.y = b.y - 0.65; this.pos.z = b.z + Math.sin(ra) * 0.4;
-      try {
-        const bd = Math.hypot(b.x - ox, b.z - oz);
-        if (bd > 0.0005) this.stat('stat.boatOneCm', Math.round(bd * 100));
-      } catch {}
-      if ((this.tickN + id) % 20 === 0) this.send({ name: 'entity_teleport', entityId: id, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: 0, onGround: false });
-    }
-  }
-
   // ---- minecart spawn/respawn + tick driver (E-7b) --------
-  spawnCarts() {
-    // (re)emit every cart of the current dimension (boot + dimension travel)
-    if (!this.carts) return;
-    for (const [id, c] of this.carts) {
-      this.send({ name: 'spawn_entity', entityId: id, type: 10, x: c.x, y: c.y, z: c.z, pitch: 0, yaw: c.yaw || 0, objectData: c.type, velocity: { x: 0, y: 0, z: 0 } });
-      if (c.type === 6) this.send({ name: 'entity_metadata', entityId: id, metadata: { 23: c.cmd || '', 24: c.cmdOut || '' } });
-    }
-  }
   spawnArrows() {
     // (re)emit every stuck arrow of the current dimension (boot + travel);
     // flying arrows are transient and never survive a boot or swap
@@ -9209,320 +9065,7 @@ export class LocalServer {
       this.send({ name: 'spawn_entity', entityId: id, type: 60, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
     }
   }
-  cartsTick() {
-    // rail physics lives in cartMove/cartDerailed; this drives every cart in
-    // hopper range, owns detector-rail occupancy, and fuses TNT carts.
-    if (!this.carts) return;
-    const detOn = new Set();
-    for (const [id, c] of [...this.carts]) {
-      c.age++;
-      if (c.fuse !== undefined && --c.fuse <= 0) { this.explode(c.x, c.y, c.z, 4); this.cartBreak(id, true); continue; }
-      if (Math.abs(c.x - this.pos.x) > 96 || Math.abs(c.z - this.pos.z) > 96) continue; // frozen past hopper range
-      const cx0 = c.x, cz0 = c.z;
-      this.cartMove(id, c);
-      try {
-        if (id === this.ridingCart) {
-          const cd = Math.hypot(c.x - cx0, c.z - cz0);
-          if (cd > 0.0005) {
-            const v = this.stat('stat.minecartOneCm', Math.round(cd * 100));
-            if (v >= 100000) this.achUnlock('onARail');
-          }
-        }
-      } catch {}
-      if (c.railDet) detOn.add(c.railDet);
-      if (c.type === 5 && c.slots) this.suckCart(id, c); // hopper-cart collection
-    }
-    if (this.rsDetect) for (const k of [...this.rsDetect]) {
-      const [x, y, z] = k.split(',').map(Number);
-      if (!this.chunkLoaded(x, z)) continue; // unstreamed: state unknown, keep
-      if (idOf(this.getBlock(x, y, z)) !== B.RAIL_DETECT) { this.rsDetect.delete(k); continue; }
-      const s = this.getBlock(x, y, z);
-      const want = detOn.has(k);
-      if (want !== ((metaOf(s) & 8) !== 0)) {
-        this.setBlock(x, y, z, st(idOf(s), (metaOf(s) & 7) | (want ? 8 : 0)), { noGravity: true, noRS: true });
-        this.notifyRS(x, y, z);
-      }
-    }
-  }
   // ---- minecarts (E-7b; vanilla EntityMinecart shapes, single player) --------
-  cartTypeOf(itemId) { return itemId === 342 ? 1 : itemId === 343 ? 2 : itemId === 407 ? 3 : itemId === 408 ? 5 : 0; }
-  cartItemOf(type) { return type === 1 ? 342 : type === 2 ? 343 : type === 3 ? 407 : type === 5 ? 408 : 328; }
-  spawnCmdCart(x, y, z) {
-    // /summon-only (vanilla 1.8 has no cart item): command minecart with
-    // synced command/output (client editor reads metadata 23/24)
-    const id = this.nextEid++;
-    const cart = { x: x + 0.5, y, z: z + 0.5, vx: 0, vy: 0, vz: 0, yaw: 0, type: 6, fuel: 0, slots: null, hp: 2, age: 0, cmd: '', cmdOut: '' };
-    this.carts.set(id, cart);
-    this.send({ name: 'spawn_entity', entityId: id, type: 10, x: cart.x, y: cart.y, z: cart.z, pitch: 0, yaw: 0, objectData: 6, velocity: { x: 0, y: 0, z: 0 } });
-    this.send({ name: 'entity_metadata', entityId: id, metadata: { 23: '', 24: '' } });
-    this.markDirty();
-    return cart;
-  }
-  placeCart(tx, ty, tz, itemId) {
-    // vanilla ItemMinecart: onto a rail cell (or the rail just below the face cell)
-    let ry = -1;
-    if (this.isRailAt(tx, ty, tz)) ry = ty;
-    else if (this.isRailAt(tx, ty - 1, tz)) ry = ty - 1;
-    else return false;
-    const held = this.sinv.main[this.game.heldSlot];
-    if (!this.isCreative() && (!held || held.id !== itemId)) return true;
-    const type = this.cartTypeOf(itemId);
-    const id = this.nextEid++;
-    const cart = { x: tx + 0.5, y: ry + 0.35, z: tz + 0.5, vx: 0, vy: 0, vz: 0, yaw: 0, type, fuel: 0, slots: type === 1 ? new Array(27).fill(null) : type === 5 ? new Array(5).fill(null) : null, hp: 2, age: 0 };
-    this.carts.set(id, cart);
-    this.send({ name: 'spawn_entity', entityId: id, type: 10, x: cart.x, y: cart.y, z: cart.z, pitch: 0, yaw: 0, objectData: type, velocity: { x: 0, y: 0, z: 0 } });
-    if (!this.isCreative() && held) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
-    this.markDirty();
-    return true;
-  }
-  useCart(id, mouse) {
-    const c = this.carts.get(id);
-    if (!c) return;
-    if (mouse === 1) { this.cartPunch(id); return; } // attack: wobble, then break
-    if (c.type === 2) { this.fuelCart(id); return; } // coal-feed the furnace
-    if (c.type === 1) { this.openCartChest(id); return; } // chest cart GUI
-    if (c.type !== 0) return; // tnt/hopper/command carts: no GUI (vanilla; command editor is client-side)
-    this.tryBoardCart(id);
-  }
-  openCartChest(id) {
-    // vanilla Minecart with Chest: 27-slot chest window bound to the cart
-    const c = this.carts.get(id);
-    if (!c || !c.slots) return;
-    const idW = 11;
-    const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:chest', 'Minecart with Chest', 27, 0);
-    win.container = c.slots.slice();
-    this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, hopperKey: null, dispKey: null, brewKey: null, beaconKey: null, anvilKey: null, enchantKey: null, cartKey: id };
-    this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:chest', windowTitle: chatJson('Minecart with Chest'), slotCount: 27 });
-    const items = [];
-    for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
-    this.send({ name: 'window_items', windowId: idW, items });
-  }
-  syncCartWindows(id) {
-    // an open chest-cart GUI re-reads after hopper/suck transfers
-    if (!this.openWin || this.openWin.cartKey !== id) return;
-    const cc = this.carts && this.carts.get(id);
-    if (!cc || !cc.slots) return;
-    this.openWin.win.container = cc.slots.slice();
-    const items = [];
-    for (let i = 0; i < this.openWin.win.slots.length; i++) items.push(this.openWin.win.get(i));
-    this.send({ name: 'window_items', windowId: this.openWin.id, items });
-  }
-  cartSlotsAt(x, y, z) {
-    // inventory carts (chest/hopper) sitting in a block cell, for hoppers
-    if (!this.carts) return null;
-    for (const c of this.carts.values()) {
-      if (!c.slots) continue;
-      if (Math.floor(c.x) === x && Math.floor(c.y) === y && Math.floor(c.z) === z) return c.slots;
-    }
-    return null;
-  }
-  suckCart(id, c) {
-    // vanilla hopper-cart collection: containers above first, then drops
-    const cx = Math.floor(c.x), cy = Math.floor(c.y), cz = Math.floor(c.z);
-    const above = this.hopperInv(cx, cy + 1, cz);
-    if (above) {
-      if (this.moveOneView(above, this.hopperPullIdx(cx, cy + 1, cz), c.slots, c.slots.map((_, i) => i))) {
-        this.syncCartWindows(id); this.markDirty(); return;
-      }
-    }
-    for (const [eid, d] of this.drops) {
-      const dx = d.x - c.x, dy = d.y - (c.y + 0.5), dz = d.z - c.z;
-      if (dx * dx + dy * dy + dz * dz > 1.44) continue; // 1.2-block radius
-      const max = this.stackSize.get(d.item.id) || 64;
-      let placed = false;
-      for (let i = 0; i < c.slots.length && !placed; i++) {
-        const t = c.slots[i];
-        if (!t) { c.slots[i] = { ...d.item }; placed = true; }
-        else if (t.id === d.item.id && (t.damage || 0) === (d.item.damage || 0) && t.count + d.item.count <= max) {
-          t.count += d.item.count; placed = true;
-        }
-      }
-      if (placed) {
-        this.drops.delete(eid);
-        this.send({ name: 'entity_destroy', entityIds: [eid] });
-        this.syncCartWindows(id); this.markDirty();
-      }
-      break; // one entity per tick (vanilla cadence)
-    }
-  }
-  fuelCart(id) {
-    // vanilla furnace-minecart stoking: 1 coal -> +1800 fuel + shove away
-    const c = this.carts.get(id);
-    if (!c) return;
-    const held = this.sinv.main[this.game.heldSlot];
-    if (!held || held.id !== 263) return; // coal/charcoal only
-    if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
-    c.fuel += 1800;
-    let dx = c.x - this.pos.x, dz = c.z - this.pos.z;
-    const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
-    c.vx += dx * 0.1; c.vz += dz * 0.1;
-    const s = Math.hypot(c.vx, c.vz);
-    if (s > 0.4) { c.vx *= 0.4 / s; c.vz *= 0.4 / s; }
-    this.markDirty();
-  }
-  tryBoardCart(id) {
-    const c = this.carts.get(id);
-    if (!c || this.ridingCart >= 0 || this.ridingBoat >= 0 || this.gameMode === 3 || this.health <= 0) return;
-    if (Math.hypot(c.x - this.pos.x, c.y - this.pos.y, c.z - this.pos.z) > 6) return;
-    this.ridingCart = id;
-    this.send({ name: 'attach_entity', entityId: 1, vehicleId: id, leash: false });
-  }
-  dismountCart() {
-    const id = this.ridingCart;
-    if (id < 0) return;
-    const c = this.carts.get(id);
-    this.ridingCart = -1;
-    this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
-    if (c) {
-      const by = Math.floor(c.y);
-      let placed = false;
-      for (const [ox, oz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) {
-        const px = c.x + ox, pz = c.z + oz;
-        const bx = Math.floor(px), bz = Math.floor(pz);
-        const a1 = idOf(this.getBlock(bx, by + 1, bz)), a2 = idOf(this.getBlock(bx, by + 2, bz));
-        if (a1 === 0 && a2 === 0) { this.pos.x = px; this.pos.y = by + 1; this.pos.z = pz; placed = true; break; }
-      }
-      if (!placed) { this.pos.x = c.x; this.pos.y = c.y + 1; this.pos.z = c.z; }
-      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
-      this.markDirty();
-    }
-  }
-  cartPunch(id) {
-    const c = this.carts.get(id);
-    if (!c) return;
-    if (--c.hp > 0) {
-      // hurt wobble (client counts it down; rollingAmplitude/direction/damage)
-      this.send({ name: 'entity_metadata', entityId: id, metadata: { 17: 10, 18: 1, 19: c.hp >= 2 ? 0 : 10 } });
-      return;
-    }
-    this.cartBreak(id, false);
-  }
-  cartBreak(id, exploded) {
-    const c = this.carts.get(id);
-    if (!c) return;
-    const wasRiding = this.ridingCart === id;
-    this.carts.delete(id);
-    this.send({ name: 'entity_destroy', entityIds: [id] });
-    if (wasRiding) {
-      this.ridingCart = -1;
-      this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false });
-      this.pos.x = c.x; this.pos.y = c.y + 1; this.pos.z = c.z;
-      this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: this.pos.pitch, flags: 0 });
-    }
-    if (exploded) { this.markDirty(); return; } // TNT blast: nothing drops (vanilla)
-    if (this.rules.doEntityDrops !== false) {
-      this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 328, count: 1, damage: 0, nbt: null });
-      if (c.type === 1) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 54, count: 1, damage: 0, nbt: null }); }
-      else if (c.type === 2) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 61, count: 1, damage: 0, nbt: null }); }
-      else if (c.type === 3) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 46, count: 1, damage: 0, nbt: null }); }
-      else if (c.type === 5) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 154, count: 1, damage: 0, nbt: null }); }
-      else if (c.type === 6) { this.spawnDrop(c.x, c.y + 0.35, c.z, { id: 137, count: 1, damage: 0, nbt: null }); }
-      if (c.slots) for (const s of c.slots) if (s) this.spawnDrop(c.x, c.y + 0.35, c.z, s);
-    }
-    this.markDirty();
-  }
-  cartMove(id, c) {
-    const cx = Math.floor(c.x), cz = Math.floor(c.z);
-    let ry = -1;
-    for (const yy of [Math.floor(c.y), Math.floor(c.y) + 1, Math.floor(c.y) - 1]) {
-      if (this.isRailAt(cx, yy, cz)) { ry = yy; break; }
-    }
-    if (ry < 0) { this.cartDerailed(id, c); return; } // off the rails
-    const rs = this.getBlock(cx, ry, cz), rid = idOf(rs), meta = metaOf(rs), shape = meta & 7, powered = (meta & 8) !== 0;
-    c.railDet = rid === B.RAIL_DETECT ? (cx + ',' + ry + ',' + cz) : null;
-    // rail direction from shape + travel (vanilla BlockRailBase MATRIX exits)
-    let dx = 0, dz = 0, slope = 0; // slope: +1 = moving uphill
-    if (shape === 0) dz = c.vz >= 0 ? 1 : -1;
-    else if (shape === 1) dx = c.vx >= 0 ? 1 : -1;
-    else if (shape >= 2 && shape <= 5) {
-      if (shape === 2 || shape === 3) { dx = c.vx >= 0 ? 1 : -1; slope = dx * (shape === 2 ? 1 : -1); }
-      else { dz = c.vz >= 0 ? 1 : -1; slope = dz * (shape === 5 ? 1 : -1); }
-      if (Math.hypot(c.vx, c.vz) < 0.02) { // from rest: roll downhill
-        if (shape === 2 || shape === 3) { dx = shape === 2 ? -1 : 1; dz = 0; }
-        else { dz = shape === 5 ? -1 : 1; dx = 0; }
-        slope = -1;
-      }
-    } else {
-      const exits = { 6: [[1, 0], [0, 1]], 7: [[-1, 0], [0, 1]], 8: [[-1, 0], [0, -1]], 9: [[1, 0], [0, -1]] }[shape];
-      const sp0 = Math.hypot(c.vx, c.vz);
-      if (sp0 < 0.02) { dx = 0; dz = 0; } // still carts sit (no phantom push)
-      else {
-        const a = Math.abs(c.vx) >= Math.abs(c.vz) ? [Math.sign(c.vx), 0] : [0, Math.sign(c.vz)];
-        let best = exits[0], bd = -2;
-        for (const e of exits) { const d = e[0] * a[0] + e[1] * a[1]; if (d > bd) { bd = d; best = e; } }
-        dx = best[0]; dz = best[1];
-      }
-    }
-    // snap motion onto the rail, preserving speed
-    const spd = Math.hypot(c.vx, c.vz);
-    c.vx = dx * spd; c.vz = dz * spd;
-    if (slope < 0) { c.vx += dx * 0.0075; c.vz += dz * 0.0075; } // roll downhill
-    if (rid === B.RAIL_POWER) {
-      if (powered) {
-        const s2 = Math.hypot(c.vx, c.vz);
-        if (s2 < 0.06) { c.vx = dx * 0.06; c.vz = dz * 0.06; } // kick
-        else { c.vx += dx * 0.02; c.vz += dz * 0.02; } // accel to cap
-      } else { c.vx *= 0.5; c.vz *= 0.5; } // unpowered brake
-    } else { c.vx *= 0.96; c.vz *= 0.96; } // coasting drag
-    if (c.type === 2 && c.fuel > 0) { // furnace cart burns on or off rail
-      c.fuel--;
-      let fx = c.vx, fz = c.vz; const fs = Math.hypot(fx, fz);
-      if (fs < 0.01) { fx = dx; fz = dz; } else { fx /= fs; fz /= fs; }
-      c.vx += fx * 0.0075; c.vz += fz * 0.0075; // 3 blocks/s^2 self-propulsion
-    }
-    let cap = Math.hypot(c.vx, c.vz);
-    if (cap > 0.4) { c.vx *= 0.4 / cap; c.vz *= 0.4 / cap; } // 8 blocks/s cap
-    if (rid === B.RAIL_ACTIV && powered) {
-      if (id === this.ridingCart) this.dismountCart(); // eject
-      if (c.type === 3 && c.fuse === undefined) {
-        c.fuse = 80;
-        this.send({ name: 'named_sound_effect', soundName: 'game.tnt.primed', x: c.x, y: c.y, z: c.z, volume: 1, pitch: 1 });
-      }
-      // command minecarts run their command every 4 ticks on powered
-      // activator rail (vanilla EntityMinecartCommandBlock)
-      if (c.type === 6 && (c.cmd || '') && (c.age % 4 === 0)) this.cmdbExec(0, 0, 0, id);
-    }
-    // advance, bumping into solid blocks (vanilla cart collision)
-    const solidAt = (x, y, z) => { const d = this.blockDef(idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)))); return d && d.boundingBox === 'block'; };
-    let mx = c.x + c.vx, mz = c.z + c.vz, bump = false;
-    if (solidAt(mx, c.y + 0.1, c.z) || solidAt(mx, c.y + 0.65, c.z)) { mx = c.x; bump = true; }
-    if (solidAt(mx, c.y + 0.1, mz) || solidAt(mx, c.y + 0.65, mz)) { mz = c.z; bump = true; }
-    if (bump) { c.vx = 0; c.vz = 0; }
-    c.x = mx; c.z = mz;
-    // grade-following: rest height from the rail under the new spot
-    let ty = ry + 0.35;
-    const nx = Math.floor(c.x), nz = Math.floor(c.z);
-    for (const yy of [Math.floor(c.y), Math.floor(c.y) + 1, Math.floor(c.y) - 1]) {
-      if (this.isRailAt(nx, yy, nz)) {
-        const sh2 = metaOf(this.getBlock(nx, yy, nz)) & 7;
-        ty = yy + 0.35;
-        if (sh2 >= 2 && sh2 <= 5) {
-          const alongX = sh2 === 2 || sh2 === 3;
-          const up = sh2 === 2 ? 1 : sh2 === 3 ? -1 : sh2 === 5 ? 1 : -1;
-          const prog = alongX ? c.x - nx : c.z - nz;
-          ty = yy + 0.35 + (up > 0 ? prog : 1 - prog);
-        }
-        break;
-      }
-    }
-    c.y = ty; c.vy = 0; // exact grade snap (vanilla getPos): lerping lags into uphill supports
-    if (Math.hypot(c.vx, c.vz) > 0.02) c.yaw = Math.atan2(-c.vx, c.vz) * 180 / Math.PI;
-    if (id === this.ridingCart) { this.pos.x = c.x; this.pos.y = c.y - 0.35; this.pos.z = c.z; }
-    if ((this.tickN + id) % 3 === 0) this.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: true });
-  }
-  cartDerailed(id, c) {
-    c.railDet = null;
-    c.vy = Math.max(-0.5, c.vy - 0.04);
-    c.x += c.vx; c.z += c.vz; c.y += c.vy;
-    const solidAt = (x, y, z) => { const d = this.blockDef(idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)))); return d && d.boundingBox === 'block'; };
-    if (c.vy <= 0 && solidAt(c.x, Math.floor(c.y - 0.001), c.z)) {
-      c.y = Math.floor(c.y - 0.001) + 1; c.vy = 0; c.vx *= 0.5; c.vz *= 0.5; // ground rest
-    } else { c.vx *= 0.95; c.vz *= 0.95; }
-    if (Math.abs(c.vx) < 0.001) c.vx = 0;
-    if (Math.abs(c.vz) < 0.001) c.vz = 0;
-    if (id === this.ridingCart) { this.pos.x = c.x; this.pos.y = c.y - 0.35; this.pos.z = c.z; }
-    if ((this.tickN + id) % 3 === 0) this.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: false });
-  }
   // ---- ender pearls (E-4a; vanilla EntityEnderPearl, single player) --------
   throwPearl() {
     // same launch as splash (eye height, along look, 1.5 + lift)
@@ -9716,83 +9259,9 @@ export class LocalServer {
   }
 
   // ---- fishing (E-4b; vanilla EntityFishHook shape, single player) ---------
-  useRod(held) {
-    if (this.fish) { this.reelRod(held); return; }
-    // cast: slower lob than pearls, slight lift
-    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
-    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
-    const id = this.nextEid++;
-    this.fish = { id, rod: held, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * 1.1, vy: dy * 1.1 + 0.1, vz: dz * 1.1, age: 0, state: 'fly', waitT: 0, biteT: 0 };
-    this.send({ name: 'spawn_entity', entityId: id, type: 90, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
-    try { this.stat('stat.useItem.346'); } catch {}
-    this.syncInventory();
-  }
-
   rodEnch(held, id) {
     for (const [eid, lv] of this.anvilEnchPairs(held)) if (eid === id) return lv | 0;
     return 0;
-  }
-
-  reelRod(held) {
-    const f = this.fish;
-    if (!f) return;
-    this.fish = null;
-    this.send({ name: 'entity_destroy', entityIds: [f.id] });
-    if (f.state === 'bite') {
-      const loot = this.fishLoot(f.rod);
-      this.addToPlayer(loot);
-      // catch stats by kind (vanilla: fish / junk / treasure)
-      try {
-        if (loot.id === 349) this.stat('stat.fishCaught');
-        else if (loot.id === 261 || loot.id === 403 || loot.id === 329 || loot.id === 421) this.stat('stat.treasureFished');
-        else this.stat('stat.junkFished');
-      } catch {}
-      this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: f.x, y: f.y, z: f.z, volume: 0.6, pitch: 1 });
-      this.addXp(1 + ((Math.random() * 6) | 0));
-      if (!this.isCreative() && held) {
-        held.damage = (held.damage || 0) + 1;
-        if (held.damage >= (this.maxDura.get(346) || 64)) {
-          this.sinv.main[this.game.heldSlot] = null;
-          try { this.stat('stat.breakItem.346'); } catch {}
-        }
-      }
-    }
-    this.syncInventory();
-  }
-
-  fishLoot(rod) {
-    // 1.8 weights: fish ~85 / junk ~10 / treasure ~5, luck shifts junk->treasure
-    const luck = this.rodEnch(rod, 61);
-    const r = Math.random() * 100;
-    if (r < 5 + luck * 2) {
-      // treasure: enchanted bow, enchanted book, saddle, name tag
-      const pick = (Math.random() * 4) | 0;
-      if (pick === 0) {
-        const jr = this.enchJRand((Math.random() * 2147483647) | 0);
-        const list = this.enchRollList(jr, { id: 261 }, 30);
-        const nbt = list.length ? { ench: list.map((c) => ({ id: c.e.id, lvl: c.l })) } : null;
-        return { id: 261, count: 1, damage: 0, nbt };
-      }
-      if (pick === 1) {
-        const jr = this.enchJRand((Math.random() * 2147483647) | 0);
-        const pool = [{ id: 276 }, { id: 277 }, { id: 261 }, { id: 346 }];
-        const t = pool[(Math.random() * pool.length) | 0];
-        const list = this.enchRollList(jr, t, 30);
-        return { id: 403, count: 1, damage: 0, nbt: { StoredEnchantments: list.map((c) => ({ id: c.e.id, lvl: c.l })) } };
-      }
-      return pick === 2 ? { id: 329, count: 1, damage: 0, nbt: null } : { id: 421, count: 1, damage: 0, nbt: null };
-    }
-    if (r < 15 - luck * 2) {
-      // junk: bowl, stick, leather, string, bone, ink, lily pad
-      const junk = [281, 280, 334, 287, 352, 351, 111];
-      const id = junk[(Math.random() * junk.length) | 0];
-      return { id, count: 1, damage: id === 351 ? 0 : 0, nbt: null };
-    }
-    // fish: raw fish, salmon, clownfish, pufferfish
-    const fr = Math.random() * 100;
-    const dmg = fr < 60 ? 0 : fr < 85 ? 1 : fr < 98 ? 3 : 2;
-    return { id: 349, count: 1, damage: dmg, nbt: null };
   }
 
   // ---- snowballs & eggs (E-4c; vanilla EntitySnowball/EntityEgg) -----------
@@ -10199,52 +9668,6 @@ export class LocalServer {
     }
   }
 
-  fishTick() {
-    const f = this.fish;
-    if (!f) return;
-    f.age++;
-    if (f.age > 1200) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
-    const bx = Math.floor(f.x), by = Math.floor(f.y), bz = Math.floor(f.z);
-    const inWater = idOf(this.getBlock(bx, by, bz)) === B.WATER || idOf(this.getBlock(bx, by, bz)) === B.WATER_S;
-    if (f.state === 'fly') {
-      f.vy = Math.max(-2, f.vy - 0.05);
-      f.x += f.vx; f.y += f.vy; f.z += f.vz;
-      const solid = this.mobs ? this.mobs.solidAt(f.x, f.y, f.z)
-        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z)))); return d && d.boundingBox === 'block'; })();
-      const wet = idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z))) === B.WATER ||
-        idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z))) === B.WATER_S;
-      if (solid && !wet) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
-      if (wet) {
-        f.state = 'wait';
-        const lure = this.rodEnch(f.rod, 62);
-        f.waitT = Math.max(20, 100 + ((Math.random() * 500) | 0) - lure * 100);
-        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
-      } else if ((this.tickN + f.id) % 2 === 0) {
-        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
-      }
-      return;
-    }
-    if (f.state === 'wait') {
-      // bob on the surface; drift down if submerged
-      if (!inWater) { f.y -= 0.05; }
-      if (--f.waitT <= 0) {
-        f.state = 'bite'; f.biteT = 20;
-        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y - 0.15, z: f.z, yaw: 0, pitch: 0, onGround: false });
-        this.send({ name: 'world_particles', particleId: 5, particles: 6, x: f.x, y: f.y, z: f.z, offsetX: 0.3, offsetY: 0.1, offsetZ: 0.3, particleData: 0.5, data: [] });
-        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
-      } else if ((this.tickN & 7) === 0) {
-        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
-      }
-      return;
-    }
-    // bite: 20-tick catch window, then back to waiting
-    if (--f.biteT <= 0) {
-      f.state = 'wait';
-      const lure = this.rodEnch(f.rod, 62);
-      f.waitT = Math.max(20, 100 + ((Math.random() * 500) | 0) - lure * 100);
-    }
-  }
-
   beaconLevels(x, y, z) {
     // vanilla TileEntityBeacon: pyramid of Fe/Au/diamond/emerald blocks,
     // plus unobstructed sky above the beam. Returns 0-4.
@@ -10280,71 +9703,6 @@ export class LocalServer {
     this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 0, value: lv });
     this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 1, value: bc.primary | 0 });
     this.send({ name: 'craft_progress_bar', windowId: this.openWin.id, property: 2, value: bc.secondary | 0 });
-  }
-
-  // B4d2: conduit frame (1.13): 42 candidate cells = union of the three
-  // axial 5x5 outline rings through the conduit (16x3, minus the 6 shared
-  // axis endpoints). Frame blocks: prismarine (168, any meta) + sea lantern
-  // (169). Active at >=16 with adjacent water; radius 96 at >=42 else
-  // floor(16*count/7) (vanilla). Applies Conduit Power (29) every 20t to
-  // the player in water/rain inside the radius; meta bit 0 mirrors active.
-  conduitFrameCount(x, y, z) {
-    let n = 0;
-    const seen = new Set();
-    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
-      if (Math.max(Math.abs(a), Math.abs(b)) !== 2) continue;
-      const cells = [[a, 0, b], [a, b, 0], [0, a, b]];
-      for (const [dx, dy, dz] of cells) {
-        const k = dx + ',' + dy + ',' + dz;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        const id = idOf(this.getBlock(x + dx, y + dy, z + dz));
-        if (id === 168 || id === 169) n++;
-      }
-    }
-    return n;
-  }
-
-  conduitsTick() {
-    if (!this.conduits || !this.conduits.size) return;
-    if (this.tickN % 20 !== 0) return;
-    for (const [key, c] of this.conduits) {
-      const [x, y, z] = key.split(',').map(Number);
-      if (idOf(this.getBlock(x, y, z)) !== B.CONDUIT) { this.conduits.delete(key); continue; }
-      if (Math.abs(x - this.pos.x) > 112 || Math.abs(z - this.pos.z) > 112 || Math.abs(y - this.pos.y) > 112) continue;
-      const count = this.conduitFrameCount(x, y, z);
-      const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => {
-        const id = idOf(this.getBlock(x + dx, y + dy, z + dz));
-        return id === B.WATER || id === B.WATER_S;
-      });
-      const active = count >= 16 && wet;
-      if (active !== !!c.active) {
-        c.active = active;
-        this.setBlock(x, y, z, st(B.CONDUIT, active ? 1 : 0), { noGravity: true, noRS: true });
-        this.send({ name: 'named_sound_effect', soundName: active ? 'block.conduit.activate' : 'block.conduit.deactivate', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
-      }
-      if (!active) continue;
-      // B-mobs-1: active conduits zap hostile mobs in the water within 8
-      // blocks (vanilla ConduitBlockEntity attacks guardians/drowned).
-      // NOTE: before the player-radius gate — vanilla zaps with no player
-      // around; the radius below gates only the Conduit Power player effect.
-      if (this.mobs && this.tickN % 40 === 0) {
-        for (const mo of this.mobs.list.values()) {
-          if (!this.mobs.HOSTILE.has(mo.type) || (mo.health || 0) <= 0) continue;
-          if (Math.hypot(mo.x - (x + 0.5), mo.y - (y + 0.5), mo.z - (z + 0.5)) > 8) continue;
-          this.mobs.hurt(mo.id, 4, x + 0.5, z + 0.5);
-        }
-      }
-      const radius = count >= 42 ? 96 : Math.floor(16 * count / 7);
-      const d = Math.hypot(x + 0.5 - this.pos.x, y + 0.5 - (this.pos.y + 0.9), z + 0.5 - this.pos.z);
-      if (d > radius) continue;
-      const fx = Math.floor(this.pos.x), fy = Math.floor(this.pos.y), fz = Math.floor(this.pos.z);
-      const feet = idOf(this.getBlock(fx, fy, fz)), head = idOf(this.getBlock(fx, fy + 1, fz));
-      const inWater = feet === B.WATER || feet === B.WATER_S || head === B.WATER || head === B.WATER_S || feet === B.BUBBLE || head === B.BUBBLE;
-      const inRain = (this.raining || this.thundering) && this.mobs && this.mobs.skyOpen(this.pos.x, this.pos.y, this.pos.z);
-      if (inWater || inRain) this.addFx(29, 200, 0);
-      if (this.tickN % 80 === 0) this.send({ name: 'named_sound_effect', soundName: 'block.conduit.ambient', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
-    }
   }
 
   // B4d3: bubble columns (1.13). Water directly above soul sand becomes a
@@ -12787,20 +12145,23 @@ export class LocalServer {
     if (!this.sneaking && idOf(this.getBlock(x, y, z)) === B.JUKEBOX) {
       if (this.jukeboxUse(x, y, z, held)) return;
     }
+    // 26.3 leads/shears on fence knots (item 3)
+    if (held && isShears263(held) && fenceKnotAt263(this, x, y, z)) { cutLeash263(this, { kind: 'knot', x, y, z }, held); return; }
+    if (held && isLead263(held) && useLeadOnFence263(this, x, y, z, held)) return;
     // rods cast/reel anywhere (vanilla); sneaking still casts (no placement)
     if (held && held.id === 346) { this.useHeldItem(); return; }
     // carrot stick boosts the ridden pig anywhere (vanilla); sneaking still boosts
     if (held && held.id === 398 && this.ridingPig >= 0) { this.useHeldItem(); return; }
-    // boats (333) place as entities onto/above water (vanilla ItemBoat)
-    if (held && held.id === 333) {
+    // real 26.3 boats and chest boats (22 items) place onto/above water
+    if (held && boatInfoForStack(held)) {
       const o0 = FACE[face] || [0, 1, 0];
-      if (this.placeBoat(x + o0[0], y + o0[1], z + o0[2])) return;
+      if (placeBoat263(this, x + o0[0], y + o0[1], z + o0[2], held)) return;
       return;
     }
-    // minecarts (328/342/343/407/408) place as entities onto rails (vanilla ItemMinecart)
-    if (held && [328, 342, 343, 407, 408].includes(held.id)) {
+    // real 26.3 minecarts (6 items) place onto rails
+    if (held && cartInfoForStack(held)) {
       const o0 = FACE[face] || [0, 1, 0];
-      if (this.placeCart(x + o0[0], y + o0[1], z + o0[2], held.id)) return;
+      if (placeCart263(this, x + o0[0], y + o0[1], z + o0[2], held)) return;
       return;
     }
     // firework rockets (401; keep legacy 402 alias): used on a block face,
@@ -12811,14 +12172,14 @@ export class LocalServer {
       if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
       return;
     }
-    // item frames (389) hang on side faces (vanilla)
-    if (held && held.id === 389) {
-      if (face >= 2 && face <= 5) this.placeFrame(x, y, z, face, held);
+    // item frames and glow item frames (real 26.3 kinds) hang on side faces
+    if (held && frameInfoForStack(held)) {
+      if (face >= 2 && face <= 5) placeFrame263(this, x, y, z, face, held);
       return;
     }
-    // paintings (321) hang on side faces (vanilla ItemPainting)
-    if (held && held.id === 321) {
-      if (face >= 2 && face <= 5) this.placePainting(x, y, z, face, held);
+    // paintings (real 26.3 painting item) hang on side faces
+    if (held && isPaintingStack(held)) {
+      if (face >= 2 && face <= 5) placePainting263(this, x, y, z, face, held);
       return;
     }
     // armor stands (416) plant on the top face of a solid block (vanilla ItemArmorStand)
@@ -15526,21 +14887,115 @@ export class LocalServer {
         break;
       }
       case 'summon': {
-        // /summon <Name|id> [x y z] — mobs only (objects/pearls are gameplay)
-        const a = arg.split(' ');
-        if (!a[0]) { this.chat('§e/summon <type> [x y z]'); break; }
+        // /summon <name> [x y z] [nbt] — 26.3 mobs, minecarts and displays
+        const raw = String(arg || '');
+        const brace = raw.indexOf('{');
+        const head = (brace >= 0 ? raw.slice(0, brace) : raw).trim();
+        const nbtPart = brace >= 0 ? raw.slice(brace).trim() : '';
+        const a = head.split(/\s+/);
+        if (!a[0]) { this.chat('§e/summon <type> [x y z] [nbt]'); break; }
+        let x = this.pos.x, y = this.pos.y, z = this.pos.z;
+        if (a.length >= 4) [x, y, z] = this.cmdPos(a[1], a[2], a[3]);
+        const bareName = a[0].replace(/^minecraft:/, '');
+        // real 26.3 display entities (placement via /summon with optional SNBT)
+        if (bareName === 'item_display' || bareName === 'block_display' || bareName === 'text_display') {
+          try {
+            createDisplay263(this, bareName, x, y, z, nbtPart || undefined);
+            this.chat('§eSummoned ' + a[0] + '.');
+          } catch (err) {
+            this.chat('§cCannot summon ' + a[0] + (err && err.message ? ': ' + err.message : ''));
+          }
+          break;
+        }
+        // real 26.3 boats (all 22 wood and chest-boat types)
+        const boatInfo = boatInfoByName(bareName);
+        if (boatInfo) {
+          const id = this.nextEid++;
+          if (!this.boats) this.boats = new Map();
+          const b = {
+            id, eid: id, x, y, z, yaw: this.pos.yaw || 0, vx: 0, vy: 0, vz: 0,
+            speed: 0.07, age: 0, dmg: 0, typeIndex: boatInfo.index,
+            chest: !!boatInfo.chest, entityName: boatInfo.entityName,
+            slots: boatInfo.chest ? new Array(27).fill(null) : null,
+          };
+          this.boats.set(id, b);
+          this.send(boatSpawnPacket(this, id, b));
+          this.chat('§eSummoned ' + a[0] + '.');
+          break;
+        }
+        // real 26.3 hanging entities: item_frame, glow_item_frame, painting
+        const frameKind = frameKindForName(bareName);
+        if (frameKind) {
+          const eid = this.nextEid++;
+          const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
+          const fr = {
+            x: fx, y: fy, z: fz, sx: fx, sy: fy, sz: fz, facing: 0,
+            item: null, rotation: 0, eid, glow: !!frameKind.glow, kind: frameKind.kind,
+          };
+          (this.frames = this.frames || []).push(fr);
+          this.send(frameSpawnPacket263(fr));
+          this.markDirty();
+          this.chat('§eSummoned ' + a[0] + '.');
+          break;
+        }
+        if (bareName === 'painting') {
+          const px = Math.floor(x), py = Math.floor(y), pz = Math.floor(z);
+          const mv = /variant\s*:\s*"?(?:minecraft:)?([a-z0-9_]+)"?/i.exec(nbtPart || '');
+          const wants = mv ? paintingVariant263(mv[1]) : null;
+          const backs = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // dir 0 south, 1 west, 2 north, 3 east
+          let dir = 0;
+          for (let di = 0; di < backs.length; di++) {
+            if (idOf(this.getBlock(px + backs[di][0], py, pz + backs[di][1])) !== 0) { dir = di; break; }
+          }
+          let variant = wants;
+          if (!variant) {
+            const fit = paintingVariants263().filter((q) => paintingFits263(this, px, py, pz, q.width, q.height, dir));
+            variant = fit.length ? fit[(Math.random() * fit.length) | 0] : paintingVariant263('kebab');
+          }
+          const eid = this.nextEid++;
+          const pt = {
+            x: px, y: py, z: pz, w: variant.width, h: variant.height,
+            sx: px, sy: py, sz: pz, facing: dir, title: variant.title, variant: variant.id, eid,
+          };
+          (this.paintings = this.paintings || []).push(pt);
+          this.send(paintingSpawnPacket263(pt));
+          this.markDirty();
+          this.chat('§eSummoned ' + a[0] + '.');
+          break;
+        }
+        if (bareName === 'area_effect_cloud') {
+          spawnCloud263(this, { x, y, z });
+          this.chat('§eSummoned ' + a[0] + '.');
+          break;
+        }
+        if (bareName === 'fishing_bobber') {
+          const id = this.nextEid++;
+          this.send(fishingBobberPacket263(id, x, y, z, 1));
+          if (!this.fish) this.fish = { id, rod: null, x, y, z, vx: 0, vy: 0, vz: 0, age: 0, state: 'fly', waitT: 0, biteT: 0, lureSpeed: 0 };
+          this.chat('§eSummoned ' + a[0] + '.');
+          break;
+        }
+        if (bareName === 'leash_knot') {
+          const kx = Math.floor(x), ky = Math.floor(y), kz = Math.floor(z);
+          if (!(this.leashKnots instanceof Map)) this.leashKnots = new Map();
+          const key = kx + ',' + ky + ',' + kz;
+          let knot = this.leashKnots.get(key);
+          if (!knot) { knot = { x: kx, y: ky, z: kz, eid: this.nextEid++ }; this.leashKnots.set(key, knot); }
+          if (knot.eid === null || knot.eid === undefined) knot.eid = this.nextEid++;
+          this.send(leashKnotSpawnPacket263(knot));
+          this.markDirty();
+          this.chat('§eSummoned ' + a[0] + '.');
+          break;
+        }
+        // real 26.3 minecarts (including spawner and command block carts)
+        const cart = summonCart263(this, bareName, x, y, z);
+        if (cart) { this.chat('§eSummoned ' + a[0] + '.'); break; }
         const NAMES = { Pig: 90, Sheep: 91, Cow: 92, Chicken: 93, Squid: 94, Wolf: 95, MushroomCow: 96, Ocelot: 98, Ozelot: 98, Horse: 100, SkeletonHorse: 100, ZombieHorse: 100, Rabbit: 101, Villager: 120, Blaze: 61, Creeper: 50, Skeleton: 51, Spider: 52, Zombie: 54, Slime: 55, Ghast: 56, PigZombie: 57, Enderman: 58, CaveSpider: 59, Silverfish: 60, MagmaCube: 62, Witch: 66, Endermite: 67, Guardian: 68, Bat: 65, SnowMan: 97, IronGolem: 99, EnderDragon: 63, WitherBoss: 64, MinecartCommandBlock: 6 };
         // vanilla /summon takes an EntityList NAME only (no numeric ids);
         // numeric garbage must fail, not spawn an untyped id (old parseInt
         // path spawned e.g. 99999 as a typeless mob)
         const type = NAMES[a[0]];
         if (type === undefined || !this.mobs) { this.chat('§cCannot summon ' + a[0]); break; }
-        let x = this.pos.x, y = this.pos.y, z = this.pos.z;
-        if (a.length >= 4) [x, y, z] = this.cmdPos(a[1], a[2], a[3]);
-        // villagers/horses get their metadata-rich spawners (profession
-        // robe / tame-state + type/variant/armor)
-        // slimes get sized spawns (HP = size^2 + size metadata)
-        // wolves get tame-state + collar metadata (spawnWolf)
         // command minecarts spawn via cart (no item in 1.8); mobs via spawner
         if (type === 6) { this.spawnCmdCart(x, y, z); this.chat('§eSummoned ' + a[0] + '.'); break; }
         if (a[0] === 'SkeletonHorse' || a[0] === 'ZombieHorse') {
@@ -16229,6 +15684,66 @@ export class LocalServer {
     return null;
   }
 
+  // Live slots of a chest boat whose 26.3 box (1.375 x 0.5625) overlaps the
+  // block cell (hopper push/pull and hopper-minecart transfers).
+  boatSlotsAt(x, y, z) {
+    if (!this.boats || typeof this.boats.values !== 'function') return null;
+    for (const b of this.boats.values()) {
+      if (!b || !b.chest || !Array.isArray(b.slots)) continue;
+      const hw = 0.6875, h = 0.5625;
+      if (b.x + hw > x && b.x - hw < x + 1 &&
+          b.y + h > y && b.y < y + 1 &&
+          b.z + hw > z && b.z - hw < z + 1) return b.slots;
+    }
+    return null;
+  }
+
+  // Hopper minecart pulls from a chest boat in the cell above (vanilla
+  // HopperMinecart sucks from entities in the block above it).
+  hopperCartBoatPull(id, c) {
+    if (!c || !Array.isArray(c.slots)) return false;
+    const cx = Math.floor(c.x), cy = Math.floor(c.y), cz = Math.floor(c.z);
+    if (this.hopperInv && this.hopperInv(cx, cy + 1, cz)) return false;
+    if (this.cartSlotsAt && this.cartSlotsAt(cx, cy + 1, cz)) return false;
+    const bs = this.boatSlotsAt(cx, cy + 1, cz);
+    if (!bs || typeof this.moveOneView !== 'function') return false;
+    if (!this.moveOneView(bs, bs.map((_, i) => i), c.slots, c.slots.map((_, i) => i))) return false;
+    if (this.syncCartWindows) this.syncCartWindows(id);
+    if (this.openWin && this.openWin.boatKey !== undefined && this.openWin.boatKey !== null) syncBoatWindows263(this, this.openWin.boatKey);
+    if (this.markDirty) this.markDirty();
+    return true;
+  }
+
+  // Hopper minecart transfer pass: pull from a chest boat above every tick
+  // and push one item into a container below (block, cart or chest boat) on
+  // the 4-tick hopper-minecart cadence.
+  hopperCartsBoatTransfer() {
+    if (!this.carts || !this.carts.size || !this.boats || !this.boats.size) return;
+    for (const [id, c] of [...this.carts]) {
+      if (!c || c.type !== 5 || !Array.isArray(c.slots)) continue;
+      if (this.pos && (Math.abs(c.x - this.pos.x) > 96 || Math.abs(c.z - this.pos.z) > 96)) continue;
+      this.hopperCartBoatPull(id, c);
+      if ((this.tickN & 3) !== 0) continue;
+      const cx = Math.floor(c.x), cy = Math.floor(c.y), cz = Math.floor(c.z);
+      let dst = this.hopperInv ? this.hopperInv(cx, cy - 1, cz) : null;
+      let allowTo = dst ? (this.hopperPushIdx ? this.hopperPushIdx(cx, cy - 1, cz) : dst.map((_, i) => i)) : null;
+      let touchedBoat = false;
+      if (!dst && this.cartSlotsAt) {
+        const cs = this.cartSlotsAt(cx, cy - 1, cz);
+        if (cs) { dst = cs; allowTo = cs.map((_, i) => i); }
+      }
+      if (!dst) {
+        const bs = this.boatSlotsAt(cx, cy - 1, cz);
+        if (bs) { dst = bs; allowTo = bs.map((_, i) => i); touchedBoat = true; }
+      }
+      if (dst && allowTo && this.moveOne && this.moveOne(c.slots, dst, allowTo)) {
+        if (this.syncCartWindows) this.syncCartWindows(id);
+        if (touchedBoat && this.openWin && this.openWin.boatKey !== undefined && this.openWin.boatKey !== null) syncBoatWindows263(this, this.openWin.boatKey);
+        if (this.markDirty) this.markDirty();
+      }
+    }
+  }
+
   hopperPushIdx(x, y, z) {
     const id = idOf(this.getBlock(x, y, z));
     if (id === B.FURNACE || id === B.FURNACE_LIT || id === B.BLAST_FURNACE || id === B.BLAST_FURNACE_LIT || id === B.SMOKER || id === B.SMOKER_LIT) return [0, 1]; // never the output slot
@@ -16301,14 +15816,17 @@ export class LocalServer {
       let allowTo = dst ? this.hopperPushIdx(ox, oy, oz) : null;
       let cartTouched = false;
       if (!dst) { dst = this.cartSlotsAt(ox, oy, oz); if (dst) { allowTo = dst.map((_, i) => i); cartTouched = true; } }
+      if (!dst) { const bs = this.boatSlotsAt(ox, oy, oz); if (bs) { dst = bs; allowTo = bs.map((_, i) => i); cartTouched = true; } }
       if (dst && allowTo && this.moveOne(h.slots, dst, allowTo)) moved = true;
-      // pull from the container above (hoppers drain chest/hopper carts too)
+      // pull from the container above (hoppers drain chest/hopper carts and chest boats too)
       const src = this.hopperInv(x, y + 1, z);
       if (src) {
         const allowFrom = this.hopperPullIdx(x, y + 1, z);
         moved = this.moveOneView(src, allowFrom, h.slots, h.slots.map((_, i) => i)) || moved;
       } else if (this.cartSlotsAt(x, y + 1, z)) {
         if (this.moveOne(this.cartSlotsAt(x, y + 1, z), h.slots, h.slots.map((_, i) => i))) { moved = true; cartTouched = true; }
+      } else if (this.boatSlotsAt(x, y + 1, z)) {
+        if (this.moveOne(this.boatSlotsAt(x, y + 1, z), h.slots, h.slots.map((_, i) => i))) { moved = true; cartTouched = true; }
       } else {
         // suck dropped items hovering in the intake cell
         for (const [eid, d] of this.drops) {
@@ -16335,6 +15853,7 @@ export class LocalServer {
         h.cd = 8;
         this.syncHopperWindows();
         if (this.openWin && this.openWin.cartKey !== undefined && this.openWin.cartKey !== null) this.syncCartWindows(this.openWin.cartKey);
+        if (this.openWin && this.openWin.boatKey !== undefined && this.openWin.boatKey !== null) syncBoatWindows263(this, this.openWin.boatKey);
         if (cartTouched) this.markDirty(); // cart inventories live in the save
         this.notifyRS(ox, oy, oz); // comparator on the target re-reads
         this.notifyRS(x, y, z); // comparator on us re-reads
@@ -17416,8 +16935,12 @@ export class LocalServer {
       for (const [eid] of this.drops) this.send({ name: 'entity_destroy', entityIds: [eid] });
       this.drops.clear();
       if (this.potions) { for (const [eid] of this.potions) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.potions.clear(); }
-      if (this.lingered) this.lingered.clear(); // clouds belong to the dim they were made in
-      if (this.boats) { for (const [eid] of this.boats) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.boats.clear(); this.ridingBoat = -1; }
+      // item 3 entities are packed per dimension by swapDimState below; only
+      // tell the client to drop the old dimension's copies here.
+      if (this.lingered) { for (const [eid] of this.lingered) this.send({ name: 'entity_destroy', entityIds: [eid] }); }
+      if (this.displays) { for (const [eid] of this.displays) this.send({ name: 'entity_destroy', entityIds: [eid] }); }
+      if (this.boats) { for (const [eid] of this.boats) this.send({ name: 'entity_destroy', entityIds: [eid] }); this.ridingBoat = -1; }
+      if (this.leashKnots) { for (const k of this.leashKnots.values()) if (k.eid !== null && k.eid !== undefined) this.send({ name: 'entity_destroy', entityIds: [k.eid] }); }
       if (this.carts) { for (const [eid] of this.carts) this.send({ name: 'entity_destroy', entityIds: [eid] }); }
       if (this.ridingCart >= 0) { this.ridingCart = -1; this.send({ name: 'attach_entity', entityId: 1, vehicleId: -1, leash: false }); }
       // clear the old dimension client-side, but keep its chunks in the
@@ -17468,6 +16991,12 @@ export class LocalServer {
     this.spawnCarts(); // new dimension's persisted carts
     this.spawnPaintings(); // new dimension's persisted paintings
     this.spawnFrames(); // new dimension's persisted item frames
+    spawnBoats263(this); // new dimension's persisted boats
+    spawnDisplays263(this); // new dimension's display entities
+    spawnClouds263(this); // new dimension's area effect clouds
+    loadLeashLinks263(this, this.leashLinks || []);
+    spawnLeashKnots263(this); // new dimension's leash knots
+    this._leashSent = null; this.syncLeashLinks(false); // seed; restored mobs link as they stream in
     this.spawnStands(); // new dimension's persisted armor stands
     this.spawnArrows(); // new dimension's persisted stuck arrows
     this.spawnTNTs(); // this dimension's primed TNT
@@ -17611,6 +17140,9 @@ export class LocalServer {
       } else if (this.openWin.cartKey !== undefined && this.openWin.cartKey !== null) {
         const cc = this.carts && this.carts.get(this.openWin.cartKey);
         if (cc && cc.slots) { cc.slots = this.openWin.win.container.slice(); this.markDirty(); }
+      } else if (this.openWin.boatKey !== undefined && this.openWin.boatKey !== null) {
+        const bb = this.boats && this.boats.get(this.openWin.boatKey);
+        if (bb && bb.slots) { bb.slots = this.openWin.win.container.slice(); this.markDirty(); }
       }
       return;
     }
@@ -17697,6 +17229,10 @@ export class LocalServer {
       if (this.openWin.cartKey !== undefined && this.openWin.cartKey !== null) {
         const cc = this.carts && this.carts.get(this.openWin.cartKey);
         if (cc && cc.slots) { cc.slots = this.openWin.win.container.slice(); this.markDirty(); }
+      }
+      if (this.openWin.boatKey !== undefined && this.openWin.boatKey !== null) {
+        const bb = this.boats && this.boats.get(this.openWin.boatKey);
+        if (bb && bb.slots) { bb.slots = this.openWin.win.container.slice(); this.markDirty(); }
       }
       if (this.openWin.villagerId !== undefined) {
         // vanilla: trade inputs return to the player on close
@@ -18302,5 +17838,222 @@ export class LocalServer {
     this.exhaustion = 0; this.regenT = 0; this.starveT = 0;
     await this.travelTo(0, { at: { x: this.spawn.x, y: this.spawn.y + 0.2, z: this.spawn.z } });
     this.send({ name: 'update_health', health: 20, food: 20, foodSaturation: 5 });
+  }
+
+  // ---- item 3: real 26.3 other-entity delegates --------------------------
+  // These override the legacy 1.8-shaped bodies above; the module functions
+  // keep the legacy method names so old call sites and tests still work.
+  spawnBoats() { return spawnBoats263(this); }
+  placeBoat(tx, ty, tz) { return placeBoat263(this, tx, ty, tz); }
+  tryBoard(id) { return tryBoardBoat263(this, id); }
+  dismountBoat() { return dismountBoat263(this); }
+  boatUse(id, held, sneaking) { return boatUse263(this, id, held, sneaking); }
+  openBoatChest(id) { return openBoatChest263(this, id); }
+  syncBoatWindows(id) { return syncBoatWindows263(this, id); }
+  boatBreakHit(id) { return boatBreakHit263(this, id); }
+  boatBreak(id, crash, noDrop = false) { return boatBreak263(this, id, crash, noDrop); }
+  boatsTick() { return boatsTick263(this); }
+
+  spawnCarts() { return spawnCarts263(this); }
+  cartsTick() {
+    const r = cartsTick263(this);
+    this.hopperCartsBoatTransfer();
+    return r;
+  }
+  cartTypeOf(itemId) { return cartTypeOf263(itemId); }
+  cartItemOf(type) { return cartItemOf263(type); }
+  spawnCmdCart(x, y, z) { return spawnCmdCart263(this, x, y, z); }
+  placeCart(tx, ty, tz, itemOrStack) { return placeCart263(this, tx, ty, tz, itemOrStack); }
+  useCart(id, mouse) { return useCart263(this, id, mouse); }
+  openCartChest(id) { return openCartChest263(this, id); }
+  syncCartWindows(id) { return syncCartWindows263(this, id); }
+  cartSlotsAt(x, y, z) { return cartSlotsAt263(this, x, y, z); }
+  suckCart(id, c) {
+    if (this.hopperCartBoatPull(id, c)) return;
+    return suckCart263(this, id, c);
+  }
+  fuelCart(id) { return fuelCart263(this, id); }
+  tryBoardCart(id) { return tryBoardCart263(this, id); }
+  dismountCart() { return dismountCart263(this); }
+  cartPunch(id) { return cartPunch263(this, id); }
+  cartBreak(id, exploded) { return cartBreak263(this, id, exploded); }
+  cartMove(id, c) { return cartMove263(this, id, c); }
+  cartDerailed(id, c) { return cartDerailed263(this, id, c); }
+
+  paintingAt(eid) { return paintingAt263(this, eid); }
+  spawnPaintings() { return spawnPaintings263(this); }
+  paintingLoc(pt) { return paintingLoc263(pt); }
+  paintingMotives() { return paintingVariants263().map((v) => [v.title, v.width, v.height]); }
+  paintingFoot(ax, ay, az, w, h, dir) { return paintingFoot263(ax, ay, az, w, h, dir); }
+  paintingFits(ax, ay, az, w, h, dir) { return paintingFits263(this, ax, ay, az, w, h, dir); }
+  placePainting(x, y, z, face, held) { return placePainting263(this, x, y, z, face, held); }
+  breakPainting(eid, drop = true) { return breakPainting263(this, eid, drop); }
+  popPaintings(sx, sy, sz) { return popPaintings263(this, sx, sy, sz); }
+  frameAt(eid) { return frameAt263(this, eid); }
+  frameMeta(fr) { return frameMeta263(this, fr); }
+  spawnFrames() { return spawnFrames263(this); }
+  placeFrame(x, y, z, face, held) { return placeFrame263(this, x, y, z, face, held); }
+  frameUse(fr, held) { return frameUse263(this, fr, held); }
+  frameHit(eid) { return frameHit263(this, eid); }
+  popFrames(sx, sy, sz) { return popFrames263(this, sx, sy, sz); }
+
+  lingeringDuration(payload) { return lingeringDuration263(payload); }
+  spawnLingeringCloud(x, y, z, payload) { return spawnLingeringCloud263(this, x, y, z, payload); }
+  lingeredPuff(c, count) { return lingeredPuff263(this, c, count); }
+  lingeredTick() { return lingeredTick263(this); }
+
+  conduitFrameCount(x, y, z) { return conduitFrameCount263(this, x, y, z); }
+  conduitsTick() { return conduitsTick263(this); }
+
+  // ---- item 3: real 26.3 fishing bobber, bite/reel and real loot tables --
+  // Normalise 26.3-style rod enchants (name ids, levels map, StoredEnchantments)
+  // to the numeric pairs (61 luck_of_the_sea, 62 lure) the fishing helpers read.
+  rod263(held) {
+    const nbt = held && held.nbt;
+    if (!nbt || typeof nbt !== 'object') return held;
+    const ids = { luck_of_the_sea: 61, lure: 62 };
+    const idOfName = (v) => ids[String(v || '').replace(/^minecraft:/, '')] || 0;
+    const lvlOf = (v) => {
+      if (v && typeof v === 'object') v = 'value' in v ? v.value : ('v' in v ? v.v : v);
+      return Number.isFinite(Number(v)) ? Number(v) | 0 : 0;
+    };
+    const seen = new Set();
+    const out = [];
+    const addPair = (id, lvl) => {
+      if (id > 0 && lvl > 0 && !seen.has(id)) { seen.add(id); out.push({ id, lvl }); }
+    };
+    for (const key of ['ench', 'StoredEnchantments']) {
+      const list = nbt[key];
+      if (!Array.isArray(list)) continue;
+      for (const e of list) {
+        if (!e) continue;
+        const id = typeof e.id === 'string' ? idOfName(e.id) : (e.id | 0);
+        addPair(id, lvlOf(e.lvl !== undefined ? e.lvl : e.level));
+      }
+    }
+    const comps = nbt.components || nbt;
+    const compVal = (v) => { if (v && typeof v === 'object') { if ('value' in v) return v.value; if ('v' in v) return v.v; } return v; };
+    const enchComp = compVal(comps['minecraft:enchantments']) || compVal(nbt.enchantments);
+    const levels = (nbt.levels && typeof nbt.levels === 'object' ? nbt.levels : null) ||
+      (enchComp && typeof enchComp === 'object' ? enchComp.levels : null) || null;
+    if (levels && typeof levels === 'object') {
+      for (const [k, v] of Object.entries(levels)) addPair(idOfName(k), lvlOf(v));
+    }
+    return out.length ? { ...held, nbt: { ...nbt, ench: out } } : held;
+  }
+  useRod(held) {
+    if (this.fish) { this.reelRod(held); return; }
+    const rod = this.rod263(held);
+    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    const id = this.nextEid++;
+    this.fish = {
+      id, rod: rod, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z,
+      vx: dx * 1.1, vy: dy * 1.1 + 0.1, vz: dz * 1.1, age: 0, state: 'fly',
+      waitT: 0, biteT: 0, lureSpeed: fishingLureSpeed263(rod),
+    };
+    this.send(fishingBobberPacket263(id, this.pos.x, this.pos.y + 1.5, this.pos.z, 1));
+    this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.throw', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) + 0.8 });
+    try { this.stat('stat.useItem.346'); } catch {}
+    this.syncInventory();
+  }
+  reelRod(held) {
+    const f = this.fish;
+    if (!f) return;
+    this.fish = null;
+    this.send({ name: 'entity_destroy', entityIds: [f.id] });
+    if (f.state === 'bite' || f.state === 'hooked') {
+      const rod = this.rod263(f.rod || held);
+      const fxLuck = (this.effects && this.effects.has(26) ? this.effects.get(26).amplifier + 1 : 0) - (this.effects && this.effects.has(27) ? this.effects.get(27).amplifier + 1 : 0);
+      const luck = fishingLuck263(rod, fxLuck);
+      const loot = rollFishingLoot263({
+        rod, luck,
+        inOpenWater: fishingOpenWater263(this, f.x, f.y, f.z),
+        biome: fishingBiomeAt263(this, f.x, f.z),
+      });
+      if (loot) {
+        const stack = fishingStackToLive263(loot.item, (n) => this.itemId263ForDrop(n));
+        if (stack) this.addToPlayer(stack);
+        try {
+          if (loot.category === 'fish') this.stat('stat.fishCaught');
+          else if (loot.category === 'treasure') this.stat('stat.treasureFished');
+          else this.stat('stat.junkFished');
+        } catch {}
+        if (loot.category === 'fish') { try { this.addXp(1 + ((Math.random() * 6) | 0)); } catch {} }
+      }
+      this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.retrieve', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+      const dmg = fishingReelDamage263(f);
+      if (!this.isCreative() && held && dmg > 0) {
+        held.damage = (held.damage || 0) + dmg;
+        if (held.damage >= (this.maxDura.get(346) || 64)) {
+          this.sinv.main[this.game.heldSlot] = null;
+          try { this.stat('stat.breakItem.346'); } catch {}
+        }
+      }
+    } else {
+      this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.retrieve', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+    }
+    this.syncInventory();
+  }
+  fishLoot(rodInput) {
+    const rod = this.rod263(rodInput);
+    const fxLuck = (this.effects && this.effects.has(26) ? this.effects.get(26).amplifier + 1 : 0) - (this.effects && this.effects.has(27) ? this.effects.get(27).amplifier + 1 : 0);
+    const loot = rollFishingLoot263({
+      rod, luck: fishingLuck263(rod, fxLuck),
+      inOpenWater: this.fish ? fishingOpenWater263(this, this.fish.x, this.fish.y, this.fish.z) : true,
+      biome: this.fish ? fishingBiomeAt263(this, this.fish.x, this.fish.z) : '',
+    });
+    if (!loot) return { id: 349, count: 1, damage: 0, nbt: null };
+    const stack = fishingStackToLive263(loot.item, (n) => this.itemId263ForDrop(n));
+    return stack || { id: 349, count: 1, damage: 0, nbt: null };
+  }
+  fishTick() {
+    const f = this.fish;
+    if (!f) return;
+    f.age++;
+    if (f.age > 1200) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
+    const waterAt = (x, y, z) => {
+      const id = idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
+      return id === B.WATER || id === B.WATER_S || id === B.BUBBLE;
+    };
+    const inWater = waterAt(f.x, f.y, f.z);
+    if (f.state === 'fly') {
+      f.vy = Math.max(-2, f.vy - 0.05);
+      f.x += f.vx; f.y += f.vy; f.z += f.vz;
+      const solid = this.mobs ? this.mobs.solidAt(f.x, f.y, f.z)
+        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z)))); return d && d.boundingBox === 'block'; })();
+      const wet = waterAt(f.x, f.y, f.z);
+      if (solid && !wet) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
+      if (wet) {
+        f.state = 'wait';
+        f.waitT = Math.max(20, fishingWaitTicks263(Math.random, f.lureSpeed || 0));
+        f.hookedT = fishingHookedTicks263(Math.random);
+        this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+      } else if ((this.tickN + f.id) % 2 === 0) {
+        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
+      }
+      return;
+    }
+    if (f.state === 'wait') {
+      if (!inWater) { f.y -= 0.05; }
+      f.waitT = (f.waitT | 0) - 1;
+      if (f.waitT <= 0) {
+        f.state = 'bite';
+        f.biteT = f.hookedT || fishingHookedTicks263(Math.random);
+        f.hookedT = 0;
+        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y - 0.15, z: f.z, yaw: 0, pitch: 0, onGround: false });
+        this.send({ name: 'world_particles', particleId: 5, particles: 6, x: f.x, y: f.y, z: f.z, offsetX: 0.3, offsetY: 0.1, offsetZ: 0.3, particleData: 0.5, data: [] });
+        this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) + 0.8 });
+      } else if ((this.tickN & 7) === 0) {
+        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
+      }
+      return;
+    }
+    // hooked window: 20..80 ticks (real 26.3 hooked time), then back to waiting
+    if (--f.biteT <= 0) {
+      f.state = 'wait';
+      f.waitT = Math.max(20, fishingWaitTicks263(Math.random, f.lureSpeed || 0));
+      f.hookedT = fishingHookedTicks263(Math.random);
+    }
   }
 }

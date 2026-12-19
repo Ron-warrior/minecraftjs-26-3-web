@@ -355,6 +355,60 @@ node tests/test-loot-engine263.mjs || exit 1
 echo '== 26.3 live break/place path: native state ids, slab/door loot, tool gate, legacy world =='
 node tests/test-breakplace263.mjs
 
+echo '== 26.3 other entities: boats and chest boats (22 types, ride, paddle, drops, chest) =='
+node tests/test-boats263.mjs || exit 1
+
+echo '== 26.3 other entities: minecarts (7 types, rail physics, cart contents, drops) =='
+node tests/test-minecarts263.mjs || exit 1
+
+echo '== 26.3 other entities: paintings (51 variants) and item/glow frames =='
+node tests/test-frames-paintings263.mjs || exit 1
+
+echo '== 26.3 other entities: fishing bobber and real 26.3 fishing tables =='
+node tests/test-fishing263.mjs || exit 1
+
+echo '== 26.3 other entities: lead, leash_knot ties and cuts =='
+node tests/test-leash263.mjs || exit 1
+
+echo '== 26.3 other entities: area effect cloud from lingering potions =='
+node tests/test-area-cloud263.mjs || exit 1
+
+echo '== 26.3 lingering potion cloud (real 26.3 cloud values, updated old test) =='
+node tests/test-lingering-cloud.mjs || exit 1
+
+echo '== 26.3 other entities: display entities (item, block, text) =='
+node tests/test-displays263.mjs || exit 1
+
+echo '== 26.3 other entities: conduit frame, range, effects and attack =='
+node tests/test-conduit263.mjs || exit 1
+
+echo '== 26.3 other entities: data coverage for all 38 types =='
+node tests/test-other-entities263.mjs || exit 1
+
+echo '== 26.3 other entities: real LocalServer end-to-end and save persistence =='
+node tests/test-other-entities263-server.mjs || exit 1
+
+echo '== 26.3 other entities: client entity packets =='
+node tests/test-other-entities-client263.mjs || exit 1
+
+echo '== 26.3 other entities: client renderer helpers =='
+node tests/test-other-entities-render263.mjs || exit 1
+
+echo '== 26.3 other entities: client item and interaction rules =='
+node tests/test-other-entities-interact263.mjs || exit 1
+
+echo '== 26.3 other entities: client entity and renderer wiring =='
+node tests/test-other-entities-client-wiring263.mjs || exit 1
+
+echo '== 26.3 other entities: client sound event resolution =='
+node tests/test-other-entities-sounds263.mjs || exit 1
+
+echo '== 26.3 other entities: client right-click and chest boat riding use =='
+node tests/test-other-entities-rideui263.mjs || exit 1
+
+echo '== 26.3 other entities: renderer textures and models exist in assets =='
+node tests/test-other-entities-render-assets263.mjs || exit 1
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"

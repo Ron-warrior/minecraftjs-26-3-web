@@ -1,4 +1,4 @@
-# 26.3 parity audit (2026-12-18; structure template and legacy block drop updates 2026-12-19)
+# 26.3 parity audit (2026-12-18; structure template, legacy block drop and other entity updates 2026-12-19)
 
 Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
 Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
@@ -30,7 +30,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Legacy item defaults | `mc263-item-defaults.json` | 475 legacy rows have no inline `defaults`; runtime lookup works by 26.3 name | inline field gap | S | `app/data/items.json`, `app/js/world/itemDefaults263.js` |
 | Creative tabs | 14 real 26.3 tabs (7 top + 7 bottom; `en_us.json` has 16 `itemGroup.*` keys, but `consumables` and `crafting` are unused historical names) | Fixed in this pass: 14 vanilla tabs in registration order and positions; all 1,657 non-air 26.3 items in a content tab and in search; no legacy tabs | 0 for 26.3 items; 22 items vanilla omits are appended to `op`; air excluded; variant stacks collapsed (see fixed item 10) | - | `app/data/creative.json`, `tools/creative263-vanilla.json`, `tests/test-creative263-tabs.mjs` |
 | Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 / 351 / 30; all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
-| Brewing recipes | 279 files | 0 in data; legacy 1.8 table in server | 279 brewing recipes missing | M | `app/assets/minecraft/recipes/brewing/**`, `app/js/local/server.js:14968-15075` |
+| Brewing recipes | 279 files | 279 in `app/data/brewing263.json`; server uses them at `app/js/local/server.js:15414-15508` | 0 | - | `app/data/brewing263.json`, `app/js/local/server.js`, `tests/test-brewing-table263.mjs` |
 | Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids | tags lost at runtime; fixture has 1 item tag | S | `recipes263.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
 | Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled rules on all 1,019 new rows (`drops`) and all 341 legacy rows (`drops263`, 541 distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names per row over metas 0..15 of the 341 rows); 528 table-backed, 13 no-table names drop nothing) | 0 | `app/data/loot263.json`, `tools/loot-compact263.mjs`, `tools/build-live-blocks263.mjs`, `tools/enrich-legacy-drops263.mjs` |
 | Loot `match_block` | 89 tables | Fixed in this pass: 154 new rows and the legacy rows carry block-state guards; slabs use single/double count, doors drop from the lower half, beds from the head, crops/vines check age/state, double plants check half | 0 for new and legacy rows | - | `tools/loot-compact263.mjs`, `app/js/local/server.js` `dropsFor263Row` / `dropForBlock` |
@@ -40,11 +40,11 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Entity loot tables | 109 in fixture | 69 live + fishing + 16 sheep colour tables | 40 missing (39 missing mobs + armor_stand, mannequin, player) | L | `rustcore/src/loot_tables.rs`, `app/js/local/vanilla26/loot-data263.js` |
 | Loot item name map | 26.3 items | 8 names in `unmapped` | 8 loot item names fall back | S | `app/data/mc263-loot.json`, `tools/build-loot-tables.mjs` |
 | Mobs | 87 `type: mob` | 51 legacy mob ids | 39 mobs missing (4 exist only as flags/variants) | XL | `app/js/local/vanilla26/entities-live263.js:34`, `app/js/world/ids263.js:183` |
-| Other entities | 161 entity types | mobs + item, arrow, snowball, egg, pearl, splash potion, firework, spectral arrow, tnt | boats, minecarts, frames, display entities, bobber, area cloud, painting, conduit absent | XL | `entities-live263.js`, `app/js/render/entity-renderer.js:457` |
+| Other entities | 161 entity types (87 mob, 73 other, 1 player) | Fixed in this pass (item 3): mobs + item, arrow, snowball, egg, pearl, splash potion, firework, spectral arrow, tnt + 22 boats/chest boats, 7 minecarts, 2 item frames, 3 display entities, fishing bobber + 4 real 26.3 fishing tables, leash/leash_knot, area effect cloud, 51 painting variants and the conduit block entity | all 38 item-3 entity types (22 boats/chest boats, 7 minecarts, 2 item frames, 3 displays, fishing bobber, leash_knot, area effect cloud, painting) use real 26.3 registry ids/dims; conduit is a block entity, not an entity type | - | `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `frames-paintings263.js`, `fishing263.js`, `leash263.js`, `area-cloud263.js`, `display263.js`, `conduit263.js`, `app/js/game/other-entities263.js`, `app/js/render/other-entities263.js` |
 | Mob models | 87 mobs | legacy switch covers 51 type ids | no models for new mobs | XL | `app/js/render/entity-renderer.js:457-513` |
 | Spawn eggs | 87 mob eggs | 88 named egg items + legacy id 383 | named eggs do nothing; server checks id 383 only | M | `app/js/local/server.js:12062-12070`, `app/js/game/interaction.js:652` |
 | Entity metadata | 44 data serializers | legacy 1.8 metadata indices | modern variants/poses/components not wired | L | `app/js/game/entity-metadata-777.js` |
-| Sound events | 1,991 events / 4,941 oggs | 0 ogg files missing; all block sound events valid | 4 bad live event names fixed in this pass | - | `app/js/audio/sound.js`, `app/js/render/particles.js` |
+| Sound events | 1,991 events / 4,941 oggs | 0 ogg files missing; all block sound events valid; item-3 events and aliases resolve (`MODERN_FALLBACK263`) | 4 bad live event names fixed in this pass | - | `app/js/audio/sound.js`, `app/js/render/particles.js` |
 | Sound categories | 8 volume sliders | modern events played on `master` | Fixed in this pass: modern events map to block, hostile, neutral, player, weather, music, record, ambient | - | `app/js/audio/sound.js` |
 | Music / jukebox | 32 `music.*`, 22 `music_disc.*` | 7 music names used (4 invalid); jukebox accepts 12 old disc ids | Fixed in this pass: valid End/Nether/credits music, all 22 discs playable | - | `app/js/audio/sound.js`, `app/js/local/server.js:16707-16730` |
 | Mob sounds | 929 `entity.*` events | 45 legacy ids in `MOB_SOUNDS` | Fixed in this pass: added giant, shulker, zombie_horse, donkey; new mob events unused | M | `app/js/audio/sound.js` |
@@ -205,6 +205,121 @@ M = days, L = 1-2 weeks, XL = a month or more.
     level 0 even with no tool because vanilla block loot always has
     `TOOL=EMPTY`.
 
+15. **Other entities (item 3).** The remaining non-mob entities now use real
+    26.3 entity ids, names, dimensions and data. New modules:
+    `app/js/local/vanilla26/boats263.js` (22 boat/chest-boat types: 11 wood
+    types x 2, real 26.3 registry ids 0..129, 1.375x0.5625; place, ride, paddle,
+    chest boat 27-slot window (sneak-use, or use-entity while riding on the
+    server), hopper interactions, break drop of the matching boat item plus chest contents,
+    crash drops the wood planks and sticks, save pack/load, 26.3 wire fields),
+    `minecarts263.js` (7 types: minecart 86, chest 25, furnace 57, tnt 137,
+    spawner 125, hopper 66, command_block 29, 0.98x0.7; rail physics, ride,
+    chest/hopper/furnace contents, fuel, TNT fuse/explosion, spawner cart
+    defaults, hopper enable/disable on activator rails, break drops and
+    contents, save pack/load),
+    `frames-paintings263.js` + generated `painting-variants263-data.js`,
+    `app/data/paintings263.json`, `tools/build-paintings263.mjs` (all 51
+    26.3 painting variants with real sizes/titles/authors from the painting
+    PNGs and `en_us.json.gz`; the 47 `painting_variant/placeable` variants
+    are placed with the 26.3 anchor/layout (counter-clockwise footprint,
+    even-size centring, largest-area pick), the 4 excluded variants (earth,
+    fire, water, wind) load and spawn explicitly; support pop, painting drop;
+    item_frame 74 and glow_item_frame 61, 0.5x0.5 registry size, place, insert,
+    rotate (a non-empty frame always rotates), break, right frame drop, real
+    hitbox 0.75x0.75x0.0625 (1.0x1.0x0.0625 with a map), map-in-frame for
+    legacy and canonical 26.3 filled maps),
+    `fishing263.js` + `app/data/fishing263.json` (4 real fishing tables:
+    fishing 85/10/5 with quality -1/-2/+2 and open-water gating, fish 4
+    entries matching the shipped fixture, junk 13 entries including
+    biome-gated bamboo, treasure 6 entries with enchant level 30 and
+    set_damage; Luck of the Sea + Luck effect shift; bobber cast/bite/reel,
+    wait/hooked/nibble timings, real `fishing_bobber` entity 160),
+    `leash263.js` (lead item, `leash_knot` entity 77 0.375x0.5 at block centre
+    Y + 0.375, lead on a mob or boat, lead on a fence creates/reuses a knot
+    and ties player-leashed mobs within range, shears cut, silent release for
+    a missing fence, snap at distance, persistence),
+    `area-cloud263.js` (real 26.3 AreaEffectCloud: radius 3, duration 600,
+    waitTime 10, reapplicationDelay 20, radiusOnUse -0.5, radiusPerTick
+    -3/600, potion duration scale 0.25 (floor, -1 stays infinite), per-victim
+    20-tick immunity, instant effects, undead immunity/inversion, radius
+    change metadata on every change, no discard puff, owner saved, effects
+    from all 26.3 brewing potions, spawn/update/destroy packets, coloured
+    particles and sound), `display263.js` (item_display 73, block_display 15,
+    text_display 135; transformation, interpolation, teleport_duration,
+    billboard fixed/vertical/horizontal/center, text fields, SNBT input
+    including Rotation:[yaw,pitch], invalid block state becomes air, state
+    sync and save NBT) and `conduit263.js` (26.3 `conduit_effect_block` tag of
+    4 blocks, 42 frame cells, 16 minimum, 3x3x3 water check (a dry cube has 0
+    frames), range 16*floor(count/7) capped at 96 (32 at 16, 96 at 42) with
+    block-position distance, Conduit Power 29 for 260 ticks every 40 ticks to
+    wet/rain players, attack only at 42 frames with 4 damage to one hostile
+    in water/rain within 8 blocks, a dead or out-of-range target clears and
+    waits for the next 40-tick refresh, ambient/attack/activate sounds and
+    particles (also when inactive), saves).
+    Paintings, frames, fishing bobber, leash knots, clouds and displays are
+    emitted on boot and dimension travel and persisted where vanilla does;
+    all spawn packets carry the real 26.3 `name263`/`entity263` data.
+    Client side: `app/js/game/other-entities263.js` (26.3 entity tables,
+    packet fields, painting variants, display interpolation, map-in-frame),
+    `app/js/game/entities.js` and `leash-knot.js` (spawn/update/destroy for
+    all groups, cloud radius metadata 20, display update interpolation),
+    `app/js/render/other-entities263.js` and `entity-renderer.js` (51
+    painting textures, glow frames, chest boats, minecarts, leash knots,
+    item/block/text displays with transform interpolation and the 4 billboard
+    modes), `app/js/game/interaction.js`, `vehicle.js`, `entity-pick-radius.js`
+    and `riding-lifecycle.js` (all 22 boat items, 6 cart items, frames,
+    paintings, lead, rod; 26.3 boat box; pick radii; detach cleanup),
+    `app/js/audio/sound.js` (`MODERN_FALLBACK263` aliases for item-3 events:
+    lead, glow frame, fishing_bobber, boat/minecart, conduit), and
+    `tools/build-share.mjs` (forwards `world/entities263.js` and
+    `world/items263.js` from the core to module bundles through
+    `window.__mcShared`, bundles `protocol/snbt.js`, allows
+    `painting-variants263-data.js`, optional `MCJS_BUILD_METAFILE`).
+    Tests: `tests/test-boats263.mjs` (441), `tests/test-minecarts263.mjs`
+    (210), `tests/test-frames-paintings263.mjs` (134),
+    `tests/test-fishing263.mjs` (658), `tests/test-leash263.mjs` (79),
+    `tests/test-area-cloud263.mjs` (136), `tests/test-displays263.mjs` (107),
+    `tests/test-conduit263.mjs` (92), the umbrella
+    `tests/test-other-entities263.mjs` (107), the real `LocalServer`
+    end-to-end and save test `tests/test-other-entities263-server.mjs` (116),
+    `tests/test-other-entities-client263.mjs` (333),
+    `tests/test-other-entities-render263.mjs` (116),
+    `tests/test-other-entities-interact263.mjs` (265),
+    `tests/test-other-entities-client-wiring263.mjs` (172),
+    `tests/test-other-entities-sounds263.mjs` (214),
+    `tests/test-other-entities-rideui263.mjs` (47),
+    `tests/test-other-entities-render-assets263.mjs` (66) and the updated
+    `tests/test-lingering-cloud.mjs`; all 18 item-3 tests are wired in
+    `tests/test-263-all.sh`.
+    Approximations: boat paddle and minecart rail physics keep the existing
+    JS equations (now with 26.3 hitboxes) instead of a full 26.3 integrator;
+    boat hulls use the real 26.3 jar models (`boat263`) with 26.3 boat and
+    chest-boat textures, but the paddles do not animate; minecart health stays 2 hits;
+    spawner cart defaults to pig; TNT power is the stored power or 4; junk and
+    treasure fishing tables were verified against the official 26.3 release
+    data (fixtures under
+    `tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing*`),
+    and enchant level-30 rolls, `set_damage` rounding and water-bottle junk
+    damage are approximate, not bit-exact Java; the server fishing tick uses
+    a simplified wait then 20..80 tick hooked window and does not apply the
+    rain/sky speed roll; leash snapping is a hard 12-block check without
+    elastic spring physics, the 25w16a multi-leash is not implemented and a
+    hand click on a fence knot is not modelled; cloud particles use legacy
+    wire ids (15 for entity_effect, 4 for bubble) and the break sound is
+    `entity.splash_potion.break`; conduit particles fall back to the nearest
+    legacy wire particle and the active block state only flips the legacy
+    metadata bit; minecart spawner carts keep the pig default until
+    configured and a command-block cart edit screen needs a server hook;
+    minecart rail Y uses the legacy internal offset; boat fast-crash shatter
+    keeps the old planks-and-sticks drop; display text rendering uses a
+    font-mesh fallback, item display context transforms and display shadows
+    are not drawn; chunk entity NBT is written for vanilla-shaped saves but
+    not read back into live item-3 entities on chunk load (the per-dimension
+    `packDimState`/`unpackDimState` path is authoritative); chest boat chests
+    open on sneak-use, or by right-clicking while riding the boat (the local
+    client sends use-entity on the ridden boat); hopper minecarts push only
+    to the container directly below; creative breaks drop nothing.
+
 ## Remaining gaps and sizes
 
 ### Blocks and items
@@ -221,11 +336,6 @@ M = days, L = 1-2 weeks, XL = a month or more.
   tables are baked only. File: `tools/build-live-blocks263.mjs:14-26`.
 
 ### Recipes and loot
-- **Brewing table (M).** 279 `recipes/brewing/*.json` files are not loaded.
-  Server uses the 1.8 potion damage table. New potions (infested, oozing,
-  weaving, wind_charged and long/strong forms) are absent. No brewing tab.
-  File: `app/assets/minecraft/recipes/brewing/`,
-  `app/js/local/server.js:14968-15075`, `app/js/game/recipe-book.js:6-11`.
 - **Recipe tag rebuild (S).** 21 item tags are pre-expanded in recipe ids; the
   fixture has only 1 item tag. File: `tools/build-data263.mjs`.
 - **Entity loot tables (L).** 40 of 109 fixture tables missing; 37 belong to
@@ -246,8 +356,16 @@ M = days, L = 1-2 weeks, XL = a month or more.
   wither_skeleton, zoglin, zombie_nautilus, zombie_villager. Each needs AI,
   model and loot. Files: `app/js/local/vanilla26/entities-live263.js`,
   `app/js/local/mobs.js`, `app/js/render/entity-renderer.js`.
-- **Other missing entities (XL).** boats, minecarts, item frame, painting,
-  display entities, fishing bobber, area effect cloud, conduit.
+- **Other entity approximations (S-M).** Item 3 covers boats/chest boats,
+  minecarts, item/glow frames, display entities, the fishing bobber with
+  real 26.3 fishing tables, leash knots, area effect clouds, all 51 painting
+  variants and the conduit. Remaining approximations are listed in item 15
+  above: legacy-style boat/minecart physics with 26.3 hitboxes and legacy
+  rail Y, static boat paddle animation, approximate fishing enchant rolls
+  and simplified server fishing tick, simplified leash spring/multi-leash
+  and hand-click knot, legacy wire particle ids for clouds/conduits, an
+  approximate client text-display fallback, spawner cart pig default and no
+  command-cart edit hook, and chunk entity NBT not read back on chunk load.
 - **Named spawn eggs (M).** 88 named egg items do nothing; server accepts
   only id 383 with damage. File: `app/js/local/server.js:12062-12070`,
   `app/js/game/interaction.js:652`.
@@ -286,4 +404,25 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - `node tests/test-legacy-drops-copy263.mjs`: 391 passed, 0 failed.
 - `node tests/test-loot-engine263.mjs`: 141 checks passed.
 - `node tools/build-docs.mjs --check`: all doc pages in sync.
-- `bash tests/test-263-all.sh`: exit 0, 107 sections, all checks passed (log `out/test-all.log`).
+- `bash tests/test-263-all.sh`: item 2 full run passed 107 sections; the 18 item-3 sections are wired (125 sections total; item-3 full-suite log `out/test-all.log`).
+- `node tests/test-boats263.mjs`: 441 passed, 0 failed.
+- `node tests/test-minecarts263.mjs`: 210 passed, 0 failed.
+- `node tests/test-frames-paintings263.mjs`: 134 passed, 0 failed; `node tools/build-paintings263.mjs --check`: 51 variants in sync.
+- `node tests/test-fishing263.mjs`: 658 passed, 0 failed; `tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing.json`, `fishing/fish.json`, `fishing/junk.json` and `fishing/treasure.json` carry the real 26.3 tables.
+- `node tests/test-leash263.mjs`: 79 passed, 0 failed.
+- `node tests/test-area-cloud263.mjs`: 136 passed, 0 failed.
+- `node tests/test-displays263.mjs`: 107 passed, 0 failed.
+- `node tests/test-conduit263.mjs`: 92 passed, 0 failed.
+- `node tests/test-other-entities263.mjs`: 107 passed, 0 failed (umbrella data audit: 38 item-3 entity types, 22 boats, 7 carts, 2 frames, 3 displays, 51 painting variants, 4 fishing tables, conduit 42/16/96 rules).
+- `node tests/test-other-entities263-server.mjs`: 116 passed, 0 failed (real `LocalServer` end-to-end, packets, saves, dimension swap, chunk NBT).
+- `node tests/test-other-entities-client263.mjs`: 333 passed, 0 failed.
+- `node tests/test-other-entities-render263.mjs`: 116 passed, 0 failed.
+- `node tests/test-other-entities-interact263.mjs`: 265 passed, 0 failed.
+- `node tests/test-other-entities-client-wiring263.mjs`: 172 passed, 0 failed.
+- `node tests/test-other-entities-sounds263.mjs`: 214 checks, 0 failed.
+- `node tests/test-other-entities-rideui263.mjs`: 47 passed, 0 failed.
+- `node tests/test-other-entities-render-assets263.mjs`: 66 passed, 0 failed.
+- `node tests/test-lingering-cloud.mjs`: 45 ok, 0 failed (wired as the 18th item-3 section).
+- `node tools/build-docs.mjs --check`: exit 0 after the item-3 docs HTML rebuild.
+- `node tools/build-share.mjs`: exit 0; `dist/play.html` boots to the main menu in headless Chromium with no page errors.
+- `node tests/test-brewing-effects263.mjs`: 53 checks, 0 failed.

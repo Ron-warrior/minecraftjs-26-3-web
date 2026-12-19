@@ -1,0 +1,52 @@
+{
+  "version": "26.3",
+  "source": "Official 26.3 release data files (InventivetalentDev/minecraft-assets tag 26.3, asset path data/minecraft/loot_table/gameplay/fishing.json and gameplay/fishing/{fish,junk,treasure}.json), copied to tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing/. 26.3 uses the newer loot-table syntax (loot_table value, condition, modifier, set_potion id) but the entries, weights, quality, counts, set_damage, enchant_with_levels, biome check and in_open_water condition are the same as 1.21.1.",
+  "tables": {
+    "fishing": {
+      "type": "minecraft:fishing",
+      "entries": [
+        { "type": "loot_table", "table": "junk", "weight": 10, "quality": -2 },
+        { "type": "loot_table", "table": "treasure", "weight": 5, "quality": 2, "condition": "in_open_water" },
+        { "type": "loot_table", "table": "fish", "weight": 85, "quality": -1 }
+      ]
+    },
+    "fish": {
+      "type": "minecraft:fishing",
+      "entries": [
+        { "name": "cod", "weight": 60 },
+        { "name": "salmon", "weight": 25 },
+        { "name": "tropical_fish", "weight": 2 },
+        { "name": "pufferfish", "weight": 13 }
+      ]
+    },
+    "junk": {
+      "type": "minecraft:fishing",
+      "entries": [
+        { "name": "lily_pad", "weight": 17 },
+        { "name": "leather_boots", "weight": 10, "set_damage": { "min": 0.0, "max": 0.9 } },
+        { "name": "leather", "weight": 10 },
+        { "name": "bone", "weight": 10 },
+        { "name": "potion", "weight": 10, "set_potion": "water" },
+        { "name": "string", "weight": 5 },
+        { "name": "fishing_rod", "weight": 2, "set_damage": { "min": 0.0, "max": 0.9 } },
+        { "name": "bowl", "weight": 10 },
+        { "name": "stick", "weight": 5 },
+        { "name": "ink_sac", "weight": 1, "count": 10 },
+        { "name": "tripwire_hook", "weight": 10 },
+        { "name": "rotten_flesh", "weight": 10 },
+        { "name": "bamboo", "weight": 10, "condition": "jungle_biome" }
+      ]
+    },
+    "treasure": {
+      "type": "minecraft:fishing",
+      "entries": [
+        { "name": "name_tag", "weight": 1 },
+        { "name": "saddle", "weight": 1 },
+        { "name": "bow", "weight": 1, "set_damage": { "min": 0.0, "max": 0.25 }, "enchant_levels": 30 },
+        { "name": "fishing_rod", "weight": 1, "set_damage": { "min": 0.0, "max": 0.25 }, "enchant_levels": 30 },
+        { "name": "book", "weight": 1, "enchant_levels": 30 },
+        { "name": "nautilus_shell", "weight": 1 }
+      ]
+    }
+  }
+}
