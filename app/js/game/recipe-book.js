@@ -1,7 +1,11 @@
 // Pure DOM-free index and logic for the 26.3 recipe book UI.
-// Reads the four data tables already loaded into game.assets.data:
-// recipes263, cooking263, stonecutting263 and smithing263.
+// Reads the data tables already loaded into game.assets.data:
+// recipes263, cooking263, stonecutting263, smithing263 and brewing263.
 // No rendering or container side effects live here so Node tests can import it.
+
+const RECIPE_CATEGORY_ORDER = ['crafting', 'cooking', 'stonecutting', 'smithing', 'brewing'];
+// Lazy per-entry normalized search text cache (built entries have names baked in).
+const searchHayCache = new WeakMap();
 
 export const RECIPE_BOOK_CATEGORIES = [
   { id: 'crafting', label: 'Crafting' },
@@ -112,8 +116,13 @@ export function matchesIngredient(stack, ingredientOrRef) {
   if (id === null) return false;
   const damageRaw = stack.damage !== undefined ? stack.damage : (stack.meta !== undefined ? stack.meta : 0);
   const damage = asInt(damageRaw) ?? 0;
-  const ing = normalizeIngredient(ingredientOrRef);
-  if (!ing) return false;
+  // Requirements produced by normalizeIngredient() already carry ids + meta
+  // (+ aliases); use them directly instead of allocating a fresh copy.
+  let ing = ingredientOrRef;
+  if (typeof ing !== 'object' || !Array.isArray(ing.ids) || typeof ing.meta !== 'number' || ing.ref === undefined) {
+    ing = normalizeIngredient(ing);
+    if (!ing) return false;
+  }
   if (ing.ids.includes(id)) {
     const meta = ing.meta;
     if (WILDCARD_META.has(meta)) return true;
@@ -163,7 +172,12 @@ function candidateGroups(ing, groups) {
 
 function canAssignAll(reqs, groups) {
   if (!reqs.length) return true;
-  const candidates = reqs.map((req) => candidateGroups(req, groups));
+  const candidates = new Array(reqs.length);
+  for (let i = 0; i < reqs.length; i++) {
+    const c = candidateGroups(reqs[i], groups);
+    if (!c.length) return false;
+    candidates[i] = c;
+  }
   const order = reqs.map((_, i) => i).sort((a, b) => candidates[a].length - candidates[b].length);
   const remaining = groups.map((g) => g.count);
   const failed = new Set();
@@ -227,7 +241,25 @@ export function analyzeCraftability(entry, inventoryStacks = [], opts = {}) {
     return { craftable: true, missing: [] };
   }
   const groups = aggregateInventory(inventoryStacks);
-  if (canAssignAll(reqs, groups)) return { craftable: true, missing: [] };
+  if (reqs.length === 1) {
+    const req = reqs[0];
+    let have = 0;
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      if (matchesIngredient(g, req)) have += g.count;
+    }
+    if (have >= 1) return { craftable: true, missing: [] };
+    return {
+      craftable: false,
+      missing: [{
+        ingredient: req,
+        need: 1,
+        have: 0,
+        label: req.label || (req.ids && req.ids.length ? `Item ${req.ids[0]}` : 'Ingredient'),
+      }],
+    };
+  }
+  if (groups.length && canAssignAll(reqs, groups)) return { craftable: true, missing: [] };
 
   // Build a readable missing list. Group identical requirements first; this
   // gives "need 4, have 1" for repeated cells like four planks.
@@ -285,25 +317,32 @@ function fallbackNameFor(stack) {
 function makeNameFor(opts) {
   const user = opts && typeof opts.nameFor === 'function' ? opts.nameFor : null;
   const itemNames = opts && opts.itemNames;
+  const cache = new Map();
   return (stack) => {
     if (!stack) return 'Item';
+    const cacheKey = `${stack.id}:${stack.damage || 0}`;
+    const cached = cache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    let name = null;
     if (user) {
       try {
         const n = user(stack);
-        if (n !== undefined && n !== null && String(n).length) return String(n);
+        if (n !== undefined && n !== null && String(n).length) name = String(n);
       } catch { /* fall through */ }
     }
-    if (itemNames) {
+    if (name === null && itemNames) {
       if (typeof itemNames.get === 'function') {
         const hit = itemNames.get(stack.id);
-        if (typeof hit === 'string' && hit) return hit;
-        if (hit && hit.displayName) return String(hit.displayName);
+        if (typeof hit === 'string' && hit) name = hit;
+        else if (hit && hit.displayName) name = String(hit.displayName);
       } else if (itemNames[stack.id] !== undefined) {
         const hit = itemNames[stack.id];
-        return typeof hit === 'string' ? hit : String(hit.displayName || itemNames[stack.id]);
+        name = typeof hit === 'string' ? hit : String(hit.displayName || itemNames[stack.id]);
       }
     }
-    return fallbackNameFor(stack);
+    if (name === null) name = fallbackNameFor(stack);
+    cache.set(cacheKey, name);
+    return name;
   };
 }
 
@@ -736,16 +775,7 @@ function buildSmithingEntries(smithing263, nameFor, out) {
   }
 }
 
-export function buildRecipeBook(data, opts = {}) {
-  const source = data || {};
-  const nameFor = makeNameFor(opts);
-  const out = { crafting: [], cooking: [], stonecutting: [], smithing: [], brewing: [] };
-  buildCraftingEntries(source.recipes263, nameFor, out);
-  buildCookingEntries(source.cooking263, nameFor, out);
-  buildStonecuttingEntries(source.stonecutting263, nameFor, out);
-  buildSmithingEntries(source.smithing263, nameFor, out);
-  buildBrewingEntries(source.brewing263, nameFor, out);
-  const entries = [...out.crafting, ...out.cooking, ...out.stonecutting, ...out.smithing, ...out.brewing];
+function dedupeCategoryKeys(entries) {
   // Keys must stay unique even if a future data file repeats an id.
   const seenKeys = new Map();
   for (const e of entries) {
@@ -753,6 +783,99 @@ export function buildRecipeBook(data, opts = {}) {
     seenKeys.set(e.key, n + 1);
     if (n > 0) e.key = `${e.key}#${n}`;
   }
+  return entries;
+}
+
+function buildCategoryEntries(source, category, nameFor) {
+  const out = { crafting: [], cooking: [], stonecutting: [], smithing: [], brewing: [] };
+  if (category === 'crafting') buildCraftingEntries(source.recipes263, nameFor, out);
+  else if (category === 'cooking') buildCookingEntries(source.cooking263, nameFor, out);
+  else if (category === 'stonecutting') buildStonecuttingEntries(source.stonecutting263, nameFor, out);
+  else if (category === 'smithing') buildSmithingEntries(source.smithing263, nameFor, out);
+  else if (category === 'brewing') buildBrewingEntries(source.brewing263, nameFor, out);
+  return dedupeCategoryKeys(out[category] || []);
+}
+
+function countValidRecipes(list) {
+  if (!Array.isArray(list)) return 0;
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    const recipe = list[i];
+    if (recipe && typeof recipe === 'object') n++;
+  }
+  return n;
+}
+
+function rawCategoryCounts(source) {
+  const cooking = source.cooking263;
+  const smithing = source.smithing263;
+  const brewing = source.brewing263;
+  const brewingList = Array.isArray(brewing && brewing.recipes) ? brewing.recipes : (Array.isArray(brewing) ? brewing : []);
+  return {
+    crafting: countValidRecipes(source.recipes263 && source.recipes263.recipes),
+    cooking: countValidRecipes(cooking && cooking.smelting) + countValidRecipes(cooking && cooking.blasting)
+      + countValidRecipes(cooking && cooking.smoking) + countValidRecipes(cooking && cooking.campfire),
+    stonecutting: countValidRecipes(source.stonecutting263 && source.stonecutting263.recipes),
+    smithing: countValidRecipes(smithing && smithing.transform) + countValidRecipes(smithing && smithing.trim),
+    brewing: countValidRecipes(brewingList),
+  };
+}
+
+export function buildRecipeBookCategory(data, category, opts = {}) {
+  const source = data || {};
+  const cat = String(category || '');
+  if (!RECIPE_CATEGORY_ORDER.includes(cat)) return [];
+  const nameFor = makeNameFor(opts);
+  return buildCategoryEntries(source, cat, nameFor);
+}
+
+export function createRecipeBookIndex(data, opts = {}) {
+  const source = data || {};
+  const categoryCounts = rawCategoryCounts(source);
+  const nameFor = makeNameFor(opts);
+  const built = Object.create(null);
+  const getCategory = (category) => {
+    const cat = String(category || '');
+    if (!RECIPE_CATEGORY_ORDER.includes(cat)) return [];
+    if (built[cat]) return built[cat];
+    const list = buildCategoryEntries(source, cat, nameFor);
+    built[cat] = list;
+    return list;
+  };
+  const byCategory = {};
+  for (const cat of RECIPE_CATEGORY_ORDER) {
+    Object.defineProperty(byCategory, cat, {
+      enumerable: true,
+      configurable: true,
+      get() { return getCategory(cat); },
+    });
+  }
+  let allEntries = null;
+  const index = {
+    categoryCounts,
+    byCategory,
+    getCategory,
+    get entries() {
+      if (allEntries) return allEntries;
+      const list = [];
+      for (const cat of RECIPE_CATEGORY_ORDER) {
+        const entries = getCategory(cat);
+        for (let i = 0; i < entries.length; i++) list.push(entries[i]);
+      }
+      allEntries = list;
+      return allEntries;
+    },
+  };
+  return index;
+}
+
+export function buildRecipeBook(data, opts = {}) {
+  const source = data || {};
+  const nameFor = makeNameFor(opts);
+  const out = { crafting: [], cooking: [], stonecutting: [], smithing: [], brewing: [] };
+  for (const cat of RECIPE_CATEGORY_ORDER) out[cat] = buildCategoryEntries(source, cat, nameFor);
+  const entries = [...out.crafting, ...out.cooking, ...out.stonecutting, ...out.smithing, ...out.brewing];
+  dedupeCategoryKeys(entries);
   const categoryCounts = {
     crafting: out.crafting.length,
     cooking: out.cooking.length,
@@ -772,7 +895,16 @@ function normalizeSearch(value) {
     .trim();
 }
 
-function searchHaystack(entry, nameFor) {
+function searchHaystack(entry, nameFor, nameKey) {
+  const cache = searchHayCache.get(entry);
+  if (cache) {
+    if (nameKey === null) {
+      if (cache.fallback !== undefined) return cache.fallback;
+    } else if (cache.named && cache.named.key === nameKey) {
+      return cache.named.hay;
+    }
+  }
+  const custom = nameKey !== null;
   const parts = [
     entry.title, entry.id, entry.type, entry.subtitle, entry.station, entry.category,
     entry.potion, entry.inputPotion, entry.reagent, entry.inputItem,
@@ -785,26 +917,49 @@ function searchHaystack(entry, nameFor) {
   // Search also covers every tag option name even if a tag label is abbreviated.
   for (const req of entry.requirements || []) {
     if (!req || !req.ids) continue;
-    for (const id of req.ids) parts.push(nameFor({ id, damage: req.meta >= 0 ? req.meta : 0, count: 1 }));
+    for (const id of req.ids) {
+      if (custom) parts.push(nameFor({ id, damage: req.meta >= 0 ? req.meta : 0, count: 1 }));
+      else parts.push(fallbackNameFor({ id }));
+    }
   }
-  return normalizeSearch(parts.filter(Boolean).join(' '));
+  const hay = normalizeSearch(parts.filter(Boolean).join(' '));
+  if (nameKey === null) {
+    if (cache) cache.fallback = hay;
+    else searchHayCache.set(entry, { fallback: hay });
+  } else {
+    if (cache) cache.named = { key: nameKey, hay };
+    else searchHayCache.set(entry, { named: { key: nameKey, hay } });
+  }
+  return hay;
 }
 
 export function filterEntries(entriesOrIndex, opts = {}) {
-  const index = entriesOrIndex && !Array.isArray(entriesOrIndex) && Array.isArray(entriesOrIndex.entries)
-    ? entriesOrIndex : null;
-  const source = index ? index.entries : (Array.isArray(entriesOrIndex) ? entriesOrIndex : []);
   const category = opts.category === undefined ? 'crafting' : opts.category;
+  let source = [];
+  if (Array.isArray(entriesOrIndex)) {
+    source = entriesOrIndex;
+  } else if (entriesOrIndex && typeof entriesOrIndex === 'object') {
+    const useCategory = category && category !== 'all';
+    if (useCategory && typeof entriesOrIndex.getCategory === 'function') {
+      source = entriesOrIndex.getCategory(category);
+    } else if (useCategory && entriesOrIndex.byCategory) {
+      source = entriesOrIndex.byCategory[category];
+    } else if (Array.isArray(entriesOrIndex.entries)) {
+      source = entriesOrIndex.entries;
+    }
+    if (!Array.isArray(source)) source = [];
+  }
   const query = normalizeSearch(opts.query || '');
   const tokens = query ? query.split(' ').filter(Boolean) : [];
-  const nameFor = makeNameFor(opts);
+  const nameKey = typeof opts.nameFor === 'function' ? opts.nameFor : (opts.itemNames || null);
+  const nameFor = tokens.length && nameKey ? makeNameFor(opts) : null;
   const inventory = Array.isArray(opts.inventory) ? opts.inventory : [];
   const out = [];
   for (const entry of source) {
     if (!entry) continue;
     if (category && category !== 'all' && entry.category !== category) continue;
     if (tokens.length) {
-      const hay = searchHaystack(entry, nameFor);
+      const hay = searchHaystack(entry, nameFor, nameKey);
       if (!tokens.every((t) => hay.includes(t))) continue;
     }
     if (opts.craftableOnly) {
@@ -877,6 +1032,8 @@ export function getIngredientRefs(entry) {
 export default {
   RECIPE_BOOK_CATEGORIES,
   buildRecipeBook,
+  buildRecipeBookCategory,
+  createRecipeBookIndex,
   matchesIngredient,
   analyzeCraftability,
   filterEntries,

@@ -9,7 +9,7 @@
 import { TextField } from './widgets.js';
 import {
   RECIPE_BOOK_CATEGORIES,
-  buildRecipeBook,
+  createRecipeBookIndex,
   analyzeCraftability,
   filterEntries,
 } from '../game/recipe-book.js';
@@ -38,8 +38,10 @@ const CATEGORY_LABELS = {
 };
 const BOOK_ICON = { id: 340, count: 1, damage: 0, nbt: null };
 const recipeIndexCache = new WeakMap();
+let cachedCategoryLabels = null;
 
 function categoryLabels() {
+  if (cachedCategoryLabels) return cachedCategoryLabels;
   const labels = { ...CATEGORY_LABELS };
   for (const c of RECIPE_BOOK_CATEGORIES || []) {
     if (typeof c === 'string') labels[c] = c.charAt(0).toUpperCase() + c.slice(1);
@@ -48,7 +50,18 @@ function categoryLabels() {
       labels[id] = c.label || CATEGORY_LABELS[id] || (id.charAt(0).toUpperCase() + id.slice(1));
     }
   }
+  cachedCategoryLabels = labels;
   return labels;
+}
+
+function emptyRecipeIndex() {
+  const empty = { crafting: [], cooking: [], stonecutting: [], smithing: [], brewing: [] };
+  return {
+    categoryCounts: { crafting: 0, cooking: 0, stonecutting: 0, smithing: 0, brewing: 0 },
+    byCategory: empty,
+    entries: [],
+    getCategory: () => [],
+  };
 }
 
 function rectOf(value) {
@@ -121,6 +134,16 @@ export class RecipeBookUI {
     this._inventorySig = '';
     this._layout = null;
     this._lastPageSize = 1;
+    this._ctx = null;
+    this._ctxSet = false;
+    this._nameCache = new Map();
+    this._nameForFn = (stack) => this._nameFor(stack);
+    this._filterVersion = 0;
+    this._layoutCache = null;
+    this._layoutKey = '';
+    this._rowCacheKey = '';
+    this._rowModels = [];
+    this._labels = categoryLabels();
 
     this.searchField = new TextField(0, 0, 120, 10, {
       maxLength: 40,
@@ -143,14 +166,13 @@ export class RecipeBookUI {
     }
     let built = null;
     try {
-      built = buildRecipeBook(data || {}, {
-        nameFor: (stack) => this._nameFor(stack),
+      built = createRecipeBookIndex(data || {}, {
+        nameFor: this._nameForFn,
       });
     } catch (e) {
       built = null;
     }
-    if (!built) built = { entries: [], categories: [], byCategory: {} };
-    if (!built.entries) built.entries = [];
+    if (!built) built = emptyRecipeIndex();
     if (data && typeof data === 'object') recipeIndexCache.set(data, built);
     this.index = built;
     return built;
@@ -158,13 +180,22 @@ export class RecipeBookUI {
 
   _nameFor(stack) {
     if (!stack) return '';
+    const id = stack.id;
+    const damage = stack.damage !== undefined ? stack.damage
+      : (stack.meta !== undefined ? stack.meta : 0);
+    const cacheKey = `${id}|${damage}`;
+    const cached = this._nameCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    let name = '';
     try {
       if (this.game && this.game.items && typeof this.game.items.displayName === 'function') {
-        const name = this.game.items.displayName(stack);
-        if (name) return name;
+        const got = this.game.items.displayName(stack);
+        if (got) name = String(got);
       }
     } catch { /* item table not ready */ }
-    return typeof stack.id === 'number' ? 'Item ' + stack.id : '';
+    if (!name) name = typeof id === 'number' ? 'Item ' + id : '';
+    this._nameCache.set(cacheKey, name);
+    return name;
   }
 
   _recipeContext() {
@@ -216,9 +247,29 @@ export class RecipeBookUI {
     return entry && (entry.key || entry.id || entry.name || String(i));
   }
 
-  _isCraftable(entry) {
+  _stateFor(entry) {
     const key = this._entryKey(entry);
-    return this._craftability.get(key) !== false;
+    if (this._notApplicable.has(key)) {
+      return { ready: this._craftability.get(key) !== false, reason: this._notApplicable.get(key) || '' };
+    }
+    if (!this._stacks) this._stacks = this._inventoryStacks();
+    if (!this._ctxSet) {
+      this._ctx = this._recipeContext();
+      this._ctxSet = true;
+    }
+    let ingredientsReady = true;
+    try { ingredientsReady = normalizeResult(analyzeCraftability(entry, this._stacks, { items: this.game && this.game.items })); } catch { ingredientsReady = true; }
+    let compat = { ok: true, reason: '' };
+    try { compat = canApplyRecipe(entry, this._ctx) || { ok: false, reason: 'Recipe unavailable' }; } catch { compat = { ok: false, reason: 'Recipe unavailable' }; }
+    const ready = ingredientsReady && compat.ok;
+    const reason = compat.ok ? '' : (compat.reason || 'Requires another station');
+    this._craftability.set(key, ready);
+    this._notApplicable.set(key, reason);
+    return { ready, reason };
+  }
+
+  _isCraftable(entry) {
+    return this._stateFor(entry).ready;
   }
 
   _refresh() {
@@ -229,13 +280,15 @@ export class RecipeBookUI {
     this._craftability = new Map();
     this._notApplicable = new Map();
     const ctx = this._recipeContext();
+    this._ctx = ctx;
+    this._ctxSet = true;
     let entries = [];
     const opts = {
       category: this.category,
       query: this.searchField ? this.searchField.text : '',
-      craftableOnly: this.craftableOnly,
+      craftableOnly: false,
       inventory: stacks,
-      nameFor: (stack) => this._nameFor(stack),
+      nameFor: this._nameForFn,
     };
     try {
       entries = filterEntries(idx, opts);
@@ -244,6 +297,9 @@ export class RecipeBookUI {
     }
     if (!Array.isArray(entries)) {
       let source = idx && idx.byCategory && idx.byCategory[this.category];
+      if (!Array.isArray(source) && idx && typeof idx.getCategory === 'function') {
+        try { source = idx.getCategory(this.category); } catch { source = null; }
+      }
       if (!Array.isArray(source)) {
         source = (idx && idx.entries) || [];
         source = source.filter((e) => !e.category || e.category === this.category);
@@ -254,21 +310,23 @@ export class RecipeBookUI {
         return hay.includes(q);
       }) : source.slice();
     }
-    // Always compute craftability and screen applicability here: the row
-    // badge, ghost click and craftable-only filter must agree with applyRecipe.
-    const filtered = [];
-    for (const entry of entries) {
-      const key = this._entryKey(entry);
-      let ingredientsReady = true;
-      try { ingredientsReady = normalizeResult(analyzeCraftability(entry, stacks, { items: this.game && this.game.items })); } catch { ingredientsReady = true; }
-      let compat = { ok: true, reason: '' };
-      try { compat = canApplyRecipe(entry, ctx) || { ok: false, reason: 'Recipe unavailable' }; } catch { compat = { ok: false, reason: 'Recipe unavailable' }; }
-      const ready = ingredientsReady && compat.ok;
-      this._craftability.set(key, ready);
-      this._notApplicable.set(key, compat.ok ? '' : (compat.reason || 'Requires another station'));
-      if (!this.craftableOnly || ready) filtered.push(entry);
+    // Craftability and station applicability are lazy (see _stateFor) so only
+    // the visible rows, the selected row and craftable-only filtering pay for
+    // them. The row badge, ghost click and craftable-only filter still agree
+    // with applyRecipe because every path uses the same _stateFor result.
+    let filtered;
+    if (this.craftableOnly) {
+      filtered = [];
+      for (const entry of entries) {
+        if (this._stateFor(entry).ready) filtered.push(entry);
+      }
+    } else {
+      filtered = entries;
     }
     this.filtered = filtered;
+    this._filterVersion = (this._filterVersion | 0) + 1;
+    this._rowCacheKey = '';
+    this._rowModels = [];
     if (this.selectedKey && !filtered.some((e) => this._entryKey(e) === this.selectedKey)) {
       // Keep a ghost selection visible only while it is still in the list;
       // it is cleared by category/search changes anyway.
@@ -324,7 +382,14 @@ export class RecipeBookUI {
     this.searchField.focused = false;
     this.status = '';
     this._refresh();
-    if (!this.index.entries.length) {
+    let total = 0;
+    if (this.index && this.index.categoryCounts) {
+      const c = this.index.categoryCounts;
+      total = (c.crafting | 0) + (c.cooking | 0) + (c.stonecutting | 0) + (c.smithing | 0) + (c.brewing | 0);
+    } else if (this.index && Array.isArray(this.index.entries)) {
+      total = this.index.entries.length;
+    }
+    if (!total) {
       this.status = 'No recipe data';
     }
   }
@@ -345,16 +410,24 @@ export class RecipeBookUI {
   _layoutNow() {
     let touch = false;
     try { touch = !!isTouchLayout(this.game); } catch { touch = false; }
-    const layout = computeRecipeBookLayout({
-      width: this.screen.width,
-      height: this.screen.height,
-      guiLeft: this.screen.guiLeft,
-      guiTop: this.screen.guiTop,
-      xSize: this.screen.xSize,
-      ySize: this.screen.ySize,
-      touch,
-      keypadOpen: this.keypadOpen,
-    });
+    const key = `${this.screen.width}|${this.screen.height}|${this.screen.guiLeft}|${this.screen.guiTop}|${this.screen.xSize}|${this.screen.ySize}|${touch ? 1 : 0}|${this.keypadOpen ? 1 : 0}`;
+    let layout = this._layoutCache && this._layoutCache.key === key ? this._layoutCache.layout : null;
+    if (!layout) {
+      layout = computeRecipeBookLayout({
+        width: this.screen.width,
+        height: this.screen.height,
+        guiLeft: this.screen.guiLeft,
+        guiTop: this.screen.guiTop,
+        xSize: this.screen.xSize,
+        ySize: this.screen.ySize,
+        touch,
+        keypadOpen: this.keypadOpen,
+      });
+      this._layoutCache = { key, layout };
+      this._layoutKey = key;
+      this._rowCacheKey = '';
+      this._rowModels = [];
+    }
     this._layout = layout;
     const rows = layout && (layout.rows || layout.rowRects);
     const rowH = (layout && layout.rowHeight) || (rows && rows[0] && rows[0].h) || 24;
@@ -475,7 +548,7 @@ export class RecipeBookUI {
     this._clampPage();
 
     const P = layout.panel;
-    const labels = categoryLabels();
+    const labels = this._labels || (this._labels = categoryLabels());
     const touch = (() => { try { return !!isTouchLayout(this.game); } catch { return false; } })();
     const closeRect = rectOf(layout.close || layout.closeButton);
     const tabs = Array.isArray(layout.tabs) ? layout.tabs : [];
@@ -571,20 +644,65 @@ export class RecipeBookUI {
       }
     }
 
-    // Recipe rows.
-    const start = this.page * rowsVisible;
-    const pageEntries = this.filtered.slice(start, start + rowsVisible);
-    if (!pageEntries.length) {
+    // Recipe rows: draw only the rowsVisible rows on this page. The row
+    // presentation (trimmed text, state badge, rects) is cached and reused
+    // until the page, list, selection, layout or inventory changes.
+    const rowKey = `${this._filterVersion}|${this.page}|${rowsVisible}|${this._layoutKey}|${this.selectedKey || ''}|${this._inventorySig}`;
+    if (this._rowCacheKey !== rowKey || !this._rowModels) {
+      const models = [];
+      const start = this.page * rowsVisible;
+      const limit = Math.min(this.filtered.length, start + rowsVisible);
+      for (let index = start; index < limit; index++) {
+        const i = index - start;
+        const entry = this.filtered[index];
+        const row = (rows && rows[i]) ? rows[i] : { x: listRect.x, y: listRect.y + i * rowH, w: listRect.w, h: rowH };
+        const rx = Math.floor(row.x), ry = Math.floor(row.y), rw = Math.floor(row.w), rh = Math.floor(row.h);
+        const key = this._entryKey(entry);
+        const selected = key === this.selectedKey;
+        const craftable = this._isCraftable(entry);
+        const iconX = rx + (rh >= 28 ? 7 : 5);
+        const iconY = ry + Math.floor((rh - 16) / 2);
+        const stack = entry.result;
+        const stateText = craftable ? 'Craft' : 'Ghost';
+        const stateColor = craftable ? 0xff93d6a3 : 0xffb58d8d;
+        let stateW = 0;
+        try { stateW = gui.textWidth(stateText); } catch { stateW = 30; }
+        const textX = iconX + 20;
+        const maxTextW = Math.max(12, rx + rw - textX - stateW - 12);
+        const title = entry.title || this._nameFor(stack) || entry.id || 'Recipe';
+        const subtitle = entry.subtitle || entry.station || entry.type || '';
+        const titleColor = selected ? 0xffffffff : craftable ? 0xffeef2f7 : 0xff8c95a3;
+        const subColor = selected ? 0xffc7d6e6 : 0xff8b97a7;
+        let shownTitle = String(title);
+        try {
+          if (gui.textWidth(shownTitle) > maxTextW && gui.font && gui.font.trimToWidth) shownTitle = gui.font.trimToWidth(shownTitle, maxTextW);
+        } catch { /* keep */ }
+        const hasSub = rh >= 28 && !!subtitle;
+        let shownSub = '';
+        if (hasSub) {
+          shownSub = String(subtitle);
+          const subMax = Math.max(8, rw - (textX - rx) - 8);
+          try {
+            if (gui.textWidth(shownSub) > subMax && gui.font && gui.font.trimToWidth) shownSub = gui.font.trimToWidth(shownSub, subMax);
+          } catch { /* keep */ }
+        }
+        models.push({
+          i, rx, ry, rw, rh, selected, craftable, iconX, iconY, stack,
+          stateText, stateColor, textX, titleColor, subColor, shownTitle,
+          shownSub, hasSub,
+          sx: rx + rw - stateW - 6,
+          sy: rh >= 28 ? ry + 9 : ry + Math.floor((rh - 8) / 2),
+        });
+      }
+      this._rowModels = models;
+      this._rowCacheKey = rowKey;
+    }
+    if (!this._rowModels.length) {
       const msg = this.filtered.length ? 'No recipes on this page' : 'No recipes match';
       gui.textCentered(msg, listRect.x + Math.floor(listRect.w / 2), listRect.y + Math.floor(listRect.h / 2) - 4, 0xffa8b2c0, false);
     }
-    for (let i = 0; i < pageEntries.length; i++) {
-      const entry = pageEntries[i];
-      const row = (rows && rows[i]) ? rows[i] : { x: listRect.x, y: listRect.y + i * rowH, w: listRect.w, h: rowH };
-      const rx = Math.floor(row.x), ry = Math.floor(row.y), rw = Math.floor(row.w), rh = Math.floor(row.h);
-      const key = this._entryKey(entry);
-      const selected = key === this.selectedKey;
-      const craftable = this._isCraftable(entry);
+    for (const m of this._rowModels) {
+      const { i, rx, ry, rw, rh, selected, craftable, iconX, iconY, stack, stateText, stateColor, textX, titleColor, subColor, shownTitle, shownSub, hasSub, sx, sy } = m;
       if (selected) {
         gui.rect(rx, ry, rx + rw, ry + rh, 0xff738fae);
         gui.rect(rx + 1, ry + 1, rx + rw - 1, ry + rh - 1, 0xff35475d);
@@ -592,39 +710,13 @@ export class RecipeBookUI {
         gui.rect(rx, ry, rx + rw, ry + rh, i % 2 ? 0xff1b2028 : 0xff1e242d);
       }
       if (selected) gui.rect(rx + 1, ry + 1, rx + 3, ry + rh - 1, 0xfff0c674);
-
-      const iconX = rx + (rh >= 28 ? 7 : 5);
-      const iconY = ry + Math.floor((rh - 16) / 2);
-      const stack = entry.result;
       this._drawItem(gui, stack, iconX, iconY, true);
-
-      const stateText = craftable ? 'Craft' : 'Ghost';
-      const stateColor = craftable ? 0xff93d6a3 : 0xffb58d8d;
-      let stateW = 0;
-      try { stateW = gui.textWidth(stateText); } catch { stateW = 30; }
-      const textX = iconX + 20;
-      const maxTextW = Math.max(12, rx + rw - textX - stateW - 12);
-      let title = entry.title || this._nameFor(stack) || entry.id || 'Recipe';
-      const subtitle = entry.subtitle || entry.station || entry.type || '';
-      const titleColor = selected ? 0xffffffff : craftable ? 0xffeef2f7 : 0xff8c95a3;
-      const subColor = selected ? 0xffc7d6e6 : 0xff8b97a7;
-      let shownTitle = String(title);
-      try {
-        if (gui.textWidth(shownTitle) > maxTextW && gui.font && gui.font.trimToWidth) shownTitle = gui.font.trimToWidth(shownTitle, maxTextW);
-      } catch { /* keep */ }
-      if (rh >= 28 && subtitle) {
+      if (hasSub) {
         gui.text(shownTitle, textX, ry + 4, titleColor, true);
-        let shownSub = String(subtitle);
-        const subMax = Math.max(8, rw - (textX - rx) - 8);
-        try {
-          if (gui.textWidth(shownSub) > subMax && gui.font && gui.font.trimToWidth) shownSub = gui.font.trimToWidth(shownSub, subMax);
-        } catch { /* keep */ }
         gui.text(shownSub, textX, ry + 15, subColor, false);
       } else {
         gui.text(shownTitle, textX, ry + Math.floor((rh - 8) / 2), titleColor, true);
       }
-      const sx = rx + rw - stateW - 6;
-      const sy = rh >= 28 ? ry + 9 : ry + Math.floor((rh - 8) / 2);
       gui.text(stateText, sx, sy, stateColor, true);
       if (!craftable) {
         // Ghost recipe: muted icon/title and no "Craft" cue. No hover needed.

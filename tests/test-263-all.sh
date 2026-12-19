@@ -240,6 +240,9 @@ node tests/test-recipe-book-brewing263.mjs
 echo '== 26.3 recipe book: tabs, search, craftable-only, ghost/action, touch keypad =='
 node tests/test-recipe-book.mjs
 
+echo '== 26.3 recipe book speed: open, tab switch, scroll draw, search (timed limits + click/placement) =='
+node tests/test-recipe-book-speed.mjs
+
 echo '== campfire block cooking: four slots, 600-tick timer, pop-out drops, save =='
 node tests/test-campfire-block.mjs
 
