@@ -1027,26 +1027,50 @@ export function openContainerScreen(game, win) {
 
 // ---------------------------------------------------------------- creative inventory
 
-const TABS = ['buildingBlocks', 'decorations', 'redstone', 'transportation', 'misc', 'search', 'food', 'tools', 'combat', 'brewing', 'materials', 'inventory'];
-const TAB_ICONS = [{ id: 45 }, { id: 175, damage: 5 }, { id: 331 }, { id: 27 }, { id: 327 }, { id: 345 }, { id: 260 }, { id: 258 }, { id: 283 }, { id: 373 }, { id: 280 }, { id: 54 }];
+// Vanilla 26.3 creative tabs come from app/data/creative.json in registration
+// order: buildingBlocks, coloredBlocks, natural, functional, redstone, hotbar,
+// search, tools, combat, foodAndDrink, ingredients, spawnEggs, op, inventory.
+// Each tab carries its 26.3 row/column/right alignment, type, background and
+// icon. CreativeModeInventoryScreen draws 7 columns of 26x32 tabs at 27px
+// spacing; hotbar/search/op/inventory are aligned to the right edge.
+function creativeStack(entry) {
+  if (Array.isArray(entry)) {
+    const id = entry[0] | 0, damage = entry[1] | 0, tag = entry[2];
+    return { id, count: 1, damage, nbt: tag ? { t: 10, name: '', v: tag } : null };
+  }
+  if (!entry || typeof entry !== 'object') return null;
+  const id = entry.id | 0, damage = entry.damage | 0;
+  let nbt = entry.nbt || null;
+  if (!nbt && entry.tag) nbt = { t: 10, name: '', v: entry.tag };
+  return { ...entry, id, count: entry.count ?? 1, damage, nbt };
+}
 
-// CreativeTabs.displayAllReleventItems for every tab, from client/data/creative.json (read from the game with
-// tools/creative-dump; search: GuiContainerCreative.updateCreativeSearch's list)
 function buildCreativeTabs(game) {
-  const tabs = {};
-  for (const t of game.assets.data.creative.tabs) tabs[t.label] = t.items.map(([id, damage, tag]) => ({ id, count: 1, damage, nbt: tag ? { t: 10, name: '', v: tag } : null }));
-  return tabs;
+  const raw = game && game.assets && game.assets.data && game.assets.data.creative;
+  const list = [];
+  const byLabel = {};
+  for (const t of Array.isArray(raw && raw.tabs) ? raw.tabs : []) {
+    if (!t || !t.label) continue;
+    const items = (Array.isArray(t.items) ? t.items : []).map(creativeStack).filter(Boolean);
+    byLabel[t.label] = items;
+    list.push({ ...t, items });
+  }
+  return { list, byLabel };
 }
 
 export class CreativeScreen extends ContainerScreen {
   constructor(game) {
     super(game, game.inventory);
     this.xSize = 195; this.ySize = 136;
+    this.creative = buildCreativeTabs(game);
+    CreativeScreen.tabs = this.creative.byLabel;
     this.tab = CreativeScreen.lastTab ?? 0;
+    if (this.creative.list.length) this.tab = Math.max(0, Math.min(this.creative.list.length - 1, this.tab | 0));
+    else this.tab = 0;
     this.scroll = 0;
-    if (!CreativeScreen.tabs) CreativeScreen.tabs = buildCreativeTabs(game);
     this.list = [];
     this.isScrolling = false;
+    this._searchHayCache = null;
   }
 
   init() {
@@ -1054,32 +1078,133 @@ export class CreativeScreen extends ContainerScreen {
     // InventoryEffectRenderer: with active effects the window moves right to make room for the list
     this.effectsShift = this.game.effects.size > 0;
     if (this.effectsShift) this.guiLeft = Math.floor(160 + (this.width - this.xSize - 200) / 2);
-    this.search = new TextField(this.guiLeft + 82, this.guiTop + 6, 89, 9, { maxLength: 15, background: false, focused: false, onChange: () => this.filter() });
+    // Vanilla 26.3 CreativeModeInventoryScreen uses a 50-character search box.
+    this.search = new TextField(this.guiLeft + 82, this.guiTop + 6, 89, 9, { maxLength: 50, background: false, focused: false, onChange: () => this.filter() });
     this.search.textColor = 0xffffff;
     this.setTab(this.tab);
   }
 
+  _currentTab() { return this.creative.list[this.tab] || null; }
+
+  _tabType(tab = this._currentTab()) {
+    if (!tab) return 'category';
+    const t = String(tab.type || '').toLowerCase();
+    if (t) return t;
+    if (tab.label === 'search') return 'search';
+    if (tab.label === 'inventory') return 'inventory';
+    if (tab.label === 'hotbar') return 'hotbar';
+    return 'category';
+  }
+
+  _tabIndex(label) { return this.creative.list.findIndex((t) => t && t.label === label); }
+
+  _hasScrollbar(tab = this._currentTab()) {
+    if (!tab || this._tabType(tab) === 'inventory') return false;
+    return tab.scrollbar !== false;
+  }
+
+  _tabBackground(tab = this._currentTab()) {
+    const bg = String((tab && tab.background) || 'items.png');
+    if (bg.includes('item_search')) return 'gui/container/creative_inventory/tab_item_search.png';
+    if (bg.includes('inventory')) return 'gui/container/creative_inventory/tab_inventory.png';
+    if (bg.startsWith('gui/')) return bg;
+    return 'gui/container/creative_inventory/tab_items.png';
+  }
+
   setTab(i) {
-    this.tab = i;
-    CreativeScreen.lastTab = i;
+    const list = this.creative.list;
+    if (!list.length) { this.tab = 0; this.scroll = 0; this.fields = []; this.list = []; this._layout(); return; }
+    const idx = Math.max(0, Math.min(list.length - 1, i | 0));
+    this.tab = idx;
+    CreativeScreen.lastTab = idx;
+    const tab = list[idx];
+    const type = this._tabType(tab);
     this.scroll = 0;
     this.fields = [];
-    if (TABS[i] === 'search') { this.fields.push(this.search); this.search.focused = true; this.filter(); }
-    else this.list = CreativeScreen.tabs[TABS[i]] || [];
+    if (this.search) this.search.focused = false;
+    if (type === 'search' && this.search) {
+      this.fields.push(this.search);
+      this.search.focused = true;
+      this.filter();
+      return;
+    }
+    this.list = type === 'inventory' ? [] : (tab.items || []);
     this._layout();
   }
 
+  // One lowercased haystack per search-list stack: tooltip lines (formatting
+  // stripped), live name/display name, the official 26.3 lang name when the
+  // asset table has it, and the live/26.3 ids. Built once per screen (and per
+  // advanced-tooltip/lang version) so typing does not rebuild every tooltip.
+  _searchHaystack(it, adv, items, assets) {
+    const parts = [];
+    const add = (v) => { if (v !== undefined && v !== null) { const s = String(v).toLowerCase(); if (s) parts.push(s); } };
+    try {
+      for (const l of (items.tooltip ? items.tooltip(it, adv) : []) || []) add(String(l).replace(/§./g, ''));
+    } catch { /* fall back to the names below */ }
+    let def = null;
+    try {
+      def = items.def ? items.def(it.id) : null;
+      const name = String((def && def.name) || (items.name ? items.name(it.id) : '') || '');
+      add(name);
+      // Official 26.3 item/block names use spaces where ids use underscores.
+      if (name) add(name.replace(/_/g, ' '));
+      if (def) add(def.displayName);
+      add(items.displayName ? items.displayName(it) : '');
+      // Fallback names: the 26.3 language table has the real display name even
+      // for old rows whose items.json displayName is still a 1.8 name.
+      if (name && assets && typeof assets.translate === 'function') {
+        for (const prefix of ['item.minecraft.', 'block.minecraft.']) {
+          const key = prefix + name;
+          try {
+            const s = assets.translate(key);
+            if (s && s !== key) add(s);
+          } catch { /* ignore */ }
+        }
+      }
+      add(it.id);
+      if (def && def.itemId263 !== undefined) add(def.itemId263);
+    } catch { /* keep whatever was collected */ }
+    return parts.join('\n');
+  }
+
+  _searchHaystacks() {
+    const items = this.game.items || {};
+    const assets = this.game.assets || {};
+    const adv = !!(this.game.settings && this.game.settings.advancedItemTooltips);
+    const key = (adv ? '1' : '0') + ':' + String(assets.langVersion || 0);
+    if (!this._searchHayCache || this._searchHayCache.key !== key) this._searchHayCache = { key, map: new WeakMap() };
+    return { adv, items, assets, map: this._searchHayCache.map };
+  }
+
   filter() {
-    const q = this.search.text.toLowerCase();
-    const all = CreativeScreen.tabs.search;
-    // updateCreativeSearch: any tooltip line (formatting stripped) containing the text
-    this.list = q ? all.filter((it) => this.game.items.tooltip(it, this.game.settings.advancedItemTooltips).some((l) => l.replace(/§./g, '').toLowerCase().includes(q))) : all;
+    const raw = this.search ? String(this.search.text || '') : '';
+    const q = raw.trim().toLowerCase();
+    const all = this.creative.byLabel.search || [];
+    if (!q) { this.list = all; this.scroll = 0; this._layout(); return; }
+    // updateCreativeSearch: any tooltip line (formatting stripped) containing
+    // the text. Also match the live item name, official 26.3 display name and
+    // live/26.3 ids so no item is lost to a missing or legacy tooltip name.
+    const { adv, items, assets, map } = this._searchHaystacks();
+    const numeric = /^\d+$/.test(q);
+    this.list = all.filter((it) => {
+      let hay = map.get(it);
+      if (hay === undefined) { hay = this._searchHaystack(it, adv, items, assets); map.set(it, hay); }
+      if (numeric) {
+        if (String(it.id) === q) return true;
+        try {
+          const def = items.def ? items.def(it.id) : null;
+          if (def && def.itemId263 !== undefined && String(def.itemId263) === q) return true;
+        } catch { /* fall through */ }
+      }
+      return hay.includes(q);
+    });
     this.scroll = 0;
     this._layout();
   }
 
   _layout() {
-    const inv = TABS[this.tab] === 'inventory';
+    const inv = this._tabType() === 'inventory';
     this.slotPos = [];
     if (inv) {
       // Survival layout inside the creative GUI
@@ -1094,7 +1219,7 @@ export class CreativeScreen extends ContainerScreen {
   maxScrollRows() { return Math.max(0, Math.ceil(this.list.length / 9) - 5); }
 
   gridItemAt(mx, my) {
-    if (TABS[this.tab] === 'inventory') return null;
+    if (this._tabType() === 'inventory') return null;
     const x = mx - this.guiLeft - 9, y = my - this.guiTop - 18;
     if (x < 0 || y < 0 || x >= 9 * 18 || y >= 5 * 18) return null;
     const col = Math.floor(x / 18), row = Math.floor(y / 18);
@@ -1105,22 +1230,23 @@ export class CreativeScreen extends ContainerScreen {
   render(gui, mx, my, partial) {
     gui.worldBackground();
     const L = this.guiLeft, T = this.guiTop;
-    // Tabs behind
-    for (let i = 0; i < 12; i++) if (i !== this.tab) this._drawTab(gui, i, false);
-    const tabTex = TABS[this.tab] === 'search' ? 'gui/container/creative_inventory/tab_item_search.png'
-      : TABS[this.tab] === 'inventory' ? 'gui/container/creative_inventory/tab_inventory.png' : 'gui/container/creative_inventory/tab_items.png';
+    const tab = this._currentTab();
+    const type = this._tabType(tab);
+    // Unselected tabs go behind the panel background, the selected tab on top.
+    for (let i = 0; i < this.creative.list.length; i++) if (i !== this.tab) this._drawTab(gui, i, false);
+    const tabTex = this._tabBackground(tab);
     if (this.effectsShift) drawEffects(this.game, gui, L - 124, T);
     gui.blit(tabTex, L, T, 0, 0, this.xSize, this.ySize);
-    if (TABS[this.tab] !== 'inventory') {
+    if (type !== 'inventory' && this._hasScrollbar(tab)) {
       const sx = L + 175, sy = T + 18;
       const enabled = this.maxScrollRows() > 0;
       gui.blit('gui/container/creative_inventory/tabs.png', sx, sy + Math.floor((112 - 17) * this.scroll), 232 + (enabled ? 0 : 12), 0, 12, 15);
     }
     this._drawTab(gui, this.tab, true);
-    if (TABS[this.tab] !== 'inventory') gui.text(tr('itemGroup.' + TABS[this.tab]), L + 8, T + 6, 0x404040, false);
+    if (tab && type !== 'inventory' && tab.title !== false) gui.text(tr('itemGroup.' + tab.label), L + 8, T + 6, 0x404040, false);
     // Grid items
     let hoverGrid = null;
-    if (TABS[this.tab] !== 'inventory') {
+    if (type !== 'inventory') {
       const start = Math.round(this.scroll * this.maxScrollRows()) * 9;
       for (let i = 0; i < 45; i++) {
         const it = this.list[start + i];
@@ -1140,7 +1266,7 @@ export class CreativeScreen extends ContainerScreen {
       if (it) this.game.itemRenderer.drawItem(gui, it, x, y);
       if (mx >= L + x - 1 && mx < L + x + 17 && my >= T + y - 1 && my < T + y + 17) { this.hovered = i; gui.rect(x, y, x + 16, y + 16, 0x80ffffff); }
     }
-    if (TABS[this.tab] === 'inventory') {
+    if (type === 'inventory') {
       // destroy item slot
       const dx = 173, dy = 112;
       if (mx >= L + dx - 1 && mx < L + dx + 17 && my >= T + dy - 1 && my < T + dy + 17) gui.rect(dx, dy, dx + 16, dy + 16, 0x80ffffff);
@@ -1153,37 +1279,42 @@ export class CreativeScreen extends ContainerScreen {
     else if (this.hovered !== null && this.container.get(this.hovered)) gui.tooltip(this.game.items.tooltip(this.container.get(this.hovered)), mx, my);
     else {
       const t = this._tabAt(mx, my);
-      if (t >= 0) gui.tooltip([tr('itemGroup.' + TABS[t])], mx, my);
-      else if (TABS[this.tab] === 'inventory' && mx >= L + 172 && mx < L + 190 && my >= T + 111 && my < T + 129) gui.tooltip([tr('inventory.binSlot')], mx, my);
+      if (t >= 0 && this.creative.list[t]) gui.tooltip([tr('itemGroup.' + this.creative.list[t].label)], mx, my);
+      else if (type === 'inventory' && mx >= L + 172 && mx < L + 190 && my >= T + 111 && my < T + 129) gui.tooltip([tr('inventory.binSlot')], mx, my);
     }
   }
 
   _tabRect(i) {
-    const col = i % 6, top = i < 6;
-    let x = this.guiLeft + 28 * col;
-    if (col === 5) x = this.guiLeft + this.xSize - 28;
-    else if (col > 0) x += col;
+    const tab = this.creative.list[i] || {};
+    const col = Number.isFinite(tab.column) ? tab.column | 0 : (i % 7);
+    const top = tab.top !== undefined ? !!tab.top : i < 7;
+    const right = !!tab.right;
+    const x = this.guiLeft + (right ? this.xSize - 27 * (7 - col) + 1 : 27 * col);
     const y = top ? this.guiTop - 28 : this.guiTop + this.ySize - 4;
-    return { x, y, top, col };
+    return { x, y, top, col, right, w: 26, h: 32 };
   }
 
   _tabAt(mx, my) {
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < this.creative.list.length; i++) {
       const r = this._tabRect(i);
-      if (mx >= r.x && mx < r.x + 28 && my >= r.y + (r.top ? 0 : 0) && my < r.y + 32) return i;
+      // Full 26x32 tab plus the safe 1px gap to its right and 1px above/below;
+      // tabs are 27px apart, so neighbouring hit boxes never overlap.
+      if (mx >= r.x && mx < r.x + 27 && my >= r.y - 1 && my < r.y + 33) return i;
     }
     return -1;
   }
 
   _drawTab(gui, i, selected) {
     const r = this._tabRect(i);
-    let v = r.top ? 0 : 64;
-    if (selected) v += 32;
-    gui.blit('gui/container/creative_inventory/tabs.png', r.x, r.y, r.col * 28, v, 28, 32);
-    const icon = TAB_ICONS[i];
-    const ix = r.x + 6, iy = r.y + (r.top ? 9 : 7) + (r.top ? 1 : -1);
+    const tab = this.creative.list[i];
+    const v = (r.top ? 0 : 64) + (selected ? 32 : 0);
+    gui.blit('gui/container/creative_inventory/tabs.png', r.x, r.y, r.col * 28, v, 26, 32);
+    const icon = tab && tab.icon;
+    if (!icon) return;
     let stack = creativeTabIconStacks.get(icon);
-    if (!stack) { stack = { id: icon.id, damage: icon.damage || 0, count: 1 }; creativeTabIconStacks.set(icon, stack); }
+    if (!stack) { stack = creativeStack(icon); if (stack) creativeTabIconStacks.set(icon, stack); }
+    if (!stack) return;
+    const ix = r.x + 13 - 8, iy = r.y + 16 - 8 + (r.top ? 1 : -1);
     this.game.itemRenderer.drawItem(gui, stack, ix, iy, false);
   }
 
@@ -1198,7 +1329,8 @@ export class CreativeScreen extends ContainerScreen {
     const t = this._tabAt(mx, my);
     if (t >= 0 && button === 0) { if (t !== this.tab) { this.setTab(t); this.game.sound.playUi('gui.button.press', 1); } return true; }
     const L = this.guiLeft, T = this.guiTop;
-    if (TABS[this.tab] !== 'inventory' && mx >= L + 175 && mx < L + 187 && my >= T + 18 && my < T + 130) { this.isScrolling = true; this._scrollTo(my); return true; }
+    const curType = this._tabType();
+    if (curType !== 'inventory' && this._hasScrollbar() && mx >= L + 175 && mx < L + 187 && my >= T + 18 && my < T + 130) { this.isScrolling = true; this._scrollTo(my); return true; }
     const g = this.game;
     const inv = this.inv;
     const btn = button === 1 ? 2 : button === 2 ? 1 : 0;
@@ -1220,7 +1352,7 @@ export class CreativeScreen extends ContainerScreen {
       return true;
     }
     // Destroy slot
-    if (TABS[this.tab] === 'inventory' && mx >= L + 172 && mx < L + 190 && my >= T + 111 && my < T + 129) {
+    if (curType === 'inventory' && mx >= L + 172 && mx < L + 190 && my >= T + 111 && my < T + 129) {
       if (shift) { for (let i = 0; i < 45; i++) { if (inv.get(i)) { inv.setSlot(i, null); g.sendCreativeSlot(i, null); } } }
       inv.cursor = null;
       return true;
@@ -1233,7 +1365,7 @@ export class CreativeScreen extends ContainerScreen {
         if (!inv.cursor && inv.get(slot)) { const c = copy(inv.get(slot)); c.count = g.items.maxStack(c.id); inv.cursor = c; }
         return true;
       }
-      if (shift && TABS[this.tab] !== 'inventory') {
+      if (shift && curType !== 'inventory') {
         inv.setSlot(slot, null);
       } else {
         inv.slotClick(slot, btn, shift ? 1 : 0);
@@ -1262,12 +1394,17 @@ export class CreativeScreen extends ContainerScreen {
 
   key(e) {
     const g = this.game;
-    if (TABS[this.tab] === 'search' && e.code !== 'Escape') {
+    const type = this._tabType();
+    if (type === 'search' && e.code !== 'Escape') {
       if (this.search.key(e)) return true;
       return true;
     }
     if (e.code === 'Escape' || e.code === g.settings.keys.inventory) { this.close(); return true; }
-    if (e.code === g.settings.keys.chat && TABS[this.tab] !== 'search') { this.setTab(5); return true; }
+    if (e.code === g.settings.keys.chat && type !== 'search') {
+      const si = this._tabIndex('search');
+      if (si >= 0) this.setTab(si);
+      return true;
+    }
     // Number keys over grid items: put into hotbar
     const [mx, my] = g.screens._mouse();
     const grid = this.gridItemAt(mx, my);
@@ -1289,7 +1426,7 @@ export class CreativeScreen extends ContainerScreen {
     return true;
   }
 
-  char(c) { if (TABS[this.tab] === 'search') return this.search.char(c); if (c === 't' || c === 'T') return true; return false; }
+  char(c) { if (this._tabType() === 'search') return this.search.char(c); if (c === 't' || c === 'T') return true; return false; }
 
   close() {
     const g = this.game;

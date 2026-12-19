@@ -26,7 +26,9 @@ export function J(name, names) {
     const p = new Part(q.tw, q.th);
     p.mirror = q.mirror;
     p.visible = q.show;
-    for (const b of q.boxes) p.boxes.push({ u: b[0], v: b[1], x: b[2], y: b[3], z: b[4], dx: b[5], dy: b[6], dz: b[7], inflate: b[8], mirror: b[9] });
+    // Native 26.3 packs store precomputed per-face vertices in b[10] (x,y,z,u,v,nx,ny,nz per vertex); older
+    // fixture/data boxes omit it and use the pixel box + texture size path in boxesMesh.
+    for (const b of q.boxes) p.boxes.push({ u: b[0], v: b[1], x: b[2], y: b[3], z: b[4], dx: b[5], dy: b[6], dz: b[7], inflate: b[8], mirror: b[9], pre: Array.isArray(b[10]) ? b[10] : undefined });
     p.px = q.p[0]; p.py = q.p[1]; p.pz = q.p[2];
     p.rx = q.r[0]; p.ry = q.r[1]; p.rz = q.r[2];
     made.set(i, p);

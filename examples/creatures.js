@@ -234,9 +234,9 @@ export function activate(api) {
   });
   const ball = api.registerItem({ name: 'capture_ball', displayName: 'Capture Ball', texture: TEX.ball, stackSize: 16 });
 
-  api.registerCreativeItem({ item: ball.id, tab: 'misc' });
-  api.registerCreativeItem({ item: heal.id, tab: 'misc' });
-  api.registerCreativeItem({ item: boxBlock.id, tab: 'misc' });
+  api.registerCreativeItem({ item: ball.id, tab: 'functional' });
+  api.registerCreativeItem({ item: heal.id, tab: 'functional' });
+  api.registerCreativeItem({ item: boxBlock.id, tab: 'functional' });
 
   // 1 iron ingot and 4 redstone give 4 balls. Shaped, 3 wide.
   api.registerRecipe({

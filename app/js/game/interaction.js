@@ -532,7 +532,12 @@ export class Interaction {
     return this._onItemUse(t, held);
   }
 
-  // Block id an item places: shared ids <256, else the post-1.8 N -> N+2100 convention
+  // Plain items that share a name with a block (wheat is an item, the wheat
+  // crop is a block; nether_wart and resin_clump are items too). They must
+  // never resolve to the same-named block.
+  // Block id an item places: shared ids <256, explicit 26.3 legacyBlockId, a
+  // same-named 26.3 block for the 2100..3460 block-item rows, else the
+  // post-1.8 N -> N+2100 convention.
   _itemBlockId(itemId) {
     // B3b colored beds place via the 2-block 355 path (placeBed), not ItemBlock
     if (itemId >= 2336 && itemId <= 2351) return -1;
@@ -540,9 +545,23 @@ export class Interaction {
     if (itemId === 3462) return 308; // dried_kelp_block
     if (itemId === 3463) return 1361; // stone_stairs (free-id fallback for block 1361)
     if (itemId > 0 && itemId < 256) return itemId;
+    const g = this.game;
+    const row = (g && g.assets && g.assets.itemsById && g.assets.itemsById.get && g.assets.itemsById.get(itemId)) ||
+      (g && g.items && g.items.def && g.items.def(itemId)) || null;
+    if (row && row.legacyBlockId !== undefined) return row.legacyBlockId | 0;
     // A mod block's creative item uses the block id as its item id, so the
     // player can put the block down straight from the creative tab.
     if (blocks[itemId] && blocks[itemId].modBlock) return itemId;
+    if (row && itemId >= 2100 && itemId < 6000) {
+      const name = row.name;
+      if (name && name !== 'wheat' && name !== 'nether_wart' && name !== 'resin_clump') {
+        const nb = blocksByName[name];
+        if (nb) return nb.id;
+      }
+      // Rows in this range without a block name are plain items (dried_kelp,
+      // phantom_membrane, totem_of_undying, music discs); do not guess id-2100.
+      return -1;
+    }
     const b = itemId - 2100;
     return (b >= 200 && b < 4096 && blocks[b]) ? b : -1;
   }

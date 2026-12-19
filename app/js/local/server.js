@@ -13905,15 +13905,28 @@ export class LocalServer {
   itemToBlock(itemId) {
     if (itemId === 34 || itemId === 36) return B.PISTON; // head/extension items place a base (client predicts 33)
     if (itemId < 256) return itemId; // block items share ids
+    const row = (this.itemsData || []).find((it) => it && (it.id | 0) === (itemId | 0)) || null;
     // New direct 26.3 item rows carry their live block id explicitly (needed
     // for a few legacy post-1.8 blocks whose item id collided with N+2100).
-    for (const it of this.itemsData || []) {
-      if (it && (it.id | 0) === (itemId | 0) && it.legacyBlockId !== undefined) return it.legacyBlockId | 0;
-    }
+    if (row && row.legacyBlockId !== undefined) return row.legacyBlockId | 0;
     // A mod block's creative item uses the block id as its item id, so the
     // server accepts the block the player took from the creative tab. The
     // shared block table holds the mod defs; this.blocks is the raw data rows.
     if (regBlocks[itemId] && regBlocks[itemId].modBlock) return itemId;
+    // The live 2100..5999 block-item range: resolve the block by the item's
+    // 26.3 block name instead of blindly using id-2100. Four legacy rows
+    // (blast_furnace 2429, nether_gold_ore 2434, basalt 2435, ancient_debris
+    // 2437) shifted under id-2100 and placed the neighboring block. Rows in
+    // this range with no same-named block are plain items (dried_kelp 2408,
+    // phantom_membrane 2431, totem_of_undying 2432, music discs 2256..2267).
+    if (row && itemId >= 2100 && itemId < 6000) {
+      const name = bare263(row.name);
+      if (name && name !== 'wheat' && name !== 'nether_wart' && name !== 'resin_clump') {
+        const br = this.blockRow263ByName(name);
+        if (br) return br.id | 0;
+      }
+      return -1;
+    }
     // post-1.8 convention: block N >= 200 has item N + 2100 (clear of 1.8's 256-2267)
     const c = itemId - 2100;
     if (c >= 200 && c < 4096 && this.blockRow(c)) return c;

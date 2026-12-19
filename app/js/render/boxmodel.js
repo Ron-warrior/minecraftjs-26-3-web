@@ -106,11 +106,22 @@ export class Part {
 
 // Cached mesh for a list of boxes (identical part shapes share one mesh)
 export function boxesMesh(boxes, texW, texH) {
-  const key = texW + 'x' + texH + ':' + boxes.map((b) => [b.x, b.y, b.z, b.dx, b.dy, b.dz, b.inflate, b.mirror ? 1 : 0, b.u, b.v].join(',')).join(';');
+  const sig = (b) => [b.x, b.y, b.z, b.dx, b.dy, b.dz, b.inflate, b.mirror ? 1 : 0, b.u, b.v].join(',') + (b.pre ? 'p' + b.pre.length : '');
+  const key = texW + 'x' + texH + ':' + boxes.map(sig).join(';');
   let m = boxCache.get(key);
   if (m) return m;
   const pos = [], uv = [], nor = [];
-  for (const b of boxes) addBox(pos, uv, nor, b, texW, texH);
+  for (const b of boxes) {
+    // Native 26.3 boxes carry precomputed vertices with normalized UVs and
+    // normals (b[10]); use them directly so atlas quads keep their real UVs.
+    if (b.pre) {
+      for (let i = 0; i + 7 < b.pre.length; i += 8) {
+        pos.push(b.pre[i], b.pre[i + 1], b.pre[i + 2]);
+        uv.push(b.pre[i + 3], b.pre[i + 4]);
+        nor.push(b.pre[i + 5], b.pre[i + 6], b.pre[i + 7]);
+      }
+    } else addBox(pos, uv, nor, b, texW, texH);
+  }
   const v = entityVertices(pos, uv, nor, null);
   m = device.createMesh(FORMAT.entity, v, { quads: true });
   m.cpu = v;

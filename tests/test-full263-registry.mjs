@@ -187,11 +187,18 @@ ok('itemId263 unique per live row', (() => {
 
 // ---- creative tab coverage -------------------------------------------------
 const search = creative.tabs.find((t) => t.label === 'search');
-ok('creative search holds all live items', !!search && search.items.length === 2065, String(search && search.items.length));
 const searchIds = new Set(search ? search.items.map((x) => (Array.isArray(x) ? x[0] : x.id)) : []);
+const liveRowFor263 = (it) => {
+  const rows = items18.filter((r) => r.name === it.name);
+  return rows.find((r) => r.itemId263 === it.id) || rows.find((r) => r.itemId263 !== undefined) || rows[0] || null;
+};
+ok('creative search contains every non-air 26.3 item', !!search && items263.items.filter((it) => it.name !== 'air').every((it) => {
+  const row = liveRowFor263(it);
+  return !!row && searchIds.has(row.id);
+}));
 ok('creative search contains every new block item', blockItems.filter((r) => r.name !== 'air').every((r) => searchIds.has(r.id)));
 ok('creative search contains every new plain item', newPlainItems.every((r) => searchIds.has(r.id)));
-ok('creative materials tab holds raw_copper', (creative.tabs.find((t) => t.label === 'materials').items || []).some((x) => (Array.isArray(x) ? x[0] : x.id) === 7003));
+ok('creative ingredients tab holds raw_copper', (creative.tabs.find((t) => t.label === 'ingredients').items || []).some((x) => (Array.isArray(x) ? x[0] : x.id) === 7003));
 
 // ---- recipe / cooking / stonecutting / smithing / loot data ----------------
 ok('crafting recipes total 1266', recipes263.recipes.length === 1266, String(recipes263.recipes.length));

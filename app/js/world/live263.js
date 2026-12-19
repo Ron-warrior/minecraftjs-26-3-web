@@ -344,33 +344,66 @@ export function tierCanHarvest(item, level, def = null) {
 // ---- creative classification (for tools/tests; table itself is generated) --
 
 const CREATIVE_FOOD_EXTRA = new Set([
-  'cake', 'cookie', 'pumpkin_pie', 'mushroom_stew', 'rabbit_stew', 'beetroot_soup',
-  'suspicious_stew', 'honey_bottle', 'milk_bucket', 'chorus_fruit', 'popped_chorus_fruit',
-  'dried_kelp', 'rotten_flesh', 'spider_eye', 'glistering_melon_slice',
+  'apple', 'golden_apple', 'enchanted_golden_apple', 'melon_slice', 'sweet_berries', 'glow_berries',
+  'chorus_fruit', 'popped_chorus_fruit', 'carrot', 'golden_carrot', 'potato', 'baked_potato',
+  'poisonous_potato', 'beetroot', 'golden_dandelion', 'dried_kelp', 'beef', 'cooked_beef',
+  'porkchop', 'cooked_porkchop', 'mutton', 'cooked_mutton', 'chicken', 'cooked_chicken', 'rabbit',
+  'cooked_rabbit', 'cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'tropical_fish', 'pufferfish',
+  'bread', 'cookie', 'cake', 'pumpkin_pie', 'rotten_flesh', 'spider_eye', 'mushroom_stew',
+  'beetroot_soup', 'rabbit_stew', 'suspicious_stew', 'milk_bucket', 'honey_bottle', 'ominous_bottle',
+  'glistering_melon_slice',
 ]);
+const CREATIVE_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
+  'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
+const CREATIVE_COLORED_SUFFIXES = ['wool', 'wool_stairs', 'wool_slab', 'carpet', 'terracotta', 'concrete',
+  'concrete_stairs', 'concrete_slab', 'concrete_powder', 'glazed_terracotta', 'stained_glass',
+  'stained_glass_pane', 'shulker_box', 'bed', 'cushion', 'candle', 'banner'];
+const CREATIVE_COLORED_BASE = new Set(['terracotta', 'glass', 'tinted_glass', 'glass_pane', 'shulker_box', 'candle']);
+const CREATIVE_OP = new Set([
+  'barrier', 'light', 'command_block', 'chain_command_block', 'repeating_command_block',
+  'command_block_minecart', 'jigsaw', 'structure_block', 'structure_void', 'debug_stick',
+  'test_block', 'test_instance_block',
+]);
+const CREATIVE_NATURAL = new Set([
+  'grass_block', 'podzol', 'mycelium', 'dirt_path', 'dirt', 'coarse_dirt', 'rooted_dirt',
+  'farmland', 'mud', 'clay', 'gravel', 'sand', 'red_sand', 'sandstone', 'red_sandstone',
+  'ice', 'packed_ice', 'blue_ice', 'snow_block', 'snow', 'moss_block', 'moss_carpet',
+  'pale_moss_block', 'pale_moss_carpet', 'pale_hanging_moss', 'stone', 'deepslate', 'granite',
+  'diorite', 'andesite', 'calcite', 'tuff', 'dripstone_block', 'pointed_dripstone', 'prismarine',
+  'cinnabar', 'sulfur', 'sulfur_spike', 'potent_sulfur', 'magma_block', 'obsidian', 'crying_obsidian',
+  'netherrack', 'crimson_nylium', 'warped_nylium', 'soul_sand', 'soul_soil', 'bone_block',
+  'blackstone', 'basalt', 'smooth_basalt', 'end_stone', 'ancient_debris', 'dragon_egg', 'cobweb', 'bedrock',
+]);
+const CREATIVE_FUNCTIONAL = /(^|_)(torch|lantern|chain|end_rod|sea_lantern|redstone_lamp|glowstone|shroomlight|froglight|glow_lichen|crafting_table|stonecutter|cartography_table|fletching_table|smithing_table|grindstone|loom|furnace|smoker|blast_furnace|campfire|chest|barrel|shulker_box|beacon|conduit|jukebox|note_block|composter|cauldron|anvil|enchanting_table|brewing_stand|respawn_anchor|lodestone|bell|lectern|bookshelf|shelf|flower_pot|decorated_pot|sign|hanging_sign|banner|bed|painting|item_frame|armor_stand|ladder|scaffolding|beehive|bee_nest|target|dried_ghast|spawner|creeper_head|dragon_head|player_head|skeleton_skull|wither_skeleton_skull|zombie_head|piglin_head|piston_head)$/;
+const CREATIVE_NATURAL_PART = /(^|_)(ore|leaves|sapling|propagule|flower|tulip|orchid|allium|poppy|dandelion|daisy|cornflower|rose|peony|lilac|sunflower|blossom|fern|bush|shrub|roots|sprouts|vine|vines|mushroom|coral|kelp|seagrass|sea_pickle|lily_pad|cactus|sugar_cane|sweet_berry|glow_berry|azalea|moss|lichen|spore_blossom|pitcher|crop|wart|stem|twisting_vines|weeping_vines|cave_vines|chorus|dead_bush|dry_grass|leaf_litter|wildflowers|leaf_pile|firefly_bush)/;
 
-/** Best creative tab label for a 26.3 item name; matches the live tab labels. */
+/** Best creative tab label for a 26.3 item name; matches the vanilla 26.3 tabs. */
 export function creativeTabFor263Item(name, row = null) {
   const n = bare263(name);
   const r = row || liveItemRowByName(n);
   const defaults = (r && (r.defaults || r)) || {};
-  if (defaults.food || CREATIVE_FOOD_EXTRA.has(n)) return 'food';
-  if (/(^|_)(boat|chest_boat|raft|chest_raft|minecart|rail|on_a_stick|saddle|elytra|harness)$/.test(n) ||
-      /^(powered_rail|detector_rail|activator_rail|rail)$/.test(n)) return 'transportation';
-  if (/(redstone|repeater|comparator|piston|dispenser|dropper|hopper|observer|lever|tripwire|daylight_detector|target|lightning_rod|sculk_sensor|note_block|tnt|crafter|_bulb$)/.test(n) ||
-      /(_button|_pressure_plate|_door|_trapdoor|_fence_gate)$/.test(n)) return 'redstone';
-  if (/^(potion|splash_potion|lingering_potion|glass_bottle|brewing_stand|nether_wart|blaze_powder|glowstone_dust|redstone|gunpowder|dragon_breath|ghast_tear|magma_cream|spider_eye|fermented_spider_eye|rabbit_foot)$/.test(n)) return 'brewing';
-  if (/(pickaxe|shovel|axe|hoe|shears|flint_and_steel|fishing_rod|brush|spyglass|compass|clock|map|lead|name_tag|bucket|scissors)$/.test(n)) return 'tools';
-  if (/(sword|helmet|chestplate|leggings|boots|bow|crossbow|arrow|shield|totem_of_undying|trident|mace|armor|horse_armor|wolf_armor)$/.test(n)) {
-    if (/shield|arrow|bow|crossbow|sword|helmet|chestplate|leggings|boots|totem|trident|mace|armor/.test(n)) return 'combat';
-  }
-  if (/_spawn_egg$|^spawn_egg$/.test(n) || /^(enchanted_book|book|writable_book|written_book|ender_pearl|ender_eye|experience_bottle|firework|fire_charge|nether_star|beacon|conduit)$/.test(n)) return 'misc';
-  if (/(ingot|nugget|raw_|_dust$|_gem$|diamond$|emerald$|lapis_lazuli|quartz|amethyst_shard|breeze_rod|blaze_rod|stick|bone|string|leather|feather|flint|clay_ball|paper|book|slime_ball|magma_cream|ghast_tear|glowstone_dust|gunpowder|sugar|_dye$|_template$|_sherd$|_banner_pattern$|coal$|charcoal$|echo_shard|disc_fragment|resin|tar|sulfur)/.test(n)) return 'materials';
-  if (liveRowBy263Name(n) || defaults.legacyBlockId !== undefined) {
-    if (/(carpet|banner|bed|torch|lantern|chain|candle|flower_pot|head|skull|sign|hanging_sign|painting|item_frame|armor_stand|ladder|scaffolding|glass_pane|bars|boat)/.test(n)) return 'decorations';
+  if (CREATIVE_OP.has(n)) return 'op';
+  if (/_spawn_egg$/.test(n)) return 'spawnEggs';
+  if (CREATIVE_COLORED_BASE.has(n) || CREATIVE_COLORS.some((c) => CREATIVE_COLORED_SUFFIXES.some((s) => n === c + '_' + s))) return 'coloredBlocks';
+  if (defaults.food || CREATIVE_FOOD_EXTRA.has(n) || /^(potion|splash_potion|lingering_potion)$/.test(n)) return 'foodAndDrink';
+  if (/^(spawner|trial_spawner|creaking_heart)$/.test(n)) return 'spawnEggs';
+  if (/^(redstone|redstone_torch|redstone_block|repeater|comparator|target|lever|tripwire_hook|string|lectern|daylight_detector|piston|sticky_piston|slime_block|honey_block|dispenser|dropper|crafter|hopper|chest|trapped_chest|barrel|chiseled_bookshelf|furnace|jukebox|decorated_pot|observer|note_block|composter|cauldron|rail|powered_rail|detector_rail|activator_rail|minecart|hopper_minecart|chest_minecart|furnace_minecart|tnt_minecart|tnt|redstone_lamp|bell|big_dripleaf|armor_stand|redstone_ore|deepslate_redstone_ore)$/.test(n) ||
+      /(redstone|repeater|comparator|piston|dispenser|dropper|hopper|observer|lever|tripwire|daylight_detector|target|lightning_rod|sculk_sensor|sculk_shrieker|note_block|tnt|crafter|_bulb$)/.test(n) ||
+      /(_button|_pressure_plate|_door|_trapdoor|_fence_gate)$/.test(n) ||
+      /^(copper_bulb|exposed_copper_bulb|weathered_copper_bulb|oxidized_copper_bulb|waxed_.*copper_bulb)$/.test(n)) return 'redstone';
+  if (/(^|_)(boat|chest_boat|raft|chest_raft|minecart|rail|on_a_stick|saddle|elytra|harness|music_disc_.*|goat_horn)$/.test(n) ||
+      /^(powered_rail|detector_rail|activator_rail|rail|firework_rocket|recovery_compass|brush|spyglass|compass|clock|map|filled_map|lead|name_tag|shears|flint_and_steel|fishing_rod)$/.test(n) ||
+      /(pickaxe|shovel|axe|hoe|bucket|scissors)$/.test(n)) return 'tools';
+  if (/(sword|spear|helmet|chestplate|leggings|boots|bow|crossbow|arrow|shield|totem_of_undying|trident|mace|armor|nautilus_armor)$/.test(n) ||
+      /^(wind_charge|end_crystal)$/.test(n)) return 'combat';
+  if (CREATIVE_NATURAL.has(n) || CREATIVE_NATURAL_PART.test(n)) return 'natural';
+  if (/(ingot|nugget|raw_|_dust$|_gem$|diamond$|emerald$|lapis_lazuli|quartz|amethyst_shard|breeze_rod|blaze_rod|stick|bone|string|leather|feather|flint|clay_ball|paper|book|writable_book|written_book|enchanted_book|slime_ball|magma_cream|ghast_tear|glowstone_dust|gunpowder|sugar|_dye$|_template$|_sherd$|_banner_pattern$|coal$|charcoal$|echo_shard|disc_fragment|resin|tar|sulfur|glass_bottle|nether_wart|blaze_powder|dragon_breath|spider_eye|fermented_spider_eye|rabbit_foot|glistering_melon_slice|ghast_tear|ender_pearl|ender_eye|experience_bottle|fire_charge|nether_star|trial_key|ominous_trial_key|firework_star|phantom_membrane|scute|shell|seed|wheat|beetroot|carrot|potato|kelp|honeycomb|_spawn_egg$)/.test(n)) return 'ingredients';
+  if (liveRowBy263Name(n) || defaults.legacyBlockId !== undefined || /(_slab|_stairs|_wall|_fence|_fence_gate|_door|_trapdoor|_planks|_log|_wood|_stem|_hyphae|_mosaic|_bricks|_block)$/.test(n)) {
+    if (CREATIVE_FUNCTIONAL.test(n)) return 'functional';
     return 'buildingBlocks';
   }
-  return 'misc';
+  if (CREATIVE_FUNCTIONAL.test(n)) return 'functional';
+  return 'ingredients';
 }
 
 const api = {

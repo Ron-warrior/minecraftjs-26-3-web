@@ -386,12 +386,26 @@ export function registerBlock(manifest, opts = {}) {
   return { ...entry, itemId: entry.id };
 }
 
-// The creative tabs a mod may add to (the vanilla tab labels).
-const CREATIVE_TABS = ['buildingBlocks', 'decorations', 'redstone', 'transportation', 'misc', 'search', 'food', 'tools', 'combat', 'brewing', 'materials'];
+// The creative tabs a mod may add to (the vanilla 26.3 tab labels, in display
+// order). Old mods used the 1.8 labels; those aliases map to the closest
+// vanilla 26.3 tab so existing packs keep loading and their items still show.
+const CREATIVE_TABS = [
+  'buildingBlocks', 'coloredBlocks', 'natural', 'functional', 'redstone', 'hotbar',
+  'search', 'tools', 'combat', 'foodAndDrink', 'ingredients', 'spawnEggs', 'op', 'inventory',
+];
+const CREATIVE_TAB_ALIASES = {
+  decorations: 'functional',
+  transportation: 'tools',
+  misc: 'functional',
+  food: 'foodAndDrink',
+  brewing: 'ingredients',
+  materials: 'ingredients',
+};
+const DEFAULT_CREATIVE_TAB = 'functional';
 
 // Put a registered mod block or item into a creative tab, so a player can take
 // it without crafting. `item` is an id or a qualified name; `tab` defaults to
-// 'misc'. A 'search' entry also makes the item findable by its name.
+// 'functional'. A 'search' entry also makes the item findable by its name.
 export function registerCreativeItem(manifest, opts = {}) {
   const m = manifestOf(manifest);
   const raw = opts.item != null ? opts.item : opts.id;
@@ -399,8 +413,9 @@ export function registerCreativeItem(manifest, opts = {}) {
     ? (registry.blocks.find((b) => b.id === (raw | 0)) || registry.items.find((i) => i.id === (raw | 0)) || null)
     : (registry.blocks.find((b) => b.qualified === raw) || registry.items.find((i) => i.qualified === raw) || null);
   if (!found) throw new Error('Creative entry ' + raw + ' is not a registered mod block or item');
-  const tab = String(opts.tab || 'misc');
-  if (!CREATIVE_TABS.includes(tab)) throw new Error('Unknown creative tab "' + tab + '" (use: ' + CREATIVE_TABS.join(', ') + ')');
+  const asked = String(opts.tab || DEFAULT_CREATIVE_TAB);
+  const tab = Object.prototype.hasOwnProperty.call(CREATIVE_TAB_ALIASES, asked) ? CREATIVE_TAB_ALIASES[asked] : asked;
+  if (!CREATIVE_TABS.includes(tab)) throw new Error('Unknown creative tab "' + asked + '" (use: ' + CREATIVE_TABS.join(', ') + ')');
   const entry = { modId: m.id, id: found.id | 0, damage: Number.isFinite(opts.damage) ? opts.damage | 0 : 0, tab };
   const dupe = registry.creative.find((c) => c.modId === entry.modId && c.id === entry.id && c.damage === entry.damage && c.tab === entry.tab);
   if (dupe) return dupe; // a second activation of the same module

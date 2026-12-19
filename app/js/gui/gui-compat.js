@@ -89,16 +89,16 @@ function achieveOps() {
   ];
 }
 
-// Creative tabs: 6 top + 6 bottom designs (modern has 7; first 6 match the
-// legacy tab order) + scrollbar strip.
+// Creative tabs: 7 top + 7 bottom 26.3 designs (26x32 sprites stored unstretched
+// in 28px legacy cells with a 2px gap) + scrollbar strip.
 function tabsOps() {
   const ops = [];
   const C = 'gui/sprites/container/creative_inventory/';
-  for (let c = 0; c < 6; c++) {
-    ops.push([c * 28, 0, 28, 32, `${C}tab_top_unselected_${c + 1}.png`]);
-    ops.push([c * 28, 32, 28, 32, `${C}tab_top_selected_${c + 1}.png`]);
-    ops.push([c * 28, 64, 28, 32, `${C}tab_bottom_unselected_${c + 1}.png`]);
-    ops.push([c * 28, 96, 28, 32, `${C}tab_bottom_selected_${c + 1}.png`]);
+  for (let c = 0; c < 7; c++) {
+    ops.push([c * 28, 0, 26, 32, `${C}tab_top_unselected_${c + 1}.png`]);
+    ops.push([c * 28, 32, 26, 32, `${C}tab_top_selected_${c + 1}.png`]);
+    ops.push([c * 28, 64, 26, 32, `${C}tab_bottom_unselected_${c + 1}.png`]);
+    ops.push([c * 28, 96, 26, 32, `${C}tab_bottom_selected_${c + 1}.png`]);
   }
   ops.push([232, 0, 12, 15, C + 'scroller.png'], [244, 0, 12, 15, C + 'scroller_disabled.png']);
   return ops;

@@ -694,9 +694,15 @@ function applyModCreative(assets) {
   if (!entries.length) return;
   const tabs = assets.data && assets.data.creative && assets.data.creative.tabs;
   if (!Array.isArray(tabs)) return;
+  // Old mods may carry a 1.8 tab label in their saved/installed content.
+  const aliases = {
+    decorations: 'functional', transportation: 'tools', misc: 'functional',
+    food: 'foodAndDrink', brewing: 'ingredients', materials: 'ingredients',
+  };
   for (const e of entries) {
-    for (const label of [e.tab, 'search']) {
-      const t = tabs.find((x) => x && x.label === label);
+    const label = aliases[e.tab] || e.tab;
+    for (const target of [label, 'search']) {
+      const t = tabs.find((x) => x && x.label === target);
       if (!t) continue;
       if (!Array.isArray(t.items)) t.items = [];
       const has = t.items.some((it) => (Array.isArray(it) ? it[0] | 0 : it && it.id | 0) === e.id &&

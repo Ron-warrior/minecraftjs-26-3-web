@@ -575,10 +575,14 @@ api.registerBlock({
 ### Creative entries
 
 `api.registerCreativeItem({ item, tab?, damage? })` puts a registered mod block
-or item into a creative tab (`buildingBlocks`, `decorations`, `redstone`,
-`transportation`, `misc`, `search`, `food`, `tools`, `combat`, `brewing`,
-`materials`; default `misc`). The entry also joins the search tab. It needs the
-`content` permission and works on a name (`'my-mod:gem'`) or an id.
+or item into a creative tab. The 14 vanilla 26.3 tab labels, in display order,
+are `buildingBlocks`, `coloredBlocks`, `natural`, `functional`, `redstone`,
+`hotbar`, `search`, `tools`, `combat`, `foodAndDrink`, `ingredients`,
+`spawnEggs`, `op` and `inventory`; the default is `functional`. Legacy 1.8
+labels are still accepted as aliases (`decorations` and `misc` map to
+`functional`, `transportation` to `tools`, `food` to `foodAndDrink`, `brewing`
+and `materials` to `ingredients`). The entry also joins the search tab. It
+needs the `content` permission and works on a name (`'my-mod:gem'`) or an id.
 
 ### Services between mods
 

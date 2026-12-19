@@ -28,7 +28,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Item rows | 1,658 items | 1,737 rows: 475 legacy + 1,262 with `itemId263` | 0 26.3 item names or stack sizes missing | - | `app/data/items.json` |
 | Legacy item display names | 26.3 lang | 81/475 legacy rows and ~100 variation labels still use 1.8 names | item names only | S | `app/data/items.json` |
 | Legacy item defaults | `mc263-item-defaults.json` | 475 legacy rows have no inline `defaults`; runtime lookup works by 26.3 name | inline field gap | S | `app/data/items.json`, `app/js/world/itemDefaults263.js` |
-| Creative tabs | 16 vanilla groups | 12 live tabs | 41 items missing from search, 25 in no non-search tab, 6 legacy-only tabs | M | `app/data/creative.json`, `tools/build-live-items263.mjs` |
+| Creative tabs | 14 real 26.3 tabs (7 top + 7 bottom; `en_us.json` has 16 `itemGroup.*` keys, but `consumables` and `crafting` are unused historical names) | Fixed in this pass: 14 vanilla tabs in registration order and positions; all 1,657 non-air 26.3 items in a content tab and in search; no legacy tabs | 0 for 26.3 items; 22 items vanilla omits are appended to `op`; air excluded; variant stacks collapsed (see fixed item 10) | - | `app/data/creative.json`, `tools/creative263-vanilla.json`, `tests/test-creative263-tabs.mjs` |
 | Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 / 351 / 30; all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
 | Brewing recipes | 279 files | 0 in data; legacy 1.8 table in server | 279 brewing recipes missing | M | `app/assets/minecraft/recipes/brewing/**`, `app/js/local/server.js:14968-15075` |
 | Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids | tags lost at runtime; fixture has 1 item tag | S | `recipes263.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
@@ -101,6 +101,24 @@ M = days, L = 1-2 weeks, XL = a month or more.
    and count caps), and `tests/test-loot-copy263.mjs` (banner, shulker, skull
    and beehive payloads). Legacy 1.8 block drops and the other loot gaps
    below are unchanged.
+10. Creative inventory now has the 14 real vanilla 26.3 tabs in registration
+    order and 7+7 positions (the 16 `itemGroup.*` keys in `en_us.json` include
+    the historical unused `consumables` and `crafting` keys). Every non-air
+    26.3 item is in a content tab and in the deduped search list, and search
+    also matches fallback internal names and ids. The legacy tabs
+    (`decorations`, `transportation`, `misc`, `food`, `brewing`, `materials`)
+    are removed. `tools/creative263-vanilla.json` records the vanilla tab
+    order; `tests/test-creative263-tabs.mjs` (added to `tests/test-263-all.sh`)
+    covers coverage, search, tab metadata, touch tap/scroll and placing a
+    creative item. Approximations: painting, enchanted-book, suspicious-stew,
+    ominous-bottle and firework variants collapse to one stack each because
+    the live stack format has no components for them; the canonical
+    `splash_potion` row (6261) is included once next to the damage-based
+    splash variants; the 22 non-air official items vanilla omits from
+    creative (`petrified_oak_slab`, `filled_map`, 16 explorer maps,
+    `wither_spawn_egg`, `ender_dragon_spawn_egg`, `written_book`,
+    `knowledge_book`) are appended to the `op` tab so nothing is missing; air
+    and the 78 legacy-only 1.8 alias rows are not shown.
 
 ## Remaining gaps and sizes
 
@@ -112,9 +130,6 @@ M = days, L = 1-2 weeks, XL = a month or more.
   Runtime lookup works. File: `app/data/items.json`.
 - **Legacy row opacity (S).** 341 legacy rows have no `opacity`; fallback is
   `filterLight`. File: `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs`.
-- **Creative tabs (M).** 41 items absent from search, 25 in no non-search tab,
-  12 legacy tabs instead of 16 vanilla groups. File: `app/data/creative.json`,
-  `tools/build-live-items263.mjs`.
 - **In-repo rebuild (S-M).** `tools/build-live-blocks263.mjs` and
   `build-live-items263.mjs` read the absent `external/vanilla263/jar`.
   The repo has block tags in fixtures and lang in `app/assets`; block loot

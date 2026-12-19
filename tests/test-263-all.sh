@@ -243,6 +243,9 @@ node tests/test-recipe-book.mjs
 echo '== 26.3 recipe book speed: open, tab switch, scroll draw, search (timed limits + click/placement) =='
 node tests/test-recipe-book-speed.mjs
 
+echo '== 26.3 creative tabs and search: vanilla 14 tabs, all items, search, touch tap, place =='
+node tests/test-creative263-tabs.mjs
+
 echo '== campfire block cooking: four slots, 600-tick timer, pop-out drops, save =='
 node tests/test-campfire-block.mjs
 
