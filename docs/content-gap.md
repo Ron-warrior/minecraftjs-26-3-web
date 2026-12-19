@@ -97,6 +97,49 @@ placed features unsupported.
 
 Count: 44 registry entries + 20 inline children = 64 entries.
 
+## Related block loot update (item 2)
+
+All 341 legacy block rows now use the real 26.3 block loot tables through the
+same server `dropsFor263Row` path as the modern rows. Each legacy row carries
+a `drops263` field keyed by the 26.3 block name that each meta maps to (541
+distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names
+per row over metas 0..15 of the 341 rows); 528 table-backed = 517 own tables
++ 11 shared standing tables). The
+shared compiler (`tools/loot-compact263.mjs`) handles alternatives groups,
+silk/shears conditions and exclusions (`silk`, `shears`, `excludeSilk`,
+`excludeShears`, `excludeSilkShears`, `toolTag`), Fortune formulas
+(`ore_drops`, `uniform_bonus_count` with `fortuneMultiplier`,
+`binomial_with_bonus_count` with `fortuneExtra`/`fortuneProbability`),
+`fortuneState`, uniform and binomial base and conditional counts
+(`setCountIf`, `addCountIf`, `addCount`), `location_check`, `match_block`
+state guards, `table_bonus`, `random_chance`, `limit_count`, `dynamic`,
+`copy_components` and `copy_state`. `tools/enrich-legacy-drops263.mjs`
+writes `drops263`. Wall signs and coral wall fans use their standing block's
+loot table; the other 13 mapped names have no loot table and drop nothing
+(air, barrier, bedrock, bubble_column, command_block, end_gateway,
+end_portal, end_portal_frame, lava, moving_piston, piston_head,
+structure_block, water). Five table-backed names also compile to zero rules
+(`cake`, `fire`, `frosted_ice`, `nether_portal`, `spawner`), so 18 mapped
+names across 20 entries yield no rules. Legacy rows drop canonical 26.3 item rows (for
+example `oak_door`, colour doors/beds/wool, `oak_leaves`) instead of legacy
+id + damage pairs; the old server special cases for banners, shulkers,
+flower pots, jukeboxes, doors and anvils are bypassed for mapped legacy rows,
+and the shared path handles their drops plus tile-map cleanup (banners,
+shulkers, skulls, beehives, chest loot, decorated pots), flower pot contents,
+and the jukebox disc drop and stop event.
+Tests: `tests/test-legacy-drops263.mjs`, `tests/test-legacy-harvest263.mjs`,
+`tests/test-legacy-drops-copy263.mjs` and `tests/test-loot-engine263.mjs`
+(wired in `tests/test-263-all.sh`).
+Approximations: `survives_explosion`/`explosion_decay` only matter in
+explosions and are treated as true for normal breaks; an empty
+`entity_properties` predicate requires an entity and is approximated as
+true; `location_check` uses the live neighbour block; copied block-entity
+data is limited to what the server tracks; legacy 176/177 banners drop the
+canonical `white_banner` item with the colour in BlockEntityTag
+`Base`/`Patterns` because their 1.8 metas carry rotation (colour-named 26.3
+banner rows are not picked); `apply_bonus` formulas run at Fortune level 0
+even with no tool because vanilla block loot always has `TOOL=EMPTY`.
+
 ## Remaining limits
 
 - **Template and fossil features are JS-only.** The 26.3 templates for

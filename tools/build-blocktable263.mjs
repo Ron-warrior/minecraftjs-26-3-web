@@ -61,7 +61,7 @@ const RENAME = {
   grass: 'grass_block', tallgrass: 'short_grass', double_plant: 'tall_grass',
   reeds: 'sugar_cane', log: 'oak_log', log2: 'dark_oak_log', leaves: 'oak_leaves',
   leaves2: 'dark_oak_leaves', planks: 'oak_planks', wool: 'white_wool',
-  carpet: 'white_carpet', snow_layer: 'snow', water: 'water', flowing_water: 'water',
+  carpet: 'white_carpet', snow_layer: 'snow', snow: 'snow_block', water: 'water', flowing_water: 'water',
   lava: 'lava', flowing_lava: 'lava', grass_path: 'dirt_path',
   unpowered_repeater: 'repeater', powered_repeater: 'repeater',
   unpowered_comparator: 'comparator', powered_comparator: 'comparator',
@@ -104,7 +104,6 @@ const COLORED = {
   stained_hardened_clay: (c) => c + '_terracotta',
   concrete: (c) => c + '_concrete',
   concrete_powder: (c) => c + '_concrete_powder',
-  bed: (c) => c + '_bed',
 };
 
 // 1.8 metadata variants where the wood/stone/flower type lives in the low
@@ -112,7 +111,7 @@ const COLORED = {
 // dark oak leaves, ...) and legacy saves and names show the wrong 26.3 block.
 const WOODS4 = ['oak', 'spruce', 'birch', 'jungle'];
 const WOODS6 = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak'];
-const SLABS7 = ['stone_slab', 'sandstone_slab', 'oak_slab', 'cobblestone_slab',
+const SLABS7 = ['stone_slab', 'sandstone_slab', 'petrified_oak_slab', 'cobblestone_slab',
   'brick_slab', 'stone_brick_slab', 'nether_brick_slab', 'quartz_slab'];
 const FLOWERS = ['poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip',
   'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy'];
@@ -131,8 +130,9 @@ function variantName(engineName, meta) {
   switch (engineName) {
     case 'stone': return ['stone', 'granite', 'polished_granite', 'diorite', 'polished_diorite', 'andesite', 'polished_andesite'][m] || 'stone';
     case 'dirt': return ['dirt', 'coarse_dirt', 'podzol'][m] || 'dirt';
-    case 'planks': return WOODS6[m % 6] + '_planks';
-    case 'sapling': return WOODS6[m % 6] + '_sapling';
+    case 'planks': return (WOODS6[m] || 'oak') + '_planks';
+    case 'sapling': return WOODS6[(m & 7) < 6 ? (m & 7) : 0] + '_sapling';
+    case 'sponge': return (m & 1) ? 'wet_sponge' : 'sponge';
     case 'sand': return (m & 1) ? 'red_sand' : 'sand';
     case 'log': return (m & 12) === 12 ? WOODS4[m & 3] + '_wood' : WOODS4[m & 3] + '_log';
     case 'leaves': return WOODS4[m & 3] + '_leaves';
@@ -149,7 +149,7 @@ function variantName(engineName, meta) {
     case 'stone_slab': return SLABS7[m & 7];
     case 'monster_egg': return INFESTED[m] || 'infested_stone';
     case 'stonebrick': return ['stone_bricks', 'mossy_stone_bricks', 'cracked_stone_bricks', 'chiseled_stone_bricks'][m & 3] || 'stone_bricks';
-    case 'double_wooden_slab': return WOODS6[m % 6] + '_slab';
+    case 'double_wooden_slab': return WOODS6[(m & 7) < 6 ? (m & 7) : 0] + '_slab';
     case 'wooden_slab': return WOODS6[(m & 7) < 6 ? (m & 7) : 0] + '_slab';
     case 'cobblestone_wall': return (m & 1) ? 'mossy_cobblestone_wall' : 'cobblestone_wall';
     case 'flower_pot': return POTTED[m] || 'flower_pot';
@@ -254,17 +254,42 @@ const missing = [];
 let covered = 0;
 
 // Keep only properties the 26.3 block declares, and coerce the value to the
-// type that block declares (bool, int, or one of its enum values).
-const propString = (props, declared) => {
+// type that block declares (bool, int, or one of its enum values). Missing
+// properties take the block's default-state value. Invalid int/enum values
+// fall back to the default when it is valid, else the nearest/first value.
+const propString = (props, declared, defaults = {}) => {
   const out = [];
-  for (const k of Object.keys(props).sort()) {
+  const keys = declared ? [...declared.keys()].sort() : Object.keys(props).sort();
+  for (const k of keys) {
     const d = declared && declared.get(k);
     if (declared && !d) continue;
     let v = props[k];
-    if (d && d.type === 'bool') v = v === true || v === 'true' || v === 1 ? 'true' : 'false';
-    else if (d && d.type === 'int') v = String(v | 0);
-    else if (d && d.type === 'enum') v = (d.values || []).includes(String(v)) ? String(v) : (d.values || [])[0];
-    else v = v === true ? 'true' : v === false ? 'false' : String(v);
+    if (v === undefined) v = defaults[k];
+    if (v === undefined) continue;
+    if (d && d.type === 'bool') {
+      v = v === true || v === 'true' || v === 1 || v === '1' ? 'true' : 'false';
+    } else if (d && d.type === 'int') {
+      let n = Number(v);
+      const def = Number(defaults[k]);
+      if (!Number.isFinite(n)) n = Number.isFinite(def) ? def : Number((d.values || [])[0] || 0);
+      n = Math.round(n);
+      const vals = (d.values || []).map(Number).filter(Number.isFinite);
+      if (vals.length && !vals.includes(n)) {
+        if (Number.isFinite(def) && vals.includes(def)) n = def;
+        else n = vals.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a), vals[0]);
+      }
+      v = String(n);
+    } else if (d && d.type === 'enum') {
+      const vals = d.values || [];
+      let s = String(v);
+      if (!vals.includes(s)) {
+        const def = defaults[k] !== undefined ? String(defaults[k]) : undefined;
+        s = def !== undefined && vals.includes(def) ? def : (vals[0] ?? s);
+      }
+      v = s;
+    } else {
+      v = v === true ? 'true' : v === false ? 'false' : String(v);
+    }
     out.push(k + '=' + v);
   }
   return out.join(',');
@@ -285,7 +310,7 @@ for (let index = 0; index < blocks18.length; index++) {
       for (let meta = 0; meta < 16; meta++) {
         const st = Array.isArray(b.metaStates) ? b.metaStates[meta] : block.defaultState;
         const props = propsForState263(block, st);
-        perMeta.set(meta, 'minecraft:' + block.name + '|' + propString(props, declared));
+        perMeta.set(meta, 'minecraft:' + block.name + '|' + propString(props, declared, props));
         usedNames.add(block.name);
       }
     }
@@ -298,8 +323,9 @@ for (let index = 0; index < blocks18.length; index++) {
       const block = SUPPORTED.get(short);
       if (!block) continue;
       const declared = new Map((block.states || []).map((p) => [p.name, p]));
-      const props = vanillaProperties(id, meta, b.name);
-      entry = name + '|' + propString(props, declared);
+      const defaults = propsForState263(block, block.defaultState);
+      const props = { ...defaults, ...vanillaProperties(id, meta, b.name) };
+      entry = name + '|' + propString(props, declared, defaults);
       usedNames.add(short);
       break;
     }

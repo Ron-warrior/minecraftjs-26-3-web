@@ -18,6 +18,8 @@
 //   tests/fixtures/263-data/data/minecraft/tags/block
 //
 // Run: node tools/enrich-legacy-blocks263.mjs
+// Optional: --in <file> --out <file> to validate on a copy without touching
+// app/data/blocks.json.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -28,8 +30,16 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
 const TAG_DIR = path.join(ROOT, 'tests/fixtures/263-data/data/minecraft/tags/block');
 const LANG_FILE = path.join(ROOT, 'app/assets/minecraft/lang/en_us.json.gz');
+const argVal = (flag) => {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : null;
+};
+const inArg = argVal('--in');
+const outArg = argVal('--out');
+const inFile = inArg ? path.resolve(ROOT, inArg) : path.join(ROOT, 'app/data/blocks.json');
+const outFile = outArg ? path.resolve(ROOT, outArg) : path.join(ROOT, 'app/data/blocks.json');
 
-const liveRows = readJson('app/data/blocks.json');
+const liveRows = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const blocks263 = readJson('app/data/mc263-blocks.json').blocks;
 const block263ByName = new Map(blocks263.map((b) => [b.name, b]));
 const legacyItems = readJson('app/data/items.json');
@@ -92,6 +102,25 @@ const tags = {
 };
 
 // ---- tool metadata (same rules as build-live-blocks263.mjs) ---------------
+// Frozen "needs the correct tool for drops" set for the frozen legacy ids,
+// checked against 26.3 Blocks.java requiresCorrectToolForDrops() plus the
+// needs_*_tool tags. Blocks that are only in a mineable/* tag (planks, dirt,
+// pressure plates, doors, brewing stands, ender chests, shulker boxes,
+// conduits) do NOT require a tool. Kept as data so re-running this tool stays
+// idempotent. Snow layers/blocks require a shovel; dead coral plants, fans
+// and wall fans require a pickaxe; cobweb requires a sword or shears.
+const LEGACY_REQUIRES_TOOL_IDS = new Set([
+  1, 4, 14, 15, 16, 21, 22, 23, 24, 30, 41, 42, 43, 44, 45, 48, 49, 52, 56, 57,
+  61, 62, 67, 73, 74, 78, 80, 87, 98, 101, 108, 109, 112, 113, 114,
+  116, 118, 121, 128, 129, 133, 139, 145, 152, 153, 154,
+  155, 156, 158, 159, 167, 168, 172, 173, 179, 180, 181, 182, 198, 202, 203,
+  204, 205, 206, 207, 213, 215, 216, 218, 220, 221, 222, 223, 224, 225,
+  226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 263, 264, 265, 266, 267,
+  273, 274, 275, 276, 277, 280, 281, 282, 283,
+  284, 285, 286, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325,
+  326, 327, 328, 329, 330,
+  331, 332, 333, 334, 335, 336, 337, 340, 341,
+]);
 const TIER = { wooden: 0, golden: 0, copper: 1, stone: 1, iron: 2, diamond: 3, netherite: 4 };
 function toolDefs() {
   const map = new Map();
@@ -106,6 +135,18 @@ function toolDefs() {
 const TOOLS = toolDefs();
 
 function toolInfo(name) {
+  // 26.3 tool rules give cobweb correct_for_drops for every sword and for
+  // shears (mineable/sword_efficient does not list cobweb itself).
+  if (name === 'cobweb') {
+    const harvestTools = {};
+    const harvestToolNames = new Set();
+    for (const [n, t] of TOOLS) {
+      if (t.kind !== 'sword' && t.kind !== 'shears') continue;
+      harvestTools[String(t.id)] = true;
+      harvestToolNames.add(n);
+    }
+    return { tool: 'sword', harvestLevel: 0, harvestTools, harvestToolNames: [...harvestToolNames].sort() };
+  }
   let primary = 'none';
   let harvestLevel = -1;
   if (tags.pickaxe.has(name)) primary = 'pickaxe';
@@ -238,19 +279,24 @@ for (const row of liveRows) {
   row.tool = info.tool;
   row.harvestLevel = info.harvestLevel;
   row.harvestToolNames = info.harvestToolNames;
-  // Keep the legacy 1.8 tool ids alongside the new 26.3 tool ids so old
-  // inventory stacks and the 26.3 tool rows both harvest correctly.
-  const merged = { ...(row.harvestTools || {}), ...info.harvestTools };
-  const hadOldHarvest = row.harvestTools && Object.keys(row.harvestTools).length > 0;
-  row.harvestTools = Object.keys(merged).length ? merged : undefined;
-  if (row.harvestTools === undefined) delete row.harvestTools;
-  row.requiresTool = hadOldHarvest || info.harvestLevel > 0;
+  // Use only tools that match the 26.3 target's tool class and required tier.
+  // items.json holds both the legacy 1.8 tool ids and the 26.3 tool rows, so
+  // info.harvestTools already keeps the old ids where they are valid; old ids
+  // of the wrong kind or below the required tier are dropped (cobweb swords,
+  // low-tier pickaxes on ancient debris).
+  const tools = info.harvestTools || {};
+  const hasTools = Object.keys(tools).length > 0;
+  if (hasTools) row.harvestTools = { ...tools };
+  else delete row.harvestTools;
+  // A block requires a tool only when the 26.3 target has a matching harvest
+  // tool class/tier and the frozen 1.8 set (or a needs_*_tool tag) asks for it.
+  row.requiresTool = hasTools && (LEGACY_REQUIRES_TOOL_IDS.has(row.id) || info.harvestLevel > 0);
   row.sound = ref && ref.sound ? { ...ref.sound } : soundFor(n263, mat);
   const now = JSON.stringify({ d: row.displayName, v: row.variations, s: row.sound, t: row.tool, l: row.harvestLevel, ht: row.harvestTools, hn: row.harvestToolNames, r: row.requiresTool });
   if (old !== now) changed++;
 }
 
-fs.writeFileSync(path.join(ROOT, 'app/data/blocks.json'), JSON.stringify(liveRows));
+fs.writeFileSync(outFile, JSON.stringify(liveRows));
 const legacy = liveRows.filter((r) => r.id <= 342 && r.name263 === undefined);
 console.log(JSON.stringify({
   legacyRows: legacy.length,

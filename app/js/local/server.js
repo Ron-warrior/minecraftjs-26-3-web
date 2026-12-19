@@ -2381,6 +2381,43 @@ export class LocalServer {
     };
   }
 
+  // Neighbour lookup for 26.3 location_check rules: { name, props } for a
+  // loaded non-air block, else null. Native sections win; legacy cells go
+  // through blockStateFor. `native` is the origin block captured before it
+  // was cleared and applies only at the origin coordinates.
+  stateForDropCheck(x, y, z, native = null, origin = null) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+    if (origin && x === origin.x && y === origin.y && z === origin.z && native) {
+      if (native.air || !native.name) return null;
+      return { name: bare263(native.name), props: native.props || {} };
+    }
+    if (typeof this.nativeBlock263At === 'function') {
+      let nb = null;
+      try { nb = this.nativeBlock263At(x, y, z); } catch { nb = null; }
+      if (nb) {
+        if (nb.air || !nb.name) return null;
+        return { name: bare263(nb.name), props: nb.props || {} };
+      }
+    }
+    let inWorld = true;
+    if (typeof this.yInWorld === 'function') {
+      try { inWorld = !!this.yInWorld(y); } catch { inWorld = true; }
+    } else if (y < -64 || y > 319) inWorld = false;
+    if (!inWorld) return null;
+    if (typeof this.getBlock !== 'function') return null;
+    let cell = 0;
+    try { cell = this.getBlock(x, y, z) | 0; } catch { return null; }
+    if (!cell) return null;
+    const cid = (cell & 0xffff) >>> 4;
+    if (!cid) return null;
+    let bs = null;
+    try { bs = blockStateFor(cid, cell & 15); } catch { bs = null; }
+    if (!bs || !bs.name) return null;
+    const nm = bare263(bs.name);
+    if (!nm || nm === 'air' || nm === 'cave_air' || nm === 'void_air') return null;
+    return { name: nm, props: bs.properties || {} };
+  }
+
   isNativeChunkAt(x, z) {
     if (this.generator === '263') return true;
     if (!this.chunks || typeof this.chunkAt !== 'function') return false;
@@ -3814,8 +3851,9 @@ export class LocalServer {
       // Growth lives in updateGrow.
       const g = idOf(this.getBlock(x, y - 1, z));
       if (!(g === B.KELP || g === B.KELP_PLANT || this.isOpaqueCube(x, y - 1, z))) {
+        const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null;
         this.setBlock(x, y, z, st(B.WATER_S, 0), { noGravity: true, noRS: true });
-        this.dropForBlock(id, m, x, y, z);
+        this.dropForBlock(id, m, x, y, z, undefined, nb);
       }
       return;
     }
@@ -3838,8 +3876,9 @@ export class LocalServer {
         : m === 2 ? [x, y, z + 1] : m === 3 ? [x, y, z - 1]
         : m === 4 ? [x + 1, y, z] : [x - 1, y, z];
       if (!this.isOpaqueCube(mnt[0], mnt[1], mnt[2])) {
+        const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null;
         this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
-        this.dropForBlock(id, m, x, y, z);
+        this.dropForBlock(id, m, x, y, z, undefined, nb);
       }
       return;
     }
@@ -3850,8 +3889,9 @@ export class LocalServer {
       const mnt = m === 2 ? [x, y, z + 1] : m === 3 ? [x, y, z - 1]
         : m === 4 ? [x + 1, y, z] : [x - 1, y, z];
       if (!this.isOpaqueCube(mnt[0], mnt[1], mnt[2])) {
+        const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null;
         this.setBlock(x, y, z, 0, { noGravity: true, noRS: true });
-        this.dropForBlock(id, m, x, y, z);
+        this.dropForBlock(id, m, x, y, z, undefined, nb);
       }
       return;
     }
@@ -3944,13 +3984,15 @@ export class LocalServer {
         const dec = this.sim.doorDecide(lx, ly, lz, id);
         if (dec) {
           if (dec.code === 2) {
+            const nb = this.nativeBlock263At ? this.nativeBlock263At(lx, ly, lz) : null;
             this.setBlock(lx, ly, lz, 0, { noGravity: true });
-            this.dropForBlock(id, m, lx, ly, lz);
+            this.dropForBlock(id, m, lx, ly, lz, undefined, nb);
             return;
           }
           if (dec.code === 3) {
+            const nb = this.nativeBlock263At ? this.nativeBlock263At(lx, ly, lz) : null;
             this.setBlock(lx, ly, lz, 0, { noGravity: true });
-            this.dropForBlock(id, m, lx, ly, lz);
+            this.dropForBlock(id, m, lx, ly, lz, undefined, nb);
             this.setBlock(lx, ly + 1, lz, 0, { noGravity: true });
             return;
           }
@@ -3965,13 +4007,15 @@ export class LocalServer {
       const us = this.getBlock(lx, ly + 1, lz);
       const upperIsDoor = idOf(us) === id && (metaOf(us) & 8);
       if (!upperIsDoor) {
+        const nb = this.nativeBlock263At ? this.nativeBlock263At(lx, ly, lz) : null;
         this.setBlock(lx, ly, lz, 0, { noGravity: true });
-        this.dropForBlock(id, m, lx, ly, lz);
+        this.dropForBlock(id, m, lx, ly, lz, undefined, nb);
         return;
       }
       if (!this.isOpaqueCube(lx, ly - 1, lz)) {
+        const nb = this.nativeBlock263At ? this.nativeBlock263At(lx, ly, lz) : null;
         this.setBlock(lx, ly, lz, 0, { noGravity: true });
-        this.dropForBlock(id, m, lx, ly, lz);
+        this.dropForBlock(id, m, lx, ly, lz, undefined, nb);
         this.setBlock(lx, ly + 1, lz, 0, { noGravity: true });
         return;
       }
@@ -3995,8 +4039,9 @@ export class LocalServer {
       const sx = f === 0 ? x : f === 1 ? x : f === 2 ? x + 1 : x - 1;
       const sz = f === 0 ? z + 1 : f === 1 ? z - 1 : z;
       if (!this.trapSupport(sx, y, sz)) {
+        const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null;
         this.setBlock(x, y, z, 0, { noGravity: true });
-        this.dropForBlock(id, m, x, y, z);
+        this.dropForBlock(id, m, x, y, z, undefined, nb);
         return;
       }
       const powered = this.poweredAt(x, y, z);
@@ -4277,7 +4322,7 @@ export class LocalServer {
         // partial block (torch/wire/plants): classic pop — the falling block
         // becomes an item and the blocker pops too (vanilla)
         this.spawnDrop(f.x, cy + 1.5, f.z, { id, count: 1, damage: id === B.ANVIL ? (meta >> 2) : meta, nbt: null });
-        this.dropForBlock(at, metaOf(this.getBlock(bx, cy, bz)), bx, cy, bz);
+        this.dropForBlock(at, metaOf(this.getBlock(bx, cy, bz)), bx, cy, bz, null);
         this.setBlock(bx, cy, bz, 0);
         this.markDirty();
         continue;
@@ -11088,8 +11133,9 @@ export class LocalServer {
     this.send({ name: 'block_action', location: { x, y, z }, byte1: 0, byte2: facing, blockId: id });
     for (const p of h.toDestroy) {
       const s = this.getBlock(p[0], p[1], p[2]);
+      const nb = this.nativeBlock263At ? this.nativeBlock263At(p[0], p[1], p[2]) : null;
       this.setBlock(p[0], p[1], p[2], 0, { noGravity: true, noRS: true });
-      this.dropForBlock(idOf(s), metaOf(s), p[0], p[1], p[2], null); // piston-destroyed: no tool
+      this.dropForBlock(idOf(s), metaOf(s), p[0], p[1], p[2], null, nb); // piston-destroyed: no tool
     }
     const states = h.toMove.map((p) => this.getBlock(p[0], p[1], p[2]));
     for (const p of h.toMove) this.setBlock(p[0], p[1], p[2], 0, { noGravity: true, noRS: true });
@@ -12017,7 +12063,7 @@ export class LocalServer {
     if (infested) { if (this.mobs) this.mobs.spawn(60, x + 0.5, y, z + 0.5); }
     const isTurtleEgg = nativeLive ? nb.name === 'turtle_egg' : id === 257;
     if (isTurtleEgg && this.eggHatch) this.eggHatch.delete(x + ',' + y + ',' + z); // dug eggs keep no crack stage
-    else if (!noDrop) this.dropForBlock(id, meta, x, y, z, undefined, nb);
+    if (!noDrop) this.dropForBlock(id, meta, x, y, z, undefined, nb);
     this.syncInventory();
   }
 
@@ -12212,44 +12258,38 @@ export class LocalServer {
     return null;
   }
 
-  // Evaluate the compact vanilla 26.3 block loot rules stored on each new
-  // block row (generated from the official block loot tables). Handles Silk
-  // Touch, shears, Fortune, chances and tool predicates.
+  // Evaluate the compact vanilla 26.3 block loot rules stored on each live
+  // row `drops` or each legacy row `drops263[name]` (compiled from the
+  // official block loot tables). Handles alternatives groups, Silk Touch,
+  // shears, Fortune, chances, state guards, neighbor checks and tool tags.
   dropsFor263Row(def, heldTool, randInt, opts = null) {
     const drops = Array.isArray(def.drops) ? def.drops : [];
     const silk = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
     const fortune = heldTool ? (this.enchLvlOf(heldTool, 35) | 0) : 0;
     const toolName = heldTool ? bare263((typeof this.itemLabel === 'function' && this.itemLabel(heldTool.id)) || '') : '';
-    const isShears = !!heldTool && (heldTool.id === 359 || toolName === 'shears');
+    const toolStackName = heldTool && heldTool.name ? bare263(heldTool.name) : '';
+    const isShears = !!heldTool && (heldTool.id === 359 || toolName === 'shears' || toolStackName === 'shears');
     const isSilk = silk > 0;
     const ri = typeof randInt === 'function' ? randInt : (n) => Math.floor(Math.random() * n);
-    // Direct 3-arg calls (the older full-gameplay test) carry no block state
-    // context. Keep their old state-agnostic result; real drops pass opts.
+    // Direct 3-arg calls (the older full-gameplay tests) carry no block state
+    // context: keep state guards, conditional counts and neighbor checks out.
     const hasStateContext = opts !== null && opts !== undefined;
     opts = opts || {};
-    let props = opts.props || null;
-    if (!props) {
-      let meta = opts.meta;
-      if (meta === undefined && opts.state !== undefined) meta = opts.state & 15;
-      if (meta === undefined) meta = 0;
-      const stt = blockStateFor(def.id, meta);
-      props = (stt && stt.properties) || {};
-    }
-    const stateMatches = (req) => {
-      if (!req) return true;
-      for (const [k, v] of Object.entries(req)) {
-        if (String(props[k]) !== String(v)) return false;
-      }
+    let props = {};
+    if (hasStateContext) props = statePropsForDrop263(def, opts) || {};
+    const coords = (hasStateContext && Number.isFinite(opts.x) && Number.isFinite(opts.y) && Number.isFinite(opts.z)) ? opts : null;
+    const originNative = (hasStateContext && opts.native) ? opts.native : null;
+    const ruleToolOk = (r) => {
+      const wantSilk = !!(r.silk || r.condition === 'silk' || r.condition === 'silk_or_shears');
+      const wantShears = !!(r.shears || r.condition === 'shears' || r.condition === 'silk_or_shears');
+      if (wantSilk && wantShears) return isSilk || isShears;
+      if (wantSilk) return isSilk;
+      if (wantShears) return isShears;
+      if (r.excludeSilk && isSilk) return false;
+      if (r.excludeShears && isShears) return false;
+      if (r.excludeSilkShears && (isSilk || isShears)) return false;
       return true;
     };
-    const key = (opts && opts.x !== undefined && opts.y !== undefined && opts.z !== undefined)
-      ? `${opts.x},${opts.y},${opts.z}` : null;
-    const isSilkRule = (r) => !!(r.silk || r.condition === 'silk' || r.condition === 'silk_or_shears');
-    const isShearsRule = (r) => !!(r.shears || r.condition === 'shears' || r.condition === 'silk_or_shears');
-    let pool;
-    if (isSilk) pool = drops.filter(isSilkRule);
-    else if (isShears && drops.some(isShearsRule)) pool = drops.filter(isShearsRule);
-    else pool = drops.filter((r) => !isSilkRule(r) && !isShearsRule(r) && !((isSilk || isShears) && r.excludeSilkShears));
     const toolTagOk = (tag) => {
       const t = bare263(tag);
       if (!heldTool) return false;
@@ -12259,23 +12299,70 @@ export class LocalServer {
       const isShovel = /_shovel$/.test(toolName);
       const isHoe = /_hoe$/.test(toolName);
       const isSword = /_sword$/.test(toolName) || SWORDS.has(heldTool.id);
-      if (t.includes('pickaxe') || t.includes('pickaxes') || t === 'cluster_max_harvestables') return isPick;
+      if (t === 'cluster_max_harvestables' || t.includes('pickaxe')) return isPick;
       if (t.includes('sword')) return isSword;
       if (t.includes('shovel')) return isShovel;
       if (t.includes('axe')) return isAxe;
       if (t.includes('hoe')) return isHoe;
       return true;
     };
-    // Nested alternatives: a matching tool-conditioned branch wins over the
-    // unrelated plain fallback rule (e.g. amethyst cluster: pickaxe 4 shards,
-    // otherwise 2 shards).
-    const toolRules = pool.filter((r) => r.toolTag && toolTagOk(r.toolTag));
-    if (toolRules.length) pool = toolRules;
+    const neighborAt = (nx, ny, nz) => {
+      if (typeof this.stateForDropCheck === 'function') return this.stateForDropCheck(nx, ny, nz, originNative, coords);
+      if (typeof this.getBlock !== 'function') return null;
+      let cell = 0;
+      try { cell = this.getBlock(nx, ny, nz) | 0; } catch { return null; }
+      if (!cell) return null;
+      let bs = null;
+      try { bs = blockStateFor((cell & 0xffff) >>> 4, cell & 15); } catch { bs = null; }
+      if (!bs || !bs.name) return null;
+      const nm = bare263(bs.name);
+      if (!nm || nm === 'air' || nm === 'cave_air' || nm === 'void_air') return null;
+      return { name: nm, props: bs.properties || {} };
+    };
+    const locationCheckOk = (lc) => {
+      if (!hasStateContext || !coords || !lc) return true;
+      const list = Array.isArray(lc) ? lc : [lc];
+      for (const c of list) {
+        if (!c) continue;
+        const ox = Number.isFinite(Number(c.offsetX)) ? Number(c.offsetX) : 0;
+        const oy = Number.isFinite(Number(c.offsetY)) ? Number(c.offsetY) : 0;
+        const oz = Number.isFinite(Number(c.offsetZ)) ? Number(c.offsetZ) : 0;
+        const nb = neighborAt(coords.x + ox, coords.y + oy, coords.z + oz);
+        if (!nb) return false;
+        if (c.block && nb.name !== bare263(c.block)) return false;
+        if (c.state && !stateMatches263(c.state, nb.props)) return false;
+      }
+      return true;
+    };
+    const uniformSample = (u) => {
+      let min = Number(u.min); let max = Number(u.max);
+      if (!Number.isFinite(min)) min = 0;
+      if (!Number.isFinite(max)) max = min;
+      if (max <= min) return Math.trunc(min);
+      return Math.trunc(min + ri(max - min + 1));
+    };
+    const binomialSample = (b) => {
+      const n = Math.trunc(Number(b.n !== undefined ? b.n : (b.count !== undefined ? b.count : 0)) || 0);
+      const p = Number(b.p) || 0;
+      let c = 0;
+      for (let i = 0; i < n; i++) if (Math.random() < p) c++;
+      return c;
+    };
+    const countSample = (o) => {
+      if (o.uniform && typeof o.uniform === 'object') return uniformSample(o.uniform);
+      if (o.binomial && typeof o.binomial === 'object') return binomialSample(o.binomial);
+      return (o.count !== undefined ? o.count : (o.min !== undefined ? o.min : 1)) | 0;
+    };
     const out = [];
-    for (const r of pool) {
+    const doneAlt = new Set();
+    for (const r of drops) {
       if (!r) continue;
-      if (hasStateContext && r.blockState && !stateMatches(r.blockState)) continue;
+      const alt = r.alt !== undefined && r.alt !== null ? 'a' + r.alt : null;
+      if (alt && doneAlt.has(alt)) continue;
+      if (!ruleToolOk(r)) continue;
       if (r.toolTag && !toolTagOk(r.toolTag)) continue;
+      if (hasStateContext && r.blockState && !stateMatches263(r.blockState, props)) continue;
+      if (!locationCheckOk(r.locationCheck)) continue;
       if (r.randomChance !== undefined) {
         const p = Number(r.randomChance);
         if (!(p >= 1 || (p > 0 && ri(1000000) < Math.floor(p * 1000000)))) continue;
@@ -12285,43 +12372,68 @@ export class LocalServer {
         const p = Number(arr[Math.min(fortune, arr.length - 1)]);
         if (!(Math.random() < (Number.isFinite(p) ? p : 0))) continue;
       }
-      let count = (r.min !== undefined ? r.min : (r.count !== undefined ? r.count : 1)) | 0;
-      const max = (r.max !== undefined ? r.max : count) | 0;
-      if (max > count) count += ri(max - count + 1);
+      if (r.item === 'dynamic' || r.dynamic) {
+        // Decorated pot sherds need block-entity contents; a 3-arg call has
+        // no state/coords context, so let the plain alt rule win there.
+        if (!hasStateContext) continue;
+        if (alt) doneAlt.add(alt);
+        continue;
+      }
+      // The first passing rule of an alternatives group wins even when its
+      // sampled count turns out to be zero.
+      if (alt) doneAlt.add(alt);
+      let count;
+      if (r.uniform && typeof r.uniform === 'object') count = uniformSample(r.uniform);
+      else if (r.binomial && typeof r.binomial === 'object') count = binomialSample(r.binomial);
+      else {
+        count = (r.min !== undefined ? r.min : (r.count !== undefined ? r.count : 1)) | 0;
+        const max = (r.max !== undefined ? r.max : count) | 0;
+        if (max > count) count += ri(max - count + 1);
+      }
       if (hasStateContext && Array.isArray(r.setCountIf)) {
-        for (const sc of r.setCountIf) if (sc && stateMatches(sc.state || sc.blockState || sc.match)) count = sc.count | 0;
+        for (const sc of r.setCountIf) {
+          if (sc && stateMatches263(sc.state || sc.blockState || sc.match, props)) count = countSample(sc);
+        }
       }
       if (hasStateContext && Array.isArray(r.addCountIf)) {
-        for (const ac of r.addCountIf) if (ac && stateMatches(ac.state || ac.blockState || ac.match)) count += ac.count | 0;
+        for (const ac of r.addCountIf) {
+          if (ac && stateMatches263(ac.state || ac.blockState || ac.match, props)) count += countSample(ac);
+        }
       }
       if (hasStateContext && r.addCount) count += r.addCount | 0;
-      if (fortune > 0 && r.fortune && !isSilk && !isShears) {
-        if (r.fortune === 'ore') {
-          const j = ri(fortune + 2) - 1;
-          count *= Math.max(0, j) + 1;
-        } else if (r.fortune === 'bonus' || r.fortune === 'uniform_bonus_count') {
-          count += ri(fortune + 1);
-        } else if (r.fortune === 'fortune') {
-          count += ri(fortune + 1);
+      // apply_bonus formulas run at level 0 too (no tool, shears, silk): the
+      // binomial crop bonus is part of the base harvest, not a Fortune gate.
+      if (r.fortune) {
+        const fOn = !r.fortuneState || !hasStateContext || stateMatches263(r.fortuneState, props);
+        if (fOn) {
+          if (r.fortune === 'ore' || r.fortune === 'ore_drops') {
+            if (fortune > 0) {
+              const j = ri(fortune + 2) - 1;
+              count *= Math.max(0, j) + 1;
+            }
+          } else if (r.fortune === 'bonus' || r.fortune === 'uniform_bonus_count' || r.fortune === 'fortune') {
+            const mult = r.fortuneMultiplier !== undefined ? Math.trunc(Number(r.fortuneMultiplier) || 0) : 1;
+            count += ri(mult * fortune + 1);
+          } else if (r.fortune === 'binomial' || r.fortune === 'binomial_with_bonus_count') {
+            const extra = Math.trunc(Number(r.fortuneExtra) || 0);
+            const p = Number(r.fortuneProbability) || 0;
+            for (let i = 0; i < fortune + extra; i++) if (Math.random() < p) count++;
+          }
         }
       }
       if (r.limit) {
         if (r.limit.min !== undefined) count = Math.max(r.limit.min | 0, count);
         if (r.limit.max !== undefined) count = Math.min(r.limit.max | 0, count);
       }
-      if (count <= 0) continue;
-      // Dynamic loot (decorated pot sherds) needs block-entity contents and a
-      // cracked-state check the row model cannot supply; the plain item rule
-      // in the same table already drops the default-state pot.
-      if (r.item === 'dynamic') continue;
+      if (!(count > 0)) continue;
       const iid = this.itemId263ForDrop(r.item);
       if (iid !== null) {
-        const nbt = copyNbtForRule263(this, def, r, opts, props);
+        const nbt = copyNbtForRule263(this, def, r, hasStateContext ? opts : {}, props);
         let damage = (r.meta || 0) | 0;
         if (iid === 425 && nbt && nbt.v && nbt.v.BlockEntityTag && nbt.v.BlockEntityTag.v && nbt.v.BlockEntityTag.v.Base) {
           damage = nbt.v.BlockEntityTag.v.Base.v | 0;
         }
-        out.push({ id: iid, count, damage, nbt: nbt || null });
+        out.push({ id: iid, count: Math.trunc(count), damage, nbt: nbt || null });
       }
     }
     return out;
@@ -12362,24 +12474,60 @@ export class LocalServer {
     // and Block.dropXpOnBlockBreak). Container contents that vanilla spawns with
     // spawnAsEntity (flower pot contents, jukebox disc) stay ungated.
     const tileDrops = this.rules.doTileDrops !== false;
-    // New 26.3 block rows: use the official block loot table rules stored on
-    // the row (Silk Touch, Fortune, shears, chances, tool predicates).
+    // 26.3 loot route: rich rows use their `drops`; legacy rows (no name263)
+    // map (id, meta) — or the captured native block state — to a 26.3 name
+    // and use that name's compiled table from `drops263`.
     {
       const row263 = nativeRow && nativeRow.name263 !== undefined ? nativeRow : this.blockDef(effId);
-      if (row263 && row263.name263 && Array.isArray(row263.drops)) {
+      let view263 = null;
+      if (row263 && row263.name263 !== undefined && Array.isArray(row263.drops)) {
+        view263 = row263;
+      } else if (row263 && row263.drops263 && typeof row263.drops263 === 'object') {
+        let nm = '';
+        if (native && !native.air && native.name) nm = bare263(native.name);
+        if (!nm) {
+          try {
+            const stt = blockStateFor(effId, (meta | 0) & 15);
+            nm = stt && stt.name ? bare263(stt.name) : '';
+          } catch { nm = ''; }
+        }
+        const entry = nm ? row263.drops263[nm] : null;
+        view263 = { ...row263, name263: nm, drops: entry && Array.isArray(entry.drops) ? entry.drops : [] };
+      }
+      if (view263) {
+        const n263 = bare263(view263.name263);
         if (tileDrops) {
-          const state = this.getBlock(x, y, z);
+          const state = typeof this.getBlock === 'function' ? this.getBlock(x, y, z) : 0;
           const props = native && native.props ? native.props : undefined;
-          const drops = this.dropsFor263Row(row263, heldTool, randInt, { x, y, z, state, meta, props });
+          const drops = this.dropsFor263Row(view263, heldTool, randInt, { x, y, z, state, meta, props, native });
           for (const d of drops) put(d.id, d.count, d.damage || 0, d.nbt || null);
-          const key = x + ',' + y + ',' + z;
-          const n263 = bare263(row263.name263);
-          if (this.banners && (/_banner$|_wall_banner$/.test(n263))) this.banners.delete(key);
-          if (this.shulkers && /_shulker_box$/.test(n263)) this.shulkers.delete(key);
-          if (this.skulls && (/_head$|_skull$/.test(n263))) this.skulls.delete(key);
-          if (this.beehives && (n263 === 'beehive' || n263 === 'bee_nest')) this.beehives.delete(key);
-          if (this.chestLoot && (n263 === 'barrel' || /_copper_chest$/.test(n263))) this.chestLoot.delete(key);
-          if (this.decoratedPots && n263 === 'decorated_pot') this.decoratedPots.delete(key);
+        }
+        // Block-entity side effects run even when doTileDrops is off: pot
+        // plants and jukebox discs are spawnAsEntity drops in vanilla, and
+        // stale tile data must always be cleared.
+        const key = x + ',' + y + ',' + z;
+        if (this.banners && (/_banner$|_wall_banner$/.test(n263))) this.banners.delete(key);
+        if (this.shulkers && /(^|_)shulker_box$/.test(n263)) this.shulkers.delete(key);
+        if (this.skulls && (/_head$|_skull$/.test(n263))) this.skulls.delete(key);
+        if (this.beehives && (n263 === 'beehive' || n263 === 'bee_nest')) this.beehives.delete(key);
+        if (this.chestLoot && (n263 === 'barrel' || /_chest$/.test(n263))) this.chestLoot.delete(key);
+        if (this.decoratedPots && n263 === 'decorated_pot') this.decoratedPots.delete(key);
+        if (n263 === 'flower_pot' || /^potted_/.test(n263)) {
+          const t = this.pots && this.pots.get(key);
+          if (t) {
+            if (n263 === 'flower_pot') put(t.item, 1, t.data | 0);
+            this.pots.delete(key);
+          }
+        }
+        if (n263 === 'jukebox') {
+          const rec = this.jukes && this.jukes.get(key);
+          if (rec !== undefined && rec !== null) {
+            put(rec);
+            this.jukes.delete(key);
+            if (typeof this.send === 'function') this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: 0, global: false });
+          }
+        }
+        if (tileDrops) {
           // Vanilla ore XP (only without Silk Touch).
           const silkOn = heldTool ? (this.enchLvlOf(heldTool, 33) | 0) : 0;
           const xp = {
@@ -12387,7 +12535,7 @@ export class LocalServer {
             emerald_ore: [3, 7], deepslate_emerald_ore: [3, 7], lapis_ore: [2, 5], deepslate_lapis_ore: [2, 5],
             redstone_ore: [1, 5], deepslate_redstone_ore: [1, 5], nether_quartz_ore: [2, 5], nether_gold_ore: [0, 1],
             copper_ore: [0, 0], deepslate_copper_ore: [0, 0],
-          }[bare263(row263.name263)];
+          }[n263];
           if (Array.isArray(xp) && !silkOn && xp[1] > 0 && typeof this.spawnXp === 'function') {
             const a = xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1));
             if (a > 0) this.spawnXp(x + 0.5, y + 0.5, z + 0.5, a);
@@ -16407,11 +16555,12 @@ export class LocalServer {
       const s = this.getBlock(b.x, b.y, b.z), bid = idOf(s);
       if (!bid) continue;
       const bm = metaOf(s);
+      const nb = this.nativeBlock263At ? this.nativeBlock263At(b.x, b.y, b.z) : null;
       this.setBlock(b.x, b.y, b.z, 0, { noGravity: true });
       this.popPaintings(b.x, b.y, b.z); // support gone: hung paintings pop
       this.popFrames(b.x, b.y, b.z); // support gone: hung item frames pop
       if (bid === B.TNT) { chain.push(b); continue; } // primed chain reaction
-      if (Math.random() < 1 / power) this.dropForBlock(bid, bm, b.x, b.y, b.z, null);
+      if (Math.random() < 1 / power) this.dropForBlock(bid, bm, b.x, b.y, b.z, null, nb);
       recs.push({ x: b.x - Math.floor(x), y: b.y - Math.floor(y), z: b.z - Math.floor(z) });
     }
     this.send({ name: 'explosion', x, y, z, radius: power, records: recs, motionX: 0, motionY: 0, motionZ: 0 });
@@ -16623,7 +16772,7 @@ export class LocalServer {
       }
     } else if (id !== 0 && !FRAGILE.has(id)) return false; // solid: blocked
     const want = (falling ? 8 : 0) | (lvl & 7);
-    if (FRAGILE.has(id)) this.dropForBlock(id, m, x, y, z); // wash away + drop
+    if (FRAGILE.has(id)) this.dropForBlock(id, m, x, y, z, null); // wash away + drop (no tool)
     if (id !== 0) { this.popPaintings(x, y, z); this.popFrames(x, y, z); } // hung art pops too
     // noGen: at the streaming edge the target cell may belong to a chunk
     // that hasn't streamed yet — spreading into it must wait a tick, not
@@ -16635,7 +16784,7 @@ export class LocalServer {
   applyFluidAction(tx, ty, tz, op, newState, oldState) {
     if (op === 1) {
       const oldId = oldState >> 4, oldMeta = oldState & 15;
-      if (FRAGILE.has(oldId)) this.dropForBlock(oldId, oldMeta, tx, ty, tz);
+      if (FRAGILE.has(oldId)) this.dropForBlock(oldId, oldMeta, tx, ty, tz, null);
       if (oldId !== 0) { this.popPaintings(tx, ty, tz); this.popFrames(tx, ty, tz); }
       this.setBlock(tx, ty, tz, newState, { noGen: true });
     } else if (op === 2) {
@@ -16672,7 +16821,7 @@ export class LocalServer {
     // fire goes into air or any replaceable (vanilla: it burns there)
     const s = this.getBlock(x, y, z), id = idOf(s);
     if (id !== 0 && !FRAGILE.has(id) && id !== B.SNOW) return false;
-    if (FRAGILE.has(id)) this.dropForBlock(id, metaOf(s), x, y, z);
+    if (FRAGILE.has(id)) this.dropForBlock(id, metaOf(s), x, y, z, null);
     if (id !== 0) { this.popPaintings(x, y, z); this.popFrames(x, y, z); } // hung art pops too
     this.setBlock(x, y, z, st(B.FIRE, 0), { noGen: true });
     return true;
@@ -16814,8 +16963,9 @@ export class LocalServer {
     if (idOf(this.getBlock(x, y, z)) !== B.FARMLAND) return false;
     const above = this.getBlock(x, y + 1, z), aid = idOf(above);
     if (aid) {
+      const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y + 1, z) : null;
       this.setBlock(x, y + 1, z, 0, { noGravity: true });
-      if (LocalServer.TRAMPLE_CROPS.has(aid)) this.dropForBlock(aid, metaOf(above), x, y + 1, z, null);
+      if (LocalServer.TRAMPLE_CROPS.has(aid)) this.dropForBlock(aid, metaOf(above), x, y + 1, z, null, nb);
     }
     this.setBlock(x, y, z, st(B.DIRT, 0));
     this.send({ name: 'named_sound_effect', soundName: 'block.gravel.break', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.8 });
@@ -17049,7 +17199,7 @@ export class LocalServer {
         const l = idOf(this.getBlock(x + dx, y + dy, z + dz));
         if (l === B.LOG || l === B.LOG2) return; // supported: done
       }
-      this.dropForBlock(id, m, x, y, z);
+      this.dropForBlock(id, m, x, y, z, null);
       this.setBlock(x, y, z, 0);
       return;
     }

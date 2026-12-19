@@ -1,4 +1,4 @@
-# 26.3 parity audit (2026-12-18; structure template update 2026-12-19)
+# 26.3 parity audit (2026-12-18; structure template and legacy block drop updates 2026-12-19)
 
 Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
 Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
@@ -21,8 +21,8 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Area | Official 26.3 | Live / mapped | Gap | Size | File reference |
 |---|---:|---:|---|---|---|
 | Blocks | 1,286 blocks / 35,723 states | 1,360 rows: 341 legacy ids 0..342 + 1,019 rows 343..1361 | 0 block names missing; all 1,286 names present | - | `app/data/blocks.json` |
-| Legacy block rows 0..342 | 26.3 names, sounds, tool tags | Fixed in this pass: all 341 rows now have 26.3 `displayName`, `sound`, `tool`, `harvestLevel`, `harvestTools`, `harvestToolNames`, `requiresTool`; legacy `id`/`name` and no `name263` kept | 0 for names/sound/tool; old 1.8 drops kept | S | `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs` |
-| Legacy meta -> 26.3 block table | 1.8 meta selects block variant | Fixed in this pass: variant names and extra state props added for ~20 families (planks, logs, leaves, slabs, stone, infested, stone bricks, sandstone, prismarine, flowers, pots, skulls, anvils, quartz, tall plants) | 0 known wrong family names | - | `tools/build-blocktable263.mjs`, `app/js/world/blockprops.js`, `app/js/lib/blocktable263.js` |
+| Legacy block rows 0..342 | 26.3 names, sounds, tool tags, loot rules | Fixed in this pass: all 341 rows have 26.3 `displayName`, `sound`, `tool`, `harvestLevel`, `harvestTools`, `harvestToolNames`, `requiresTool` and `drops263` (real 26.3 loot rules keyed by mapped block name); legacy `id`/`name`, old 1.8 `drops` field and no `name263` kept | 0 for names/sound/tool; 0 rows decide drops from 1.8 rules (old `drops` field kept only for legacy helpers); 541 distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names per row over metas 0..15 of the 341 rows); 528 table-backed = 517 own tables + 11 shared standing tables; 13 no-table names drop nothing; 5 table-backed names also compile to zero rules (`cake`, `fire`, `frosted_ice`, `nether_portal`, `spawner`), so 18 mapped names / 20 entries yield no rules | - | `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs`, `tools/enrich-legacy-drops263.mjs` |
+| Legacy meta -> 26.3 block table | 1.8 meta selects block variant | Fixed in this pass: variant names and extra state props added for ~20 families (planks, logs, leaves, slabs, stone, infested, stone bricks, sandstone, prismarine, flowers, pots, skulls, anvils, quartz, tall plants); item 2 corrected crop ages, snow layers, sapling/slab variants, bed, snow block, sponge and added default 26.3 state properties | 0 known wrong family names | - | `tools/build-blocktable263.mjs`, `app/js/world/blockprops.js`, `app/js/lib/blocktable263.js` |
 | New block rows 343..1361 | 26.3 fields | 1,019 rows with displayName, states, sound, tool, drops | 0 field gaps | - | `tools/build-live-blocks263.mjs` |
 | Legacy block opacity | render opacity | 0/341 legacy rows have `opacity`; `blocks.js` falls back to `filterLight` | field gap, no known visual break | S | `app/data/blocks.json` |
 | Item rows | 1,658 items | 1,737 rows: 475 legacy + 1,262 with `itemId263` | 0 26.3 item names or stack sizes missing | - | `app/data/items.json` |
@@ -32,11 +32,11 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 / 351 / 30; all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
 | Brewing recipes | 279 files | 0 in data; legacy 1.8 table in server | 279 brewing recipes missing | M | `app/assets/minecraft/recipes/brewing/**`, `app/js/local/server.js:14968-15075` |
 | Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids | tags lost at runtime; fixture has 1 item tag | S | `recipes263.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
-| Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled new-row rules keep the listed conditions | - | `app/data/loot263.json`, `tools/build-live-blocks263.mjs:251-411` |
-| Loot `match_block` | 89 tables | Fixed in this pass: 154 new rows carry block-state guards; slabs use single/double count, doors drop from the lower half, crops/vines check age/state | 0 for new rows | - | `tools/build-live-blocks263.mjs` `compactDrops`, `app/js/local/server.js:11669` |
-| Loot `random_chance` / `limit_count` | 7 / 6 tables | Fixed in this pass: 4 new rows roll seed chance; melon and creaking_heart cap at 9 | 0 for new rows | - | `tools/build-live-blocks263.mjs`, `app/js/local/server.js:11669` |
-| Loot `copy_components` / `copy_state` | 71 / 10 | Fixed in this pass: 59 new rows copy banner/shulker/skull/hive block-entity data and copied block state | 0 for new rows | - | `tools/build-live-blocks263.mjs` |
-| Legacy block drops | 26.3 loot rules | 341 legacy rows use 1.8 drops | 341 rows on old rules | L | `app/js/local/server.js:11847-11888` |
+| Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled rules on all 1,019 new rows (`drops`) and all 341 legacy rows (`drops263`, 541 distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names per row over metas 0..15 of the 341 rows); 528 table-backed, 13 no-table names drop nothing) | 0 | `app/data/loot263.json`, `tools/loot-compact263.mjs`, `tools/build-live-blocks263.mjs`, `tools/enrich-legacy-drops263.mjs` |
+| Loot `match_block` | 89 tables | Fixed in this pass: 154 new rows and the legacy rows carry block-state guards; slabs use single/double count, doors drop from the lower half, beds from the head, crops/vines check age/state, double plants check half | 0 for new and legacy rows | - | `tools/loot-compact263.mjs`, `app/js/local/server.js` `dropsFor263Row` / `dropForBlock` |
+| Loot `random_chance` / `limit_count` | 7 / 6 tables | Fixed in this pass: 4 new rows and legacy mapped rows roll chance; melon, glowstone, sea_lantern, creaking_heart and legacy mapped rows apply `limit_count` caps | 0 for new and legacy rows | - | `tools/loot-compact263.mjs`, `app/js/local/server.js` `dropsFor263Row` |
+| Loot `copy_components` / `copy_state` | 71 / 10 | Fixed in this pass: 59 new rows and legacy mapped rows copy banner/shulker/skull/hive/container block-entity data and copied block state | 0 for new and legacy rows | - | `tools/loot-compact263.mjs`, `app/js/local/server.js` `copyNbtForRule263` |
+| Legacy block drops | 26.3 loot rules (1,201 tables) | Fixed in this pass (item 2): all 341 legacy rows compile the real 26.3 tables for every mapped meta into `drops263` (541 distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names per row over metas 0..15 of the 341 rows); 528 table-backed = 517 own tables + 11 shared standing tables; 13 no-table names drop nothing) and drop through the same server `dropsFor263Row` / `dropForBlock` path as modern rows | 0 rows decide drops from 1.8 rules | - | `tools/loot-compact263.mjs`, `tools/enrich-legacy-drops263.mjs`, `app/data/blocks.json`, `app/js/local/server.js` |
 | Entity loot tables | 109 in fixture | 69 live + fishing + 16 sheep colour tables | 40 missing (39 missing mobs + armor_stand, mannequin, player) | L | `rustcore/src/loot_tables.rs`, `app/js/local/vanilla26/loot-data263.js` |
 | Loot item name map | 26.3 items | 8 names in `unmapped` | 8 loot item names fall back | S | `app/data/mc263-loot.json`, `tools/build-loot-tables.mjs` |
 | Mobs | 87 `type: mob` | 51 legacy mob ids | 39 mobs missing (4 exist only as flags/variants) | XL | `app/js/local/vanilla26/entities-live263.js:34`, `app/js/world/ids263.js:183` |
@@ -65,8 +65,10 @@ M = days, L = 1-2 weeks, XL = a month or more.
    `displayName`, `sound` (events, volume, pitch), `tool`, `harvestLevel`,
    `harvestTools`, `harvestToolNames` and `requiresTool`.
    New tool: `tools/enrich-legacy-blocks263.mjs`.
-   Legacy `id`, `name`, `drops`, `material` and the absence of `name263` stay
-   the same, so old saves and the legacy code paths do not change.
+   Legacy `id`, `name`, old 1.8 `drops`, `material` and the absence of
+   `name263` stay the same, so old saves and old-code compatibility stay.
+   The old 1.8 `drops` field remains for that compatibility; the server uses
+   `drops263` for the 341 rows (see item 14).
    Old 1.8 `harvestTools` ids are merged with the 26.3 tool ids.
 2. `tools/build-blocktable263.mjs` and `app/js/world/blockprops.js` now map
    legacy meta to the right 26.3 variant for ~20 families. Extra state
@@ -99,8 +101,8 @@ M = days, L = 1-2 weeks, XL = a month or more.
 9. New tests cover each condition: `tests/test-loot-match-block263.mjs`
    (slabs, doors, crops), `tests/test-loot-chance-limit263.mjs` (seed chance
    and count caps), and `tests/test-loot-copy263.mjs` (banner, shulker, skull
-   and beehive payloads). Legacy 1.8 block drops and the other loot gaps
-   below are unchanged.
+   and beehive payloads). Legacy 1.8 block drops are fixed in item 14; the
+   other loot gaps below are unchanged.
 10. Creative inventory now has the 14 real vanilla 26.3 tabs in registration
     order and 7+7 positions (the 16 `itemGroup.*` keys in `en_us.json` include
     the historical unused `consumables` and `crafting` keys). Every non-air
@@ -144,6 +146,65 @@ M = days, L = 1-2 weeks, XL = a month or more.
     populated from templates; ocean ruin, mansion and end city layouts are
     simplified real-template sets (end city uses a tall fat-tower stack).
 
+14. **Legacy block drops (item 2).** All 341 legacy rows (ids 0..342) now drop
+    what real 26.3 drops through the same server rule path as the new rows.
+    `tools/loot-compact263.mjs` is the shared compiler used by the new rows'
+    `drops` and the legacy `drops263` field. It handles alternatives groups,
+    silk/shears conditions and exclusions (`silk`, `shears`, `excludeSilk`,
+    `excludeShears`, `excludeSilkShears`, `toolTag`), `ore_drops`,
+    `uniform_bonus_count` (with `fortuneMultiplier`),
+    `binomial_with_bonus_count` (`fortuneExtra`, `fortuneProbability`),
+    `fortuneState`, uniform and binomial base and conditional counts
+    (`setCountIf`, `addCountIf`, `addCount`), `table_bonus`, `random_chance`,
+    `limit_count`, `match_block` state guards, `location_check`, `dynamic`,
+    `copy_components` and `copy_state`. `tools/enrich-legacy-drops263.mjs`
+    compiles every mapped 26.3 block name (541 distinct mapped 26.3 names
+    across 574 row/name pairs (distinct mapped names per row over metas 0..15
+    of the 341 rows)) into `drops263` on each
+    legacy row; 528 names are table-backed (517 own tables + 11 shared
+    standing tables for `oak_wall_sign` and the 10 `*_coral_wall_fan` names).
+    Wall signs and coral wall fans use their standing block's loot table
+    (`oak_wall_sign` -> `oak_sign`, `*_coral_wall_fan` -> `*_coral_fan`).
+    The other 13 names have no loot table and drop nothing (air, barrier,
+    bedrock, bubble_column, command_block, end_gateway, end_portal,
+    end_portal_frame, lava, moving_piston, piston_head, structure_block,
+    water). Five table-backed names also compile to zero rules (`cake`,
+    `fire`, `frosted_ice`, `nether_portal`, `spawner`), so 18 mapped names
+    across 20 entries yield no rules. Legacy chunks resolve state properties through
+    `blockStateFor(id, meta)`; native chunks use the real native name and
+    properties. `blockprops.js` / `build-blocktable263.mjs` were corrected for
+    crop ages, snow layers, sapling and slab variants, beds, snow block,
+    sponge and default 26.3 state properties so guards such as
+    `tnt unstable=false` match. The server `dropForBlock` routes all 341 rows
+    through `dropsFor263Row`; the old server special cases for banners,
+    shulker boxes, flower pots, jukeboxes, doors and anvils are bypassed for
+    mapped legacy rows, and the shared path handles their drops plus tile-map
+    cleanup (banners, shulkers, skulls, beehives, chest loot, decorated pots),
+    flower pot contents, and the jukebox disc drop and stop event. Legacy rows now drop canonical 26.3 item rows
+    (for example `oak_door`, colour doors/beds/wool, `oak_leaves`,
+    `white_banner`, `white_shulker_box`) rather than legacy id + damage pairs.
+    `tests/test-legacy-drops263.mjs` compares the server path against an
+    independent raw loot-table evaluator for all 341 rows x 16 metas x 7 tool
+    cases; `tests/test-legacy-harvest263.mjs` checks the 26.3 tag-derived
+    harvest parity and `onDig` no-tool/right-tool gating for all 341 rows;
+    `tests/test-legacy-drops-copy263.mjs` covers the legacy block-entity
+    drops. All three legacy tests and `tests/test-loot-engine263.mjs` (the
+    shared rule-engine test, added to `tests/test-263-all.sh`) are wired into
+    `tests/test-263-all.sh`. The old 1.8 `drops` field and the direct
+    `dropsForBlock`/`tableFor` methods stay in
+    `server.js` for compatibility and legacy unit tests, but they no longer
+    decide the 341 legacy rows. Approximations: `survives_explosion` and
+    `explosion_decay` only matter in explosions and are treated as true for
+    normal breaks; `entity_properties` with an empty predicate requires an
+    entity and is approximated as true; `location_check` uses the live
+    neighbour block; copied block-entity data is limited to what the server
+    tracks; legacy standing/wall banners (176/177) drop the canonical
+    `white_banner` item with the colour in BlockEntityTag `Base`/`Patterns`
+    because their 1.8 metas carry rotation, not colour (the colour-named
+    26.3 banner rows are not picked); `apply_bonus` formulas run at Fortune
+    level 0 even with no tool because vanilla block loot always has
+    `TOOL=EMPTY`.
+
 ## Remaining gaps and sizes
 
 ### Blocks and items
@@ -167,8 +228,6 @@ M = days, L = 1-2 weeks, XL = a month or more.
   `app/js/local/server.js:14968-15075`, `app/js/game/recipe-book.js:6-11`.
 - **Recipe tag rebuild (S).** 21 item tags are pre-expanded in recipe ids; the
   fixture has only 1 item tag. File: `tools/build-data263.mjs`.
-- **Legacy block drops (L).** 341 legacy rows still use 1.8 drop rules.
-  File: `app/js/local/server.js:11847-11888`.
 - **Entity loot tables (L).** 40 of 109 fixture tables missing; 37 belong to
   missing mobs. Files: `rustcore/src/loot_tables.rs`,
   `app/js/local/vanilla26/loot-data263.js`.
@@ -219,7 +278,12 @@ M = days, L = 1-2 weeks, XL = a month or more.
 
 ## Checks run
 
-- `node tests/test-legacy-mapping263.mjs`: 4,315 passed, 0 failed.
+- `node tests/test-legacy-mapping263.mjs`: 4,322 passed, 0 failed.
 - `node tests/test-ids263.mjs`: 55 passed, 0 failed.
 - `node tests/test-blockstates263.mjs`: 142,914 passed, 0 failed.
-- `bash tests/test-263-all.sh`: see `out/test-all.log` for this pass.
+- `node tests/test-legacy-drops263.mjs`: 38,723 passed, 0 failed.
+- `node tests/test-legacy-harvest263.mjs`: 38,066 checks passed (341 legacy rows, 5,456 variant pairs, 18,560 gating cases).
+- `node tests/test-legacy-drops-copy263.mjs`: 391 passed, 0 failed.
+- `node tests/test-loot-engine263.mjs`: 141 checks passed.
+- `node tools/build-docs.mjs --check`: all doc pages in sync.
+- `bash tests/test-263-all.sh`: exit 0, 107 sections, all checks passed (log `out/test-all.log`).

@@ -5,6 +5,7 @@ import { LocalServer } from '../app/js/local/server.js';
 import { initBlocks } from '../app/js/world/blocks.js';
 import { initItemDefaults263 } from '../app/js/world/itemDefaults263.js';
 import { initIds263, itemName263 } from '../app/js/world/ids263.js';
+import { blockStateFor } from '../app/js/lib/blocktable263.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -57,8 +58,8 @@ function makeServer() {
   };
   s.spawnXp = () => {};
   s.markDirty = () => {};
-  s._state = 0;
-  s.getBlock = () => s._state;
+  s._world = new Map();
+  s.getBlock = (x, y, z) => s._world.get(x + ',' + y + ',' + z) || 0;
   s.setBlock = () => true;
   s.isOpaqueCube = () => true;
   s.supportFaceOk = () => true;
@@ -74,9 +75,30 @@ function withMathRandom(value, fn) {
   try { return fn(); } finally { Math.random = orig; }
 }
 
+function cellForHalf(row, half) {
+  for (let m = 0; m < 16; m++) {
+    const s = blockStateFor(row.id, m);
+    if (s && s.properties && s.properties.half === half) return ((row.id << 4) | m) & 0xffff;
+  }
+  return null;
+}
+
 function dropForBlockWithRandom(row, value) {
   server.drops.clear();
-  server._state = (row.id << 4) | 0;
+  server._world = new Map();
+  const cell = ((row.id << 4) | 0) & 0xffff;
+  server._world.set('0,64,0', cell);
+  // Double plants (tall_grass, large_fern) use location_check pools: each
+  // half only drops when the paired half sits directly above/below it.
+  const st = blockStateFor(row.id, 0);
+  const half = st && st.properties && st.properties.half;
+  if (half === 'lower') {
+    const up = cellForHalf(row, 'upper');
+    if (up !== null) server._world.set('0,65,0', up);
+  } else if (half === 'upper') {
+    const down = cellForHalf(row, 'lower');
+    if (down !== null) server._world.set('0,63,0', down);
+  }
   withMathRandom(value, () => server.dropForBlock(row.id, 0, 0, 64, 0, null));
   return [...server.drops.values()].map((d) => d.item);
 }

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { LocalServer } from '../app/js/local/server.js';
 import { initBlocks } from '../app/js/world/blocks.js';
 import { initItemDefaults263 } from '../app/js/world/itemDefaults263.js';
-import { initIds263 } from '../app/js/world/ids263.js';
+import { initIds263, itemName263 } from '../app/js/world/ids263.js';
 import {
   initBlocks263, stateWith263, defaultState263,
 } from '../app/js/world/blocks263.js';
@@ -284,7 +284,7 @@ function place(s, x, y, z, face = 1, cy = 8) {
   ok('breaking the upper half drops nothing', du.length === 0, JSON.stringify(du));
 }
 
-// ---- legacy world: old cell semantics and legacy door/drops still work ----
+// ---- legacy world: legacy cells drop canonical 26.3 items ----
 {
   const s = makeServer({ generator: 'legacy' });
   const c = setLegacy(s, 0, 64, 0, st(1, 0)); // stone
@@ -327,8 +327,10 @@ function place(s, x, y, z, face = 1, cy = 8) {
   s.drops.clear(); setHeld(s, null);
   dig(s, 0, 64, 0);
   const dd = dropsOf(s);
-  ok('legacy wooden door lower half drops 1 wooden_door',
-    dd.length === 1 && dd[0].id === WOODEN_DOOR_ITEM && dd[0].count === 1, JSON.stringify(dd));
+  const ddName = dd.length === 1 ? String(itemName263(dd[0].id, dd[0].damage || 0)).replace(/^minecraft:/, '') : '';
+  ok('legacy wooden door lower half drops 1 oak_door',
+    dd.length === 1 && dd[0].id === OAK_DOOR_ITEM && dd[0].count === 1 && ddName === 'oak_door',
+    JSON.stringify(dd) + ' name=' + ddName);
   ok('legacy wooden door upper half clears with the lower half',
     s.getBlock(0, 65, 0) === 0);
 }

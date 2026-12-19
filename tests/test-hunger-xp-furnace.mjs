@@ -59,9 +59,16 @@ function mkServer() {
   };
   s.mobs = null;
   s.maxDura = new Map([[257, 250], [270, 59], [274, 131], [278, 1561], [285, 32], [283, 59], [267, 250], [256, 250]]);
-  // real block data so dropsForBlock / blockDef see the new entries
+  // real block/item data so dropsForBlock, dropForBlock and blockDef see the new entries
   const blocks = JSON.parse(fs.readFileSync(new URL('../app/data/blocks.json', import.meta.url), 'utf8'));
+  const items = JSON.parse(fs.readFileSync(new URL('../app/data/items.json', import.meta.url), 'utf8'));
   s.blocks = blocks;
+  s.itemsData = items;
+  s.game.assets = {
+    itemsById: new Map(items.map((r) => [r.id, r])),
+    itemsByName: new Map(items.map((r) => [r.name, r])),
+    data: {},
+  };
   return s;
 }
 const st = (id, meta = 0) => (id << 4) | meta;

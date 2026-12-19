@@ -340,6 +340,18 @@ node tests/test-loot-chance-limit263.mjs
 echo '== 26.3 block loot conditions: copy_components and copy_state =='
 node tests/test-loot-copy263.mjs
 
+echo '== 26.3 legacy block rows: real loot table parity (all 341 rows x states x tools) =='
+node tests/test-legacy-drops263.mjs || exit 1
+
+echo '== 26.3 legacy block rows: harvest tool/tier tags and onDig gating =='
+node tests/test-legacy-harvest263.mjs || exit 1
+
+echo '== 26.3 legacy block rows: block-entity drops (banners, shulkers, skulls, pots, jukebox, anvils) =='
+node tests/test-legacy-drops-copy263.mjs || exit 1
+
+echo '== 26.3 shared block-loot rule engine (alternatives, fortune, state guards, neighbour checks) =='
+node tests/test-loot-engine263.mjs || exit 1
+
 echo '== 26.3 live break/place path: native state ids, slab/door loot, tool gate, legacy world =='
 node tests/test-breakplace263.mjs
 

@@ -1,7 +1,13 @@
 // Mob persistence + Fortune/Silk Touch drops (docs/parity.md priority 1-2).
 // Run: node tests/test-mob-persistence.mjs
+import fs from 'node:fs';
 import { LocalServer } from '../app/js/local/server.js';
 import { Mobs } from '../app/js/local/mobs.js';
+
+const blocks18 = JSON.parse(fs.readFileSync(new URL('../app/data/blocks.json', import.meta.url), 'utf8'));
+const items18 = JSON.parse(fs.readFileSync(new URL('../app/data/items.json', import.meta.url), 'utf8'));
+const SPRUCE_LEAVES_ITEM = items18.find((r) => r.name === 'spruce_leaves' && r.legacyBlockId !== undefined).id;
+const DIAMOND_ITEM = items18.find((r) => r.name === 'diamond').id;
 
 let fails = 0;
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); fails++; } else console.log('ok  ', m); };
@@ -10,7 +16,13 @@ const eq = (a, b, m) => assert(JSON.stringify(a) === JSON.stringify(b), `${m} (g
 // ---- harness ---------------------------------------------------------------
 function mkServer() {
   const s = Object.create(LocalServer.prototype);
-  s.game = { username: 'Test', heldSlot: 0, gameMode: 0, player: { invulnerable: false } };
+  const itemsById = new Map(items18.map((r) => [r.id, r]));
+  s.game = {
+    username: 'Test', heldSlot: 0, gameMode: 0, player: { invulnerable: false },
+    assets: { itemsById, itemsByName: new Map(items18.map((r) => [r.name, r])), data: {} },
+  };
+  s.blocks = blocks18;
+  s.itemsData = items18;
   s.sent = [];
   s.send = (p) => s.sent.push(p);
   s.gameMode = 0; s.difficulty = 2;
@@ -38,7 +50,6 @@ function mkServer() {
     s.drops.set(id, { x, y, z, vx: 0, vy: 0.25, vz: 0, item: { ...item }, age: 0 });
     return id;
   };
-  s.blockDef = () => ({ hardness: 3, harvestTools: { 257: true, 270: true, 274: true, 278: true, 285: true }, drops: [{ drop: 4 }] });
   s._blocks = new Map();
   s.getBlock = (x, y, z) => s._blocks.get(x + ',' + y + ',' + z) || 0;
   s.isOpaqueCube = () => false;
@@ -235,18 +246,18 @@ assert(dropsOf(106, 0, PLAIN).length === 0, 'vine by hand drops nothing');
 // dropForBlock end-to-end spawns exactly the table rows (leaves species)
 {
   const s = mkServer();
-  s.game = { username: 'T', heldSlot: 0 };
+  s.game = { username: 'T', heldSlot: 0, assets: s.game.assets };
   s.sinv.main[0] = SILK;
   let got = [];
   s.spawnDrop = (x, y, z, item) => { got.push({ ...item }); return 1; };
   s.rules = { doTileDrops: true };
   s.addXp = () => {};
   s.dropForBlock(18, 1, 0, 0, 0);
-  assert(got.length === 1 && got[0].id === 18, 'silk leaves drop self end-to-end');
+  assert(got.length === 1 && got[0].id === SPRUCE_LEAVES_ITEM, 'silk leaves drop spruce_leaves end-to-end');
   got = [];
   s.sinv.main[0] = PLAIN;
   s.dropForBlock(56, 0, 0, 0, 0, F3);
-  assert(got.length === 1 && got[0].id === 264 && got[0].count >= 1, 'explicit F3 tool diamond drop end-to-end');
+  assert(got.length === 1 && got[0].id === DIAMOND_ITEM && got[0].count >= 1, 'explicit F3 tool diamond drop end-to-end');
 }
 
 console.log(fails ? `\n${fails} FAILURES` : '\nALL CHECKS PASSED');

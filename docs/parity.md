@@ -1,6 +1,8 @@
 # Parity gap list: this build vs vanilla Minecraft Java 26.3
 
-Written 2026-12-12. Updated 2026-12-18 for the legacy block row names, sounds
+Written 2026-12-12. Updated 2026-12-19 for item 2: all 341 legacy block rows
+now drop what 26.3 drops through `drops263` and the shared loot compiler.
+Updated 2026-12-18 for the legacy block row names, sounds
 and tools, the block loot condition fixes, and the fresh 26.3 data audit in
 `docs/parity-audit-26.3.md`.
 Updated 2026-12-16 for the 26.3 world-height and native
@@ -74,8 +76,10 @@ What is **still not 26.3** on the live path:
   26.3), and the native path reuses the legacy light arrays. The live wire
   is the 1.8-style `map_chunk` layout with two extra native fields, not
   protocol 777 chunk packets.
-- Gameplay, inventory, mobs, drops and most interactions still store legacy
-  1.8 block cells and item damage values internally. The mapping layer
+- Gameplay, inventory, mobs and most interactions still store legacy
+  1.8 block cells and item damage values internally (legacy block drops now
+  run the real 26.3 loot tables through `drops263`; see the 26.3 data parity
+  audit section below). The mapping layer
   `app/js/world/ids263.js` now converts live block cells to real 26.3 block
   states, maps legacy item ids/metadata to real 26.3 item names, ids and
   component defaults, and maps legacy mob ids to 26.3 entity types;
@@ -144,7 +148,7 @@ Almost every gap below is one of two kinds:
 | Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Live 26.3 worldgen uses it for biome names, ids, placement and structures (`gen263.js`, `generator263.js`). Native 26.3 biome ids are stored on server/client chunks (`c.biomes263`, `Chunk.biomes263`) and mesh slices, so the live legacy mesher (`mesher.js`) takes grass/foliage/dry-foliage/water tint from `render/tint263.js` (swamp/dark-forest modifiers, fixed spruce/birch leaf colours, lily pad), the renderer takes sky/fog/water-fog/cloud colours from biome effects via `sky.js biomeSkyFog263`, and map colours use `world/map-colours263.js`. `world/biomes.js` is only the fallback for legacy 1.8 saves/worlds or missing 26.3 biome data. Live climate consumers (`world/biome-live263.js`, used by `render/weather.js` rain/snow type, `render/shader-frame.js` temperature/precipitation uniforms, `render/entity-renderer.js` temperature, the `game.js` eye temperature and the F3 biome line) also prefer 26.3 biome data with the legacy table as fallback. The main thread initialises `biomes263` and `tint263` in `assets.js` so renderer/particle lookups have the table. |
 | Structures | Partly ★ | L | Live 26.3: `structures263.js` defines all 14 sets / 44 entries — the 12 original sets / 25 entries (mineshafts normal and mesa, buried treasure, desert pyramids, jungle temples, igloos, swamp huts, ocean monuments, ocean ruins cold and warm, shipwrecks and beached shipwrecks, ruined portals with 7 variants, pillager outposts, villages with 5 variants), plus `trial_chambers` (1 entry) and `abandoned_camp` (18 biome variants) — run by Rust `structures26_*` with `?structures=js` fallback. Rust `structures2_*` adds strongholds, ancient cities, woodland mansions, trail ruins, nether fortresses/bastions/fossils and end cities. All 21 vanilla 26.3 sets / 52 types are covered. Trial chambers and abandoned camps follow the fixture spacing/separation, biome tags, start height, copper-bulb degradation rules and terrain adaptation and place chests, dispensers, trial spawners and vaults, but their geometry is procedural (no `.nbt` templates exist in repo) and no trial-chamber/reward/camp chest loot tables exist in repo data. Covered by `rustcore/tools/structures3-diff.mjs` and `tests/test-structures3-263.mjs`. 1.8 worlds keep their legacy structure set. |
 | Caves | Partly | M | 1.8 saves keep seed-exact worm caves + ravines. 26.3 worlds run the staged Rust aquifer, material rules and carvers across the full -64..319 range (`aquifer26_*`, `surface26_*`, `carver26_*` via `terrain-wasm263.js`, with monolithic `terrain26_*` fallback); parity is covered by the terrain/aquifer/carver diff harnesses. |
-| Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; drops and interactions still resolve through legacy block ids. |
+| Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; legacy block drops route through the real 26.3 loot tables via `drops263` (see the 26.3 data parity audit section below), while block state lookups and interactions still resolve through legacy block cells/ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
 | Spawn point | Partly | S | `gen263.js findSpawn` walks a spiral up to 64 chunk rings (16 blocks per ring, up to 1024 blocks; fallback 128 rings = 2048), rejecting water/lava surfaces and heights above 200. Vanilla 26.3 keeps searching with biome viability rules, so spawns can still differ. |
 | Nether / End | Partly ★ | M | Live Nether/End run on the native 26.3 Rust stages `nether26_*` (its chunk call runs the 26.3 nether cave carver) and `end26_*` through the same worker/wasm pool as the Overworld (`app/js/local/vanilla26/nether-end-wasm263.js`; loader wrappers `api.nether26`/`api.end26`). They use the real 26.3 dimension height y = 0..255 (dimension_type height 256, min_y 0; sections 4..19 of the 24-section engine layout). The Nether native stage fills its logical height 128 (y = 0..127, sections 4..11). The End native stage fills the full 256 height (y = 0..255, sections 4..19) with exact vanilla 26.3 outer islands (`EndIslandFunction` + `SimplexNoise` seeded from `LegacyRandomSource(seed).consumeCount(17292)`) and exact `TheEndBiomeSource` biome selection (4096 chunk^2 center; erosion `end/islands` at chunk-center samples; thresholds 0.25 / -0.0625 / -0.21875); structures2/overlays still write above the terrain (End cities reach y = 177). Chunks carry native 26.3 flattened states in `sections263` (plus legacy 1.8 cells in `sections` for gameplay); the native 4x4x4 biome grids from the Rust stages drive `structures2` placement and are exposed on the generator (`nativeBiomes`/`nativeBiomeCells`); the wire keeps sending the legacy biome columns and now also sends native 26.3 biome columns as `pkt.biomes263` (see the 2026-12-17 biome colours note). `structures2` still runs on top for nether fortress/bastion/fossil and end city with native-height/biome providers; the End overlays (10 obsidian pillars, bedrock exit fountain with end portal, obsidian entry platform at x=100,y=48) and the legacy Nether fortress fallback (when `structures2` is off or fails) are kept and write native states. `?nether=js` and `?end=js` select the old legacy JS generators (`nethergen.js`/`endergen.js`). Verified by `nether-diff.mjs`/`end-diff.mjs` (420 chunks, 5 seeds each, deterministic, snapshots match) and the focused wiring test. `end-diff.mjs` also diffs the End stage bit-for-bit against the pure-JS reference `end-ref263.js` (0 block and 0 biome differences). Nether/End chunks save in the 26.3 section format (`sections263` plus `minY = 0` / `height = 256` in `Freebuff`) and reload with their native 26.3 sections; old legacy-cell Nether/End saves still load through the legacy path. |
@@ -476,19 +480,35 @@ references. Short status of the areas it covers:
 
 - **Legacy block rows 0..342:** now carry 26.3 display names, variation
   names, sounds, tool/harvest data and `requiresTool`. Legacy ids, names and
-  drops stay the same. `tools/enrich-legacy-blocks263.mjs` fills the fields.
-  `tests/test-legacy-mapping263.mjs` locks the mapping with a snapshot.
+  old 1.8 `drops` stay the same (the old helpers `dropsForBlock`/`tableFor`
+  and their unit tests still use them). Each legacy row also has `drops263`,
+  keyed by bare mapped 26.3 block name, with `{drops,noDrop,dropSelf,silkSelf}`
+  from the shared compiler `tools/loot-compact263.mjs`;
+  `tools/enrich-legacy-drops263.mjs` fills it. `tools/enrich-legacy-blocks263.mjs`
+  fills the tool metadata. Runtime `dropForBlock` routes all legacy rows
+  through `dropsFor263Row`, using the native 26.3 state when present.
+  `tests/test-legacy-mapping263.mjs` locks the mapping with a snapshot;
+  `tests/test-legacy-drops263.mjs` covers all 341 rows (16 metas x 7 tools
+  plus spot checks).
 - **Recipes:** 1,266 crafting, 116 cooking, 351 stonecutting and 30 smithing
   recipes match the 26.3 files. The 279 `recipes/brewing/*.json` definitions
   are still missing; brewing uses the 1.8 table. Item recipe tags are
   pre-expanded, not kept at runtime.
-- **Loot:** 1,201 block tables are in `loot263.json`. Compiled new-row drops
-  now keep and apply `match_block` (slabs, doors, crops, vines),
-  `random_chance`, `limit_count`, `copy_components` and `copy_state` in
-  `tools/build-live-blocks263.mjs` and `app/js/local/server.js`, including
+- **Loot:** 1,201 block tables are in `loot263.json`. The shared compiler
+  `tools/loot-compact263.mjs` compiles both new-row `drops` and legacy-row
+  `drops263`, and `app/js/local/server.js` applies `alt` groups, silk/shears
+  conditions and exclusions, `match_block` state guards, `location_check`
+  (tall grass/fern halves), `random_chance`, uniform/binomial counts, fortune
+  bonuses, `limit_count`, `copy_components` and `copy_state`, including
   copied banner/shulker/skull/hive block-entity data and copied block state.
-  Legacy rows still use 1.8 drops. 40 entity tables and 8 loot item names are
-  missing.
+  Legacy rows now drop 26.3 items: 541 mapped 26.3 names, 528 table-backed
+  (517 own tables + 11 shared wall/coral aliases) and 13 names with no table
+  that drop nothing (air, barrier, bedrock, bubble_column, command_block,
+  end_gateway, end_portal, end_portal_frame, lava, moving_piston, piston_head,
+  structure_block, water). Five table-backed names also compile to zero rules
+  (`cake`, `fire`, `frosted_ice`, `nether_portal`, `spawner`), so 18 mapped
+  names across 20 entries yield no rules. 40 entity tables and 8 loot item
+  names are missing.
 - **Mobs:** 51 of 87 mobs exist. 39 mobs are missing (XL). Named spawn egg
   items do nothing. 40 entity loot tables follow the missing mobs.
 - **Sounds:** 0 ogg files missing. Modern events now use the right volume
