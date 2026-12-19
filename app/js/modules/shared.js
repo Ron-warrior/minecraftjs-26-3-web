@@ -43,7 +43,7 @@ import { grassColor263 as _grassColor263, foliageColor263 as _foliageColor263, d
 import { inflate as _inflate, deflate as _deflate } from '../lib/pako.esm.mjs';
 import { mcrsSync as _mcrsSync } from '../../mcrs/loader.js';
 import { initCodecWasm as _initCodecWasm, codecWasmStats as _codecWasmStats } from '../world/codec-wasm263.js';
-import { initIds263 as _initIds263, isIds263Ready as _isIds263Ready, itemName263 as _itemName263, itemId263 as _itemId263, entityName263 as _entityName263, blockState263FromCell as _blockState263FromCell, cellFromState263 as _cellFromState263, blockName263 as _blockName263 } from '../world/ids263.js';
+import { initIds263 as _initIds263, isIds263Ready as _isIds263Ready, itemName263 as _itemName263, item263Data as _item263Data, itemId263 as _itemId263, entityName263 as _entityName263, entityId263 as _entityId263, entityLegacyFrom263 as _entityLegacyFrom263, blockState263FromCell as _blockState263FromCell, cellFromState263 as _cellFromState263, blockName263 as _blockName263 } from '../world/ids263.js';
 import { initInventory263 as _initInventory263, normalizeItemStack263 as _normalizeItemStack263, toStack263 as _toStack263, inventoryTo263 as _inventoryTo263 } from '../world/inventory263.js';
 // Mod API v1 dispatch. The singleplayer module needs these, and a module
 // bundle may only reach the core through this file (build-share.mjs checks
@@ -153,8 +153,11 @@ export const codecWasmStats = pick('codecWasmStats', _codecWasmStats);
 export const initIds263 = pick('initIds263', _initIds263);
 export const isIds263Ready = pick('isIds263Ready', _isIds263Ready);
 export const itemName263 = pick('itemName263', _itemName263);
+export const item263Data = pick('item263Data', _item263Data);
 export const itemId263 = pick('itemId263', _itemId263);
 export const entityName263 = pick('entityName263', _entityName263);
+export const entityId263 = pick('entityId263', _entityId263);
+export const entityLegacyFrom263 = pick('entityLegacyFrom263', _entityLegacyFrom263);
 export const blockState263FromCell = pick('blockState263FromCell', _blockState263FromCell);
 export const cellFromState263 = pick('cellFromState263', _cellFromState263);
 export const blockName263 = pick('blockName263', _blockName263);
