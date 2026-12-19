@@ -221,7 +221,7 @@ ok('cloud kinds are safe', cloudKindOf({ kind: 'area_cloud' }) === 'cloud' && cl
   ok('renderer uses 26.3 boat visual info', src.includes('OTHER.boatVisualInfo(') && src.includes('OTHER.cartDisplayCell('));
   ok('renderer uses 26.3 minecart texture path', src.includes('OTHER.minecartTexturePath(') && src.includes('OTHER.leashKnotTexturePath('));
   ok('renderer handles display entities', src.includes('case \'display\':') && src.includes('_renderDisplay(') && src.includes('OTHER.sampleDisplayData(') && src.includes('OTHER.displayRenderMatrix('));
-  ok('renderer handles cloud kinds safely', src.includes("case 'area_cloud':") && src.includes("case 'cloud': break;"));
+  ok('renderer handles cloud kinds safely', src.includes("case 'area_cloud':") && src.includes('_renderCloud(') && src.includes('OTHER.cloudVisualInfo263('));
   ok('renderer builds text display meshes', src.includes('OTHER.wrapDisplayText(') && src.includes('OTHER.displayTextStyle(') && src.includes('buildTextMeshes(this.device, font, items, rects, 0)'));
   ok('renderer converts 26.3 block state for block displays', src.includes('cellFromState263(st)') && src.includes('OTHER.displayBlockLegacyCell('));
 }

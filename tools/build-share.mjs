@@ -234,14 +234,16 @@ const sharedPlugin = {
     // The 26.3 entity/item registries are stateful: they are initialized once
     // in the core by initIds263. Module code asks the core copy through
     // window.__mcShared instead of bundling an uninitialized second copy.
-    build.onResolve({ filter: /(?:^|\/)(?:entities263|items263)\.js$/ }, (args) => {
+    build.onResolve({ filter: /(?:^|\/)(?:entities263|items263|live263)\.js$/ }, (args) => {
       const importer = (args.importer || "").replace(/\\/g, "/");
       if (!importer.includes("/js/local/vanilla26/")) return null;
-      const which = /items263\.js$/.test(args.path || "") ? "items263" : "entities263";
+      const which = /live263\.js$/.test(args.path || "") ? "live263"
+        : (/items263\.js$/.test(args.path || "") ? "items263" : "entities263");
       return { path: "mc-shared-" + which, namespace: "mc-shared-fwd" };
     });
     build.onLoad({ filter: /.*/, namespace: "mc-shared-fwd" }, async (args) => {
-      const file = args.path === "mc-shared-items263" ? "app/js/world/items263.js" : "app/js/world/entities263.js";
+      const file = args.path === "mc-shared-live263" ? "app/js/world/live263.js"
+        : (args.path === "mc-shared-items263" ? "app/js/world/items263.js" : "app/js/world/entities263.js");
       const src = await readFile(join(ROOT, file), "utf8");
       const names = [...src.matchAll(/^export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
       const body = names.map((n) =>
@@ -292,6 +294,9 @@ async function buildModule(id, entryRel, defines = {}) {
   const ENGINE_DEPS = new Set([
     "app/js/world/biomes.js", "app/js/world/biome-info-noise.js", "app/js/util/jrandom.js",
     "app/js/protocol/snbt.js",
+    // Pure 26.3 entity metadata tables/helpers: no shared state, safe to bundle
+    // in both the core client and the singleplayer module.
+    "app/js/world/entity-metadata263-data.js", "app/js/world/entityMetadata263.js",
   ]);
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");

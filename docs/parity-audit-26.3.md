@@ -1,4 +1,4 @@
-# 26.3 parity audit (2026-12-18; structure template, legacy block drop and other entity updates 2026-12-19)
+# 26.3 parity audit (2026-12-18; structure template, legacy block drop, other entity and entity metadata updates 2026-12-19)
 
 Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
 Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
@@ -43,7 +43,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Other entities | 161 entity types (87 mob, 73 other, 1 player) | Fixed in this pass (item 3): mobs + item, arrow, snowball, egg, pearl, splash potion, firework, spectral arrow, tnt + 22 boats/chest boats, 7 minecarts, 2 item frames, 3 display entities, fishing bobber + 4 real 26.3 fishing tables, leash/leash_knot, area effect cloud, 51 painting variants and the conduit block entity | all 38 item-3 entity types (22 boats/chest boats, 7 minecarts, 2 item frames, 3 displays, fishing bobber, leash_knot, area effect cloud, painting) use real 26.3 registry ids/dims; conduit is a block entity, not an entity type | - | `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `frames-paintings263.js`, `fishing263.js`, `leash263.js`, `area-cloud263.js`, `display263.js`, `conduit263.js`, `app/js/game/other-entities263.js`, `app/js/render/other-entities263.js` |
 | Mob models | 87 mobs | legacy switch covers 51 type ids | no models for new mobs | XL | `app/js/render/entity-renderer.js:457-513` |
 | Spawn eggs | 87 mob eggs | 88 named egg items + legacy id 383 | named eggs do nothing; server checks id 383 only | M | `app/js/local/server.js:12062-12070`, `app/js/game/interaction.js:652` |
-| Entity metadata | 44 data serializers | legacy 1.8 metadata indices | modern variants/poses/components not wired | L | `app/js/game/entity-metadata-777.js` |
+| Entity metadata | 44 data serializers | Fixed in this pass (item 4): 44 real 26.3 serializers; jar-extracted per-class `SynchedEntityData.defineId` tables for 187 classes and all 161 entity names (43 serializers used by entity classes; `OPTIONAL_GLOBAL_POS` is unused by entities); real indices and value types for shared flags, air, optional component custom name, pose, living flags, health FLOAT, effect particles, villager data, variants, items, block states, display transforms, boats, carts, fishing hook and area cloud; protocol-777 `set_entity_data` (0x65) codec | 0 known index or type gaps for covered entity classes | - | `tools/build-entity-metadata263.mjs`, `app/data/mc263-entity-metadata.json`, `app/js/world/entityMetadata263.js`, `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`, `other-meta263.js` |
 | Sound events | 1,991 events / 4,941 oggs | 0 ogg files missing; all block sound events valid; item-3 events and aliases resolve (`MODERN_FALLBACK263`) | 4 bad live event names fixed in this pass | - | `app/js/audio/sound.js`, `app/js/render/particles.js` |
 | Sound categories | 8 volume sliders | modern events played on `master` | Fixed in this pass: modern events map to block, hostile, neutral, player, weather, music, record, ambient | - | `app/js/audio/sound.js` |
 | Music / jukebox | 32 `music.*`, 22 `music_disc.*` | 7 music names used (4 invalid); jukebox accepts 12 old disc ids | Fixed in this pass: valid End/Nether/credits music, all 22 discs playable | - | `app/js/audio/sound.js`, `app/js/local/server.js:16707-16730` |
@@ -262,7 +262,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
     Client side: `app/js/game/other-entities263.js` (26.3 entity tables,
     packet fields, painting variants, display interpolation, map-in-frame),
     `app/js/game/entities.js` and `leash-knot.js` (spawn/update/destroy for
-    all groups, cloud radius metadata 20, display update interpolation),
+    all groups, cloud radius metadata, display update interpolation),
     `app/js/render/other-entities263.js` and `entity-renderer.js` (51
     painting textures, glow frames, chest boats, minecarts, leash knots,
     item/block/text displays with transform interpolation and the 4 billboard
@@ -318,7 +318,100 @@ M = days, L = 1-2 weeks, XL = a month or more.
     `packDimState`/`unpackDimState` path is authoritative); chest boat chests
     open on sneak-use, or by right-clicking while riding the boat (the local
     client sends use-entity on the ridden boat); hopper minecarts push only
-    to the container directly below; creative breaks drop nothing.
+    to     the container directly below; creative breaks drop nothing.
+
+16. **Entity metadata (item 4).** Every entity that uses metadata now sends
+    and reads real 26.3 indices and serializer values instead of the legacy
+    1.8 packed bits. `tools/build-entity-metadata263.mjs` parses
+    `external/vanilla263/client.jar` class files (`<clinit>` calls to
+    `SynchedEntityData.defineId` plus `EntityDataSerializers` field names and
+    the `ClassTreeIdRegistry` hierarchy order) and writes
+    `app/data/mc263-entity-metadata.json` and the pure-data module
+    `app/js/world/entity-metadata263-data.js`: 44 serializers, 187 classes and
+    all 161 entity names (each with the flattened index list; the tool has
+    `--check` and `--out`). `app/js/world/entityMetadata263.js` exposes the
+    serializer table, entity/class entry lists, index and field lookups with
+    aliases, flag/pose/direction/dye/arm/level constants, defaults, validation
+    and coercion. `app/js/game/entity-metadata-777.js` is rewritten to the real
+    44-type protocol-777 codec (read/write values, entity metadata frames with
+    the 0xff terminator, typed reader, self-test) and
+    `app/js/protocol/play-codec-777.js` tables `set_entity_data` (0x65) with
+    these serializers. Server: `app/js/local/vanilla26/mob-meta263.js` builds
+    full real-index metadata maps for all 90 legacy mob type mappings (live mobs), sends a full snapshot
+    on spawn and diffs on tick and state change, and `mobs.js` uses it for
+    every mob path and saves the new fields (`silent`, `noGravity`, `glowing`,
+    `air`, `powered`, villager type/level).
+    `app/js/local/vanilla26/other-meta263.js` with the item-3 modules and
+    `server.js` covers items (ITEM_STACK), arrows/spectral arrows, thrown
+    projectiles, experience orbs, primed TNT, falling blocks, armor stands
+    (client flags and six pose rotations), item/glow frames (DIRECTION, ITEM,
+    ROTATION), painting (DIRECTION, PAINTING_VARIANT), all 22 boats (hurt,
+    hurt direction, damage, paddle left/right, bubble time), all 7 minecarts
+    (hurt/damage, optional custom display block, display offset, furnace fuel,
+    command name and last output), fishing bobber (hooked entity, biting),
+    area effect cloud (radius FLOAT, waiting BOOLEAN, particle), leash knot
+    and the 3 display entities (interpolation fields, VECTOR3 translation and
+    scale, QUATERNION rotations, billboard, brightness, view range, shadow,
+    width/height, glow colour, item/context, block state, text and style
+    fields). The conduit stays a block entity state (its active legacy
+    metadata bit), not entity metadata. Client: `app/js/game/entities.js`,
+    `other-entities263.js` and the renderer resolve each index through the
+    entity's 26.3 name and drive state, animation and rendering (flags, pose,
+    invisibility and glow, health FLOAT, baby, creeper swell/powered, sheep
+    wool, slime size, enderman block, villager data, variants, frame item and
+    rotation, painting variant, display transforms and billboard, boat and
+    cart states, bobber bite dip, cloud radius and colour, armor stand poses).
+    Round-4 renderer additions: the enderman carries a drawn block cube when
+    `DATA_CARRY_STATE` is set, boat cutouts rotate from the left/right paddle
+    metadata, fall-flying lays the body forward, `DATA_PLAYER_MAIN_HAND` picks
+    the arm, area clouds draw a faint tint disc from radius, waiting state and
+    particle colour, and text-display brightness override dims colour text.
+    The client boat fallback names bamboo raft and chest raft correctly
+    (`bamboo_raft`, `bamboo_chest_raft`). The mob resolver maps villager
+    professions to the 26.3 registry ids and resolves `wandering_trader`
+    index 18 `DATA_UNHAPPY_COUNTER` and `zombie_villager` index 19
+    `DATA_CONVERTING_ID`.
+    `tools/build-share.mjs` allows the metadata data module and shared module
+    in the browser bundles. Round-3 fixes: boat damage is a real FLOAT and
+    keeps fractions; the leash knot spawn packet carries the base Entity
+    metadata indices 0..7; mob saves now keep on-fire ticks, enderman carried
+    block state and owner UUID, and BYTE flags coerce to signed values; chunk
+    NBT writes float display width/height, cart `DisplayState`/`DisplayOffset`,
+    boat `Damage` and per-mob fields (creeper power/fuse, sheep colour/sheared,
+    slime size, villager data, owner/collar/variants), omits empty frame
+    `Item`, and restores display item stacks with the server item context;
+    display item stacks and block states resolve to live item ids and real
+    block state ids; display text opacity decodes as a signed byte; the client
+    decodes real-index display metadata and keeps the spawn item/block-state
+    names. Tests (all passing, 0 failed):
+    `tests/test-entity-metadata-data263.mjs` (194), `tests/test-entity-metadata263.mjs`
+    (171), `tests/test-mob-metadata263.mjs` (66), `tests/test-other-metadata263.mjs`
+    (67), `tests/test-entity-metadata-client263.mjs` (95),
+    `tests/test-entity-metadata-wire263.mjs` (92),
+    `tests/test-entity-metadata-server263.mjs` (68),
+    `tests/test-entity-metadata-persist263.mjs` (62),
+    `tests/test-entity-metadata-consistency263.mjs` (101),
+    `tests/test-entity-metadata-render263.mjs` (131),
+    `tests/test-entity-metadata-spawn263.mjs` (139) and
+    `tests/test-entity-metadata-all-entities263.mjs` (96);
+    these 12 tests are the new item-4 sections for `tests/test-263-all.sh`
+    (125 sections before them, 137 with them). Approximations: mob effect particles are sent as an empty
+    list unless set and the cloud particle uses legacy wire id 15 with real
+    colour data because 26.3 particle registry ids are not extracted; the 777
+    particle codec needs optional data hooks for particles that carry extra
+    data; painting variants travel by variant name on local packets and
+    variant holders are not translated through registry names (wolf/cat
+    variant textures keep the existing index tables and tropical fish variant
+    decode is best-effort); the optional living entity reference takes a UUID
+    string on the 777 wire while local packets may use an entity id; the
+    optional global position serializer is unused by entity classes and only
+    tested through the codec; `PLAY_FIELDS_777` has no spawn-packet tables
+    yet (the metadata value codec and `set_entity_data` 0x65 are tabled);
+    command-block cart output is metadata but the editor screen still needs a
+    server hook; hopper minecart enabled state is not metadata in 26.3; chunk
+    entity NBT is written for items, mobs, TNT, frames, paintings, carts,
+    boats, displays, clouds and leash knots but not for throwables/arrows, and
+    it is not read back on chunk load.
 
 ## Remaining gaps and sizes
 
@@ -369,8 +462,16 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - **Named spawn eggs (M).** 88 named egg items do nothing; server accepts
   only id 383 with damage. File: `app/js/local/server.js:12062-12070`,
   `app/js/game/interaction.js:652`.
-- **Entity metadata (L).** 44 serializers exist in data; live mobs use 1.8
-  indices. File: `app/js/game/entity-metadata-777.js`.
+- **Entity metadata approximations (S).** Item 4 uses real 26.3 indices and
+  all 44 serializers for the covered entity classes. Remaining approximations
+  are listed in item 16: empty mob effect particle lists, legacy cloud
+  particle id 15, painting variants by name and untranslated variant holder
+  ids, optional entity reference wire UUID only, command-cart screen hook and
+  no spawn-packet tables in `PLAY_FIELDS_777`, hopper enabled state not
+  metadata, throwable/arrow chunk NBT not emitted, and chunk entity NBT not
+  read back on chunk load. Files: `app/js/world/entityMetadata263.js`,
+  `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`,
+  `other-meta263.js`, `app/js/protocol/play-codec-777.js`.
 - **Unused ambient / item / UI sounds (M).** 21 ambient, ~117 item, 9 UI
   events are not wired. File: `app/js/audio/sound.js`.
 
@@ -411,7 +512,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - `node tests/test-fishing263.mjs`: 658 passed, 0 failed; `tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing.json`, `fishing/fish.json`, `fishing/junk.json` and `fishing/treasure.json` carry the real 26.3 tables.
 - `node tests/test-leash263.mjs`: 79 passed, 0 failed.
 - `node tests/test-area-cloud263.mjs`: 136 passed, 0 failed.
-- `node tests/test-displays263.mjs`: 107 passed, 0 failed.
+- `node tests/test-displays263.mjs`: 111 passed, 0 failed.
 - `node tests/test-conduit263.mjs`: 92 passed, 0 failed.
 - `node tests/test-other-entities263.mjs`: 107 passed, 0 failed (umbrella data audit: 38 item-3 entity types, 22 boats, 7 carts, 2 frames, 3 displays, 51 painting variants, 4 fishing tables, conduit 42/16/96 rules).
 - `node tests/test-other-entities263-server.mjs`: 116 passed, 0 failed (real `LocalServer` end-to-end, packets, saves, dimension swap, chunk NBT).
@@ -426,3 +527,17 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - `node tools/build-docs.mjs --check`: exit 0 after the item-3 docs HTML rebuild.
 - `node tools/build-share.mjs`: exit 0; `dist/play.html` boots to the main menu in headless Chromium with no page errors.
 - `node tests/test-brewing-effects263.mjs`: 53 checks, 0 failed.
+- `node tools/build-entity-metadata263.mjs --check`: OK (161 entities, 187 classes, 44 serializers).
+- `node tests/test-entity-metadata-data263.mjs`: 194 passed, 0 failed.
+- `node tests/test-entity-metadata263.mjs`: 171 passed, 0 failed (44 serializers, lookups, validation, 777 round trips).
+- `node tests/test-mob-metadata263.mjs`: 66 passed, 0 failed (all 90 legacy mob type mappings spawn with valid real metadata, diffs and save/load; includes villager profession registry ids and the `wandering_trader` index 18 / `zombie_villager` index 19 fixes).
+- `node tests/test-other-metadata263.mjs`: 67 passed, 0 failed (items, frames, paintings, displays, boats, carts, bobber, cloud, armor stand).
+- `node tests/test-entity-metadata-client263.mjs`: 95 passed, 0 failed.
+- `node tests/test-entity-metadata-wire263.mjs`: 92 passed, 0 failed (44-serializer frames, `set_entity_data` 0x65, legacy decoder unchanged).
+- `node tests/test-entity-metadata-server263.mjs`: 68 passed, 0 failed (real `LocalServer` path: all 90 legacy mob mappings, state changes, items, projectiles, TNT, armor stands, frames, painting, displays, boats, carts, bobber, cloud, leash knot, save round trips, chunk NBT, conduit block-state sync).
+- `node tests/test-entity-metadata-persist263.mjs`: 62 passed, 0 failed (mob save/load, dimension save/load and chunk NBT round trips, including villager profession registry ids).
+- `node tests/test-entity-metadata-consistency263.mjs`: 101 passed, 0 failed (all 161 entity names, 90 legacy mob type mappings, snapshots for every covered entity type, 777 round trips).
+- `node tests/test-entity-metadata-render263.mjs`: 131 passed, 0 failed (renderer state/geometry for flags, poses, baby, sheep wool, slime size, creeper swell, enderman carried block, villager overlay, frames, painting, displays, boat paddles, cart display, cloud disc, armor stand poses).
+- `node tests/test-entity-metadata-all-entities263.mjs`: 96 passed, 0 failed (161 entity names, 90 legacy mob mappings, client name fallbacks, static legacy-index audit, 44-serializer round trips, `set_entity_data` 0x65).
+- `node tests/test-entity-metadata-spawn263.mjs`: 139 passed, 0 failed (126 spawn packets across 124 entity types; all 90 legacy mob mappings, the player table, items, XP orbs, projectiles, TNT, falling blocks, armor stands, frames, painting, displays, boats, carts, bobber, cloud and leash knot have a resolvable 26.3 name and a full validated real-index metadata map; includes the `wandering_trader` index 18 and `zombie_villager` index 19 fixes).
+- `bash tests/test-263-all.sh`: 137 sections (125 before item 4 plus the 12 item-4 tests above), all passed, `EXIT=0` (`out/test-all.log`).

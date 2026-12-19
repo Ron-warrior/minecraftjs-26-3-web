@@ -197,9 +197,10 @@ function payloadFor(dmg, extra = {}) {
   check('poison applied at quarter duration (225 ticks)', pig.effects.get(19).duration === 225 && s.mobs.addEffectCalls[0].dur === 225, JSON.stringify(pig.effects.get(19)));
   check('first use shrinks radius by radiusPerTick + radiusOnUse (2.495)', near(cloud.r, 2.995 - 0.5) || near(cloud.r, 2.495), String(cloud.r));
   const firstMeta = s.sent.filter((q) => q.name === 'entity_metadata' && q.entityId === cloud.id);
-  check('radius change sends entity_metadata field 20 on every change (shrink and use)',
-    firstMeta.length >= 2 && firstMeta.some((q) => near(q.metadata[20], 2.995)) && firstMeta.some((q) => near(q.metadata[20], cloud.r)),
-    JSON.stringify(firstMeta.map((q) => q.metadata[20])));
+  const radiusMeta = firstMeta.filter((q) => q.metadata[8] !== undefined);
+  check('radius change sends entity_metadata DATA_RADIUS (index 8) on every change (shrink and use)',
+    radiusMeta.length >= 2 && radiusMeta.some((q) => near(q.metadata[8], 2.995, 1e-5)) && radiusMeta.some((q) => near(q.metadata[8], cloud.r, 1e-5)),
+    JSON.stringify(firstMeta.map((q) => q.metadata[8])));
   check('non-waiting cloud emits coloured particles each tick', s.sent.filter((q) => q.name === 'world_particles' && q.particleId === 15).length >= 6);
   tick(s, 10);
   const tp = s.sent.find((q) => q.name === 'entity_teleport' && q.entityId === cloud.id);
@@ -285,7 +286,7 @@ function payloadFor(dmg, extra = {}) {
   check('cloud is discarded when per-tick shrink goes below 0.5', !s.lingered.size && c.dead === true);
   check('expired-by-radius cloud sends entity_destroy', s.sent.some((q) => q.name === 'entity_destroy' && q.entityIds.includes(c.id)));
   const shrinkMeta = s.sent.filter((q) => q.name === 'entity_metadata' && q.entityId === c.id);
-  check('radius metadata sync happens on every shrink tick (10 packets for 10 ticks)', shrinkMeta.length === 10 && near(shrinkMeta[shrinkMeta.length - 1].metadata[20], 0.5), String(shrinkMeta.length));
+  check('radius metadata sync happens on every shrink tick (10 packets for 10 ticks)', shrinkMeta.length === 10 && near(shrinkMeta[shrinkMeta.length - 1].metadata[8], 0.5), String(shrinkMeta.length));
 }
 
 // ---- 10. durationOnUse and infinite duration --------------------------------

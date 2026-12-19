@@ -191,11 +191,11 @@ function tickNoSelf(mgr, n = 1) {
     const drop = frameDropInfo263(e);
     ok(`frame ${kind.kind} drop kind`, drop.itemName === kind.kind && drop.itemId263 === (i === 1 ? 1376 : 1375) && drop.rowId === (i === 1 ? 6249 : 389), JSON.stringify(drop));
   }
-  // metadata 8/9 from the server frameMeta263 packet
+  // real 26.3 metadata 8 direction, 9 item, 10 rotation from the server frameMeta263 packet
   const s = { sent: [], send(p) { this.sent.push(p); } };
   const eFrame = mgr.map.get(401);
-  serverFrameMeta(s, { eid: 401, item: { id: 358, count: 1, damage: 0, nbt: null }, rotation: 3 });
-  ok('frameMeta263 sends metadata 8 and 9', s.sent.length === 1 && s.sent[0].name === 'entity_metadata' && s.sent[0].metadata[8] && s.sent[0].metadata[9] === 3);
+  serverFrameMeta(s, { eid: 401, facing: 0, item: { id: 358, count: 1, damage: 0, nbt: null }, rotation: 3 });
+  ok('frameMeta263 sends metadata 8 direction, 9 item and 10 rotation', s.sent.length === 1 && s.sent[0].name === 'entity_metadata' && s.sent[0].metadata[8] === 3 && s.sent[0].metadata[9] && s.sent[0].metadata[9].id === 358 && s.sent[0].metadata[10] === 3, JSON.stringify(s.sent[0] && s.sent[0].metadata));
   mgr.setMetadata(401, s.sent[0].metadata);
   ok('glow frame metadata sets item and rotation', eFrame.item && eFrame.item.id === 358 && eFrame.rotation === 3);
   // map-in-frame: legacy filled map (358) and canonical 26.3 filled_map
@@ -210,7 +210,7 @@ function tickNoSelf(mgr, n = 1) {
   ok('map in frame canonical nbt map_id', frameMapInfo263({ item: canonMap, rotation: 2 }).mapId === 7 && frameMapInfo263({ item: canonMap, rotation: 2 }).rotationStep === 2);
   ok('map in frame canonical nbt MapId', frameMapInfo263(canonNbt).mapId === 9);
   ok('non-map frame item has 45-degree steps', frameMapInfo263({ item: { id: 1 }, rotation: 3 }).isMap === false && frameMapInfo263({ item: { id: 1 }, rotation: 3 }).rotationStep === 3);
-  mgr.setMetadata(401, { 8: legacyMap, 9: 7 });
+  mgr.setMetadata(401, { 9: legacyMap, 10: 7 });
   const miEntity = frameMapInfo263(mgr.map.get(401));
   ok('frameMapInfo reads the entity stack/rotation', miEntity.isMap === true && miEntity.mapId === 5 && miEntity.rotationStep === 3 && miEntity.itemRotationStep === 7, JSON.stringify(miEntity));
   // legacy hangingBox export still works
@@ -362,8 +362,8 @@ function tickNoSelf(mgr, n = 1) {
   ok('cloud colour and position', e.color === 0x2e9b4a && e.x === 4.5 && e.y === 64.5 && e.z === -1.5);
   ok('cloud is not pickable and keeps 6x0.5 dims', e.pickable === false && e.width === 6 && e.height === 0.5);
   ok('cloud spawn registers in manager map', mgr.get(1000) === e);
-  mgr.setMetadata(1000, { 20: 2.25 });
-  ok('metadata 20 updates cloud radius', e.r === 2.25 && e.radius === 2.25);
+  mgr.setMetadata(1000, { 8: 2.25 });
+  ok('metadata 8 (radius) updates cloud radius', e.r === 2.25 && e.radius === 2.25);
   ok('cloud radius clamps to 0..32', cloudFromPacket263({ radius: 50 }).r === 32 && cloudFromPacket263({ radius: -3 }).r === 0);
   const defaults = cloudFromPacket263({ x: 0, y: 64, z: 0 });
   ok('missing cloud packet values use 26.3 defaults', defaults.entity263.id === 3 && defaults._unused === undefined && cloudFromPacket263({}).r === 3);

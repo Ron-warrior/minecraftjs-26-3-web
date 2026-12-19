@@ -30,6 +30,7 @@ import { initBlocks263, getBlock263ByName } from '../app/js/world/blocks263.js';
 import { initItems263 } from '../app/js/world/items263.js';
 import { initItemDefaults263 } from '../app/js/world/itemDefaults263.js';
 import { initIds263 } from '../app/js/world/ids263.js';
+import { initLive263 } from '../app/js/world/live263.js';
 import { getEntity263ByName } from '../app/js/world/entities263.js';
 
 const root = process.cwd() + '/';
@@ -46,6 +47,7 @@ initBlocks263(blocks263);
 initItems263(items263);
 initItemDefaults263(defaults263);
 initIds263({ blocks263, items263, entities263, blocks18, items18, convertTables: convert });
+initLive263({ blocks: blocks18, items: items18 });
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -149,6 +151,7 @@ function makeServer() {
     s.sent[0].entity263.id === 15 && s.sent[0].entity263.width === 0 && s.sent[0].entity263.height === 0 &&
     s.sent[0].data.block_state.name === 'minecraft:oak_stairs', JSON.stringify(s.sent[0]));
   ok('spawn packet carries real 26.3 state id', s.sent[0].data.block_state.state === d.block_state.state);
+  ok('block_display spawn metadata index 23 is the real 26.3 block state id', s.sent[0].metadata[23] === d.block_state.state && s.sent[0].metadata[15] === 1, JSON.stringify([s.sent[0].metadata[23], s.sent[0].metadata[15]]));
   // Unknown block name falls back to air (vanilla BlockState.CODEC default).
   const fb = resolveBlockState263('minecraft:not_a_block[foo=bar]');
   ok('unknown block_state falls back to air', fb.name === 'minecraft:air' && fb.state === getBlock263ByName('air').defaultState, JSON.stringify(fb));
@@ -168,6 +171,11 @@ function makeServer() {
   ok('item_display context gui', item.data.item_display === 'gui');
   ok('item display spawn packet', s.sent.at(-1).name === 'spawn_entity_display' && s.sent.at(-1).entity263.id === 73 &&
     s.sent.at(-1).name263 === 'minecraft:item_display' && s.sent.at(-1).data.item.name === 'minecraft:diamond_sword');
+  ok('item_display spawn metadata real indices 23 stack and 24 context', s.sent.at(-1).metadata[23] && s.sent.at(-1).metadata[23].id === 276 && s.sent.at(-1).metadata[23].count === 1 && s.sent.at(-1).metadata[24] === 6, JSON.stringify([s.sent.at(-1).metadata[23], s.sent.at(-1).metadata[24]]));
+  // No server resolver: display metadata still resolves the live stack row from the item name.
+  const bareServer = { displays: new Map(), nextEid: 2000, tickN: 0, sent: [], send(p) { this.sent.push(p); } };
+  createDisplay263(bareServer, 'item_display', 0, 64, 0, { item: { name: 'minecraft:diamond', count: 2 } });
+  ok('item_display metadata resolves a live stack id without a server resolver', bareServer.sent[0].metadata[23] && bareServer.sent[0].metadata[23].id === 264 && bareServer.sent[0].metadata[23].count === 2, JSON.stringify(bareServer.sent[0].metadata[23]));
 
   const text = createDisplay263(s, 'text_display', 5, 65, 6,
     '{text:{text:"Hello",color:"red"},alignment:"left",shadow:true,see_through:true,default_background:true,background:123,text_opacity:200,line_width:80}');
@@ -180,6 +188,7 @@ function makeServer() {
   ok('text line_width/background/text_opacity', text.data.line_width === 80 && text.data.background === 123 && text.data.text_opacity === 200);
   ok('text alignFromFlags263', alignFromFlags263(0) === 'center' && alignFromFlags263(8) === 'left' && alignFromFlags263(16) === 'right' && alignFromFlags263(1 | 2 | 4) === 'center');
   ok('text spawn packet', s.sent.at(-1).entity263.id === 135 && s.sent.at(-1).data.text_json === text.data.text_json);
+  ok('text_display spawn metadata real indices 23..27 (opacity signed BYTE, flags 15)', s.sent.at(-1).metadata[23] && String(s.sent.at(-1).metadata[23]).includes('Hello') && s.sent.at(-1).metadata[24] === 80 && s.sent.at(-1).metadata[25] === 123 && s.sent.at(-1).metadata[26] === -56 && s.sent.at(-1).metadata[27] === 15, JSON.stringify([23, 24, 25, 26, 27].map((i) => s.sent.at(-1).metadata[i])));
 
   const rotated = createDisplay263(s, 'text_display', 7, 65, 8, '{Rotation:[90f,15.5f],text:"rot"}');
   ok('SNBT Rotation:[yaw,pitch] sets entity yaw/pitch and prev values', rotated.yaw === 90 && rotated.pitch === 15.5 && rotated.prevYaw === 90 && rotated.prevPitch === 15.5, JSON.stringify({ yaw: rotated.yaw, pitch: rotated.pitch }));
@@ -210,8 +219,8 @@ function makeServer() {
   ok('update keeps previous data snapshot', !!upd.prevData && nearArr(upd.prevData.transformation.translation, [0, 0, 0]));
   ok('update sets new data', nearArr(upd.data.transformation.translation, [10, 0, 0]) && nearArr(upd.data.transformation.scale, [3, 3, 3]));
   ok('update restarts interpolation at tick + new start_interpolation', upd.interpolationStartTick === 102, String(upd.interpolationStartTick));
-  const pkt = s.sent.at(-1);
-  ok('display_update packet shape', pkt.name === 'display_update' && pkt.entityId === rec.eid &&
+  const pkt = s.sent.find((q) => q.name === 'display_update');
+  ok('display_update packet shape', pkt && pkt.name === 'display_update' && pkt.entityId === rec.eid &&
     pkt.interpolationStart === 100 && pkt.data.transformation.translation[0] === 10 && pkt.data.billboard === 'fixed', JSON.stringify(pkt));
   ok('progress: before start = 0', displayInterpolationProgress263(upd, 101, 0) === 0);
   ok('progress: at start = 0', displayInterpolationProgress263(upd, 102, 0) === 0);

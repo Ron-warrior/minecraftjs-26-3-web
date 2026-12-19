@@ -10741,10 +10741,10 @@ def mc_dispatch(name, json_text):
           let shift = 0n;
           let b;
           do {
+            if (shift >= 70n) throw new Error("VarLong too big");
             b = this.u8();
             value |= BigInt(b & 127) << shift;
             shift += 7n;
-            if (shift > 63n) throw new Error("VarLong too big");
           } while (b & 128);
           return BigInt.asIntN(64, value);
         }
@@ -10915,6 +10915,16 @@ def mc_dispatch(name, json_text):
             if (v !== 0) b |= 128;
             this.u8(b);
           } while (v !== 0);
+          return this;
+        }
+        varlong(v) {
+          let x = BigInt.asUintN(64, typeof v === "bigint" ? v : BigInt(v));
+          do {
+            let b = Number(x & 0x7fn);
+            x >>= 7n;
+            if (x !== 0n) b |= 128;
+            this.u8(b);
+          } while (x !== 0n);
           return this;
         }
         string(s) {

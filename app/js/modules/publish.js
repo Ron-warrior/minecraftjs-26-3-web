@@ -42,6 +42,7 @@ import { mat4, D2R, frustumPlanes } from '../gfx/math.js';
 import { mcrsSync } from '../../mcrs/loader.js';
 import { initCodecWasm, codecWasmStats } from '../world/codec-wasm263.js';
 import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, blockName263 } from '../world/ids263.js';
+import { liveItemIdByName } from '../world/live263.js';
 import { initInventory263, normalizeItemStack263, toStack263, inventoryTo263 } from '../world/inventory263.js';
 import { writeLevelDat, readLevelDat } from '../world/leveldat.js';
 import { writeRegions, readRegion } from '../world/anvil.js';
@@ -82,6 +83,7 @@ export function publishShared() {
     emission263, lightOpacity263, grassColor263, foliageColor263, dryFoliageColor263, waterColor263, initTint263,
     inflate, deflate, mcrsSync, initCodecWasm, codecWasmStats,
     initIds263, isIds263Ready, itemName263, itemId263, entityName263, blockState263FromCell, cellFromState263, blockName263,
+    liveItemIdByName,
     initInventory263, normalizeItemStack263, toStack263, inventoryTo263,
     FORMAT, vertexLayout, mat4, D2R, frustumPlanes,
     writeNbt, readNbt, plain, writeLevelDat, readLevelDat, writeRegions, readRegion,

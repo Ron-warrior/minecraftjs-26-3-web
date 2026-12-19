@@ -818,6 +818,138 @@ export function frameMapInfo263(eOrStack, rotationOverride) {
   return { isMap: true, mapId, rotation, rotationStep: rotation % 4, itemRotationStep: rotation % 8, nbt: nbt || null };
 }
 
+// ---- 26.3 metadata entity names and metadata helpers ----------------------
+
+// Legacy 1.8 mob type id -> real 26.3 entity name (same table as
+// app/js/local/vanilla26/entities-live263.js). Client-side fallback when a
+// spawn_entity_living packet has no name263 field.
+export const LEGACY_MOB_NAME263 = Object.freeze({
+  50: 'creeper', 51: 'skeleton', 52: 'spider', 53: 'giant', 54: 'zombie',
+  55: 'slime', 56: 'ghast', 57: 'zombified_piglin', 58: 'enderman',
+  59: 'cave_spider', 60: 'silverfish', 61: 'blaze', 62: 'magma_cube',
+  63: 'ender_dragon', 64: 'wither', 65: 'bat', 66: 'witch', 67: 'endermite',
+  68: 'guardian', 69: 'shulker', 90: 'pig', 91: 'sheep', 92: 'cow',
+  93: 'chicken', 94: 'squid', 95: 'wolf', 96: 'mooshroom', 97: 'snow_golem',
+  98: 'ocelot', 99: 'iron_golem', 100: 'horse', 101: 'rabbit', 102: 'turtle',
+  103: 'drowned', 104: 'phantom', 105: 'cod', 106: 'salmon', 107: 'pufferfish',
+  108: 'tropical_fish', 109: 'dolphin', 110: 'husk', 111: 'stray',
+  112: 'polar_bear', 113: 'vindicator', 114: 'evoker', 115: 'vex',
+  116: 'llama', 117: 'parrot', 118: 'zombie_horse', 119: 'donkey',
+  120: 'villager', 121: 'allay', 122: 'armadillo', 123: 'axolotl', 124: 'bee',
+  125: 'bogged', 126: 'breeze', 127: 'camel', 128: 'camel_husk', 129: 'cat',
+  130: 'copper_golem', 131: 'creaking', 132: 'elder_guardian', 133: 'fox',
+  134: 'frog', 135: 'happy_ghast', 136: 'glow_squid', 137: 'goat', 138: 'hoglin',
+  139: 'illusioner', 140: 'mule', 141: 'nautilus', 142: 'panda', 143: 'parched',
+  144: 'piglin', 145: 'piglin_brute', 146: 'pillager', 147: 'ravager',
+  148: 'skeleton_horse', 149: 'sniffer', 150: 'strider', 151: 'sulfur_cube',
+  152: 'tadpole', 153: 'trader_llama', 154: 'wandering_trader', 155: 'warden',
+  156: 'wither_skeleton', 157: 'zoglin', 158: 'zombie_nautilus', 159: 'zombie_villager',
+});
+
+export function mobEntityName263(type) {
+  return LEGACY_MOB_NAME263[type | 0] || null;
+}
+
+// Legacy 1.8 spawn_entity (object) type -> 26.3 entity name for the types
+// that carry no name263 on the wire.
+export const OBJECT_ENTITY_NAME263 = Object.freeze({
+  1: 'oak_boat', 2: 'item', 10: 'minecart', 50: 'tnt', 51: 'end_crystal',
+  60: 'arrow', 61: 'snowball', 62: 'egg', 63: 'fireball', 64: 'small_fireball',
+  65: 'ender_pearl', 66: 'eye_of_ender', 70: 'falling_block', 71: 'item_frame',
+  72: 'splash_potion', 73: 'experience_bottle', 75: 'splash_potion',
+  76: 'firework_rocket', 77: 'leash_knot', 78: 'armor_stand', 90: 'fishing_bobber',
+});
+
+export function objectEntityName263(type) {
+  return OBJECT_ENTITY_NAME263[type | 0] || null;
+}
+
+// 26.3 entity name for metadata lookup on any client entity record.
+export function metadataEntityName263(e) {
+  if (!e || typeof e !== 'object') return null;
+  for (const c of [e.entityName263, e.name263, e.entity263 && e.entity263.name]) {
+    if (c) {
+      const n = bare(c);
+      if (n) return n;
+    }
+  }
+  if (e.kind === 'player') return 'player';
+  if (e.kind === 'mob') return mobEntityName263(e.type);
+  if (e.kind === 'armorstand') return 'armor_stand';
+  const byKind = {
+    item: 'item', arrow: 'arrow', tnt: 'tnt', falling: 'falling_block',
+    itemframe: 'item_frame', painting: 'painting', fishhook: 'fishing_bobber',
+    leash: 'leash_knot', cloud: 'area_effect_cloud', xp: 'experience_orb',
+    display: e.displayType ? e.displayType + '_display' : null,
+  };
+  if (byKind[e.kind]) return byKind[e.kind];
+  if (e.kind === 'boat') {
+    const wood = bare(e.boatType || 'oak');
+    if (wood === 'bamboo') return e.chest ? 'bamboo_chest_raft' : 'bamboo_raft';
+    return wood + (e.chest ? '_chest_boat' : '_boat');
+  }
+  if (e.kind === 'minecart') return e.cartKind || 'minecart';
+  if (e.kind === 'projectile') return objectEntityName263(e.type);
+  if (e.kind === 'object') return objectEntityName263(e.type);
+  return null;
+}
+
+// Unpack a 26.3 Display brightness override (block << 4 | sky << 20, -1 or
+// null = none) into the client display data {block, sky} shape.
+export function unpackDisplayBrightness263(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'object') return normalizeBrightness263(raw);
+  const v = raw | 0;
+  if (v < 0) return null;
+  return { block: (v >> 4) & 0xffff, sky: (v >> 20) & 0xffff };
+}
+
+// Normalise a 26.3 block_state metadata value (global state id, or an object)
+// into the block_state record display data uses.
+export function blockStateValue263(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') return { name: null, properties: {}, state: raw | 0 };
+  if (typeof raw === 'string') {
+    const id = bare(raw);
+    return { name: id || 'minecraft:air', properties: {}, state: 0 };
+  }
+  if (typeof raw === 'object') {
+    const out = clone(raw);
+    if (out.Name && !out.name) out.name = out.Name;
+    if (out.state === undefined && Number.isFinite(out.id)) out.state = out.id | 0;
+    if (!out.properties) out.properties = {};
+    return out;
+  }
+  return null;
+}
+
+// Item display context: 26.3 byte/int id or name -> context name.
+export function itemDisplayContext263(raw) {
+  if (typeof raw === 'number') return ITEM_DISPLAY_CONTEXTS263[clamp(raw | 0, 0, ITEM_DISPLAY_CONTEXTS263.length - 1)];
+  const s = String(raw === undefined || raw === null ? 'none' : raw).toLowerCase();
+  return ITEM_DISPLAY_CONTEXTS263.includes(s) ? s : 'none';
+}
+
+// Apply a 26.3 metadata patch to a display entity record. Starts a display
+// interpolation from the currently sampled data to the new target data, just
+// like a display_update (data bytes in metadata are real 26.3 syncs).
+export function applyDisplayMetaPatch263(e, patch, clientTick, entityTick) {
+  if (!e || !e.data || !patch) return e;
+  const eTick = Number.isFinite(entityTick) ? (entityTick | 0) : (e.ticks | 0);
+  const rTick = Number.isFinite(clientTick) ? (clientTick | 0) : eTick;
+  const prev = sampleDisplayEntity263(e, 0, eTick);
+  const next = normalizeDisplayData263(e.displayType, patch, e.data);
+  const dur = next.interpolation_duration | 0;
+  const si = Math.max(0, next.start_interpolation | 0);
+  e.prevData = dur > 0 ? prev : null;
+  e.data = next;
+  e.interpolationDuration = dur;
+  e.interpStart = rTick;
+  e.interpolationStartTick = eTick + si;
+  e.displayUpdateCount = (e.displayUpdateCount | 0) + 1;
+  return e;
+}
+
 // Leash holder normalisation helper (wire id 1 is the player).
 export function normalizeLeashHolder263(holder, gameEntityId = 1) {
   if (holder === null || holder === undefined) return { holder: null, fence: null };
@@ -850,4 +982,7 @@ export default {
   displayTransformationMatrix263, billboardRotation263,
   componentPlainText263, displayPlainText263,
   FILLED_MAP_ITEM263_ID, isFilledMapStack263, frameMapInfo263, normalizeLeashHolder263,
+  LEGACY_MOB_NAME263, mobEntityName263, OBJECT_ENTITY_NAME263, objectEntityName263,
+  metadataEntityName263, unpackDisplayBrightness263, blockStateValue263,
+  itemDisplayContext263, applyDisplayMetaPatch263,
 };

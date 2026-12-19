@@ -62,7 +62,7 @@ ok('composite has no depth test', /pipeline: 'post'[\s\S]{0,200}depthTest: false
 ok('ring width comes from the pixel constant', /p\[5\] = GLOW_WIDTH_PX/.test(er));
 ok('no glowing entity means no pass at all', /if \(!any\) \{ this\._glowEmpty = true; return; \}/.test(er));
 ok('mask material ignores lighting and keeps depth', /blend: 'none', depthTest: true, depthWrite: true, cull: true/.test(er));
-ok('glowing entities are still never section-culled', /!glowVisible\(e\)/.test(er));
+ok('glowing entities are still never section-culled', /glowVisible\(e\) \|\| \(e\.glowing && !e\.invisible\)/.test(er));
 ok('outline runs after the entity pass', /this\.drawGlowOutline\(device\);\s*\n\s*\}/.test(er));
 
 // the mask colour channel: one material per colour, tinted with that colour

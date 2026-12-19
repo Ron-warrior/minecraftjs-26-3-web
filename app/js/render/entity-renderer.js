@@ -233,7 +233,7 @@ export class EntityRenderer {
   // and show it only while the effect lasts. Non-living visuals have no body
   // model to outline and keep the tint only.
   _updateGlow(e, v) {
-    const on = glowVisible(e);
+    const on = glowVisible(e) || !!(e.glowing && !e.invisible);
     if (!v.yawGroup) { if (v.glow) v.glow.holder.visible = false; return; }
     if (!v.glow) {
       const shell = makeGlowShell(v.yawGroup, null);
@@ -718,6 +718,19 @@ export class EntityRenderer {
       }
       if (e.type === 51 || e.type === 53 || e.type === 54 || e.type === 57) this._addArmorLayers(v, e);
       if (e.type === 96) v.mushroomLayer = true;
+      if (e.type === 120) {
+        const pl = addLayer(M.villager(64, 64, false), 'entity/villager/villager.png');
+        pl.mat.tex = null; pl.obj.visible = false;
+        v.villagerProfLayer = pl;
+      }
+    }
+    if (e.kind === 'mob' && e.type === 58) {
+      // 26.3 CarriedBlockLayer: DATA_CARRY_STATE block floats in front of the arms.
+      const ch = new Node();
+      ch.position.set(0, 1.05, -0.38);
+      ch.rotation.x = 0.35;
+      v.yawGroup.add(ch);
+      v.carriedHolder = ch; v.carriedKey = null;
     }
     if (e.kind === 'player' || e.kind === 'armorstand') this._addArmorLayers(v, e);
     if (e.kind === 'player') {
@@ -734,13 +747,19 @@ export class EntityRenderer {
       }
     }
     v.atlasMat = this._mat(v, this.atlasTex, { alphaTest: 0.1, transparent: true }); // RenderItem blends
-    // Held item holder (attached to right arm if present)
-    v.itemHolder = null;
+    // Held item holders: right arm (default) and left arm (player main hand LEFT).
+    v.itemHolder = null; v.itemHolderR = null; v.itemHolderL = null;
     if (model.parts && model.parts.rightArm && model.parts.rightArm.obj) {
       const h = new Node();
       h.scale.set(16, 16, 16);
       model.parts.rightArm.obj.add(h);
-      v.itemHolder = h;
+      v.itemHolderR = h; v.itemHolder = h;
+    }
+    if (model.parts && model.parts.leftArm && model.parts.leftArm.obj) {
+      const h = new Node();
+      h.scale.set(16, 16, 16);
+      model.parts.leftArm.obj.add(h);
+      v.itemHolderL = h;
     }
     if (model.parts && model.parts.head && model.parts.head.obj && (e.kind === 'player' || e.kind === 'mob' || e.kind === 'armorstand')) {
       const h = new Node();
@@ -1044,6 +1063,9 @@ export class EntityRenderer {
           }
           v.boatInfo = info;
           v.boatModel = model.name;
+          if (model.parts && Array.isArray(model.parts.paddles)) {
+            v.boatPaddles = model.parts.paddles.map((part) => part ? { part, rx: part.rx, ry: part.ry, rz: part.rz } : null);
+          }
           v.root.add(v.inner);
         } else {
           const model = M.minecart();
@@ -1054,10 +1076,12 @@ export class EntityRenderer {
           mg.add(this._makeModelObject(model, mat));
           v.inner.add(mg);
           v.root.add(v.inner);
-          const disp = OTHER.cartDisplayCell(e);
-          if (disp) {
-            const bo = this._blockObject(disp, v.atlasMat);
-            if (bo) { bo.scale.set(0.75, 0.75, 0.75); bo.position.set(0, (e.displayOffset !== undefined ? e.displayOffset : 6) / 16 + 0.375 * 0.75 - 0.375 + 0.0625, 0); v.inner.add(bo); }
+          const mapCartState = (st) => { try { return cellFromState263(st); } catch { return null; } };
+          const disp = OTHER.cartDisplayCell(e, mapCartState);
+          v.cartDispKey = disp === null || disp === undefined ? 'none' : (disp & 0xffff);
+          if (disp !== null && disp !== undefined) {
+            const bo = this._blockObject(disp & 0xffff, v.atlasMat);
+            if (bo) { bo.scale.set(0.75, 0.75, 0.75); bo.position.set(0, (e.displayOffset !== undefined ? e.displayOffset : 6) / 16 + 0.375 * 0.75 - 0.375 + 0.0625, 0); v.inner.add(bo); v.cartDisp = bo; }
           }
         }
         this._addShadow(v);
@@ -1110,6 +1134,12 @@ export class EntityRenderer {
       }
       case 'area_cloud': case 'cloud': case 'area_effect_cloud': {
         v = { root: new Node(), kind: 'cloud', materials: [] };
+        const mesh = this._cachedMesh('cloudDisc263', () => this.device.createMesh(FORMAT.color, OTHER.cloudDiscVertices263(24)));
+        const mat = material('color', null, colorParams(1, 1, 1, 0.1, 0, 1), { blend: 'alpha', depthWrite: false, cull: false });
+        v.cloudMat = mat;
+        v.cloudNode = new Node().addDrawable(mesh, mat);
+        v.cloudNode.position.y = 0.03;
+        v.root.add(v.cloudNode);
         break;
       }
       case 'crystal': {
@@ -1144,6 +1174,7 @@ export class EntityRenderer {
         const hookTex = () => this.game.assets.texture(OTHER.fishingHookTexturePath()) || this.game.assets.texture(OTHER.fishingHookFallbackTexturePath());
         sp.addDrawable(mesh, material('color', hookTex, colorParams(1, 1, 1, 1, 0.1, 1), { blend: 'none' }));
         v.root.add(sp);
+        v.hookSprite = sp;
         const lineMesh = this.device.createMesh(FORMAT.color, new Float32Array(32 * 9), { dynamic: true });
         v.ownMeshes.push(lineMesh);
         v.lineMesh = lineMesh;
@@ -1186,6 +1217,7 @@ export class EntityRenderer {
     for (const e of list) {
       let v = this.visuals.get(e.id);
       if (v && v.kind === 'living' && e.kind === 'mob' && this._texFor(e) !== v.texPath) { this.remove(e); v = null; }
+      if (v && v.kind === 'painting' && e.kind === 'painting' && OTHER.paintingVariantFor(e).id !== v.variant.id) { this.remove(e); v = null; }
       const p = g.entities.interp(e, partial);
       const dx = p.x - camPos[0], dy = p.y - camPos[1], dz = p.z - camPos[2];
       const d2 = dx * dx + dy * dy + dz * dz;
@@ -1198,7 +1230,7 @@ export class EntityRenderer {
       // A glowing entity is never section-culled: its outline must show through the wall,
       // and the mask pass (glow-outline.js) is what keeps the body itself hidden.
       let tagOnly = false;
-      if (CULLABLE.has(e.kind) && e.id !== -1 && !e.pickupVisual && !glowVisible(e)) {
+      if (CULLABLE.has(e.kind) && e.id !== -1 && !e.pickupVisual && !(glowVisible(e) || (e.glowing && !e.invisible))) {
         const hw = (e.width || 0.6) / 2 + 0.5, h = (e.height || 1.8) * (e.type === 56 ? 4.5 : 1) + 0.5;
         const visible = this.r.boxVisible(p.x - hw, p.y - 0.5, p.z - hw, p.x + hw, p.y + h, p.z + hw);
         if (!visible) {
@@ -1238,7 +1270,7 @@ export class EntityRenderer {
           case 'painting': this._renderPainting(e, v); break;
           case 'itemframe': this._renderFrame(e, v); break;
           case 'display': this._renderDisplay(e, v, p, partial); break;
-          case 'cloud': break;
+          case 'cloud': this._renderCloud(e, v, partial); break;
           case 'crystal': this._renderCrystal(e, v, partial); break;
           case 'lightning': this._renderLightning(e, v); break;
           case 'fishhook': this._renderFishhook(e, v, p, partial); break;
@@ -1377,24 +1409,33 @@ export class EntityRenderer {
     v.modelGroup.position.set(0, -1.5078125, 0);
     // 1.13 swim pose: the model lies flat along the look direction and sits at
     // the water line. The state is decided by the eye immersion (swim-pose.js).
-    let swimming = !!(e.kind === 'player' && !e.sleeping && e.swimming);
+    let swimming = !!(!e.sleeping && e.swimming && (e.kind === 'player' || (e.kind === 'mob' && e.pose263 === 3)));
     if (e.kind === 'player' && !e.sleeping && e.swimming === undefined) {
       // A remote player carries no pose byte on this LAN transport; decide it
       // from the eye and the water surface, the same rule the local player uses.
       try { swimming = swimState(g.world, e.x, e.y + (e.eyeHeight || 1.62), e.z).swimming; } catch { swimming = false; }
     }
+    const fallFlying = !!(!e.sleeping && e.fallFlying);
     if (swimming) {
       v.modelGroup.rotation.x = SWIM_POSE.modelPitch;
       v.modelGroup.position.y = -1.5078125 + SWIM_POSE.modelY;
+    } else if (fallFlying) {
+      // 26.3 fall-flying: the body lies forward like elytra flight.
+      v.modelGroup.rotation.x = -Math.PI / 2 * 0.85;
+      v.modelGroup.position.y = -1.5078125 + 0.35;
     } else {
       v.modelGroup.rotation.x = 0;
+      v.modelGroup.position.y = -1.5078125;
     }
     if (e.child) v.scaleGroup.scale.multiplyScalar(0.5);
     // Animate
     const held = e.equipment[0];
+    const mainLeft = e.kind === 'player' && e.mainHand === 0;
+    const useFlag = held ? (e.usingItem && [267, 268, 272, 276, 283].includes(held.id) ? 3 : 1) : 0;
     const args = {
       ls, lsa, age, yaw: head - body, pitch, swing: swing > 0 ? swing : -9999, partial,
-      sneak: !e.sleeping && !!e.sneaking, swimming, riding: e.riding >= 0, heldRight: held ? (e.usingItem && held && [267, 268, 272, 276, 283].includes(held.id) ? 3 : 1) : 0,
+      sneak: !e.sleeping && !!e.sneaking, swimming, fallFlying, sprinting: !!e.sprinting, riding: e.riding >= 0,
+      mainLeft, heldRight: mainLeft ? 0 : useFlag, heldLeft: mainLeft ? useFlag : 0,
       aimedBow: e.kind === 'mob' && (e.type === 51 || e.type === 111) ? !!(held && held.id === 261) : !!(e.usingItem && held && held.id === 261),
       onGround: e.onGround, eatingGrass: e.eatingGrass || 0, sitting: e.sitting, angry: e.angry, hanging: e.hanging,
       carrying: !!e.carried, screaming: e.screaming, horseType: e.horseType, saddled: !!(e.horseFlags & 4) || e.saddled,
@@ -1406,13 +1447,34 @@ export class EntityRenderer {
       squish: 0, tentacleAngle:isSquid(e)?squidTentacle(e,partial):undefined,
     };
     if (e.kind === 'armorstand') {
-      const m = e.metadata;
+      const m = e.metadata || {};
       const r = (i) => (m[i] ? [m[i].pitch, m[i].yaw, m[i].roll] : null);
-      args.poses = { head: r(11), body: r(12), leftArm: r(13), rightArm: r(14), leftLeg: r(15), rightLeg: r(16) };
-      args.showArms = !!(m[10] & 4); args.noBasePlate = !!(m[10] & 8);
-      if (m[10] & 1) v.scaleGroup.scale.multiplyScalar(0.5);
+      const pose = e.armorPose || {};
+      args.poses = {
+        head: pose.head || r(11), body: pose.body || r(12),
+        leftArm: pose.leftArm || r(13), rightArm: pose.rightArm || r(14),
+        leftLeg: pose.leftLeg || r(15), rightLeg: pose.rightLeg || r(16),
+      };
+      const af = e.armorFlags !== undefined ? e.armorFlags : (m[10] || 0);
+      args.showArms = !!(af & 4); args.noBasePlate = !!(af & 8);
+      if (af & 1) v.scaleGroup.scale.multiplyScalar(0.5);
     }
     if(v.wolfCollar)updateWolfCollar(e,v.wolfCollar);
+    if (v.carriedHolder) {
+      const raw = e.carriedBlockState !== undefined && e.carriedBlockState !== null ? e.carriedBlockState : e.carried;
+      const has = raw !== null && raw !== undefined && raw !== 0 && raw !== false;
+      const key = has ? String(typeof raw === 'object' ? (raw.state !== undefined ? raw.state : JSON.stringify(raw)) : raw) : '';
+      if (v.carriedKey !== key) {
+        v.carriedKey = key;
+        v.carriedHolder.clear();
+        if (key) {
+          const cell = OTHER.carriedBlockCell263(raw);
+          const bo = cell !== null ? this._blockObject(cell, v.atlasMat) : null;
+          if (bo) { bo.scale.setScalar(0.5); v.carriedHolder.add(bo); }
+        }
+      }
+      v.carriedHolder.visible = !!key && !e.invisible;
+    }
     if (v.lodSkip && v.posed && v.wasInvisible === !!e.invisible) {
       // Keep the previous pose; only the transforms above were updated
       this._updateHeld(e, v, held, args);
@@ -1445,6 +1507,15 @@ export class EntityRenderer {
     }
     if (v.wool) v.wool.obj.visible = !e.sheared && !e.invisible;
     if (v.wool) { const c = FLEECE[e.fleece || 0]; v.wool.mat.params.setTint(c[0], c[1], c[2], 1); }
+    if (v.villagerProfLayer) {
+      const pn = e.villagerProfessionName;
+      const vis = !!pn && pn !== 'none' && !e.invisible;
+      v.villagerProfLayer.obj.visible = vis;
+      if (vis) {
+        const t = 'entity/villager/profession/' + pn + '.png';
+        if (v.villagerProfLayer.mat.tex !== t) v.villagerProfLayer.mat.tex = t;
+      }
+    }
     // pufferfish re-inflate: swap the whole geometry when the state changes
     if (e.type === 107 && v.puffBuilt !== undefined && v.puffBuilt !== (e.puff || 0)) {
       v.modelGroup.clear();
@@ -1531,17 +1602,25 @@ export class EntityRenderer {
   }
 
   _updateHeld(e, v, held, args) {
-    if (!v.itemHolder) return;
-    const key = held ? held.id + ':' + held.damage + ':' + (this.game.items.isEnchanted(held) ? 1 : 0) : null;
+    // Player DATA_PLAYER_MAIN_HAND (HUMANOID_ARM): 0 = left arm, 1 = right.
+    // Local equipment slot 0 is the held stack; with no offhand slot on this
+    // transport the held stack moves to the chosen arm and arm pose.
+    const side = args && args.mainLeft ? 'left' : 'right';
+    const holder = side === 'left' ? (v.itemHolderL || v.itemHolder) : (v.itemHolderR || v.itemHolder);
+    if (!holder) return;
+    const key = side + ':' + (held ? held.id + ':' + held.damage + ':' + (this.game.items.isEnchanted(held) ? 1 : 0) : null);
     if (key !== v.heldKey) {
       v.heldKey = key;
-      v.itemHolder.clear();
-      v.heldT1 = null;
+      if (v.itemHolderR) v.itemHolderR.clear();
+      if (v.itemHolderL) v.itemHolderL.clear();
+      if (!v.itemHolderR && !v.itemHolderL && v.itemHolder) v.itemHolder.clear();
+      v.itemHolder = holder;
+      v.heldT1 = null; v.heldGlint = null;
       if (held) {
         const io = this._itemObject(held, v.atlasMat);
         if (io) {
           const t1 = new Node();
-          t1.position.set(-0.0625, 0.4375, 0.0625);
+          t1.position.set(side === 'left' ? 0.0625 : -0.0625, 0.4375, 0.0625);
           // ItemRenderer.renderItem: x2 (3D) / preTransform x2 (flat), display transform, then renderItem x0.5
           const s2 = new Node();
           s2.scale.setScalar(2);
@@ -1551,7 +1630,7 @@ export class EntityRenderer {
           t3.scale.setScalar(0.5);
           t3.add(io.obj);
           t2.add(t3); s2.add(t2); t1.add(s2);
-          v.itemHolder.add(t1);
+          holder.add(t1);
           v.heldT1 = t1;
           v.heldGlint = io.obj.userData.glint ? io.obj : null;
         } else v.heldKey = undefined;
@@ -1737,6 +1816,12 @@ export class EntityRenderer {
       const f1 = Math.max(0, (e.damageTaken || 0) - partial);
       const wob = f > 0 ? Math.sin(f) * f * f1 / 10 * (e.forwardDirection || 1) : 0;
       v.inner.rotation.set(wob * D2R, (180 - yaw) * D2R, 0, 'YXZ');
+      // 26.3 ModelBoat paddles from DATA_PADDLE_LEFT / DATA_PADDLE_RIGHT.
+      if (v.boatPaddles && v.boatPaddles.length) {
+        const ang = OTHER.boatPaddleAngles263(e, e.ticks || 0, partial);
+        if (v.boatPaddles[0] && v.boatPaddles[0].part) { const p = v.boatPaddles[0]; p.part.rx = p.rx + ang.left; p.part.sync(); }
+        if (v.boatPaddles[1] && v.boatPaddles[1].part) { const p = v.boatPaddles[1]; p.part.rx = p.rx + ang.right; p.part.sync(); }
+      }
     } else {
       v.inner.position.set(0, 0.375, 0);
       this._renderMinecart(e, v, p, partial, yaw);
@@ -1792,6 +1877,18 @@ export class EntityRenderer {
       const f = (sh) => ((Number((i >> BigInt(sh)) & 7n) + 0.5) / 8 - 0.5) * 0.004;
       v.jitter = [f(16), f(20), f(24)];
     }
+    const mapCartState = (st) => { try { return cellFromState263(st); } catch { return null; } };
+    const dispCell = OTHER.cartDisplayCell(e, mapCartState);
+    const dkey = dispCell === null || dispCell === undefined ? 'none' : (dispCell & 0xffff);
+    if (v.cartDispKey !== dkey) {
+      if (v.cartDisp) { try { v.inner.remove(v.cartDisp); } catch { /* already gone */ } v.cartDisp = null; }
+      if (dispCell !== null && dispCell !== undefined) {
+        const bo = this._blockObject(dispCell & 0xffff, v.atlasMat);
+        if (bo) { bo.scale.set(0.75, 0.75, 0.75); v.inner.add(bo); v.cartDisp = bo; }
+      }
+      v.cartDispKey = dkey;
+    }
+    if (v.cartDisp) v.cartDisp.position.set(0, (e.displayOffset !== undefined ? e.displayOffset : 6) / 16 + 0.375 * 0.75 - 0.375 + 0.0625, 0);
     v.inner.position.set(ox + v.jitter[0], oy + 0.375 + v.jitter[1], oz + v.jitter[2]);
     const f5 = (e.rollingAmplitude || 0) - partial;
     const f6 = Math.max(0, (e.cartDamage || 0) - partial);
@@ -1884,7 +1981,16 @@ export class EntityRenderer {
   _applyDisplayBrightness(v, data) {
     const b = data && data.brightness;
     if (!b || !Number.isFinite(b.sky) || !Number.isFinite(b.block)) return;
-    for (const m of v.materials) if (m && m.params && m.params.setLight) m.params.setLight(b.sky | 0, b.block | 0);
+    const sky = b.sky | 0, block = b.block | 0;
+    // Entity-pipeline materials take the packed light override. Colour-pipeline
+    // text materials have no light channel, so scale their tint by the override
+    // level instead (15 = full bright, low values dim the text).
+    const f = Math.max(0.15, Math.min(1, Math.max(sky, block) / 15));
+    for (const m of v.materials) {
+      if (!m || !m.params) continue;
+      if (m.params.setLight) m.params.setLight(sky, block);
+      else if (m.params.length >= 3) { m.params[0] = f; m.params[1] = f; m.params[2] = f; }
+    }
   }
 
   _renderDisplay(e, v, p, partial) {
@@ -2103,8 +2209,21 @@ export class EntityRenderer {
     v.root.add(v.boltNode);
   }
 
+  // 26.3 area effect cloud: faint tint disc scaled by DATA_RADIUS and tinted by
+  // DATA_PARTICLE colour; DATA_WAITING clouds stay dimmer. The server also emits
+  // the vanilla mobSpell particle burst for the same metadata.
+  _renderCloud(e, v) {
+    if (!v.cloudNode || !v.cloudMat) return;
+    const info = OTHER.cloudVisualInfo263(e);
+    v.cloudNode.visible = !e.invisible && info.radius >= 0.5;
+    v.cloudNode.scale.set(info.radius, 1, info.radius);
+    const p = v.cloudMat.params;
+    p[0] = info.rgb[0]; p[1] = info.rgb[1]; p[2] = info.rgb[2]; p[3] = info.alpha;
+  }
+
   _renderFishhook(e, v, p, partial) {
     const g = this.game;
+    if (v.hookSprite) v.hookSprite.position.y = e.biting ? -0.1 : 0;
     let ox, oy, oz;
     if (e.owner === g.entityId) {
       const eye = g.eyePosition(partial);

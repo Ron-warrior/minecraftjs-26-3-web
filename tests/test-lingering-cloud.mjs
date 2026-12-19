@@ -131,7 +131,7 @@ function tick(s, n) { for (let i = 0; i < n; i++) { s.tickN++; s.lingeredTick();
   assert(cloud.r < 2.6 && cloud.r > 2.4, 'radius shrinks by radiusPerTick and radiusOnUse on the first use');
   const first = m.effects.get(19).duration;
   tick(s, 19);
-  assert(s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === cloud.id && p.metadata && p.metadata[20] !== undefined),
+  assert(s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === cloud.id && p.metadata && p.metadata[8] !== undefined),
     'cloud radius changes are synced to the client');
   tick(s, 1);
   assert(m.effects.get(19) && m.effects.get(19).duration >= first, 'the effect is re-applied while the mob stays inside');

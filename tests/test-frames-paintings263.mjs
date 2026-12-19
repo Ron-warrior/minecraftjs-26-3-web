@@ -371,7 +371,7 @@ ok('entity registry has 161 types', entities263.entities.length === 161);
   ok('insert filled map into frame', frameUse263(s, fr, map));
   ok('map stored count 1 and map id readable', fr.item.id === 358 && fr.item.damage === 4 && fr.item.count === 1);
   const meta = s.sent.find((p) => p.name === 'entity_metadata');
-  ok('frame item metadata sync', meta && meta.entityId === fr.eid && meta.metadata[8].id === 358 && meta.metadata[9] === 0);
+  ok('frame item metadata sync (DATA_ITEM 9, DATA_ROTATION 10)', meta && meta.entityId === fr.eid && meta.metadata[9].id === 358 && meta.metadata[10] === 0);
   ok('map in frame info after insert', frameMapInfo263(fr).isMap && frameMapInfo263(fr).mapId === 4 && frameMapInfo263(fr).rotationStep === 0);
   // rotate step by step
   for (let i = 0; i < 5; i++) frameUse263(s, fr, null);
@@ -389,7 +389,7 @@ ok('entity registry has 161 types', entities263.entities.length === 161);
   // punch: item first, then frame
   s.drops.length = 0; s.sent.length = 0;
   ok('first punch drops the map and keeps the frame', frameHit263(s, fr.eid) && s.drops.length === 1 && s.drops[0].stack.id === 358 && fr.item === null && s.frames.length === 2);
-  ok('item removal metadata + sound', s.sent.some((p) => p.name === 'entity_metadata' && p.metadata[8] === null) && s.sent.some((p) => p.name === 'named_sound_effect' && p.soundName === 'entity.item_frame.remove_item'));
+  ok('item removal metadata + sound', s.sent.some((p) => p.name === 'entity_metadata' && p.metadata[9] === null) && s.sent.some((p) => p.name === 'named_sound_effect' && p.soundName === 'entity.item_frame.remove_item'));
   s.drops.length = 0;
   ok('second punch breaks the frame and drops item_frame', frameHit263(s, fr.eid) && s.frames.length === 1 && s.drops.length === 1 &&
     s.drops[0].stack.id === 389 && itemName263(s.drops[0].stack.id, 0) === 'minecraft:item_frame');
@@ -444,7 +444,7 @@ ok('entity registry has 161 types', entities263.entities.length === 161);
   ok('spawnFrames re-emits both kinds with real 26.3 fields', count === 2 && sl.frames.every((f) => f.eid > 0) &&
     sl.sent.some((p) => p.name === 'spawn_entity' && p.glow === true && p.entity263.id === 61) &&
     sl.sent.some((p) => p.name === 'spawn_entity' && p.glow === false && p.entity263.id === 74 && p.entity263.width === 0.5));
-  ok('frame metadata re-emitted for rotated map frame', sl.sent.some((p) => p.name === 'entity_metadata' && p.metadata[8] && p.metadata[9] === 1));
+  ok('frame metadata re-emitted for rotated map frame (item 9, rotation 10)', sl.sent.some((p) => p.name === 'entity_metadata' && p.metadata[9] && p.metadata[10] === 1));
   const nb = frameNbt263(sl.frames[1]);
   ok('frame NBT uses real 26.3 entity id', nb.id === 'minecraft:glow_item_frame' && nb.Facing === 0 && nb.ItemRotation === 0);
   const nb2 = frameNbt263(sl.frames[0]);

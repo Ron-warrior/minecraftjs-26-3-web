@@ -11,9 +11,14 @@ import { blocks } from '../world/blocks.js';
 import {
   entity263FieldsFromPacket, boatFromPacket263, cartFromPacket263, frameFromPacket263,
   frameBox263, bobberFromPacket263, leashKnotFromPacket263, paintingFromPacket263,
-  cloudFromPacket263, cloudRadiusUpdate263, displayFromPacket263, applyDisplayUpdate263,
-  normalizeLeashHolder263,
+  paintingVariantInfo263, cloudFromPacket263, cloudRadiusUpdate263, displayFromPacket263, applyDisplayUpdate263,
+  normalizeLeashHolder263, metadataEntityName263, mobEntityName263, objectEntityName263,
+  unpackDisplayBrightness263, blockStateValue263, itemDisplayContext263, applyDisplayMetaPatch263,
+  normalizeBillboard263, normalizeTransformation263, textJson263, componentPlainText263,
 } from './other-entities263.js';
+import {
+  entityMetaField263, metadataFieldAlias263, POSE_NAMES263, POSE263,
+} from '../world/entityMetadata263.js';
 
 // Entity.moveEntity / EntityLivingBase.collideWithNearbyEntities / applyEntityCollision (1.8.9).
 // The docs call this the native nearby living-entity collision impulse and note that player
@@ -137,6 +142,37 @@ export function hangingBox(hx, hy, hz, facing, wPx, hPx) {
   return [cx - hx2, cy - hy2, cz - hz2, cx + hx2, cy + hy2, cz + hz2];
 }
 
+// ---- real 26.3 metadata helpers -------------------------------------------
+const num263 = (v, d = 0) => { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) ? n : d; };
+function metaAlias263(field) {
+  let a = metadataFieldAlias263(field);
+  if (a.startsWith('id_')) a = a.slice(3);
+  return a;
+}
+function metaSame263(a, b) {
+  if (a === b) return true;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+  }
+  return false;
+}
+function vec3Arr263(v, d = [0, 0, 0]) {
+  if (Array.isArray(v)) return [num263(v[0], d[0]), num263(v[1], d[1]), num263(v[2], d[2])];
+  if (v && typeof v === 'object') return [num263(v.x, d[0]), num263(v.y, d[1]), num263(v.z, d[2])];
+  return d.slice();
+}
+function quatArr263(v) {
+  if (Array.isArray(v)) return [num263(v[0]), num263(v[1]), num263(v[2]), num263(v[3], 1)];
+  if (v && typeof v === 'object') return [num263(v.x), num263(v.y), num263(v.z), num263(v.w, 1)];
+  return [0, 0, 0, 1];
+}
+// 26.3 villager profession registry id -> the legacy 0..4 profession skin index.
+const VILLAGER_PROFESSION_LEGACY263 = { 1: 3, 2: 4, 3: 0, 4: 2, 5: 0, 6: 0, 7: 0, 8: 0, 9: 1, 10: 0, 11: 0, 12: 0, 13: 3, 14: 3 };
+const VILLAGER_PROFESSION_NAMES263 = ['none', 'armorer', 'butcher', 'cartographer', 'cleric', 'farmer', 'fisherman', 'fletcher', 'leatherworker', 'librarian', 'mason', 'nitwit', 'shepherd', 'toolsmith', 'weaponsmith'];
+const ARMOR_POSE_ALIASES263 = { head_pose: 'head', body_pose: 'body', left_arm_pose: 'leftArm', right_arm_pose: 'rightArm', left_leg_pose: 'leftLeg', right_leg_pose: 'rightLeg' };
+// 26.3 Direction enum id -> hanging facing index (0 south, 1 west, 2 north, 3 east).
+const DIRECTION_TO_FACING263 = { 2: 2, 3: 0, 4: 1, 5: 3 };
+
 // Random.nextGaussian (Box-Muller)
 function gauss() { let u = 0; while (u === 0) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); }
 
@@ -206,6 +242,8 @@ export class EntityManager {
     const e = this._base(p.entityId, p.x, p.y, p.z, p.yaw, p.pitch);
     e.kind = 'player';
     e.typeName = 'Player';
+    e.name263 = 'minecraft:player'; e.entityName263 = 'player';
+    e.entity263 = { id: null, name: 'player', width: 0.6, height: 1.8 };
     e.uuid = p.playerUUID;
     const info = this.game.scoreboard.players ? this.game.scoreboard.players.get(p.playerUUID) : null;
     e.name = info ? info.name : '';
@@ -222,6 +260,13 @@ export class EntityManager {
     e.kind = 'mob';
     e.type = p.type;
     e.typeName = MOB_NAMES[p.type] || 'Mob';
+    // 26.3 entity name for real metadata index lookup (packet field or legacy map).
+    const mobName = p.name263 ? String(p.name263).replace(/^minecraft:/, '') : mobEntityName263(p.type);
+    if (mobName) {
+      e.entityName263 = mobName; e.name263 = 'minecraft:' + mobName;
+      const f263 = p.entity263 && typeof p.entity263 === 'object' ? p.entity263 : {};
+      e.entity263 = { id: Number.isFinite(f263.id) ? f263.id | 0 : null, name: mobName, width: Number.isFinite(f263.width) ? f263.width : null, height: Number.isFinite(f263.height) ? f263.height : null };
+    }
     e.headYaw = e.prevHeadYaw = p.headPitch; // packet's "headPitch" is actually head yaw in 1.8
     const s = MOB_SIZES[p.type] || [0.6, 1.8, 1.62];
     e.width = s[0]; e.height = s[1]; e.eyeHeight = s[2];
@@ -239,6 +284,8 @@ export class EntityManager {
     e.kind = 'object';
     e.type = p.type;
     e.objectData = p.objectData;
+    const objName = objectEntityName263(p.type);
+    if (objName) { e.entityName263 = objName; e.name263 = 'minecraft:' + objName; }
     const s = OBJECT_SIZES[p.type] || [0.5, 0.5];
     e.width = s[0]; e.height = s[1]; e.eyeHeight = s[1] * 0.85;
     if (p.velocity) { e.motionX = p.velocity.x / 8000; e.motionY = p.velocity.y / 8000; e.motionZ = p.velocity.z / 8000; }
@@ -296,7 +343,7 @@ export class EntityManager {
         e.name263 = k.name263;
         break;
       }
-      case 78: e.kind = 'armorstand'; e.typeName = 'ArmorStand'; break;
+      case 78: e.kind = 'armorstand'; e.typeName = 'ArmorStand'; e.entityName263 = 'armor_stand'; e.name263 = 'minecraft:armor_stand'; e.width = 0.5; e.height = 1.975; e.eyeHeight = 1.975 * 0.85; break;
       case 90: {
         const b = bobberFromPacket263(p);
         e.kind = 'fishhook'; e.typeName = 'Fishing Float'; e.pickable = false;
@@ -316,6 +363,7 @@ export class EntityManager {
       if (!e.name263) e.name263 = fields263.name263;
     }
     if(e.kind==='projectile'&&p.type===63)e.pickable=true; // Native large fireballs can be punched back.
+    if (p.metadata) { e.metadata = Object.assign({}, p.metadata); this._applyMeta(e); }
     this.add(e);
     return e;
   }
@@ -338,6 +386,7 @@ export class EntityManager {
     e.entity263 = info.entity263;
     e.name263 = info.name263;
     e.box = hangingBox(loc.x, loc.y, loc.z, info.facing, info.wPx, info.hPx);
+    if (p.metadata) { e.metadata = Object.assign({}, p.metadata); this._applyMeta(e); }
     this.add(e);
     return e;
   }
@@ -351,6 +400,7 @@ export class EntityManager {
     e.name263 = 'minecraft:area_effect_cloud';
     e.prevX = e.x; e.prevY = e.y; e.prevZ = e.z;
     e.newX = e.x; e.newY = e.y; e.newZ = e.z;
+    if (p.metadata) { e.metadata = Object.assign({}, p.metadata); this._applyMeta(e); }
     this.add(e);
     return e;
   }
@@ -378,6 +428,18 @@ export class EntityManager {
     e.width = info.data.width || 0;
     e.height = info.data.height || 0;
     e.eyeHeight = 0;
+    if (p.metadata) {
+      e.metadata = Object.assign({}, p.metadata);
+      this._applyMeta(e);
+      // The spawn packet metadata is the initial state: no interpolation or
+      // update count runs for it.
+      e.displayUpdateCount = 0; e.prevData = null;
+      e.interpolationDuration = e.data.interpolation_duration | 0;
+      e.interpStart = clientTick;
+      e.interpolationStartTick = (e.ticks | 0) + Math.max(0, e.data.start_interpolation | 0);
+      e.width = Number.isFinite(e.data.width) ? e.data.width : 0;
+      e.height = Number.isFinite(e.data.height) ? e.data.height : 0;
+    }
     this.add(e);
     return e;
   }
@@ -398,6 +460,7 @@ export class EntityManager {
     const e = this._base(p.entityId, p.x, p.y, p.z);
     e.kind = 'xp';
     e.typeName = 'XPOrb';
+    e.entityName263 = 'experience_orb'; e.name263 = 'minecraft:experience_orb';
     e.count = p.count;
     e.pickable = false;
     e.width = 0.5; e.height = 0.5;
@@ -516,98 +579,580 @@ export class EntityManager {
   setMetadata(id, meta) {
     const e = this.map.get(id);
     if (!e) return;
-    Object.assign(e.metadata, meta);
+    e.metadata = Object.assign(e.metadata || {}, meta || {});
     this._applyMeta(e);
   }
 
+  // Decode real 26.3 metadata indices by the entity's 26.3 class field table.
   _applyMeta(e) {
-    const m = e.metadata;
-    if (m[0] !== undefined) {
-      e.onFire = !!(m[0] & 1);
-      e.sneaking = !!(m[0] & 2);
-      e.sprinting = !!(m[0] & 8);
-      e.usingItem = !!(m[0] & 16);
-      e.invisible = !!(m[0] & 32);
+    const raw = e.metadata || {};
+    const name = metadataEntityName263(e);
+    if (!e.meta263) e.meta263 = {};
+    for (const key of Object.keys(raw)) {
+      const idx = Number(key);
+      if (!Number.isInteger(idx)) continue;
+      const entry = name ? entityMetaField263(name, idx) : null;
+      if (!entry) continue;
+      const value = raw[key];
+      const alias = metaAlias263(entry.field);
+      if (metaSame263(e.meta263[alias], value)) continue;
+      e.meta263[alias] = value;
+      this._applyMetaField263(e, entry, alias, value, name);
     }
-    if (m[2] !== undefined) e.customName = m[2];
-    if (m[3] !== undefined) e.nameVisible = !!m[3];
-    if (m[6] !== undefined && (e.kind === 'mob' || e.kind === 'player')) {
-      const prev = e.health;
-      e.health = m[6];
-      if (e.health <= 0 && prev > 0) e.dead = true;
+    if (name === 'wither_skeleton') e.wither = true;
+  }
+
+  _applyDisplayMetaField263(e, entry, alias, value) {
+    const patch = {};
+    const kind = e.displayType || 'item';
+    if (alias === 'transformation' || alias === 'transformations' || alias === 'transformation_interpolator') {
+      if (!value || typeof value !== 'object') return false;
+      patch.transformation = normalizeTransformation263({
+        translation: value.translation, left_rotation: value.left_rotation,
+        scale: value.scale, right_rotation: value.right_rotation,
+      });
+    } else if (alias === 'translation' || alias === 'scale' || alias === 'left_rotation' || alias === 'right_rotation') {
+      const cur = normalizeTransformation263(e.data && e.data.transformation);
+      const next = { ...cur };
+      if (alias === 'translation' || alias === 'scale') next[alias] = vec3Arr263(value, alias === 'scale' ? [1, 1, 1] : [0, 0, 0]);
+      else next[alias] = quatArr263(value);
+      patch.transformation = next;
+    } else if (alias === 'billboard' || alias === 'billboard_constraints' || alias === 'billboard_render_constraints') {
+      patch.billboard = normalizeBillboard263(value);
+    } else if (alias === 'brightness' || alias === 'brightness_override') {
+      patch.brightness = unpackDisplayBrightness263(value);
+    } else if (alias === 'view_range') patch.view_range = num263(value, 1);
+    else if (alias === 'width' || alias === 'height') patch[alias] = num263(value, 0);
+    else if (alias === 'glow_color_override') patch.glow_color_override = value | 0;
+    else if (alias === 'shadow_radius') patch.shadow_radius = num263(value, 0);
+    else if (alias === 'shadow_strength') patch.shadow_strength = num263(value, 1);
+    else if (alias === 'interpolation_duration' || alias === 'transformation_interpolation_duration') patch.interpolation_duration = Math.max(0, value | 0);
+    else if (alias === 'start_interpolation' || alias === 'transformation_interpolation_start_delta_ticks') patch.start_interpolation = Math.max(0, value | 0);
+    else if (alias === 'teleport_duration' || alias === 'pos_rot_interpolation_duration') patch.teleport_duration = Math.max(0, Math.min(59, value | 0));
+    else if (kind === 'item' && (alias === 'item' || alias === 'item_stack')) {
+      if (!value) { patch.item = null; patch.item_stack = null; }
+      else if (value && typeof value === 'object') {
+        let item = value;
+        const curItem = e.data && e.data.item;
+        const curStack = e.data && e.data.item_stack;
+        const vid = value.id !== undefined ? (value.id | 0) : null;
+        if (!value.name && curItem && curItem.name && vid !== null) {
+          const cid = curStack && curStack.id !== undefined ? (curStack.id | 0) : (curItem.id !== undefined ? (curItem.id | 0) : null);
+          if (cid !== null && cid === vid) {
+            const nm = String(curItem.name);
+            item = { ...value, name: nm.includes(':') ? nm : 'minecraft:' + nm,
+              bare: curItem.bare || nm.replace(/^minecraft:/, ''), count: value.count || curItem.count || 1 };
+          }
+        } else if (value.name) {
+          const nm = String(value.name);
+          item = { ...value, name: nm.includes(':') ? nm : 'minecraft:' + nm };
+        }
+        patch.item = item; patch.item_stack = value;
+      } else { patch.item = value; patch.item_stack = value; }
     }
-    if (e.kind === 'item' && m[10]) e.item = m[10];
-    if (e.kind === 'itemframe') { e.item = m[8] || null; e.rotation = m[9] || 0; e.box = frameBox263(e.x, e.y, e.z, e.facing, e.width, e.height, e.item); }
-    if (e.kind === 'cloud' && m[20] !== undefined) cloudRadiusUpdate263(e, m[20]);
-    if (e.kind === 'armorstand' && m[10] !== undefined) {
-      // EntityArmorStand.setSize: small = half size, marker = no box (name tag sits right at its feet + 0.5)
-      e.armorFlags = m[10];
-      const small = !!(m[10] & 1), marker = !!(m[10] & 16);
-      if (marker) { e.width = 0; e.height = 0; } else if (small) { e.width = 0.25; e.height = 0.9875; } else { e.width = 0.5; e.height = 1.975; }
+    else if (kind === 'item' && (alias === 'item_display' || alias === 'item_display_context' || alias === 'display_context')) {
+      patch.item_display = typeof value === 'number' ? itemDisplayContext263(value) : String(value || 'none');
+    } else if (kind === 'block' && (alias === 'block_state' || alias === 'block_state_id')) {
+      const bs = blockStateValue263(value) || { name: 'minecraft:air', properties: {}, state: 0 };
+      const cur = e.data && e.data.block_state;
+      if (cur && typeof cur === 'object' && Number.isFinite(cur.state) && cur.state === bs.state && cur.name) {
+        bs.name = cur.name;
+        if (cur.properties && typeof cur.properties === 'object') bs.properties = cur.properties;
+      }
+      patch.block_state = bs;
+    } else if (kind === 'text' && alias === 'text') { patch.text = value; patch.text_json = textJson263(value); }
+    else if (kind === 'text' && alias === 'line_width') patch.line_width = value | 0;
+    else if (kind === 'text' && (alias === 'background' || alias === 'background_color')) patch.background = value | 0;
+    else if (kind === 'text' && alias === 'text_opacity') {
+      // 26.3 DATA_TEXT_OPACITY_ID is a signed BYTE; Display uses the low 8
+      // bits as an unsigned opacity and -1 (255) as the default.
+      const u = (value | 0) & 0xff;
+      patch.text_opacity = u === 255 ? -1 : u;
     }
-    if (e.kind === 'projectile' && e.type === 76 && m[8]) e.item = m[8];
-    if (e.kind === 'arrow' && m[16] !== undefined) e.critical = !!(m[16] & 1);
-    if (e.kind === 'boat') {
-      // EntityBoat: time since hit, forward direction and damage drive the hurt wobble
-      if (m[17] !== undefined) e.timeSinceHit = m[17];
-      if (m[18] !== undefined) e.forwardDirection = m[18];
-      if (m[19] !== undefined) e.damageTaken = m[19];
+    else if (kind === 'text' && (alias === 'style_flags' || alias === 'flags')) patch.flags = value | 0;
+    else if (kind === 'text' && alias === 'default_background') patch.default_background = !!value;
+    else if (kind === 'text' && alias === 'see_through') patch.see_through = !!value;
+    else if (kind === 'text' && alias === 'alignment') patch.alignment = value;
+    else if (kind === 'text' && (alias === 'text_shadow' || alias === 'shadow')) patch.shadow = !!value;
+    else return false;
+    const ct = this.game && Number.isFinite(this.game.ticks) ? (this.game.ticks | 0) : (e.ticks | 0);
+    applyDisplayMetaPatch263(e, patch, ct, e.ticks | 0);
+    e.width = Number.isFinite(e.data.width) ? e.data.width : (e.width || 0);
+    e.height = Number.isFinite(e.data.height) ? e.data.height : (e.height || 0);
+    return true;
+  }
+
+  _applyMetaField263(e, entry, alias, value, name) {
+    const ser = String(entry.serializer || '').toUpperCase();
+    if (e.kind === 'display' || e.kind === 'item_display' || e.kind === 'block_display' || e.kind === 'text_display') {
+      if (this._applyDisplayMetaField263(e, entry, alias, value)) return;
     }
-    if (e.kind === 'minecart') {
-      // EntityMinecart: rolling amplitude / direction and damage drive the hurt wobble
-      if (m[17] !== undefined) e.rollingAmplitude = m[17];
-      if (m[18] !== undefined) e.rollingDirection = m[18];
-      if (m[19] !== undefined) e.cartDamage = m[19];
-      if (m[20] !== undefined) e.displayBlock = m[20];
-      if (m[21] !== undefined) e.displayOffset = m[21];
-      if (m[22] !== undefined) e.customDisplay = !!m[22];
-    }
-    if (e.kind === 'mob') {
-      if (m[12] !== undefined) e.child = m[12] < 0;
-      switch (e.type) {
-        case 51: if (m[13] !== undefined) e.wither = m[13] === 1; break;
-        case 54: case 57: if (m[13] !== undefined) e.villagerZombie = !!m[13]; if (m[12] !== undefined) e.child = m[12] === 1; break;
-        case 55: case 62: if (m[16] !== undefined) { e.size = m[16]; e.width = e.height = 0.51000005 * e.size; } break;
-        case 50: if (m[16] !== undefined) e.creeperState = m[16]; if (m[17] !== undefined) e.powered = !!m[17]; break;
-        case 91: if (m[16] !== undefined) { e.fleece = m[16] & 15; e.sheared = !!(m[16] & 16); } break;
-        case 90: if (m[16] !== undefined) e.saddled = !!m[16]; break;
-        case 95: if (m[16] !== undefined) { e.sitting = !!(m[16] & 1); e.angry = !!(m[16] & 2); e.tamed = !!(m[16] & 4); }
-          if (m[18] !== undefined) e.wolfHealth = m[18]; if (m[20] !== undefined) e.collar = m[20]; break;
-        case 98: if (m[16] !== undefined) { e.sitting = !!(m[16] & 1); e.tamed = !!(m[16] & 4); } if (m[18] !== undefined) e.catType = m[18]; break;
-        case 129: if (m[16] !== undefined) { e.sitting = !!(m[16] & 1); e.tamed = !!(m[16] & 4); } if (m[18] !== undefined) e.catType = m[18]; break;
-        case 134: if (m[16] !== undefined) e.frogVariant = m[16] & 3; break;
-        case 127: case 128: if (m[16] !== undefined) e.saddled = !!m[16]; break;
-        case 123: if (m[17] !== undefined) e.axolotlVariant = m[17] & 3; break;
-        case 133: if (m[17] !== undefined) e.foxType = m[17] & 1; break;
-        case 150: if (m[17] !== undefined) e.striderCold = !!m[17]; break;
-        case 142: if (m[17] !== undefined) e.pandaVariant = m[17] & 7; break;
-        case 120: if (m[16] !== undefined) e.profession = m[16]; break;
-        case 58: if (m[16] !== undefined) e.carried = m[16]; if (m[17] !== undefined) e.carriedMeta = m[17]; if (m[18] !== undefined) e.screaming = !!m[18]; break;
-        case 65: if (m[16] !== undefined) e.hanging = !!(m[16] & 1); break;
-        case 100: if (m[16] !== undefined) e.horseFlags = m[16]; if (m[19] !== undefined) e.horseType = m[19]; if (m[20] !== undefined) e.horseVariant = m[20]; if (m[22] !== undefined) e.horseArmor = m[22]; break;
-        case 101: if (m[18] !== undefined) e.rabbitType = m[18]; break;
-        case 68: if (m[17] !== undefined && e.guardianTarget !== m[17]) { e.guardianTarget = m[17]; e.guardianBeamTicks = 0; } if (m[16] !== undefined) { e.elder = !!(m[16] & 4); if (e.elder) { e.width = e.height = 1.9975; } } break;
-        case 64: if (m[20] !== undefined) e.invulTime = m[20]; break;
-        case 61: if (m[16] !== undefined) e.blazeOnFire = !!m[16]; break;
-        case 66: if (m[21] !== undefined) e.witchAggressive = !!m[21]; break;
-        case 104: if (m[16] !== undefined) e.phantomSize = m[16]; break;
-        case 106: if (m[16] !== undefined) e.salmonSize = m[16]; break;
-        case 107: if (m[16] !== undefined) e.puff = m[16]; break;
-        case 108:
-          if (m[16] !== undefined) e.tropShape = m[16];
-          if (m[17] !== undefined) e.tropBase = m[17];
-          if (m[18] !== undefined) e.tropPattern = m[18];
-          if (m[19] !== undefined) e.tropPatternColor = m[19];
-          break;
-        case 112: if (m[16] !== undefined) e.standing = !!m[16]; break;
-        case 115: if (m[16] !== undefined) e.vexCharge = !!m[16]; break;
-        case 116: if (m[19] !== undefined) e.llamaCoat = m[19] || 0; break;
-        // parrot: meta 16 bit0 sit + bit2 tame (wolf/ocelot convention), meta 19 variant (llama-coat pattern), meta 22 dancing (jukebox party)
-        case 117: if (m[16] !== undefined) { e.sitting = !!(m[16] & 1); e.tamed = !!(m[16] & 4); } if (m[19] !== undefined) e.parrotVariant = m[19] || 0; if (m[22] !== undefined) e.dancing = !!m[22]; break;
-        default: break;
+    if (e.kind === 'armorstand') {
+      if (alias === 'client_flags' || alias === 'armor_stand_flags') {
+        const f = value | 0;
+        e.armorFlags = f;
+        if (f & 16) { e.width = 0; e.height = 0; }
+        else if (f & 1) { e.width = 0.25; e.height = 0.9875; }
+        else { e.width = 0.5; e.height = 1.975; }
+        return;
+      }
+      const poseKey = ARMOR_POSE_ALIASES263[alias];
+      if (poseKey) {
+        const v = value && typeof value === 'object' ? value : {};
+        e.armorPose = e.armorPose || {};
+        e.armorPose[poseKey] = [num263(v.x, num263(v.pitch, 0)), num263(v.y, num263(v.yaw, 0)), num263(v.z, num263(v.roll, 0))];
+        return;
       }
     }
-    if (e.kind === 'player' && m[10] !== undefined) e.skinFlags = m[10];
+    if (name === 'elder_guardian') e.elder = true;
+    if (e.kind === 'itemframe') {
+      if (alias === 'item') {
+        e.item = value || null;
+        e.box = frameBox263(e.x, e.y, e.z, e.facing, e.width, e.height, e.item);
+        return;
+      }
+      if (alias === 'rotation') { e.rotation = (value | 0) & 7; return; }
+      if (alias === 'direction') {
+        e.itemFrameDirection263 = value | 0;
+        if (DIRECTION_TO_FACING263[value | 0] !== undefined) e.facing = DIRECTION_TO_FACING263[value | 0];
+        e.box = frameBox263(e.x, e.y, e.z, e.facing, e.width, e.height, e.item);
+        return;
+      }
+    }
+    if (e.kind === 'painting' && alias === 'direction') {
+      e.paintingDirection263 = value | 0;
+      if (DIRECTION_TO_FACING263[value | 0] !== undefined) e.facing = DIRECTION_TO_FACING263[value | 0];
+      return;
+    }
+    if (e.kind === 'projectile' || e.kind === 'arrow') {
+      if (alias === 'item_stack' || alias === 'item' || alias === 'fireworks_item') { e.item = value || null; return; }
+      if (e.kind === 'arrow' && (alias === 'flags' || alias === 'arrow_flags')) { e.critical = !!(value & 1); e.arrowFlags263 = value; return; }
+      if (e.kind === 'arrow' && alias === 'pierce_level') { e.pierceLevel = value | 0; return; }
+      if (e.kind === 'arrow' && alias === 'in_ground') { e.inGround = !!value; return; }
+    }
+    if (e.kind === 'tnt') {
+      if (alias === 'fuse') { e.fuse = value | 0; return; }
+      if (alias === 'block_state') { e.tntBlockState263 = value; return; }
+    }
+    if (e.kind === 'xp' && alias === 'value') { e.count = value | 0; e.value263 = value | 0; return; }
+    if (e.kind === 'crystal' && alias === 'beam_target') { e.beamTarget = value || null; return; }
+    if (e.kind === 'falling' && alias === 'start_pos') { e.startPos263 = value || null; return; }
+    if (e.kind === 'painting' && (alias === 'painting_variant' || alias === 'variant')) {
+      e.paintingVariant263 = value;
+      const v = typeof value === 'string' ? paintingVariantInfo263(value) : null;
+      if (v) {
+        e.variant = v.id; e.title = v.title; e.legacyTitle = v.title;
+        e.paintingWidth = v.width; e.paintingHeight = v.height; e.texture = v.texture;
+        e.wPx = v.wPx; e.hPx = v.hPx;
+      }
+      return;
+    }
+    if (e.kind === 'cloud' || e.kind === 'area_cloud' || e.kind === 'area_effect_cloud' || metadataEntityName263(e) === 'area_effect_cloud') {
+      if (alias === 'radius') { cloudRadiusUpdate263(e, value); return; }
+      if (alias === 'waiting') { e.waiting = !!value; return; }
+      if (alias === 'particle') { e.particle = value; return; }
+      if (alias === 'color' || alias === 'color_id' || alias === 'effect_color') { e.color = value | 0; return; }
+    }
+    if (e.kind === 'boat') {
+      if (alias === 'hurt') { e.timeSinceHit = value | 0; return; }
+      if (alias === 'hurtdir') { e.forwardDirection = value | 0; return; }
+      if (alias === 'damage') { e.damageTaken = num263(value, 0); return; }
+      if (alias === 'paddle_left') { e.leftPaddle = !!value; e.paddleState263 = (e.leftPaddle ? 1 : 0) | (e.rightPaddle ? 2 : 0); return; }
+      if (alias === 'paddle_right') { e.rightPaddle = !!value; e.paddleState263 = (e.leftPaddle ? 1 : 0) | (e.rightPaddle ? 2 : 0); return; }
+      if (alias.includes('bubble') || alias === 'water_level') { e.waterLevel263 = value | 0; e.bubbleTime263 = value | 0; return; }
+      if (alias === 'broken' || alias === 'is_broken') { e.boatBroken = !!value; return; }
+    }
+    if (e.kind === 'minecart') {
+      if (alias === 'hurt') { e.rollingAmplitude = value | 0; e.timeSinceHit = value | 0; return; }
+      if (alias === 'hurtdir') { e.rollingDirection = value | 0; e.forwardDirection = value | 0; return; }
+      if (alias === 'damage') { e.cartDamage = num263(value, 0); return; }
+      if (alias === 'custom_display_block' || alias === 'display_block' || alias === 'custom_display_block_state') {
+        const bs = blockStateValue263(value);
+        e.displayBlockState263 = value;
+        e.customDisplay = !!bs && bs.state !== undefined && bs.state !== 0;
+        e.displayBlock = bs ? (bs.state !== undefined ? bs.state : null) : null;
+        return;
+      }
+      if (alias === 'custom_display_offset' || alias === 'display_offset') { e.displayOffset = value | 0; return; }
+      if (alias === 'show_custom_display' || alias === 'custom_display' || alias === 'showing_custom_display' || alias === 'show_custom_block') { e.customDisplay = !!value; return; }
+      if (alias === 'command' || alias === 'command_name') { e.command = value == null ? '' : String(value); return; }
+      if (alias === 'last_output' || alias === 'command_output') { e.commandOut = value == null ? '' : String(value); return; }
+    }
+    if (e.kind === 'fishhook') {
+      if (alias === 'hooked_entity' || alias === 'hook_entity') { e.hookedEntity263 = (typeof value === 'number' && value > 0) ? value : (value || null); return; }
+      if (alias === 'biting' || alias === 'bobber_biting' || alias === 'is_biting') { e.biting = !!value; e.bite263 = !!value; return; }
+      if (alias === 'hook_time' || alias === 'hooked_time') { e.hookTime263 = value | 0; return; }
+    }
+    switch (alias) {
+      case 'shared_flags': {
+        const f = value | 0;
+        e.onFire = !!(f & 1);
+        e._flagSneak263 = !!(f & 2);
+        e.sprinting = !!(f & 8);
+        e._flagSwim263 = !!(f & 16);
+        e.invisible = !!(f & 32);
+        e.glowing = !!(f & 64);
+        e.fallFlying = !!(f & 128);
+        e.sneaking = !!e._flagSneak263 || !!e._poseSneak263;
+        e.swimming = !!e._flagSwim263 || !!e._poseSwim263;
+        e.sharedFlags263 = f;
+        return;
+      }
+      case 'air_supply': e.air = value | 0; return;
+      case 'custom_name': e.customName = value == null ? null : componentPlainText263(value); e.customNameComponent = value; return;
+      case 'custom_name_visible': e.nameVisible = !!value; return;
+      case 'silent': e.silent = !!value; return;
+      case 'no_gravity': e.noGravity = !!value; return;
+      case 'pose': {
+        const ord = typeof value === 'number' ? (value | 0) : (POSE263[String(value || '').toUpperCase()] ?? 0);
+        e.pose263 = ord; e.pose = POSE_NAMES263[ord] || 'standing';
+        e._poseSwim263 = e.pose === 'swimming'; e._poseSneak263 = e.pose === 'crouching';
+        e.swimming = !!e._flagSwim263 || e._poseSwim263;
+        e.sneaking = !!e._flagSneak263 || e._poseSneak263;
+        e.sleeping = e.pose === 'sleeping';
+        return;
+      }
+      case 'ticks_frozen': e.ticksFrozen = value | 0; e.frozen = (value | 0) > 0; e.freezePercent = Math.max(0, Math.min(1, (value | 0) / 140)); return;
+      case 'living_entity_flags': case 'living_flags': {
+        const f = value | 0;
+        e.livingFlags = f;
+        e.handState = f & 3;
+        e.usingItem = !!(f & 1);
+        e.offHand = !!(f & 2);
+        e.spinAttack = !!(f & 4);
+        return;
+      }
+      case 'health': {
+        const hp = Number(value);
+        if (Number.isFinite(hp)) {
+          const prev = e.health;
+          e.health = hp;
+          if (hp <= 0 && prev > 0) e.dead = true;
+          if (e.kind === 'mob' && e.type === 95) e.wolfHealth = hp;
+        }
+        return;
+      }
+      case 'effect_particles':
+        e.effectParticles = value;
+        if (typeof value === 'number') e.effectColor = value | 0;
+        else if (Array.isArray(value) && value[0] && typeof value[0] === 'object' && value[0].color !== undefined) e.effectColor = value[0].color | 0;
+        return;
+      case 'effect_color': e.effectColor = value | 0; return;
+      case 'effect_ambience': e.effectAmbience = !!value; return;
+      case 'arrow_count': e.arrowCount = value | 0; return;
+      case 'stinger_count': e.stingerCount = value | 0; return;
+      case 'sleeping_pos': {
+        e.sleepingPos = value || null;
+        if (value && typeof value === 'object') { e.bedPos = value; e.sleeping = true; }
+        return;
+      }
+      case 'mob_flags': {
+        const f = value | 0;
+        e.mobFlags = f;
+        e.noAI = !!(f & 1); e.leftHanded = !!(f & 2); e.aggressive = !!(f & 4);
+        return;
+      }
+      case 'baby': e.child = !!value; e.baby = !!value; return;
+      case 'item': case 'item_stack': case 'fireworks_item': e.item = value || null; return;
+      case 'player_main_hand': e.mainHand = value | 0; return;
+      case 'player_absorption': e.absorption = num263(value, 0); return;
+      case 'score': e.score = value | 0; return;
+      case 'shoulder_parrot_left': e.shoulderParrotLeft = value; return;
+      case 'shoulder_parrot_right': e.shoulderParrotRight = value; return;
+      case 'player_mode_customisation': case 'player_mode_customization': case 'skin_flags':
+        if (e.kind === 'player') { e.skinFlags = value & 0x7f; return; }
+        break;
+      case 'wither': e.wither = !!value; return;
+      case 'villager_zombie': e.villagerZombie = !!value; return;
+      default: break;
+    }
+    if (e.kind === 'mob') this._applyMobMetaField263(e, alias, value, name, ser);
+  }
+
+  _applyMobMetaField263(e, alias, value, name, ser) {
+    const t = e.type | 0;
+    const iv = value | 0;
+    // TameableAnimal flags (wolf/cat/ocelot/parrot): bit0 sitting, bit2 tamed.
+    if (alias === 'flags' && (t === 95 || t === 98 || t === 129 || t === 117)) {
+      e.animalFlags263 = iv;
+      e.sitting = !!(iv & 1); e.tamed = !!(iv & 4);
+      return;
+    }
+    switch (t) {
+      case 50: // creeper
+        if (alias === 'swell_dir' || alias === 'swelling') { e.creeperState = value === null ? -1 : iv; return; }
+        if (alias === 'is_powered' || alias === 'powered') { e.powered = !!value; return; }
+        if (alias === 'is_ignited' || alias === 'ignited') { e.ignited = !!value; return; }
+        break;
+      case 58: // enderman
+        if (alias === 'carry_state' || alias === 'carried_block') {
+          e.carriedBlockState = value;
+          if (value && typeof value === 'object') e.carried = value.state !== undefined ? (value.state | 0) : 1;
+          else e.carried = value === null || value === undefined ? 0 : (typeof value === 'number' ? value : 1);
+          return;
+        }
+        if (alias === 'creepy' || alias === 'screaming') { e.screaming = !!value; return; }
+        if (alias === 'stared_at') { e.staredAt = !!value; return; }
+        break;
+      case 91: // sheep
+        if (alias === 'wool' || alias === 'wool_id') {
+          const v = iv & 0xff;
+          e.wool263 = v; e.fleece = v & 15; e.sheared = !!(v & 16);
+          return;
+        }
+        break;
+      case 55: case 62: // slime, magma cube
+        if (alias === 'size') {
+          const s = Math.max(1, iv);
+          e.size = s; e.width = e.height = 0.51000005 * s;
+          return;
+        }
+        break;
+      case 56: // ghast
+        if (alias === 'is_charging' || alias === 'charging') { e.charging = !!value; return; }
+        break;
+      case 61: // blaze
+        if (alias === 'flags' || alias === 'is_charging') { e.blazeOnFire = ser === 'BOOLEAN' ? !!value : iv > 0; return; }
+        break;
+      case 66: // witch
+        if (alias === 'using_item') { e.usingItem = !!value; e.witchAggressive = !!value; return; }
+        if (alias === 'is_celebrating' || alias === 'celebrating') { e.celebrating = !!value; return; }
+        break;
+      case 65: // bat
+        if (alias === 'flags') { e.hanging = !!(iv & 1); e.batResting = e.hanging; return; }
+        break;
+      case 95: // wolf
+        if (alias === 'collar_color' || alias === 'collar') { e.collar = iv & 15; return; }
+        if (alias === 'variant' || alias === 'variant_holder') { e.wolfVariant263 = value; return; }
+        if (alias === 'remaining_anger_time' || alias === 'anger_time') { e.angry = iv > 0; return; }
+        if (alias === 'anger_end_time') {
+          e.angerEndTime263 = value;
+          const now = (e._now263 !== undefined ? e._now263 : (this.game && this.game.world && Number.isFinite(this.game.world.time) ? this.game.world.time : null));
+          e.angry = Number(value) > 0 && (now === null || Number(value) > now);
+          return;
+        }
+        if (alias === 'owneruuid' || alias === 'owner_uuid' || alias === 'owner') { e.owner263 = value; return; }
+        break;
+      case 98: case 129: // ocelot, cat
+        if (t === 98 && alias === 'trusting') { e.trusting = !!value; return; }
+        if (alias === 'collar_color' || alias === 'collar') { e.collar = iv & 15; return; }
+        if (alias === 'variant' || alias === 'category') { e.catType = typeof value === 'number' ? (iv & 15) : value; return; }
+        if (alias === 'is_lying' || alias === 'lying') { e.lying = !!value; return; }
+        if (alias === 'owneruuid' || alias === 'owner_uuid' || alias === 'owner') { e.owner263 = value; return; }
+        break;
+      case 100: case 118: case 119: case 140: case 148: // horse, zombie horse, donkey, mule, skeleton horse
+        if (alias === 'flags' || alias === 'id_flags' || alias === 'horse_flags') {
+          e.horseFlags = iv; e.tamed = !!(iv & 2); e.saddled = e.saddled || !!(iv & 4); e.chested = !!(iv & 8); return;
+        }
+        if (alias === 'type_variant' || alias === 'id_type_variant' || alias === 'horse_variant') {
+          e.horseType = iv & 0xff; e.horseVariant = (iv >> 8) & 0xff; e.horseVariant263 = iv; return;
+        }
+        if (alias === 'chest' || alias === 'has_chest') { e.chested = !!value; return; }
+        if (alias === 'owneruuid' || alias === 'owner_uuid' || alias === 'owner') { e.owner263 = value; return; }
+        break;
+      case 120: case 154: case 159: // villager, wandering trader, zombie villager
+        if (alias === 'villager_data' || alias === 'profession') {
+          if (alias === 'villager_data' && value && typeof value === 'object') {
+            const prof = value.profession === undefined ? 0 : (value.profession | 0);
+            const lvl = value.level === undefined ? 1 : (value.level | 0);
+            e.villagerData = value;
+            e.villagerType = value.type === undefined ? 0 : (value.type | 0);
+            e.villagerProfession = prof; e.villagerLevel = lvl;
+            e.villagerProfessionName = VILLAGER_PROFESSION_NAMES263[prof] || null;
+            e.profession = Object.prototype.hasOwnProperty.call(VILLAGER_PROFESSION_LEGACY263, prof) ? VILLAGER_PROFESSION_LEGACY263[prof] : (prof <= 4 ? prof : 0);
+          } else if (alias === 'profession') { e.profession = iv; }
+          return;
+        }
+        if (alias === 'unhappy' || alias === 'unhappy_counter') { e.unhappy = iv; return; }
+        break;
+      case 101: // rabbit
+        if (alias === 'type' || alias === 'rabbit_type') { e.rabbitType = iv; return; }
+        break;
+      case 133: // fox
+        if (alias === 'type' || alias === 'fox_type') { e.foxType = typeof value === 'number' ? (iv & 1) : 0; return; }
+        break;
+      case 134: // frog
+        if (alias === 'variant' || alias === 'frog_variant') { e.frogVariant = typeof value === 'number' ? (iv & 3) : 0; return; }
+        break;
+      case 142: // panda
+        if (alias === 'main_gene') { e.pandaVariant = iv & 7; return; }
+        if (alias === 'hidden_gene') { e.pandaHiddenGene = iv & 7; return; }
+        if (alias === 'unhappy_counter') { e.pandaUnhappy = iv; return; }
+        if (alias === 'flags') { e.pandaFlags263 = iv; return; }
+        break;
+      case 150: // strider
+        if (alias === 'suffocating' || alias === 'strider_cold') { e.striderCold = !!value; return; }
+        break;
+      case 123: // axolotl
+        if (alias === 'variant' || alias === 'axolotl_variant') { e.axolotlVariant = typeof value === 'number' ? (iv & 3) : 0; return; }
+        break;
+      case 116: case 153: // llama, trader llama
+        if (alias === 'variant' || alias === 'llama_variant') {
+          e.llamaVariant263 = value;
+          e.llamaCoat = typeof value === 'number' ? (iv & 3) : 0;
+          return;
+        }
+        break;
+      case 117: // parrot
+        if (alias === 'variant') { e.parrotVariant = typeof value === 'number' ? (iv & 7) : 0; return; }
+        if (alias === 'dance' || alias === 'is_dancing' || alias === 'dancing') { e.dancing = !!value; return; }
+        break;
+      case 112: // polar bear
+        if (alias === 'standing') { e.standing = !!value; return; }
+        break;
+      case 115: // vex
+        if (alias === 'flags') { e.vexCharge = !!(iv & 1); return; }
+        if (alias === 'is_charging' || alias === 'charging') { e.vexCharge = !!value; return; }
+        break;
+      case 104: // phantom
+        if (alias === 'size') { e.phantomSize = Math.max(1, iv); return; }
+        break;
+      case 106: // salmon
+        if (alias === 'type' || alias === 'size' || alias === 'salmon_size') { e.salmonSize = iv; return; }
+        break;
+      case 107: // pufferfish
+        if (alias === 'puff_state' || alias === 'puff' || alias === 'puff_size') { e.puff = iv; return; }
+        break;
+      case 108: // tropical fish
+        if (alias === 'variant' || alias === 'packed_variant' || alias === 'type_variant' || alias === 'id_type_variant') {
+          e.tropVariant263 = value;
+          if (typeof value === 'number') {
+            const v = value >>> 0;
+            e.tropPattern = (v >>> 16) & 7; e.tropShape = (v >>> 20) & 1;
+            e.tropBase = (v >>> 24) & 15; e.tropPatternColor = (v >>> 28) & 15;
+          }
+          return;
+        }
+        break;
+      case 68: case 132: // guardian, elder guardian
+        if (alias === 'is_elder' || alias === 'elder') { e.elder = !!value; if (e.elder) { e.width = e.height = 1.9975; } return; }
+        if (alias === 'attack_target' || alias === 'id_attack_target' || alias === 'target') { e.guardianTarget = (typeof value === 'number' && (value > 0 || value > 0x7fffffff)) ? value : null; e.guardianBeamTicks = 0; return; }
+        if (alias === 'moving' || alias === 'id_moving' || alias === 'is_moving') { e.guardianMoving = !!value; return; }
+        break;
+      case 63: // ender dragon
+        if (alias === 'phase' || alias === 'dragon_phase') { e.dragonPhase = iv; return; }
+        break;
+      case 64: // wither
+        if (alias === 'invulnerable_time' || alias === 'invul_time' || alias === 'inv') { e.invulTime = iv; return; }
+        if (alias.startsWith('target_')) { e.witherTargets = e.witherTargets || {}; e.witherTargets[alias] = (typeof value === 'number' && value > 0) ? value : null; return; }
+        break;
+      case 69: // shulker
+        if (alias === 'attach_face' || alias === 'direction') { e.attachFace = iv; return; }
+        if (alias === 'peek' || alias === 'peek_amount') { e.peek = iv; return; }
+        if (alias === 'color' || alias === 'color_id') { e.shulkerColor = iv & 15; return; }
+        break;
+      case 113: case 114: case 139: case 147: // vindicator, evoker, illusioner, ravager
+        if (alias === 'is_celebrating' || alias === 'celebrating') { e.celebrating = !!value; return; }
+        if (alias === 'spell_casting' || alias === 'spell_casting_id' || alias === 'spell_casting_time') { e.spellCasting = iv; return; }
+        break;
+      case 146: // pillager
+        if (alias === 'is_celebrating' || alias === 'celebrating') { e.celebrating = !!value; return; }
+        if (alias === 'is_charging_crossbow') { e.charging = !!value; e.chargingCrossbow = !!value; return; }
+        break;
+      case 144: // piglin
+        if (alias === 'is_charging_crossbow') { e.charging = !!value; e.chargingCrossbow = !!value; return; }
+        if (alias === 'is_dancing') { e.dancing = !!value; return; }
+        break;
+      case 126: // breeze
+        if (alias === 'state') { e.breezeState = iv; return; }
+        break;
+      case 149: // sniffer
+        if (alias === 'state') { e.snifferState = iv; return; }
+        if (alias === 'drop_seed_at_tick') { e.dropSeedAtTick = iv; return; }
+        break;
+      case 122: // armadillo
+        if (alias === 'state' || alias === 'armadillo_state') { e.armadilloState = iv; return; }
+        break;
+      case 130: // copper_golem
+        if (alias === 'weather_state') { e.weatherState263 = iv; return; }
+        if (alias === 'state' || alias === 'copper_state' || alias === 'copper_golem_state') { e.copperGolemState = iv; return; }
+        break;
+      case 131: // creaking
+        if (alias === 'can_move') { e.canMove = !!value; return; }
+        if (alias === 'active' || alias === 'is_active') { e.creakingActive = !!value; return; }
+        if (alias === 'is_tearing_down') { e.tearingDown = !!value; return; }
+        if (alias === 'home_pos') { e.homePos = value || null; return; }
+        break;
+      case 121: // allay
+        if (alias === 'dancing' || alias === 'is_dancing') { e.dancing = !!value; return; }
+        if (alias === 'can_duplicate') { e.canDuplicate = !!value; return; }
+        break;
+      case 127: case 128: // camel, camel_husk
+        if (alias === 'dash' || alias === 'dashing' || alias === 'is_dashing') { e.dashing = !!value; return; }
+        if (alias === 'last_pose_change_tick') { e.lastPoseChangeTick = value; return; }
+        break;
+      case 137: // goat
+        if (alias === 'is_screaming_goat' || alias === 'screaming' || alias === 'is_screaming') { e.screaming = !!value; return; }
+        if (alias === 'has_left_horn') { e.hasLeftHorn = !!value; return; }
+        if (alias === 'has_right_horn') { e.hasRightHorn = !!value; return; }
+        break;
+      case 102: // turtle
+        if (alias === 'has_egg') { e.hasEgg = !!value; return; }
+        if (alias === 'laying_egg') { e.layingEgg = !!value; return; }
+        break;
+      case 109: // dolphin
+        if (alias === 'got_fish') { e.gotFish = !!value; return; }
+        if (alias === 'moistness_level') { e.moistness = iv; return; }
+        break;
+      case 136: // glow squid
+        if (alias === 'dark_ticks_remaining') { e.darkTicksRemaining = iv; return; }
+        break;
+      case 52: case 59: // spider, cave spider
+        if (alias === 'flags') { e.climbing = !!(iv & 1); e.spiderFlags263 = iv; return; }
+        break;
+      case 54: case 57: case 103: case 110: // zombie family
+        if (alias === 'special_type') { e.zombieSpecialType = iv; if (iv === 1) e.villagerZombie = true; return; }
+        if (alias === 'drowned_conversion') { e.drownedConversion = !!value; return; }
+        break;
+      case 125: // bogged
+        if (alias === 'sheared') { e.boggedSheared = !!value; return; }
+        break;
+      case 51: // skeleton (stray conversion)
+        if (alias === 'stray_conversion') { e.strayConversion = !!value; return; }
+        if (alias === 'type' || alias === 'skeleton_type') { e.wither = iv === 1; return; }
+        break;
+      case 155: // warden
+        if (alias === 'client_anger_level') { e.angerLevel = iv; return; }
+        break;
+      case 96: // mooshroom
+        if (alias === 'type') { e.mooshroomType = iv; return; }
+        break;
+      case 92: // cow
+        if (alias === 'variant') { e.cowVariant263 = value; return; }
+        break;
+      case 93: // chicken
+        if (alias === 'variant') { e.chickenVariant263 = value; return; }
+        break;
+      case 90: // pig
+        if (alias === 'boost_time') { e.boostTime263 = iv; return; }
+        if (alias === 'variant') { e.pigVariant263 = value; return; }
+        break;
+      case 151: // sulfur_cube
+        if (alias === 'size') { const s = Math.max(1, iv); e.size = s; e.width = e.height = 0.51000005 * s; return; }
+        if (alias === 'max_fuse') { e.maxFuse263 = iv; return; }
+        break;
+      case 135: // happy_ghast
+        if (alias === 'is_leash_holder') { e.isLeashHolder263 = !!value; return; }
+        if (alias === 'stays_still') { e.staysStill = !!value; return; }
+        break;
+      case 141: case 158: // nautilus, zombie_nautilus
+        if (alias === 'flags') { e.nautilusFlags263 = iv; e.tamed = !!(iv & 1); e.saddled = !!(iv & 2); return; }
+        if (alias === 'dash') { e.dashing = !!value; return; }
+        if (alias === 'variant') { e.nautilusVariant263 = value; return; }
+        if (alias === 'owneruuid' || alias === 'owner_uuid' || alias === 'owner') { e.owner263 = value; return; }
+        break;
+      case 124: // bee
+        if (alias === 'flags') { e.angry = !!(iv & 4); e.nectar = !!(iv & 8); e.hasStung = !!(iv & 16); e.beeFlags263 = iv; return; }
+        if (alias === 'anger_end_time') {
+          e.angerEndTime263 = value;
+          const now = (this.game && this.game.world && Number.isFinite(this.game.world.time) ? this.game.world.time : null);
+          if (now !== null) e.angry = e.angry || (Number(value) > now);
+          return;
+        }
+        break;
+      default: break;
+    }
+    if (name === 'wither_skeleton') e.wither = true;
   }
 
   setAttributes(p) {

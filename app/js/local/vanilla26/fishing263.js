@@ -36,6 +36,8 @@
 //  - The water bottle junk entry keeps legacy potion damage 0 (water bottle).
 //  - set_damage uses floor((1 - fraction) * maxDurability), clamped to max-1.
 
+import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
+
 export const FISHING263 = Object.freeze({
   version: '26.3',
   tables: Object.freeze({
@@ -488,13 +490,31 @@ export function fishingBiomeAt263(s, x, z) {
   return '';
 }
 
+// Real 26.3 FishingHook metadata: Entity shared fields, DATA_HOOKED_ENTITY
+// (INT entity id, 0 = none) and DATA_BITING (BOOLEAN).
+export function bobberMetaValues263(f = {}) {
+  return {
+    ...baseEntityValues263({}),
+    DATA_HOOKED_ENTITY: (f.hookedEntity | 0) || 0,
+    DATA_BITING: !!f.biting,
+  };
+}
+
+/** Send changed bobber metadata (biting / hooked entity) as entity_metadata. */
+export function sendBobberMeta263(s, f) {
+  if (!f || f.id === undefined || f.id === null) return {};
+  return sendMetaDiff263(s, f, 'fishing_bobber', bobberMetaValues263(f));
+}
+
 /** 26.3 bobber spawn packet (type 90 kept for the local wire). */
-export function fishingBobberPacket263(id, x, y, z, ownerId = 1) {
+export function fishingBobberPacket263(id, x, y, z, ownerId = 1, rec = null) {
+  const metadata = spawnMeta263('fishing_bobber', bobberMetaValues263(rec || {}), rec);
   return {
     name: 'spawn_entity', entityId: id, type: 90, x, y, z, pitch: 0, yaw: 0,
     objectData: ownerId, velocity: { x: 0, y: 0, z: 0 },
     name263: 'minecraft:fishing_bobber',
     entity263: { id: 160, name: 'fishing_bobber', width: 0.25, height: 0.25 },
+    metadata,
   };
 }
 
@@ -520,6 +540,6 @@ const api = {
   fishingSpeed263, pickWeighted263, rollFishingCategory263,
   rollFishingEnchants263, fishingStackForEntry263, rollFishingLoot263,
   fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263,
-  fishingBobberPacket263, fishingReelDamage263,
+  fishingBobberPacket263, bobberMetaValues263, sendBobberMeta263, fishingReelDamage263,
 };
 export default api;

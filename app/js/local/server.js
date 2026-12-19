@@ -85,9 +85,11 @@ import { itemToRow, rowToItem, mobToRow, projectileToRow, projectileApplyRow, ev
 import { state263At as gameplayState263At, block263At as gameplayBlock263At, blockDef263At as gameplayBlockDef263At, blockName263At as gameplayBlockName263At, setState263At as gameplaySetState263At } from './vanilla26/gameplay263.js';
 // Item 3: real 26.3 other entities (server delegates).
 import { boatInfoForStack, boatInfoByName, boatSpawnPacket, placeBoat263, spawnBoats263, boatsTick263, tryBoardBoat263, dismountBoat263, boatUse263, openBoatChest263, syncBoatWindows263, boatBreakHit263, boatBreak263, packBoats263, loadBoats263, boatSaveNbt263 } from './vanilla26/boats263.js';
-import { cartInfoForStack, cartTypeOf263, cartItemOf263, spawnCarts263, spawnCmdCart263, summonCart263, placeCart263, useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263, fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263, cartMove263, cartDerailed263, cartsTick263, packCarts263, loadCarts263, cartNbt263 } from './vanilla26/minecarts263.js';
+import { cartInfoForStack, cartTypeOf263, cartItemOf263, spawnCarts263, spawnCmdCart263, summonCart263, placeCart263, useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263, fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263, cartMove263, cartDerailed263, cartsTick263, packCarts263, loadCarts263, cartNbt263, cartSpawnPacket, cartMetaValues263, syncCartMeta263 } from './vanilla26/minecarts263.js';
 import { isPaintingStack, paintingAt263, paintingLoc263, paintingVariants263, paintingVariant263, paintingSpawnPacket263, paintingFoot263, paintingFits263, placePainting263, breakPainting263, popPaintings263, spawnPaintings263, packPaintings263, loadPaintings263, paintingNbt263, frameAt263, frameMeta263, frameKindForName, frameSpawnPacket263, spawnFrames263, placeFrame263, frameUse263, frameHit263, popFrames263, packFrames263, loadFrames263, frameNbt263, frameInfoForStack } from './vanilla26/frames-paintings263.js';
-import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263 } from './vanilla26/fishing263.js';
+import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263, sendBobberMeta263 } from './vanilla26/fishing263.js';
+import { baseEntityValues263, baseLivingValues263, metaSnapshot263, metaPatch263, sendMetaDiff263, spawnMeta263, simpleStack263 } from './vanilla26/other-meta263.js';
+import { sendMobMeta263 } from './vanilla26/mob-meta263.js';
 import { isLead263, isShears263, leashKnotSpawnPacket263, fenceKnotAt263, useLeadOnTarget263, useLeadOnFence263, cutLeash263, bindPlayerMobs263, tickLeash263, spawnLeashKnots263, spawnLeashLinks263, leashableTargets263, packLeashKnots263, loadLeashKnots263, packLeashLinks263, loadLeashLinks263, leashKnotNbt263 } from './vanilla26/leash263.js';
 import { lingeringDuration263, spawnLingeringCloud263, spawnCloud263, lingeredPuff263, lingeredTick263, packClouds263, loadClouds263, spawnClouds263, cloudNbt263 } from './vanilla26/area-cloud263.js';
 import { createDisplay263, displayTick263, spawnDisplays263, packDisplays263, loadDisplays263, displayNbt263 } from './vanilla26/display263.js';
@@ -99,6 +101,54 @@ import { pairs as SLAB_PAIRS, blocks as SHARED_BLOCKS, staticCollisionBoxes as S
 
 const SEA = 63;
 const SAVE_INTERVAL = 20 * 10; // ticks
+
+// ---- Real 26.3 entity metadata values for non-mob entities ----------------
+function itemMetaValues263(stack) {
+  return { ...baseEntityValues263({}), DATA_ITEM: stack || null };
+}
+function orbMetaValues263(o) {
+  return { ...baseEntityValues263({}), DATA_VALUE: (o && o.value ? o.value : 0) | 0 };
+}
+function arrowMetaValues263(a, color = 0) {
+  const spectral = !!a.spectral;
+  const stuck = !!a.stuck;
+  const values = {
+    ...baseEntityValues263({}),
+    ID_FLAGS: stuck ? 0 : (a.crit ? 1 : 0),
+    PIERCE_LEVEL: stuck ? 0 : (a.punch | 0),
+    IN_GROUND: stuck,
+  };
+  if (!spectral) values.ID_EFFECT_COLOR = color | 0;
+  return values;
+}
+function tntMetaValues263(t) {
+  // PrimedTnt.DATA_BLOCK_STATE_ID is the real 26.3 BLOCK_STATE id of TNT
+  // (blockStateFor returns a {name, properties} record, not a state id).
+  let stateId = 0;
+  try { stateId = stateWith263('tnt', { unstable: false }) | 0; } catch { stateId = 0; }
+  return { ...baseEntityValues263({}), DATA_FUSE_ID: t.fuse | 0, DATA_BLOCK_STATE_ID: stateId };
+}
+function armorStandMetaValues263(st) {
+  const pose = (p) => ({ x: num3(p && p.x), y: num3(p && p.y), z: num3(p && p.z) });
+  function num3(v) { return Number.isFinite(v) ? v : 0; }
+  return {
+    ...baseLivingValues263({ customName: st.name || null, customNameVisible: !!st.name, health: 20 }),
+    DATA_CLIENT_FLAGS: (st.clientFlags | 0) & 0xff,
+    DATA_HEAD_POSE: pose(st.headPose),
+    DATA_BODY_POSE: pose(st.bodyPose),
+    DATA_LEFT_ARM_POSE: pose(st.leftArmPose),
+    DATA_RIGHT_ARM_POSE: pose(st.rightArmPose),
+    DATA_LEFT_LEG_POSE: pose(st.leftLegPose),
+    DATA_RIGHT_LEG_POSE: pose(st.rightLegPose),
+  };
+}
+function stackIdForMeta263(self, name, fallbackId) {
+  try {
+    const r = self && typeof self.itemId263ForDrop === 'function' ? self.itemId263ForDrop(name) : null;
+    if (r !== null && r !== undefined) return r | 0;
+  } catch {}
+  return fallbackId | 0;
+}
 
 // URL flag / override lookup that also works for the harness mock objects
 // that call LocalServer.prototype methods directly (no prototype).
@@ -358,8 +408,8 @@ function displayChunkNbt263(d) {
     view_range: new NbtFloat(Number.isFinite(dn.view_range) ? dn.view_range : 1),
     shadow_radius: new NbtFloat(Number.isFinite(dn.shadow_radius) ? dn.shadow_radius : 0),
     shadow_strength: new NbtFloat(Number.isFinite(dn.shadow_strength) ? dn.shadow_strength : 1),
-    width: new NbtInt(dn.width | 0),
-    height: new NbtInt(dn.height | 0),
+    width: new NbtFloat(Number.isFinite(dn.width) ? dn.width : (dn.width | 0)),
+    height: new NbtFloat(Number.isFinite(dn.height) ? dn.height : (dn.height | 0)),
     glow_color_override: new NbtInt(dn.glow_color_override | 0),
   };
   if (dn.brightness) out.brightness = { sky: new NbtInt(dn.brightness.sky | 0), block: new NbtInt(dn.brightness.block | 0) };
@@ -386,6 +436,64 @@ function displayChunkNbt263(d) {
     out.alignment = String(dn.alignment || 'center');
   }
   return out;
+}
+
+// Per-mob 26.3 metadata save fields for chunk entity NBT (same state that
+// drives DATA_* indices: creeper charge, sheep wool, slime size, villager
+// data, tame/owner/collar/variants, age). Names follow vanilla entity tags
+// and the mobs.packMob payload keys.
+function mobMetaNbt263(m) {
+  const t = m.type | 0;
+  const o = {};
+  if (t === 50) {
+    o.powered = new NbtByte(m.powered ? 1 : 0);
+    o.Fuse = new NbtInt(m.fuse >= 0 ? m.fuse | 0 : 0);
+    o.ignited = new NbtByte(m.fuse >= 0 ? 1 : 0);
+  }
+  if (t === 91) {
+    o.Color = new NbtByte((m.fleece ?? 0) & 15);
+    o.Sheared = new NbtByte(m.sheared ? 1 : 0);
+  }
+  if (t === 55 || t === 62 || t === 151) o.Size = new NbtInt(Math.max(1, m.size != null ? m.size | 0 : 1));
+  if (t === 104 && m.phantomSize != null) o.Size = new NbtInt(Math.max(0, m.phantomSize | 0));
+  if (t === 120 || t === 159) {
+    o.VillagerData = {
+      type: new NbtInt((Number(m.villagerType) || 0) | 0),
+      profession: new NbtInt((Number(m.prof) || 0) | 0),
+      level: new NbtInt(Math.max(1, (Number(m.villagerLevel) || 1) | 0)),
+    };
+  }
+  if (t === 100 || t === 118 || t === 119 || t === 140 || t === 148) {
+    if (m.horseType != null || m.variant != null) {
+      o.Variant = new NbtInt((((Number(m.variant) || 0) & 0xffffff) << 8) | ((Number(m.horseType) || 0) & 0xff));
+    }
+  }
+  if (t === 116 || t === 153) {
+    const coat = m.coat ?? m.llamaCoat;
+    if (coat != null) o.Variant = new NbtInt(coat | 0);
+  }
+  if (t === 127 || t === 128) {
+    if (m.tame) o.Tame = new NbtByte(1);
+    if (m.sitting) o.Sitting = new NbtByte(1);
+  }
+  if (m.owner) o.Owner = String(m.owner);
+  if (m.tame) o.Tame = new NbtByte(1);
+  if (m.sitting) o.Sitting = new NbtByte(1);
+  if (m.collar != null) o.CollarColor = new NbtByte((m.collar | 0) & 15);
+  if (t === 95) { const v = m.wolfVariant ?? m.metaVariant ?? m.variant; if (v != null) o.Variant = new NbtInt(v | 0); }
+  if (t === 129 && m.catType != null) o.Variant = new NbtInt(m.catType | 0);
+  if (t === 117 && m.variant != null) o.Variant = new NbtInt(m.variant | 0);
+  if (t === 142 && m.pandaVariant != null) o.MainGene = new NbtInt(m.pandaVariant | 0);
+  if (t === 101 && m.rabbitType != null) o.RabbitType = new NbtInt(m.rabbitType | 0);
+  if (t === 133 && m.foxType != null) o.Type = new NbtInt(m.foxType | 0);
+  if (t === 134 && m.frogVariant != null) o.Variant = new NbtInt(m.frogVariant | 0);
+  if (t === 123 && m.axolotlVariant != null) o.Variant = new NbtInt(m.axolotlVariant | 0);
+  if (t === 150 && m.striderCold != null) o.Cold = new NbtByte(m.striderCold ? 1 : 0);
+  if (t === 96) o.Type = m.shroom === 'brown' ? 'brown' : 'red';
+  if (t === 107 && m.puff != null) o.PuffState = new NbtInt(m.puff | 0);
+  if (m.baby > 0) { o.Age = new NbtInt(-(m.baby | 0)); o.Baby = new NbtByte(1); }
+  if (m.carried) { o.carried = new NbtInt(m.carried | 0); o.carriedData = new NbtByte(m.carriedMeta | 0); }
+  return o;
 }
 
 // Full 26.3 AreaEffectCloud save tag (Age, Duration, WaitTime,
@@ -1816,14 +1924,16 @@ export class LocalServer {
       if (st.eid) continue;
       st.eid = this.nextEid++;
       st.vy = 0;
-      this.send({ name: 'spawn_entity', entityId: st.eid, type: 78, x: st.x, y: st.y, z: st.z, pitch: 0, yaw: st.yaw || 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+      this.send({ name: 'spawn_entity', entityId: st.eid, type: 78, x: st.x, y: st.y, z: st.z, pitch: 0, yaw: st.yaw || 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:armor_stand', metadata: spawnMeta263('armor_stand', armorStandMetaValues263(st), st) });
       this.standMeta(st);
     }
   }
 
   standMeta(st) {
-    const md = { 10: 0 }; // armor-stand flags: survival stands are full-size, armed, unmarked
-    if (st.name) { md[2] = st.name; md[3] = 1; } // named: floating tag (client render kind)
+    // Real 26.3 ArmorStand metadata: LivingEntity fields plus DATA_CLIENT_FLAGS
+    // and the six DATA_*_POSE ROTATIONS entries (0 for survival stands).
+    const md = metaSnapshot263('armor_stand', armorStandMetaValues263(st));
+    if (st && typeof st === 'object') st._meta263Sent = md;
     this.send({ name: 'entity_metadata', entityId: st.eid, metadata: md });
     for (let i = 0; i < 5; i++) {
       if (st.gear[i]) this.send({ name: 'entity_equipment', entityId: st.eid, slot: i, item: st.gear[i] });
@@ -1844,7 +1954,7 @@ export class LocalServer {
     const eid = this.nextEid++;
     const st = { x: x + 0.5, y: y + 1, z: z + 0.5, yaw, vy: 0, gear: [null, null, null, null, null], name: null, eid };
     (this.stands = this.stands || []).push(st);
-    this.send({ name: 'spawn_entity', entityId: eid, type: 78, x: st.x, y: st.y, z: st.z, pitch: 0, yaw, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    this.send({ name: 'spawn_entity', entityId: eid, type: 78, x: st.x, y: st.y, z: st.z, pitch: 0, yaw, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:armor_stand', metadata: spawnMeta263('armor_stand', armorStandMetaValues263(st), st) });
     this.standMeta(st);
     if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
     this.markDirty();
@@ -2188,7 +2298,7 @@ export class LocalServer {
           const id = this.nextEid++;
           const cart = { x: sp.x, y: sp.y, z: sp.z, vx: 0, vy: 0, vz: 0, yaw: 0, type: 1, fuel: 0, slots: sp.loot.slice(), hp: 2, age: 0 };
           this.carts.set(id, cart);
-          this.send({ name: 'spawn_entity', entityId: id, type: 10, x: cart.x, y: cart.y, z: cart.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+          this.send(cartSpawnPacket(id, cart));
           this.markDirty();
         } else if (sp.t === 'witch' && this.mobs) {
           let dup = false;
@@ -2206,7 +2316,7 @@ export class LocalServer {
           if (dup) continue;
           const m = this.mobs.spawnVillager(sp.x, sp.y, sp.z);
           m.prof = sp.prof || 0;
-          this.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.prof } });
+          sendMobMeta263(this, m, { force: true });
           this.markDirty();
         } else if (sp.t === 'elder' && this.mobs) {
           // exact monument elder guardians (S6: penthouse + 2 wings).
@@ -4209,9 +4319,11 @@ export class LocalServer {
   startFall(x, y, z, s) {
     this.setBlock(x, y, z, 0, { noGravity: true }); // removal re-checks above (stacks chain correctly)
     const eid = this.nextEid++;
-    (this.falls = this.falls || new Map()).set(eid, { x: x + 0.5, y, z: z + 0.5, vy: 0, state: s, age: 0, fell: 0 });
+    const rec = { x: x + 0.5, y, z: z + 0.5, vy: 0, state: s, age: 0, fell: 0 };
+    (this.falls = this.falls || new Map()).set(eid, rec);
     const id = idOf(s);
-    this.send({ name: 'spawn_entity', entityId: eid, type: 70, x: x + 0.5, y, z: z + 0.5, pitch: 0, yaw: 0, objectData: id | (metaOf(s) << 12), velocity: { x: 0, y: 0, z: 0 } });
+    const md = spawnMeta263('falling_block', { ...baseEntityValues263({}), DATA_START_POS: { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) } }, rec);
+    this.send({ name: 'spawn_entity', entityId: eid, type: 70, x: x + 0.5, y, z: z + 0.5, pitch: 0, yaw: 0, objectData: id | (metaOf(s) << 12), velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:falling_block', metadata: md });
     this.markDirty();
   }
 
@@ -4880,8 +4992,8 @@ export class LocalServer {
   spawnDrops() {
     if (!this.drops) return;
     for (const [id, d] of this.drops) {
-      this.send({ name: 'spawn_entity', entityId: id, type: 2, x: d.x, y: d.y, z: d.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
-      if (d.item) this.send({ name: 'entity_metadata', entityId: id, metadata: { 10: d.item } });
+      const md = spawnMeta263('item', itemMetaValues263(d.item), d);
+      this.send({ name: 'spawn_entity', entityId: id, type: 2, x: d.x, y: d.y, z: d.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:item', metadata: md });
     }
   }
 
@@ -4889,7 +5001,9 @@ export class LocalServer {
   spawnPearls() {
     if (!this.pearls) return;
     for (const [id, a] of this.pearls) {
-      this.send({ name: 'spawn_entity', entityId: id, type: 65, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+      const st = simpleStack263(stackIdForMeta263(this, 'ender_pearl', 368), 'ender_pearl', 1, 0);
+      const md = spawnMeta263('ender_pearl', { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, a);
+      this.send({ name: 'spawn_entity', entityId: id, type: 65, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:ender_pearl', metadata: md });
     }
   }
 
@@ -4897,7 +5011,7 @@ export class LocalServer {
   spawnOrbs() {
     if (!this.orbs) return;
     for (const [id, o] of this.orbs) {
-      this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value });
+      this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value, name263: 'minecraft:experience_orb', metadata: spawnMeta263('experience_orb', orbMetaValues263(o), o) });
     }
   }
 
@@ -4987,7 +5101,8 @@ export class LocalServer {
     if (!this.tnts) return;
     for (const [eid, t] of this.tnts) {
       if (eid >= (this.nextEid || 0)) this.nextEid = eid + 1;
-      this.send({ name: 'spawn_entity', entityId: eid, type: 50, x: t.x, y: t.y, z: t.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+      const md = spawnMeta263('tnt', tntMetaValues263(t), t);
+      this.send({ name: 'spawn_entity', entityId: eid, type: 50, x: t.x, y: t.y, z: t.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:tnt', metadata: md });
     }
   }
 
@@ -5017,7 +5132,7 @@ export class LocalServer {
       rsTorchQ: this.unpackQueue(s.rsTorchQ), rsLampQ: this.unpackQueue(s.rsLampQ),
       rsButtons: this.unpackQueue(s.rsButtons),
       rsTorchTog: (s.rsTorchTog && s.rsTorchTog.length) ? new Map(s.rsTorchTog.map(([k, a]) => [k, (a || []).map((d) => this.tickN - (d | 0))])) : null,
-      tnts: new Map((s.tnts || []).map((q) => [q.id, { x: q.x, y: q.y, z: q.z, fuse: q.fuse | 0 }])),
+      tnts: new Map((s.tnts || []).map((q) => [q.id, { id: q.id, eid: q.id, x: q.x, y: q.y, z: q.z, fuse: q.fuse | 0 }])),
       eggHatch: m(s.eggHatch),
       rsFluid: this.rebaseQueue(s.rsFluid, 5),
       carts: loadCarts263(tmp, s.carts || []),
@@ -5026,7 +5141,7 @@ export class LocalServer {
         this.applyBoatLeashRows({ boats: map }, s.boats || []);
         return map;
       })(),
-      displays: loadDisplays263(tmp, s.displays || []),
+      displays: loadDisplays263(this, s.displays || []),
       leashKnots: loadLeashKnots263(tmp, s.leashKnots || []),
       leashLinks: Array.isArray(s.leashLinks) ? s.leashLinks : [],
       lingered: loadClouds263(tmp, s.clouds || s.lingered || []),
@@ -5699,7 +5814,7 @@ export class LocalServer {
       if (id !== 151 && id !== 178) continue;
       be('minecraft:daylight_detector', x, ly, z, { inverted: new NbtByte(id === 178 ? 1 : 0) });
     }
-    // entities: dropped items, mobs, paintings, item frames, minecarts
+    // entities: dropped items, mobs, paintings, item frames, minecarts, primed TNT
     for (const [, d] of this.drops || []) {
       if (!here(d.x, d.z)) continue;
       out.entities.push({
@@ -5719,8 +5834,25 @@ export class LocalServer {
         Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(m.x), new NbtDouble(m.y), new NbtDouble(m.z)]),
         Motion: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(0), new NbtDouble(0), new NbtDouble(0)]),
         Rotation: new NbtList(NBT_TAG.FLOAT, [new NbtFloat(m.yaw || 0), new NbtFloat(0)]),
-        Health: new NbtFloat(m.hp || 1),
+        Health: new NbtFloat(Number.isFinite(m.health) ? m.health : (m.hp || 1)),
         PersistenceRequired: new NbtByte(0),
+        ...(m.customName ? { CustomName: String(m.customName) } : {}),
+        ...(m.nameVisible ? { CustomNameVisible: new NbtByte(1) } : {}),
+        ...(m.silent ? { Silent: new NbtByte(1) } : {}),
+        ...(m.noGravity ? { NoGravity: new NbtByte(1) } : {}),
+        ...(m.glowing ? { Glowing: new NbtByte(1) } : {}),
+        ...(Number.isFinite(m.air) ? { Air: new NbtInt(m.air | 0) } : {}),
+        ...mobMetaNbt263(m),
+      });
+    }
+    for (const [eid, t] of this.tnts || []) {
+      if (!t || !here(t.x, t.z)) continue;
+      out.entities.push({
+        id: 'minecraft:tnt',
+        Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(t.x), new NbtDouble(t.y), new NbtDouble(t.z)]),
+        Motion: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(0), new NbtDouble(0), new NbtDouble(0)]),
+        Fuse: new NbtInt(t.fuse | 0),
+        ...(t.id === undefined ? {} : { data_eid: new NbtInt(eid | 0) }),
       });
     }
     for (const p of this.paintings || []) {
@@ -5740,7 +5872,7 @@ export class LocalServer {
         id: String(fn.id),
         Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(fr.x), new NbtDouble(fr.y), new NbtDouble(fr.z)]),
         Facing: new NbtByte(fr.facing | 0), ItemRotation: new NbtByte(fr.rotation | 0),
-        Item: this.itemTag(fr.item),
+        ...(fr.item ? { Item: this.itemTag(fr.item) } : {}),
       });
     }
     for (const [, cart] of this.carts || []) {
@@ -5759,6 +5891,8 @@ export class LocalServer {
         ...(cart.type === 3 && cart.fuse !== undefined ? { fuse: new NbtInt(cart.fuse | 0) } : {}),
         ...(cart.type === 5 ? { Enabled: new NbtByte(cart.enabled !== false ? 1 : 0) } : {}),
         ...(cart.type === 6 ? { Command: String(cart.cmd || ''), CommandOutput: String(cart.cmdOut || '') } : {}),
+        ...(cn.DisplayState !== undefined ? { DisplayState: new NbtInt(cn.DisplayState | 0) } : {}),
+        ...(cn.DisplayOffset !== undefined ? { DisplayOffset: new NbtInt(cn.DisplayOffset | 0) } : {}),
       });
     }
     for (const [, b] of this.boats || []) {
@@ -5770,6 +5904,7 @@ export class LocalServer {
         id: String(bn.id),
         Pos: new NbtList(NBT_TAG.DOUBLE, [new NbtDouble(b.x), new NbtDouble(b.y), new NbtDouble(b.z)]),
         Rotation: new NbtList(NBT_TAG.FLOAT, [new NbtFloat(b.yaw || 0), new NbtFloat(0)]),
+        ...(Number.isFinite(b.dmg) && b.dmg ? { Damage: new NbtFloat(b.dmg) } : {}),
         ...(items.length ? { Items: new NbtList(NBT_TAG.COMPOUND, items) } : {}),
       });
     }
@@ -8755,8 +8890,12 @@ export class LocalServer {
     const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
     const sp = 1.5;
     const id = this.nextEid++;
-    this.potions.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * sp, vy: dy * sp + 0.15, vz: dz * sp, age: 0, dmg, lingering });
-    this.send({ name: 'spawn_entity', entityId: id, type: 73, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: dmg, velocity: { x: 0, y: 0, z: 0 } });
+    const rec = { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * sp, vy: dy * sp + 0.15, vz: dz * sp, age: 0, dmg, lingering };
+    this.potions.set(id, rec);
+    const en = lingering ? 'lingering_potion' : 'splash_potion';
+    const st = simpleStack263(stackIdForMeta263(this, en, lingering ? 441 : 373), en, 1, dmg & 0x3fff, null);
+    const md = spawnMeta263(en, { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
+    this.send({ name: 'spawn_entity', entityId: id, type: 73, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: dmg, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:' + en, metadata: md });
     this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
   }
 
@@ -9062,7 +9201,9 @@ export class LocalServer {
     if (!this.shots) return;
     for (const [id, a] of this.shots) {
       if (!a || !a.stuck) continue;
-      this.send({ name: 'spawn_entity', entityId: id, type: 60, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+      const en = a.spectral ? 'spectral_arrow' : 'arrow';
+      const md = spawnMeta263(en, arrowMetaValues263(a, a._effectColor || 0), a);
+      this.send({ name: 'spawn_entity', entityId: id, type: 60, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:' + en, metadata: md });
     }
   }
   // ---- minecarts (E-7b; vanilla EntityMinecart shapes, single player) --------
@@ -9072,8 +9213,11 @@ export class LocalServer {
     const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
     const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
     const id = this.nextEid++;
-    this.pearls.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0 });
-    this.send({ name: 'spawn_entity', entityId: id, type: 65, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    const rec = { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0 };
+    this.pearls.set(id, rec);
+    const st = simpleStack263(stackIdForMeta263(this, 'ender_pearl', 368), 'ender_pearl', 1, 0);
+    const md = spawnMeta263('ender_pearl', { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
+    this.send({ name: 'spawn_entity', entityId: id, type: 65, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:ender_pearl', metadata: md });
     this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
   }
 
@@ -9161,8 +9305,11 @@ export class LocalServer {
     const dx = tx - this.pos.x, dz = tz - this.pos.z;
     const d = Math.max(1, Math.hypot(dx, dz));
     const id = this.nextEid++;
-    this.eyes.set(id, { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx / d * 0.6, vy: 0.12, vz: dz / d * 0.6, tx, tz, age: 0 });
-    this.send({ name: 'spawn_entity', entityId: id, type: 72, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    const rec = { x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, vx: dx / d * 0.6, vy: 0.12, vz: dz / d * 0.6, tx, tz, age: 0 };
+    this.eyes.set(id, rec);
+    const st = simpleStack263(stackIdForMeta263(this, 'eye_of_ender', 381), 'eye_of_ender', 1, 0);
+    const md = spawnMeta263('eye_of_ender', { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
+    this.send({ name: 'spawn_entity', entityId: id, type: 72, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:eye_of_ender', metadata: md });
     this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
   }
 
@@ -9213,8 +9360,10 @@ export class LocalServer {
     };
     if (!this.rockets) this.rockets = new Map();
     this.rockets.set(id, r);
-    this.send({ name: 'spawn_entity', entityId: id, type: 76, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-    this.send({ name: 'entity_metadata', entityId: id, metadata: { 8: r.item } });
+    const md = spawnMeta263('firework_rocket', {
+      ...baseEntityValues263({}), DATA_ID_FIREWORKS_ITEM: r.item, DATA_ATTACHED_TO_TARGET: null, DATA_SHOT_AT_ANGLE: false,
+    }, r);
+    this.send({ name: 'spawn_entity', entityId: id, type: 76, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:firework_rocket', metadata: md });
     this.markDirty();
   }
 
@@ -9278,8 +9427,13 @@ export class LocalServer {
   spawnThrowable(kind, x, y, z, dx, dy, dz, at) {
     const id = this.nextEid++;
     if (!this.snows) this.snows = new Map();
-    this.snows.set(id, { x, y, z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0, kind });
-    this.send({ name: 'spawn_entity', entityId: id, type: kind === 'snow' ? 61 : 62, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
+    const rec = { x, y, z, vx: dx * 1.5, vy: dy * 1.5 + 0.15, vz: dz * 1.5, age: 0, kind };
+    this.snows.set(id, rec);
+    const en = kind === 'snow' ? 'snowball' : 'egg';
+    const fallbackId = kind === 'snow' ? 332 : 344;
+    const st = simpleStack263(stackIdForMeta263(this, en, fallbackId), en, 1, 0);
+    const md = spawnMeta263(en, { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
+    this.send({ name: 'spawn_entity', entityId: id, type: kind === 'snow' ? 61 : 62, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:' + en, metadata: md });
     const [sx, sy, sz] = at || [x, y, z];
     this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: sx, y: sy, z: sz, volume: 0.7, pitch: 1 });
   }
@@ -9407,8 +9561,12 @@ export class LocalServer {
       stuck: false, stuckAge: 0,
     };
     this.shots.set(id, a);
-    this.send({ name: 'spawn_entity', entityId: id, type: 60, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
-    if (a.crit) this.send({ name: 'entity_metadata', entityId: id, metadata: { 16: 1 } }); // crit particles
+    const en = a.spectral ? 'spectral_arrow' : 'arrow';
+    if (!a.spectral) {
+      try { a._effectColor = a.potion !== null && a.potion !== undefined ? (this.localLiquidColor(getPotionEffects(a.potion)) | 0) : 0; } catch { a._effectColor = 0; }
+    } else a._effectColor = 0;
+    const md = spawnMeta263(en, arrowMetaValues263(a, a._effectColor), a);
+    this.send({ name: 'spawn_entity', entityId: id, type: 60, x: a.x, y: a.y, z: a.z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:' + en, metadata: md });
     return a;
   }
 
@@ -9660,7 +9818,12 @@ export class LocalServer {
       }
       const solid = this.mobs ? this.mobs.solidAt(a.x, a.y, a.z)
         : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))); return d && d.boundingBox === 'block'; })();
-      if (solid) { a.stuck = true; a.stuckAge = 0; continue; } // stick in the block
+      if (solid) {
+        a.stuck = true; a.stuckAge = 0;
+        const en = a.spectral ? 'spectral_arrow' : 'arrow';
+        sendMetaDiff263(this, a, en, arrowMetaValues263(a, a._effectColor || 0));
+        continue; // stick in the block
+      }
       if (a.age > 200 || a.y < -64) { this.shots.delete(id); this.send({ name: 'entity_destroy', entityIds: [id] }); continue; }
       if ((this.tickN + id) % 2 === 0) {
         this.send({ name: 'entity_teleport', entityId: id, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, onGround: false });
@@ -9865,7 +10028,7 @@ export class LocalServer {
           const cart = this.carts && this.carts.get(eid);
           if (!cart || cart.type !== 6) return;
           cart.cmd = String(cmd || '').slice(0, 4096); cart.cmdTrack = track !== false;
-          this.send({ name: 'entity_metadata', entityId: eid, metadata: { 23: cart.cmd } });
+          syncCartMeta263(this, cart);
           this.markDirty();
         }
       } catch {}
@@ -10534,12 +10697,14 @@ export class LocalServer {
   spawnDrop(x, y, z, item, motion) {
     const id = this.nextEid++;
     const stack = this.normalizeItem263(copy(item));
-    this.drops.set(id, { x, y, z, vx: (motion ? motion[0] : (Math.random() - 0.5) * 0.2), vy: (motion ? motion[1] : 0.25), vz: (motion ? motion[2] : (Math.random() - 0.5) * 0.2), item: stack, age: 0 });
+    const rec = { x, y, z, vx: (motion ? motion[0] : (Math.random() - 0.5) * 0.2), vy: (motion ? motion[1] : 0.25), vz: (motion ? motion[2] : (Math.random() - 0.5) * 0.2), item: stack, age: 0 };
+    this.drops.set(id, rec);
     if (typeof this.send === 'function') {
-      this.send({ name: 'spawn_entity', entityId: id, type: 2, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
-      // EntityItem metadata slot 10 carries the stack, including the NBT that
-      // copy_components / copy_state put on the drop.
-      this.send({ name: 'entity_metadata', entityId: id, metadata: { 10: stack } });
+      // Real 26.3 ItemEntity: Entity base metadata plus DATA_ITEM (ITEM_STACK,
+      // index 8). The stack carries the NBT that copy_components / copy_state
+      // put on the drop.
+      const md = spawnMeta263('item', itemMetaValues263(stack), rec);
+      this.send({ name: 'spawn_entity', entityId: id, type: 2, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:item', metadata: md });
     }
     return id;
   }
@@ -10761,7 +10926,8 @@ export class LocalServer {
       vx: Math.sin(a) * 0.1, vy: 0.25, vz: Math.cos(a) * 0.1,
       value: Math.max(1, Math.floor(value)), age: 0, lx: x, ly: y, lz: z,
     });
-    this.send({ name: 'spawn_entity_experience_orb', entityId: id, x, y, z, count: this.orbs.get(id).value });
+    const rec = this.orbs.get(id);
+    this.send({ name: 'spawn_entity_experience_orb', entityId: id, x, y, z, count: rec.value, name263: 'minecraft:experience_orb', metadata: spawnMeta263('experience_orb', orbMetaValues263(rec), rec) });
     return id;
   }
 
@@ -10786,7 +10952,7 @@ export class LocalServer {
             o.value += o2.value; o2.value = 0;
             this.orbs.delete(id2);
             this.send({ name: 'entity_destroy', entityIds: [id2] });
-            this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value });
+            this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value, name263: 'minecraft:experience_orb', metadata: spawnMeta263('experience_orb', orbMetaValues263(o), o) });
           }
         }
       }
@@ -10805,7 +10971,7 @@ export class LocalServer {
           for (let k = 1; k < parts.length; k++) this.spawnOrb(o.x, o.y, o.z, parts[k]);
           if (o.age > 0) { this.send({ name: 'entity_destroy', entityIds: [id2] }); this.orbs.delete(id2); }
           else { o2.value = 0; this.orbs.delete(id2); this.send({ name: 'entity_destroy', entityIds: [id2] }); }
-          if (this.orbs.has(id)) { this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value }); }
+          if (this.orbs.has(id)) { this.send({ name: 'spawn_entity_experience_orb', entityId: id, x: o.x, y: o.y, z: o.z, count: o.value, name263: 'minecraft:experience_orb', metadata: spawnMeta263('experience_orb', orbMetaValues263(o), o) }); }
         }
       }
     }
@@ -12662,7 +12828,7 @@ export class LocalServer {
     // player-built: 11s growing armor (invulnerable), then birth explosion
     const m = this.mobs.spawn(64, x, y, z);
     m.armorT = 220;
-    this.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: 300, 20: 220 } });
+    sendMobMeta263(this, m, { force: true });
     // The Beginning (vanilla: spawn the Wither)
     try { this.achUnlock('spawnWither'); } catch {}
     return m;
@@ -13153,7 +13319,7 @@ export class LocalServer {
       if (tile) { tile.out = last; tile.ok = (last && !last.startsWith('No ') && !last.startsWith('Usage') && !last.startsWith('/') && last !== 'Command failed') ? 1 : 0; this.sendCmdb(x, y, z); }
       if (cartId != null) {
         const cart = this.carts && this.carts.get(cartId);
-        if (cart) { cart.cmdOut = last; this.send({ name: 'entity_metadata', entityId: cartId, metadata: { 24: last } }); }
+        if (cart) { cart.cmdOut = last; syncCartMeta263(this, cart); }
       }
       this.markDirty();
       return true;
@@ -13768,7 +13934,7 @@ export class LocalServer {
         m.shroom = m.shroom === 'brown' ? 'red' : 'brown';
       } else if (m.type === 50 && !m.charged) {
         m.charged = true;
-        this.send({ name: 'entity_metadata', entityId: m.id, metadata: { 17: 1 } });
+        sendMobMeta263(this, m, { force: true });
       }
       this.mobs.hurt(m.id, 5, sx, sz);
     }
@@ -16022,8 +16188,10 @@ export class LocalServer {
   spawnPrimedTNT(x, y, z) {
     const eid = this.nextEid++;
     if (!this.tnts) this.tnts = new Map();
-    this.tnts.set(eid, { x, y, z, fuse: 80 });
-    this.send({ name: 'spawn_entity', entityId: eid, type: 50, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 } });
+    const rec = { id: eid, eid, x, y, z, fuse: 80 };
+    this.tnts.set(eid, rec);
+    const md = spawnMeta263('tnt', tntMetaValues263(rec), rec);
+    this.send({ name: 'spawn_entity', entityId: eid, type: 50, x, y, z, pitch: 0, yaw: 0, objectData: 1, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:tnt', metadata: md });
   }
 
   igniteTNT(x, y, z) {
@@ -16041,6 +16209,8 @@ export class LocalServer {
         this.tnts.delete(eid);
         this.send({ name: 'entity_destroy', entityIds: [eid] });
         this.explode(t.x, t.y, t.z, 4);
+      } else {
+        sendMetaDiff263(this, t, 'tnt', tntMetaValues263(t));
       }
     }
   }
@@ -17950,9 +18120,9 @@ export class LocalServer {
     this.fish = {
       id, rod: rod, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z,
       vx: dx * 1.1, vy: dy * 1.1 + 0.1, vz: dz * 1.1, age: 0, state: 'fly',
-      waitT: 0, biteT: 0, lureSpeed: fishingLureSpeed263(rod),
+      waitT: 0, biteT: 0, biting: false, lureSpeed: fishingLureSpeed263(rod),
     };
-    this.send(fishingBobberPacket263(id, this.pos.x, this.pos.y + 1.5, this.pos.z, 1));
+    this.send(fishingBobberPacket263(id, this.pos.x, this.pos.y + 1.5, this.pos.z, 1, this.fish));
     this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.throw', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) + 0.8 });
     try { this.stat('stat.useItem.346'); } catch {}
     this.syncInventory();
@@ -18028,6 +18198,7 @@ export class LocalServer {
         f.state = 'wait';
         f.waitT = Math.max(20, fishingWaitTicks263(Math.random, f.lureSpeed || 0));
         f.hookedT = fishingHookedTicks263(Math.random);
+        f.biting = false;
         this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
       } else if ((this.tickN + f.id) % 2 === 0) {
         this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
@@ -18044,6 +18215,8 @@ export class LocalServer {
         this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y - 0.15, z: f.z, yaw: 0, pitch: 0, onGround: false });
         this.send({ name: 'world_particles', particleId: 5, particles: 6, x: f.x, y: f.y, z: f.z, offsetX: 0.3, offsetY: 0.1, offsetZ: 0.3, particleData: 0.5, data: [] });
         this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) + 0.8 });
+        f.biting = true;
+        sendBobberMeta263(this, f);
       } else if ((this.tickN & 7) === 0) {
         this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
       }
@@ -18054,6 +18227,8 @@ export class LocalServer {
       f.state = 'wait';
       f.waitT = Math.max(20, fishingWaitTicks263(Math.random, f.lureSpeed || 0));
       f.hookedT = fishingHookedTicks263(Math.random);
+      f.biting = false;
+      sendBobberMeta263(this, f);
     }
   }
 }

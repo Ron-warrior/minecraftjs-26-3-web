@@ -169,7 +169,7 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   const pk = lastSpawn(s);
   ok('spawnCmdCart record', cmd.type === 6 && cmd.kind === 'command_block_minecart' && cmd.x === 1.5 && cmd.z === 1.5);
   ok('spawnCmdCart packet', pk && pk.objectData === 6 && pk.name263 === 'minecraft:command_block_minecart' && pk.entity263.id === 29);
-  ok('spawnCmdCart metadata 23/24', s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === [...s.carts.keys()][0] && p.metadata && p.metadata[23] === '' && p.metadata[24] === ''));
+  ok('spawnCmdCart metadata 13/14 (command name, last output)', pk && pk.metadata && pk.metadata[13] === '' && pk.metadata[14] === '');
   for (const [name, type] of [['minecart', 0], ['chest_minecart', 1], ['furnace_minecart', 2], ['tnt_minecart', 3], ['spawner_minecart', 4], ['hopper_minecart', 5], ['command_block_minecart', 6]]) {
     s.carts.clear(); s.sent.length = 0;
     const c = summonCart263(s, name, 2, 65, 2);
@@ -186,7 +186,7 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   ok('spawnCarts emits every cart', sp.length === 2 && sp[0].entityId === 2001 && sp[1].entityId === 2002);
   ok('spawnCarts real 26.3 fields', sp[0].name263 === 'minecraft:chest_minecart' && sp[0].entity263.id === 25 && sp[1].entity263.id === 29);
   ok('spawnCarts bumps nextEid', s.nextEid >= 2003, String(s.nextEid));
-  ok('spawnCarts command metadata', s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === 2002 && p.metadata[23] === 'say hi' && p.metadata[24] === 'ok'));
+  ok('spawnCarts command metadata on the spawn packet (indices 13/14)', sp[1].metadata && sp[1].metadata[13] === 'say hi' && sp[1].metadata[14] === 'ok', JSON.stringify(sp[1].metadata));
 }
 
 // ---- 4. ride, dismount, chest window, contents -----------------------------
@@ -329,7 +329,7 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   summonCart263(s, 'minecart', 3, 64, 3);
   const pid = [...s.carts.keys()][0];
   cartPunch263(s, pid);
-  ok('first punch only wobbles', s.carts.has(pid) && s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === pid && p.metadata[17] === 10));
+  ok('first punch only wobbles (DATA_ID_HURT index 8 = 10)', s.carts.has(pid) && s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === pid && p.metadata[8] === 10));
   cartPunch263(s, pid);
   ok('second punch breaks and drops minecart', !s.carts.has(pid) && JSON.stringify(dropNames(s)) === JSON.stringify(['minecart']));
   // riding cart break ejects the player

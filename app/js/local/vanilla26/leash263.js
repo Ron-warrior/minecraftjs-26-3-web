@@ -17,6 +17,7 @@
 
 import { getEntity263ByName } from '../../world/entities263.js';
 import { blockName263 } from '../../world/ids263.js';
+import { baseEntityValues263, spawnMeta263 } from './other-meta263.js';
 
 export const LEASH263 = Object.freeze({
   snapDistance: 12.0,
@@ -206,6 +207,7 @@ export function leashKnotSpawnPacket263(knot) {
     velocity: { x: 0, y: 0, z: 0 },
     name263: 'minecraft:leash_knot',
     entity263: { id: ent.id, name: ent.name, width: ent.width, height: ent.height },
+    metadata: spawnMeta263('leash_knot', baseEntityValues263({}), knot),
   };
 }
 

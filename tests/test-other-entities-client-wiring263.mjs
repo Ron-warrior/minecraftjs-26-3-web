@@ -186,14 +186,14 @@ function build(r, e, name) {
     ok(`${kind} drop info uses the real 26.3 item`, frameDropInfo263(e).itemName === kind &&
       frameDropInfo263(e).rowId === (glow ? 6249 : 389) && frameDropInfo263(e).itemId263 === (glow ? 1376 : 1375));
     // map in frame: legacy 1.8 filled_map (row 358) and canonical 26.3 filled_map
-    mgr.setMetadata(e.id, { 8: { id: legacyMapRow, count: 1, damage: 3, name: 'filled_map' }, 9: 5 });
+    mgr.setMetadata(e.id, { 9: { id: legacyMapRow, count: 1, damage: 3, name: 'filled_map' }, 10: 5 });
     const legClient = frameMapInfo263(e);
     const legRender = OTHER.frameMapInfo(e);
     ok(`${kind} legacy filled_map 358 in frame (map id from damage, rotation % 4)`,
       legClient.isMap && legClient.mapId === 3 && legClient.rotationStep === 1 &&
       legRender.isMap && legRender.mapId === 3 && legRender.rotationStep === 1,
       JSON.stringify({ legClient, legRender }));
-    mgr.setMetadata(e.id, { 8: { id: 6100, count: 1, damage: 0, name: 'minecraft:filled_map', itemId263: 1238, nbt: { MapId: 7 } }, 9: 6 });
+    mgr.setMetadata(e.id, { 9: { id: 6100, count: 1, damage: 0, name: 'minecraft:filled_map', itemId263: 1238, nbt: { MapId: 7 } }, 10: 6 });
     const canClient = frameMapInfo263(e);
     const canRender = OTHER.frameMapInfo(e);
     ok(`${kind} canonical 26.3 filled_map in frame (NBT MapId, rotation % 4)`,
@@ -201,7 +201,7 @@ function build(r, e, name) {
       canRender.isMap && canRender.mapId === 7 && canRender.rotationStep === 2,
       JSON.stringify({ canClient, canRender }));
     ok(`${kind} plain item keeps 45-degree rotation steps`, (() => {
-      mgr.setMetadata(e.id, { 8: { id: 1, damage: 0, count: 1 }, 9: 3 });
+      mgr.setMetadata(e.id, { 9: { id: 1, damage: 0, count: 1 }, 10: 3 });
       const a = frameMapInfo263(e), b = OTHER.frameMapInfo(e);
       return !a.isMap && a.rotationStep === 3 && !b.isMap && b.rotationStep === 3 && b.mapId === undefined;
     })());
@@ -374,8 +374,8 @@ function build(r, e, name) {
   ok('cloud spawns with kind cloud, 26.3 fields and safe renderer build', e.kind === 'cloud' && v.kind === 'cloud' &&
     OTHER.cloudKindOf(e) === 'cloud' && e.entity263.id === 3 && e.r === 3 && e.duration === 600 && e.waitTime === 10 &&
     e.entityName263 === 'area_effect_cloud' && e.name263 === 'minecraft:area_effect_cloud');
-  mgr.setMetadata(1000, { 20: 2.25 });
-  ok('cloud metadata radius update reaches the renderer state', e.r === 2.25 && e.radius === 2.25 && OTHER.cloudKindOf(e) === 'cloud');
+  mgr.setMetadata(1000, { 8: 2.25 });
+  ok('cloud metadata radius update (index 8) reaches the renderer state', e.r === 2.25 && e.radius === 2.25 && OTHER.cloudKindOf(e) === 'cloud');
   mgr.destroy([1000]);
   ok('cloud destroy removes the entity', !mgr.map.has(1000));
 }

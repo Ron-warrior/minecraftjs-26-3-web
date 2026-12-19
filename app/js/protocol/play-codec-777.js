@@ -17,6 +17,8 @@ import { Reader, Writer } from "../protocol/buffer.js";
 import { readNbtAnonymous, writeNbtAnonymous } from "../protocol/nbt.js";
 import { PLAY_CLIENT_IDS } from "../protocol/proto-modern.js";
 import { readSlot777, writeSlot777 } from "./item-slot-777.js";
+import { readMetadataValue777, writeMetadataValue777 } from "../game/entity-metadata-777.js";
+import { entityMetaField263, metadataSerializerName263, METADATA_SERIALIZER_ID263 } from "../world/entityMetadata263.js";
 
 export const MAX_COLLECTION = 1048576;
 
@@ -101,6 +103,7 @@ function primWrite(w, name, v) {
 export function readType777(r, spec, ctx = null, depth = 0) {
   if (depth > 64) throw new Error("Schema nesting too deep");
   if (typeof spec === "string") {
+    if (spec === "metadataEntries") return readMetadataEntries777(r);
     const p = primRead(r, spec);
     if (p !== undefined || ["void"].includes(spec)) return p;
     throw new Error("Unknown 777 type " + spec);
@@ -150,9 +153,60 @@ export function readType777(r, spec, ctx = null, depth = 0) {
   throw new Error("Unsupported 777 constructor " + kind);
 }
 
+// 26.3 SynchedEntityData list: index u8, serializer id varint, value; ends 0xff.
+function readMetadataEntries777(r) {
+  const out = [];
+  for (;;) {
+    const index = r.u8();
+    if (index === 0xff) break;
+    const type = r.varint();
+    const serializer = metadataSerializerName263(type);
+    if (!serializer) throw new Error("Unknown metadata serializer type " + type);
+    out.push({ index, type, serializer, value: readMetadataValue777(r, type) });
+    if (out.length > 256) throw new Error("Metadata runaway");
+  }
+  return out;
+}
+
+function writeMetadataEntries777(w, entries) {
+  for (const e of entries) {
+    const sid = typeof e.type === "number" ? e.type
+      : typeof e.typeId === "number" ? e.typeId
+        : (typeof e.serializer === "string" ? METADATA_SERIALIZER_ID263[e.serializer] : e.serializer);
+    if (typeof sid !== "number" || !metadataSerializerName263(sid)) {
+      throw new Error("Metadata entry " + e.index + " has no valid serializer type");
+    }
+    w.u8(e.index & 0xff);
+    w.varint(sid);
+    writeMetadataValue777(w, sid, e.value);
+  }
+  w.u8(0xff);
+}
+
+// Encode a 26.3 set_entity_data body: entityId varint + metadata entries + 0xff.
+// `metadata` is a plain {index: value} map with an entity name/class, or the
+// typed entry list returned by decodePlay777.
+export function encodeSetEntityData777(entityId, metadata, entityNameOrClass = null) {
+  const w = new Writer();
+  w.varint(entityId);
+  if (Array.isArray(metadata)) {
+    writeMetadataEntries777(w, metadata);
+    return w.build();
+  }
+  const keys = Object.keys(metadata || {}).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  const entries = keys.map((index) => {
+    const field = entityNameOrClass ? entityMetaField263(entityNameOrClass, index) : null;
+    if (!field) throw new Error("No metadata field at index " + index + " for " + entityNameOrClass);
+    return { index, type: field.serializerId, serializer: field.serializer, value: metadata[index] };
+  });
+  writeMetadataEntries777(w, entries);
+  return w.build();
+}
+
 export function writeType777(w, spec, value, ctx = null, depth = 0) {
   if (depth > 64) throw new Error("Schema nesting too deep");
   if (typeof spec === "string") {
+    if (spec === "metadataEntries") { writeMetadataEntries777(w, value || []); return; }
     if (primWrite(w, spec, value)) return;
     throw new Error("Unknown 777 type " + spec);
   }
@@ -207,6 +261,11 @@ export const PLAY_FIELDS_777 = {
   keep_alive: ["i64"],
   // ping: i32 id
   ping: ["i32"],
+  // set_entity_data (0x65): entityId varint + SynchedEntityData.DataValue list + 0xff
+  set_entity_data: [["container", [
+    { name: "entityId", type: "varint" },
+    { name: "metadata", type: "metadataEntries" },
+  ]]],
 };
 
 const PLAY_NAME_BY_ID = Object.fromEntries(
@@ -224,7 +283,11 @@ export function decodePlay777(packetId, bytes) {
   const table = PLAY_FIELDS_777[name];
   if (!table) return { name, packetId, raw: bytes.slice() };
   const r = new Reader(bytes);
-  const fields = table.map((t) => readType777(r, t));
+  // A table with one container spec decodes to a named object; other tables
+  // keep the positional field array.
+  const fields = table.length === 1 && Array.isArray(table[0]) && table[0][0] === "container"
+    ? readType777(r, table[0])
+    : table.map((t) => readType777(r, t));
   if (r.remaining() !== 0) throw new Error("Trailing " + name + " data");
   return { name, packetId, fields };
 }
@@ -281,6 +344,25 @@ export function runPlayCodec777SelfTest() {
   {
     const p = decodePlay777(0x7f, new Uint8Array([1, 2, 3]));
     t("unknown-raw", p.raw.length === 3 && p.packetId === 0x7f);
+  }
+  // set_entity_data: real 26.3 serializer ids round trip through the play codec
+  {
+    const id = PLAY_CLIENT_IDS.SET_ENTITY_DATA;
+    const body = encodeSetEntityData777(42, [
+      { index: 0, type: 0, value: -5 },
+      { index: 1, type: 1, value: 300 },
+      { index: 3, type: 8, value: true },
+      { index: 4, type: 4, value: "hi" },
+    ], null);
+    const p = decodePlay777(id, body);
+    const m = p.fields.metadata;
+    t("set-entity-data", p.name === "set_entity_data" && p.fields.entityId === 42 && m.length === 4 &&
+      m[0].value === -5 && m[1].value === 300 && m[2].value === true && m[3].value === "hi" &&
+      m[0].serializer === "BYTE" && m[1].serializer === "INT" && m[2].serializer === "BOOLEAN");
+    const w2 = new Writer();
+    writeType777(w2, PLAY_FIELDS_777.set_entity_data[0], p.fields);
+    const p2 = decodePlay777(id, w2.build());
+    t("set-entity-data-reencode", p2.fields.entityId === 42 && p2.fields.metadata.length === 4 && p2.fields.metadata[3].value === "hi");
   }
   const failed = checks.filter(([, ok]) => !ok).map(([n, , d]) => n + (d ? " — " + d : ""));
   return { passed: checks.length - failed.length, total: checks.length, failed };

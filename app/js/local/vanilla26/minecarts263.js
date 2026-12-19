@@ -23,6 +23,7 @@
 //     is set.
 import { getEntity263ByName } from '../../world/entities263.js';
 import { ContainerWindow } from '../../modules/shared.js';
+import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 
 const LEGACY_RAIL = 66;
 const LEGACY_RAIL_POWER = 27;
@@ -141,9 +142,39 @@ export function cartKindName263(c) {
   return info.kind;
 }
 
+// Real 26.3 metadata values for a minecart: Entity shared fields, VehicleEntity
+// hurt/damage, AbstractMinecart custom display block/offset and the furnace
+// fuel flag or command-block command name/last output.
+export function cartMetaValues263(c) {
+  const info = cartInfoForType(c && c.type) || CART_TYPES263[0];
+  const values = {
+    ...baseEntityValues263({}),
+    DATA_ID_HURT: c.hurtTime | 0,
+    DATA_ID_HURTDIR: c.hurtDir === undefined ? 1 : (c.hurtDir | 0),
+    DATA_ID_DAMAGE: c.damageFloat === undefined ? 0 : c.damageFloat,
+    DATA_ID_CUSTOM_DISPLAY_BLOCK: c.displayBlockState === undefined ? null : c.displayBlockState,
+    DATA_ID_DISPLAY_OFFSET: c.displayOffset === undefined ? 6 : (c.displayOffset | 0),
+  };
+  if (info.type === 2) values.DATA_ID_FUEL = (c.fuel | 0) > 0;
+  if (info.type === 6) {
+    values.DATA_ID_COMMAND_NAME = String(c.cmd || '');
+    values.DATA_ID_LAST_OUTPUT = String(c.cmdOut || '');
+  }
+  return values;
+}
+
+/** Send changed real metadata entries for a cart (diff against the last snapshot). */
+export function syncCartMeta263(s, cart) {
+  if (!cart) return {};
+  const info = cartInfoForType(cart.type) || CART_TYPES263[0];
+  return sendMetaDiff263(s, cart, info.entityName, cartMetaValues263(cart));
+}
+
 export function cartSpawnPacket(id, c) {
   const info = cartInfoForType(c && c.type) || CART_TYPES263[0];
   const e = info.entity;
+  if (c && typeof c === 'object') { c.id = id; c.eid = id; }
+  const metadata = spawnMeta263(info.entityName, cartMetaValues263(c), c);
   return {
     name: 'spawn_entity', entityId: id, type: 10,
     x: c.x, y: c.y, z: c.z, pitch: c.pitch || 0, yaw: c.yaw || 0,
@@ -151,6 +182,7 @@ export function cartSpawnPacket(id, c) {
     name263: info.entity.fullName,
     entity263: { id: e.id, name: e.name, width: e.width, height: e.height },
     cartKind: info.kind,
+    metadata,
   };
 }
 
@@ -163,6 +195,8 @@ export function makeCart263(info, x, y, z, extra = {}) {
     entityName: def.entityName, entityId: def.entityId,
     fuel: 0, slots: def.slots ? new Array(def.slots).fill(null) : null,
     hp: 2, age: 0, railDet: null,
+    hurtTime: 0, hurtDir: 1, damageFloat: 0,
+    displayBlockState: null, displayOffset: 6,
   };
   if (def.type === 5) c.enabled = true;
   if (def.type === 6) { c.cmd = ''; c.cmdOut = ''; }
@@ -191,6 +225,11 @@ function normalizeCart263(c) {
   if (!Number.isFinite(c.fuel)) c.fuel = 0;
   if (c.hp === undefined) c.hp = 2;
   if (c.age === undefined) c.age = 0;
+  if (c.hurtTime === undefined) c.hurtTime = 0;
+  if (c.hurtDir === undefined) c.hurtDir = 1;
+  if (c.damageFloat === undefined) c.damageFloat = 0;
+  if (c.displayBlockState === undefined) c.displayBlockState = null;
+  if (c.displayOffset === undefined) c.displayOffset = 6;
   if (def.slots) {
     if (!Array.isArray(c.slots)) c.slots = new Array(def.slots).fill(null);
     while (c.slots.length < def.slots) c.slots.push(null);
@@ -221,7 +260,7 @@ export function spawnCarts263(s) {
     const c = normalizeCart263(c0);
     if (id >= (s.nextEid || 0)) s.nextEid = id + 1;
     s.send(cartSpawnPacket(id, c));
-    if (c.type === 6) s.send({ name: 'entity_metadata', entityId: id, metadata: { 23: c.cmd || '', 24: c.cmdOut || '' } });
+    if (c.type === 6) syncCartMeta263(s, c);
   }
 }
 
@@ -231,7 +270,7 @@ export function spawnCmdCart263(s, x, y, z) {
   const cart = makeCart263(cartInfoForType(6), x + 0.5, y, z + 0.5);
   s.carts.set(id, cart);
   s.send(cartSpawnPacket(id, cart));
-  s.send({ name: 'entity_metadata', entityId: id, metadata: { 23: '', 24: '' } });
+  syncCartMeta263(s, cart);
   s.markDirty();
   return cart;
 }
@@ -251,8 +290,7 @@ export function summonCart263(s, typeOrName, x, y, z) {
   const cart = makeCart263(info, Math.floor(x) + 0.5, y, Math.floor(z) + 0.5);
   s.carts.set(id, cart);
   s.send(cartSpawnPacket(id, cart));
-  if (cart.type === 6) s.send({ name: 'entity_metadata', entityId: id, metadata: { 23: '', 24: '' } });
-  if (cart.type === 4) s.send({ name: 'entity_metadata', entityId: id, metadata: { 20: '' } });
+  if (cart.type === 6) syncCartMeta263(s, cart);
   s.markDirty();
   return cart;
 }
@@ -283,7 +321,7 @@ export function placeCart263(s, tx, ty, tz, itemOrStack) {
   const cart = makeCart263(info, tx + 0.5, ry + 0.35, tz + 0.5);
   s.carts.set(id, cart);
   s.send(cartSpawnPacket(id, cart));
-  if (cart.type === 6) s.send({ name: 'entity_metadata', entityId: id, metadata: { 23: '', 24: '' } });
+  if (cart.type === 6) syncCartMeta263(s, cart);
   if (!isCreative(s) && held) {
     held.count--;
     if (held.count <= 0) s.sinv.main[s.game.heldSlot] = null;
@@ -406,6 +444,7 @@ export function fuelCart263(s, id) {
       if (typeof s.syncInventory === 'function') s.syncInventory();
     }
   }
+  syncCartMeta263(s, c);
   if (c.fuel > 0 && s.pos) {
     let dx = c.x - s.pos.x, dz = c.z - s.pos.z;
     const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
@@ -450,7 +489,10 @@ export function cartPunch263(s, id) {
   const c = s.carts && s.carts.get(id);
   if (!c) return;
   if (--c.hp > 0) {
-    s.send({ name: 'entity_metadata', entityId: id, metadata: { 17: 10, 18: 1, 19: c.hp >= 2 ? 0 : 10 } });
+    c.hurtTime = 10;
+    c.hurtDir = 1;
+    c.damageFloat = c.hp >= 2 ? 0 : 10;
+    syncCartMeta263(s, c);
     return;
   }
   cartBreak263(s, id, false);
@@ -558,6 +600,7 @@ export function cartMove263(s, id, c) {
     let fx = c.vx, fz = c.vz; const fs = Math.hypot(fx, fz);
     if (fs < 0.01) { fx = dx; fz = dz; } else { fx /= fs; fz /= fs; }
     c.vx += fx * 0.0075; c.vz += fz * 0.0075;
+    if (c.fuel === 0) syncCartMeta263(s, c);
   }
   let cap = Math.hypot(c.vx, c.vz);
   if (cap > 0.4) { c.vx *= 0.4 / cap; c.vz *= 0.4 / cap; } // 8 blocks/s cap
@@ -663,6 +706,8 @@ export function cartsTick263(s) {
   for (const [id, c0] of [...s.carts]) {
     const c = normalizeCart263(c0);
     c.age++;
+    if ((c.hurtTime | 0) > 0) c.hurtTime = (c.hurtTime | 0) - 1;
+    if (c.damageFloat > 0) c.damageFloat = Math.max(0, c.damageFloat - 1);
     if (c.fuse !== undefined) {
       if (--c.fuse <= 0) {
         const power = c.explosionPower ?? 4;
@@ -686,6 +731,7 @@ export function cartsTick263(s) {
     if (c.railDet) detOn.add(c.railDet);
     if (c.type === 5 && c.slots && c.enabled !== false) suckCart263(s, id, c);
     if (c.type === 4) spawnerCartTick263(s, id, c);
+    syncCartMeta263(s, c);
   }
   // Detector rails follow cart occupancy.
   if (s.rsDetect) {
@@ -760,12 +806,14 @@ export function cartNbt263(c) {
     out.MaxNearbyEntities = c.maxNearbyEntities ?? 6;
   }
   if (c.type === 6) { out.Command = c.cmd || ''; out.CommandOutput = c.cmdOut || ''; }
+  if (c.displayBlockState !== null && c.displayBlockState !== undefined) out.DisplayState = c.displayBlockState | 0;
+  if ((c.displayOffset === undefined ? 6 : (c.displayOffset | 0)) !== 6) out.DisplayOffset = c.displayOffset | 0;
   return out;
 }
 
 export default {
   CART_TYPES263, cartInfoForType, cartInfoForStack, cartTypeOf263, cartItemOf263,
-  cartEntity263, cartKindName263, cartSpawnPacket, makeCart263,
+  cartEntity263, cartKindName263, cartSpawnPacket, cartMetaValues263, syncCartMeta263, makeCart263,
   spawnCarts263, spawnCmdCart263, summonCart263, placeCart263,
   useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263,
   fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263,

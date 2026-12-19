@@ -14,6 +14,7 @@
 //
 // No DOM, WebGPU or GL calls live here so Node tests can import this module.
 import { PAINTING_VARIANTS263 } from '../local/vanilla26/painting-variants263-data.js';
+import { cellFromState263 } from '../world/ids263.js';
 
 export const PAINTING_VARIANTS = PAINTING_VARIANTS263;
 export const PAINTING_VARIANT_COUNT = PAINTING_VARIANTS263.length;
@@ -611,9 +612,17 @@ export const CART_CONTENT_CELLS = Object.freeze({
   6: 137 << 4, // command_block
 });
 
-export function cartDisplayCell(e) {
+export function cartDisplayCell(e, mapState = null) {
   const src = e && typeof e === 'object' ? e : {};
-  if (src.customDisplay && src.displayBlock) {
+  if (src.customDisplay && src.displayBlock !== null && src.displayBlock !== undefined) {
+    // 26.3 metadata sends a global block state id: map it to a legacy cell.
+    if (typeof mapState === 'function' && Number.isFinite(src.displayBlock)) {
+      try {
+        const cell = mapState(src.displayBlock | 0);
+        if (Number.isInteger(cell)) return cell & 0xffff;
+      } catch { /* fall through */ }
+      return null;
+    }
     return ((src.displayBlock & 0xfff) << 4) | ((src.displayBlock >> 12) & 15);
   }
   return CART_CONTENT_CELLS[cartTypeOf(src)] || null;
@@ -641,6 +650,84 @@ export function cloudKindOf(e) {
   return null;
 }
 
+// 26.3 AreaEffectCloud metadata (DATA_RADIUS 8 FLOAT, DATA_WAITING 9 BOOLEAN,
+// DATA_PARTICLE 10 PARTICLE) -> renderer-facing radius/tint/alpha. The server
+// still sends the vanilla particle bursts; the renderer draws a faint tint disc
+// from the same metadata so radius/colour changes show at once on the client.
+export function cloudVisualInfo263(e) {
+  const src = e && typeof e === 'object' ? e : {};
+  const radius = clamp(num(src.radius !== undefined ? src.radius : src.r, 3), 0, 32);
+  const p = src.particle;
+  let color = 3694022;
+  if (p && p.color !== undefined) color = p.color | 0;
+  else if (src.color !== undefined) color = src.color | 0;
+  const waiting = !!src.waiting;
+  const particleId = p ? (p.id !== undefined ? p.id | 0 : (p.particleId !== undefined ? p.particleId | 0 : 0)) : 0;
+  return {
+    radius, color: color >>> 0,
+    rgb: [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255],
+    waiting, particleId,
+    alpha: waiting ? 0.05 : 0.11,
+  };
+}
+
+// Unit disc in the FORMAT.color vertex layout [x,y,z,u,v,r,g,b,a]. The renderer
+// scales the node by the cloud radius and tints the material.
+export function cloudDiscVertices263(segments = 24) {
+  const n = Math.max(8, segments | 0);
+  const out = new Float32Array(n * 3 * 9);
+  const put = (o, x, z) => {
+    out[o] = x; out[o + 1] = 0; out[o + 2] = z;
+    out[o + 3] = 0.5; out[o + 4] = 0.5;
+    out[o + 5] = 1; out[o + 6] = 1; out[o + 7] = 1; out[o + 8] = 1;
+  };
+  let o = 0;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+    put(o, 0, 0); o += 9;
+    put(o, Math.cos(a0), Math.sin(a0)); o += 9;
+    put(o, Math.cos(a1), Math.sin(a1)); o += 9;
+  }
+  return out;
+}
+
+// 26.3 AbstractBoat metadata paddle state (DATA_PADDLE_LEFT 11, DATA_PADDLE_RIGHT
+// 12 BOOLEAN) -> paddle rotation offsets in radians around the paddle pivot.
+export function boatPaddleAngles263(e, ticks = 0, partial = 0) {
+  const src = e && typeof e === 'object' ? e : {};
+  const st = Number.isFinite(src.paddleState263) ? src.paddleState263 | 0 : 0;
+  const left = !!(src.leftPaddle || (st & 1));
+  const right = !!(src.rightPaddle || (st & 2));
+  const t = (Number(ticks) || 0) + (Number(partial) || 0);
+  const stroke = Math.sin(t * 0.8) * 0.55;
+  return {
+    left: left ? stroke : 0,
+    right: right ? stroke : 0,
+    leftPaddling: left, rightPaddling: right, stroke,
+  };
+}
+
+// 26.3 Enderman DATA_CARRY_STATE (OPTIONAL_BLOCK_STATE 16): global block state
+// id (or {state}) -> legacy block cell the block renderer can draw, else null.
+export function carriedBlockCell263(value) {
+  if (value === null || value === undefined) return null;
+  let raw = value;
+  if (typeof raw === 'object') raw = raw.state !== undefined ? raw.state : (raw.id !== undefined ? raw.id : null);
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string') {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return null;
+    raw = n;
+  }
+  const st = raw | 0;
+  if (st <= 0) return null;
+  try {
+    const cell = cellFromState263(st);
+    if (Number.isInteger(cell) && (cell & 0xffff) !== 0) return cell & 0xffff;
+  } catch { /* registries not ready: no carried block */ }
+  return null;
+}
+
 const api = {
   PAINTING_VARIANTS, PAINTING_VARIANT_COUNT, LEGACY_PAINTING_TITLES,
   paintingVariantFor, paintingTexturePath, paintingBackTexturePath, paintingSize263,
@@ -655,6 +742,6 @@ const api = {
   BOAT_WOODS, boatVisualInfo, MINECART_KINDS, cartTypeOf, CART_CONTENT_CELLS, cartDisplayCell,
   minecartTexturePath, minecartFallbackTexturePath, leashKnotTexturePath, leashKnotFallbackTexturePath,
   chestTexturePath, FISHING_HOOK_TEXTURE, fishingHookTexturePath, fishingHookFallbackTexturePath,
-  cloudKindOf,
+  cloudKindOf, cloudVisualInfo263, cloudDiscVertices263, boatPaddleAngles263, carriedBlockCell263,
 };
 export default api;

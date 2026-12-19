@@ -485,17 +485,17 @@ function withMobs(s) {
   held(s, item(rowId('diamond'), { count: 5 }));
   s.onUseEntity({ target: fr1.eid, mouse: 0 });
   const meta = pkts(s, 'entity_metadata').find((p) => p.entityId === fr1.eid);
-  ok('item_frame: use inserts one held item and syncs metadata 8/9',
+  ok('item_frame: use inserts one held item and syncs metadata 9/10 (item, rotation)',
     fr1.item && fr1.item.id === rowId('diamond') && fr1.item.count === 1 && s.sinv.main[0].count === 4 &&
-    meta && meta.metadata[8] && meta.metadata[8].id === rowId('diamond') && meta.metadata[9] === 0,
+    meta && meta.metadata[9] && meta.metadata[9].id === rowId('diamond') && meta.metadata[10] === 0,
     JSON.stringify({ item: fr1.item, meta: meta && meta.metadata }));
   held(s, null);
   clear(s);
   s.onUseEntity({ target: fr1.eid, mouse: 0 });
   s.onUseEntity({ target: fr1.eid, mouse: 0 });
-  const rot = pkts(s, 'entity_metadata').filter((p) => p.entityId === fr1.eid && p.metadata[9] !== undefined);
+  const rot = pkts(s, 'entity_metadata').filter((p) => p.entityId === fr1.eid && p.metadata[10] !== undefined);
   ok('item_frame: empty-hand use rotates the item (rotation 1 -> 2)',
-    fr1.rotation === 2 && rot.length === 2 && rot[1].metadata[9] === 2, `rotation=${fr1.rotation}`);
+    fr1.rotation === 2 && rot.length === 2 && rot[1].metadata[10] === 2, `rotation=${fr1.rotation}`);
   // map in frame (legacy id 358 with damage map id)
   held(s, item(358, { damage: 7, count: 1 }));
   s.onUseEntity({ target: fr2.eid, mouse: 0 });

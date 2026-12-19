@@ -9,6 +9,7 @@ import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects
 import { mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
 import { rollMobLoot } from './vanilla26/loot263.js';
 import { NATURAL_SPAWNS263_BY_ID } from './vanilla26/mob-spawn-data263.js';
+import { mobMetadata263, sendMobMeta263, mobMetaForFields263, recordMobMeta263, mobMetaIndex263, mobEntityName263, ownerUuidFor263 } from './vanilla26/mob-meta263.js';
 // (S5: the custom-ring stronghold gate is retired — exact portal-room
 // spawners arrive pre-typed via rec.spawners in server getChunk.)
 
@@ -170,7 +171,7 @@ export class Mobs {
       uuid: m.uuid || null, type: m.type,
       x: m.x, y: m.y, z: m.z, yaw: m.yaw || 0, vx: m.vx || 0, vy: m.vy || 0, vz: m.vz || 0,
       health: m.health, maxHp: m.maxHp || null, age: m.age || 0,
-      tame: !!m.tame, sitting: !!m.sitting, owner: m.owner || null,
+      tame: !!m.tame, sitting: !!m.sitting, owner: m.owner || null, ownerUuid: ownerUuidFor263(m.ownerUuid ?? m.owner) || null,
       name: m.customName || m.name || null, nameVisible: !!m.nameVisible,
       baby: m.baby || 0, love: m.love || 0, cool: m.cool || 0,
       fleece: m.fleece ?? null, sheared: !!m.sheared,
@@ -189,6 +190,9 @@ export class Mobs {
       leashHolder: m.leashHolder ?? null,
       effects: packEffects(m.effects),
       persisted: !!m.persisted,
+      silent: !!m.silent, noGravity: !!m.noGravity, glowing: !!m.glowing, air: m.air ?? null,
+      powered: !!m.powered, villagerType: m.villagerType ?? null, villagerLevel: m.villagerLevel ?? null,
+      burnT: m.burnT || 0, carried: m.carried || 0, carriedMeta: m.carriedMeta || 0,
     };
     return o;
   }
@@ -203,6 +207,9 @@ export class Mobs {
     m.vx = o.vx || 0; m.vy = o.vy || 0; m.vz = o.vz || 0;
     m.health = o.health; m.age = o.age || 0;
     m.tame = !!o.tame; m.sitting = !!o.sitting; m.owner = o.owner || null;
+    m.ownerUuid = o.ownerUuid || (o.owner ? ownerUuidFor263(o.owner) : null);
+    m.burnT = o.burnT || 0;
+    m.carried = o.carried || 0; m.carriedMeta = o.carriedMeta || 0;
     m.customName = o.name || null; m.name = o.name || null; m.nameVisible = !!o.nameVisible;
     m.baby = o.baby || 0; m.love = o.love || 0; m.cool = o.cool || 0;
     if (o.fleece != null && m.type === 91) { m.fleece = o.fleece; }
@@ -237,6 +244,11 @@ export class Mobs {
     m.leashHolder = o.leashHolder ?? null;
     m.persisted = o.persisted !== undefined ? !!o.persisted : false;
     m.effects = unpackEffects(o.effects || o.fx); // o.fx: pre-effects saves
+    m.silent = !!o.silent; m.noGravity = !!o.noGravity; m.glowing = !!o.glowing;
+    if (o.air != null) m.air = o.air;
+    m.powered = !!o.powered;
+    if (o.villagerType != null) m.villagerType = o.villagerType;
+    if (o.villagerLevel != null) m.villagerLevel = o.villagerLevel;
     // max health: slime size drives it; saved maxHp wins over the table
     const maxHp = o.maxHp || (o.size != null && (o.type === 55 || o.type === 62) ? o.size * o.size : (MAXHP[o.type] || 10));
     if (maxHp) {
@@ -244,19 +256,7 @@ export class Mobs {
       this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: maxHp }] });
     }
     m.hpSent = Math.ceil(m.health);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: m.hpSent } });
-    if (m.customName) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 2: m.customName, 3: m.nameVisible ? 1 : 0 } });
-    else if (m.nameVisible) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 3: 1 } });
-    // per-type render state (mirrors the spawn* helpers)
-    if (m.type === 95) this.sendWolfMeta(m);
-    else if (m.type === 98) this.sendOcelotMeta(m);
-    else if (m.type === 91) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: (m.fleece || 0) & 15 } });
-    else if (m.type === 100) this.sendHorseMeta(m);
-    else if (m.type === 120 && o.prof != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.prof } });
-    else if (m.type === 55 || m.type === 62) { if (o.size != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: o.size } }); }
-    else if ((m.type === 101) && o.rabbitType != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 18: m.rabbitType } });
-    else if ((m.type === 104) && o.phantomSize != null) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.phantomSize } });
-    else if ((m.type === 107) && o.puff != null) this.sendPufferMeta(m);
+    sendMobMeta263(this.s, m, { force: true });
     m.restored = true;
     return m;
   }
@@ -496,51 +496,44 @@ export class Mobs {
     const dims = NEW_DIMS[type];
     if (dims) { m.width = dims[0]; m.height = dims[1]; }
     this.list.set(id, m);
-    this.s.send({ name: 'spawn_entity_living', entityId: id, type, x, y, z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, metadata: {} });
-    // maxHealth attribute drives the client boss bar (boss() falls back
-    // to 300/200 only when unset); metadata 6 mirrors current HP below
-    this.s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: hp }] });
-    m.hpSent = Math.ceil(m.health);
-    this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 6: m.hpSent } });
     if (type === 91) {
       // natural fleece variety (vanilla-ish weights: mostly white, rare
       // brown/black/gray/light-gray); breeding inherits (breedMate)
       const r = this.rnd.nextInt(100);
       m.fleece = r < 3 ? 12 : r < 8 ? 15 : r < 13 ? 7 : r < 18 ? 8 : 0;
-      this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 16: m.fleece } });
     }
-    // 26.3 mob variants and state (client metadata mirrors the old 1.8 layout)
+    // 26.3 mob variants and state (sent with the real 26.3 metadata indices)
     if (type === 123) {
       m.axolotlVariant = this.rnd.nextInt(4);
-      this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 17: m.axolotlVariant } });
     } else if (type === 129) {
       m.tame = false; m.sitting = false; m.catType = this.rnd.nextInt(11);
-      this.sendCatMeta(m);
     } else if (type === 132) {
       m.elder = true;
     } else if (type === 133) {
       m.foxType = this.rnd.nextInt(2);
-      this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 17: m.foxType } });
     } else if (type === 134) {
       m.frogVariant = this.rnd.nextInt(3);
-      this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 16: m.frogVariant } });
     } else if (type === 140) {
       m.horseType = 2;
     } else if (type === 142) {
       m.pandaVariant = this.rnd.nextInt(7);
-      this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 17: m.pandaVariant } });
     } else if (type === 148) {
       m.horseType = 4; m.tame = false;
     } else if (type === 150) {
       m.striderCold = this.rnd.nextInt(2);
-      this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 17: m.striderCold } });
     } else if (type === 153) {
       m.llamaCoat = this.rnd.nextInt(4);
-      this.s.send({ name: 'entity_metadata', entityId: id, metadata: { 19: m.llamaCoat } });
     } else if (type === 159) {
-      if (this.rnd.nextInt(20) === 0) { m.baby = 24000; this.sendAgeMeta(m); }
+      if (this.rnd.nextInt(20) === 0) { m.baby = 24000; }
     }
     if (FLYING.has(type)) m.homeY = y;
+    const md = mobMetadata263(m);
+    m._meta263Sent = md;
+    this.s.send({ name: 'spawn_entity_living', entityId: id, type, x, y, z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, name263: mobEntityName263(m), metadata: md });
+    // maxHealth attribute drives the client boss bar (boss() falls back
+    // to 300/200 only when unset); 26.3 health rides as a float (DATA_HEALTH_ID)
+    this.s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: hp }] });
+    m.hpSent = Math.ceil(m.health);
     return m;
   }
 
@@ -557,9 +550,13 @@ export class Mobs {
     }
   }
 
+  sendMeta263(m, opts = {}) {
+    return sendMobMeta263(this.s, m, opts);
+  }
+
   sendBurnMeta(m) {
-    // DataWatcher index 0 bit 0 = burning (vanilla); lit while burnT runs
-    try { this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 0: (m.burnT || 0) > 0 ? 1 : 0 } }); } catch { }
+    // 26.3 shared flags bit 0 (on fire) rides the real metadata helper
+    try { this.sendMeta263(m, { force: true }); } catch { }
   }
   // ---- status effects (vanilla/effects.js: id -> {duration, amplifier}) ----
   addEffect(m, id, duration, amplifier = 0) {
@@ -832,7 +829,7 @@ export class Mobs {
           const nm = typeof this.s.anvilCustomName === 'function' ? this.s.anvilCustomName(heldTag) : null;
           if (nm) {
             m.customName = nm; m.name = nm; m.nameVisible = true; m.persisted = true;
-            this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 2: nm, 3: 1 } });
+            sendMobMeta263(this.s, m, { force: true });
             if (!this.s.isCreative()) { heldTag.count--; if (heldTag.count <= 0) this.s.sinv.main[this.s.game.heldSlot] = null; this.s.syncInventory(); }
             this.s.markDirty && this.s.markDirty();
           }
@@ -1009,10 +1006,8 @@ export class Mobs {
   }
 
   sendAgeMeta(m) {
-    // vanilla growing age: negative dataWatcher 12 renders the baby
-    // (client entities.js: child = m[12] < 0); 0 is adult
-    const grow = m.baby || 0;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 12: grow > 0 ? -grow : 0 } });
+    // 26.3 mob metadata carries a BOOLEAN baby flag (DATA_BABY_ID)
+    this.sendMeta263(m, { force: true });
   }
   breedFeed(m, held) {
     // shared love-mode entry (vanilla 1.8): adults eat one breeding
@@ -1195,7 +1190,7 @@ export class Mobs {
         // lambs inherit one parent's fleece at random (vanilla); the
         // client tints wool from metadata 16 (entities.js)
         b.fleece = (this.rnd.nextInt(2) === 0 ? m.fleece : o.fleece) || 0;
-        this.s.send({ name: 'entity_metadata', entityId: b.id, metadata: { 16: b.fleece & 15 } });
+        sendMobMeta263(this.s, b, { force: true });
       }
       if (m.type === 96) b.shroom = m.shroom || 'red'; // coat inherited
       if (m.type === 116) {
@@ -1206,7 +1201,7 @@ export class Mobs {
         b.health = bhp;
         this.s.send({ name: 'update_attributes', entityId: b.id, properties: [{ key: 'generic.maxHealth', value: bhp }] });
         b.hpSent = bhp;
-        this.s.send({ name: 'entity_metadata', entityId: b.id, metadata: { 6: bhp } });
+        sendMobMeta263(this.s, b, { force: true });
       }
       if (m.type === 95) {
         // pups are born tamed into the owner's pack (vanilla), collar
@@ -1215,7 +1210,7 @@ export class Mobs {
         b.health = 20; b.collar = (this.rnd.nextInt(2) === 0 ? m.collar : o.collar) || 14;
         this.s.send({ name: 'update_attributes', entityId: b.id, properties: [{ key: 'generic.maxHealth', value: 20 }] });
         b.hpSent = 20;
-        this.s.send({ name: 'entity_metadata', entityId: b.id, metadata: { 6: 20 } });
+        sendMobMeta263(this.s, b, { force: true });
         this.sendWolfMeta(b);
       }
       if (m.type === 98) {
@@ -1226,7 +1221,7 @@ export class Mobs {
       if (m.type === 101) {
         // bunnies inherit one parent's skin at random
         b.rabbitType = (this.rnd.nextInt(2) === 0 ? m.rabbitType : o.rabbitType) || 0;
-        this.s.send({ name: 'entity_metadata', entityId: b.id, metadata: { 18: b.rabbitType } });
+        sendMobMeta263(this.s, b, { force: true });
       }
       // 26.3 offspring: kittens are born tamed; the other variants inherit
       // one parent's look (vanilla).
@@ -1235,7 +1230,7 @@ export class Mobs {
         this.sendCatMeta(b);
       }
       if (m.type === 133) { b.foxType = this.rnd.nextInt(2) === 0 ? m.foxType : o.foxType; }
-      if (m.type === 134) { b.frogVariant = this.rnd.nextInt(2) === 0 ? m.frogVariant : o.frogVariant; this.s.send({ name: 'entity_metadata', entityId: b.id, metadata: { 16: b.frogVariant } }); }
+      if (m.type === 134) { b.frogVariant = this.rnd.nextInt(2) === 0 ? m.frogVariant : o.frogVariant; sendMobMeta263(this.s, b, { force: true }); }
       if (m.type === 142) { b.pandaVariant = this.rnd.nextInt(2) === 0 ? m.pandaVariant : o.pandaVariant; }
       if (m.type === 150) { b.striderCold = this.rnd.nextInt(2) === 0 ? m.striderCold : o.striderCold; }
       if (m.type === 153) { b.llamaCoat = this.rnd.nextInt(2) === 0 ? m.llamaCoat : o.llamaCoat; }
@@ -1254,7 +1249,7 @@ export class Mobs {
         const fhp = Math.round((hpA + hpB + 15 + this.rnd.nextInt(8) + this.rnd.nextInt(9)) / 3);
         b.health = fhp; b.maxHp = fhp; b.hpSent = fhp;
         this.s.send({ name: 'update_attributes', entityId: b.id, properties: [{ key: 'generic.maxHealth', value: fhp }] });
-        this.s.send({ name: 'entity_metadata', entityId: b.id, metadata: { 6: fhp } });
+        sendMobMeta263(this.s, b, { force: true });
         const cA = (m.variant || 0) & 255, cB = (o.variant || 0) & 255;
         const kA = ((m.variant || 0) >> 8) & 255, kB = ((o.variant || 0) >> 8) & 255;
         b.variant = (this.rnd.nextInt(2) === 0 ? cA : cB) | ((this.rnd.nextInt(2) === 0 ? kA : kB) << 8);
@@ -1346,7 +1341,7 @@ export class Mobs {
     // melee-only + no daylight burn (vanilla); normal otherwise
     const m = this.spawn(51, x, y, z);
     m.wither = !!wither;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 13: m.wither ? 1 : 0 } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
   spawnElder(x, y, z) {
@@ -1357,7 +1352,7 @@ export class Mobs {
     m.elder = true; m.health = 80; m.maxHp = 80; m.maxHealth = 80;
     this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: 80 }] });
     m.hpSent = 80;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: 80, 16: 4 } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
   spawnVillager(x, y, z) {
@@ -1365,7 +1360,7 @@ export class Mobs {
     // client renders the robe from metadata 16 (entities.js:336)
     const m = this.spawn(120, x, y, z);
     m.prof = this.rnd.nextInt(5);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.prof } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
 
@@ -1375,7 +1370,7 @@ export class Mobs {
     // trees agree; the old 1/1000 roll was un-vanilla, removed)
     const m = this.spawn(101, x, y, z);
     m.rabbitType = this.rnd.nextInt(6);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 18: m.rabbitType } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
 
@@ -1394,7 +1389,7 @@ export class Mobs {
     const hp = (m.horseType === 3 || m.horseType === 4) ? 15 : 15 + this.rnd.nextInt(8) + this.rnd.nextInt(9);
     m.health = hp; m.maxHp = hp; m.hpSent = hp;
     this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: hp }] });
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: hp } });
+    this.sendMeta263(m, { force: true });
     this.sendHorseMeta(m);
     return m;
   }
@@ -1416,7 +1411,7 @@ export class Mobs {
     m.size = size; m.health = size * size;
     this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: size * size }] });
     m.hpSent = Math.ceil(m.health);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: m.hpSent, 16: size } });
+    this.sendMeta263(m, { force: true });
   }
   spawnSlime(x, y, z, size) {
     const m = this.spawn(55, x, y, z);
@@ -1439,7 +1434,7 @@ export class Mobs {
     m.phantomSize = Math.max(0, Math.min(64, size || 0));
     m.anchor = { x, y, z };
     m.phase = 0; m.swoopCd = 60 + this.rnd.nextInt(80);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.phantomSize } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
 
@@ -1453,18 +1448,18 @@ export class Mobs {
     m.salmonSize = v;
     const sc = [0.5, 1, 1.5][v];
     m.width = 0.7 * sc; m.height = 0.4 * sc;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: v } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
 
   spawnPuffer(x, y, z) {
     const m = this.spawn(107, x, y, z);
     m.puff = 0; m.inflate = 0; m.deflateT = 0;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: 0 } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
   sendPufferMeta(m) {
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.puff || 0 } });
+    this.sendMeta263(m, { force: true });
   }
 
   spawnTropical(x, y, z, force) {
@@ -1485,7 +1480,7 @@ export class Mobs {
     }
     if (force) [shape, base, pat, pcol] = force;
     m.tropShape = shape; m.tropBase = base; m.tropPattern = pat; m.tropPatternColor = pcol;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: shape, 17: base, 18: pat, 19: pcol } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
 
@@ -1505,7 +1500,7 @@ export class Mobs {
     this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: hp }] });
     m.hpSent = hp;
     m.coat = this.rnd.nextInt(4); // 0 brown, 1 creamy, 2 gray, 3 white (renderer order)
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: hp, 19: m.coat } });
+    this.sendMeta263(m, { force: true });
     return m;
   }
 
@@ -1563,7 +1558,7 @@ export class Mobs {
   }
 
   sendVexMeta(m) {
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: (m.phase === 1) ? 1 : 0 } });
+    this.sendMeta263(m, { force: true });
   }
 
   evokerTick(m, dist) {
@@ -1612,7 +1607,7 @@ export class Mobs {
       for (const o of this.list.values()) {
         if (o.type === 91 && (o.fleece || 0) === 11 && Math.hypot(o.x - m.x, o.z - m.z) < 16 && !(o.baby > 0)) {
           o.fleece = 14;
-          s.send({ name: 'entity_metadata', entityId: o.id, metadata: { 16: 14 } });
+          sendMobMeta263(s, o, { force: true });
           s.send({ name: 'named_sound_effect', soundName: 'entity.evoker.prepare_wololo', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
           s.send({ name: 'entity_status', entityId: o.id, entityStatus: 7 });
           break;
@@ -1700,7 +1695,7 @@ export class Mobs {
       }
       if (m.health < maxHp) {
         m.health = Math.min(maxHp, m.health + 2); takeOne();
-        s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: Math.ceil(m.health) } });
+        sendMobMeta263(s, m, { force: true });
         return;
       }
     }
@@ -1718,8 +1713,7 @@ export class Mobs {
     return m;
   }
   sendParrotMeta(m) {
-    const flags = (m.sitting ? 1 : 0) | (m.tame ? 4 : 0);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: flags, 19: m.variant || 0, 22: m.dancing ? 1 : 0 } });
+    this.sendMeta263(m, { force: true });
   }
   tameParrot(m) {
     // tamed parrots keep 6 HP and stand (vanilla)
@@ -1899,7 +1893,7 @@ export class Mobs {
   }
 
   sendBearMeta(m) {
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: ((m.anger || 0) > 0 && !(m.baby > 0)) ? 1 : 0 } });
+    this.sendMeta263(m, { force: true });
   }
 
   bearTick(m) {
@@ -2129,16 +2123,15 @@ export class Mobs {
     return m;
   }
   sendWolfMeta(m) {
-    const flags = (m.sitting ? 1 : 0) | (((m.anger || 0) > 0) ? 2 : 0) | (m.tame ? 4 : 0);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: flags, 18: Math.max(1, Math.ceil(m.health)), 20: m.collar || 14 } });
+    this.sendMeta263(m, { force: true });
   }
   tameWolf(m) {
     // 1.8: 20 HP tamed (wild 8), standing, red collar, hearts
-    m.tame = true; m.persisted = true; m.owner = this.s.game && this.s.game.username ? String(this.s.game.username) : (m.owner || null); m.sitting = false; m.anger = 0; m.target = 0;
+    m.tame = true; m.persisted = true; m.owner = this.s.game && this.s.game.username ? String(this.s.game.username) : (m.owner || null); m.ownerUuid = ownerUuidFor263(m.owner); m.sitting = false; m.anger = 0; m.target = 0;
     m.health = 20; m.collar = 14;
     this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: 20 }] });
     m.hpSent = 20;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: 20 } });
+    this.sendMeta263(m, { force: true });
     this.sendWolfMeta(m);
     this.s.send({ name: 'entity_status', entityId: m.id, entityStatus: 7 });
   }
@@ -2167,7 +2160,7 @@ export class Mobs {
     if (held && [319, 320, 363, 364, 365, 366, 367].includes(held.id)) {
       if (m.health < 20) {
         m.health = Math.min(20, m.health + 4); takeOne(); this.sendWolfMeta(m);
-        this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: Math.ceil(m.health) } });
+        sendMobMeta263(this.s, m, { force: true });
         return true;
       }
       return this.breedFeed(m, held);
@@ -2179,7 +2172,7 @@ export class Mobs {
     const s = this.s;
     // tail follows HP (vanilla renders tail angle from meta 18)
     const hpNow = Math.max(1, Math.ceil(m.health));
-    if (m.hpWolfSent !== hpNow) { m.hpWolfSent = hpNow; s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 18: hpNow } }); }
+    if (m.hpWolfSent !== hpNow) { m.hpWolfSent = hpNow; sendMobMeta263(s, m); }
     // anger flag mirror (the shared grudge line decays m.anger)
     const ag = (m.anger || 0) > 0;
     if (!!ag !== !!m.angrySent) { m.angrySent = ag; this.sendWolfMeta(m); }
@@ -2207,12 +2200,10 @@ export class Mobs {
     return m;
   }
   sendOcelotMeta(m) {
-    const flags = (m.sitting ? 1 : 0) | (m.tame ? 4 : 0);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: flags, 18: m.catType || 0 } });
+    this.sendMeta263(m, { force: true });
   }
   sendCatMeta(m) {
-    const flags = (m.sitting ? 1 : 0) | (m.tame ? 4 : 0);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: flags, 18: m.catType || 0 } });
+    this.sendMeta263(m, { force: true });
   }
   catInteract(m, held) {
     const s = this.s, creative = s.isCreative();
@@ -2228,6 +2219,7 @@ export class Mobs {
         if (this.rnd.nextInt(3) === 0) {
           m.tame = true; m.sitting = false; m.persisted = true;
           m.owner = s.game && s.game.username ? String(s.game.username) : null;
+          m.ownerUuid = ownerUuidFor263(m.owner);
           this.sendCatMeta(m);
           s.send({ name: 'entity_status', entityId: m.id, entityStatus: 7 });
         }
@@ -2239,7 +2231,7 @@ export class Mobs {
     if (isFish(held)) {
       if (m.health < 10) {
         m.health = Math.min(10, m.health + 4); takeOne();
-        s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: Math.ceil(m.health) } });
+        sendMobMeta263(s, m, { force: true });
         return true;
       }
       return this.breedFeed(m, held);
@@ -2249,6 +2241,7 @@ export class Mobs {
   tameOcelot(m) {
     // 1.8: tamed strays keep 10 HP, stand, gain a random cat skin, hearts
     m.persisted = true; m.owner = this.s.game && this.s.game.username ? String(this.s.game.username) : (m.owner || null);
+    m.ownerUuid = ownerUuidFor263(m.owner);
     m.tame = true; m.sitting = false;
     m.catType = this.rnd.nextInt(3);
     this.sendOcelotMeta(m);
@@ -2276,7 +2269,7 @@ export class Mobs {
     if (held && held.id === 349) {
       if (m.health < 10) {
         m.health = Math.min(10, m.health + 4); takeOne();
-        s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: Math.ceil(m.health) } });
+        sendMobMeta263(s, m, { force: true });
         return true;
       }
       return this.breedFeed(m, held);
@@ -2292,7 +2285,7 @@ export class Mobs {
     const n = 1 + this.rnd.nextInt(3);
     for (let k = 0; k < n; k++) s.spawnDrop(m.x, m.y + 1, m.z, { id: 35, count: 1, damage: m.fleece || 0, nbt: null });
     m.sheared = true; m.grazeT = 200 + this.rnd.nextInt(600);
-    s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: (m.fleece || 0) | 16 } });
+    sendMobMeta263(s, m, { force: true });
     s.send({ name: 'named_sound_effect', soundName: 'mob.sheep.shear', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
     if (!s.isCreative()) {
       held.damage = (held.damage || 0) + 1;
@@ -2428,7 +2421,7 @@ export class Mobs {
     const s = this.s;
     const foe = dist < 16 && s.health > 0 && !s.noHarm();
     const ag = foe ? 1 : 0;
-    if (ag !== (m.wag || 0)) { m.wag = ag; s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 21: ag } }); }
+    if (ag !== (m.wag || 0)) { m.wag = ag; sendMobMeta263(s, m, { force: true }); }
     if (!foe) return;
     if ((m.throwCd || 0) > 0) m.throwCd--;
     else { this.throwWitch(m, dist); m.throwCd = 60 + this.rnd.nextInt(40); }
@@ -2501,7 +2494,7 @@ export class Mobs {
     if (!foe) m.beamCd = -10;
     else m.beamCd = (m.beamCd ?? -10) + 1;
     const tgt = (foe && m.beamCd >= 0) ? 1 : 0;
-    if (tgt !== (m.beamT ?? -1)) { m.beamT = tgt; s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 17: tgt } }); }
+    if (tgt !== (m.beamT ?? -1)) { m.beamT = tgt; sendMobMeta263(s, m); }
     // elder aura (vanilla): 50m even outside beam range, mining fatigue
     // III for 5 min, reapplied ~1/min with curse sound + HUD ghost
     // (client game_state 10); dim-0 only
@@ -2572,8 +2565,7 @@ export class Mobs {
   }
 
   sendHorseMeta(m) {
-    const flags = (m.tame ? 2 : 0) | (m.saddled ? 4 : 0) | (m.hasChest ? 8 : 0) | (m.eating ? 16 : 0);
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: flags, 19: m.horseType || 0, 20: m.variant || 0, 22: m.armor || 0 } });
+    this.sendMeta263(m, { force: true });
   }
 
   refreshHorseGear(m) {
@@ -2636,7 +2628,7 @@ export class Mobs {
     }
     if ((m.health || maxHp) < maxHp && fd.f > 0) {
       m.health = Math.min(maxHp, (m.health || 0) + fd.f);
-      s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: Math.ceil(m.health) } });
+      sendMobMeta263(s, m, { force: true });
       flag = true;
     }
     if ((m.baby || 0) > 0 && fd.j > 0) {
@@ -2742,9 +2734,8 @@ export class Mobs {
     return true;
   }
   sendPigMeta(m) {
-    // vanilla EntityPig dataWatcher 16: bit 0 = saddled (the client
-    // renders the saddle + offers mounting from this flag)
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: m.saddled ? 1 : 0 } });
+    // 26.3 pig metadata: DATA_SADDLED BOOLEAN + DATA_BOOST_TIME
+    this.sendMeta263(m, { force: true });
   }
   pigTick(m, dist) {
     // ridden pigs are player-driven (vanilla): yaw steers, forward
@@ -2777,13 +2768,13 @@ export class Mobs {
 
   aggrivateEnderman(m) {
     // provoked: scream (meta 18) + near-term teleport (vanilla)
-    if (!m.angry) this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 18: 1 } });
+    if (!m.angry) { m.angry = 1; this.sendMeta263(m, { force: true }); }
     m.angry = 1; m.teleCd = 0;
   }
   calmEnderman(m) {
     if (!m.angry && !m.carried) return;
     m.angry = 0;
-    this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 18: 0 } });
+    this.sendMeta263(m, { force: true });
   }
   enderTeleport(m) {
     // vanilla-style: random ±32 xz landing on dry ground with 2 air above
@@ -2812,7 +2803,7 @@ export class Mobs {
       if (SET.includes(id)) {
         this.s.setBlock(bx, by, bz, 0, { noGravity: true });
         m.carried = id;
-        this.s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: id, 17: 0 } });
+        this.sendMeta263(m, { force: true });
         return true;
       }
     }
@@ -3091,7 +3082,7 @@ export class Mobs {
     const s = this.s;
     if ((m.armorT || 0) > 0) {
       m.armorT--;
-      s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 20: m.armorT } });
+      sendMobMeta263(s, m);
       if (m.armorT <= 0) {
         if (s.rules.mobGriefing) this.blast(m.x, m.y, m.z, 7);
         else {
@@ -3245,10 +3236,10 @@ export class Mobs {
     this.list.set(id, m);
     const slime = type === 55 || type === 62;
     const maxHp = slime && (m.size || 0) > 0 ? m.size * m.size : (MAXHP[type] || 10);
-    s.send({ name: 'spawn_entity_living', entityId: id, type, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, metadata: {} });
+    const md = mobMetadata263(m); m._meta263Sent = md;
+    s.send({ name: 'spawn_entity_living', entityId: id, type, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, name263: mobEntityName263(m), metadata: md });
     s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: maxHp }] });
     m.hpSent = Math.ceil(m.health);
-    s.send({ name: 'entity_metadata', entityId: id, metadata: slime ? { 6: m.hpSent, 16: m.size || 1 } : { 6: m.hpSent } });
     if (type === 103) {
       // zombie -> drowned conversion (the kernel's only spawn path)
       s.send({ name: 'entity_status', entityId: id, entityStatus: 2 });
@@ -3379,28 +3370,28 @@ export class Mobs {
       case 'meta': {
         const m = this.list.get(e.mobId | 0);
         if (!m) break;
-        const sendMeta = (md) => { try { s.send({ name: 'entity_metadata', entityId: m.id, metadata: md }); } catch {} };
+        const sendMeta = () => { try { sendMobMeta263(s, m, { force: true }); } catch {} };
         const kind = e.metaKind | 0, v = e.value;
-        if (m.type === 58 && kind === 12) { m.angry = 1; sendMeta({ 18: 1 }); break; }
-        if (m.type === 58 && kind === 13) { m.carried = v | 0; sendMeta({ 16: m.carried, 17: 0 }); break; }
-        if (m.type === 66 && kind === 14) { m.wag = v; sendMeta({ 21: v }); break; }
-        if (m.type === 64 && kind === 12) { m.armorT = v; sendMeta({ 20: v }); break; }
-        if (m.type === 68 && kind === 13) { m.beamT = v; sendMeta({ 17: v }); break; }
+        if (m.type === 58 && kind === 12) { m.angry = 1; sendMeta(); break; }
+        if (m.type === 58 && kind === 13) { m.carried = v | 0; sendMeta(); break; }
+        if (m.type === 66 && kind === 14) { m.wag = v; sendMeta(); break; }
+        if (m.type === 64 && kind === 12) { m.armorT = v; sendMeta(); break; }
+        if (m.type === 68 && kind === 13) { m.beamT = v; sendMeta(); break; }
         switch (kind) {
           case 0: m.age = v; break;
-          case 1: m.sheared = !!v; m.fleece = v; sendMeta({ 16: (m.fleece || 0) & 15 | (m.sheared ? 16 : 0) }); break;
-          case 2: m.prof = v; sendMeta({ 16: v }); break;
-          case 3: m.fuse = v; sendMeta({ 16: v > 0 ? 1 : 0 }); break;
-          case 4: m.rabbitType = v; sendMeta({ 18: v }); break;
-          case 5: m.size = v; sendMeta({ 16: v }); break;
-          case 6: m.puff = v; sendMeta({ 16: v }); break;
-          case 7: m.variant = v; sendMeta({ 16: v }); break;
+          case 1: m.sheared = !!v; m.fleece = v; sendMeta(); break;
+          case 2: m.prof = v; sendMeta(); break;
+          case 3: m.fuse = v; sendMeta(); break;
+          case 4: m.rabbitType = v; sendMeta(); break;
+          case 5: m.size = v; sendMeta(); break;
+          case 6: m.puff = v; sendMeta(); break;
+          case 7: m.variant = v; sendMeta(); break;
           case 10: m.elder = !!v; break;
-          case 11: m.sitting = !!v; break;
-          case 15: m.hpWolfSent = v; sendMeta({ 18: v }); break;
-          case 18: m.bearStand = v; sendMeta({ 16: v }); break;
-          case 19: m.phase = v; sendMeta({ 16: v }); break;
-          case 20: m.parrotParty = v; sendMeta({ 22: v ? 1 : 0 }); break;
+          case 11: m.sitting = !!v; sendMeta(); break;
+          case 15: m.hpWolfSent = v; break;
+          case 18: m.bearStand = v; sendMeta(); break;
+          case 19: m.phase = v; sendMeta(); break;
+          case 20: m.parrotParty = v; m.dancing = !!v; sendMeta(); break;
           default: break;
         }
         break;
@@ -3502,11 +3493,12 @@ export class Mobs {
       const m = o.m;
       if (!applied.has(m) || !this.list.has(m.id)) continue;
       const hpNow = Math.max(0, Math.ceil(m.health));
-      if (m.hpSent !== hpNow) { m.hpSent = hpNow; s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: hpNow } }); }
+      if (m.hpSent !== hpNow) { m.hpSent = hpNow; sendMobMeta263(s, m); }
       const burnNow = (m.burnT || 0) > 0;
       if (burnNow !== o.burn) this.sendBurnMeta(m);
+      sendMobMeta263(s, m);
       if (m.type === 50 && o.fuse < 0 && m.fuse >= 0 && m.health > 0) {
-        s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: 1 } });
+        sendMobMeta263(s, m);
       }
       if ((s.tickN + m.id) % 4 === 0) {
         const ddx = (m.x - o.x) * 32, ddy = (m.y - o.y) * 32, ddz = (m.z - o.z) * 32;
@@ -3599,7 +3591,8 @@ export class Mobs {
       // boss-bar + hurt visuals: mirror HP into metadata 6 on change only
       // (also repairs the dragon bar, which previously stayed full)
       const hpNow = Math.max(0, Math.ceil(m.health));
-      if (m.hpSent !== hpNow) { m.hpSent = hpNow; s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 6: hpNow } }); }
+      if (m.hpSent !== hpNow) { m.hpSent = hpNow; sendMobMeta263(s, m); }
+      sendMobMeta263(s, m);
       let dx = px - m.x, dz = pz - m.z;
       // defending wolves focus their target, not the player (vanilla)
       // village guards do the same (nearest hostile, golemTick)
@@ -3740,11 +3733,11 @@ export class Mobs {
           if (atFeet === 31) {
             s.setBlock(fx, Math.floor(m.y), fz, 0); // eaten plant pops (no drop, vanilla)
             m.sheared = false;
-            s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: (m.fleece || 0) & 15 } });
+            sendMobMeta263(s, m);
           } else if (below === 2) {
             m.sheared = false;
             s.setBlock(fx, fy, fz, (3 << 4)); // grazed grass becomes dirt (vanilla)
-            s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: (m.fleece || 0) & 15 } });
+            sendMobMeta263(s, m);
           }
         }
       }
@@ -3794,7 +3787,7 @@ export class Mobs {
       } else if (m.type === 54 || m.type === 110) { if (m.doorT) { try { s.send({ name: 'block_break_animation', entityId: m.id, location: { x: Math.floor(m.x), y: Math.floor(m.y), z: Math.floor(m.z) }, destroyStage: -1 }); } catch {} } m.doorT = 0; m.doorStage = -1; }
       if (m.type === 50 && dist < 4 && m.fuse < 0 && s.health > 0 && !this.nearestTameCat(m.x, m.z, 6)) {
         m.fuse = 30; // creeper starts fuse (cats scatter them)
-        s.send({ name: 'entity_metadata', entityId: m.id, metadata: { 16: 1 } }); // DW16 ignited: client swell flash (RenderCreeper)
+        sendMobMeta263(s, m); // 26.3 creeper swelling metadata starts
       }
       if (m.fuse >= 0) {
         m.fuse--;

@@ -315,7 +315,7 @@ section('special mob behaviours on Rust');
   const en = await scenario(58, 20.5, 50, 12.5, 120, (m) => { m.anger = 100; });
   ok('enderman teleport runs in Rust (event 13)', en.kinds.has(13) && !en.err, JSON.stringify(en));
   const sl = await scenario(55, 12.5, 50, 12.5, 3, (m) => { m.size = 2; m.health = 0; });
-  ok('slime size split runs in Rust (children spawned with size metadata)', sl.listSize >= 2 && sl.sent.some((p) => p.name === 'entity_metadata' && p.metadata && p.metadata[16] === 1) && sl.sent.some((p) => p.name === 'update_attributes' && p.properties && p.properties.some((q) => q.key === 'generic.maxHealth' && q.value === 1)) && !sl.err, JSON.stringify({ listSize: sl.listSize, err: sl.err }));
+  ok('slime size split runs in Rust (children spawned with 26.3 size metadata at index 18)', sl.listSize >= 2 && sl.sent.some((p) => (p.name === 'spawn_entity_living' || p.name === 'entity_metadata') && p.metadata && p.metadata[18] === 1) && sl.sent.some((p) => p.name === 'update_attributes' && p.properties && p.properties.some((q) => q.key === 'generic.maxHealth' && q.value === 1)) && !sl.err, JSON.stringify({ listSize: sl.listSize, err: sl.err }));
   // Snow golem fires a snowball (event 12 kind 3) into s.snows.
   s.mobs.list.clear(); s.snows.clear(); s.sent = [];
   const sg = s.mobs.spawn(97, 12.5, 50, 8.5); sg.persisted = true;

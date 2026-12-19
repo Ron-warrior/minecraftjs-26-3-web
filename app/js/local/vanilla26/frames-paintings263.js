@@ -17,6 +17,7 @@
 import { PAINTING_VARIANTS263, PAINTING_VARIANT_COUNT263 } from './painting-variants263-data.js';
 import { getEntity263ByName } from '../../world/entities263.js';
 import { itemName263 } from '../../world/ids263.js';
+import { baseEntityValues263, metaSnapshot263, spawnMeta263, hangingDirection263 } from './other-meta263.js';
 
 export { PAINTING_VARIANTS263, PAINTING_VARIANT_COUNT263 };
 
@@ -240,9 +241,21 @@ export function paintingLoc263(pt) {
 }
 
 /** Full 26.3 fields added to spawn_entity_painting. */
+// Real 26.3 metadata values for a painting: Entity shared fields,
+// HangingEntity DATA_DIRECTION (Direction enum) and DATA_PAINTING_VARIANT_ID.
+export function paintingMetaValues263(pt) {
+  const v = paintingVariant263(pt.variant) || paintingVariant263(pt.title) || BY_ID.get('kebab');
+  return {
+    ...baseEntityValues263({}),
+    DATA_DIRECTION: hangingDirection263(pt.facing),
+    DATA_PAINTING_VARIANT_ID: v ? v.id : (pt.variant || 'kebab'),
+  };
+}
+
 export function paintingSpawnPacket263(pt) {
   const v = paintingVariant263(pt.variant) || paintingVariant263(pt.title) || BY_ID.get('kebab');
   const w = v ? v.width : (pt.w || 1), h = v ? v.height : (pt.h || 1);
+  const metadata = spawnMeta263('painting', paintingMetaValues263(pt), pt);
   return {
     name: 'spawn_entity_painting',
     entityId: pt.eid,
@@ -254,6 +267,7 @@ export function paintingSpawnPacket263(pt) {
     width: w,
     height: h,
     entity263: paintingEntity263(),
+    metadata,
   };
 }
 
@@ -474,17 +488,37 @@ export function frameAt263(s, eid) {
   return (s.frames || []).find((fr) => fr.eid === eid) || null;
 }
 
+// Real 26.3 metadata values for an item frame or glow item frame: Entity
+// shared fields, HangingEntity DATA_DIRECTION, DATA_ITEM and DATA_ROTATION.
+export function frameMetaValues263(fr) {
+  return {
+    ...baseEntityValues263({}),
+    DATA_DIRECTION: hangingDirection263(fr.facing),
+    DATA_ITEM: fr.item || null,
+    DATA_ROTATION: fr.rotation | 0,
+  };
+}
+
 export function frameMeta263(s, fr) {
-  s.send({ name: 'entity_metadata', entityId: fr.eid, metadata: { 8: fr.item || null, 9: fr.rotation || 0 } });
+  const k = frameKindOf(fr);
+  // Vanilla spawn sends the initial non-default values; frame updates send the
+  // full real 26.3 map so any client path (spawn packet or metadata packet)
+  // gets direction, item stack and rotation together.
+  const md = metaSnapshot263(k.entityName, frameMetaValues263(fr));
+  if (fr && typeof fr === 'object') fr._meta263Sent = md;
+  s.send({ name: 'entity_metadata', entityId: fr.eid, metadata: md });
+  return md;
 }
 
 export function frameSpawnPacket263(fr, eid = fr.eid) {
   const k = frameKindOf(fr);
+  const metadata = spawnMeta263(k.entityName, frameMetaValues263(fr), fr);
   return {
     name: 'spawn_entity', entityId: eid, type: 71,
     x: fr.x + 0.5, y: fr.y + 0.5, z: fr.z + 0.5, pitch: 0, yaw: 0,
     objectData: fr.facing | 0, velocity: { x: 0, y: 0, z: 0 },
     glow: k.glow, name263: 'minecraft:' + k.entityName, entity263: frameEntity263(k),
+    metadata,
   };
 }
 
@@ -680,11 +714,11 @@ const api = {
   paintingVariant263, paintingVariants263, legacyPaintingTitle263, isPaintingStack,
   PAINTING_PLACEABLE_IDS263, PAINTING_PLACEABLE_COUNT263, isPaintingPlaceable263,
   paintingEntity263, paintingLayout263, paintingFoot263, paintingFits263, paintingCandidates263,
-  pickPaintingCandidate263, paintingLoc263, paintingSpawnPacket263, paintingAt263,
+  pickPaintingCandidate263, paintingLoc263, paintingSpawnPacket263, paintingMetaValues263, paintingAt263,
   paintingDropStack263, placePainting263, spawnPaintings263, breakPainting263,
   popPaintings263, packPaintings263, loadPaintings263, paintingNbt263,
   frameKindForName, frameEntity263, frameInfoForStack, isFilledMapStack,
-  frameMapInfo263, frameAt263, frameMeta263, frameSpawnPacket263, frameHitbox263,
+  frameMapInfo263, frameAt263, frameMeta263, frameMetaValues263, frameSpawnPacket263, frameHitbox263,
   frameDropStack263, spawnFrames263, placeFrame263, frameUse263, frameHit263,
   popFrames263, packFrames263, loadFrames263, frameNbt263,
 };

@@ -11,6 +11,7 @@
 import { getEntity263ByName } from '../../world/entities263.js';
 import { getItem263ByName } from '../../world/items263.js';
 import { ContainerWindow } from '../../modules/shared.js';
+import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 
 export const BOAT_WOODS263 = Object.freeze([
   'oak', 'spruce', 'birch', 'jungle', 'acacia', 'cherry', 'dark_oak',
@@ -123,15 +124,33 @@ export function boatStack263(info, server) {
   return { id, count: 1, damage: 0, nbt: null };
 }
 
+// Real 26.3 metadata values for a boat or chest boat: Entity shared fields,
+// VehicleEntity hurt/damage and AbstractBoat paddles/bubble time.
+export function boatMetaValues263(b, info) {
+  const ent = info || boatInfoByIndex(b && b.typeIndex) || BOATS263[0];
+  void ent;
+  return {
+    ...baseEntityValues263({}),
+    DATA_ID_HURT: b.hurtTime | 0,
+    DATA_ID_HURTDIR: b.hurtDir === undefined ? 1 : (b.hurtDir | 0),
+    DATA_ID_DAMAGE: Number.isFinite(b.dmg) ? b.dmg : 0,
+    DATA_ID_PADDLE_LEFT: !!b.paddleLeft,
+    DATA_ID_PADDLE_RIGHT: !!b.paddleRight,
+    DATA_ID_BUBBLE_TIME: b.bubbleTime | 0,
+  };
+}
+
 export function boatSpawnPacket(s, id, b) {
   const info = boatInfoByIndex(b.typeIndex) || BY_NAME.get('oak_boat');
   const b263 = boatEntity263(info);
+  const metadata = spawnMeta263(info.entityName, boatMetaValues263(b, info), b);
   return {
     name: 'spawn_entity', entityId: id, type: 1,
     x: b.x, y: b.y, z: b.z, pitch: 0, yaw: b.yaw || 0,
     objectData: info.index, velocity: { x: 0, y: 0, z: 0 },
     boatType: info.wood, chest: !!info.chest,
     name263: 'minecraft:' + info.entityName, entity263: b263,
+    metadata,
   };
 }
 
@@ -156,6 +175,7 @@ export function placeBoat263(s, tx, ty, tz, stack) {
   const b = {
     id, eid: id, x: tx + 0.5, y: waterY + 1, z: tz + 0.5, yaw: s.pos ? (s.pos.yaw || 0) : 0,
     vx: 0, vy: 0, vz: 0, speed: 0.07, age: 0, dmg: 0,
+    hurtTime: 0, hurtDir: 1, paddleLeft: false, paddleRight: false, bubbleTime: 0,
     typeIndex: info.index, chest: info.chest, entityName: info.entityName,
     slots: info.chest ? new Array(27).fill(null) : null,
   };
@@ -196,8 +216,12 @@ export function boatBreakHit263(s, id) {
     const held = s.sinv.main[s.game.heldSlot];
     atk = !held ? 1 : ({ 268: 4, 272: 5, 267: 6, 276: 7, 283: 4, 275: 5, 271: 1 }[held.id] || 1);
   } catch {}
-  b.dmg = (b.dmg | 0) + Math.max(1, Math.round(atk * 10));
-  if ((b.dmg | 0) > 40) boatBreak263(s, id, false, s.isCreative());
+  b.dmg = (Number.isFinite(b.dmg) ? b.dmg : 0) + Math.max(1, Math.round(atk * 10));
+  b.hurtTime = 10;
+  b.hurtDir = 1;
+  const info = boatInfoByIndex(b.typeIndex) || BOATS263[0];
+  sendMetaDiff263(s, b, info.entityName, boatMetaValues263(b, info));
+  if (b.dmg > 40) boatBreak263(s, id, false, s.isCreative());
 }
 
 export function boatBreak263(s, id, crash, noDrop = false) {
@@ -236,9 +260,15 @@ export function boatsTick263(s) {
   if (!s.boats || !s.boats.size) return;
   for (const [id, b] of [...s.boats]) {
     b.age = (b.age || 0) + 1;
-    if ((b.dmg | 0) > 0) b.dmg = Math.max(0, (b.dmg | 0) - 1);
-    if (id !== s.ridingBoat) continue;
+    if (b.dmg > 0) b.dmg = Math.max(0, b.dmg - 1);
+    if ((b.hurtTime | 0) > 0) b.hurtTime = (b.hurtTime | 0) - 1;
     const info = boatInfoByIndex(b.typeIndex) || BOATS263[0];
+    if (id !== s.ridingBoat) {
+      if ((b.bubbleTime | 0) > 0) b.bubbleTime = (b.bubbleTime | 0) - 1;
+      if (b.paddleLeft || b.paddleRight) { b.paddleLeft = false; b.paddleRight = false; }
+      sendMetaDiff263(s, b, info.entityName, boatMetaValues263(b, info));
+      continue;
+    }
     const W = info.entityWidth || DEFAULTS.width;
     const H = info.entityHeight || DEFAULTS.height;
     const F = Math.fround;
@@ -252,13 +282,25 @@ export function boatsTick263(s) {
     }
     if (d0 < 1) b.vy = F(F(b.vy) + F(0.04 * (d0 * 2 - 1)));
     else { if (b.vy < 0) b.vy = F(b.vy / 2); b.vy = F(F(b.vy) + F(0.007)); }
-    // Bubble columns push boats up or down (vanilla).
+    // Bubble columns push boats up or down (vanilla); DATA_ID_BUBBLE_TIME is
+    // set to 60 while above a bubble column and counts down afterwards.
     {
       const cell = s.getBlock(Math.floor(b.x), Math.floor(b.y + 0.1), Math.floor(b.z));
       if (((cell >> 4) & 0xfff) === 279) {
         if (cell & 1) b.vy = F(Math.max(-0.5, F(b.vy) - 0.1));
         else b.vy = F(Math.min(0.7, F(b.vy) + 0.15));
+        if (!((b.bubbleTime | 0) > 0)) b.bubbleTime = 60;
+      } else if ((b.bubbleTime | 0) > 0) {
+        b.bubbleTime = (b.bubbleTime | 0) - 1;
       }
+    }
+    // AbstractBoat.controlBoat paddle formula.
+    {
+      const inputUp = (inp.fwd | 0) > 0;
+      const inputLeft = (inp.side | 0) > 0;
+      const inputRight = (inp.side | 0) < 0;
+      b.paddleLeft = (inputRight && !inputLeft) || inputUp;
+      b.paddleRight = (inputLeft && !inputRight) || inputUp;
     }
     const f = F((s.pos ? s.pos.yaw : 0) + F(-inp.side * 90));
     const a = F(F(f * F(Math.PI)) / 180);
@@ -307,6 +349,7 @@ export function boatsTick263(s) {
       if (bd > 0.0005 && typeof s.stat === 'function') s.stat('stat.boatOneCm', Math.round(bd * 100));
     } catch {}
     if ((s.tickN + id) % 20 === 0) s.send({ name: 'entity_teleport', entityId: id, x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: 0, onGround: false });
+    sendMetaDiff263(s, b, info.entityName, boatMetaValues263(b, info));
   }
 }
 
@@ -403,7 +446,8 @@ export function loadBoats263(s, arr) {
     const id = b.id | 0;
     out.set(id, {
       id, eid: id, x: b.x, y: b.y, z: b.z, yaw: b.yaw || 0,
-      vx: 0, vy: 0, vz: 0, speed: b.speed || 0.07, age: b.age || 0, dmg: 0,
+      vx: 0, vy: 0, vz: 0, speed: b.speed || 0.07, age: b.age || 0, dmg: b.dmg || 0,
+      hurtTime: 0, hurtDir: 1, paddleLeft: false, paddleRight: false, bubbleTime: 0,
       typeIndex: b.typeIndex === undefined ? 0 : (b.typeIndex | 0),
       chest: !!b.chest,
       entityName: b.entityName || (boatInfoByIndex(b.typeIndex) || BOATS263[0]).entityName,
@@ -430,7 +474,7 @@ export const BOAT_COUNTS263 = Object.freeze({ entityTypes: 22, items: 22, woodTy
 
 const api = {
   BOAT_WOODS263, BOATS263, BOAT_COUNTS263, boatInfoByName, boatInfoByIndex,
-  boatInfoForStack, boatEntity263, boatStack263, boatSpawnPacket,
+  boatInfoForStack, boatEntity263, boatStack263, boatSpawnPacket, boatMetaValues263,
   placeBoat263, spawnBoats263, boatBreakHit263, boatBreak263, boatsTick263,
   tryBoardBoat263, dismountBoat263, boatUse263, openBoatChest263,
   syncBoatWindows263, packBoats263, loadBoats263, boatSaveNbt263,

@@ -242,6 +242,76 @@ only to the container directly below; creative breaks drop
 nothing; the 4 non-placeable paintings (earth, fire, water, wind) load and
 spawn only when named.
 
+## Entity metadata update (item 4)
+
+All entity metadata now uses real 26.3 metadata indices and value types
+instead of the legacy 1.8 packed bits. `tools/build-entity-metadata263.mjs`
+reads `external/vanilla263/client.jar` class files and extracts every
+`SynchedEntityData.defineId` field with its `EntityDataSerializers` type and
+`ClassTreeIdRegistry` hierarchy index into `app/data/mc263-entity-metadata.json`
+and `app/js/world/entity-metadata263-data.js`: 44 serializers, 187 classes and
+all 161 entity names. `app/js/world/entityMetadata263.js` provides entry,
+index, field and alias lookups plus flag/pose/direction/dye constants,
+defaults, validation and coercion. `app/js/game/entity-metadata-777.js`
+implements the real 44-type protocol-777 codec, and
+`app/js/protocol/play-codec-777.js` tables `set_entity_data` (0x65).
+Server: `app/js/local/vanilla26/mob-meta263.js` and `mobs.js` send full real
+metadata on spawn and diffs on tick/state change for all 90 legacy mob type
+mappings (live mobs), and
+save the new fields; `app/js/local/vanilla26/other-meta263.js` with the
+item-3 modules and `server.js` covers items, arrows, projectiles, experience
+orbs, TNT, falling blocks, armor stands, item/glow frames, paintings, boats,
+minecarts, fishing bobber, area effect cloud, leash knot and the three
+display entities. The conduit remains a block entity state, not entity
+metadata. Client: `app/js/game/entities.js`, `app/js/game/other-entities263.js`,
+`app/js/render/other-entities263.js` and `app/js/render/entity-renderer.js`
+decode the same indices and drive state, animation and rendering. Round-4
+renderer additions: enderman carried block cube, boat cutouts rotate from the
+left/right paddle metadata, fall-flying body pose, `DATA_PLAYER_MAIN_HAND`
+selects the arm, area-cloud tint disc from radius/waiting/particle colour, and
+text-display brightness dims colour text. The client boat fallback resolves
+`bamboo_raft` and `bamboo_chest_raft`. The mob resolver maps villager
+professions to 26.3 registry ids and resolves `wandering_trader`
+`DATA_UNHAPPY_COUNTER` index 18 and `zombie_villager` `DATA_CONVERTING_ID`
+index 19.
+`tools/build-share.mjs` allows the metadata data and shared modules in
+browser bundles.
+Round-3 fixes: boat damage is a real FLOAT and keeps fractions; the leash
+knot spawn packet carries base Entity metadata 0..7; mob saves keep on-fire
+ticks, enderman carried block state, owner UUID and signed BYTE flags; chunk
+NBT writes float display width/height, cart `DisplayState`/`DisplayOffset`,
+boat `Damage` and per-mob fields (creeper power/fuse, sheep colour/sheared,
+slime size, villager data, owner/collar/variants), omits empty frame `Item`,
+and restores display item stacks with server item context; display item
+stacks and block states resolve to live ids; display text opacity decodes as
+a signed byte; the client decodes real-index display metadata.
+Tests (all passing, 0 failed): `tests/test-entity-metadata-data263.mjs` (194),
+`test-entity-metadata263.mjs` (171), `test-mob-metadata263.mjs` (66),
+`test-other-metadata263.mjs` (67), `test-entity-metadata-client263.mjs` (95),
+`test-entity-metadata-wire263.mjs` (92), `test-entity-metadata-server263.mjs`
+(68), `test-entity-metadata-persist263.mjs` (62),
+`test-entity-metadata-consistency263.mjs` (101),
+`test-entity-metadata-render263.mjs` (131),
+`test-entity-metadata-spawn263.mjs` (139) and
+`test-entity-metadata-all-entities263.mjs` (96); these 12 tests are the new
+item-4 sections for `tests/test-263-all.sh` (125 sections before them, 137
+with them; the full suite passed all 137 sections, EXIT=0).
+Approximations: mob effect particle lists are empty unless set, the cloud
+particle keeps legacy wire id 15 with real colour data because 26.3 particle
+registry ids are not extracted, and the 777 particle codec needs optional data
+hooks for particles with extra data; painting variants travel by name on local
+packets and variant holder ids are not translated through registry names
+(wolf/cat variant textures keep the existing index tables, tropical fish
+decode is best-effort); optional living entity references take a UUID string
+on the 777 wire and may use an entity id locally; the optional global position
+serializer is unused by entity classes and only tested through the codec;
+`PLAY_FIELDS_777` has no spawn-packet tables yet (the metadata value codec and
+`set_entity_data` 0x65 are tabled); command-block cart output is metadata but
+the editor screen still needs a hook; hopper minecart enabled state is not
+metadata in 26.3; chunk entity NBT is written for items, mobs, TNT, frames,
+paintings, carts, boats, displays, clouds and leash knots but not for
+throwables/arrows, and it is not read back on chunk load.
+
 ## Remaining limits
 
 - **Template and fossil features are JS-only.** The 26.3 templates for

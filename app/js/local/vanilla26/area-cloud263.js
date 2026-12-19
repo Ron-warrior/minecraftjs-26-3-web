@@ -29,6 +29,7 @@
 // is what the local client reads for `entity_effect`.
 import { getEntity263ByName } from '../../world/entities263.js';
 import { addEffect as addEffectToMap } from '../vanilla/effects.js';
+import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 
 export const AREA_CLOUD263_ID = 3;
 export const AREA_CLOUD263_NAME = 'area_effect_cloud';
@@ -180,8 +181,21 @@ export function lingeringDuration263(payload) {
 }
 export const lingeringDuration = lingeringDuration263;
 
+// Real 26.3 AreaEffectCloud metadata: Entity shared fields, DATA_RADIUS
+// (FLOAT), DATA_WAITING (BOOLEAN) and DATA_PARTICLE (PARTICLE; the local wire
+// carries the legacy entity_effect particle id 15 with the cloud colour).
+export function cloudMetaValues263(c) {
+  return {
+    ...baseEntityValues263({}),
+    DATA_RADIUS: c.r,
+    DATA_WAITING: !!c.waiting,
+    DATA_PARTICLE: { id: 15, color: (c.color | 0) >>> 0, name: 'minecraft:entity_effect' },
+  };
+}
+
 export function cloudSpawnPacket263(c) {
   const e = cloudEntity263();
+  const metadata = spawnMeta263('area_effect_cloud', cloudMetaValues263(c), c);
   return {
     name: 'spawn_entity_cloud',
     entityId: c.id,
@@ -200,6 +214,7 @@ export function cloudSpawnPacket263(c) {
     waiting: !!c.waiting,
     name263: 'minecraft:' + e.name,
     entity263: { id: e.id, name: e.name, width: e.width, height: e.height },
+    metadata,
   };
 }
 export const lingeringCloudPacket263 = cloudSpawnPacket263;
@@ -269,7 +284,7 @@ function setCloudRadius263(s, c, radius) {
   c.radius = next;
   // 26.3 AreaEffectCloud.setRadius writes synched DATA_RADIUS on every change.
   if (Math.abs(next - old) > 1e-9 && c.id !== null && c.id !== undefined) {
-    send(s, { name: 'entity_metadata', entityId: c.id, metadata: { 20: next } });
+    sendMetaDiff263(s, c, 'area_effect_cloud', cloudMetaValues263(c));
   }
 }
 
@@ -384,6 +399,7 @@ function tickOneCloud263(s, id, c) {
   if (c.duration !== -1 && c.age - c.waitTime >= c.duration) { discardCloud263(s, c); return; }
   const shouldWait = c.age < c.waitTime;
   c.waiting = shouldWait;
+  sendMetaDiff263(s, c, 'area_effect_cloud', cloudMetaValues263(c));
   if (shouldWait) {
     // clientTick: waiting clouds emit 2 particles every other tick
     if (Math.random() < 0.5) lingeredPuff263(s, c, 2);
@@ -537,7 +553,7 @@ const api = {
   DEFAULT_POTION_COLOR263, CLOUD_BREAK_SOUND263, CLOUD_THROW_SOUND263, UNDEAD_TYPES263,
   cloudEntity263, isUndeadMob263, withScaledDuration263, canBeAffected263,
   createCloud263, lingeringCloud263, lingeringDuration263, lingeringDuration,
-  cloudSpawnPacket263, lingeringCloudPacket263, lingeredPuff263,
+  cloudSpawnPacket263, cloudMetaValues263, lingeringCloudPacket263, lingeredPuff263,
   spawnCloud263, spawnLingeringCloud263, lingeredTick263, cloudEffects263,
   packClouds263, loadClouds263, spawnClouds263, cloudNbt263,
 };

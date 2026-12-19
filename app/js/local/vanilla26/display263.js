@@ -33,9 +33,11 @@
 import { parseSnbt } from '../../protocol/snbt.js';
 import { simplify } from '../../protocol/nbt.js';
 import { getEntity263ByName } from '../../world/entities263.js';
+import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 import {
   getBlock263ByName, stateWith263, defaultState263, describeState263,
 } from '../../world/blocks263.js';
+import { liveItemIdByName } from '../../world/live263.js';
 
 export const DISPLAY_ENTITY_NAMES263 = Object.freeze(['item_display', 'block_display', 'text_display']);
 export const DISPLAY_BILLBOARDS263 = Object.freeze(['fixed', 'vertical', 'horizontal', 'center']);
@@ -364,15 +366,40 @@ function parseItemStack263(raw) {
   return { name: 'minecraft:' + b, bare: b, count, components, nbtTag: raw.tag !== undefined ? toPlain(raw.tag) : null };
 }
 
+// Resolve a bare 26.3 item name to its live local row id. Uses the server
+// resolver when present, then the live tables (which the browser initialises
+// from the item data), so loaded displays and standalone tools still get a
+// real stack id instead of null.
+function lookupItemRowId263(s, bareName) {
+  const b = bare(bareName);
+  if (!b) return null;
+  try {
+    if (s && typeof s.itemId263ForDrop === 'function') {
+      const r = s.itemId263ForDrop(b);
+      if (r !== null && r !== undefined) return r | 0;
+    }
+  } catch { /* fall through */ }
+  try {
+    if (s && typeof s.itemIdOf === 'function') {
+      const r = s.itemIdOf('minecraft:' + b);
+      if (r !== null && r !== undefined) return r | 0;
+    }
+  } catch { /* fall through */ }
+  try {
+    if (s && Array.isArray(s.itemsData)) {
+      for (const it of s.itemsData) if (it && bare(it.name) === b) return it.id | 0;
+    }
+  } catch { /* fall through */ }
+  try {
+    const r = liveItemIdByName(b);
+    if (r !== null && r !== undefined) return r | 0;
+  } catch { /* fall through */ }
+  return null;
+}
+
 function resolveItemStackForDisplay(s, parsed) {
   if (!parsed) return null;
-  let rowId = null;
-  try {
-    if (s && typeof s.itemId263ForDrop === 'function') rowId = s.itemId263ForDrop(parsed.bare);
-  } catch { rowId = null; }
-  if ((rowId === null || rowId === undefined) && s && typeof s.itemIdOf === 'function') {
-    try { rowId = s.itemIdOf('minecraft:' + parsed.bare); } catch { rowId = null; }
-  }
+  const rowId = lookupItemRowId263(s, parsed.bare);
   const out = { name: parsed.bare, count: parsed.count, components: parsed.components };
   if (rowId !== null && rowId !== undefined) {
     out.id = rowId | 0;
@@ -522,12 +549,86 @@ export function displayPacketData263(d) {
   return out;
 }
 
-export function displaySpawnPacket263(d) {
+function displayItemStackValue263(data, s) {
+  let st = data && data.item_stack ? data.item_stack : null;
+  if (!(st && Number.isInteger(st.id) && st.id > 0 && st.id < 65536)) {
+    const src = data && data.item ? data.item : null;
+    if (src) {
+      const parsed = typeof src === 'string' ? parseItemStack263(src)
+        : (typeof src === 'object' && (src.name || src.id || src.Id) ? parseItemStack263(src) : null);
+      if (parsed) {
+        const rowId = lookupItemRowId263(s, parsed.bare);
+        st = {
+          name: parsed.bare, count: parsed.count, id: rowId,
+          damage: st && Number.isFinite(st.damage) ? (st.damage | 0) : 0,
+          nbt: parsed.nbtTag || (st && st.nbt) || null,
+        };
+      }
+    }
+  }
+  if (st && Number.isInteger(st.id) && st.id > 0 && st.id < 65536) {
+    return { id: st.id | 0, count: Math.max(1, st.count | 0), damage: st.damage | 0, nbt: st.nbt || null };
+  }
+  const src = data && data.item ? data.item : null;
+  if (src && Number.isInteger(src.id) && src.id > 0 && src.id < 65536) {
+    return { id: src.id | 0, count: Math.max(1, src.count | 0), damage: 0, nbt: src.nbtTag || null };
+  }
+  return null;
+}
+
+// Real 26.3 Display metadata (Entity shared fields + the 15 Display accessors)
+// plus the subclass accessors: ItemDisplay item stack/context, BlockDisplay
+// block state and TextDisplay text/line width/background/opacity/flags.
+export function displayMetaValues263(d, s) {
+  const data = (d && d.data) || defaultDisplayData263(d && d.displayType);
+  const tr = data.transformation || parseTransformation263({});
+  const v3 = (a) => ({ x: num(a && a[0], 0), y: num(a && a[1], 0), z: num(a && a[2], 0) });
+  const q4 = (a) => ({ x: num(a && a[0], 0), y: num(a && a[1], 0), z: num(a && a[2], 0), w: num(a && a[3], 1) });
+  const values = {
+    ...baseEntityValues263({}),
+    DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: data.start_interpolation | 0,
+    DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID: data.interpolation_duration | 0,
+    DATA_POS_ROT_INTERPOLATION_DURATION_ID: data.teleport_duration | 0,
+    DATA_TRANSLATION_ID: v3(tr.translation),
+    DATA_SCALE_ID: v3(tr.scale),
+    DATA_LEFT_ROTATION_ID: q4(tr.left_rotation),
+    DATA_RIGHT_ROTATION_ID: q4(tr.right_rotation),
+    DATA_BILLBOARD_RENDER_CONSTRAINTS_ID: billboardId263(data.billboard),
+    DATA_BRIGHTNESS_OVERRIDE_ID: packBrightness263(data.brightness),
+    DATA_VIEW_RANGE_ID: data.view_range,
+    DATA_SHADOW_RADIUS_ID: data.shadow_radius,
+    DATA_SHADOW_STRENGTH_ID: data.shadow_strength,
+    DATA_WIDTH_ID: data.width,
+    DATA_HEIGHT_ID: data.height,
+    DATA_GLOW_COLOR_OVERRIDE_ID: data.glow_color_override | 0,
+  };
+  if (d.displayType === 'item') {
+    values.DATA_ITEM_STACK_ID = displayItemStackValue263(data, s);
+    values.DATA_ITEM_DISPLAY_ID = Math.max(0, ITEM_DISPLAY_CONTEXTS263.indexOf(data.item_display || 'none'));
+  } else if (d.displayType === 'block') {
+    values.DATA_BLOCK_STATE_ID = data.block_state && Number.isInteger(data.block_state.state) ? (data.block_state.state | 0) : 0;
+  } else if (d.displayType === 'text') {
+    values.DATA_TEXT_ID = typeof data.text === 'string' ? data.text : textJson263(data.text);
+    values.DATA_LINE_WIDTH_ID = data.line_width | 0;
+    values.DATA_BACKGROUND_COLOR_ID = data.background | 0;
+    values.DATA_TEXT_OPACITY_ID = data.text_opacity | 0;
+    values.DATA_STYLE_FLAGS_ID = data.flags | 0;
+  }
+  return values;
+}
+
+/** Snapshot for spawn; records it on d._meta263Sent for later diffs. */
+export function displaySpawnMeta263(d, s) {
+  return spawnMeta263(d.entityName, displayMetaValues263(d, s), d);
+}
+
+export function displaySpawnPacket263(d, s) {
   return {
     name: 'spawn_entity_display', entityId: d.eid, displayType: d.displayType,
     x: d.x, y: d.y, z: d.z, yaw: d.yaw || 0, pitch: d.pitch || 0,
     data: displayPacketData263(d), name263: d.fullName || displayEntityNameForKind263(d.displayType),
     entity263: { id: d.entityId, name: d.entityName, width: num(d.width, 0), height: num(d.height, 0) },
+    metadata: displaySpawnMeta263(d, s),
   };
 }
 
@@ -558,7 +659,7 @@ export function createDisplay263(s, typeName, x, y, z, input) {
   };
   if (!s.displays) s.displays = new Map();
   s.displays.set(eid, rec);
-  if (typeof s.send === 'function') s.send(displaySpawnPacket263(rec));
+  if (typeof s.send === 'function') s.send(displaySpawnPacket263(rec, s));
   return rec;
 }
 
@@ -635,6 +736,7 @@ export function updateDisplay263(s, eid, changesInput) {
       interpolationStart: tick,
     });
   }
+  sendMetaDiff263(s, d, d.entityName, displayMetaValues263(d, s));
   return d;
 }
 
@@ -688,7 +790,7 @@ export function spawnDisplays263(s) {
   for (const d of s.displays.values()) {
     if (d.eid === null || d.eid === undefined) d.eid = s.nextEid++;
     d.id = d.eid;
-    if (typeof s.send === 'function') s.send(displaySpawnPacket263(d));
+    if (typeof s.send === 'function') s.send(displaySpawnPacket263(d, s));
     next.set(d.eid, d);
   }
   s.displays = next;
@@ -814,7 +916,7 @@ const api = {
   DISPLAY_ENTITY_NAMES263, DISPLAY_BILLBOARDS263, ITEM_DISPLAY_CONTEXTS263, TEXT_FLAGS263,
   TEXT_DEFAULT_BACKGROUND263, TEXT_DEFAULT_LINE_WIDTH263, TEXT_DEFAULT_OPACITY263,
   displayType263, displayEntityNameForKind263, parseDisplayInput263, parseDisplayData263,
-  defaultDisplayData263, displayPacketData263, displaySpawnPacket263, createDisplay263,
+  defaultDisplayData263, displayPacketData263, displaySpawnPacket263, displayMetaValues263, displaySpawnMeta263, createDisplay263,
   displayInterpolationProgress263, interpolateDisplay263, argbLerp263, sampleDisplay263,
   updateDisplay263, teleportDisplay263, displayTick263, spawnDisplays263, packDisplays263,
   loadDisplays263, displayNbt263, displayFromNbt263, resolveBlockState263,

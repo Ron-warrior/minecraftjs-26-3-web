@@ -409,6 +409,42 @@ node tests/test-other-entities-rideui263.mjs || exit 1
 echo '== 26.3 other entities: renderer textures and models exist in assets =='
 node tests/test-other-entities-render-assets263.mjs || exit 1
 
+echo '== 26.3 entity metadata: jar-extracted tables and 161 entity mappings =='
+node tests/test-entity-metadata-data263.mjs || exit 1
+
+echo '== 26.3 entity metadata: module lookups, constants and 777 codec =='
+node tests/test-entity-metadata263.mjs || exit 1
+
+echo '== 26.3 entity metadata: mob server metadata (all legacy mob types, ticks, save) =='
+node tests/test-mob-metadata263.mjs || exit 1
+
+echo '== 26.3 entity metadata: other entities server metadata (items, frames, displays, boats, carts, hook, cloud) =='
+node tests/test-other-metadata263.mjs || exit 1
+
+echo '== 26.3 entity metadata: client decode and render/animation state =='
+node tests/test-entity-metadata-client263.mjs || exit 1
+
+echo '== 26.3 entity metadata: protocol-777 wire and set_entity_data =='
+node tests/test-entity-metadata-wire263.mjs || exit 1
+
+echo '== 26.3 entity metadata: real LocalServer end-to-end =='
+node tests/test-entity-metadata-server263.mjs || exit 1
+
+echo '== 26.3 entity metadata: save persistence round trips =='
+node tests/test-entity-metadata-persist263.mjs || exit 1
+
+echo '== 26.3 entity metadata: cross-module consistency =='
+node tests/test-entity-metadata-consistency263.mjs || exit 1
+
+echo '== 26.3 entity metadata: renderer consumption =='
+node tests/test-entity-metadata-render263.mjs || exit 1
+
+echo '== 26.3 entity metadata: spawn packet audit =='
+node tests/test-entity-metadata-spawn263.mjs || exit 1
+
+echo '== 26.3 entity metadata: all entities and legacy mappings coverage =='
+node tests/test-entity-metadata-all-entities263.mjs || exit 1
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"
