@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { setPlatform } from '../app/js/platform/platform.js';
 import { Input } from '../app/js/game/input.js';
+import { TouchControls } from '../app/js/game/touch.js';
 import { DEFAULT_KEYS } from '../app/js/game/settings.js';
 import { stickVector, stickCodes, buttonEdge, needsPointerLock, sprintFromFlick, DIR } from '../app/js/game/touch-math.js';
 import { TOUCH_ICONS, looksLikePng } from '../app/js/gui/touch-textures.js';
@@ -172,6 +173,107 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
   ok('the build inlines the touch icons', /__mcTouchTextures/.test(build) && /app\/assets\/touch/.test(build));
   const settings = readFileSync(new URL('../app/js/game/settings.js', import.meta.url), 'utf8');
   ok('the controller setting defaults on', /gamepad: true/.test(settings));
+}
+
+
+// ---------------------------------------------------------------- touch + open screen (regressions)
+{
+  const P = { on() {}, now: () => 1000, pxScale: 2, dpr: 2, loadSetting: () => null, saveSetting: () => {} };
+  setPlatform(P);
+  const makeGui = () => ({ width: 390, height: 844, scale: 2, assets: null, buttons: [], rects: [], quads: [],
+    button(x, y, w, h, label) { this.buttons.push({ x, y, w, h, label }); }, rect() { this.rects.push(1); }, quad() { this.quads.push(1); },
+    textCentered() {}, blit() {} });
+  const makeTouchGame = (screen) => {
+    const events = [];
+    const input = new Input({ keys: { ...DEFAULT_KEYS } });
+    const game = {
+      gui: makeGui(),
+      settings: { touchscreen: true, keys: { ...DEFAULT_KEYS } },
+      input,
+      inWorld: true,
+      dead: false,
+      hideGui: false,
+      sound: { playUi() {} },
+      screens: {
+        current: screen,
+        onMouse(e) { events.push(e); if (this.current && this.current.onMouse) this.current.onMouse(e); },
+        onMove(e) { events.push({ move: true }); if (this.current && this.current.onMove) this.current.onMove(e); },
+        close() { this.current = null; },
+      },
+      openInventory() {},
+      events,
+    };
+    return game;
+  };
+  // Touch enabled while an inventory-like screen is already open, before the overlay was ever built:
+  // render() and onStart() must build the layout first (old code threw reading closeBtn.x).
+  {
+    const screen = { recipeBook: null, recipeBookBtn: null, onMouse() { this.down = (this.down || 0) + 1; } };
+    const game = makeTouchGame(screen);
+    game.touch = new TouchControls(game);
+    game.touch.seen = true; // a real touch happened (the one that switched touch on)
+    let threw = null;
+    try { game.touch.render(game.gui); } catch (e) { threw = e; }
+    ok('render with a screen open before build does not throw', !threw, threw && threw.message);
+    ok('render builds the overlay layout and close button', game.touch.layoutKey === '390x844' &&
+      !!game.touch.closeBtn && game.touch.buttons.length === 10);
+    ok('the screen close X is drawn over the open screen', game.gui.buttons.some((b) => b.label === 'X' && b.x === game.touch.closeBtn.x));
+    threw = null;
+    try { game.touch.onStart({ touches: [{ id: 5, x: 150, y: 300 }] }); } catch (e) { threw = e; }
+    ok('touch start on an already open screen does not throw', !threw, threw && threw.message);
+    ok('the touch is forwarded to the open screen as mouseDown', screen.down === 1 && game.touch.menuTouch === 5);
+  }
+
+  // A screen touch stays alive across ticks: update() must not drop menuTouch before touchend,
+  // or the screen never receives mouseUp (sliders cannot drag, container items stick to the cursor).
+  {
+    const screen = { recipeBook: null, downs: [], ups: [], moves: 0, onMouse(e) { if (e.down) this.downs.push(e); else this.ups.push(e); }, onMove() { this.moves++; } };
+    const game = makeTouchGame(screen);
+    game.touch = new TouchControls(game);
+    game.touch.seen = true;
+    game.touch.onStart({ touches: [{ id: 7, x: 120, y: 200 }] });
+    ok('screen touch records menuTouch', game.touch.menuTouch === 7);
+    game.touch.update();
+    game.touch.update();
+    ok('ticks with a screen open keep menuTouch alive', game.touch.menuTouch === 7, String(game.touch.menuTouch));
+    ok('ticks with a screen open do not emit a phantom mouseUp', screen.ups.length === 0);
+    game.touch.onMove({ touches: [{ id: 7, x: 180, y: 230 }] });
+    ok('screen drag updates the raw pointer and calls onMove', game.input.rawX === 360 && game.input.rawY === 460 && screen.moves === 1);
+    game.touch.onEnd({ touches: [{ id: 7, x: 180, y: 230 }] });
+    ok('screen touchend delivers mouseUp', screen.ups.length === 1 && game.touch.menuTouch === null);
+  }
+
+  // If a button opens a new screen while the finger is still down, the old gesture does not leak into it.
+  {
+    const first = { recipeBook: null, onMouse() {} };
+    const second = { recipeBook: null, downs: 0, ups: 0, moves: 0, onMouse(e) { if (e.down) this.downs++; else this.ups++; }, onMove() { this.moves++; } };
+    const game = makeTouchGame(first);
+    game.touch = new TouchControls(game);
+    game.touch.seen = true;
+    game.touch.onStart({ touches: [{ id: 3, x: 100, y: 200 }] });
+    game.screens.current = second; // first screen's button opened this one on mouseDown
+    game.touch.update();
+    game.touch.onMove({ touches: [{ id: 3, x: 140, y: 220 }] });
+    game.touch.onEnd({ touches: [{ id: 3, x: 140, y: 220 }] });
+    ok('a mid-gesture screen change does not send mouseMove/mouseUp to the new screen',
+      second.moves === 0 && second.ups === 0 && second.downs === 0 && game.touch.menuTouch === null);
+  }
+
+  // The world stick still releases its keys when a screen opens mid-hold.
+  {
+    const screen = { recipeBook: null, onMouse() {} };
+    const game = makeTouchGame(null);
+    game.touch = new TouchControls(game);
+    game.touch.seen = true;
+    game.touch.render(game.gui);
+    game.touch.onStart({ touches: [{ id: 2, x: 100, y: 700 }] });
+    game.touch.onMove({ touches: [{ id: 2, x: 100, y: 600 }] });
+    game.touch.update();
+    ok('world stick holds the forward key', game.input.down.has(game.settings.keys.forward));
+    game.screens.current = screen;
+    game.touch.update();
+    ok('opening a screen releases the world stick keys', !game.input.down.has(game.settings.keys.forward) && game.touch.stick.id === null);
+  }
 }
 
 console.log('\n' + checks + ' checks, ' + fails + ' failed');

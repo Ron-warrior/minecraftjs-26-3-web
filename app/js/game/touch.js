@@ -52,6 +52,7 @@ export class TouchControls {
     this.lookY = 0;
     this.worldTouch = null;     // { id, x, y, t, moved, using }
     this.menuTouch = null;
+    this.menuScreen = null;
     this.menuXY = null;
     this.autoRelease = [];      // { code, t } one-shot codes (a tap's attack)
     this.stickHeld = new Set(); // codes the stick pressed, so it never lifts a controller's keys
@@ -118,7 +119,8 @@ export class TouchControls {
   // ---------------------------------------------------------------- layout
 
   build() {
-    const gui = this.gui, W = gui.width, H = gui.height;
+    const gui = this.gui, W = gui && gui.width, H = gui && gui.height;
+    if (!(W > 0 && H > 0)) return;
     const key = W + 'x' + H;
     if (key === this.layoutKey) return;
     this.layoutKey = key;
@@ -299,7 +301,10 @@ export class TouchControls {
         return false;
       });
     }
-    if (g.screens.current || !g.inWorld || g.dead) { this.releaseAll(); return; }
+    // Keep an in-progress menu touch alive while a screen is open: its
+    // touchend must reach the screen as mouseUp (sliders, container slots).
+    if (g.screens.current) { this.releaseAll(true); return; }
+    if (!g.inWorld || g.dead) { this.releaseAll(); return; }
     if (!g.input.locked) g.input.locked = true; // the flag movement and look gate on; no pointer lock needed
     const s = this.stick;
     const sprinting = sprintFromFlick(this.sprintState, s.ny < -DIR, P.now());
@@ -315,7 +320,7 @@ export class TouchControls {
     }
   }
 
-  releaseAll() {
+  releaseAll(keepMenu = false) {
     const input = this.game.input;
     this._applyStick([]);
     for (const b of [...this.held.values()]) this._releaseButton(b);
@@ -327,7 +332,7 @@ export class TouchControls {
     this.worldTouch = null;
     this.stick.id = null; this.stick.nx = 0; this.stick.ny = 0;
     this.lookId = null;
-    this.menuTouch = null;
+    if (!keepMenu) { this.menuTouch = null; this.menuScreen = null; this.menuXY = null; }
   }
 
   // ---------------------------------------------------------------- touch events ({touches:[{id,x,y}]}, CSS px)
@@ -349,6 +354,9 @@ export class TouchControls {
   screenStart(t) {
     const g = this.game;
     if (this.menuTouch !== null) return;
+    // A screen can already be open when touch is first enabled (Options).
+    // Build the overlay layout now so closeBtn/layout exist before render.
+    this.build();
     const [gx, gy] = this.toGui(t.x, t.y);
     const c = this.closeBtn;
     if (this.closeVisible() && gx >= c.x && gx < c.x + c.w && gy >= c.y && gy < c.y + c.h) {
@@ -358,6 +366,7 @@ export class TouchControls {
       return;
     }
     this.menuTouch = t.id;
+    this.menuScreen = g.screens.current;
     this.menuXY = [gx, gy];
     const [rx, ry] = this.rawOf(t);
     g.input.rawX = rx; g.input.rawY = ry;
@@ -401,7 +410,11 @@ export class TouchControls {
         this.menuXY = [gx, gy];
         const [rx, ry] = this.rawOf(t);
         g.input.rawX = rx; g.input.rawY = ry;
-        try { g.screens.onMove(); } catch { /* ignore */ }
+        // A button may have opened a different screen mid-gesture; do not
+        // send the old drag to the new screen.
+        if (this.menuScreen === g.screens.current) {
+          try { g.screens.onMove(); } catch { /* ignore */ }
+        }
         break;
       }
       return;
@@ -435,8 +448,11 @@ export class TouchControls {
       if (t.id === this.menuTouch) {
         const [rx, ry] = this.rawOf(t);
         g.input.rawX = rx; g.input.rawY = ry;
-        try { g.screens.onMouse({ down: false, button: 0 }); } catch { /* ignore */ }
+        if (this.menuScreen === g.screens.current) {
+          try { g.screens.onMouse({ down: false, button: 0 }); } catch { /* ignore */ }
+        }
         this.menuTouch = null;
+        this.menuScreen = null;
         this.menuXY = null;
         continue;
       }
@@ -485,6 +501,10 @@ export class TouchControls {
   }
 
   render(gui) {
+    // Always lay out before drawing the screen close button: touch can be
+    // switched on while an in-world screen is already open, before the
+    // overlay was ever visible.
+    this.build();
     if (this.closeVisible()) {
       const c = this.closeBtn;
       let hov = false;

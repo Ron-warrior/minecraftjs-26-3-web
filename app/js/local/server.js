@@ -2349,6 +2349,15 @@ export class LocalServer {
     try { return cellFromState263(state) | 0; } catch { return 0; }
   }
 
+  // Native 26.3 campfires map to legacy stone in stateTable, so interaction and
+  // cooking read the native block state directly instead of the legacy cell.
+  nativeCampfireInfo(x, y, z) {
+    let nb = null;
+    try { nb = typeof this.nativeBlock263At === 'function' ? this.nativeBlock263At(x, y, z) : null; } catch { nb = null; }
+    if (!nb || (nb.name !== 'campfire' && nb.name !== 'soul_campfire')) return null;
+    return { state263: nb.state, soul: nb.name === 'soul_campfire', lit: String((nb.props && nb.props.lit) ?? 'true') === 'true' };
+  }
+
   // Real 26.3 block at a position: { state, name (bare), props, air, row }.
   // Returns null for legacy worlds/chunks (no native sections), so every
   // legacy path keeps its old legacy-cell behaviour.
@@ -12524,7 +12533,7 @@ export class LocalServer {
     const clickedId = idOf(this.getBlock(x, y, z));
     const cdef = this.blockDef ? this.blockDef(clickedId) : null;
     const cname = cdef ? (cdef.name263 || cdef.name) : '';
-    if (!this.sneaking && (clickedId === B.CHEST || clickedId === B.TRAPPED || clickedId === B.ENDER || clickedId === B.CRAFTING || clickedId === B.FURNACE || clickedId === B.FURNACE_LIT || clickedId === B.BLAST_FURNACE || clickedId === B.BLAST_FURNACE_LIT || clickedId === B.SMOKER || clickedId === B.SMOKER_LIT || clickedId === B.HOPPER || clickedId === B.DISPENSER || clickedId === B.DROPPER || clickedId === B.BREWING || clickedId === B.BEACON || clickedId === B.ANVIL || clickedId === B.ENCHANT || cname === 'stonecutter' || cname === 'smithing_table')) {
+    if (!this.sneaking && (clickedId === B.CHEST || clickedId === B.TRAPPED || clickedId === B.ENDER || clickedId === B.CRAFTING || clickedId === B.FURNACE || clickedId === B.FURNACE_LIT || clickedId === B.BLAST_FURNACE || clickedId === B.BLAST_FURNACE_LIT || clickedId === B.SMOKER || clickedId === B.SMOKER_LIT || clickedId === B.HOPPER || clickedId === B.DISPENSER || clickedId === B.DROPPER || clickedId === B.BREWING || clickedId === B.BEACON || clickedId === B.ANVIL || clickedId === B.ENCHANT || cname === 'stonecutter' || cname === 'smithing_table' || this.nativeCampfireInfo(x, y, z))) {
       if (this.interactBlock(x, y, z)) return;
     }
     // command blocks: creative right-click refreshes the editor cache
@@ -15637,11 +15646,16 @@ export class LocalServer {
     for (const [key, c0] of this.campfires) {
       const [x, , z] = key.split(',').map(Number);
       if (Math.abs(x - this.pos.x) > 96 || Math.abs(z - this.pos.z) > 96) continue;
-      const state = this.getBlock(x, yOfKey(key), z);
-      const id = idOf(state);
-      if (id !== B.CAMPFIRE && id !== B.SOUL_CAMPFIRE) continue;
+      const ncf = this.nativeCampfireInfo(x, yOfKey(key), z);
+      let lit;
+      if (ncf) lit = ncf.lit;
+      else {
+        const state = this.getBlock(x, yOfKey(key), z);
+        const id = idOf(state);
+        if (id !== B.CAMPFIRE && id !== B.SOUL_CAMPFIRE) continue;
+        lit = this.campfireLit(state);
+      }
       const c = this.ensureCampfire(key);
-      const lit = this.campfireLit(state);
       if (!c._keys) c._keys = [undefined, undefined, undefined, undefined];
       let changed = false;
       for (let i = 0; i < 4; i++) {
@@ -17754,6 +17768,7 @@ export class LocalServer {
   }
 
   interactBlock(x, y, z) {
+    if (this.nativeCampfireInfo(x, y, z)) return this.openCampfire(x, y, z);
     const id = idOf(this.getBlock(x, y, z));
     const bdef = this.blockDef ? this.blockDef(id) : null;
     const bname263 = bdef ? (bdef.name263 || bdef.name) : '';

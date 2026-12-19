@@ -115,6 +115,17 @@ function srv(blockState = st(1029, 0)) {
   ok('campfire: open window syncs after cooking', s.sent.some((p) => p.name === 'window_items' && p.windowId === 16 && p.items[0] === null));
 }
 
+// ---- native 26.3 campfire (legacy state table maps it to stone) --------------
+{
+  const s = srv(st(1, 0)); // legacy getBlock fallback is stone
+  s.nativeBlock263At = () => ({ state: 24237, name: 'campfire', props: { facing: 'north', lit: 'true', signal_fire: 'false', waterlogged: 'false' }, air: false });
+  ok('campfire: native 26.3 block opens even when getBlock maps to stone', s.interactBlock(0, 64, 0) === true && s.openWin && s.openWin.win.type === 'minecraft:campfire');
+  s.openWin = null;
+  const c = s.ensureCampfire('0,64,0'); c.slots[0] = item(392, 1);
+  for (let i = 0; i < 600; i++) s.campfiresTick();
+  ok('campfire: native 26.3 campfire still cooks', c.slots[0] === null && s.drops.length === 1 && s.drops[0].stack.id === 393, JSON.stringify({ slots: c.slots, drops: s.drops }));
+}
+
 // ---- save round trip --------------------------------------------------------
 {
   const s = srv();
