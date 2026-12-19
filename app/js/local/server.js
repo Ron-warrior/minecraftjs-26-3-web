@@ -56,6 +56,7 @@ import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { staticCollisionBoxes } from '../modules/shared.js';
 import { Mobs } from './mobs.js';
+import { legacyTypeForEggItem } from '../lib/spawn-eggs263.js';
 import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
 import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
@@ -2280,7 +2281,7 @@ export class LocalServer {
           // so re-streams and reboots never double-spawn).
           let dup = false;
           for (const [, m] of this.mobs.list) {
-            if (m.type === 68 && m.elder && Math.abs(m.x - sp.x) < 2 && Math.abs(m.z - sp.z) < 3 && Math.abs(m.y - sp.y) < 3) { dup = true; break; }
+            if (((m.type === 68 && m.elder) || m.type === 132) && Math.abs(m.x - sp.x) < 2 && Math.abs(m.z - sp.z) < 3 && Math.abs(m.y - sp.y) < 3) { dup = true; break; }
           }
           if (dup) continue;
           this.mobs.spawnElder(sp.x, sp.y, sp.z);
@@ -5374,6 +5375,15 @@ export class LocalServer {
       108: 'tropical_fish', 109: 'dolphin', 110: 'husk', 111: 'stray', 112: 'polar_bear',
       113: 'vindicator', 114: 'evoker', 115: 'vex', 116: 'llama', 117: 'parrot', 118: 'zombie_horse',
       119: 'donkey', 120: 'villager',
+      121: 'allay', 122: 'armadillo', 123: 'axolotl', 124: 'bee', 125: 'bogged',
+      126: 'breeze', 127: 'camel', 128: 'camel_husk', 129: 'cat', 130: 'copper_golem',
+      131: 'creaking', 132: 'elder_guardian', 133: 'fox', 134: 'frog', 135: 'happy_ghast',
+      136: 'glow_squid', 137: 'goat', 138: 'hoglin', 139: 'illusioner', 140: 'mule',
+      141: 'nautilus', 142: 'panda', 143: 'parched', 144: 'piglin', 145: 'piglin_brute',
+      146: 'pillager', 147: 'ravager', 148: 'skeleton_horse', 149: 'sniffer', 150: 'strider',
+      151: 'sulfur_cube', 152: 'tadpole', 153: 'trader_llama', 154: 'wandering_trader',
+      155: 'warden', 156: 'wither_skeleton', 157: 'zoglin', 158: 'zombie_nautilus',
+      159: 'zombie_villager',
     };
     return M[type] ? 'minecraft:' + M[type] : null;
   }
@@ -12633,11 +12643,16 @@ export class LocalServer {
       if (face === 1) this.placeStand(x, y, z, face, held);
       return;
     }
-    // spawn eggs (383): right-click spawns the damage-value mob (vanilla;
+    // spawn eggs: base egg 383 (damage = legacy mob type) and the named 26.3
+    // egg item rows both resolve through legacyTypeForEggItem (vanilla;
     // creative never consumes, survival eats one egg per use)
-    if (held && held.id === 383 && this.mobs && (held.damage | 0) > 0) {
+    let eggType = held ? legacyTypeForEggItem(held.id, held.damage || 0) : 0;
+    // Keep the old base-egg behaviour for legacy metadata ids that have no
+    // named 26.3 egg (for example 53 giant): damage > 0 used to spawn directly.
+    if (!eggType && held && held.id === 383 && (held.damage | 0) > 0) eggType = held.damage | 0;
+    if (held && this.mobs && eggType > 0) {
       const o0 = FACE[face] || [0, 1, 0];
-      this.mobs.spawnByType(held.damage | 0, x + o0[0] + 0.5, y + o0[1], z + o0[2] + 0.5);
+      this.mobs.spawnByType(eggType, x + o0[0] + 0.5, y + o0[1], z + o0[2] + 0.5);
       if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
       return;
     }
@@ -14281,6 +14296,18 @@ export class LocalServer {
   useHeldItem() {
     const held = this.sinv.main[this.game.heldSlot];
     if (!held) return;
+    // spawn eggs used on air/non-placeable target: base egg 383 (damage =
+    // legacy mob type) and named 26.3 egg rows spawn in front of the player.
+    const eggType = legacyTypeForEggItem(held.id, held.damage || 0);
+    if (eggType > 0 && this.mobs) {
+      const yaw = (this.pos?.yaw || 0) * Math.PI / 180;
+      const sx = (this.pos?.x || 0) - Math.sin(yaw) * 1.5;
+      const sy = this.pos?.y ?? 0;
+      const sz = (this.pos?.z || 0) + Math.cos(yaw) * 1.5;
+      this.mobs.spawnByType(eggType, sx, sy, sz);
+      if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+      return;
+    }
     // bow draw start (vanilla ItemBow.onItemRightClick -> setItemInUse):
     // the release (dig status 5 -> shootBow) converts ticks-held into
     // charge. First press wins (the client may repeat place while held).

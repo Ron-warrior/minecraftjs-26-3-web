@@ -182,6 +182,67 @@ ok('at least 10 new rows keep copy_state metadata', countCopyState >= 10, String
   ok('every new row with raw loot conditions keeps its compiled metadata', missing === null, missing || (checked + ' tables checked'));
 }
 
+// ---- generated 26.3 entity loot tables (mc263-loot.json) ------------------
+{
+  const ent = read('../app/data/mc263-loot.json');
+  const tables = ent.tables || {};
+  const newMobs = ['allay', 'armadillo', 'axolotl', 'bee', 'bogged', 'breeze', 'camel',
+    'camel_husk', 'cat', 'copper_golem', 'creaking', 'elder_guardian', 'fox', 'frog',
+    'happy_ghast', 'glow_squid', 'goat', 'hoglin', 'illusioner', 'mule', 'nautilus',
+    'panda', 'parched', 'piglin', 'piglin_brute', 'pillager', 'ravager',
+    'skeleton_horse', 'sniffer', 'strider', 'sulfur_cube', 'tadpole', 'trader_llama',
+    'wandering_trader', 'warden', 'wither_skeleton', 'zoglin', 'zombie_nautilus',
+    'zombie_villager'];
+  const missing = newMobs.filter((n) => !tables['entities/' + n]);
+  ok('entity loot data has all 39 new mob tables', missing.length === 0, missing.join(','));
+  for (const n of ['armor_stand', 'mannequin', 'player']) {
+    ok('entity loot data has audit-missing table entities/' + n, !!tables['entities/' + n]);
+  }
+  ok('entity loot data has all 110 tables (93 entities + 16 sheep + fishing)', Object.keys(tables).length === 110, String(Object.keys(tables).length));
+  ok('entity loot data has no unmapped item names', Array.isArray(ent.unmapped) && ent.unmapped.length === 0, JSON.stringify(ent.unmapped));
+  const bad = [];
+  for (const [tn, t] of Object.entries(tables)) {
+    for (const p of t.pools || []) for (const e of p.entries || []) {
+      if (e.kind === 0 && (e.itemId === 0xffff || !Number.isFinite(e.itemId))) bad.push(tn + ':' + e.name);
+    }
+  }
+  ok('every entity loot item entry has a real numeric item id', bad.length === 0, bad.slice(0, 8).join(','));
+
+  const { initIds263, itemName263 } = await import('../app/js/world/ids263.js');
+  initIds263({
+    blocks263: read('../app/data/mc263-blocks.json'),
+    items263: read('../app/data/mc263-items.json'),
+    entities263: read('../app/data/mc263-entities.json'),
+    items18: read('../app/data/items.json'),
+  });
+  const eight = {
+    copper_ingot: 6048, music_disc_lava_chicken: 6283, music_disc_tears: 6296,
+    ochre_froglight: 3443, pearlescent_froglight: 3445, shulker_shell: 6270,
+    tide_armor_trim_smithing_template: 6333, verdant_froglight: 3444,
+  };
+  for (const [name, id] of Object.entries(eight)) {
+    ok('loot item ' + name + ' row id resolves to its 26.3 name', itemName263(id, 0) === 'minecraft:' + name, itemName263(id, 0));
+  }
+  const extra = {
+    bamboo: 3066, breeze_rod: 6247, glow_ink_sac: 6121, nautilus_shell: 6299,
+    ominous_bottle: 6369, saddle: 329, sculk_catalyst: 3299,
+  };
+  for (const [name, id] of Object.entries(extra)) {
+    ok('new-table loot item ' + name + ' resolves to its 26.3 name', itemName263(id, 0) === 'minecraft:' + name, itemName263(id, 0));
+  }
+  // The former 8 unmapped names must appear with real ids in the generated tables.
+  const seen = new Set();
+  for (const t of Object.values(tables)) for (const p of t.pools || []) for (const e of p.entries || []) if (e.kind === 0) seen.add(e.name);
+  for (const name of [...Object.keys(eight), ...Object.keys(extra)]) {
+    ok('generated entity tables map ' + name, seen.has(name));
+  }
+  ok('tables that own drops contain their mapped items',
+    JSON.stringify(tables['entities/copper_golem']).includes('"itemId":6048') &&
+    JSON.stringify(tables['entities/elder_guardian']).includes('"itemId":6333') &&
+    JSON.stringify(tables['entities/pillager']).includes('"itemId":6369') &&
+    JSON.stringify(tables['entities/breeze']).includes('"itemId":6247'), 'mapped itemId missing');
+}
+
 if (failed) {
   console.error(failures.map((f) => 'FAIL ' + f).join('\n'));
   console.error(`loot-data263: ${passed} passed, ${failed} failed`);

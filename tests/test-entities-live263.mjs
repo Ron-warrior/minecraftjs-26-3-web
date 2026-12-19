@@ -39,7 +39,20 @@ function check(name, cond, detail = '') {
 // Every live mob type from mobs.js T/MAXHP maps to a real 26.3 entity.
 const MOB_TYPES = [50, 51, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
   90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
-  110, 111, 112, 113, 114, 115, 116, 117, 120];
+  110, 111, 112, 113, 114, 115, 116, 117, 120,
+  121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139,
+  140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159];
+const NEW_MOB_NAMES = {
+  121: 'allay', 122: 'armadillo', 123: 'axolotl', 124: 'bee', 125: 'bogged',
+  126: 'breeze', 127: 'camel', 128: 'camel_husk', 129: 'cat', 130: 'copper_golem',
+  131: 'creaking', 132: 'elder_guardian', 133: 'fox', 134: 'frog',
+  135: 'happy_ghast', 136: 'glow_squid', 137: 'goat', 138: 'hoglin',
+  139: 'illusioner', 140: 'mule', 141: 'nautilus', 142: 'panda', 143: 'parched',
+  144: 'piglin', 145: 'piglin_brute', 146: 'pillager', 147: 'ravager',
+  148: 'skeleton_horse', 149: 'sniffer', 150: 'strider', 151: 'sulfur_cube',
+  152: 'tadpole', 153: 'trader_llama', 154: 'wandering_trader', 155: 'warden',
+  156: 'wither_skeleton', 157: 'zoglin', 158: 'zombie_nautilus', 159: 'zombie_villager',
+};
 for (const type of MOB_TYPES) {
   const m = mobType263(type);
   check(`mob ${type} maps`, !!m);
@@ -64,8 +77,29 @@ check('ghast width', mobDimensions263(56).width === 4);
 check('legendary pigman name', mobType263(57).name === 'zombified_piglin');
 check('unknown mob null', mobType263(9999) === null);
 check('unknown inverse null', legacyTypeFromMob263('not_a_mob_263') === null);
-check('LEGACY_MOB_ENTITY263 has 51 entries', Object.keys(LEGACY_MOB_ENTITY263).length === 51);
+check('LEGACY_MOB_ENTITY263 has 90 entries', Object.keys(LEGACY_MOB_ENTITY263).length === 90);
 check('mobDimensions263 unknown null', mobDimensions263(9999) === null);
+// Parity-audit 26.3 mobs: every new legacy id names its real 26.3 entity and
+// carries the registry network id plus dimensions.
+for (const [typeStr, name] of Object.entries(NEW_MOB_NAMES)) {
+  const type = Number(typeStr);
+  const m = mobType263(type);
+  const reg = getEntity263ByName(name);
+  check(`new mob ${type} is ${name}`, !!m && m.name === name && m.fullName === 'minecraft:' + name, JSON.stringify(m));
+  check(`new mob ${type} registry exists`, !!reg, name);
+  check(`new mob ${type} network id = registry id`, !!m && !!reg && m.id === reg.id && m.networkId === reg.id, `${m && m.id}/${m && m.networkId}/${reg && reg.id}`);
+  check(`new mob ${type} size from 26.3`, !!m && !!reg && m.width === reg.width && m.height === reg.height, `${m && m.width}x${m && m.height} vs ${reg && reg.width}x${reg && reg.height}`);
+  check(`new mob ${type} inverse`, legacyTypeFromMob263(name) === type, String(legacyTypeFromMob263(name)));
+  check(`new mob ${type} legacy fallback size`, !!mobDimensions263(type) && mobDimensions263(type).width === reg.width && mobDimensions263(type).height === reg.height);
+}
+check('allay 26.3 id 2', mobType263(121).id === 2 && mobType263(121).networkId === 2);
+check('camel_husk 26.3 id 20', mobType263(128).name === 'camel_husk' && mobType263(128).id === 20);
+check('elder_guardian 26.3 id 41', mobType263(132).name === 'elder_guardian' && mobType263(132).id === 41);
+check('wither_skeleton 26.3 id 150', mobType263(156).name === 'wither_skeleton' && mobType263(156).id === 150);
+check('zombie_villager 26.3 id 157', mobType263(159).name === 'zombie_villager' && mobType263(159).id === 157);
+check('warden 26.3 id 146', mobType263(155).name === 'warden' && mobType263(155).id === 146);
+check('happy_ghast size 4x4', mobType263(135).width === 4 && mobType263(135).height === 4);
+check('wither_skeleton size 0.7x2.4', mobType263(156).width === 0.7 && mobType263(156).height === 2.4);
 
 // Item entity and item drops.
 check('item entity 26.3 id', ITEM_ENTITY263.id === getEntity263ByName('item').id);

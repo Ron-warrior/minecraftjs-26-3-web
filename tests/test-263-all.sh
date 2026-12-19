@@ -307,6 +307,14 @@ node rustcore/tools/entity-live-check.mjs
 echo '== real 26.3 mob loot tables Rust vs JS =='
 node tests/test-loot263.mjs
 
+echo '== 39 added mobs: live spawn, AI, drops, eggs and natural spawn data =='
+node tests/test-newmobs263.mjs
+
+node tests/test-spawn-eggs263.mjs
+node tests/test-mob-models263.mjs
+node tests/test-natural-spawns263.mjs
+node tests/test-natural-live263.mjs
+
 echo '== every mob type, stuck arrows, snowballs and death loot Rust vs JS =='
 node tests/test-entity-full263.mjs
 

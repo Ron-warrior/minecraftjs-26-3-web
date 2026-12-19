@@ -39,12 +39,16 @@ const ITEM_MAP = {
   music_disc_chirp: [2259, 0], music_disc_far: [2260, 0], music_disc_mall: [2261, 0],
   music_disc_mellohi: [2262, 0], music_disc_stal: [2263, 0], music_disc_strad: [2264, 0],
   music_disc_ward: [2265, 0], music_disc_11: [2266, 0], music_disc_wait: [2267, 0],
+  // 26.3 items beyond the 1.8 item table use their canonical item row ids
+  // (app/data/items.json rows carry itemId263; itemName263 resolves them).
+  bamboo: [3066, 0], breeze_rod: [6247, 0], glow_ink_sac: [6121, 0],
+  nautilus_shell: [6299, 0], ominous_bottle: [6369, 0], saddle: [329, 0],
+  sculk_catalyst: [3299, 0], armadillo_scute: [6042, 0],
+  copper_ingot: [6048, 0], music_disc_lava_chicken: [6283, 0],
+  music_disc_tears: [6296, 0], ochre_froglight: [3443, 0],
+  pearlescent_froglight: [3445, 0], shulker_shell: [6270, 0],
+  tide_armor_trim_smithing_template: [6333, 0], verdant_froglight: [3444, 0],
 };
-const UNMAPPED = new Set([
-  'copper_ingot', 'music_disc_tears', 'music_disc_lava_chicken', 'ochre_froglight',
-  'pearlescent_froglight', 'verdant_froglight', 'shulker_shell',
-  'tide_armor_trim_smithing_template',
-]);
 const SHEEP_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink',
   'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
 const ROSTER = [
@@ -56,6 +60,14 @@ const ROSTER = [
   'phantom', 'cod', 'salmon', 'pufferfish', 'tropical_fish', 'dolphin', 'husk',
   'stray', 'polar_bear', 'vindicator', 'evoker', 'vex', 'llama', 'parrot',
   'zombie_horse', 'donkey', 'villager', 'wither_skeleton', 'elder_guardian',
+  // 39 missing mods + the 3 other entity tables missing from the audit (40).
+  'allay', 'armadillo', 'axolotl', 'bee', 'bogged', 'breeze', 'camel',
+  'camel_husk', 'cat', 'copper_golem', 'creaking', 'fox', 'frog',
+  'happy_ghast', 'glow_squid', 'goat', 'hoglin', 'illusioner', 'mule',
+  'nautilus', 'panda', 'parched', 'piglin', 'piglin_brute', 'pillager',
+  'ravager', 'skeleton_horse', 'sniffer', 'strider', 'sulfur_cube', 'tadpole',
+  'trader_llama', 'wandering_trader', 'warden', 'zoglin', 'zombie_nautilus',
+  'zombie_villager', 'armor_stand', 'mannequin', 'player',
 ];
 const blank = (v) => String(v || '').replace(/^minecraft:/, '');
 
@@ -72,7 +84,6 @@ function loadTag(kind, name) {
 function itemFor(name) {
   const b = blank(name);
   if (ITEM_MAP[b]) return ITEM_MAP[b];
-  if (UNMAPPED.has(b)) return [0xffff, 0];
   return [0xffff, 0];
 }
 
@@ -306,11 +317,11 @@ function entityKind(name) {
   if (b === 'fireball') return 102;
   if (b === 'small_fireball') return 103;
   if (b === 'wither_skull') return 104;
-  if (b === 'frog') return 200;
+  if (b === 'frog') return 134;
   if (b === 'zombie_horse') return 118;
   if (b === 'chicken') return 93;
-  if (b === 'camel_husk') return 205;
-  if (b === 'skeleton_horse') return 204;
+  if (b === 'camel_husk') return 128;
+  if (b === 'skeleton_horse') return 148;
   const map = {
     creeper: 50, skeleton: 51, spider: 52, giant: 53, zombie: 54, slime: 55,
     ghast: 56, zombified_piglin: 57, enderman: 58, cave_spider: 59, silverfish: 60,
@@ -321,6 +332,16 @@ function entityKind(name) {
     phantom: 104, cod: 105, salmon: 106, pufferfish: 107, tropical_fish: 108,
     dolphin: 109, husk: 110, stray: 111, polar_bear: 112, vindicator: 113,
     evoker: 114, vex: 115, llama: 116, parrot: 117, villager: 120, stray: 111,
+    // 26.3 roster: legacy ids 121-159 (audit order).
+    allay: 121, armadillo: 122, axolotl: 123, bee: 124, bogged: 125,
+    breeze: 126, camel: 127, camel_husk: 128, cat: 129, copper_golem: 130,
+    creaking: 131, elder_guardian: 132, fox: 133, frog: 134, happy_ghast: 135,
+    glow_squid: 136, goat: 137, hoglin: 138, illusioner: 139, mule: 140,
+    nautilus: 141, panda: 142, parched: 143, piglin: 144, piglin_brute: 145,
+    pillager: 146, ravager: 147, skeleton_horse: 148, sniffer: 149, strider: 150,
+    sulfur_cube: 151, tadpole: 152, trader_llama: 153, wandering_trader: 154,
+    warden: 155, wither_skeleton: 156, zoglin: 157, zombie_nautilus: 158,
+    zombie_villager: 159,
   };
   return map[b] || 0;
 }

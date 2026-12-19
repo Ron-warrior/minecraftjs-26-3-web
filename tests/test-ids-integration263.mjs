@@ -31,6 +31,10 @@ import {
 } from '../app/js/local/vanilla26/entities-live263.js';
 import { LocalServer } from '../app/js/local/server.js';
 import { Mobs } from '../app/js/local/mobs.js';
+import {
+  NAMED_SPAWN_EGG_ROWS, legacyTypeForEggItem, namedEggLegacyType,
+  namedEggRowForLegacy, spawnEggItemNameForLegacy,
+} from '../app/js/lib/spawn-eggs263.js';
 import { initBlocks, blocks as regBlocks } from '../app/js/world/blocks.js';
 
 const root = process.cwd() + '/';
@@ -306,6 +310,53 @@ const s = makeLiveServer();
   ok('legacyTypeFromMob263 creeper', legacyTypeFromMob263('creeper') === 50);
   ok('legacyTypeFromMob263 minecraft:pig', legacyTypeFromMob263('minecraft:pig') === 90);
   ok('unknown mob type263 is null', mobType263(9999) === null);
+
+  // Parity-audit 26.3 mobs: legacy id -> 26.3 entity id/name and spawn eggs.
+  const NEW_MOBS = {
+    121: ['allay', 2], 122: ['armadillo', 4], 123: ['axolotl', 7], 124: ['bee', 11],
+    125: ['bogged', 16], 126: ['breeze', 17], 127: ['camel', 19], 128: ['camel_husk', 20],
+    129: ['cat', 21], 130: ['copper_golem', 28], 131: ['creaking', 31], 132: ['elder_guardian', 41],
+    133: ['fox', 55], 134: ['frog', 56], 135: ['happy_ghast', 59], 136: ['glow_squid', 62],
+    137: ['goat', 63], 138: ['hoglin', 65], 139: ['illusioner', 69], 140: ['mule', 88],
+    141: ['nautilus', 89], 142: ['panda', 97], 143: ['parched', 98], 144: ['piglin', 102],
+    145: ['piglin_brute', 103], 146: ['pillager', 104], 147: ['ravager', 112],
+    148: ['skeleton_horse', 119], 149: ['sniffer', 122], 150: ['strider', 132],
+    151: ['sulfur_cube', 133], 152: ['tadpole', 134], 153: ['trader_llama', 138],
+    154: ['wandering_trader', 145], 155: ['warden', 146], 156: ['wither_skeleton', 150],
+    157: ['zoglin', 153], 158: ['zombie_nautilus', 156], 159: ['zombie_villager', 157],
+  };
+  for (const [typeStr, [name, id]] of Object.entries(NEW_MOBS)) {
+    const type = Number(typeStr);
+    ok(`mobType263 ${type} ${name} id ${id}`,
+      mobType263(type)?.name === name && mobType263(type)?.id === id && entityId263(type) === id &&
+      entityName263(type) === 'minecraft:' + name && legacyTypeFromMob263(name) === type,
+      JSON.stringify(mobType263(type)));
+    if (name === 'illusioner') {
+      // 26.3 has no illusioner_spawn_egg item (vanilla has no egg for it), so
+      // the base egg 383:139 is the spawn-egg path; it still spawns type 139.
+      ok('illusioner has no named egg row; base egg 383:139 resolves',
+        namedEggRowForLegacy(type) === null && legacyTypeForEggItem(383, type) === type &&
+        !NAMED_SPAWN_EGG_ROWS[6158 + 38]?.name?.includes('illusioner'));
+      continue;
+    }
+    ok(`base egg 383:${type} names ${name}_spawn_egg`,
+      itemName263(383, type) === `minecraft:${name}_spawn_egg`, itemName263(383, type));
+    {
+      const row = namedEggRowForLegacy(type);
+      ok(`named egg row for ${name} resolves`,
+        legacyTypeForEggItem(row.rowId, 0) === type &&
+        namedEggLegacyType(row.rowId) === type &&
+        spawnEggItemNameForLegacy(type) === name + '_spawn_egg',
+        JSON.stringify(row));
+      ok(`named egg ${row.rowId} names ${name}_spawn_egg`,
+        itemName263(row.rowId, 0) === `minecraft:${name}_spawn_egg`, itemName263(row.rowId, 0));
+      ok(`named egg ${row.rowId} entity263Id ${id}`, row.entity263Id === id, String(row.entity263Id));
+    }
+  }
+  ok('chooseItem(383) empty egg is not spawnable', legacyTypeForEggItem(383, 0) === 0);
+  ok('non-egg item is not spawn egg', legacyTypeForEggItem(264, 0) === 0 && legacyTypeForEggItem(1, 0) === 0);
+  ok('all 88 named egg rows resolve', Object.values(NAMED_SPAWN_EGG_ROWS).every((row) =>
+    row.type > 0 && legacyTypeForEggItem(row.rowId, 0) === row.type && row.entity263Id > 0));
 
   ok('ITEM_ENTITY263 is item', ITEM_ENTITY263.name === 'item' && ITEM_ENTITY263.fullName === 'minecraft:item' &&
     ITEM_ENTITY263.id === getEntity263ByName('item').id);

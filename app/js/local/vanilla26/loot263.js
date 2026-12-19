@@ -46,6 +46,20 @@ const MOB_TABLE = {
   112: 'entities/polar_bear', 113: 'entities/vindicator', 114: 'entities/evoker',
   115: 'entities/vex', 116: 'entities/llama', 117: 'entities/parrot',
   118: 'entities/zombie_horse', 119: 'entities/donkey', 120: 'entities/villager',
+  // 26.3 roster: legacy ids 121-159 (audit order).
+  121: 'entities/allay', 122: 'entities/armadillo', 123: 'entities/axolotl',
+  124: 'entities/bee', 125: 'entities/bogged', 126: 'entities/breeze',
+  127: 'entities/camel', 128: 'entities/camel_husk', 129: 'entities/cat',
+  130: 'entities/copper_golem', 131: 'entities/creaking', 132: 'entities/elder_guardian',
+  133: 'entities/fox', 134: 'entities/frog', 135: 'entities/happy_ghast',
+  136: 'entities/glow_squid', 137: 'entities/goat', 138: 'entities/hoglin',
+  139: 'entities/illusioner', 140: 'entities/mule', 141: 'entities/nautilus',
+  142: 'entities/panda', 143: 'entities/parched', 144: 'entities/piglin',
+  145: 'entities/piglin_brute', 146: 'entities/pillager', 147: 'entities/ravager',
+  148: 'entities/skeleton_horse', 149: 'entities/sniffer', 150: 'entities/strider',
+  151: 'entities/sulfur_cube', 152: 'entities/tadpole', 153: 'entities/trader_llama',
+  154: 'entities/wandering_trader', 155: 'entities/warden', 156: 'entities/wither_skeleton',
+  157: 'entities/zoglin', 158: 'entities/zombie_nautilus', 159: 'entities/zombie_villager',
 };
 
 export function lootTableForMob(mobType, flags = 0) {
@@ -94,14 +108,15 @@ function evalCond(c, ctx, state) {
     }
     case 'etype_tag': {
       const k = condWhoKind(c.who, ctx);
-      return c.tag === 'skeletons' ? (k === 51 || k === 111) : false;
+      return c.tag === 'skeletons' ? (k === 51 || k === 111 || k === 125 || k === 143 || k === 156) : false;
     }
     case 'etype': return condWhoKind(c.who, ctx) === (c.kind || 0);
     case 'direct_etype': return (ctx[13] | 0) === (c.kind || 0);
     case 'source_etype': return (ctx[12] | 0) === (c.kind || 0);
     case 'frog_variant': {
       const want = { warm: 1, cold: 2, temperate: 3 }[c.variant] || 0;
-      return (ctx[12] | 0) === 200 && (ctx[14] | 0) === want;
+      const src = ctx[12] | 0;
+      return (src === 134 || src === 200) && (ctx[14] | 0) === want;
     }
     case 'damage_tag': {
       const bit = c.tag === 'is_projectile' ? 1 : (c.tag === 'is_lightning' ? 2 : 4);

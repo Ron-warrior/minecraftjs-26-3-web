@@ -43,6 +43,16 @@ export const LEGACY_MOB_ENTITY263 = Object.freeze({
   112: 'polar_bear', 113: 'vindicator', 114: 'evoker', 115: 'vex',
   116: 'llama', 117: 'parrot', 118: 'zombie_horse', 119: 'donkey',
   120: 'villager',
+  // Parity-audit 26.3 mobs (legacy type ids 121..159).
+  121: 'allay', 122: 'armadillo', 123: 'axolotl', 124: 'bee', 125: 'bogged',
+  126: 'breeze', 127: 'camel', 128: 'camel_husk', 129: 'cat', 130: 'copper_golem',
+  131: 'creaking', 132: 'elder_guardian', 133: 'fox', 134: 'frog',
+  135: 'happy_ghast', 136: 'glow_squid', 137: 'goat', 138: 'hoglin',
+  139: 'illusioner', 140: 'mule', 141: 'nautilus', 142: 'panda', 143: 'parched',
+  144: 'piglin', 145: 'piglin_brute', 146: 'pillager', 147: 'ravager',
+  148: 'skeleton_horse', 149: 'sniffer', 150: 'strider', 151: 'sulfur_cube',
+  152: 'tadpole', 153: 'trader_llama', 154: 'wandering_trader', 155: 'warden',
+  156: 'wither_skeleton', 157: 'zoglin', 158: 'zombie_nautilus', 159: 'zombie_villager',
 });
 
 const LEGACY_MOB_NAME263 = (() => {
@@ -80,6 +90,26 @@ const LEGACY_SIZE_FALLBACK = {
   116: { width: 0.9, height: 1.87 }, 117: { width: 0.5, height: 0.9 },
   118: { width: 1.3964844, height: 1.6 }, 119: { width: 1.3964844, height: 1.5 },
   120: { width: 0.6, height: 1.95 },
+  121: { width: 0.35, height: 0.6 }, 122: { width: 0.7, height: 0.65 },
+  123: { width: 0.75, height: 0.42 }, 124: { width: 0.55, height: 0.5 },
+  125: { width: 0.6, height: 1.99 }, 126: { width: 0.6, height: 1.77 },
+  127: { width: 1.7, height: 2.375 }, 128: { width: 1.7, height: 2.375 },
+  129: { width: 0.6, height: 0.7 }, 130: { width: 0.49, height: 0.98 },
+  131: { width: 0.9, height: 2.7 }, 132: { width: 1.9975, height: 1.9975 },
+  133: { width: 0.6, height: 0.7 }, 134: { width: 0.5, height: 0.5 },
+  135: { width: 4, height: 4 }, 136: { width: 0.8, height: 0.8 },
+  137: { width: 0.9, height: 1.3 }, 138: { width: 1.3964844, height: 1.4 },
+  139: { width: 0.6, height: 1.95 }, 140: { width: 1.3964844, height: 1.6 },
+  141: { width: 0.875, height: 0.95 }, 142: { width: 1.3, height: 1.25 },
+  143: { width: 0.6, height: 1.99 }, 144: { width: 0.6, height: 1.95 },
+  145: { width: 0.6, height: 1.95 }, 146: { width: 0.6, height: 1.95 },
+  147: { width: 1.95, height: 2.2 }, 148: { width: 1.3964844, height: 1.6 },
+  149: { width: 1.9, height: 1.75 }, 150: { width: 0.9, height: 1.7 },
+  151: { width: 0.49, height: 0.49 }, 152: { width: 0.4, height: 0.3 },
+  153: { width: 0.9, height: 1.87 }, 154: { width: 0.6, height: 1.95 },
+  155: { width: 0.9, height: 2.9 }, 156: { width: 0.7, height: 2.4 },
+  157: { width: 1.3964844, height: 1.4 }, 158: { width: 0.875, height: 0.95 },
+  159: { width: 0.6, height: 1.95 },
 };
 
 function bare(name) { return String(name || '').replace(/^minecraft:/, ''); }
@@ -102,12 +132,12 @@ export function mobType263(legacyType) {
   const name = LEGACY_MOB_ENTITY263[type] || bare(entityName263(type) || '');
   if (!name) return null;
   const e = entryFromName(name);
-  if (e) return e;
+  if (e) return { ...e, networkId: e.id };
   // Registry not initialised: still give the canonical name/id from ids263.
   const id = entityId263(type);
   if (id === null && !name) return null;
   return {
-    name, fullName: full(name), id,
+    name, fullName: full(name), id, networkId: id,
     width: LEGACY_SIZE_FALLBACK[type]?.width ?? null,
     height: LEGACY_SIZE_FALLBACK[type]?.height ?? null,
     category: null, type: null,

@@ -73,6 +73,20 @@ const MOB_SIZES = {
   110: [0.6, 1.95, 1.74], 111: [0.6, 1.95, 1.74], 112: [1.3, 1.4, 1.0],
   113: [0.6, 1.95, 1.74], 114: [0.6, 1.95, 1.74], 115: [0.4, 0.8, 0.4], 116: [0.9, 1.87, 1.62],
   117: [0.5, 0.9, 0.7],
+  // 26.3 mobs (width, height, eye height)
+  121: [0.35, 0.6, 0.51], 122: [0.7, 0.65, 0.55], 123: [0.75, 0.42, 0.36],
+  124: [0.55, 0.5, 0.43], 125: [0.6, 1.99, 1.74], 126: [0.6, 1.77, 1.5],
+  127: [1.7, 2.375, 2.02], 128: [1.7, 2.375, 2.02], 129: [0.6, 0.7, 0.6],
+  130: [0.49, 0.98, 0.83], 131: [0.9, 2.7, 2.3], 132: [1.9975, 1.9975, 0.99875],
+  133: [0.6, 0.7, 0.6], 134: [0.5, 0.5, 0.43], 135: [4, 4, 2.6],
+  136: [0.8, 0.8, 0.64], 137: [0.9, 1.3, 1.1], 138: [1.3964844, 1.4, 1.19],
+  139: [0.6, 1.95, 1.62], 140: [1.3964844, 1.6, 1.36], 141: [0.875, 0.95, 0.81],
+  142: [1.3, 1.25, 1.06], 143: [0.6, 1.99, 1.74], 144: [0.6, 1.95, 1.62],
+  145: [0.6, 1.95, 1.62], 146: [0.6, 1.95, 1.62], 147: [1.95, 2.2, 1.87],
+  148: [1.3964844, 1.6, 1.36], 149: [1.9, 1.75, 1.49], 150: [0.9, 1.7, 1.445],
+  151: [0.49, 0.49, 0.31], 152: [0.4, 0.3, 0.25], 153: [0.9, 1.87, 1.62],
+  154: [0.6, 1.95, 1.62], 155: [0.9, 2.9, 2.465], 156: [0.7, 2.4, 2.1],
+  157: [1.3964844, 1.4, 1.19], 158: [0.875, 0.95, 0.81], 159: [0.6, 1.95, 1.74],
 };
 const MOB_NAMES = {
   50: 'Creeper', 51: 'Skeleton', 52: 'Spider', 53: 'Giant', 54: 'Zombie', 55: 'Slime', 56: 'Ghast', 57: 'PigZombie', 58: 'Enderman',
@@ -85,6 +99,15 @@ const MOB_NAMES = {
   110: 'Husk', 111: 'Stray', 112: 'PolarBear',
   113: 'Vindicator', 114: 'Evoker', 115: 'Vex', 116: 'Llama',
   117: 'Parrot',
+  // 26.3 mobs
+  121: 'Allay', 122: 'Armadillo', 123: 'Axolotl', 124: 'Bee', 125: 'Bogged',
+  126: 'Breeze', 127: 'Camel', 128: 'Camel Husk', 129: 'Cat', 130: 'Copper Golem',
+  131: 'Creaking', 132: 'Elder Guardian', 133: 'Fox', 134: 'Frog', 135: 'Happy Ghast',
+  136: 'Glow Squid', 137: 'Goat', 138: 'Hoglin', 139: 'Illusioner', 140: 'Mule',
+  141: 'Nautilus', 142: 'Panda', 143: 'Parched', 144: 'Piglin', 145: 'Piglin Brute',
+  146: 'Pillager', 147: 'Ravager', 148: 'Skeleton Horse', 149: 'Sniffer', 150: 'Strider',
+  151: 'Sulfur Cube', 152: 'Tadpole', 153: 'Trader Llama', 154: 'Wandering Trader',
+  155: 'Warden', 156: 'Wither Skeleton', 157: 'Zoglin', 158: 'Zombie Nautilus', 159: 'Zombie Villager',
 };
 const OBJECT_SIZES = {
   1: [1.5, 0.6], 2: [0.25, 0.25], 10: [0.98, 0.7], 50: [0.98, 0.98], 51: [2, 2], 60: [0.5, 0.5], 61: [0.25, 0.25], 62: [0.25, 0.25],
@@ -396,6 +419,13 @@ export class EntityManager {
         case 95: if (m[16] !== undefined) { e.sitting = !!(m[16] & 1); e.angry = !!(m[16] & 2); e.tamed = !!(m[16] & 4); }
           if (m[18] !== undefined) e.wolfHealth = m[18]; if (m[20] !== undefined) e.collar = m[20]; break;
         case 98: if (m[16] !== undefined) { e.sitting = !!(m[16] & 1); e.tamed = !!(m[16] & 4); } if (m[18] !== undefined) e.catType = m[18]; break;
+        case 129: if (m[16] !== undefined) { e.sitting = !!(m[16] & 1); e.tamed = !!(m[16] & 4); } if (m[18] !== undefined) e.catType = m[18]; break;
+        case 134: if (m[16] !== undefined) e.frogVariant = m[16] & 3; break;
+        case 127: case 128: if (m[16] !== undefined) e.saddled = !!m[16]; break;
+        case 123: if (m[17] !== undefined) e.axolotlVariant = m[17] & 3; break;
+        case 133: if (m[17] !== undefined) e.foxType = m[17] & 1; break;
+        case 150: if (m[17] !== undefined) e.striderCold = !!m[17]; break;
+        case 142: if (m[17] !== undefined) e.pandaVariant = m[17] & 7; break;
         case 120: if (m[16] !== undefined) e.profession = m[16]; break;
         case 58: if (m[16] !== undefined) e.carried = m[16]; if (m[17] !== undefined) e.carriedMeta = m[17]; if (m[18] !== undefined) e.screaming = !!m[18]; break;
         case 65: if (m[16] !== undefined) e.hanging = !!(m[16] & 1); break;

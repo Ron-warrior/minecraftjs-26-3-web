@@ -11,6 +11,7 @@ import { blocks, blocksByName } from '../world/blocks.js';
 import { rayBox } from '../world/world.js';
 import { copy } from './container.js';
 import { runUseBlockHooks, runUseEntityHooks } from '../modules/game-api.js';
+import { legacyTypeForEggItem } from '../lib/spawn-eggs263.js';
 
 const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_table', 'furnace', 'lit_furnace', 'dispenser', 'dropper',
   'hopper', 'brewing_stand', 'enchanting_table', 'anvil', 'beacon', 'wooden_door', 'spruce_door', 'birch_door', 'jungle_door',
@@ -640,7 +641,8 @@ export class Interaction {
   // Item.onItemUse on the client: whether the click "worked" (decides the swing), with the client-side effects
   _onItemUse(t, held) {
     const g = this.game, w = g.world, id = held.id;
-    if(g.gameMode===2&&!LEGACY_UNRESTRICTED_USE.has(id)&&!adventureAllows(g,held,'CanPlaceOn',t))return false;
+    const eggType = legacyTypeForEggItem(id, held.damage || 0);
+    if(g.gameMode===2&&!eggType&&!LEGACY_UNRESTRICTED_USE.has(id)&&!adventureAllows(g,held,'CanPlaceOn',t))return false;
     const st = w.getState(t.x, t.y, t.z), b = blocks[st >> 4];
     const above = (y) => blocks[w.getState(t.x, y, t.z) >> 4];
     const air = (bb) => !bb || bb.id === 0;
@@ -655,6 +657,7 @@ export class Interaction {
       held.count--; // the server's slot update follows
       return true;
     }
+    if (eggType > 0) return true; // 26.3 named spawn egg returns early on the client
     switch (id) {
       case 259: return true; // flint and steel
       case 295: case 361: case 362: case 391: case 392: // seeds / carrot / potato

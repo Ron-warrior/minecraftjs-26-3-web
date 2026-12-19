@@ -154,7 +154,7 @@ const VARIANT_NAMES = {
   2265: () => 'music_disc_ward', 2266: () => 'music_disc_11', 2267: () => 'music_disc_wait',
 };
 
-// 1.8 spawn egg metadata uses the mob entity type id (50..120).
+// 1.8 spawn egg metadata uses the mob entity type id (50..159).
 const SPAWN_EGG_BY_TYPE = {
   50: 'creeper', 51: 'skeleton', 52: 'spider', 54: 'zombie', 55: 'slime', 56: 'ghast',
   57: 'zombified_piglin', 58: 'enderman', 59: 'cave_spider', 60: 'silverfish', 61: 'blaze',
@@ -165,6 +165,15 @@ const SPAWN_EGG_BY_TYPE = {
   106: 'salmon', 107: 'pufferfish', 108: 'tropical_fish', 109: 'dolphin', 110: 'husk',
   111: 'stray', 112: 'polar_bear', 113: 'vindicator', 114: 'evoker', 115: 'vex',
   116: 'llama', 117: 'parrot', 120: 'villager',
+  121: 'allay', 122: 'armadillo', 123: 'axolotl', 124: 'bee', 125: 'bogged',
+  126: 'breeze', 127: 'camel', 128: 'camel_husk', 129: 'cat', 130: 'copper_golem',
+  131: 'creaking', 132: 'elder_guardian', 133: 'fox', 134: 'frog',
+  135: 'happy_ghast', 136: 'glow_squid', 137: 'goat', 138: 'hoglin',
+  139: 'illusioner', 140: 'mule', 141: 'nautilus', 142: 'panda', 143: 'parched',
+  144: 'piglin', 145: 'piglin_brute', 146: 'pillager', 147: 'ravager',
+  148: 'skeleton_horse', 149: 'sniffer', 150: 'strider', 151: 'sulfur_cube',
+  152: 'tadpole', 153: 'trader_llama', 154: 'wandering_trader', 155: 'warden',
+  156: 'wither_skeleton', 157: 'zoglin', 158: 'zombie_nautilus', 159: 'zombie_villager',
 };
 function spawnEggName263(meta) {
   const mob = SPAWN_EGG_BY_TYPE[meta];
@@ -190,6 +199,15 @@ const ENTITY_BY_TYPE = {
   109: 'dolphin', 110: 'husk', 111: 'stray', 112: 'polar_bear', 113: 'vindicator',
   114: 'evoker', 115: 'vex', 116: 'llama', 117: 'parrot', 118: 'zombie_horse',
   119: 'donkey', 120: 'villager',
+  121: 'allay', 122: 'armadillo', 123: 'axolotl', 124: 'bee', 125: 'bogged',
+  126: 'breeze', 127: 'camel', 128: 'camel_husk', 129: 'cat', 130: 'copper_golem',
+  131: 'creaking', 132: 'elder_guardian', 133: 'fox', 134: 'frog',
+  135: 'happy_ghast', 136: 'glow_squid', 137: 'goat', 138: 'hoglin',
+  139: 'illusioner', 140: 'mule', 141: 'nautilus', 142: 'panda', 143: 'parched',
+  144: 'piglin', 145: 'piglin_brute', 146: 'pillager', 147: 'ravager',
+  148: 'skeleton_horse', 149: 'sniffer', 150: 'strider', 151: 'sulfur_cube',
+  152: 'tadpole', 153: 'trader_llama', 154: 'wandering_trader', 155: 'warden',
+  156: 'wither_skeleton', 157: 'zoglin', 158: 'zombie_nautilus', 159: 'zombie_villager',
 };
 
 // 26.3 blocks that are not in the captured registry must never be emitted.
@@ -416,7 +434,7 @@ function hasItem263(name) {
 export function itemName263(id, damage = 0) {
   const iid = id | 0;
   const dmg = damage | 0;
-  // Spawn eggs use the mob entity type id (0..120) in the damage value; other
+  // Spawn eggs use the mob entity type id (0..159) in the damage value; other
   // metadata variants use the low 4 bits.
   const meta = iid === 383 ? dmg : (dmg & 15);
   let name = null;

@@ -178,12 +178,12 @@ pub fn eval_cond(c: &Cond, ctx: &Ctx, rng: &mut u64) -> bool {
         Cond::EntityTag { who, tag } => {
             let k = ctx.who_kind(*who);
             match tag {
-                0 => k == 51 || k == 111,
+                0 => k == 51 || k == 111 || k == 125 || k == 143 || k == 156,
                 _ => false,
             }
         }
         Cond::EntityIs { who, kind } => ctx.who_kind(*who) == *kind,
-        Cond::FrogVariant(v) => ctx.source_kind == 200 && ctx.frog_variant == *v,
+        Cond::FrogVariant(v) => (ctx.source_kind == 134 || ctx.source_kind == 200) && ctx.frog_variant == *v,
         Cond::DamageTag { bit, expected } => {
             let set = (ctx.damage_bits & (*bit as u32)) != 0;
             set == *expected
@@ -410,6 +410,45 @@ fn table_name_for_mob(mob_type: i32, flags: i32) -> Option<&'static str> {
         118 => "entities/zombie_horse",
         119 => "entities/donkey",
         120 => "entities/villager",
+        121 => "entities/allay",
+        122 => "entities/armadillo",
+        123 => "entities/axolotl",
+        124 => "entities/bee",
+        125 => "entities/bogged",
+        126 => "entities/breeze",
+        127 => "entities/camel",
+        128 => "entities/camel_husk",
+        129 => "entities/cat",
+        130 => "entities/copper_golem",
+        131 => "entities/creaking",
+        132 => "entities/elder_guardian",
+        133 => "entities/fox",
+        134 => "entities/frog",
+        135 => "entities/happy_ghast",
+        136 => "entities/glow_squid",
+        137 => "entities/goat",
+        138 => "entities/hoglin",
+        139 => "entities/illusioner",
+        140 => "entities/mule",
+        141 => "entities/nautilus",
+        142 => "entities/panda",
+        143 => "entities/parched",
+        144 => "entities/piglin",
+        145 => "entities/piglin_brute",
+        146 => "entities/pillager",
+        147 => "entities/ravager",
+        148 => "entities/skeleton_horse",
+        149 => "entities/sniffer",
+        150 => "entities/strider",
+        151 => "entities/sulfur_cube",
+        152 => "entities/tadpole",
+        153 => "entities/trader_llama",
+        154 => "entities/wandering_trader",
+        155 => "entities/warden",
+        156 => "entities/wither_skeleton",
+        157 => "entities/zoglin",
+        158 => "entities/zombie_nautilus",
+        159 => "entities/zombie_villager",
         _ => return None,
     })
 }

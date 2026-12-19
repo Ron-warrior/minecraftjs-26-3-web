@@ -10,6 +10,7 @@ import { poseInterval } from './lod.js';
 import { SWIM_POSE, swimState } from '../game/swim-pose.js';
 // Entity rendering (RenderManager + Render* classes) on the gfx scene graph.
 import * as M from './entity-models.js';
+import * as M263 from './entity-models263.js';
 
 const M_dragon = () => M.dragonParts();
 import { entityMaterial, entityMesh, modelDevice } from './boxmodel.js';
@@ -53,6 +54,13 @@ const RABBIT_TEX = ['brown', 'white', 'black', 'white_splotched', 'gold', 'salt'
 const CAT_TEX = ['ocelot', 'black', 'red', 'siamese'];
 // Modern cat skins: ocelot kept its name, tamed breeds gained a cat_ prefix.
 const CAT_SKIN = { ocelot: 'ocelot', black: 'cat_black', red: 'cat_red', siamese: 'cat_siamese' };
+// 26.3 cat breed skins (legacy meta order 0..10; default tabby when absent).
+const CAT263_TEX = ['cat_tabby', 'cat_black', 'cat_red', 'cat_siamese', 'cat_british_shorthair',
+  'cat_calico', 'cat_persian', 'cat_ragdoll', 'cat_white', 'cat_jellie', 'cat_all_black'];
+const CAT263_SKINS = new Set(CAT263_TEX);
+const AXOLOTL263_TEX = ['axolotl_wild', 'axolotl_lucy', 'axolotl_gold', 'axolotl_cyan', 'axolotl_blue'];
+const FROG263_TEX = ['frog_temperate', 'frog_warm', 'frog_cold'];
+const PANDA263_TEX = ['panda', 'panda_lazy', 'panda_worried', 'panda_playful', 'panda_aggressive', 'panda_weak', 'panda_brown'];
 // 26.x farm-animal variants by climate (cold/warm/temperate). Vanilla uses
 // biome tags; the 1.8 biome set has no modern biomes, so approximate with the
 // 1.8 temperature the world actually stores: <=0.15 cold (snowy), >=0.95 warm
@@ -450,6 +458,49 @@ export class EntityRenderer {
       case 116: return 'entity/llama/llama_' + (['brown', 'creamy', 'gray', 'white'][e.llamaCoat || 0] || 'creamy') + '.png';
       case 117: return 'entity/parrot/parrot_' + (['red_blue', 'blue', 'green', 'yellow_blue', 'grey'][e.parrotVariant || 0] || 'red_blue') + '.png';
       case 120: return 'entity/villager/villager.png';
+      case 121: return 'entity/allay/allay.png';
+      case 122: return 'entity/armadillo/armadillo.png';
+      case 123: return 'entity/axolotl/' + (AXOLOTL263_TEX[e.axolotlVariant | 0] || 'axolotl_wild') + '.png';
+      case 124: return e.angry ? 'entity/bee/bee_angry.png' : e.nectar ? 'entity/bee/bee_nectar.png' : 'entity/bee/bee.png';
+      case 125: return 'entity/skeleton/bogged.png';
+      case 126: return 'entity/breeze/breeze.png';
+      case 127: return 'entity/camel/camel.png';
+      case 128: return 'entity/camel/camel_husk.png';
+      case 129: {
+        const ct = e.catType;
+        const skin = typeof ct === 'string' ? (CAT_SKIN[ct] || ct) : CAT263_TEX[ct | 0];
+        return 'entity/cat/' + (CAT263_SKINS.has(skin) ? skin : 'cat_tabby') + '.png';
+      }
+      case 130: return 'entity/copper_golem/copper_golem.png';
+      case 131: return 'entity/creaking/creaking.png';
+      case 132: return 'entity/guardian/guardian_elder.png';
+      case 133: return e.foxType === 1 ? 'entity/fox/fox_snow.png' : 'entity/fox/fox.png';
+      case 134: return 'entity/frog/' + (FROG263_TEX[e.frogVariant | 0] || 'frog_temperate') + '.png';
+      case 135: return 'entity/ghast/happy_ghast.png';
+      case 136: return 'entity/squid/glow_squid.png';
+      case 137: return 'entity/goat/goat.png';
+      case 138: return 'entity/hoglin/hoglin.png';
+      case 139: return 'entity/illager/illusioner.png';
+      case 140: return 'entity/horse/mule.png';
+      case 141: return 'entity/nautilus/nautilus.png';
+      case 142: return 'entity/panda/' + (PANDA263_TEX[e.pandaVariant | 0] || 'panda') + '.png';
+      case 143: return 'entity/skeleton/parched.png';
+      case 144: return 'entity/piglin/piglin.png';
+      case 145: return 'entity/piglin/piglin_brute.png';
+      case 146: return 'entity/illager/pillager.png';
+      case 147: return 'entity/illager/ravager.png';
+      case 148: return 'entity/horse/horse_skeleton.png';
+      case 149: return 'entity/sniffer/sniffer.png';
+      case 150: return 'entity/strider/strider.png';
+      case 151: return 'entity/sulfur_cube/sulfur_cube_outer.png';
+      case 152: return 'entity/tadpole/tadpole.png';
+      case 153: return 'entity/equipment/llama_body/trader_llama.png';
+      case 154: return 'entity/wandering_trader/wandering_trader.png';
+      case 155: return 'entity/warden/warden.png';
+      case 156: return 'entity/skeleton/wither_skeleton.png';
+      case 157: return 'entity/hoglin/zoglin.png';
+      case 158: return 'entity/nautilus/zombie_nautilus.png';
+      case 159: return 'entity/zombie_villager/zombie_villager.png';
       default: return 'entity/steve.png';
     }
   }
@@ -505,6 +556,45 @@ export class EntityRenderer {
       case 116: return M.llama();
       case 117: return M.parrot();
       case 120: return M.villager(64, 64, false);
+      case 121: return M263.allay();
+      case 122: return M263.armadillo();
+      case 123: return M263.axolotl();
+      case 124: return M263.bee();
+      case 125: return M263.bogged();
+      case 126: return M263.breeze();
+      case 127: return M263.camel();
+      case 128: return M263.camelHusk();
+      case 129: return M263.cat();
+      case 130: return M263.copperGolem();
+      case 131: return M263.creaking();
+      case 132: return M263.elderGuardian();
+      case 133: return M263.fox();
+      case 134: return M263.frog();
+      case 135: return M263.happyGhast();
+      case 136: return M263.glowSquid();
+      case 137: return M263.goat();
+      case 138: return M263.hoglin();
+      case 139: return M263.illusioner();
+      case 140: return M263.mule();
+      case 141: return M263.nautilus();
+      case 142: return M263.panda();
+      case 143: return M263.parched();
+      case 144: return M263.piglin();
+      case 145: return M263.piglinBrute();
+      case 146: return M263.pillager();
+      case 147: return M263.ravager();
+      case 148: return M263.skeletonHorse();
+      case 149: return M263.sniffer();
+      case 150: return M263.strider();
+      case 151: return M263.sulfurCube();
+      case 152: return M263.tadpole();
+      case 153: return M263.traderLlama();
+      case 154: return M263.wanderingTrader();
+      case 155: return M263.warden();
+      case 156: return M263.witherSkeleton();
+      case 157: return M263.zoglin();
+      case 158: return M263.zombieNautilus();
+      case 159: return M263.zombieVillager();
       default: return M.biped();
     }
   }

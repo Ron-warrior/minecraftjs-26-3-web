@@ -52,13 +52,13 @@ pub static TABLES: &[Table] = &[
             Entry { kind: 0, item_id: 392, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])])] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::KilledByPlayer, Cond::All(&[Cond::Flag { who: 0, flag: 1, value: true }, Cond::Vehicle(93)])])], mods: &[], entries: &[
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+            Entry { kind: 0, item_id: 6283, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
         ] },
     ] },
     Table { name: "entities/slime", pools: &[
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::CubeSize { op: 0, a: 1, b: 0 }], mods: &[], entries: &[
-            Entry { kind: 0, item_id: 341, damage: 0, weight: 1, table: 0, conds: &[Cond::Not(&[Cond::EntityIs { who: 3, kind: 200 }])], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
-            Entry { kind: 0, item_id: 341, damage: 0, weight: 1, table: 0, conds: &[Cond::EntityIs { who: 3, kind: 200 }], mods: &[Mod::SetCountConst(1)] },
+            Entry { kind: 0, item_id: 341, damage: 0, weight: 1, table: 0, conds: &[Cond::Not(&[Cond::EntityIs { who: 3, kind: 134 }])], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+            Entry { kind: 0, item_id: 341, damage: 0, weight: 1, table: 0, conds: &[Cond::EntityIs { who: 3, kind: 134 }], mods: &[Mod::SetCountConst(1)] },
         ] },
     ] },
     Table { name: "entities/ghast", pools: &[
@@ -69,7 +69,7 @@ pub static TABLES: &[Table] = &[
             Entry { kind: 0, item_id: 289, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::All(&[Cond::EntityIs { who: 4, kind: 102 }, Cond::DamageTag { bit: 1, expected: true }]), Cond::KilledByPlayer])], mods: &[Mod::SetCountConst(1)], entries: &[
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+            Entry { kind: 0, item_id: 6296, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
         ] },
     ] },
     Table { name: "entities/zombified_piglin", pools: &[
@@ -105,10 +105,10 @@ pub static TABLES: &[Table] = &[
     ] },
     Table { name: "entities/magma_cube", pools: &[
         Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
-            Entry { kind: 0, item_id: 378, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::Not(&[Cond::EntityIs { who: 3, kind: 200 }]), Cond::CubeSize { op: 1, a: 2, b: 0 }])], mods: &[Mod::SetCountUniform(-2, 1), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::EntityIs { who: 3, kind: 200 }, Cond::FrogVariant(1)])], mods: &[Mod::SetCountConst(1)] },
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::EntityIs { who: 3, kind: 200 }, Cond::FrogVariant(2)])], mods: &[Mod::SetCountConst(1)] },
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::EntityIs { who: 3, kind: 200 }, Cond::FrogVariant(3)])], mods: &[Mod::SetCountConst(1)] },
+            Entry { kind: 0, item_id: 378, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::Not(&[Cond::EntityIs { who: 3, kind: 134 }]), Cond::CubeSize { op: 1, a: 2, b: 0 }])], mods: &[Mod::SetCountUniform(-2, 1), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+            Entry { kind: 0, item_id: 3445, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::EntityIs { who: 3, kind: 134 }, Cond::FrogVariant(1)])], mods: &[Mod::SetCountConst(1)] },
+            Entry { kind: 0, item_id: 3444, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::EntityIs { who: 3, kind: 134 }, Cond::FrogVariant(2)])], mods: &[Mod::SetCountConst(1)] },
+            Entry { kind: 0, item_id: 3443, damage: 0, weight: 1, table: 0, conds: &[Cond::All(&[Cond::EntityIs { who: 3, kind: 134 }, Cond::FrogVariant(3)])], mods: &[Mod::SetCountConst(1)] },
         ] },
     ] },
     Table { name: "entities/ender_dragon", pools: &[
@@ -142,12 +142,12 @@ pub static TABLES: &[Table] = &[
             Entry { kind: 1, item_id: 0, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::KilledByPlayer, Cond::RandomChanceEnchanted { unenchanted: 0.025000000000000001, base: 0.035000000000000003, per: 0.010000000000000000 }])], mods: &[], entries: &[
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 69, conds: &[], mods: &[Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])])] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 109, conds: &[], mods: &[Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])])] },
         ] },
     ] },
     Table { name: "entities/shulker", pools: &[
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::RandomChanceEnchanted { unenchanted: 0.50000000000000000, base: 0.56250000000000000, per: 0.062500000000000000 }], mods: &[], entries: &[
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+            Entry { kind: 0, item_id: 6270, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
         ] },
     ] },
     Table { name: "entities/pig", pools: &[
@@ -160,22 +160,22 @@ pub static TABLES: &[Table] = &[
             Entry { kind: 0, item_id: 423, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(1, 2), Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])]), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 53, conds: &[Cond::All(&[Cond::SheepColor(0), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 54, conds: &[Cond::All(&[Cond::SheepColor(1), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 55, conds: &[Cond::All(&[Cond::SheepColor(2), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 56, conds: &[Cond::All(&[Cond::SheepColor(3), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 57, conds: &[Cond::All(&[Cond::SheepColor(4), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 58, conds: &[Cond::All(&[Cond::SheepColor(5), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 59, conds: &[Cond::All(&[Cond::SheepColor(6), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 60, conds: &[Cond::All(&[Cond::SheepColor(7), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 61, conds: &[Cond::All(&[Cond::SheepColor(8), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 62, conds: &[Cond::All(&[Cond::SheepColor(9), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 63, conds: &[Cond::All(&[Cond::SheepColor(10), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 64, conds: &[Cond::All(&[Cond::SheepColor(11), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 65, conds: &[Cond::All(&[Cond::SheepColor(12), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 66, conds: &[Cond::All(&[Cond::SheepColor(13), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 67, conds: &[Cond::All(&[Cond::SheepColor(14), Cond::SheepSheared(false)])], mods: &[] },
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 68, conds: &[Cond::All(&[Cond::SheepColor(15), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 93, conds: &[Cond::All(&[Cond::SheepColor(0), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 94, conds: &[Cond::All(&[Cond::SheepColor(1), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 95, conds: &[Cond::All(&[Cond::SheepColor(2), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 96, conds: &[Cond::All(&[Cond::SheepColor(3), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 97, conds: &[Cond::All(&[Cond::SheepColor(4), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 98, conds: &[Cond::All(&[Cond::SheepColor(5), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 99, conds: &[Cond::All(&[Cond::SheepColor(6), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 100, conds: &[Cond::All(&[Cond::SheepColor(7), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 101, conds: &[Cond::All(&[Cond::SheepColor(8), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 102, conds: &[Cond::All(&[Cond::SheepColor(9), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 103, conds: &[Cond::All(&[Cond::SheepColor(10), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 104, conds: &[Cond::All(&[Cond::SheepColor(11), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 105, conds: &[Cond::All(&[Cond::SheepColor(12), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 106, conds: &[Cond::All(&[Cond::SheepColor(13), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 107, conds: &[Cond::All(&[Cond::SheepColor(14), Cond::SheepSheared(false)])], mods: &[] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 108, conds: &[Cond::All(&[Cond::SheepColor(15), Cond::SheepSheared(false)])], mods: &[] },
         ] },
     ] },
     Table { name: "entities/cow", pools: &[
@@ -253,7 +253,7 @@ pub static TABLES: &[Table] = &[
             Entry { kind: 0, item_id: 367, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::KilledByPlayer, Cond::RandomChanceEnchanted { unenchanted: 0.11000000000000000, base: 0.13000000000000000, per: 0.020000000000000000 }])], mods: &[], entries: &[
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+            Entry { kind: 0, item_id: 6048, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
         ] },
     ] },
     Table { name: "entities/phantom", pools: &[
@@ -303,7 +303,7 @@ pub static TABLES: &[Table] = &[
             Entry { kind: 0, item_id: 367, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
-            Entry { kind: 0, item_id: 414, damage: 0, weight: 1, table: 0, conds: &[Cond::Vehicle(205)], mods: &[Mod::SetCountUniform(0, 1), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+            Entry { kind: 0, item_id: 414, damage: 0, weight: 1, table: 0, conds: &[Cond::Vehicle(128)], mods: &[Mod::SetCountUniform(0, 1), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::KilledByPlayer, Cond::RandomChanceEnchanted { unenchanted: 0.025000000000000001, base: 0.035000000000000003, per: 0.010000000000000000 }])], mods: &[], entries: &[
             Entry { kind: 0, item_id: 265, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
@@ -389,12 +389,172 @@ pub static TABLES: &[Table] = &[
             Entry { kind: 0, item_id: 19, damage: 1, weight: 1, table: 0, conds: &[], mods: &[] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::KilledByPlayer, Cond::RandomChanceEnchanted { unenchanted: 0.025000000000000001, base: 0.035000000000000003, per: 0.010000000000000000 }])], mods: &[], entries: &[
-            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 69, conds: &[], mods: &[Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])])] },
+            Entry { kind: 2, item_id: 0, damage: 0, weight: 1, table: 109, conds: &[], mods: &[Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])])] },
         ] },
         Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
             Entry { kind: 1, item_id: 0, damage: 0, weight: 4, table: 0, conds: &[], mods: &[] },
-            Entry { kind: 0, item_id: 65535, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+            Entry { kind: 0, item_id: 6333, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
         ] },
+    ] },
+    Table { name: "entities/allay", pools: &[
+    ] },
+    Table { name: "entities/armadillo", pools: &[
+    ] },
+    Table { name: "entities/axolotl", pools: &[
+    ] },
+    Table { name: "entities/bee", pools: &[
+    ] },
+    Table { name: "entities/bogged", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 262, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 352, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::KilledByPlayer], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 440, damage: 8202, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 1), Mod::LootInc { limit: 1, min: 0, max: 1 }, Mod::SetPotion(8202)] },
+        ] },
+    ] },
+    Table { name: "entities/breeze", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::KilledByPlayer], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 6247, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(1, 2), Mod::LootInc { limit: 0, min: 1, max: 2 }] },
+        ] },
+    ] },
+    Table { name: "entities/camel", pools: &[
+    ] },
+    Table { name: "entities/camel_husk", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 367, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(2, 3), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/cat", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 287, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2)] },
+        ] },
+    ] },
+    Table { name: "entities/copper_golem", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 6048, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(1, 3), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/creaking", pools: &[
+    ] },
+    Table { name: "entities/fox", pools: &[
+    ] },
+    Table { name: "entities/frog", pools: &[
+    ] },
+    Table { name: "entities/happy_ghast", pools: &[
+    ] },
+    Table { name: "entities/glow_squid", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 6121, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(1, 3), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/goat", pools: &[
+    ] },
+    Table { name: "entities/hoglin", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 319, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(2, 4), Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])]), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 334, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 1), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/illusioner", pools: &[
+    ] },
+    Table { name: "entities/mule", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 334, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/nautilus", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::KilledByPlayer, Cond::RandomChanceEnchanted { unenchanted: 0.050000000000000003, base: 0.060000001999999997, per: 0.010000000000000000 }])], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 6299, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+        ] },
+    ] },
+    Table { name: "entities/panda", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 3066, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountConst(1)] },
+        ] },
+    ] },
+    Table { name: "entities/parched", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 262, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 352, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::KilledByPlayer], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 440, damage: 8202, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 1), Mod::LootInc { limit: 1, min: 0, max: 1 }, Mod::SetPotion(8202)] },
+        ] },
+    ] },
+    Table { name: "entities/piglin", pools: &[
+    ] },
+    Table { name: "entities/piglin_brute", pools: &[
+    ] },
+    Table { name: "entities/pillager", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::Unknown], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 6369, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountConst(1)] },
+        ] },
+    ] },
+    Table { name: "entities/ravager", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 329, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountConst(1)] },
+        ] },
+    ] },
+    Table { name: "entities/skeleton_horse", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 352, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/sniffer", pools: &[
+    ] },
+    Table { name: "entities/strider", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 287, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(2, 5), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/sulfur_cube", pools: &[
+    ] },
+    Table { name: "entities/tadpole", pools: &[
+    ] },
+    Table { name: "entities/trader_llama", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 334, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/wandering_trader", pools: &[
+    ] },
+    Table { name: "entities/warden", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 3299, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+        ] },
+    ] },
+    Table { name: "entities/zoglin", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 367, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(1, 3), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/zombie_nautilus", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::KilledByPlayer], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 367, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 3), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+    ] },
+    Table { name: "entities/zombie_villager", pools: &[
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 367, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::SetCountUniform(0, 2), Mod::LootInc { limit: 0, min: 0, max: 1 }] },
+        ] },
+        Pool { rolls_min: 1, rolls_max: 1, conds: &[Cond::All(&[Cond::KilledByPlayer, Cond::RandomChanceEnchanted { unenchanted: 0.025000000000000001, base: 0.035000000000000003, per: 0.010000000000000000 }])], mods: &[], entries: &[
+            Entry { kind: 0, item_id: 265, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+            Entry { kind: 0, item_id: 391, damage: 0, weight: 1, table: 0, conds: &[], mods: &[] },
+            Entry { kind: 0, item_id: 392, damage: 0, weight: 1, table: 0, conds: &[], mods: &[Mod::FurnaceSmelt(&[Cond::Any(&[Cond::Flag { who: 0, flag: 0, value: true }, Cond::MainhandSmelts])])] },
+        ] },
+    ] },
+    Table { name: "entities/armor_stand", pools: &[
+    ] },
+    Table { name: "entities/mannequin", pools: &[
+    ] },
+    Table { name: "entities/player", pools: &[
     ] },
     Table { name: "entities/sheep/white", pools: &[
         Pool { rolls_min: 1, rolls_max: 1, conds: &[], mods: &[], entries: &[

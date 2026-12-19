@@ -463,6 +463,21 @@ Object.assign(SPAWN_EGGS, { 110: 'husk_spawn_egg', 111: 'stray_spawn_egg',
 Object.assign(SPAWN_EGGS, { 113: 'vindicator_spawn_egg', 114: 'evoker_spawn_egg',
   115: 'vex_spawn_egg', 116: 'llama_spawn_egg' });
 Object.assign(SPAWN_EGGS, { 117: 'parrot_spawn_egg' });
+Object.assign(SPAWN_EGGS, {
+  121: 'allay_spawn_egg', 122: 'armadillo_spawn_egg', 123: 'axolotl_spawn_egg',
+  124: 'bee_spawn_egg', 125: 'bogged_spawn_egg', 126: 'breeze_spawn_egg',
+  127: 'camel_spawn_egg', 128: 'camel_husk_spawn_egg', 129: 'cat_spawn_egg',
+  130: 'copper_golem_spawn_egg', 131: 'creaking_spawn_egg', 132: 'elder_guardian_spawn_egg',
+  133: 'fox_spawn_egg', 134: 'frog_spawn_egg', 135: 'happy_ghast_spawn_egg',
+  136: 'glow_squid_spawn_egg', 137: 'goat_spawn_egg', 138: 'hoglin_spawn_egg',
+  139: 'illusioner_spawn_egg', 140: 'mule_spawn_egg', 141: 'nautilus_spawn_egg',
+  142: 'panda_spawn_egg', 143: 'parched_spawn_egg', 144: 'piglin_spawn_egg',
+  145: 'piglin_brute_spawn_egg', 146: 'pillager_spawn_egg', 147: 'ravager_spawn_egg',
+  148: 'skeleton_horse_spawn_egg', 149: 'sniffer_spawn_egg', 150: 'strider_spawn_egg',
+  151: 'sulfur_cube_spawn_egg', 152: 'tadpole_spawn_egg', 153: 'trader_llama_spawn_egg',
+  154: 'wandering_trader_spawn_egg', 155: 'warden_spawn_egg', 156: 'wither_skeleton_spawn_egg',
+  157: 'zoglin_spawn_egg', 158: 'zombie_nautilus_spawn_egg', 159: 'zombie_villager_spawn_egg',
+});
 
 export function itemModelName(itemName, damage) {
   const v = ITEM_VARIANTS[itemName];
