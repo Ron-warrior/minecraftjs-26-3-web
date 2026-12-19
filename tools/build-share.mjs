@@ -22,11 +22,11 @@
 // GitHub Pages copy of this repo, which sends CORS headers, so a local
 // play.html file can fetch its modules). --inline instead embeds both
 // module bundles in the page as base64 for a fully offline file.
-import { readFile, writeFile, readdir, mkdir, cp } from "node:fs/promises";
+import { readFile, writeFile, readdir, mkdir, cp, rm } from "node:fs/promises";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { join, resolve, dirname } from "node:path";
+import { join, resolve, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -152,6 +152,14 @@ async function bundle(entry, extra = {}) {
 
 // Module builds: see sharedPlugin below.
 const SHARED_PATH = join(ROOT, "app/js/modules/shared.js");
+// Vanilla 26.3 worldgen helpers may import these world modules directly
+// (template263.js reads NBT templates and block states). In a module bundle
+// they must go through the shared core boundary instead of pulling the core
+// codec/wasm loaders into the bundle.
+const SHARED_WORLD_PATHS = new Set([
+  resolve(ROOT, "app/js/world/nbt.js"),
+  resolve(ROOT, "app/js/world/blocks263.js"),
+]);
 // esbuild external: every import of shared.js becomes an import of the bare
 // specifier __mc_shared__, kept verbatim in the bundle. The runtime swaps
 // it for a blob URL at load time.
@@ -164,18 +172,34 @@ const sharedPlugin = {
       }
       return null;
     });
+    build.onResolve({ filter: /(?:^|\/)(?:nbt|blocks263)\.js$/ }, (args) => {
+      const importer = (args.importer || "").replace(/\\/g, "/");
+      if (!importer.includes("/js/local/vanilla26/")) return null;
+      const abs = resolve(args.resolveDir || ROOT, args.path);
+      if (SHARED_WORLD_PATHS.has(abs)) return { path: "__mc_shared__", external: true };
+      return null;
+    });
   },
 };
 
 // 26.3 worker: gen263.js imports the module boundary, which a worker cannot
 // use (no window.__mcShared, and the fallback pulls in the core GUI tree).
 // Point that one import at the worker shim.
+const WORKER_SHARED_PATH = join(ROOT, "app/js/local/gen263-worker-shared.js");
 const gen263ShimPlugin = {
   name: "gen263-worker-shim",
   setup(build) {
-    build.onResolve({ filter: /modules\/shared\.js$/ }, (args) => {
-      if (!/(?:gen263|engine-wasm263)\.js$/.test(args.importer || "")) return null;
-      return { path: join(ROOT, "app/js/local/gen263-worker-shared.js") };
+    // Worker-side stand-in for shared.js and for the two world modules that
+    // vanilla26 worldgen code imports directly (NBT codec + block registry).
+    build.onResolve({ filter: /(?:modules\/shared|(?:^|\/)(?:nbt|blocks263))\.js$/ }, (args) => {
+      const importer = (args.importer || "").replace(/\\/g, "/");
+      const spec = (args.path || "").replace(/\\/g, "/");
+      if (/modules\/shared\.js$/.test(spec)) {
+        if (!/(?:gen263|engine-wasm263)\.js$/.test(importer)) return null;
+        return { path: WORKER_SHARED_PATH };
+      }
+      if (importer.includes("/js/local/vanilla26/")) return { path: WORKER_SHARED_PATH };
+      return null;
     });
   },
 };
@@ -398,6 +422,9 @@ const build = async () => {
   for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json", "mc263-render.json", "mc263-shapes.json", "mc263-states.json", "mc263-structures2.bin"]) {
     await cp(join("app/data", f), join(dataOut, f));
   }
+  // Native 26.3 structure template pack (templates + pools + processors +
+  // structure defs + block tags), fetched lazily at world create.
+  await cp(join("app/assets/minecraft/structure-templates.bin"), join(dataOut, "structure-templates.bin"));
   console.log(`wrote ${dataOut} (26.3 datapack)`);
   // Pumpkin WASM workspace: the worker fetches parts.json and the 3 parts
   // relative to the page, so they must sit next to play.html in dist/.
@@ -409,9 +436,30 @@ const build = async () => {
   // files, loose lazy .ogg sounds, and the touch icons. The built page boots
   // from these with createLocalAssetSource() and falls back to the Mojang CDN
   // only when the folder is absent.
+  // Raw structure NBT, template pools/processors and block tags are source
+  // data for structure-templates.bin (shipped under data/). Do not duplicate
+  // them in dist/assets; only the compiled pack is fetched at runtime.
   const assetsOut = join(dirname(OUT), "assets");
-  await cp(join(ROOT, "app/assets"), assetsOut, { recursive: true, force: true });
-  console.log(`wrote ${assetsOut} (native 26.3 assets + ${Object.keys(touch).length} touch icons)`);
+  const rawAssetsRoot = resolve(ROOT, "app/assets");
+  const SKIP_ASSET_REL = ["minecraft/structure", "minecraft/worldgen", "minecraft/tags"];
+  const SKIP_ASSET_DIRS = SKIP_ASSET_REL.map((p) => resolve(rawAssetsRoot, p));
+  const SKIP_ASSET_FILES = new Set([resolve(rawAssetsRoot, "minecraft/structure-templates.bin")]);
+  const skipAssetPath = (src) => {
+    const abs = resolve(src);
+    if (SKIP_ASSET_FILES.has(abs)) return true;
+    for (const d of SKIP_ASSET_DIRS) {
+      if (abs === d || abs.startsWith(d + sep)) return true;
+    }
+    return false;
+  };
+  // Builds reuse dist/: remove previously copied sources so the trim also
+  // applies to incremental builds.
+  for (const rel of SKIP_ASSET_REL) await rm(join(assetsOut, rel), { recursive: true, force: true });
+  await rm(join(assetsOut, "minecraft/structure-templates.bin"), { force: true });
+  await cp(join(ROOT, "app/assets"), assetsOut, {
+    recursive: true, force: true, filter: (src) => !skipAssetPath(src),
+  });
+  console.log(`wrote ${assetsOut} (native 26.3 assets + ${Object.keys(touch).length} touch icons; raw templates and pack excluded)`);
   console.log(`inlined ${Object.keys(examples).length} example pack(s): ${Object.keys(examples).join(", ")}`);
   console.log(INLINE ? "modules embedded inline" : `modules fetched from ${MODULE_BASE}`);
 };

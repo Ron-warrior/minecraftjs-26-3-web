@@ -473,8 +473,8 @@ function checkJigsawStart(setName, start, exp, cx, cz, chunkBlocks) {
   const maxDepth = children.reduce((m, p) => Math.max(m, p.GD | 0), 0);
   const sizeLimit = def && def.size ? (def.size | 0) : 20;
   if (setName === 'trial_chambers') {
-    ok(children.length >= 1 && children.length <= 64 && maxDepth <= sizeLimit,
-      `trial_chambers ${cx},${cz}: piece count ${children.length} / max depth ${maxDepth} outside fixture size ${sizeLimit}`);
+    ok(children.length >= 1 && children.length <= 512 && maxDepth <= sizeLimit,
+      `trial_chambers ${cx},${cz}: template piece count ${children.length} / max depth ${maxDepth} outside fixture size ${sizeLimit}`);
     const root = children[0];
     ok(root && String(root.id).startsWith('trial_chambers/'),
       `trial_chambers ${cx},${cz}: root piece id ${root && root.id} is not a trial_chambers piece`);
@@ -867,7 +867,8 @@ for (const seed of SEEDS) {
     for (const sid of ids) {
       const jsStart = rawJ.structureCtx.startForChunk(sid, cx, cz);
       const jsSer = jsStart ? rawJ.structureCtx.serializeStart(jsStart) : null;
-      const rustSer = startsA[sid] || null;
+      const rustRaw = rawA.structureCtx.startForChunk(sid, cx, cz);
+      const rustSer = rustRaw ? rawA.structureCtx.serializeStart(rustRaw) : null;
       const ja = rustSer ? JSON.stringify(rustSer) : null;
       const jb = jsSer ? JSON.stringify(jsSer) : null;
       if (ja !== jb) {
@@ -1011,7 +1012,7 @@ for (const seed of SEEDS) {
   // one camp chunk whose camp pool element is a chest variant, so the chest
   // placement is actually exercised.
   const hasTrialChest = () => foundNew.trial_chambers.some((f) =>
-    (f.start.Children || []).some((p) => String(p.id).includes('chest_supply')));
+    (f.start.Children || []).some((p) => /chest_supply|\/chests\/|cache_/.test(String(p.id))));
   const hasCampChest = () => foundNew.abandoned_camp.some((f) =>
     (f.start.Children || []).some((p) => String(p.id).includes('_chest_')));
   if (!hasTrialChest()) {
@@ -1085,11 +1086,17 @@ for (const seed of SEEDS) {
         const pid = String(p.id);
         const special = setName === 'trial_chambers'
           ? (pid.startsWith('trial_chambers/chamber/') || pid === 'trial_chambers/atrium'
-            || pid === 'trial_chambers/reward' || pid === 'trial_chambers/chest_supply'
-            || pid === 'trial_chambers/dispenser_room' || pid === 'trial_chambers/entrance')
+            || pid.includes('/reward/') || /chest_supply|\/chests\/|cache_/.test(pid)
+            || /dispensers\/|arrow_dispenser|hallway\/encounter|eruption\/center/.test(pid))
           : /\/camp\//.test(pid);
         if (!special || !p.BB) continue;
         const b = p.BB;
+        if (setName === 'trial_chambers' && /dispensers\/|arrow_dispenser|hallway\/encounter|eruption\/center/.test(pid)) {
+          for (let ccx = b[0] >> 4; ccx <= b[3] >> 4; ccx++) {
+            for (let ccz = b[2] >> 4; ccz <= b[5] >> 4; ccz++) addInspect(ccx * 16 + 8, ccz * 16 + 8);
+          }
+          continue;
+        }
         addInspect(Math.floor((b[0] + b[3]) / 2), Math.floor((b[2] + b[5]) / 2));
       }
       let diffs = 0;
@@ -1126,7 +1133,7 @@ for (const seed of SEEDS) {
               }
               const nm = stateName(a);
               if (nm) counts[nm] = (counts[nm] || 0) + 1;
-              if (nm === 'trial_spawner' && stateProp(a, 'trial_spawner_state') !== 'inactive') spawnerStateOk = false;
+              if (nm === 'trial_spawner' && !['waiting_for_players', 'inactive'].includes(stateProp(a, 'trial_spawner_state'))) spawnerStateOk = false;
               if (nm === 'vault' && stateProp(a, 'vault_state') !== 'inactive') vaultStateOk = false;
             }
           }
@@ -1143,11 +1150,11 @@ for (const seed of SEEDS) {
         });
         if (hasChamberPiece) ok((counts.trial_spawner || 0) >= 1, `seed ${seed} trial_chambers ${cx},${cz}: chamber piece but no trial_spawner block`);
         ok((counts.vault || 0) >= 1, `seed ${seed} trial_chambers ${cx},${cz}: no vault block`);
-        const hasChestPiece = children.some((p) => String(p.id).includes('chest_supply'));
-        if (hasChestPiece) ok((counts.chest || 0) >= 1, `seed ${seed} trial_chambers ${cx},${cz}: chest_supply piece but no chest block`);
-        const hasDispPiece = children.some((p) => String(p.id).includes('dispenser_room') || String(p.id).includes('entrance'));
+        const hasChestPiece = children.some((p) => /chest_supply|\/chests\/|cache_/.test(String(p.id)));
+        if (hasChestPiece) ok((counts.chest || 0) >= 1, `seed ${seed} trial_chambers ${cx},${cz}: chest piece but no chest block`);
+        const hasDispPiece = children.some((p) => /dispensers\/|arrow_dispenser|hallway\/encounter|eruption\/center/.test(String(p.id)));
         if (hasDispPiece) ok((counts.dispenser || 0) >= 1, `seed ${seed} trial_chambers ${cx},${cz}: dispenser piece but no dispenser block`);
-        ok(spawnerStateOk, `seed ${seed} trial_chambers ${cx},${cz}: trial_spawner state is not inactive`);
+        ok(spawnerStateOk, `seed ${seed} trial_chambers ${cx},${cz}: trial_spawner state is not a generated 26.3 state`);
         ok(vaultStateOk, `seed ${seed} trial_chambers ${cx},${cz}: vault state is not inactive`);
       } else if (setName === 'abandoned_camp') {
         const hasChestPiece = children.some((p) => String(p.id).includes('_chest_'));

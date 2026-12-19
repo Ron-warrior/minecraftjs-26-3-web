@@ -1,5 +1,11 @@
 // 26.3 gap feature group 4 (JS fallback):
 // huge_fungus, delta_feature, scattered_ore, fossil.
+
+import {
+  hasTemplatePack, tryLoadDefaultPackNode, getTemplate, placeTemplate,
+  transformedSize, resolveId,
+} from './template263.js';
+
 const f = Math.fround;
 
 const AIR_NAME = 'air';
@@ -285,9 +291,55 @@ function makeScatteredOre(config, api) {
   };
 }
 
-// ---- fossil (requires NBT templates absent from the repo) --------------
-function makeFossil() {
-  return { place() { return false; } };
+// ---- fossil -------------------------------------------------------------
+// 26.3 FossilFeature: pick a base and an overlay template (both uniformly
+// from their configured lists), use one shared random rotation and place the
+// base with fossil_processors, then the overlay centered on the base
+// (X/Z half-size difference, same Y) with overlay_processors. The real jar
+// templates are fossil/{spine_*,skull_*} and their *_coal / *_diamonds
+// overlays. max_empty_corners_allowed is accepted and not used here: our
+// template emitter writes only non-air blocks and has no empty-corner gate.
+
+function pickUniform(list, rng) {
+  const n = list.length;
+  const i = rng && typeof rng.nextInt === 'function'
+    ? rng.nextInt(n)
+    : Math.floor((rng && rng.nextFloat ? rng.nextFloat() : 0) * n);
+  return list[Math.max(0, Math.min(n - 1, i))];
+}
+
+function makeFossil(config, api) {
+  const baseList = Array.isArray(config.fossil_structures) ? config.fossil_structures : [];
+  const overlayList = Array.isArray(config.overlay_structures) ? config.overlay_structures : [];
+  return {
+    place(ctx, rng, origin) {
+      if (!baseList.length || !overlayList.length) return false;
+      if (!hasTemplatePack() && !tryLoadDefaultPackNode()) return false;
+      const rotation = rng && typeof rng.nextInt === 'function' ? rng.nextInt(4) : 0;
+      const baseId = resolveId(pickUniform(baseList, rng));
+      const overlayId = resolveId(pickUniform(overlayList, rng));
+      const ox = origin.x | 0, oy = origin.y | 0, oz = origin.z | 0;
+      let placed = 0;
+      try {
+        placed += placeTemplate(baseId, {
+          origin: { x: ox, y: oy, z: oz }, rotation, mirror: false,
+          processors: config.fossil_processors, world: ctx.world, rng,
+        });
+        const baseT = getTemplate(baseId), overT = getTemplate(overlayId);
+        const bs = transformedSize(baseT.size, rotation);
+        const os = transformedSize(overT.size, rotation);
+        const dx = (bs[0] - os[0]) >> 1;
+        const dz = (bs[2] - os[2]) >> 1;
+        placed += placeTemplate(overlayId, {
+          origin: { x: ox + dx, y: oy, z: oz + dz }, rotation, mirror: false,
+          processors: config.overlay_processors, world: ctx.world, rng,
+        });
+      } catch (e) {
+        return placed > 0;
+      }
+      return placed > 0;
+    },
+  };
 }
 
 export function makeGapG4(config, api) {
@@ -296,7 +348,7 @@ export function makeGapG4(config, api) {
     case 'minecraft:huge_fungus': return makeHugeFungus(config, api);
     case 'minecraft:delta_feature': return makeDelta(config, api);
     case 'minecraft:scattered_ore': return makeScatteredOre(config, api);
-    case 'minecraft:fossil': return makeFossil();
+    case 'minecraft:fossil': return makeFossil(config, api);
     default: return null;
   }
 }

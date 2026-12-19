@@ -11,7 +11,12 @@ All 64 entries are now compiled and wired. The Rust path (`features26_chunk`)
 runs them through the JSON feature evaluator in `rustcore/src/features_gap.rs`
 and `rustcore/src/features_gap_g1.rs` .. `features_gap_g4.rs`. The JavaScript
 path in `app/js/local/vanilla26/features-gap*.js` is the fallback. The table
-now has 373 placed entries and all 373 are supported by Rust.
+now has 373 placed entries: Rust supports 357 and keeps 16 template/fossil
+placed features on the JS fallback, where the real 26.3 NBT templates are
+placed. The 1,511 structure templates, 245 pools, 40 processor lists, 52
+structure JSON and 21 structure-set JSON files are shipped under
+`app/assets/minecraft/` and compiled to
+`app/assets/minecraft/structure-templates.bin`.
 
 ## Why each entry was skipped before
 
@@ -19,8 +24,9 @@ Every entry below had a feature type that was missing from the JavaScript
 `makeImpl` switch, so the compiler wrote `K_F_NOOP`. The "now" column says
 what the entry does after this change.
 
-Four entries still do not write all vanilla blocks. The reason is in the
-table and in "Remaining limits" below.
+All 64 entries now run. The template-backed entries place real 26.3 `.nbt`
+templates on the JS fallback; the Rust table marks `template` and `fossil`
+placed features unsupported.
 
 | # | Placed feature | Feature type | Owner (inline entries) | Was skipped because | Now |
 |---:|---|---|---|---|---|
@@ -34,15 +40,15 @@ table and in "Remaining limits" below.
 | 26 | `minecraft:chorus_plant` | `minecraft:chorus_plant` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 29 | `minecraft:crimson_fungi` | `minecraft:huge_fungus` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 33 | `minecraft:delta` | `minecraft:delta_feature` | | no JS/Rust feature type | works (Rust, JS fallback) |
-| 34 | `minecraft:desert_well` | `minecraft:overlay` | | no JS/Rust feature type | template part is a no-op: no `desert_well/*` NBT templates in repo |
+| 34 | `minecraft:desert_well` | `minecraft:overlay` | | no JS/Rust feature type | works in JS fallback: places real `desert_well/*` NBT templates |
 | 39 | `minecraft:dripstone_cluster` | `minecraft:speleothem_cluster` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 40 | `minecraft:end_gateway_return` | `minecraft:end_gateway` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 41 | `minecraft:end_island_decorated` | `minecraft:end_island` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 42 | `minecraft:end_platform` | `minecraft:end_platform` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 43 | `minecraft:end_spike` | `minecraft:end_spike` | | no JS/Rust feature type | no-op: the config has `spikes: []`, so no spikes are placed |
 | 66 | `minecraft:forest_rock` | `minecraft:block_blob` | | no JS/Rust feature type | works (Rust, JS fallback) |
-| 67 | `minecraft:fossil_lower` | `minecraft:fossil` | | no JS/Rust feature type | no-op: no `fossil/*` NBT templates in repo |
-| 68 | `minecraft:fossil_upper` | `minecraft:fossil` | | no JS/Rust feature type | no-op: no `fossil/*` NBT templates in repo |
+| 67 | `minecraft:fossil_lower` | `minecraft:fossil` | | no JS/Rust feature type | works in JS fallback: real `fossil/*` templates with fossil/overlay processors |
+| 68 | `minecraft:fossil_upper` | `minecraft:fossil` | | no JS/Rust feature type | works in JS fallback: real `fossil/*` templates with fossil/overlay processors |
 | 69 | `minecraft:freeze_top_layer` | `minecraft:freeze_top_layer` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 71 | `minecraft:glowstone` | `minecraft:random_neighbor_spread` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 72 | `minecraft:glowstone_extra` | `minecraft:random_neighbor_spread` | | no JS/Rust feature type | works (Rust, JS fallback) |
@@ -58,7 +64,7 @@ table and in "Remaining limits" below.
 | 194 | `minecraft:pile_pumpkin` | `minecraft:block_pile` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 195 | `minecraft:pile_snow` | `minecraft:block_pile` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 207 | `minecraft:rooted_azalea_tree` | `minecraft:root_system` | | no JS/Rust feature type | works (Rust, JS fallback) |
-| 208 | `minecraft:rooted_sulfur_spring` | `minecraft:root_system` | | no JS/Rust feature type | root system works; the `sulfur_spring` template part is a no-op (no `spring/sulfur_spring_*` NBT templates) |
+| 208 | `minecraft:rooted_sulfur_spring` | `minecraft:root_system` | | no JS/Rust feature type | root system works; JS fallback places the real `spring/sulfur_spring_*` templates |
 | 235 | `minecraft:sulfur_spike_cluster` | `minecraft:speleothem_cluster` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 264 | `minecraft:void_start_platform` | `minecraft:void_start_platform` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 267 | `minecraft:warped_fungi` | `minecraft:huge_fungus` | | no JS/Rust feature type | works (Rust, JS fallback) |
@@ -93,13 +99,13 @@ Count: 44 registry entries + 20 inline children = 64 entries.
 
 ## Remaining limits
 
-- **Missing structure templates.** The repo has no NBT structure templates for
-  `desert_well/*`, `fossil/*` or `spring/sulfur_spring_*`. The `template`
-  feature returns `false` in Rust and JS until these files are added. As a
-  result, `desert_well` and `fossil_lower` / `fossil_upper` write no template
-  blocks. `rooted_sulfur_spring` still grows its root system, and the
-  `sulfur_spring` sequence still places the tuff part, but the template part
-  of the spring does not write blocks.
+- **Template and fossil features are JS-only.** The 26.3 templates for
+  `desert_well/*`, `fossil/*` and `spring/sulfur_spring_*` are shipped in
+  `app/assets/minecraft/` and packed for runtime. `features-gap-g3-263.js`
+  and `features-gap-g4-263.js` place them on the JS fallback; the Rust
+  feature table keeps 16 template/fossil placed features unsupported and
+  marks those entries JS-only. Rotations, processor variants and template
+  picks are approximate, not bit-exact vanilla.
 - **Empty end spike list.** `minecraft:end_spike` in the 26.3 data has
   `"spikes": []`. Both paths draw no spike and write no block, which matches
   the empty config.

@@ -82,6 +82,25 @@ export function createWasmStructures263(opts) {
   let D = null;
   let api = null;
   let lastWrites = 0;
+  // Template mode: keep starts and placement in Rust, skip its procedural
+  // block painting for template-backed kinds. Off by default.
+  let templateMode = false;
+
+  function applyTemplateMode() {
+    if (!ready || !api) return;
+    // `api.raw` is the wasm exports object (see app/mcrs/loader.js); call the
+    // setter directly so loader.js needs no extra binding.
+    if (api.raw && typeof api.raw.structures26_set_template_mode === 'function') {
+      api.raw.structures26_set_template_mode(templateMode ? 1 : 0);
+    } else if (api.structures26 && typeof api.structures26.setTemplateMode === 'function') {
+      api.structures26.setTemplateMode(templateMode ? 1 : 0);
+    }
+  }
+
+  function setTemplateMode(on) {
+    templateMode = !!on;
+    applyTemplateMode();
+  }
 
   function fail(e) {
     info.error = String((e && e.message) || e);
@@ -111,6 +130,7 @@ export function createWasmStructures263(opts) {
     scratchView = new Uint16Array(D, api.structures26.scratchPtr(), 16 * height * 16);
     serView = new Int32Array(D, api.structures26.serPtr(), 16);
     ready = true;
+    applyTemplateMode();
   } catch (e) {
     fail(e);
   }
@@ -267,6 +287,7 @@ export function createWasmStructures263(opts) {
     parsed,
     get ready() { return ready; },
     get lastWrites() { return lastWrites; },
+    setTemplateMode,
     fail,
     makeFacade,
   };

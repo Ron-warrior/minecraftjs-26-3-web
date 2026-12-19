@@ -17,6 +17,8 @@ import { createWasmTerrain263 } from './terrain-wasm263.js';
 import { createWasmFeatures263 } from './features-wasm263.js';
 import { createWasmStructures263 } from './structures-wasm263.js';
 import { createWasmStructures2_263 } from './structures2-wasm263.js';
+import { hasTemplatePack } from './template263.js';
+import { createTemplatePass263, TEMPLATE_S26_IDS } from './templates-pass263.js';
 import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
 import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
@@ -322,23 +324,33 @@ export function createGenerator263(opts) {
     : null;
   const s2Ready = () => !!(wasmStructures2 && wasmStructures2.ready);
 
+  const surfaceHeightAt = (x, z, mode) => {
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    const raw = heightTerrain(cx, cz);
+    const base = (x & 15) + ((z & 15) << 4);
+    const waterState = defaultState263('water');
+    let top = raw.height - 1;
+    while (top >= 0) {
+      const s = raw.blocks[base + (top << 8)] | 0;
+      if (isAir263(s)) { top--; continue; }
+      if (mode === 'ocean' && s === waterState) { top--; continue; }
+      break;
+    }
+    return raw.minY + (top < 0 ? 0 : top + 1);
+  };
+  // Real 26.3 NBT templates: when the template pack is loaded, real geometry
+  // replaces the procedural paint for template-backed structure kinds. The
+  // procedural starts/placement stay as the fallback and placement source.
+  const templatesOn = !!(opts.structures && hasTemplatePack());
+  if (templatesOn) {
+    if (wasmStructures && typeof wasmStructures.setTemplateMode === 'function') wasmStructures.setTemplateMode(true);
+    if (wasmStructures2 && typeof wasmStructures2.setTemplateMode === 'function') wasmStructures2.setTemplateMode(true);
+  }
   const makeStructureCtx = () => createStructureContext263({
     seed, minY, height, seaLevel, biomeAtQuart,
     biomeTags: opts.structures.biomeTags,
-    heightAt: (x, z, mode) => {
-      const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
-      const raw = heightTerrain(cx, cz);
-      const base = (x & 15) + ((z & 15) << 4);
-      const waterState = defaultState263('water');
-      let top = raw.height - 1;
-      while (top >= 0) {
-        const s = raw.blocks[base + (top << 8)] | 0;
-        if (isAir263(s)) { top--; continue; }
-        if (mode === 'ocean' && s === waterState) { top--; continue; }
-        break;
-      }
-      return raw.minY + (top < 0 ? 0 : top + 1);
-    },
+    heightAt: surfaceHeightAt,
+    skipPaintIds: templatesOn ? TEMPLATE_S26_IDS : null,
   });
 
   const structureCtx = opts.structures ? makeStructureCtx() : null;
@@ -353,6 +365,12 @@ export function createGenerator263(opts) {
     ? wasmStructures.makeFacade(0, structureCtx) : structureCtx;
   const activeFastStructureCtx = (fastStructureCtx && wasmStructures && wasmStructures.ready)
     ? wasmStructures.makeFacade(1, fastStructureCtx) : fastStructureCtx;
+  const templatePass = (templatesOn && (activeStructureCtx || s2Ready()))
+    ? createTemplatePass263({
+        seed, primaryCtx: activeStructureCtx, primaryFastCtx: activeFastStructureCtx,
+        s2Bridge: wasmStructures2, surfaceHeightAt, minY, height, dim: 0,
+      })
+    : null;
 
   // Feature pipeline. Only built when the caller supplies the jar's feature
   // registries; terrain generation alone stays on the fast path.
@@ -378,6 +396,7 @@ export function createGenerator263(opts) {
             }
             if (s2Ready()) wasmStructures2.placeChunk(0, cx, cz, world,
               cx === world._s2TargetCx && cz === world._s2TargetCz);
+            if (templatePass) templatePass.paintChunk(world, cx, cz, { ctxIndex: 0 });
             mark('structures', t);
             return r;
           }
@@ -607,6 +626,8 @@ export function createGenerator263(opts) {
     seed, ctx, settings, biomeSource, minY, height, seaLevel, biomeAtQuart,
     structureCtx: activeStructureCtx,
     jsStructureCtx,
+    templatePass,
+    templatesInfo: templatePass ? { used: true, ...templatePass.stats } : { used: false },
     densityInfo: wasmDensity ? wasmDensity.info : { used: false, error: 'js path selected' },
     climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
     biomeInfo: wasmBiome ? wasmBiome.info : { used: false, error: 'js path selected' },
@@ -661,11 +682,20 @@ export function createGenerator263(opts) {
         (floorDiv(x, 16) === cx && floorDiv(z, 16) === cz) ? write(x, y, z, state) : false;
       activeFastStructureCtx.placeStructureStep(world, cx, cz, featureCtx.decorationSeedFor(cx, cz), fastStructureRng);
       if (s2Ready()) wasmStructures2.placeChunk(1, cx, cz, world);
+      if (templatePass) templatePass.paintChunk(world, cx, cz, { ctxIndex: 1 });
       activeFastStructureCtx.finishShapes(world);
       const structureStarts = {};
       for (const sid of activeFastStructureCtx.structureIds()) {
         const st = activeFastStructureCtx.startForChunk(sid, cx, cz);
-        if (st) structureStarts[sid] = activeFastStructureCtx.serializeStart(st);
+        if (st) {
+          const rec = activeFastStructureCtx.serializeStart(st);
+          const trec = templatePass && templatePass.recordForS26(sid, cx, cz);
+          if (trec) { rec.Children = trec.record.Children; rec.pieces = trec.record.Children; }
+          structureStarts[sid] = rec;
+        }
+      }
+      if (templatePass) {
+        for (const rec of templatePass.s2RecordsAtChunk(cx, cz)) structureStarts[rec.id] = rec;
       }
       target.structures = { starts: structureStarts, References: {} };
       mark('structures', structT0);
@@ -763,8 +793,16 @@ export function createGenerator263(opts) {
       if (activeStructureCtx) {
         for (const sid of activeStructureCtx.structureIds()) {
           const st = activeStructureCtx.startForChunk(sid, cx, cz);
-          if (st) structureStarts[sid] = activeStructureCtx.serializeStart(st);
+          if (st) {
+            const rec = activeStructureCtx.serializeStart(st);
+            const trec = templatePass && templatePass.recordForS26(sid, cx, cz);
+            if (trec) { rec.Children = trec.record.Children; rec.pieces = trec.record.Children; }
+            structureStarts[sid] = rec;
+          }
         }
+      }
+      if (templatePass) {
+        for (const rec of templatePass.s2RecordsAtChunk(cx, cz)) structureStarts[rec.id] = rec;
       }
       mark('decorate', decoT0);
       return { ...chunks.get(cx + ',' + cz), cx, cz, structures: { starts: structureStarts, References: {} } };

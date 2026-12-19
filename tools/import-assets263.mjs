@@ -10,6 +10,10 @@
 //   app/assets/minecraft/{textures,models,blockstates,items,recipes,font,particles,atlases,equipment,texts,sounds}
 //   app/assets/minecraft/lang/<code>.json.gz   (all 146 language files, gzip -9; raw ~94 MB -> ~18.7 MB)
 //   app/assets/minecraft/sounds.json           (raw, 0.6 MB, lazy-loaded on SoundManager reload)
+//   app/assets/minecraft/structure/**/*.nbt    (1,511 native 26.3 structure templates)
+//   app/assets/minecraft/worldgen/{template_pool,processor_list,structure,structure_set}/**/*.json
+//   app/assets/minecraft/tags/block/**/*.json  (300 block tags; jar data has no tags, fixtures do)
+//   app/assets/minecraft/structure-templates.bin (runtime pack built afterwards)
 //   app/assets/bundles/{models,entity-models,texture-index,gui-sprites,item-definitions,recipes,textures.bin}
 //   app/assets/touch/*.png                     (11 icons, synced to 26.3 gui/touch)
 //
@@ -29,6 +33,8 @@ const arg = (name, fallback) => {
 };
 const SRC = arg('from', path.join(ROOT, '.friend-repo/client/assets'));
 const OUT = arg('out', path.join(ROOT, 'app/assets'));
+const JAR_DATA = arg('jar-data', path.join(ROOT, 'external/vanilla263/jar/data/minecraft'));
+const TAG_FALLBACK = path.join(ROOT, 'tests/fixtures/263-data/data/minecraft/tags/block');
 const MC_SRC = path.join(SRC, 'minecraft');
 const MC_OUT = path.join(OUT, 'minecraft');
 
@@ -71,6 +77,42 @@ for (const dir of PLAIN_DIRS) {
   fs.cpSync(from, to, { recursive: true });
   counts[dir] = countFiles(to);
   console.log(`copied ${dir}: ${counts[dir].files} files, ${(counts[dir].bytes / 1048576).toFixed(2)} MB`);
+}
+
+// Native structure templates, template pools, processor lists and structure
+// definitions come from the jar data tree (not from the assets tree).
+const structureData = {};
+if (fs.existsSync(JAR_DATA)) {
+  const copyTree = (from, to) => {
+    if (!fs.existsSync(from)) return false;
+    fs.rmSync(to, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.cpSync(from, to, { recursive: true });
+    return true;
+  };
+  const jarDirs = ['structure', 'worldgen/template_pool', 'worldgen/processor_list', 'worldgen/structure', 'worldgen/structure_set'];
+  for (const rel of jarDirs) {
+    const from = path.join(JAR_DATA, rel);
+    const to = path.join(MC_OUT, rel);
+    if (!copyTree(from, to)) continue;
+    structureData[rel] = countFiles(to);
+    console.log(`copied ${rel}: ${structureData[rel].files} files, ${(structureData[rel].bytes / 1048576).toFixed(2)} MB`);
+  }
+  const jarTags = path.join(JAR_DATA, 'tags/block');
+  const tagSrc = fs.existsSync(jarTags) ? jarTags : TAG_FALLBACK;
+  if (copyTree(tagSrc, path.join(MC_OUT, 'tags/block'))) {
+    structureData['tags/block'] = countFiles(path.join(MC_OUT, 'tags/block'));
+    console.log(`copied tags/block: ${structureData['tags/block'].files} files, ${(structureData['tags/block'].bytes / 1048576).toFixed(2)} MB`);
+  }
+} else {
+  console.warn('jar data tree not found at ' + JAR_DATA + '; structure templates not refreshed');
+}
+
+// Rebuild the single runtime structure pack after copying the raw files.
+if (fs.existsSync(path.join(ROOT, 'tools/build-structure-templates263.mjs')) && structureData.structure) {
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'tools/build-structure-templates263.mjs')], { stdio: 'inherit' });
+  if (r.status !== 0) throw new Error('build-structure-templates263.mjs failed');
 }
 
 // Sounds: loose .ogg files, lazy-loaded per sound event.
@@ -209,6 +251,12 @@ const manifest = {
     equipment: counts.equipment ? counts.equipment.files : 0,
     sounds: counts.sounds.files,
     soundBytes: counts.sounds.bytes,
+    structureTemplates: structureData.structure ? structureData.structure.files : 0,
+    templatePools: structureData['worldgen/template_pool'] ? structureData['worldgen/template_pool'].files : 0,
+    processorLists: structureData['worldgen/processor_list'] ? structureData['worldgen/processor_list'].files : 0,
+    structureDefs: structureData['worldgen/structure'] ? structureData['worldgen/structure'].files : 0,
+    structureSets: structureData['worldgen/structure_set'] ? structureData['worldgen/structure_set'].files : 0,
+    blockTags: structureData['tags/block'] ? structureData['tags/block'].files : 0,
     langFiles: lang.outFiles,
     langRawBytes: lang.rawBytes,
     langGzipBytes: lang.gzBytes,
@@ -222,6 +270,8 @@ const manifest = {
     'bundles/entity-models.json': shaOf(path.join(OUT, 'bundles/entity-models.json')),
     'minecraft/sounds.json': shaOf(path.join(MC_OUT, 'sounds.json')),
     'minecraft/lang/en_us.json.gz': shaOf(path.join(MC_OUT, 'lang/en_us.json.gz')),
+    ...(fs.existsSync(path.join(MC_OUT, 'structure-templates.bin'))
+      ? { 'minecraft/structure-templates.bin': shaOf(path.join(MC_OUT, 'structure-templates.bin')) } : {}),
   },
 };
 fs.writeFileSync(path.join(OUT, 'asset-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

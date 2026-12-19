@@ -282,6 +282,9 @@ const RSQ_W: usize = 57;
 const RSQ_LEN: usize = RSQ_W * RSQ_W;
 
 static mut S2_READY: bool = false;
+// Template mode: keep placement and start records, skip procedural block
+// rendering for template-backed structure types. Set by the host, default off.
+static mut S2_TEMPLATE_MODE: bool = false;
 static mut S2_SEED: u64 = 0;
 static mut S2_DIM: i32 = 0;
 static mut S2_TBL_PTR: usize = 0;
@@ -5540,6 +5543,12 @@ unsafe fn load_piece(idx: usize) -> Piece {
 }
 
 unsafe fn render_piece(rc: &mut RC) {
+    if S2_TEMPLATE_MODE {
+        match rc.p.ty {
+            TY_ANCIENT_CITY | TY_MANSION | TY_TRAIL_RUINS | TY_BASTION | TY_FOSSIL | TY_END_CITY => return,
+            _ => {}
+        }
+    }
     match rc.p.ty {
         TY_STRONGHOLD => render_stronghold(rc),
         TY_ANCIENT_CITY => render_ancient_city(rc),
@@ -5636,6 +5645,13 @@ unsafe fn ensure_chunk_starts(ctx: i32, cx: i32, cz: i32) -> Result<(), i32> {
             S2_PIECE_COUNT[c] = ppiece;
             Err(e)
         }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn structures2_set_template_mode(mode: i32) {
+    unsafe {
+        S2_TEMPLATE_MODE = mode != 0;
     }
 }
 

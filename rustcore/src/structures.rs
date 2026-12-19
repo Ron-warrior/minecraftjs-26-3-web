@@ -147,6 +147,10 @@ const FL_SPIDER_PLACED: i32 = 8;
 static mut TBL_PTR: usize = 0;
 static mut TBL_LEN: usize = 0;
 static mut READY: bool = false;
+// When set by the host, template-backed structure kinds keep their starts,
+// placement and serialization but skip procedural block painting (the JS
+// template pass paints the real 26.3 NBT templates instead). Default off.
+static mut TEMPLATE_MODE: bool = false;
 static mut SEED: u64 = 0;
 static mut MIN_Y: i32 = -64;
 static mut HEIGHT: i32 = 384;
@@ -2393,7 +2397,17 @@ unsafe fn phase_b(ctx: i32, cx: i32, cz: i32, chunk: &BBox, deco_lo: i32, deco_h
                                 && p.bb.z1 + 1 >= chunk.z0 && p.bb.z0 - 1 <= chunk.z1
                                 && p.bb.y1 + 1 >= chunk.y0 && p.bb.y0 - 1 <= chunk.y1;
                         }
-                        if paint_hit {
+                        let template_skip = TEMPLATE_MODE
+                            && (p.kind == K_TRIAL_CHAMBERS || p.kind == K_ABANDONED_CAMP
+                                || p.kind == K_SHIPWRECK || p.kind == K_IGLOO
+                                || p.kind == K_OCEAN_RUIN || p.kind == K_RUINED_PORTAL
+                                || p.kind == K_OUTPOST || p.kind == K_VILLAGE);
+                        if paint_hit && template_skip {
+                            // Keep S3_CUR_* current for later mineshaft pieces, but
+                            // emit no blocks for template-backed kinds.
+                            S3_CUR_OFF = poff;
+                            S3_CUR_CNT = pcnt;
+                        } else if paint_hit {
                             S3_CUR_OFF = poff;
                             S3_CUR_CNT = pcnt;
                             if p.kind == K_TRIAL_CHAMBERS {
@@ -2664,6 +2678,13 @@ unsafe fn reset_ctx(ctx: i32) {
     PIECE_COUNT[ctx as usize] = 0;
     BOX_COUNT[ctx as usize] = 0;
     SHAPE_COUNT[ctx as usize] = 0;
+}
+
+#[no_mangle]
+pub extern "C" fn structures26_set_template_mode(mode: i32) {
+    unsafe {
+        TEMPLATE_MODE = mode != 0;
+    }
 }
 
 #[no_mangle]

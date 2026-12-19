@@ -30,6 +30,9 @@ const TYPE_NAMES = ['stronghold', 'ancient_city', 'mansion', 'trail_ruins',
 // The one active Rust setup across every bridge handle in this module.
 let ACTIVE = null;
 let decoder = null;
+// Template mode: keep starts/placement in Rust, skip procedural block paint
+// for template-backed types. Off by default; applied on every setup.
+let TEMPLATE_MODE = false;
 
 function bigWords(v) {
   const u = BigInt.asUintN(64, BigInt(v));
@@ -84,6 +87,16 @@ export function createWasmStructures2_263(opts) {
 
   // Install this handle's dim/seed/table setup into the shared Rust core.
   // Clears both chunk contexts because their starts/dim results are stale.
+  // Call the wasm setter directly through api.raw (no loader.js binding
+  // needed); fall back to a loader-provided helper when present.
+  function applyTemplateMode() {
+    if (api && api.raw && typeof api.raw.structures2_set_template_mode === 'function') {
+      api.raw.structures2_set_template_mode(TEMPLATE_MODE ? 1 : 0);
+    } else if (api && api.structures2 && typeof api.structures2.setTemplateMode === 'function') {
+      api.structures2.setTemplateMode(TEMPLATE_MODE ? 1 : 0);
+    }
+  }
+
   function doSetup() {
     api = mcrsSync();
     if (!api || api.impl !== 'wasm' || !api.structures2 || typeof api.structures2.chunk !== 'function') {
@@ -102,6 +115,7 @@ export function createWasmStructures2_263(opts) {
     if (rc !== 0) throw new Error('structures2_setup rc ' + rc);
     api.structures2.reset(0);
     api.structures2.reset(1);
+    applyTemplateMode();
     ACTIVE = { api, dim: dim | 0, slo, shi, tables };
     ready = true;
   }
@@ -349,12 +363,18 @@ export function createWasmStructures2_263(opts) {
     }
   }
 
+  function setTemplateMode(on) {
+    TEMPLATE_MODE = !!on;
+    if (ready && api) applyTemplateMode();
+  }
+
   return {
     info,
     get ready() { return ready; },
     fail,
     placeChunk,
     startsForChunk,
+    setTemplateMode,
     chunkStats: statsFor,
   };
 }

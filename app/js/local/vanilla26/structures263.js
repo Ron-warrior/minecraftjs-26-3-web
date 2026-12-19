@@ -1143,6 +1143,7 @@ function frequencyPass(set, cx, cz) {
  */
 export function createStructureContext263(opts) {
   const { seed, minY, height, seaLevel, biomeAtQuart, biomeTags, heightAt } = opts;
+  const skipPaintIds = opts.skipPaintIds instanceof Set ? opts.skipPaintIds : null;
   STRUCT_SEED = seed;
   const starts = new Map(); // chunk key -> { [structureId]: start|null }
   const ALL_STRUCTURE_IDS = SETS.flatMap((s) => s.entries.map((e) => e.structure));
@@ -1503,6 +1504,7 @@ export function createStructureContext263(opts) {
         if (!structureId) continue;
         random.setSeed(BigInt.asIntN(64, BigInt(decoSeed) + BigInt(index) + BigInt(10000 * STEP)));
         const starts = gatherStarts(cx, cz, structureId);
+        if (skipPaintIds && skipPaintIds.has(structureId)) continue;
         for (const start of starts) {
           for (const piece of start.pieces) {
             if (!pieceTouchesChunk(piece, chunkBB)) continue;
@@ -1515,6 +1517,7 @@ export function createStructureContext263(opts) {
       const chunkBB = new BoundingBox263(cx * 16, minY + 1, cz * 16, cx * 16 + 15, minY + height - 1, cz * 16 + 15);
       for (const structureId of ALL_STRUCTURE_IDS) {
         if (!structureId) continue;
+        if (skipPaintIds && skipPaintIds.has(structureId)) continue;
         for (const start of gatherStarts(cx, cz, structureId)) {
           for (const piece of start.pieces) {
             if (!pieceTouchesChunk(piece, chunkBB)) continue;

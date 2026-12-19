@@ -43,6 +43,7 @@
 //     1.8 block; the native path preserves them exactly.
 import { createGenerator263 } from './vanilla26/generator263.js';
 import { normalizeNoiseSettings } from './vanilla26/noise-settings.js';
+import { setTemplatePack, tryLoadDefaultPackNode, hasTemplatePack } from './vanilla26/template263.js';
 import { createWasmConvert263 } from './vanilla26/convert-wasm263.js';
 import {
   normalizeWorldType263, variantNoiseSettings263, resolveFixedBiome263,
@@ -265,10 +266,30 @@ function toMap(o, fn) {
   return m;
 }
 
+// Structure-template pack wiring. Bytes can arrive from the worker/server
+// (opts.templatePack) or from a Node test (auto-loaded from cwd). A bad pack
+// never breaks the generator: procedural structure fallback stays active.
+let lastTemplatePackRef = null;
+function applyTemplatePack(bytes) {
+  if (bytes) {
+    if (lastTemplatePackRef === bytes && hasTemplatePack()) return true;
+    try {
+      setTemplatePack(bytes);
+      lastTemplatePackRef = bytes;
+      return true;
+    } catch (e) {
+      try { console.warn('[gen263] structure template pack rejected: ' + ((e && e.message) || e)); } catch {}
+      return false;
+    }
+  }
+  return tryLoadDefaultPackNode();
+}
+
 // Read + normalize the packed datapack. `assets` is the game's asset source
 // (anything with data(name) -> Promise<object>); tests pass the parsed JSON.
 export async function loadGen263Data(assets) {
   if (!assets || typeof assets.data !== 'function') throw new Error('gen263: no asset source');
+  tryLoadDefaultPackNode(); // Node tests: no-op in a browser
   return assets.data('gen263');
 }
 
@@ -297,7 +318,7 @@ export function createGenerator263Adapter(opts) {
     structuresPath = null, structureTables = null,
     structures2Path = null, structure2Tables = null,
     convertPath = null, convertTables = null,
-    carvePath = null,
+    carvePath = null, templatePack = null,
     takeRemoteTerrain = null, terrainShare = false,
   } = opts || {};
   let terrainBin = terrainTables;
@@ -334,6 +355,11 @@ export function createGenerator263Adapter(opts) {
   if (!blocks263 || !biomes263) throw new Error('gen263: missing 26.3 block/biome tables');
   if (!biomes18 || !blocks18) throw new Error('gen263: missing 1.8 block/biome tables');
 
+  // Load the real 26.3 structure templates before any structure/feature work.
+  // Browser callers pass the fetched pack bytes; Node tests auto-load from
+  // app/assets/minecraft/structure-templates.bin via process.getBuiltinModule.
+  applyTemplatePack(templatePack || (data && data.templatePack) || null);
+
   initBiomes263(biomes263);
   initBlocks263(blocks263);
   const biomeId18 = buildBiomeMap(biomes18, biomes263);
@@ -351,6 +377,7 @@ export function createGenerator263Adapter(opts) {
     return {
       seed, kind: '263', preset: wt, minY: GEN263_MIN_Y,
       height: GEN263_HEIGHT, seaLevel: GEN263_SEA_LEVEL, yOffset,
+      get templateReady() { return hasTemplatePack(); },
       genChunk: (cx, cz) => { const c = wrap(impl.genChunk(cx, cz)); const st = impl._stats ? impl._stats() : null; void st; return c; },
       genChunkBase: (cx, cz) => wrap(impl.genChunkBase(cx, cz)),
       biomeAt: (x, z) => impl.biomeAt(x, z),
@@ -764,6 +791,7 @@ export function createGenerator263Adapter(opts) {
 
   return {
     seed, kind: '263', preset: wt, minY, height, seaLevel: GEN263_SEA_LEVEL, yOffset,
+    get templateReady() { return hasTemplatePack(); },
     genChunk, genChunkBase, genChunkNative, genChunkBaseNative,
     biomeAt, heightAt, findSpawn,
     monumentNear: () => false,

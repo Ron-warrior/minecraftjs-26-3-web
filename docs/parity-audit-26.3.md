@@ -1,4 +1,4 @@
-# 26.3 parity audit (2026-12-18)
+# 26.3 parity audit (2026-12-18; structure template update 2026-12-19)
 
 Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
 Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
@@ -53,9 +53,9 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Biome tags | 86 | 86, 0 value diffs | 0 | - | `app/data/gen263.json` |
 | Item / entity / enchantment / damage tags | full jar sets | not in repo fixtures | runtime tags missing | M | `tests/fixtures/263-data/data/minecraft/tags/` |
 | Biomes | 67 | 67 | Fixed in this pass: `biomeColor263` no longer returns black for 4 color-0 biomes | - | `app/js/world/biomes263.js` |
-| Features / placed features | 240 / 273 | 240 / 273; Rust 373 placed all supported | 4 template-backed no-ops | S with templates | `app/data/mc263-features.bin`, `docs/content-gap.md` |
-| Structures | 52 types / 21 sets | 52 / 21; geometry procedural | 0 types missing | L-XL | `app/js/local/vanilla26/structures263.js`, `rustcore/src/structures2.rs` |
-| Structure NBT templates | 1,286 locations (245 pools, 2,190 refs) | 0 `.nbt` files | all templates absent; 245 pool + 40 processor JSON unused | L-XL | `tests/fixtures/263-data/data/minecraft/worldgen/template_pool` |
+| Features / placed features | 240 / 273 | 240 / 273; Rust 357 placed, 16 template/fossil placed JS-only | template and fossil features now place real `.nbt` templates on the JS fallback | - | `app/data/mc263-features.bin`, `docs/content-gap.md` |
+| Structures | 52 types / 21 sets | 52 / 21; real 26.3 templates paint Overworld, Nether and End pieces; procedural placement/fallback kept | 0 types missing; jigsaw RNG/terrain fitting approximated (see item 13) | M | `app/js/local/vanilla26/templates-pass263.js`, `jigsaw263.js`, `nether-end-wasm263.js` |
+| Structure NBT templates | 1,511 `.nbt`, 245 pools, 40 processor lists, 52 structure, 21 set files | shipped raw under `app/assets/minecraft/` and packed in `app/assets/minecraft/structure-templates.bin` (`MCT263P1`, 5,253,476 bytes) | all 1,511 templates load with 0 errors; processor types rule, block_rot, protected_blocks, capped, block_ignore, jigsaw_replacement, block_age | - | `tools/build-structure-templates263.mjs`, `app/js/local/vanilla26/template263.js`, `tests/test-templates263.mjs` |
 | States / shapes / render | 1,286 blocks / 35,723 states | 1,286 / 35,723; shapes and render complete | 0 | - | `app/data/mc263-states.json`, `mc263-shapes.json`, `mc263-render.json` |
 | Visual assets | 1,286 blockstates, 1,658 item models | 1,288 blockstates (2 stale extras), 0 missing models/textures | 64 empty multipart states, 2 stale blockstate files | S | `app/assets/minecraft/blockstates` |
 
@@ -120,6 +120,30 @@ M = days, L = 1-2 weeks, XL = a month or more.
     `knowledge_book`) are appended to the `op` tab so nothing is missing; air
     and the 78 legacy-only 1.8 alias rows are not shown.
 
+13. **Real 26.3 structure NBT templates (item 1).** All 1,511 official
+    templates, 245 template pools, 40 processor lists, 52 structure JSON and
+    21 structure-set JSON files are extracted from the 26.3 jar into
+    `app/assets/minecraft/` and compiled to
+    `app/assets/minecraft/structure-templates.bin`. The browser server fetches
+    the pack once; the worker and Node pass its bytes to the generator.
+    `template263.js` handles pack loading, LRU template cache, rotation,
+    mirror, processors and block-state painting. `jigsaw263.js` assembles
+    pools for trial chambers, villages, outposts, abandoned camps and the
+    structures2 jigsaw types (ancient city, trail ruins, bastion remnant).
+    `template-structures263.js` assembles shipwrecks, ocean ruins, ruined
+    portals, igloos, nether fossils, end cities and woodland mansions.
+    `templates-pass263.js` discovers starts around each chunk, clips paint to
+    the current chunk, applies thin beard/encapsulate terrain fitting and
+    exposes real start `Children`/pieces. Rust template modes skip procedural
+    paint for template-backed types while keeping start placement. The JS
+    context skips paint for its template ids. The procedural path stays as
+    fallback when the pack is absent. Approximations: jigsaw random choices
+    are not bit-exact to vanilla; terrain fitting uses a 2-3 block beard and a
+    tuff encapsulate shell; start bounding boxes keep the procedural record
+    while child pieces are real; block entities, chest loot and mobs are not
+    populated from templates; ocean ruin, mansion and end city layouts are
+    simplified real-template sets (end city uses a tall fat-tower stack).
+
 ## Remaining gaps and sizes
 
 ### Blocks and items
@@ -179,12 +203,16 @@ M = days, L = 1-2 weeks, XL = a month or more.
   File: `app/data/gen263.json`, `tools/build-gen263-data.mjs:62`.
 - **Item / entity / enchantment / damage tags (M).** Full sets are not in
   repo fixtures or runtime data. File: `tests/fixtures/263-data/data/minecraft/tags/`.
-- **Structure NBT templates (L-XL).** 0 of 1,286 locations exist; 245 pool and
-  40 processor JSON are not shipped; geometry is procedural. File:
-  `tests/fixtures/263-data/data/minecraft/worldgen/template_pool`.
-- **4 no-op template features (S with templates).** `desert_well`,
-  `fossil_lower`, `fossil_upper`, `sulfur_spring` template part.
-  File: `tools/build-feature-tables.mjs`.
+- **Structure template approximations (M).** Templates are shipped and
+  painted, but jigsaw assembly is not bit-exact vanilla; terrain fitting is
+  thin (2-3 block beard, tuff shell for trial chambers); template block
+  entities, chest loot and mobs are not placed; mansion, ocean ruin and end
+  city layouts are simplified. File: `app/js/local/vanilla26/templates-pass263.js`.
+- **Template/fossil features are JS-only (S).** `desert_well`,
+  `fossil_lower`, `fossil_upper` and the `sulfur_spring` template part now
+  write real templates in `features-gap-g3-263.js` /
+  `features-gap-g4-263.js`; the Rust feature table keeps those 16 placed
+  features on the JS fallback. File: `tools/build-feature-tables.mjs`.
 - **Visual edge cases (S).** 2 stale blockstate files (`item_frame`,
   `glow_item_frame`), 64 empty multipart states.
   File: `app/assets/minecraft/blockstates`.

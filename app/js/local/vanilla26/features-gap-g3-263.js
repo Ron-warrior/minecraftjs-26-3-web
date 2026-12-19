@@ -1,6 +1,10 @@
 // 26.3 gap placed features, group 3 (JS fallback):
 // coral_tree, coral_claw, chorus_plant, end_*, void_start_platform, template.
 
+import {
+  hasTemplatePack, tryLoadDefaultPackNode, placeTemplate, resolveId,
+} from './template263.js';
+
 const HORIZ = ['north', 'east', 'south', 'west'];
 const DIR = {
   north: { x: 0, y: 0, z: -1 },
@@ -378,11 +382,72 @@ function voidStartPlatform(config, api) {
 }
 
 // ---- TemplateFeature ----------------------------------------------------
-// Structure template NBT assets (desert_well/well, spring/sulfur_spring_*) are
-// not shipped in this repo, so the template feature is a deterministic no-op.
+// 26.3 TemplateFeature: pick one of the weighted configured templates and
+// place it at the feature origin with a random rotation (Rotation.getRandom
+// -> nextInt(4)). Templates are the real jar NBT files (desert_well/*,
+// spring/sulfur_spring_*). Optional config.processors run through the same
+// structure-processor pipeline as structure pieces.
 
-function templateFeature() {
-  return { place() { return false; } };
+function templateChoices(config) {
+  let raw = config.templates;
+  if (raw === undefined) raw = config.template;
+  if (raw === undefined && config.feature && typeof config.feature === 'object') {
+    raw = config.feature.templates ?? config.feature.template;
+  }
+  if (raw === undefined) return [];
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const out = [];
+  for (const e of arr) {
+    let id = null, weight = 1;
+    if (typeof e === 'string') id = e;
+    else if (e && typeof e === 'object') {
+      weight = Number.isFinite(Number(e.weight)) ? Number(e.weight) : 1;
+      const d = e.data !== undefined ? e.data : e;
+      if (typeof d === 'string') id = d;
+      else if (d && typeof d === 'object') id = d.id ?? d.template ?? d.location ?? null;
+    }
+    if (id) out.push({ id: resolveId(id), weight: weight > 0 ? weight : 1 });
+  }
+  return out;
+}
+
+function pickTemplateChoice(choices, rng) {
+  if (choices.length === 1) return choices[0].id;
+  let total = 0;
+  for (const c of choices) total += c.weight;
+  let roll = rng && typeof rng.nextInt === 'function'
+    ? rng.nextInt(total)
+    : Math.floor(((rng && rng.nextFloat ? rng.nextFloat() : 0)) * total);
+  for (const c of choices) {
+    roll -= c.weight;
+    if (roll < 0) return c.id;
+  }
+  return choices[choices.length - 1].id;
+}
+
+function templateFeature(config, api) {
+  const choices = templateChoices(config || {});
+  return {
+    place(ctx, rng, origin) {
+      if (!choices.length) return false;
+      if (!hasTemplatePack() && !tryLoadDefaultPackNode()) return false;
+      const rotation = rng && typeof rng.nextInt === 'function' ? rng.nextInt(4) : 0;
+      const id = pickTemplateChoice(choices, rng);
+      try {
+        const n = placeTemplate(id, {
+          origin: { x: origin.x | 0, y: origin.y | 0, z: origin.z | 0 },
+          rotation,
+          mirror: false,
+          processors: config.processors,
+          world: ctx.world,
+          rng,
+        });
+        return n > 0;
+      } catch (e) {
+        return false;
+      }
+    },
+  };
 }
 
 export function makeGapG3(config, api) {

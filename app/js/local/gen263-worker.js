@@ -232,6 +232,7 @@ self.onmessage = async (e) => {
     dimErrors.clear();
     initInfo = {
       seed: m.seed, structures: m.structures !== false,
+      templatePack: m.templatePack || null,
       structure2Tables: m.structure2Tables || null,
       biomes263: m.biomes263 || null,
       structures2Path: m.structures2Path || 'auto',
@@ -259,6 +260,7 @@ self.onmessage = async (e) => {
         structureTables: m.structureTables || null,
         structures2Path: m.structures2Path || 'auto',
         structure2Tables: m.structure2Tables || null,
+        templatePack: m.templatePack || null,
         convertPath: m.convertPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
@@ -282,6 +284,7 @@ self.onmessage = async (e) => {
           features: !!(finfo && finfo.used), featuresError: (finfo && finfo.error) || null,
           structures: !!(sinfo && sinfo.used), structuresError: (sinfo && sinfo.error) || null,
           structures2: !!(s2info && s2info.used), structures2Error: (s2info && s2info.error) || null,
+          templates: !!(gen && gen.templateReady), templatePackReceived: !!m.templatePack,
           nether: false, netherError: null,
           end: false, endError: null,
           convert: !!(cinfo && cinfo.used), convertError: (cinfo && cinfo.error) || null,

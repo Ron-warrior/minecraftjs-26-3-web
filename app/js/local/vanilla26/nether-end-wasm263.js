@@ -37,6 +37,8 @@ import {
   createLegacyStructures2, resolveBiomeIds263, emptyStructures2Info,
   NETHER_BIOME_IDS, END_BIOME_IDS,
 } from './structures2-legacy263.js';
+import { hasTemplatePack } from './template263.js';
+import { createTemplatePass263 } from './templates-pass263.js';
 
 export const DIM_MIN_Y = 0;
 export const DIM_HEIGHT = 256; // 26.3 dimension_type height (min_y 0)
@@ -254,6 +256,16 @@ function pushTables(api, ptrs) {
 
 function makeWorldWriter(sections263, cx, cz) {
   return {
+    stateAt(x, y, z) {
+      if (y < DIM_MIN_Y || y >= DIM_MIN_Y + DIM_HEIGHT) return 0;
+      const lx = x - cx * 16, lz = z - cz * 16;
+      if (lx < 0 || lx > 15 || lz < 0 || lz > 15) return 0;
+      const sec = (y + 64) >> 4;
+      if (sec < 4 || sec > 19) return 0;
+      const n = sections263[sec];
+      if (!n) return 0;
+      return n[(((y + 64) & 15) << 8) | (lz << 4) | lx] || 0;
+    },
     setState(x, y, z, state263) {
       if (y < DIM_MIN_Y || y >= DIM_MIN_Y + DIM_HEIGHT) return false;
       const lx = x - cx * 16, lz = z - cz * 16;
@@ -511,12 +523,23 @@ export function createNether263Generator(opts = {}) {
     return { blocks, minY: 0, height: 128 };
   }
 
+  let templatePass = null;
   if (structuresEnabled && s2opts) {
     s2Bridge = createLegacyStructures2({
       dim: 1, seed, tables: s2opts.tables, stateTable,
       js: s2opts.js === true, biomeAtQuart, heightChunk,
     });
     s2Info = s2Bridge.info;
+    if (s2Bridge.ready && hasTemplatePack() && typeof s2Bridge.setTemplateMode === 'function') {
+      s2Bridge.setTemplateMode(true);
+      templatePass = createTemplatePass263({
+        seed, primaryCtx: null, s2Bridge,
+        surfaceHeightAt: () => 33,
+        minY: DIM_MIN_Y, height: DIM_HEIGHT, dim: 1,
+        startYForS2: (sid, px, pz, rec) => (
+          sid === 'minecraft:bastion_remnant' ? 33 : (rec && rec.BB ? rec.BB[1] : 32)),
+      });
+    }
   }
 
   const nBrick = defaultState263('nether_bricks');
@@ -600,6 +623,7 @@ export function createNether263Generator(opts = {}) {
         const world = makeWorldWriter(sections263, cx, cz);
         placed = s2Bridge.placeChunk(0, cx, cz, world);
         if (placed) {
+          if (templatePass) templatePass.paintChunk(world, cx, cz, { ctxIndex: 0 });
           for (const start of s2Bridge.startsForChunk(cx, cz)) starts[start.id] = start;
         }
       }
@@ -790,12 +814,22 @@ export function createEnd263Generator(opts = {}) {
     return { blocks, minY: 0, height: 256 };
   }
 
+  let templatePass = null;
   if (structuresEnabled && s2opts) {
     s2Bridge = createLegacyStructures2({
       dim: 2, seed, tables: s2opts.tables, stateTable,
       js: s2opts.js === true, biomeAtQuart, heightChunk,
     });
     s2Info = s2Bridge.info;
+    if (s2Bridge.ready && hasTemplatePack() && typeof s2Bridge.setTemplateMode === 'function') {
+      s2Bridge.setTemplateMode(true);
+      templatePass = createTemplatePass263({
+        seed, primaryCtx: null, s2Bridge,
+        surfaceHeightAt: () => 64,
+        minY: DIM_MIN_Y, height: DIM_HEIGHT, dim: 2,
+        startYForS2: (sid, px, pz, rec) => (rec && rec.BB ? rec.BB[1] : 64),
+      });
+    }
   }
 
   const endStone = defaultState263('end_stone');
@@ -847,6 +881,7 @@ export function createEnd263Generator(opts = {}) {
     if (structuresEnabled && s2Bridge && s2Bridge.ready) {
       const world = makeWorldWriter(sections263, cx, cz);
       if (s2Bridge.placeChunk(0, cx, cz, world)) {
+        if (templatePass) templatePass.paintChunk(world, cx, cz, { ctxIndex: 0 });
         for (const start of s2Bridge.startsForChunk(cx, cz)) starts[start.id] = start;
       }
     }

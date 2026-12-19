@@ -20,7 +20,13 @@
     "langFiles": 146,
     "langRawBytes": 94278991,
     "langGzipBytes": 18477664,
-    "touchIcons": 11
+    "touchIcons": 11,
+    "structureTemplates": 1511,
+    "templatePools": 245,
+    "processorLists": 40,
+    "structureDefs": 52,
+    "structureSets": 21,
+    "blockTags": 300
   },
   "compressed": {
     "lang": "gzip",
@@ -33,6 +39,7 @@
     "bundles/textures.bin": "f51df3980af935fed7f725196d061ba01d93edb101cb08b5aa42f7793c4c6901",
     "bundles/entity-models.json": "f1285789b1be46f5b8c7c929404177a390e8ec0b9c9cf7eb23fde7c42b728038",
     "minecraft/sounds.json": "fe9bcabb6be22ac2887082aa88a717ed7f48b079fde0039ca346dcf0d6ef4099",
-    "minecraft/lang/en_us.json.gz": "a8eeabd2370040f20ca03040a27f42f5f13295eb64041ae8382276f84ca6b77a"
+    "minecraft/lang/en_us.json.gz": "a8eeabd2370040f20ca03040a27f42f5f13295eb64041ae8382276f84ca6b77a",
+    "minecraft/structure-templates.bin": "ff037674930d06d2122925e2c652ef2e9c50d5b2ab0caf3cc836f02c03372a8e"
   }
 }

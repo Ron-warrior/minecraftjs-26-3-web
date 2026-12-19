@@ -881,32 +881,79 @@ for (let i = 0; i < placedEntries.length; i++) {
   e.supported = e.featureNode >= 0;
 }
 
-// A placed feature is Rust-supported only when every nested placed ref is.
+// A placed feature is Rust-supported only when every nested placed ref is,
+// and when its feature tree does not reach a gap feature the Rust side has
+// no implementation for (template/fossil are placed by the JS fallback with
+// the real NBT templates). This covers inline placed refs inside the JSON
+// config of gap features (e.g. desert_well overlay -> inline template).
+const JS_ONLY_GAP = new Set(['minecraft:template', 'minecraft:fossil']);
+function nodeNeedsJs(node, seen) {
+  if (node < 0) return false;
+  const base = node * 12;
+  const kind = nodes[base];
+  if (kind === K.F_GAP) {
+    const tyIdx = nodes[base + 1];
+    if (JS_ONLY_GAP.has(strings[tyIdx])) return true;
+    return nodeNeedsJs(nodes[base + 2], seen);
+  }
+  if (kind === K.J_REF) {
+    const idx = nodes[base + 1];
+    return idx < 0 || idx >= placedEntries.length || !placedEntries[idx].supported;
+  }
+  if (kind === K.J_ARR) {
+    const off = nodes[base + 1], n = nodes[base + 2];
+    for (let i = 0; i < n; i++) if (nodeNeedsJs(ints[off + i], seen)) return true;
+    return false;
+  }
+  if (kind === K.J_OBJ) {
+    const off = nodes[base + 1], n = nodes[base + 2];
+    for (let i = 0; i < n; i++) if (nodeNeedsJs(ints[off + i * 2 + 1], seen)) return true;
+    return false;
+  }
+  if (kind === K.F_SEL_RANDOM) {
+    const off = nodes[base + 1], n = nodes[base + 2];
+    for (let i = 0; i < n; i++) {
+      const idx = ints[off + i * 2 + 1];
+      if (idx < 0 || !placedEntries[idx].supported) return true;
+    }
+    const def = nodes[base + 3];
+    return def < 0 || !placedEntries[def].supported;
+  }
+  if (kind === K.F_SEL_WEIGHTED) {
+    const off = nodes[base + 1], n = nodes[base + 2];
+    for (let i = 0; i < n; i++) {
+      const idx = ints[off + i * 2 + 1];
+      if (idx < 0 || !placedEntries[idx].supported) return true;
+    }
+    return false;
+  }
+  if (kind === K.F_SEL_SIMPLE || kind === K.F_SEQUENCE) {
+    const off = nodes[base + 1], n = nodes[base + 2];
+    for (let i = 0; i < n; i++) {
+      const idx = ints[off + i];
+      if (idx < 0 || !placedEntries[idx].supported) return true;
+    }
+    return false;
+  }
+  if (kind === K.F_SEL_BOOL) {
+    const a = nodes[base + 1], b = nodes[base + 2];
+    return a < 0 || b < 0 || !placedEntries[a].supported || !placedEntries[b].supported;
+  }
+  if (kind === K.F_VEGPATCH) {
+    const idx = nodes[base + 10];
+    return idx < 0 || !placedEntries[idx].supported;
+  }
+  return false;
+}
 let changed = true;
 while (changed) {
   changed = false;
   for (const e of placedEntries) {
     if (!e.supported) continue;
-    const node = e.featureNode;
-    const kind = nodes[node * 12];
-    let ok = true;
-    const check = (idx) => { if (idx < 0 || !placedEntries[idx].supported) ok = false; };
-    if (kind === K.F_SEL_RANDOM) {
-      const off = nodes[node * 12 + 1], n = nodes[node * 12 + 2];
-      for (let i = 0; i < n; i++) check(ints[off + i * 2 + 1]);
-      check(nodes[node * 12 + 3]);
-    } else if (kind === K.F_SEL_WEIGHTED) {
-      const off = nodes[node * 12 + 1], n = nodes[node * 12 + 2];
-      for (let i = 0; i < n; i++) check(ints[off + i * 2 + 1]);
-    } else if (kind === K.F_SEL_SIMPLE || kind === K.F_SEQUENCE) {
-      const off = nodes[node * 12 + 1], n = nodes[node * 12 + 2];
-      for (let i = 0; i < n; i++) check(ints[off + i]);
-    } else if (kind === K.F_SEL_BOOL) {
-      check(nodes[node * 12 + 1]); check(nodes[node * 12 + 2]);
-    } else if (kind === K.F_VEGPATCH) {
-      check(nodes[node * 12 + 10]);
+    if (nodeNeedsJs(e.featureNode, new Set())) {
+      e.supported = false;
+      changed = true;
     }
-    if (!ok) { e.supported = false; changed = true; }
   }
 }
 

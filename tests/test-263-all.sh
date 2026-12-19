@@ -167,6 +167,7 @@ node tests/test-gen263-harness.mjs
 
 node tests/test-structures263.mjs
 node tests/test-structures3-263.mjs
+node tests/test-templates263.mjs
 node tests/test-structure-starts.mjs
 node tests/test-item-nbt.mjs
 node tests/test-worlddata.mjs

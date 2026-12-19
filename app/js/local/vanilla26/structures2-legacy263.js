@@ -96,6 +96,9 @@ export function createLegacyStructures2(opts) {
     chunkStats(cx, cz) {
       try { return bridge.chunkStats(cx, cz); } catch { return { chunks: 0, placed: 0, blocks: 0, starts: 0 }; }
     },
+    setTemplateMode(on) {
+      try { if (typeof bridge.setTemplateMode === 'function') bridge.setTemplateMode(!!on); } catch { /* keep procedural */ }
+    },
   };
 }
 

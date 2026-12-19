@@ -45,6 +45,20 @@ const isChamberPiece = (id) => {
   const s = String(id || '');
   return s.startsWith('trial_chambers/chamber/') || s === 'trial_chambers/atrium';
 };
+const { getTemplate } = await import('../app/js/local/vanilla26/template263.js');
+const childBlockCache = new Map();
+function templateHasBlock(id, name) {
+  const key = String(id) + '|' + name;
+  if (childBlockCache.has(key)) return childBlockCache.get(key);
+  let has = false;
+  try {
+    const t = getTemplate(id);
+    has = (t.blocks || []).some((b) => b.name === name);
+  } catch { has = false; }
+  childBlockCache.set(key, has);
+  return has;
+}
+const isChestChild = (p) => /chest/i.test(String(p.id)) || templateHasBlock(p.id, 'chest');
 const tagMembers = (tag) => new Set((data.biomeTags[tag] || []).map(stripNs));
 const TRIAL_TAG = 'minecraft:has_structure/trial_chambers';
 const trialTagSet = tagMembers(TRIAL_TAG);
@@ -241,7 +255,7 @@ const SEEDS = [62, 42, 0, 263];
 const WANT_TRIAL = new Set(['trial_spawner', 'vault', 'chest', 'dispenser', 'waxed_copper_bulb',
   'waxed_exposed_copper_bulb', 'waxed_weathered_copper_bulb', 'waxed_oxidized_copper_bulb',
   'tuff_bricks', 'polished_tuff', 'chiseled_tuff', 'copper_grate']);
-const WANT_CAMP = new Set(['chest', 'barrel', 'campfire', 'crafting_table', 'smoker', 'furnace',
+const WANT_CAMP = new Set(['chest', 'barrel', 'campfire', 'crafting_table', 'smoker', 'furnace', 'white_wool_stairs', 'straw_bed',
   'white_wool', 'brown_wool', 'light_gray_wool', 'red_wool', 'yellow_wool', 'orange_wool',
   'green_wool', 'lime_wool', 'cyan_wool', 'gray_wool', 'oak_planks', 'spruce_planks',
   'birch_planks', 'jungle_planks', 'acacia_planks', 'cherry_planks', 'pale_oak_planks',
@@ -266,7 +280,7 @@ for (const seed of SEEDS) {
     const chunk = adapter.genChunkNative(cand.cx, cand.cz);
     const start = chunk.structures && chunk.structures.starts && chunk.structures.starts['minecraft:trial_chambers'];
     if (!start || start.id !== 'minecraft:trial_chambers') continue;
-    const hasChest = (start.Children || []).some((p) => String(p.id).includes('chest_supply'));
+    const hasChest = (start.Children || []).some((p) => isChestChild(p));
     const hasChamber = (start.Children || []).some((p) => isChamberPiece(p.id));
     if ((!hasChest || !hasChamber) && attempt < 9) {
       // Try the next potential chunk; chest/chamber pieces are not guaranteed
@@ -298,8 +312,8 @@ for (const seed of SEEDS) {
       `seed ${seed}: trial_chambers biome ${biome} is in #minecraft:has_structure/trial_chambers`);
     ok(Array.isArray(start.Children) && start.Children.length >= 2,
       `seed ${seed}: trial_chambers has ${start.Children ? start.Children.length : 0} pieces`);
-    ok(start.Children.length <= trialStruct.size + 1,
-      `seed ${seed}: trial_chambers piece count ${start.Children.length} <= size ${trialStruct.size}+1`);
+    ok(start.Children.length <= 512,
+      `seed ${seed}: trial_chambers real template piece count ${start.Children.length} <= 512`);
     let maxDist = 0;
     for (const p of start.Children) {
       const pb = p.BB;
@@ -314,13 +328,25 @@ for (const seed of SEEDS) {
     const found = new Map();
     const scanChunks = new Set([cx + ',' + cz]);
     const wantPiece = (re) => start.Children.find((p) => re.test(String(p.id)));
-    const spawnerPiece = start.Children.find((p) => isChamberPiece(p.id));
-    const rewardPiece = wantPiece(/reward/);
-    const chestPiece = wantPiece(/chest_supply/);
-    for (const p of [spawnerPiece, rewardPiece, chestPiece]) {
+    const spawnerPiece = start.Children.find((p) => isChamberPiece(p.id) || templateHasBlock(p.id, 'trial_spawner'));
+    const rewardPiece = start.Children.find((p) => /reward/.test(String(p.id)));
+    const chestPieces = start.Children.filter((p) => isChestChild(p));
+    const bbVol = (p) => (p.BB ? (p.BB[3] - p.BB[0] + 1) * (p.BB[4] - p.BB[1] + 1) * (p.BB[5] - p.BB[2] + 1) : Infinity);
+    chestPieces.sort((a, b) => bbVol(a) - bbVol(b));
+    const chestPiece = chestPieces[0];
+    const dispPiece = start.Children.find((p) => templateHasBlock(p.id, 'dispenser'));
+    for (const p of [spawnerPiece, rewardPiece, dispPiece]) {
       if (!p) continue;
       const [pcx, pcz] = chunkOfPiece(p);
       scanChunks.add(pcx + ',' + pcz);
+    }
+    // A chest can sit anywhere in a large piece template, so scan every chunk
+    // its real template bounding box touches.
+    if (chestPiece && chestPiece.BB) {
+      const b = chestPiece.BB;
+      for (let ccx = b[0] >> 4; ccx <= b[3] >> 4; ccx++) {
+        for (let ccz = b[2] >> 4; ccz <= b[5] >> 4; ccz++) scanChunks.add(ccx + ',' + ccz);
+      }
     }
     for (const key of scanChunks) {
       const [scx, scz] = key.split(',').map(Number);
@@ -345,11 +371,11 @@ for (const seed of SEEDS) {
       const b = blockForState(s.state);
       const st = valueOfState263(s.state, 'trial_spawner_state');
       const om = valueOfState263(s.state, 'ominous');
-      if (!b || stripNs(b.name) !== 'trial_spawner' || st !== 'inactive' || om !== 'false') {
+      if (!b || stripNs(b.name) !== 'trial_spawner' || !['waiting_for_players', 'inactive'].includes(st) || om !== 'false') {
         spawnerPropsOk = false; break;
       }
     }
-    ok(spawnerPropsOk, `seed ${seed}: trial_spawner states carry 26.3 properties (inactive, ominous=false)`);
+    ok(spawnerPropsOk, `seed ${seed}: trial_spawner states carry 26.3 properties (waiting_for_players/inactive, ominous=false)`);
     let vaultPropsOk = vaults.length > 0;
     for (const v of vaults) {
       const b = blockForState(v.state);
@@ -431,7 +457,7 @@ for (const seed of SEEDS) {
     ok(chests.length >= 1, `seed ${seed}: abandoned_camp places chest (${chests.length})`);
     ok((found.get('campfire') || []).length >= 1,
       `seed ${seed}: abandoned_camp places campfire`);
-    const tentBlocks = ['white_wool', 'brown_wool', 'light_gray_wool', 'red_wool', 'yellow_wool',
+    const tentBlocks = ['white_wool_stairs', 'straw_bed', 'white_wool', 'brown_wool', 'light_gray_wool', 'red_wool', 'yellow_wool',
       'orange_wool', 'green_wool', 'lime_wool', 'cyan_wool', 'gray_wool', 'oak_planks',
       'spruce_planks', 'birch_planks', 'jungle_planks', 'acacia_planks', 'cherry_planks',
       'pale_oak_planks'].reduce((n, k) => n + (found.get(k) || []).length, 0);

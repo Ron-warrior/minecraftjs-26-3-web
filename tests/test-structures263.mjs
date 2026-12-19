@@ -39,7 +39,7 @@ const CASES = [
   { setId: 'minecraft:buried_treasure', cx: 7, cz: 61, palette: ['sandstone', 'sand', 'chest'] },
   { setId: 'minecraft:swamp_hut', cx: 197, cz: 333, palette: ['log', 'planks', 'vine'] },
   { setId: 'minecraft:ocean_ruin_cold', cx: 3, cz: 10, palette: ['stonebrick', 'cobblestone', 'water'] },
-  { setId: 'minecraft:ruined_portal', cx: 8, cz: 61, palette: ['obsidian', 'sandstone', 'sand'] },
+  { setId: 'minecraft:ruined_portal', cx: 8, cz: 61, palette: ['obsidian', 'netherrack', 'stonebrick'] },
 ];
 
 function harness(seed) {

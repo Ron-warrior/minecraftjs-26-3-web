@@ -6762,6 +6762,7 @@ export class LocalServer {
         netherPath: this.gen263NetherPath(),
         endPath: this.gen263EndPath(),
         structure2Tables: pack.structure2Tables,
+        templatePack: pack.templatePack || this.gen263TemplatePack || null,
         convertPath: this.gen263ConvertPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -6930,6 +6931,7 @@ export class LocalServer {
           netherPath: this.gen263NetherPath(),
           endPath: this.gen263EndPath(),
           structure2Tables: pack.structure2Tables,
+          templatePack: pack.templatePack || this.gen263TemplatePack || null,
           convertPath: this.gen263ConvertPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -7268,7 +7270,7 @@ export class LocalServer {
         w.onmessage = (e) => this.onGenMessage(e.data, wi);
         w.onerror = () => this.dropGenWorker(wi);
         w.postMessage({ type: 'init', seed: this.seed, structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions, blocksJson: this.blocks,
-          gen263: this.generator === '263' ? { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, blocks18: this.blocks, biomes18: this.gen263Biomes18 } : null });
+          gen263: this.generator === '263' ? { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, blocks18: this.blocks, biomes18: this.gen263Biomes18, templatePack: this.gen263TemplatePack || null } : null });
       }
       // init is processed before any gen (each worker is FIFO); wait for
       // the ready echoes before issuing work. Partial pool still wins.
@@ -7559,6 +7561,34 @@ export class LocalServer {
     try { return new URL(location.href).searchParams.get('convert') || 'auto'; } catch { return 'auto'; }
   }
 
+  // Fetch the real 26.3 structure template pack once per page. Shipped as
+  // data/structure-templates.bin; the raw assets path is a fallback for dev
+  // trees. Returns null when fetch is unavailable or both URLs fail, so the
+  // generator keeps its procedural structure fallback instead of breaking.
+  fetchTemplatePack() {
+    if (!this._templatePackPromise) {
+      this._templatePackPromise = (async () => {
+        if (typeof fetch !== 'function' || typeof location === 'undefined') return null;
+        const urls = ['data/structure-templates.bin', 'assets/minecraft/structure-templates.bin'];
+        for (const rel of urls) {
+          try {
+            const r = await fetch(new URL(rel, location.href));
+            if (!r || !r.ok) continue;
+            const buf = await r.arrayBuffer();
+            if (!buf || buf.byteLength < 12) continue;
+            const b = new Uint8Array(buf);
+            const magic = String.fromCharCode(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+            if (magic !== 'MCT263P1') continue;
+            return b;
+          } catch {}
+        }
+        try { console.log('[gen263] structure template pack unavailable; using procedural structures'); } catch {}
+        return null;
+      })();
+    }
+    return this._templatePackPromise;
+  }
+
   fetchGen263() {
     if (!this._gen263Promise) {
       const get = async (n) => {
@@ -7573,15 +7603,19 @@ export class LocalServer {
           return new Uint8Array(await r.arrayBuffer());
         } catch { return null; }
       };
-      this._gen263Promise = Promise.all([get('gen263.json'), get('mc263-blocks.json'), get('mc263-biomes.json'), getBin('mc263-structures2.bin')])
-        .then(([data, blocks263, biomes263, structure2Tables]) => {
+      this._gen263Promise = Promise.all([
+        get('gen263.json'), get('mc263-blocks.json'), get('mc263-biomes.json'),
+        getBin('mc263-structures2.bin'), this.fetchTemplatePack(),
+      ])
+        .then(([data, blocks263, biomes263, structure2Tables, templatePack]) => {
           // the POI table reads the modern block ids from here
           this.blocks263 = blocks263;
           this.biomes263 = biomes263;
           this.gen263Data = data;
           this.gen263Structure2Tables = structure2Tables;
+          this.gen263TemplatePack = templatePack || null;
           this._poiTable = null;
-          return { data, blocks263, biomes263, structure2Tables };
+          return { data, blocks263, biomes263, structure2Tables, templatePack: templatePack || null };
         });
     }
     return this._gen263Promise;
@@ -7589,7 +7623,7 @@ export class LocalServer {
 
   async enableGen263() {
     try {
-      const { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, structure2Tables: structure2TablesData } = await this.fetchGen263();
+      const { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, structure2Tables: structure2TablesData, templatePack: templatePackData } = await this.fetchGen263();
       if (!gen263Data || !blocks263Data || !biomes263Data) throw new Error('26.3 datapack missing');
       const t0 = Date.now();
       const adapter = createGenerator263Adapter({
@@ -7605,6 +7639,7 @@ export class LocalServer {
         structuresPath: this.gen263StructuresPath(),
         structures2Path: this.gen263Structures2Path(),
         structure2Tables: structure2TablesData,
+        templatePack: templatePackData || null,
         convertPath: this.gen263ConvertPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;
