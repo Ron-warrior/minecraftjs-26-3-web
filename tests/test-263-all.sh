@@ -8,6 +8,9 @@ cd "$(dirname "$0")/.."
 echo '== docs pages in sync with markdown (npm run build:docs) =='
 node tools/build-docs.mjs --check
 
+echo '== doc numbers match the data (docs cannot drift) =='
+node tests/test-doc-numbers263.mjs
+
 echo '== 26.3 state table (35,723 states) =='
 node tests/test-states263.mjs
 

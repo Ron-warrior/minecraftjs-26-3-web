@@ -1,19 +1,19 @@
 # 26.3 feature content gap: skipped placed features
 
-The old table compiler (`tools/build-feature-tables.mjs`) knew only the
-feature types that the JavaScript `makeImpl` switch could run. It compiled
-every other placed entry to a no-op node (`K_F_NOOP`). That left **64 of the
-323** placed entries skipped: 44 registry entries and 20 inline children
-(entries that are defined inside another feature's config instead of a
-placed-feature JSON file).
+Updated 2026-12-20 (tree at main `b6e89466`). The old table compiler
+(`tools/build-feature-tables.mjs`) knew only the feature types that the
+JavaScript `makeImpl` switch could run. It compiled every other placed entry
+to a no-op node (`K_F_NOOP`). That skipped 64 placed entries: 44 registry
+entries and 20 inline children (entries that are defined inside another
+feature's config instead of a placed-feature JSON file).
 
 All 64 entries are now compiled and wired. The Rust path (`features26_chunk`)
 runs them through the JSON feature evaluator in `rustcore/src/features_gap.rs`
 and `rustcore/src/features_gap_g1.rs` .. `features_gap_g4.rs`. The JavaScript
 path in `app/js/local/vanilla26/features-gap*.js` is the fallback. The table
-now has 373 placed entries: Rust supports 357 and keeps 16 template/fossil
-placed features on the JS fallback, where the real 26.3 NBT templates are
-placed. The 1,511 structure templates, 245 pools, 40 processor lists, 52
+now has 373 placed entries (273 placed-feature JSON files plus 100 inline
+children): Rust supports 357 and keeps 16 template/fossil placed features on
+the JS fallback, where the real 26.3 NBT templates are placed. The 1,511 structure templates, 245 pools, 40 processor lists, 52
 structure JSON and 21 structure-set JSON files are shipped under
 `app/assets/minecraft/` and compiled to
 `app/assets/minecraft/structure-templates.bin`.
@@ -338,17 +338,14 @@ cauldrons, bone meal/crops, TNT, projectiles, fishing and level-up sounds.
 The client mixer keeps its legacy path, adds real-range/category
 `playSound263`, entity follow and local prediction dedupe; LAN host sessions
 validate and forward named sound packets, explosions, jukebox `world_event`
-1005 and piston `block_action` events to guests. Tests wired at
-`tests/test-263-all.sh` lines 407-428 (145 section headers):
+1005 and piston `block_action` events to guests. Tests are wired into `tests/test-263-all.sh`:
 `tests/test-sound-data263.mjs` (266), `tests/test-entity-sound-map263.mjs`
 (10,076), `tests/test-sound-engine263.mjs` (83),
 `tests/test-mob-sounds263.mjs` (2,102), `tests/test-other-entity-sounds263.mjs`
 (68), `tests/test-world-sounds263.mjs` (950),
-`tests/test-ui-sounds263.mjs` (261) and `tests/test-lan-sounds263.mjs` (195)
-pass when run directly; existing `tests/test-other-entities-sounds263.mjs`
-runs 237 checks. The full suite passed all 145 sections with `EXIT=0`
-(`out/test-all-item5.log`); see `docs/parity-audit-26.3.md` item 17 for the
-full wiring and test list.
+`tests/test-ui-sounds263.mjs` (261) and `tests/test-lan-sounds263.mjs` (195);
+`tests/test-other-entities-sounds263.mjs` runs 237 checks. See
+`docs/parity-audit-26.3.md` for the current sound counts and open gap.
 
 Approximations and deferred sound work: 26.3 has no dedicated generic
 inventory-open, container-window or crafting-table sound event, so those use
@@ -432,10 +429,10 @@ list; villager trade offers and mob spawn equipment still use the legacy
 lists (the trade/equipment tags are available as tested helpers); blast
 furnace/smoker 26.3 fuel uses `fastBurnTime` in 26.3 worlds while
 legacy worlds keep the old burn ticks; the furnace minecart keeps 3600 ticks
-for coal/charcoal; the Rust loot twin `rustcore/src/loot.rs` was
-not changed (the JS path is authoritative for tags and the existing parity
-cases are unchanged); client tool speed for native 26.3 chunks was not checked
-in a real browser. Focused tests are wired into `tests/test-263-all.sh`:
+for coal/charcoal; the Rust loot twin `rustcore/src/loot.rs` still hardcodes
+the `skeletons` entity tag (5 of 6 kinds; `skeleton_horse` 148 is missing) and
+the damage-tag bits, while the JS path is authoritative for the full 643 tags;
+client tool speed for native 26.3 chunks was not checked in a real browser. Focused tests are wired into `tests/test-263-all.sh`:
 `test-tags-data263`, `test-mining-tags263`, `test-damage-tags263`,
 `test-enchant-tags263`, `test-item-tags263`, `test-entity-tags263`,
 `test-mobs-tags263`, `test-loot-tags263`, `test-tags-server263`,
@@ -515,3 +512,54 @@ Focused tests: `tests/test-legacy-item-names263.mjs`,
   new feature biomes, and checks a real Java 26.3 oracle chunk.
 - `GATE=1 node tests/test-features263.mjs` compares the full generator output
   on seed 42 chunk (0,0) with the real Java 26.3 server capture.
+
+## Current counts and open list (2026-12-20)
+
+Counts re-run on this tree (main `b6e89466`): 240 features, 273 placed
+feature files, 373 placed entries (273 registry + 100 inline children; 357
+Rust-supported, 16 template/fossil JS-only), 67 biomes, 86 biome tags, 52
+structure types, 21 structure sets, 1,511 structure templates, 245 template
+pools, 40 processor lists, 1,286 blocks / 35,723 states, 1,658 items, 2,042
+recipes, 1,201 block loot tables, 109 entity loot tables (+4 fishing tables),
+87/87 mobs, 643 tags, 1,991 sound events, 43 enchantments, 51 damage types,
+1,286 blockstate files, 51 paintings, 44 serializers / 187 classes / 161
+entity names.
+
+The full open list with sizes and owner files is in
+`docs/parity-audit-26.3.md`. Summary in priority order (S = hours, M = days,
+L = 1-2 weeks, XL = a month or more):
+
+1. Added-mob AI details (M) — `app/js/local/mobs.js` (`newMobTick`),
+   `app/js/local/vanilla26/entity-rows263.js`, `mob-spawn-data263.js`,
+   `rustcore/src/entity_special.rs`, `entity_extra_ai.rs`.
+2. Structure template fidelity (M) — `app/js/local/vanilla26/templates-pass263.js`,
+   `jigsaw263.js`, `template-structures263.js`, `template263.js`,
+   `tools/build-structure-templates263.mjs`.
+3. Other entity approximations (S-M) — `boats263.js`, `minecarts263.js`,
+   `fishing263.js`, `leash263.js`, `area-cloud263.js`, `conduit263.js`,
+   `display263.js`, `frames-paintings263.js`, `app/js/game/other-entities263.js`,
+   `app/js/render/other-entities263.js`.
+4. Sound approximations and loops (S-M) — `app/js/local/server.js`,
+   `app/js/local/mobs.js`, `app/js/local/vanilla26/sounds263.js`,
+   `app/js/audio/sound.js`.
+5. Entity metadata approximations (S) — `app/js/world/entityMetadata263.js`,
+   `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`,
+   `other-meta263.js`, `app/js/protocol/play-codec-777.js`.
+6. Tag approximations (S) — `tools/build-tags263.mjs`, `app/data/mc263-tags.json`,
+   `app/js/local/vanilla26/mining263.js`, `item-tags263.js`, `rustcore/src/loot.rs`.
+7. Decorated pot behaviours (S) — `app/js/lib/potDecorations263.js`,
+   `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`,
+   `app/js/local/server.js`, `app/js/render/tile-renderer.js`.
+8. Chiseled bookshelf and hanging signs (S-M) — `app/js/world/blockEntities263.js`,
+   `app/js/local/server.js`, `app/js/render/tile-renderer.js`.
+9. Legacy inline item defaults (S) — `app/data/items.json`,
+   `app/js/world/itemDefaults263.js`.
+10. Recipe tag rebuild (S) — `tools/build-data263.mjs`, `app/data/recipes263.json`,
+    fixture item tags.
+11. In-repo rebuild without the client jar (S-M) — `tools/build-live-blocks263.mjs`,
+    `tools/build-live-items263.mjs`, `tools/build-loot-tables.mjs`,
+    `tools/build-tags263.mjs`, `tools/build-sound-events263.mjs`,
+    `tools/build-entity-metadata263.mjs`, `tools/enrich-legacy-items263.mjs`.
+12. Template and fossil features on the JS fallback (S) —
+    `tools/build-feature-tables.mjs`, `app/js/local/vanilla26/features-gap-g3-263.js`,
+    `features-gap-g4-263.js`, `rustcore/src/features.rs`.

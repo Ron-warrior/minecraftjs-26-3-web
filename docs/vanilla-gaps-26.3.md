@@ -7,7 +7,10 @@ engine actually does today.
 The "our state" column is not a guess. For each row an owner file and its callers
 were read first; the rows marked **matches** are now pinned by a test that
 asserts his number, so a future change that breaks parity fails
-(`tests/test-parity-*.mjs`, 28 files, 1,013 checks).
+(`tests/test-parity-*.mjs`, 30 files, 1,184 checks, re-run 2026-12-20).
+
+Updated 2026-12-20: parity lock count, chiseled bookshelf, hanging signs,
+armadillo and 26.3 item names below reflect the current tree at main `b6e89466`.
 
 Status key:
 
@@ -73,9 +76,10 @@ the eye cases and an identical one-tick water move with and without the pose.
 `damage` and `max_damage` from a 26.3 stack (any stack with a `getComponent`
 method). `displayName`, the tooltip lore rows and the advanced durability row
 all go through it. A 1.8 stack has no components, so it keeps `item.damage` and
-`item.nbt` exactly as before. The 26.3 name falls back to the 1.8 item of the
-same name, because the 26.3 language table (`item.minecraft.*`) is not in this
-build. `tests/test-item-components-ui.mjs` (27 checks) locks both paths.
+`item.nbt` exactly as before. The 26.3 name comes from the real 26.3 language table
+(`app/assets/minecraft/lang/en_us.json.gz`); the 475 legacy item rows and 316
+variations carry real 26.3 names since audit item 7.
+`tests/test-item-components-ui.mjs` (27 checks) locks both paths.
 
 ## 2. Behaviours the notes specify that already match (now locked by a test)
 
@@ -118,15 +122,15 @@ in section 5. Two rows elsewhere still carry the words "close but wrong by
 target" (the fluid-preserving break and the iron golem cracks), but both live in
 section 2, each with its own reason and its own locked number.
 
-## 4. Behaviours this engine cannot do, and why
+## 4. Behaviours this engine cannot do or has not built, and why
 
 | Behaviour (his doc) | Why not | Closest real alternative |
 |---|---|---|
 | Fabulous graphics: separate colour/depth layers per category, premultiplied composition (`fabulous-rendering.md`) | the renderer has one colour target and one depth target per frame; there is no layer split, no per-layer depth copy and no composition program | Fast and Fancy exist and are correct; a third mode needs the layer system first |
-| Chiseled bookshelf: six slots, hit-point to slot mapping, `bookshelf_books` tag (`bookshelf-parity.md`) | `chiseled_bookshelf` is not in the live block table (it is in the 26.3 registry only), so there is no block, no block entity and no renderer to attach the slots to | the slot count, the tag name and the four/five-book fallback are held as data in `world/blockEntities263.js` with a test |
+| Chiseled bookshelf: six slots, hit-point to slot mapping, `bookshelf_books` tag (`bookshelf-parity.md`) | the live block row exists (`chiseled_bookshelf` id 512), but the block entity (six slots, `bookshelf_books` tag, slot clicks) and its renderer are not wired yet; the slot count, the tag name and the four/five-book fallback are held as data in `world/blockEntities263.js` with a test | open gap S-M in `docs/parity-audit-26.3.md` (gap 8); owner files `app/js/world/blockEntities263.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
 | Decorated pot: sherd sides, placement, wobble, brushing (`archaeology-pot-parity.md`) | Fixed in audit item 7: `decorated_pot` is live; the 3x3 cross recipe stores the four faces (back/left/right/front) with all 23 real sherds, placement stores/syncs/saves the block entity `sherds` tag, the break drop keeps `pot_decorations`, and the client renders the real body plus pattern textures | wobble animation, item insertion/removal clicks, comparator output, brushing and the 6 archaeology loot tables are not wired; the `7`/`10`-tick wobble, `200`-tick brush and every-tenth-tick particle constants stay tested |
-| Hanging signs: 60-pixel wrap, chains (`sign-banner-parity-1.20.6.md`) | no hanging-sign block or renderer | the sign layout helper already takes a width, so a 60-pixel call keeps 8 glyphs; the test proves it |
-| Armadillo, wolf variants, snake plant, bat full-scale model (`armored-paws-parity.md`) | 26.3-only mobs and variants are not in the 1.8 mob roster | the existing wolf/cat/ocelot models and dye colours |
+| Hanging signs: 60-pixel wrap, chains (`sign-banner-parity-1.20.6.md`) | the live block rows exist (`oak_hanging_sign`, `crimson_hanging_sign`, etc.), but there is no hanging-sign block entity or renderer yet | the sign layout helper already takes a width, so a 60-pixel call keeps 8 glyphs; the test proves it; owner files as in gap 8 of `docs/parity-audit-26.3.md` |
+| Armadillo, wolf variants, snake plant, bat full-scale model (`armored-paws-parity.md`) | armadillo, camel, sniffer and the other 26.3-era mobs are live now (87/87 mobs), but armadillo rolling/scute behaviour is not built; wolf variants keep the legacy index tables and the bat full-scale model stays 1.8 form; no snake plant content | the existing wolf/cat/ocelot models and dye colours; added-mob AI approximations (`docs/parity-audit-26.3.md` gap 1) and metadata approximations (gap 5) |
 | Chat signing, reporting, trust indicators (`chat-*` docs) | there is no Mojang session server and no signed-chat endpoint; singleplayer has no chat signature at all | plain chat and the LAN chat channel |
 | Protocol 766/762 packet audits (`packet-parity-1.20.6`, `protocol-758`) | this client speaks its own LAN transport plus a protocol-777 codec; those audits are for a different wire version | the 777 codec and the LAN transport keep working |
 | Proxy, Eagler and Wisp transports (`eagler-protocol`, `wisp-v1-fixes`) | no outbound proxy in this build | LAN in two tabs on one machine |
@@ -208,14 +212,16 @@ Creative portal travel, one explosion instead of two at the wrong volume, aiming
 at an entity's edge, where a picked-up item flies, and distant mobs that calm
 down.
 
-Everything else in his notes either already held (section 2, 30 rows), was
-closed on 2026-12-14 (section 1a), or needs content this engine does not have
-(section 4, 12 rows). Nothing is left in section 3.
+Everything else in his notes either already held (section 2, 28 rows), was
+closed on 2026-12-14 (section 1a), or is listed in section 4 (12 rows): 8 are
+outside this engine, and 4 are current open gaps (chiseled bookshelf, decorated
+pot behaviours, hanging signs, armadillo/wolf variants) tracked in
+`docs/parity-audit-26.3.md`. Nothing is left in section 3.
 
 ## 6. How to check
 
     bash tests/test-263-all.sh        # the full gate, parity locks included
-    node tests/test-parity-*.mjs      # the 28 parity files on their own
+    node tests/test-parity-*.mjs      # the 30 parity files on their own
 
 Each parity file prints `N checks, 0 failed` and names the number it holds, for
 example `typing stops at the native 90-pixel line width` or

@@ -1,6 +1,9 @@
 # Parity gap list: this build vs vanilla Minecraft Java 26.3
 
-Written 2026-12-12. Updated 2026-12-19 for item 2: all 341 legacy block rows
+Written 2026-12-12. Updated 2026-12-20: the 26.3 data parity audit section
+and the mob, structure, brewing, sound, particle and priority rows were
+rebuilt against main `b6e89466` (see `docs/parity-audit-26.3.md`).
+Updated 2026-12-19 for item 2: all 341 legacy block rows
 now drop what 26.3 drops through `drops263` and the shared loot compiler.
 Updated 2026-12-18 for the legacy block row names, sounds
 and tools, the block loot condition fixes, and the fresh 26.3 data audit in
@@ -91,8 +94,9 @@ What is **still not 26.3** on the live path:
   -64..319 in the Overworld and 0..255 in 26.3 Nether/End (1.8 worlds keep
   -64..319 bounds), but 26.3-only blocks and state properties still map to
   legacy stand-ins for the 1.8 simulation where it has no equivalent.
-- All 51 live mob types, item drops, arrows, snowballs, eggs and stuck arrows
-  run the Rust entity kernels through `entity-wasm263.js` across the whole
+- All 51 legacy live mob types (48 legacy mobs plus `snow_golem`, `iron_golem`
+  and `villager`), item drops, arrows, snowballs, eggs and stuck arrows run the
+  Rust entity kernels through `entity-wasm263.js` across the whole
   loaded world, with no spatial window (the old 32x48x32 grid fallback is
   gone) and the JS path as safety fallback (`?mobs=js`, `?items=js`,
   `?proj=js`). The bridge holds up to 512 live mobs, 512 item drops and 512
@@ -108,6 +112,9 @@ What is **still not 26.3** on the live path:
   and the wasm host uses defaults for player look direction, the mob-griefing
   gamerule and villager inventory stock. Mob hurt and arrow hit checks stay in
   JS around kernel movement; packets, sounds and pickup merging stay in JS.
+  The 39 added mobs (ids 121..159) tick on the JS path in `app/js/local/mobs.js`
+  and use the same real 26.3 loot tables (JS `loot263.js`, Rust
+  `loot_tables.rs`).
 - Saves keep the 24-section legacy cell form plus a `Freebuff` palette inside
   base64 `level.dat` + region `.mca` payloads in the IndexedDB JSON save
   (`saveFormat 2`). Native 26.3 chunks (Overworld, Nether and End) also save
@@ -125,10 +132,10 @@ What is **still not 26.3** on the live path:
   `deepslate_bricks`, `cracked_deepslate_tiles` and `deepslate_tiles` exist);
   `tools/check-registry263.mjs` and `tests/test-registry-consistency263.mjs`
   check the registries stay consistent.
-- The 26.3 generator is not fully vanilla: trial chambers and abandoned camps
-  are procedural approximations of the 26.3 jigsaw layouts/pools (no `.nbt`
-  templates or chest/vault loot tables exist in the repo; see the table),
-  Nether/End saves keep the legacy cell form. Live 26.3 biome colour/effect
+- The 26.3 generator is not fully vanilla: all 52 structure types use the real
+  1,511 26.3 `.nbt` templates and 245 template pools, but jigsaw assembly is
+  not bit-exact, terrain fitting is thin, and template chest loot and mobs are
+  not placed; Nether/End saves keep the legacy cell form. Live 26.3 biome colour/effect
   selection now uses the native 26.3 biome table (see the 2026-12-17 note at
   the end of this file); legacy 1.8 saves/worlds keep the 1.8 palette.
 
@@ -146,7 +153,7 @@ Almost every gap below is one of two kinds:
 |---|---|---|---|
 | Live terrain/biomes | Partly ★ | XL | 26.3 worlds use the 26.3 generator over y -64..319 (24 sections) through the staged Rust terrain path (`aquifer26_*`/`surface26_*`/`carver26_*` in `terrain-wasm263.js`, with `terrain26_*` fallback), with native state ids (deepslate below y=0, copper, amethyst, sculk and the rest of the 26.3 palette) in `sections263`; 1.8 saves keep the 1.8 GenLayer and 0..255. `?terrain=js`, `?carve=js`, `?aquifer=js` and `?surface=js` keep the JS stages. Native 26.3 biome id columns now flow to the client (`Chunk.biomes263`, `World.getBiome263`, `SliceWorld.getBiome263`, `map_chunk` `pkt.biomes263`); live mesher tints, sky/fog/cloud/water-fog colours and map colours use the 26.3 biome effects with the 1.8 palette only as fallback when no 26.3 biome exists (see the 2026-12-17 note at the end). Structures are incomplete (below). |
 | Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Live 26.3 worldgen uses it for biome names, ids, placement and structures (`gen263.js`, `generator263.js`). Native 26.3 biome ids are stored on server/client chunks (`c.biomes263`, `Chunk.biomes263`) and mesh slices, so the live legacy mesher (`mesher.js`) takes grass/foliage/dry-foliage/water tint from `render/tint263.js` (swamp/dark-forest modifiers, fixed spruce/birch leaf colours, lily pad), the renderer takes sky/fog/water-fog/cloud colours from biome effects via `sky.js biomeSkyFog263`, and map colours use `world/map-colours263.js`. `world/biomes.js` is only the fallback for legacy 1.8 saves/worlds or missing 26.3 biome data. Live climate consumers (`world/biome-live263.js`, used by `render/weather.js` rain/snow type, `render/shader-frame.js` temperature/precipitation uniforms, `render/entity-renderer.js` temperature, the `game.js` eye temperature and the F3 biome line) also prefer 26.3 biome data with the legacy table as fallback. The main thread initialises `biomes263` and `tint263` in `assets.js` so renderer/particle lookups have the table. |
-| Structures | Partly ★ | L | Live 26.3: `structures263.js` defines all 14 sets / 44 entries — the 12 original sets / 25 entries (mineshafts normal and mesa, buried treasure, desert pyramids, jungle temples, igloos, swamp huts, ocean monuments, ocean ruins cold and warm, shipwrecks and beached shipwrecks, ruined portals with 7 variants, pillager outposts, villages with 5 variants), plus `trial_chambers` (1 entry) and `abandoned_camp` (18 biome variants) — run by Rust `structures26_*` with `?structures=js` fallback. Rust `structures2_*` adds strongholds, ancient cities, woodland mansions, trail ruins, nether fortresses/bastions/fossils and end cities. All 21 vanilla 26.3 sets / 52 types are covered. Trial chambers and abandoned camps follow the fixture spacing/separation, biome tags, start height, copper-bulb degradation rules and terrain adaptation and place chests, dispensers, trial spawners and vaults, but their geometry is procedural (no `.nbt` templates exist in repo) and no trial-chamber/reward/camp chest loot tables exist in repo data. Covered by `rustcore/tools/structures3-diff.mjs` and `tests/test-structures3-263.mjs`. 1.8 worlds keep their legacy structure set. |
+| Structures | Partly ★ | M | Live 26.3: all 21 vanilla 26.3 structure sets / 52 types are placed, using the real 1,511 26.3 `.nbt` templates (245 template pools, 40 processor lists, packed in `structure-templates.bin`, 5,253,476 bytes). Rust `structures26_*` / `structures2_*` handle placement with `?structures=js` fallback; templates are painted from the packed NBT data. Covered by `tests/test-structures263.mjs`, `tests/test-structures3-263.mjs` and the template tests. Remaining approximations: jigsaw assembly is not bit-exact vanilla, terrain fitting is thin (small beard, tuff shell for trial chambers), template block entities, chest loot and mobs are not placed, and mansion, ocean ruin and end city layouts are simplified. 1.8 worlds keep their legacy structure set. |
 | Caves | Partly | M | 1.8 saves keep seed-exact worm caves + ravines. 26.3 worlds run the staged Rust aquifer, material rules and carvers across the full -64..319 range (`aquifer26_*`, `surface26_*`, `carver26_*` via `terrain-wasm263.js`, with monolithic `terrain26_*` fallback); parity is covered by the terrain/aquifer/carver diff harnesses. |
 | Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; legacy block drops route through the real 26.3 loot tables via `drops263` (see the 26.3 data parity audit section below), while block state lookups and interactions still resolve through legacy block cells/ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
@@ -165,9 +172,9 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Mob roster | Partly ★ | L | The 1.8 mob set exists with drops, breeding, taming. 26.3-only mobs (allay, warden, sniffer, breeze, bogged, armadillo, camel, frog/tadpole as grown forms, etc.) are missing. |
-| AI behaviour | Partly ★ | M | Pathfinding, targeting, fleeing, wandering exist in 1.8 form. 26.3 AI differs in details (e.g. mobs avoid powder snow, goats ram, wardens hunt by sound/vibration). |
-| Spawn rules | Partly | M | Fixed since this document: vanilla spawn caps, light-0 hostile spawns and 128-block despawn (see bottom). Remaining: full 26.3 spawn potential/density details. |
+| Mob roster | Exists | — | All 87 `type: mob` entities are live: 90 legacy mob type mappings (48 legacy mobs + 3 non-mob legacy types + 39 added mobs, ids 121..159), 0 mobs missing. The 39 added mobs have spawn, tick, damage, real loot, 88 named spawn eggs plus base egg 383, 39 models/textures and natural spawns (60 biomes, 16 mobs). AI details are approximated (next row). |
+| AI behaviour | Partly ★ | M | 51 legacy live types run the Rust kernels (pathfinding, targeting, fleeing, wandering, slime/magma splits, enderman, spider, skeleton, creeper, witch, villagers, passive animals). The 39 added mobs share melee/ranged/wander AI plus simple specials in `newMobTick` (`breeze` 126, `creaking` 131, `ravager` 147, `warden` 155, `sulfur_cube` 151) and tick on the JS path; full 26.3 AI (warden vibration/sound hunting, sniffer digging, copper golem, armadillo, creaking heart, happy ghast) is not built. See `docs/parity-audit-26.3.md` gap 1. |
+| Spawn rules | Partly | M | Vanilla spawn caps, light-0 hostile spawns and 128-block despawn exist. The 39 added mobs have natural spawns matching the fixture (60 biomes, 16 mobs, 856 checks). Remaining: full 26.3 spawn potential/density details. |
 | Mob persistence | Exists | — | Fixed since this document: mobs/entities are packed and restored with stable UUIDs (`server.js`, `mobs.js`), so named mobs, pets and farm animals survive reload. |
 | Bosses | Partly | M | Ender dragon and wither exist in 1.8 form; 26.3 dragon fight phases, crystals perched logic and respawn differ. |
 
@@ -204,10 +211,10 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe table and the full 26.3 recipe data (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) and the full 26.3 block and item tables (1,360 blocks, 1,737 items, see `docs/full-263-audit.md`). The 26.3 recipe-book UI is now live on survival screens: a Recipe Book button sits above the top-right of the container GUI, and the default `R` key (`recipeBook` binding) opens it on the player inventory (2x2), crafting table (3x3), furnace, blast furnace, smoker, stonecutter and smithing table. It is not shown on the creative inventory, chests or other containers. Tabs list Crafting (1,266), Cooking (116: 73 smelting, 25 blasting, 9 smoking, 9 campfire), Stonecutting (351) and Smithing (30: 12 transform, 18 trim), with live 26.3 item/block display names and icons from `app/data/items.json` and the four recipe tables. It has a search box, craftable-only toggle, paged list, persistent selected/ghost state, and touch-sized targets with no hover-only actions; touch search also has an on-screen QWERTY keypad. Craftable rows fill the current crafting grid or set the matching station input/recipe through normal container clicks (the server stays authoritative). Missing-ingredient rows and wrong-station rows show as dimmed ghosts and leave slots unchanged. Campfire cooking recipes apply through the campfire screen, and placed campfire/soul campfire blocks cook four slots (600 ticks per item, popping cooked items out as drops, saved with the world). Special crafting recipes with up to four ingredients (firework rocket/star/fade, banner duplicate, map cloning, repair item, book cloning, transmute, dye, shield decoration, tipped arrow, suspicious stew) fill and craft on the 2x2 inventory grid; the decorated pot uses the real 26.3 3x3 cross recipe (back top-middle, left middle-left, right middle-right, front bottom-middle) and, like map extending, uses the 3x3 crafting table. Remaining gaps: a desktop Chromium run on a local build checked the button, `R` key, tabs, search, pager, ghost state, a server-authoritative stick fill and the touch-sized 390x844 layout with its close button and on-screen QWERTY keypad, but a real-phone play-through has not been recorded yet. Save format is unchanged and the old stonecutter grid UI still works. |
+| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe table and the full 26.3 recipe data (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) and the full 26.3 block and item tables (1,286 official blocks / 1,360 live rows, 1,658 official items / 1,737 live rows, see `docs/full-263-audit.md`). The 26.3 recipe-book UI is now live on survival screens: a Recipe Book button sits above the top-right of the container GUI, and the default `R` key (`recipeBook` binding) opens it on the player inventory (2x2), crafting table (3x3), furnace, blast furnace, smoker, stonecutter and smithing table. It is not shown on the creative inventory, chests or other containers. Tabs list Crafting (1,266), Cooking (116: 73 smelting, 25 blasting, 9 smoking, 9 campfire), Stonecutting (351) and Smithing (30: 12 transform, 18 trim), with live 26.3 item/block display names and icons from `app/data/items.json` and the four recipe tables. It has a search box, craftable-only toggle, paged list, persistent selected/ghost state, and touch-sized targets with no hover-only actions; touch search also has an on-screen QWERTY keypad. Craftable rows fill the current crafting grid or set the matching station input/recipe through normal container clicks (the server stays authoritative). Missing-ingredient rows and wrong-station rows show as dimmed ghosts and leave slots unchanged. Campfire cooking recipes apply through the campfire screen, and placed campfire/soul campfire blocks cook four slots (600 ticks per item, popping cooked items out as drops, saved with the world). Special crafting recipes with up to four ingredients (firework rocket/star/fade, banner duplicate, map cloning, repair item, book cloning, transmute, dye, shield decoration, tipped arrow, suspicious stew) fill and craft on the 2x2 inventory grid; the decorated pot uses the real 26.3 3x3 cross recipe (back top-middle, left middle-left, right middle-right, front bottom-middle) and, like map extending, uses the 3x3 crafting table. Remaining gaps: a desktop Chromium run on a local build checked the button, `R` key, tabs, search, pager, ghost state, a server-authoritative stick fill and the touch-sized 390x844 layout with its close button and on-screen QWERTY keypad, but a real-phone play-through has not been recorded yet. Save format is unchanged and the old stonecutter grid UI still works. |
 | Furnace | Exists | — | Smelting/fuel tables, 200-tick cook, lit state, hopper interaction exist. |
 | Blast furnace / smoker | Exists | — | Fixed since this document: block ids, half-time smelting (2x speed), 2x blast XP, own GUI state, saved with the world. |
-| Brewing / enchanting | Partly | M | Brewing stands and enchanting tables work in 1.8 form. 26.3 changes (e.g. enchantment tags, new enchantments like Swift Sneak, Mending differences) are missing. |
+| Brewing / enchanting | Partly | S | All 279 real 26.3 brewing recipes are wired (`app/data/brewing263.json`); the 43 real enchantments and 51 damage types are in runtime data with their tags (643 tags in total). Remaining: several tag helpers are not wired (villager trades, spawn equipment), 18 post-1.8 enchantments use local numeric ids 70..87, and enchanting table costs and trade details keep 1.8 rules. See `docs/parity-audit-26.3.md` gap 6. |
 | Fortune / Silk Touch | Exists | — | Fixed since this document: Fortune/Silk Touch drop tables, including ancient debris scrap. |
 
 ## Redstone
@@ -245,14 +252,14 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Sound effects | Partly | M | 1.8 sound names are mapped to 26.3 asset names and play from Mojang CDN files. Coverage is good for blocks/breaks/steps/entities; newer 26.3 sounds (warden, sniffers, new music discs) are missing with their mobs. |
-| Music | Partly | S | Menu/creative/nether/end music rotation and jukebox records exist via the same name mapping. 26.3 added tracks (e.g. new disc "5" variants, "Creator" music) that do not exist yet. |
+| Sound effects | Partly | S-M | Real 26.3 sound table: 1,991 events in registry order with 9 real categories, 1,991 `sounds.json` definitions, 8,389 sample refs, 4,941 referenced oggs (0 missing), 174 aliases. Server-rule triggers cover blocks, doors, chests, redstone, note blocks, jukebox, anvils, enchanting, furnaces, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, farming, combat, TNT, projectiles, fishing, player actions, item/XP pickup and level-up; the LAN host forwards sound events to guests. Remaining approximations: soft `ui.button.click` / `entity.item.pickup` stand-ins, client-local mining and footsteps, jukebox `world_event` 1005, partial continuous loops, silent displays, passive mob ambient/attack sounds, creaking ambient fallback. See `docs/parity-audit-26.3.md` gap 4. |
+| Music | Exists | — | Menu/creative/nether/end music rotation uses the 32 real `music.*` events; all 22 `music_disc.*` events play on the `record` channel with 64-block range (volume 4). Jukebox play/stop still uses the server `world_event` 1005 path. |
 
 ## Particles
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Particles | Partly | S | Block break, crits, potion swirls, portal, splash and many entity particles exist. 26.3 particle types for new blocks/mobs are missing with their content. |
+| Particles | Partly | S | Block break, crits, potion swirls, portal, splash and many entity particles exist. 26.3 additions are still mostly legacy particle ids: effect particle lists are empty unless set and legacy particle id 15 is used (see `docs/parity-audit-26.3.md` gap 5). |
 
 ## Chat and commands
 
@@ -303,12 +310,17 @@ and the 26.3 generator are already live; see the dated log).
 3. **Vanilla save interop/migration** — NBT/Anvil payloads now exist inside the
    JSON save wrapper, but full vanilla 26.3 round-trip and old-save migration
    remain. (XL)
-4. **26.3 content and mechanics** — missing 26.3 mobs/AI/bosses, exact vanilla
-   template geometry/loot for trial chambers and abandoned camps (procedural
-   layouts exist), smithing/recipe/command/advancement changes, and the
-   remaining Nether/End limits (saves keep the legacy cell form; live Nether/End
-   terrain, End outer islands and biomes already run exact vanilla 26.3 on the
-   native Rust stages). (XL)
+4. **26.3 content and mechanics** — 87/87 mobs are live, but AI details for the
+   39 added mobs (ids 121..159), structure template fidelity (jigsaw order,
+   terrain fit, template block entities/chest loot/mobs), other-entity and
+   sound approximations, entity metadata, tag helpers, decorated pot
+   behaviours, chiseled bookshelf/hanging sign block entities, legacy inline
+   item defaults, recipe tag rebuild and the 16 JS-only template/fossil
+   features remain; smithing/recipe/command/advancement changes and the
+   remaining Nether/End limits (saves keep the legacy cell form; live
+   Nether/End terrain, End outer islands and biomes already run exact vanilla
+   26.3 on the native Rust stages). See `docs/parity-audit-26.3.md` for the
+   full open list with sizes and owner files. (M-XL)
 5. **Remaining survival polish** — modern combat/offhand, 26.3 weather details,
    full waterlogging, cross-chunk lighting. The 26.3 recipe-book UI landed
    (crafting, cooking, stonecutting and smithing tabs; live 26.3 names/icons;
@@ -473,50 +485,51 @@ are the original log.
   `tests/test-biome-plumbing263.mjs` (23 checks), `tests/test-map-colours263.mjs`
   (19 checks); `tests/test-biomes263.mjs` still passes.
 
-## 26.3 data parity audit (2026-12-18)
+## 26.3 data parity audit (rebuilt 2026-12-20)
 
-See `docs/parity-audit-26.3.md` for the full gap list with sizes and file
-references. Short status of the areas it covers:
+See `docs/parity-audit-26.3.md` for the full headline table, the current open
+list with sizes and owner files, and the check log. Short status of the areas
+it covers:
 
-- **Legacy block rows 0..342:** now carry 26.3 display names, variation
-  names, sounds, tool/harvest data and `requiresTool`. Legacy ids, names and
-  old 1.8 `drops` stay the same (the old helpers `dropsForBlock`/`tableFor`
-  and their unit tests still use them). Each legacy row also has `drops263`,
-  keyed by bare mapped 26.3 block name, with `{drops,noDrop,dropSelf,silkSelf}`
-  from the shared compiler `tools/loot-compact263.mjs`;
-  `tools/enrich-legacy-drops263.mjs` fills it. `tools/enrich-legacy-blocks263.mjs`
-  fills the tool metadata. Runtime `dropForBlock` routes all legacy rows
-  through `dropsFor263Row`, using the native 26.3 state when present.
-  `tests/test-legacy-mapping263.mjs` locks the mapping with a snapshot;
-  `tests/test-legacy-drops263.mjs` covers all 341 rows (16 metas x 7 tools
-  plus spot checks).
-- **Recipes:** 1,266 crafting, 116 cooking, 351 stonecutting and 30 smithing
-  recipes match the 26.3 files. The 279 `recipes/brewing/*.json` definitions
-  are still missing; brewing uses the 1.8 table. Item recipe tags are
-  pre-expanded, not kept at runtime.
-- **Loot:** 1,201 block tables are in `loot263.json`. The shared compiler
-  `tools/loot-compact263.mjs` compiles both new-row `drops` and legacy-row
-  `drops263`, and `app/js/local/server.js` applies `alt` groups, silk/shears
-  conditions and exclusions, `match_block` state guards, `location_check`
-  (tall grass/fern halves), `random_chance`, uniform/binomial counts, fortune
-  bonuses, `limit_count`, `copy_components` and `copy_state`, including
-  copied banner/shulker/skull/hive block-entity data and copied block state.
-  Legacy rows now drop 26.3 items: 541 mapped 26.3 names, 528 table-backed
-  (517 own tables + 11 shared wall/coral aliases) and 13 names with no table
-  that drop nothing (air, barrier, bedrock, bubble_column, command_block,
-  end_gateway, end_portal, end_portal_frame, lava, moving_piston, piston_head,
-  structure_block, water). Five table-backed names also compile to zero rules
-  (`cake`, `fire`, `frosted_ice`, `nether_portal`, `spawner`), so 18 mapped
-  names across 20 entries yield no rules. 40 entity tables and 8 loot item
-  names are missing.
-- **Mobs:** 51 of 87 mobs exist. 39 mobs are missing (XL). Named spawn egg
-  items do nothing. 40 entity loot tables follow the missing mobs.
-- **Sounds:** 0 ogg files missing. Modern events now use the right volume
-  category, End/Nether/credits music and all 22 music discs work. 21 ambient,
-  ~117 item and 9 UI events are not wired yet.
-- **Tags:** 296 block tags and 86 biome tags are in `gen263.json`; the 4
-  `mineable/*` block tags and the full item/entity/enchantment/damage tag
-  sets are not in runtime data.
-- **Worldgen:** 240 features / 273 placed features, 52 structure types,
-  21 structure sets and 67 biomes all match the fixture data. 0 of 1,286
-  structure NBT templates exist, so structure geometry is procedural.
+- **Blocks and items:** 1,286 blocks / 35,723 states live (1,360 rows: 341
+  legacy + 1,019 new); 1,658 items live (1,737 rows: 475 legacy + 1,262
+  mapped); 475/475 legacy item rows and 316/316 variations carry 26.3 names
+  (0 gaps, 7 closest aliases); 1,129 block items + 529 non-block items; 1,286
+  blockstate files, 4,192 models, 4,195 textures, 0 missing, 0 empty
+  multipart states (64 wall fallback states use the real wall post model).
+- **Legacy block rows 0..342:** 341 rows carry 26.3 display names, variation
+  names, sounds, tool/harvest data, `requiresTool`, `drops263` and `opacity`
+  (341/341); 3 rows carry `opacityMeta` (`piston` 33, `sticky_piston` 29,
+  `snow_layer` 78); meta-0 histogram 0: 154, 1: 54, 15: 133.
+- **Recipes and brewing:** 1,266 crafting, 116 cooking (73 smelting, 25
+  blasting, 9 smoking, 9 campfire), 351 stonecutting, 30 smithing (12
+  transform, 18 trim) and 279 brewing = 2,042 recipes match 26.3. Recipe item
+  tags are pre-expanded; all 236 real item tags are in
+  `app/data/mc263-tags.json` (gap S).
+- **Block loot:** 1,201 tables in `loot263.json`, 0 unknown conditions. Legacy
+  rows drop 26.3 items: 541 mapped names, 528 table-backed (517 own + 11
+  shared), 13 names with no table, 5 table-backed names compiling to zero
+  rules (18 names / 20 entries) (gap closed).
+- **Entity loot:** 109/109 entity loot tables live in JS and Rust (110 tables
+  each with `gameplay/fishing/fish`), plus 4 fishing tables in
+  `fishing263.json`; 0 unmapped loot item names.
+- **Mobs:** 87/87 mobs live: 90 legacy mob type mappings (48 legacy mobs + 3
+  non-mob types + 39 added mobs, ids 121..159); 0 mobs missing. The 39 added
+  mobs have spawn, tick, damage, loot, 88 named spawn eggs, 39 models/textures
+  and natural spawns (60 biomes, 16 mobs). AI details remain approximated
+  (gap M).
+- **Sounds:** 1,991 events, 1,991 `sounds.json` definitions, 9 categories,
+  8,389 sample refs, 4,941 referenced oggs, 0 missing; `entity.` 928 events;
+  172 entity entries and 90 legacy mob mappings. Approximations
+  remain (gap S-M).
+- **Tags:** 643 tags (block 300, item 236, entity_type 49, enchantment 22,
+  damage_type 36), 43 enchantments, 51 damage types, 347 fuel items, 44 foods,
+  0 unresolved refs; 86 biome tags. Approximations remain (gap S).
+- **Worldgen:** 240 features / 273 placed feature files, 373 placed entries
+  (357 Rust + 16 template/fossil on the JS fallback), 67 biomes, 52 structure
+  types, 21 structure sets, 1,511 real templates, 245 pools, 40 processor
+  lists. 0 structure types missing; structure fidelity is approximated (gap
+  M).
+- **Decorated pots:** 23 sherd items and 4 faces live with recipe, sync, save,
+  drop and render; wobble, insert/remove clicks, comparator, brushing and 6
+  archaeology loot tables remain (gap S).

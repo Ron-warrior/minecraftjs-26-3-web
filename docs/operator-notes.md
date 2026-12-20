@@ -20,6 +20,23 @@ CDNs, sha1-verified and cached in kv (IndexedDB), only when the bundle is
 absent. Language files are gzip and decoded lazily; sounds stay loose `.ogg`.
 Authoritative task log: `docs/CURRENT_TASK.md`.
 
+## Current audit (2026-12-20)
+- Tree: main `b6e89466`, items 1-7 applied. All audit docs were rebuilt;
+  `docs/parity-audit-26.3.md` is the current headline table, the open list
+  with sizes and owner files, and the check log.
+- Current counts: 1,286 blocks / 35,723 states; 1,658 items (1,737 rows: 475
+  legacy + 1,262 mapped); 2,042 recipes (1,266 crafting, 116 cooking, 351
+  stonecutting, 30 smithing, 279 brewing); 1,201 block loot tables; 109 entity
+  loot tables (plus 4 fishing tables); 87/87 mobs live (90 legacy mob
+  mappings: 48 legacy mobs + 3 non-mob + 39 added mobs); 643 tags; 1,991 sound
+  events; 1,286 blockstate files; 51 paintings; 44 serializers / 187 classes /
+  161 entity names; 373 placed feature entries (357 Rust + 16 JS fallback); 52
+  structure types / 21 sets from 1,511 real `.nbt` templates; 30 parity lock
+  files with 1,184 checks.
+- `tests/test-doc-numbers263.mjs` (wired in `tests/test-263-all.sh`) fails when
+  a doc number disagrees with the data.
+- Open gaps with sizes and owners: `docs/parity-audit-26.3.md`.
+
 ## Modern 26.3 stack (all ours, all verified in-page)
 - `app/adapter/mc-versions.js` — version table; `BASELINE_VERSION =
   "26.3"`, always boots modern. 26.3 jar: 41,483,720 B, sha1
@@ -49,7 +66,8 @@ Authoritative task log: `docs/CURRENT_TASK.md`.
 - 26.3 asset pipeline verified LIVE in preview (2026-11-30): boots modern by
   default, downloads/verifies the 41.5MB jar (sha1
   `e877b6a07acd633fb3bb475002175cec036e7b87`) in ~12s and inventories
-  **1288 blockstates (1286 block blockstates shipped; 2 stale entity blockstate files dropped), 4192 models, 3964 textures**.
+  **1,286 blockstates, 4,192 models, 4,195 textures** (2 stale entity blockstate
+  files were dropped; item frames are entities in 26.3).
 - `app/data/mc263-states.json` + `app/js/net/mc-states.js` — exact 26.3
   global state table (**35,723 states / 1,286 blocks**, proto 777): block order from
   jar `Blocks.<clinit>` bytecode (collections expanded in DyeColor/WeatherState
