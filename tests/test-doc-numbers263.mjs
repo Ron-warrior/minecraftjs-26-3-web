@@ -282,6 +282,18 @@ has(PA, `| Entity loot tables | ${fmt(entityLootN)} | ${fmt(entityLootN)}/${fmt(
 has(PA, "0 unmapped loot item names");
 has(PA, `| Mobs | ${fmt(mobs.length)} \`type: mob\` | ${fmt(mobs.length)}/${fmt(mobs.length)} mobs live: ${legacyMappings} legacy mob type mappings = ${legacyMobs} legacy mobs + ${nonMobLegacy} non-mob legacy types (\`snow_golem\`, \`iron_golem\`, \`villager\`) + ${addedMobsLive} added mobs (ids 121..159)`);
 has(PA, `| Added mobs (ids 121..159) | ${addedMobsLive} mobs |`);
+has(PA, "per-mob 26.3 AI goals for all 39");
+has(PA, "one stats table (`app/data/mc263-mob-stats.json`");
+has(PA, "real spawn rules for all 39 (`app/data/mc263-mob-spawn-rules.json`");
+has(PA, "with an explicit `ADDED_MOB_RUST_READY` flag for the other 36 (JS path)");
+has(PA, "Item 9 mob gates: `test-mob-stats263` 964");
+has(PA, "`test-mob-tick-parity263` 33");
+has(PA, "legacy `shulker` 69 peek/bullet/teleport/dye AI mirrored in JS and Rust");
+has(PA, "40 per-mob AI/stats tests (39 added mobs plus legacy `shulker` 69)");
+has(PA, "bogged poison arrows and added-mob AI state persistence in `server.js`");
+has(PA, "`test-shulker263` 31; `test-server-mob263` 18");
+has(PA, "40 per-mob test files in `tests/mobs263/`");
+has(PA, "plus `ai-shulker.mjs` for legacy `shulker` 69");
 has(PA, `| Spawn eggs | ${eggRows} named spawn egg items + legacy egg id ${eggBase} | all ${eggRows} named rows (${eggFirst}..${eggLast}) and base egg ${eggBase} resolve`);
 has(PA, `| Sounds | ${fmt(eventN)} events, ${fmt(leafFiles.size)} referenced oggs (${fmt(oggFiles)} ogg files) | ${fmt(eventN)} events in registry order; ${fmt(soundDefN)} \`sounds.json\` definitions`);
 has(PA, `8,389 sample refs, 0 missing oggs`);
@@ -308,12 +320,22 @@ has(CG, "That skipped 64 placed entries: 44 registry entries and 20 inline child
 has(CG, `now has ${fmt(ft.placedCount)} placed entries (${placedFiles} placed-feature JSON files plus ${ft.placedCount - placedFiles} inline children): Rust supports ${ft.supported} and keeps ${ft.jsOnly} template/fossil placed features on the JS fallback`);
 has(CG, `The ${fmt(templateFiles)} structure templates, ${poolFiles} pools, ${processorFiles} processor lists, ${structureFiles} structure JSON and ${structureSetFiles} structure-set JSON files are shipped under`);
 has(CG, `240 features, ${placedFiles} placed feature files, ${fmt(ft.placedCount)} placed entries (${placedFiles} registry + ${ft.placedCount - placedFiles} inline children; ${ft.supported} Rust-supported, ${ft.jsOnly} template/fossil JS-only), ${biomeFiles} biomes, ${biomeTagN} biome tags, ${structureFiles} structure types, ${structureSetFiles} structure sets, ${fmt(templateFiles)} structure templates, ${poolFiles} template pools, ${processorFiles} processor lists, ${fmt(blocks263.length)} blocks / ${fmt(stateCount)} states, ${fmt(items263.length)} items, ${fmt(recipeTotal)} recipes, ${fmt(blockLootN)} block loot tables, ${entityLootN} entity loot tables (+${fishingN} fishing tables), ${mobs.length}/${mobs.length} mobs, ${fmt(tagTotal)} tags, ${fmt(eventN)} sound events, ${enchantN} enchantments, ${damageN} damage types, ${fmt(blockstateFiles)} blockstate files, ${paintings} paintings, ${serializerN} serializers / ${classN} classes / ${metaEntityN} entity names.`);
-has(CG, "1. Added-mob AI details (M)");
-has(CG, "12. Template and fossil features on the JS fallback (S)");
+has(CG, "Audit item 9 closed the added-mob AI gap");
+has(CG, "Legacy `shulker` 69 has peek/bullet/teleport/dye AI");
+has(CG, "bogged arrows carry poison and added-mob AI state survives");
+has(CG, "item 9 has 40 per-mob test files in `tests/mobs263/`");
+has(CG, "1. Structure template fidelity (M)");
+has(CG, "11. Template and fossil features on the JS fallback (S)");
 
 // parity.md
 has(PT, `All ${legacyMobs + nonMobLegacy} legacy live mob types (${legacyMobs} legacy mobs plus \`snow_golem\`, \`iron_golem\` and \`villager\`)`);
-has(PT, `The ${addedMobsLive} added mobs (ids 121..159) tick on the JS path`);
+has(PT, `The ${addedMobsLive} added mobs (ids 121..159) have per-mob 26.3 AI in`);
+has(PT, "`breeze` 126, `creaking` 131 and `sulfur_cube` 151 tick in Rust too; the other 36 stay on the JS tick path through the `ADDED_MOB_RUST_READY` flag");
+has(PT, "All 39 have per-mob 26.3 AI goals, one stats table");
+has(PT, "Gap 1 closed in audit item 9");
+has(PT, "Legacy `shulker` 69 has real peek/bullet/teleport/dye AI in `ai-shulker263.js` mirrored by Rust `shulker_tick`");
+has(PT, "`server.js` applies bogged poison arrows and persists");
+has(PT, "added-mob AI state survives save/load");
 has(PT, `all ${structureSetFiles} vanilla 26.3 structure sets / ${structureFiles} types are placed, using the real ${fmt(templateFiles)} 26.3 \`.nbt\` templates (${poolFiles} template pools, ${processorFiles} processor lists, packed in \`structure-templates.bin\`, ${fmt(templateBinSize)} bytes)`);
 has(PT, `All ${mobs.length} \`type: mob\` entities are live: ${legacyMappings} legacy mob type mappings (${legacyMobs} legacy mobs + ${nonMobLegacy} non-mob legacy types + ${addedMobsLive} added mobs, ids 121..159), 0 mobs missing.`);
 has(PT, `${eggRows} named spawn eggs plus base egg ${eggBase}`);
@@ -357,6 +379,10 @@ has(FA, `| Paintings | ${paintings} | ${paintings} | 0 |`);
 has(FA, `| Entity metadata | ${serializerN} serializers, ${classN} classes, ${metaEntityN} entity names | ${serializerN} / ${classN} / ${metaEntityN} | 0 known index/type gaps |`);
 has(FA, `${mobs.length}/${mobs.length} mobs live: 90 legacy mob type mappings (${legacyMobs} legacy mobs + ${nonMobLegacy} non-mob types + ${addedMobsLive} added mobs, ids 121..159). 0 mobs missing.`);
 has(FA, `${ft.placedCount} placed entries; ${ft.supported} Rust-supported; ${ft.jsOnly} template/fossil entries use the JS fallback.`);
+has(FA, "per-mob 26.3 AI goals for all 39");
+has(FA, "Added-mob AI details (item 9");
+has(FA, "`shulker` 69 has peek/bullet/teleport/dye AI in JS and Rust");
+has(FA, "poison arrows; added-mob AI state save/load persistence");
 
 // vanilla-gaps-26.3.md
 has(VG, `\`tests/test-parity-*.mjs\`, ${parityFiles} files, 1,184 checks, re-run 2026-12-20`);
@@ -366,12 +392,16 @@ has(VG, "(12 rows): 8 are outside this engine, and 4 are current open gaps");
 has(VG, `the live block row exists (\`chiseled_bookshelf\` id ${chiseledRow.id})`);
 has(VG, "there is no hanging-sign block entity or renderer yet");
 has(VG, `armadillo, camel, sniffer and the other 26.3-era mobs are live now (${mobs.length}/${mobs.length} mobs)`);
+has(VG, "item 9 added per-mob AI including armadillo rolling/scute, sniffer digging and warden sensing");
 has(VG, `the ${legacyItems.length} legacy item rows and ${variations} variations carry real 26.3 names since audit item 7`);
 has(VG, "the real 26.3 language table");
 
 // operator-notes.md
 has(ON, `${fmt(blockstateFiles)} blockstates, ${fmt(modelFiles)} models, ${fmt(textureFiles)} textures`);
 has(ON, "## Current audit (2026-12-20)");
+has(ON, "Legacy `shulker` 69 has peek/bullet/teleport/dye AI in JS");
+has(ON, "Item 9 has 40 per-mob test files in `tests/mobs263/`");
+has(ON, "bogged arrows carry poison and added-mob AI state survives");
 has(ON, `${fmt(blocks263.length)} blocks / ${fmt(stateCount)} states; ${fmt(items263.length)} items (${fmt(itemRows.length)} rows: ${fmt(legacyItems.length)} legacy + ${fmt(mappedItems.length)} mapped); ${fmt(recipeTotal)} recipes (${fmt(craftN)} crafting, ${fmt(cookTotal)} cooking, ${fmt(stoneN)} stonecutting, ${fmt(smithN)} smithing, ${fmt(brewN)} brewing); ${fmt(blockLootN)} block loot tables; ${entityLootN} entity loot tables (plus ${fishingN} fishing tables); ${mobs.length}/${mobs.length} mobs live (${legacyMappings} legacy mob mappings: ${legacyMobs} legacy mobs + ${nonMobLegacy} non-mob + ${addedMobsLive} added mobs); ${fmt(tagTotal)} tags; ${fmt(eventN)} sound events; ${fmt(blockstateFiles)} blockstate files; ${paintings} paintings; ${serializerN} serializers / ${classN} classes / ${metaEntityN} entity names; ${ft.placedCount} placed feature entries (${ft.supported} Rust + ${ft.jsOnly} JS fallback); ${structureFiles} structure types / ${structureSetFiles} sets from ${fmt(templateFiles)} real \`.nbt\` templates; ${parityFiles} parity lock files with 1,184 checks.`);
 has(ON, `\`tests/test-doc-numbers263.mjs\` (wired in \`tests/test-263-all.sh\`) fails when a doc number disagrees with the data.`);
 
@@ -396,6 +426,12 @@ const STALE = [
   "section 2, 30 rows",
   "The 279 `recipes/brewing/*.json` definitions are still missing",
   "51 live mob types",
+  "Added-mob AI details (M)",
+  "tick on the JS path",
+  "AI details are approximated (next row)",
+  "AI details remain approximated",
+  "added-mob AI approximations (`docs/parity-audit-26.3.md` gap 1)",
+  "full 26.3 AI (warden vibration/sound hunting, sniffer digging, copper golem, armadillo, creaking heart, happy ghast) is not built",
 ];
 for (const f of DOC_FILES) for (const s of STALE) stale(f, s);
 // The 2026-12-18 audit counts must not survive in the parity audit bottom.

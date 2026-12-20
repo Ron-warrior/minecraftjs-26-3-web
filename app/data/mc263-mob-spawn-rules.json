@@ -1,0 +1,2230 @@
+{
+  "version": "26.3",
+  "source": "Natural biome spawners from tests/fixtures/263-data/data/minecraft/worldgen/biome (spawns_by_category); placement predicates from 26.3 spawn rules",
+  "count": 39,
+  "rules": {
+    "allay": {
+      "name": "allay",
+      "type": 121,
+      "category": "creature",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "woodland_mansion",
+        "pillager_outpost"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "air"
+      ],
+      "placement": "NO_RESTRICTIONS",
+      "notes": "Spawns from allay cages in woodland mansions and pillager outposts; released allays persist near their player."
+    },
+    "armadillo": {
+      "name": "armadillo",
+      "type": 122,
+      "category": "creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "badlands",
+        "eroded_badlands",
+        "savanna",
+        "savanna_plateau",
+        "windswept_savanna",
+        "wooded_badlands"
+      ],
+      "weight": 6,
+      "minGroup": 1,
+      "maxGroup": 2,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "sand",
+        "red_sand",
+        "terracotta",
+        "grass_block"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Warm daytime creature (badlands and savanna); rolls up when hurt.",
+      "biomeSpawns": [
+        {
+          "biome": "badlands",
+          "category": "creature",
+          "weight": 6,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "biome": "eroded_badlands",
+          "category": "creature",
+          "weight": 6,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "biome": "savanna",
+          "category": "creature",
+          "weight": 10,
+          "min": 2,
+          "max": 3
+        },
+        {
+          "biome": "savanna_plateau",
+          "category": "creature",
+          "weight": 10,
+          "min": 2,
+          "max": 3
+        },
+        {
+          "biome": "windswept_savanna",
+          "category": "creature",
+          "weight": 10,
+          "min": 2,
+          "max": 3
+        },
+        {
+          "biome": "wooded_badlands",
+          "category": "creature",
+          "weight": 6,
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "categories": "creature"
+    },
+    "axolotl": {
+      "name": "axolotl",
+      "type": 123,
+      "category": "axolotls",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "lush_caves"
+      ],
+      "weight": 10,
+      "minGroup": 4,
+      "maxGroup": 6,
+      "light": null,
+      "height": {
+        "min": -64,
+        "max": 0
+      },
+      "blocks": [
+        "water"
+      ],
+      "placement": "IN_WATER",
+      "notes": "Lush caves water below y=0; only spawns in water, never on land.",
+      "biomeSpawns": [
+        {
+          "biome": "lush_caves",
+          "category": "axolotls",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        }
+      ],
+      "categories": "axolotls"
+    },
+    "bee": {
+      "name": "bee",
+      "type": 124,
+      "category": "creature",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "bee_nest",
+        "beehive"
+      ],
+      "biomes": [
+        "plains",
+        "forest",
+        "birch_forest",
+        "meadow",
+        "cherry_grove",
+        "mangrove_swamp"
+      ],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "air",
+        "bee_nest"
+      ],
+      "placement": "NO_RESTRICTIONS",
+      "notes": "Comes from bee nests that generate with trees; no biome spawner entry."
+    },
+    "bogged": {
+      "name": "bogged",
+      "type": 125,
+      "category": "monster",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "mangrove_swamp",
+        "swamp"
+      ],
+      "weight": 30,
+      "minGroup": 4,
+      "maxGroup": 4,
+      "light": {
+        "kind": "block",
+        "min": 0,
+        "max": 0
+      },
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Swamp and mangrove swamp monsters in darkness; shoots poison arrows.",
+      "biomeSpawns": [
+        {
+          "biome": "mangrove_swamp",
+          "category": "monster",
+          "weight": 30,
+          "min": 4,
+          "max": 4
+        },
+        {
+          "biome": "swamp",
+          "category": "monster",
+          "weight": 30,
+          "min": 4,
+          "max": 4
+        }
+      ],
+      "categories": "monster"
+    },
+    "breeze": {
+      "name": "breeze",
+      "type": 126,
+      "category": "monster",
+      "natural": false,
+      "source": "trial_spawner",
+      "sources": [
+        "trial_spawner"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "air"
+      ],
+      "placement": "NO_RESTRICTIONS",
+      "notes": "Spawns from trial spawners; no natural biome spawner entry."
+    },
+    "camel": {
+      "name": "camel",
+      "type": 127,
+      "category": "creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "desert"
+      ],
+      "weight": 1,
+      "minGroup": 1,
+      "maxGroup": 1,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "sand",
+        "sandstone",
+        "terracotta"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Desert daytime creature; can sit, stand, dash and carry two riders.",
+      "biomeSpawns": [
+        {
+          "biome": "desert",
+          "category": "creature",
+          "weight": 1,
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "categories": "creature"
+    },
+    "camel_husk": {
+      "name": "camel_husk",
+      "type": 128,
+      "category": "monster",
+      "natural": false,
+      "source": "special",
+      "sources": [],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "sand"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "No entry in the 26.3 natural_mob_spawns biome data; special spawn only."
+    },
+    "cat": {
+      "name": "cat",
+      "type": 129,
+      "category": "creature",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "village",
+        "swamp_hut"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Village and swamp hut cats (not a biome spawner entry); can be tamed with fish."
+    },
+    "copper_golem": {
+      "name": "copper_golem",
+      "type": 130,
+      "category": "creature",
+      "natural": false,
+      "source": "special",
+      "sources": [
+        "village",
+        "copper_golem_statue"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "copper_block"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "No entry in the 26.3 natural_mob_spawns biome data; built/spawned by copper golem mechanics."
+    },
+    "creaking": {
+      "name": "creaking",
+      "type": 131,
+      "category": "monster",
+      "natural": false,
+      "source": "creaking_heart",
+      "sources": [
+        "creaking_heart"
+      ],
+      "biomes": [
+        "pale_garden"
+      ],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": {
+        "kind": "block",
+        "min": 0,
+        "max": 0
+      },
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "pale_oak_log",
+        "creaking_heart"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Linked to a creaking heart in the pale garden; not a biome spawner entry."
+    },
+    "elder_guardian": {
+      "name": "elder_guardian",
+      "type": 132,
+      "category": "monster",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "ocean_monument"
+      ],
+      "biomes": [
+        "deep_ocean",
+        "deep_cold_ocean",
+        "deep_frozen_ocean",
+        "deep_lukewarm_ocean"
+      ],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "water"
+      ],
+      "placement": "IN_WATER",
+      "notes": "Three per ocean monument; no biome spawner entry."
+    },
+    "fox": {
+      "name": "fox",
+      "type": 133,
+      "category": "creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "dappled_forest",
+        "grove",
+        "old_growth_pine_taiga",
+        "old_growth_spruce_taiga",
+        "snowy_taiga",
+        "taiga"
+      ],
+      "weight": 8,
+      "minGroup": 2,
+      "maxGroup": 4,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "grass_block",
+        "snow"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Taiga and snowy taiga creature; sleeps during the day and hunts at night.",
+      "biomeSpawns": [
+        {
+          "biome": "dappled_forest",
+          "category": "creature",
+          "weight": 4,
+          "min": 2,
+          "max": 4
+        },
+        {
+          "biome": "grove",
+          "category": "creature",
+          "weight": 4,
+          "min": 2,
+          "max": 4
+        },
+        {
+          "biome": "old_growth_pine_taiga",
+          "category": "creature",
+          "weight": 8,
+          "min": 2,
+          "max": 4
+        },
+        {
+          "biome": "old_growth_spruce_taiga",
+          "category": "creature",
+          "weight": 8,
+          "min": 2,
+          "max": 4
+        },
+        {
+          "biome": "snowy_taiga",
+          "category": "creature",
+          "weight": 8,
+          "min": 2,
+          "max": 4
+        },
+        {
+          "biome": "taiga",
+          "category": "creature",
+          "weight": 8,
+          "min": 2,
+          "max": 4
+        }
+      ],
+      "categories": "creature"
+    },
+    "frog": {
+      "name": "frog",
+      "type": 134,
+      "category": "creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "mangrove_swamp",
+        "swamp"
+      ],
+      "weight": 10,
+      "minGroup": 2,
+      "maxGroup": 5,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "water_nearby"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Swamp and mangrove swamp creature; variant follows the biome (cold=2, warm=1, temperate=0); jumps to lily pads and tongue-catches small mobs including small magma cubes.",
+      "biomeSpawns": [
+        {
+          "biome": "mangrove_swamp",
+          "category": "creature",
+          "weight": 10,
+          "min": 2,
+          "max": 5
+        },
+        {
+          "biome": "swamp",
+          "category": "creature",
+          "weight": 10,
+          "min": 2,
+          "max": 5
+        }
+      ],
+      "categories": "creature",
+      "biomeVariants": {
+        "temperate": [
+          "swamp",
+          "mangrove_swamp"
+        ],
+        "warm": [
+          "desert",
+          "badlands",
+          "eroded_badlands",
+          "wooded_badlands",
+          "savanna",
+          "savanna_plateau",
+          "windswept_savanna",
+          "jungle",
+          "sparse_jungle",
+          "bamboo_jungle",
+          "mangrove_swamp"
+        ],
+        "cold": [
+          "snowy_plains",
+          "snowy_beach",
+          "snowy_taiga",
+          "frozen_river",
+          "frozen_ocean",
+          "frozen_peaks",
+          "jagged_peaks",
+          "snowy_slopes",
+          "ice_spikes",
+          "cold_ocean",
+          "deep_cold_ocean",
+          "deep_frozen_ocean",
+          "grove"
+        ]
+      },
+      "variantIndex": {
+        "temperate": 0,
+        "warm": 1,
+        "cold": 2
+      }
+    },
+    "happy_ghast": {
+      "name": "happy_ghast",
+      "type": 135,
+      "category": "creature",
+      "natural": false,
+      "source": "dried_ghast",
+      "sources": [
+        "dried_ghast"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "air",
+        "water"
+      ],
+      "placement": "NO_RESTRICTIONS",
+      "notes": "Rehydrated from a dried ghast block; no biome spawner entry."
+    },
+    "glow_squid": {
+      "name": "glow_squid",
+      "type": 136,
+      "category": "underground_water_creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "badlands",
+        "bamboo_jungle",
+        "beach",
+        "birch_forest",
+        "cherry_grove",
+        "cold_ocean",
+        "dappled_forest",
+        "dark_forest",
+        "deep_cold_ocean",
+        "deep_frozen_ocean",
+        "deep_lukewarm_ocean",
+        "deep_ocean",
+        "desert",
+        "dripstone_caves",
+        "eroded_badlands",
+        "flower_forest",
+        "forest",
+        "frozen_ocean",
+        "frozen_peaks",
+        "frozen_river",
+        "grove",
+        "ice_spikes",
+        "jagged_peaks",
+        "jungle",
+        "lukewarm_ocean",
+        "lush_caves",
+        "mangrove_swamp",
+        "meadow",
+        "mushroom_fields",
+        "ocean",
+        "old_growth_birch_forest",
+        "old_growth_pine_taiga",
+        "old_growth_spruce_taiga",
+        "pale_garden",
+        "plains",
+        "river",
+        "savanna",
+        "savanna_plateau",
+        "snowy_beach",
+        "snowy_plains",
+        "snowy_slopes",
+        "snowy_taiga",
+        "sparse_jungle",
+        "stony_peaks",
+        "stony_shore",
+        "sunflower_plains",
+        "swamp",
+        "taiga",
+        "warm_ocean",
+        "windswept_forest",
+        "windswept_gravelly_hills",
+        "windswept_hills",
+        "windswept_savanna",
+        "wooded_badlands"
+      ],
+      "weight": 10,
+      "minGroup": 4,
+      "maxGroup": 6,
+      "light": {
+        "kind": "block",
+        "min": 0,
+        "max": 0
+      },
+      "height": {
+        "min": -64,
+        "max": 30
+      },
+      "blocks": [
+        "water"
+      ],
+      "placement": "IN_WATER",
+      "notes": "Dark underground water (block light 0), y <= 30.",
+      "biomeSpawns": [
+        {
+          "biome": "badlands",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "bamboo_jungle",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "beach",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "birch_forest",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "cherry_grove",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "cold_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "dappled_forest",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "dark_forest",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "deep_cold_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "deep_frozen_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "deep_lukewarm_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "deep_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "desert",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "dripstone_caves",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "eroded_badlands",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "flower_forest",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "forest",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "frozen_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "frozen_peaks",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "frozen_river",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "grove",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "ice_spikes",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "jagged_peaks",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "jungle",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "lukewarm_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "lush_caves",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "mangrove_swamp",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "meadow",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "mushroom_fields",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "old_growth_birch_forest",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "old_growth_pine_taiga",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "old_growth_spruce_taiga",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "pale_garden",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "plains",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "river",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "savanna",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "savanna_plateau",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "snowy_beach",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "snowy_plains",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "snowy_slopes",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "snowy_taiga",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "sparse_jungle",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "stony_peaks",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "stony_shore",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "sunflower_plains",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "swamp",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "taiga",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "warm_ocean",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "windswept_forest",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "windswept_gravelly_hills",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "windswept_hills",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "windswept_savanna",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        },
+        {
+          "biome": "wooded_badlands",
+          "category": "underground_water_creature",
+          "weight": 10,
+          "min": 4,
+          "max": 6
+        }
+      ],
+      "categories": "underground_water_creature"
+    },
+    "goat": {
+      "name": "goat",
+      "type": 137,
+      "category": "creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "frozen_peaks",
+        "jagged_peaks",
+        "snowy_slopes"
+      ],
+      "weight": 5,
+      "minGroup": 1,
+      "maxGroup": 3,
+      "light": null,
+      "height": {
+        "min": 60,
+        "max": 320
+      },
+      "blocks": [
+        "solid_top",
+        "stone",
+        "snow",
+        "grass_block"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Mountain biomes (peaks/slopes/windswept hills) at high ground; rams, long-jumps and breaks horns on stone.",
+      "biomeSpawns": [
+        {
+          "biome": "frozen_peaks",
+          "category": "creature",
+          "weight": 5,
+          "min": 1,
+          "max": 3
+        },
+        {
+          "biome": "jagged_peaks",
+          "category": "creature",
+          "weight": 5,
+          "min": 1,
+          "max": 3
+        },
+        {
+          "biome": "snowy_slopes",
+          "category": "creature",
+          "weight": 5,
+          "min": 1,
+          "max": 3
+        }
+      ],
+      "categories": "creature"
+    },
+    "hoglin": {
+      "name": "hoglin",
+      "type": 138,
+      "category": "monster",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "crimson_forest"
+      ],
+      "weight": 9,
+      "minGroup": 3,
+      "maxGroup": 4,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "crimson_nylium"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Crimson forest only; retreats from warped fungus and nether portals; converts to a zoglin in the Overworld.",
+      "biomeSpawns": [
+        {
+          "biome": "crimson_forest",
+          "category": "monster",
+          "weight": 9,
+          "min": 3,
+          "max": 4
+        }
+      ],
+      "categories": "monster"
+    },
+    "illusioner": {
+      "name": "illusioner",
+      "type": 139,
+      "category": "monster",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "woodland_mansion"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Woodland mansion resident; no biome spawner or named egg."
+    },
+    "mule": {
+      "name": "mule",
+      "type": 140,
+      "category": "creature",
+      "natural": false,
+      "source": "breeding",
+      "sources": [
+        "horse_donkey_breeding"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Sterile hybrid bred from a horse and a donkey; never spawns naturally."
+    },
+    "nautilus": {
+      "name": "nautilus",
+      "type": 141,
+      "category": "water_creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "cold_ocean",
+        "deep_cold_ocean",
+        "deep_frozen_ocean",
+        "deep_lukewarm_ocean",
+        "deep_ocean",
+        "frozen_ocean",
+        "lukewarm_ocean",
+        "ocean",
+        "warm_ocean"
+      ],
+      "weight": 5,
+      "minGroup": 1,
+      "maxGroup": 1,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "water"
+      ],
+      "placement": "IN_WATER",
+      "notes": "Ocean water creature; shell retreat and aquatic mount.",
+      "biomeSpawns": [
+        {
+          "biome": "cold_ocean",
+          "category": "water_creature",
+          "weight": 2,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_cold_ocean",
+          "category": "water_creature",
+          "weight": 2,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_frozen_ocean",
+          "category": "water_creature",
+          "weight": 2,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_lukewarm_ocean",
+          "category": "water_creature",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_ocean",
+          "category": "water_creature",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "frozen_ocean",
+          "category": "water_creature",
+          "weight": 2,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "lukewarm_ocean",
+          "category": "water_creature",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "ocean",
+          "category": "water_creature",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "warm_ocean",
+          "category": "water_creature",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "categories": "water_creature"
+    },
+    "panda": {
+      "name": "panda",
+      "type": 142,
+      "category": "creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "bamboo_jungle",
+        "jungle"
+      ],
+      "weight": 80,
+      "minGroup": 1,
+      "maxGroup": 2,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "grass_block",
+        "podzol"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Jungle and bamboo jungle creature; eats bamboo, rolls and sneezes.",
+      "biomeSpawns": [
+        {
+          "biome": "bamboo_jungle",
+          "category": "creature",
+          "weight": 80,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "biome": "jungle",
+          "category": "creature",
+          "weight": 1,
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "categories": "creature"
+    },
+    "parched": {
+      "name": "parched",
+      "type": 143,
+      "category": "monster",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "desert"
+      ],
+      "weight": 50,
+      "minGroup": 4,
+      "maxGroup": 4,
+      "light": {
+        "kind": "block",
+        "min": 0,
+        "max": 0
+      },
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "sand",
+        "red_sand",
+        "terracotta"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Desert and badlands monster in darkness; shoots arrows.",
+      "biomeSpawns": [
+        {
+          "biome": "desert",
+          "category": "monster",
+          "weight": 50,
+          "min": 4,
+          "max": 4
+        }
+      ],
+      "categories": "monster"
+    },
+    "piglin": {
+      "name": "piglin",
+      "type": 144,
+      "category": "monster",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "crimson_forest",
+        "nether_wastes"
+      ],
+      "weight": 5,
+      "minGroup": 3,
+      "maxGroup": 4,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "crimson_nylium",
+        "netherrack"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Crimson forest / nether wastes; barters gold ingots and zombifies in the Overworld.",
+      "biomeSpawns": [
+        {
+          "biome": "crimson_forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 3,
+          "max": 4
+        },
+        {
+          "biome": "nether_wastes",
+          "category": "monster",
+          "weight": 15,
+          "min": 4,
+          "max": 4
+        }
+      ],
+      "categories": "monster"
+    },
+    "piglin_brute": {
+      "name": "piglin_brute",
+      "type": 145,
+      "category": "monster",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "bastion_remnant"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Bastion remnant resident; never barters or retreats."
+    },
+    "pillager": {
+      "name": "pillager",
+      "type": 146,
+      "category": "monster",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "pillager_outpost",
+        "patrol",
+        "raid"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Pillager outposts, patrols and raids; no biome spawner entry."
+    },
+    "ravager": {
+      "name": "ravager",
+      "type": 147,
+      "category": "monster",
+      "natural": false,
+      "source": "event",
+      "sources": [
+        "patrol",
+        "raid"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Patrol and raid beast; no biome spawner or egg entry."
+    },
+    "skeleton_horse": {
+      "name": "skeleton_horse",
+      "type": 148,
+      "category": "creature",
+      "natural": false,
+      "source": "event",
+      "sources": [
+        "skeleton_trap",
+        "lightning"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Skeleton trap lightning only; never a biome spawner entry."
+    },
+    "sniffer": {
+      "name": "sniffer",
+      "type": 149,
+      "category": "creature",
+      "natural": false,
+      "source": "egg",
+      "sources": [
+        "sniffer_egg"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "sniffer_egg"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Only hatches from a sniffer egg; no natural biome spawn and no spawner entry."
+    },
+    "strider": {
+      "name": "strider",
+      "type": 150,
+      "category": "creature",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "basalt_deltas",
+        "crimson_forest",
+        "nether_wastes",
+        "soul_sand_valley",
+        "warped_forest"
+      ],
+      "weight": 60,
+      "minGroup": 1,
+      "maxGroup": 2,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "lava"
+      ],
+      "placement": "IN_LAVA",
+      "notes": "Nether lava (all five Nether biomes); freezes when off lava unless steered with a saddle.",
+      "biomeSpawns": [
+        {
+          "biome": "basalt_deltas",
+          "category": "creature",
+          "weight": 60,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "biome": "crimson_forest",
+          "category": "creature",
+          "weight": 60,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "biome": "nether_wastes",
+          "category": "creature",
+          "weight": 60,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "biome": "soul_sand_valley",
+          "category": "creature",
+          "weight": 60,
+          "min": 1,
+          "max": 2,
+          "cost": {
+            "charge": 0.7,
+            "energy_budget": 0.15
+          }
+        },
+        {
+          "biome": "warped_forest",
+          "category": "creature",
+          "weight": 60,
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "categories": "creature"
+    },
+    "sulfur_cube": {
+      "name": "sulfur_cube",
+      "type": 151,
+      "category": "monster",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "sulfur_caves"
+      ],
+      "weight": 100,
+      "minGroup": 2,
+      "maxGroup": 4,
+      "light": {
+        "kind": "block",
+        "min": 0,
+        "max": 0
+      },
+      "height": {
+        "min": -64,
+        "max": 30
+      },
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Sulfur caves monster in darkness below y=30; hops and splits like a slime.",
+      "biomeSpawns": [
+        {
+          "biome": "sulfur_caves",
+          "category": "monster",
+          "weight": 100,
+          "min": 2,
+          "max": 4
+        }
+      ],
+      "categories": "monster"
+    },
+    "tadpole": {
+      "name": "tadpole",
+      "type": 152,
+      "category": "creature",
+      "natural": false,
+      "source": "frogspawn",
+      "sources": [
+        "frogspawn"
+      ],
+      "biomes": [
+        "mangrove_swamp",
+        "swamp"
+      ],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "water"
+      ],
+      "placement": "IN_WATER",
+      "notes": "Hatches from frogspawn laid by frogs in swamp and mangrove swamp; grows into the frog variant of its biome."
+    },
+    "trader_llama": {
+      "name": "trader_llama",
+      "type": 153,
+      "category": "creature",
+      "natural": false,
+      "source": "event",
+      "sources": [
+        "wandering_trader"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Caravan llama led by a wandering trader; spits at threats."
+    },
+    "wandering_trader": {
+      "name": "wandering_trader",
+      "type": 154,
+      "category": "creature",
+      "natural": false,
+      "source": "event",
+      "sources": [
+        "trade_event"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Periodic trader event with two trader llamas; despawns after its timer."
+    },
+    "warden": {
+      "name": "warden",
+      "type": 155,
+      "category": "monster",
+      "natural": false,
+      "source": "sculk_shrieker",
+      "sources": [
+        "sculk_shrieker"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": {
+        "kind": "block",
+        "min": 0,
+        "max": 0
+      },
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "sculk"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Summoned by a sculk shrieker; vibration and smell sensing, anger levels, sonic boom, digs back down when calm."
+    },
+    "wither_skeleton": {
+      "name": "wither_skeleton",
+      "type": 156,
+      "category": "monster",
+      "natural": false,
+      "source": "structure",
+      "sources": [
+        "nether_fortress"
+      ],
+      "biomes": [
+        "nether_wastes",
+        "soul_sand_valley",
+        "crimson_forest",
+        "warped_forest",
+        "basalt_deltas"
+      ],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top",
+        "netherrack"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Nether fortress spawner; no biome spawner entry; withers targets."
+    },
+    "zoglin": {
+      "name": "zoglin",
+      "type": 157,
+      "category": "monster",
+      "natural": false,
+      "source": "conversion",
+      "sources": [
+        "hoglin_overworld_conversion"
+      ],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "A hoglin that spent time in the Overworld; never a biome spawner entry."
+    },
+    "zombie_nautilus": {
+      "name": "zombie_nautilus",
+      "type": 158,
+      "category": "monster",
+      "natural": false,
+      "source": "special",
+      "sources": [],
+      "biomes": [],
+      "weight": 0,
+      "minGroup": 0,
+      "maxGroup": 0,
+      "light": null,
+      "height": null,
+      "blocks": [
+        "water"
+      ],
+      "placement": "IN_WATER",
+      "notes": "No entry in the 26.3 natural_mob_spawns biome data; special/command spawn only."
+    },
+    "zombie_villager": {
+      "name": "zombie_villager",
+      "type": 159,
+      "category": "monster",
+      "natural": true,
+      "source": "biome",
+      "sources": [
+        "biome_spawner"
+      ],
+      "biomes": [
+        "badlands",
+        "bamboo_jungle",
+        "beach",
+        "birch_forest",
+        "cherry_grove",
+        "cold_ocean",
+        "dappled_forest",
+        "dark_forest",
+        "deep_cold_ocean",
+        "deep_frozen_ocean",
+        "deep_lukewarm_ocean",
+        "deep_ocean",
+        "desert",
+        "dripstone_caves",
+        "eroded_badlands",
+        "flower_forest",
+        "forest",
+        "frozen_ocean",
+        "frozen_peaks",
+        "frozen_river",
+        "grove",
+        "ice_spikes",
+        "jagged_peaks",
+        "jungle",
+        "lukewarm_ocean",
+        "lush_caves",
+        "mangrove_swamp",
+        "meadow",
+        "ocean",
+        "old_growth_birch_forest",
+        "old_growth_pine_taiga",
+        "old_growth_spruce_taiga",
+        "pale_garden",
+        "plains",
+        "river",
+        "savanna",
+        "savanna_plateau",
+        "snowy_beach",
+        "snowy_plains",
+        "snowy_slopes",
+        "snowy_taiga",
+        "sparse_jungle",
+        "stony_peaks",
+        "stony_shore",
+        "sulfur_caves",
+        "sunflower_plains",
+        "swamp",
+        "taiga",
+        "warm_ocean",
+        "windswept_forest",
+        "windswept_gravelly_hills",
+        "windswept_hills",
+        "windswept_savanna",
+        "wooded_badlands"
+      ],
+      "weight": 5,
+      "minGroup": 1,
+      "maxGroup": 1,
+      "light": {
+        "kind": "block",
+        "min": 0,
+        "max": 0
+      },
+      "height": null,
+      "blocks": [
+        "solid_top"
+      ],
+      "placement": "ON_GROUND",
+      "notes": "Night monster (weight 5) wherever zombies spawn; can be cured into a villager.",
+      "biomeSpawns": [
+        {
+          "biome": "badlands",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "bamboo_jungle",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "beach",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "birch_forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "cherry_grove",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "cold_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "dappled_forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "dark_forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_cold_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_frozen_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_lukewarm_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "deep_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "desert",
+          "category": "monster",
+          "weight": 1,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "dripstone_caves",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "eroded_badlands",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "flower_forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "frozen_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "frozen_peaks",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "frozen_river",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "grove",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "ice_spikes",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "jagged_peaks",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "jungle",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "lukewarm_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "lush_caves",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "mangrove_swamp",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "meadow",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "old_growth_birch_forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "old_growth_pine_taiga",
+          "category": "monster",
+          "weight": 25,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "old_growth_spruce_taiga",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "pale_garden",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "plains",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "river",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "savanna",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "savanna_plateau",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "snowy_beach",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "snowy_plains",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "snowy_slopes",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "snowy_taiga",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "sparse_jungle",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "stony_peaks",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "stony_shore",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "sulfur_caves",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "sunflower_plains",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "swamp",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "taiga",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "warm_ocean",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "windswept_forest",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "windswept_gravelly_hills",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "windswept_hills",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "windswept_savanna",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "biome": "wooded_badlands",
+          "category": "monster",
+          "weight": 5,
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "categories": "monster"
+    }
+  }
+}

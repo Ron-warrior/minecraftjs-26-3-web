@@ -79,6 +79,55 @@ const LINGERING_POTION_ITEM = 441;
 const SPECTRAL_ENCH_ID = 200;
 const plainArrowItem = () => ({ id: ARROW_ITEM, count: 1, damage: 0, nbt: null });
 const ARTHROPODS = [52, 59, 60, 67];
+
+// Saved AI state for the 39 added 26.3 mobs (ids 121..159). The live mob
+// pack/restore path keeps persistent fields; these extra keys are the state
+// machines used by ai-*.js so a reload continues the same AI behaviour.
+export const MOB_AI_PERSIST_KEYS263 = Object.freeze([
+  'aiState', 'aiT', 'aiCd', 'aiCd2', 'aiVar', 'aiX', 'aiZ', 'aiAnger', 'aiZombT',
+  'atkCd', 'biteCd', 'bucketed', 'carriedItem', 'chestOpen', 'clientAnger',
+  'coldCd', 'coldHits', 'converting', 'cureT', 'dataFinalized', 'despawnT',
+  'digCd', 'digs', 'dodgeCd', 'dodgeCount', 'dodgeT', 'dodgeX', 'dodgeZ',
+  'drinkCd', 'eatCount', 'foxSleeping', 'frogHurt', 'frogT', 'fromBucket',
+  'glowT', 'goatT', 'grazeT', 'hasNectar', 'headbutts', 'homeX', 'homeY', 'homeZ',
+  'hornBreak', 'horns', 'hurts', 'jetCd', 'jumpCd', 'lastSeed', 'lastSeedBiome',
+  'leapCd', 'lilyCd', 'llamasSpawned', 'longJumps', 'magmaCd', 'magmaEaten',
+  'metaVariant', 'mouthItem', 'oxidized', 'pandaT', 'passenger2', 'playDeadT',
+  'provoked', 'ramCd', 'ramDirX', 'ramDirZ', 'retreatT', 'rider', 'rollCd',
+  'rolled', 'rolls', 'scuteCd', 'seat2', 'shellT', 'sitRequested', 'sneezeCd',
+  'sneezes', 'sniffT', 'specialType', 'statue', 'tongueKind', 'tongueT',
+  'tongueTarget', 'traderId', 'trap', 'unhappy', 'wp', 'wpT', 'windCd',
+  'crushCd', 'boomCd', 'animT', 'roarCd', 'throwCd', 'spellCd', 'life', 'phase',
+  'swoopCd', 'hitCd', 'ageLocked',
+]);
+const MOB_AI_PERSIST_SET263 = new Set(MOB_AI_PERSIST_KEYS263);
+
+// Attach the added-mob AI state to a packed mob record (JSON-safe).
+export function packMobAI263(m, o) {
+  if (!m || !o || !(m.type >= 121 && m.type <= 159)) return o;
+  const ai = {};
+  for (const k of MOB_AI_PERSIST_KEYS263) {
+    const v = m[k];
+    if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
+    if (typeof v === 'number') { if (Number.isFinite(v)) ai[k] = v; continue; }
+    if (typeof v === 'string' || typeof v === 'boolean' || v === null) { ai[k] = v; continue; }
+    if (typeof v === 'object') { try { ai[k] = JSON.parse(JSON.stringify(v)); } catch {} }
+  }
+  if (Object.keys(ai).length) o.ai263 = ai;
+  return o;
+}
+
+// Re-apply the saved added-mob AI state after Mobs.restoreMob() (spawn defaults
+// already ran; saved values win so the round trip is exact).
+export function applyMobAI263(m, o) {
+  if (!m || !o || !o.ai263 || typeof o.ai263 !== 'object') return m;
+  for (const [k, v] of Object.entries(o.ai263)) {
+    if (!MOB_AI_PERSIST_SET263.has(k)) continue;
+    if (v && typeof v === 'object') { try { m[k] = JSON.parse(JSON.stringify(v)); } catch {} }
+    else m[k] = v;
+  }
+  return m;
+}
 import { Reader, Writer } from '../modules/shared.js';
 import { TAG, nbt, simplify } from '../modules/shared.js';
 import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityOf as pistonMobilityOf, isPistonName as pistonIsPistonName, pistonFlagsOf } from './pistons.js';
@@ -1802,7 +1851,7 @@ export class LocalServer {
     // pending saved mobs already there stay untouched
     if (this.mobs) {
       const live = [];
-      for (const m of this.mobs.list.values()) live.push(this.mobs.packMob(m));
+      for (const m of this.mobs.list.values()) live.push(packMobAI263(m, this.mobs.packMob(m)));
       const stPrev = this.dimState[this.dim];
       const pending = Array.isArray(stPrev.savedMobs) ? stPrev.savedMobs : [];
       stPrev.savedMobs = pending.concat(live);
@@ -5111,7 +5160,7 @@ export class LocalServer {
     const dim = src === this ? this.dim : Number(src._dimKey || 0);
     const out = [];
     if (src === this && this.mobs) {
-      for (const m of this.mobs.list.values()) out.push(this.mobs.packMob(m));
+      for (const m of this.mobs.list.values()) out.push(packMobAI263(m, this.mobs.packMob(m)));
       // pending saved mobs whose chunks never streamed stay saved
       if (this.mobs.savedMobs) for (const o of (this.mobs.savedMobs.get(dim) || [])) out.push(o);
       return out;
@@ -6519,7 +6568,7 @@ export class LocalServer {
     const c = this.chunks.get(this.key(cx, cz));
     // saved chunk entities come back when their chunk streams in (once)
     if (this.mobs && this.mobs.pendingMobsInChunk) {
-      for (const o of this.mobs.pendingMobsInChunk(cx, cz, this.dim)) { try { this.mobs.restoreMob(o); } catch {} }
+      for (const o of this.mobs.pendingMobsInChunk(cx, cz, this.dim)) { try { applyMobAI263(this.mobs.restoreMob(o), o); } catch {} }
     }
     // Fast far chunks carry no spawners/loot tables; the exact upgrade
     // re-scans when it lands. Skipping the scan keeps far streaming cheap.
@@ -9751,7 +9800,7 @@ export class LocalServer {
       id, x: a.x, y: a.y, z: a.z, creative: !!a.creative,
       item: a.item ? { ...a.item } : plainArrowItem(),
       potion: a.potion === undefined ? null : a.potion,
-      spectral: !!a.spectral, slow: !!a.slow,
+      spectral: !!a.spectral, slow: !!a.slow, poison: a.poison || 0,
     };
   }
 
@@ -9760,7 +9809,7 @@ export class LocalServer {
       id: o.id, x: o.x, y: o.y, z: o.z, vx: 0, vy: 0, vz: 0, age: 0,
       baseDamage: ARROW_BASE_DAMAGE, punch: 0, flame: 0, bane: 0,
       crit: false, fromPlayer: false, owner: null, creative: !!o.creative,
-      potion: o.potion === undefined ? null : o.potion, spectral: !!o.spectral, slow: !!o.slow,
+      potion: o.potion === undefined ? null : o.potion, spectral: !!o.spectral, slow: !!o.slow, poison: o.poison || 0,
       item: o.item ? { ...o.item } : plainArrowItem(),
       stuck: true, stuckAge: 0,
     });
@@ -9778,6 +9827,7 @@ export class LocalServer {
       creative: !!o.creative,
       potion: o.potion === undefined ? null : o.potion,
       spectral: !!o.spectral, slow: !!o.slow,
+      poison: Number.isFinite(o.poison) ? Math.max(0, o.poison | 0) : 0,
       item: o.item ? { ...o.item } : plainArrowItem(),
       stuck: false, stuckAge: 0,
     };
@@ -9888,6 +9938,7 @@ export class LocalServer {
       this.glowQ.set(m.id, this.tickN + SPECTRAL_GLOWING_TICKS);
     }
     if (a.slow) this.mobs.addEffect(m, 2, 600, 0); // stray arrow: Slowness I 30 s
+    if (a.poison > 0) this.mobs.addEffect(m, 19, a.poison, 0); // bogged arrow: Poison
     if (a.potion !== null && a.potion !== undefined) this.mobs.applyPotionArrow(m, a.potion);
     if (a.bane && (this.generator === '263' ? ETAGS263.isArthropod263(mobName263(m.type) || '') : ARTHROPODS.includes(m.type))) {
       this.mobs.addEffect(m, 2, 20 + this.mobs.rnd.nextInt(10 * (a.bane | 0)), 3); // Slowness IV
@@ -9915,6 +9966,7 @@ export class LocalServer {
     if (a.flame && !this.effects.has(12)) this.burnT = Math.max(this.burnT || 0, FLAME_TICKS);
     if (a.spectral) this.addEffect(EFFECT_GLOWING, SPECTRAL_GLOWING_TICKS, 0);
     if (a.slow) this.addEffect(2, 600, 0); // stray arrow: Slowness I 30 s
+    if (a.poison > 0) this.addEffect(19, a.poison, 0); // bogged arrow: Poison
     if (a.potion !== null && a.potion !== undefined) {
       for (const e of getPotionEffects(a.potion)) this.addEffect(e.id, tippedDuration(e.duration), e.amplifier || 0);
     }

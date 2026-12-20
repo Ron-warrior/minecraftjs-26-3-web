@@ -365,6 +365,16 @@ fn is_hostile(t: i32) -> bool {
         t,
         50 | 51 | 52 | 54 | 55 | 58 | 59 | 60 | 63 | 64 | 56 | 61 | 62 | 66 | 68 | 103 | 104
             | 110 | 111 | 113 | 114 | 115
+            | 125 | 126 | 128 | 131 | 132 | 138 | 139 | 143 | 144 | 145 | 146 | 147 | 151
+            | 155 | 156 | 157 | 158 | 159
+    )
+}
+// 26.3 added hostiles that hunt in daylight too (JS ALWAYS_HOSTILE).
+fn is_added_always_hostile(t: i32) -> bool {
+    matches!(
+        t,
+        125 | 126 | 128 | 131 | 132 | 138 | 139 | 143 | 144 | 145 | 146 | 147 | 151 | 155
+            | 156 | 157 | 158 | 159
     )
 }
 fn max_hp(t: i32) -> f64 {
@@ -375,7 +385,15 @@ fn max_hp(t: i32) -> f64 {
         99 => 100.0, 66 => 26.0, 68 => 30.0, 65 => 6.0, 97 => 4.0, 101 => 3.0, 98 => 10.0,
         96 => 10.0, 102 => 30.0, 103 => 20.0, 104 => 20.0, 105 => 3.0, 106 => 3.0, 107 => 3.0,
         108 => 3.0, 109 => 10.0, 110 => 20.0, 111 => 20.0, 112 => 30.0, 113 => 24.0,
-        114 => 24.0, 115 => 14.0, 116 => 20.0, 117 => 6.0, _ => 10.0,
+        114 => 24.0, 115 => 14.0, 116 => 20.0, 117 => 6.0,
+        // 26.3 added mobs: app/data/mc263-mob-stats.json
+        121 => 20.0, 122 => 12.0, 123 => 14.0, 124 => 10.0, 125 => 16.0, 126 => 30.0,
+        127 => 32.0, 128 => 32.0, 129 => 10.0, 130 => 12.0, 131 => 20.0, 132 => 80.0,
+        133 => 10.0, 134 => 10.0, 135 => 20.0, 136 => 10.0, 137 => 10.0, 138 => 40.0,
+        139 => 32.0, 140 => 20.0, 141 => 15.0, 142 => 20.0, 143 => 16.0, 144 => 16.0,
+        145 => 50.0, 146 => 24.0, 147 => 100.0, 148 => 15.0, 149 => 14.0, 150 => 20.0,
+        151 => 16.0, 152 => 6.0, 153 => 25.0, 154 => 20.0, 155 => 500.0, 156 => 20.0,
+        157 => 40.0, 158 => 15.0, 159 => 20.0, _ => 10.0,
     }
 }
 fn speed_of(t: i32) -> Option<f64> {
@@ -386,7 +404,15 @@ fn speed_of(t: i32) -> Option<f64> {
         99 => 0.25, 66 => 0.25, 68 => 0.25, 65 => 0.25, 97 => 0.2, 101 => 0.3, 98 => 0.3,
         96 => 0.15, 102 => 0.15, 103 => 0.23, 104 => 0.3, 105 => 0.15, 106 => 0.15,
         107 => 0.12, 108 => 0.15, 109 => 0.25, 110 => 0.23, 111 => 0.25, 112 => 0.25,
-        113 => 0.35, 114 => 0.3, 115 => 0.3, 116 => 0.2, 117 => 0.2, _ => return None,
+        113 => 0.35, 114 => 0.3, 115 => 0.3, 116 => 0.2, 117 => 0.2,
+        // 26.3 added mobs: app/data/mc263-mob-stats.json movementSpeed
+        121 => 0.1, 122 => 0.14, 123 => 0.25, 124 => 0.3, 125 => 0.25, 126 => 0.63,
+        127 => 0.09, 128 => 0.09, 129 => 0.3, 130 => 0.2, 131 => 0.4, 132 => 0.3,
+        133 => 0.3, 134 => 0.2, 135 => 0.05, 136 => 0.35, 137 => 0.2, 138 => 0.3,
+        139 => 0.5, 140 => 0.175, 141 => 0.35, 142 => 0.15, 143 => 0.25, 144 => 0.35,
+        145 => 0.35, 146 => 0.35, 147 => 0.3, 148 => 0.2, 149 => 0.1, 150 => 0.175,
+        151 => 0.25, 152 => 0.2, 153 => 0.175, 154 => 0.25, 155 => 0.3, 156 => 0.25,
+        157 => 0.3, 158 => 1.1, 159 => 0.23, _ => return None,
     })
 }
 fn melee_of(t: i32) -> Option<f64> {
@@ -394,7 +420,15 @@ fn melee_of(t: i32) -> Option<f64> {
         50 => 0.0, 51 => 2.0, 52 => 2.0, 59 => 2.0, 60 => 1.0, 54 => 3.0, 55 => 2.0,
         58 => 4.0, 63 => 10.0, 64 => 8.0, 56 => 0.0, 57 => 5.0, 61 => 3.0, 62 => 4.0,
         95 => 4.0, 103 => 3.0, 104 => 6.0, 109 => 3.0, 110 => 3.0, 111 => 2.0, 112 => 6.0,
-        113 => 13.0, 115 => 14.0, 117 => 0.0, _ => return None,
+        113 => 13.0, 115 => 14.0, 117 => 0.0,
+        // 26.3 added mobs: app/data/mc263-mob-stats.json attackDamage
+        121 => 2.0, 122 => 0.0, 123 => 2.0, 124 => 2.0, 125 => 2.0, 126 => 3.0,
+        127 => 0.0, 128 => 3.0, 129 => 3.0, 130 => 0.0, 131 => 3.0, 132 => 8.0,
+        133 => 2.0, 134 => 10.0, 135 => 0.0, 136 => 0.0, 137 => 2.0, 138 => 6.0,
+        139 => 0.0, 140 => 0.0, 141 => 3.0, 142 => 6.0, 143 => 2.0, 144 => 5.0,
+        145 => 7.0, 146 => 5.0, 147 => 12.0, 148 => 0.0, 149 => 0.0, 150 => 0.0,
+        151 => 2.0, 152 => 0.0, 153 => 1.0, 154 => 0.0, 155 => 30.0, 156 => 8.0,
+        157 => 6.0, 158 => 3.0, 159 => 3.0, _ => return None,
     })
 }
 
@@ -980,9 +1014,23 @@ fn mob_impulse(ax: f64, az: f64, bx: f64, bz: f64, a_reduction: f64) -> Option<(
     Some((-ux, -uz, ux, uz))
 }
 #[inline(always)]
-fn mob_boxes_touch(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> bool {
-    // width 0.6 / height 1.8 defaults (mob records carry no width/height)
-    let (ahw, ah, bhw, bh) = (0.3f64, 1.8f64, 0.3f64, 1.8f64);
+// Hitbox half-width and height for the 26.3 added mobs that run on Rust. Legacy
+// rows keep the old 0.6 x 1.8 default (mob records carry no width/height).
+fn added_mob_dims(ty: i32) -> Option<(f64, f64)> {
+    match ty {
+        126 => Some((0.3, 1.77)),
+        131 => Some((0.45, 2.7)),
+        151 => Some((0.245, 0.49)),
+        _ => None,
+    }
+}
+fn mob_hw_h(ty: i32) -> (f64, f64) {
+    added_mob_dims(ty).unwrap_or((0.3, 1.8))
+}
+fn mob_boxes_touch_dims(
+    ax: f64, ay: f64, az: f64, ahw: f64, ah: f64,
+    bx: f64, by: f64, bz: f64, bhw: f64, bh: f64,
+) -> bool {
     let a0 = ax - ahw;
     let a3 = ax + ahw;
     let a1 = ay;
@@ -999,14 +1047,33 @@ fn mob_boxes_touch(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> bool
         && a0 - MOB_PUSH_EXPAND < b3
         && a4 > b1
         && a1 < b4
-        && a5 + MOB_PUSH_EXPAND > b2
+        &&     a5 + MOB_PUSH_EXPAND > b2
         && a2 - MOB_PUSH_EXPAND < b5
+}
+fn mob_boxes_touch(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> bool {
+    mob_boxes_touch_dims(ax, ay, az, 0.3, 1.8, bx, by, bz, 0.3, 1.8)
 }
 
 // Core of Mobs.moveMob; returns true when the mob was removed (y < -64).
-fn move_mob(w: &World, m: &mut [f64; MSTRIDE]) -> bool {
+fn move_mob(w: &World, m: &mut [f64; MSTRIDE], home_y: f64) -> bool {
     let ty = m[M_TYPE] as i32;
-    m[M_VY] = (-3.0f64).max(m[M_VY] - 0.08);
+    // JS moveMob: FLYING mobs (allay/bee/breeze/happy ghast) hover around homeY
+    // instead of taking normal gravity; the 26.3 ready breeze 126 uses this.
+    if matches!(ty, 121 | 124 | 126 | 135) {
+        let home = if home_y < -90000.0 { m[M_Y] } else { home_y };
+        if m[M_ONGROUND] != 0.0 {
+            m[M_VY] = 0.12;
+        } else {
+            m[M_VY] *= 0.8;
+        }
+        if m[M_Y] < home + 1.0 {
+            m[M_VY] += 0.04;
+        } else if m[M_Y] > home + 3.5 {
+            m[M_VY] -= 0.04;
+        }
+    } else {
+        m[M_VY] = (-3.0f64).max(m[M_VY] - 0.08);
+    }
     // bubble columns (block 279; meta bit 0 = down)
     let cell = w.block(m[M_X].floor() as i32, (m[M_Y] + 0.3).floor() as i32, m[M_Z].floor() as i32);
     if (cell >> 4) == 279 {
@@ -1021,6 +1088,8 @@ fn move_mob(w: &World, m: &mut [f64; MSTRIDE]) -> bool {
         0.5
     } else if ty == 52 || ty == 93 {
         1.0
+    } else if let Some((_, bh)) = added_mob_dims(ty) {
+        (bh - 0.3f64).max(0.3)
     } else {
         1.7
     };
@@ -1349,6 +1418,7 @@ pub extern "C" fn entity_mobs_tick(
                         || ty == 113
                         || ty == 114
                         || ty == 115))
+                    || is_added_always_hostile(ty)
                     || wolf_foe
                     || killer_foe;
                 if m[M_ANGER] > 0.0 {
@@ -1477,7 +1547,7 @@ pub extern "C" fn entity_mobs_tick(
                         m[M_ATKCD] = old - 1.0;
                         if old <= 0.0 {
                             m[M_ATKCD] = 20.0;
-                            if ty != 66 && ty != 68 && ty != 114 {
+                            if ty != 66 && ty != 68 && ty != 114 && ty != 126 && ty != 132 && ty != 139 && ty != 146 {
                                 let base = if ty == 55 || ty == 62 {
                                     if m[M_SIZE] >= 0.0 { m[M_SIZE] } else { 1.0 }
                                 } else if ty == 51 && m[M_WITHER] != 0.0 {
@@ -1583,7 +1653,7 @@ pub extern "C" fn entity_mobs_tick(
                     }
                 }
                 if !special_early {
-                    let removed = move_mob(&w, &mut m);
+                    let removed = move_mob(&w, &mut m, mx[55]);
                     if removed {
                         m[M_DEAD] = 1.0;
                         remove_flags = 2.0;
@@ -1684,7 +1754,8 @@ pub extern "C" fn entity_mobs_tick(
                 if (mx - px).abs() > 2.0 || (mz - pz).abs() > 2.0 {
                     continue;
                 }
-                if !mob_boxes_touch(px, py, pz, mx, my, mz) {
+                let (hw, hh) = mob_hw_h(data[i * MSTRIDE + M_TYPE] as i32);
+                if !mob_boxes_touch_dims(px, py, pz, 0.3, 1.8, mx, my, mz, hw, hh) {
                     continue;
                 }
                 if let Some((_, _, bx, bz)) = mob_impulse(px, pz, mx, mz, 0.0) {
@@ -1704,7 +1775,9 @@ pub extern "C" fn entity_mobs_tick(
                 if (ax - bx).abs() > 2.0 || (az - bz).abs() > 2.0 || (ay - by).abs() > 2.0 {
                     continue;
                 }
-                if !mob_boxes_touch(ax, ay, az, bx, by, bz) {
+                let (ahw, ah) = mob_hw_h(data[ai + M_TYPE] as i32);
+                let (bhw, bh) = mob_hw_h(data[aj + M_TYPE] as i32);
+                if !mob_boxes_touch_dims(ax, ay, az, ahw, ah, bx, by, bz, bhw, bh) {
                     continue;
                 }
                 if let Some((iax, iaz, ibx, ibz)) = mob_impulse(ax, az, bx, bz, 0.0) {

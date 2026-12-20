@@ -10,6 +10,7 @@ import { initItems263 } from '../app/js/world/items263.js';
 import { initItemDefaults263 } from '../app/js/world/itemDefaults263.js';
 import { initIds263 } from '../app/js/world/ids263.js';
 import { initEntitiesLive263 } from '../app/js/local/vanilla26/entities-live263.js';
+import { initBiomes263 } from '../app/js/world/biomes263.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -27,6 +28,7 @@ initItems263(items263);
 initItemDefaults263(defaults263);
 initIds263({ blocks263, items263, entities263, blocks18: BLOCKS, items18: ITEMS });
 initEntitiesLive263({ entities263 });
+initBiomes263({ biomes: BIOMES });
 
 const biomeId = (name) => {
   const b = BIOMES.find((x) => x && String(x.name).replace(/^minecraft:/, '') === name);
@@ -82,6 +84,7 @@ function makeServer(opts = {}) {
   s.getBlock = (x, y, z) => {
     y = Math.floor(y);
     if (y === floorY) return (wet ? 8 : surfaceId) << 4;
+    if (opts.lavaY !== undefined && y === opts.lavaY) return 10 << 4;
     if (y < floorY) return 1 << 4;
     if (ceiling !== undefined && y === ceiling) return 1 << 4;
     return 0;
@@ -104,6 +107,7 @@ function makeServer(opts = {}) {
 function collectSpawns(opts, ticks = 400, nether = false) {
   const s = makeServer(opts);
   s.mobs = new Mobs(s);
+  if (opts.nearWater) s.mobs.waterNear = () => true;
   const seen = new Set();
   const saveSpawn = s.mobs.spawn.bind(s.mobs);
   s.mobs.spawn = (type, x, y, z) => { seen.add(type); return saveSpawn(type, x, y, z); };
@@ -123,7 +127,7 @@ const DAY = [
   ['taiga', 133, 'fox', { surfaceId: 2, legacyBiome: 5 }],
   ['bamboo_jungle', 142, 'panda', { surfaceId: 2, legacyBiome: 21 }],
   ['frozen_peaks', 137, 'goat', { surfaceId: 1, legacyBiome: 12 }],
-  ['swamp', 134, 'frog', { surfaceId: 2, legacyBiome: 6 }],
+  ['swamp', 134, 'frog', { surfaceId: 2, legacyBiome: 6, nearWater: true }],
 ];
 for (const [biome, type, name, extra] of DAY) {
   const seen = collectSpawns({ biome, time: 6000, ...extra }, 500);
@@ -148,7 +152,7 @@ for (const [biome, types, extra] of [
 
 // Nether: crimson_forest hoglin/piglin and strider (creature).
 {
-  const seen = collectSpawns({ biome: 'crimson_forest', dim: -1, floorY: 32, posY: 33.2, time: 6000, surfaceId: 87, legacyBiome: 1 }, 900, true);
+  const seen = collectSpawns({ biome: 'crimson_forest', dim: -1, floorY: 32, posY: 33.2, time: 6000, surfaceId: 87, lavaY: 30, legacyBiome: 1 }, 900, true);
   ok('natural nether spawn crimson_forest: hoglin (138)', seen.has(138), JSON.stringify([...seen]));
   ok('natural nether spawn crimson_forest: piglin (144)', seen.has(144), JSON.stringify([...seen]));
   ok('natural nether spawn crimson_forest: strider (150)', seen.has(150), JSON.stringify([...seen]));
@@ -161,7 +165,7 @@ for (const [biome, types, extra] of [
   ok('natural cave spawn sulfur_caves: sulfur_cube (151)', seen.has(151), JSON.stringify([...seen]));
 }
 {
-  const seen = collectSpawns({ biome: 'lush_caves', floorY: 20, posY: 21.2, water: true, ceiling: 100, time: 6000, legacyBiome: 1 }, 900);
+  const seen = collectSpawns({ biome: 'lush_caves', floorY: -20, posY: -18.8, water: true, ceiling: 100, time: 6000, legacyBiome: 1 }, 900);
   ok('natural cave spawn lush_caves: axolotl (123)', seen.has(123), JSON.stringify([...seen]));
 }
 {

@@ -517,6 +517,43 @@ node tests/test-entity-metadata-spawn263.mjs || exit 1
 echo '== 26.3 entity metadata: all entities and legacy mappings coverage =='
 node tests/test-entity-metadata-all-entities263.mjs || exit 1
 
+echo '== 26.3 audit item 9: added-mob stats table (39 mobs, 26.3 data) =='
+node tests/test-mob-stats263.mjs || exit 1
+
+echo '== 26.3 audit item 9: added-mob spawn rules (biome, weight, group, light, height, blocks) =='
+node tests/test-mob-spawn-rules263.mjs || exit 1
+
+echo '== 26.3 audit item 9: added-mob AI live ticks (all 39 mobs via Mobs) =='
+node tests/test-mob-ai-live263.mjs || exit 1
+
+echo '== 26.3 audit item 9: natural spawn engine predicates for added mobs =='
+node tests/test-spawn-engine263.mjs || exit 1
+
+echo '== 26.3 audit item 9: spawn egg defaults for added mobs =='
+node tests/test-spawn-defaults263.mjs || exit 1
+
+echo '== 26.3 audit item 9: Rust vs JS tick parity for added mobs =='
+node tests/test-mob-tick-parity263.mjs || exit 1
+
+echo '== 26.3 audit item 9: per-mob AI state transitions and stats (39 added mobs + shulker, 40 files) =='
+mob_ai_count=0
+for t in tests/mobs263/ai-*.mjs; do
+  if [ "$t" = "tests/mobs263/ai-harness.mjs" ]; then continue; fi
+  echo "-- $t"
+  node "$t" || exit 1
+  mob_ai_count=$((mob_ai_count + 1))
+done
+if [ "$mob_ai_count" -ne 40 ]; then echo "expected 40 per-mob AI tests, got $mob_ai_count"; exit 1; fi
+
+echo '== 26.3 module bundle exports and shared/publish/runtime shims =='
+node tests/test-module-exports263.mjs || exit 1
+
+echo '== 26.3 shulker peek, bullet, teleport and dye colour =='
+node tests/test-shulker263.mjs || exit 1
+
+echo '== 26.3 bogged poison arrows and added-mob save/load round trip =='
+node tests/test-server-mob263.mjs || exit 1
+
 echo '== vanilla parity locks from the 26.3 notes (movement, water, placement, blocks, entities, HUD, zoom, sound, signs, portal, doors, respawn, pushing, mob push, chest, layers, explosion, held item, golem, block entities, misc) =='
 for t in tests/test-parity-*.mjs; do
   echo "-- $t"

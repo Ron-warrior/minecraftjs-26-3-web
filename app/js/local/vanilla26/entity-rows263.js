@@ -15,6 +15,22 @@ export const SUPPORTED_MOB_TYPES = new Set([
   108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
 ]);
 
+// Added 26.3 mobs (legacy ids 121..159). The Rust tick path handles an added
+// mob only while its per-mob Rust kernel is ready; every other added mob keeps
+// the JS tick path (the flag keeps both paths usable).
+export const ADDED_MOB_TYPES = Object.freeze(Array.from({ length: 39 }, (_, i) => 121 + i));
+export const ADDED_MOB_RUST_READY = Object.freeze({
+  121: false, 122: false, 123: false, 124: false, 125: false, 126: true, 127: false,
+  128: false, 129: false, 130: false, 131: true, 132: false, 133: false, 134: false,
+  135: false, 136: false, 137: false, 138: false, 139: false, 140: false, 141: false,
+  142: false, 143: false, 144: false, 145: false, 146: false, 147: false, 148: false,
+  149: false, 150: false, 151: true, 152: false, 153: false, 154: false, 155: false,
+  156: false, 157: false, 158: false, 159: false,
+});
+export function isAddedMobRustReady(type) {
+  return ADDED_MOB_RUST_READY[type | 0] === true;
+}
+
 // ---- mob extras (companion stride 64 f64) ----------------------------------
 export const MOBX = {
   FLAGS: 0, CARRIED: 1, FLEECE: 2, CATTYPE: 3, PROF: 4, TRADESEED: 5,
@@ -25,6 +41,8 @@ export const MOBX = {
   MOIST: 30, PUFF: 31, DIGT: 32, HOMEX: 33, HOMEZ: 34, HASEGG: 35,
   PHANTOMSIZE: 36, TEMPER: 37, MAXTEMPER: 38, RESERVED: 39, EFFECTS: 40,
   FXTIMER: 41, SPITCD: 42, SHOOTCD: 43, CHARGE: 44, FLYPHASE: 45, FLYT: 46,
+  AI_STATE: 47, AI_TIMER: 48, AI_CD: 49, AI_CD2: 50, AI_VAR: 51, AI_X: 52,
+  AI_Z: 53, AI_ANGER: 54, AI_HOME: 55,
   LEN: 64,
 };
 export const MOBX_FLAG = {
@@ -129,6 +147,22 @@ export function mobToExtras(m) {
   e[MOBX.SHOOTCD] = num(m.shootCd);
   e[MOBX.FLYPHASE] = num(m.flyPhase);
   e[MOBX.FLYT] = num(m.flyT);
+  // 26.3 added-mob AI state slots (numeric fields shared with the Rust kernel).
+  // Only added mobs (121..159) and the legacy shulker (69) use these slots;
+  // every other legacy mob keeps the old layout (indices 47..63 stay 0 so the
+  // Rust kernel's legacy special fields such as X_OUTT/X_WPX are untouched).
+  const ty = m.type | 0;
+  if ((ty >= 121 && ty <= 159) || ty === 69) {
+    e[MOBX.AI_STATE] = typeof m.aiState === 'number' && Number.isFinite(m.aiState) ? m.aiState : 0;
+    e[MOBX.AI_TIMER] = num(m.aiT);
+    e[MOBX.AI_CD] = num(m.aiCd);
+    e[MOBX.AI_CD2] = num(m.aiCd2);
+    e[MOBX.AI_VAR] = num(m.aiVar);
+    e[MOBX.AI_X] = num(m.aiX);
+    e[MOBX.AI_Z] = num(m.aiZ);
+    e[MOBX.AI_ANGER] = num(m.aiAnger);
+    e[MOBX.AI_HOME] = typeof m.homeY === 'number' && Number.isFinite(m.homeY) ? m.homeY : -99999;
+  }
   return e;
 }
 
@@ -213,6 +247,22 @@ export function rowToMob(row, m, extra) {
     m.shootCd = extra[MOBX.SHOOTCD];
     m.flyPhase = extra[MOBX.FLYPHASE];
     m.flyT = extra[MOBX.FLYT];
+    if ((m.type >= 121 && m.type <= 159) || m.type === 69) {
+      m.aiState = extra[MOBX.AI_STATE];
+      m.aiT = extra[MOBX.AI_TIMER];
+      m.aiCd = extra[MOBX.AI_CD];
+      m.aiCd2 = extra[MOBX.AI_CD2];
+      m.aiVar = extra[MOBX.AI_VAR];
+      m.aiX = extra[MOBX.AI_X];
+      m.aiZ = extra[MOBX.AI_Z];
+      m.aiAnger = extra[MOBX.AI_ANGER];
+      if (extra[MOBX.AI_HOME] > -90000) m.homeY = extra[MOBX.AI_HOME];
+      if (m.type === 69) {
+        // shulker metadata mirrors: DATA_PEEK_ID (aiT) and DATA_COLOR_ID (aiVar)
+        m.peek = extra[MOBX.AI_TIMER];
+        m.color = extra[MOBX.AI_VAR];
+      }
+    }
   }
   return m;
 }
@@ -360,6 +410,7 @@ export function isNightTime(time) {
 }
 
 export default {
-  SUPPORTED_MOB_TYPES, MOBX, MOBX_FLAG, mobEligible, mobToRow, mobToExtras, rowToMob,
+  SUPPORTED_MOB_TYPES, ADDED_MOB_TYPES, ADDED_MOB_RUST_READY, isAddedMobRustReady,
+  MOBX, MOBX_FLAG, mobEligible, mobToRow, mobToExtras, rowToMob,
   itemToRow, rowToItem, projectileToRow, projectileToExtra, projectileApplyRow, eventToLive, isNightTime,
 };

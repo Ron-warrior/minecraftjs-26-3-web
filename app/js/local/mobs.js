@@ -4,15 +4,17 @@
 import { chunkRandom, JavaRandom } from './random.js';
 import { newEffects, addEffect, effectAmp, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { SKELETON_SPEED, skeletonUncertainty, skeletonArrowDamage, tippedDuration } from './vanilla/arrow.js';
-import { getPotionEffects, isIds263Ready, itemName263 as _itemName263 } from '../modules/shared.js';
+import { getPotionEffects, isIds263Ready, itemName263 as _itemName263, getBiome263 } from '../modules/shared.js';
 import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
-import { SUPPORTED_MOB_TYPES, mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
+import { SUPPORTED_MOB_TYPES, mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive, isAddedMobRustReady } from './vanilla26/entity-rows263.js';
 import { rollMobLoot } from './vanilla26/loot263.js';
 import { isSmiteSensitive263, isArthropod263 } from './vanilla26/entity-tags263.js';
 import { isBreedFood263 } from './vanilla26/item-tags263.js';
 import { smeltsLootEnchant263 } from './vanilla26/enchant263.js';
 import { enchantment263 } from './vanilla26/tags263.js';
-import { NATURAL_SPAWNS263_BY_ID } from './vanilla26/mob-spawn-data263.js';
+import { NATURAL_SPAWNS263_BY_ID, SPAWN_RULES263, spawnRule263 } from './vanilla26/mob-spawn-data263.js';
+import { MOB_STATS263, mobStats263 } from './vanilla26/mob-stats263.js';
+import { MOB_AI263, mobAI263 } from './vanilla26/ai263.js';
 import { mobMetadata263, sendMobMeta263, mobMetaForFields263, recordMobMeta263, mobMetaIndex263, mobEntityName263, ownerUuidFor263 } from './vanilla26/mob-meta263.js';
 import { playSound263, playEntitySound263, playBlockSound263, entitySoundName263, entitySoundOptions263 } from './vanilla26/sounds263.js';
 import { entitySound263 } from '../audio/entity-sounds263.js';
@@ -58,28 +60,33 @@ const ALWAYS_HOSTILE = new Set([125, 126, 128, 131, 132, 138, 139, 143, 144, 145
 const AQUATIC = new Set([123, 136, 141, 152, 158]);
 const FLYING = new Set([121, 124, 126, 135]);
 const NEW_RANGED = new Set([125, 139, 143, 146]); // bogged, illusioner, parched, pillager
-const MELEE = { 50: 0, 51: 2, 52: 2, 59: 2, 60: 1, 54: 3, 55: 2, 58: 4, 63: 10, 64: 8, 56: 0, 57: 5, 61: 3, 62: 4, 95: 4, 103: 3, 104: 6, 109: 3, 110: 3, 111: 2, 112: 6, 113: 13, 115: 14, 117: 0,
-  // 26.3 mobs
-  121: 2, 122: 0, 123: 0, 124: 2, 125: 2, 126: 0, 127: 0, 128: 3, 129: 0, 130: 0,
-  131: 3, 132: 0, 133: 2, 134: 0, 135: 0, 136: 0, 137: 2, 138: 6, 139: 0, 140: 0,
-  141: 0, 142: 6, 143: 2, 144: 5, 145: 7, 146: 0, 147: 12, 148: 0, 149: 0, 150: 0,
-  151: 2, 152: 0, 153: 1, 154: 0, 155: 30, 156: 8, 157: 6, 158: 4, 159: 3 }; // base damage (x difficulty scale)
+const MELEE = { 50: 0, 51: 2, 52: 2, 59: 2, 60: 1, 54: 3, 55: 2, 58: 4, 63: 10, 64: 8, 56: 0, 57: 5, 61: 3, 62: 4, 95: 4, 103: 3, 104: 6, 109: 3, 110: 3, 111: 2, 112: 6, 113: 13, 115: 14, 117: 0 }; // legacy base damage
 // stray skeletons replace skeletons in these (folded) biomes, vanilla 80%:
 // frozenOcean 10, frozenRiver 11, icePlains 12, coldBeach 26, coldTaiga 30
 const SNOWY = new Set([10, 11, 12, 26, 30]);
 // wild wolf 8 HP / tamed 20 HP (vanilla): table holds wild; tameWolf upgrades + re-sends maxHealth
-const MAXHP = { 50: 20, 51: 20, 52: 16, 59: 12, 60: 8, 54: 20, 58: 40, 90: 10, 91: 8, 92: 10, 93: 4, 94: 10, 63: 200, 64: 300, 56: 10, 57: 20, 61: 20, 62: 16, 120: 20, 100: 20, 95: 8, 99: 100, 66: 26, 68: 30, 65: 6, 97: 4, 101: 3, 98: 10, 96: 10, 102: 30, 103: 20, 104: 20, 105: 3, 106: 3, 107: 3, 108: 3, 109: 10, 110: 20, 111: 20, 112: 30, 113: 24, 114: 24, 115: 14, 116: 20, 117: 6,
-  // 26.3 mobs
-  121: 20, 122: 12, 123: 14, 124: 10, 125: 16, 126: 30, 127: 32, 128: 32, 129: 10, 130: 12,
-  131: 20, 132: 80, 133: 10, 134: 10, 135: 20, 136: 10, 137: 10, 138: 40, 139: 32, 140: 20,
-  141: 30, 142: 20, 143: 20, 144: 16, 145: 50, 146: 24, 147: 100, 148: 15, 149: 14, 150: 20,
-  151: 16, 152: 6, 153: 25, 154: 20, 155: 500, 156: 20, 157: 40, 158: 30, 159: 20 };
-const SPEED = { 50: 0.23, 51: 0.25, 52: 0.3, 59: 0.3, 60: 0.25, 54: 0.23, 55: 0.2, 58: 0.3, 90: 0.15, 91: 0.12, 92: 0.15, 93: 0.15, 94: 0.1, 56: 0.3, 57: 0.23, 61: 0.3, 62: 0.2, 64: 0.45, 120: 0.12, 100: 0.25, 95: 0.3, 99: 0.25, 66: 0.25, 68: 0.25, 65: 0.25, 97: 0.2, 101: 0.3, 98: 0.3, 96: 0.15, 102: 0.15, 103: 0.23, 104: 0.3, 105: 0.15, 106: 0.15, 107: 0.12, 108: 0.15, 109: 0.25, 110: 0.23, 111: 0.25, 112: 0.25, 113: 0.35, 114: 0.3, 115: 0.3, 116: 0.2, 117: 0.2,
-  // 26.3 mobs
-  121: 0.3, 122: 0.14, 123: 0.25, 124: 0.3, 125: 0.25, 126: 0.3, 127: 0.2, 128: 0.2, 129: 0.3, 130: 0.2,
-  131: 0.25, 132: 0.25, 133: 0.3, 134: 0.2, 135: 0.2, 136: 0.35, 137: 0.25, 138: 0.3, 139: 0.3, 140: 0.22,
-  141: 0.35, 142: 0.15, 143: 0.25, 144: 0.3, 145: 0.3, 146: 0.3, 147: 0.3, 148: 0.3, 149: 0.12, 150: 0.2,
-  151: 0.25, 152: 0.2, 153: 0.2, 154: 0.25, 155: 0.3, 156: 0.25, 157: 0.3, 158: 0.3, 159: 0.23 };
+const MAXHP = { 50: 20, 51: 20, 52: 16, 59: 12, 60: 8, 54: 20, 58: 40, 90: 10, 91: 8, 92: 10, 93: 4, 94: 10, 63: 200, 64: 300, 56: 10, 57: 20, 61: 20, 62: 16, 69: 30, 120: 20, 100: 20, 95: 8, 99: 100, 66: 26, 68: 30, 65: 6, 97: 4, 101: 3, 98: 10, 96: 10, 102: 30, 103: 20, 104: 20, 105: 3, 106: 3, 107: 3, 108: 3, 109: 10, 110: 20, 111: 20, 112: 30, 113: 24, 114: 24, 115: 14, 116: 20, 117: 6 };
+const SPEED = { 50: 0.23, 51: 0.25, 52: 0.3, 59: 0.3, 60: 0.25, 54: 0.23, 55: 0.2, 58: 0.3, 90: 0.15, 91: 0.12, 92: 0.15, 93: 0.15, 94: 0.1, 56: 0.3, 57: 0.23, 61: 0.3, 62: 0.2, 64: 0.45, 120: 0.12, 100: 0.25, 95: 0.3, 99: 0.25, 66: 0.25, 68: 0.25, 65: 0.25, 97: 0.2, 101: 0.3, 98: 0.3, 96: 0.15, 102: 0.15, 103: 0.23, 104: 0.3, 105: 0.15, 106: 0.15, 107: 0.12, 108: 0.15, 109: 0.25, 110: 0.23, 111: 0.25, 112: 0.25, 113: 0.35, 114: 0.3, 115: 0.3, 116: 0.2, 117: 0.2 };
+// Added 26.3 mobs (ids 121..159) read HP, speed, melee damage and dimensions
+// from the single data-layer table app/data/mc263-mob-stats.json (via
+// mob-stats263.js). No added-mob stats live in this file.
+const isAddedMob263 = (type) => type >= 121 && type <= 159;
+function maxHp263(type) {
+  if (isAddedMob263(type)) { const st = mobStats263(type); if (st) return st.maxHealth; }
+  return MAXHP[type] || 10;
+}
+function speed263(type, fallback = 0.2) {
+  if (isAddedMob263(type)) { const st = mobStats263(type); if (st) return st.movementSpeed; }
+  return SPEED[type] || fallback;
+}
+function melee263(type) {
+  if (isAddedMob263(type)) { const st = mobStats263(type); return st ? st.attackDamage : 0; }
+  return MELEE[type] !== undefined ? MELEE[type] : 2;
+}
+function dims263(type) {
+  if (isAddedMob263(type)) { const st = mobStats263(type); if (st) return [st.width, st.height]; }
+  return NEW_DIMS[type] || null;
+}
 // 26.3 idle/variant one-shot events from the real entity table. The ambient
 // timer alternates base ambient voices and these real variants so idle
 // sounds are not just a second copy of the ambient event.
@@ -133,17 +140,7 @@ const LOVE_FOOD = { 90: [391, 392], 91: [296], 92: [296], 93: [295, 361, 362, 37
   122: [375], 123: [6073], 124: [37, 38, 2596, 2599, 2600, 2601, 2602, 2603, 2604, 2605, 2606, 2607, 2598, 2976],
   127: [81], 129: [6114, 6115, 349], 133: [6319], 134: [341], 135: [332], 137: [296],
   138: [3146], 142: [3066], 150: [3137], 153: [170] };
-// 26.3 mob bounding sizes (width, height) from app/data/mc263-entities.json.
-const NEW_DIMS = {
-  121: [0.35, 0.6], 122: [0.7, 0.65], 123: [0.75, 0.42], 124: [0.55, 0.5], 125: [0.6, 1.99],
-  126: [0.6, 1.77], 127: [1.7, 2.375], 128: [1.7, 2.375], 129: [0.6, 0.7], 130: [0.49, 0.98],
-  131: [0.9, 2.7], 132: [1.9975, 1.9975], 133: [0.6, 0.7], 134: [0.5, 0.5], 135: [4, 4],
-  136: [0.8, 0.8], 137: [0.9, 1.3], 138: [1.3964844, 1.4], 139: [0.6, 1.95], 140: [1.3964844, 1.6],
-  141: [0.875, 0.95], 142: [1.3, 1.25], 143: [0.6, 1.99], 144: [0.6, 1.95], 145: [0.6, 1.95],
-  146: [0.6, 1.95], 147: [1.95, 2.2], 148: [1.3964844, 1.6], 149: [1.9, 1.75], 150: [0.9, 1.7],
-  151: [0.49, 0.49], 152: [0.4, 0.3], 153: [0.9, 1.87], 154: [0.6, 1.95], 155: [0.9, 2.9],
-  156: [0.7, 2.4], 157: [1.3964844, 1.4], 158: [0.875, 0.95], 159: [0.6, 1.95],
-};
+const NEW_DIMS = {};
 // 26.3 natural-spawn names -> legacy live type ids.
 const NAT263_TYPE = { armadillo: 122, axolotl: 123, bogged: 125, camel: 127, fox: 133,
   frog: 134, glow_squid: 136, goat: 137, hoglin: 138, nautilus: 141, panda: 142,
@@ -351,7 +348,7 @@ export class Mobs {
     if (o.villagerType != null) m.villagerType = o.villagerType;
     if (o.villagerLevel != null) m.villagerLevel = o.villagerLevel;
     // max health: slime size drives it; saved maxHp wins over the table
-    const maxHp = o.maxHp || (o.size != null && (o.type === 55 || o.type === 62) ? o.size * o.size : (MAXHP[o.type] || 10));
+    const maxHp = o.maxHp || (o.size != null && (o.type === 55 || o.type === 62) ? o.size * o.size : maxHp263(o.type));
     if (maxHp) {
       m.maxHp = maxHp;
       this.s.send({ name: 'update_attributes', entityId: m.id, properties: [{ key: 'generic.maxHealth', value: maxHp }] });
@@ -589,14 +586,14 @@ export class Mobs {
 
   spawn(type, x, y, z) {
     const id = this.s.nextEid++;
-    const hp = MAXHP[type] || 10;
+    const hp = maxHp263(type);
     const m = { id, type, x, y, z, yaw: this.rnd.nextFloat() * 360, vx: 0, vy: 0, vz: 0, health: hp, maxHealth: hp, maxHp: hp, age: 0, atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0, onGround: false, uuid: this.mobUuid(), persisted: false, effects: newEffects() };
     m.sndAmbientT = 80 + this.rnd.nextInt(220);
     m._sndStepAcc = 0;
     // vanilla persistence: named or leashed mobs never despawn; tames get
     // flagged in their tame helpers (wolf/ocelot/horse/parrot set it too)
     if (m.uuid) m.persisted = m.persisted; // saved by dimState regardless
-    const dims = NEW_DIMS[type];
+    const dims = dims263(type);
     if (dims) { m.width = dims[0]; m.height = dims[1]; }
     this.list.set(id, m);
     if (type === 91) {
@@ -630,6 +627,8 @@ export class Mobs {
       if (this.rnd.nextInt(20) === 0) { m.baby = 24000; }
     }
     if (FLYING.has(type)) m.homeY = y;
+    const aiDef = mobAI263(type);
+    if (aiDef && typeof aiDef.defaults === 'function') { try { aiDef.defaults(m, this); } catch {} }
     const md = mobMetadata263(m);
     m._meta263Sent = md;
     this.s.send({ name: 'spawn_entity_living', entityId: id, type, x, y, z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, name263: mobEntityName263(m), metadata: md });
@@ -778,7 +777,7 @@ export class Mobs {
   // ---- status effects (vanilla/effects.js: id -> {duration, amplifier}) ----
   addEffect(m, id, duration, amplifier = 0) {
     if (!m.effects) m.effects = newEffects();
-    if (id === 6) { m.health = Math.min(m.maxHp || MAXHP[m.type] || 20, m.health + (4 << amplifier)); return; } // instant health
+    if (id === 6) { m.health = Math.min(m.maxHp || maxHp263(m.type), m.health + (4 << amplifier)); return; } // instant health
     if (id === 7) { // instant damage
       m.health -= (6 << amplifier);
       if (m.health <= 0) this.kill(m.id);
@@ -806,7 +805,7 @@ export class Mobs {
       if (period > 0 && e.duration % Math.max(1, period) === 0) {
         if (id === 19) { if (m.health > 1) { m.health -= 1; this._mobSnd263(m, 'hurt', { volume: 0.6, jitter: 0.2 }); } } // poison never kills
         else if (id === 20) { m.health -= 1; if (m.health <= 0) { tickEffects(m.effects); this.kill(m.id); return; } this._mobSnd263(m, 'hurt', { volume: 0.6, jitter: 0.2 }); }
-        else if (id === 10 && m.health < (m.maxHp || MAXHP[m.type] || 20)) m.health += 1;
+        else if (id === 10 && m.health < (m.maxHp || maxHp263(m.type))) m.health += 1;
         try { this.s.send({ name: 'entity_status', entityId: m.id, entityStatus: 2 }); } catch {}
       }
     }
@@ -823,9 +822,15 @@ export class Mobs {
       const pts = [0, 5, 7, 11][m.armor] || 0;
       n = n * (25 - Math.min(20, pts)) / 25;
     }
+    // closed shulker shell: 20 armor points = 80% damage reduction (vanilla)
+    if (m.type === 69 && (m.aiT || 0) <= 0) n = n * 5 / 25;
     m.health -= n;
     m.panic = 40;
-    if (m.health > 0) this._mobSnd263(m, 'hurt', { jitter: 0.2 });
+    if (m.health > 0) {
+      this._mobSnd263(m, 'hurt', { jitter: 0.2 });
+      const aiHurt = mobAI263(m.type);
+      if (aiHurt && typeof aiHurt.onHurt === 'function') { try { aiHurt.onHurt(this, m, n, fromX, fromZ); } catch {} }
+    }
     // 26.3 infested: a hurt holder can spawn silverfish (10% per level)
     if (m.effects && m.effects.has(31) && n > 0) {
       try { applyInfestedOnHurt(this.s, { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height }, m.effects.get(31)); } catch {}
@@ -2715,50 +2720,20 @@ export class Mobs {
     } else m.drinkCd = 0;
   }
   newMobTick(m, dist) {
-    // Simple 26.3 special attacks and timers. Called once per tick for every
-    // new mob; costs a few comparisons for passives and one cooldown check
-    // for special hostiles (phone-friendly).
+    // Dispatch to the per-mob 26.3 goal handler (ai-passive263.js,
+    // ai-nature263.js, ai-hostile263.js, ai-special263.js via ai263.js).
+    // Handlers get the live ctx; true means the handler already moved +
+    // synced the mob (or removed it), so the generic tick step is skipped.
+    const h = mobAI263(m.type);
+    if (!h || typeof h.tick !== 'function') return false;
     const s = this.s;
-    const foe = s.health > 0 && !s.noHarm() && dist < 16;
-    switch (m.type) {
-      case 126: // breeze: wind charge at range
-        if ((m.windCd || 0) > 0) m.windCd--;
-        else if (foe && dist > 2 && dist < 14) {
-          m.windCd = 60;
-          const dx = s.pos.x - m.x, dy = (s.pos.y + 1.0) - (m.y + 1.3), dz = s.pos.z - m.z;
-          const d = Math.hypot(dx, dy, dz) || 1;
-          s.fireArrow({ x: m.x, y: m.y + 1.3, z: m.z, dx, dy: dy + d * 0.05, dz, speed: 0.8,
-            inaccuracy: 3, baseDamage: 1, fromPlayer: false, owner: m.id });
-          this._mobSnd263(m, 'shoot', { pitch: 1, jitter: 0.1 });
-        }
-        break;
-      case 131: // creaking: creak animation + close crush
-        m.animT = (m.animT || 0) + 1;
-        if ((m.crushCd || 0) > 0) m.crushCd--;
-        else if (foe && dist < 3.5) { m.crushCd = 40; this._mobSnd263(m, 'attack', { jitter: 0.2 }); s.damage(3, 'mob', m.id); }
-        break;
-      case 147: // ravager: roar + stomp shockwave
-        if ((m.roarCd || 0) > 0) m.roarCd--;
-        else if (foe && dist < 10) {
-          m.roarCd = 80;
-          s.damage(6, 'mob', m.id);
-          s.send({ name: 'entity_velocity', entityId: 1, velocity: { x: Math.round((m.x - s.pos.x) * 900), y: 3200, z: Math.round((m.z - s.pos.z) * 900) } });
-          this._mobSnd263(m, 'attack', { pitch: 1, jitter: 0.1 });
-        }
-        break;
-      case 155: // warden: sonic boom at range (armor-bypassing-ish direct damage)
-        if ((m.boomCd || 0) > 0) m.boomCd--;
-        else if (foe && dist < 15) {
-          m.boomCd = 60;
-          s.damage(10, 'mob', m.id);
-          this._mobSnd263(m, 'attack', { event: 'entity.warden.sonic_boom', pitch: 1, jitter: 0 });
-        }
-        break;
-      case 151: // sulfur cube hops like a small slime
-        if (m.onGround) m.vy = 0.35;
-        break;
-      default: break;
-    }
+    const dx = s.pos.x - m.x, dz = s.pos.z - m.z;
+    const ctx = {
+      dist, dx, dz,
+      foe: s.health > 0 && !s.noHarm() && dist < 16,
+      night: this.isNight(), px: s.pos.x, py: s.pos.y, pz: s.pos.z,
+    };
+    return h.tick(this, m, ctx) === true;
   }
 
   guardianTick(m, dist) {
@@ -3160,7 +3135,7 @@ export class Mobs {
     // integrate with axis-separated collision (feet box 0.6 wide, height 1.7;
     // 26.3 mobs use their real height)
     const w = 0.3, h = m.type === 59 ? 0.5 : (m.type === 52 || m.type === 93) ? 1.0
-      : (NEW_DIMS[m.type] ? Math.max(0.3, NEW_DIMS[m.type][1] - 0.3) : 1.7);
+      : (dims263(m.type) ? Math.max(0.3, dims263(m.type)[1] - 0.3) : 1.7);
     const grounded = m.onGround; // last tick's landing (reset below)
     m.onGround = false;
     const tryMove = (nx, ny, nz) => {
@@ -3505,12 +3480,13 @@ export class Mobs {
     if (!b.beginWorld(px, py, pz, { skipFill: true })) return false;
     for (const m of this.list.values()) {
       if (!mobEligible(m)) return false;
-      // The Rust mob kernel only implements the 51 legacy land types. New
-      // 26.3 mobs (121..159: nautilus, glow squid, elder guardian, ...) keep
-      // their JS tick path: their special behaviour is JS-only, and sending
-      // them through the paged Rust world also forces a per-tick world fill
-      // that costs far more than the JS tick for a handful of mobs.
-      if (!SUPPORTED_MOB_TYPES.has(m.type)) return false;
+      // The Rust mob kernel covers the 51 legacy land types plus the added
+      // 26.3 mobs whose Rust tick is ready (ADDED_MOB_RUST_READY in
+      // entity-rows263.js). Added mobs flagged not ready keep the JS tick
+      // path so both paths stay usable.
+      if (!SUPPORTED_MOB_TYPES.has(m.type)) {
+        if (!(m.type >= 121 && m.type <= 159) || !isAddedMobRustReady(m.type)) return false;
+      }
     }
     return true;
   }
@@ -3524,13 +3500,15 @@ export class Mobs {
       health: row[9], age: row[10], atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0,
       onGround: false, uuid: this.mobUuid(), persisted: false, effects: newEffects(),
     };
+    const aiDef = mobAI263(type);
+    if (aiDef && typeof aiDef.defaults === 'function') { try { aiDef.defaults(m, this); } catch {} }
     rowToMob(row, m, extra);
     if (m.fuse === undefined) m.fuse = -1;
     if (m.eggT === undefined) m.eggT = -1;
     if (s.nextEid <= id) s.nextEid = id + 1;
     this.list.set(id, m);
     const slime = type === 55 || type === 62;
-    const maxHp = slime && (m.size || 0) > 0 ? m.size * m.size : (MAXHP[type] || 10);
+    const maxHp = slime && (m.size || 0) > 0 ? m.size * m.size : maxHp263(type);
     const md = mobMetadata263(m); m._meta263Sent = md;
     s.send({ name: 'spawn_entity_living', entityId: id, type, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, name263: mobEntityName263(m), metadata: md });
     s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: maxHp }] });
@@ -3917,7 +3895,7 @@ export class Mobs {
       if (m.type === 98) this.ocelotTick(m, dist); // shy flee, hunts, pet follow; uses wander below
       if (m.type === 66) this.witchTick(m, dist); // aggressive robe, throws + drinks; seeks below
       if (m.type === 68 || m.type === 132) this.guardianTick(m, dist); // laser beam + charge; seeks below
-      if (m.type >= 121 && m.type <= 159) this.newMobTick(m, dist); // 26.3 special attacks + timers
+      if (m.type === 69 || (m.type >= 121 && m.type <= 159)) { if (this.newMobTick(m, dist)) continue; } // 26.3 per-mob AI handlers (shulker 69 + added 121..159)
       if (m.type === 97) this.snowTick(m, dist); // snow trail + snowball pelts; uses normal wander below
       if (m.type === 102) this.turtleTick(m); // home-beach nesting; uses wander below
       if (m.type === 104) { this.phantomTick(m, dist); continue; } // flight + swoop + sync inside
@@ -4102,7 +4080,7 @@ export class Mobs {
         // seek (slowness/speed effects use vanilla's attribute modifiers:
         // Slowness -15% per level, Speed +20% per level; baby zombies/husks
         // get +50% (vanilla EntityZombie baby speed boost))
-        const sp = (SPEED[m.type] || 0.2) * this.effectSpeedMul(m) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
+        const sp = speed263(m.type) * this.effectSpeedMul(m) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
         // vanilla: creepers keep their distance from tamed ocelots
         const catFlee = m.type === 50 && m.fuse < 0 ? this.nearestTameCat(m.x, m.z, 6) : null;
         if (catFlee) {
@@ -4116,7 +4094,7 @@ export class Mobs {
         }
         if (catFlee) {
           // fleeing creepers neither fuse nor strike this tick
-        } else if ((m.type === 51 || m.type === 111 || NEW_RANGED.has(m.type)) && !(m.type === 51 && m.wither) && dist > 3 && dist < 18) {
+        } else if ((m.type === 51 || m.type === 111 || (NEW_RANGED.has(m.type) && !(mobAI263(m.type) && mobAI263(m.type).handlesRanged))) && !(m.type === 51 && m.wither) && dist > 3 && dist < 18) {
           // skeleton/stray/bogged/parched archers and pillager/illusioner
           // crossbowmen keep distance and shoot (wither skeletons are melee-only)
           m.vx -= (dx / (dist || 1)) * sp * 0.25;
@@ -4137,11 +4115,12 @@ export class Mobs {
             const base = (m.type === 55 || m.type === 62) ? (m.size || 1)
               : ((m.type === 51 && m.wither) || m.type === 156) ? (s.difficulty === 1 ? 5 : s.difficulty === 3 ? 12 : 8)
               : (m.type === 101 && m.rabbitType === 99) ? 8 // killer bunny (vanilla)
-              : (MELEE[m.type] || 2);
+              : melee263(m.type);
             // ITEM-1 researched (two MCP 1.8.9 trees): melee carries NO
             // difficulty scaling anywhere in the path (only Explosion has
             // setDifficultyScaled) — flat base for everything incl. wolves.
             const dmg = base;
+            if (dmg <= 0) { /* non-attacking mob: no melee hit */ } else
             // defending wolves bite the mob, not the player (vanilla)
             // guards + defending wolves bite the mob, not the player
             // (vanilla EntityIronGolem.attackEntityAsMob: flat 7+rand(15),
@@ -4182,13 +4161,13 @@ export class Mobs {
         }
         if (m.panic > 0) { m.panic--; m.wx *= 2; m.wz *= 2; }
         // baby zombies wander fast too (same x1.5 boost as seek)
-        const sp = (SPEED[m.type] || 0.15) * (m.panic > 0 ? 2 : 1) * this.effectSpeedMul(m) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
+        const sp = speed263(m.type, 0.15) * (m.panic > 0 ? 2 : 1) * this.effectSpeedMul(m) * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
         m.vx += m.wx * sp * 0.2; m.vz += m.wz * sp * 0.2;
         if (m.wx || m.wz) m.yaw = Math.atan2(-m.wx, m.wz) * 180 / Math.PI;
         }
       }
       // cap horizontal speed (baby-zombie x1.5 headroom matches seek/wander)
-      const hs = Math.hypot(m.vx, m.vz), max = (SPEED[m.type] || 0.2) * 2 * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
+      const hs = Math.hypot(m.vx, m.vz), max = speed263(m.type) * 2 * ((m.type === 54 || m.type === 110) && (m.baby || 0) > 0 ? 1.5 : 1);
       if (hs > max) { m.vx = m.vx / hs * max; m.vz = m.vz / hs * max; }
       if (m.type === 61) this.blazeTick(m, dist, hostileNow); // hover lift + burst fire
       // slimes + magma cubes hop (vanilla locomotion); legacy magma
@@ -4309,6 +4288,97 @@ export class Mobs {
     return entries[entries.length - 1];
   }
 
+  // ---- 26.3 spawn-rule predicates (app/data/mc263-mob-spawn-rules.json) ----
+  // Every natural spawn of an added mob goes through the rule's biome list,
+  // height range, light range and block/placement predicate. This is the same
+  // spawn engine the legacy mobs use.
+  biomeName263At(x, y, z) {
+    const id = this.biome263At(x, y, z);
+    if (id < 0) return null;
+    let name = null;
+    try { const b = getBiome263(id); if (b && b.name) name = String(b.name).replace(/^minecraft:/, ''); } catch {}
+    if (name) return name;
+    try {
+      if (typeof this.s.biomeName263 === 'function') {
+        const n = this.s.biomeName263(Math.floor(x), Math.floor(z));
+        if (n) return String(n).replace(/^minecraft:/, '');
+      }
+    } catch {}
+    return null;
+  }
+  frogVariantForBiome263(biomeName) {
+    const rule = spawnRule263('frog');
+    if (!rule || !rule.biomeVariants) return 0;
+    const idx = rule.variantIndex || { temperate: 0, warm: 1, cold: 2 };
+    const n = String(biomeName || '').replace(/^minecraft:/, '');
+    if ((rule.biomeVariants.cold || []).includes(n)) return idx.cold;
+    if ((rule.biomeVariants.warm || []).includes(n)) return idx.warm;
+    return idx.temperate;
+  }
+  _ruleBiomeOk263(rule, x, y, z) {
+    const id = this.biome263At(x, y, z);
+    if (id < 0) return false;
+    const name = this.biomeName263At(x, y, z);
+    if (name) return rule.biomes.includes(name);
+    const ent = NATURAL_SPAWNS263_BY_ID[id];
+    return !!(ent && Object.values(ent).some((list) => Array.isArray(list) && list.some((e) => e.mob === rule.name)));
+  }
+  _ruleBlocksOk263(rule, x, y, z) {
+    const s = this.s;
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    const feetId = s.getBlock(bx, by, bz) >> 4;
+    const floorId = s.getBlock(bx, by - 1, bz) >> 4;
+    if (rule.placement === 'IN_WATER') return feetId === 8 || feetId === 9 || floorId === 8 || floorId === 9;
+    if (rule.placement === 'IN_LAVA') return feetId === 10 || feetId === 11 || floorId === 10 || floorId === 11;
+    const blocks = rule.blocks || [];
+    if (!blocks.length) return true;
+    const solidSet = new Set([1, 2, 3, 12, 13, 24, 78, 79, 80, 82, 110, 172, 87, 88, 112]);
+    const map = {
+      solid_top: solidSet, grass_block: new Set([2, 3]), dirt: new Set([3]), podzol: new Set([3]),
+      sand: new Set([12]), red_sand: new Set([12, 172]), sandstone: new Set([24]), terracotta: new Set([172, 12]),
+      snow: new Set([78, 80]), stone: new Set([1, 79]), gravel: new Set([13]), clay: new Set([82]),
+      mycelium: new Set([110]), netherrack: new Set([87, 88, 112]), crimson_nylium: new Set([87, 88, 112]),
+    };
+    if (blocks.includes('water_nearby') && !this.waterNear(x, y, z, 4)) return false;
+    if (blocks.includes('air') && feetId !== 0) return false;
+    const specific = blocks.filter((n) => !['solid_top', 'water_nearby', 'air'].includes(n));
+    if (specific.length) return specific.some((n) => map[n] && map[n].has(floorId));
+    if (blocks.includes('solid_top')) return solidSet.has(floorId);
+    return true;
+  }
+  _ruleLightOk263(rule, x, y, z) {
+    const l = rule && rule.light;
+    if (!l) return true;
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    const max = l.max === undefined ? 15 : l.max;
+    if (l.kind === 'block') return !this.blockLitAbove(bx, by, bz, max);
+    const sky = Math.max(this.skyRawAt(bx, by, bz) - this.skySub(), 0);
+    if (sky > max) return false;
+    if (max === 0) return this.lightZeroAt(bx, by, bz);
+    return !this.blockLitAbove(bx, by, bz, max);
+  }
+  _ruleOk263(rule, x, y, z) {
+    if (!rule || !rule.natural) return false;
+    if (rule.height) {
+      if (rule.height.min !== undefined && y < rule.height.min) return false;
+      if (rule.height.max !== undefined && y > rule.height.max) return false;
+    }
+    if (!this._ruleBiomeOk263(rule, x, y - 1, z)) return false;
+    if (!this._ruleLightOk263(rule, x, y, z)) return false;
+    if (!this._ruleBlocksOk263(rule, x, y, z)) return false;
+    return true;
+  }
+  _pickNaturalRule263(entries, x, y, z) {
+    const ok = [];
+    for (const e of entries || []) {
+      const rule = spawnRule263(e.mob);
+      if (!rule || !rule.natural) continue;
+      if (this._ruleOk263(rule, x, y, z)) ok.push(e);
+    }
+    if (!ok.length) return null;
+    return this.pickNatural263(ok);
+  }
+
   trySpawn() {
     const s = this.s;
     if (s.difficulty === 0) return;
@@ -4327,7 +4397,7 @@ export class Mobs {
       // groundY can never see water and the whole inWater branch was dead —
       // no natural water spawns at all, since 1.8)
       const gy = this.topY(x, z, s.pos.y + 10);
-      if (gy < 2 || gy > 200) continue;
+      if (gy < -63 || gy > 200) continue; // 26.3 caves reach y=-64
       const surfId = (s.getBlock(Math.floor(x), Math.floor(gy - 1), Math.floor(z)) >> 4);
       const inWater = surfId === 8 || surfId === 9;
       // exact vanilla 1.8.9 biome spawn tables (creatureTable/monsterTable
@@ -4374,10 +4444,11 @@ export class Mobs {
         // villager) with fixture weights/counts; light level 0 is already
         // checked above. Bounded chance keeps phone spawn cost low.
         if (nat && Array.isArray(nat.monster) && hostile < 70) {
+          const cands = nat.monster.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, gy, z); });
           let total = 0;
-          for (const e of nat.monster) total += e.weight || 0;
+          for (const e of cands) total += e.weight || 0;
           if (total > 0 && this.rnd.nextInt(100) < Math.min(50, 8 + total)) {
-            const ne = this.pickNatural263(nat.monster);
+            const ne = this.pickNatural263(cands);
             const nt = ne && NAT263_TYPE[ne.mob];
             if (nt) {
               const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 70 - hostile);
@@ -4513,22 +4584,24 @@ export class Mobs {
           hostile++;
         }
       }
-      // ---- 26.3 natural spawns (biome/height data from the 26.3 fixtures) ----
+      // ---- 26.3 natural spawns (biome/height/light/block rules) ----
       if (bio263 >= 0 && nat) {
         // day land creatures: camel (desert), armadillo, fox, frog, goat, panda
         if (!night && !inWater && passive < 10 && !oceanBio && Array.isArray(nat.creature) &&
             (surfId === 2 || surfId === 3 || surfId === 12 || surfId === 13 || surfId === 82 || surfId === 110 ||
-             surfId === 78 || surfId === 80 || surfId === 1 || surfId === 79)) {
+             surfId === 78 || surfId === 80 || surfId === 1 || surfId === 79 || surfId === 24 || surfId === 172)) {
+          const cands = nat.creature.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, gy, z); });
           let total = 0;
-          for (const e of nat.creature) total += e.weight || 0;
+          for (const e of cands) total += e.weight || 0;
           if (total > 0 && this.rnd.nextInt(100) < Math.min(50, 8 + total)) {
-            const ne = this.pickNatural263(nat.creature);
+            const ne = this.pickNatural263(cands);
             const nt = ne && NAT263_TYPE[ne.mob];
             if (nt) {
               const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
               for (let k = 0; k < n; k++) {
                 const nx = x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), nz = z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
-                this.spawn(nt, nx, gy, nz);
+                const sp = this.spawn(nt, nx, gy, nz);
+                if (nt === 134) { sp.frogVariant = this.frogVariantForBiome263(this.biomeName263At(nx, gy - 1, nz)); sendMobMeta263(s, sp, { force: true }); }
                 passive++;
               }
             }
@@ -4536,44 +4609,46 @@ export class Mobs {
         }
         // water creature: nautilus in the 9 ocean biomes (mid-column)
         if (inWater && passive < 10 && Array.isArray(nat.water_creature)) {
+          const solGy = this.groundY(x, z, gy);
+          const wy = solGy + Math.max(1, Math.floor((gy - solGy - 1) / 2));
+          const cands = nat.water_creature.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, wy, z); });
           let total = 0;
-          for (const e of nat.water_creature) total += e.weight || 0;
+          for (const e of cands) total += e.weight || 0;
           if (total > 0 && this.rnd.nextInt(100) < Math.min(50, 8 + total)) {
-            const ne = this.pickNatural263(nat.water_creature);
+            const ne = this.pickNatural263(cands);
             const nt = ne && NAT263_TYPE[ne.mob];
             if (nt) {
-              const solGy = this.groundY(x, z, gy);
-              const wy = solGy + Math.max(1, Math.floor((gy - solGy - 1) / 2));
               const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
               for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? 1 : 0), wy, z); passive++; }
             }
           }
         }
         // underground cave biomes: glow squid (underground water), axolotl
-        // (lush caves water), sulfur cube (sulfur caves dark floor)
+        // (lush caves water under y=0), sulfur cube (sulfur caves dark floor)
         if (gy < 50) {
           const ub = this.biome263At(x, Math.floor(gy), z);
           const unat = ub >= 0 ? NATURAL_SPAWNS263_BY_ID[ub] : null;
           if (unat) {
             if (Array.isArray(unat.axolotls) && passive < 10 && this.waterNear(x, gy, z, 3) && this.rnd.nextInt(100) < 25) {
-              const ne = this.pickNatural263(unat.axolotls);
+              const wy = Math.max(gy, gy - 1);
+              const ne = this._pickNaturalRule263(unat.axolotls, x, wy, z);
               const nt = ne && NAT263_TYPE[ne.mob];
               if (nt) {
-                const wy = Math.max(gy, gy - 1);
                 const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
                 for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), wy, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); passive++; }
               }
             }
             if (Array.isArray(unat.underground_water_creature) && passive < 10 && this.waterNear(x, gy, z, 2) && this.rnd.nextInt(100) < 15) {
-              const ne = this.pickNatural263(unat.underground_water_creature);
+              const gwy = Math.max(gy - 1, -63);
+              const ne = this._pickNaturalRule263(unat.underground_water_creature, x, gwy, z);
               const nt = ne && NAT263_TYPE[ne.mob];
               if (nt) {
                 const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
-                for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), Math.max(gy - 1, 1), z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); passive++; }
+                for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), gwy, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); passive++; }
               }
             }
             if (Array.isArray(unat.monster) && hostile < 70 && this.spawnLightOk(Math.floor(x), Math.floor(gy), Math.floor(z)) && this.rnd.nextInt(100) < 20) {
-              const ne = this.pickNatural263(unat.monster);
+              const ne = this._pickNaturalRule263(unat.monster, x, gy, z);
               const nt = ne && NAT263_TYPE[ne.mob];
               if (nt) {
                 const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 70 - hostile);
@@ -4644,21 +4719,21 @@ export class Mobs {
       const nnat = nbio >= 0 ? NATURAL_SPAWNS263_BY_ID[nbio] : null;
       if (nnat) {
         if (Array.isArray(nnat.creature) && this.rnd.nextInt(100) < 22) {
-          const ne = this.pickNatural263(nnat.creature);
+          let ly = -1;
+          for (let yy = Math.floor(gy) - 4; yy <= Math.floor(gy) + 2; yy++) {
+            const sid = s.getBlock(Math.floor(x), yy, Math.floor(z)) >> 4;
+            if (sid === 10 || sid === 11) { ly = yy + 1; break; }
+          }
+          const y0 = ly >= 0 ? ly : gy;
+          const ne = this._pickNaturalRule263(nnat.creature, x, y0, z);
           const nt = ne && NAT263_TYPE[ne.mob];
           if (nt) {
-            let ly = -1;
-            for (let yy = Math.floor(gy) - 4; yy <= Math.floor(gy) + 2; yy++) {
-              const sid = s.getBlock(Math.floor(x), yy, Math.floor(z)) >> 4;
-              if (sid === 10 || sid === 11) { ly = yy + 1; break; }
-            }
-            const y0 = ly >= 0 ? ly : gy;
             const n = ne.min + this.rnd.nextInt(ne.max - ne.min + 1);
             for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), y0, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); }
           }
         }
         if (Array.isArray(nnat.monster) && hostile < 70 && this.rnd.nextInt(100) < 25) {
-          const ne = this.pickNatural263(nnat.monster);
+          const ne = this._pickNaturalRule263(nnat.monster, x, gy, z);
           const nt = ne && NAT263_TYPE[ne.mob];
           if (nt) {
             const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 70 - hostile);

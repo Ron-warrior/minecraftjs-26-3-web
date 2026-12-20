@@ -117,6 +117,16 @@ const X_FANGS_DZ: usize = 60;
 const X_FANGS_T: usize = 61;
 const X_ANCHORY: usize = 62;
 const X_INIT: usize = 63;       // per-row init/waypoint-set flag
+// 26.3 added-mob AI slots (same extras indices as entity-rows263.js MOBX 47..54;
+// type-scoped reuse of the spare 45..63 block above).
+const X_AI_STATE: usize = 47;
+const X_AI_TIMER: usize = 48;
+const X_AI_CD: usize = 49;
+const X_AI_CD2: usize = 50;
+const X_AI_VAR: usize = 51;
+const X_AI_X: usize = 52;
+const X_AI_Z: usize = 53;
+const X_AI_ANGER: usize = 54;
 
 // FLAGS bits (ABI)
 const F_CHARGED: i32 = 1 << 0;
@@ -133,6 +143,7 @@ const F_HASCHEST: i32 = 1 << 10;
 // Event codes from out/entity-abi.md
 const EV_DAMAGE_PLAYER: f64 = 1.0;
 const EV_ADD_FX: f64 = 2.0;
+const EV_FIREARROW: f64 = 4.0;
 const EV_EXPLODE: f64 = 5.0;
 const EV_DEATH: f64 = 11.0;
 const EV_FIREBALL: f64 = 12.0;
@@ -1657,6 +1668,117 @@ fn parrot_tick(host: &mut dyn Host, m: &mut [f64; 32], x: &mut [f64; 64], px: f6
     true
 }
 
+// ---- 69 shulker (26.3 AI, bit-identical to ai-shulker263.js) ---------------
+
+const SHULKER_OFFSETS: [(i32, i32); 8] = [
+    (8, 0), (0, 8), (-8, 0), (0, -8), (6, 6), (-6, 6), (6, -6), (-6, -6),
+];
+
+/// Teleport to the first valid nearby solid floor (deterministic, indexed by
+/// mob id; JS and Rust choose the same destination without shared RNG).
+fn shulker_teleport(host: &mut dyn Host, m: &mut [f64; 32]) -> bool {
+    let bx = m[M_X].floor() as i32;
+    let by = m[M_Y].floor() as i32;
+    let bz = m[M_Z].floor() as i32;
+    let start = (m[M_ID] as i32) & 7;
+    for k in 0..8 {
+        let o = SHULKER_OFFSETS[((start + k) & 7) as usize];
+        let nx = bx + o.0;
+        let nz = bz + o.1;
+        if (host.block(nx, by - 1, nz) >> 4) == 0 {
+            continue;
+        }
+        if (host.block(nx, by, nz) >> 4) != 0 {
+            continue;
+        }
+        if (host.block(nx, by + 1, nz) >> 4) != 0 {
+            continue;
+        }
+        m[M_X] = nx as f64 + 0.5;
+        m[M_Y] = by as f64;
+        m[M_Z] = nz as f64 + 0.5;
+        teleport_mob(host, m);
+        return true;
+    }
+    false
+}
+
+fn shulker_tick(host: &mut dyn Host, m: &mut [f64; 32], x: &mut [f64; 64], px: f64, pz: f64, dist: f64) -> bool {
+    let mut ai_t = x[X_AI_TIMER];
+    let mut ai_cd = x[X_AI_CD];
+    let mut ai_cd2 = x[X_AI_CD2];
+    let mut ai_x = x[X_AI_X];
+    if x[X_INIT] == 0.0 {
+        x[X_INIT] = 1.0;
+        if ai_x == 0.0 {
+            ai_x = 600.0;
+        }
+        if x[X_AI_VAR] == 0.0 {
+            x[X_AI_VAR] = 16.0;
+        }
+    }
+    let foe = dist < 16.0 && host.player_health() > 0.0 && !host.no_harm();
+    if ai_cd > 0.0 {
+        ai_cd -= 1.0;
+    }
+    let was_cd2 = ai_cd2;
+    if ai_cd2 > 0.0 {
+        ai_cd2 -= 1.0;
+    }
+    if ai_x > 0.0 {
+        ai_x -= 1.0;
+    }
+    if foe {
+        if ai_t < 100.0 {
+            ai_t = 100.0f64.min(ai_t + 5.0);
+        }
+    } else if ai_t > 0.0 {
+        ai_t = 0.0f64.max(ai_t - 10.0);
+    }
+    if foe && ai_t >= 100.0 && ai_cd <= 0.0 {
+        ai_cd = 20.0;
+        let dx = px - m[M_X];
+        let dz = pz - m[M_Z];
+        let dy = (host.player_pos().1 + 1.0) - (m[M_Y] + 0.5);
+        host.push_event([
+            EV_FIREARROW,
+            m[M_X],
+            m[M_Y] + 0.5,
+            m[M_Z],
+            dx,
+            dy,
+            dz,
+            0.5,
+            0.0,
+            4.0,
+            m[M_ID],
+            0.0,
+        ]);
+    }
+    let hurt_tp = was_cd2 == 1.0 && ai_cd2 == 0.0 && ai_t <= 0.0;
+    let idle_tp = ai_t <= 0.0 && !foe && ai_x <= 0.0;
+    if hurt_tp || idle_tp {
+        if ai_t <= 0.0 {
+            let _ = shulker_teleport(host, m);
+        }
+        if idle_tp {
+            ai_x = 600.0;
+        }
+    }
+    x[X_AI_TIMER] = ai_t;
+    x[X_AI_CD] = ai_cd;
+    x[X_AI_CD2] = ai_cd2;
+    x[X_AI_X] = ai_x;
+    x[X_AI_STATE] = if ai_t >= 100.0 {
+        2.0
+    } else if ai_t > 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    true
+}
+
 // ---- entry point -----------------------------------------------------------
 
 /// Run the extra special-mob tick.  Returns true when this helper owns the
@@ -1676,11 +1798,66 @@ pub(crate) fn special_tick(
     let ty = m[M_TYPE] as i32;
     let dist = hypot2(px - m[M_X], pz - m[M_Z]);
     match ty {
+        // 26.3 added mobs on the Rust tick path (per-mob ready flag in
+        // entity-rows263.js). Both helpers return false so the generic
+        // seek/wander + moveMob path still runs, matching the JS handlers.
+        126 => {
+            // breeze: wind charge shot + wind charge jump away
+            let aicd = x[X_AI_CD];
+            if aicd > 0.0 {
+                x[X_AI_CD] = aicd - 1.0;
+            } else if dist > 2.0 && dist < 14.0 && host.player_health() > 0.0 && !host.no_harm() {
+                x[X_AI_CD] = 60.0;
+                let dx = px - m[M_X];
+                let dy = (py + 1.0) - (m[M_Y] + 1.3);
+                let dz = pz - m[M_Z];
+                let d3 = hypot3(dx, dy, dz);
+                let d3 = if d3 == 0.0 { 1.0 } else { d3 };
+                host.push_event([
+                    EV_FIREARROW,
+                    m[M_X],
+                    m[M_Y] + 1.3,
+                    m[M_Z],
+                    dx,
+                    dy + d3 * 0.05,
+                    dz,
+                    0.8,
+                    3.0,
+                    1.0,
+                    m[M_ID],
+                    0.0,
+                ]);
+            }
+            if dist < 6.0
+                && m[M_ONGROUND] != 0.0
+                && m[M_LEAPCD] <= 0.0
+                && host.player_health() > 0.0
+                && !host.no_harm()
+            {
+                m[M_LEAPCD] = 80.0;
+                let d2 = if dist == 0.0 { 1.0 } else { dist };
+                m[M_VY] = 0.6;
+                m[M_VX] = -(px - m[M_X]) / d2 * 0.4;
+                m[M_VZ] = -(pz - m[M_Z]) / d2 * 0.4;
+            }
+            false
+        }
+        131 => {
+            // creaking: close crush with a 40-tick cooldown
+            let aicd = x[X_AI_CD];
+            if aicd > 0.0 {
+                x[X_AI_CD] = aicd - 1.0;
+            } else if dist < 3.5 && host.player_health() > 0.0 && !host.no_harm() {
+                x[X_AI_CD] = 40.0;
+                host.push_event([EV_DAMAGE_PLAYER, 3.0, m[M_ID], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            }
+            false
+        }
         63 => dragon_tick(host, m, x, px, py, pz),
         64 => wither_tick(host, m, x, px, py, pz),
         65 => bat_tick(host, m, x),
         68 => guardian_tick(host, m, x, px, pz),
-        69 => false,
+        69 => shulker_tick(host, m, x, px, pz, dist),
         90 => pig_tick(host, m, x),
         95 => wolf_tick(host, m, x, px, pz),
         98 => ocelot_tick(host, m, x, px, py, pz),

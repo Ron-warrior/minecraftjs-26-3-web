@@ -1,0 +1,26 @@
+// allay (121): pickup -> deliver -> cooldown -> idle, plus stats vs 26.3 data.
+import { MOB_AI263 } from '../../app/js/local/vanilla26/ai-passive263.js';
+import { makeMockSim, tickAI, mobStats, makeChecker } from './ai-harness.mjs';
+const { ok, done } = makeChecker('allay');
+const st = mobStats(121);
+ok('stats name', st && st.name === 'allay');
+for (const k of ['maxHealth', 'movementSpeed', 'followRange', 'attackDamage', 'armor', 'knockbackResistance', 'width', 'height', 'eyeHeight']) ok('stat ' + k, st && typeof st[k] === 'number' && st[k] >= 0);
+ok('stat xpDrop', st && st.xpDrop && st.xpDrop.min >= 0 && st.xpDrop.max >= st.xpDrop.min);
+const h = MOB_AI263[121];
+ok('handler exists', !!h && h.name === 'allay');
+ok('goals priority', Array.isArray(h.goals) && h.goals[0] === 'deliver_item' && h.goals.includes('pick_up_item') && h.goals.includes('wander'));
+const sim = makeMockSim();
+const m = sim.addMob(sim.makeMob(121, 4, 65, 0));
+h.defaults(m, sim);
+ok('default idle', m.aiState === 'idle' && m.carriedItem === 0);
+sim.addMob({ id: 9001, kind: 'item', itemId: 6048, x: 4.4, y: 65, z: 0 });
+tickAI({ MOB_AI263 }, sim, m);
+ok('picks up item', m.aiState === 'deliver' && m.carriedItem === 6048, JSON.stringify([m.aiState, m.carriedItem]));
+ok('item entity removed', !sim.list.has(9001));
+ok('pickup sound', sim.events.sounds.some((s) => s.action === 'item_pickup'));
+sim.s.pos.x = 4; sim.s.pos.z = 0;
+tickAI({ MOB_AI263 }, sim, m);
+ok('delivers to player', m.aiState === 'cooldown' && m.carriedItem === 0 && m.aiCd === 60, JSON.stringify([m.aiState, m.carriedItem, m.aiCd]));
+for (let i = 0; i < 60; i++) tickAI({ MOB_AI263 }, sim, m);
+ok('cooldown returns to idle', m.aiState === 'idle' && m.aiCd === 0, m.aiState);
+done();

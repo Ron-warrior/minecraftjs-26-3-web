@@ -1,0 +1,45 @@
+// bee (124): pollinate -> return -> idle; night rest; angry sting kills the bee.
+import { MOB_AI263 } from '../../app/js/local/vanilla26/ai-passive263.js';
+import { makeMockSim, tickAI, mobStats, makeChecker } from './ai-harness.mjs';
+const { ok, done } = makeChecker('bee');
+const st = mobStats(124);
+ok('stats name', st && st.name === 'bee');
+for (const k of ['maxHealth', 'movementSpeed', 'followRange', 'attackDamage', 'armor', 'knockbackResistance', 'width', 'height', 'eyeHeight']) ok('stat ' + k, st && typeof st[k] === 'number' && st[k] >= 0);
+ok('stat xpDrop', st && st.xpDrop && st.xpDrop.max >= st.xpDrop.min);
+const h = MOB_AI263[124];
+ok('handler exists', !!h && h.name === 'bee');
+ok('goals priority', h.goals.includes('sting_attack') && h.goals.includes('pollinate') && h.goals.includes('rest_at_night'));
+const sim = makeMockSim({ time: 6000 });
+const m = sim.addMob(sim.makeMob(124, 4, 66, 0));
+h.defaults(m, sim);
+m.homeX = 9;
+m.onGround = false;
+tickAI({ MOB_AI263 }, sim, m);
+ok('starts pollinating', m.aiState === 'pollinate', m.aiState);
+for (let i = 0; i < 45 && !m.hasNectar; i++) tickAI({ MOB_AI263 }, sim, m);
+ok('pollination gives nectar', m.hasNectar === true && m.aiState === 'return', JSON.stringify([m.aiState, m.aiT, m.hasNectar]));
+m.vx = 0; m.vz = 0;
+h.tick(sim, m, { dist: 9, dx: 5, dz: 0, foe: true, night: false, px: 0, py: 66, pz: 0 });
+ok('returns to hive', m.aiState === 'return' && m.vx > 0, JSON.stringify([m.aiState, m.vx]));
+m.homeX = m.x;
+tickAI({ MOB_AI263 }, sim, m);
+ok('delivers nectar and idles', m.aiState === 'idle' && m.hasNectar === false && m.aiT === 60, JSON.stringify([m.aiState, m.hasNectar, m.aiT]));
+// night rest
+const simN = makeMockSim({ time: 18000 });
+const mn = simN.addMob(simN.makeMob(124, 4, 66, 0));
+h.defaults(mn, simN); mn.onGround = false;
+tickAI({ MOB_AI263 }, simN, mn, { night: true });
+ok('night rest state', mn.aiState === 'rest', mn.aiState);
+const rested = tickAI({ MOB_AI263 }, simN, mn, { night: true });
+ok('rest holds still', rested === true && mn.vx === 0 && mn.vz === 0);
+// angry sting
+const simA = makeMockSim({ time: 6000 });
+const ma = simA.addMob(simA.makeMob(124, 4, 65, 0));
+h.defaults(ma, simA);
+h.onHurt(simA, ma, 1, 0);
+ok('hurt makes bee angry', ma.aiState === 'angry' && ma.anger === 400);
+simA.s.pos.x = 4.8;
+tickAI({ MOB_AI263 }, simA, ma);
+ok('sting damages player', simA.events.damage.some((d) => d.cause === 'mob' && d.amount === 2));
+ok('bee dies after sting', ma.aiVar === 1 && (simA.events.kills.includes(ma.id) || !simA.list.has(ma.id)));
+done();

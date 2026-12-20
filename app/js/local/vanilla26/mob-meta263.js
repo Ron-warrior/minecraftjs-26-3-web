@@ -219,7 +219,8 @@ const SPECIFIC = {
   witch: { is_celebrating: (m) => !!m.celebrating, using_item: (m) => !!(m.drinking || m.wag || m.usingItem) },
   guardian: { id_moving: (m) => !!m.moving, id_attack_target: (m) => (m.beamT ? int263(m.target) : 0) },
   elder_guardian: { id_moving: (m) => !!m.moving, id_attack_target: (m) => (m.beamT ? int263(m.target) : 0) },
-  shulker: { attach_face: (m) => int263(m.attachFace), peek: (m) => int263(m.peek ?? ((m.armorT | 0) ? 100 : 0)), color: (m) => col263(m.color) },
+  // DATA_COLOR_ID is a raw BYTE: 0..15 dye colour, 16 = uncoloured (default).
+  shulker: { attach_face: (m) => int263(m.attachFace), peek: (m) => int263(m.peek ?? ((m.armorT | 0) ? 100 : 0)), color: (m) => Math.max(0, Math.min(16, m.color == null ? 16 : (m.color | 0))) },
   pig: { boost_time: (m) => int263(m.boostT), variant: (m) => int263(m.metaVariant ?? m.variant), sound_variant: (m) => int263(m.soundVariant) },
   sheep: { wool: (m) => col263(m.fleece || 0) | (m.sheared ? 16 : 0) },
   cow: { variant: (m) => int263(m.metaVariant ?? m.variant), sound_variant: (m) => int263(m.soundVariant) },

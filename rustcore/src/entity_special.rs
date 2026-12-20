@@ -852,6 +852,13 @@ pub(crate) fn special_tick(
             false
         }
         55 => false,
+        151 => {
+            // 26.3 sulfur cube: slime-like hop while on the ground.
+            if m[M_ONGROUND] != 0.0 {
+                m[M_VY] = 0.35;
+            }
+            false
+        }
         62 => {
             // Magma cube size roll on first tick (setSlimeSize).
             if m[M_SIZE] < 0.0 {

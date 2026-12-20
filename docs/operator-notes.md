@@ -21,9 +21,17 @@ absent. Language files are gzip and decoded lazily; sounds stay loose `.ogg`.
 Authoritative task log: `docs/CURRENT_TASK.md`.
 
 ## Current audit (2026-12-20)
-- Tree: main `b6e89466`, items 1-7 applied. All audit docs were rebuilt;
-  `docs/parity-audit-26.3.md` is the current headline table, the open list
-  with sizes and owner files, and the check log.
+- Tree: base main `960db32e`, items 8 and 9 applied. All audit docs were
+  rebuilt; `docs/parity-audit-26.3.md` is the current headline table, the open
+  list with sizes and owner files, and the check log.
+- Item 9: the 39 added mobs have per-mob 26.3 AI (`app/js/local/vanilla26/ai-*.js`),
+  one stats table (`app/data/mc263-mob-stats.json`), real spawn rules
+  (`app/data/mc263-mob-spawn-rules.json`) and Rust ticks for `breeze` 126,
+  `creaking` 131 and `sulfur_cube` 151 with `ADDED_MOB_RUST_READY` for the other
+  36 (JS tick path). Legacy `shulker` 69 has peek/bullet/teleport/dye AI in JS
+  and Rust; bogged arrows carry poison and added-mob AI state survives
+  save/load. Item 9 has 40 per-mob test files in `tests/mobs263/` (39 added
+  mobs plus legacy `shulker` 69).
 - Current counts: 1,286 blocks / 35,723 states; 1,658 items (1,737 rows: 475
   legacy + 1,262 mapped); 2,042 recipes (1,266 crafting, 116 cooking, 351
   stonecutting, 30 smithing, 279 brewing); 1,201 block loot tables; 109 entity

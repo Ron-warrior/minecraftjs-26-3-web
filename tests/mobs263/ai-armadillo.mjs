@@ -1,0 +1,27 @@
+// armadillo (122): rolled on hurt -> peek + scute drop -> unroll -> idle.
+import { MOB_AI263 } from '../../app/js/local/vanilla26/ai-passive263.js';
+import { makeMockSim, tickAI, mobStats, makeChecker } from './ai-harness.mjs';
+const { ok, done } = makeChecker('armadillo');
+const st = mobStats(122);
+ok('stats name', st && st.name === 'armadillo');
+for (const k of ['maxHealth', 'movementSpeed', 'followRange', 'attackDamage', 'armor', 'knockbackResistance', 'width', 'height', 'eyeHeight']) ok('stat ' + k, st && typeof st[k] === 'number' && st[k] >= 0);
+ok('stat xpDrop', st && st.xpDrop && st.xpDrop.max >= st.xpDrop.min);
+const h = MOB_AI263[122];
+ok('handler exists', !!h && h.name === 'armadillo');
+ok('goals priority', h.goals[0] === 'roll_up' && h.goals.includes('peek') && h.goals.includes('unroll'));
+const sim = makeMockSim();
+const m = sim.addMob(sim.makeMob(122, 4, 65, 0));
+h.defaults(m, sim);
+ok('default idle', m.aiState === 'idle' && m.rolled === false);
+h.onHurt(sim, m, 2, 0);
+ok('hurt rolls up', m.aiState === 'rolled' && m.rolled === true && m.aiT === 160);
+let immobilised = tickAI({ MOB_AI263 }, sim, m);
+ok('rolled tick owns movement', immobilised === true && m.vx === 0 && m.vz === 0);
+for (let i = 0; i < 159; i++) tickAI({ MOB_AI263 }, sim, m);
+ok('roll timer enters peek', m.aiState === 'peek' && m.rolled === false, JSON.stringify([m.aiState, m.aiT]));
+ok('scute dropped on peek', sim.events.drops.some((d) => d.stack && d.stack.id === 6042), JSON.stringify(sim.events.drops));
+for (let i = 0; i < 60; i++) tickAI({ MOB_AI263 }, sim, m);
+ok('peek enters unroll', m.aiState === 'unroll', m.aiState);
+for (let i = 0; i < 20; i++) tickAI({ MOB_AI263 }, sim, m);
+ok('unroll returns idle with cooldown', m.aiState === 'idle' && m.aiCd === 40, JSON.stringify([m.aiState, m.aiCd]));
+done();

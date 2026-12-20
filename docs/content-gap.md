@@ -526,40 +526,43 @@ recipes, 1,201 block loot tables, 109 entity loot tables (+4 fishing tables),
 entity names.
 
 The full open list with sizes and owner files is in
-`docs/parity-audit-26.3.md`. Summary in priority order (S = hours, M = days,
+`docs/parity-audit-26.3.md`. Audit item 9 closed the added-mob AI gap: all 39
+added mobs have per-mob 26.3 AI, one stats table (`app/data/mc263-mob-stats.json`),
+real spawn rules (`app/data/mc263-mob-spawn-rules.json`) and a Rust ready flag
+(`breeze` 126, `creaking` 131 and `sulfur_cube` 151 tick in Rust; the other 36
+stay on the JS tick path). Legacy `shulker` 69 has peek/bullet/teleport/dye AI
+in JS and Rust, bogged arrows carry poison and added-mob AI state survives
+save/load; item 9 has 40 per-mob test files in `tests/mobs263/`. Summary in priority order (S = hours, M = days,
 L = 1-2 weeks, XL = a month or more):
 
-1. Added-mob AI details (M) — `app/js/local/mobs.js` (`newMobTick`),
-   `app/js/local/vanilla26/entity-rows263.js`, `mob-spawn-data263.js`,
-   `rustcore/src/entity_special.rs`, `entity_extra_ai.rs`.
-2. Structure template fidelity (M) — `app/js/local/vanilla26/templates-pass263.js`,
+1. Structure template fidelity (M) — `app/js/local/vanilla26/templates-pass263.js`,
    `jigsaw263.js`, `template-structures263.js`, `template263.js`,
    `tools/build-structure-templates263.mjs`.
-3. Other entity approximations (S-M) — `boats263.js`, `minecarts263.js`,
+2. Other entity approximations (S-M) — `boats263.js`, `minecarts263.js`,
    `fishing263.js`, `leash263.js`, `area-cloud263.js`, `conduit263.js`,
    `display263.js`, `frames-paintings263.js`, `app/js/game/other-entities263.js`,
    `app/js/render/other-entities263.js`.
-4. Sound approximations and loops (S-M) — `app/js/local/server.js`,
+3. Sound approximations and loops (S-M) — `app/js/local/server.js`,
    `app/js/local/mobs.js`, `app/js/local/vanilla26/sounds263.js`,
    `app/js/audio/sound.js`.
-5. Entity metadata approximations (S) — `app/js/world/entityMetadata263.js`,
+4. Entity metadata approximations (S) — `app/js/world/entityMetadata263.js`,
    `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`,
    `other-meta263.js`, `app/js/protocol/play-codec-777.js`.
-6. Tag approximations (S) — `tools/build-tags263.mjs`, `app/data/mc263-tags.json`,
+5. Tag approximations (S) — `tools/build-tags263.mjs`, `app/data/mc263-tags.json`,
    `app/js/local/vanilla26/mining263.js`, `item-tags263.js`, `rustcore/src/loot.rs`.
-7. Decorated pot behaviours (S) — `app/js/lib/potDecorations263.js`,
+6. Decorated pot behaviours (S) — `app/js/lib/potDecorations263.js`,
    `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`,
    `app/js/local/server.js`, `app/js/render/tile-renderer.js`.
-8. Chiseled bookshelf and hanging signs (S-M) — `app/js/world/blockEntities263.js`,
+7. Chiseled bookshelf and hanging signs (S-M) — `app/js/world/blockEntities263.js`,
    `app/js/local/server.js`, `app/js/render/tile-renderer.js`.
-9. Legacy inline item defaults (S) — `app/data/items.json`,
+8. Legacy inline item defaults (S) — `app/data/items.json`,
    `app/js/world/itemDefaults263.js`.
-10. Recipe tag rebuild (S) — `tools/build-data263.mjs`, `app/data/recipes263.json`,
+9. Recipe tag rebuild (S) — `tools/build-data263.mjs`, `app/data/recipes263.json`,
     fixture item tags.
-11. In-repo rebuild without the client jar (S-M) — `tools/build-live-blocks263.mjs`,
+10. In-repo rebuild without the client jar (S-M) — `tools/build-live-blocks263.mjs`,
     `tools/build-live-items263.mjs`, `tools/build-loot-tables.mjs`,
     `tools/build-tags263.mjs`, `tools/build-sound-events263.mjs`,
     `tools/build-entity-metadata263.mjs`, `tools/enrich-legacy-items263.mjs`.
-12. Template and fossil features on the JS fallback (S) —
+11. Template and fossil features on the JS fallback (S) —
     `tools/build-feature-tables.mjs`, `app/js/local/vanilla26/features-gap-g3-263.js`,
     `features-gap-g4-263.js`, `rustcore/src/features.rs`.

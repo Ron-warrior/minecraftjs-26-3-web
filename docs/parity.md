@@ -112,9 +112,15 @@ What is **still not 26.3** on the live path:
   and the wasm host uses defaults for player look direction, the mob-griefing
   gamerule and villager inventory stock. Mob hurt and arrow hit checks stay in
   JS around kernel movement; packets, sounds and pickup merging stay in JS.
-  The 39 added mobs (ids 121..159) tick on the JS path in `app/js/local/mobs.js`
-  and use the same real 26.3 loot tables (JS `loot263.js`, Rust
-  `loot_tables.rs`).
+  The 39 added mobs (ids 121..159) have per-mob 26.3 AI in
+  `app/js/local/vanilla26/ai-*.js` (stats in `app/data/mc263-mob-stats.json`,
+  spawn rules in `app/data/mc263-mob-spawn-rules.json`). `breeze` 126,
+  `creaking` 131 and `sulfur_cube` 151 tick in Rust too; the other 36 stay on
+  the JS tick path through the `ADDED_MOB_RUST_READY` flag. Legacy `shulker`
+  69 has real peek/bullet/teleport/dye AI in `ai-shulker263.js` mirrored by
+  Rust `shulker_tick`. `server.js` applies bogged poison arrows and persists
+  added-mob AI state across save/load. They use the same real 26.3 loot
+  tables (JS `loot263.js`, Rust `loot_tables.rs`).
 - Saves keep the 24-section legacy cell form plus a `Freebuff` palette inside
   base64 `level.dat` + region `.mca` payloads in the IndexedDB JSON save
   (`saveFormat 2`). Native 26.3 chunks (Overworld, Nether and End) also save
@@ -172,9 +178,9 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Mob roster | Exists | — | All 87 `type: mob` entities are live: 90 legacy mob type mappings (48 legacy mobs + 3 non-mob legacy types + 39 added mobs, ids 121..159), 0 mobs missing. The 39 added mobs have spawn, tick, damage, real loot, 88 named spawn eggs plus base egg 383, 39 models/textures and natural spawns (60 biomes, 16 mobs). AI details are approximated (next row). |
-| AI behaviour | Partly ★ | M | 51 legacy live types run the Rust kernels (pathfinding, targeting, fleeing, wandering, slime/magma splits, enderman, spider, skeleton, creeper, witch, villagers, passive animals). The 39 added mobs share melee/ranged/wander AI plus simple specials in `newMobTick` (`breeze` 126, `creaking` 131, `ravager` 147, `warden` 155, `sulfur_cube` 151) and tick on the JS path; full 26.3 AI (warden vibration/sound hunting, sniffer digging, copper golem, armadillo, creaking heart, happy ghast) is not built. See `docs/parity-audit-26.3.md` gap 1. |
-| Spawn rules | Partly | M | Vanilla spawn caps, light-0 hostile spawns and 128-block despawn exist. The 39 added mobs have natural spawns matching the fixture (60 biomes, 16 mobs, 856 checks). Remaining: full 26.3 spawn potential/density details. |
+| Mob roster | Exists | — | All 87 `type: mob` entities are live: 90 legacy mob type mappings (48 legacy mobs + 3 non-mob legacy types + 39 added mobs, ids 121..159), 0 mobs missing. The 39 added mobs have spawn, tick, damage, real loot, 88 named spawn eggs plus base egg 383, 39 models/textures and natural spawns (60 biomes, 16 mobs). All 39 have per-mob 26.3 AI goals, one stats table (`mc263-mob-stats.json`) and real spawn rules (`mc263-mob-spawn-rules.json`); audit item 9. |
+| AI behaviour | Mostly ★ | — | 51 legacy live types run the Rust kernels (pathfinding, targeting, fleeing, wandering, slime/magma splits, enderman, spider, skeleton, creeper, witch, villagers, passive animals); `breeze` 126, `creaking` 131 and `sulfur_cube` 151 also tick in Rust with an explicit ready flag (`ADDED_MOB_RUST_READY`). All 39 added mobs have real per-mob 26.3 goal sets in `app/js/local/vanilla26/ai-*.js` (goat ram/long jump/horn break, frog lily jump/tongue/magma, allay pickup/deliver/cooldown, warden sensing/anger/sonic boom/dig-out, breeze wind charge/jump/slide, armadillo roll/peek/scute, sniffer sniff/dig/biome seeds, camel sit/dash/riders, tadpole growth/variant, axolotl play dead/bucket, piglin barter/zombify, hoglin retreat/zombify, strider lava/cold/steer, happy ghast float/dodge, ravager, pillager, bogged, creaking and more); the other 36 added types use the JS tick path by flag. Legacy `shulker` 69 has real peek/bullet/teleport/dye AI in `ai-shulker263.js` mirrored by Rust `shulker_tick`; `server.js` applies bogged poison arrows and persists added-mob AI state. Stats live in one table (`app/data/mc263-mob-stats.json`). Gap 1 closed in audit item 9. |
+| Spawn rules | Mostly ★ | S-M | Vanilla spawn caps, light-0 hostile spawns and 128-block despawn exist. All 39 added mobs have spawn rules in `app/data/mc263-mob-spawn-rules.json` (biome list, weight, group min/max, light, height, block/placement predicates and mechanism source; 16 natural mobs match the 26.3 biome fixture across 60 biomes, 23 are non-natural with real sources such as sniffer egg only; 856 fixture checks). The shared spawn engine enforces the rule predicates. Remaining: full 26.3 spawn potential/density details. |
 | Mob persistence | Exists | — | Fixed since this document: mobs/entities are packed and restored with stable UUIDs (`server.js`, `mobs.js`), so named mobs, pets and farm animals survive reload. |
 | Bosses | Partly | M | Ender dragon and wither exist in 1.8 form; 26.3 dragon fight phases, crystals perched logic and respawn differ. |
 
@@ -214,7 +220,7 @@ Almost every gap below is one of two kinds:
 | Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 recipe table and the full 26.3 recipe data (1,266 crafting, 116 cooking, 351 stonecutting, 30 smithing) and the full 26.3 block and item tables (1,286 official blocks / 1,360 live rows, 1,658 official items / 1,737 live rows, see `docs/full-263-audit.md`). The 26.3 recipe-book UI is now live on survival screens: a Recipe Book button sits above the top-right of the container GUI, and the default `R` key (`recipeBook` binding) opens it on the player inventory (2x2), crafting table (3x3), furnace, blast furnace, smoker, stonecutter and smithing table. It is not shown on the creative inventory, chests or other containers. Tabs list Crafting (1,266), Cooking (116: 73 smelting, 25 blasting, 9 smoking, 9 campfire), Stonecutting (351) and Smithing (30: 12 transform, 18 trim), with live 26.3 item/block display names and icons from `app/data/items.json` and the four recipe tables. It has a search box, craftable-only toggle, paged list, persistent selected/ghost state, and touch-sized targets with no hover-only actions; touch search also has an on-screen QWERTY keypad. Craftable rows fill the current crafting grid or set the matching station input/recipe through normal container clicks (the server stays authoritative). Missing-ingredient rows and wrong-station rows show as dimmed ghosts and leave slots unchanged. Campfire cooking recipes apply through the campfire screen, and placed campfire/soul campfire blocks cook four slots (600 ticks per item, popping cooked items out as drops, saved with the world). Special crafting recipes with up to four ingredients (firework rocket/star/fade, banner duplicate, map cloning, repair item, book cloning, transmute, dye, shield decoration, tipped arrow, suspicious stew) fill and craft on the 2x2 inventory grid; the decorated pot uses the real 26.3 3x3 cross recipe (back top-middle, left middle-left, right middle-right, front bottom-middle) and, like map extending, uses the 3x3 crafting table. Remaining gaps: a desktop Chromium run on a local build checked the button, `R` key, tabs, search, pager, ghost state, a server-authoritative stick fill and the touch-sized 390x844 layout with its close button and on-screen QWERTY keypad, but a real-phone play-through has not been recorded yet. Save format is unchanged and the old stonecutter grid UI still works. |
 | Furnace | Exists | — | Smelting/fuel tables, 200-tick cook, lit state, hopper interaction exist. |
 | Blast furnace / smoker | Exists | — | Fixed since this document: block ids, half-time smelting (2x speed), 2x blast XP, own GUI state, saved with the world. |
-| Brewing / enchanting | Partly | S | All 279 real 26.3 brewing recipes are wired (`app/data/brewing263.json`); the 43 real enchantments and 51 damage types are in runtime data with their tags (643 tags in total). Remaining: several tag helpers are not wired (villager trades, spawn equipment), 18 post-1.8 enchantments use local numeric ids 70..87, and enchanting table costs and trade details keep 1.8 rules. See `docs/parity-audit-26.3.md` gap 6. |
+| Brewing / enchanting | Partly | S | All 279 real 26.3 brewing recipes are wired (`app/data/brewing263.json`); the 43 real enchantments and 51 damage types are in runtime data with their tags (643 tags in total). Remaining: several tag helpers are not wired (villager trades, spawn equipment), 18 post-1.8 enchantments use local numeric ids 70..87, and enchanting table costs and trade details keep 1.8 rules. See `docs/parity-audit-26.3.md` gap 4. |
 | Fortune / Silk Touch | Exists | — | Fixed since this document: Fortune/Silk Touch drop tables, including ancient debris scrap. |
 
 ## Redstone
@@ -252,7 +258,7 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Sound effects | Partly | S-M | Real 26.3 sound table: 1,991 events in registry order with 9 real categories, 1,991 `sounds.json` definitions, 8,389 sample refs, 4,941 referenced oggs (0 missing), 174 aliases. Server-rule triggers cover blocks, doors, chests, redstone, note blocks, jukebox, anvils, enchanting, furnaces, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, farming, combat, TNT, projectiles, fishing, player actions, item/XP pickup and level-up; the LAN host forwards sound events to guests. Remaining approximations: soft `ui.button.click` / `entity.item.pickup` stand-ins, client-local mining and footsteps, jukebox `world_event` 1005, partial continuous loops, silent displays, passive mob ambient/attack sounds, creaking ambient fallback. See `docs/parity-audit-26.3.md` gap 4. |
+| Sound effects | Partly | S-M | Real 26.3 sound table: 1,991 events in registry order with 9 real categories, 1,991 `sounds.json` definitions, 8,389 sample refs, 4,941 referenced oggs (0 missing), 174 aliases. Server-rule triggers cover blocks, doors, chests, redstone, note blocks, jukebox, anvils, enchanting, furnaces, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, farming, combat, TNT, projectiles, fishing, player actions, item/XP pickup and level-up; the LAN host forwards sound events to guests. Remaining approximations: soft `ui.button.click` / `entity.item.pickup` stand-ins, client-local mining and footsteps, jukebox `world_event` 1005, partial continuous loops, silent displays, passive mob ambient/attack sounds, creaking ambient fallback. See `docs/parity-audit-26.3.md` gap 3. |
 | Music | Exists | — | Menu/creative/nether/end music rotation uses the 32 real `music.*` events; all 22 `music_disc.*` events play on the `record` channel with 64-block range (volume 4). Jukebox play/stop still uses the server `world_event` 1005 path. |
 
 ## Particles
@@ -310,8 +316,8 @@ and the 26.3 generator are already live; see the dated log).
 3. **Vanilla save interop/migration** — NBT/Anvil payloads now exist inside the
    JSON save wrapper, but full vanilla 26.3 round-trip and old-save migration
    remain. (XL)
-4. **26.3 content and mechanics** — 87/87 mobs are live, but AI details for the
-   39 added mobs (ids 121..159), structure template fidelity (jigsaw order,
+4. **26.3 content and mechanics** — 87/87 mobs are live with per-mob AI for the
+   39 added mobs (audit item 9), but structure template fidelity (jigsaw order,
    terrain fit, template block entities/chest loot/mobs), other-entity and
    sound approximations, entity metadata, tag helpers, decorated pot
    behaviours, chiseled bookshelf/hanging sign block entities, legacy inline
@@ -515,9 +521,11 @@ it covers:
   `fishing263.json`; 0 unmapped loot item names.
 - **Mobs:** 87/87 mobs live: 90 legacy mob type mappings (48 legacy mobs + 3
   non-mob types + 39 added mobs, ids 121..159); 0 mobs missing. The 39 added
-  mobs have spawn, tick, damage, loot, 88 named spawn eggs, 39 models/textures
-  and natural spawns (60 biomes, 16 mobs). AI details remain approximated
-  (gap M).
+  mobs have spawn, tick, damage, loot, 88 named spawn eggs, 39 models/textures,
+  natural spawns (60 biomes, 16 mobs), per-mob 26.3 AI, one stats table and
+  real spawn rules (item 9). Legacy `shulker` 69 has peek/bullet/teleport/dye
+  AI mirrored in JS and Rust, bogged arrows carry poison and added-mob AI
+  state survives save/load.
 - **Sounds:** 1,991 events, 1,991 `sounds.json` definitions, 9 categories,
   8,389 sample refs, 4,941 referenced oggs, 0 missing; `entity.` 928 events;
   172 entity entries and 90 legacy mob mappings. Approximations

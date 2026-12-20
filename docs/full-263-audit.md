@@ -67,7 +67,14 @@ data.
 - 87/87 mobs live: 90 legacy mob type mappings (48 legacy mobs + 3 non-mob
   types + 39 added mobs, ids 121..159). 0 mobs missing.
 - Added mobs: spawn, tick, damage, real loot, natural spawns (60 biomes,
-  16 mobs), 88 named spawn eggs plus base egg 383, 39 models/textures.
+  16 mobs), 88 named spawn eggs plus base egg 383, 39 models/textures. Audit
+  item 9 adds per-mob 26.3 AI goals for all 39 (`ai-*.js` in
+  `app/js/local/vanilla26/`), one stats table (`app/data/mc263-mob-stats.json`),
+  real spawn rules for all 39 (`app/data/mc263-mob-spawn-rules.json`) and Rust
+  ticks for 126/131/151 with `ADDED_MOB_RUST_READY` for the other 36. Legacy
+  `shulker` 69 has peek/bullet/teleport/dye AI in JS and Rust (`ai-shulker263.js`,
+  `shulker_tick`); `server.js` applies bogged poison arrows and saves added-mob
+  AI state across save/load.
 - Mob sounds: 172 entity entries and all 90 legacy mob mappings.
 - Other entities: 38 item-3 types use real 26.3 ids; conduit is a block
   entity.
@@ -86,43 +93,40 @@ data.
 
 Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
 
-1. **Added-mob AI details (M).** `app/js/local/mobs.js`,
-   `app/js/local/vanilla26/mob-spawn-data263.js`, `entity-rows263.js`,
-   `rustcore/src/entity_special.rs`, `entity_extra_ai.rs`.
-2. **Structure template fidelity (M).**
+1. **Structure template fidelity (M).**
    `app/js/local/vanilla26/templates-pass263.js`, `jigsaw263.js`,
    `template-structures263.js`, `template263.js`,
    `tools/build-structure-templates263.mjs`.
-3. **Other entity approximations (S-M).**
+2. **Other entity approximations (S-M).**
    `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `fishing263.js`,
    `leash263.js`, `area-cloud263.js`, `conduit263.js`, `display263.js`,
    `frames-paintings263.js`, `app/js/game/other-entities263.js`,
    `app/js/render/other-entities263.js`.
-4. **Sound approximations and loops (S-M).** `app/js/local/server.js`,
+3. **Sound approximations and loops (S-M).** `app/js/local/server.js`,
    `app/js/local/mobs.js`, `app/js/local/vanilla26/sounds263.js`,
    `app/js/audio/sound.js`.
-5. **Entity metadata approximations (S).** `app/js/world/entityMetadata263.js`,
+4. **Entity metadata approximations (S).** `app/js/world/entityMetadata263.js`,
    `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`,
    `other-meta263.js`, `app/js/protocol/play-codec-777.js`.
-6. **Tag approximations (S).** `tools/build-tags263.mjs`,
+5. **Tag approximations (S).** `tools/build-tags263.mjs`,
    `app/data/mc263-tags.json`, `app/js/local/vanilla26/mining263.js`,
    `item-tags263.js`, `rustcore/src/loot.rs`.
-7. **Decorated pot behaviours (S).** `app/js/lib/potDecorations263.js`,
+6. **Decorated pot behaviours (S).** `app/js/lib/potDecorations263.js`,
    `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`,
    `app/js/local/server.js`, `app/js/render/tile-renderer.js`.
-8. **Chiseled bookshelf and hanging signs (S-M).**
+7. **Chiseled bookshelf and hanging signs (S-M).**
    `app/js/world/blockEntities263.js`, `app/js/local/server.js`,
    `app/js/render/tile-renderer.js`.
-9. **Legacy inline item defaults (S).** `app/data/items.json`,
+8. **Legacy inline item defaults (S).** `app/data/items.json`,
    `app/js/world/itemDefaults263.js`.
-10. **Recipe tag rebuild (S).** `tools/build-data263.mjs`,
+9. **Recipe tag rebuild (S).** `tools/build-data263.mjs`,
     `app/data/recipes263.json`, fixture item tags.
-11. **In-repo rebuild without the client jar (S-M).**
+10. **In-repo rebuild without the client jar (S-M).**
     `tools/build-live-blocks263.mjs`, `tools/build-live-items263.mjs`,
     `tools/build-loot-tables.mjs`, `tools/build-tags263.mjs`,
     `tools/build-sound-events263.mjs`, `tools/build-entity-metadata263.mjs`,
     `tools/enrich-legacy-items263.mjs`.
-12. **Template and fossil features on the JS fallback (S).**
+11. **Template and fossil features on the JS fallback (S).**
     `tools/build-feature-tables.mjs`, `app/js/local/vanilla26/features-gap-g3-263.js`,
     `features-gap-g4-263.js`, `rustcore/src/features.rs`.
 
@@ -136,6 +140,10 @@ Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
   316 variations), legacy opacity (341 rows), legacy block drops (341 rows,
   1,201 tables).
 - 2 stale `item_frame` blockstates; decorated pot faces (23 sherds).
+- Added-mob AI details (item 9: per-mob AI for the 39 added mobs, one stats
+  table, real spawn rules, Rust ticks for 126/131/151 with a ready flag;
+  legacy `shulker` 69 peek/bullet/teleport/dye AI in JS and Rust; bogged
+  poison arrows; added-mob AI state save/load persistence).
 
 ## 7. Checks run on 2026-12-20
 

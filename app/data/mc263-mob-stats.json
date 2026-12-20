@@ -1,0 +1,712 @@
+{
+  "version": "26.3",
+  "source": "Minecraft 26.3 client.jar entity attribute classes; dimensions from app/data/mc263-entities.json; eye height = 0.85 x 26.3 height; XP from 26.3 entity experience rewards",
+  "count": 39,
+  "mobs": {
+    "121": {
+      "type": 121,
+      "name": "allay",
+      "entityId": 2,
+      "maxHealth": 20,
+      "movementSpeed": 0.1,
+      "followRange": 16,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.35,
+      "height": 0.6,
+      "eyeHeight": 0.51,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      },
+      "flyingSpeed": 0.1
+    },
+    "122": {
+      "type": 122,
+      "name": "armadillo",
+      "entityId": 4,
+      "maxHealth": 12,
+      "movementSpeed": 0.14,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.7,
+      "height": 0.65,
+      "eyeHeight": 0.553,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "123": {
+      "type": 123,
+      "name": "axolotl",
+      "entityId": 7,
+      "maxHealth": 14,
+      "movementSpeed": 0.25,
+      "followRange": 16,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.75,
+      "height": 0.42,
+      "eyeHeight": 0.357,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "124": {
+      "type": 124,
+      "name": "bee",
+      "entityId": 11,
+      "maxHealth": 10,
+      "movementSpeed": 0.3,
+      "followRange": 16,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.55,
+      "height": 0.5,
+      "eyeHeight": 0.425,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      },
+      "flyingSpeed": 0.6
+    },
+    "125": {
+      "type": 125,
+      "name": "bogged",
+      "entityId": 16,
+      "maxHealth": 16,
+      "movementSpeed": 0.25,
+      "followRange": 16,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.99,
+      "eyeHeight": 1.692,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "126": {
+      "type": 126,
+      "name": "breeze",
+      "entityId": 17,
+      "maxHealth": 30,
+      "movementSpeed": 0.63,
+      "followRange": 24,
+      "attackDamage": 3,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.77,
+      "eyeHeight": 1.505,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "127": {
+      "type": 127,
+      "name": "camel",
+      "entityId": 19,
+      "maxHealth": 32,
+      "movementSpeed": 0.09,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 1.7,
+      "height": 2.375,
+      "eyeHeight": 2.019,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "128": {
+      "type": 128,
+      "name": "camel_husk",
+      "entityId": 20,
+      "maxHealth": 32,
+      "movementSpeed": 0.09,
+      "followRange": 16,
+      "attackDamage": 3,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 1.7,
+      "height": 2.375,
+      "eyeHeight": 2.019,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "129": {
+      "type": 129,
+      "name": "cat",
+      "entityId": 21,
+      "maxHealth": 10,
+      "movementSpeed": 0.3,
+      "followRange": 16,
+      "attackDamage": 3,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "130": {
+      "type": 130,
+      "name": "copper_golem",
+      "entityId": 28,
+      "maxHealth": 12,
+      "movementSpeed": 0.2,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.49,
+      "height": 0.98,
+      "eyeHeight": 0.833,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "131": {
+      "type": 131,
+      "name": "creaking",
+      "entityId": 31,
+      "maxHealth": 20,
+      "movementSpeed": 0.4,
+      "followRange": 32,
+      "attackDamage": 3,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.9,
+      "height": 2.7,
+      "eyeHeight": 2.295,
+      "xpDrop": {
+        "min": 0,
+        "max": 0
+      }
+    },
+    "132": {
+      "type": 132,
+      "name": "elder_guardian",
+      "entityId": 41,
+      "maxHealth": 80,
+      "movementSpeed": 0.3,
+      "followRange": 16,
+      "attackDamage": 8,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 1.9975,
+      "height": 1.9975,
+      "eyeHeight": 1.698,
+      "xpDrop": {
+        "min": 10,
+        "max": 10
+      }
+    },
+    "133": {
+      "type": 133,
+      "name": "fox",
+      "entityId": 55,
+      "maxHealth": 10,
+      "movementSpeed": 0.3,
+      "followRange": 32,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "xpDrop": {
+        "min": 1,
+        "max": 2
+      }
+    },
+    "134": {
+      "type": 134,
+      "name": "frog",
+      "entityId": 56,
+      "maxHealth": 10,
+      "movementSpeed": 0.2,
+      "followRange": 16,
+      "attackDamage": 10,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.425,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "135": {
+      "type": 135,
+      "name": "happy_ghast",
+      "entityId": 59,
+      "maxHealth": 20,
+      "movementSpeed": 0.05,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 4,
+      "height": 4,
+      "eyeHeight": 3.4,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      },
+      "flyingSpeed": 0.05
+    },
+    "136": {
+      "type": 136,
+      "name": "glow_squid",
+      "entityId": 62,
+      "maxHealth": 10,
+      "movementSpeed": 0.35,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.8,
+      "height": 0.8,
+      "eyeHeight": 0.68,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "137": {
+      "type": 137,
+      "name": "goat",
+      "entityId": 63,
+      "maxHealth": 10,
+      "movementSpeed": 0.2,
+      "followRange": 16,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.9,
+      "height": 1.3,
+      "eyeHeight": 1.105,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "138": {
+      "type": 138,
+      "name": "hoglin",
+      "entityId": 65,
+      "maxHealth": 40,
+      "movementSpeed": 0.3,
+      "followRange": 16,
+      "attackDamage": 6,
+      "armor": 0,
+      "knockbackResistance": 0.6,
+      "width": 1.3964844,
+      "height": 1.4,
+      "eyeHeight": 1.19,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "139": {
+      "type": 139,
+      "name": "illusioner",
+      "entityId": 69,
+      "maxHealth": 32,
+      "movementSpeed": 0.5,
+      "followRange": 18,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.658,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "140": {
+      "type": 140,
+      "name": "mule",
+      "entityId": 88,
+      "maxHealth": 20,
+      "movementSpeed": 0.175,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 1.3964844,
+      "height": 1.6,
+      "eyeHeight": 1.36,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "141": {
+      "type": 141,
+      "name": "nautilus",
+      "entityId": 89,
+      "maxHealth": 15,
+      "movementSpeed": 0.35,
+      "followRange": 16,
+      "attackDamage": 3,
+      "armor": 0,
+      "knockbackResistance": 0.3,
+      "width": 0.875,
+      "height": 0.95,
+      "eyeHeight": 0.808,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "142": {
+      "type": 142,
+      "name": "panda",
+      "entityId": 97,
+      "maxHealth": 20,
+      "movementSpeed": 0.15,
+      "followRange": 16,
+      "attackDamage": 6,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 1.3,
+      "height": 1.25,
+      "eyeHeight": 1.063,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "143": {
+      "type": 143,
+      "name": "parched",
+      "entityId": 98,
+      "maxHealth": 16,
+      "movementSpeed": 0.25,
+      "followRange": 16,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.99,
+      "eyeHeight": 1.692,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "144": {
+      "type": 144,
+      "name": "piglin",
+      "entityId": 102,
+      "maxHealth": 16,
+      "movementSpeed": 0.35,
+      "followRange": 16,
+      "attackDamage": 5,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.658,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "145": {
+      "type": 145,
+      "name": "piglin_brute",
+      "entityId": 103,
+      "maxHealth": 50,
+      "movementSpeed": 0.35,
+      "followRange": 12,
+      "attackDamage": 7,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.658,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "146": {
+      "type": 146,
+      "name": "pillager",
+      "entityId": 104,
+      "maxHealth": 24,
+      "movementSpeed": 0.35,
+      "followRange": 32,
+      "attackDamage": 5,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.658,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "147": {
+      "type": 147,
+      "name": "ravager",
+      "entityId": 112,
+      "maxHealth": 100,
+      "movementSpeed": 0.3,
+      "followRange": 32,
+      "attackDamage": 12,
+      "armor": 0,
+      "knockbackResistance": 0.75,
+      "width": 1.95,
+      "height": 2.2,
+      "eyeHeight": 1.87,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "148": {
+      "type": 148,
+      "name": "skeleton_horse",
+      "entityId": 119,
+      "maxHealth": 15,
+      "movementSpeed": 0.2,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 1.3964844,
+      "height": 1.6,
+      "eyeHeight": 1.36,
+      "xpDrop": {
+        "min": 0,
+        "max": 0
+      }
+    },
+    "149": {
+      "type": 149,
+      "name": "sniffer",
+      "entityId": 122,
+      "maxHealth": 14,
+      "movementSpeed": 0.1,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 1.9,
+      "height": 1.75,
+      "eyeHeight": 1.488,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "150": {
+      "type": 150,
+      "name": "strider",
+      "entityId": 132,
+      "maxHealth": 20,
+      "movementSpeed": 0.175,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.9,
+      "height": 1.7,
+      "eyeHeight": 1.445,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "151": {
+      "type": 151,
+      "name": "sulfur_cube",
+      "entityId": 133,
+      "maxHealth": 16,
+      "movementSpeed": 0.25,
+      "followRange": 16,
+      "attackDamage": 2,
+      "armor": 0,
+      "knockbackResistance": 0.4,
+      "width": 0.49,
+      "height": 0.49,
+      "eyeHeight": 0.417,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "152": {
+      "type": 152,
+      "name": "tadpole",
+      "entityId": 134,
+      "maxHealth": 6,
+      "movementSpeed": 0.2,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.4,
+      "height": 0.3,
+      "eyeHeight": 0.255,
+      "xpDrop": {
+        "min": 0,
+        "max": 0
+      }
+    },
+    "153": {
+      "type": 153,
+      "name": "trader_llama",
+      "entityId": 138,
+      "maxHealth": 25,
+      "movementSpeed": 0.175,
+      "followRange": 16,
+      "attackDamage": 1,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.9,
+      "height": 1.87,
+      "eyeHeight": 1.59,
+      "xpDrop": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    "154": {
+      "type": 154,
+      "name": "wandering_trader",
+      "entityId": 145,
+      "maxHealth": 20,
+      "movementSpeed": 0.25,
+      "followRange": 16,
+      "attackDamage": 0,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.658,
+      "xpDrop": {
+        "min": 0,
+        "max": 0
+      }
+    },
+    "155": {
+      "type": 155,
+      "name": "warden",
+      "entityId": 146,
+      "maxHealth": 500,
+      "movementSpeed": 0.3,
+      "followRange": 24,
+      "attackDamage": 30,
+      "armor": 0,
+      "knockbackResistance": 1,
+      "width": 0.9,
+      "height": 2.9,
+      "eyeHeight": 2.465,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "156": {
+      "type": 156,
+      "name": "wither_skeleton",
+      "entityId": 150,
+      "maxHealth": 20,
+      "movementSpeed": 0.25,
+      "followRange": 16,
+      "attackDamage": 8,
+      "armor": 0,
+      "knockbackResistance": 0,
+      "width": 0.7,
+      "height": 2.4,
+      "eyeHeight": 2.04,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "157": {
+      "type": 157,
+      "name": "zoglin",
+      "entityId": 153,
+      "maxHealth": 40,
+      "movementSpeed": 0.3,
+      "followRange": 16,
+      "attackDamage": 6,
+      "armor": 0,
+      "knockbackResistance": 0.6,
+      "width": 1.3964844,
+      "height": 1.4,
+      "eyeHeight": 1.19,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "158": {
+      "type": 158,
+      "name": "zombie_nautilus",
+      "entityId": 156,
+      "maxHealth": 15,
+      "movementSpeed": 1.1,
+      "followRange": 16,
+      "attackDamage": 3,
+      "armor": 0,
+      "knockbackResistance": 0.3,
+      "width": 0.875,
+      "height": 0.95,
+      "eyeHeight": 0.808,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    },
+    "159": {
+      "type": 159,
+      "name": "zombie_villager",
+      "entityId": 157,
+      "maxHealth": 20,
+      "movementSpeed": 0.23,
+      "followRange": 35,
+      "attackDamage": 3,
+      "armor": 2,
+      "knockbackResistance": 0.05,
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.658,
+      "xpDrop": {
+        "min": 5,
+        "max": 5
+      }
+    }
+  }
+}
