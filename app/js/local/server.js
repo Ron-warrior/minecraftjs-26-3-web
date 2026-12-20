@@ -143,6 +143,7 @@ import { boatInfoForStack, boatInfoByName, boatSpawnPacket, placeBoat263, spawnB
 import { cartInfoForStack, cartTypeOf263, cartItemOf263, spawnCarts263, spawnCmdCart263, summonCart263, placeCart263, useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263, fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263, cartMove263, cartDerailed263, cartsTick263, packCarts263, loadCarts263, cartNbt263, cartSpawnPacket, cartMetaValues263, syncCartMeta263 } from './vanilla26/minecarts263.js';
 import { isPaintingStack, paintingAt263, paintingLoc263, paintingVariants263, paintingVariant263, paintingSpawnPacket263, paintingFoot263, paintingFits263, placePainting263, breakPainting263, popPaintings263, spawnPaintings263, packPaintings263, loadPaintings263, paintingNbt263, frameAt263, frameMeta263, frameKindForName, frameSpawnPacket263, spawnFrames263, placeFrame263, frameUse263, frameHit263, popFrames263, packFrames263, loadFrames263, frameNbt263, frameInfoForStack } from './vanilla26/frames-paintings263.js';
 import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263, sendBobberMeta263 } from './vanilla26/fishing263.js';
+import { rollStructureLoot } from './vanilla26/loot-structure263.js';
 import { baseEntityValues263, baseLivingValues263, metaSnapshot263, metaPatch263, sendMetaDiff263, spawnMeta263, simpleStack263 } from './vanilla26/other-meta263.js';
 import { sendMobMeta263 } from './vanilla26/mob-meta263.js';
 import { isLead263, isShears263, leashKnotSpawnPacket263, fenceKnotAt263, useLeadOnTarget263, useLeadOnFence263, cutLeash263, bindPlayerMobs263, tickLeash263, spawnLeashKnots263, spawnLeashLinks263, leashableTargets263, packLeashKnots263, loadLeashKnots263, packLeashLinks263, loadLeashLinks263, leashKnotNbt263 } from './vanilla26/leash263.js';
@@ -1418,6 +1419,37 @@ export function normalizeWorldOptions(meta) {
   };
 }
 
+// Item 10: 26.3 mob name ("zombie") -> repo mob type id (54). Built from the
+// single mob-name table in mobs.js so the two never drift.
+const MOB_TYPE_BY_NAME263 = (() => {
+  const m = new Map();
+  for (let t = 50; t <= 159; t++) { const n = mobName263(t); if (n) m.set(n, t); }
+  return m;
+})();
+function mobTypeForName263(name) {
+  const n = String(name == null ? '' : name).replace(/^minecraft:/, '').replace(/^entity\./, '');
+  const t = MOB_TYPE_BY_NAME263.get(n);
+  return t === undefined ? -1 : t;
+}
+function spawnerEntityName263(nbt) {
+  if (!nbt || typeof nbt !== 'object') return '';
+  const fromId = (o) => (o && typeof o.id === 'string' ? o.id.replace(/^minecraft:/, '') : '');
+  let n = '';
+  if (nbt.SpawnData && typeof nbt.SpawnData === 'object') {
+    n = fromId(nbt.SpawnData.entity || nbt.SpawnData) || fromId(nbt.SpawnData);
+  }
+  if (!n && Array.isArray(nbt.SpawnPotentials)) {
+    for (const sp of nbt.SpawnPotentials) {
+      const d = sp && (sp.data || sp);
+      if (!d || typeof d !== 'object') continue;
+      n = fromId(d.entity || d.Entity || d);
+      if (n) break;
+    }
+  }
+  if (!n && nbt.Entity) n = fromId(nbt.Entity);
+  return n;
+}
+
 export class LocalServer {
   constructor(game, opts = {}) {
     this.game = game;
@@ -1481,6 +1513,9 @@ export class LocalServer {
     this.beehives = new Map(); // "x,y,z" -> {bees:[...]} beehive/bee_nest block entity data
     this.decoratedPots = new Map(); // "x,y,z" -> {decorations:{back,left,right,front}} 26.3 decorated pot block entity faces
     this.blockEntityExtra = new Map(); // "x,y,z" -> extra copied block-entity components
+    this.structureBlockEntities = new Map(); // "x,y,z" -> {x,y,z,block,kind,nbt} from template blocks (item 10)
+    this.structureEntitiesAll = new Map(); // "x,y,z" -> template entity records (mobs + non-mobs)
+    this.structureEntitiesSpawned = new Set(); // "x,y,z" already spawned from a template
     this.jukes = new Map(); // "x,y,z" -> record item id 2256-2267 (playing disc)
    this.chestLoot = new Map(); // "x,y,z" -> items array (generated on first open)
    this.enderInv = new Array(27).fill(null); // per-player ender chest contents (vanilla InventoryEnderChest: global across dims, survives death)
@@ -2253,6 +2288,136 @@ export class LocalServer {
   // + seed loot/spawn tables. Shared by the sync path and worker completions
   // (identical results — same code, same seed; only the thread differs).
   // Keyed by explicit dim so late worker completions file correctly.
+  // Item 10: consume the real structure template records carried on a generated
+  // chunk: container loot tables, block entities, spawners and template
+  // entities. The chunk fields are produced by the worldgen template pass:
+  //   g.structureChests       [{x,y,z,block,lootTable,seedLo,seedHi}]
+  //   g.structureBlockEntities [{x,y,z,block,nbt}]
+  //   g.structureSpawners     [{x,y,z,block,entity,nbt}]
+  //   g.structureEntities     [{x,y,z,nbt}]
+  consumeStructureChunk263(cx, cz, dim, g) {
+    if (!g) return;
+    if (!this.structureBlockEntities) this.structureBlockEntities = new Map();
+    if (!this.structureEntitiesAll) this.structureEntitiesAll = new Map();
+    if (!this.structureEntitiesSpawned) this.structureEntitiesSpawned = new Set();
+    if (!this.chestLoot) this.chestLoot = new Map();
+    if (!this.disp) this.disp = new Map();
+    if (!this.hoppers) this.hoppers = new Map();
+    if (!this.shulkers) this.shulkers = new Map();
+    const keyOf = (r) => r.x + ',' + r.y + ',' + r.z;
+    const bareBlock = (b) => String(b || '').replace(/^minecraft:/, '');
+    const putBlockEntity = (r, kind) => {
+      if (!r || !Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.z)) return null;
+      const key = keyOf(r);
+      const nbt = r.nbt && typeof r.nbt === 'object' ? r.nbt : null;
+      if (!this.structureBlockEntities.has(key)) {
+        this.structureBlockEntities.set(key, { x: r.x, y: r.y, z: r.z, block: bareBlock(r.block), kind, nbt, lootTable: r.lootTable || (nbt && nbt.LootTable) || null });
+      }
+      return key;
+    };
+    const seedOpts = (r, nbt, slots) => {
+      const o = { slots, worldSeed: this.seed, x: r.x, y: r.y, z: r.z };
+      if (Number.isFinite(r.seedLo) || Number.isFinite(r.seedHi)) { o.seedLo = r.seedLo | 0; o.seedHi = r.seedHi | 0; }
+      else if (nbt && nbt.LootTableSeed !== undefined && nbt.LootTableSeed !== null) {
+        if (typeof nbt.LootTableSeed === 'object' && nbt.LootTableSeed !== null) {
+          if (Number.isFinite(nbt.LootTableSeed.lo) || Number.isFinite(nbt.LootTableSeed.hi)) { o.seedLo = nbt.LootTableSeed.lo | 0; o.seedHi = nbt.LootTableSeed.hi | 0; }
+        } else o.seed = nbt.LootTableSeed;
+      }
+      return o;
+    };
+    // Real loot-table containers (chests, trapped chests, copper chests,
+    // barrels, trial-chamber dispensers, hoppers, shulker boxes).
+    for (const r of Array.isArray(g.structureChests) ? g.structureChests : []) {
+      if (!r || !Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.z)) continue;
+      const key = keyOf(r);
+      const block = bareBlock(r.block || 'chest');
+      const table = r.lootTable ? String(r.lootTable) : '';
+      if (!table) continue;
+      try {
+        if (block === 'dispenser' || block === 'dropper') {
+          if (this.disp.has(key)) continue;
+          this.disp.set(key, { slots: rollStructureLoot(table, seedOpts(r, r.nbt, 9)) });
+        } else if (block === 'hopper') {
+          if (this.hoppers.has(key)) continue;
+          const slots = rollStructureLoot(table, seedOpts(r, r.nbt, 9));
+          this.hoppers.set(key, { slots: slots.slice(0, 5), cooldown: 0 });
+        } else if (/shulker/.test(block)) {
+          if (this.shulkers.has(key)) continue;
+          this.shulkers.set(key, { slots: rollStructureLoot(table, seedOpts(r, r.nbt, 27)) });
+        } else if (block === 'decorated_pot') {
+          // Decorated pots hold one stack; real 26.3 pots/* tables roll 1 slot.
+          if (this.chestLoot.has(key)) continue;
+          this.chestLoot.set(key, rollStructureLoot(table, seedOpts(r, r.nbt, 1)));
+          putBlockEntity(r, 'loot');
+        } else if (/chest|barrel/.test(block)) {
+          if (this.chestLoot.has(key)) continue;
+          this.chestLoot.set(key, rollStructureLoot(table, seedOpts(r, r.nbt, 27)));
+          putBlockEntity(r, 'loot');
+        } else {
+          putBlockEntity(r, 'loot');
+        }
+      } catch { putBlockEntity(r, 'loot'); }
+    }
+    // Block entity NBT (signs, banners, decorated pots, trial spawners,
+    // vaults, spawners, chests with extra NBT, ...).
+    for (const r of Array.isArray(g.structureBlockEntities) ? g.structureBlockEntities : []) {
+      const key = putBlockEntity(r, 'block_entity');
+      if (!key) continue;
+      const block = bareBlock(r.block);
+      const nbt = r.nbt && typeof r.nbt === 'object' ? r.nbt : null;
+      if (block === 'spawner' && nbt && this.mobs && this.mobs.spawners) {
+        const type = mobTypeForName263(spawnerEntityName263(nbt));
+        const skey = dim + ':' + key;
+        if (type >= 0 && !this.mobs.spawners.has(skey)) this.mobs.spawners.set(skey, { type, cd: 100, x: r.x, y: r.y, z: r.z });
+      } else if (nbt && typeof nbt.LootTable === 'string' && (block === 'decorated_pot' || /chest|barrel/.test(block))) {
+        // Legacy path: a container NBT record without a structureChests entry.
+        if (!this.chestLoot.has(key)) {
+          try { this.chestLoot.set(key, rollStructureLoot(nbt.LootTable, seedOpts(r, nbt, block === 'decorated_pot' ? 1 : 27))); }
+          catch {}
+        }
+      }
+    }
+    // Structure spawner records: mob spawner blocks register a typed spawner;
+    // trial_spawner / vault keep their NBT in structureBlockEntities.
+    for (const r of Array.isArray(g.structureSpawners) ? g.structureSpawners : []) {
+      if (!r || !Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.z)) continue;
+      const key = putBlockEntity(r, 'spawner');
+      const block = bareBlock(r.block || 'spawner');
+      if (block !== 'spawner') continue;
+      const nbt = r.nbt && typeof r.nbt === 'object' ? r.nbt : null;
+      const ename = r.entity ? bareBlock(r.entity) : spawnerEntityName263(nbt);
+      const type = mobTypeForName263(ename);
+      if (type >= 0 && this.mobs && this.mobs.spawners) {
+        const skey = dim + ':' + key;
+        if (!this.mobs.spawners.has(skey)) this.mobs.spawners.set(skey, { type, cd: 100, x: r.x, y: r.y, z: r.z });
+      }
+    }
+    // Template entities (mobs, armor stands, item frames, paintings, ...).
+    for (const r of Array.isArray(g.structureEntities) ? g.structureEntities : []) {
+      if (!r || !Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.z)) continue;
+      const key = keyOf(r);
+      const nbt = r.nbt && typeof r.nbt === 'object' ? r.nbt : null;
+      const ename = bareBlock(nbt && nbt.id ? nbt.id : (r.entity || ''));
+      const type = mobTypeForName263(ename);
+      if (!this.structureEntitiesAll.has(key)) {
+        this.structureEntitiesAll.set(key, { x: r.x, y: r.y, z: r.z, entity: ename, type, nbt });
+      }
+      if (type < 0 || !this.mobs || this.structureEntitiesSpawned.has(key)) continue;
+      let dup = false;
+      if (this.mobs.list) for (const [, m] of this.mobs.list) {
+        if (m.type === type && Math.abs(m.x - r.x) < 2 && Math.abs(m.z - r.z) < 3 && Math.abs(m.y - r.y) < 3) { dup = true; break; }
+      }
+      if (dup) { this.structureEntitiesSpawned.add(key); continue; }
+      try {
+        if (type === 120 && typeof this.mobs.spawnVillager === 'function') this.mobs.spawnVillager(r.x, r.y, r.z);
+        else if (type === 132 && typeof this.mobs.spawnElder === 'function') this.mobs.spawnElder(r.x, r.y, r.z);
+        else this.mobs.spawn(type, r.x, r.y, r.z);
+        this.structureEntitiesSpawned.add(key);
+        this.markDirty();
+      } catch {}
+    }
+  }
+
   storeChunk(cx, cz, dim, g) {
     const k = dim + ':' + cx + ',' + cz;
     const map = this.chunkMapFor(dim);
@@ -2419,6 +2584,7 @@ export class LocalServer {
         }
         this.markDirty();
       }
+    this.consumeStructureChunk263(cx, cz, dim, g);
     c.lastUse = this.tickN;
     // Fresh-populate flowing liquids self-schedule (vanilla
     // World.setBlockState requiresUpdates on the decorate path): springs and
@@ -2882,7 +3048,7 @@ export class LocalServer {
     const key = x + ',' + y + ',' + z;
     for (const m of [this.signs, this.chestLoot, this.furnaces, this.campfires, this.hoppers, this.disp, this.brews,
       this.beacons, this.shulkers, this.anvils, this.enchants, this.jukes, this.banners, this.skulls, this.pots,
-      this.beehives, this.decoratedPots, this.blockEntityExtra]) {
+      this.beehives, this.decoratedPots, this.blockEntityExtra, this.structureBlockEntities]) {
       if (m && m.delete) m.delete(key);
     }
     if (modBlockEntityFor(idOf(this.getBlock(x, y, z)))) removeModBlockEntity(this, x, y, z);
@@ -7185,6 +7351,7 @@ export class LocalServer {
         endPath: this.gen263EndPath(),
         structure2Tables: pack.structure2Tables,
         templatePack: pack.templatePack || this.gen263TemplatePack || null,
+        templatePaintPack: pack.templatePaintPack || this.gen263TemplatePaintPack || null,
         convertPath: this.gen263ConvertPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -7354,6 +7521,7 @@ export class LocalServer {
           endPath: this.gen263EndPath(),
           structure2Tables: pack.structure2Tables,
           templatePack: pack.templatePack || this.gen263TemplatePack || null,
+          templatePaintPack: pack.templatePaintPack || this.gen263TemplatePaintPack || null,
           convertPath: this.gen263ConvertPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -7533,7 +7701,7 @@ export class LocalServer {
         if (!st0.wasm) st0.wasm = m.wasm;
         else {
           const prev = st0.wasm, next = { ...m.wasm };
-          for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'nether', 'end', 'convert', 'fluids', 'redstone']) next[k] = !!(prev[k] || next[k]);
+          for (const k of ['density', 'terrain', 'features', 'structures', 'structures2', 'templates', 'templatesPaint', 'nether', 'end', 'convert', 'fluids', 'redstone']) next[k] = !!(prev[k] || next[k]);
           for (const k of ['path', 'terrainError', 'featuresError', 'structuresError', 'structures2Error', 'netherError', 'endError', 'convertError', 'fluidsError', 'redstoneError']) if (prev[k] !== undefined && !next[k]) next[k] = prev[k];
           st0.wasm = next;
         }
@@ -7622,7 +7790,10 @@ export class LocalServer {
       const dp = m.dimPath === 'rust' ? 'rust' : 'js';
       this.noteDimPath(mdim, dp, m.cx | 0, m.cz | 0, m.dimError || null);
     }
-    const g = { sections: m.sections || null, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, biomes263: m.biomes263 || m.nativeBiomes || null, nativeBiomes: m.nativeBiomes || null, minY: m.minY, height: m.height, stateFormat: m.stateFormat || (m.sections263 ? 'mc263' : undefined), chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast };
+    const g = { sections: m.sections || null, sections263: m.sections263 || m.nativeSections || null, biomes: m.biomes, biomes263: m.biomes263 || m.nativeBiomes || null, nativeBiomes: m.nativeBiomes || null, minY: m.minY, height: m.height, stateFormat: m.stateFormat || (m.sections263 ? 'mc263' : undefined), chestLoot: m.chestLoot, spawns: m.spawns, tileLoot: m.tileLoot, spawners: m.spawners, structures: m.structures || { starts: {}, References: {} }, fast: !!m.fast,
+      structureBlockEntities: m.structureBlockEntities || [], structureChests: m.structureChests || [],
+      structureSpawners: m.structureSpawners || [], structureEntities: m.structureEntities || [],
+      templateInfo: m.templateInfo || null };
     if (m.biomesGrid263 && m.biomesGrid263.length === 1536) g.biomes263 = m.biomesGrid263;
     // Count structures2 for this real target chunk once. Prefer the worker's
     // explicit per-chunk table; older workers only send stage deltas. Keep the
@@ -7692,7 +7863,7 @@ export class LocalServer {
         w.onmessage = (e) => this.onGenMessage(e.data, wi);
         w.onerror = () => this.dropGenWorker(wi);
         w.postMessage({ type: 'init', seed: this.seed, structures: this.generateStructures, worldType: this.worldType, generatorOptions: this.generatorOptions, blocksJson: this.blocks,
-          gen263: this.generator === '263' ? { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, blocks18: this.blocks, biomes18: this.gen263Biomes18, templatePack: this.gen263TemplatePack || null } : null });
+          gen263: this.generator === '263' ? { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, blocks18: this.blocks, biomes18: this.gen263Biomes18, templatePack: this.gen263TemplatePack || null, templatePaintPack: this.gen263TemplatePaintPack || null } : null });
       }
       // init is processed before any gen (each worker is FIFO); wait for
       // the ready echoes before issuing work. Partial pool still wins.
@@ -8011,6 +8182,34 @@ export class LocalServer {
     return this._templatePackPromise;
   }
 
+  // Fetch the compiled Rust template painter pack (all 26.3 templates + the
+  // orientation table). Shipped as data/structure-templates-paint.bin; the
+  // raw assets path is the dev-tree fallback. Returns null when unavailable so
+  // the template pass stays on JS and flags every fallback.
+  fetchTemplatePaintPack() {
+    if (!this._templatePaintPackPromise) {
+      this._templatePaintPackPromise = (async () => {
+        if (typeof fetch !== 'function' || typeof location === 'undefined') return null;
+        const urls = ['data/structure-templates-paint.bin', 'assets/minecraft/structure-templates-paint.bin'];
+        for (const rel of urls) {
+          try {
+            const r = await fetch(new URL(rel, location.href));
+            if (!r || !r.ok) continue;
+            const buf = await r.arrayBuffer();
+            if (!buf || buf.byteLength < 64) continue;
+            const b = new Uint8Array(buf);
+            const magic = String.fromCharCode(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+            if (magic !== 'MCT263R1') continue;
+            return b;
+          } catch {}
+        }
+        try { console.log('[gen263] template paint pack unavailable; template painter stays on JS'); } catch {}
+        return null;
+      })();
+    }
+    return this._templatePaintPackPromise;
+  }
+
   fetchGen263() {
     if (!this._gen263Promise) {
       const get = async (n) => {
@@ -8027,17 +8226,18 @@ export class LocalServer {
       };
       this._gen263Promise = Promise.all([
         get('gen263.json'), get('mc263-blocks.json'), get('mc263-biomes.json'),
-        getBin('mc263-structures2.bin'), this.fetchTemplatePack(),
+        getBin('mc263-structures2.bin'), this.fetchTemplatePack(), this.fetchTemplatePaintPack(),
       ])
-        .then(([data, blocks263, biomes263, structure2Tables, templatePack]) => {
+        .then(([data, blocks263, biomes263, structure2Tables, templatePack, templatePaintPack]) => {
           // the POI table reads the modern block ids from here
           this.blocks263 = blocks263;
           this.biomes263 = biomes263;
           this.gen263Data = data;
           this.gen263Structure2Tables = structure2Tables;
           this.gen263TemplatePack = templatePack || null;
+          this.gen263TemplatePaintPack = templatePaintPack || null;
           this._poiTable = null;
-          return { data, blocks263, biomes263, structure2Tables, templatePack: templatePack || null };
+          return { data, blocks263, biomes263, structure2Tables, templatePack: templatePack || null, templatePaintPack: templatePaintPack || null };
         });
     }
     return this._gen263Promise;
@@ -8045,7 +8245,7 @@ export class LocalServer {
 
   async enableGen263() {
     try {
-      const { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, structure2Tables: structure2TablesData, templatePack: templatePackData } = await this.fetchGen263();
+      const { data: gen263Data, blocks263: blocks263Data, biomes263: biomes263Data, structure2Tables: structure2TablesData, templatePack: templatePackData, templatePaintPack: templatePaintPackData } = await this.fetchGen263();
       if (!gen263Data || !blocks263Data || !biomes263Data) throw new Error('26.3 datapack missing');
       const t0 = Date.now();
       const adapter = createGenerator263Adapter({
@@ -8062,6 +8262,7 @@ export class LocalServer {
         structures2Path: this.gen263Structures2Path(),
         structure2Tables: structure2TablesData,
         templatePack: templatePackData || null,
+        templatePaintPack: templatePaintPackData || null,
         convertPath: this.gen263ConvertPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;
@@ -12558,8 +12759,9 @@ export class LocalServer {
         if (this.shulkers && /(^|_)shulker_box$/.test(n263)) this.shulkers.delete(key);
         if (this.skulls && (/_head$|_skull$/.test(n263))) this.skulls.delete(key);
         if (this.beehives && (n263 === 'beehive' || n263 === 'bee_nest')) this.beehives.delete(key);
-        if (this.chestLoot && (n263 === 'barrel' || /_chest$/.test(n263))) this.chestLoot.delete(key);
+        if (this.chestLoot && (n263 === 'barrel' || /_chest$/.test(n263) || n263 === 'decorated_pot')) this.chestLoot.delete(key);
         if (this.decoratedPots && n263 === 'decorated_pot') this.decoratedPots.delete(key);
+        if (this.structureBlockEntities) this.structureBlockEntities.delete(key);
         if (n263 === 'flower_pot' || /^potted_/.test(n263)) {
           const t = this.pots && this.pots.get(key);
           if (t) {
@@ -18740,21 +18942,11 @@ export class LocalServer {
   }
 
   genChestLoot(x, z) {
-    const rnd = chunkRandom(this.seed, x * 3 + 7, z * 5 + 11);
-    const pool = [
-      [264, 1, 3], [265, 1, 4], [266, 1, 3], [331, 1, 4], [287, 2, 6], [296, 1, 3],
-      [297, 1, 2], [318, 1, 4], [345, 0, 0], [329, 0, 0], [280, 1, 2], [287, 3, 7],
-    ];
-    const loot = new Array(27).fill(null);
-    const n = 2 + rnd.nextInt(4);
-    for (let i = 0; i < n; i++) {
-      const [id, lo, hi] = pool[rnd.nextInt(pool.length)];
-      if (hi <= 0) continue;
-      const slot = rnd.nextInt(27);
-      loot[slot] = { id, count: lo + rnd.nextInt(hi - lo + 1), damage: 0, nbt: null };
-    }
-    if (rnd.nextInt(4) === 0) loot[rnd.nextInt(27)] = { id: 322, count: 1, damage: 0, nbt: null }; // golden apple
-    return loot;
+    // Item 10: no hand-coded pools. Unknown containers use the real 26.3
+    // simple_dungeon chest table, seeded deterministically from world+x/z.
+    return rollStructureLoot('chests/simple_dungeon', {
+      worldSeed: this.seed, x: x | 0, y: 0, z: z | 0, slots: 27,
+    });
   }
 
   onSign(p) {

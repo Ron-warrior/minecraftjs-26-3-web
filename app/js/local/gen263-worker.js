@@ -233,6 +233,7 @@ self.onmessage = async (e) => {
     initInfo = {
       seed: m.seed, structures: m.structures !== false,
       templatePack: m.templatePack || null,
+      templatePaintPack: m.templatePaintPack || null,
       structure2Tables: m.structure2Tables || null,
       biomes263: m.biomes263 || null,
       structures2Path: m.structures2Path || 'auto',
@@ -261,6 +262,7 @@ self.onmessage = async (e) => {
         structures2Path: m.structures2Path || 'auto',
         structure2Tables: m.structure2Tables || null,
         templatePack: m.templatePack || null,
+        templatePaintPack: m.templatePaintPack || null,
         convertPath: m.convertPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,
@@ -273,6 +275,7 @@ self.onmessage = async (e) => {
       const finfo = gen._raw ? gen._raw().featuresInfo : null;
       const sinfo = gen._raw ? gen._raw().structuresInfo : null;
       const s2info = gen._raw ? gen._raw().structures2Info : null;
+      const tpinfo = gen._raw ? gen._raw().templatesInfo : null;
       const cinfo = gen && gen.convertInfo ? gen.convertInfo : null;
       self.postMessage({
         type: 'ready', initMs,
@@ -285,6 +288,7 @@ self.onmessage = async (e) => {
           structures: !!(sinfo && sinfo.used), structuresError: (sinfo && sinfo.error) || null,
           structures2: !!(s2info && s2info.used), structures2Error: (s2info && s2info.error) || null,
           templates: !!(gen && gen.templateReady), templatePackReceived: !!m.templatePack,
+          templatesPaint: !!(tpinfo && tpinfo.paintReady), templatePaintPackReceived: !!m.templatePaintPack,
           nether: false, netherError: null,
           end: false, endError: null,
           convert: !!(cinfo && cinfo.used), convertError: (cinfo && cinfo.error) || null,
@@ -420,6 +424,11 @@ function run(m) {
       chestLoot: out.chestLoot || [], spawns: out.spawns || [],
       tileLoot: out.tileLoot || [], spawners: out.spawners || [],
       structures: out.structures || { starts: {}, References: {} },
+      structureBlockEntities: out.structureBlockEntities || [],
+      structureChests: out.structureChests || [],
+      structureSpawners: out.structureSpawners || [],
+      structureEntities: out.structureEntities || [],
+      templateInfo: out.templateInfo || null,
     });
     postMs = nowMs() - tp;
   } catch (err) {

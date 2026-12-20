@@ -94,14 +94,32 @@ their JS paths.
   monuments, ocean ruins, shipwrecks, ruined portals, outposts, villages,
   trial chambers and abandoned camps with 18 biome variants).
   `structures-wasm263.js` runs starts, piece lists, boxes, fence shapes and
-  terrain fit in Rust on the same 5x5 volume; `?structures=js` forces JS and a
-  failed call falls back per chunk. Trial chambers and abandoned camps use the
-  26.3 structure-set biome tags, spacing/separation, start height, copper-bulb
-  degradation rules and terrain adaptation (`encapsulate` / `beard_thin`),
-  with `trial_spawner`, `vault`, `chest`, `dispenser`, `campfire`, camp chest,
-  barrel, bed and tree blocks; their layouts are procedural approximations of the jigsaw
-  pools because the repo has no `.nbt` templates or chest/vault loot tables,
-  so exact vanilla template geometry and container loot are not claimed.
+  terrain fit check in Rust on the same 5x5 volume; `?structures=js` forces JS
+  and a failed call falls back per chunk. Item 10 (2026-12-20) moved the Rust
+  table back to the 14 structures26 sets (44 entries); the 7 structures2-owned
+  sets are trimmed at load in `gen263.js` (`sanitizeStructureTables263`).
+  Template-backed structures (trial chambers, abandoned camps, villages,
+  outposts, ancient cities, trail ruins, bastion, ocean ruins, shipwrecks,
+  ruined portals, woodland mansion, end city and the other template families)
+  are now painted from the real 26.3 `.nbt` templates (1,511 templates, 245
+  pools, 40 processor lists, 52 structure defs, 21 sets) by
+  `templates-pass263.js`: full jigsaw assembly, mirror/rotation across all
+  35,723 states, template air placed, processor lists with vanilla positional
+  RNG, real non-jigsaw layouts, biome/dimension gates from the 26.3 structure
+  JSONs, terrain matching and a terrain-adaptation post-pass, and template
+  block entity / chest / spawner / entity records on chunks. Container loot
+  rolls from 137 real 26.3 tables in `app/data/mc263-structure-loot.json` (the
+  hand-coded chest pool is gone); decorated pots with `LootTable` roll their
+  real `pots/trial_chambers/*` table into the single-slot `chestLoot` map,
+  and `structureBlockEntities` entries clear on block clear. The Rust
+  template painter
+  (`rustcore/src/templates.rs`, `structure-templates-paint.bin` 1,507,116
+  bytes) handles processor-free rigid template blocks; every JS fallback is
+  counted and listed in `templateInfo`/stats, and
+  `tests/test-template-rust263.mjs` checks Rust vs JS block parity (4,553
+  checks). Remaining approximations: terrain adaptation is a post-pass (not a
+  terrain-density change), `ocean_monument` is procedural (no monument
+  templates in 26.3), and waterlogging neighbour fill is not reproduced.
 - `structures2_*` — modern 26.3 structures: stronghold, ancient city, woodland
   mansion, trail ruins, nether fortress/bastion/fossil and end city. Used by
   the overworld generator and by the live native Nether/End generators

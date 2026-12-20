@@ -68,6 +68,12 @@ mod structures2;
 // 26.3 block-state conversion (convert26_*).
 mod convert;
 mod codec;
+mod templates;
+pub use templates::{
+    tpl263_clear_stats, tpl263_fallback, tpl263_fallback_count, tpl263_find, tpl263_last_count,
+    tpl263_load, tpl263_paint, tpl263_paint_at, tpl263_ready, tpl263_result_len, tpl263_result_ptr,
+    tpl263_state_count, tpl263_template_count, tpl263_version,
+};
 // R9: entity ticks and mob AI (entity_*).
 mod loot;
 mod loot_tables;

@@ -10,7 +10,10 @@ asserts his number, so a future change that breaks parity fails
 (`tests/test-parity-*.mjs`, 30 files, 1,184 checks, re-run 2026-12-20).
 
 Updated 2026-12-20: parity lock count, chiseled bookshelf, hanging signs,
-armadillo and 26.3 item names below reflect the current tree at main `b6e89466`.
+armadillo and 26.3 item names below reflect the current tree at main `9c1ed3b9`.
+Item 10 (structure template fidelity) makes the structure templates, jigsaw
+assembly, processor lists, template chest loot/entities and biome gates real;
+the remaining approximations are listed in section 4b.
 
 Status key:
 
@@ -174,6 +177,63 @@ Measured (seed 42): 1.8 chunk 2,20 saves `minecraft:mineshaft` with
 `save()` and after a new server restores the region. 26.3 chunk 1,130 saves
 `minecraft:shipwreck` with `BB: [28, 56, 2092, 35, 63, 2099]` and reads the same
 box back. The new test is `tests/test-structure-starts.mjs` (34 checks).
+
+## 4b. Structure templates and jigsaw are real 26.3 now (2026-12-20)
+
+Item 10 replaced the approximated structure pass with the real 26.3 data and
+rules:
+
+- **Template engine.** The 1,511 real `.nbt` templates (1,170,664 blocks
+  including 607,252 air blocks and 4,272 jigsaw blocks) load through
+  `app/js/local/vanilla26/template263.js`, with vanilla mirror (`LEFT_RIGHT`
+  flips Z, `FRONT_BACK` flips X, mirror before rotation), rotation over all
+  35,723 states × 12 transforms, all palettes, template air placed by default,
+  `structure_void` dropped, `structure_block` skipped, all 40 real processor
+  lists with vanilla positional RNG and block entity modifiers, and
+  `LootTableSeed` set from the placement random.
+- **Jigsaw.** `jigsaw263.js` is a full `JigsawPlacement` port: pool shuffles,
+  weighted template expansion, pool aliases, placement priorities,
+  VoxelShape 0.25 deflate, expansion hack, groundLevelDelta, junctions,
+  list/feature/empty pools, terrain-matching height, `start_jigsaw_name`
+  anchor and vanilla RNG order. Non-jigsaw families (shipwreck, ocean ruin,
+  ruined portal, igloo, nether fossil, end city, woodland mansion) use their
+  real vanilla layouts; 26.3 `ocean_monument` is procedural
+  `OceanMonumentPieces`, so it has no NBT templates.
+- **Worldgen data.** Starts come from the 52 real 26.3 structure JSONs and 21
+  real structure sets. Every type is gated by its own `biomes` tag and
+  dimension: `bastion_remnant`, `nether_fossil` and `ruined_portal_nether`
+  are Nether-only (dim 1), `end_city` is End-only (dim 2).
+- **Template records and loot.** Chests, barrels, pots, dispensers and other
+  containers with NBT become `structureChests`/`structureBlockEntities`
+  records on the chunk; spawner blocks become `structureSpawners`; template
+  entities become `structureEntities`. Loot rolls from 137 real 26.3 loot
+  tables (`app/data/mc263-structure-loot.json`), not a hand-coded pool; the
+  old `genChestLoot` pool is replaced by a real `chests/simple_dungeon` roll.
+  Decorated pots with `LootTable` roll their real `pots/trial_chambers/*`
+  table (1 slot) into the single-slot `chestLoot` map, `clearBlockEntityAt`
+  removes `structureBlockEntities` entries when a block is cleared, and the
+  stronghold set keeps its `preferred_biomes`.
+  Spawn overrides follow the real JSON: `pillager_outpost` (monster, full box,
+  pillager), `fortress` (monster, piece box, blaze/zombified_piglin/
+  wither_skeleton/skeleton/magma_cube), `monument` (guardian; empty axolotls
+  and underground_water_creature), `swamp_hut` (cat/witch), `ancient_city`
+  and `trial_chambers` (all categories empty).
+- **Rust template painter.** `rustcore/src/templates.rs` paints precompiled
+templates from `app/assets/minecraft/structure-templates-paint.bin`
+  (1,507,116 bytes; wasm 1,510,032 bytes) and returns a fallback flag when a
+  piece is painted in JS. Its parity test compares Rust and JS block sets on
+  all 1,511 templates at rotation 0 and 250+ templates × 4 rotations × 3
+  mirrors (4,553 checks, 0 differences).
+- **Approximations that remain.** Terrain adaptation is a post-generation
+  pass (beard_thin/beard_box kernel ring, conservative bury, 3-block
+  tuff/stone encapsulate shell), not a Beardifier terrain-density change;
+  waterlogging neighbour fill is not reproduced; the browser full-cube
+  classification uses a tag/name heuristic; multi-palette selection uses the
+  caller-supplied placement random; loot details (enchant_with_levels picks
+  one weighted enchant, set_damage uses the legacy damage field,
+  exploration_map uses a synthetic map id, slot placement uses shuffle/split)
+  and the 1/3 spawn-override pack chance are approximations; the new server
+  block entity maps are in memory and not saved.
 
 ## 5. What the numbers mean for a player
 

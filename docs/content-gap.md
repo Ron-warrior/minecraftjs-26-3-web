@@ -485,6 +485,54 @@ Focused tests: `tests/test-legacy-item-names263.mjs`,
 `tests/test-legacy-opacity263.mjs`, `tests/test-wall-fallback263.mjs` and
 `tests/test-decorated-pot263.mjs` (all wired in `tests/test-263-all.sh`).
 
+## Structure template update (item 10)
+
+Item 10 makes the 26.3 structure templates real: 1,511 templates (1,170,664
+blocks including 607,252 air blocks and 4,272 jigsaw blocks), 245 pools, 40
+processor lists, 52 structure definitions and 21 structure sets now run
+through a real template engine (vanilla mirror and rotation, all palettes,
+template air placed, structure_void dropped, all processor types with vanilla
+positional RNG and block entity modifiers, LootTableSeed, entity transforms),
+a full `JigsawPlacement` port (pool shuffles, weighted template expansion,
+aliases, priorities, VoxelShape 0.25 deflate, expansion hack,
+groundLevelDelta, junctions, list/feature/empty pools, terrain matching,
+start_jigsaw_name anchor, vanilla RNG order), real non-jigsaw family layouts
+(shipwreck, ocean ruin, ruined portal, igloo, nether fossil, end city,
+woodland mansion), per-def biome tags and dimension gates, template block
+entities/chest loot/spawners/entities on chunks, and spawn overrides from the
+real JSON (pillager_outpost, fortress, monument, swamp_hut; ancient_city and
+trial_chambers empty). Structure containers roll from 137 real 26.3 loot
+tables in `app/data/mc263-structure-loot.json` (206,142 bytes: 58 chests,
+1 barrel, 1 pot, 3 dispensers, 6 archaeology, 5 spawners and others), not
+hand-coded pools; the old `genChestLoot` pool is replaced by a real
+`chests/simple_dungeon` roll. Decorated pots with `LootTable` roll their
+real `pots/trial_chambers/*` table (1 slot) into the single-slot `chestLoot`
+map, `clearBlockEntityAt` removes `structureBlockEntities` entries when a
+block is cleared, and the stronghold set keeps its `preferred_biomes`. The
+Rust template painter (`rustcore/src/
+templates.rs`, `tools/build-template-paint263.mjs`) uses the precompiled
+`app/assets/minecraft/structure-templates-paint.bin` pack (1,507,116 bytes,
+wasm 1,510,032 bytes) and records every JS fallback in `templateInfo`/stats;
+its parity test passes 4,553 checks. Terrain adaptation is a post-generation
+pass (beard_thin/beard_box kernel ring, conservative bury, 3-block tuff/stone
+encapsulate shell), not a Beardifier density change; in 26.3 `ocean_monument`
+is procedural `OceanMonumentPieces` with no monument NBT templates;
+waterlogging handles the placed cell and not vanilla's neighbour fill; loot
+and spawn details (enchant_with_levels, set_damage, synthetic map id,
+shuffle/split slot placement, 1/3 spawn override pack chance) are
+approximated, and the new server block entity maps are in memory only.
+
+Focused item 10 tests: `tests/test-template-engine263.mjs` (210),
+`tests/test-jigsaw-engine263.mjs` (237), `tests/test-jigsaw-live263.mjs`
+(147), `tests/test-template-families263.mjs` (411),
+`tests/test-template-rust263.mjs` (4,553),
+`tests/test-structure-loot-server263.mjs` (439), `tests/test-terrain-fit263.mjs`
+(95), `tests/test-spawn-overrides263.mjs` (191),
+`tests/test-processor-lists263.mjs` (240), `tests/test-worker-template263.mjs`
+(46), `tests/test-biome-gate263.mjs` (677),
+`tests/test-loot-integration263.mjs` (154) and `tests/test-pot-loot263.mjs`
+(50).
+
 ## Remaining limits
 
 - **Template and fossil features are JS-only.** The 26.3 templates for
@@ -515,7 +563,7 @@ Focused tests: `tests/test-legacy-item-names263.mjs`,
 
 ## Current counts and open list (2026-12-20)
 
-Counts re-run on this tree (main `b6e89466`): 240 features, 273 placed
+Counts re-run on this tree (main `9c1ed3b9`): 240 features, 273 placed
 feature files, 373 placed entries (273 registry + 100 inline children; 357
 Rust-supported, 16 template/fossil JS-only), 67 biomes, 86 biome tags, 52
 structure types, 21 structure sets, 1,511 structure templates, 245 template
@@ -523,7 +571,11 @@ pools, 40 processor lists, 1,286 blocks / 35,723 states, 1,658 items, 2,042
 recipes, 1,201 block loot tables, 109 entity loot tables (+4 fishing tables),
 87/87 mobs, 643 tags, 1,991 sound events, 43 enchantments, 51 damage types,
 1,286 blockstate files, 51 paintings, 44 serializers / 187 classes / 161
-entity names.
+entity names. Item 10 adds 137 structure loot tables (1,201 block loot tables
+plus 137 structure tables), a 1,507,116-byte Rust template paint pack, a
+1,510,032-byte wasm core, 1,170,664 template blocks (607,252 air, 4,272
+jigsaw) and 13 new test files (including `tests/test-pot-loot263.mjs` for
+decorated pot loot, block entity cleanup and stronghold preferred biomes).
 
 The full open list with sizes and owner files is in
 `docs/parity-audit-26.3.md`. Audit item 9 closed the added-mob AI gap: all 39
@@ -535,9 +587,11 @@ in JS and Rust, bogged arrows carry poison and added-mob AI state survives
 save/load; item 9 has 40 per-mob test files in `tests/mobs263/`. Summary in priority order (S = hours, M = days,
 L = 1-2 weeks, XL = a month or more):
 
-1. Structure template fidelity (M) — `app/js/local/vanilla26/templates-pass263.js`,
-   `jigsaw263.js`, `template-structures263.js`, `template263.js`,
-   `tools/build-structure-templates263.mjs`.
+1. Structure template leftovers (S) — `app/js/local/vanilla26/templates-pass263.js`,
+   `terrain-fit263.js`, `template263.js`, `spawn-overrides263.js`,
+   `loot-structure263.js`, `server.js` (terrain-adaptation post-pass,
+   procedural `ocean_monument`, waterlogging neighbour fill, loot/spawn
+   approximations, in-memory block entity maps).
 2. Other entity approximations (S-M) — `boats263.js`, `minecarts263.js`,
    `fishing263.js`, `leash263.js`, `area-cloud263.js`, `conduit263.js`,
    `display263.js`, `frames-paintings263.js`, `app/js/game/other-entities263.js`,

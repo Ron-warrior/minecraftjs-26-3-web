@@ -186,19 +186,12 @@ function findCampCandidate(adapter, seed, skip) {
         if (skip.has(cx + ',' + cz)) continue;
         // Cheap prefilter: the surface biome of these temperate biomes is the
         // same as the noise biome at quart y 16; the real chunk generation
-        // below verifies the surface-height biome tag.
+        // below verifies the surface-height biome tag. The camp variant and
+        // chest piece now come from the real shuffled template pools, so the
+        // caller checks the generated start instead of guessing from the RNG.
         const biome16 = stripNs(raw.biomeAtQuart((cx * 16 + 8) >> 2, 16, (cz * 16 + 8) >> 2));
         if (!allCampBiomes.has(biome16)) continue;
-        const rng = new StructureRandom(0);
-        rng.setLargeFeatureSeed(BigInt(seed), cx, cz);
-        rng.nextInt(4); // rot
-        rng.nextInt(10); // tent variant
-        const campRoll = rng.nextInt(49);
-        const hasChest = campRoll < 15;
-        const cand = { cx, cz, biome16, hasChest };
-        if (hasChest) return cand;
-        if (!fallback) fallback = cand;
-        if (radius >= 6 && fallback) return fallback;
+        return { cx, cz, biome16 };
       }
     }
   }
@@ -401,7 +394,7 @@ for (const seed of SEEDS) {
   // ---- abandoned camps ----------------------------------------------------
   let camp = null;
   const campSkip = new Set();
-  for (let attempt = 0; attempt < 8 && !camp; attempt++) {
+  for (let attempt = 0; attempt < 24 && !camp; attempt++) {
     const cand = findCampCandidate(adapter, seed, campSkip);
     if (!cand) break;
     campSkip.add(cand.cx + ',' + cand.cz);
@@ -411,11 +404,11 @@ for (const seed of SEEDS) {
     if (!id) continue;
     const start = starts[id];
     const hasChest = (start.Children || []).some((p) => String(p.id).includes('_chest_'));
-    if (!hasChest && attempt < 7) continue;
+    if (!hasChest) continue;
     const jsChunk = jsAdapter.genChunkNative(cand.cx, cand.cz);
     const jsStart = jsChunk.structures && jsChunk.structures.starts && jsChunk.structures.starts[id];
     const cmp = compareNativeChunks(chunk, jsChunk);
-    if ((!jsStart || JSON.stringify(jsStart) !== JSON.stringify(start) || cmp.diffs !== 0) && attempt < 7) {
+    if (!jsStart || JSON.stringify(jsStart) !== JSON.stringify(start) || cmp.diffs !== 0) {
       continue;
     }
     camp = { cand, chunk, start, id, jsChunk, jsStart, cmp };

@@ -38,7 +38,9 @@ const CASES = [
   { setId: 'minecraft:shipwreck', cx: 1, cz: 130, palette: ['spruce_stairs', 'planks', 'water'] },
   { setId: 'minecraft:buried_treasure', cx: 7, cz: 61, palette: ['sandstone', 'sand', 'chest'] },
   { setId: 'minecraft:swamp_hut', cx: 197, cz: 333, palette: ['log', 'planks', 'vine'] },
-  { setId: 'minecraft:ocean_ruin_cold', cx: 3, cz: 10, palette: ['stonebrick', 'cobblestone', 'water'] },
+  // Real 26.3 picks underwater_ruin/brick_4 here (stone bricks + chest; no
+  // plain cobblestone).
+  { setId: 'minecraft:ocean_ruin_cold', cx: 3, cz: 10, palette: ['stonebrick', 'water', 'chest'] },
   { setId: 'minecraft:ruined_portal', cx: 8, cz: 61, palette: ['obsidian', 'netherrack', 'stonebrick'] },
 ];
 

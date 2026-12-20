@@ -2,7 +2,13 @@
 
 Written 2026-12-12. Updated 2026-12-20: the 26.3 data parity audit section
 and the mob, structure, brewing, sound, particle and priority rows were
-rebuilt against main `b6e89466` (see `docs/parity-audit-26.3.md`).
+rebuilt against main `9c1ed3b9` with item 10 added (real 26.3 structure
+templates: full JigsawPlacement port, vanilla mirror/rotation, all 40
+processor lists, real non-jigsaw family layouts, 21 real structure sets,
+per-def biome gates, terrain matching and adaptation pass, template block
+entities/chest loot/entities, 137 real structure loot tables, spawn overrides
+and the Rust template painter with a JS fallback flag; see
+`docs/parity-audit-26.3.md`).
 Updated 2026-12-19 for item 2: all 341 legacy block rows
 now drop what 26.3 drops through `drops263` and the shared loot compiler.
 Updated 2026-12-18 for the legacy block row names, sounds
@@ -139,9 +145,15 @@ What is **still not 26.3** on the live path:
   `tools/check-registry263.mjs` and `tests/test-registry-consistency263.mjs`
   check the registries stay consistent.
 - The 26.3 generator is not fully vanilla: all 52 structure types use the real
-  1,511 26.3 `.nbt` templates and 245 template pools, but jigsaw assembly is
-  not bit-exact, terrain fitting is thin, and template chest loot and mobs are
-  not placed; Nether/End saves keep the legacy cell form. Live 26.3 biome colour/effect
+  1,511 26.3 `.nbt` templates, 245 template pools, 40 processor lists and 21
+  structure sets. Item 10 made jigsaw assembly (JigsawPlacement port), mirror
+  and rotation, processor lists, non-jigsaw family layouts, template block
+  entities, chest loot, template entities, spawner blocks, spawn overrides
+  and per-def biome gates real. What remains: terrain adaptation is a
+  post-generation pass, `ocean_monument` is procedural (26.3 has no monument
+  NBT templates), waterlogging neighbour fill is not reproduced, and the
+  loot/spawn approximations in gap 1 apply; Nether/End saves keep the legacy
+  cell form. Live 26.3 biome colour/effect
   selection now uses the native 26.3 biome table (see the 2026-12-17 note at
   the end of this file); legacy 1.8 saves/worlds keep the 1.8 palette.
 
@@ -159,7 +171,7 @@ Almost every gap below is one of two kinds:
 |---|---|---|---|
 | Live terrain/biomes | Partly ★ | XL | 26.3 worlds use the 26.3 generator over y -64..319 (24 sections) through the staged Rust terrain path (`aquifer26_*`/`surface26_*`/`carver26_*` in `terrain-wasm263.js`, with `terrain26_*` fallback), with native state ids (deepslate below y=0, copper, amethyst, sculk and the rest of the 26.3 palette) in `sections263`; 1.8 saves keep the 1.8 GenLayer and 0..255. `?terrain=js`, `?carve=js`, `?aquifer=js` and `?surface=js` keep the JS stages. Native 26.3 biome id columns now flow to the client (`Chunk.biomes263`, `World.getBiome263`, `SliceWorld.getBiome263`, `map_chunk` `pkt.biomes263`); live mesher tints, sky/fog/cloud/water-fog colours and map colours use the 26.3 biome effects with the 1.8 palette only as fallback when no 26.3 biome exists (see the 2026-12-17 note at the end). Structures are incomplete (below). |
 | Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Live 26.3 worldgen uses it for biome names, ids, placement and structures (`gen263.js`, `generator263.js`). Native 26.3 biome ids are stored on server/client chunks (`c.biomes263`, `Chunk.biomes263`) and mesh slices, so the live legacy mesher (`mesher.js`) takes grass/foliage/dry-foliage/water tint from `render/tint263.js` (swamp/dark-forest modifiers, fixed spruce/birch leaf colours, lily pad), the renderer takes sky/fog/water-fog/cloud colours from biome effects via `sky.js biomeSkyFog263`, and map colours use `world/map-colours263.js`. `world/biomes.js` is only the fallback for legacy 1.8 saves/worlds or missing 26.3 biome data. Live climate consumers (`world/biome-live263.js`, used by `render/weather.js` rain/snow type, `render/shader-frame.js` temperature/precipitation uniforms, `render/entity-renderer.js` temperature, the `game.js` eye temperature and the F3 biome line) also prefer 26.3 biome data with the legacy table as fallback. The main thread initialises `biomes263` and `tint263` in `assets.js` so renderer/particle lookups have the table. |
-| Structures | Partly ★ | M | Live 26.3: all 21 vanilla 26.3 structure sets / 52 types are placed, using the real 1,511 26.3 `.nbt` templates (245 template pools, 40 processor lists, packed in `structure-templates.bin`, 5,253,476 bytes). Rust `structures26_*` / `structures2_*` handle placement with `?structures=js` fallback; templates are painted from the packed NBT data. Covered by `tests/test-structures263.mjs`, `tests/test-structures3-263.mjs` and the template tests. Remaining approximations: jigsaw assembly is not bit-exact vanilla, terrain fitting is thin (small beard, tuff shell for trial chambers), template block entities, chest loot and mobs are not placed, and mansion, ocean ruin and end city layouts are simplified. 1.8 worlds keep their legacy structure set. |
+| Structures | Mostly ★ | S | Live 26.3: all 21 vanilla 26.3 structure sets / 52 types are placed, using the real 1,511 26.3 `.nbt` templates (245 template pools, 40 processor lists, packed in `structure-templates.bin`, 5,253,476 bytes). Rust `structures26_*` / `structures2_*` handle placement with `?structures=js` fallback; templates are painted from the packed NBT data. Item 10 replaces the approximations: starts now come from the 26.3 structure JSONs (start_pool, size, start_height, start_jigsaw_name, pool_aliases, max_distance_from_center, dimension_padding, use_expansion_hack, project_start_to_heightmap), jigsaw assembly is a full `JigsawPlacement` port (pool shuffles, weighted template expansion, aliases, priorities, VoxelShape 0.25 deflate, expansion hack, groundLevelDelta, junctions, vanilla RNG order), mirror and rotation are vanilla across all 35,723 states × 12 transforms, all 40 processor lists run with vanilla positional RNG, shipwreck/ocean ruin/ruined portal/igloo/nether fossil/end city/woodland mansion use their real vanilla layouts, terrain matching uses GravityProcessor, template block entities/chest loot/spawners/entities are emitted on chunks, 137 real structure loot tables replace the hand-coded chest pool (decorated pots roll their real `pots/trial_chambers/*` table into the single-slot `chestLoot` map), spawn overrides follow the real JSON (pillager outpost, fortress, monument, swamp hut; ancient_city and trial_chambers empty), and every def is gated by its real biome tag and dimension (bastion_remnant, nether_fossil, ruined_portal_nether dim 1; end_city dim 2). The Rust template painter paints precompiled templates through wasm and records every JS fallback in `templateInfo`/stats; its parity test passes 4,553 checks. Covered by `tests/test-structures263.mjs`, `tests/test-structures3-263.mjs`, `tests/test-template-engine263.mjs`, `tests/test-jigsaw-engine263.mjs`, `tests/test-jigsaw-live263.mjs`, `tests/test-template-families263.mjs`, `tests/test-template-rust263.mjs`, `tests/test-processor-lists263.mjs`, `tests/test-structure-loot-server263.mjs`, `tests/test-terrain-fit263.mjs`, `tests/test-spawn-overrides263.mjs`, `tests/test-biome-gate263.mjs`, `tests/test-loot-integration263.mjs` and `tests/test-worker-template263.mjs`. Remaining approximations: terrain adaptation is a post-generation pass (beard_thin/beard_box kernel ring, conservative bury, 3-block tuff/stone encapsulate shell), `ocean_monument` is procedural (no monument templates in 26.3), waterlogging neighbour fill is not reproduced, the new server block entity maps are in memory only, and loot/spawn details from gap 1 apply. 1.8 worlds keep their legacy structure set. |
 | Caves | Partly | M | 1.8 saves keep seed-exact worm caves + ravines. 26.3 worlds run the staged Rust aquifer, material rules and carvers across the full -64..319 range (`aquifer26_*`, `surface26_*`, `carver26_*` via `terrain-wasm263.js`, with monolithic `terrain26_*` fallback); parity is covered by the terrain/aquifer/carver diff harnesses. |
 | Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; legacy block drops route through the real 26.3 loot tables via `drops263` (see the 26.3 data parity audit section below), while block state lookups and interactions still resolve through legacy block cells/ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
@@ -317,8 +329,11 @@ and the 26.3 generator are already live; see the dated log).
    JSON save wrapper, but full vanilla 26.3 round-trip and old-save migration
    remain. (XL)
 4. **26.3 content and mechanics** — 87/87 mobs are live with per-mob AI for the
-   39 added mobs (audit item 9), but structure template fidelity (jigsaw order,
-   terrain fit, template block entities/chest loot/mobs), other-entity and
+   39 added mobs (audit item 9) and item 10 made structure templates real
+   (jigsaw, processor lists, non-jigsaw layouts, biome gates, chest loot,
+   spawners, spawn overrides, Rust template painter); structure template
+   leftovers (terrain-adaptation post-pass, procedural `ocean_monument`,
+   waterlogging neighbour fill, loot/spawn details), other-entity and
    sound approximations, entity metadata, tag helpers, decorated pot
    behaviours, chiseled bookshelf/hanging sign block entities, legacy inline
    item defaults, recipe tag rebuild and the 16 JS-only template/fossil
@@ -536,8 +551,13 @@ it covers:
 - **Worldgen:** 240 features / 273 placed feature files, 373 placed entries
   (357 Rust + 16 template/fossil on the JS fallback), 67 biomes, 52 structure
   types, 21 structure sets, 1,511 real templates, 245 pools, 40 processor
-  lists. 0 structure types missing; structure fidelity is approximated (gap
-  M).
+  lists. 0 structure types missing; item 10 makes structure templates real
+  (full jigsaw port, vanilla mirror/rotation, all 40 processor lists,
+  137 real structure loot tables, template block entities/entities/spawners,
+  spawn overrides, per-def biome gates, terrain matching and adaptation pass,
+  Rust template painter with 4,553 parity checks). Remaining approximations:
+  terrain adaptation post-pass, procedural `ocean_monument`, waterlogging
+  neighbour fill, loot/spawn details and in-memory block entity maps (gap S).
 - **Decorated pots:** 23 sherd items and 4 faces live with recipe, sync, save,
   drop and render; wobble, insert/remove clicks, comparator, brushing and 6
   archaeology loot tables remain (gap S).

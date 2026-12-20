@@ -6,14 +6,24 @@
 // global block-state ids, rotates/mirrors block states and positions, runs
 // data-driven processors and emits blocks into a callback world.
 //
+// Semantics mirror the 26.3 client classes:
+//   StructureTemplate (transform, load ordering, placeInWorld, entities),
+//   StructurePlaceSettings (random/palette/processor settings),
+//   RuleProcessor / all RuleTest + PosRuleTest + RuleBlockEntityModifier
+//   types, BlockRotProcessor, BlockAgeProcessor, GravityProcessor,
+//   BlackstoneReplaceProcessor, ProtectedBlockProcessor, CappedProcessor,
+//   JigsawReplacementProcessor, BlockIgnoreProcessor,
+//   LavaSubmergedBlockProcessor, NopProcessor.
+//
 // Browser-safe ESM: no static node: imports. Node callers use
 // tryLoadDefaultPackNode() (process.getBuiltinModule) or setTemplatePack().
 
 import { readNbt, plain } from '../../world/nbt.js';
 import {
   initBlocks263, blockForState, getBlock263ByName, stateWith263,
-  valueOfState263, defaultState263,
+  valueOfState263, defaultState263, isAir263,
 } from '../../world/blocks263.js';
+import { JavaRandom } from '../../util/jrandom.js';
 
 const MAGIC = 'MCT263P1';
 const NS = 'minecraft:';
@@ -31,6 +41,7 @@ const rawTemplateCache = new Map();
 const poolCache = new Map();
 const processorCache = new Map();
 const structureCache = new Map();
+const structureSetCache = new Map();
 const tagCache = new Map();
 
 export function resolveId(id) {
@@ -68,6 +79,7 @@ export function setTemplatePack(bytes) {
   poolCache.clear();
   processorCache.clear();
   structureCache.clear();
+  structureSetCache.clear();
   tagCache.clear();
 }
 
@@ -112,6 +124,16 @@ function readJsonEntry(rel) {
   const bytes = readEntry(rel);
   if (!bytes) return null;
   return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function jsonIdsUnder(prefix) {
+  if (!packEntries) return [];
+  const out = [];
+  for (const rel of Object.keys(packEntries)) {
+    if (rel.startsWith(prefix) && rel.endsWith('.json')) out.push(rel.slice(prefix.length, -5));
+  }
+  out.sort();
+  return out;
 }
 
 let blockTagRawCache = null;
@@ -168,6 +190,11 @@ export function listTemplateIds() {
   return templateIdsSorted.slice();
 }
 
+export function listPoolIds() { return jsonIdsUnder('worldgen/template_pool/'); }
+export function listProcessorListIds() { return jsonIdsUnder('worldgen/processor_list/'); }
+export function listStructureIds() { return jsonIdsUnder('worldgen/structure/'); }
+export function listStructureSetIds() { return jsonIdsUnder('worldgen/structure_set/'); }
+
 function templateEntry(id) {
   if (!packEntries) return null;
   if (!templateIdToPath) listTemplateIds();
@@ -216,7 +243,10 @@ export function parseBlockStateString(str) {
   if (str == null) throw new Error('empty block state');
   if (typeof str === 'object') {
     const id = str.Name ?? str.id ?? str.name ?? str.state;
-    if (typeof id === 'string') return parseBlockStateString(id);
+    if (typeof id === 'string') {
+      if (str.Properties || str.properties) return stateFromPaletteEntry(str);
+      return parseBlockStateString(id);
+    }
     throw new Error('bad block state object');
   }
   let s = String(str).trim();
@@ -242,6 +272,22 @@ export function parseBlockStateString(str) {
 
 // ---- geometry helpers --------------------------------------------------
 
+/** Canonical mirror name: NONE, LEFT_RIGHT or FRONT_BACK. Boolean true is LEFT_RIGHT. */
+export function mirrorName(mirror) {
+  if (mirror === undefined || mirror === null || mirror === false || mirror === 0) return 'NONE';
+  if (mirror === true || mirror === 1) return 'LEFT_RIGHT';
+  const s = String(mirror).trim().toLowerCase().replace(/^minecraft:/, '');
+  if (s === 'left_right' || s === 'left-right' || s === 'leftright' || s === 'true') return 'LEFT_RIGHT';
+  if (s === 'front_back' || s === 'front-back' || s === 'frontback') return 'FRONT_BACK';
+  return 'NONE';
+}
+
+/** Vanilla mirror code: 0 NONE, 1 LEFT_RIGHT, 2 FRONT_BACK. */
+export function mirrorCode(mirror) {
+  const m = mirrorName(mirror);
+  return m === 'LEFT_RIGHT' ? 1 : m === 'FRONT_BACK' ? 2 : 0;
+}
+
 /** Output size after mirror + rotation (mirror keeps size; odd rotation swaps x/z). */
 export function transformedSize(size, rotation) {
   const sx = size[0] | 0, sy = size[1] | 0, sz = size[2] | 0;
@@ -250,14 +296,18 @@ export function transformedSize(size, rotation) {
 }
 
 /**
- * Transform a template-local position. Mirror (LEFT_RIGHT) is applied first,
- * then clockwise rotation, using the raw template size (vanilla semantics).
- * rotation: 0 NONE, 1 CLOCKWISE_90, 2 CLOCKWISE_180, 3 COUNTERCLOCKWISE_90.
+ * Transform a template-local integer position to the min-corner-relative
+ * coordinates of the rotated/mirrored box (StructureTemplate.transform with
+ * the zero offset of getZeroPositionWithTransform folded in).
+ * Mirror is applied first (LEFT_RIGHT flips Z, FRONT_BACK flips X), then
+ * clockwise rotation: 0 NONE, 1 CLOCKWISE_90, 2 CLOCKWISE_180, 3 CCW_90.
  */
 export function transformPosition(x, y, z, size, rotation, mirror) {
   const sx = size[0] | 0, sz = size[2] | 0;
+  const m = typeof mirror === 'string' ? mirrorName(mirror) : (mirror ? 'LEFT_RIGHT' : 'NONE');
   let px = x | 0, pz = z | 0;
-  if (mirror) px = sx - 1 - px;
+  if (m === 'FRONT_BACK') px = sx - 1 - px;
+  else if (m === 'LEFT_RIGHT') pz = sz - 1 - pz;
   const r = ((rotation | 0) % 4 + 4) % 4;
   switch (r) {
     case 1: return [sz - 1 - pz, y | 0, px];
@@ -267,141 +317,204 @@ export function transformPosition(x, y, z, size, rotation, mirror) {
   }
 }
 
-const DIR_CW = { north: 'east', east: 'south', south: 'west', west: 'north', up: 'up', down: 'down' };
-const DIR_OPP = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
+/**
+ * Float variant (StructureTemplate.transform(Vec3,...) in min-corner box
+ * coords). Entity positions lie in [0..size] on the max edge.
+ */
+export function transformVec3Position(x, y, z, size, rotation, mirror) {
+  const sx = size[0] | 0, sz = size[2] | 0;
+  const m = typeof mirror === 'string' ? mirrorName(mirror) : (mirror ? 'LEFT_RIGHT' : 'NONE');
+  let px = Number(x), pz = Number(z);
+  if (m === 'FRONT_BACK') px = sx - px;
+  else if (m === 'LEFT_RIGHT') pz = sz - pz;
+  const r = ((rotation | 0) % 4 + 4) % 4;
+  switch (r) {
+    case 1: return [sz - pz, Number(y), px];
+    case 2: return [sx - px, Number(y), sz - pz];
+    case 3: return [pz, Number(y), sx - px];
+    default: return [px, Number(y), pz];
+  }
+}
+
 const DIRS_CW = ['north', 'east', 'south', 'west'];
+function isDirName(d) {
+  return d === 'north' || d === 'south' || d === 'east' || d === 'west' || d === 'up' || d === 'down';
+}
+function mirrorDir(d, m) {
+  if (m === 'LEFT_RIGHT') {
+    if (d === 'north') return 'south';
+    if (d === 'south') return 'north';
+  } else if (m === 'FRONT_BACK') {
+    if (d === 'east') return 'west';
+    if (d === 'west') return 'east';
+  }
+  return d;
+}
 function rotDir(d, steps) {
-  d = String(d);
   if (d === 'up' || d === 'down') return d;
   const i = DIRS_CW.indexOf(d);
   if (i < 0) return d;
-  return DIRS_CW[(i + steps) % 4];
+  return DIRS_CW[(i + (steps | 0)) % 4];
 }
-function mirrorDir(d) {
-  if (d === 'east') return 'west';
-  if (d === 'west') return 'east';
-  return d;
-}
-const RAIL_SHAPE_CW = {
+function mapDir(d, steps, m) { return rotDir(mirrorDir(d, m), steps); }
+
+// BaseRailBlock.rotate / .mirror for the 10 rail shapes.
+const RAIL_SHAPES = new Set([
+  'north_south', 'east_west', 'ascending_north', 'ascending_south', 'ascending_east', 'ascending_west',
+  'south_east', 'south_west', 'north_west', 'north_east',
+]);
+const RAIL_CW = {
   north_south: 'east_west', east_west: 'north_south',
   ascending_north: 'ascending_east', ascending_east: 'ascending_south',
   ascending_south: 'ascending_west', ascending_west: 'ascending_north',
   south_east: 'south_west', south_west: 'north_west',
   north_west: 'north_east', north_east: 'south_east',
 };
-const RAIL_SHAPE_MIRROR = {
+const RAIL_MIRROR_LR = {
+  north_south: 'north_south', east_west: 'east_west',
+  ascending_north: 'ascending_south', ascending_south: 'ascending_north',
+  ascending_east: 'ascending_east', ascending_west: 'ascending_west',
+  south_east: 'north_east', south_west: 'north_west',
+  north_west: 'south_west', north_east: 'south_east',
+};
+const RAIL_MIRROR_FB = {
   north_south: 'north_south', east_west: 'east_west',
   ascending_north: 'ascending_north', ascending_south: 'ascending_south',
   ascending_east: 'ascending_west', ascending_west: 'ascending_east',
   south_east: 'south_west', south_west: 'south_east',
-  north_east: 'north_west', north_west: 'north_east',
+  north_west: 'north_east', north_east: 'north_west',
 };
-const RAIL_SHAPES = new Set(Object.keys(RAIL_SHAPE_CW));
 const STAIR_SHAPES = new Set(['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right']);
 
-function mapFacingValue(v, rotSteps, mirror) {
-  let d = String(v);
-  if (!(d in DIR_CW)) return v;
-  if (mirror) d = mirrorDir(d);
-  return rotDir(d, rotSteps);
+function railRotate(shape, steps) {
+  let v = shape;
+  for (let i = 0; i < steps; i++) v = RAIL_CW[v] || v;
+  return v;
 }
 
 /**
- * Rotate/mirror one 26.3 global block state. Mirror is applied first, then
- * clockwise rotation. Unknown blocks or unmapped properties return the state
- * unchanged.
+ * Rotate/mirror one 26.3 global block state. Mirror is applied first
+ * (LEFT_RIGHT flips Z / north<->south, FRONT_BACK flips X / east<->west),
+ * then clockwise rotation. Mirrors the BlockState.mirror/rotate overrides in
+ * the 26.3 block classes for every orientation-bearing property.
  */
 export function orientStateFor(state, rotation, mirror) {
   ensureBlocksReady();
   const rotSteps = ((rotation | 0) % 4 + 4) % 4;
-  if (!rotSteps && !mirror) return state;
+  const m = typeof mirror === 'string' ? mirrorName(mirror) : (mirror ? 'LEFT_RIGHT' : 'NONE');
+  if (!rotSteps && m === 'NONE') return state;
   const block = blockForState(state);
   if (!block) return state;
+  // FireBlock does not override rotate/mirror in vanilla.
+  if (block.name === 'fire') return state;
   const schema = block.states || [];
   if (!schema.length) return state;
+  // Fast skip: no orientation-sensitive property on this block.
+  let sensitive = false;
+  let rot16 = false;
+  for (const p of schema) {
+    const n = p.name;
+    if (n === 'facing' || n === 'axis' || n === 'shape' || n === 'orientation' || n === 'hinge'
+      || n === 'north' || n === 'east' || n === 'south' || n === 'west') { sensitive = true; break; }
+    if (n === 'rotation' && p.num_values === 16) { sensitive = true; rot16 = true; break; }
+  }
+  if (!sensitive) return state;
+
   const props = {};
   for (const p of schema) props[p.name] = valueOfState263(state, p.name);
   let changed = false;
-  const set = (k, v) => { if (props[k] !== v) { props[k] = v; changed = true; } };
+  const set = (k, v) => { if (v !== undefined && props[k] !== v) { props[k] = v; changed = true; } };
 
-  // full horizontal connections: north/east/south/west (fences, walls, wires,
-  // vines, mushroom blocks, ...).
-  let handled4 = false;
-  if (props.north !== undefined && props.east !== undefined && props.south !== undefined && props.west !== undefined) {
-    handled4 = true;
-    const old = { north: props.north, east: props.east, south: props.south, west: props.west };
-    const out = {};
-    for (const dir of DIRS_CW) {
-      // old direction that ends up at `dir`
-      let src = DIRS_CW[(DIRS_CW.indexOf(dir) - rotSteps + 4) % 4];
-      if (mirror) src = mirrorDir(src);
-      out[dir] = old[src];
+  // StairBlock.mirror (exact, then rotation only turns facing).
+  if (STAIR_SHAPES.has(props.shape) && typeof props.facing === 'string') {
+    let facing = props.facing;
+    let shape = props.shape;
+    if (m === 'LEFT_RIGHT' && (facing === 'north' || facing === 'south')) {
+      facing = facing === 'north' ? 'south' : 'north';
+      if (shape === 'outer_left') shape = 'outer_right';
+      else if (shape === 'outer_right') shape = 'outer_left';
+      else if (shape === 'inner_left') shape = 'inner_right';
+      else if (shape === 'inner_right') shape = 'inner_left';
+    } else if (m === 'FRONT_BACK' && (facing === 'east' || facing === 'west')) {
+      facing = facing === 'east' ? 'west' : 'east';
+      if (shape === 'outer_left') shape = 'outer_right';
+      else if (shape === 'outer_right') shape = 'outer_left';
     }
-    set('north', out.north); set('east', out.east); set('south', out.south); set('west', out.west);
+    set('facing', rotDir(facing, rotSteps));
+    set('shape', shape);
+    return changed ? stateWith263(block.name, props) : state;
   }
 
-  if (typeof props.facing === 'string' && (props.facing in DIR_CW)) {
-    set('facing', mapFacingValue(props.facing, rotSteps, mirror));
+  // DoorBlock.mirror: rotate by the mirror axis of the facing, toggle hinge.
+  const isDoor = (props.hinge === 'left' || props.hinge === 'right')
+    && typeof props.facing === 'string' && (props.half === 'upper' || props.half === 'lower')
+    && /(^|_)door$/.test(block.name);
+
+  // BaseRailBlock.rotate / .mirror.
+  if (RAIL_SHAPES.has(props.shape)) {
+    let shape = props.shape;
+    if (m === 'LEFT_RIGHT') shape = RAIL_MIRROR_LR[shape] || shape;
+    else if (m === 'FRONT_BACK') shape = RAIL_MIRROR_FB[shape] || shape;
+    shape = railRotate(shape, rotSteps);
+    set('shape', shape);
   }
-  if (typeof props.axis === 'string' && props.axis !== 'y' && (rotSteps & 1)) {
-    set('axis', props.axis === 'x' ? 'z' : props.axis === 'z' ? 'x' : props.axis);
-  }
-  if (typeof props.shape === 'string') {
-    if (RAIL_SHAPES.has(props.shape)) {
-      let v = props.shape;
-      if (mirror) v = RAIL_SHAPE_MIRROR[v];
-      for (let i = 0; i < rotSteps; i++) v = RAIL_SHAPE_CW[v];
-      set('shape', v);
-    } else if (STAIR_SHAPES.has(props.shape) && mirror) {
-      const m = { inner_left: 'inner_right', inner_right: 'inner_left', outer_left: 'outer_right', outer_right: 'outer_left' };
-      if (m[props.shape]) set('shape', m[props.shape]);
-    }
-  }
-  if (typeof props.hinge === 'string' && (props.hinge === 'left' || props.hinge === 'right') && mirror) {
-    set('hinge', props.hinge === 'left' ? 'right' : 'left');
-  }
-  if (typeof props.rotation === 'string' || typeof props.rotation === 'number') {
-    const allowed = schema.find((p) => p.name === 'rotation');
-    if (allowed && allowed.values && allowed.values.length === 16) {
+
+  // Sign / banner / skull / hanging sign 16-way rotation.
+  if (props.rotation !== undefined) {
+    const rp = schema.find((p) => p.name === 'rotation');
+    if (rot16 || (rp && rp.num_values === 16)) {
       let r = Number(props.rotation) | 0;
-      if (mirror) r = (16 - r) & 15;
+      if (m === 'LEFT_RIGHT') r = (8 - r) & 15;
+      else if (m === 'FRONT_BACK') r = (16 - r) & 15;
       r = (r + rotSteps * 4) & 15;
       set('rotation', String(r));
     }
   }
+
+  // FrontAndTop (jigsaw, crafter): OctahedralGroup rotates front and top.
   if (typeof props.orientation === 'string') {
-    // Jigsaw-like orientation "<front>_<top>", both directions.
     const s = props.orientation;
-    const allowed = schema.find((p) => p.name === 'orientation');
-    const prefixes = ['north', 'south', 'east', 'west', 'up', 'down'];
-    let mapped = s;
-    for (const f of prefixes) {
-      if (s.startsWith(f + '_')) {
-        const top = s.slice(f.length + 1);
-        if (prefixes.includes(top)) {
-          let nf = mirror ? mirrorDir(f) : f;
-          let nt = top;
-          nf = rotDir(nf, rotSteps);
-          nt = rotDir(nt, rotSteps);
-          mapped = nf + '_' + nt;
-        }
-        break;
+    const cut = s.indexOf('_');
+    if (cut > 0) {
+      let front = s.slice(0, cut);
+      let top = s.slice(cut + 1);
+      if (isDirName(front) && isDirName(top)) {
+        front = mapDir(front, rotSteps, m);
+        top = mapDir(top, rotSteps, m);
+        const mapped = front + '_' + top;
+        const allowed = schema.find((p) => p.name === 'orientation');
+        if (!allowed || !allowed.values || allowed.values.includes(mapped)) set('orientation', mapped);
       }
     }
-    if (allowed && (!allowed.values || allowed.values.includes(mapped))) set('orientation', mapped);
   }
-  // Wall/fence "east"/"west" short/tall style string props.
-  for (const k of handled4 ? [] : ['east', 'west']) {
-    if (typeof props[k] === 'string' && props[k] !== 'true' && props[k] !== 'false' && mirror) {
-      const other = k === 'east' ? 'west' : 'east';
-      if (typeof props[other] === 'string') {
-        const v = props[k];
-        // Swap the east/west values (wall sides: none/low/tall).
-        if (rotSteps & 1) {
-          // handled by the 4-way connection block above if present
-        } else {
-          set(k, props[other]); set(other, v);
-        }
+
+  // Facing (all directional blocks; stairs/door resolve to the same map).
+  if (typeof props.facing === 'string' && isDirName(props.facing)) {
+    set('facing', mapDir(props.facing, rotSteps, m));
+  }
+  if (isDoor && m !== 'NONE') {
+    set('hinge', props.hinge === 'left' ? 'right' : 'left');
+  }
+
+  // RotatedPillarBlock / NetherPortalBlock / CreakingHeartBlock axis.
+  if (typeof props.axis === 'string' && (rotSteps & 1)) {
+    if (props.axis === 'x') set('axis', 'z');
+    else if (props.axis === 'z') set('axis', 'x');
+  }
+
+  // CrossCollisionBlock / WallBlock / VineBlock / TripWireBlock /
+  // RedstoneWireBlock / MossyCarpetBlock / MultifaceBlock / HugeMushroomBlock.
+  if (props.north !== undefined && props.east !== undefined
+    && props.south !== undefined && props.west !== undefined) {
+    const old = { north: props.north, east: props.east, south: props.south, west: props.west };
+    const out = { north: old.north, east: old.east, south: old.south, west: old.west };
+    for (const d of DIRS_CW) out[mapDir(d, rotSteps, m)] = old[d];
+    set('north', out.north); set('east', out.east); set('south', out.south); set('west', out.west);
+    if (props.up !== undefined && props.down !== undefined) {
+      const ou = props.up, od = props.down;
+      if (m === 'NONE' && !(rotSteps & 1)) { /* unchanged */ } else {
+        // up/down are fixed by Y rotations and vertical mirrors.
+        if (ou !== undefined && od !== undefined && mapDir('up', rotSteps, m) === 'up') { /* no-op */ }
       }
     }
   }
@@ -410,40 +523,156 @@ export function orientStateFor(state, rotation, mirror) {
 
 // ---- template parsing -------------------------------------------------
 
+let fullCubeNames = null;
+let shapesAvailable = false;
+function getFullCubeNames() {
+  if (fullCubeNames) return fullCubeNames;
+  fullCubeNames = new Set();
+  shapesAvailable = false;
+  let loaded = false;
+  if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+    const fs = process.getBuiltinModule('node:fs');
+    const path = process.getBuiltinModule('node:path');
+    if (fs && path) {
+      for (const base of [process.cwd(), path.join(process.cwd(), '..'), path.join(process.cwd(), '..', '..')]) {
+        const p = path.join(base, 'app', 'data', 'mc263-shapes.json');
+        if (!fs.existsSync(p)) continue;
+        try {
+          const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+          const shapes = j.shapes || {};
+          const blocks = j.blocks || {};
+          for (const [name, idx] of Object.entries(blocks)) {
+            const boxes = shapes[String(idx)];
+            if (Array.isArray(boxes) && boxes.length === 1) {
+              const b = boxes[0];
+              if (b && b[0] === 0 && b[1] === 0 && b[2] === 0 && b[3] === 1 && b[4] === 1 && b[5] === 1) fullCubeNames.add(name);
+            }
+          }
+          loaded = true;
+          shapesAvailable = true;
+        } catch { /* fall through to heuristic */ }
+        if (loaded) break;
+      }
+    }
+  }
+  return fullCubeNames;
+}
+
+const NON_FULL_RE = /(air$|^air$|^cave_air$|^void_air$|_torch$|_lantern$|_chain$|_pane$|_bars$|_sign$|_banner$|_button$|_pressure_plate$|_carpet$|_bed$|_candle$|_candles$|_sapling$|_flower$|_tulip$|_orchid$|_daisy$|_rose$|_lily$|_grass$|_fern$|_vine$|_vines$|_seagrass$|_kelp$|_sugar_cane$|_bamboo$|_crop$|crop$|_wart$|_lily_pad$|_cactus$|_bush$|_roots$|_sprouts?$|_bulb$|_bud$|_cluster$|_dripleaf$|_potted|_pot$|_web$|_snow$|_ladder$|_chest$|_barrel$|_furnace$|_smoker$|_table$|_lectern$|_composter$|_cauldron$|_anvil$|_grindstone$|_stonecutter$|_hopper$|_brewing_stand$|_bell$|_campfire$|_conduit$|_beacon$|_spawner$|_shrieker$|_sensor$|_cocoa$|_cave_vines|_chorus_flower$|_frame$|_mushroom$|_mushroom_block$|_head$|_skull$|_portal$|_fire$|_rail$|_coral$|_fan$|_pickle$|_egg$|_frogspawn$|_turtle_egg$|_sniffer_egg$)/;
+
+let nonFullTagBlocks = null;
+function getNonFullTagBlocks() {
+  if (nonFullTagBlocks) return nonFullTagBlocks;
+  nonFullTagBlocks = new Set();
+  for (const tag of ['stairs', 'slabs', 'walls', 'fences', 'fence_gates', 'doors', 'trapdoors',
+    'standing_signs', 'wall_signs', 'banners', 'wall_banners', 'buttons', 'pressure_plates',
+    'wool_carpets', 'carpets', 'beds', 'candles', 'rails', 'saplings', 'flowers', 'small_flowers',
+    'tall_flowers', 'crops', 'corals', 'wall_corals', 'replaceable_plants']) {
+    const s = getBlockTag(tag);
+    for (const n of s) nonFullTagBlocks.add(n);
+  }
+  return nonFullTagBlocks;
+}
+
+function classifyFullBlock(name) {
+  const full = getFullCubeNames();
+  if (shapesAvailable) return full.has(name);
+  // Browser fallback without the shape report: approximate collision-full
+  // blocks by boundingBox + block tags + name families.
+  const b = getBlock263ByName(name);
+  if (!b || b.boundingBox === 'empty') return false;
+  if (getNonFullTagBlocks().has(name)) return false;
+  return !NON_FULL_RE.test(name);
+}
+
+function parseEntityRef(e) {
+  if (!e || typeof e !== 'object') return null;
+  let pos = e.pos;
+  if (pos && !Array.isArray(pos)) pos = Array.isArray(pos.value) ? pos.value : [pos.x ?? pos[0], pos.y ?? pos[1], pos.z ?? pos[2]];
+  let bp = e.blockPos ?? e.block_pos;
+  if (bp && !Array.isArray(bp)) bp = Array.isArray(bp.value) ? bp.value : [bp.x ?? bp[0], bp.y ?? bp[1], bp.z ?? bp[2]];
+  const nbt = e.nbt;
+  if (!Array.isArray(pos) || !Array.isArray(bp) || !nbt || typeof nbt !== 'object') return null;
+  return {
+    pos: [Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0],
+    blockPos: [Number(bp[0]) | 0, Number(bp[1]) | 0, Number(bp[2]) | 0],
+    nbt,
+  };
+}
+
+function cmpPos(a, b) {
+  return (a.y - b.y) || (a.x - b.x) || (a.z - b.z);
+}
+
+/** Sort like StructureTemplate.loadPalette: full cubes, then other, then NBT blocks; each by y,x,z. */
+function orderTemplateBlocks(blocks) {
+  const full = [], other = [], bes = [];
+  for (const b of blocks) {
+    if (b.nbt != null) bes.push(b);
+    else if (classifyFullBlock(b.name)) full.push(b);
+    else other.push(b);
+  }
+  full.sort(cmpPos); other.sort(cmpPos); bes.sort(cmpPos);
+  return full.concat(other, bes);
+}
+
 function parseTemplateBytes(id, bytes) {
   ensureBlocksReady();
   const root = plain(readNbt(bytes).value);
   const sz = root.size || [0, 0, 0];
   const size = [Number(sz[0] ?? sz.x ?? 0) | 0, Number(sz[1] ?? sz.y ?? 0) | 0, Number(sz[2] ?? sz.z ?? 0) | 0];
-  const rawPalettes = Array.isArray(root.palettes) && root.palettes.length ? root.palettes
-    : Array.isArray(root.palette) ? [root.palette] : [[]];
-  const paletteEntries = rawPalettes[0] || [];
-  const palette = new Int32Array(paletteEntries.length);
-  const paletteNames = new Array(paletteEntries.length);
-  for (let i = 0; i < paletteEntries.length; i++) {
-    try {
-      palette[i] = stateFromPaletteEntry(paletteEntries[i]);
-    } catch (e) {
-      throw new Error('template ' + id + ' palette[' + i + ']: ' + e.message);
-    }
-    const b = blockForState(palette[i]);
-    paletteNames[i] = b ? b.name : '';
-  }
+  const rawPalettesList = Array.isArray(root.palettes) && root.palettes.length
+    ? root.palettes
+    : [Array.isArray(root.palette) ? root.palette : []];
   const rawBlocks = Array.isArray(root.blocks) ? root.blocks : [];
-  const blocks = [];
-  for (let i = 0; i < rawBlocks.length; i++) {
-    const rb = rawBlocks[i];
-    const p = rb.pos || [0, 0, 0];
-    const pi = rb.state | 0;
-    if (pi < 0 || pi >= palette.length) throw new Error('template ' + id + ': bad palette index ' + pi);
-    const state = palette[pi];
-    const name = paletteNames[pi];
-    const blk = { x: Number(p[0]) | 0, y: Number(p[1]) | 0, z: Number(p[2]) | 0, state, name };
-    if (rb.nbt && typeof rb.nbt === 'object') blk.nbt = rb.nbt;
-    blocks.push(blk);
+  const palettes = [];
+  for (let pi = 0; pi < rawPalettesList.length; pi++) {
+    const paletteEntries = rawPalettesList[pi] || [];
+    const palette = new Int32Array(paletteEntries.length);
+    const paletteNames = new Array(paletteEntries.length);
+    for (let i = 0; i < paletteEntries.length; i++) {
+      try {
+        palette[i] = stateFromPaletteEntry(paletteEntries[i]);
+      } catch (e) {
+        throw new Error('template ' + id + ' palette[' + i + ']: ' + e.message);
+      }
+      const b = blockForState(palette[i]);
+      paletteNames[i] = b ? b.name : '';
+    }
+    const blocks = [];
+    for (let i = 0; i < rawBlocks.length; i++) {
+      const rb = rawBlocks[i];
+      const p = rb.pos || [0, 0, 0];
+      const si = rb.state | 0;
+      if (si < 0 || si >= palette.length) throw new Error('template ' + id + ': bad palette index ' + si);
+      const state = palette[si];
+      const name = paletteNames[si];
+      const blk = { x: Number(p[0]) | 0, y: Number(p[1]) | 0, z: Number(p[2]) | 0, state, name };
+      if (rb.nbt && typeof rb.nbt === 'object') blk.nbt = rb.nbt;
+      blocks.push(blk);
+    }
+    const ordered = orderTemplateBlocks(blocks);
+    palettes.push({ blocks: ordered, palette, paletteNames, rawPalette: paletteEntries });
   }
-  const entities = Array.isArray(root.entities) ? root.entities : [];
-  return { id, size, palette, paletteNames, rawPalette: paletteEntries, blocks, entities, dataVersion: root.DataVersion };
+  const entities = [];
+  const rawEntities = Array.isArray(root.entities) ? root.entities : [];
+  for (const re of rawEntities) {
+    const ent = parseEntityRef(re);
+    if (ent) entities.push(ent);
+  }
+  const first = palettes[0] || { blocks: [], palette: new Int32Array(0), paletteNames: [], rawPalette: [] };
+  return {
+    id,
+    size,
+    palettes,
+    palette: first.palette,
+    paletteNames: first.paletteNames,
+    rawPalette: first.rawPalette,
+    rawPalettes: rawPalettesList,
+    blocks: first.blocks,
+    entities,
+    dataVersion: root.DataVersion,
+  };
 }
 
 /** Parse a template without caching (tests / validation). */
@@ -485,6 +714,7 @@ function getJsonCached(cache, id, relPrefix) {
 export function getPool(id) { return getJsonCached(poolCache, id, 'worldgen/template_pool/'); }
 export function getProcessorList(id) { return getJsonCached(processorCache, id, 'worldgen/processor_list/'); }
 export function getStructureDef(id) { return getJsonCached(structureCache, id, 'worldgen/structure/'); }
+export function getStructureSet(id) { return getJsonCached(structureSetCache, id, 'worldgen/structure_set/'); }
 
 /** Get blocks of a template flagged as jigsaw blocks with their plain NBT. */
 export function getJigsawBlocks(templateId) {
@@ -496,24 +726,120 @@ export function getJigsawBlocks(templateId) {
   return out;
 }
 
+// ---- RNG helpers -------------------------------------------------------
+
+/** Mth.getSeed(x,y,z): signed 64-bit BigInt exactly as Java 26.3. */
+export function mthGetSeed(x, y, z) {
+  const xi = Math.imul(x | 0, 3129871) | 0;
+  let seed = BigInt(xi) ^ BigInt.asIntN(64, BigInt(z | 0) * 116129781n) ^ BigInt(y | 0);
+  seed = BigInt.asIntN(64, seed);
+  seed = BigInt.asIntN(64, seed * seed * 42317861n + seed * 11n);
+  return seed >> 16n;
+}
+
+function positionalRandomAt(x, y, z) {
+  return new JavaRandom(mthGetSeed(x | 0, y | 0, z | 0));
+}
+
+function normalizeRandom(r) {
+  if (!r) return null;
+  if (typeof r.nextInt !== 'function') return null;
+  return {
+    nextInt(n) { return r.nextInt(n); },
+    nextFloat() { return typeof r.nextFloat === 'function' ? r.nextFloat() : 0; },
+    nextBoolean() { return typeof r.nextBoolean === 'function' ? !!r.nextBoolean() : this.nextFloat() < 0.5; },
+    nextLong() {
+      if (typeof r.nextLong === 'function') return BigInt.asIntN(64, BigInt(r.nextLong()));
+      // Java Random fallback: two 32-bit words.
+      const hi = BigInt((r.nextInt ? r.nextInt(0x7fffffff) : 0) | 0);
+      const lo = BigInt((r.nextInt ? r.nextInt(0x7fffffff) : 0) | 0);
+      return BigInt.asIntN(64, (hi << 32n) | (lo & 0xffffffffn));
+    },
+  };
+}
+
+function finiteNumber(v, d = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+
+function normalizePos(p) {
+  if (!p) return { x: 0, y: 0, z: 0 };
+  if (Array.isArray(p)) return { x: finiteNumber(p[0]) | 0, y: finiteNumber(p[1]) | 0, z: finiteNumber(p[2]) | 0 };
+  return { x: finiteNumber(p.x) | 0, y: finiteNumber(p.y) | 0, z: finiteNumber(p.z) | 0 };
+}
+
+function normalizeRotation(rot) {
+  if (rot === undefined || rot === null) return 0;
+  if (typeof rot === 'string') {
+    const s = rot.trim().toLowerCase().replace(/^minecraft:/, '');
+    if (s === 'clockwise_90' || s === 'cw90' || s === 'clockwise90') return 1;
+    if (s === 'clockwise_180' || s === '180' || s === 'cw180') return 2;
+    if (s === 'counterclockwise_90' || s === 'ccw90' || s === 'counterclockwise90') return 3;
+    if (s === 'none' || s === '0') return 0;
+  }
+  return ((Number(rot) | 0) % 4 + 4) % 4;
+}
+
+function normalizeClip(clip) {
+  if (!clip) return null;
+  if (Array.isArray(clip)) return clip.length >= 6 ? clip.map((v) => Number(v) | 0) : null;
+  if (typeof clip === 'object' && clip.minX !== undefined) {
+    return [clip.minX | 0, clip.minY | 0, clip.minZ | 0, clip.maxX | 0, clip.maxY | 0, clip.maxZ | 0];
+  }
+  return null;
+}
+
+function insideClip(clip, x, y, z) {
+  return x >= clip[0] && y >= clip[1] && z >= clip[2]
+    && x <= clip[3] && y <= clip[4] && z <= clip[5];
+}
+
+function cloneNbt(v) {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(cloneNbt);
+  if (ArrayBuffer.isView(v)) {
+    return typeof v.constructor.from === 'function' ? v.constructor.from(v) : v.slice();
+  }
+  const out = {};
+  for (const [k, x] of Object.entries(v)) out[k] = cloneNbt(x);
+  return out;
+}
+
+function mergeNbt(dst, src) {
+  for (const [k, v] of Object.entries(src || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && !ArrayBuffer.isView(v)
+      && dst[k] && typeof dst[k] === 'object' && !Array.isArray(dst[k]) && !ArrayBuffer.isView(dst[k])) {
+      dst[k] = mergeNbt({ ...dst[k] }, v);
+    } else {
+      dst[k] = cloneNbt(v);
+    }
+  }
+  return dst;
+}
+
+function wrapDegrees(a) {
+  let v = a % 360;
+  if (v >= 180) v -= 360;
+  if (v < -180) v += 360;
+  return v;
+}
+
 // ---- processors -------------------------------------------------------
 
 class FallbackRng {
-  constructor(seed = 0x263263) { this.s = (seed >>> 0) || 1; }
+  constructor(seed = 0x263263) { this.s = (Number(seed) >>> 0) || 1; }
   nextFloat() {
     this.s = (Math.imul(this.s, 1664525) + 1013904223) >>> 0;
     return this.s / 4294967296;
   }
-  nextInt(n) { return Math.floor(this.nextFloat() * n); }
+  nextInt(n) { n = n | 0; return n <= 0 ? 0 : Math.floor(this.nextFloat() * n); }
   nextBoolean() { return this.nextFloat() < 0.5; }
-}
-
-function makeRng(env) {
-  const r = env && env.rng;
-  if (r && typeof r.nextFloat === 'function') return r;
-  const r2 = env && env.random;
-  if (r2 && typeof r2.nextFloat === 'function') return r2;
-  return new FallbackRng(env && env.seed !== undefined ? Number(env.seed) : 0x263263);
+  nextLong() {
+    const a = BigInt(this.nextInt(0x7fffffff) | 0);
+    const b = BigInt(this.nextInt(0x7fffffff) | 0);
+    return BigInt.asIntN(64, (a << 32n) | (b & 0xffffffffn));
+  }
 }
 
 function normalizeProcessorSpec(spec) {
@@ -535,312 +861,818 @@ function stateFromOutput(out) {
   if (typeof out === 'number') return out;
   if (typeof out === 'string') return parseBlockStateString(out);
   if (typeof out === 'object') {
-    if (out.Name !== undefined || out.id !== undefined) return stateFromPaletteEntry(out);
+    if (out.Name !== undefined || out.id !== undefined || out.name !== undefined) return stateFromPaletteEntry(out);
     if (out.state !== undefined) return stateFromOutput(out.state);
   }
   return null;
 }
 
-function testInputPredicate(pred, block, env, rng) {
+function stripBlockProps(v) {
+  if (typeof v === 'string') {
+    const lb = v.indexOf('[');
+    return resolveId(lb >= 0 ? v.slice(0, lb) : v);
+  }
+  if (v && typeof v === 'object') return resolveId(v.Name ?? v.id ?? v.name ?? '');
+  return '';
+}
+
+/** RuleTest.test(state, pos, random) exactly per 26.3 classes. */
+function testRuleTest(pred, stateId, pos, random) {
   if (!pred) return true;
   const type = resolveId(pred.predicate_type || pred.type || 'always_true');
   switch (type) {
     case 'always_true': return true;
     case 'block_match': {
-      const want = resolveId(pred.block ?? pred.blocks?.[0] ?? '');
-      return !!want && block.name === want;
+      const want = stripBlockProps(pred.block);
+      const b = blockForState(stateId);
+      return !!want && !!b && b.name === want;
     }
-    case 'blockstate_match': {
-      const bs = pred.block_state ?? pred.state ?? pred.block;
-      let want;
-      try { want = stateFromOutput(bs); } catch { return false; }
-      return want !== null && block.state === want;
-    }
-    case 'tag_match': {
-      const tag = getBlockTag(pred.tag ?? '');
-      return tag.has(block.name);
-    }
-    case 'random_block_match': {
-      const want = resolveId(pred.block ?? '');
-      if (!want || block.name !== want) return false;
-      const p = Number(pred.probability ?? 1);
-      return rng.nextFloat() < p;
-    }
-    default:
-      return true;
-  }
-}
-
-function testLocationPredicate(pred, block, env, rng) {
-  if (!pred) return true;
-  const type = resolveId(pred.predicate_type || pred.type || 'always_true');
-  if (type === 'always_true') return true;
-  const worldName = env && typeof env.locationBlockAt === 'function' ? env.locationBlockAt(block) : null;
-  if (worldName == null) return false;
-  switch (type) {
-    case 'block_match': return worldName === resolveId(pred.block ?? '');
     case 'blockstate_match': {
       let want;
       try { want = stateFromOutput(pred.block_state ?? pred.state ?? pred.block); } catch { return false; }
-      if (want === null) return false;
-      const ws = env.locationStateAt ? env.locationStateAt(block) : null;
-      return ws != null ? ws === want : worldName === resolveId(pred.block_state?.id ?? '');
+      return want !== null && stateId === want;
     }
-    case 'tag_match': return getBlockTag(pred.tag ?? '').has(worldName);
+    case 'tag_match': {
+      const tag = getBlockTag(pred.tag ?? '');
+      const b = blockForState(stateId);
+      return !!b && tag.has(b.name);
+    }
     case 'random_block_match': {
-      const want = resolveId(pred.block ?? '');
-      if (worldName !== want) return false;
-      return rng.nextFloat() < Number(pred.probability ?? 1);
+      const want = stripBlockProps(pred.block);
+      const b = blockForState(stateId);
+      if (!want || !b || b.name !== want) return false;
+      return random.nextFloat() < Number(pred.probability ?? 1);
+    }
+    case 'random_blockstate_match': {
+      let want;
+      try { want = stateFromOutput(pred.block_state ?? pred.state ?? pred.block); } catch { return false; }
+      if (want === null || stateId !== want) return false;
+      return random.nextFloat() < Number(pred.probability ?? 1);
+    }
+    case 'all_of': {
+      for (const r of pred.rules || []) if (!testRuleTest(r, stateId, pos, random)) return false;
+      return true;
+    }
+    case 'any_of': {
+      for (const r of pred.rules || []) if (testRuleTest(r, stateId, pos, random)) return true;
+      return false;
+    }
+    case 'not': return !testRuleTest(pred.rule, stateId, pos, random);
+    case 'height_match': {
+      const min = Number(pred.min_inclusive ?? -Infinity);
+      const max = Number(pred.max_inclusive ?? Infinity);
+      return pos.y >= min && pos.y <= max;
     }
     default: return true;
   }
 }
 
-function testPositionPredicate(pred, block, env, rng) {
+function testPosRuleTest(pred, templateRelativePos, worldPos, referencePos, random) {
   if (!pred) return true;
   const type = resolveId(pred.predicate_type || pred.type || 'always_true');
   if (type === 'always_true') return true;
-  if (type === 'axis_aligned_linear_pos') {
+  const minChance = Math.fround(Number(pred.min_chance ?? 0));
+  const maxChance = Math.fround(Number(pred.max_chance ?? 0));
+  const minDist = Number(pred.min_dist ?? pred.min_chunk ?? 0) | 0;
+  const maxDist = Number(pred.max_dist ?? pred.max_chunk ?? 0) | 0;
+  let dist;
+  if (type === 'linear_pos') {
+    dist = Math.abs(worldPos.x - referencePos.x) + Math.abs(worldPos.y - referencePos.y)
+      + Math.abs(worldPos.z - referencePos.z);
+  } else if (type === 'axis_aligned_linear_pos') {
     const axis = String(pred.axis ?? 'y').toLowerCase();
-    const v = axis === 'x' ? block.x : axis === 'z' ? block.z : block.y;
-    const minDist = Number(pred.min_dist ?? pred.min_chunk ?? 0);
-    const maxDist = Number(pred.max_dist ?? pred.max_chunk ?? 1);
-    const minChance = Number(pred.min_chance ?? 0);
-    const maxChance = Number(pred.max_chance ?? 0);
-    const t = maxDist === minDist ? 1 : Math.max(0, Math.min(1, (v - minDist) / (maxDist - minDist)));
-    const chance = minChance + (maxChance - minChance) * t;
-    return rng.nextFloat() < chance;
+    if (axis === 'x') dist = Math.abs(worldPos.x - referencePos.x);
+    else if (axis === 'z') dist = Math.abs(worldPos.z - referencePos.z);
+    else dist = Math.abs(worldPos.y - referencePos.y);
+  } else {
+    return true;
   }
-  return true;
+  // Vanilla LinearPosTest / AxisAlignedLinearPosTest: float math through
+  // Mth.inverseLerp + Mth.clampedLerp, then compare with random.nextFloat().
+  const rnd = Math.fround(random.nextFloat());
+  const inv = Math.fround(Math.fround(Math.fround(dist) - Math.fround(minDist))
+    / Math.fround(Math.fround(maxDist) - Math.fround(minDist)));
+  let chance;
+  if (inv < 0) chance = minChance;
+  else if (inv > 1) chance = maxChance;
+  else chance = Math.fround(minChance + Math.fround(inv * Math.fround(maxChance - minChance)));
+  return rnd <= chance;
 }
 
-function makeRuleProcessor(proc, env, rng) {
-  const rules = Array.isArray(proc.rules) ? proc.rules : [];
-  return (block) => {
-    for (const rule of rules) {
-      if (!testInputPredicate(rule.input_predicate, block, env, rng)) continue;
-      if (rule.location_predicate && !testLocationPredicate(rule.location_predicate, block, env, rng)) continue;
-      if (rule.position_predicate && !testPositionPredicate(rule.position_predicate, block, env, rng)) continue;
-      let st;
-      try { st = stateFromOutput(rule.output_state); } catch { continue; }
-      if (st == null) continue;
-      const b = blockForState(st);
-      const nb = { ...block, state: st, name: b ? b.name : block.name };
-      if (b && (b.name === 'air' || b.name === 'cave_air' || b.name === 'void_air')) nb._processedAir = true;
-      if (rule.block_entity_modifier) {
-        const mod = rule.block_entity_modifier;
-        const mt = resolveId(mod.type || '');
-        if (mt === 'append_loot' && mod.loot_table) {
-          nb.nbt = { ...(block.nbt || {}), LootTable: resolveId(mod.loot_table), LootTableSeed: 0, _lootTable: resolveId(mod.loot_table) };
-        } else if (mt === 'clear_loot' || mt === 'passthrough') {
-          if (nb.nbt) { nb.nbt = { ...nb.nbt }; delete nb.nbt.LootTable; delete nb.nbt._lootTable; }
+function withPropertiesOf(dstName, srcState) {
+  const dst = getBlock263ByName(dstName);
+  if (!dst) return null;
+  const src = blockForState(srcState);
+  const props = {};
+  if (src) {
+    for (const p of dst.states || []) {
+      const v = valueOfState263(srcState, p.name);
+      if (v === undefined) continue;
+      if (p.type === 'bool') props[p.name] = v === 'true' || v === true;
+      else if (!p.values || p.values.includes(String(v))) props[p.name] = String(v);
+    }
+  }
+  try { return stateWith263(dstName, props); } catch { return defaultState263(dstName); }
+}
+
+/** HolderSet<Block> JSON: '#tag', block id, array of ids/objects, or {tag}. */
+function parseBlockSet(v) {
+  const set = new Set();
+  if (typeof v === 'string') {
+    if (v.startsWith('#')) return getBlockTag(v.slice(1));
+    const n = stripBlockProps(v);
+    if (n) set.add(n);
+    return set;
+  }
+  if (Array.isArray(v)) {
+    for (const x of v) for (const n of parseBlockSet(x)) set.add(n);
+    return set;
+  }
+  if (v && typeof v === 'object') {
+    if (typeof v.tag === 'string') return getBlockTag(v.tag.replace(/^#/, ''));
+    const n = resolveId(v.Name ?? v.id ?? v.name ?? v.block ?? '');
+    if (n) set.add(n);
+  }
+  return set;
+}
+
+const BLACKSTONE_REPLACE = {
+  cobblestone: 'blackstone', mossy_cobblestone: 'blackstone',
+  stone: 'polished_blackstone', stone_bricks: 'polished_blackstone_bricks',
+  mossy_stone_bricks: 'polished_blackstone_bricks',
+  cobblestone_stairs: 'blackstone_stairs', mossy_cobblestone_stairs: 'blackstone_stairs',
+  stone_stairs: 'polished_blackstone_stairs', stone_brick_stairs: 'polished_blackstone_brick_stairs',
+  mossy_stone_brick_stairs: 'polished_blackstone_brick_stairs',
+  cobblestone_slab: 'blackstone_slab', mossy_cobblestone_slab: 'blackstone_slab',
+  smooth_stone_slab: 'polished_blackstone_slab', stone_slab: 'polished_blackstone_slab',
+  stone_brick_slab: 'polished_blackstone_brick_slab', mossy_stone_brick_slab: 'polished_blackstone_brick_slab',
+  stone_brick_wall: 'polished_blackstone_brick_wall', mossy_stone_brick_wall: 'polished_blackstone_brick_wall',
+  cobblestone_wall: 'blackstone_wall', mossy_cobblestone_wall: 'blackstone_wall',
+  chiseled_stone_bricks: 'chiseled_polished_blackstone',
+  cracked_stone_bricks: 'cracked_polished_blackstone_bricks',
+  iron_bars: 'iron_chain',
+};
+
+function applyBlockEntityModifier(mod, random, existingTag) {
+  if (!mod) return existingTag;
+  const mt = resolveId(typeof mod === 'string' ? mod : (mod.type || mod.processor_type || 'pass'));
+  if (mt === 'passthrough') return existingTag;
+  if (mt === 'clear' || mt === 'clear_loot') return {};
+  if (mt === 'append_static') {
+    const base = existingTag ? cloneNbt(existingTag) : {};
+    return mergeNbt(base, mod.data || {});
+  }
+  if (mt === 'append_loot') {
+    const base = existingTag ? cloneNbt(existingTag) : {};
+    if (mod.loot_table) {
+      const lt = String(mod.loot_table);
+      base.LootTable = lt.includes(':') ? lt : NS + lt;
+    }
+    base.LootTableSeed = BigInt.asIntN(64, random.nextLong());
+    return base;
+  }
+  return existingTag;
+}
+
+function getRandomBlockFacingStairs(random, stairName) {
+  const dirs = ['north', 'east', 'south', 'west'];
+  const facing = dirs[random.nextInt(4)];
+  // Half enum order: TOP, BOTTOM.
+  const half = random.nextInt(2) === 0 ? 'top' : 'bottom';
+  return stateWith263(stairName, { facing, half, shape: 'straight', waterlogged: false });
+}
+
+function replaceBlockOutput(info, newState) {
+  const b = blockForState(newState);
+  return { ...info, state: newState, name: b ? b.name : info.name };
+}
+
+function processBlockAge(ctx, info, mossiness, defaultRng) {
+  const random = ctx.settings.processorRandom || defaultRng;
+  const state = info.state;
+  const name = info.name;
+  let newState = null;
+  if (name === 'stone_bricks' || name === 'stone' || name === 'chiseled_stone_bricks') {
+    if (random.nextFloat() < 0.5) {
+      // Vanilla builds both replacement arrays eagerly: the non-mossy stair
+      // state and the mossy stair state each draw facing + half BEFORE the
+      // mossiness roll and the final two-way pick.
+      const nonMossyStairs = getRandomBlockFacingStairs(random, 'stone_brick_stairs');
+      const mossyStairs = getRandomBlockFacingStairs(random, 'mossy_stone_brick_stairs');
+      const nonMossy = [stateWith263('cracked_stone_bricks'), nonMossyStairs];
+      const mossy = [stateWith263('mossy_stone_bricks'), mossyStairs];
+      const arr = random.nextFloat() < mossiness ? mossy : nonMossy;
+      newState = arr[random.nextInt(arr.length)];
+    }
+  } else if (isBlockTagged(name, 'stairs', '_stairs')) {
+    if (random.nextFloat() < 0.5) {
+      const nonMossy = [stateWith263('stone_slab'), stateWith263('stone_brick_slab')];
+      const mossy = [withPropertiesOf('mossy_stone_brick_stairs', state), stateWith263('mossy_stone_brick_slab')];
+      const arr = random.nextFloat() < mossiness ? mossy : nonMossy;
+      newState = arr[random.nextInt(arr.length)];
+    }
+  } else if (isBlockTagged(name, 'slabs', '_slab')) {
+    if (random.nextFloat() < mossiness) newState = withPropertiesOf('mossy_stone_brick_slab', state);
+  } else if (isBlockTagged(name, 'walls', '_wall')) {
+    if (random.nextFloat() < mossiness) newState = withPropertiesOf('mossy_stone_brick_wall', state);
+  } else if (name === 'obsidian') {
+    if (random.nextFloat() < 0.15) newState = stateWith263('crying_obsidian');
+  }
+  return newState != null ? replaceBlockOutput(info, newState) : info;
+}
+
+const tagSetCache = new Map();
+function isBlockTagged(name, tag, fallbackRe) {
+  let set = tagSetCache.get(tag);
+  if (set === undefined) {
+    set = getBlockTag(tag);
+    tagSetCache.set(tag, set);
+  }
+  if (set.size > 0) return set.has(name);
+  return fallbackRe ? fallbackRe.test(name) : false;
+}
+
+function makeProcessor(spec, env, settings) {
+  const type = resolveId(spec.processor_type || spec.type || '');
+  const ctxDefaultRng = (info) => new JavaRandom(mthGetSeed(info.pos.x | 0, info.pos.y | 0, info.pos.z | 0));
+
+  if (type === 'rule') {
+    const rules = Array.isArray(spec.rules) ? spec.rules : [];
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        const random = new JavaRandom(mthGetSeed(info.pos.x | 0, info.pos.y | 0, info.pos.z | 0));
+        for (const rule of rules) {
+          if (!testRuleTest(rule.input_predicate, info.state, info.pos, random)) continue;
+          const loc = rule.location_predicate;
+          if (loc) {
+            const lt = resolveId(loc.predicate_type || loc.type || 'always_true');
+            if (lt !== 'always_true') {
+              const ws = ctx.worldState(info);
+              if (!testRuleTest(loc, ws == null ? 0 : ws, info.pos, random)) continue;
+            }
+          }
+          if (rule.position_predicate
+            && !testPosRuleTest(rule.position_predicate, info.raw, info.pos, ctx.referencePos, random)) continue;
+          let st;
+          try { st = stateFromOutput(rule.output_state); } catch { st = null; }
+          if (st == null) continue;
+          const b = blockForState(st);
+          const nb = { ...info, state: st, name: b ? b.name : info.name };
+          nb.nbt = applyBlockEntityModifier(rule.block_entity_modifier, random, info.nbt);
+          return nb;
         }
-      }
-      return nb;
+        return info;
+      },
+    };
+  }
+
+  if (type === 'block_rot') {
+    const integrity = Number(spec.integrity ?? 1);
+    const rottable = spec.rottable_blocks !== undefined && spec.rottable_blocks !== null
+      ? parseBlockSet(spec.rottable_blocks) : null;
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        if (rottable && !rottable.has(info.name)) return info;
+        const random = ctx.settings.processorRandom || ctxDefaultRng(info);
+        return random.nextFloat() <= integrity ? info : null;
+      },
+    };
+  }
+
+  if (type === 'protected_blocks') {
+    const set = parseBlockSet(spec.value);
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        const ws = ctx.worldState(info);
+        if (ws == null) return info;
+        const b = blockForState(ws);
+        return b && set.has(b.name) ? null : info;
+      },
+    };
+  }
+
+  if (type === 'capped') {
+    const delegateSpec = spec.delegate || {};
+    const delegate = makeProcessor(delegateSpec, env, settings);
+    const limitProv = spec.limit;
+    return {
+      evaluatesEntirePieceState: true,
+      processBlock(ctx, info) { return info; },
+      finalize(ctx, originalList, processedList) {
+        const maxLimit = intProviderMax(limitProv);
+        if (!maxLimit || !processedList.length) return processedList;
+        if (originalList.length !== processedList.length) return processedList;
+        const random = ctx.cappedRandom(ctx.targetPosition);
+        const maxToReplace = Math.min(sampleIntProvider(limitProv, random), processedList.length);
+        if (maxToReplace < 1) return processedList;
+        const indices = [];
+        for (let i = 0; i < processedList.length; i++) indices.push(i);
+        // Util.shuffle: for (i = size; i > 1; i--) swap(i-1, nextInt(i))
+        for (let i = indices.length; i > 1; i--) {
+          const j = random.nextInt(i);
+          const t = indices[i - 1]; indices[i - 1] = indices[j]; indices[j] = t;
+        }
+        let replaced = 0;
+        const out = processedList.slice();
+        for (let k = 0; k < indices.length && replaced < maxToReplace; k++) {
+          const idx = indices[k];
+          const original = originalList[idx];
+          const current = out[idx];
+          if (!delegate.processBlock) continue;
+          const maybe = delegate.processBlock(ctx, current);
+          if (maybe != null && !sameBlockInfo(current, maybe)) {
+            replaced++;
+            out[idx] = maybe;
+          }
+        }
+        return out;
+      },
+    };
+  }
+
+  if (type === 'block_ignore') {
+    const ignore = new Set();
+    if (typeof spec.blocks === 'string') ignore.add(resolveId(spec.blocks));
+    else if (Array.isArray(spec.blocks)) {
+      for (const b of spec.blocks) ignore.add(typeof b === 'string' ? resolveId(stripBlockProps(b)) : resolveId(b?.Name ?? b?.id ?? b?.block ?? ''));
     }
-    return block;
-  };
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) { return ignore.has(info.name) ? null : info; },
+    };
+  }
+
+  if (type === 'jigsaw_replacement') {
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        if (info.name !== 'jigsaw') return info;
+        const nbt = info.nbt;
+        // Vanilla JigsawReplacementProcessor: a jigsaw with no NBT is kept
+        // (warn, do not replace). Only NBT-bearing jigsaws are replaced.
+        if (!nbt || typeof nbt !== 'object') return info;
+        let fs = 'minecraft:air';
+        if (nbt.final_state !== undefined && nbt.final_state !== null) fs = String(nbt.final_state);
+        else if (nbt.FinalState !== undefined && nbt.FinalState !== null) fs = String(nbt.FinalState);
+        let st;
+        try { st = parseBlockStateString(fs); } catch { return null; }
+        const b = blockForState(st);
+        if (!b) return null;
+        if (b.name === 'structure_void') return null;
+        return { ...info, state: st, name: b.name, nbt: null };
+      },
+    };
+  }
+
+  if (type === 'gravity') {
+    const heightmap = spec.heightmap || 'WORLD_SURFACE_WG';
+    const offset = Number(spec.offset ?? 0) | 0;
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        const h = ctx.heightAt ? ctx.heightAt(info.pos.x, info.pos.z, heightmap) : null;
+        if (h == null || !Number.isFinite(h)) return info;
+        const y = Math.floor(h) + offset + (info.raw ? (info.raw.y | 0) : (info.pos.y | 0));
+        return { ...info, pos: { x: info.pos.x, y, z: info.pos.z } };
+      },
+    };
+  }
+
+  if (type === 'blackstone_replace') {
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        const to = BLACKSTONE_REPLACE[info.name];
+        if (!to) return info;
+        const oldState = info.state;
+        const props = {};
+        for (const prop of ['facing', 'half', 'type']) {
+          const v = valueOfState263(oldState, prop);
+          if (v !== undefined) props[prop] = v;
+        }
+        let st;
+        try { st = stateWith263(to, props); } catch { st = defaultState263(to); }
+        return replaceBlockOutput(info, st);
+      },
+    };
+  }
+
+  if (type === 'block_age') {
+    const mossiness = Number(spec.mossiness ?? 0);
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        return processBlockAge(ctx, info, mossiness, ctxDefaultRng(info));
+      },
+    };
+  }
+
+  if (type === 'lava_submerged_block') {
+    return {
+      evaluatesEntirePieceState: false,
+      processBlock(ctx, info) {
+        const ws = ctx.worldState(info);
+        if (ws == null) return info;
+        const wb = blockForState(ws);
+        if (!wb || wb.name !== 'lava') return info;
+        if (isFullShapeState(info.state)) return info;
+        return replaceBlockOutput(info, defaultState263('lava'));
+      },
+    };
+  }
+
+  // nop and unknown processors are no-ops.
+  return { evaluatesEntirePieceState: false, processBlock(ctx, info) { return info; } };
 }
 
-function makeProcessorFn(proc, env, rng) {
-  const type = resolveId(proc.processor_type || proc.type || '');
-  switch (type) {
-    case 'rule':
-      return makeRuleProcessor(proc, env, rng);
-    case 'block_rot': {
-      const integrity = Number(proc.integrity ?? 1);
-      const rottable = proc.rottable_blocks ? getBlockTag(proc.rottable_blocks) : null;
-      return (block) => {
-        if (rottable && !rottable.has(block.name)) return block;
-        return rng.nextFloat() <= integrity ? block : null;
-      };
-    }
-    case 'protected_blocks': {
-      let set;
-      if (typeof proc.value === 'string' && proc.value.startsWith('#')) set = getBlockTag(proc.value.slice(1));
-      else if (Array.isArray(proc.value)) set = new Set(proc.value.map(resolveId));
-      else if (typeof proc.value === 'string') { set = new Set(); set.add(resolveId(proc.value)); }
-      else set = new Set();
-      return (block) => {
-        const wn = env && typeof env.locationBlockAt === 'function' ? env.locationBlockAt(block) : null;
-        if (wn != null && set.has(wn)) return null; // existing world block is protected
-        return block;
-      };
-    }
-    case 'capped': {
-      const limit = Number(proc.limit ?? 0);
-      let used = 0;
-      const delegate = makeProcessorFn(proc.delegate || {}, env, rng);
-      return (block) => {
-        if (used >= limit) return block;
-        const res = delegate(block);
-        if (res == null) return null;
-        if (res !== block && (res.state !== block.state || res.x !== block.x || res.y !== block.y || res.z !== block.z)) used++;
-        return res;
-      };
-    }
-    case 'block_ignore': {
-      const ignore = new Set();
-      if (typeof proc.blocks === 'string') ignore.add(resolveId(proc.blocks));
-      else if (Array.isArray(proc.blocks)) for (const b of proc.blocks) ignore.add(resolveId(typeof b === 'string' ? b : b.Name ?? b.id ?? b.block ?? ''));
-      return (block) => (ignore.has(block.name) ? null : block);
-    }
-    case 'jigsaw_replacement':
-      return (block) => block; // handled at placement time via final_state
-    case 'block_age':
-    case 'nop':
-    case 'blackstone_replace':
-      return (block) => block;
-    default:
-      return (block) => block;
+function sameBlockInfo(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.state !== b.state) return false;
+  if (a.pos.x !== b.pos.x || a.pos.y !== b.pos.y || a.pos.z !== b.pos.z) return false;
+  if (a.nbt === b.nbt) return true;
+  if (!a.nbt || !b.nbt) return false;
+  try { return JSON.stringify(a.nbt, bigintReplacer) === JSON.stringify(b.nbt, bigintReplacer); } catch { return false; }
+}
+function bigintReplacer(k, v) { return typeof v === 'bigint' ? v.toString() + 'n' : v; }
+
+function isFullShapeState(state) {
+  const b = blockForState(state);
+  if (!b) return false;
+  return classifyFullBlock(b.name);
+}
+
+function intProviderMax(provider) {
+  if (typeof provider === 'number') return provider | 0;
+  if (!provider || typeof provider !== 'object') return 0;
+  if (provider.max_inclusive !== undefined) return Number(provider.max_inclusive) | 0;
+  if (provider.value !== undefined) return Number(provider.value) | 0;
+  return 0;
+}
+
+function sampleIntProvider(provider, random) {
+  if (typeof provider === 'number') return provider | 0;
+  if (!provider || typeof provider !== 'object') return 0;
+  const t = resolveId(provider.type || 'constant');
+  if (t === 'constant') return Number(provider.value ?? 0) | 0;
+  const min = Number(provider.min_inclusive ?? 0) | 0;
+  const max = Number(provider.max_inclusive ?? min) | 0;
+  if (t === 'biased_to_bottom' && max - min > 1) {
+    const n = max - min + 1;
+    return min + random.nextInt(random.nextInt(random.nextInt(n) + 1) + 1);
   }
+  const span = max - min + 1;
+  return min + (span > 0 ? random.nextInt(span) : 0);
+}
+
+// ---- applyProcessors (standalone helper) ------------------------------
+
+function makeCtx(env, settings) {
+  const world = (env && env.world) || null;
+  const hAt = (env && typeof env.heightAt === 'function') ? env.heightAt
+    : (world && typeof world.heightAt === 'function') ? (x, z, t) => world.heightAt(x, z, t) : null;
+  const worldSeed = settings.worldSeed ?? 0;
+  return {
+    world,
+    settings,
+    env: env || {},
+    targetPosition: normalizePos((env && (env.position || env.targetPosition)) || { x: 0, y: 0, z: 0 }),
+    referencePos: normalizePos((env && env.referencePos) || (env && (env.position || env.targetPosition)) || { x: 0, y: 0, z: 0 }),
+    heightAt: hAt,
+    cappedRandom(position) {
+      const base = new JavaRandom(BigInt.asIntN(64, BigInt(worldSeed)));
+      const forked = BigInt.asIntN(64, base.nextLong());
+      const posSeed = mthGetSeed(position.x | 0, position.y | 0, position.z | 0);
+      return new JavaRandom(BigInt.asIntN(64, posSeed ^ forked));
+    },
+    worldState(info) {
+      if (env && typeof env.locationStateAt === 'function') {
+        const s = env.locationStateAt(info.raw || info);
+        return s == null ? null : s;
+      }
+      if (env && typeof env.locationBlockAt === 'function') {
+        const n = env.locationBlockAt(info.raw || info);
+        if (n == null) return null;
+        const bb = getBlock263ByName(resolveId(String(n)));
+        return bb ? bb.defaultState : null;
+      }
+      if (env && typeof env.stateAt === 'function') {
+        const s = env.stateAt(info.pos.x, info.pos.y, info.pos.z);
+        return s == null ? null : s;
+      }
+      if (world && typeof world.stateAt === 'function') {
+        try {
+          const s = world.stateAt(info.pos.x, info.pos.y, info.pos.z);
+          return s == null ? 0 : s;
+        } catch { return 0; }
+      }
+      return null;
+    },
+  };
 }
 
 /**
  * Run a processor list (array, {processors:[...]}, or processor-list id string)
  * over raw template-local blocks. Returns a new array (removed blocks are
- * dropped). Blocks are not transformed.
+ * dropped). Blocks keep their coordinates unless a processor (gravity) moves
+ * them. env: {rng/random, seed, worldSeed, locationBlockAt, locationStateAt,
+ * stateAt, world, heightAt, referencePos, position}.
  */
 export function applyProcessors(blocks, processorsSpec, env = {}) {
   const list = normalizeProcessorSpec(processorsSpec);
   if (!list.length) return blocks.map((b) => ({ ...b }));
-  const rng = makeRng(env);
-  let out = blocks.map((b) => ({ ...b }));
-  for (const proc of list) {
-    if (!proc) continue;
-    const fn = makeProcessorFn(proc, env, rng);
-    const next = [];
-    for (const block of out) {
-      const res = fn(block);
-      if (!res) continue;
-      next.push(res);
+  const rng = normalizeRandom(env && (env.rng || env.random));
+  const settings = {
+    processorRandom: rng,
+    worldSeed: env && (env.worldSeed ?? env.seed) !== undefined ? (env.worldSeed ?? env.seed) : 0,
+  };
+  const ctx = makeCtx(env || {}, settings);
+  const procs = list.map((p) => makeProcessor(p, env || {}, settings));
+  let originals = [], processed = [];
+  for (const b of blocks) {
+    const pos = { x: b.x | 0, y: b.y | 0, z: b.z | 0 };
+    let info = { ...b, pos, raw: b, name: b.name ?? (blockForState(b.state)?.name ?? '') };
+    for (const proc of procs) {
+      if (!proc.processBlock) continue;
+      info = proc.processBlock(ctx, info);
+      if (info == null) break;
     }
-    out = next;
+    if (info != null) {
+      originals.push(b);
+      processed.push(info);
+    }
   }
-  return out;
+  for (const proc of procs) {
+    if (proc.finalize) processed = proc.finalize(ctx, originals, processed);
+  }
+  return processed.map((info) => {
+    const out = { ...(info.raw || {}) };
+    out.x = info.pos.x | 0; out.y = info.pos.y | 0; out.z = info.pos.z | 0;
+    out.state = info.state;
+    out.name = info.name;
+    if (info.nbt !== undefined) out.nbt = info.nbt;
+    return out;
+  });
 }
 
 // ---- placement --------------------------------------------------------
 
-function inClip(clip, x, y, z) {
-  return x >= clip[0] && y >= clip[1] && z >= clip[2] && x <= clip[3] && y <= clip[4] && z <= clip[5];
+const RANDOMIZABLE_CONTAINERS = new Set([
+  'chest', 'trapped_chest', 'barrel', 'hopper', 'dispenser', 'dropper', 'decorated_pot', 'crafter',
+  'shulker_box', 'white_shulker_box', 'orange_shulker_box', 'magenta_shulker_box',
+  'light_blue_shulker_box', 'yellow_shulker_box', 'lime_shulker_box', 'pink_shulker_box',
+  'gray_shulker_box', 'light_gray_shulker_box', 'cyan_shulker_box', 'purple_shulker_box',
+  'blue_shulker_box', 'brown_shulker_box', 'green_shulker_box', 'red_shulker_box',
+  'black_shulker_box', 'copper_chest', 'exposed_copper_chest', 'weathered_copper_chest',
+  'oxidized_copper_chest', 'waxed_copper_chest', 'waxed_exposed_copper_chest',
+  'waxed_weathered_copper_chest', 'waxed_oxidized_copper_chest',
+]);
+function isRandomizableContainer(name) { return RANDOMIZABLE_CONTAINERS.has(name); }
+
+function isStructureAndAirIgnoreSpec(spec) {
+  if (!spec || typeof spec !== 'object') return false;
+  const t = resolveId(spec.processor_type || spec.type || '');
+  if (t !== 'block_ignore') return false;
+  const blocks = Array.isArray(spec.blocks) ? spec.blocks : (spec.blocks ? [spec.blocks] : []);
+  let air = false, structureBlock = false;
+  for (const b of blocks) {
+    const n = stripBlockProps(b);
+    if (n === 'air') air = true;
+    else if (n === 'structure_block') structureBlock = true;
+  }
+  return air && structureBlock;
 }
 
-/**
- * Place a template into a world. Returns the number of blocks emitted.
- * opts: {origin:{x,y,z}, rotation, mirror, processors, rng/random/seed,
- *        emit(x,y,z,state,info) or world.setState(x,y,z,state),
- *        clip:[minX,minY,minZ,maxX,maxY,maxZ] | {minX,...},
- *        ignoreJigsaw=true, placeAir=false, keepJigsawBlocks=false,
- *        protectedWorldCheck=true}
- * World positions: origin + transformed local position (origin is the min
- * corner of the rotated/mirrored box).
- */
-export function placeTemplate(templateIdOrObj, opts = {}) {
-  const template = typeof templateIdOrObj === 'string' ? getTemplate(templateIdOrObj) : templateIdOrObj;
-  const origin = opts.origin || { x: 0, y: 0, z: 0 };
-  const rotation = ((opts.rotation | 0) % 4 + 4) % 4;
-  const mirror = !!opts.mirror;
-  const size = template.size;
+function isAirName(name) {
+  return name === 'air' || name === 'cave_air' || name === 'void_air';
+}
+
+function fluidSourceAt(world, x, y, z) {
+  if (!world || typeof world.stateAt !== 'function') return null;
+  let st;
+  try { st = world.stateAt(x, y, z); } catch { return null; }
+  if (st == null) return null;
+  const b = blockForState(st);
+  if (!b || (b.name !== 'water' && b.name !== 'lava')) return null;
+  const lvl = valueOfState263(st, 'level');
+  if (lvl !== undefined && String(lvl) !== '0') return null;
+  return b.name;
+}
+
+function runTemplate(templateIdOrObj, optsIn, collector) {
+  const opts = optsIn || {};
+  const template = typeof templateIdOrObj === 'string' ? getTemplate(templateIdOrObj)
+    : (templateIdOrObj && typeof templateIdOrObj === 'object' ? templateIdOrObj : null);
+  if (!template) throw new Error('template263: unknown template ' + templateIdOrObj);
+  ensureBlocksReady();
+  const size = template.size || [0, 0, 0];
+  const origin = normalizePos(opts.origin || opts.position || { x: 0, y: 0, z: 0 });
+  const rotation = normalizeRotation(opts.rotation);
+  const mirror = mirrorName(opts.mirror);
+  const clip = normalizeClip(opts.clip);
+  const referencePos = opts.referencePos ? normalizePos(opts.referencePos) : origin;
   const world = opts.world || null;
-  const emitFn = typeof opts.emit === 'function'
-    ? opts.emit
-    : world && typeof world.setState === 'function'
-      ? (x, y, z, state) => world.setState(x, y, z, state)
-      : null;
+  const keepJigsaw = !!opts.keepJigsawBlocks;
+  const placeAir = opts.placeAir !== false;
+  const ignoreEntities = !!opts.ignoreEntities;
+  const projection = opts.projection === 'terrain_matching' ? 'terrain_matching' : 'rigid';
+  const random = normalizeRandom(opts.random || opts.rng || null);
+  const worldSeed = opts.worldSeed !== undefined ? opts.worldSeed : (opts.seed !== undefined ? opts.seed : 0);
+  const liquidSettings = opts.liquidSettings || 'APPLY_WATERLOGGING';
+  const emitOpt = typeof opts.emit === 'function' ? opts.emit : null;
+  const emitFn = emitOpt || (world && typeof world.setState === 'function'
+    ? (x, y, z, state) => world.setState(x, y, z, state)
+    : (collector ? () => {} : null));
   if (!emitFn) throw new Error('placeTemplate: no emit or world.setState');
 
-  let clip = opts.clip || null;
-  if (clip && !Array.isArray(clip)) {
-    clip = [clip.minX, clip.minY, clip.minZ, clip.maxX, clip.maxY, clip.maxZ];
+  const heightAt = typeof opts.heightAt === 'function' ? opts.heightAt
+    : (world && typeof world.heightAt === 'function' ? (x, z, t) => world.heightAt(x, z, t) : null);
+
+  const palettes = Array.isArray(template.palettes) && template.palettes.length
+    ? template.palettes
+    : [{ blocks: template.blocks || [], palette: template.palette, paletteNames: template.paletteNames }];
+  // Vanilla getRandomPalette uses settings.random when set (else a
+  // position-seeded random). Keep an explicit palette override for callers;
+  // without a random source the primary palette is used (legacy direct API).
+  let paletteIdx = 0;
+  if (opts.palette !== undefined) paletteIdx = (Number(opts.palette) | 0) >>> 0;
+  // A single palette must not draw from the placement random. Vanilla picks
+  // the palette with settings.getRandom(position); when settings.random is
+  // unset that is a fresh per-position source, so the placement random (used
+  // for LootTableSeed) is untouched. Multi-palette templates keep using the
+  // supplied random for the nextInt(palettes.length) choice.
+  else if (random && palettes.length > 1) paletteIdx = random.nextInt(palettes.length) >>> 0;
+  const paletteBlocks = (palettes[paletteIdx % palettes.length] || palettes[0]).blocks || [];
+
+  const settings = {
+    processorRandom: null,
+    worldSeed,
+    rotation,
+    mirror,
+    origin,
+    referencePos,
+    clip,
+  };
+  const env = { worldSeed, world, heightAt };
+  const specs = [];
+  // SinglePoolElement.getSettings adds BlockIgnore(STRUCTURE_BLOCK) first.
+  // LegacySinglePoolElement.getSettings pops it and appends
+  // BlockIgnore(STRUCTURE_AND_AIR) after the element + projection processors.
+  const legacy = opts.legacy === true || opts.elementType === 'legacy_single_pool_element'
+    || opts.poolElementType === 'legacy_single_pool_element';
+  if (!legacy) specs.push({ processor_type: 'minecraft:block_ignore', blocks: ['minecraft:structure_block'] });
+  if (!keepJigsaw) specs.push({ processor_type: 'minecraft:jigsaw_replacement' });
+  for (const p of normalizeProcessorSpec(opts.processors)) specs.push(p);
+  if (projection === 'terrain_matching') {
+    specs.push({ processor_type: 'minecraft:gravity', heightmap: 'WORLD_SURFACE_WG', offset: -1 });
+  }
+  if (legacy && !(specs.length && isStructureAndAirIgnoreSpec(specs[specs.length - 1]))) {
+    specs.push({ processor_type: 'minecraft:block_ignore', blocks: ['minecraft:air', 'minecraft:structure_block'] });
+  }
+  const procs = specs.map((s) => makeProcessor(s, env, settings));
+  const processAll = procs.some((p) => p.evaluatesEntirePieceState);
+
+  const ctx = makeCtx(env, settings);
+  ctx.targetPosition = origin;
+  ctx.referencePos = referencePos;
+  ctx.heightAt = heightAt;
+  ctx.worldState = (info) => {
+    if (!world || typeof world.stateAt !== 'function') return null;
+    try {
+      const s = world.stateAt(info.pos.x, info.pos.y, info.pos.z);
+      return s == null ? 0 : s;
+    } catch { return 0; }
+  };
+
+  const originals = [];
+  let processed = [];
+  for (const raw of paletteBlocks) {
+    const [lx, ly, lz] = transformPosition(raw.x, raw.y, raw.z, size, rotation, mirror);
+    const wx = origin.x + lx, wy = origin.y + ly, wz = origin.z + lz;
+    if (clip && !processAll && !insideClip(clip, wx, wy, wz)) continue;
+    let info = {
+      pos: { x: wx, y: wy, z: wz },
+      state: raw.state,
+      name: raw.name ?? (blockForState(raw.state)?.name ?? ''),
+      nbt: raw.nbt != null ? cloneNbt(raw.nbt) : null,
+      raw,
+    };
+    for (const proc of procs) {
+      if (!proc.processBlock) continue;
+      info = proc.processBlock(ctx, info);
+      if (info == null) break;
+    }
+    if (info != null) {
+      originals.push(raw);
+      processed.push(info);
+    }
+  }
+  for (const proc of procs) {
+    if (proc.finalize) processed = proc.finalize(ctx, originals, processed);
   }
 
-  // location predicates and protected_blocks see the existing world block at
-  // the transformed world position of each raw block.
-  const transformed = new Map(); // block -> [wx, wy, wz]
-  if (world && typeof world.stateAt === 'function') {
-    for (const b of template.blocks) {
-      const [tx, ty, tz] = transformPosition(b.x, b.y, b.z, size, rotation, mirror);
-      transformed.set(b, [origin.x + tx, origin.y + ty, origin.z + tz]);
-    }
-  }
-  // Cache world state ids per raw block so location predicates/state checks
-  // stay cheap.
-  const worldStateCache = new Map();
-  const worldStateOf = (block) => {
-    if (worldStateCache.has(block)) return worldStateCache.get(block);
-    let st = null;
-    if (world && typeof world.stateAt === 'function') {
-      const p = transformed.get(block) || transformPositionToWorld(block, size, rotation, mirror, origin);
-      st = world.stateAt(p[0], p[1], p[2]);
-    }
-    worldStateCache.set(block, st);
-    return st;
-  };
-  const env = {
-    rng: opts.rng || opts.random,
-    seed: opts.seed,
-    locationBlockAt: (block) => {
-      const st = worldStateOf(block);
-      if (st == null) return null;
-      const b = blockForState(st);
-      return b ? b.name : null;
-    },
-    locationStateAt: (block) => worldStateOf(block),
-  };
-  const processed = applyProcessors(template.blocks, opts.processors, env);
-
-  const keepJigsaw = !!opts.keepJigsawBlocks;
-  const placeAir = !!opts.placeAir;
-  const rawAir = new Set();
-  if (!placeAir) {
-    for (const b of template.blocks) {
-      if (b.name === 'air' || b.name === 'cave_air' || b.name === 'void_air') rawAir.add(b);
-    }
-  }
   let count = 0;
-  for (const b of processed) {
-    if (rawAir.has(b)) {
-      // original template air is never written (unless placeAir)
-      if (!b._processedAir) continue;
-    }
-    if (b.name === 'structure_block' || b.name === 'structure_void') continue;
-    let state = b.state;
-    let name = b.name;
-    let nbt = b.nbt;
-    if (name === 'jigsaw') {
-      if (keepJigsaw) {
-        // leave the jigsaw block as-is
-      } else {
-        const fs = nbt && (nbt.final_state ?? nbt.FinalState);
-        if (!fs) continue;
-        let parsed;
-        try { parsed = parseBlockStateString(fs); } catch { continue; }
-        const fb = blockForState(parsed);
-        if (!fb) continue;
-        state = parsed; name = fb.name;
-        nbt = undefined;
-        if (name === 'air' || name === 'cave_air' || name === 'void_air') continue;
-        if (name === 'structure_block' || name === 'structure_void') continue;
+  for (const info of processed) {
+    const px = info.pos.x | 0, py = info.pos.y | 0, pz = info.pos.z | 0;
+    if (clip && !insideClip(clip, px, py, pz)) continue;
+    if (!info.name || info.name === 'structure_void' || info.name === 'structure_block') continue;
+    const outState = orientStateFor(info.state, rotation, mirror);
+    const fb = blockForState(outState);
+    const finalName = fb ? fb.name : info.name;
+    if (finalName === 'structure_void' || finalName === 'structure_block') continue;
+    if (!placeAir && isAirName(info.raw?.name ?? '') && isAir263(outState)) continue;
+    let emitState = outState;
+    // APPLY_WATERLOGGING: source fluid at the target cell fills waterloggable blocks.
+    if (liquidSettings !== 'IGNORE_WATERLOGGING' && world && typeof world.stateAt === 'function') {
+      const fluid = fluidSourceAt(world, px, py, pz);
+      if (fluid && fb) {
+        let wl = false;
+        for (const p of (fb.states || [])) if (p.name === 'waterlogged' && p.type === 'bool') { wl = true; break; }
+        if (wl) {
+          try { emitState = stateWith263(finalName, { waterlogged: true }); } catch { /* keep */ }
+        }
       }
     }
-    if (name === 'structure_block' || name === 'structure_void') continue;
-    const isAir = name === 'air' || name === 'cave_air' || name === 'void_air';
-    if (isAir && !placeAir && !b._processedAir) continue;
-    const [lx, ly, lz] = transformPosition(b.x, b.y, b.z, size, rotation, mirror);
-    const wx = origin.x + lx, wy = origin.y + ly, wz = origin.z + lz;
-    if (clip && !inClip(clip, wx, wy, wz)) continue;
-    let outState = state;
-    if (!(keepJigsaw && name === 'jigsaw')) outState = orientStateFor(state, rotation, mirror);
-    emitFn(wx, wy, wz, outState, { name, nbt, template: template.id, lx: b.x, ly: b.y, lz: b.z });
+    let nbt = info.nbt;
+    if (nbt != null && typeof nbt === 'object') {
+      if (random && isRandomizableContainer(finalName)) {
+        nbt = { ...cloneNbt(nbt), LootTableSeed: random.nextLong() };
+      }
+    }
+    const raw = info.raw || {};
+    const emitInfo = {
+      name: finalName, nbt: nbt == null ? undefined : nbt, template: template.id,
+      lx: raw.x | 0, ly: raw.y | 0, lz: raw.z | 0,
+    };
+    emitFn(px, py, pz, emitState, emitInfo);
     count++;
+    if (collector) {
+      collector.blocks.push({ x: px, y: py, z: pz, state: emitState, info: emitInfo });
+      if (nbt != null) collector.blockEntities.push({ x: px, y: py, z: pz, block: finalName, nbt });
+    }
+    if (nbt != null && typeof opts.onBlockEntity === 'function') {
+      opts.onBlockEntity(px, py, pz, nbt, emitInfo);
+    }
+  }
+
+  if (!ignoreEntities && Array.isArray(template.entities) && template.entities.length) {
+    for (const ent of template.entities) {
+      const bp = ent.blockPos || [0, 0, 0];
+      const [blx, bly, blz] = transformPosition(bp[0] | 0, bp[1] | 0, bp[2] | 0, size, rotation, mirror);
+      const wbx = origin.x + blx, wby = origin.y + bly, wbz = origin.z + blz;
+      if (clip && !insideClip(clip, wbx, wby, wbz)) continue;
+      const ep = ent.pos || [0, 0, 0];
+      const [flx, fly, flz] = transformVec3Position(ep[0], ep[1], ep[2], size, rotation, mirror);
+      const wx = origin.x + flx, wy = origin.y + fly, wz = origin.z + flz;
+      const nbt = cloneNbt(ent.nbt || {});
+      delete nbt.UUID;
+      nbt.Pos = [wx, wy, wz];
+      if (nbt.block_pos !== undefined) nbt.block_pos = new Int32Array([wbx, wby, wbz]);
+      if (Array.isArray(nbt.Rotation) && nbt.Rotation.length >= 2) {
+        let yaw = Number(nbt.Rotation[0]) || 0;
+        if (mirror === 'LEFT_RIGHT') yaw = 180 - yaw;
+        else if (mirror === 'FRONT_BACK') yaw = -yaw;
+        yaw = wrapDegrees(yaw + rotation * 90);
+        nbt.Rotation = [yaw, Number(nbt.Rotation[1]) || 0];
+      }
+      const eInfo = { template: template.id, blockX: wbx, blockY: wby, blockZ: wbz };
+      if (collector) {
+        collector.entities.push({ x: wx, y: wy, z: wz, nbt, blockX: wbx, blockY: wby, blockZ: wbz });
+      }
+      if (typeof opts.onEntity === 'function') opts.onEntity(wx, wy, wz, nbt, eInfo);
+    }
   }
   return count;
 }
 
-function transformPositionToWorld(block, size, rotation, mirror, origin) {
-  const [tx, ty, tz] = transformPosition(block.x, block.y, block.z, size, rotation, mirror);
-  return [origin.x + tx, origin.y + ty, origin.z + tz];
+/**
+ * Run a template and return the placed blocks, block entities and entities.
+ * Returns {blocks:[{x,y,z,state,info}], blockEntities:[{x,y,z,block,nbt}],
+ * entities:[{x,y,z,nbt,blockX,blockY,blockZ}], count}.
+ */
+export function processTemplate(templateIdOrObj, opts = {}) {
+  const out = { blocks: [], blockEntities: [], entities: [], count: 0 };
+  out.count = runTemplate(templateIdOrObj, opts, out);
+  return out;
+}
+
+/**
+ * Place a template into a world. Returns the number of blocks emitted.
+ * opts: {origin|position:{x,y,z}, rotation, mirror, processors,
+ *        rng/random/seed/worldSeed, emit(x,y,z,state,info) or
+ *        world.setState(x,y,z,state) + optional world.stateAt/heightAt,
+ *        clip:[minX,minY,minZ,maxX,maxY,maxZ] | {minX,...},
+ *        keepJigsawBlocks=false, placeAir=true, ignoreEntities=false,
+ *        referencePos, heightAt, projection:'rigid'|'terrain_matching',
+ *        liquidSettings:'APPLY_WATERLOGGING'|'IGNORE_WATERLOGGING',
+ *        onBlockEntity(x,y,z,nbt,info), onEntity(x,y,z,nbt,info)}
+ * Origin is the min corner of the rotated/mirrored box.
+ */
+export function placeTemplate(templateIdOrObj, opts = {}) {
+  return runTemplate(templateIdOrObj, opts || {}, null);
 }
 
 /** Bounding box of a placed template: [minX,minY,minZ,maxX,maxY,maxZ]. */
@@ -868,5 +1700,17 @@ export function packStats() {
 
 export const TEMPLATE_INTERNALS = {
   get templateCacheSize() { return templateCache.size; },
-  clearCaches() { templateCache.clear(); rawTemplateCache.clear(); poolCache.clear(); processorCache.clear(); structureCache.clear(); tagCache.clear(); blockTagRawCache = null; },
+  clearCaches() {
+    templateCache.clear(); rawTemplateCache.clear(); poolCache.clear(); processorCache.clear();
+    structureCache.clear(); structureSetCache.clear(); tagCache.clear(); tagSetCache.clear();
+    blockTagRawCache = null; fullCubeNames = null; shapesAvailable = false; nonFullTagBlocks = null;
+  },
+};
+
+export default {
+  resolveId, hasTemplatePack, setTemplatePack, tryLoadDefaultPackNode, getBlockTag,
+  listTemplateIds, listStructureSetIds, getTemplate, getTemplateRaw, getPool,
+  getProcessorList, getStructureDef, getStructureSet, transformPosition,
+  transformVec3Position, transformedSize, orientStateFor, mirrorName, mirrorCode,
+  mthGetSeed, applyProcessors, processTemplate, placeTemplate, templateBoundingBox,
 };

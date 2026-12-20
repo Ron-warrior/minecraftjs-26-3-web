@@ -13,6 +13,7 @@ import { isBreedFood263 } from './vanilla26/item-tags263.js';
 import { smeltsLootEnchant263 } from './vanilla26/enchant263.js';
 import { enchantment263 } from './vanilla26/tags263.js';
 import { NATURAL_SPAWNS263_BY_ID, SPAWN_RULES263, spawnRule263 } from './vanilla26/mob-spawn-data263.js';
+import { mobSpawnOverridesAt263, repoMobTypeForName263 } from './vanilla26/spawn-overrides263.js';
 import { MOB_STATS263, mobStats263 } from './vanilla26/mob-stats263.js';
 import { MOB_AI263, mobAI263 } from './vanilla26/ai263.js';
 import { mobMetadata263, sendMobMeta263, mobMetaForFields263, recordMobMeta263, mobMetaIndex263, mobEntityName263, ownerUuidFor263 } from './vanilla26/mob-meta263.js';
@@ -4379,6 +4380,31 @@ export class Mobs {
     return this.pickNatural263(ok);
   }
 
+  // ---- 26.3 structure spawn overrides (ChunkGenerator.getMobsAt) ----------
+  // Active starts come from loaded chunk structures (never forces generation).
+  _structureOverridesAt263(x, y, z) {
+    try { return mobSpawnOverridesAt263(this.s, x, y, z); } catch { return null; }
+  }
+  _spawnOverrideAt263(ovs, category) {
+    if (!ovs || typeof ovs.at !== 'function') return null;
+    try { return ovs.at(category, this.rnd); } catch { return null; }
+  }
+  // Spawn one pack from a spawn override (weighted pick already done).
+  _spawnOverridePack263(ov, x, y, z, cap) {
+    if (!ov || ov.empty || !ov.type || cap <= 0) return 0;
+    const type = repoMobTypeForName263(ov.type);
+    if (type < 0) return 0;
+    const lo = Math.max(1, ov.minCount | 0);
+    const hi = Math.max(lo, ov.maxCount | 0);
+    const n = Math.min(lo + this.rnd.nextInt(hi - lo + 1), cap);
+    for (let k = 0; k < n; k++) {
+      const px = x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
+      const pz = z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
+      this.spawn(type, px, y, pz);
+    }
+    return n;
+  }
+
   trySpawn() {
     const s = this.s;
     if (s.difficulty === 0) return;
@@ -4407,7 +4433,20 @@ export class Mobs {
       const oceanBio = biome === 0 || biome === 7 || biome === 10 || biome === 11 || biome === 24;
       const bio263 = this.biome263At(x, Math.floor(gy - 1), z);
       const nat = bio263 >= 0 ? NATURAL_SPAWNS263_BY_ID[bio263] : null;
-      if (night && hostile < 70 && !inWater && gy > 55 && !oceanBio && this.lightZeroAt(Math.floor(x), Math.floor(gy), Math.floor(z))) {
+      // Structure spawn overrides: inside a structure box the override list
+      // replaces the biome's list for that mob category; an empty list blocks
+      // natural spawns of that category there (vanilla getMobsAt).
+      const sov = this._structureOverridesAt263(x, gy, z);
+      const ovMonster = this._spawnOverrideAt263(sov, 'monster');
+      const ovCreature = this._spawnOverrideAt263(sov, 'creature');
+      if (ovMonster && !ovMonster.empty && hostile < 70 && this.rnd.nextInt(3) === 0) {
+        const ovy = inWater ? Math.max(gy - 2, this.groundY(x, z, gy) + 1) : gy;
+        hostile += this._spawnOverridePack263(ovMonster, x, ovy, z, 70 - hostile);
+      }
+      if (ovCreature && !ovCreature.empty && passive < 10 && this.rnd.nextInt(3) === 0) {
+        passive += this._spawnOverridePack263(ovCreature, x, gy, z, 10 - passive);
+      }
+      if (night && hostile < 70 && !inWater && gy > 55 && !oceanBio && !ovMonster && this.lightZeroAt(Math.floor(x), Math.floor(gy), Math.floor(z))) {
         // vanilla weighted monster list + pack sizes (SpawnerAnimals);
         // witch/enderman/jungle-ocelot all come from the table now.
         // Desert zombies rise as husks, snowy skeletons as strays (vanilla 80%).
@@ -4443,7 +4482,7 @@ export class Mobs {
         // 26.3 biome monster packs (parched, bogged, hoglin/piglin, zombie
         // villager) with fixture weights/counts; light level 0 is already
         // checked above. Bounded chance keeps phone spawn cost low.
-        if (nat && Array.isArray(nat.monster) && hostile < 70) {
+        if (nat && Array.isArray(nat.monster) && hostile < 70 && !ovMonster) {
           const cands = nat.monster.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, gy, z); });
           let total = 0;
           for (const e of cands) total += e.weight || 0;
@@ -4472,7 +4511,7 @@ export class Mobs {
           this.spawnSlime(x, gy, z, [1, 2, 4][this.rnd.nextInt(3)]);
           hostile++;
         }
-      } else if (!night && passive < 10 && !inWater && !oceanBio && surfId === 12 && biome === 16 && this.waterNear(x, gy, z, 4) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !ovCreature && !inWater && !oceanBio && surfId === 12 && biome === 16 && this.waterNear(x, gy, z, 4) && this.rnd.nextInt(3) === 0) {
         // sea turtles: beach sand near water, day (vanilla EntityTurtle
         // spawning; beaches are otherwise cleared of day spawns)
         const n = 1 + this.rnd.nextInt(4); // groups up to 5 (vanilla)
@@ -4480,22 +4519,22 @@ export class Mobs {
           this.spawnTurtle(x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 10 && !inWater && !oceanBio && (biome === 12 || biome === 140) && (surfId === 2 || surfId === 78 || surfId === 80) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !ovCreature && !inWater && !oceanBio && (biome === 12 || biome === 140) && (surfId === 2 || surfId === 78 || surfId === 80) && this.rnd.nextInt(3) === 0) {
         // polar bears: ice-plains groups of 1-2 (vanilla)
         const n = 1 + this.rnd.nextInt(2);
         for (let k = 0; k < n && passive < 10; k++) {
           this.spawn(112, x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
-      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 18 || surfId === 19 || surfId === 17) && (biome === 21 || biome === 22 || biome === 23) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !ovCreature && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !ovCreature && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 18 || surfId === 19 || surfId === 17) && (biome === 21 || biome === 22 || biome === 23) && this.rnd.nextInt(3) === 0) {
         // parrots: jungle day groups of 1-2 on grass/dirt/leaves/logs (vanilla EntityParrot spawning)
         const n = 1 + this.rnd.nextInt(2);
         for (let k = 0; k < n && passive < 10; k++) {
           this.spawnParrot(x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
+      } else if (!night && passive < 10 && !ovCreature && !inWater && !oceanBio && (surfId === 2 || surfId === 3) && (biome === 35 || biome === 36 || biome === 3 || biome === 34 || biome === 20) && this.rnd.nextInt(3) === 0) {
         // llamas: savanna + extreme-hills packs of 4-6 (vanilla EntityLlama
         // spawning; mansion mobs 113-115 never spawn naturally — no mansions)
         const n = 4 + this.rnd.nextInt(3);
@@ -4503,7 +4542,7 @@ export class Mobs {
           this.spawnLlama(x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
           passive++;
         }
-      } else if (!night && passive < 10 && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 110)) {
+      } else if (!night && passive < 10 && !ovCreature && !inWater && !oceanBio && (surfId === 2 || surfId === 3 || surfId === 110)) {
         // vanilla weighted creature list + pack sizes (SpawnerAnimals).
         // Cleared biomes (desert/mesa/beach/ocean/river/snow) grow nothing
         // by day; mooshrooms only on 14/15; jungle ocelots come at night.
@@ -4537,7 +4576,12 @@ export class Mobs {
         // or night); squid stay day-only. RS-6c: monument proximity via
         // s.gen.monumentNear (nether/end gens lack it -> squid-only, as before).
         const nearMon = solGy < 55 && s.gen && s.gen.monumentNear && s.gen.monumentNear(x, z);
-        if (nearMon && this.rnd.nextInt(8) === 0) { this.spawn(68, x, swimY, z); passive++; }
+        if (ovMonster) {
+          // Water structure monster override (ocean monument: guardians); an
+          // empty override blocks drowned inside the box.
+          if (!ovMonster.empty && this.rnd.nextInt(8) === 0) passive += this._spawnOverridePack263(ovMonster, x, swimY, z, Math.max(0, 10 - passive));
+          else if (!night) { this.spawn(94, x, swimY, z); passive++; }
+        } else if (nearMon && this.rnd.nextInt(8) === 0) { this.spawn(68, x, swimY, z); passive++; }
         // drowned: night (or deep day) ocean water (vanilla EntityDrowned);
         // night surface at/below sea level, day only over a deep floor.
         // They spawn mid-column and walk the bottom, hunting day or night.
@@ -4564,7 +4608,7 @@ export class Mobs {
             for (let k = 0; k < n && passive < 10; k++) { this.spawnSalmon(x, swimY, z); passive++; }
           } else if (!night) { this.spawn(94, x, swimY, z); passive++; }
         }
-      } else if (gy < 50 && hostile < 70 && this.rnd.nextInt(2) === 0) {
+      } else if (!ovMonster && gy < 50 && hostile < 70 && this.rnd.nextInt(2) === 0) {
         // underground: vanilla EntityMob.isValidLightLevel (raw sky above
         // rand(32) fails; combined light above rand(8) fails; block light is
         // the torch/lava flood). Slimes bypass light (vanilla EntitySlime
@@ -4587,7 +4631,7 @@ export class Mobs {
       // ---- 26.3 natural spawns (biome/height/light/block rules) ----
       if (bio263 >= 0 && nat) {
         // day land creatures: camel (desert), armadillo, fox, frog, goat, panda
-        if (!night && !inWater && passive < 10 && !oceanBio && Array.isArray(nat.creature) &&
+        if (!night && !inWater && passive < 10 && !oceanBio && !ovCreature && Array.isArray(nat.creature) &&
             (surfId === 2 || surfId === 3 || surfId === 12 || surfId === 13 || surfId === 82 || surfId === 110 ||
              surfId === 78 || surfId === 80 || surfId === 1 || surfId === 79 || surfId === 24 || surfId === 172)) {
           const cands = nat.creature.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, gy, z); });
@@ -4692,8 +4736,16 @@ export class Mobs {
       const gy = this.groundY(x, z, s.pos.y + 10);
       if (gy < 2 || gy > 200) continue;
       const surf = (s.getBlock(Math.floor(x), Math.floor(gy - 1), Math.floor(z)) >> 4);
+      // Structure monster override (nether fortress piece boxes).
+      const sovN = this._structureOverridesAt263(x, gy, z);
+      const ovMonsterN = this._spawnOverrideAt263(sovN, 'monster');
+      if (ovMonsterN && !ovMonsterN.empty && hostile < 70 && this.rnd.nextInt(3) === 0) {
+        hostile += this._spawnOverridePack263(ovMonsterN, x, gy, z, 70 - hostile);
+      }
       const roll = this.rnd.nextFloat();
-      if (surf === 112 && roll < 0.4) {
+      if (ovMonsterN) {
+        // override replaces the monster list inside the fortress piece
+      } else if (surf === 112 && roll < 0.4) {
         // fortress crews walk the brickwork (vanilla): wither skeletons
         // (blazes also come from the deck spawners); pigmen below still
         // spawn on brick via the pack branch
@@ -4732,7 +4784,7 @@ export class Mobs {
             for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), y0, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); }
           }
         }
-        if (Array.isArray(nnat.monster) && hostile < 70 && this.rnd.nextInt(100) < 25) {
+        if (!ovMonsterN && Array.isArray(nnat.monster) && hostile < 70 && this.rnd.nextInt(100) < 25) {
           const ne = this._pickNaturalRule263(nnat.monster, x, gy, z);
           const nt = ne && NAT263_TYPE[ne.mob];
           if (nt) {

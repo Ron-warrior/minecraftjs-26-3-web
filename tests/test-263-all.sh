@@ -172,6 +172,46 @@ node tests/test-structures263.mjs
 node tests/test-structures3-263.mjs
 node tests/test-templates263.mjs
 node tests/test-structure-starts.mjs
+
+echo '== 26.3 item 10: structure template engine (transforms, palettes, processors, air, records) =='
+node tests/test-template-engine263.mjs || exit 1
+
+echo '== 26.3 item 10: processor lists on real 26.3 data =='
+node tests/test-processor-lists263.mjs || exit 1
+
+echo '== 26.3 item 10: jigsaw assembler (pools, aliases, priorities, expansion hack, junctions) =='
+node tests/test-jigsaw-engine263.mjs || exit 1
+
+echo '== 26.3 item 10: non-jigsaw template families (shipwreck, ruins, portal, igloo, fossil, end city, mansion) =='
+node tests/test-template-families263.mjs || exit 1
+
+echo '== 26.3 item 10: Rust template painter vs JS parity and fallback flag =='
+node tests/test-template-rust263.mjs || exit 1
+
+echo '== 26.3 item 10: real structure loot tables and server chunk records =='
+node tests/test-structure-loot-server263.mjs || exit 1
+
+echo '== 26.3 item 10: chest loot and template records end-to-end =='
+node tests/test-loot-integration263.mjs || exit 1
+
+echo '== 26.3 item 10: terrain adaptation fit for template structures =='
+node tests/test-terrain-fit263.mjs || exit 1
+
+echo '== 26.3 item 10: structure spawn overrides and live mob placement =='
+node tests/test-spawn-overrides263.mjs || exit 1
+
+echo '== 26.3 item 10: biome gates and structure-set spacing =='
+node tests/test-biome-gate263.mjs || exit 1
+
+echo '== 26.3 item 10: live jigsaw starts, records and template pass =='
+node tests/test-jigsaw-live263.mjs || exit 1
+
+echo '== 26.3 item 10: worker/browser template pack plumbing =='
+node tests/test-worker-template263.mjs || exit 1
+
+echo '== 26.3 item 10: decorated pot template loot =='
+node tests/test-pot-loot263.mjs || exit 1
+
 node tests/test-item-nbt.mjs
 node tests/test-worlddata.mjs
 node tests/test-save-complete.mjs

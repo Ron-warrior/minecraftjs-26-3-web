@@ -216,6 +216,17 @@ const recipeFiles = countFiles("app/assets/minecraft/recipes", (f) => f.endsWith
 const oggFiles = countFiles("app/assets/minecraft/sounds", (f) => f.endsWith(".ogg"));
 const templateFiles = countFiles("app/assets/minecraft/structure", (f) => f.endsWith(".nbt"));
 const templateBinSize = statSync(P("app/assets/minecraft/structure-templates.bin")).size;
+// Item 10: real structure loot tables and the precompiled Rust template pack.
+const structureLoot = J("app/data/mc263-structure-loot.json");
+const structureLootN = Object.keys(structureLoot.tables).length;
+const structureLootBytes = statSync(P("app/data/mc263-structure-loot.json")).size;
+const structureLootUnsupported = (structureLoot.unsupported || []).length;
+const paintPack = readFileSync(P("app/assets/minecraft/structure-templates-paint.bin"));
+const paintPackSize = paintPack.length;
+const paintMagic = paintPack.subarray(0, 8).toString("ascii");
+const paintHeaderLen = paintPack.readUInt32LE(8);
+const paintHeader = JSON.parse(paintPack.subarray(12, 12 + paintHeaderLen).toString("utf8"));
+const wasmSize = statSync(P("app/mcrs/pkg/mcjs_core.wasm")).size;
 const manifest = J("app/assets/asset-manifest.json").counts;
 const parityFiles = countFiles("tests", (f) => /^test-parity-.*\.mjs$/.test(f));
 const chiseledRow = blockRows.find((r) => r.name === "chiseled_bookshelf");
@@ -236,6 +247,17 @@ eq("textures vs manifest", textureFiles, manifest.textures);
 eq("item definitions vs manifest", itemDefFiles, manifest.items);
 eq("ogg files vs manifest", oggFiles, manifest.sounds);
 eq("structure templates vs manifest", templateFiles, manifest.structureTemplates);
+eq("structure loot tables", structureLootN, 137);
+eq("structure loot unsupported features", structureLootUnsupported, 0);
+eq("template paint pack magic", paintMagic, "MCT263R1");
+eq("template paint pack size", paintPackSize, paintHeader.totalBytes);
+eq("template paint pack size fact", paintPackSize, 1507116);
+eq("template paint states", paintHeader.states, stateCount);
+eq("template paint templates", paintHeader.templateCount, templateFiles);
+eq("template paint blocks", paintHeader.blockCount, 1170664);
+eq("template paint orientation rows", paintHeader.rowCount, 1725);
+eq("template paint palette records", paintHeader.paletteRecords, 1651);
+eq("wasm core size", wasmSize, 1510032);
 eq("entity loot tables", entityLootN, 109);
 eq("mc loot tables total", mcLootKeys.length, entityLootN + 1);
 eq("added mobs live", addedMobsLive, 39);
@@ -314,6 +336,24 @@ has(PA, `2,599 models and 1,288 textures referenced by blockstates; 0 missing; 0
 has(PA, `| Decorated pot sherds | ${sherds} sherd items, 4 faces (back/left/right/front) | all ${sherds} real 26.3 sherd items`);
 has(PA, `| Paintings | ${paintings} variants | ${paintings} variants in sync`);
 has(PA, `| Parity locks | ${parityFiles} files | ${parityFiles} files, 1,184 checks`);
+// Item 10 structure template fidelity rows and checks.
+has(PA, `| Structure loot tables | ${structureLootN} non-block, non-entity 26.3 loot tables |`);
+has(PA, `\`app/data/mc263-structure-loot.json\` (${fmt(structureLootBytes)} bytes`);
+has(PA, "1,170,664 template blocks incl. 607,252 air blocks and 4,272 jigsaw blocks");
+has(PA, `precompiled paint pack \`structure-templates-paint.bin\` (${fmt(paintPackSize)} bytes)`);
+has(PA, "| Rust template painter | 1,511 templates × 4 rotations × 3 mirrors |");
+has(PA, `wasm \`mcjs_core.wasm\` ${fmt(wasmSize)} bytes`);
+has(PA, "parity 4,553 checks");
+has(PA, "1. **Structure template leftovers (S).**");
+has(PA, "item 10 gates: `test-template-engine263` 210; `test-jigsaw-engine263` 237;");
+has(PA, "`test-biome-gate263` 677; `test-loot-integration263` 154;");
+has(PA, "`test-pot-loot263` 50;");
+has(PA, "decorated pots roll their real `pots/trial_chambers/*` table (1 slot) into the single-slot `chestLoot` map");
+has(PA, "`structureBlockEntities` entries are removed by `clearBlockEntityAt`");
+has(PA, "184 sections,");
+has(PA, "21,767 checks on `N checks` lines");
+has(PA, "624,158 on `N passed` lines");
+has(PA, "Closed since the 2026-12-18 audit (item 10):");
 
 // content-gap.md
 has(CG, "That skipped 64 placed entries: 44 registry entries and 20 inline children");
@@ -324,7 +364,19 @@ has(CG, "Audit item 9 closed the added-mob AI gap");
 has(CG, "Legacy `shulker` 69 has peek/bullet/teleport/dye AI");
 has(CG, "bogged arrows carry poison and added-mob AI state survives");
 has(CG, "item 9 has 40 per-mob test files in `tests/mobs263/`");
-has(CG, "1. Structure template fidelity (M)");
+has(CG, "## Structure template update (item 10)");
+has(CG, `Structure containers roll from ${structureLootN} real 26.3 loot`);
+has(CG, `\`app/data/mc263-structure-loot.json\` (${fmt(structureLootBytes)} bytes`);
+has(CG, `\`app/assets/minecraft/structure-templates-paint.bin\` pack (${fmt(paintPackSize)} bytes`);
+has(CG, `wasm ${fmt(wasmSize)} bytes`);
+has(CG, "its parity test passes 4,553 checks");
+has(CG, "Focused item 10 tests: `tests/test-template-engine263.mjs` (210)");
+has(CG, "tests/test-pot-loot263.mjs`");
+has(CG, "13 new test files");
+has(CG, `Item 10 adds ${structureLootN} structure loot tables`);
+has(CG, `a ${fmt(paintPackSize)}-byte Rust template paint pack, a ${fmt(wasmSize)}-byte wasm core`);
+has(CG, "1. Structure template leftovers (S)");
+has(CG, "Structure template update (item 10)");
 has(CG, "11. Template and fossil features on the JS fallback (S)");
 
 // parity.md
@@ -351,6 +403,10 @@ has(PT, `${fmt(eventN)} events, ${fmt(soundDefN)} \`sounds.json\` definitions, 9
 has(PT, `${fmt(tagTotal)} tags (block ${tagBlocks}, item ${tagItems}, entity_type ${tagEntities}, enchantment ${tagEnchants}, damage_type ${tagDamage}), ${enchantN} enchantments, ${damageN} damage types, ${fuelN} fuel items, ${foodN} foods, 0 unresolved refs; ${biomeTagN} biome tags.`);
 has(PT, `${featureFiles} features / ${placedFiles} placed feature files, ${ft.placedCount} placed entries (${ft.supported} Rust + ${ft.jsOnly} template/fossil on the JS fallback), ${biomeFiles} biomes, ${structureFiles} structure types, ${structureSetFiles} structure sets, ${fmt(templateFiles)} real templates, ${poolFiles} pools, ${processorFiles} processor lists.`);
 has(PT, `${sherds} sherd items and 4 faces live`);
+has(PT, "Item 10 made jigsaw assembly (JigsawPlacement port)");
+has(PT, `jigsaw assembly is a full \`JigsawPlacement\` port`);
+has(PT, `${structureLootN} real structure loot tables replace the hand-coded chest pool`);
+has(PT, "its parity test passes 4,553 checks");
 
 // full-263-audit.md
 has(FA, `| Blocks | ${fmt(blocks263.length)} | ${fmt(blockRows.length)} live rows: ${fmt(legacyBlocks.length)} legacy rows (ids 0..${legacyBlockMax}) + ${fmt(newBlocks.length)} new rows (ids ${newBlockMin}..${maxBlockId}); all ${fmt(blocks263.length)} official blocks map to a live row | 0 |`);
@@ -370,8 +426,15 @@ has(FA, `| Biomes | ${biomeFiles} | ${biomeFiles} | 0 |`);
 has(FA, `| Biome tags | ${biomeTagN} | ${biomeTagN} | 0 |`);
 has(FA, `| Features | ${featureFiles} | ${featureFiles} | 0 |`);
 has(FA, `| Placed features | ${placedFiles} files (${ft.placedCount} placed entries with inline children) | ${ft.placedCount} placed entries: ${ft.supported} Rust-supported + ${ft.jsOnly} template/fossil on the JS fallback | 0 data gaps |`);
-has(FA, `| Structures | ${structureFiles} types, ${structureSetFiles} sets | ${structureFiles} / ${structureSetFiles} | 0 |`);
-has(FA, `| Structure templates | ${fmt(templateFiles)} \`.nbt\` | ${fmt(templateFiles)}, all load; \`structure-templates.bin\` ${fmt(templateBinSize)} bytes | 0 |`);
+has(FA, `| Structures | ${structureFiles} types, ${structureSetFiles} sets | ${structureFiles} / ${structureSetFiles}; real 26.3 JSON defs and sets from item 10 (jigsaw and non-jigsaw layouts, biome gates, spawn overrides, template records) | 0 |`);
+has(FA, `| Structure templates | ${fmt(templateFiles)} \`.nbt\` | ${fmt(templateFiles)}, all load; \`structure-templates.bin\` ${fmt(templateBinSize)} bytes; 1,170,664 blocks incl. 607,252 air and 4,272 jigsaw blocks; paint pack \`structure-templates-paint.bin\` ${fmt(paintPackSize)} bytes | 0 |`);
+has(FA, `| Structure loot tables | ${structureLootN} non-block, non-entity 26.3 tables | ${structureLootN} real tables in \`app/data/mc263-structure-loot.json\` (${fmt(structureLootBytes)} bytes); 0 unsupported features, 0 unmapped names; \`structureChests\` records roll from them; decorated pots roll \`pots/trial_chambers/*\` (1 slot) through the same path | 0 |`);
+has(FA, "decorated pots roll their real `pots/trial_chambers/*` table");
+has(FA, "1. **Structure template leftovers (S).**");
+has(FA, "Structure template fidelity (item 10):");
+has(FA, `Item 10 gates: \`test-template-engine263\` 210`);
+has(FA, `\`test-biome-gate263\` 677, \`test-loot-integration263\` 154,`);
+has(FA, "`test-pot-loot263` 50.");
 has(FA, `| Template pools / processor lists | ${poolFiles} / ${processorFiles} | ${poolFiles} / ${processorFiles} | 0 |`);
 has(FA, `| Blockstate files | ${fmt(blockstateFiles)} | ${fmt(blockstateFiles)}; 0 missing models/textures; 2,599 models and 1,288 textures referenced by blockstates | 0 |`);
 has(FA, `| Pack assets | - | ${fmt(modelFiles)} models, ${fmt(textureFiles)} textures, ${fmt(itemDefFiles)} item definitions, ${fmt(recipeFiles)} recipe files, ${fmt(oggFiles)} oggs, ${tagBlocks} block tag files | 0 |`);
@@ -395,12 +458,22 @@ has(VG, `armadillo, camel, sniffer and the other 26.3-era mobs are live now (${m
 has(VG, "item 9 added per-mob AI including armadillo rolling/scute, sniffer digging and warden sensing");
 has(VG, `the ${legacyItems.length} legacy item rows and ${variations} variations carry real 26.3 names since audit item 7`);
 has(VG, "the real 26.3 language table");
+has(VG, "## 4b. Structure templates and jigsaw are real 26.3 now (2026-12-20)");
+has(VG, "4,553 checks, 0 differences");
+has(VG, `\`app/data/mc263-structure-loot.json\``);
+has(VG, `${structureLootN} real 26.3 loot`);
 
 // operator-notes.md
 has(ON, `${fmt(blockstateFiles)} blockstates, ${fmt(modelFiles)} models, ${fmt(textureFiles)} textures`);
 has(ON, "## Current audit (2026-12-20)");
 has(ON, "Legacy `shulker` 69 has peek/bullet/teleport/dye AI in JS");
 has(ON, "Item 9 has 40 per-mob test files in `tests/mobs263/`");
+has(ON, "Item 10 adds 13 gate tests to `tests/test-263-all.sh`");
+has(ON, "decorated pots with `LootTable` roll their real");
+has(ON, "196 direct `node tests/...` gates (13 new item 10");
+has(ON, "21,767 checks");
+has(ON, "624,158 on `N passed` lines");
+has(ON, "184 sections,");
 has(ON, "bogged arrows carry poison and added-mob AI state survives");
 has(ON, `${fmt(blocks263.length)} blocks / ${fmt(stateCount)} states; ${fmt(items263.length)} items (${fmt(itemRows.length)} rows: ${fmt(legacyItems.length)} legacy + ${fmt(mappedItems.length)} mapped); ${fmt(recipeTotal)} recipes (${fmt(craftN)} crafting, ${fmt(cookTotal)} cooking, ${fmt(stoneN)} stonecutting, ${fmt(smithN)} smithing, ${fmt(brewN)} brewing); ${fmt(blockLootN)} block loot tables; ${entityLootN} entity loot tables (plus ${fishingN} fishing tables); ${mobs.length}/${mobs.length} mobs live (${legacyMappings} legacy mob mappings: ${legacyMobs} legacy mobs + ${nonMobLegacy} non-mob + ${addedMobsLive} added mobs); ${fmt(tagTotal)} tags; ${fmt(eventN)} sound events; ${fmt(blockstateFiles)} blockstate files; ${paintings} paintings; ${serializerN} serializers / ${classN} classes / ${metaEntityN} entity names; ${ft.placedCount} placed feature entries (${ft.supported} Rust + ${ft.jsOnly} JS fallback); ${structureFiles} structure types / ${structureSetFiles} sets from ${fmt(templateFiles)} real \`.nbt\` templates; ${parityFiles} parity lock files with 1,184 checks.`);
 has(ON, `\`tests/test-doc-numbers263.mjs\` (wired in \`tests/test-263-all.sh\`) fails when a doc number disagrees with the data.`);
@@ -425,6 +498,13 @@ const STALE = [
   "`item.minecraft.*`) is not in this build",
   "section 2, 30 rows",
   "The 279 `recipes/brewing/*.json` definitions are still missing",
+  "Item 10 adds 12 gate tests",
+  "12 new test files",
+  "14,993 checks, 0 failed",
+  "183 sections",
+  "21,717 checks",
+  "624,127 on `N passed` lines",
+  "624,127",
   "51 live mob types",
   "Added-mob AI details (M)",
   "tick on the JS path",
@@ -432,6 +512,15 @@ const STALE = [
   "AI details remain approximated",
   "added-mob AI approximations (`docs/parity-audit-26.3.md` gap 1)",
   "full 26.3 AI (warden vibration/sound hunting, sniffer digging, copper golem, armadillo, creaking heart, happy ghast) is not built",
+  "jigsaw RNG/terrain fitting approximated; template block entities, chest loot and mobs not placed",
+  "jigsaw assembly is not bit-exact",
+  "terrain fitting is thin",
+  "template chest loot and mobs are not placed",
+  "layouts are simplified",
+  "structure fidelity is approximated (gap M)",
+  "Structure assembly is approximated (jigsaw RNG, terrain fit, block entities/chest loot/mobs in templates)",
+  "1. Structure template fidelity (M)",
+  "1. **Structure template fidelity (M).**",
 ];
 for (const f of DOC_FILES) for (const s of STALE) stale(f, s);
 // The 2026-12-18 audit counts must not survive in the parity audit bottom.

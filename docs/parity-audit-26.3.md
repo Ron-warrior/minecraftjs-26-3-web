@@ -1,12 +1,16 @@
 # 26.3 parity audit (rebuilt 2026-12-20)
 
-Audit of the current tree on base main `960db32e` with items 8 and 9 applied
-(items 1-7: structure templates, legacy block drops, real sound events, real
-tags, legacy item names, legacy opacity, wall post fallback, decorated pot
-faces, and 39 added mobs with loot tables, spawn eggs, models and natural
-spawns; item 8: refreshed audit docs and the doc-vs-data gate; item 9: per-mob
-26.3 AI for the 39 added mobs, one stats table, real spawn rules and Rust
-ticks for 126/131/151 with a ready flag for the rest).
+Audit of the current tree on base main `9c1ed3b9` with items 1-9 applied and
+item 10 added (items 1-7: structure templates, legacy block drops, real sound
+events, real tags, legacy item names, legacy opacity, wall post fallback,
+decorated pot faces, and 39 added mobs with loot tables, spawn eggs, models
+and natural spawns; item 8: refreshed audit docs and the doc-vs-data gate;
+item 9: per-mob 26.3 AI for the 39 added mobs, one stats table, real spawn
+rules and Rust ticks for 126/131/151 with a ready flag for the rest; item 10:
+real 26.3 structure template engine, jigsaw assembler, non-jigsaw family
+layouts, processor lists, terrain matching and adaptation pass, template
+block entities/chest loot/entities, spawner blocks, spawn overrides, biome
+gates and the Rust template painter with a JS fallback flag).
 
 Every count below was re-run on 2026-12-20 against the data in this tree.
 The tools ran with the real 26.3 client jar present
@@ -66,8 +70,10 @@ more.
 | Biome tags | 86 | 86 in `app/data/gen263.json`; 0 value diffs against the fixture | 0 | - | `app/data/gen263.json`, `tests/test-biomes263.mjs` |
 | Biomes | 67 | 67 in `app/data/gen263.json` | 0 | - | `app/data/gen263.json`, `tests/test-biomes263.mjs` |
 | Features / placed features | 240 / 273 placed feature files | 240 / 273; the feature table has 373 placed entries (273 registry + 100 inline children): 357 Rust-supported + 16 template/fossil on the JS fallback | 0 data gap; 16 JS-only (open gap 11) | S | `app/data/mc263-features.bin`, `tools/build-feature-tables.mjs`, `app/js/local/vanilla26/features-gap263.js`, `features-gap-g3-263.js`, `features-gap-g4-263.js` |
-| Structures | 52 structure types / 21 structure sets | 52 / 21; real 26.3 templates paint Overworld, Nether and End; 0 types missing | jigsaw RNG/terrain fitting approximated; template block entities, chest loot and mobs not placed (open gap 1) | M | `app/js/local/vanilla26/template-structures263.js`, `jigsaw263.js`, `templates-pass263.js`, `template263.js`, `tools/build-structure-templates263.mjs` |
-| Structure templates | 1,511 `.nbt` templates, 245 template pools, 40 processor lists, 52 structure definitions, 21 structure sets | shipped in `app/assets/minecraft/structure` and packed in `structure-templates.bin` (5,253,476 bytes); all 1,511 load with 0 errors | 0 | - | `app/assets/minecraft/structure`, `app/assets/minecraft/structure-templates.bin`, `app/js/local/vanilla26/templates-pass263.js` |
+| Structures | 52 structure types / 21 structure sets | 52 / 21; real 26.3 JSON defs and sets; real jigsaw assembly, non-jigsaw family layouts, processor lists, terrain matching, template block entities/chest loot/mobs, spawner blocks, spawn overrides and per-def biome gates (item 10); 0 types missing | terrain adaptation is a post-pass approximation; `ocean_monument` stays procedural; waterlogging neighbour fill not reproduced (open gap 1) | S | `app/js/local/vanilla26/templates-pass263.js`, `jigsaw263.js`, `template-structures263.js`, `template263.js`, `structures263.js`, `terrain-fit263.js`, `spawn-overrides263.js`, `app/js/local/mobs.js` |
+| Structure templates | 1,511 `.nbt` templates, 245 template pools, 40 processor lists, 52 structure definitions, 21 structure sets | shipped in `app/assets/minecraft/structure` and packed in `structure-templates.bin` (5,253,476 bytes); all 1,511 load with 0 errors; 1,170,664 template blocks incl. 607,252 air blocks and 4,272 jigsaw blocks; precompiled paint pack `structure-templates-paint.bin` (1,507,116 bytes) | 0 | - | `app/assets/minecraft/structure`, `app/assets/minecraft/structure-templates.bin`, `app/assets/minecraft/structure-templates-paint.bin`, `tools/build-structure-templates263.mjs`, `tools/build-template-paint263.mjs` |
+| Structure loot tables | 137 non-block, non-entity 26.3 loot tables | 137 real tables compiled from the client jar into `app/data/mc263-structure-loot.json` (206,142 bytes: 58 chests incl. village and trial_chambers, 1 barrel, 1 pot, 3 dispensers, 6 archaeology, 5 spawners, plus gameplay/equipment/shearing etc.); every LootTable referenced by the 1,511 templates and 40 processor lists resolves; 0 unsupported features; 0 unmapped item names (item 10); decorated pots roll their real `pots/trial_chambers/*` table (1 slot) into the single-slot `chestLoot` map, and `clearBlockEntityAt` clears `structureBlockEntities` entries | 0 | - | `tools/build-structure-loot263.mjs`, `app/data/mc263-structure-loot.json`, `app/js/local/vanilla26/loot-structure263.js`, `app/js/local/server.js` |
+| Rust template painter | 1,511 templates × 4 rotations × 3 mirrors | precompiled RLE pack `structure-templates-paint.bin` (1,507,116 bytes), wasm `mcjs_core.wasm` 1,510,032 bytes; FFI `tpl263_load`/`tpl263_paint`/`tpl263_fallback`, 1,725 orientation rows; parity 4,553 checks (all 1,511 templates at rotation 0 + 250+ templates × 4 rotations × 3 mirrors, clips, keepJigsaws, multi-palette, fallback flag) | processors, block entities and entities stay in JS and set the fallback flag | - | `rustcore/src/templates.rs`, `app/js/local/vanilla26/templates-wasm263.js`, `tools/build-template-paint263.mjs` |
 | States / shapes / render | 1,286 blocks / 35,723 states | 1,286 / 35,723; 0 state gaps; shapes: 35,575 selectable, 148 empty; 0 empty multipart states | 0 | - | `app/data/mc263-states.json`, `app/data/mc263-shapes.json`, `app/js/world/blockstates263.js`, `app/js/render/models.js` |
 | Visual assets | 1,286 blockstates, 1,658 item models | 1,286 blockstate files; 4,192 models and 4,195 textures in the pack; 2,599 models and 1,288 textures referenced by blockstates; 0 missing; 0 empty multipart states; 64 wall fallback states (32 walls × 2 waterlogged) use the wall's real `*_wall_post` model and post shapes | 0 | - | `app/assets/minecraft/blockstates`, `app/assets/bundles/models.json`, `app/js/render/models.js`, `tests/test-visual263.mjs`, `tests/test-wall-fallback263.mjs` |
 | Decorated pot sherds | 23 sherd items, 4 faces (back/left/right/front) | all 23 real 26.3 sherd items are live with `provides_pottery_pattern`; 3x3 cross recipe (back (1,0), left (0,1), right (2,1), front (1,2)); placement stores/syncs/saves block entity `sherds`; break drops keep `pot_decorations`; client renders the real body and pattern textures | wobble, insert/remove clicks, comparator output, brushing and 6 archaeology loot tables not wired (open gap 6) | S | `app/js/lib/potDecorations263.js`, `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
@@ -78,14 +84,24 @@ more.
 
 Each row is a piece that can be sent on its own. Size key as above.
 
-1. **Structure template fidelity (M).** The 1,511 real templates are shipped
-   and painted, but jigsaw assembly is not bit-exact vanilla, terrain fitting
-   is thin (small beard, tuff shell for trial chambers), template block
-   entities, chest loot and mobs are not placed, and mansion, ocean ruin and
-   end city layouts are simplified.
-   Owners: `app/js/local/vanilla26/templates-pass263.js`, `jigsaw263.js`,
-   `template-structures263.js`, `template263.js`,
-   `tools/build-structure-templates263.mjs`.
+1. **Structure template leftovers (S).** Item 10 made the template engine,
+   jigsaw assembly, non-jigsaw layouts, processor lists, template block
+   entities/chest loot/entities, spawner blocks, spawn overrides and biome
+   gates real. What is still approximated: terrain adaptation is a
+   post-generation pass (beard_thin/beard_box kernel ring, conservative bury,
+   3-block tuff/stone encapsulate shell), not a Beardifier terrain-density
+   change; in 26.3 `ocean_monument` is procedural `OceanMonumentPieces` with
+   no monument NBT templates; waterlogging handles the placed cell and not
+   vanilla's neighbour fill loop; the browser full-cube classification uses a
+   tag/name heuristic; multi-palette selection uses the caller-supplied
+   placement random; loot details (enchant_with_levels picks one weighted
+   enchant, set_damage uses the legacy damage field, exploration_map uses a
+   synthetic map id, slot placement uses shuffle/split, not a byte-exact RNG
+   stream); the new server block entity maps are in memory and not saved;
+   spawn override packs spawn at 1/3 chance per attempt.
+   Owners: `app/js/local/vanilla26/templates-pass263.js`, `terrain-fit263.js`,
+   `template263.js`, `spawn-overrides263.js`, `loot-structure263.js`,
+   `server.js`.
 2. **Other entity approximations (S-M).** Boats/chests, minecarts (move and
    shake), fishing bobber and its 4 tables, leads, area effect clouds, conduit,
    item frames and displays are live but simplified (physics, some sounds,
@@ -163,7 +179,24 @@ Each row is a piece that can be sent on its own. Size key as above.
     Owners: `tools/build-feature-tables.mjs`, `app/js/local/vanilla26/features-gap-g3-263.js`,
     `features-gap-g4-263.js`, `rustcore/src/features.rs`.
 
-Closed since the 2026-12-18 audit: 39 missing mobs, 40 missing entity loot
+Closed since the 2026-12-18 audit (item 10): real 26.3 structure template
+engine (vanilla mirror and rotation across all 35,723 states × 12 transforms,
+all palettes, template air placed, structure_void dropped, full processor
+lists with vanilla positional RNG and block entity modifiers, LootTableSeed,
+entity transforms, records), real jigsaw assembler (JigsawPlacement port:
+pool shuffles, weighted template expansion, pool aliases, priorities,
+VoxelShape 0.25 deflate, expansion hack, groundLevelDelta, junctions,
+list/feature/empty pools, terrain-matching height, start_jigsaw_name anchor,
+vanilla RNG order), real non-jigsaw layouts (shipwreck, ocean ruin, ruined
+portal, igloo, nether fossil, end city, woodland mansion), starts from 26.3
+structure JSONs and 21 real structure sets, per-def biome tags and dimension
+gates, terrain adaptation pass, template block entities/chest loot/spawners/
+entities on chunks, real 137-table structure loot with the old hand-coded
+chest pool removed, spawn overrides per real JSON, and the Rust template
+painter with a JS fallback flag. Decorated pots with a LootTable roll their
+real `pots/trial_chambers/*` table into the single-slot `chestLoot` map,
+`structureBlockEntities` entries are removed by `clearBlockEntityAt`, and
+the stronghold set keeps its `preferred_biomes`. Closed since the 2026-12-18 audit: 39 missing mobs, 40 missing entity loot
 tables, 8 unmapped loot item names, missing models/textures/spawn eggs/natural
 spawns for the added mobs, 929-vs-928 mob sound mismatch, 64 skipped placed
 features, missing wall post fallback (64 states), real tags (643), real sound
@@ -177,8 +210,14 @@ poison arrows and added-mob AI state persistence).
 
 ## What is approximated (short list)
 
-- **Worldgen:** jigsaw placement order/RNG, terrain fit, template block
-  entities/chest loot/mobs; 16 template/fossil features on the JS fallback.
+- **Worldgen:** structure template fidelity is real as of item 10 (vanilla
+  jigsaw assembly and RNG order, mirror/rotation across all 35,723 states,
+  real processor lists, non-jigsaw family layouts, terrain matching, template
+  block entities/chest loot/entities, spawner blocks, spawn overrides and
+  biome gates); what remains is the terrain-adaptation post-pass (not a
+  terrain-density change), procedural `ocean_monument` (no monument templates
+  in 26.3), waterlogging neighbour fill, the loot/spawn approximations in gap
+  1, and 16 template/fossil features on the JS fallback.
 - **Mobs:** per-mob 26.3 AI goal sets for all 39 added mobs (`ai-passive263.js`,
   `ai-nature263.js`, `ai-hostile263.js`, `ai-special263.js`, merged by
   `ai263.js`); 3 of them (`breeze` 126, `creaking` 131, `sulfur_cube` 151) tick
@@ -246,6 +285,13 @@ Data gates (all `EXIT=0`):
   `test-entity-metadata-data263` 194; `test-assets263` 70;
   `test-templates263` pass; `test-structures263` pass;
   `test-structures3-263` pass; `test-biomes263` 427;
+  item 10 gates: `test-template-engine263` 210; `test-jigsaw-engine263` 237;
+  `test-jigsaw-live263` 147; `test-template-families263` 411;
+  `test-template-rust263` 4,553; `test-structure-loot-server263` 439;
+  `test-terrain-fit263` 95; `test-spawn-overrides263` 191;
+  `test-processor-lists263` 240; `test-worker-template263` 46;
+  `test-biome-gate263` 677; `test-loot-integration263` 154;
+  `test-pot-loot263` 50;
   `test-other-entities263` 107; `test-sound-engine263` 83;
   `test-entity-sound-map263` 10,076; `test-features263` `GATE=1` pass;
   `test-creative263-tabs` 164.
@@ -257,8 +303,11 @@ Data gates (all `EXIT=0`):
   `ai-shulker.mjs` for legacy `shulker` 69, and `ai-harness.mjs`).
 - Parity locks: 30 files, 1,184 checks, all pass.
 - `node tools/build-docs.mjs --check`: pass after rebuild.
-- `bash tests/test-263-all.sh`: the full suite is run on this tree with the
-  new doc gate included; see the item 8 handoff notes for the final result.
+- `bash tests/test-263-all.sh`: exit 0 on the item 10 branch after 1,003 s
+  (~16 min 43 s); 184 sections, 196 direct `node tests/...` gates (13 new
+  item 10 gates), all gates passed with 0 failures. The log audit counted
+  21,767 checks on `N checks` lines and 624,158 on `N passed` lines (645,925
+  reported checks in total), 0 failed.
 
 ## How the numbers stay true
 

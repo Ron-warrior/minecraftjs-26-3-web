@@ -18,6 +18,10 @@ import { JavaRandom } from '../../modules/shared.js';
 import {
   blockForState, defaultState263, isAir263, properties263, valueOfState263, stateWith263,
 } from '../../modules/shared.js';
+import {
+  getStructureDef, getStructureSet, listStructureSetIds, listStructureIds, hasTemplatePack,
+  tryLoadDefaultPackNode,
+} from './template263.js';
 
 const chunkKey = (cx, cz) => cx + ',' + cz;
 let STRUCT_SEED = 0;
@@ -1000,26 +1004,51 @@ const TYPES = {
 };
 export const STRUCTURE_TYPES = TYPES;
 
+// 26.3 structure sets: the 21 real structure_set JSONs from the template pack
+// (worldgen/structure_set/*), refreshed in place when the pack loads. The
+// first 14 keep their original order so the feature-seed indices used by the
+// existing placement oracle do not move; the 7 sets owned by the structures2
+// Rust bridge (ancient cities, trail ruins, woodland mansions, strongholds,
+// nether complexes, nether fossils, end cities) are appended.
+const SET_ORDER = [
+  'mineshafts', 'buried_treasures', 'desert_pyramids', 'jungle_temples',
+  'igloos', 'swamp_huts', 'ocean_monuments', 'ocean_ruins', 'shipwrecks',
+  'ruined_portals', 'pillager_outposts', 'villages', 'trial_chambers',
+  'abandoned_camp',
+  'ancient_cities', 'end_cities', 'nether_complexes', 'nether_fossils',
+  'strongholds', 'trail_ruins', 'woodland_mansions',
+];
+
+// Sets whose starts/blocks come from the structures2 bridge (Rust or JS S2),
+// not from the structures263 placements in this file.
+export const S2_OWNED_SETS = new Set([
+  'ancient_cities', 'trail_ruins', 'woodland_mansions', 'strongholds',
+  'nether_complexes', 'nether_fossils', 'end_cities',
+]);
+
+// Fallback copies of the 21 real structure_set JSONs. Used only before the
+// template pack is loaded (browser boot) or when it is absent; refreshSets263()
+// replaces these objects with the pack data as soon as the pack is available.
 export const SETS = [
-  { name: 'mineshafts', spacing: 1, separation: 0, salt: 0, frequency: 0.004, reduction: 'legacy_type_3', spread: 'linear',
+  { name: 'mineshafts', placementType: 'random_spread', spacing: 1, separation: 0, salt: 0, frequency: 0.004, reduction: 'legacy_type_3', spread: 'linear',
     entries: [{ structure: 'minecraft:mineshaft', weight: 1 }, { structure: 'minecraft:mineshaft_mesa', weight: 1 }] },
-  { name: 'buried_treasures', spacing: 1, separation: 0, salt: 0, frequency: 0.01, reduction: 'legacy_type_2', spread: 'linear', locateOffset: [9, 0, 9],
+  { name: 'buried_treasures', placementType: 'random_spread', spacing: 1, separation: 0, salt: 0, frequency: 0.01, reduction: 'legacy_type_2', spread: 'linear', locateOffset: [9, 0, 9],
     entries: [{ structure: 'minecraft:buried_treasure', weight: 1 }] },
-  { name: 'desert_pyramids', spacing: 32, separation: 8, salt: 14357617, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'desert_pyramids', placementType: 'random_spread', spacing: 32, separation: 8, salt: 14357617, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [{ structure: 'minecraft:desert_pyramid', weight: 1 }] },
-  { name: 'jungle_temples', spacing: 32, separation: 8, salt: 14357619, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'jungle_temples', placementType: 'random_spread', spacing: 32, separation: 8, salt: 14357619, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [{ structure: 'minecraft:jungle_pyramid', weight: 1 }] },
-  { name: 'igloos', spacing: 32, separation: 8, salt: 14357618, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'igloos', placementType: 'random_spread', spacing: 32, separation: 8, salt: 14357618, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [{ structure: 'minecraft:igloo', weight: 1 }] },
-  { name: 'swamp_huts', spacing: 32, separation: 8, salt: 14357620, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'swamp_huts', placementType: 'random_spread', spacing: 32, separation: 8, salt: 14357620, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [{ structure: 'minecraft:swamp_hut', weight: 1 }] },
-  { name: 'ocean_monuments', spacing: 32, separation: 5, salt: 10387313, frequency: 1, reduction: 'default', spread: 'triangular',
+  { name: 'ocean_monuments', placementType: 'random_spread', spacing: 32, separation: 5, salt: 10387313, frequency: 1, reduction: 'default', spread: 'triangular',
     entries: [{ structure: 'minecraft:monument', weight: 1 }] },
-  { name: 'ocean_ruins', spacing: 20, separation: 8, salt: 14357621, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'ocean_ruins', placementType: 'random_spread', spacing: 20, separation: 8, salt: 14357621, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [{ structure: 'minecraft:ocean_ruin_cold', weight: 1 }, { structure: 'minecraft:ocean_ruin_warm', weight: 1 }] },
-  { name: 'shipwrecks', spacing: 24, separation: 4, salt: 165745295, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'shipwrecks', placementType: 'random_spread', spacing: 24, separation: 4, salt: 165745295, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [{ structure: 'minecraft:shipwreck', weight: 1 }, { structure: 'minecraft:shipwreck_beached', weight: 1 }] },
-  { name: 'ruined_portals', spacing: 40, separation: 15, salt: 34222645, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'ruined_portals', placementType: 'random_spread', spacing: 40, separation: 15, salt: 34222645, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [
       { structure: 'minecraft:ruined_portal', weight: 1 },
       { structure: 'minecraft:ruined_portal_desert', weight: 1 },
@@ -1029,9 +1058,9 @@ export const SETS = [
       { structure: 'minecraft:ruined_portal_ocean', weight: 1 },
       { structure: 'minecraft:ruined_portal_nether', weight: 1 },
     ] },
-  { name: 'pillager_outposts', spacing: 32, separation: 8, salt: 165745296, frequency: 0.2, reduction: 'legacy_type_1', spread: 'linear', exclusionZone: { chunkCount: 10, otherSet: 'villages' },
+  { name: 'pillager_outposts', placementType: 'random_spread', spacing: 32, separation: 8, salt: 165745296, frequency: 0.2, reduction: 'legacy_type_1', spread: 'linear', exclusionZone: { chunkCount: 10, otherSet: 'villages' },
     entries: [{ structure: 'minecraft:pillager_outpost', weight: 1 }] },
-  { name: 'villages', spacing: 34, separation: 8, salt: 10387312, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'villages', placementType: 'random_spread', spacing: 34, separation: 8, salt: 10387312, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [
       { structure: 'minecraft:village_plains', weight: 1 },
       { structure: 'minecraft:village_desert', weight: 1 },
@@ -1039,11 +1068,9 @@ export const SETS = [
       { structure: 'minecraft:village_snowy', weight: 1 },
       { structure: 'minecraft:village_taiga', weight: 1 },
     ] },
-  // 26.3 additions. Appended at the end so the existing 25 entries keep their
-  // order and feature-seed indices.
-  { name: 'trial_chambers', spacing: 34, separation: 12, salt: 94251327, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'trial_chambers', placementType: 'random_spread', spacing: 34, separation: 12, salt: 94251327, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [{ structure: 'minecraft:trial_chambers', weight: 1 }] },
-  { name: 'abandoned_camp', spacing: 37, separation: 8, salt: 91231127, frequency: 1, reduction: 'default', spread: 'linear',
+  { name: 'abandoned_camp', placementType: 'random_spread', spacing: 37, separation: 8, salt: 91231127, frequency: 1, reduction: 'default', spread: 'linear',
     entries: [
       { structure: 'minecraft:abandoned_camp_bamboo_jungle', weight: 1 },
       { structure: 'minecraft:abandoned_camp_birch_forest', weight: 1 },
@@ -1064,17 +1091,201 @@ export const SETS = [
       { structure: 'minecraft:abandoned_camp_windswept_forest', weight: 1 },
       { structure: 'minecraft:abandoned_camp_wooded_badlands', weight: 1 },
     ] },
+  { name: 'ancient_cities', placementType: 'random_spread', spacing: 24, separation: 8, salt: 20083232, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:ancient_city', weight: 1 }] },
+  { name: 'end_cities', placementType: 'random_spread', spacing: 20, separation: 11, salt: 10387313, frequency: 1, reduction: 'default', spread: 'triangular',
+    entries: [{ structure: 'minecraft:end_city', weight: 1 }] },
+  { name: 'nether_complexes', placementType: 'random_spread', spacing: 27, separation: 4, salt: 30084232, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:fortress', weight: 2 }, { structure: 'minecraft:bastion_remnant', weight: 3 }] },
+  { name: 'nether_fossils', placementType: 'random_spread', spacing: 2, separation: 1, salt: 14357921, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:nether_fossil', weight: 1 }] },
+  { name: 'strongholds', placementType: 'concentric_rings', spacing: 1, separation: 0, salt: 0, frequency: 1, reduction: 'default', spread: 'linear',
+    distance: 32, count: 128, ringSpread: 3, entries: [{ structure: 'minecraft:stronghold', weight: 1 }] },
+  { name: 'trail_ruins', placementType: 'random_spread', spacing: 34, separation: 8, salt: 83469867, frequency: 1, reduction: 'default', spread: 'linear',
+    entries: [{ structure: 'minecraft:trail_ruins', weight: 1 }] },
+  { name: 'woodland_mansions', placementType: 'random_spread', spacing: 80, separation: 20, salt: 10387319, frequency: 1, reduction: 'default', spread: 'triangular',
+    entries: [{ structure: 'minecraft:mansion', weight: 1 }] },
 ];
 
+const stripNs = (s) => String(s ?? '').replace(/^minecraft:/, '');
+
+function normalizeSetFromPack(name, json) {
+  const p = (json && json.placement) || {};
+  const ptype = stripNs(p.type || 'random_spread');
+  const out = {
+    name,
+    placementType: ptype,
+    spacing: p.spacing !== undefined ? (p.spacing | 0) : 1,
+    separation: p.separation !== undefined ? (p.separation | 0) : 0,
+    salt: p.salt !== undefined ? (p.salt | 0) : 0,
+    frequency: p.frequency !== undefined ? +p.frequency : 1,
+    reduction: stripNs(p.frequency_reduction_method || 'default'),
+    spread: stripNs(p.spread_type || 'linear') === 'triangular' ? 'triangular' : 'linear',
+    entries: ((json && json.structures) || []).map((e) => ({
+      structure: 'minecraft:' + stripNs(e.structure), weight: e.weight !== undefined ? (e.weight | 0) : 1,
+    })),
+  };
+  if (Array.isArray(p.locate_offset)) out.locateOffset = p.locate_offset.map((v) => v | 0);
+  if (p.preferred_biomes !== undefined) out.preferredBiomes = String(p.preferred_biomes);
+  if (p.exclusion_zone) {
+    out.exclusionZone = {
+      chunkCount: p.exclusion_zone.chunk_count | 0,
+      otherSet: stripNs(p.exclusion_zone.other_set),
+    };
+  }
+  if (ptype === 'concentric_rings') {
+    out.distance = p.distance | 0;
+    out.count = p.count | 0;
+    out.ringSpread = p.spread !== undefined ? (p.spread | 0) : 0;
+  }
+  return out;
+}
+
+let setsFromPack = false;
+
+/** Rebuild the exported SETS array in place from the loaded template pack. */
+export function refreshSets263(force = false) {
+  if (!hasTemplatePack()) {
+    if (force) { try { tryLoadDefaultPackNode(); } catch { /* keep fallback */ } }
+    if (!hasTemplatePack()) return false;
+  }
+  if (setsFromPack && !force) return true;
+  let ids = [];
+  try { ids = listStructureSetIds(); } catch { ids = []; }
+  if (!ids.length) return false;
+  const bareIds = ids.map(stripNs);
+  const ordered = [];
+  for (const n of SET_ORDER) if (bareIds.includes(n)) ordered.push(n);
+  for (const n of bareIds.sort()) if (!ordered.includes(n)) ordered.push(n);
+  const next = [];
+  for (const n of ordered) {
+    let j = null;
+    try { j = getStructureSet(n); } catch { j = null; }
+    if (j) next.push(normalizeSetFromPack(n, j));
+  }
+  if (!next.length) return false;
+  SETS.length = 0;
+  for (const s of next) SETS.push(s);
+  setsFromPack = true;
+  return true;
+}
+
+try { refreshSets263(); } catch { /* fallback stays */ }
+
+// ---- dimensions and biome gates ------------------------------------------
+
+const NETHER_ONLY = new Set(['fortress', 'bastion_remnant', 'nether_fossil', 'ruined_portal_nether']);
+const END_ONLY = new Set(['end_city']);
+
+/** Dimensions (0 overworld, 1 nether, 2 end) a structure id may generate in. */
+export function structureDimensions263(structureId) {
+  const n = stripNs(structureId);
+  if (NETHER_ONLY.has(n)) return [1];
+  if (END_ONLY.has(n)) return [2];
+  return [0];
+}
+
+export function dimensionAllowsStructure263(structureId, dim) {
+  return structureDimensions263(structureId).includes(dim | 0);
+}
+
+/** Real 26.3 structure definitions keyed by bare id (empty map without pack). */
+export function structureDefs263() {
+  const out = {};
+  if (!hasTemplatePack()) { try { tryLoadDefaultPackNode(); } catch { /* none */ } }
+  try {
+    for (const id of listStructureIds()) {
+      const n = stripNs(id);
+      const def = getStructureDef(n);
+      if (def) out[n] = def;
+    }
+  } catch { /* empty */ }
+  return out;
+}
+
+/** Biome tag of a structure JSON (`#minecraft:has_structure/...` -> bare tag). */
 export function structureTag(structureId) {
-  const name = String(structureId).replace(/^minecraft:/, '');
+  const name = stripNs(structureId);
+  try {
+    const def = getStructureDef(name);
+    if (def && typeof def.biomes === 'string') {
+      const b = def.biomes.replace(/^#/, '');
+      if (b.startsWith('minecraft:')) return b;
+      return 'minecraft:' + (b.startsWith('has_structure/') ? b : 'has_structure/' + b);
+    }
+  } catch { /* fallback below */ }
   if (name === 'monument') return 'minecraft:has_structure/ocean_monument';
-  if (name.startsWith('ocean_ruin_')) return 'minecraft:has_structure/' + name.replace('ocean_ruin_', 'ocean_ruin_');
+  if (name.startsWith('ocean_ruin_')) return 'minecraft:has_structure/ocean_ruin_' + name.replace('ocean_ruin_', '');
   if (name === 'ruined_portal') return 'minecraft:has_structure/ruined_portal_standard';
   if (name.startsWith('ruined_portal')) return 'minecraft:has_structure/ruined_portal_' + name.replace('ruined_portal', '').replace(/^_/, '');
   if (name.startsWith('village_')) return 'minecraft:has_structure/village_' + name.replace('village_', '');
   if (name === 'jungle_pyramid') return 'minecraft:has_structure/jungle_temple';
+  if (name === 'mansion') return 'minecraft:has_structure/woodland_mansion';
   return 'minecraft:has_structure/' + name;
+}
+
+/**
+ * Real biome gate for a structure id. Returns { tag, tagKey, biomes } where
+ * biomes lists the bare biome names from the structure JSON's biomes tag (or
+ * inline biome list). `biomeTags` is the Map from app/data/gen263.json
+ * (tag -> Set of bare biome names); when omitted, the global data table is
+ * read in Node.
+ */
+export function structureDefBiomes263(structureId, biomeTags) {
+  const name = stripNs(structureId);
+  let spec = null;
+  try {
+    const def = getStructureDef(name);
+    if (def && def.biomes !== undefined) spec = def.biomes;
+  } catch { /* fallback */ }
+  if (Array.isArray(spec)) {
+    return { tag: null, tagKey: null, biomes: spec.map(stripNs) };
+  }
+  let tag = typeof spec === 'string' ? spec.replace(/^#/, '') : structureTag(structureId);
+  if (!tag.startsWith('minecraft:')) tag = 'minecraft:' + tag;
+  let set = null;
+  if (biomeTags && typeof biomeTags.get === 'function') set = biomeTags.get(tag);
+  if (!set) set = GLOBAL_BIOME_TAGS.get(tag);
+  const biomes = set ? [...set].map(stripNs) : [];
+  return { tag, tagKey: tag, biomes };
+}
+
+let GLOBAL_BIOME_TAGS = new Map();
+
+/** Install the biome tag table (Map tag -> Set of biome names) for gates. */
+export function setBiomeTags263(biomeTags) {
+  if (!biomeTags) { GLOBAL_BIOME_TAGS = new Map(); return; }
+  if (biomeTags instanceof Map) { GLOBAL_BIOME_TAGS = biomeTags; return; }
+  const m = new Map();
+  for (const [k, v] of Object.entries(biomeTags)) m.set(k, v instanceof Set ? v : new Set(v || []));
+  GLOBAL_BIOME_TAGS = m;
+}
+
+try {
+  if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+    const fs = process.getBuiltinModule('node:fs');
+    const path = process.getBuiltinModule('node:path');
+    for (const base of [process.cwd(), path.join(process.cwd(), '..'), path.join(process.cwd(), '..', '..')]) {
+      const p = path.join(base, 'app', 'data', 'gen263.json');
+      if (fs.existsSync(p)) {
+        const d = JSON.parse(fs.readFileSync(p, 'utf8'));
+        if (d && d.biomeTags) setBiomeTags263(d.biomeTags);
+        break;
+      }
+    }
+  }
+} catch { /* no global biome tags */ }
+
+/** True when `biomeName` is in the structure's own 26.3 biome tag. */
+export function biomeAllowedForStructure263(structureId, biomeName, biomeTags) {
+  const n = stripNs(biomeName);
+  const info = structureDefBiomes263(structureId, biomeTags);
+  if (info.biomes.length) return info.biomes.includes(n);
+  const tags = biomeTags || GLOBAL_BIOME_TAGS;
+  let set = tags && typeof tags.get === 'function' ? tags.get(info.tag) : null;
+  if (!set) return false;
+  for (const b of set) if (stripNs(b) === n) return true;
+  return false;
 }
 
 function pieceTouchesChunk(piece, chunkBB) {
@@ -1143,15 +1354,26 @@ function frequencyPass(set, cx, cz) {
  */
 export function createStructureContext263(opts) {
   const { seed, minY, height, seaLevel, biomeAtQuart, biomeTags, heightAt } = opts;
+  const dim = Number.isInteger(opts.dim) ? opts.dim | 0 : 0;
   const skipPaintIds = opts.skipPaintIds instanceof Set ? opts.skipPaintIds : null;
   STRUCT_SEED = seed;
+  refreshSets263();
+  if (biomeTags) setBiomeTags263(biomeTags);
   const starts = new Map(); // chunk key -> { [structureId]: start|null }
-  const ALL_STRUCTURE_IDS = SETS.flatMap((s) => s.entries.map((e) => e.structure));
+  // The structures2 bridge owns its sets (they are placed and gated in Rust;
+  // templates-pass paints their templates from those start records). Keep the
+  // original structures263 sets and order here so feature-seed indices match.
+  const JS_SETS = SETS.filter((s) => !S2_OWNED_SETS.has(s.name) && s.placementType !== 'concentric_rings');
+  const ALL_STRUCTURE_IDS = JS_SETS.flatMap((s) => s.entries.map((e) => e.structure));
 
   function biomeHasTag(biomeName, tag) {
     if (!biomeTags) return false;
-    const set = biomeTags.get(tag);
-    return !!set && set.has(biomeName.replace(NAMESPACE, ''));
+    let set = biomeTags.get(tag);
+    if (!set && !String(tag).startsWith(NAMESPACE)) set = biomeTags.get(NAMESPACE + tag);
+    if (!set) return false;
+    const b = String(biomeName || '').replace(NAMESPACE, '');
+    for (const v of set) if (String(v).replace(NAMESPACE, '') === b) return true;
+    return false;
   }
 
   function mineshaftGenerate(structureId, cx, cz) {
@@ -1310,13 +1532,16 @@ export function createStructureContext263(opts) {
   }
 
   function generateStart(set, entry, cx, cz) {
+    if (!entry || !dimensionAllowsStructure263(entry.structure, dim)) return null;
     if (set.name === 'mineshafts') return mineshaftGenerate(entry.structure, cx, cz);
     return simpleGenerate(entry.structure, cx, cz);
   }
 
   function selectEntry(set, cx, cz) {
-    if (set.entries.length === 1) return set.entries[0];
-    // Choose the first entry whose biome tag matches the chunk's center biome.
+    const allowed = set.entries.filter((e) => dimensionAllowsStructure263(e.structure, dim));
+    if (!allowed.length) return null;
+    if (allowed.length === 1) return allowed[0];
+    // Choose the first entry whose own 26.3 biome tag matches the chunk.
     // Abandoned camps pick by the biome at the projected surface start height.
     let qy = 64 >> 2;
     if (set.name === 'abandoned_camp') {
@@ -1328,10 +1553,10 @@ export function createStructureContext263(opts) {
       qy = startY >> 2;
     }
     const biome = biomeAtQuart((cx * 16 + 8) >> 2, qy, (cz * 16 + 8) >> 2);
-    for (const e of set.entries) {
-      if (biomeHasTag(biome, structureTag(e.structure))) return e;
+    for (const e of allowed) {
+      if (dimensionAllowsStructure263(e.structure, dim) && biomeHasTag(biome, structureTag(e.structure))) return e;
     }
-    return set.entries[0];
+    return null;
   }
 
   function chunkStarts(cx, cz) {
@@ -1340,7 +1565,7 @@ export function createStructureContext263(opts) {
     const result = {};
     for (const sid of ALL_STRUCTURE_IDS) result[sid] = null;
 
-    for (const set of SETS) {
+    for (const set of JS_SETS) {
       // exclusion zone
       if (set.exclusionZone) {
         let excluded = false;
@@ -1359,10 +1584,12 @@ export function createStructureContext263(opts) {
         }
         if (excluded) continue;
       }
+      if (set.placementType === 'concentric_rings' || !set.spacing) continue;
       const pc = potentialChunk(set, cx, cz);
       if (pc.x !== cx || pc.z !== cz) continue;
       if (!frequencyPass(set, cx, cz)) continue;
       const entry = selectEntry(set, cx, cz);
+      if (!entry) continue;
       const start = generateStart(set, entry, cx, cz);
       if (start) result[start.structure] = start;
     }

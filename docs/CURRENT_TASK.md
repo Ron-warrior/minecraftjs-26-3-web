@@ -1,5 +1,9 @@
 # CURRENT_TASK — Iris shaders on WebGPU, MakeUp-UltraFast example pack
 
+> Historical record (2026-12-05): this file covers the Iris shader phase-1
+> task only. For the current tree state and open gaps see
+> `docs/parity-audit-26.3.md` and the audit section of `docs/operator-notes.md`.
+
 User: run Iris/OptiFine shader packs on the WebGPU backend (redirected from
 Complementary to MakeUp-UltraFast as the example pack). Translator milestone
 is DONE; phase-1 runtime (translated-WGSL single-target post chain:

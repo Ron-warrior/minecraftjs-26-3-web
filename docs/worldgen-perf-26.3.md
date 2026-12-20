@@ -634,6 +634,15 @@ The JS `SETS` table defines 12 structure sets (25 entries); strongholds,
 ancient cities, woodland mansions, trail ruins and nether/end structures are
 not placed by the JS generator, so they are not in Rust either.
 
+Update (2026-12-20, item 10): this section is the 2026-12-15 modapi35 record.
+Item 10 now builds `SETS` from the 21 real 26.3 structure sets and trims the
+Rust structures26 table back to its 14 sets / 44 entries at load
+(`sanitizeStructureTables263` in `gen263.js`), while structures2 owns the
+other 7 sets. Template structures are painted from the real `.nbt` templates
+by `templates-pass263.js` (Rust template painter with JS fallback flag).
+`rustcore/tools/structures-diff.mjs` still compares 489 chunks with 0 block
+diffs and 0 start diffs.
+
 ### Parity first
 
 `node rustcore/tools/structures-diff.mjs` (part of `npm test`): **489

@@ -365,10 +365,21 @@ export function createGenerator263(opts) {
     ? wasmStructures.makeFacade(0, structureCtx) : structureCtx;
   const activeFastStructureCtx = (fastStructureCtx && wasmStructures && wasmStructures.ready)
     ? wasmStructures.makeFacade(1, fastStructureCtx) : fastStructureCtx;
+  const attachTemplateRecords = (chunk, recs) => {
+    if (!chunk) return;
+    chunk.structureBlockEntities = recs ? (recs.structureBlockEntities || []) : (chunk.structureBlockEntities || []);
+    chunk.structureChests = recs ? (recs.structureChests || []) : (chunk.structureChests || []);
+    chunk.structureSpawners = recs ? (recs.structureSpawners || []) : (chunk.structureSpawners || []);
+    chunk.structureEntities = recs ? (recs.structureEntities || []) : (chunk.structureEntities || []);
+    chunk.templateInfo = recs ? (recs.templateInfo || null) : (chunk.templateInfo || null);
+  };
   const templatePass = (templatesOn && (activeStructureCtx || s2Ready()))
     ? createTemplatePass263({
         seed, primaryCtx: activeStructureCtx, primaryFastCtx: activeFastStructureCtx,
         s2Bridge: wasmStructures2, surfaceHeightAt, minY, height, dim: 0,
+        biomeAtQuart,
+        biomeTags: opts.structures ? opts.structures.biomeTags : null,
+        templatePaintPack: opts.templatePaintPack || null,
       })
     : null;
 
@@ -396,7 +407,10 @@ export function createGenerator263(opts) {
             }
             if (s2Ready()) wasmStructures2.placeChunk(0, cx, cz, world,
               cx === world._s2TargetCx && cz === world._s2TargetCz);
-            if (templatePass) templatePass.paintChunk(world, cx, cz, { ctxIndex: 0 });
+            if (templatePass) {
+              templatePass.paintChunk(world, cx, cz, { ctxIndex: 0 });
+              attachTemplateRecords(world.chunkAt(cx * 16, cz * 16), templatePass.takeChunkRecords(cx, cz));
+            }
             mark('structures', t);
             return r;
           }
@@ -627,7 +641,9 @@ export function createGenerator263(opts) {
     structureCtx: activeStructureCtx,
     jsStructureCtx,
     templatePass,
-    templatesInfo: templatePass ? { used: true, ...templatePass.stats } : { used: false },
+    get templatesInfo() {
+      return templatePass ? { used: true, ...templatePass.stats, ...templatePass.templateInfo } : { used: false };
+    },
     densityInfo: wasmDensity ? wasmDensity.info : { used: false, error: 'js path selected' },
     climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
     biomeInfo: wasmBiome ? wasmBiome.info : { used: false, error: 'js path selected' },
@@ -682,7 +698,10 @@ export function createGenerator263(opts) {
         (floorDiv(x, 16) === cx && floorDiv(z, 16) === cz) ? write(x, y, z, state) : false;
       activeFastStructureCtx.placeStructureStep(world, cx, cz, featureCtx.decorationSeedFor(cx, cz), fastStructureRng);
       if (s2Ready()) wasmStructures2.placeChunk(1, cx, cz, world);
-      if (templatePass) templatePass.paintChunk(world, cx, cz, { ctxIndex: 1 });
+      if (templatePass) {
+        templatePass.paintChunk(world, cx, cz, { ctxIndex: 1 });
+        attachTemplateRecords(target, templatePass.takeChunkRecords(cx, cz));
+      }
       activeFastStructureCtx.finishShapes(world);
       const structureStarts = {};
       for (const sid of activeFastStructureCtx.structureIds()) {
@@ -805,7 +824,11 @@ export function createGenerator263(opts) {
         for (const rec of templatePass.s2RecordsAtChunk(cx, cz)) structureStarts[rec.id] = rec;
       }
       mark('decorate', decoT0);
-      return { ...chunks.get(cx + ',' + cz), cx, cz, structures: { starts: structureStarts, References: {} } };
+      const targetChunk = chunks.get(cx + ',' + cz);
+      if (templatePass && targetChunk && targetChunk.templateInfo === undefined) {
+        attachTemplateRecords(targetChunk, templatePass.takeChunkRecords(cx, cz));
+      }
+      return { ...targetChunk, cx, cz, structures: { starts: structureStarts, References: {} } };
     },
 
     /**

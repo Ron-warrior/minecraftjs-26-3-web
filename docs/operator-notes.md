@@ -18,12 +18,48 @@ trading, structures). Official 26.3 assets are bundled under `app/assets/`
 `app/js/asset-source.js`) and falls back to jars and indexes from Mojang's
 CDNs, sha1-verified and cached in kv (IndexedDB), only when the bundle is
 absent. Language files are gzip and decoded lazily; sounds stay loose `.ogg`.
-Authoritative task log: `docs/CURRENT_TASK.md`.
+Current audit and test log: `docs/parity-audit-26.3.md`.
+`docs/CURRENT_TASK.md` holds the 2026-12-05 Iris shader phase-1 record.
 
 ## Current audit (2026-12-20)
-- Tree: base main `960db32e`, items 8 and 9 applied. All audit docs were
-  rebuilt; `docs/parity-audit-26.3.md` is the current headline table, the open
-  list with sizes and owner files, and the check log.
+- Tree: base main `9c1ed3b9`, item 9 applied. Item 10 (structure template
+  fidelity) is done on branch `freebuff/047e343ebb2ee60d44737165`; it is not
+  pushed and not applied to main. All audit docs were rebuilt;
+  `docs/parity-audit-26.3.md` is the current headline table, the open list
+  with sizes and owner files, and the check log.
+- Item 10: structure templates are real 26.3 data now
+  (`app/js/local/vanilla26/template263.js`, `jigsaw263.js`,
+  `template-structures263.js`, `templates-pass263.js`, `terrain-fit263.js`,
+  `spawn-overrides263.js`): vanilla mirror (`LEFT_RIGHT` flips Z, `FRONT_BACK`
+  flips X, mirror before rotation) and rotation over all 35,723 states × 12
+  transforms, all palettes, template air placed by default, `structure_void`
+  dropped, all 40 real processor lists with vanilla positional RNG, full
+  `JigsawPlacement` port (pool shuffles, weighted template expansion, aliases,
+  priorities, VoxelShape 0.25 deflate, expansion hack, groundLevelDelta,
+  junctions, terrain-matching height, `start_jigsaw_name` anchor, vanilla RNG
+  order), real layouts for shipwreck, ocean ruin, ruined portal, igloo, nether
+  fossil, end city and woodland mansion, 21 real structure sets, per-def biome
+  tags and dimension gates (`bastion_remnant`, `nether_fossil`,
+  `ruined_portal_nether` Nether only; `end_city` End only), block entity /
+  chest / spawner / entity records on chunks, 137 real structure loot tables
+  (`app/data/mc263-structure-loot.json`; the hand-coded chest pool is
+  replaced; decorated pots with `LootTable` roll their real
+  `pots/trial_chambers/*` table into the single-slot `chestLoot` map and
+  `structureBlockEntities` entries clear when a block is cleared), spawn
+  overrides per real JSON, and the Rust template painter
+  (`rustcore/src/templates.rs`, `app/assets/minecraft/structure-templates-paint.bin`
+  1,507,116 bytes) with an explicit JS fallback flag. Approximations:
+  terrain adaptation is a post-generation pass (not a terrain-density change),
+  `ocean_monument` is procedural (no monument templates in 26.3), waterlogging
+  neighbour fill is not reproduced, and the new server block entity maps are
+  in memory only. Item 10 adds 13 gate tests to `tests/test-263-all.sh` (the
+  12 template/engine/loot/biome/live/worker gates plus `test-pot-loot263` for
+  decorated pot loot, block entity cleanup and stronghold `preferred_biomes`).
+- Full gate suite (2026-12-20, item 10 branch): `bash tests/test-263-all.sh`
+  exit 0 after 1,003 s (~16 min 43 s); 184 sections, 196 direct `node tests/...`
+  gates (13 new item 10 tests), all gates passed with 0 failed. The log audit
+  counted 21,767 checks on `N checks` lines and 624,158 on `N passed` lines
+  (645,925 reported checks in total), 0 failed.
 - Item 9: the 39 added mobs have per-mob 26.3 AI (`app/js/local/vanilla26/ai-*.js`),
   one stats table (`app/data/mc263-mob-stats.json`), real spawn rules
   (`app/data/mc263-mob-spawn-rules.json`) and Rust ticks for `breeze` 126,
@@ -40,10 +76,18 @@ Authoritative task log: `docs/CURRENT_TASK.md`.
   events; 1,286 blockstate files; 51 paintings; 44 serializers / 187 classes /
   161 entity names; 373 placed feature entries (357 Rust + 16 JS fallback); 52
   structure types / 21 sets from 1,511 real `.nbt` templates; 30 parity lock
-  files with 1,184 checks.
+  files with 1,184 checks. Item 10 adds 137 structure loot tables (1,201 block
+  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,510,032-byte
+  wasm core.
 - `tests/test-doc-numbers263.mjs` (wired in `tests/test-263-all.sh`) fails when
   a doc number disagrees with the data.
 - Open gaps with sizes and owners: `docs/parity-audit-26.3.md`.
+- Build and check commands: `npm install --no-save esbuild`,
+  `node tools/build-template-paint263.mjs` (and `--check`),
+  `node tools/build-structure-loot263.mjs` (and `--check`),
+  `node tools/build-gen-bundle.mjs`, `node tools/build-share.mjs`,
+  `node tools/build-docs.mjs` (and `--check`), `node tools/build-rust.mjs`
+  (wasm rebuild), `bash tests/test-263-all.sh` (full gate suite).
 
 ## Modern 26.3 stack (all ours, all verified in-page)
 - `app/adapter/mc-versions.js` — version table; `BASELINE_VERSION =

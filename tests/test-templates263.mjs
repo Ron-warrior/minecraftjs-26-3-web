@@ -164,7 +164,7 @@ ok(allIds.length === 1511, 'listTemplateIds returns 1,511 ids');
   const stair = stateWith263('oak_stairs', { facing: 'east', half: 'bottom', shape: 'straight', waterlogged: false });
   const cw = orientStateFor(stair, 1, false);
   ok(valueOfState263(cw, 'facing') === 'south', 'orientStateFor CW90 turns east facing to south');
-  const mir = orientStateFor(stair, 0, true);
+  const mir = orientStateFor(stair, 0, 'FRONT_BACK');
   ok(valueOfState263(mir, 'facing') === 'west', 'orientStateFor mirror turns east facing to west');
   const pil = stateWith263('oak_log', { axis: 'x' });
   ok(valueOfState263(orientStateFor(pil, 1, false), 'axis') === 'z', 'orientStateFor CW90 swaps log axis x -> z');
@@ -296,7 +296,11 @@ function boxesIntersect(a, b) {
     ['minecraft:end_city', 64, ['purpur_block'], null],
     ['minecraft:mansion', 64, ['dark_oak_planks', 'oak_planks'], null],
   ];
-  let allTplExist = true, anyOverlap = false, badCount = 0;
+  let allTplExist = true, anyOverlap = false, unexpectedOverlap = false, badCount = 0;
+  // Vanilla End City and Woodland Mansion layouts nest pieces on purpose
+  // (base floor under second floor, walls/roofs/carpets); the other families
+  // must not overlap.
+  const nestedFamilies = new Set(['minecraft:end_city', 'minecraft:mansion']);
   for (const [sid, baseY, must, anyOf] of cases) {
     let okCase = false;
     try {
@@ -306,7 +310,10 @@ function boxesIntersect(a, b) {
       for (const p of pieces) {
         if (!allIds.includes(String(p.templateId).replace(/^minecraft:/, ''))) allTplExist = false;
         for (const q of pieces) {
-          if (p !== q && boxesIntersect(p.boundingBox, q.boundingBox)) anyOverlap = true;
+          if (p !== q && boxesIntersect(p.boundingBox, q.boundingBox)) {
+            anyOverlap = true;
+            if (!nestedFamilies.has(sid)) unexpectedOverlap = true;
+          }
         }
       }
       const names = namesFromPlacement(pieces);
@@ -321,7 +328,8 @@ function boxesIntersect(a, b) {
   }
   ok(TEMPLATE_PIECE_TYPES.length >= 16, 'TEMPLATE_PIECE_TYPES lists all template-backed structure ids');
   ok(allTplExist, 'all piece templates exist in the pack');
-  ok(!anyOverlap, 'single-template structure pieces do not overlap');
+  ok(!unexpectedOverlap, 'shipwreck/ocean_ruin/ruined_portal/igloo/nether_fossil pieces do not overlap');
+  ok(anyOverlap, 'vanilla End City / Mansion nested pieces overlap as in 26.3');
   ok(badCount === 0, 'all single-template structure families assemble and place real blocks');
 }
 

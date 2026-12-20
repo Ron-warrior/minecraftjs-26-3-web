@@ -43,7 +43,7 @@ const corePath = () => {
 // fallback, and the loader accepts either one.
 const rustNeeded = () => {
   const out = join(ROOT, "app/mcrs/pkg/mcjs_core.wasm");
-  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/src/convert.rs", "rustcore/src/fluids.rs", "rustcore/src/ticks.rs", "rustcore/src/redstone.rs", "rustcore/src/chunk26_abi.rs", "rustcore/Cargo.toml"]
+  const src = ["rustcore/src/lib.rs", "rustcore/src/d263.rs", "rustcore/src/terrain.rs", "rustcore/src/features.rs", "rustcore/src/structures.rs", "rustcore/src/templates.rs", "rustcore/src/convert.rs", "rustcore/src/fluids.rs", "rustcore/src/ticks.rs", "rustcore/src/redstone.rs", "rustcore/src/chunk26_abi.rs", "rustcore/Cargo.toml"]
     .map((p) => join(ROOT, p)).filter(existsSync);
   if (!src.length) return false;
   if (!existsSync(out)) return true;
@@ -267,7 +267,10 @@ const gen263ShimPlugin = {
       const importer = (args.importer || "").replace(/\\/g, "/");
       const spec = (args.path || "").replace(/\\/g, "/");
       if (/modules\/shared\.js$/.test(spec)) {
-        if (!/(?:gen263|engine-wasm263)\.js$/.test(importer)) return null;
+        // Every worker-side import of shared.js (gen263.js, engine-wasm263.js
+        // and the vanilla26 worldgen modules) binds to the worker shim: a
+        // worker has no window.__mcShared and must not pull in core GUI code.
+        if (!/(?:gen263|engine-wasm263)\.js$/.test(importer) && !importer.includes("/js/local/vanilla26/")) return null;
         return { path: WORKER_SHARED_PATH };
       }
       if (importer.includes("/js/local/vanilla26/")) return { path: WORKER_SHARED_PATH };
@@ -310,6 +313,7 @@ async function buildModule(id, entryRel, defines = {}) {
       || rel.startsWith("mcshared:") || rel.startsWith("mc-shared-fwd:")
       || rel.includes("/vendor/browser_wasi_shim/")
       || rel.endsWith("app/js/shared-cache.js") || rel.endsWith("app/js/platform/player-scope.js")
+      || rel.endsWith("app/data/mc263-structure-loot.json")
       || ENGINE_DEPS.has(rel);
     if (!ok) throw new Error(`module ${id}: unexpected input ${rel} (route it through js/modules/shared.js)`);
   }
@@ -521,6 +525,10 @@ const build = async () => {
   // Native 26.3 structure template pack (templates + pools + processors +
   // structure defs + block tags), fetched lazily at world create.
   await cp(join("app/assets/minecraft/structure-templates.bin"), join(dataOut, "structure-templates.bin"));
+  // Compiled Rust template painter pack (all templates + orientation table),
+  // fetched with the template pack so the worker/main thread can paint through
+  // wasm; when absent every piece falls back to JS and the fallback is flagged.
+  await cp(join("app/assets/minecraft/structure-templates-paint.bin"), join(dataOut, "structure-templates-paint.bin"));
   console.log(`wrote ${dataOut} (26.3 datapack)`);
   // Pumpkin WASM workspace: the worker fetches parts.json and the 3 parts
   // relative to the page, so they must sit next to play.html in dist/.
@@ -539,7 +547,10 @@ const build = async () => {
   const rawAssetsRoot = resolve(ROOT, "app/assets");
   const SKIP_ASSET_REL = ["minecraft/structure", "minecraft/worldgen", "minecraft/tags"];
   const SKIP_ASSET_DIRS = SKIP_ASSET_REL.map((p) => resolve(rawAssetsRoot, p));
-  const SKIP_ASSET_FILES = new Set([resolve(rawAssetsRoot, "minecraft/structure-templates.bin")]);
+  const SKIP_ASSET_FILES = new Set([
+    resolve(rawAssetsRoot, "minecraft/structure-templates.bin"),
+    resolve(rawAssetsRoot, "minecraft/structure-templates-paint.bin"),
+  ]);
   const skipAssetPath = (src) => {
     const abs = resolve(src);
     if (SKIP_ASSET_FILES.has(abs)) return true;
@@ -552,6 +563,7 @@ const build = async () => {
   // applies to incremental builds.
   for (const rel of SKIP_ASSET_REL) await rm(join(assetsOut, rel), { recursive: true, force: true });
   await rm(join(assetsOut, "minecraft/structure-templates.bin"), { force: true });
+  await rm(join(assetsOut, "minecraft/structure-templates-paint.bin"), { force: true });
   await cp(join(ROOT, "app/assets"), assetsOut, {
     recursive: true, force: true, filter: (src) => !skipAssetPath(src),
   });

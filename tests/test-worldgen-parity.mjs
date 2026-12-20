@@ -71,7 +71,7 @@ const featureStepsWrote = new Set();
 const golden = JSON.parse(fs.readFileSync(ROOT + 'tests/fixtures/263-deco-parity.json', 'utf8'));
 
 // FNV-1a over the 24 section arrays and the biome array, same as the golden
-// fixture generator (out/gen-deco-golden.mjs). Native state/biome ids are
+// fixture generator (tools/gen-deco-parity263.mjs). Native state/biome ids are
 // mapped back through the same legacy tables so the fixture stays valid.
 const { table: legacyCellTable } = buildStateTable(tables.blocks263, tables.blocks18);
 const biomeLegacy = buildBiomeMap(tables.biomes18, tables.biomes263);

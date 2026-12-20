@@ -293,6 +293,93 @@ export async function loadGen263Data(assets) {
   return assets.data('gen263');
 }
 
+// The structures26 Rust table carries only the 14 sets that the structures26
+// Rust pass implements (mineshafts .. abandoned_camp, 44 structures). The
+// template pack's 21 real structure sets also list the 7 sets owned by the
+// structures2 Rust bridge (strongholds, ancient cities, ...). When the table
+// is rebuilt from the template-backed SETS export, those extra sets would be
+// read by structures26 too, which would synthesize placeholder starts for
+// them (for example a fake stronghold at chunk 0,0 seed 62), scan their
+// candidate chunks and disagree with the JS path. Trim the table back to the
+// 26.3 structures26 prefix here so auto and ?structures=js stay identical.
+const S2_OWNED_SET_NAMES = new Set([
+  'ancient_cities', 'end_cities', 'nether_complexes', 'nether_fossils',
+  'strongholds', 'trail_ruins', 'woodland_mansions',
+]);
+function sanitizeStructureTables263(bytesIn) {
+  if (!bytesIn) return bytesIn;
+  const bytes = bytesIn instanceof Uint8Array ? bytesIn : new Uint8Array(bytesIn);
+  if (bytes.length < 32) return bytesIn;
+  if (bytes[0] !== 0x53 || bytes[1] !== 0x32 || bytes[2] !== 0x36 || bytes[3] !== 0x33) return bytesIn;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let p = 4;
+  if (dv.getUint32(p, true) !== 1) return bytesIn;
+  p += 4;
+  if (p + 4 > bytes.length) return bytesIn;
+  const nScalars = dv.getUint32(p, true); p += 4 + nScalars * 4;
+  if (p + 4 > bytes.length) return bytesIn;
+  const nTypes = dv.getUint32(p, true); p += 4 + nTypes * 16;
+  if (p + 4 > bytes.length) return bytesIn;
+  const nStrings = dv.getUint32(p, true); p += 4;
+  const strings = [];
+  const dec = new TextDecoder();
+  for (let i = 0; i < nStrings; i++) {
+    if (p + 4 > bytes.length) return bytesIn;
+    const len = dv.getUint32(p, true); p += 4;
+    if (p + len > bytes.length) return bytesIn;
+    strings.push(dec.decode(bytes.subarray(p, p + len)));
+    p += len;
+  }
+  if (p + 4 > bytes.length) return bytesIn;
+  const nOrient = dv.getUint32(p, true); p += 4 + nOrient * 14;
+  if (p + 4 > bytes.length) return bytesIn;
+  const nTags = dv.getUint32(p, true); p += 4;
+  for (let i = 0; i < nTags; i++) {
+    if (p + 8 > bytes.length) return bytesIn;
+    const cnt = dv.getUint32(p + 4, true);
+    p += 8 + cnt * 4;
+  }
+  if (p + 4 > bytes.length) return bytesIn;
+  const nStructOff = p;
+  const nStruct = dv.getUint32(p, true); p += 4 + nStruct * 20;
+  if (p + 4 > bytes.length) return bytesIn;
+  const nSetsOff = p;
+  const nSets = dv.getUint32(p, true); p += 4;
+  if (p + nSets * 48 > bytes.length) return bytesIn;
+  let keptSets = nSets;
+  for (let i = 0; i < nSets; i++) {
+    const nameStr = dv.getInt32(p + i * 48, true);
+    const name = strings[nameStr] || '';
+    if (S2_OWNED_SET_NAMES.has(name)) { keptSets = i; break; }
+  }
+  let keptStructs = 0;
+  for (let i = 0; i < keptSets; i++) {
+    const eoff = dv.getInt32(p + i * 48 + 32, true);
+    const ecnt = dv.getInt32(p + i * 48 + 36, true);
+    keptStructs = Math.max(keptStructs, eoff + ecnt);
+  }
+  keptStructs = Math.min(keptStructs, nStruct);
+  if (keptSets === nSets && keptStructs === nStruct) return bytesIn;
+  if (keptSets <= 0 || keptStructs <= 0) return bytesIn;
+  const tailStart = nSetsOff + 4 + nSets * 48;
+  const parts = [
+    bytes.subarray(0, nStructOff),
+    new Uint8Array(4),
+    bytes.subarray(nStructOff + 4, nStructOff + 4 + keptStructs * 20),
+    new Uint8Array(4),
+    bytes.subarray(nSetsOff + 4, nSetsOff + 4 + keptSets * 48),
+    bytes.subarray(tailStart),
+  ];
+  new DataView(parts[1].buffer).setUint32(0, keptStructs, true);
+  new DataView(parts[3].buffer).setUint32(0, keptSets, true);
+  let total = 0;
+  for (const part of parts) total += part.length;
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const part of parts) { out.set(part, o); o += part.length; }
+  return out;
+}
+
 /**
  * @param {object} opts
  * @param {number|string} opts.seed
@@ -339,6 +426,7 @@ export function createGenerator263Adapter(opts) {
     structureBin = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) structureBin[i] = bin.charCodeAt(i);
   }
+  structureBin = sanitizeStructureTables263(structureBin);
   let structure2Bin = structure2Tables;
   if (!structure2Bin && data && typeof data.structures2TablesB64 === 'string') {
     const bin = atob(data.structures2TablesB64);
@@ -505,8 +593,19 @@ export function createGenerator263Adapter(opts) {
     featuresPath, featureTables: featureBin, featureProf: opts.featureProf || null,
     structuresPath, structureTables: structureBin,
     structures2Path, structure2Tables: structure2Bin,
+    templatePaintPack: opts.templatePaintPack || null,
   });
   const stats = { decorated: 0, terrainOnly: 0, featureErrors: 0, lastError: null };
+
+  // Template pass side-channel records (block entities, chests, spawners and
+  // entities painted from real 26.3 templates) travel on the chunk result.
+  const templateExtras = (raw) => ({
+    structureBlockEntities: raw.structureBlockEntities || [],
+    structureChests: raw.structureChests || [],
+    structureSpawners: raw.structureSpawners || [],
+    structureEntities: raw.structureEntities || [],
+    templateInfo: raw.templateInfo || null,
+  });
 
   // Final chunks, keyed the same way (16 sections + biomes are reused by
   // biomeAt/heightAt and by the server's streaming). Note: generateDecoratedChunk
@@ -533,6 +632,7 @@ export function createGenerator263Adapter(opts) {
           sections: r.sections, biomes: r.biomes,
           chestLoot: [], spawns: [], tileLoot: [], spawners: [],
           structures: raw.structures || { starts: {}, References: {} },
+          ...templateExtras(raw),
         };
       }
     }
@@ -555,7 +655,7 @@ export function createGenerator263Adapter(opts) {
       biomes[lz * 16 + lx] = biomeId18(biomeIndexAt(raw, lx, lz));
     }
     const structures = raw.structures || { starts: {}, References: {} };
-    return { sections, biomes, chestLoot: [], spawns: [], tileLoot: [], spawners: [], structures };
+    return { sections, biomes, chestLoot: [], spawns: [], tileLoot: [], spawners: [], structures, ...templateExtras(raw) };
   }
 
   // Native 26.3 conversion: exact global state ids (0..35722) in the same
@@ -613,6 +713,7 @@ export function createGenerator263Adapter(opts) {
       minY, height, stateFormat: 'mc263',
       chestLoot: [], spawns: [], tileLoot: [], spawners: [],
       structures: raw.structures || { starts: {}, References: {} },
+      ...templateExtras(raw),
     };
   }
 
