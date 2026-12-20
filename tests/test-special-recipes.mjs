@@ -190,12 +190,22 @@ function takeOutput(screen) {
   const tres = applyRecipe(t, te);
   ok('bundle transmute applies on 2x2 inventory', tres.applied && t.container.get(0)?.id === te.result.id, JSON.stringify(tres));
 
+  // 26.3 DecoratedPotRecipe is a 3x3 grid with 4 ingredients in a cross
+  // (back (1,0), left (0,1), right (2,1), front (1,2)); a 2x2 grid is blocked.
   const p = makeScreen('inventory');
   const pe = entryById('crafting', 'decorated_pot');
   const sherd = pe.recipe.back.ids.find((id) => id !== 336);
   for (let i = 0; i < 4; i++) p.inv.main[i] = item(sherd, 1);
   const pres = applyRecipe(p, pe);
-  ok('decorated pot applies on 2x2 inventory with sherds', pres.applied && p.container.get(0)?.id === pe.result.id, JSON.stringify(pres));
+  ok('decorated pot is blocked on 2x2 with a 3x3 reason', !pres.applied && pres.ghost && /3x3|crafting table/i.test(pres.reason || ''), JSON.stringify(pres));
+  ok('decorated pot 2x2 ghost leaves the four sherds', sumId(p.inv.main, sherd) === 4);
+
+  const potTable = makeScreen('crafting_table');
+  for (const i of [1, 3, 5, 7]) potTable.inv.main[i] = item(sherd, 1);
+  const potRes = applyRecipe(potTable, pe);
+  ok('decorated pot applies on the 3x3 table cross with sherds', potRes.applied && !potRes.ghost && potTable.container.get(0)?.id === pe.result.id, JSON.stringify(potRes));
+  const potOut = potTable.container.get(0);
+  ok('decorated pot table output carries the four faces', !!(potOut && potOut.nbt && potOut.nbt.v && (potOut.nbt.v.BlockEntityTag || potOut.nbt.v.components || potOut.nbt.v.custom_data)), JSON.stringify(potOut && potOut.nbt));
 }
 
 // ---- map cloning fits 2x2, map extending needs 3x3 table -------------------

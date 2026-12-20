@@ -552,6 +552,13 @@ function buildCraftingEntries(recipes263, nameFor, out) {
       special = true;
       reqs = specialRequirements(recipe);
       if (type.includes('repairitem')) generic = true;
+      if (type.includes('decorated_pot')) {
+        // Real 26.3 DecoratedPotRecipe: a 3x3 cross at back (1,0), left (0,1),
+        // right (2,1), front (1,2). specialRequirements order is back, front,
+        // left, right.
+        const [backReq, frontReq, leftReq, rightReq] = reqs;
+        grid = { width: 3, height: 3, cells: [null, backReq || null, null, leftReq || null, null, rightReq || null, null, frontReq || null, null] };
+      }
     }
 
     // Recipes whose jar result is empty or absent still need an icon/title.

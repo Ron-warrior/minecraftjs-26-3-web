@@ -25,6 +25,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { blockStateFor } from '../app/js/lib/blocktable263.js';
+import { initBlocks263, stateWith263 } from '../app/js/world/blocks263.js';
+import { initRender263, lightOpacity263 } from '../app/js/world/render263.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
@@ -40,9 +42,15 @@ const inFile = inArg ? path.resolve(ROOT, inArg) : path.join(ROOT, 'app/data/blo
 const outFile = outArg ? path.resolve(ROOT, outArg) : path.join(ROOT, 'app/data/blocks.json');
 
 const liveRows = JSON.parse(fs.readFileSync(inFile, 'utf8'));
-const blocks263 = readJson('app/data/mc263-blocks.json').blocks;
+const blocks263File = readJson('app/data/mc263-blocks.json');
+const blocks263 = blocks263File.blocks;
 const block263ByName = new Map(blocks263.map((b) => [b.name, b]));
 const legacyItems = readJson('app/data/items.json');
+// Real 26.3 per-state light opacity: mc263-render.json values row [1] is
+// BlockState.getLightBlock (0..15), the same field the new block rows use
+// (tools/build-live-blocks263.mjs renderOpacity).
+initBlocks263(blocks263File);
+initRender263(readJson('app/data/mc263-render.json'));
 const lang = JSON.parse(zlib.gunzipSync(fs.readFileSync(LANG_FILE)).toString('utf8'));
 
 const bare = (s) => String(s || '').replace(/^minecraft:/, '');
@@ -253,6 +261,18 @@ function name263For(id, meta) {
   return s ? bare(s.name) : null;
 }
 
+// Real 26.3 lightBlock for a legacy cell: map the cell to its 26.3 block state
+// (name + properties from blocktable263) and read the state's render row.
+function opacityFor(id, meta) {
+  const s = blockStateFor(id, meta);
+  if (!s) return null;
+  try {
+    const state = stateWith263(bare(s.name), s.properties || {});
+    const v = lightOpacity263(state);
+    return typeof v === 'number' ? v : null;
+  } catch { return null; }
+}
+
 // Existing appended 26.3 rows are the reference for the exact sound/display
 // fields the live table already uses for a 26.3 block name.
 const rowBy263 = new Map();
@@ -263,7 +283,7 @@ for (const row of liveRows) {
   if (!row || row.name263 !== undefined || !(row.id >= 0 && row.id <= 342)) continue;
   const n263 = name263For(row.id, 0);
   if (!n263 || !block263ByName.has(n263)) continue;
-  const old = JSON.stringify({ d: row.displayName, v: row.variations, s: row.sound, t: row.tool, l: row.harvestLevel, ht: row.harvestTools, hn: row.harvestToolNames, r: row.requiresTool });
+  const old = JSON.stringify({ d: row.displayName, v: row.variations, s: row.sound, t: row.tool, l: row.harvestLevel, ht: row.harvestTools, hn: row.harvestToolNames, r: row.requiresTool, o: row.opacity, om: row.opacityMeta });
   const ref = rowBy263.get(n263);
   const mat = materialFor(n263);
   row.displayName = displayNameOf(n263, block263ByName.get(n263).displayName);
@@ -292,7 +312,19 @@ for (const row of liveRows) {
   // tool class/tier and the frozen 1.8 set (or a needs_*_tool tag) asks for it.
   row.requiresTool = hasTools && (LEGACY_REQUIRES_TOOL_IDS.has(row.id) || info.harvestLevel > 0);
   row.sound = ref && ref.sound ? { ...ref.sound } : soundFor(n263, mat);
-  const now = JSON.stringify({ d: row.displayName, v: row.variations, s: row.sound, t: row.tool, l: row.harvestLevel, ht: row.harvestTools, hn: row.harvestToolNames, r: row.requiresTool });
+  // Real 26.3 light opacity. Row `opacity` is the meta-0 mapped state's
+  // lightBlock (same rule as new rows: their default state). A row whose
+  // mapped meta variants have another lightBlock keeps them in opacityMeta
+  // (16 entries, indexed by the legacy meta) so lighting can use them.
+  const ops = new Array(16).fill(null);
+  for (let m = 0; m < 16; m++) ops[m] = opacityFor(row.id, m);
+  const op0 = ops[0];
+  if (op0 !== null) {
+    row.opacity = op0;
+    if (ops.some((v) => v !== null && v !== op0)) row.opacityMeta = ops.map((v) => (v === null ? op0 : v));
+    else delete row.opacityMeta;
+  }
+  const now = JSON.stringify({ d: row.displayName, v: row.variations, s: row.sound, t: row.tool, l: row.harvestLevel, ht: row.harvestTools, hn: row.harvestToolNames, r: row.requiresTool, o: row.opacity, om: row.opacityMeta });
   if (old !== now) changed++;
 }
 
@@ -305,5 +337,8 @@ console.log(JSON.stringify({
   rowsWithTool: legacy.filter((r) => r.tool).length,
   rowsRequiringTool: legacy.filter((r) => r.requiresTool).length,
   rowsWithHarvestTools: legacy.filter((r) => r.harvestTools).length,
-  sample: [legacy.find((r) => r.name === 'planks'), legacy.find((r) => r.name === 'tallgrass'), legacy.find((r) => r.name === 'log')],
+  rowsWithOpacity: legacy.filter((r) => typeof r.opacity === 'number').length,
+  rowsWithOpacityMeta: legacy.filter((r) => Array.isArray(r.opacityMeta)).length,
+  opacityHistogram: legacy.reduce((h, r) => { const k = String(r.opacity); h[k] = (h[k] || 0) + 1; return h; }, {}),
+  sample: [legacy.find((r) => r.name === 'planks'), legacy.find((r) => r.name === 'tallgrass'), legacy.find((r) => r.name === 'log'), legacy.find((r) => r.name === 'water'), legacy.find((r) => r.name === 'snow_layer')],
 }, null, 1));

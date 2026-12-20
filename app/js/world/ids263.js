@@ -107,10 +107,12 @@ const VARIANT_NAMES = {
   5: (m) => (WOODS[m % 6] || 'oak') + '_planks',
   6: (m) => (WOODS[m % 6] || 'oak') + '_sapling',
   12: (m) => ((m & 1) ? 'red_sand' : 'sand'),
-  17: (m) => (WOODS[m & 3] || 'oak') + '_log',
+  17: (m) => (WOODS[m % 6] || 'oak') + '_log',
   18: (m) => (WOODS[m & 3] || 'oak') + '_leaves',
+  19: (m) => ((m & 1) ? 'wet_sponge' : 'sponge'),
   24: (m) => ['sandstone', 'chiseled_sandstone', 'smooth_sandstone'][m % 3] || 'sandstone',
   26: (m) => COLORS[m & 15] + '_bed',
+  31: (m) => ['dead_bush', 'short_grass', 'fern'][m & 3] || 'short_grass',
   35: (m) => COLORS[m & 15] + '_wool',
   38: (m) => ['poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy'][m & 15] || 'poppy',
   43: (m) => (['stone_slab', 'sandstone_slab', 'oak_slab', 'cobblestone_slab', 'brick_slab', 'stone_brick_slab', 'nether_brick_slab', 'quartz_slab'][m & 7]) || 'stone_slab',
@@ -120,6 +122,8 @@ const VARIANT_NAMES = {
   98: (m) => ['stone_bricks', 'mossy_stone_bricks', 'cracked_stone_bricks', 'chiseled_stone_bricks'][m & 3] || 'stone_bricks',
   125: (m) => (WOODS[m % 6] || 'oak') + '_planks',
   126: (m) => (WOODS[m % 6] || 'oak') + '_slab',
+  139: (m) => ((m & 1) ? 'mossy_cobblestone_wall' : 'cobblestone_wall'),
+  145: (m) => ['anvil', 'chipped_anvil', 'damaged_anvil'][m % 3] || 'anvil',
   155: (m) => ['quartz_block', 'chiseled_quartz_block', 'quartz_pillar', 'quartz_pillar', 'quartz_pillar'][m & 7] || 'quartz_block',
   159: (m) => COLORS[m & 15] + '_terracotta',
   160: (m) => COLORS[m & 15] + '_stained_glass_pane',
@@ -135,6 +139,7 @@ const VARIANT_NAMES = {
   199: (m) => COLORS[m & 15] + '_concrete_powder',
   251: (m) => COLORS[m & 15] + '_concrete',
   252: (m) => COLORS[m & 15] + '_concrete_powder',
+  263: (m) => ((m & 1) ? 'charcoal' : 'coal'),
   322: (m) => ((m & 1) ? 'enchanted_golden_apple' : 'golden_apple'),
   349: (m) => ['cod', 'salmon', 'tropical_fish', 'pufferfish'][m & 3] || 'cod',
   350: (m) => ((m & 1) ? 'cooked_salmon' : 'cooked_cod'),
@@ -444,10 +449,13 @@ export function itemName263(id, damage = 0) {
   }
   const it = itemNameByIdDamage.get(iid);
   if (it) {
-    // Direct appended rows already carry their canonical 26.3 name; only
-    // legacy rows need the 1.8 -> 26.3 rename map (old stone_stairs item 67
-    // is cobblestone_stairs in 26.3, while the direct row is stone_stairs).
-    const mapped = it.itemId263 !== undefined ? it.name : (RENAME[it.name] || it.name);
+    // Direct appended rows already carry their canonical 26.3 name; legacy
+    // rows carry their mapped name in `name263` (tools/enrich-legacy-items263.mjs),
+    // with RENAME kept as a fallback for callers without the enriched table
+    // (old stone_stairs item 67 is cobblestone_stairs in 26.3, while the
+    // direct row is stone_stairs).
+    const mapped = it.itemId263 !== undefined ? it.name
+      : (it.name263 ? bare(it.name263) : (RENAME[it.name] || it.name));
     if (hasItem263(mapped)) return full(mapped);
     // Block-item fallback: the legacy item id matches a legacy block id with
     // the same name (e.g. post-1.8 blocks whose 26.3 item name differs).

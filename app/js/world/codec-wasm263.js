@@ -24,6 +24,7 @@ import { Byte, Short, Int, Long, Float, Double, ByteArray, IntArray, LongArray, 
 import { blockStateFor } from '../lib/blocktable263.js';
 import { vanillaProperties } from './blockprops.js';
 import { biomeInfo } from './biomes.js';
+import { blocks as sharedBlocks } from './blocks.js';
 
 const TENC = new TextEncoder();
 const TDEC = new TextDecoder();
@@ -469,6 +470,22 @@ function stateForTable(id, meta, nf) {
   return { name, props };
 }
 
+// Legacy cells: light opacity from the block row's real 26.3 lightBlock
+// (`opacity`, or `opacityMeta` when the mapped meta variants differ). Before
+// the block table is initialized (Node unit tests without initBlocks), keep
+// the old non-air default so existing byte snapshots stay identical.
+function dataOpacity263(id, meta = 0) {
+  const d = sharedBlocks && sharedBlocks[id];
+  if (!d) return id === 0 ? 0 : 15;
+  if (Array.isArray(d.opacityMeta)) {
+    const v = d.opacityMeta[meta & 15];
+    if (typeof v === 'number') return v;
+  }
+  if (typeof d.opacity === 'number') return d.opacity;
+  if (d.filterLight !== undefined) return d.filterLight;
+  return id === 0 ? 0 : 15;
+}
+
 function buildTableBlob(ctx) {
   const nf = (ctx && ctx.nameForId) || (() => 'stone');
   const names = [];
@@ -503,8 +520,9 @@ function buildTableBlob(ctx) {
     hmMotion[id] = NON_BLOCKING.test(nm) ? 0 : 1;
     hmFluid[id] = FLUID.has(nm) ? 1 : 0;
   }
-  // light tables from ctx.filterLight / ctx.emitLight (or the JS defaults)
-  const filterOf = (ctx && ctx.filterLight) || ((id) => (id === 0 ? 0 : 15));
+  // light tables from ctx.opacity / ctx.filterLight / ctx.emitLight (or the
+  // real block-row opacity, then the old non-air default)
+  const filterOf = (ctx && (ctx.opacity || ctx.filterLight)) || dataOpacity263;
   const emitOf = (ctx && ctx.emitLight) || (() => 0);
   const lightFilter = new Uint8Array(65536);
   const lightEmit = new Uint8Array(65536);
@@ -542,7 +560,7 @@ function tableKey(ctx) {
   return {
     names: names.join('\u0001'),
     biomes: biomes.join('\u0001'),
-    filter: (ctx && ctx.filterLight) || null,
+    filter: (ctx && (ctx.opacity || ctx.filterLight)) || dataOpacity263,
     emit: (ctx && ctx.emitLight) || null,
   };
 }

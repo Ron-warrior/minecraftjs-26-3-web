@@ -56,6 +56,10 @@ import { blocks as regBlocks } from '../modules/shared.js';
 import { staticCollisionBoxes } from '../modules/shared.js';
 import { Mobs, mobName263 } from './mobs.js';
 import { legacyTypeForEggItem } from '../lib/spawn-eggs263.js';
+import {
+  potDecorationsFromItem263, potDecorationsFromNbt263, potDecorationsDefault263,
+  normalizePotDecorations263, potDecorationsNbt263, potBlockEntityNbt263,
+} from '../lib/potDecorations263.js';
 import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
 import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
@@ -605,8 +609,8 @@ function copyNbtForRule263(self, def, r, opts = {}, props = {}) {
   }
   if (comps.includes('pot_decorations')) {
     const p = key && self.decoratedPots ? self.decoratedPots.get(key) : null;
-    const dec = (p && (p.decorations || p.sherds || p.pot_decorations)) || [];
-    ensureBet().PotDecorations = nbtTag263(dec);
+    const dec = (p && (p.decorations || p.sherds || p.pot_decorations)) || potDecorationsDefault263();
+    ensureBet().PotDecorations = potDecorationsNbt263(dec);
   }
   const extra = key && self.blockEntityExtra ? self.blockEntityExtra.get(key) : null;
   if (comps.includes('profile')) {
@@ -1426,7 +1430,7 @@ export class LocalServer {
     this.pots = new Map(); // "x,y,z" -> {item, data} flower-pot contents (tile action 5)
     this.banners = new Map(); // "x,y,z" -> {base, patterns:[{Color,Pattern}]} banner contents (tile action 6)
     this.beehives = new Map(); // "x,y,z" -> {bees:[...]} beehive/bee_nest block entity data
-    this.decoratedPots = new Map(); // "x,y,z" -> {sherds:[...]} decorated pot block entity data
+    this.decoratedPots = new Map(); // "x,y,z" -> {decorations:{back,left,right,front}} 26.3 decorated pot block entity faces
     this.blockEntityExtra = new Map(); // "x,y,z" -> extra copied block-entity components
     this.jukes = new Map(); // "x,y,z" -> record item id 2256-2267 (playing disc)
    this.chestLoot = new Map(); // "x,y,z" -> items array (generated on first open)
@@ -1784,6 +1788,7 @@ export class LocalServer {
     this.dimState[this.dim].skulls = this.skulls;
     this.dimState[this.dim].pots = this.pots;
     this.dimState[this.dim].banners = this.banners;
+    this.dimState[this.dim].decoratedPots = this.decoratedPots;
     this.dimState[this.dim].jukes = this.jukes;
     this.dimState[this.dim].eggHatch = this.eggHatch;
     this.dimState[this.dim].leashLinks = packLeashLinks263(this);
@@ -1838,6 +1843,7 @@ export class LocalServer {
     this.skulls = st8.skulls || null;
     this.pots = st8.pots || new Map();
     this.banners = st8.banners || new Map();
+    this.decoratedPots = st8.decoratedPots || new Map();
     this.jukes = st8.jukes || new Map();
     this.eggHatch = st8.eggHatch || null; // turtle-egg crack stages "x,y,z" -> 1
     this.shulkers = st8.shulkers || null;
@@ -2089,7 +2095,7 @@ export class LocalServer {
   // would let one dimension's chest appear in another dimension's file (the
   // Nether chest leaking into the overworld), so every container map is copied.
   packContainerMaps(st) {
-    for (const key of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'conduits', 'anvils', 'enchants', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes']) {
+    for (const key of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'conduits', 'anvils', 'enchants', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes', 'decoratedPots']) {
       const v = st[key];
       st[key] = (v instanceof Map) ? new Map(v) : new Map(Object.entries(v || {}));
     }
@@ -4732,6 +4738,7 @@ export class LocalServer {
     this.spawnOrbs(); // reboot: experience orbs back in the world
     this.sendSkulls(); // reboot: replay skull tile entities (render kind)
     this.sendBanners(); // reboot: replay banner tile entities (base + patterns)
+    this.sendDecoratedPots(); // reboot: replay decorated pot faces
   }
 
   stop(save = true) {
@@ -4878,6 +4885,7 @@ export class LocalServer {
     this.saveFormat = (saved.levelDat || saved.regions) ? 2 : 1;
     if (saved.signs) this.signs = new Map(Object.entries(saved.signs));
     if (saved.pots) this.pots = new Map(Object.entries(saved.pots));
+    if (saved.decoratedPots) this.decoratedPots = new Map(Object.entries(saved.decoratedPots).map(([k, v]) => [k, { decorations: normalizePotDecorations263(v && (v.decorations || v.sherds || v)) }]));
     if (saved.jukes) this.jukes = new Map(Object.entries(saved.jukes));
     if (saved.chests) this.chestLoot = new Map(Object.entries(saved.chests));
     if (saved.furnaces) this.furnaces = new Map(Object.entries(saved.furnaces).map(([k, f]) => [k, { ...f, kind: f.kind || 'furnace' }]));
@@ -5172,6 +5180,7 @@ export class LocalServer {
       rsDetect: s(src.rsDetect),
       skulls: m(src.skulls),
       banners: m(src.banners),
+      decoratedPots: m(src.decoratedPots),
       shulkers: m(src.shulkers),
       crystals: (src.crystals || []).map((c) => ({ x: c.x, y: c.y, z: c.z, alive: !!c.alive, eid: null })),
       paintings: packPaintings263(src),
@@ -5271,6 +5280,7 @@ export class LocalServer {
       rsDetect: t(s.rsDetect),
       skulls: (s.skulls && Object.keys(s.skulls).length) ? m(s.skulls) : null,
       banners: m(s.banners),
+      decoratedPots: m(s.decoratedPots),
       shulkers: m(s.shulkers),
       rsFire: this.rebaseQueue(s.rsFire, 30),
       rsGrow: this.rebaseQueue(s.rsGrow, 120),
@@ -5341,6 +5351,7 @@ export class LocalServer {
       },
       edits, signs: Object.fromEntries(this.signs), chests: Object.fromEntries(this.chestLoot),
       pots: this.pots ? Object.fromEntries(this.pots) : {},
+      decoratedPots: this.decoratedPots ? Object.fromEntries(this.decoratedPots) : {},
       jukes: this.jukes ? Object.fromEntries(this.jukes) : {},
       furnaces: this.furnaces ? Object.fromEntries([...this.furnaces.entries()].map(([k, f]) => [k, { slots: f.slots, burn: f.burn, burnMax: f.burnMax, cook: f.cook, kind: f.kind || 'furnace' }])) : {},
       campfires: this.campfires ? Object.fromEntries([...this.campfires.entries()].map(([k, c]) => [k, { slots: c.slots, cook: c.cook }])) : {},
@@ -5643,7 +5654,7 @@ export class LocalServer {
     if ((dim | 0) === this.dim) return this;
     if (!this.dimState) this.dimState = {};
     const st = this.dimState[dim] || (this.dimState[dim] = {});
-    for (const k of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'conduits', 'anvils', 'enchants', 'shulkers']) {
+    for (const k of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'pots', 'decoratedPots', 'conduits', 'anvils', 'enchants']) {
       if (!st[k]) st[k] = new Map();
     }
     return st;
@@ -5739,7 +5750,7 @@ export class LocalServer {
     const dim = chunk.dim | 0;
     if (dim === this.dim) return this.chunkExtrasNow(chunk, false);
     const st = this.containerState(dim);
-    const keys = ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes', 'skulls', 'conduits', 'anvils', 'enchants'];
+    const keys = ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'noteTune', 'cmdb', 'pots', 'decoratedPots', 'banners', 'jukes', 'skulls', 'conduits', 'anvils', 'enchants'];
     const saved = {};
     for (const k of keys) { saved[k] = this[k]; this[k] = st[k]; }
     try { return this.chunkExtrasNow(chunk, true); } finally { for (const k of keys) this[k] = saved[k]; }
@@ -5895,6 +5906,16 @@ export class LocalServer {
           RequiredPlayerRange: new NbtInt(16),
           SpawnRange: new NbtInt(4),
         });
+      }
+    }
+    // decorated pots (real 26.3 block entity tag `sherds` = PotDecorations)
+    if (this.decoratedPots) {
+      for (const [k, p] of this.decoratedPots) {
+        const [x, y, z] = xyz(k);
+        if (!here(x, z)) continue;
+        const d = normalizePotDecorations263(p && (p.decorations || p.sherds || p.pot_decorations));
+        const side = (v) => ({ id: String(v) });
+        be('minecraft:decorated_pot', x, y, z, { sherds: { back: side(d.back), left: side(d.left), right: side(d.right), front: side(d.front) } });
       }
     }
     // banners
@@ -6356,6 +6377,15 @@ export class LocalServer {
         tgt.shulkers.set(key, { slots: shulkerSlotsFromEntity(be, { idForName: (n) => this.itemIdOf(n) }) });
         continue;
       }
+      // decorated pot faces (real 26.3 block entity tag `sherds`)
+      if (name === 'decorated_pot') {
+        const dec = potDecorationsFromNbt263({ sherds: be.sherds });
+        if (dec) {
+          tgt.decoratedPots = tgt.decoratedPots || new Map();
+          tgt.decoratedPots.set(key, { decorations: dec });
+        }
+        continue;
+      }
       const rawItems = list(be.Items);
       if (!rawItems.length) continue;
       const slots = [];
@@ -6512,6 +6542,7 @@ export class LocalServer {
     this.sendCmdbChunk(cx, cz);
     this.sendPotsChunk(cx, cz);
     this.sendBannersChunk(cx, cz);
+    this.sendDecoratedPotsChunk(cx, cz);
     // Mirror what the client holds: unload packets are the only removals
     // (see unloadChunk + travelTo), so a stored-but-unsent chunk is a hole
     // the streaming pass must heal (it never re-sends stored chunks).
@@ -13235,6 +13266,12 @@ export class LocalServer {
         if (!this.beehives) this.beehives = new Map();
         if (!this.beehives.has(key)) this.beehives.set(key, { bees: [] });
       }
+      if (placedName263 === 'decorated_pot') {
+        if (!this.decoratedPots) this.decoratedPots = new Map();
+        this.decoratedPots.set(key, { decorations: potDecorationsFromItem263(held) });
+        this.sendDecoratedPot(tx, ty, tz);
+        this.markDirty();
+      }
     }
     if (!this.isCreative()) {
       held.count--;
@@ -13790,6 +13827,28 @@ export class LocalServer {
     if (blockForItem === null) { this.useHeldItem(); return null; }
     if (blockForItem === -1) return null; // non-placeable, no use action
     const id = blockForItem;
+    // 26.3 decorated pot: facing = the player's horizontal direction (real
+    // DecoratedPotBlock.getStateForPlacement), waterlogged in water. The
+    // legacy cell round-trips through blockState263FromCell to the real state.
+    {
+      const potRow = this.blockDef(id);
+      const potName = potRow && potRow.name263 ? bare263(potRow.name263) : '';
+      if (potName === 'decorated_pot') {
+        // DecoratedPotBlock.getStateForPlacement: HORIZONTAL_FACING =
+        // context.getHorizontalDirection() = the player's look direction
+        // (yaw 0 south, 90 west, 180 north, 270 east).
+        const a = ((this.pos.yaw % 360) + 360) % 360;
+        const facing = (a >= 45 && a < 135) ? 'west' : (a >= 135 && a < 225) ? 'north' : (a >= 225 && a < 315) ? 'east' : 'south';
+        const hereId = idOf(this.getBlock(tx, ty, tz));
+        const waterlogged = hereId === B.WATER || hereId === B.WATER_S;
+        let cell = null;
+        try {
+          const state = stateWith263('decorated_pot', { cracked: 'false', facing, waterlogged: waterlogged ? 'true' : 'false' });
+          cell = cellFromState263(state);
+        } catch { cell = null; }
+        if (cell !== null && cell !== undefined) return cell;
+      }
+    }
     // 26.3 slabs: pick the exact bottom/top row meta for the clicked face or
     // cursor height (blockState263FromCell maps this cell back to the state).
     {
@@ -17691,6 +17750,7 @@ export class LocalServer {
     this.spawnPearls(); // new dim's pearls in flight
     this.spawnOrbs(); // new dim's experience orbs
     this.sendBanners(); // new dimension's persisted banners
+    this.sendDecoratedPots(); // new dimension's persisted decorated pot faces
     this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: 0, flags: 0 });
   }
 
@@ -18083,6 +18143,45 @@ export class LocalServer {
       const [x, y, z] = k.split(',').map(Number);
       if (Math.floor(x / 16) !== cx || Math.floor(z / 16) !== cz) continue;
       this.sendPot(x, y, z);
+    }
+  }
+
+  sendDecoratedPot(x, y, z) {
+    // tile_entity_data action 4 with the real 26.3 block entity tag `sherds`
+    // (PotDecorations codec). The client pot renderer rebuilds its four faces.
+    if (!this.decoratedPots) return;
+    const k = x + ',' + y + ',' + z;
+    const p = this.decoratedPots.get(k);
+    if (!p) return;
+    let isPot = false;
+    try {
+      const nb = typeof this.nativeBlock263At === 'function' ? this.nativeBlock263At(x, y, z) : null;
+      if (nb && !nb.air && nb.name === 'decorated_pot') isPot = true;
+    } catch { /* fall through to the legacy row check */ }
+    if (!isPot) {
+      const row = this.blockDef ? this.blockDef(this.getBlock(x, y, z) >> 4) : null;
+      const nm = row ? bare263(row.name263 || row.name) : '';
+      isPot = nm === 'decorated_pot';
+    }
+    if (!isPot) { this.decoratedPots.delete(k); return; }
+    const dec = p.decorations || p.sherds || p.pot_decorations || potDecorationsDefault263();
+    this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 4, nbtData: potBlockEntityNbt263(dec) });
+  }
+
+  sendDecoratedPotsChunk(cx, cz) {
+    if (!this.decoratedPots) return;
+    for (const k of this.decoratedPots.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (Math.floor(x / 16) !== cx || Math.floor(z / 16) !== cz) continue;
+      this.sendDecoratedPot(x, y, z);
+    }
+  }
+
+  sendDecoratedPots() {
+    if (!this.decoratedPots) return;
+    for (const k of this.decoratedPots.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      this.sendDecoratedPot(x, y, z);
     }
   }
 

@@ -136,12 +136,22 @@ export class ItemNames {
     const id = item.id, meta = item.damage || 0;
     if (id === 373) return this.potion(item);
     if (id === 383) {
+      // 26.3 names each spawn egg as a real item (item.minecraft.<mob>_spawn_egg);
+      // the 1.8 rows carry that name in name263 for every metadata variant.
+      const v = def && Array.isArray(def.variations) ? def.variations.find((x) => x.metadata === meta) : null;
+      const rk = v && v.name263 ? 'item.minecraft.' + v.name263
+        : (def && def.name263 ? 'item.minecraft.' + def.name263 : null);
+      if (rk && this.has(rk)) return this.t(rk);
       const ent = this.assets.data.entities.find((e) => e.id === meta && e.type === 'mob');
       const ek = ent ? 'entity.' + ent.name + '.name' : null;
       const en = ek && this.has(ek) ? this.t(ek) : ent ? ent.displayName : '';
       return (this.t('item.monsterPlacer.name') + ' ' + en).trim();
     }
-    if (RECORDS[id]) return this.t('item.record.name');
+    if (RECORDS[id]) {
+      const rk = def && def.name263 ? 'item.minecraft.' + def.name263 : null;
+      if (rk && this.has(rk)) return this.t(rk);
+      return this.t('item.record.name');
+    }
     const k = this.key(id, meta, englishName);
     return k ? this.t(k) : englishName;
   }
@@ -173,5 +183,10 @@ export class ItemNames {
     const ek = 'effect.minecraft.' + (EFFECT_SNAKE[id] || EFFECTS[id] || 'empty');
     return this.has(ek) ? this.t(ek) : this.t(k);
   }
-  recordDescription(id) { return RECORDS[id] ? this.t('item.record.' + RECORDS[id] + '.desc') : null; }
+  recordDescription(id) {
+    if (!RECORDS[id]) return null;
+    const k = 'item.minecraft.music_disc_' + RECORDS[id] + '.desc';
+    if (this.has(k)) return this.t(k);
+    return this.t('item.record.' + RECORDS[id] + '.desc');
+  }
 }

@@ -247,6 +247,15 @@ export class World {
   opacity(state) {
     const b = blocks[state >> 4];
     if (!b || b.id === 0) return 0;
+    // Legacy cells use the real 26.3 lightBlock stored on the block row
+    // (per-meta when the mapped 26.3 variants differ). Rows without opacity
+    // (mod blocks, uninitialized table) keep the legacy opaque/filterLight
+    // rule.
+    if (b.opacityMeta) {
+      const v = b.opacityMeta[state & 15];
+      if (typeof v === 'number') return v;
+    }
+    if (typeof b.opacity === 'number') return b.opacity;
     if (b.opaque) return 15;
     return b.filterLight || 0;
   }

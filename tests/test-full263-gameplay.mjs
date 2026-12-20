@@ -142,7 +142,11 @@ const gridOf = (cells) => {
   {
     const r = byType('crafting_decorated_pot');
     const sherd = r.back.ids.find((id) => id !== 336);
-    const out = craftResult(gridOf([{ id: sherd }, { id: sherd }, { id: sherd }, { id: sherd }]), 3, itemsStub);
+    // Real 26.3 DecoratedPotRecipe: 3x3 cross at back/front/left/right
+    // (row-major cells 1, 7, 3, 5).
+    const cross = new Array(9).fill(null);
+    for (const i of [1, 3, 5, 7]) cross[i] = { id: sherd, count: 1, damage: 0 };
+    const out = craftResult(cross, 3, itemsStub);
     ok('decorated pot recipe with 4 sherds', !!out && nameOf(out) === nameOf(r.result), out && nameOf(out));
     const brickGrid = new Array(9).fill(null);
     brickGrid[0] = { id: 336, count: 1, damage: 0 }; brickGrid[1] = { id: 336, count: 1, damage: 0 };

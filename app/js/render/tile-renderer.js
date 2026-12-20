@@ -11,8 +11,11 @@ import { D2R, aabbInFrustum } from '../gfx/math.js';
 import { Node, material } from '../gfx/scene.js';
 import { resolveState } from '../world/blockstates.js';
 import { legacyCellFromState263 } from '../world/chunk.js';
+import { blockForState, describeState263 } from '../world/blocks263.js';
+import { blockState263FromCell } from '../world/ids263.js';
 import { Pistons } from '../game/pistons.js';
 import { JavaRandom } from '../util/jrandom.js';
+import { decoratedPotNode263, potTileDecorations263, potTileKey263 } from './decorated-pot263.js';
 const FLOWER_POT = {
   'minecraft:red_flower': ['rose', 'blue_orchid', 'allium', 'houstonia', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy'],
   'minecraft:yellow_flower': ['dandelion'],
@@ -66,6 +69,7 @@ export class TileEntityRenderer {
     if (t.obj) { this.group.remove(t.obj); t.obj = null; }
     for (const m of t.ownMeshes || []) this.device.destroyMesh(m);
     t.ownMeshes = [];
+    t.mats = null;
     destroyTextMeshes(this.device, t.textMeshes);
     t.textMeshes = null;
     if (t.texture) { this.device.destroyTexture(t.texture); t.texture = null; }
@@ -73,26 +77,25 @@ export class TileEntityRenderer {
 
   _get(x, y, z) { return this.tiles.get(key(x, y, z)); }
 
-  onBlockChanged(x, y, z, oldState, newState) {
-    const k = key(x, y, z);
-    const t = this.tiles.get(k);
-    if (t && (newState >> 4) !== (oldState >> 4)) { this._dispose(t); this.tiles.delete(k); }
-    this._ensure(x, y, z, newState);
-    // Neighbouring chests may need re-pairing
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const n = this._get(x + dx, y, z + dz);
-      if (n && n.type === 'chest') { this._dispose(n); this.tiles.delete(key(x + dx, y, z + dz)); this._ensure(x + dx, y, z + dz, this.game.world.getState(x + dx, y, z + dz)); }
-    }
-  }
-
-  // Create tile visuals for blocks that need them (chests don't always get TE packets)
-  _ensure(x, y, z, state) {
+  // Tile block at a position: native 26.3 chunks can hold blocks that have no
+  // legacy cell (decorated_pot row 1348 maps to a stone stand-in in
+  // legacyCellFromState263), so the native state is checked first.
+  _tileInfoAt(x, y, z, state) {
+    const w = this.game && this.game.world;
+    let st263 = 0;
+    try { st263 = w && typeof w.getState263 === 'function' ? (w.getState263(x, y, z) | 0) : 0; } catch { st263 = 0; }
+    let b263 = null;
+    if (st263) { try { b263 = blockForState(st263); } catch { b263 = null; } }
+    const nativeName = b263 ? b263.name : '';
     const b = blocks[state >> 4];
-    if (!b) return null;
-    const k = key(x, y, z);
-    let t = this.tiles.get(k);
-    if (t) return t;
-    const n = b.name;
+    const n = nativeName === 'decorated_pot' ? 'decorated_pot' : (b ? b.name : '');
+    if (n === 'decorated_pot') {
+      let props = { facing: 'north', waterlogged: 'false', cracked: 'false' };
+      let st = st263;
+      if (!st && state) { try { st = blockState263FromCell(state) | 0; } catch { st = 0; } }
+      if (st) { try { const d = describeState263(st); if (d && d.props) props = d.props; } catch { /* defaults */ } }
+      return { type: 'decorated_pot', name: n, state263: st, props };
+    }
     let type = null;
     if (n === 'chest' || n === 'trapped_chest' || n === 'ender_chest') type = 'chest';
     else if (n === 'standing_sign' || n === 'wall_sign') type = 'sign';
@@ -103,8 +106,36 @@ export class TileEntityRenderer {
     else if (n === 'end_portal') type = 'endportal';
     else if (n === 'shulker_box') type = 'shulker';
     else if (n === 'conduit') type = 'conduit';
-    if (!type) return null;
-    t = { x, y, z, type, state, data: null, lid: 0, prevLid: 0, open: 0 };
+    return { type, name: n, state263: st263, props: null };
+  }
+
+  onBlockChanged(x, y, z, oldState, newState) {
+    const k = key(x, y, z);
+    const t = this.tiles.get(k);
+    const info = this._tileInfoAt(x, y, z, newState);
+    if (t) {
+      const propsChanged = info.type === 'decorated_pot' && t.props && info.props &&
+        (info.props.facing !== t.props.facing || info.props.waterlogged !== t.props.waterlogged || info.props.cracked !== t.props.cracked);
+      if ((newState >> 4) !== (oldState >> 4) || !info.type || info.type !== t.type || propsChanged) {
+        this._dispose(t); this.tiles.delete(k);
+      }
+    }
+    if (info.type) this._ensure(x, y, z, newState);
+    // Neighbouring chests may need re-pairing
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = this._get(x + dx, y, z + dz);
+      if (n && n.type === 'chest') { this._dispose(n); this.tiles.delete(key(x + dx, y, z + dz)); this._ensure(x + dx, y, z + dz, this.game.world.getState(x + dx, y, z + dz)); }
+    }
+  }
+
+  // Create tile visuals for blocks that need them (chests don't always get TE packets)
+  _ensure(x, y, z, state) {
+    const k = key(x, y, z);
+    const existing = this.tiles.get(k);
+    if (existing) return existing;
+    const info = this._tileInfoAt(x, y, z, state);
+    if (!info.type) return null;
+    const t = { x, y, z, type: info.type, name: info.name, state, state263: info.state263, props: info.props, data: null, lid: 0, prevLid: 0, open: 0 };
     this.tiles.set(k, t);
     return t;
   }
@@ -112,7 +143,7 @@ export class TileEntityRenderer {
   // Use the live model (including lid/cloth transforms) for the damage pass.
   breakingModel(pos,state) {
     let t=this._ensure(pos.x,pos.y,pos.z,state);
-    if(!t||!['chest','sign','skull','banner','bed','shulker','conduit'].includes(t.type))return null;
+    if(!t||!['chest','sign','skull','banner','bed','shulker','conduit','decorated_pot'].includes(t.type))return null;
     if(!t.built)this._build(t);
     if(t.type==='chest'&&t.secondary){
       const current=this.game.world.getBlockDef(pos.x,pos.y,pos.z).id;
@@ -133,8 +164,20 @@ export class TileEntityRenderer {
       const s = native ? c.sections263[sy] : c.sections && c.sections[sy];
       if (!s || (!native && s.nonAir === 0)) continue;
       for (let i = 0; i < 4096; i++) {
-        const cell = native ? legacyCellFromState263(s[i] | 0) : s.blocks[i];
-        if (native && !cell) continue;
+        let cell;
+        if (native) {
+          const st263 = s[i] | 0;
+          if (!st263) continue;
+          let nb = null;
+          try { nb = blockForState(st263); } catch { nb = null; }
+          if (nb && nb.name === 'decorated_pot') {
+            const x = c.x * 16 + (i & 15), y = sy * 16 - 64 + (i >> 8), z = c.z * 16 + ((i >> 4) & 15);
+            this._ensure(x, y, z, legacyCellFromState263(st263));
+            continue;
+          }
+          cell = legacyCellFromState263(st263);
+        } else cell = s.blocks[i];
+        if (!cell) continue;
         const id = cell >> 4;
         if (id === 54 || id === 146 || id === 130 || id === 63 || id === 68 || id === 144 || id === 176 || id === 177 || id === 116 || id === 138 || id === 119 || id === 219 || id === 278) {
           const x = c.x * 16 + (i & 15), y = sy * 16 - 64 + (i >> 8), z = c.z * 16 + ((i >> 4) & 15);
@@ -167,6 +210,12 @@ export class TileEntityRenderer {
     const t = this._ensure(pos.x, pos.y, pos.z, st);
     if (!t) return;
     t.data = data;
+    if (t.type === 'decorated_pot') {
+      // Block entity faces changed: rebuild the pot mesh with the new sides.
+      t.built = false;
+      this._rebuild(t);
+      return;
+    }
     if (t.type === 'sign' && data.Text1 !== undefined) {
       // Signs can also arrive as tile entity NBT
     }
@@ -512,6 +561,23 @@ export class TileEntityRenderer {
         mat = cs.mat; obj.add(cs.node);
         break;
       }
+      case 'decorated_pot': {
+        // 26.3 DecoratedPotRenderer: real body model (decorated_pot_base) plus
+        // the four 14x16 side quads textured with each side's pottery pattern
+        // texture (or decorated_pot_side for brick). The native state carries
+        // facing/waterlogged; the block entity data carries the four faces.
+        const info = this._tileInfoAt(t.x, t.y, t.z, st);
+        if (info.props) t.props = info.props;
+        const dec = potTileDecorations263(t.data, null);
+        const facing = (t.props && t.props.facing) || 'north';
+        const built = decoratedPotNode263({ decorations: dec, facing });
+        t.ownMeshes = built.meshes;
+        t.mats = built.materials;
+        t.potKey = potTileKey263({ decorations: dec, facing });
+        mat = built.materials[0];
+        obj.add(built.node);
+        break;
+      }
       default: break;
     }
     if (mat) t.mat = mat;
@@ -626,6 +692,7 @@ export class TileEntityRenderer {
           blk = Math.max(blk, g.world.getBlockLight(t.x + ox, t.y + oy, t.z + oz) - 1);
         }
         t.mat.params.setLight(sky, blk);
+        if (t.mats) for (const m of t.mats) if (m !== t.mat && m.params && m.params.setLight) m.params.setLight(sky, blk);
         t._lightSky = sky; t._lightBlk = blk;
         if (t.type === 'sign' && t.signTextParams) {
           const index = ((Math.max(0, Math.min(15, sky)) << 4) + Math.max(0, Math.min(15, blk))) * 4;

@@ -460,6 +460,18 @@ node tests/test-client-tags263.mjs || exit 1
 echo '== 26.3 tags: furnace minecart fuel item tag =='
 node tests/test-minecart-tags263.mjs || exit 1
 
+echo '== 26.3 audit item 7: legacy item names, display names and closest mappings =='
+node tests/test-legacy-item-names263.mjs || exit 1
+
+echo '== 26.3 audit item 7: legacy block opacity from real 26.3 lightBlock and lighting path =='
+node tests/test-legacy-opacity263.mjs || exit 1
+
+echo '== 26.3 audit item 7: wall post fallback models/shapes and 1,286 blockstate assets =='
+node tests/test-wall-fallback263.mjs || exit 1
+
+echo '== 26.3 audit item 7: decorated pot sherds, four block-entity faces, craft/place/drop/render =='
+node tests/test-decorated-pot263.mjs || exit 1
+
 echo '== 26.3 other entities: client right-click and chest boat riding use =='
 node tests/test-other-entities-rideui263.mjs || exit 1
 

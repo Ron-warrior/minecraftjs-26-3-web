@@ -128,7 +128,9 @@ function tables() {
     if (!d) continue;
     OPQ[id] = d.opaque ? 1 : 0;
     EMI[id] = d.emitLight || 0;
-    FLT[id] = d.filterLight === undefined ? 15 : d.filterLight;
+    // Legacy cells: real 26.3 lightBlock from the block row (`opacity`),
+    // else the legacy 1.8 filterLight for mod/unknown rows.
+    FLT[id] = typeof d.opacity === 'number' ? d.opacity : (d.filterLight === undefined ? 15 : d.filterLight);
   }
 }
 
@@ -158,8 +160,10 @@ function stateTables() {
   if (stateTablesReady) return;
   stateTablesReady = true;
   for (let s = 0; s < 65536; s++) {
-    const id = s >> 4;
-    const f = FLT[id];
+    const id = s >> 4, meta = s & 15;
+    const d = blockDefs[id];
+    const om = d && Array.isArray(d.opacityMeta) ? d.opacityMeta[meta] : undefined;
+    const f = typeof om === 'number' ? om : FLT[id];
     // Match the 1.8 chunkio attenuation: 0->-1, 1/2->-2, 3->-3, 15 opaque.
     FLT_STATE[s] = f >= 15 ? 15 : f <= 0 ? 0 : f === 1 ? 1 : f === 2 ? 1 : f - 1;
     EMI_STATE[s] = EMI[id];
@@ -304,9 +308,10 @@ export function computeLights(secs) {
       if (nx < 0 || nx > 15 || nz < 0 || nz > 15 || ny < minY || ny > maxY) continue;
       const si = (ny - minY) >> 4, ly = (ny - minY) & 15;
       const sec = secs[si];
-      const id = sec ? (sec[(ly << 8) | (nz << 4) | nx] >> 4) : 0;
+      const st = sec ? sec[(ly << 8) | (nz << 4) | nx] : 0;
+      const id = st >> 4;
       if (OPQ[id]) continue;
-      const fl = FLT[id];
+      const fl = FLT_RAW_STATE[st];
       const nl = l - 1 - (fl >= 3 ? 2 : fl >= 1 ? 1 : 0);
       if (nl <= 0) continue;
       const s = sky[si], i = (ly << 8) | (nz << 4) | nx, j = i >> 1;
@@ -340,9 +345,10 @@ export function computeLights(secs) {
       if (nx < 0 || nx > 15 || nz < 0 || nz > 15 || ny < minY || ny > maxY) continue;
       const si = (ny - minY) >> 4, ly = (ny - minY) & 15;
       const sec = secs[si];
-      const id = sec ? (sec[(ly << 8) | (nz << 4) | nx] >> 4) : 0;
+      const st = sec ? sec[(ly << 8) | (nz << 4) | nx] : 0;
+      const id = st >> 4;
       if (OPQ[id]) continue;
-      const nl = l - 1 - (FLT[id] >= 1 ? 1 : 0);
+      const nl = l - 1 - (FLT_RAW_STATE[st] >= 1 ? 1 : 0);
       if (nl <= 0) continue;
       const b = blk[si], i = (ly << 8) | (nz << 4) | nx, j = i >> 1;
       const cur = (b[j] >> ((i & 1) << 2)) & 15;

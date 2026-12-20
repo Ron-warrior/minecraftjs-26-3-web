@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { FolderSource, createLocalAssetSource } from '../app/js/asset-source.js';
 import { decodeUtf8 } from '../app/js/util/utf8.js';
@@ -48,10 +49,11 @@ check('manifest is native 26.3 layout 4', manifest.minecraftVersion === '26.3' &
 check('pack.mcmeta is 26.3 pack_format 97', pack.pack && pack.pack.pack_format === 97, JSON.stringify(pack.pack));
 check('pack.png present', fs.statSync(path.join(ASSETS, 'pack.png')).size > 1000);
 check('client jar sha1 recorded', manifest.clientJarSha1 === 'e877b6a07acd633fb3bb475002175cec036e7b87');
+check('manifest records 1286 blockstates', manifest.counts && manifest.counts.blockstates === 1286, manifest.counts && String(manifest.counts.blockstates));
 
 // 2. Required native directories and counts.
 const expectCounts = {
-  textures: 4195, models: 4192, blockstates: 1288, items: 1658, recipes: 2042,
+  textures: 4195, models: 4192, blockstates: 1286, items: 1658, recipes: 2042,
   font: 11, particles: 115, atlases: 12, sounds: 4961,
 };
 for (const [dir, want] of Object.entries(expectCounts)) {
@@ -88,7 +90,10 @@ check('lang gzip total is sensible', langGzTotal < 20 * 1024 * 1024 && langRawTo
 
 // 3. Bundles match native files.
 const bundleModels = JSON.parse(fs.readFileSync(path.join(ASSETS, 'bundles/models.json'), 'utf8'));
-check('bundles/models.json blockstates key count', Object.keys(bundleModels.blockstates).length === 1288);
+check('bundles/models.json blockstates key count', Object.keys(bundleModels.blockstates).length === 1286, String(Object.keys(bundleModels.blockstates).length));
+check('bundles/models.json hash matches manifest',
+  crypto.createHash('sha256').update(fs.readFileSync(path.join(ASSETS, 'bundles/models.json'))).digest('hex') === manifest.hashes['bundles/models.json'],
+  manifest.hashes['bundles/models.json']);
 check('bundles/models.json models key count', Object.keys(bundleModels.models).length === 4192);
 const entityModels = JSON.parse(fs.readFileSync(path.join(ASSETS, 'bundles/entity-models.json'), 'utf8'));
 check('bundles/entity-models.json non-empty', Object.keys(entityModels).length > 50, `${Object.keys(entityModels).length} keys`);
@@ -191,7 +196,7 @@ check('all touch icons match 26.3 gui/touch', touchDiff === 0, `${touchDiff} dif
   const idx = await src.textureIndex();
   check('FolderSource textureIndex bundle', idx.length === 3975);
   const models = await src.models();
-  check('FolderSource models bundle', Object.keys(models.blockstates).length === 1288 && Object.keys(models.models).length === 4192);
+  check('FolderSource models bundle', Object.keys(models.blockstates).length === 1286 && Object.keys(models.models).length === 4192);
   const em = await src.entityModels();
   check('FolderSource entityModels bundle', !!em && Object.keys(em).length > 50);
   const bt = await src.blockTextures();

@@ -7541,6 +7541,11 @@ def mc_dispatch(name, json_text):
         variations: b.variations || null,
         emitLight: b.emitLight || 0,
         filterLight: b.filterLight === void 0 ? 15 : b.filterLight,
+        // Real 26.3 lightBlock (BlockState.getLightBlock) for legacy rows from
+        // mc263-render.json. opacityMeta holds the per-meta values when the
+        // mapped 26.3 variants differ (piston/sticky_piston, snow layers).
+        opacity: typeof b.opacity === "number" ? b.opacity : void 0,
+        opacityMeta: Array.isArray(b.opacityMeta) ? b.opacityMeta.slice() : null,
         boundingBox: b.boundingBox,
         opaque: rich ? b.transparent === false && b.boundingBox === "block" && b.id !== 0 && !NOT_OPAQUE.has(name) : b.boundingBox === "block" && !NOT_OPAQUE.has(name) && b.id !== 0,
         translucent: TRANSLUCENT.has(name),
@@ -14292,7 +14297,7 @@ def mc_dispatch(name, json_text):
     }
     const it = itemNameByIdDamage.get(iid);
     if (it) {
-      const mapped = it.itemId263 !== void 0 ? it.name : RENAME[it.name] || it.name;
+      const mapped = it.itemId263 !== void 0 ? it.name : it.name263 ? bare(it.name263) : RENAME[it.name] || it.name;
       if (hasItem263(mapped)) return full(mapped);
       const blk = blocks18ById.get(iid);
       if (blk && blk.name === it.name) {
@@ -14498,10 +14503,12 @@ def mc_dispatch(name, json_text):
         5: (m) => (WOODS2[m % 6] || "oak") + "_planks",
         6: (m) => (WOODS2[m % 6] || "oak") + "_sapling",
         12: (m) => m & 1 ? "red_sand" : "sand",
-        17: (m) => (WOODS2[m & 3] || "oak") + "_log",
+        17: (m) => (WOODS2[m % 6] || "oak") + "_log",
         18: (m) => (WOODS2[m & 3] || "oak") + "_leaves",
+        19: (m) => m & 1 ? "wet_sponge" : "sponge",
         24: (m) => ["sandstone", "chiseled_sandstone", "smooth_sandstone"][m % 3] || "sandstone",
         26: (m) => COLORS2[m & 15] + "_bed",
+        31: (m) => ["dead_bush", "short_grass", "fern"][m & 3] || "short_grass",
         35: (m) => COLORS2[m & 15] + "_wool",
         38: (m) => ["poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy"][m & 15] || "poppy",
         43: (m) => ["stone_slab", "sandstone_slab", "oak_slab", "cobblestone_slab", "brick_slab", "stone_brick_slab", "nether_brick_slab", "quartz_slab"][m & 7] || "stone_slab",
@@ -14511,6 +14518,8 @@ def mc_dispatch(name, json_text):
         98: (m) => ["stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks", "chiseled_stone_bricks"][m & 3] || "stone_bricks",
         125: (m) => (WOODS2[m % 6] || "oak") + "_planks",
         126: (m) => (WOODS2[m % 6] || "oak") + "_slab",
+        139: (m) => m & 1 ? "mossy_cobblestone_wall" : "cobblestone_wall",
+        145: (m) => ["anvil", "chipped_anvil", "damaged_anvil"][m % 3] || "anvil",
         155: (m) => ["quartz_block", "chiseled_quartz_block", "quartz_pillar", "quartz_pillar", "quartz_pillar"][m & 7] || "quartz_block",
         159: (m) => COLORS2[m & 15] + "_terracotta",
         160: (m) => COLORS2[m & 15] + "_stained_glass_pane",
@@ -14526,6 +14535,7 @@ def mc_dispatch(name, json_text):
         199: (m) => COLORS2[m & 15] + "_concrete_powder",
         251: (m) => COLORS2[m & 15] + "_concrete",
         252: (m) => COLORS2[m & 15] + "_concrete_powder",
+        263: (m) => m & 1 ? "charcoal" : "coal",
         322: (m) => m & 1 ? "enchanted_golden_apple" : "golden_apple",
         349: (m) => ["cod", "salmon", "tropical_fish", "pufferfish"][m & 3] || "cod",
         350: (m) => m & 1 ? "cooked_salmon" : "cooked_cod",
@@ -24686,6 +24696,189 @@ def mc_dispatch(name, json_text):
     }
   });
 
+  // ws:/app/js/lib/potDecorations263.js
+  function normalizePotSide263(value) {
+    let n = value;
+    for (let i = 0; i < 10; i++) {
+      if (n == null) break;
+      if (typeof n === "string") break;
+      if (Array.isArray(n)) {
+        n = n[0];
+        continue;
+      }
+      if (typeof n !== "object") {
+        n = null;
+        break;
+      }
+      if (typeof n.t === "number" && "v" in n) {
+        n = n.v;
+        continue;
+      }
+      if (n.id !== void 0) {
+        n = n.id;
+        continue;
+      }
+      if (n.item !== void 0) {
+        n = n.item;
+        continue;
+      }
+      if (n.name !== void 0) {
+        n = n.name;
+        continue;
+      }
+      n = null;
+      break;
+    }
+    if (typeof n !== "string") return POT_BRICK_ITEM;
+    const b = bareOf(n).toLowerCase();
+    if (!b) return POT_BRICK_ITEM;
+    if (b === "brick") return POT_BRICK_ITEM;
+    if (POTTERY_PATTERNS[b]) return "minecraft:" + b;
+    return POT_BRICK_ITEM;
+  }
+  function potDecorationsDefault263() {
+    return { back: POT_BRICK_ITEM, left: POT_BRICK_ITEM, right: POT_BRICK_ITEM, front: POT_BRICK_ITEM };
+  }
+  function normalizePotDecorations263(input) {
+    const out = potDecorationsDefault263();
+    if (input == null) return out;
+    if (typeof input === "string") {
+      const one = normalizePotSide263(input);
+      if (one !== POT_BRICK_ITEM) out.back = one;
+      return out;
+    }
+    let n = input;
+    for (let i = 0; i < 10; i++) {
+      if (n == null || typeof n !== "object") break;
+      if (Array.isArray(n)) break;
+      if (typeof n.t === "number" && "v" in n) {
+        n = n.v;
+        continue;
+      }
+      if (n.sherds !== void 0) {
+        n = n.sherds;
+        continue;
+      }
+      if (n.PotDecorations !== void 0) {
+        n = n.PotDecorations;
+        continue;
+      }
+      if (n.pot_decorations !== void 0) {
+        n = n.pot_decorations;
+        continue;
+      }
+      if (n.BlockEntityTag !== void 0) {
+        n = n.BlockEntityTag;
+        continue;
+      }
+      if (n.decorations !== void 0) {
+        n = n.decorations;
+        continue;
+      }
+      break;
+    }
+    if (Array.isArray(n)) {
+      for (let i = 0; i < POT_SIDE_NAMES.length && i < n.length; i++) out[POT_SIDE_NAMES[i]] = normalizePotSide263(n[i]);
+      return out;
+    }
+    if (n && typeof n === "object") {
+      if (Array.isArray(n.items)) {
+        for (let i = 0; i < POT_SIDE_NAMES.length && i < n.items.length; i++) out[POT_SIDE_NAMES[i]] = normalizePotSide263(n.items[i]);
+        return out;
+      }
+      for (const side of POT_SIDE_NAMES) {
+        if (n[side] !== void 0 && n[side] !== null) out[side] = normalizePotSide263(n[side]);
+      }
+    }
+    return out;
+  }
+  function potDecorationsNbt263(dec4) {
+    const d = normalizePotDecorations263(dec4);
+    const side = (v) => ({ t: 10, v: { id: { t: 8, v } } });
+    return {
+      t: 10,
+      v: { back: side(d.back), left: side(d.left), right: side(d.right), front: side(d.front) }
+    };
+  }
+  function potDecoratedItemNbt263(dec4) {
+    return {
+      t: 10,
+      v: { BlockEntityTag: { t: 10, v: { PotDecorations: potDecorationsNbt263(dec4) } } }
+    };
+  }
+  function potLegacyItemName263(id, items3 = null) {
+    try {
+      if (items3 && typeof items3.def === "function") {
+        const d = items3.def(id | 0);
+        if (d && typeof d.name === "string" && d.name) return bareOf(d.name);
+      }
+    } catch {
+    }
+    return POT_ITEM_NAMES263_BY_ID[id | 0] || null;
+  }
+  var POT_SIDE_NAMES, POT_BRICK_ITEM, POTTERY_PATTERNS, POT_RECIPE_SIZE, POT_RECIPE_SLOTS, POT_ITEM_NAMES263_BY_ID, bareOf, POT_WOBBLE_TICKS;
+  var init_potDecorations263 = __esm({
+    "ws:/app/js/lib/potDecorations263.js"() {
+      POT_SIDE_NAMES = Object.freeze(["back", "left", "right", "front"]);
+      POT_BRICK_ITEM = "minecraft:brick";
+      POTTERY_PATTERNS = Object.freeze({
+        angler_pottery_sherd: "angler",
+        archer_pottery_sherd: "archer",
+        arms_up_pottery_sherd: "arms_up",
+        blade_pottery_sherd: "blade",
+        brewer_pottery_sherd: "brewer",
+        burn_pottery_sherd: "burn",
+        danger_pottery_sherd: "danger",
+        explorer_pottery_sherd: "explorer",
+        flow_pottery_sherd: "flow",
+        friend_pottery_sherd: "friend",
+        guster_pottery_sherd: "guster",
+        heart_pottery_sherd: "heart",
+        heartbreak_pottery_sherd: "heartbreak",
+        howl_pottery_sherd: "howl",
+        miner_pottery_sherd: "miner",
+        mourner_pottery_sherd: "mourner",
+        plenty_pottery_sherd: "plenty",
+        prize_pottery_sherd: "prize",
+        scrape_pottery_sherd: "scrape",
+        sheaf_pottery_sherd: "sheaf",
+        shelter_pottery_sherd: "shelter",
+        skull_pottery_sherd: "skull",
+        snort_pottery_sherd: "snort"
+      });
+      POT_RECIPE_SIZE = 3;
+      POT_RECIPE_SLOTS = Object.freeze({ back: 1, left: 3, right: 5, front: 7 });
+      POT_ITEM_NAMES263_BY_ID = Object.freeze({
+        336: "brick",
+        6344: "angler_pottery_sherd",
+        6345: "archer_pottery_sherd",
+        6346: "arms_up_pottery_sherd",
+        6347: "blade_pottery_sherd",
+        6348: "brewer_pottery_sherd",
+        6349: "burn_pottery_sherd",
+        6350: "danger_pottery_sherd",
+        6351: "explorer_pottery_sherd",
+        6352: "flow_pottery_sherd",
+        6353: "friend_pottery_sherd",
+        6354: "guster_pottery_sherd",
+        6355: "heart_pottery_sherd",
+        6356: "heartbreak_pottery_sherd",
+        6357: "howl_pottery_sherd",
+        6358: "miner_pottery_sherd",
+        6359: "mourner_pottery_sherd",
+        6360: "plenty_pottery_sherd",
+        6361: "prize_pottery_sherd",
+        6362: "scrape_pottery_sherd",
+        6363: "sheaf_pottery_sherd",
+        6364: "shelter_pottery_sherd",
+        6365: "skull_pottery_sherd",
+        6366: "snort_pottery_sherd"
+      });
+      bareOf = (name) => String(name == null ? "" : name).replace(/^minecraft:/, "").replace(/^#/, "");
+      POT_WOBBLE_TICKS = Object.freeze({ POSITIVE: 7, NEGATIVE: 10 });
+    }
+  });
+
   // ws:/app/js/game/crafting.js
   var crafting_exports = {};
   __export(crafting_exports, {
@@ -25326,30 +25519,36 @@ def mc_dispatch(name, json_text):
         continue;
       }
       if (SPECIAL_POT.has(type)) {
-        if (!res || present.length !== 4) continue;
-        if (present.every((it) => it.id === 336)) continue;
-        const back = specIng(e, "back"), front = specIng(e, "front"), left = specIng(e, "left"), right = specIng(e, "right");
-        const ings = [back, front, left, right];
-        if (ings.some((x) => !x)) continue;
-        const used = new Array(4).fill(false);
+        if (!res) continue;
+        if (n !== POT_RECIPE_SIZE || grid.length !== POT_RECIPE_SIZE * POT_RECIPE_SIZE) continue;
+        const used = new Set(Object.values(POT_RECIPE_SLOTS));
         let ok = true;
-        for (const it of present) {
-          let hit = -1;
-          for (let i = 0; i < 4; i++) if (!used[i] && matchIng(ings[i], it)) {
-            hit = i;
-            break;
-          }
-          if (hit < 0) {
+        for (let i = 0; i < grid.length; i++) {
+          if (used.has(i) ? !grid[i] : !!grid[i]) {
             ok = false;
             break;
           }
-          used[hit] = true;
         }
-        if (ok) {
-          const tags = present.map((it) => it.nbt).filter(Boolean);
-          return { id: res.id, count: 1, damage: 0, nbt: tags.length ? copyNbt(tags[0]) : null };
+        if (!ok) continue;
+        const decorations = {};
+        for (const side of POT_SIDE_NAMES) {
+          const ing = specIng(e, side);
+          const it = grid[POT_RECIPE_SLOTS[side]];
+          if (!ing || !it || !matchIng(ing, it)) {
+            ok = false;
+            break;
+          }
+          let nm = potLegacyItemName263(it.id, items3);
+          if (!nm && it.name263) nm = String(it.name263).replace(/^minecraft:/, "");
+          if (!nm && typeof it.name === "string") nm = it.name.replace(/^minecraft:/, "");
+          if (!nm) {
+            ok = false;
+            break;
+          }
+          decorations[side] = "minecraft:" + nm;
         }
-        continue;
+        if (!ok) continue;
+        return { id: res.id, count: 1, damage: 0, nbt: potDecoratedItemNbt263(decorations) };
       }
       if (SPECIAL_TRANSMUTE.has(type)) {
         const input = specIng(e, "input");
@@ -25499,6 +25698,7 @@ def mc_dispatch(name, json_text):
   var recipesByResult, allShaped, allShapeless, special263, source263, modShaped, modShapeless, BANNER_TEMPLATES, BANNER_SPECIALS, DYE_COLORS, matchIng, SPECIAL_FIREWORK, SPECIAL_BANNER, SPECIAL_SHIELD, SPECIAL_REPAIR, SPECIAL_MAP, SPECIAL_BOOK, SPECIAL_POT, SPECIAL_TRANSMUTE, SPECIAL_DYE, SPECIAL_IMBUE, api8, crafting_default;
   var init_crafting = __esm({
     "ws:/app/js/game/crafting.js"() {
+      init_potDecorations263();
       recipesByResult = null;
       allShaped = [];
       allShapeless = [];
@@ -29502,6 +29702,7 @@ def mc_dispatch(name, json_text):
   // ws:/app/js/world/codec-wasm263.js
   init_blocktable263();
   init_biomes();
+  init_blocks();
   var TENC = new TextEncoder();
   var TDEC = new TextDecoder();
   var stats = {
@@ -29721,7 +29922,7 @@ def mc_dispatch(name, json_text):
   var legacyIds = /* @__PURE__ */ new Set();
   var legacyReverse = null;
   var legacyByKey = null;
-  var bareOf = (name) => {
+  var bareOf2 = (name) => {
     if (typeof name !== "string") return null;
     return name.startsWith("minecraft:") ? name.slice(10) : name;
   };
@@ -29793,7 +29994,7 @@ def mc_dispatch(name, json_text):
   function item263Identity(id, damage = 0) {
     const fullName = nameOfLegacy(id, damage);
     if (!fullName) return { name: null, bareName: null, id263: null, legacyId: id | 0, legacyDamage: damage | 0 };
-    const bareName2 = bareOf(fullName);
+    const bareName2 = bareOf2(fullName);
     const def = getItem263ByName(bareName2);
     let id263 = def ? def.id : null;
     if (id263 === null) {
@@ -29806,7 +30007,7 @@ def mc_dispatch(name, json_text):
     return { name: fullName, bareName: bareName2, id263, legacyId: id | 0, legacyDamage: damage | 0 };
   }
   function item263Components(name, patch = null) {
-    const bare2 = bareOf(name);
+    const bare2 = bareOf2(name);
     if (!bare2) return null;
     const def = getItem263ByName(bare2);
     if (!def) return null;
@@ -29852,7 +30053,7 @@ def mc_dispatch(name, json_text):
   }
   function fromStack263(stack2) {
     if (!stack2 || typeof stack2 !== "object") return null;
-    const bare2 = bareOf(stack2.bareName || stack2.name);
+    const bare2 = bareOf2(stack2.bareName || stack2.name);
     if (bare2 === "air") return null;
     const count = Math.max(0, clampInt(stack2.count, 1));
     if (count === 0) return null;
@@ -42214,7 +42415,7 @@ def mc_dispatch(name, json_text):
       if (!d) continue;
       OPQ[id] = d.opaque ? 1 : 0;
       EMI[id] = d.emitLight || 0;
-      FLT[id] = d.filterLight === void 0 ? 15 : d.filterLight;
+      FLT[id] = typeof d.opacity === "number" ? d.opacity : d.filterLight === void 0 ? 15 : d.filterLight;
     }
   }
   var DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -42241,8 +42442,10 @@ def mc_dispatch(name, json_text):
     if (stateTablesReady) return;
     stateTablesReady = true;
     for (let s = 0; s < 65536; s++) {
-      const id = s >> 4;
-      const f3 = FLT[id];
+      const id = s >> 4, meta = s & 15;
+      const d = blocks2[id];
+      const om = d && Array.isArray(d.opacityMeta) ? d.opacityMeta[meta] : void 0;
+      const f3 = typeof om === "number" ? om : FLT[id];
       FLT_STATE[s] = f3 >= 15 ? 15 : f3 <= 0 ? 0 : f3 === 1 ? 1 : f3 === 2 ? 1 : f3 - 1;
       EMI_STATE[s] = EMI[id];
       OPQ_STATE[s] = OPQ[id];
@@ -42392,9 +42595,10 @@ def mc_dispatch(name, json_text):
         if (nx < 0 || nx > 15 || nz < 0 || nz > 15 || ny < minY || ny > maxY) continue;
         const si = ny - minY >> 4, ly = ny - minY & 15;
         const sec = secs[si];
-        const id = sec ? sec[ly << 8 | nz << 4 | nx] >> 4 : 0;
+        const st3 = sec ? sec[ly << 8 | nz << 4 | nx] : 0;
+        const id = st3 >> 4;
         if (OPQ[id]) continue;
-        const fl = FLT[id];
+        const fl = FLT_RAW_STATE[st3];
         const nl = l - 1 - (fl >= 3 ? 2 : fl >= 1 ? 1 : 0);
         if (nl <= 0) continue;
         const s = sky[si], i = ly << 8 | nz << 4 | nx, j = i >> 1;
@@ -42433,9 +42637,10 @@ def mc_dispatch(name, json_text):
         if (nx < 0 || nx > 15 || nz < 0 || nz > 15 || ny < minY || ny > maxY) continue;
         const si = ny - minY >> 4, ly = ny - minY & 15;
         const sec = secs[si];
-        const id = sec ? sec[ly << 8 | nz << 4 | nx] >> 4 : 0;
+        const st3 = sec ? sec[ly << 8 | nz << 4 | nx] : 0;
+        const id = st3 >> 4;
         if (OPQ[id]) continue;
-        const nl = l - 1 - (FLT[id] >= 1 ? 1 : 0);
+        const nl = l - 1 - (FLT_RAW_STATE[st3] >= 1 ? 1 : 0);
         if (nl <= 0) continue;
         const b = blk[si], i = ly << 8 | nz << 4 | nx, j = i >> 1;
         const cur = b[j] >> ((i & 1) << 2) & 15;

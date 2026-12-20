@@ -255,7 +255,7 @@ their JS paths.
 
 - `app/assets/` holds the official 26.3 resource files extracted by
   `tools/import-assets263.mjs` (manifest `app/assets/asset-manifest.json`:
-  4,195 textures, 4,192 models, 1,288 blockstates, 1,658 items, 2,042
+  4,195 textures, 4,192 models, 1,286 blockstates, 1,658 items, 2,042
   recipes, 4,961 ogg sounds, 146 gzip language files, 11 touch icons; 224,370,319
   bytes on disk). `app/mc-boot.js` probes and loads this local folder first
   (`FolderSource` in `app/js/asset-source.js`) and only falls back to the

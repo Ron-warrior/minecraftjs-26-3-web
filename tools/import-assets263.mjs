@@ -79,6 +79,29 @@ for (const dir of PLAIN_DIRS) {
   console.log(`copied ${dir}: ${counts[dir].files} files, ${(counts[dir].bytes / 1048576).toFixed(2)} MB`);
 }
 
+// The official jar ships 2 blockstate files for entity items (item_frame and
+// glow_item_frame) that have no block in the 26.3 block registry. Drop any
+// blockstate without a registered block so the shipped set matches the 1,286
+// real 26.3 blocks (item 7).
+{
+  const blocksFile = path.join(ROOT, 'app/data/mc263-blocks.json');
+  const bsDir = path.join(MC_OUT, 'blockstates');
+  if (fs.existsSync(blocksFile) && fs.existsSync(bsDir)) {
+    const names = new Set(JSON.parse(fs.readFileSync(blocksFile, 'utf8')).blocks.map((b) => b.name));
+    let dropped = 0;
+    for (const f of fs.readdirSync(bsDir)) {
+      if (!f.endsWith('.json')) continue;
+      if (!names.has(f.slice(0, -5))) {
+        fs.unlinkSync(path.join(bsDir, f));
+        dropped++;
+        console.log('dropped stale blockstate ' + f + ' (not in the 26.3 block registry)');
+      }
+    }
+    counts.blockstates = countFiles(bsDir);
+    if (dropped) console.log(`blockstates after stale cleanup: ${counts.blockstates.files} files`);
+  }
+}
+
 // Native structure templates, template pools, processor lists and structure
 // definitions come from the jar data tree (not from the assets tree).
 const structureData = {};

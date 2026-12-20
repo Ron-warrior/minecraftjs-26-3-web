@@ -62,7 +62,7 @@ Current `app/data/recipes.json` is the 1.8 format: **221 result groups / 1,037 e
 | `minecraft:smoking` | 9 | Hardcoded food subset; no 9-recipe table | No full smoker coverage |
 | `minecraft:crafting_dye` | 6 | Absent | 6 leather-armour dye definitions missing |
 | `minecraft:crafting_special_bookcloning` | 1 | Absent | 1 definition missing |
-| `minecraft:crafting_decorated_pot` | 1 | Absent | 1 definition missing |
+| `minecraft:crafting_decorated_pot` | 1 | Wired in audit item 7 (3x3 cross, 4 faces, `craftResult` / server / recipe book) | 0 |
 | `minecraft:crafting_special_firework_rocket` | 1 | Legacy 1.8 firework logic only; no 26.3 table | 1 definition missing |
 | `minecraft:crafting_special_firework_star` | 1 | Legacy 1.8 firework logic only; no 26.3 table | 1 definition missing |
 | `minecraft:crafting_special_firework_star_fade` | 1 | Legacy 1.8 firework logic only; no 26.3 table | 1 definition missing |
@@ -95,7 +95,7 @@ Current `app/data/recipes.json` is the 1.8 format: **221 result groups / 1,037 e
 
 - Live `blocks.json` field union: `boundingBox, diggable, displayName, drops, emitLight, filterLight, hardness, harvestTools, id, material, name, resistance, stackSize, transparent, variations`.
 - Present: hardness 333 rows; resistance, stackSize, emitLight, filterLight and transparent 341 each; legacy drops 301; legacy harvestTools 121.
-- Missing on live rows: **states/minStateId/maxStateId/defaultState (0 rows)**, structured **tool/tier/harvest metadata (0)**, **sounds (0)**, **opacity alias (0; only filterLight exists)**, **26.3 bounding shapes (0)**. Native tables exist: `mc263-blocks.json` (hardness/resistance/stackSize/emitLight/filterLight/boundingBox/states), `mc263-shapes.json` (per-state collision/selection shapes), jar mineable tags (pickaxe 449, axe 55, shovel 21, hoe 20), needs tiers (stone 77, iron 12, diamond 5) and incorrect_for_* tags.
+- Missing on live rows: **states/minStateId/maxStateId/defaultState (0 rows)**, structured **tool/tier/harvest metadata (0)**, **sounds (0)**, **opacity (0; fixed in audit item 7: all 341 legacy rows have 26.3 `lightBlock` `opacity`, `filterLight` stays as fallback)**, **26.3 bounding shapes (0)**. Native tables exist: `mc263-blocks.json` (hardness/resistance/stackSize/emitLight/filterLight/boundingBox/states), `mc263-shapes.json` (per-state collision/selection shapes), jar mineable tags (pickaxe 449, axe 55, shovel 21, hoe 20), needs tiers (stone 77, iron 12, diamond 5) and incorrect_for_* tags.
 - `items.json` rows only carry legacy fields (`displayName, enchantCategories, id, maxDamage, maxDurability, name, repairWith, stackSize, texture, variations`); 26.3 component defaults are in `mc263-item-defaults.json` but not merged. Direct-name stack sizes match the 26.3 registry (0 mismatches).
 
 ## 6. Creative tabs

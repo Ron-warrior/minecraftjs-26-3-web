@@ -35,7 +35,8 @@ today and the order the rest should follow.
   every block.
 - Native collision/selection shapes cover every block and state: **338 shape
   ids**, 35,575 selectable states, 148 empty, 64 intentionally empty wall
-  states (no sides, `up=false`).
+  states (no sides, `up=false`). Audit item 7 resolves those 64 states to the
+  same wall's real `*_wall_post` model part and real post shapes.
 - The native state→blockstate resolver covers **all 35,723 states** against the
   real 26.3 assets: 20,267 variant states, 15,456 multipart states, 0 missing
   files. Visual coverage is exact: **2,599 unique models and 1,288 unique
@@ -213,7 +214,7 @@ Measured today:
 - native blocks: **15,099** checks, 0 failed (all 1,286 blocks/35,723 states).
 - native item/entity registries: **7,294** checks, 0 failed.
 - native shapes: **64,166** checks, 0 failed.
-- native state→blockstate: **142,914** checks, 0 failed.
+- native state→blockstate: **158,436** checks, 0 failed (142,914 before audit item 7 added the 64 wall plus 2 stale-blockstate checks).
 - visual asset coverage: **0 missing models, 0 missing textures** (2,599 /
   1,288 unique), all 35,723 states.
 - native biomes: **427** checks, 0 failed; all oracle biome ids valid.

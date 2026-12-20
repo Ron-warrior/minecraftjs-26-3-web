@@ -1,4 +1,8 @@
 // Client-side crafting result computation (vanilla 1.8 computes this on the client too).
+import {
+  POT_RECIPE_SIZE, POT_RECIPE_SLOTS, POT_SIDE_NAMES,
+  potDecoratedItemNbt263, potLegacyItemName263,
+} from '../lib/potDecorations263.js';
 
 let recipesByResult = null;
 let allShaped = [];
@@ -721,28 +725,33 @@ function craftSpecial263(grid, n, items) {
       continue;
     }
     if (SPECIAL_POT.has(type)) {
-      if (!res || present.length !== 4) continue;
-      // Four plain bricks are the classic 2x2 bricks block recipe; leave that
-      // grid to the shaped table (pottery sherds or mixed sides make the pot).
-      if (present.every((it) => it.id === 336)) continue;
-      const back = specIng(e, 'back'), front = specIng(e, 'front'), left = specIng(e, 'left'), right = specIng(e, 'right');
-      const ings = [back, front, left, right];
-      if (ings.some((x) => !x)) continue;
-      // Four-sided decorated pot recipe: each side ingredient may be a tag;
-      // all four sides in the grid must match one of the four ingredient slots.
-      const used = new Array(4).fill(false);
+      if (!res) continue;
+      // Real 26.3 DecoratedPotRecipe (matches/assemble): a 3x3 grid with the
+      // four ingredients in a cross: back = (1,0), left = (0,1), right =
+      // (2,1), front = (1,2). The 2x2 inventory grid cannot make a pot; the
+      // 2x2 brick square stays the shaped bricks block recipe.
+      if (n !== POT_RECIPE_SIZE || grid.length !== POT_RECIPE_SIZE * POT_RECIPE_SIZE) continue;
+      const used = new Set(Object.values(POT_RECIPE_SLOTS));
       let ok = true;
-      for (const it of present) {
-        let hit = -1;
-        for (let i = 0; i < 4; i++) if (!used[i] && matchIng(ings[i], it)) { hit = i; break; }
-        if (hit < 0) { ok = false; break; }
-        used[hit] = true;
+      for (let i = 0; i < grid.length; i++) {
+        if (used.has(i) ? !grid[i] : !!grid[i]) { ok = false; break; }
       }
-      if (ok) {
-        const tags = present.map((it) => it.nbt).filter(Boolean);
-        return { id: res.id, count: 1, damage: 0, nbt: tags.length ? copyNbt(tags[0]) : null };
+      if (!ok) continue;
+      const decorations = {};
+      for (const side of POT_SIDE_NAMES) {
+        const ing = specIng(e, side);
+        const it = grid[POT_RECIPE_SLOTS[side]];
+        if (!ing || !it || !matchIng(ing, it)) { ok = false; break; }
+        let nm = potLegacyItemName263(it.id, items);
+        if (!nm && it.name263) nm = String(it.name263).replace(/^minecraft:/, '');
+        if (!nm && typeof it.name === 'string') nm = it.name.replace(/^minecraft:/, '');
+        if (!nm) { ok = false; break; }
+        decorations[side] = 'minecraft:' + nm;
       }
-      continue;
+      if (!ok) continue;
+      // PotDecorations component as BlockEntityTag.PotDecorations (same
+      // payload shape as the dropped pot and banner/shulker items).
+      return { id: res.id, count: 1, damage: 0, nbt: potDecoratedItemNbt263(decorations) };
     }
     if (SPECIAL_TRANSMUTE.has(type)) {
       const input = specIng(e, 'input');

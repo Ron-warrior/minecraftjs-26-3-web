@@ -4,8 +4,8 @@
 // Locks the captured 26.3 registry facts and the rule that no live mapping
 // emits a block that is absent from the registry (mossy_deepslate_bricks is
 // not a 26.3 block; the real blocks are deepslate_bricks / deepslate_tiles
-// and their cracked forms). Legacy item-name gaps in server itemNameOf() are
-// printed as diagnostics; the structural registry check must have 0 errors.
+// and their cracked forms). Every legacy item row and variation must map to
+// a real 26.3 item name; the structural registry check must have 0 errors.
 import fs from 'node:fs';
 import { checkRegistry263, ABSENT_BLOCK_263 } from '../tools/check-registry263.mjs';
 
@@ -57,10 +57,24 @@ check('mossy_deepslate_bricks absent from blocks', !names.has(ABSENT_BLOCK_263))
 check('mossy_deepslate_bricks absent from items', !inames.has(ABSENT_BLOCK_263));
 check('mossy_cobblestone still exists', names.has('mossy_cobblestone') && inames.has('mossy_cobblestone'));
 
-// Legacy server itemNameOf gaps are reported for integration; the live ID
-// mapping piece replaces that table. Do not hide them.
-if (r.legacyGaps.length) {
-  console.log(`note: ${r.legacyGaps.length} legacy 1.8 item names in server.js itemNameOf() do not resolve to a 26.3 item yet (see tools/check-registry263.mjs)`);
+// ---- legacy item names: every row and variation maps to a real 26.3 item --
+check('475 legacy item rows', f.legacyRows === 475, String(f.legacyRows));
+check('every legacy item row has a real 26.3 name263', f.legacyRowsWithName263 === f.legacyRows,
+  `${f.legacyRowsWithName263}/${f.legacyRows}`);
+check('every legacy item variation has a real 26.3 name263',
+  f.legacyVariationsWithName263 === f.legacyVariations,
+  `${f.legacyVariationsWithName263}/${f.legacyVariations}`);
+check('0 legacy item name gaps', r.legacyGaps.length === 0 && f.legacyNameGaps === 0,
+  r.legacyGaps.slice(0, 5).join(' | '));
+check('server RENAME table stays valid', f.serverRenameKeys === 81 &&
+  !r.errors.some((e) => e.includes('server RENAME')), String(f.serverRenameKeys));
+{
+  const rows = JSON.parse(fs.readFileSync(root + 'app/data/items.json', 'utf8'));
+  const legacy = rows.filter((x) => x.itemId263 === undefined);
+  check('all 475 legacy rows carry name263 in items.json',
+    legacy.length === 475 && legacy.every((x) => typeof x.name263 === 'string' && inames.has(x.name263)));
+  check('all legacy variations carry name263 in items.json',
+    legacy.every((x) => (x.variations || []).every((v) => typeof v.name263 === 'string' && inames.has(v.name263))));
 }
 
 console.log(`registry-consistency263: ${passed} passed, ${failed} failed`);

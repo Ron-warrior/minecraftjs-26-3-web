@@ -96,6 +96,8 @@ for (let s = 0; s < 35723; s++) {
     const v = bs.variants[res.variant];
     if (Array.isArray(v)) entries.push(...v); else if (v) entries.push(v);
   } else if (bs.multipart) {
+    // matchingParts263 includes the real wall post fallback for the 64 wall
+    // states with up=false and all sides none, so every state has a model.
     const parts = matchingParts263(bs, combo);
     if (!parts.length) { emptyStates++; continue; }
     for (const part of parts) {
@@ -108,7 +110,8 @@ for (let s = 0; s < 35723; s++) {
 
 // Known anchors.
 check('models loaded', Object.keys(models).length === 4192, String(Object.keys(models).length));
-check('blockstates loaded', Object.keys(blockstates).length === 1288, String(Object.keys(blockstates).length));
+check('blockstates loaded', Object.keys(blockstates).length === 1286, String(Object.keys(blockstates).length));
+check('empty multipart states', emptyStates === 0, String(emptyStates));
 check('stone model exists', !!models['block/stone']);
 check('stone texture exists', textureExists('block/stone'));
 check('water texture exists', textureExists('block/water_still'));

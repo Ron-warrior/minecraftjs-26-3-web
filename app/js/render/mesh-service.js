@@ -61,7 +61,7 @@ export class MeshService {
           if (m.blocks || msg.blocks263) { try { initBlocks263(m.blocks || msg.blocks263); } catch {} }
           if (m.render || msg.render263) { try { initRender263(m.render || msg.render263); } catch {} }
           if (m.biomes || msg.biomes263) { try { initBiomes263(m.biomes || msg.biomes263); } catch {} }
-          if (m.shapes || msg.shapes263) { try { initShapes263(m.shapes || msg.shapes263); } catch {} }
+          if (m.shapes || msg.shapes263) { try { initShapes263(m.shapes || msg.shapes263, m.states || msg.states263 || msg.mc263States || null); } catch {} }
           const grassMap = m.grassMap || msg.grassMap263;
           const foliageMap = m.foliageMap || msg.foliageMap263;
           if (grassMap && foliageMap) { try { initTint263(grassMap, foliageMap); } catch {} }

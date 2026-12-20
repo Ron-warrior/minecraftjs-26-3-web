@@ -8,7 +8,7 @@
   "counts": {
     "textures": 4195,
     "models": 4192,
-    "blockstates": 1288,
+    "blockstates": 1286,
     "items": 1658,
     "recipes": 2042,
     "font": 11,
@@ -35,7 +35,7 @@
   },
   "hashes": {
     "pack.mcmeta": "bc002f26e9dce0b286335bb02cd53817e91e45d259c72c7a3f67a4b3fd20d2fe",
-    "bundles/models.json": "7ea2352488f51e644642c9053d8f7e45c74a2020aba8bf24e9849808c3ea2de1",
+    "bundles/models.json": "1c30c4f868b9b650041a9876e07e9f0f24d5cdb1b6dc5aaf5e406a8eb1ed281d",
     "bundles/textures.bin": "f51df3980af935fed7f725196d061ba01d93edb101cb08b5aa42f7793c4c6901",
     "bundles/entity-models.json": "f1285789b1be46f5b8c7c929404177a390e8ec0b9c9cf7eb23fde7c42b728038",
     "minecraft/sounds.json": "fe9bcabb6be22ac2887082aa88a717ed7f48b079fde0039ca346dcf0d6ef4099",

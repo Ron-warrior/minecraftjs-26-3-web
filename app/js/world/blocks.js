@@ -136,6 +136,11 @@ export function initBlocks(blocksJson, shapesJson) {
       variations: b.variations || null,
       emitLight: b.emitLight || 0,
       filterLight: b.filterLight === undefined ? 15 : b.filterLight,
+      // Real 26.3 lightBlock (BlockState.getLightBlock) for legacy rows from
+      // mc263-render.json. opacityMeta holds the per-meta values when the
+      // mapped 26.3 variants differ (piston/sticky_piston, snow layers).
+      opacity: typeof b.opacity === 'number' ? b.opacity : undefined,
+      opacityMeta: Array.isArray(b.opacityMeta) ? b.opacityMeta.slice() : null,
       boundingBox: b.boundingBox,
       opaque: rich
         ? (b.transparent === false && b.boundingBox === 'block' && b.id !== 0 && !NOT_OPAQUE.has(name))

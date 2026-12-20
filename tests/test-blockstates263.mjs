@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decode } from '../app/js/protocol/mc-states.js';
-import { resolveState263, matchingParts263, matchWhen263, hasBlockstate263 } from '../app/js/world/blockstates263.js';
+import { resolveState263, matchingParts263, plainMatchingParts263, wallPostState263, matchWhen263, hasBlockstate263 } from '../app/js/world/blockstates263.js';
 
 const root = new URL('../', import.meta.url).pathname;
 const states = JSON.parse(fs.readFileSync(root + 'app/data/mc263-states.json', 'utf8'));
@@ -23,13 +23,13 @@ function check(name, cond, detail = '') {
   failures.push(name + (detail ? ': ' + detail : ''));
 }
 
-check('blockstate files', Object.keys(blockstates).length === 1288, String(Object.keys(blockstates).length));
+check('blockstate files', Object.keys(blockstates).length === 1286, String(Object.keys(blockstates).length));
 const blockNames = new Set(states.blocks.map((b) => b[0]));
 let missing = 0;
 for (const name of blockNames) if (!hasBlockstate263(blockstates, name)) { missing++; failures.push('missing blockstate ' + name); failed++; }
 check('every block has a blockstate', missing === 0, String(missing));
 
-let variantStates = 0, multipartStates = 0, emptyMultipart = 0, noMatch = 0;
+let variantStates = 0, multipartStates = 0, plainEmpty = 0, wallFallback = 0, emptyMultipart = 0, noMatch = 0;
 for (let s = 0; s < 35723; s++) {
   const { block, combo } = decode(states, s);
   const bs = blockstates[block];
@@ -44,15 +44,28 @@ for (let s = 0; s < 35723; s++) {
   } else if (bs.multipart) {
     multipartStates++;
     check('multipart state ' + s, res.multipart === true);
+    const plain = plainMatchingParts263(bs, combo);
     const parts = matchingParts263(bs, combo);
-    if (parts.length === 0) {
-      // A wall with no sides and up=false has no vanilla geometry (all of the
-      // empty multipart states are walls); the mesher correctly emits nothing.
-      emptyMultipart++;
-      check('empty multipart is wall ' + s, block.endsWith('_wall'), block);
+    if (plain.length === 0) {
+      // Real 26.3 wall blockstates have no part for up=false with all four
+      // sides none (vanilla WallBlock.shouldHavePost keeps up=true when all
+      // sides are none). Those 64 states fall back to the same blockstate's
+      // own real post part (<wall>_wall_post).
+      plainEmpty++;
+      wallFallback++;
+      check('wall fallback is wall ' + s, block.endsWith('_wall'), block);
+      const postParts = bs.multipart.filter((p) => p.when && p.when.up === 'true');
+      check('wall fallback post part ' + s,
+        parts.length === 1 && postParts.length === 1 &&
+        parts[0].apply.model === postParts[0].apply.model && /_wall_post$/.test(parts[0].apply.model),
+        parts.length ? String(parts[0].apply.model) : 'none');
+      const post = decode(states, wallPostState263(states, s));
+      check('wall fallback post state ' + s, post.block === block && post.combo.up === 'true');
     } else {
-      check('multipart has part ' + s, true);
+      check('multipart has part ' + s, parts.length > 0);
+      check('multipart plain unchanged ' + s, JSON.stringify(parts) === JSON.stringify(plain));
     }
+    if (parts.length === 0) emptyMultipart++;
   } else {
     check('blockstate shape ' + s, false, block);
   }
@@ -60,7 +73,9 @@ for (let s = 0; s < 35723; s++) {
 check('all states resolve', variantStates + multipartStates === 35723, `${variantStates}+${multipartStates}`);
 check('variant state count', variantStates === 20267, String(variantStates));
 check('multipart state count', multipartStates === 15456, String(multipartStates));
-check('empty wall states', emptyMultipart === 64, String(emptyMultipart));
+check('64 plain-empty wall states', plainEmpty === 64, String(plainEmpty));
+check('64 wall post fallback states', wallFallback === 64, String(wallFallback));
+check('0 multipart states without a model part', emptyMultipart === 0, String(emptyMultipart));
 check('no unresolvable states', noMatch === 0, String(noMatch));
 
 // Known native resolutions.

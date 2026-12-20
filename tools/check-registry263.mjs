@@ -185,6 +185,7 @@ export function checkRegistry263() {
   // ---- legacy item name mapping in server.js itemNameOf ------------------
   const rename = serverItemRename();
   const legacyGaps = [];
+  let legacyRows = 0, legacyRowsWithName263 = 0, legacyVariations = 0, legacyVariationsWithName263 = 0;
   if (!rename) {
     err('could not parse RENAME table from app/js/local/server.js itemNameOf()');
   } else {
@@ -194,14 +195,28 @@ export function checkRegistry263() {
     }
     for (const it of items18) {
       if (!it || typeof it.name !== 'string') continue;
-      const mapped = rename[it.name] || it.name;
+      const isLegacy = it.itemId263 === undefined;
+      const mapped = isLegacy ? (it.name263 || rename[it.name] || it.name) : it.name;
       if (!itemNames.has(mapped)) legacyGaps.push(`${it.id}:${it.name}->${mapped}`);
+      if (!isLegacy) continue;
+      // Every legacy row and every declared variation must carry its real
+      // 26.3 item name (tools/enrich-legacy-items263.mjs).
+      legacyRows++;
+      if (typeof it.name263 === 'string' && itemNames.has(it.name263)) legacyRowsWithName263++;
+      for (const v of Array.isArray(it.variations) ? it.variations : []) {
+        legacyVariations++;
+        if (typeof v.name263 === 'string' && itemNames.has(v.name263)) legacyVariationsWithName263++;
+      }
     }
   }
   facts.legacyItems = items18.length;
   facts.serverRenameKeys = rename ? Object.keys(rename).length : 0;
+  facts.legacyRows = legacyRows;
+  facts.legacyRowsWithName263 = legacyRowsWithName263;
+  facts.legacyVariations = legacyVariations;
+  facts.legacyVariationsWithName263 = legacyVariationsWithName263;
   facts.legacyNameGaps = legacyGaps.length;
-  for (const g of legacyGaps.slice(0, 25)) warn('legacy 1.8 item name not renamed to a 26.3 item by server RENAME: ' + g);
+  for (const g of legacyGaps.slice(0, 25)) warn('legacy 1.8 item name not mapped to a 26.3 item: ' + g);
   if (legacyGaps.length > 25) warn('... ' + (legacyGaps.length - 25) + ' more legacy item name gaps');
 
   // ---- docs claims about the absent block are consistent -----------------
@@ -232,9 +247,12 @@ if (isMain) {
     console.log('WARNINGS (' + (r.legacyGaps.length || r.warnings.length) + '):');
     for (const w of r.warnings) console.log('  WARN ' + w);
   }
-  if (strict && r.legacyGaps.length) {
-    console.log('FAIL strict: ' + r.legacyGaps.length + ' legacy item names do not map to a real 26.3 item');
+  if (strict && (r.legacyGaps.length || r.facts.legacyRowsWithName263 !== r.facts.legacyRows ||
+      r.facts.legacyVariationsWithName263 !== r.facts.legacyVariations)) {
+    console.log('FAIL strict: legacy item names do not all map to a real 26.3 item');
   }
-  const failed = r.errors.length > 0 || (strict && r.legacyGaps.length > 0);
+  const failed = r.errors.length > 0 || (strict && (r.legacyGaps.length > 0 ||
+    r.facts.legacyRowsWithName263 !== r.facts.legacyRows ||
+    r.facts.legacyVariationsWithName263 !== r.facts.legacyVariations));
   process.exit(failed ? 1 : 0);
 }

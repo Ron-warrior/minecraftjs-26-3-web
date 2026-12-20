@@ -49,7 +49,7 @@ Authoritative task log: `docs/CURRENT_TASK.md`.
 - 26.3 asset pipeline verified LIVE in preview (2026-11-30): boots modern by
   default, downloads/verifies the 41.5MB jar (sha1
   `e877b6a07acd633fb3bb475002175cec036e7b87`) in ~12s and inventories
-  **1288 blockstates, 4192 models, 3964 textures**.
+  **1288 blockstates (1286 block blockstates shipped; 2 stale entity blockstate files dropped), 4192 models, 3964 textures**.
 - `app/data/mc263-states.json` + `app/js/net/mc-states.js` — exact 26.3
   global state table (**35,723 states / 1,286 blocks**, proto 777): block order from
   jar `Blocks.<clinit>` bytecode (collections expanded in DyeColor/WeatherState

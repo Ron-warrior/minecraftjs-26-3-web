@@ -1,4 +1,4 @@
-# 26.3 parity audit (2026-12-18; structure template, legacy block drop, other entity, entity metadata, sounds and tags updates 2026-12-20)
+# 26.3 parity audit (2026-12-18; structure template, legacy block drop, other entity, entity metadata, sounds, tags and item-7 gap fixes 2026-12-20)
 
 Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
 Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
@@ -24,12 +24,13 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Legacy block rows 0..342 | 26.3 names, sounds, tool tags, loot rules | Fixed in this pass: all 341 rows have 26.3 `displayName`, `sound`, `tool`, `harvestLevel`, `harvestTools`, `harvestToolNames`, `requiresTool` and `drops263` (real 26.3 loot rules keyed by mapped block name); legacy `id`/`name`, old 1.8 `drops` field and no `name263` kept | 0 for names/sound/tool; 0 rows decide drops from 1.8 rules (old `drops` field kept only for legacy helpers); 541 distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names per row over metas 0..15 of the 341 rows); 528 table-backed = 517 own tables + 11 shared standing tables; 13 no-table names drop nothing; 5 table-backed names also compile to zero rules (`cake`, `fire`, `frosted_ice`, `nether_portal`, `spawner`), so 18 mapped names / 20 entries yield no rules | - | `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs`, `tools/enrich-legacy-drops263.mjs` |
 | Legacy meta -> 26.3 block table | 1.8 meta selects block variant | Fixed in this pass: variant names and extra state props added for ~20 families (planks, logs, leaves, slabs, stone, infested, stone bricks, sandstone, prismarine, flowers, pots, skulls, anvils, quartz, tall plants); item 2 corrected crop ages, snow layers, sapling/slab variants, bed, snow block, sponge and added default 26.3 state properties | 0 known wrong family names | - | `tools/build-blocktable263.mjs`, `app/js/world/blockprops.js`, `app/js/lib/blocktable263.js` |
 | New block rows 343..1361 | 26.3 fields | 1,019 rows with displayName, states, sound, tool, drops | 0 field gaps | - | `tools/build-live-blocks263.mjs` |
-| Legacy block opacity | render opacity | 0/341 legacy rows have `opacity`; `blocks.js` falls back to `filterLight` | field gap, no known visual break | S | `app/data/blocks.json` |
+| Legacy block opacity | 26.3 per-state `lightBlock` (`mc263-render.json`) | Fixed in this pass (item 7): all 341 legacy rows carry `opacity` from the real 26.3 `lightBlock` of their mapped state (`opacityMeta` for piston/sticky_piston and snow layers); legacy lighting (`world.js opacity()`, `chunkio.js` FLT tables, `anvil.js`/`codec-wasm263.js` filters) uses it; `filterLight` stays as fallback | 0 rows missing `opacity`; native 26.3 chunks keep `render263` `lightOpacity` | - | `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs` |
 | Item rows | 1,658 items | 1,737 rows: 475 legacy + 1,262 with `itemId263` | 0 26.3 item names or stack sizes missing | - | `app/data/items.json` |
-| Legacy item display names | 26.3 lang | 81/475 legacy rows and ~100 variation labels still use 1.8 names | item names only | S | `app/data/items.json` |
+| Legacy item display names | 26.3 lang | Fixed in this pass (item 7): all 475 legacy rows carry a real 26.3 `name263` and official 26.3 `displayName`; all 316 variation labels use the real 26.3 lang name | 0 rows without a real 26.3 name (`check-registry263 --strict` clean); 7 technical aliases map to the closest real item (item 18) | - | `app/data/items.json`, `tools/enrich-legacy-items263.mjs`, `app/js/world/ids263.js` |
 | Legacy item defaults | `mc263-item-defaults.json` | 475 legacy rows have no inline `defaults`; runtime lookup works by 26.3 name | inline field gap | S | `app/data/items.json`, `app/js/world/itemDefaults263.js` |
 | Creative tabs | 14 real 26.3 tabs (7 top + 7 bottom; `en_us.json` has 16 `itemGroup.*` keys, but `consumables` and `crafting` are unused historical names) | Fixed in this pass: 14 vanilla tabs in registration order and positions; all 1,657 non-air 26.3 items in a content tab and in search; no legacy tabs | 0 for 26.3 items; 22 items vanilla omits are appended to `op`; air excluded; variant stacks collapsed (see fixed item 10) | - | `app/data/creative.json`, `tools/creative263-vanilla.json`, `tests/test-creative263-tabs.mjs` |
 | Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 / 351 / 30; all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
+| Decorated pot sherds | 23 sherd items, 4 faces (back/left/right/front) | Fixed in this pass (item 7): all 23 real 26.3 sherd items are live with `provides_pottery_pattern`; the 3x3 cross recipe (real slots back (1,0), left (0,1), right (2,1), front (1,2)) stores the 4 faces; placement stores/syncs/saves the block entity `sherds` tag; break drops keep `pot_decorations`; the client renders the real body and pattern textures | wobble, insert/remove clicks, comparator output, brushing and 6 archaeology loot tables are not wired (item 22) | M | `app/js/lib/potDecorations263.js`, `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
 | Brewing recipes | 279 files | 279 in `app/data/brewing263.json`; server uses them at `app/js/local/server.js:15414-15508` | 0 | - | `app/data/brewing263.json`, `app/js/local/server.js`, `tests/test-brewing-table263.mjs` |
 | Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids; all 236 real item tags are now in `app/data/mc263-tags.json` (item 6) | recipe data still stores pre-expanded ids; fixture has 1 item tag | S | `recipes263.json`, `app/data/mc263-tags.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
 | Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled rules on all 1,019 new rows (`drops`) and all 341 legacy rows (`drops263`, 541 distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names per row over metas 0..15 of the 341 rows); 528 table-backed, 13 no-table names drop nothing) | 0 | `app/data/loot263.json`, `tools/loot-compact263.mjs`, `tools/build-live-blocks263.mjs`, `tools/enrich-legacy-drops263.mjs` |
@@ -57,7 +58,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Structures | 52 types / 21 sets | 52 / 21; real 26.3 templates paint Overworld, Nether and End pieces; procedural placement/fallback kept | 0 types missing; jigsaw RNG/terrain fitting approximated (see item 13) | M | `app/js/local/vanilla26/templates-pass263.js`, `jigsaw263.js`, `nether-end-wasm263.js` |
 | Structure NBT templates | 1,511 `.nbt`, 245 pools, 40 processor lists, 52 structure, 21 set files | shipped raw under `app/assets/minecraft/` and packed in `app/assets/minecraft/structure-templates.bin` (`MCT263P1`, 5,253,476 bytes) | all 1,511 templates load with 0 errors; processor types rule, block_rot, protected_blocks, capped, block_ignore, jigsaw_replacement, block_age | - | `tools/build-structure-templates263.mjs`, `app/js/local/vanilla26/template263.js`, `tests/test-templates263.mjs` |
 | States / shapes / render | 1,286 blocks / 35,723 states | 1,286 / 35,723; shapes and render complete | 0 | - | `app/data/mc263-states.json`, `mc263-shapes.json`, `mc263-render.json` |
-| Visual assets | 1,286 blockstates, 1,658 item models | 1,288 blockstates (2 stale extras), 0 missing models/textures | 64 empty multipart states, 2 stale blockstate files | S | `app/assets/minecraft/blockstates` |
+| Visual assets | 1,286 blockstates, 1,658 item models | Fixed in this pass (item 7): 1,286 blockstates (2 stale `item_frame`/`glow_item_frame` files removed from the pack, fixtures and models bundle), 0 missing models/textures | 0 empty multipart states: the 64 wall states (up=false, all sides none) use the wall's own real `*_wall_post` model and real post shapes | - | `app/assets/minecraft/blockstates`, `app/assets/bundles/models.json` |
 
 ## Fixed in this pass
 
@@ -562,17 +563,108 @@ M = days, L = 1-2 weeks, XL = a month or more.
     not changed (the JS path is authoritative for tags and the existing parity
     cases are unchanged); client tool speed for native 26.3 chunks was not
     checked in a real browser.
+18. Legacy item names (item 7). All 475 legacy rows in `app/data/items.json`
+    now carry `name263` and the official 26.3 `displayName`; all 316 variation
+    labels use the real 26.3 lang names (80 row names and 119 variation names
+    changed from 1.8 names). 78 rows had 1.8-only names; the rest already had
+    real 26.3 names. `tools/enrich-legacy-items263.mjs` regenerates the data
+    (idempotent, `--check` clean) from `mc263-items.json` and the shipped
+    `en_us` lang. `app/js/world/ids263.js` meta variants were corrected (logs
+    meta 4/5, wet sponge, short_grass/tall_grass/fern, anvil damage 1/2,
+    mossy cobblestone wall, charcoal) and `itemName263()` prefers the row
+    `name263`; `app/js/game/itemnames.js` uses real `item.minecraft.*` keys for
+    spawn eggs and music discs. Seven rows have no exact 26.3 item and map to
+    the closest real item: `spawn_egg` -> `pig_spawn_egg` (real eggs still map
+    per mob), `double_purpur_slab` -> `purpur_slab`, `end_gateway` ->
+    `end_stone_bricks`, `frosted_ice` -> `ice`, `kelp_plant` -> `kelp`,
+    `tall_seagrass` -> `seagrass`, `double_prismarine_slab` ->
+    `prismarine_slab`. `tools/check-registry263.mjs` checks every row and
+    variation (`--strict` 0 gaps). Test: `tests/test-legacy-item-names263.mjs`
+    (126 checks).
+19. Legacy block opacity (item 7). All 341 legacy rows (ids 0..342) in
+    `app/data/blocks.json` now carry `opacity` from the real 26.3
+    `lightBlock` (`mc263-render.json` values[state][1]) of the mapped 26.3 state
+    (`blocktable263.blockStateFor(id, meta)` -> `stateWith263`); 3 rows keep 16
+    per-meta values in `opacityMeta` (piston 33 and sticky_piston 29: 15 for
+    `extended=false`, 0 for `extended=true`; snow_layer 78: 0 except
+    `layers=8` -> 15). The legacy lighting path uses `opacity`/`opacityMeta`:
+    `world.js opacity()`, `chunkio.js` FLT/FLT_STATE/FLT_RAW_STATE, `anvil.js`
+    computeLights/filter callback and `codec-wasm263.js`; `filterLight` is
+    unchanged for 1.8 compatibility and remains the fallback for rows without
+    `opacity` (mod blocks, uninitialized tables); native 26.3 chunks keep
+    `lightOpacity263`. Meta-0 row opacity histogram: 0 x 154, 1 x 54, 15 x 133.
+    Anchors: stone 15, glass 0, water/ice 1, leaves/web 1, snow 15, snow_layer
+    meta 0 = 0, torch 0, bedrock 15. `tools/enrich-legacy-blocks263.mjs` writes
+    the field. Test: `tests/test-legacy-opacity263.mjs` (30 checks).
+20. Empty multipart blockstates (item 7). The 64 states are 32 `*_wall` blocks
+    x 2 waterlogged values with `up=false` and all four sides `none` (for
+    example cobblestone_wall 11729/11732). Verified against the real 26.3 jar
+    blockstates and `mc263-shapes.json`: no multipart part matches those states
+    (the post is gated on `up=true`), and their jar shapes are empty. Vanilla
+    `WallBlock.shouldHavePost` (26.3 source) returns true when all four sides
+    are NONE, so real worlds never keep that state. The fallback uses each
+    wall's own real `*_wall_post` part from the same blockstate and the real
+    collision/selection boxes of its canonical `up=true` state: implemented in
+    `blockstates263.js` (`matchingParts263`, `wallPostState263`),
+    `shapes263.js` (`collisionBoxes263`, `selectionBoxes263`),
+    `ModelStore.bakeMultipart`/`bakeMultipartMerged` (used by the JS mesher,
+    WASM mesher and engine bridge) and `mesh-service.js` (passes the state
+    table to the worker). All 35,723 states now resolve a real model; exactly
+    the 64 states change. Test: `tests/test-wall-fallback263.mjs` (36,519
+    checks).
+21. Stale blockstate files (item 7). `item_frame.json` and
+    `glow_item_frame.json` removed from `app/assets/minecraft/blockstates` and
+    `tests/fixtures/assets263/blockstates` (item_frame and glow_item_frame are
+    entities in 26.3, not blocks; the jar has 1,288 files, our pack now ships
+    the 1,286 block blockstates). Their keys were removed from
+    `app/assets/bundles/models.json`, `app/assets/asset-manifest.json` blockstate
+    count and models hash were updated, and `tools/import-assets263.mjs` now
+    drops blockstates with no 26.3 block. Tests updated:
+    `test-blockstates263.mjs` (158,436 checks), `test-visual263.mjs` (0 empty
+    multipart, 0 missing), `test-assets263.mjs` (70 checks).
+22. Decorated pot sherds and faces (item 7). Checked real 26.3 data: the jar
+    has 23 pottery sherds (item ids 1598..1620) and no
+    `wayfinder_pottery_sherd`; all 23 were already live rows, creative items,
+    assets and lang, so no 24th sherd was invented. The missing parts were the
+    pot's four faces and wiring: new `app/js/lib/potDecorations263.js` (pattern
+    map, `PotDecorations` parsing/encoding, real 26.3 recipe slots) and
+    `app/js/render/decorated-pot263.js` (real `DecoratedPotRenderer` body and
+    four 14x16 pattern side quads). `app/js/game/crafting.js` now matches the
+    real 26.3 `DecoratedPotRecipe` (3x3 grid, 4 ingredients in a cross: back
+    (1,0), left (0,1), right (2,1), front (1,2); a 2x2 grid no longer makes a
+    pot, 2x2 bricks stay the bricks block) and returns the pot carrying all
+    four `PotDecorations` faces; `recipe-book.js` shows the 3x3 cross.
+    `app/js/local/server.js` stores the faces on placement (player-facing
+    facing and waterlogged state), syncs them with `tile_entity_data` action 4
+    (`sherds` block-entity tag), replays them per chunk/join/dimension change,
+    saves/loads them in world, dimension and chunk state, and keeps them on
+    the break drop via `copy_components pot_decorations`.
+    `app/js/render/tile-renderer.js` detects native 26.3 `decorated_pot`
+    states (rich row 1348) and draws the real body plus the four pattern
+    textures with facing rotation; `app/js/render/item-renderer.js` uses the
+    pot model with its faces for the item icon. `tests/test-full263-gameplay.mjs`
+    now uses the real 3x3 cross; new `tests/test-decorated-pot263.mjs` (90
+    checks). Approximations: the item payload is `BlockEntityTag.PotDecorations`
+    in the legacy stack NBT (saved 26.3 item components carry it under
+    `minecraft:custom_data`, not a real `pot_decorations` component); wobble
+    animation, item insertion/removal clicks, comparator output, brushing and
+    the 6 archaeology loot tables are not wired; the renderer was not checked
+    in a real browser.
 
 ## Remaining gaps and sizes
 
 ### Blocks and items
-- **Legacy item display names (S).** 81/475 legacy rows and ~100 variation
-  labels use 1.8 names. Fix with the same lang lookup as blocks.
-  File: `app/data/items.json`, `app/js/world/ids263.js`.
 - **Legacy inline item defaults (S).** 475 legacy rows have no `defaults`.
   Runtime lookup works. File: `app/data/items.json`.
-- **Legacy row opacity (S).** 341 legacy rows have no `opacity`; fallback is
-  `filterLight`. File: `app/data/blocks.json`, `tools/enrich-legacy-blocks263.mjs`.
+- **Decorated pot approximations (S).** The 4 pot faces, 3x3 cross recipe,
+  placement, sync, save/load, break drop and client body/pattern rendering are
+  wired for all 23 real 26.3 sherds (26.3 has no `wayfinder_pottery_sherd`).
+  Wobble animation, item insertion/removal clicks, comparator output, brushing
+  and the 6 archaeology loot tables are not wired; legacy stack NBT carries
+  the faces in `BlockEntityTag.PotDecorations` (saved 26.3 components use
+  `minecraft:custom_data`). File: `app/js/lib/potDecorations263.js`,
+  `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`,
+  `app/js/local/server.js`, `app/js/render/tile-renderer.js`.
 - **In-repo rebuild (S-M).** `tools/build-live-blocks263.mjs` and
   `build-live-items263.mjs` read the absent `external/vanilla263/jar`.
   The repo has block tags in fixtures and lang in `app/assets`; block loot
@@ -673,15 +765,11 @@ M = days, L = 1-2 weeks, XL = a month or more.
   write real templates in `features-gap-g3-263.js` /
   `features-gap-g4-263.js`; the Rust feature table keeps those 16 placed
   features on the JS fallback. File: `tools/build-feature-tables.mjs`.
-- **Visual edge cases (S).** 2 stale blockstate files (`item_frame`,
-  `glow_item_frame`), 64 empty multipart states.
-  File: `app/assets/minecraft/blockstates`.
-
 ## Checks run
 
 - `node tests/test-legacy-mapping263.mjs`: 4,322 passed, 0 failed.
 - `node tests/test-ids263.mjs`: 55 passed, 0 failed.
-- `node tests/test-blockstates263.mjs`: 142,914 passed, 0 failed.
+- `node tests/test-blockstates263.mjs`: 158,436 passed, 0 failed.
 - `node tests/test-legacy-drops263.mjs`: 38,723 passed, 0 failed.
 - `node tests/test-legacy-harvest263.mjs`: 38,066 checks passed (341 legacy rows, 5,456 variant pairs, 18,560 gating cases).
 - `node tests/test-legacy-drops-copy263.mjs`: 391 passed, 0 failed.
@@ -734,4 +822,9 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - `node tests/test-other-entities-sounds263.mjs` (existing): 237 checks, 0 failed.
 - `node tools/build-sound-events263.mjs --check`: OK (1,991 events in sync).
 - Ocean-spawn benchmarks `out/perf/ocean-bench.mjs --rd=4 --api=webgl2 --summons=8 --json=out/perf/result-item5-final.json` (headless Chromium SwiftShader): create+load 76.7 s, settle 34.1 s, no-summons 120 frames / 2.04 s median 16.7 ms (59.9 fps), 8-summons 120 frames / 2.00 s median 16.7 ms (59.9 fps); Rust-path check `out/perf/result-rust-check.json` 120 frames / 1.98 s and 2.11 s, median 16.7 ms both. Playable in this headless benchmark; see item 17.
-- Item 6 gates wired into `tests/test-263-all.sh`: `node tests/test-tags-data263.mjs` (167), `test-mining-tags263.mjs` (154), `test-damage-tags263.mjs` (132), `test-enchant-tags263.mjs` (83), `test-item-tags263.mjs` (63), `test-entity-tags263.mjs` (60), `test-mobs-tags263.mjs` (101), `test-loot-tags263.mjs` (111), `test-tags-server263.mjs` (119), `test-client-tags263.mjs` (459), `test-minecart-tags263.mjs` (20); run `bash tests/test-263-all.sh` for the full gate.
+- Item 6 gates wired into `tests/test-263-all.sh`: `node tests/test-tags-data263.mjs` (167), `test-mining-tags263.mjs` (154), `test-damage-tags263.mjs` (132), `test-enchant-tags263.mjs` (83), `test-item-tags263.mjs` (63), `test-entity-tags263.mjs` (60), `test-mobs-tags263.mjs` (101), `test-loot-tags263.mjs` (111), `test-tags-server263.mjs` (122), `test-client-tags263.mjs` (459), `test-minecart-tags263.mjs` (20); run `bash tests/test-263-all.sh` for the full gate.
+- Item 7 gates wired into `tests/test-263-all.sh`: `node tests/test-legacy-item-names263.mjs` (126), `test-legacy-opacity263.mjs` (30), `test-wall-fallback263.mjs` (36,519), `test-decorated-pot263.mjs` (90); `bash tests/test-263-all.sh` full run PASS (full log `out/test-all-item7.log`).
+- `node tests/test-visual263.mjs`: 7 passed, 0 failed (0 empty multipart, 0 missing models/textures, 2,599 models / 1,288 textures, 1,286 blockstates).
+- `node tests/test-shapes263.mjs`: 64,166 passed, 0 failed. `node tests/test-mesher263.mjs`: 30 passed, 0 failed (2,629,584 oracle vertices unchanged). `node tests/test-mesh-wasm263.mjs`: 64 passed, 0 failed. `node tests/test-render263.mjs`: 178,663 passed, 0 failed. `node tests/test-assets263.mjs`: 70 passed, 0 failed.
+- `node tests/test-registry-consistency263.mjs`: 31 passed, 0 failed; `node tools/check-registry263.mjs --strict`: 0 errors, 0 legacy name gaps (475 rows, 316 variations all with real 26.3 names).
+- `node tests/test-full263-gameplay.mjs`: 39 passed, 0 failed (decorated pot recipe uses the real 3x3 cross). `node tests/test-full263-registry.mjs`: 51 passed, 0 failed. `node tests/test-loot-engine263.mjs`: 141 checks passed. `node tests/test-loot-tags263.mjs`: 111 passed, 0 failed. `node tests/test-legacy-drops263.mjs`: 38,723 passed, 0 failed. `node tests/test-legacy-harvest263.mjs`: 38,066 checks passed. `node tests/test-parity-blockentities.mjs`: 30 passed, 0 failed.

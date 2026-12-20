@@ -441,6 +441,53 @@ in a real browser. Focused tests are wired into `tests/test-263-all.sh`:
 `test-mobs-tags263`, `test-loot-tags263`, `test-tags-server263`,
 `test-client-tags263` and `test-minecart-tags263`.
 
+## Audit item 7 update (legacy item names, opacity, blockstates and decorated pot sherds)
+
+The five smaller audit gaps from `docs/parity-audit-26.3.md` are fixed:
+
+- **Legacy item names.** All 475 legacy rows in `app/data/items.json` now carry
+  a real 26.3 `name263` and the official 26.3 `displayName`, and all 316
+  variation labels use the real 26.3 lang names (78 rows had 1.8-only names;
+  80 row names and 119 variation names changed). `tools/enrich-legacy-items263.mjs`
+  regenerates them; `app/js/world/ids263.js` variant mappings are corrected
+  and `itemName263()` prefers `name263`. Seven rows have no exact 26.3 item and
+  map to the closest real item: `spawn_egg` -> `pig_spawn_egg` (real eggs map
+  per mob), `double_purpur_slab` -> `purpur_slab`, `end_gateway` ->
+  `end_stone_bricks`, `frosted_ice` -> `ice`, `kelp_plant` -> `kelp`,
+  `tall_seagrass` -> `seagrass`, `double_prismarine_slab` -> `prismarine_slab`.
+- **Block opacity.** All 341 legacy block rows now carry `opacity` from the
+  real 26.3 `lightBlock` (`mc263-render.json`) of their mapped state, with 16
+  per-meta values in `opacityMeta` for piston, sticky_piston and snow layers.
+  The legacy lighting path (`world.js`, `chunkio.js`, `anvil.js`,
+  `codec-wasm263.js`) uses it; `filterLight` stays as the 1.8 fallback and
+  native 26.3 chunks keep `render263` `lightOpacity`.
+- **Empty multipart states and stale blockstates.** The 64 states are 32 walls
+  x 2 waterlogged values with `up=false` and all sides `none`. The real 26.3
+  wall blockstate has no part for them and the jar shapes are empty (vanilla
+  `WallBlock.shouldHavePost` keeps `up=true` when all sides are none), so they
+  now fall back to the same wall's real `*_wall_post` model part and the real
+  post collision/selection boxes of its `up=true` state in `blockstates263.js`,
+  `shapes263.js`, `ModelStore.bakeMultipart` and the WASM/engine bridges. The
+  stale `item_frame.json` and `glow_item_frame.json` blockstates were removed
+  from the pack, fixtures and models bundle (1,288 -> 1,286 blockstates;
+  item frames are entities in 26.3).
+- **Decorated pot sherds and faces.** The 26.3 jar has 23 pottery sherds (ids
+  1598..1620) and no `wayfinder_pottery_sherd`; all 23 were already live and
+  all 23 now craft as pot faces. The real 3x3 cross recipe (back (1,0), left
+  (0,1), right (2,1), front (1,2)) builds `PotDecorations`, placement stores,
+  syncs and saves the 4 block-entity faces, the break drop copies
+  `pot_decorations`, and the client renders the real `decorated_pot_base` /
+  `decorated_pot_side` body plus the 23 `<pattern>_pottery_pattern.png` side
+  textures with facing rotation. The pot item icon uses the same model.
+  Approximations: legacy stack NBT carries the faces in
+  `BlockEntityTag.PotDecorations` (saved 26.3 components use
+  `minecraft:custom_data`); wobble animation, item insertion/removal clicks,
+  comparator output, brushing and the 6 archaeology loot tables are not wired.
+
+Focused tests: `tests/test-legacy-item-names263.mjs`,
+`tests/test-legacy-opacity263.mjs`, `tests/test-wall-fallback263.mjs` and
+`tests/test-decorated-pot263.mjs` (all wired in `tests/test-263-all.sh`).
+
 ## Remaining limits
 
 - **Template and fossil features are JS-only.** The 26.3 templates for

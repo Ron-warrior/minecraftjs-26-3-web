@@ -10,6 +10,8 @@ import { mat4, D2R } from '../gfx/math.js';
 import { Node } from '../gfx/scene.js';
 import { Part, entityMaterial, entityVertices } from './boxmodel.js';
 import { platform } from '../platform/platform.js';
+import { potDecorationsFromItem263 } from '../lib/potDecorations263.js';
+import { decoratedPotItemNode263 } from './decorated-pot263.js';
 
 const EGG_COLORS = {
   50: [894731, 0], 51: [12698049, 4802889], 52: [3419431, 11013646], 54: [44975, 7969893], 55: [5349438, 8306542],
@@ -139,7 +141,7 @@ export class ItemRenderer {
       if (mapped === 'chest' || mapped === 'trapped_chest' || mapped === 'ender_chest' ||
           mapped === 'banner' || (mapped.startsWith && mapped.startsWith('skull_')) ||
           mapped === 'shulker_box' || (mapped.endsWith && mapped.endsWith('_shulker_box')) ||
-          mapped === 'conduit') {
+          mapped === 'conduit' || mapped === 'decorated_pot') {
         m = { kind: 'builtin', name: mapped, display: res.display };
       } else if (item.id === 345 || mapped.startsWith('compass')) {
         m = { kind: 'generated', layers: ['item/compass_00'], display: res.display, name: 'compass' };
@@ -217,6 +219,10 @@ export class ItemRenderer {
       const tag = items && typeof items.nbt === 'function' ? items.nbt(item) : null;
       const data = tag && (tag.BlockEntityTag || tag.SkullOwner || tag.Profile || tag.profile || null);
       k += ':' + JSON.stringify(data || null);
+    }
+    if (builtin === 'decorated_pot') {
+      const tag = items && typeof items.nbt === 'function' ? items.nbt(item) : null;
+      k += ':' + JSON.stringify(potDecorationsFromItem263({ nbt: tag }));
     }
     return k;
   }
@@ -437,6 +443,11 @@ export class ItemRenderer {
       cs.eyeClosed.visible = false;
       cs.eyeOpen.visible = true;
       return cs.node;
+    }
+    if (name === 'decorated_pot') {
+      // 26.3 special model `minecraft:decorated_pot`: real pot body plus the
+      // item's four PotDecorations faces (four bricks when the item has none).
+      return decoratedPotItemNode263(item, { gui }).node;
     }
     return null;
   }

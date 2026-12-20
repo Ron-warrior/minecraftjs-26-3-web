@@ -22,7 +22,7 @@ const HEADER = 2 * SECTOR;
 
 // The generated 26.3 block name + Properties table (vanilla 26.3 data).
 import { blockStateFor } from '../lib/blocktable263.js';
-import { describeState263, getBiome263, isAir263, lightOpacity263, emission263 } from '../modules/shared.js';
+import { describeState263, getBiome263, isAir263, lightOpacity263, emission263, blocks as sharedBlocks } from '../modules/shared.js';
 
 // 26.3 dimension heights: Overworld is y -64..319 (height 384); the Nether
 // and End are y 0..255 (height 256, min_y 0).
@@ -215,12 +215,34 @@ export function heightmapLongs(chunk, kind = 'WORLD_SURFACE', ctx = {}, range = 
 const FILTER_DEFAULT = (id) => (id === 0 ? 0 : 15);
 const EMIT_DEFAULT = () => 0;
 
+// Legacy cells: light opacity from the block row's real 26.3 lightBlock
+// (`opacity`, or `opacityMeta` when the mapped meta variants differ). Before
+// the block table is initialized (Node unit tests without initBlocks), keep
+// the old non-air default so existing byte snapshots stay identical.
+function dataOpacity263(id, meta = 0) {
+  const d = sharedBlocks && sharedBlocks[id];
+  if (!d) return FILTER_DEFAULT(id);
+  if (Array.isArray(d.opacityMeta)) {
+    const v = d.opacityMeta[meta & 15];
+    if (typeof v === 'number') return v;
+  }
+  if (typeof d.opacity === 'number') return d.opacity;
+  if (d.filterLight !== undefined) return d.filterLight;
+  return FILTER_DEFAULT(id);
+}
+
 // Flood-fill SkyLight and BlockLight for a whole 16x16x256 chunk. Returns
 // two Uint8Arrays of length 65536 (values 0..15), indexed [y*256 + z*16 + x].
 export function computeLights(chunk, ctx = {}) {
   const _core = typeof globalThis !== 'undefined' ? globalThis.__mcEngineCore : null;
-  if (_core && _core.light && _core.light.ok) { const r = _core.light.compute(chunk, ctx); if (r) return r; }
-  const filterOf = ctx.filterLight || FILTER_DEFAULT;
+  if (_core && _core.light && _core.light.ok) {
+    // The wasm light bridge reads its legacy filter table from ctx.filterLight;
+    // give it the data-driven opacity table when the caller set no filter.
+    const coreCtx = (ctx.opacity || ctx.filterLight) ? ctx : { ...ctx, filterLight: dataOpacity263 };
+    const r = _core.light.compute(chunk, coreCtx);
+    if (r) return r;
+  }
+  const filterOf = ctx.opacity || ctx.filterLight || dataOpacity263;
   const emitOf = ctx.emitLight || EMIT_DEFAULT;
   const nameForId = ctx.nameForId || (() => 'stone');
   const sky = new Uint8Array(16 * 16 * 384);

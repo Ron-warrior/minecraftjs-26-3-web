@@ -317,10 +317,7 @@ export class ModelStore {
     });
   }
 
-  // All multipart parts matching props, in file order (vanilla applies every match).
-  bakeMultipart(file, props, rand = 0) {
-    const bs = this.blockstates[this.resolveFile(file)];
-    if (!bs || !bs.multipart) return null;
+  _multipartParts(bs, props, rand = 0) {
     const out = [];
     for (const part of bs.multipart) {
       if (!this.matchWhen(part.when, props)) continue;
@@ -335,6 +332,29 @@ export class ModelStore {
       out.push({ model: app.model, x: app.x || 0, y: app.y || 0, uvlock: !!app.uvlock });
     }
     return out;
+  }
+
+  // Fallback for the degenerate wall state up=false with all four sides none.
+  // The real 26.3 wall blockstate has no matching part for it (the post is
+  // gated on up=true, like world/blockstates263.js), so use the same
+  // blockstate's own real post part (<wall>_wall_post).
+  _wallPostFallbackParts(bs, props, rand = 0) {
+    if (!props) return [];
+    const isFalse = (v) => v === false || v === 0 || v === 'false' || v === '0';
+    const isNone = (v) => v === undefined || v === null || isFalse(v) || v === 'none';
+    if (!isFalse(props.up)) return [];
+    if (!['north', 'east', 'south', 'west'].every((k) => isNone(props[k]))) return [];
+    const parts = this._multipartParts(bs, { ...props, up: 'true' }, rand);
+    return parts.length && parts.every((p) => /(^|\/)[a-z0-9_]+_wall_post$/.test(String(p.model).replace(/^minecraft:/, ''))) ? parts : [];
+  }
+
+  // All multipart parts matching props, in file order (vanilla applies every match).
+  bakeMultipart(file, props, rand = 0) {
+    const bs = this.blockstates[this.resolveFile(file)];
+    if (!bs || !bs.multipart) return null;
+    const out = this._multipartParts(bs, props, rand);
+    if (out.length) return out;
+    return this._wallPostFallbackParts(bs, props, rand);
   }
 
   // Multipart parts merged into one pseudo baked model (mesher culls per-face as usual).
