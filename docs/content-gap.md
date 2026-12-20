@@ -383,6 +383,64 @@ frames in 1.98 s without summons and 2.11 s with summons, median 16.7 ms
 both. The fresh ocean spawn now reaches playable frame time in this headless
 benchmark; real-browser GPU timing was not measured here.
 
+## Tags update (item 6)
+
+Real 26.3 tags now ship with the app. `tools/build-tags263.mjs` extracts all
+643 jar tags by resource name (block 300, item 236, entity_type 49,
+enchantment 22, damage_type 36; raw + resolved, 0 unresolved refs, 0 unknown
+values), 43 enchantments and 51 damage types from
+`external/vanilla263/client.jar` into `app/data/mc263-tags.json`,
+`mc263-enchantments.json`, `mc263-damage-types.json` and the generated runtime
+table `app/js/local/vanilla26/tags263-data.js`; `tags263.js` is the tag and
+item-component lookup. Fuel (347 items, `cooking_fuel` component) and food (44
+items) come from `app/data/mc263-item-defaults.json`. The pure rule modules in
+`app/js/local/vanilla26/` are wired beside the legacy 1.8 paths (legacy worlds
+keep the old behaviour): `mining263.js` reads the 4 `mineable/*` block tags for
+break speed, can-harvest and tool-tier/`requiresCorrectToolForDrops` gating in
+the server `onDig` drop gate and block-break info and in the client tool
+speed for native 26.3 chunks; `damage263.js` applies the 51 damage types and
+tag rules in `damage()`; `enchant263.js` drives the enchanting table and anvil
+from the `in_enchanting_table`, `treasure`, `curse` and `exclusive_set/*`
+tags, loot from `on_random_loot` and `smelts_loot`, and has tested helpers for
+`tradeable`, `double_trade_price`, `on_traded_equipment` and
+`on_mob_spawn_equipment`; `item-tags263.js` covers fuel, food, breed, repair
+and tool item tags (wired into furnace fuel, `eat()`, breeding and the furnace
+minecart `furnace_minecart_fuel`; plant/seed, tempt, egg, trimmable armor,
+bundles, beacon payment and `smelts_to_glass` tags are tested helpers only);
+`entity-tags263.js`
+drives melee Smite/Bane and `etype_tag` loot conditions from the 49
+entity_type tags; `loot263.js` evaluates `etype_tag` and `damage_tag` with the
+real tags; fishing treasure enchants (`fishing263.js`) use the real
+`on_random_loot` pool and its real numeric enchantment ids (mending 78,
+vanishing_curse 86, sweeping_edge 84) instead of the old local ids;
+`mobs.js` fills the loot context attacker/damage-source slots and
+`mainhand_smelts` from the `smelts_loot` tag; client `ENCH_NAMES` and
+`LANG_ALIAS` cover the 18 new enchantment ids 70..87 and
+`enchantment.minecraft.*` locale keys.
+
+Approximations and deferred tag work: tag registry numeric ids are not stored
+(resource-name tags only, because the client jar has no numeric tag registry
+report); 18 post-1.8 enchantments use stable local numeric ids 70..87 while
+the classic 25 keep legacy 1.8 ids (`SPECTRAL_ENCH_ID` stays 200); the brief
+names `bee`, `not_scary_for_piglins` and `warden_enemy` are not 26.3 entity
+tags (`beehive_inhabitors` covers bee, `not_scary_for_pufferfish` is the real
+pufferfish tag, and no `warden_enemy` tag exists); fuel is an item component
+(`cooking_fuel` with `context_int_provider`/`context_float_provider/cooking`),
+not an item tag; `requiresCorrectToolForDrops` is a per-block property, so
+rich rows derive it from the `needs_*_tool` tags plus a verified hand-free
+list; villager trade offers and mob spawn equipment still use the legacy
+lists (the trade/equipment tags are available as tested helpers); blast
+furnace/smoker 26.3 fuel uses `fastBurnTime` in 26.3 worlds while
+legacy worlds keep the old burn ticks; the furnace minecart keeps 3600 ticks
+for coal/charcoal; the Rust loot twin `rustcore/src/loot.rs` was
+not changed (the JS path is authoritative for tags and the existing parity
+cases are unchanged); client tool speed for native 26.3 chunks was not checked
+in a real browser. Focused tests are wired into `tests/test-263-all.sh`:
+`test-tags-data263`, `test-mining-tags263`, `test-damage-tags263`,
+`test-enchant-tags263`, `test-item-tags263`, `test-entity-tags263`,
+`test-mobs-tags263`, `test-loot-tags263`, `test-tags-server263`,
+`test-client-tags263` and `test-minecart-tags263`.
+
 ## Remaining limits
 
 - **Template and fossil features are JS-only.** The 26.3 templates for

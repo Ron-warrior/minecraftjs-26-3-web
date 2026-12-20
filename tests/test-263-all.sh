@@ -427,6 +427,39 @@ node tests/test-ui-sounds263.mjs || exit 1
 echo '== 26.3 sounds: LAN host-to-guest sound packet forwarding =='
 node tests/test-lan-sounds263.mjs || exit 1
 
+echo '== 26.3 tags: real jar tag registry, enchantments, damage types and runtime data (643 tags) =='
+node tests/test-tags-data263.mjs || exit 1
+
+echo '== 26.3 tags: 4 mined-with block tags, tool speed, harvest tiers and correct-tool-for-drops =='
+node tests/test-mining-tags263.mjs || exit 1
+
+echo '== 26.3 tags: 51 damage types and damage type tag rules =='
+node tests/test-damage-tags263.mjs || exit 1
+
+echo '== 26.3 tags: enchanting table, anvil and loot enchantment tag rules =='
+node tests/test-enchant-tags263.mjs || exit 1
+
+echo '== 26.3 tags: item tag helpers (fuel, food, breed, plant, repair, tool, trim, bundles) =='
+node tests/test-item-tags263.mjs || exit 1
+
+echo '== 26.3 tags: 49 entity_type tags and named entity predicates =='
+node tests/test-entity-tags263.mjs || exit 1
+
+echo '== 26.3 tags: mob melee, breeding, loot context via real tags =='
+node tests/test-mobs-tags263.mjs || exit 1
+
+echo '== 26.3 tags: loot etype_tag and damage_tag conditions via real tags =='
+node tests/test-loot-tags263.mjs || exit 1
+
+echo '== 26.3 tags: server wiring (dig speed/harvest/drops, fuel, food, enchanting, anvil, damage) =='
+node tests/test-tags-server263.mjs || exit 1
+
+echo '== 26.3 tags: client enchantment names, lang keys and tag-based tool speed =='
+node tests/test-client-tags263.mjs || exit 1
+
+echo '== 26.3 tags: furnace minecart fuel item tag =='
+node tests/test-minecart-tags263.mjs || exit 1
+
 echo '== 26.3 other entities: client right-click and chest boat riding use =='
 node tests/test-other-entities-rideui263.mjs || exit 1
 

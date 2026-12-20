@@ -1,0 +1,2593 @@
+{
+ "count": 43,
+ "enchantments": [
+  {
+   "anvilCost": 1,
+   "description": {
+    "translate": "enchantment.minecraft.protection"
+   },
+   "effects": {
+    "minecraft:damage_protection": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "predicate": {
+        "tags": [
+         {
+          "expected": false,
+          "id": "#minecraft:bypasses_invulnerability"
+         }
+        ]
+       },
+       "type": "minecraft:damage_source_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "protection",
+    "blast_protection",
+    "fire_protection",
+    "projectile_protection"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/armor",
+   "id": 0,
+   "maxCost": {
+    "base": 12,
+    "per": 11
+   },
+   "maxLevel": 4,
+   "minCost": {
+    "base": 1,
+    "per": 11
+   },
+   "name": "protection",
+   "primaryItems": null,
+   "slots": [
+    "armor"
+   ],
+   "supportedItems": "#minecraft:enchantable/armor",
+   "weight": 10
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.fire_protection"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "base": -0.15,
+       "per_level_above_first": -0.15,
+       "type": "minecraft:linear"
+      },
+      "attribute": "minecraft:burning_time",
+      "id": "minecraft:enchantment.fire_protection",
+      "operation": "add_multiplied_base"
+     }
+    ],
+    "minecraft:damage_protection": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 2,
+        "per_level_above_first": 2,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "predicate": {
+        "tags": [
+         {
+          "expected": true,
+          "id": "#minecraft:is_fire"
+         },
+         {
+          "expected": false,
+          "id": "#minecraft:bypasses_invulnerability"
+         }
+        ]
+       },
+       "type": "minecraft:damage_source_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "protection",
+    "blast_protection",
+    "fire_protection",
+    "projectile_protection"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/armor",
+   "id": 1,
+   "maxCost": {
+    "base": 18,
+    "per": 8
+   },
+   "maxLevel": 4,
+   "minCost": {
+    "base": 10,
+    "per": 8
+   },
+   "name": "fire_protection",
+   "primaryItems": null,
+   "slots": [
+    "armor"
+   ],
+   "supportedItems": "#minecraft:enchantable/armor",
+   "weight": 5
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.feather_falling"
+   },
+   "effects": {
+    "minecraft:damage_protection": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 3,
+        "per_level_above_first": 3,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "predicate": {
+        "tags": [
+         {
+          "expected": true,
+          "id": "#minecraft:is_fall"
+         },
+         {
+          "expected": false,
+          "id": "#minecraft:bypasses_invulnerability"
+         }
+        ]
+       },
+       "type": "minecraft:damage_source_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 2,
+   "maxCost": {
+    "base": 11,
+    "per": 6
+   },
+   "maxLevel": 4,
+   "minCost": {
+    "base": 5,
+    "per": 6
+   },
+   "name": "feather_falling",
+   "primaryItems": null,
+   "slots": [
+    "armor"
+   ],
+   "supportedItems": "#minecraft:enchantable/foot_armor",
+   "weight": 5
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.blast_protection"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "base": 0.15,
+       "per_level_above_first": 0.15,
+       "type": "minecraft:linear"
+      },
+      "attribute": "minecraft:explosion_knockback_resistance",
+      "id": "minecraft:enchantment.blast_protection",
+      "operation": "add_value"
+     }
+    ],
+    "minecraft:damage_protection": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 2,
+        "per_level_above_first": 2,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "predicate": {
+        "tags": [
+         {
+          "expected": true,
+          "id": "#minecraft:is_explosion"
+         },
+         {
+          "expected": false,
+          "id": "#minecraft:bypasses_invulnerability"
+         }
+        ]
+       },
+       "type": "minecraft:damage_source_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "protection",
+    "blast_protection",
+    "fire_protection",
+    "projectile_protection"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/armor",
+   "id": 3,
+   "maxCost": {
+    "base": 13,
+    "per": 8
+   },
+   "maxLevel": 4,
+   "minCost": {
+    "base": 5,
+    "per": 8
+   },
+   "name": "blast_protection",
+   "primaryItems": null,
+   "slots": [
+    "armor"
+   ],
+   "supportedItems": "#minecraft:enchantable/armor",
+   "weight": 2
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.projectile_protection"
+   },
+   "effects": {
+    "minecraft:damage_protection": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 2,
+        "per_level_above_first": 2,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "predicate": {
+        "tags": [
+         {
+          "expected": true,
+          "id": "#minecraft:is_projectile"
+         },
+         {
+          "expected": false,
+          "id": "#minecraft:bypasses_invulnerability"
+         }
+        ]
+       },
+       "type": "minecraft:damage_source_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "protection",
+    "blast_protection",
+    "fire_protection",
+    "projectile_protection"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/armor",
+   "id": 4,
+   "maxCost": {
+    "base": 9,
+    "per": 6
+   },
+   "maxLevel": 4,
+   "minCost": {
+    "base": 3,
+    "per": 6
+   },
+   "name": "projectile_protection",
+   "primaryItems": null,
+   "slots": [
+    "armor"
+   ],
+   "supportedItems": "#minecraft:enchantable/armor",
+   "weight": 5
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.respiration"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "base": 1,
+       "per_level_above_first": 1,
+       "type": "minecraft:linear"
+      },
+      "attribute": "minecraft:oxygen_bonus",
+      "id": "minecraft:enchantment.respiration",
+      "operation": "add_value"
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 5,
+   "maxCost": {
+    "base": 40,
+    "per": 10
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 10,
+    "per": 10
+   },
+   "name": "respiration",
+   "primaryItems": null,
+   "slots": [
+    "head"
+   ],
+   "supportedItems": "#minecraft:enchantable/head_armor",
+   "weight": 2
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.aqua_affinity"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "base": 4,
+       "per_level_above_first": 4,
+       "type": "minecraft:linear"
+      },
+      "attribute": "minecraft:submerged_mining_speed",
+      "id": "minecraft:enchantment.aqua_affinity",
+      "operation": "add_multiplied_total"
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 6,
+   "maxCost": {
+    "base": 41,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 1,
+    "per": 0
+   },
+   "name": "aqua_affinity",
+   "primaryItems": null,
+   "slots": [
+    "head"
+   ],
+   "supportedItems": "#minecraft:enchantable/head_armor",
+   "weight": 2
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.thorns"
+   },
+   "effects": {
+    "minecraft:post_attack": [
+     {
+      "affected": "attacker",
+      "effect": {
+       "effects": [
+        {
+         "damage_type": "minecraft:thorns",
+         "max_damage": 5,
+         "min_damage": 1,
+         "type": "minecraft:damage_entity"
+        },
+        {
+         "amount": 2,
+         "type": "minecraft:change_item_damage"
+        }
+       ],
+       "type": "minecraft:all_of"
+      },
+      "enchanted": "victim",
+      "requirements": {
+       "chance": {
+        "amount": {
+         "base": 0.15,
+         "per_level_above_first": 0.15,
+         "type": "minecraft:linear"
+        },
+        "type": "minecraft:enchantment_level"
+       },
+       "type": "minecraft:random_chance"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 7,
+   "maxCost": {
+    "base": 60,
+    "per": 20
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 10,
+    "per": 20
+   },
+   "name": "thorns",
+   "primaryItems": "#minecraft:enchantable/chest_armor",
+   "slots": [
+    "any"
+   ],
+   "supportedItems": "#minecraft:enchantable/armor",
+   "weight": 1
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.depth_strider"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "base": 0.33333334,
+       "per_level_above_first": 0.33333334,
+       "type": "minecraft:linear"
+      },
+      "attribute": "minecraft:water_movement_efficiency",
+      "id": "minecraft:enchantment.depth_strider",
+      "operation": "add_value"
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "frost_walker",
+    "depth_strider"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/boots",
+   "id": 8,
+   "maxCost": {
+    "base": 25,
+    "per": 10
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 10,
+    "per": 10
+   },
+   "name": "depth_strider",
+   "primaryItems": null,
+   "slots": [
+    "feet"
+   ],
+   "supportedItems": "#minecraft:enchantable/foot_armor",
+   "weight": 2
+  },
+  {
+   "anvilCost": 1,
+   "description": {
+    "translate": "enchantment.minecraft.sharpness"
+   },
+   "effects": {
+    "minecraft:damage": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 0.5,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "sharpness",
+    "smite",
+    "bane_of_arthropods",
+    "impaling",
+    "density",
+    "breach"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/damage",
+   "id": 16,
+   "maxCost": {
+    "base": 21,
+    "per": 11
+   },
+   "maxLevel": 5,
+   "minCost": {
+    "base": 1,
+    "per": 11
+   },
+   "name": "sharpness",
+   "primaryItems": "#minecraft:enchantable/melee_weapon",
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/sharp_weapon",
+   "weight": 10
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.smite"
+   },
+   "effects": {
+    "minecraft:damage": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 2.5,
+        "per_level_above_first": 2.5,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "entity": "this",
+       "predicate": {
+        "minecraft:entity_type": "#minecraft:sensitive_to_smite"
+       },
+       "type": "minecraft:entity_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "sharpness",
+    "smite",
+    "bane_of_arthropods",
+    "impaling",
+    "density",
+    "breach"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/damage",
+   "id": 17,
+   "maxCost": {
+    "base": 25,
+    "per": 8
+   },
+   "maxLevel": 5,
+   "minCost": {
+    "base": 5,
+    "per": 8
+   },
+   "name": "smite",
+   "primaryItems": "#minecraft:enchantable/melee_weapon",
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/weapon",
+   "weight": 5
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.bane_of_arthropods"
+   },
+   "effects": {
+    "minecraft:damage": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 2.5,
+        "per_level_above_first": 2.5,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "entity": "this",
+       "predicate": {
+        "minecraft:entity_type": "#minecraft:sensitive_to_bane_of_arthropods"
+       },
+       "type": "minecraft:entity_properties"
+      }
+     }
+    ],
+    "minecraft:post_attack": [
+     {
+      "affected": "victim",
+      "effect": {
+       "max_amplifier": 3,
+       "max_duration": {
+        "base": 1.5,
+        "per_level_above_first": 0.5,
+        "type": "minecraft:linear"
+       },
+       "min_amplifier": 3,
+       "min_duration": 1.5,
+       "to_apply": "minecraft:slowness",
+       "type": "minecraft:apply_mob_effect"
+      },
+      "enchanted": "attacker",
+      "requirements": {
+       "terms": [
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:entity_type": "#minecraft:sensitive_to_bane_of_arthropods"
+         },
+         "type": "minecraft:entity_properties"
+        },
+        {
+         "predicate": {
+          "is_direct": true
+         },
+         "type": "minecraft:damage_source_properties"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "sharpness",
+    "smite",
+    "bane_of_arthropods",
+    "impaling",
+    "density",
+    "breach"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/damage",
+   "id": 18,
+   "maxCost": {
+    "base": 25,
+    "per": 8
+   },
+   "maxLevel": 5,
+   "minCost": {
+    "base": 5,
+    "per": 8
+   },
+   "name": "bane_of_arthropods",
+   "primaryItems": "#minecraft:enchantable/melee_weapon",
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/weapon",
+   "weight": 5
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.knockback"
+   },
+   "effects": {
+    "minecraft:knockback": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 19,
+   "maxCost": {
+    "base": 55,
+    "per": 20
+   },
+   "maxLevel": 2,
+   "minCost": {
+    "base": 5,
+    "per": 20
+   },
+   "name": "knockback",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/melee_weapon",
+   "weight": 5
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.fire_aspect"
+   },
+   "effects": {
+    "minecraft:post_attack": [
+     {
+      "affected": "victim",
+      "effect": {
+       "duration": {
+        "base": 4,
+        "per_level_above_first": 4,
+        "type": "minecraft:linear"
+       },
+       "type": "minecraft:ignite"
+      },
+      "enchanted": "attacker",
+      "requirements": {
+       "predicate": {
+        "is_direct": true
+       },
+       "type": "minecraft:damage_source_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 20,
+   "maxCost": {
+    "base": 60,
+    "per": 20
+   },
+   "maxLevel": 2,
+   "minCost": {
+    "base": 10,
+    "per": 20
+   },
+   "name": "fire_aspect",
+   "primaryItems": "#minecraft:enchantable/melee_weapon",
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/fire_aspect",
+   "weight": 2
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.looting"
+   },
+   "effects": {
+    "minecraft:equipment_drops": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 0.01,
+        "per_level_above_first": 0.01,
+        "type": "minecraft:linear"
+       }
+      },
+      "enchanted": "attacker",
+      "requirements": {
+       "entity": "attacker",
+       "predicate": {
+        "minecraft:entity_type": "minecraft:player"
+       },
+       "type": "minecraft:entity_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 21,
+   "maxCost": {
+    "base": 65,
+    "per": 9
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 15,
+    "per": 9
+   },
+   "name": "looting",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/melee_weapon",
+   "weight": 2
+  },
+  {
+   "anvilCost": 1,
+   "description": {
+    "translate": "enchantment.minecraft.efficiency"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "added": 1,
+       "type": "minecraft:levels_squared"
+      },
+      "attribute": "minecraft:mining_efficiency",
+      "id": "minecraft:enchantment.efficiency",
+      "operation": "add_value"
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 32,
+   "maxCost": {
+    "base": 51,
+    "per": 10
+   },
+   "maxLevel": 5,
+   "minCost": {
+    "base": 1,
+    "per": 10
+   },
+   "name": "efficiency",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/mining",
+   "weight": 10
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.silk_touch"
+   },
+   "effects": {
+    "minecraft:block_experience": [
+     {
+      "effect": {
+       "type": "minecraft:set",
+       "value": 0
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "fortune",
+    "silk_touch"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/mining",
+   "id": 33,
+   "maxCost": {
+    "base": 65,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 15,
+    "per": 0
+   },
+   "name": "silk_touch",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/mining_loot",
+   "weight": 1
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.unbreaking"
+   },
+   "effects": {
+    "minecraft:item_damage": [
+     {
+      "effect": {
+       "chance": {
+        "denominator": {
+         "base": 10,
+         "per_level_above_first": 5,
+         "type": "minecraft:linear"
+        },
+        "numerator": {
+         "base": 2,
+         "per_level_above_first": 2,
+         "type": "minecraft:linear"
+        },
+        "type": "minecraft:fraction"
+       },
+       "type": "minecraft:remove_binomial"
+      },
+      "requirements": {
+       "predicate": {
+        "items": "#minecraft:enchantable/armor"
+       },
+       "type": "minecraft:match_tool"
+      }
+     },
+     {
+      "effect": {
+       "chance": {
+        "denominator": {
+         "base": 2,
+         "per_level_above_first": 1,
+         "type": "minecraft:linear"
+        },
+        "numerator": {
+         "base": 1,
+         "per_level_above_first": 1,
+         "type": "minecraft:linear"
+        },
+        "type": "minecraft:fraction"
+       },
+       "type": "minecraft:remove_binomial"
+      },
+      "requirements": {
+       "term": {
+        "predicate": {
+         "items": "#minecraft:enchantable/armor"
+        },
+        "type": "minecraft:match_tool"
+       },
+       "type": "minecraft:inverted"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 34,
+   "maxCost": {
+    "base": 55,
+    "per": 8
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 5,
+    "per": 8
+   },
+   "name": "unbreaking",
+   "primaryItems": null,
+   "slots": [
+    "any"
+   ],
+   "supportedItems": "#minecraft:enchantable/durability",
+   "weight": 5
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.fortune"
+   },
+   "effects": {},
+   "exclusiveMembers": [
+    "fortune",
+    "silk_touch"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/mining",
+   "id": 35,
+   "maxCost": {
+    "base": 65,
+    "per": 9
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 15,
+    "per": 9
+   },
+   "name": "fortune",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/mining_loot",
+   "weight": 2
+  },
+  {
+   "anvilCost": 1,
+   "description": {
+    "translate": "enchantment.minecraft.power"
+   },
+   "effects": {
+    "minecraft:damage": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 0.5,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "entity": "direct_attacker",
+       "predicate": {
+        "minecraft:entity_type": "#minecraft:arrows"
+       },
+       "type": "minecraft:entity_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 48,
+   "maxCost": {
+    "base": 16,
+    "per": 10
+   },
+   "maxLevel": 5,
+   "minCost": {
+    "base": 1,
+    "per": 10
+   },
+   "name": "power",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/bow",
+   "weight": 10
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.punch"
+   },
+   "effects": {
+    "minecraft:knockback": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "entity": "direct_attacker",
+       "predicate": {
+        "minecraft:entity_type": "#minecraft:arrows"
+       },
+       "type": "minecraft:entity_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 49,
+   "maxCost": {
+    "base": 37,
+    "per": 20
+   },
+   "maxLevel": 2,
+   "minCost": {
+    "base": 12,
+    "per": 20
+   },
+   "name": "punch",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/bow",
+   "weight": 2
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.flame"
+   },
+   "effects": {
+    "minecraft:projectile_spawned": [
+     {
+      "effect": {
+       "duration": 100,
+       "type": "minecraft:ignite"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 50,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 20,
+    "per": 0
+   },
+   "name": "flame",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/bow",
+   "weight": 2
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.infinity"
+   },
+   "effects": {
+    "minecraft:ammo_use": [
+     {
+      "effect": {
+       "type": "minecraft:set",
+       "value": 0
+      },
+      "requirements": {
+       "predicate": {
+        "items": "minecraft:arrow"
+       },
+       "type": "minecraft:match_tool"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "infinity",
+    "mending"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/bow",
+   "id": 51,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 20,
+    "per": 0
+   },
+   "name": "infinity",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/bow",
+   "weight": 1
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.luck_of_the_sea"
+   },
+   "effects": {
+    "minecraft:fishing_luck_bonus": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 61,
+   "maxCost": {
+    "base": 65,
+    "per": 9
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 15,
+    "per": 9
+   },
+   "name": "luck_of_the_sea",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/fishing",
+   "weight": 2
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.lure"
+   },
+   "effects": {
+    "minecraft:fishing_time_reduction": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 5,
+        "per_level_above_first": 5,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 62,
+   "maxCost": {
+    "base": 65,
+    "per": 9
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 15,
+    "per": 9
+   },
+   "name": "lure",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/fishing",
+   "weight": 2
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.binding_curse"
+   },
+   "effects": {
+    "minecraft:prevent_armor_change": {}
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 70,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 25,
+    "per": 0
+   },
+   "name": "binding_curse",
+   "primaryItems": null,
+   "slots": [
+    "armor"
+   ],
+   "supportedItems": "#minecraft:enchantable/equippable",
+   "weight": 1
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.breach"
+   },
+   "effects": {
+    "minecraft:armor_effectiveness": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": -0.15,
+        "per_level_above_first": -0.15,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "sharpness",
+    "smite",
+    "bane_of_arthropods",
+    "impaling",
+    "density",
+    "breach"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/damage",
+   "id": 71,
+   "maxCost": {
+    "base": 65,
+    "per": 9
+   },
+   "maxLevel": 4,
+   "minCost": {
+    "base": 15,
+    "per": 9
+   },
+   "name": "breach",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/mace",
+   "weight": 2
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.channeling"
+   },
+   "effects": {
+    "minecraft:hit_block": [
+     {
+      "effect": {
+       "effects": [
+        {
+         "entity": "minecraft:lightning_bolt",
+         "type": "minecraft:summon_entity"
+        },
+        {
+         "pitch": 1,
+         "sound": "minecraft:item.trident.thunder",
+         "type": "minecraft:play_sound",
+         "volume": 5
+        }
+       ],
+       "type": "minecraft:all_of"
+      },
+      "requirements": {
+       "terms": [
+        {
+         "thundering": true,
+         "type": "minecraft:weather_check"
+        },
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:entity_type": "minecraft:trident"
+         },
+         "type": "minecraft:entity_properties"
+        },
+        {
+         "predicate": {
+          "block": {
+           "blocks": "#minecraft:lightning_rods"
+          },
+          "can_see_sky": true
+         },
+         "type": "minecraft:location_check"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     }
+    ],
+    "minecraft:post_attack": [
+     {
+      "affected": "victim",
+      "effect": {
+       "effects": [
+        {
+         "entity": "minecraft:lightning_bolt",
+         "type": "minecraft:summon_entity"
+        },
+        {
+         "pitch": 1,
+         "sound": "minecraft:item.trident.thunder",
+         "type": "minecraft:play_sound",
+         "volume": 5
+        }
+       ],
+       "type": "minecraft:all_of"
+      },
+      "enchanted": "attacker",
+      "requirements": {
+       "terms": [
+        {
+         "thundering": true,
+         "type": "minecraft:weather_check"
+        },
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:location": {
+           "can_see_sky": true
+          }
+         },
+         "type": "minecraft:entity_properties"
+        },
+        {
+         "entity": "direct_attacker",
+         "predicate": {
+          "minecraft:entity_type": "minecraft:trident"
+         },
+         "type": "minecraft:entity_properties"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 72,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 25,
+    "per": 0
+   },
+   "name": "channeling",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/trident",
+   "weight": 1
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.density"
+   },
+   "effects": {
+    "minecraft:smash_damage_per_fallen_block": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 0.5,
+        "per_level_above_first": 0.5,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "sharpness",
+    "smite",
+    "bane_of_arthropods",
+    "impaling",
+    "density",
+    "breach"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/damage",
+   "id": 73,
+   "maxCost": {
+    "base": 25,
+    "per": 8
+   },
+   "maxLevel": 5,
+   "minCost": {
+    "base": 5,
+    "per": 8
+   },
+   "name": "density",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/mace",
+   "weight": 5
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.frost_walker"
+   },
+   "effects": {
+    "minecraft:damage_immunity": [
+     {
+      "effect": {},
+      "requirements": {
+       "predicate": {
+        "tags": [
+         {
+          "expected": true,
+          "id": "#minecraft:burn_from_stepping"
+         },
+         {
+          "expected": false,
+          "id": "#minecraft:bypasses_invulnerability"
+         }
+        ]
+       },
+       "type": "minecraft:damage_source_properties"
+      }
+     }
+    ],
+    "minecraft:location_changed": [
+     {
+      "effect": {
+       "block_state": {
+        "id": "minecraft:frosted_ice",
+        "properties": {
+         "age": "0"
+        }
+       },
+       "height": 1,
+       "offset": [
+        0,
+        -1,
+        0
+       ],
+       "predicate": {
+        "predicates": [
+         {
+          "offset": [
+           0,
+           1,
+           0
+          ],
+          "tag": "minecraft:air",
+          "type": "minecraft:matching_block_tag"
+         },
+         {
+          "blocks": "minecraft:water",
+          "type": "minecraft:matching_blocks"
+         },
+         {
+          "fluids": "minecraft:water",
+          "type": "minecraft:matching_fluids"
+         },
+         {
+          "type": "minecraft:unobstructed"
+         }
+        ],
+        "type": "minecraft:all_of"
+       },
+       "radius": {
+        "max": 16,
+        "min": 0,
+        "type": "minecraft:clamped",
+        "value": {
+         "base": 3,
+         "per_level_above_first": 1,
+         "type": "minecraft:linear"
+        }
+       },
+       "trigger_game_event": "minecraft:block_place",
+       "type": "minecraft:replace_disk"
+      },
+      "requirements": {
+       "terms": [
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:flags": {
+           "is_on_ground": true
+          }
+         },
+         "type": "minecraft:entity_properties"
+        },
+        {
+         "term": {
+          "entity": "this",
+          "predicate": {
+           "minecraft:vehicle": {}
+          },
+          "type": "minecraft:entity_properties"
+         },
+         "type": "minecraft:inverted"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "frost_walker",
+    "depth_strider"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/boots",
+   "id": 74,
+   "maxCost": {
+    "base": 25,
+    "per": 10
+   },
+   "maxLevel": 2,
+   "minCost": {
+    "base": 10,
+    "per": 10
+   },
+   "name": "frost_walker",
+   "primaryItems": null,
+   "slots": [
+    "feet"
+   ],
+   "supportedItems": "#minecraft:enchantable/foot_armor",
+   "weight": 2
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.impaling"
+   },
+   "effects": {
+    "minecraft:damage": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 2.5,
+        "per_level_above_first": 2.5,
+        "type": "minecraft:linear"
+       }
+      },
+      "requirements": {
+       "entity": "this",
+       "predicate": {
+        "minecraft:entity_type": "#minecraft:sensitive_to_impaling"
+       },
+       "type": "minecraft:entity_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "sharpness",
+    "smite",
+    "bane_of_arthropods",
+    "impaling",
+    "density",
+    "breach"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/damage",
+   "id": 75,
+   "maxCost": {
+    "base": 21,
+    "per": 8
+   },
+   "maxLevel": 5,
+   "minCost": {
+    "base": 1,
+    "per": 8
+   },
+   "name": "impaling",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/trident",
+   "weight": 2
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.loyalty"
+   },
+   "effects": {
+    "minecraft:trident_return_acceleration": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 76,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 12,
+    "per": 7
+   },
+   "name": "loyalty",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/trident",
+   "weight": 5
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.lunge"
+   },
+   "effects": {
+    "minecraft:post_piercing_attack": [
+     {
+      "effect": {
+       "effects": [
+        {
+         "amount": 1,
+         "type": "minecraft:change_item_damage"
+        },
+        {
+         "amount": {
+          "base": 4,
+          "per_level_above_first": 4,
+          "type": "minecraft:linear"
+         },
+         "type": "minecraft:apply_exhaustion"
+        },
+        {
+         "coordinate_scale": [
+          1,
+          0,
+          1
+         ],
+         "direction": [
+          0,
+          0,
+          1
+         ],
+         "magnitude": {
+          "base": 0.458,
+          "per_level_above_first": 0.458,
+          "type": "minecraft:linear"
+         },
+         "type": "minecraft:apply_impulse"
+        },
+        {
+         "pitch": 1,
+         "sound": [
+          "minecraft:item.spear.lunge_1",
+          "minecraft:item.spear.lunge_2",
+          "minecraft:item.spear.lunge_3"
+         ],
+         "type": "minecraft:play_sound",
+         "volume": 1
+        }
+       ],
+       "type": "minecraft:all_of"
+      },
+      "requirements": {
+       "terms": [
+        {
+         "term": {
+          "entity": "this",
+          "predicate": {
+           "minecraft:vehicle": {}
+          },
+          "type": "minecraft:entity_properties"
+         },
+         "type": "minecraft:inverted"
+        },
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:flags": {
+           "is_fall_flying": false
+          }
+         },
+         "type": "minecraft:entity_properties"
+        },
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:flags": {
+           "is_in_water": false
+          }
+         },
+         "type": "minecraft:entity_properties"
+        },
+        {
+         "terms": [
+          {
+           "term": {
+            "entity": "this",
+            "predicate": {
+             "minecraft:type_specific/player": {}
+            },
+            "type": "minecraft:entity_properties"
+           },
+           "type": "minecraft:inverted"
+          },
+          {
+           "entity": "this",
+           "predicate": {
+            "minecraft:type_specific/player": {
+             "gamemode": [
+              "creative"
+             ]
+            }
+           },
+           "type": "minecraft:entity_properties"
+          },
+          {
+           "entity": "this",
+           "predicate": {
+            "minecraft:type_specific/player": {
+             "food": {
+              "level": {
+               "min": 7
+              }
+             }
+            }
+           },
+           "type": "minecraft:entity_properties"
+          }
+         ],
+         "type": "minecraft:any_of"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 77,
+   "maxCost": {
+    "base": 25,
+    "per": 8
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 5,
+    "per": 8
+   },
+   "name": "lunge",
+   "primaryItems": null,
+   "slots": [
+    "hand"
+   ],
+   "supportedItems": "#minecraft:enchantable/lunge",
+   "weight": 5
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.mending"
+   },
+   "effects": {
+    "minecraft:repair_with_xp": [
+     {
+      "effect": {
+       "factor": 2,
+       "type": "minecraft:multiply"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 78,
+   "maxCost": {
+    "base": 75,
+    "per": 25
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 25,
+    "per": 25
+   },
+   "name": "mending",
+   "primaryItems": null,
+   "slots": [
+    "any"
+   ],
+   "supportedItems": "#minecraft:enchantable/durability",
+   "weight": 2
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.multishot"
+   },
+   "effects": {
+    "minecraft:projectile_count": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 2,
+        "per_level_above_first": 2,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ],
+    "minecraft:projectile_spread": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 10,
+        "per_level_above_first": 10,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "multishot",
+    "piercing"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/crossbow",
+   "id": 79,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 20,
+    "per": 0
+   },
+   "name": "multishot",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/crossbow",
+   "weight": 2
+  },
+  {
+   "anvilCost": 1,
+   "description": {
+    "translate": "enchantment.minecraft.piercing"
+   },
+   "effects": {
+    "minecraft:projectile_piercing": [
+     {
+      "effect": {
+       "type": "minecraft:add",
+       "value": {
+        "base": 1,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       }
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [
+    "multishot",
+    "piercing"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/crossbow",
+   "id": 80,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 4,
+   "minCost": {
+    "base": 1,
+    "per": 10
+   },
+   "name": "piercing",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/crossbow",
+   "weight": 10
+  },
+  {
+   "anvilCost": 2,
+   "description": {
+    "translate": "enchantment.minecraft.quick_charge"
+   },
+   "effects": {
+    "minecraft:crossbow_charge_time": {
+     "type": "minecraft:add",
+     "value": {
+      "base": -0.25,
+      "per_level_above_first": -0.25,
+      "type": "minecraft:linear"
+     }
+    },
+    "minecraft:crossbow_charging_sounds": [
+     {
+      "end": "minecraft:item.crossbow.loading_end",
+      "start": "minecraft:item.crossbow.quick_charge_1"
+     },
+     {
+      "end": "minecraft:item.crossbow.loading_end",
+      "start": "minecraft:item.crossbow.quick_charge_2"
+     },
+     {
+      "end": "minecraft:item.crossbow.loading_end",
+      "start": "minecraft:item.crossbow.quick_charge_3"
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 81,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 12,
+    "per": 20
+   },
+   "name": "quick_charge",
+   "primaryItems": null,
+   "slots": [
+    "mainhand",
+    "offhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/crossbow",
+   "weight": 5
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.riptide"
+   },
+   "effects": {
+    "minecraft:trident_sound": [
+     "minecraft:item.trident.riptide_1",
+     "minecraft:item.trident.riptide_2",
+     "minecraft:item.trident.riptide_3"
+    ],
+    "minecraft:trident_spin_attack_strength": {
+     "type": "minecraft:add",
+     "value": {
+      "base": 1.5,
+      "per_level_above_first": 0.75,
+      "type": "minecraft:linear"
+     }
+    }
+   },
+   "exclusiveMembers": [
+    "loyalty",
+    "channeling"
+   ],
+   "exclusiveSet": "#minecraft:exclusive_set/riptide",
+   "id": 82,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 17,
+    "per": 7
+   },
+   "name": "riptide",
+   "primaryItems": null,
+   "slots": [
+    "hand"
+   ],
+   "supportedItems": "#minecraft:enchantable/trident",
+   "weight": 2
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.soul_speed"
+   },
+   "effects": {
+    "minecraft:location_changed": [
+     {
+      "effect": {
+       "effects": [
+        {
+         "amount": {
+          "base": 0.0405,
+          "per_level_above_first": 0.0105,
+          "type": "minecraft:linear"
+         },
+         "attribute": "minecraft:movement_speed",
+         "id": "minecraft:enchantment.soul_speed",
+         "operation": "add_value",
+         "type": "minecraft:attribute"
+        },
+        {
+         "amount": 1,
+         "attribute": "minecraft:movement_efficiency",
+         "id": "minecraft:enchantment.soul_speed",
+         "operation": "add_value",
+         "type": "minecraft:attribute"
+        }
+       ],
+       "type": "minecraft:all_of"
+      },
+      "requirements": {
+       "terms": [
+        {
+         "term": {
+          "entity": "this",
+          "predicate": {
+           "minecraft:vehicle": {}
+          },
+          "type": "minecraft:entity_properties"
+         },
+         "type": "minecraft:inverted"
+        },
+        {
+         "terms": [
+          {
+           "terms": [
+            {
+             "active": true,
+             "type": "minecraft:enchantment_active_check"
+            },
+            {
+             "entity": "this",
+             "predicate": {
+              "minecraft:flags": {
+               "is_flying": false
+              }
+             },
+             "type": "minecraft:entity_properties"
+            },
+            {
+             "terms": [
+              {
+               "entity": "this",
+               "predicate": {
+                "minecraft:movement_affected_by": {
+                 "block": {
+                  "blocks": "#minecraft:soul_speed_blocks"
+                 }
+                }
+               },
+               "type": "minecraft:entity_properties"
+              },
+              {
+               "entity": "this",
+               "predicate": {
+                "minecraft:flags": {
+                 "is_on_ground": false
+                }
+               },
+               "type": "minecraft:entity_properties"
+              }
+             ],
+             "type": "minecraft:any_of"
+            }
+           ],
+           "type": "minecraft:all_of"
+          },
+          {
+           "terms": [
+            {
+             "active": false,
+             "type": "minecraft:enchantment_active_check"
+            },
+            {
+             "entity": "this",
+             "predicate": {
+              "minecraft:flags": {
+               "is_flying": false
+              },
+              "minecraft:movement_affected_by": {
+               "block": {
+                "blocks": "#minecraft:soul_speed_blocks"
+               }
+              }
+             },
+             "type": "minecraft:entity_properties"
+            }
+           ],
+           "type": "minecraft:all_of"
+          }
+         ],
+         "type": "minecraft:any_of"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     },
+     {
+      "effect": {
+       "amount": 1,
+       "type": "minecraft:change_item_damage"
+      },
+      "requirements": {
+       "terms": [
+        {
+         "chance": {
+          "amount": 0.04,
+          "type": "minecraft:enchantment_level"
+         },
+         "type": "minecraft:random_chance"
+        },
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:flags": {
+           "is_on_ground": true
+          },
+          "minecraft:movement_affected_by": {
+           "block": {
+            "blocks": "#minecraft:soul_speed_blocks"
+           }
+          }
+         },
+         "type": "minecraft:entity_properties"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     }
+    ],
+    "minecraft:tick": [
+     {
+      "effect": {
+       "horizontal_position": {
+        "type": "in_bounding_box"
+       },
+       "horizontal_velocity": {
+        "movement_scale": -0.2
+       },
+       "particle": {
+        "type": "minecraft:soul"
+       },
+       "speed": 1,
+       "type": "minecraft:spawn_particles",
+       "vertical_position": {
+        "offset": 0.1,
+        "type": "entity_position"
+       },
+       "vertical_velocity": {
+        "base": 0.1
+       }
+      },
+      "requirements": {
+       "entity": "this",
+       "predicate": {
+        "minecraft:flags": {
+         "is_flying": false,
+         "is_on_ground": true
+        },
+        "minecraft:movement": {
+         "horizontal_speed": {
+          "min": 0.000009999999747378752
+         }
+        },
+        "minecraft:movement_affected_by": {
+         "block": {
+          "blocks": "#minecraft:soul_speed_blocks"
+         }
+        },
+        "minecraft:periodic_tick": 5
+       },
+       "type": "minecraft:entity_properties"
+      }
+     },
+     {
+      "effect": {
+       "pitch": {
+        "max_exclusive": 1,
+        "min_inclusive": 0.6,
+        "type": "minecraft:uniform"
+       },
+       "sound": "minecraft:particle.soul_escape",
+       "type": "minecraft:play_sound",
+       "volume": 0.6
+      },
+      "requirements": {
+       "terms": [
+        {
+         "chance": 0.35,
+         "type": "minecraft:random_chance"
+        },
+        {
+         "entity": "this",
+         "predicate": {
+          "minecraft:flags": {
+           "is_flying": false,
+           "is_on_ground": true
+          },
+          "minecraft:movement": {
+           "horizontal_speed": {
+            "min": 0.000009999999747378752
+           }
+          },
+          "minecraft:movement_affected_by": {
+           "block": {
+            "blocks": "#minecraft:soul_speed_blocks"
+           }
+          },
+          "minecraft:periodic_tick": 5
+         },
+         "type": "minecraft:entity_properties"
+        }
+       ],
+       "type": "minecraft:all_of"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 83,
+   "maxCost": {
+    "base": 25,
+    "per": 10
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 10,
+    "per": 10
+   },
+   "name": "soul_speed",
+   "primaryItems": null,
+   "slots": [
+    "feet"
+   ],
+   "supportedItems": "#minecraft:enchantable/foot_armor",
+   "weight": 1
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.sweeping_edge"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "denominator": {
+        "base": 2,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       },
+       "numerator": {
+        "base": 1,
+        "per_level_above_first": 1,
+        "type": "minecraft:linear"
+       },
+       "type": "minecraft:fraction"
+      },
+      "attribute": "minecraft:sweeping_damage_ratio",
+      "id": "minecraft:enchantment.sweeping_edge",
+      "operation": "add_value"
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 84,
+   "maxCost": {
+    "base": 20,
+    "per": 9
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 5,
+    "per": 9
+   },
+   "name": "sweeping_edge",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/sweeping",
+   "weight": 2
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.swift_sneak"
+   },
+   "effects": {
+    "minecraft:attributes": [
+     {
+      "amount": {
+       "base": 0.15,
+       "per_level_above_first": 0.15,
+       "type": "minecraft:linear"
+      },
+      "attribute": "minecraft:sneaking_speed",
+      "id": "minecraft:enchantment.swift_sneak",
+      "operation": "add_value"
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 85,
+   "maxCost": {
+    "base": 75,
+    "per": 25
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 25,
+    "per": 25
+   },
+   "name": "swift_sneak",
+   "primaryItems": null,
+   "slots": [
+    "legs"
+   ],
+   "supportedItems": "#minecraft:enchantable/leg_armor",
+   "weight": 1
+  },
+  {
+   "anvilCost": 8,
+   "description": {
+    "translate": "enchantment.minecraft.vanishing_curse"
+   },
+   "effects": {
+    "minecraft:prevent_equipment_drop": {}
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 86,
+   "maxCost": {
+    "base": 50,
+    "per": 0
+   },
+   "maxLevel": 1,
+   "minCost": {
+    "base": 25,
+    "per": 0
+   },
+   "name": "vanishing_curse",
+   "primaryItems": null,
+   "slots": [
+    "any"
+   ],
+   "supportedItems": "#minecraft:enchantable/vanishing",
+   "weight": 1
+  },
+  {
+   "anvilCost": 4,
+   "description": {
+    "translate": "enchantment.minecraft.wind_burst"
+   },
+   "effects": {
+    "minecraft:post_attack": [
+     {
+      "affected": "attacker",
+      "effect": {
+       "block_interaction": "trigger",
+       "immune_blocks": "#minecraft:blocks_wind_charge_explosions",
+       "knockback_multiplier": {
+        "fallback": {
+         "base": 1.5,
+         "per_level_above_first": 0.35,
+         "type": "minecraft:linear"
+        },
+        "type": "minecraft:lookup",
+        "values": [
+         1.2,
+         1.75,
+         2.2
+        ]
+       },
+       "large_particle": {
+        "type": "minecraft:gust_emitter_large"
+       },
+       "radius": 3.5,
+       "small_particle": {
+        "type": "minecraft:gust_emitter_small"
+       },
+       "sound": "minecraft:entity.wind_charge.wind_burst",
+       "type": "minecraft:explode"
+      },
+      "enchanted": "attacker",
+      "requirements": {
+       "entity": "direct_attacker",
+       "predicate": {
+        "minecraft:flags": {
+         "is_flying": false
+        },
+        "minecraft:movement": {
+         "fall_distance": {
+          "min": 1.5
+         }
+        }
+       },
+       "type": "minecraft:entity_properties"
+      }
+     }
+    ]
+   },
+   "exclusiveMembers": [],
+   "exclusiveSet": null,
+   "id": 87,
+   "maxCost": {
+    "base": 65,
+    "per": 9
+   },
+   "maxLevel": 3,
+   "minCost": {
+    "base": 15,
+    "per": 9
+   },
+   "name": "wind_burst",
+   "primaryItems": null,
+   "slots": [
+    "mainhand"
+   ],
+   "supportedItems": "#minecraft:enchantable/mace",
+   "weight": 2
+  }
+ ],
+ "idRule": "classic 25 keep 1.8 numeric ids; post-1.8 enchantments get stable ids from 70 sorted by name",
+ "ids": {
+  "aqua_affinity": 6,
+  "bane_of_arthropods": 18,
+  "binding_curse": 70,
+  "blast_protection": 3,
+  "breach": 71,
+  "channeling": 72,
+  "density": 73,
+  "depth_strider": 8,
+  "efficiency": 32,
+  "feather_falling": 2,
+  "fire_aspect": 20,
+  "fire_protection": 1,
+  "flame": 50,
+  "fortune": 35,
+  "frost_walker": 74,
+  "impaling": 75,
+  "infinity": 51,
+  "knockback": 19,
+  "looting": 21,
+  "loyalty": 76,
+  "luck_of_the_sea": 61,
+  "lunge": 77,
+  "lure": 62,
+  "mending": 78,
+  "multishot": 79,
+  "piercing": 80,
+  "power": 48,
+  "projectile_protection": 4,
+  "protection": 0,
+  "punch": 49,
+  "quick_charge": 81,
+  "respiration": 5,
+  "riptide": 82,
+  "sharpness": 16,
+  "silk_touch": 33,
+  "smite": 17,
+  "soul_speed": 83,
+  "sweeping_edge": 84,
+  "swift_sneak": 85,
+  "thorns": 7,
+  "unbreaking": 34,
+  "vanishing_curse": 86,
+  "wind_burst": 87
+ },
+ "newEnchantments": [
+  "binding_curse",
+  "breach",
+  "channeling",
+  "density",
+  "frost_walker",
+  "impaling",
+  "loyalty",
+  "lunge",
+  "mending",
+  "multishot",
+  "piercing",
+  "quick_charge",
+  "riptide",
+  "soul_speed",
+  "sweeping_edge",
+  "swift_sneak",
+  "vanishing_curse",
+  "wind_burst"
+ ],
+ "source": "official 26.3 client jar data/minecraft/enchantment + tags/enchantment",
+ "version": "26.3"
+}

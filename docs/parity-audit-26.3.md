@@ -1,4 +1,4 @@
-# 26.3 parity audit (2026-12-18; structure template, legacy block drop, other entity, entity metadata and sounds updates 2026-12-20)
+# 26.3 parity audit (2026-12-18; structure template, legacy block drop, other entity, entity metadata, sounds and tags updates 2026-12-20)
 
 Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
 Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
@@ -31,7 +31,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Creative tabs | 14 real 26.3 tabs (7 top + 7 bottom; `en_us.json` has 16 `itemGroup.*` keys, but `consumables` and `crafting` are unused historical names) | Fixed in this pass: 14 vanilla tabs in registration order and positions; all 1,657 non-air 26.3 items in a content tab and in search; no legacy tabs | 0 for 26.3 items; 22 items vanilla omits are appended to `op`; air excluded; variant stacks collapsed (see fixed item 10) | - | `app/data/creative.json`, `tools/creative263-vanilla.json`, `tests/test-creative263-tabs.mjs` |
 | Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 / 351 / 30; all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
 | Brewing recipes | 279 files | 279 in `app/data/brewing263.json`; server uses them at `app/js/local/server.js:15414-15508` | 0 | - | `app/data/brewing263.json`, `app/js/local/server.js`, `tests/test-brewing-table263.mjs` |
-| Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids | tags lost at runtime; fixture has 1 item tag | S | `recipes263.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
+| Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids; all 236 real item tags are now in `app/data/mc263-tags.json` (item 6) | recipe data still stores pre-expanded ids; fixture has 1 item tag | S | `recipes263.json`, `app/data/mc263-tags.json`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
 | Block loot tables | 1,201 | 1,201 in `loot263.json` | raw data present; compiled rules on all 1,019 new rows (`drops`) and all 341 legacy rows (`drops263`, 541 distinct mapped 26.3 names across 574 row/name pairs (distinct mapped names per row over metas 0..15 of the 341 rows); 528 table-backed, 13 no-table names drop nothing) | 0 | `app/data/loot263.json`, `tools/loot-compact263.mjs`, `tools/build-live-blocks263.mjs`, `tools/enrich-legacy-drops263.mjs` |
 | Loot `match_block` | 89 tables | Fixed in this pass: 154 new rows and the legacy rows carry block-state guards; slabs use single/double count, doors drop from the lower half, beds from the head, crops/vines check age/state, double plants check half | 0 for new and legacy rows | - | `tools/loot-compact263.mjs`, `app/js/local/server.js` `dropsFor263Row` / `dropForBlock` |
 | Loot `random_chance` / `limit_count` | 7 / 6 tables | Fixed in this pass: 4 new rows and legacy mapped rows roll chance; melon, glowstone, sea_lantern, creaking_heart and legacy mapped rows apply `limit_count` caps | 0 for new and legacy rows | - | `tools/loot-compact263.mjs`, `app/js/local/server.js` `dropsFor263Row` |
@@ -49,9 +49,9 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Music / jukebox | 32 `music.*`, 22 `music_disc.*` | Fixed in this pass (item 5): all 22 discs resolve to real `music_disc.*` events on the `record` channel with 64-block range (volume 4); jukebox play/stop still uses the server `world_event` 1005 path, client plays the real event; all 32 `music.*` names resolve through the real table | world_event 1005 remains the play/stop transport, not a named sound packet | - | `app/js/audio/sound.js`, `app/js/local/server.js` |
 | Mob sounds | 929 `entity.*` events | Fixed in this pass (item 5): real 26.3 event map for 172 entity entries (90 legacy mob mappings plus variants and other entities); server mob path emits hurt, death, ambient, idle, step, attack and ranged/special events with real ranges/channels and entity-follow `entityId` for all 90 legacy mob types, on both JS and Rust tick paths | 0 known mob sound gaps; passive mobs with no real ambient/attack event emit none, step falls back to the real block step event; creaking has no 26.3 hurt event and falls back to its real ambient event | - | `app/js/audio/entity-sounds263.js`, `app/js/local/mobs.js`, `app/js/local/vanilla26/sounds263.js` |
 | Ambient / item / UI / weather | 22 / 117 / 10 / 3 events | Fixed in this pass (item 5): server-rule triggers wired for block break/place, doors/trapdoors/gates, chests/enders, redstone components, note blocks, jukebox, anvils, enchanting tables, furnaces/blast furnaces/smokers/campfires, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, bone meal/crops/hoe/flint-and-steel/fire charge, arrow/bow/crossbow/shield, TNT/rockets/throws, fishing bobber, player hurt/death/fall/eat/drink/swim, item/XP pickup and level-up; LAN host forwards sound events to guests | no generic inventory/container/crafting-table sound exists in 26.3 (soft `ui.button.click` / `entity.item.pickup` approximations); barrel/shulker box/copper chest open-close uses real events; continuous minecart/water/lava/fire loops remain partly client-side | S | `app/js/local/server.js`, `app/js/local/vanilla26/*`, `app/js/local/mobs.js`, `app/js/audio/sound.js` |
-| Block tags | 300 files | 296 top-level in `gen263.featureTags` | 4 `mineable/*` tags not in runtime table; no tag API | S | `app/data/gen263.json`, `tools/build-gen263-data.mjs:62` |
+| Block tags | 300 files | Fixed in this pass (item 6): all 300 real 26.3 block tags in `mc263-tags.json` (raw + resolved), including the 4 `mineable/*` tags; runtime tag API `tags263.js`; 296 top-level still in `gen263.featureTags` | 0 tags missing; resource-name tags only (no numeric tag registry ids) | - | `app/data/mc263-tags.json`, `app/js/local/vanilla26/tags263.js`, `app/data/gen263.json` |
 | Biome tags | 86 | 86, 0 value diffs | 0 | - | `app/data/gen263.json` |
-| Item / entity / enchantment / damage tags | full jar sets | not in repo fixtures | runtime tags missing | M | `tests/fixtures/263-data/data/minecraft/tags/` |
+| Item / entity / enchantment / damage tags | item 236, entity_type 49, enchantment 22, damage_type 36 (643 tags), 43 enchantments, 51 damage types | Fixed in this pass (item 6): jar-extracted all 643 tags (raw + resolved, 0 unresolved refs, 0 unknown values), 43 enchantments and 51 damage types; item components `cooking_fuel` (347 items) and `food` (44 items) from `mc263-item-defaults.json` | 0 tags missing; tag registry numeric ids not stored; 18 post-1.8 enchantments use local numeric ids 70..87 | - | `tools/build-tags263.mjs`, `app/data/mc263-tags.json`, `mc263-enchantments.json`, `mc263-damage-types.json`, `app/js/local/vanilla26/tags263.js` |
 | Biomes | 67 | 67 | Fixed in this pass: `biomeColor263` no longer returns black for 4 color-0 biomes | - | `app/js/world/biomes263.js` |
 | Features / placed features | 240 / 273 | 240 / 273; Rust 357 placed, 16 template/fossil placed JS-only | template and fossil features now place real `.nbt` templates on the JS fallback | - | `app/data/mc263-features.bin`, `docs/content-gap.md` |
 | Structures | 52 types / 21 sets | 52 / 21; real 26.3 templates paint Overworld, Nether and End pieces; procedural placement/fallback kept | 0 types missing; jigsaw RNG/terrain fitting approximated (see item 13) | M | `app/js/local/vanilla26/templates-pass263.js`, `jigsaw263.js`, `nether-end-wasm263.js` |
@@ -504,6 +504,65 @@ M = days, L = 1-2 weeks, XL = a month or more.
     16.7 ms both. The fresh ocean spawn now reaches playable frame time in
     this headless benchmark; real-browser GPU timing was not measured here.
 
+18. **Real 26.3 tags (item 6).** `tools/build-tags263.mjs` extracts the real
+    26.3 tag sets from `external/vanilla263/client.jar` (when the jar is absent,
+    as in CI, `--check` validates the checked-in data and skips the jar
+    comparison) and writes `app/data/mc263-tags.json` (643 tags: block 300, item
+    236, entity_type 49, enchantment 22, damage_type 36; raw + resolved,
+    0 unresolved refs, 0 unknown values), `app/data/mc263-enchantments.json`
+    (43 enchantments), `app/data/mc263-damage-types.json` (51 damage types) and
+    the generated runtime table `app/js/local/vanilla26/tags263-data.js`.
+    `app/js/local/vanilla26/tags263.js` is the pure tag/data-component lookup
+    (`tag263`, `tagSet263`, `hasTag263`, `tagsOf263`, fuel/food helpers,
+    `enchantments263`, `damageOrder263`, `toolRuleFor263`). Item 6 adds the
+    pure rule modules beside the legacy 1.8 paths (gated so legacy worlds keep
+    the old behaviour): `mining263.js` (4 `mineable/*` block tags, tool-component
+    rules, tier gating and `requiresCorrectToolForDrops` handling wired into the
+    server `onDig` drop gate and block-break info, and into the client tool
+    speed/harvest for native 26.3 chunks); `damage263.js` (51 damage types and
+    tag rules wired into `damage()`); `enchant263.js` (table offers, anvil
+    combine/repair wired into the enchanting table and anvil; `smelts_loot`
+    wired into mob loot; fishing treasure enchants use the real
+    `on_random_loot` pool and real numeric ids); `item-tags263.js` (`cooking_fuel` fuel, `food`, breed,
+    repair and tool item tags wired into furnace fuel, `eat()`, mob breeding and
+    the furnace minecart `furnace_minecart_fuel` tag; plant/seed, tempt, egg,
+    trimmable armor, bundles, beacon payment and `smelts_to_glass` tag helpers
+    are tested but not yet wired into gameplay); `entity-tags263.js` (49 entity_type tags wired into melee Smite/Bane,
+    loot `etype_tag` and damage rules). `app/js/local/vanilla26/loot263.js`
+    evaluates `etype_tag` and `damage_tag` with the real tags (including the
+    6-member `skeletons` tag); `app/js/local/mobs.js` fills the loot context
+    attacker/damage-source slots and `mainhand_smelts` from the `smelts_loot`
+    enchantment tag; client `ENCH_NAMES`/`LANG_ALIAS` cover the 18 new
+    enchantment ids 70..87 and `enchantment.minecraft.*` locale keys.
+    Tests wired into `tests/test-263-all.sh`: `tests/test-tags-data263.mjs`
+    (167), `tests/test-mining-tags263.mjs` (154),
+    `tests/test-damage-tags263.mjs` (132), `tests/test-enchant-tags263.mjs`
+    (83), `tests/test-item-tags263.mjs` (63),
+    `tests/test-entity-tags263.mjs` (60), `tests/test-mobs-tags263.mjs` (101),
+    `tests/test-loot-tags263.mjs` (111), `tests/test-tags-server263.mjs`
+    (122), `tests/test-client-tags263.mjs` (459) and
+    `tests/test-minecart-tags263.mjs` (20).
+    Approximations and deferred items: tag registry numeric ids are not stored
+    (resource-name tags only, since the client jar has no numeric tag registry
+    report); 18 post-1.8 enchantments use stable local numeric ids 70..87 while
+    the classic 25 keep legacy 1.8 ids (`SPECTRAL_ENCH_ID` stays 200); 26.3
+    ships `cooking_fuel` as an item component (347 items) rather than a fuel
+    item tag, so fuel is read from the item component/provider data; the brief
+    names `bee`, `not_scary_for_piglins` and `warden_enemy` are not 26.3 entity
+    tags (`beehive_inhabitors` covers bee, `not_scary_for_pufferfish` is the
+    real pufferfish tag, and there is no `warden_enemy` tag);
+    villager trade offers and mob spawn equipment still use the legacy lists
+    (`tradeable`, `double_trade_price`, `on_traded_equipment` and
+    `on_mob_spawn_equipment` are available as tested helpers only);
+    `requiresCorrectToolForDrops` is a per-block property, not a tag, so rich
+    rows derive it from the `needs_*_tool` tags plus a verified hand-free list;
+    blast furnace/smoker 26.3 fuel uses `fastBurnTime` in 26.3 worlds while
+    legacy worlds keep the old burn ticks; the furnace minecart keeps
+    3600 ticks for coal/charcoal; the Rust loot twin `rustcore/src/loot.rs` was
+    not changed (the JS path is authoritative for tags and the existing parity
+    cases are unchanged); client tool speed for native 26.3 chunks was not
+    checked in a real browser.
+
 ## Remaining gaps and sizes
 
 ### Blocks and items
@@ -590,11 +649,20 @@ M = days, L = 1-2 weeks, XL = a month or more.
   `out/perf/ocean-bench.mjs`.
 
 ### Tags and worldgen
-- **Runtime block tags (S).** 4 `mineable/*` tags are not in
-  `gen263.featureTags`; no generic tag lookup for mods.
-  File: `app/data/gen263.json`, `tools/build-gen263-data.mjs:62`.
-- **Item / entity / enchantment / damage tags (M).** Full sets are not in
-  repo fixtures or runtime data. File: `tests/fixtures/263-data/data/minecraft/tags/`.
+- **Tag approximations (S).** Item 6 extracts all 643 real 26.3 tags by
+  resource name (block 300, item 236, entity_type 49, enchantment 22,
+  damage_type 36), 43 enchantments and 51 damage types; tag registry numeric
+  ids are not stored. 18 post-1.8 enchantments use local numeric ids 70..87
+  (classic 25 keep legacy 1.8 ids). Fuel is the `cooking_fuel` item component
+  (347 items), not an item tag; `requiresCorrectToolForDrops` is a per-block
+  property derived for rich rows from `needs_*_tool` plus a hand-free list;
+  Rust loot-tag parity (the Rust twin `rustcore/src/loot.rs` still hardcodes
+  `etype_tag skeletons` and the 3 damage-tag bits) remains open; client tool
+  speed was not checked in a real browser; the
+  brief names `bee`, `not_scary_for_piglins` and `warden_enemy` are not real
+  26.3 entity tags. Files: `tools/build-tags263.mjs`,
+  `app/data/mc263-tags.json`, `app/js/local/vanilla26/mining263.js`,
+  `rustcore/src/loot.rs`.
 - **Structure template approximations (M).** Templates are shipped and
   painted, but jigsaw assembly is not bit-exact vanilla; terrain fitting is
   thin (2-3 block beard, tuff shell for trial chambers); template block
@@ -666,3 +734,4 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - `node tests/test-other-entities-sounds263.mjs` (existing): 237 checks, 0 failed.
 - `node tools/build-sound-events263.mjs --check`: OK (1,991 events in sync).
 - Ocean-spawn benchmarks `out/perf/ocean-bench.mjs --rd=4 --api=webgl2 --summons=8 --json=out/perf/result-item5-final.json` (headless Chromium SwiftShader): create+load 76.7 s, settle 34.1 s, no-summons 120 frames / 2.04 s median 16.7 ms (59.9 fps), 8-summons 120 frames / 2.00 s median 16.7 ms (59.9 fps); Rust-path check `out/perf/result-rust-check.json` 120 frames / 1.98 s and 2.11 s, median 16.7 ms both. Playable in this headless benchmark; see item 17.
+- Item 6 gates wired into `tests/test-263-all.sh`: `node tests/test-tags-data263.mjs` (167), `test-mining-tags263.mjs` (154), `test-damage-tags263.mjs` (132), `test-enchant-tags263.mjs` (83), `test-item-tags263.mjs` (63), `test-entity-tags263.mjs` (60), `test-mobs-tags263.mjs` (101), `test-loot-tags263.mjs` (111), `test-tags-server263.mjs` (119), `test-client-tags263.mjs` (459), `test-minecart-tags263.mjs` (20); run `bash tests/test-263-all.sh` for the full gate.

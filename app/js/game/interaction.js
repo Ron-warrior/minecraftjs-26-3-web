@@ -14,6 +14,7 @@ import { copy } from './container.js';
 import { runUseBlockHooks, runUseEntityHooks } from '../modules/game-api.js';
 import { legacyTypeForEggItem } from '../lib/spawn-eggs263.js';
 import { isIds263Ready, itemName263 } from '../world/ids263.js';
+import { blockForState } from '../modules/shared.js';
 
 const INTERACTIVE = new Set(['chest', 'trapped_chest', 'ender_chest', 'crafting_table', 'furnace', 'lit_furnace', 'dispenser', 'dropper',
   'hopper', 'brewing_stand', 'enchanting_table', 'anvil', 'beacon', 'wooden_door', 'spruce_door', 'birch_door', 'jungle_door',
@@ -567,8 +568,8 @@ export class Interaction {
       g.sendBlockDig(0, pos.x, pos.y, pos.z, face);
       const state = g.world.getState(pos.x, pos.y, pos.z);
       const b = blocks[state >> 4];
-      const notAir = b && b.id !== 0;
-      if (notAir && this.relativeHardness(b) >= 1) {
+      const notAir = (b && b.id !== 0) || !!this._nativeBlock263At(pos);
+      if (notAir && this.relativeHardness(b, pos) >= 1) {
         this.destroyBlockClient(pos);
       } else {
         this.isHitting = true;
@@ -589,16 +590,53 @@ export class Interaction {
     return c && c.x === pos.x && c.y === pos.y && c.z === pos.z && sameItem;
   }
 
+  // Native 26.3 block at a position: the live row for its real block name when
+  // the chunk stores native sections, else null (legacy chunks keep the 1.8
+  // path unchanged).
+  _nativeBlock263At(pos) {
+    const g = this.game;
+    if (!pos || !g || !g.world || typeof g.world.getState263 !== 'function') return null;
+    let st = 0;
+    try { st = g.world.getState263(pos.x, pos.y, pos.z) | 0; } catch { return null; }
+    if (!st) return null;
+    let blk = null;
+    try { blk = blockForState(st); } catch { blk = null; }
+    if (!blk || !blk.name || blk.name === 'air') return null;
+    // Live row from the core block table (rich rows carry name263); the
+    // module bundle must not import live263.js directly.
+    let row = null;
+    if (Array.isArray(blocks)) {
+      for (const r of blocks) if (r && r.name263 === blk.name) { row = r; break; }
+      if (!row) for (const r of blocks) if (r && r.name === blk.name) { row = r; break; }
+    }
+    if (row) return row;
+    return {
+      name: blk.name, name263: blk.name, hardness: blk.hardness,
+      tool: 'none', harvestLevel: -1, requiresTool: undefined,
+    };
+  }
+
   // Block.getPlayerRelativeBlockHardness
   // Block.getPlayerRelativeBlockHardness + EntityPlayer.getDigSpeed, in float like vanilla (the break progress sums
   // these floats, so the tick a block breaks on matches)
-  relativeHardness(b) {
+  relativeHardness(b, pos = null) {
     const g = this.game, f32 = Math.fround;
-    const hardness = f32(b.hardness);
+    // Native 26.3 path: read the real block name and use the tag-driven
+    // speed / harvest rules (Items.miningInfo263). Legacy chunks pass pos but
+    // _nativeBlock263At returns null, so they stay on the 1.8 path.
+    const nativeDef = pos ? this._nativeBlock263At(pos) : null;
+    const hardness = f32(nativeDef ? nativeDef.hardness : (b ? b.hardness : 0));
     if (hardness < 0) return 0;
     if (hardness === 0) return Infinity;
     const held = g.inventory.held();
-    let f = f32(g.items.strVsBlock(held, b));
+    let info = null;
+    let f;
+    if (nativeDef) {
+      info = g.items.miningInfo263(held, nativeDef);
+      f = f32(info.speed);
+    } else {
+      f = f32(g.items.strVsBlock(held, b, { legacy: true }));
+    }
     if (f > 1) {
       const eff = g.items.enchantLevel(held, 32);
       if (eff > 0 && held) f = f32(f + (eff * eff + 1));
@@ -611,7 +649,7 @@ export class Interaction {
     // B4d2: conduit power grants haste-II-equivalent mining speed underwater
     if (g.effects.has(29) && this._eyesInWater()) f = f32(f * 1.4);
     if (!this.player.onGround) f = f32(f / 5);
-    const canHarvest = g.items.canHarvest(held, b);
+    const canHarvest = nativeDef ? info.canHarvest : g.items.canHarvest(held, b, { legacy: true });
     return f32(f32(f / hardness) / (canHarvest ? 30 : 100));
   }
 
@@ -643,7 +681,7 @@ export class Interaction {
       const t = this.target;
       if (leftDown && t && t.type === 'block') {
         const b = blocks[g.world.getState(t.x, t.y, t.z) >> 4];
-        if (b && b.id !== 0 && this.onPlayerDamageBlock(t, t.face)) {
+        if (((b && b.id !== 0) || this._nativeBlock263At(t)) && this.onPlayerDamageBlock(t, t.face)) {
           g.particles.blockHit(t.x, t.y, t.z, t.face);
           this.swing();
         }
@@ -667,9 +705,9 @@ export class Interaction {
     if (this._isHittingPos(pos)) {
       const state = g.world.getState(pos.x, pos.y, pos.z);
       const b = blocks[state >> 4];
-      if (!b || b.id === 0) { this.isHitting = false; return false; }
+      if ((!b || b.id === 0) && !this._nativeBlock263At(pos)) { this.isHitting = false; return false; }
       this.prevDamage = this.curDamage;
-      this.curDamage = Math.fround(this.curDamage + this.relativeHardness(b)); // curBlockDamageMP is a float
+      this.curDamage = Math.fround(this.curDamage + this.relativeHardness(b, pos)); // curBlockDamageMP is a float
       if (this.stepSoundCounter % 4 === 0) g.sound.playBlockHit(pos.x, pos.y, pos.z, state);
       this.stepSoundCounter++;
       if (this.curDamage >= 1) {

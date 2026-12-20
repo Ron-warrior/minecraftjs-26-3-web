@@ -54,7 +54,7 @@ const POI_WORKSTATIONS = {
 import { decodeBase64 } from '../modules/shared.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { staticCollisionBoxes } from '../modules/shared.js';
-import { Mobs } from './mobs.js';
+import { Mobs, mobName263 } from './mobs.js';
 import { legacyTypeForEggItem } from '../lib/spawn-eggs263.js';
 import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
 import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
@@ -100,6 +100,12 @@ import { initIds263, isIds263Ready, itemName263, itemId263, entityName263, block
 import { setEngineCore, getEngineCore, setEngineDeps } from './vanilla26/engine-wasm263.js';
 import { initCodecWasm, codecWasmStats } from '../modules/shared.js';
 import { pairs as SLAB_PAIRS, blocks as SHARED_BLOCKS, staticCollisionBoxes as SHARED_BOXES } from '../modules/shared.js';
+import * as TAGS263 from './vanilla26/tags263.js';
+import * as MINING263 from './vanilla26/mining263.js';
+import * as DMG263 from './vanilla26/damage263.js';
+import * as ENCH263 from './vanilla26/enchant263.js';
+import * as ITEMTAGS263 from './vanilla26/item-tags263.js';
+import * as ETAGS263 from './vanilla26/entity-tags263.js';
 
 const SEA = 63;
 const SAVE_INTERVAL = 20 * 10; // ticks
@@ -944,8 +950,15 @@ const FUEL_NAMES263 = {
   acacia_sapling: 100, dark_oak_sapling: 100, mangrove_propagule: 100, cherry_sapling: 100, pale_oak_sapling: 100,
   bowl: 100, fishing_rod: 300, crossbow: 300, bow: 300, dead_bush: 100,
 };
-function fuelValue263(item, self) {
+function fuelValue263(item, self, kind) {
   if (!item) return 0;
+  // 26.3 worlds read the real cooking_fuel item component (347 items);
+  // the legacy 1.8 table stays beside it for legacy worlds and mod items.
+  if (self && self.generator === '263' && typeof self.itemBareName263 === 'function') {
+    const n263 = self.itemBareName263(item);
+    const info = n263 ? ITEMTAGS263.fuelInfoFor263(n263) : null;
+    if (info) return (kind === 'blast' || kind === 'smoker') ? (info.fastBurnTime || info.burnTime) : info.burnTime;
+  }
   const legacy = LocalServer.FUEL[item.id] || 0;
   if (legacy > 0) return legacy;
   const label = (self && typeof self.itemLabel === 'function') ? self.itemLabel(item.id) : '';
@@ -8750,6 +8763,24 @@ export class LocalServer {
     } catch { }
     return Math.min(25, t);
   }
+  protEPF263(cause, rules) {
+    // 26.3 protection enchantments gated by the damage type tags
+    // (is_fall/is_explosion/is_projectile/is_fire) instead of cause strings.
+    let t = 0;
+    try {
+      const add = (id, mod) => {
+        let l = 0;
+        for (const s of (this.sinv.armor || [])) l += this.enchLvlOf(s, id);
+        if (l > 0) t += Math.floor((6 + l * l) * mod / 3);
+      };
+      if (rules.fall) add(2, 2.5);
+      else if (rules.explosion) add(3, 1.5);
+      else if (rules.projectile) add(4, 1.5);
+      else if (rules.fire) add(1, 1.25);
+      add(0, 0.75);
+    } catch { }
+    return Math.min(25, t);
+  }
   wearArmor() {
     // worn armor takes 1 durability per physical-ish hit (vanilla)
     try {
@@ -8812,13 +8843,17 @@ export class LocalServer {
     // entity:hurt for the host player (the entity id -1 is the local player)
     try { emitModEvent('entity:hurt', { id: -1, type: 'player', amount: n, source: String(cause || ''), x: this.pos.x, y: this.pos.y, z: this.pos.z }); } catch {}
     this.hurtCd = 10;
+    // 26.3 damage type rules (tags: bypasses_armor/shield/resistance/effects,
+    // is_fire/is_projectile/is_explosion/...). Legacy worlds keep the 1.8 lists.
+    const is263 = this.generator === '263';
+    const rules263 = is263 ? DMG263.damageRules263(cause) : null;
     // sword blocking (vanilla: (n+1)/2 on blockable sources — melee,
     // arrows, explosions, fire; magic/fall/void/hunger/drown/poison bypass)
     // P10: blocked hits spark block-feedback (sound + crit particles; movement
     // slow itself is upstream-native: swords set usingItem -> 0.2x in physics.js)
-    if (this.isBlocking() && (cause === 'mob' || cause === 'arrow' || cause === 'explode' ||
+    if (this.isBlocking() && (is263 ? rules263.shieldBlocks : (cause === 'mob' || cause === 'arrow' || cause === 'explode' ||
         cause === 'lava' || cause === 'fire' || cause === 'inFire' || cause === 'burn' ||
-        cause === 'lightning' || cause === 'suffocate' || cause === 'anvil')) {
+        cause === 'lightning' || cause === 'suffocate' || cause === 'anvil'))) {
       n = (n + 1) / 2;
       try {
         this.playSoundEvent263('item.shield.block', this.pos.x, this.pos.y + 1, this.pos.z, 1, 1.2);
@@ -8842,7 +8877,7 @@ export class LocalServer {
     // unblockable sources skip armor POINTS; protection + resistance below
     // still apply). Guardian beams + harming arrive as cause 'magic'
     // (vanilla causeIndirectMagicDamage = bypasses-armor + magic).
-    if (cause !== 'magic') {
+    if (is263 ? rules263.armorApplies : cause !== 'magic') {
       let pts = 0;
       try { pts = this.sinv.armorPoints ? this.sinv.armorPoints() : 0; } catch { pts = 0; }
       n = n * (1 - Math.min(20, pts) / 25);
@@ -8850,21 +8885,23 @@ export class LocalServer {
     // 1.8 enchant protection: EPF between armor and resistance, random
     // EPF/2..EPF pick (vanilla), so identical hits vary slightly
     try {
-      const epf = this.protEPF(cause);
+      const epf = is263
+        ? ((rules263.enchantmentsApply && rules263.invulnerabilityApplies) ? this.protEPF263(cause, rules263) : 0)
+        : this.protEPF(cause);
       if (epf > 0) n *= 1 - Math.min(20, epf / 2 + Math.random() * (epf / 2)) / 25;
     } catch { }
     // 1.8 Resistance: 20% per level off most hits (not void/starve/drown,
     // poison/wither ticks or rotten-flesh upset — vanilla); fx 11, level = amp+1
     try {
-      if (cause !== 'void' && cause !== 'starve' && cause !== 'drown' &&
-          cause !== 'poison' && cause !== 'wither' && cause !== 'poison_food') {
+      if (is263 ? rules263.resistanceApplies : (cause !== 'void' && cause !== 'starve' && cause !== 'drown' &&
+          cause !== 'poison' && cause !== 'wither' && cause !== 'poison_food')) {
         const re = this.effects.get(11);
         if (re) n *= Math.max(0, 1 - 0.2 * (re.amplifier + 1));
       }
     } catch { }
     // worn armor takes the hit too (not from falls, hunger, magic, void...)
-    if (cause === 'mob' || cause === 'arrow' || cause === 'explode' ||
-        cause === 'lava' || cause === 'fire' || cause === 'inFire' || cause === 'burn' || cause === 'anvil') this.wearArmor();
+    if (is263 ? (rules263.armorApplies && rules263.invulnerabilityApplies) : (cause === 'mob' || cause === 'arrow' || cause === 'explode' ||
+        cause === 'lava' || cause === 'fire' || cause === 'inFire' || cause === 'burn' || cause === 'anvil')) this.wearArmor();
     // totem of undying: lethal damage with a totem in hand is cheated —
     // consume it (unless creative), hp 1, clear fx, then Regeneration II
     // 45s + Absorption II 5s + Fire Resistance 40s (vanilla 1.11; either
@@ -8898,13 +8935,15 @@ export class LocalServer {
    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
     this.scoreAuto('health', this.game.username || 'Player', Math.ceil(this.health));
     try { if (n > 0) this.stat('stat.damageTaken', Math.round(n * 10)); } catch {}
-    // vanilla: taking damage costs 6.0 exhaustion (after armour/block math)
-    if (n > 0) this.addExhaustion(6.0);
+    // 26.3: the damage type's own exhaustion value; legacy worlds keep 6.0
+    if (n > 0) this.addExhaustion(is263 ? (Number.isFinite(rules263.exhaustion) ? rules263.exhaustion : 0) : 6.0);
    // 1.8 thorns (EnchantmentThorns.onUserHurt via applyThornEnchantments):
    // attacker-backed hits only — melee, arrows, magic with a caster,
    // explosions with an exploder. Falls/drowning/suffocation/self-
    // potions/TNT carry no attacker (atk null) and never reflect.
-   if (atk != null && (cause === 'mob' || cause === 'arrow' || cause === 'magic' || cause === 'explode')) this.thornsHit(atk);
+   if (atk != null && (is263
+     ? (cause === 'mob' || cause === 'magic' || rules263.projectile || rules263.explosion || rules263.playerAttack)
+     : (cause === 'mob' || cause === 'arrow' || cause === 'magic' || cause === 'explode'))) this.thornsHit(atk);
    if (this.health > 0) {
      const hurtEv = cause === 'fall' ? (rawN > 4 ? 'entity.player.big_fall' : 'entity.player.small_fall')
        : cause === 'drown' ? 'entity.player.hurt_drown'
@@ -9819,7 +9858,7 @@ export class LocalServer {
     }
     if (a.slow) this.mobs.addEffect(m, 2, 600, 0); // stray arrow: Slowness I 30 s
     if (a.potion !== null && a.potion !== undefined) this.mobs.applyPotionArrow(m, a.potion);
-    if (a.bane && ARTHROPODS.includes(m.type)) {
+    if (a.bane && (this.generator === '263' ? ETAGS263.isArthropod263(mobName263(m.type) || '') : ARTHROPODS.includes(m.type))) {
       this.mobs.addEffect(m, 2, 20 + this.mobs.rnd.nextInt(10 * (a.bane | 0)), 3); // Slowness IV
     }
     try {
@@ -9830,6 +9869,7 @@ export class LocalServer {
         if (d >= 50) this.achUnlock('snipeSkeleton');
       }
     } catch {}
+    if (this.generator === '263') m._lootDmg = { projectile: true, attacker: 0 };
     this.mobs.hurt(a.mobId, dmg, a.x - a.vx, a.z - a.vz, 0, 0, 1, push); // pk=1: bow kills can drop skulls
   }
 
@@ -10138,8 +10178,22 @@ export class LocalServer {
     const isBook = item.id === 340;
     const ability = isBook ? 1 : this.enchAbility(item.id);
     if (!(ability > 0)) return;
-    const r = this.enchJRand((en.seed + l) | 0);
-    const list = this.enchRollList(r, item, this.enchModLevel(r, cost, ability));
+    let list;
+    if (this.generator === '263') {
+      // Apply the exact offer the table showed for this slot (real 26.3
+      // in_enchanting_table pool, exclusive sets and cost windows).
+      const [ex, ey, ez] = key.split(',').map(Number);
+      const existing = [];
+      for (const [id, lvl] of this.anvilEnchPairs(item)) {
+        const e = TAGS263.enchantment263(id);
+        if (e) existing.push({ name: e.name, level: lvl });
+      }
+      const res = ENCH263.tableOffers263({ seed: en.seed | 0, shelves: this.enchShelves(ex, ey, ez), itemName: this.itemBareName263(item), book: isBook, existing, randFactory: (s) => this.enchJRand(s) });
+      list = (res.offers[l] || []).map((o) => ({ e: { id: o.id, name: o.name }, l: o.level }));
+    } else {
+      const r = this.enchJRand((en.seed + l) | 0);
+      list = this.enchRollList(r, item, this.enchModLevel(r, cost, ability));
+    }
     if (!list.length) return; // vanilla: nothing happens, nothing consumed
     if (isBook) {
       const out = { id: 403, count: 1, nbt: { StoredEnchantments: list.map((c) => ({ id: c.e.id, lvl: c.l })) } };
@@ -10437,6 +10491,7 @@ export class LocalServer {
     // faithful 1.8 ContainerRepair shape; repair/combine/rename/penalty/40-cap
     const none = { cost: 0, mat: 0, out: null };
     if (!item0 || !item0.id) return none;
+    if (this.generator === '263') return this.anvilCompute263(item0, item1, newName, creative);
     const MAX = { 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 3, 6: 1, 7: 3, 8: 3, 16: 5, 17: 5, 18: 5, 19: 2, 20: 2, 21: 3, 32: 5, 33: 1, 34: 3, 35: 3, 48: 5, 49: 2, 50: 1, 51: 1, 61: 3, 62: 3 };
     const RAR = { 0: 1, 1: 2, 2: 2, 3: 4, 4: 2, 5: 4, 6: 4, 7: 8, 8: 4, 16: 1, 17: 2, 18: 2, 19: 2, 20: 4, 21: 4, 32: 1, 33: 8, 34: 2, 35: 4, 48: 1, 49: 4, 50: 4, 51: 8, 61: 4, 62: 4 };
     const EXCL = [[16, 17, 18], [0, 1, 3, 4], [33, 35]];
@@ -10518,7 +10573,103 @@ export class LocalServer {
     return { cost, mat, out };
   }
 
+  // 26.3 anvil: real repairable item tags, supported_items enchantment
+  // support, exclusive_set conflicts, anvil_cost from the enchantment data.
+  anvilCompute263(item0, item1, newName, creative) {
+    const none = { cost: 0, mat: 0, out: null };
+    const leftName = this.itemBareName263(item0);
+    const rightName = item1 && item1.id ? this.itemBareName263(item1) : '';
+    const leftIsBook = item0.id === 403;
+    const rightIsBook = !!item1 && item1.id === 403;
+    const maxDmg = this.maxDura.get(item0.id) || 0;
+    const dmg0 = item0.damage | 0;
+    const damageable = maxDmg > 0;
+    const out = { id: item0.id, count: 1, damage: dmg0, nbt: item0.nbt ? JSON.parse(JSON.stringify(item0.nbt)) : null };
+    const pen = (s) => { try { const v = s && s.nbt && s.nbt.RepairCost; return (typeof v === 'number' ? v : v && v.v) | 0 || 0; } catch { return 0; } };
+    const penL = pen(item0), penR = item1 && item1.id ? pen(item1) : 0;
+    let j = penL + penR, i = 0, k = 0, mat = 0;
+    const nameOfId = (id) => { const e = TAGS263.enchantment263(id); return e ? e.name : null; };
+    const curMap = {};
+    const leftEnch = [];
+    for (const [id, lv] of this.anvilEnchPairs(item0)) {
+      curMap[id] = lv | 0;
+      const n = nameOfId(id);
+      if (n) leftEnch.push({ name: n, level: lv });
+    }
+    if (item1 && item1.id) {
+      let isMat = false;
+      if (damageable && !rightIsBook && rightName && leftName && rightName !== leftName) {
+        try { isMat = ENCH263.anvilRepairWith263(leftName, rightName); } catch { isMat = false; }
+      }
+      if (isMat) {
+        const unit = Math.max(1, Math.floor(maxDmg / 4));
+        let dmg = dmg0, used = 0, step = Math.min(dmg, unit);
+        const have = item1.count | 0 || 1;
+        while (step > 0 && used < have) { dmg -= step; i++; used++; step = Math.min(dmg, unit); }
+        if (i <= 0) return none;
+        out.damage = Math.max(0, dmg); mat = used;
+      } else {
+        const rightEnch = [];
+        for (const [id, lv] of this.anvilEnchPairs(item1)) {
+          const n = nameOfId(id);
+          if (n) rightEnch.push({ name: n, level: lv });
+        }
+        const isBook = rightIsBook && rightEnch.length > 0;
+        if (!isBook && (item1.id !== item0.id || !damageable)) return none;
+        if (damageable && !isBook) {
+          const max1 = this.maxDura.get(item1.id) || maxDmg;
+          let nl = maxDmg - ((maxDmg - dmg0) + (max1 - (item1.damage | 0)) + Math.floor(maxDmg * 12 / 100));
+          if (nl < 0) nl = 0;
+          if (nl < dmg0) { out.damage = nl; i += 2; }
+        }
+        if (rightEnch.length) {
+          const res = ENCH263.anvilCombineEnch263({
+            leftName, rightName: rightName || leftName, leftEnchants: leftEnch, rightEnchants: rightEnch,
+            rightIsBook: isBook, leftIsBook,
+          });
+          if (res.ok) {
+            i += res.cost;
+            for (const en of res.enchants) curMap[en.id] = en.level;
+            if ((item0.count | 0) > 1) i = 40;
+          } else if (res.refused) {
+            return none;
+          }
+        }
+      }
+    }
+    const curN = this.anvilCustomName(item0), want = (newName || '').trim();
+    if (!want) {
+      if (curN) {
+        k = 1; i += k;
+        try { if (out.nbt && out.nbt.display) { delete out.nbt.display.Name; if (!Object.keys(out.nbt.display).length) delete out.nbt.display; } } catch {}
+      }
+    } else if (want !== curN) {
+      k = 1; i += k;
+      out.nbt = out.nbt || {}; out.nbt.display = out.nbt.display || {}; out.nbt.display.Name = want;
+    }
+    const cost = j + i;
+    if (i <= 0) return { cost: 0, mat: 0, out: null };
+    if (!creative && cost >= 40) return { cost, mat: 0, out: null };
+    let k2 = Math.max(penL, penR);
+    if (k !== i || k === 0) k2 = k2 * 2 + 1;
+    const pairs = Object.entries(curMap).filter(([, lv]) => lv > 0).map(([id, lv]) => ({ id: +id, lvl: lv }));
+    out.nbt = out.nbt || {};
+    if (!pairs.length) { delete out.nbt.ench; if (item0.id !== 403) delete out.nbt.StoredEnchantments; }
+    else if (item0.id === 403 || (item1 && item1.id === 403 && !this.anvilEnchPairs(item0).length && pairs.length)) {
+      if (item0.id === 403) out.nbt.StoredEnchantments = pairs; else out.nbt.ench = pairs;
+    } else out.nbt.ench = pairs;
+    out.nbt.RepairCost = k2 | 0;
+    if (!out.damage) delete out.damage;
+    return { cost, mat, out };
+  }
+
   anvilEnchFits(en, itemId) {
+    // 26.3: supported_items item tag decides applicability
+    if (this.generator === '263') {
+      const e = TAGS263.enchantment263(en);
+      if (!e) return false;
+      return ENCH263.anvilCanApplyEnchant263(e.name, this.itemBareName263({ id: itemId, damage: 0 }), false);
+    }
     // 1.8 applicability by item (books accept all — checked by caller)
     const ARM_H = [298, 302, 306, 310, 314], ARM_C = [299, 303, 307, 311, 315],
       ARM_L = [300, 304, 308, 312, 316], ARM_B = [301, 305, 309, 313, 317];
@@ -10565,6 +10716,11 @@ export class LocalServer {
   }
 
   enchAbility(itemId) {
+    // 26.3: the real enchantable item component value (0 = not enchantable)
+    if (this.generator === '263') {
+      const n = this.itemBareName263({ id: itemId, damage: 0 });
+      return (n ? TAGS263.itemEnchantability263(n) : 0) | 0;
+    }
     // 1.8 Item.getEnchantmentValue by material (books handled by caller)
     if (!this._enchNameById) {
       this._enchNameById = new Map();
@@ -10602,6 +10758,17 @@ export class LocalServer {
   }
 
   enchRollList(rand, item, level) {
+    // 26.3: in_enchanting_table + supported_items + exclusive_set + weights
+    if (this.generator === '263') {
+      const name = item ? this.itemBareName263(item) : '';
+      const isBook = !!item && item.id === 340;
+      const existing = [];
+      if (item) for (const [id, lvl] of this.anvilEnchPairs(item)) {
+        const e = TAGS263.enchantment263(id);
+        if (e) existing.push({ name: e.name, level: lvl });
+      }
+      return ENCH263.rollEnchantList263(rand, name, level, { book: isBook, existing });
+    }
     // 1.8 EnchantmentHelper.getEnchantmentDatas: cost-windowed weighted picks
     const reg = (this.game.assets.data.enchantments || []);
     const existing = new Set(this.anvilEnchPairs(item).map(([id]) => id));
@@ -10656,16 +10823,31 @@ export class LocalServer {
     const [x, y, z] = key.split(',').map(Number);
     const shelves = this.enchShelves(x, y, z);
     let costs = [0, 0, 0], clue = [-1, -1, -1];
-    const ability = !item ? 0 : item.id === 340 ? 1 : this.enchAbility(item.id);
-    if (item && ability > 0) {
-      const r0 = this.enchJRand(en.seed ^ 0x9e3779b9);
-      const base = r0.nextInt(8) + 1 + (Math.min(15, shelves) >> 1) + r0.nextInt(Math.min(15, shelves) + 1);
-      costs = [Math.max(Math.floor(base / 3), 1), Math.floor(base * 2 / 3) + 1, Math.max(base, Math.min(15, shelves) * 2)];
-      for (let l = 0; l < 3; l++) {
-        const r = this.enchJRand((en.seed + l) | 0);
-        const list = this.enchRollList(r, item, this.enchModLevel(r, costs[l], ability));
-        if (list.length) clue[l] = (list[0].e.id & 255) | ((list[0].l & 255) << 8);
+    if (this.generator === '263') {
+      const isBook = !!item && item.id === 340;
+      const name = item ? this.itemBareName263(item) : '';
+      const existing = [];
+      if (item) for (const [id, lvl] of this.anvilEnchPairs(item)) {
+        const e = TAGS263.enchantment263(id);
+        if (e) existing.push({ name: e.name, level: lvl });
       }
+      const res = (item && (isBook || name))
+        ? ENCH263.tableOffers263({ seed: en.seed | 0, shelves, itemName: name, book: isBook, existing, randFactory: (s) => this.enchJRand(s) })
+        : { costs: [0, 0, 0], clues: [-1, -1, -1], offers: [[], [], []] };
+      costs = res.costs; clue = res.clues; en.offers = res.offers;
+    } else {
+      const ability = !item ? 0 : item.id === 340 ? 1 : this.enchAbility(item.id);
+      if (item && ability > 0) {
+        const r0 = this.enchJRand(en.seed ^ 0x9e3779b9);
+        const base = r0.nextInt(8) + 1 + (Math.min(15, shelves) >> 1) + r0.nextInt(Math.min(15, shelves) + 1);
+        costs = [Math.max(Math.floor(base / 3), 1), Math.floor(base * 2 / 3) + 1, Math.max(base, Math.min(15, shelves) * 2)];
+        for (let l = 0; l < 3; l++) {
+          const r = this.enchJRand((en.seed + l) | 0);
+          const list = this.enchRollList(r, item, this.enchModLevel(r, costs[l], ability));
+          if (list.length) clue[l] = (list[0].e.id & 255) | ((list[0].l & 255) << 8);
+        }
+      }
+      en.offers = null;
     }
     en.costs = costs; en.clue = clue;
     if (w) {
@@ -10676,6 +10858,7 @@ export class LocalServer {
   }
 
   eat(item) {
+    if (this.generator === '263') return this.eat263(item);
    // Real 1.8 food values (foodPoints, saturation points). Vanilla caps
    // saturation at the food level, not at 20, so high-saturation food
    // eaten at low hunger wastes less than the old flat cap allowed.
@@ -10703,6 +10886,35 @@ export class LocalServer {
     if (item.id === 365 && Math.random() < 0.3) this.addFx(17, 600, 2);
     // poisonous potato: 60% Hunger I 5s (vanilla)
     if (item.id === 394 && Math.random() < 0.6) this.addFx(17, 100, 0);
+    this.playSoundEvent263('entity.generic.eat', this.pos.x, this.pos.y, this.pos.z, 1, 0.9 + Math.random() * 0.2);
+    this.playSoundEvent263('entity.player.burp', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.9 + Math.random() * 0.1);
+    return true;
+  }
+
+  // 26.3 food: nutrition + saturation + consumable on_consume_effects from
+  // the real item components (44 foods), effects mapped to 1.8 effect ids.
+  eat263(item) {
+    const name = this.itemBareName263(item);
+    const food = name ? ITEMTAGS263.foodFor263(name) : null;
+    if (!food) return false;
+    this.food = Math.min(20, this.food + (food.nutrition | 0));
+    this.sat = Math.min(this.food, this.sat + (food.saturation || 0));
+    this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
+    try { this.stat('stat.useItem.' + item.id); } catch {}
+    for (const e of ITEMTAGS263.foodEffectEntries263(name) || []) {
+      if (!(e.id > 0)) continue;
+      if (e.probability !== undefined && e.probability < 1 && !(Math.random() < e.probability)) continue;
+      this.addFx(e.id, e.duration | 0, e.amplifier | 0);
+    }
+    // remove_effects entries (honey bottle clears poison)
+    for (const blk of food.effects || []) {
+      if (!blk || blk.type !== 'remove_effects') continue;
+      if (blk.probability !== undefined && blk.probability < 1 && !(Math.random() < blk.probability)) continue;
+      for (const eff of blk.effects || []) {
+        const id = ITEMTAGS263.EFFECT_IDS263[bare263(eff)];
+        if (id) { try { this.clearFx(id); } catch {} }
+      }
+    }
     this.playSoundEvent263('entity.generic.eat', this.pos.x, this.pos.y, this.pos.z, 1, 0.9 + Math.random() * 0.2);
     this.playSoundEvent263('entity.player.burp', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.9 + Math.random() * 0.1);
     return true;
@@ -11627,6 +11839,43 @@ export class LocalServer {
     return true;
   }
 
+  // ---- 26.3 tags (item 6): name helpers, dig info, 4 mined-with block tags --
+  fuelTicks263(item, kind) { return fuelValue263(item, this, kind); }
+
+  itemBareName263(stack) {
+    if (!stack) return '';
+    try { this.ensureIds263Sync(); } catch {}
+    let n = '';
+    try { n = this.itemNameOf(stack.id | 0, stack.damage || 0) || ''; } catch {}
+    if (!n && stack.name) n = stack.name;
+    if (!n) { try { n = this.itemLabel(stack.id); } catch {} }
+    return bare263(n);
+  }
+
+  // Server-authoritative 26.3 dig info: block break speed (tool component
+  // rules + the 4 mined-with tags), tier gating, correct-tool-for-drops and
+  // whole-tick break time. `held` defaults to the selected hotbar stack.
+  digInfo263(x, y, z, held) {
+    if (held === undefined) held = this.sinv && this.sinv.main && this.game ? this.sinv.main[this.game.heldSlot] : null;
+    const nb = typeof this.nativeBlock263At === 'function' ? this.nativeBlock263At(x, y, z) : null;
+    let blockName = '', row = null, hardness = 0;
+    if (nb && !nb.air && nb.row) {
+      blockName = bare263(nb.name); row = nb.row; hardness = row.hardness ?? 0;
+    } else {
+      let s = 0;
+      try { s = this.getBlock(x, y, z) | 0; } catch { s = 0; }
+      const id = idOf(s), meta = metaOf(s);
+      try { row = this.blockDef(id); } catch { row = null; }
+      hardness = row ? (row.hardness ?? 0) : 0;
+      try { const bs = blockStateFor(id, meta); if (bs && bs.name) blockName = bare263(bs.name); } catch {}
+      if (!blockName && row) blockName = bare263(row.name263 || row.name);
+    }
+    const itemName = this.itemBareName263(held);
+    const requiresTool = blockName ? MINING263.blockNeedsTool263(blockName, row) : false;
+    const info = MINING263.miningInfo263({ itemName, blockName, hardness, requiresTool });
+    return { x, y, z, blockName, itemName, hardness, requiresTool, ...info };
+  }
+
   onDig(p) {
     const { status, location } = p;
     const { x, y, z } = location;
@@ -11651,6 +11900,10 @@ export class LocalServer {
       return;
     }
     if (status === 1) return; // cancel
+    // 26.3: record the dig start with the tag-based speed/harvest info
+    if (status === 0) {
+      try { this.digStart263 = { x, y, z, tick: this.tickN | 0, info: this.digInfo263(x, y, z) }; } catch {}
+    }
     // dragon eggs teleport on the first punch (vanilla: unmineable by hand);
     // catch it before the survival status-0 filter below
     if ((status === 0 || status === 2) && this.gameMode !== 3 && idOf(this.getBlock(x, y, z)) === 122) {
@@ -11704,19 +11957,17 @@ export class LocalServer {
     let noDrop = false;
     if (!creative) {
       const held = this.sinv.main[this.game.heldSlot];
-      let need;
       if (nativeLive) {
-        // Rich 26.3 rows carry the official harvest level / tool tags; only
-        // the legacy rows carry requiresTool explicitly.
-        need = def.requiresTool !== undefined
-          ? def.requiresTool && !!def.harvestTools
-          : ((def.harvestLevel | 0) > 0);
+        // 26.3 path: the real block tags + tool rules decide speed and drops.
+        const info = this.digInfo263(x, y, z, held);
+        this.lastDigInfo263 = info;
+        if (info.requiresTool && !info.canHarvest) noDrop = true;
       } else {
-        need = def.requiresTool !== undefined
+        const need = def.requiresTool !== undefined
           ? def.requiresTool && !!def.harvestTools
           : ((def.hardness ?? 0) >= 1.5 && !!def.harvestTools);
+        if (need && (!held || !def.harvestTools || !def.harvestTools[held.id])) noDrop = true;
       }
-      if (need && (!held || !def.harvestTools || !def.harvestTools[held.id])) noDrop = true;
       // damage the tool
       if (held && (this.maxDura.get(held.id) || 0) > 0 && def.hardness > 0) {
         held.damage = (held.damage || 0) + 1;
@@ -11973,6 +12224,7 @@ export class LocalServer {
     const fortune = heldTool ? (this.enchLvlOf(heldTool, 35) | 0) : 0;
     const toolName = heldTool ? bare263((typeof this.itemLabel === 'function' && this.itemLabel(heldTool.id)) || '') : '';
     const toolStackName = heldTool && heldTool.name ? bare263(heldTool.name) : '';
+    const toolName263 = heldTool && typeof this.itemBareName263 === 'function' ? this.itemBareName263(heldTool) : '';
     const isShears = !!heldTool && (heldTool.id === 359 || toolName === 'shears' || toolStackName === 'shears');
     const isSilk = silk > 0;
     const ri = typeof randInt === 'function' ? randInt : (n) => Math.floor(Math.random() * n);
@@ -11998,6 +12250,14 @@ export class LocalServer {
     const toolTagOk = (tag) => {
       const t = bare263(tag);
       if (!heldTool) return false;
+      if (toolName263) {
+        // 26.3 item tags (pickaxes, axes, shovels, hoes, swords,
+        // cluster_max_harvestables) + the shears tool component
+        if (t === 'shears') return ITEMTAGS263.isShears263(toolName263);
+        const alias = { pickaxe: 'pickaxes', axe: 'axes', shovel: 'shovels', hoe: 'hoes', sword: 'swords' }[t];
+        if (TAGS263.tag263('item', t).length > 0) return TAGS263.hasTag263('item', t, toolName263);
+        if (alias) return TAGS263.hasTag263('item', alias, toolName263);
+      }
       if (t === 'shears') return isShears;
       const isPick = /_pickaxe$/.test(toolName) || [257, 270, 274, 278, 285].includes(heldTool.id);
       const isAxe = /_axe$/.test(toolName);
@@ -14132,6 +14392,7 @@ export class LocalServer {
         m.charged = true;
         sendMobMeta263(this, m, { force: true });
       }
+      if (this.generator === '263') m._lootDmg = { lightning: true };
       this.mobs.hurt(m.id, 5, sx, sz);
     }
   }
@@ -15644,12 +15905,17 @@ export class LocalServer {
       if (f.burn > 0) f.burn--;
       if (f.burn <= 0) this.setFurnaceLit(key, false);
       const resultCount = rec && rec.count ? rec.count : 1;
-      const fv = fuel ? fuelValue263(fuel, this) : 0;
+      const fv = fuel ? fuelValue263(fuel, this, kind) : 0;
       const maxOut = result !== undefined ? ((this.stackSize && this.stackSize.get(result)) || 64) : 64;
       if (f.burn <= 0 && result !== undefined && fuel && fv > 0 && (!out || (out.id === result && (out.damage || 0) === (rec.meta || 0) && out.count + resultCount <= maxOut))) {
         f.burn = f.burnMax = fv;
+        const remName = this.generator === '263' ? ITEMTAGS263.furnaceFuelRemainder263(this.itemBareName263(fuel)) : null;
         if (fuel.id === 327) fuel.id = 325; // lava bucket -> bucket
-        else { fuel.count--; if (fuel.count <= 0) f.slots[1] = null; }
+        else if (remName) {
+          // 26.3 use_remainder component (e.g. lava bucket -> bucket)
+          const rid = this.itemId263ForDrop(remName);
+          fuel.id = (rid !== null && rid !== undefined) ? rid : 325; fuel.damage = 0;
+        } else { fuel.count--; if (fuel.count <= 0) f.slots[1] = null; }
         this.setFurnaceLit(key, true);
       }
       if (f.burn > 0 && result !== undefined && (!out || (out.id === result && (out.damage || 0) === (rec.meta || 0) && out.count + resultCount <= maxOut))) {
@@ -16537,8 +16803,10 @@ export class LocalServer {
       one(m.x, m.y, m.z, 0.6, m.type === 56 ? 1.9 : 1.8, (dmg, kb, dx, dz, dist) => {
         const inv = dist > 0 ? 1 / dist : 0;
         const kv = kb > 0 ? { x: dx * inv * kb, y: kb, z: dz * inv * kb } : null;
-        if (dmg > 0) this.mobs.hurt(m.id, dmg, x, z, 1, 0, 0, kv);
-        else if (kv) { m.vx += kv.x; m.vz += kv.z; m.vy = Math.max(m.vy, kv.y); }
+        if (dmg > 0) {
+          if (this.generator === '263') m._lootDmg = { explosion: true };
+          this.mobs.hurt(m.id, dmg, x, z, 1, 0, 0, kv);
+        } else if (kv) { m.vx += kv.x; m.vz += kv.z; m.vy = Math.max(m.vy, kv.y); }
       });
     }
   }

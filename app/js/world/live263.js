@@ -324,6 +324,29 @@ export function isRichBlockDef(blockDef) {
     blockDef.shapeBoxes !== undefined));
 }
 
+/** True when a block row carries real 26.3 tool/harvest metadata (enriched
+ *  legacy rows and rich live rows). Plain 1.8 block defs stay on the legacy
+ *  path in Items.strVsBlock / Items.canHarvest. */
+export function is263AwareBlockDef(blockDef) {
+  return !!(blockDef && (blockDef.name263 !== undefined || blockDef.block263Id !== undefined ||
+    typeof blockDef.requiresTool === 'boolean' || Array.isArray(blockDef.harvestToolNames)));
+}
+
+/** Real 26.3 bare block name of a live/legacy row (legacy ids map through the
+ *  state table, e.g. legacy "web" -> 26.3 "cobweb"). */
+export function blockName263ForRow(blockDef) {
+  if (!blockDef) return '';
+  const explicit = bare263(blockDef.name263 || '');
+  if (explicit) return explicit;
+  if (Number.isInteger(blockDef.id)) {
+    try {
+      const s = blockStateFor(blockDef.id, 0);
+      if (s && s.name) return bare263(s.name);
+    } catch { /* row without a 26.3 state (modded block) */ }
+  }
+  return bare263(blockDef.name || '');
+}
+
 /** Effective harvest tier of an item (0 wood/gold, 1 stone/copper, 2 iron, 3 diamond, 4 netherite). */
 export function itemHarvestTier(item, def = null) {
   const info = itemToolInfo(item, def);

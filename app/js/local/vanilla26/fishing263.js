@@ -38,6 +38,7 @@
 
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 import { playSound263 as emitSound263 } from './sounds263.js';
+import { enchantmentsInTag263, enchantmentSupports263 } from './tags263.js';
 
 export const FISHING263 = Object.freeze({
   version: '26.3',
@@ -109,46 +110,15 @@ export const FISH_HOOK_TIMING = Object.freeze({
 export const FISHING_MAX_DURABILITY = Object.freeze({ bow: 384, fishing_rod: 64, leather_boots: 65 });
 
 // Enchant ids used by the legacy NBT shape read by LocalServer.anvilEnchPairs.
-// on_random_loot pool is approximated by this list.
-export const FISHING_ENCHANTS263 = Object.freeze([
-  { id: 34, name: 'unbreaking', max: 3, items: ['bow', 'fishing_rod', 'book'] },
-  { id: 70, name: 'mending', max: 1, items: ['bow', 'fishing_rod', 'book'] },
-  { id: 71, name: 'vanishing_curse', max: 1, items: ['bow', 'fishing_rod', 'book'] },
-  { id: 48, name: 'power', max: 5, items: ['bow', 'book'] },
-  { id: 49, name: 'punch', max: 2, items: ['bow', 'book'] },
-  { id: 50, name: 'flame', max: 1, items: ['bow', 'book'] },
-  { id: 51, name: 'infinity', max: 1, items: ['bow', 'book'] },
-  { id: 61, name: 'luck_of_the_sea', max: 3, items: ['fishing_rod', 'book'] },
-  { id: 62, name: 'lure', max: 3, items: ['fishing_rod', 'book'] },
-  { id: 0, name: 'protection', max: 4, items: ['book'] },
-  { id: 1, name: 'fire_protection', max: 4, items: ['book'] },
-  { id: 2, name: 'feather_falling', max: 4, items: ['book'] },
-  { id: 3, name: 'blast_protection', max: 4, items: ['book'] },
-  { id: 4, name: 'projectile_protection', max: 4, items: ['book'] },
-  { id: 5, name: 'respiration', max: 3, items: ['book'] },
-  { id: 6, name: 'aqua_affinity', max: 1, items: ['book'] },
-  { id: 7, name: 'thorns', max: 3, items: ['book'] },
-  { id: 8, name: 'depth_strider', max: 3, items: ['book'] },
-  { id: 9, name: 'frost_walker', max: 2, items: ['book'] },
-  { id: 10, name: 'binding_curse', max: 1, items: ['book'] },
-  { id: 16, name: 'sharpness', max: 5, items: ['book'] },
-  { id: 17, name: 'smite', max: 5, items: ['book'] },
-  { id: 18, name: 'bane_of_arthropods', max: 5, items: ['book'] },
-  { id: 19, name: 'knockback', max: 2, items: ['book'] },
-  { id: 20, name: 'fire_aspect', max: 2, items: ['book'] },
-  { id: 21, name: 'looting', max: 3, items: ['book'] },
-  { id: 22, name: 'sweeping_edge', max: 3, items: ['book'] },
-  { id: 32, name: 'efficiency', max: 5, items: ['book'] },
-  { id: 33, name: 'silk_touch', max: 1, items: ['book'] },
-  { id: 35, name: 'fortune', max: 3, items: ['book'] },
-  { id: 52, name: 'loyalty', max: 3, items: ['book'] },
-  { id: 53, name: 'impaling', max: 5, items: ['book'] },
-  { id: 54, name: 'riptide', max: 3, items: ['book'] },
-  { id: 55, name: 'channeling', max: 1, items: ['book'] },
-  { id: 56, name: 'multishot', max: 1, items: ['book'] },
-  { id: 57, name: 'quick_charge', max: 3, items: ['book'] },
-  { id: 58, name: 'piercing', max: 4, items: ['book'] },
-]); // Book-only ids beyond the real bow/rod entries are a simplified pool.
+// Real 26.3 on_random_loot enchantment tag + supported_items item tags decide
+// the fishable enchantment pool (mending is id 78, vanishing_curse 86,
+// sweeping_edge 84; classic 1.8 enchantments keep their legacy ids).
+export const FISHING_ENCHANTS263 = Object.freeze(
+  enchantmentsInTag263('on_random_loot').map((e) => ({
+    id: e.id, name: e.name, max: e.maxLevel,
+    items: ['bow', 'fishing_rod', 'book'].filter((it) => it === 'book' || enchantmentSupports263(e.name, it)),
+  })).filter((e) => e.items.length)
+);
 
 const BARE = (s) => String(s || '').replace(/^minecraft:/, '');
 

@@ -16,13 +16,15 @@
 //     hopper_minecart (+ contents); spawner and command-block carts drop one
 //     plain minecart item;
 //   * an exploded TNT cart drops nothing;
-//   * furnace cart fuel is 3,600 ticks per coal/charcoal, capped at 32,000;
+//   * furnace cart fuel takes the 26.3 item tag furnace_minecart_fuel
+//     (coal + charcoal) and adds 3,600 ticks per item, capped at 32,000;
 //   * spawner cart defaults: pig, delay 200..800, spawn count 4, range 4,
 //     required player range 16, max nearby entities 6;
 //   * TNT cart fuse is 80 ticks; explosion power 4 unless NBT explosion_power
 //     is set.
 import { getEntity263ByName } from '../../world/entities263.js';
-import { ContainerWindow } from '../../modules/shared.js';
+import { ContainerWindow, isIds263Ready, itemName263 } from '../../modules/shared.js';
+import { hasTag263, tag263 } from './tags263.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 import { playSound263 } from './sounds263.js';
 
@@ -428,21 +430,50 @@ export function suckCart263(s, id, c) {
   }
 }
 
-function coalStack(held) {
-  if (!held) return false;
-  const id = held.id | 0;
-  if (id === LEGACY_COAL || id === LEGACY_CHARCOAL) return true;
-  const nm = bare(held.name || (held.itemId263 !== undefined ? '' : ''));
-  return nm === 'coal' || nm === 'charcoal';
+// 26.3 item name of a held stack (bare, no namespace). Works with the live
+// ids table when it is ready and with plain stack fixtures that carry `name`.
+function heldName263(s, held) {
+  if (!held) return '';
+  const id = held.id | 0, dmg = held.damage | 0;
+  if (id === LEGACY_COAL && dmg === 1) return 'charcoal'; // 1.8 coal:1
+  const own = bare(held.name263 || held.name || '');
+  if (own && !/\s/.test(own) && !/^[A-Z]/.test(own)) return own;
+  // A stack with no explicit name and the legacy coal ids is 1.8 coal; the
+  // id-space lookup would otherwise return an unrelated 26.3 item/block.
+  if (id === LEGACY_COAL) return 'coal';
+  if (id === LEGACY_CHARCOAL) return 'charcoal';
+  try {
+    if (isIds263Ready()) {
+      const n = bare(itemName263(id, dmg));
+      if (n) return n;
+    }
+  } catch { }
+  return own;
+}
+
+// 26.3 furnace_minecart_fuel tag members (resolved: charcoal, coal).
+export function furnaceMinecartFuels263() {
+  return tag263('item', 'furnace_minecart_fuel').slice();
+}
+
+function fuelStack263(s, held) {
+  const name = heldName263(s, held);
+  if (name && hasTag263('item', 'furnace_minecart_fuel', name)) return true;
+  // legacy fallback (1.8 ids) when no name is available
+  if (!name) {
+    const id = held.id | 0;
+    return id === LEGACY_COAL || id === LEGACY_CHARCOAL;
+  }
+  return false;
 }
 
 export function fuelCart263(s, id) {
-  // MinecartFurnace.interact: coal/charcoal adds 3,600 fuel ticks up to 32,000
-  // and pushes the cart away from the player.
+  // MinecartFurnace.interact: a furnace_minecart_fuel item adds 3,600 fuel
+  // ticks up to 32,000 and pushes the cart away from the player.
   const c = s.carts && s.carts.get(id);
   if (!c) return;
   const held = s.sinv && s.sinv.main && s.game ? s.sinv.main[s.game.heldSlot] : null;
-  if (!coalStack(held)) return;
+  if (!fuelStack263(s, held)) return;
   if ((c.fuel | 0) + 3600 <= 32000) {
     c.fuel = (c.fuel | 0) + 3600;
     if (!isCreative(s)) {

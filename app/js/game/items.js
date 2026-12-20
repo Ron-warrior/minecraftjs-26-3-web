@@ -4,7 +4,9 @@ import { simplify } from '../protocol/nbt.js';
 import { blocks } from '../world/blocks.js';
 import {
   initLive263, itemToolInfo, isRichBlockDef, tierCanHarvest,
+  blockName263ForRow, is263AwareBlockDef,
 } from '../world/live263.js';
+import * as mining263 from '../local/vanilla26/mining263.js';
 import { ItemNames } from './itemnames.js';
 import { POTIONS, getPotionEffects, liquidColor, modifierAmount } from './potionhelper.js';
 
@@ -13,7 +15,26 @@ const ENCH_NAMES = {
   6: 'waterWorker', 7: 'thorns', 8: 'waterWalker', 16: 'damage.all', 17: 'damage.undead', 18: 'damage.arthropods',
   19: 'knockback', 20: 'fire', 21: 'lootBonus', 32: 'digging', 33: 'untouching', 34: 'durability', 35: 'lootBonusDigger',
   48: 'arrowDamage', 49: 'arrowKnockback', 50: 'arrowFire', 51: 'arrowInfinite', 61: 'lootBonusFishing', 62: 'fishingSpeed',
+  // 26.3 post-1.8 enchantments (ids 70..87 from app/data/mc263-enchantments.json);
+  // LANG_ALIAS in assets.js maps 'enchantment.<name>' to enchantment.minecraft.<name>.
+  70: 'binding_curse', 71: 'breach', 72: 'channeling', 73: 'density', 74: 'frost_walker',
+  75: 'impaling', 76: 'loyalty', 77: 'lunge', 78: 'mending', 79: 'multishot', 80: 'piercing',
+  81: 'quick_charge', 82: 'riptide', 83: 'soul_speed', 84: 'sweeping_edge', 85: 'swift_sneak',
+  86: 'vanishing_curse', 87: 'wind_burst',
 };
+
+// Bare 26.3 item name for a live stack (legacy ids resolve through the item row).
+const bare263Item = (s) => String(s == null ? '' : s).replace(/^#/, '').replace(/^minecraft:/, '');
+
+// Does this block need the correct tool for drops? Legacy rows carry the
+// explicit flag; rich/live rows read the 26.3 tag rule (blockNeedsTool263 from
+// mining263.js when present, else the needs_*_tool tiers).
+function blockNeedsTool263For(row, name) {
+  if (row && typeof row.requiresTool === 'boolean') return row.requiresTool;
+  if (typeof mining263.blockNeedsTool263 === 'function') return !!mining263.blockNeedsTool263(name);
+  if (name === 'cobweb' || name === 'snow_block') return true;
+  try { return mining263.requiredTier263(name) > 0; } catch { return false; }
+}
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
@@ -325,8 +346,30 @@ export class Items {
     return 'none';
   }
 
+  // 26.3 block break speed / harvest for a live block row, read from the real
+  // tags (mined-with block tags, needs_*_tool tiers, item tool rules).
+  miningInfo263(item, blockDef) {
+    const name = blockName263ForRow(blockDef);
+    const def = item ? this.def(item.id) : null;
+    const itemName = item ? bare263Item((def && def.name) || item.name263 || item.name || '') : '';
+    const requiresTool = blockNeedsTool263For(blockDef, name);
+    return {
+      blockName: name,
+      itemName,
+      requiresTool,
+      speed: mining263.miningSpeed263(itemName, name),
+      canHarvest: mining263.canHarvest263(itemName, name, { requiresTool }),
+    };
+  }
+
   // ItemTool.getStrVsBlock
-  strVsBlock(item, blockDef) {
+  strVsBlock(item, blockDef, opts = {}) {
+    // 26.3 rows (enriched legacy rows and rich live rows) use the tag-driven
+    // rules. Plain 1.8 block defs, or opts.legacy from a legacy chunk, keep
+    // the old 1.8 material/table path exactly as before.
+    if (!opts.legacy && is263AwareBlockDef(blockDef)) {
+      return item ? this.miningInfo263(item, blockDef).speed : this.miningInfo263(null, blockDef).speed;
+    }
     if (!item) return 1;
     const def = this.def(item.id);
     const info = itemToolInfo(item, def);
@@ -376,8 +419,9 @@ export class Items {
     return 1;
   }
 
-  canHarvest(item, blockDef) {
+  canHarvest(item, blockDef, opts = {}) {
     if (!blockDef) return true;
+    if (!opts.legacy && is263AwareBlockDef(blockDef)) return this.miningInfo263(item, blockDef).canHarvest;
     const ht = blockDef.harvestTools;
     const hasHt = ht && typeof ht === 'object' && Object.keys(ht).length > 0;
     const level = Number.isFinite(blockDef.harvestLevel) ? blockDef.harvestLevel : -1;

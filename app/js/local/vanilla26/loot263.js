@@ -1,6 +1,8 @@
 // JS reference evaluator for real 26.3 mob loot tables.
 // Mirrors rustcore/src/loot.rs (same draw order, same Java LCG).
 import DATA from './loot-data263.js';
+import { entityHasTag263 } from './entity-tags263.js';
+import { damageHasTag263 } from './damage263.js';
 
 const TABLES = DATA.tables;
 const TABLE_NAMES = Object.keys(TABLES);
@@ -82,6 +84,41 @@ function condWhoKind(who, ctx) {
   if (who === 'direct_entity') return ctx[13] | 0;
   return ctx[0] | 0;
 }
+// Raw who slot for entity-tag checks: a legacy mob type id or a bare 26.3
+// entity name string ('zombie', 'minecraft:zombie').
+function condWhoRaw(who, ctx) {
+  if (who === 'attacker') return ctx[10];
+  if (who === 'direct_attacker') return ctx[11];
+  if (who === 'source_entity') return ctx[12];
+  if (who === 'direct_entity') return ctx[13];
+  return ctx[0];
+}
+// Legacy engine mob type id -> real 26.3 entity name (for entity tags).
+function entityNameForKind(kind, ctx) {
+  const k = kind | 0;
+  let name = MOB_TABLE[k];
+  if (!name) return '';
+  if (k === 51 && ((ctx[16] | 0) & 1)) name = 'entities/wither_skeleton';
+  if (k === 68 && ((ctx[16] | 0) & 2)) name = 'entities/elder_guardian';
+  return name.replace(/^entities\//, '');
+}
+function condWhoEntityName(who, ctx) {
+  const raw = condWhoRaw(who, ctx);
+  if (typeof raw === 'string') {
+    return raw.replace(/^minecraft:/, '').replace(/^entities\//, '');
+  }
+  const k = raw | 0;
+  return k > 0 ? entityNameForKind(k, ctx) : '';
+}
+// ctx[15] damage-source contract:
+//   string -> a damage cause or 26.3 damage type name ('arrow', 'lightning_bolt',
+//             'in_fire', ...), checked with the real damage_type tag table;
+//   number -> bit mask: 1 is_projectile, 2 is_lightning, 4 is_explosion,
+//             8 is_fire, 16 is_freezing, 32 is_fall, 64 is_drowning.
+const DAMAGE_TAG_BITS = {
+  is_projectile: 1, is_lightning: 2, is_explosion: 4, is_fire: 8,
+  is_freezing: 16, is_fall: 32, is_drowning: 64,
+};
 function evalCond(c, ctx, state) {
   if (!c) return true;
   switch (c.type) {
@@ -107,8 +144,9 @@ function evalCond(c, ctx, state) {
       return v === c.value;
     }
     case 'etype_tag': {
-      const k = condWhoKind(c.who, ctx);
-      return c.tag === 'skeletons' ? (k === 51 || k === 111 || k === 125 || k === 143 || k === 156) : false;
+      // Real 26.3 entity_type tag lookup (skeletons, undead, arthropod, ...).
+      const name = condWhoEntityName(c.who, ctx);
+      return !!name && entityHasTag263(name, c.tag);
     }
     case 'etype': return condWhoKind(c.who, ctx) === (c.kind || 0);
     case 'direct_etype': return (ctx[13] | 0) === (c.kind || 0);
@@ -119,9 +157,15 @@ function evalCond(c, ctx, state) {
       return (src === 134 || src === 200) && (ctx[14] | 0) === want;
     }
     case 'damage_tag': {
-      const bit = c.tag === 'is_projectile' ? 1 : (c.tag === 'is_lightning' ? 2 : 4);
-      const set = ((ctx[15] | 0) & bit) !== 0;
-      return set === c.expected;
+      const src = ctx[15];
+      let set;
+      if (typeof src === 'string' && src) {
+        set = damageHasTag263(src, c.tag);
+      } else {
+        const bit = DAMAGE_TAG_BITS[c.tag] || 0;
+        set = bit !== 0 && (((src | 0) & bit) !== 0);
+      }
+      return set === !!c.expected;
     }
     case 'sheep_color': return (ctx[6] | 0) === c.color;
     case 'sheep_sheared': return ((ctx[7] | 0) !== 0) === c.sheared;
@@ -132,9 +176,14 @@ function evalCond(c, ctx, state) {
       return sz >= c.value && sz <= c.value2;
     }
     case 'vehicle': return (ctx[9] | 0) === (c.kind || 0);
-    case 'mainhand_smelts': return (ctx[4] | 0) !== 0;
+    case 'mainhand_smelts': return ctx[4] === true || (ctx[4] | 0) !== 0;
     default: return false;
   }
+}
+
+/** Evaluate one compact loot condition against a roll context (for tests/tools). */
+export function lootConditionMatches263(cond, ctx, state = { s: 0n }) {
+  return !!evalCond(cond, ctx, state);
 }
 function condsPass(conds, ctx, state) {
   if (!conds) return true;

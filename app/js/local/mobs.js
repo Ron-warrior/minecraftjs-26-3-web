@@ -4,10 +4,14 @@
 import { chunkRandom, JavaRandom } from './random.js';
 import { newEffects, addEffect, effectAmp, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { SKELETON_SPEED, skeletonUncertainty, skeletonArrowDamage, tippedDuration } from './vanilla/arrow.js';
-import { getPotionEffects } from '../modules/shared.js';
+import { getPotionEffects, isIds263Ready, itemName263 as _itemName263 } from '../modules/shared.js';
 import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
 import { SUPPORTED_MOB_TYPES, mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
 import { rollMobLoot } from './vanilla26/loot263.js';
+import { isSmiteSensitive263, isArthropod263 } from './vanilla26/entity-tags263.js';
+import { isBreedFood263 } from './vanilla26/item-tags263.js';
+import { smeltsLootEnchant263 } from './vanilla26/enchant263.js';
+import { enchantment263 } from './vanilla26/tags263.js';
 import { NATURAL_SPAWNS263_BY_ID } from './vanilla26/mob-spawn-data263.js';
 import { mobMetadata263, sendMobMeta263, mobMetaForFields263, recordMobMeta263, mobMetaIndex263, mobEntityName263, ownerUuidFor263 } from './vanilla26/mob-meta263.js';
 import { playSound263, playEntitySound263, playBlockSound263, entitySoundName263, entitySoundOptions263 } from './vanilla26/sounds263.js';
@@ -182,6 +186,38 @@ export function mobBoxesTouch(a, b) {
          A[5] + MOB_PUSH_EXPAND > B[2] && A[2] - MOB_PUSH_EXPAND < B[5];
 }
 
+// Legacy mob type id -> real 26.3 entity name (same table as server.js's
+// mapped_entity_type response). Used for entity_type tag lookups.
+const MOB_NAME263 = {
+  50: 'creeper', 51: 'skeleton', 52: 'spider', 53: 'giant', 54: 'zombie', 55: 'slime', 56: 'ghast',
+  57: 'zombified_piglin', 58: 'enderman', 59: 'cave_spider', 60: 'silverfish', 61: 'blaze',
+  62: 'magma_cube', 63: 'ender_dragon', 64: 'wither', 65: 'bat', 66: 'witch', 67: 'endermite',
+  68: 'guardian', 69: 'shulker', 90: 'pig', 91: 'sheep', 92: 'cow', 93: 'chicken', 94: 'squid', 95: 'wolf',
+  96: 'mooshroom', 97: 'snow_golem', 98: 'ocelot', 99: 'iron_golem', 100: 'horse', 101: 'rabbit',
+  102: 'turtle', 103: 'drowned', 104: 'phantom', 105: 'cod', 106: 'salmon', 107: 'pufferfish',
+  108: 'tropical_fish', 109: 'dolphin', 110: 'husk', 111: 'stray', 112: 'polar_bear',
+  113: 'vindicator', 114: 'evoker', 115: 'vex', 116: 'llama', 117: 'parrot', 118: 'zombie_horse',
+  119: 'donkey', 120: 'villager',
+  121: 'allay', 122: 'armadillo', 123: 'axolotl', 124: 'bee', 125: 'bogged',
+  126: 'breeze', 127: 'camel', 128: 'camel_husk', 129: 'cat', 130: 'copper_golem',
+  131: 'creaking', 132: 'elder_guardian', 133: 'fox', 134: 'frog', 135: 'happy_ghast',
+  136: 'glow_squid', 137: 'goat', 138: 'hoglin', 139: 'illusioner', 140: 'mule',
+  141: 'nautilus', 142: 'panda', 143: 'parched', 144: 'piglin', 145: 'piglin_brute',
+  146: 'pillager', 147: 'ravager', 148: 'skeleton_horse', 149: 'sniffer', 150: 'strider',
+  151: 'sulfur_cube', 152: 'tadpole', 153: 'trader_llama', 154: 'wandering_trader',
+  155: 'warden', 156: 'wither_skeleton', 157: 'zoglin', 158: 'zombie_nautilus',
+  159: 'zombie_villager',
+};
+
+export function mobName263(type) {
+  return MOB_NAME263[type | 0] || null;
+}
+
+const bareName = (s) => String(s == null ? '' : s).replace(/^minecraft:/, '');
+
+// Villager willingness quota per 26.3 item name (bread 3; crops 12).
+const VILLAGER_FOOD_QUOTA263 = { bread: 3, carrot: 12, potato: 12, beetroot: 12 };
+
 export class Mobs {
   constructor(server) {
     this.s = server;
@@ -196,6 +232,27 @@ export class Mobs {
     // UUIDLeast). New spawns never reuse a saved slot: restoreMob() only
     // stamps a UUID when the save is loaded once.
     this._uuidN = 0;
+  }
+
+  // True in native 26.3 worlds: item/entity/enchantment tags drive gameplay.
+  // Legacy 1.8 worlds (and test stubs without a generator) keep the old path.
+  tags263On() {
+    return !!(this.s && this.s.generator === '263');
+  }
+
+  // Bare 26.3 item name for a live stack (item tags live in 26.3 names).
+  heldName263(held) {
+    if (!held) return '';
+    const direct = bareName(held.name || held.itemName263 || '');
+    if (direct) return direct;
+    try { if (isIds263Ready()) return bareName(_itemName263(held.id | 0, held.damage || 0)); } catch {}
+    try {
+      if (this.s && typeof this.s.itemLabel === 'function') {
+        const l = this.s.itemLabel(held.id);
+        if (l && l !== String(held.id)) return bareName(l);
+      }
+    } catch {}
+    return '';
   }
 
   mobUuid() {
@@ -828,6 +885,7 @@ export class Mobs {
     // hurting a parrot stands it up (vanilla: damage clears the sit order)
     if (m.type === 117 && m.sitting) { m.sitting = false; this.sendParrotMeta(m); }
     if (m.health <= 0) this.kill(id, loot, pk);
+    else m._lootDmg = null; // a non-lethal hit never brands a later death
   }
 
   _lootRngState() {
@@ -849,6 +907,19 @@ export class Mobs {
     ctx[2] = loot | 0;
     ctx[3] = (m.burnT || 0) > 0 ? 1 : 0;
     ctx[4] = 0;
+    // 26.3 worlds: mainhand_smelts comes from the smelts_loot enchantment tag
+    // (fire_aspect). Legacy worlds keep the historical 0.
+    if (this.tags263On()) {
+      try {
+        const held = this.s.sinv && this.s.sinv.main ? this.s.sinv.main[(this.s.game && this.s.game.heldSlot) || 0] : null;
+        if (held && typeof this.s.anvilEnchPairs === 'function') {
+          for (const [eid] of this.s.anvilEnchPairs(held)) {
+            const e = enchantment263(eid | 0);
+            if (e && smeltsLootEnchant263(e.name)) { ctx[4] = 1; break; }
+          }
+        }
+      } catch {}
+    }
     ctx[5] = (m.baby || 0) > 0 ? 1 : 0;
     ctx[6] = m.fleece === undefined ? 0 : (m.fleece | 0);
     ctx[7] = m.sheared ? 1 : 0;
@@ -856,6 +927,16 @@ export class Mobs {
     const mount = m.riderOf ? this.list.get(m.riderOf) : null;
     ctx[9] = mount ? (mount.type | 0) : 0;
     ctx[16] = (m.type === 51 && m.wither ? 1 : 0) | (m.type === 68 && m.elder ? 2 : 0);
+    // 26.3 worlds: attacker/direct/source legacy type ids and the killing
+    // blow's damage tags, set by server.js in m._lootDmg before hurt/kill.
+    if (this.tags263On() && m._lootDmg) {
+      const d = m._lootDmg;
+      ctx[10] = d.attacker | 0;
+      ctx[11] = d.direct | 0;
+      ctx[12] = d.source | 0;
+      ctx[13] = d.directEntity | 0;
+      ctx[15] = (d.projectile ? 1 : 0) | (d.lightning ? 2 : 0) | (d.explosion ? 4 : 0) | (d.fire ? 8 : 0);
+    }
     return ctx;
   }
 
@@ -940,6 +1021,7 @@ export class Mobs {
     // smelt, sheep colour, slime size, frog variants, skeleton tags, etc.).
     // On Rust deaths the kernel already emitted the table drops as event 3.
     if (lootOn && !opts.rustLoot) this._dropLootTable(m, pk, loot);
+    m._lootDmg = null;
     // Code-only drops that are not in the vanilla entity tables.
     if (lootOn) {
       // enderman drops its carried block (vanilla)
@@ -1100,11 +1182,15 @@ export class Mobs {
         // vanilla EnchantmentDamage.calcDamageByCreature: sharpness =
         // level * 1.25 (MCP 1.8.9, both MCP trees agree)
         if (sh > 0) dmg += 1.25 * sh;
+        const is263 = this.tags263On();
+        const mname263 = is263 ? mobName263(m.type) : null;
         const UNDEAD = [54, 51, 64, 57, 110, 111], ARTHRO = [52, 59, 60, 67];
         const sm = lv(17);
-        if (sm > 0 && UNDEAD.includes(m.type)) dmg += 2.5 * sm;
+        const smiteHit = is263 ? !!mname263 && isSmiteSensitive263(mname263) : UNDEAD.includes(m.type);
+        if (sm > 0 && smiteHit) dmg += 2.5 * sm;
         const bo = lv(18);
-        if (bo > 0 && ARTHRO.includes(m.type)) {
+        const baneHit = is263 ? !!mname263 && isArthropod263(mname263) : ARTHRO.includes(m.type);
+        if (bo > 0 && baneHit) {
           dmg += 2.5 * bo;
           // vanilla EnchantmentDamage.onEntityDamaged: bane inflicts
           // Slowness IV (amp 3) for 20 + rand(10*lv) ticks
@@ -1161,6 +1247,7 @@ export class Mobs {
     if (m && m.type === 68 && p.mouse === 1) this.s.damage(2, 'mob', m.id);
     // fire aspect lights the target (vanilla 4s per level, 1 hp/s)
     if (fireSecs > 0 && !this.s.isCreative()) { m.burnT = fireSecs * 20; this.sendBurnMeta(m); }
+    if (m) m._lootDmg = { attacker: 0 }; // 26.3: melee blow, not a projectile/bolt
     this.hurt(p.target, this.s.isCreative() ? 1000 : dmg, this.s.pos.x, this.s.pos.z, kbMul, loot, 1);
     // vanilla: a landed melee attack costs 0.1 exhaustion
     if (!this.s.isCreative()) this.s.addExhaustion(0.1);
@@ -1177,7 +1264,16 @@ export class Mobs {
     // Villagers are the exception (below): food accumulates in their own
     // inventory toward willingness, never love.
     const foods = LOVE_FOOD[m.type];
-    if (!foods || !held || !foods.includes(held.id)) return false;
+    let foodOk;
+    if (this.tags263On()) {
+      // 26.3: the mob's *_food item tag decides (no hardcoded id lists).
+      const nm = mobName263(m.type);
+      const iname = this.heldName263(held);
+      foodOk = !!nm && !!iname && isBreedFood263(nm, iname);
+    } else {
+      foodOk = !!foods && !!held && foods.includes(held.id);
+    }
+    if (!foodOk) return false;
     const s = this.s;
     const takeOne = () => {
       if (s.isCreative()) return;
@@ -1221,6 +1317,29 @@ export class Mobs {
   }
   villagerWilling(m) {
     // consume the willingness quota out of the villager inventory when met
+    if (this.tags263On()) {
+      // 26.3: quota by item name (bread 3; carrot/potato/beetroot 12).
+      const vname = (sl) => {
+        if (sl && sl.name) return bareName(sl.name);
+        try { if (isIds263Ready()) return bareName(_itemName263(sl.id | 0, sl.damage || 0)); } catch {}
+        return '';
+      };
+      for (const [name, n] of Object.entries(VILLAGER_FOOD_QUOTA263)) {
+        let have = 0;
+        for (const sl of (m.vinv || [])) if (sl && vname(sl) === name) have += sl.count || 0;
+        if (have >= n) {
+          let left = n;
+          for (const sl of m.vinv) {
+            if (!sl || vname(sl) !== name || left <= 0) continue;
+            const take = Math.min(sl.count || 0, left);
+            sl.count -= take; left -= take;
+          }
+          m.vinv = m.vinv.filter((sl) => sl && (sl.count || 0) > 0);
+          return true;
+        }
+      }
+      return false;
+    }
     const need = [{ id: 297, n: 3 }, { id: 391, n: 12 }, { id: 392, n: 12 }];
     for (const { id, n } of need) {
       let have = 0;
@@ -2877,7 +2996,8 @@ export class Mobs {
     const s = this.s;
     if ((m.baby || 0) > 0) return false;
     const foods = LOVE_FOOD[90] || [];
-    if (held && foods.includes(held.id) && !(m.love > 0) && !(m.cool > 0)) return false;
+    const pigFood = this.tags263On() ? isBreedFood263('pig', this.heldName263(held)) : (!!held && foods.includes(held.id));
+    if (held && pigFood && !(m.love > 0) && !(m.cool > 0)) return false;
     if (s.ridingPig === m.id) {
       if (held && held.id === 398) { s.pigBoost(); return true; }
       return false;

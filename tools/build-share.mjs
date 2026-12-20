@@ -359,6 +359,10 @@ const build = async () => {
   const CORE_LOCAL_ALLOWED = [
     "/vanilla26/engine-wasm263.js",
     "/vanilla26/painting-variants263-data.js",
+    // Item 6 (26.3 tags): pure tables/helpers used by the client tool rules
+    "/vanilla26/tags263.js",
+    "/vanilla26/tags263-data.js",
+    "/vanilla26/mining263.js",
   ];
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
