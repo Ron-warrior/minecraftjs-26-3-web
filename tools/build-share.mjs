@@ -297,6 +297,11 @@ async function buildModule(id, entryRel, defines = {}) {
     // Pure 26.3 entity metadata tables/helpers: no shared state, safe to bundle
     // in both the core client and the singleplayer module.
     "app/js/world/entity-metadata263-data.js", "app/js/world/entityMetadata263.js",
+    // Pure 26.3 sound event table + entity sound map + lookup helpers: the
+    // server module emits the same real events as the core client, with no
+    // shared mutable state, so they are safe to bundle in both places.
+    "app/js/audio/sound-events263-data.js", "app/js/audio/sound263.js",
+    "app/js/audio/entity-sounds263.js",
   ]);
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");

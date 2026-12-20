@@ -11,7 +11,11 @@ export function touchesPortal(game){
 export function tickPortal(game){
  game.prevPortalTime=game.portalTime||0;
  if(touchesPortal(game)){
-  if(!game.portalTime)game.sound.playAtPlayer('portal.trigger',1,Math.random()*.4+.8);
+  if(!game.portalTime){
+   const pitch=Math.random()*.4+.8;
+   if(typeof game.sound.playSound263==='function')game.sound.playSound263('block.portal.trigger',game.player.x,game.player.y,game.player.z,1,pitch,{global:true});
+   else game.sound.playAtPlayer('portal.trigger',1,pitch);
+  }
   game.portalTime=Math.min(1,game.prevPortalTime+.0125);
  }else if((game.effects?.get(9)?.duration||0)>60)game.portalTime=Math.min(1,game.prevPortalTime+.006666667);
  else game.portalTime=Math.max(0,game.prevPortalTime-.05);

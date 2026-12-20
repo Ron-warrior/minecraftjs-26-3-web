@@ -26,6 +26,7 @@
 // "x,y,z" -> { active, hunting, target, ... }). packConduits263 /
 // loadConduits263 convert that map to and from plain JSON for saves.
 import { state263At, blockName263At } from './gameplay263.js';
+import { playSound263 as playSoundAt263 } from './sounds263.js';
 
 // 26.3 block tag minecraft:conduit_effect_block
 // (tests/fixtures/263-data/data/minecraft/tags/block/conduit_effect_block.json).
@@ -188,8 +189,7 @@ function randInt(s, n) {
 }
 
 function playSound(s, name, x, y, z, volume = 1, pitch = 1) {
-  if (!s || typeof s.send !== 'function') return;
-  s.send({ name: 'named_sound_effect', soundName: name, x, y, z, volume, pitch });
+  return playSoundAt263(s, name, x, y, z, volume, pitch);
 }
 
 function cellAt(s, x, y, z) {

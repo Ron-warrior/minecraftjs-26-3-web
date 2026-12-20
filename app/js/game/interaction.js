@@ -8,6 +8,7 @@ import {placementIntersects} from './placement-collision.js';
 // Player interaction (port of PlayerControllerMP + Minecraft.clickMouse/rightClickMouse).
 import { C } from '../protocol/packets.js';
 import { blocks, blocksByName } from '../world/blocks.js';
+import { toggleSoundEvent263 } from '../audio/sound263.js';
 import { rayBox } from '../world/world.js';
 import { copy } from './container.js';
 import { runUseBlockHooks, runUseEntityHooks } from '../modules/game-api.js';
@@ -1035,8 +1036,10 @@ export class Interaction {
     const predicted=((st>>4)<<4)|meta;
     if(b.isDoor){const upper=g.world.getState(x,y+1,z),entries=[{x,y,z,previous:st,predicted,confirms:true}];if((upper>>4)===(st>>4))entries.push({x,y:y+1,z,previous:upper,predicted:upper,confirms:false});predictDoorPair(this,entries,!!(meta&4),false);}else g.world.setState(x,y,z,predicted);
     const opening = !!(meta & 4);
-    const sound = opening ? 'random.door_open' : 'random.door_close';
-    g.sound.play(sound, x + 0.5, y + 0.5, z + 0.5, 1, Math.random() * 0.1 + 0.9);
+    const sound = toggleSoundEvent263(b, opening) || (opening ? 'block.wooden_door.open' : 'block.wooden_door.close');
+    const pitch = Math.random() * 0.1 + 0.9;
+    if (typeof g.sound.playSound263 === 'function') g.sound.playSound263(sound, x + 0.5, y + 0.5, z + 0.5, 1, pitch);
+    else g.sound.play(sound, x + 0.5, y + 0.5, z + 0.5, 1, pitch);
   }
 
   // PlayerControllerMP.sendUseItem: true when Item.onItemRightClick changed the stack (the item then dips)

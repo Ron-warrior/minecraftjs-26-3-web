@@ -403,6 +403,30 @@ node tests/test-other-entities-client-wiring263.mjs || exit 1
 echo '== 26.3 other entities: client sound event resolution =='
 node tests/test-other-entities-sounds263.mjs || exit 1
 
+echo '== 26.3 sounds: real 26.3 sound event table (1,991 events, categories, ranges) =='
+node tests/test-sound-data263.mjs || exit 1
+
+echo '== 26.3 sounds: entity sound map for every mob and other entity =='
+node tests/test-entity-sound-map263.mjs || exit 1
+
+echo '== 26.3 sounds: client mixer 26.3 playback, entity follow, dedupe and wiring =='
+node tests/test-sound-engine263.mjs || exit 1
+
+echo '== 26.3 sounds: server mob hurt/death/ambient/step/attack (all 90 mob types) =='
+node tests/test-mob-sounds263.mjs || exit 1
+
+echo '== 26.3 sounds: server other-entity sounds (boats, carts, frames, fishing, leash, cloud, conduit) =='
+node tests/test-other-entity-sounds263.mjs || exit 1
+
+echo '== 26.3 sounds: server world/block/redstone/container/player/item rules =='
+node tests/test-world-sounds263.mjs || exit 1
+
+echo '== 26.3 sounds: client UI, touch, prediction, loops and ambient events =='
+node tests/test-ui-sounds263.mjs || exit 1
+
+echo '== 26.3 sounds: LAN host-to-guest sound packet forwarding =='
+node tests/test-lan-sounds263.mjs || exit 1
+
 echo '== 26.3 other entities: client right-click and chest boat riding use =='
 node tests/test-other-entities-rideui263.mjs || exit 1
 

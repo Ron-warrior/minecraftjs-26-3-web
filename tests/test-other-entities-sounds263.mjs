@@ -54,6 +54,7 @@ const real263 = [
   'entity.item_frame.place', 'entity.item_frame.add_item', 'entity.item_frame.rotate_item', 'entity.item_frame.remove_item', 'entity.item_frame.break',
   'entity.glow_item_frame.place', 'entity.glow_item_frame.add_item', 'entity.glow_item_frame.rotate_item', 'entity.glow_item_frame.remove_item', 'entity.glow_item_frame.break',
   'entity.splash_potion.break', 'entity.lingering_potion.throw',
+  'entity.boat.paddle_water', 'entity.boat.paddle_land', 'entity.minecart.riding', 'entity.tnt.primed',
   'block.conduit.activate', 'block.conduit.deactivate', 'block.conduit.ambient', 'block.conduit.ambient.short', 'block.conduit.attack.target',
   'item.lead.tied', 'item.lead.untied', 'item.lead.break',
 ];
@@ -63,9 +64,10 @@ for (const n of real263) {
   const p = pickOk(sm(), n);
   ok('SoundManager picks a real asset for ' + n, !!p, p);
 }
-// Legacy-spelled events still emitted by the ported modules.
+// Item 5 migrated the ported modules off legacy spellings; they now emit the
+// real boat/minecart events above. Legacy aliases stay covered in section 5.
 for (const n of ['random.splash', 'game.tnt.primed']) {
-  ok('module set includes legacy key ' + n, emitted.has(n));
+  ok('module set no longer emits legacy key ' + n, !emitted.has(n));
   ok('legacy ' + n + ' maps to a real 26.3 event', !defKeys.has(n) && !!modernSound(n) && defKeys.has(modernSound(n)), modernSound(n));
   const p = pickOk(sm(), n);
   ok('SoundManager picks a real asset for legacy ' + n, !!p, p);
@@ -75,13 +77,22 @@ eq('game.tnt.primed -> entity.tnt.primed', modernSound('game.tnt.primed'), 'enti
 ok('26.3 sounds.json has no entity.fishing_bobber.bite (nibble uses splash)',
   !defKeys.has('entity.fishing_bobber.bite') && typeof defs['entity.fishing_bobber.splash'] === 'object');
 
-// ---- 2. Every soundName literal in server.js resolves to a real asset ----
-const serverLits = new Set([...serverSrc.matchAll(/soundName:\s*'([^']+)'/g)].map((m) => m[1]));
-for (const n of ['random.splash', 'random.bow', 'random.pop', 'random.drink', 'random.explode', 'game.tnt.primed', 'entity.fishing_bobber.throw'])
-  ok('server.js literal set has ' + n, serverLits.has(n));
+// ---- 2. Every sound event literal in server.js resolves to a real asset ----
+// Item 5 routes server sends through sounds263.js (no raw soundName literals),
+// so collect the event literals passed to the helpers and any remaining
+// soundName values.
+const serverLits = new Set([
+  ...[...serverSrc.matchAll(/soundName:\s*'([^']+)'/g)].map((m) => m[1]),
+  ...[...serverSrc.matchAll(/'((?:entity|block|item|ui|random|game|mob|ambient|music|weather|enchant)\.[a-z0-9_.]+)'/g)].map((m) => m[1]),
+]);
+for (const n of ['entity.lightning_bolt.impact', 'entity.arrow.shoot', 'entity.item.pickup', 'entity.generic.drink', 'entity.player.death', 'block.chest.open', 'block.enchantment_table.use', 'item.shield.block', 'ui.button.click', 'weather.rain', 'entity.fishing_bobber.throw'])
+  ok('server.js event set has real 26.3 event ' + n, serverLits.has(n));
+for (const n of ['random.splash', 'random.bow', 'random.pop', 'random.drink', 'random.explode', 'game.tnt.primed'])
+  ok('server.js event set no longer has legacy key ' + n, !serverLits.has(n));
+ok('server.js has no raw named_sound_effect soundName literal', !/soundName:\s*'/.test(serverSrc));
 let serverBad = [];
 for (const n of serverLits) if (!pickOk(sm(), n)) serverBad.push(n);
-ok('every server.js named_sound_effect literal picks a real asset (' + serverLits.size + ' keys)', serverBad.length === 0, serverBad);
+ok('every server.js sound event literal picks a real asset (' + serverLits.size + ' keys)', serverBad.length === 0, serverBad);
 
 // ---- 3. Client-side play() literals resolve too ----
 const clientFiles = [

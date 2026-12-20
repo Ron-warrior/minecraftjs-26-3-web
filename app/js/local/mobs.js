@@ -6,10 +6,12 @@ import { newEffects, addEffect, effectAmp, tickEffects, packEffects, unpackEffec
 import { SKELETON_SPEED, skeletonUncertainty, skeletonArrowDamage, tippedDuration } from './vanilla/arrow.js';
 import { getPotionEffects } from '../modules/shared.js';
 import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
-import { mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
+import { SUPPORTED_MOB_TYPES, mobEligible, mobToRow, mobToExtras, rowToMob, eventToLive } from './vanilla26/entity-rows263.js';
 import { rollMobLoot } from './vanilla26/loot263.js';
 import { NATURAL_SPAWNS263_BY_ID } from './vanilla26/mob-spawn-data263.js';
 import { mobMetadata263, sendMobMeta263, mobMetaForFields263, recordMobMeta263, mobMetaIndex263, mobEntityName263, ownerUuidFor263 } from './vanilla26/mob-meta263.js';
+import { playSound263, playEntitySound263, playBlockSound263, entitySoundName263, entitySoundOptions263 } from './vanilla26/sounds263.js';
+import { entitySound263 } from '../audio/entity-sounds263.js';
 // (S5: the custom-ring stronghold gate is retired — exact portal-room
 // spawners arrive pre-typed via rec.spawners in server getChunk.)
 
@@ -74,6 +76,48 @@ const SPEED = { 50: 0.23, 51: 0.25, 52: 0.3, 59: 0.3, 60: 0.25, 54: 0.23, 55: 0.
   131: 0.25, 132: 0.25, 133: 0.3, 134: 0.2, 135: 0.2, 136: 0.35, 137: 0.25, 138: 0.3, 139: 0.3, 140: 0.22,
   141: 0.35, 142: 0.15, 143: 0.25, 144: 0.3, 145: 0.3, 146: 0.3, 147: 0.3, 148: 0.3, 149: 0.12, 150: 0.2,
   151: 0.25, 152: 0.2, 153: 0.2, 154: 0.25, 155: 0.3, 156: 0.25, 157: 0.3, 158: 0.3, 159: 0.23 };
+// 26.3 idle/variant one-shot events from the real entity table. The ambient
+// timer alternates base ambient voices and these real variants so idle
+// sounds are not just a second copy of the ambient event.
+const IDLE_VARIANTS263 = Object.freeze({
+  allay: ['ambient_with_item', 'ambient_without_item'],
+  armadillo: ['peek', 'roll', 'eat'],
+  axolotl: ['idle_water', 'idle_air', 'swim', 'splash'],
+  bee: ['pollinate', 'loop_aggressive'],
+  breeze: ['idle_air', 'idle_ground', 'slide', 'whirl'],
+  camel: ['eat', 'sit', 'stand'],
+  camel_husk: ['eat', 'sit', 'stand'],
+  cat: ['purr', 'purreow', 'stray_ambient', 'beg_for_food', 'eat'],
+  cod: ['flop'], salmon: ['flop'], tropical_fish: ['flop'],
+  creaking: ['sway', 'twitch'],
+  dolphin: ['ambient_water', 'play', 'jump', 'swim', 'eat'],
+  donkey: ['eat', 'angry', 'jump'], mule: ['eat', 'angry', 'jump'],
+  drowned: ['ambient_water', 'swim'],
+  elder_guardian: ['ambient_land', 'flop'], guardian: ['ambient_land', 'flop'],
+  fox: ['sniff', 'sleep', 'eat', 'screech'],
+  frog: ['eat', 'lay_spawn'],
+  goat: ['eat', 'long_jump'],
+  hoglin: ['retreat', 'angry'],
+  horse: ['breathe', 'gallop', 'eat', 'angry'],
+  llama: ['eat', 'angry'], trader_llama: ['eat', 'angry'],
+  nautilus: ['swim', 'eat', 'ambient_land'], zombie_nautilus: ['swim', 'eat', 'ambient_land'],
+  panda: ['worried_ambient', 'aggressive_ambient', 'pre_sneeze', 'sneeze', 'eat'],
+  parrot: ['imitate.creeper', 'imitate.zombie', 'imitate.skeleton', 'imitate.spider', 'imitate.enderman', 'imitate.witch', 'imitate.warden', 'imitate.ghast', 'imitate.blaze', 'imitate.piglin', 'eat'],
+  pig: ['eat'],
+  piglin: ['jealous', 'retreat', 'celebrate', 'admiring_item'],
+  piglin_brute: ['angry'],
+  polar_bear: ['ambient_baby', 'warning'],
+  rabbit: ['jump'],
+  sniffer: ['sniffing', 'searching', 'scenting', 'happy', 'digging'],
+  strider: ['happy', 'retreat'],
+  turtle: ['ambient_land', 'swim', 'shamble'],
+  wandering_trader: ['trade', 'yes', 'no', 'drink_milk'],
+  warden: ['sniff', 'heartbeat', 'agitated', 'listening', 'tendril_clicks'],
+  wolf: ['pant', 'whine', 'growl', 'shake'],
+  zombie_horse: ['eat', 'angry'],
+  zombified_piglin: ['angry'], zoglin: ['angry'],
+});
+const VILLAGER_WORK263 = ['work_farmer', 'work_librarian', 'work_cleric', 'work_weaponsmith', 'work_butcher'];
 // vanilla 1.8 breeding foods (babies eat the same foods to grow faster). 120:
 // villagers go willing on bread/carrots/potatoes (door-gated in breedMate)
 // 26.3 mobs use the real vanilla foods (26.3 item row ids where needed).
@@ -490,6 +534,8 @@ export class Mobs {
     const id = this.s.nextEid++;
     const hp = MAXHP[type] || 10;
     const m = { id, type, x, y, z, yaw: this.rnd.nextFloat() * 360, vx: 0, vy: 0, vz: 0, health: hp, maxHealth: hp, maxHp: hp, age: 0, atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0, onGround: false, uuid: this.mobUuid(), persisted: false, effects: newEffects() };
+    m.sndAmbientT = 80 + this.rnd.nextInt(220);
+    m._sndStepAcc = 0;
     // vanilla persistence: named or leashed mobs never despawn; tames get
     // flagged in their tame helpers (wolf/ocelot/horse/parrot set it too)
     if (m.uuid) m.persisted = m.persisted; // saved by dimState regardless
@@ -543,6 +589,120 @@ export class Mobs {
     if (!quiet) this.s.send({ name: 'entity_destroy', entityIds: [id] });
   }
 
+  // ---- 26.3 entity sounds (server rule path, every mob type) ----
+  _mobSnd263(m, action, opts = {}) {
+    if (!m) return null;
+    try {
+      const o = { jitter: opts.jitter === undefined ? 0.2 : opts.jitter, ...opts };
+      const ev = playEntitySound263(this.s, m, action, o);
+      if (ev) return ev;
+      // A few 26.3 mobs have no dedicated hurt voice (creaking); use their
+      // real ambient voice instead of dropping the server hurt event.
+      if (action === 'hurt' && !opts.event) return playEntitySound263(this.s, m, 'ambient', o);
+      return null;
+    } catch { return null; }
+  }
+
+  _mobStep263(m, ox, oz) {
+    if (!m || m.riding || m.riderOf || m.noClip || !m.onGround) return;
+    const moved = Math.hypot((m.x || 0) - ox, (m.z || 0) - oz);
+    if (!(moved > 0)) return;
+    const total = (m._sndStepAcc || 0) + moved;
+    if (total < 0.75) { m._sndStepAcc = total; return; }
+    m._sndStepAcc = 0;
+    const ev = this._mobSnd263(m, 'step', { volume: 0.15, pitch: 1, jitter: 0.1, yOffset: 0 });
+    if (ev) return;
+    // Mobs without their own step voice use the block's real 26.3 step event.
+    try {
+      const bx = Math.floor(m.x), by = Math.floor((m.y || 0) - 0.01), bz = Math.floor(m.z);
+      const cell = this.s.getBlock(bx, by, bz);
+      const bd = this.s.blockDef ? this.s.blockDef(cell >> 4) : null;
+      if (bd) playBlockSound263(this.s, bd, 'step', bx, by, bz, { pitch: 1 });
+    } catch {}
+  }
+
+  _mobIdleWater263(m, name) {
+    let wet = false;
+    try { wet = this.inWaterCell(m); } catch { wet = false; }
+    switch (name) {
+      case 'axolotl': return wet ? 'idle_water' : 'idle_air';
+      case 'breeze': return m.onGround ? 'idle_ground' : 'idle_air';
+      case 'drowned': case 'dolphin': return wet ? 'ambient_water' : 'ambient';
+      case 'nautilus': case 'zombie_nautilus': case 'guardian': case 'elder_guardian':
+        return wet ? 'ambient' : 'ambient_land';
+      case 'cod': case 'salmon': case 'tropical_fish': return wet ? 'ambient' : 'flop';
+      default: return 'ambient';
+    }
+  }
+
+  _mobIdleCandidates263(m, name) {
+    let list;
+    if (name === 'villager') {
+      const w = VILLAGER_WORK263[((m.prof | 0) % VILLAGER_WORK263.length + VILLAGER_WORK263.length) % VILLAGER_WORK263.length];
+      list = [w, 'trade', 'yes', 'no', 'work_farmer', 'work_librarian', 'work_armorer', 'work_toolsmith', 'work_cartographer'];
+    } else {
+      list = IDLE_VARIANTS263[name] || [];
+    }
+    let wet = false;
+    try { wet = this.inWaterCell(m); } catch { wet = false; }
+    if (name === 'axolotl') {
+      list = list.filter((a) => a !== (wet ? 'idle_air' : 'idle_water'));
+      list = [wet ? 'idle_water' : 'idle_air', ...list];
+    } else if (name === 'breeze') {
+      list = list.filter((a) => a !== (m.onGround ? 'idle_air' : 'idle_ground'));
+    } else if (wet && (name === 'drowned' || name === 'dolphin')) {
+      list = ['ambient_water', ...list];
+    } else if (name === 'nautilus' || name === 'zombie_nautilus') {
+      if (wet) list = ['swim', ...list.filter((a) => a !== 'ambient_land')];
+      else list = ['ambient_land', ...list.filter((a) => a !== 'swim')];
+    } else if (name === 'guardian' || name === 'elder_guardian') {
+      if (wet) list = list.filter((a) => a !== 'ambient_land' && a !== 'flop');
+      else list = ['ambient_land', ...list.filter((a) => a !== 'flop')];
+    } else if (name === 'cod' || name === 'salmon' || name === 'tropical_fish') {
+      list = wet ? [] : ['flop'];
+    }
+    // Keep only actions that resolve to a real event for this mob/variant.
+    const o = entitySoundOptions263(m, 'idle');
+    const out = [];
+    for (const a of list) {
+      if (out.includes(a)) continue;
+      if (entitySound263(name, a, o)) out.push(a);
+    }
+    return out;
+  }
+
+  _mobAmbientTick263(m, dist) {
+    if (!m || !(m.health > 0) || !(dist < 48)) return;
+    if (m.sndAmbientT === undefined) m.sndAmbientT = 80 + this.rnd.nextInt(220);
+    if (--m.sndAmbientT > 0) return;
+    m.sndAmbientT = 100 + this.rnd.nextInt(240);
+    const name = entitySoundName263(m) || '';
+    const base = this._mobIdleWater263(m, name);
+    // Alternate the base ambient/idle voice and a real idle variant. The
+    // variant cursor cycles deterministically, so every mapped idle sound
+    // fires within a few ambient intervals instead of one rare roll.
+    const n = (m._sndIdleCount263 = (m._sndIdleCount263 || 0) + 1);
+    const cands = this._mobIdleCandidates263(m, name);
+    let action = base;
+    if ((n & 1) && cands.length) {
+      const idx = (m._sndIdleIdx263 || 0) % cands.length;
+      m._sndIdleIdx263 = (idx + 1) % cands.length;
+      action = cands[idx];
+    }
+    if (this._mobSnd263(m, action, { jitter: 0.25 })) return;
+    if (base !== 'ambient' && this._mobSnd263(m, base, { jitter: 0.25 })) return;
+    this._mobSnd263(m, 'ambient', { jitter: 0.25 });
+  }
+
+  _zombieDoorKnock263(door) {
+    playSound263(this.s, 'entity.zombie.attack_wooden_door', door[0] + 0.5, door[1] + 0.5, door[2] + 0.5, 1, 0.9 + Math.random() * 0.2);
+  }
+
+  _zombieDoorBreak263(door) {
+    playSound263(this.s, 'entity.zombie.break_wooden_door', door[0] + 0.5, door[1] + 0.5, door[2] + 0.5, 1, 0.9 + Math.random() * 0.2);
+  }
+
+
   despawnHostiles() {
     // P9: vanilla 1.8 — switching to Peaceful despawns all hostiles at once
     for (const m of [...this.list.values()]) {
@@ -587,8 +747,8 @@ export class Mobs {
     for (const [id, e] of [...m.effects]) {
       const period = id === 19 ? (25 >> e.amplifier) : id === 20 ? (40 >> e.amplifier) : id === 10 ? (50 >> e.amplifier) : 0;
       if (period > 0 && e.duration % Math.max(1, period) === 0) {
-        if (id === 19) { if (m.health > 1) m.health -= 1; } // poison never kills
-        else if (id === 20) { m.health -= 1; if (m.health <= 0) { tickEffects(m.effects); this.kill(m.id); return; } }
+        if (id === 19) { if (m.health > 1) { m.health -= 1; this._mobSnd263(m, 'hurt', { volume: 0.6, jitter: 0.2 }); } } // poison never kills
+        else if (id === 20) { m.health -= 1; if (m.health <= 0) { tickEffects(m.effects); this.kill(m.id); return; } this._mobSnd263(m, 'hurt', { volume: 0.6, jitter: 0.2 }); }
         else if (id === 10 && m.health < (m.maxHp || MAXHP[m.type] || 20)) m.health += 1;
         try { this.s.send({ name: 'entity_status', entityId: m.id, entityStatus: 2 }); } catch {}
       }
@@ -608,6 +768,7 @@ export class Mobs {
     }
     m.health -= n;
     m.panic = 40;
+    if (m.health > 0) this._mobSnd263(m, 'hurt', { jitter: 0.2 });
     // 26.3 infested: a hurt holder can spawn silverfish (10% per level)
     if (m.effects && m.effects.has(31) && n > 0) {
       try { applyInfestedOnHurt(this.s, { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height }, m.effects.get(31)); } catch {}
@@ -749,13 +910,13 @@ export class Mobs {
         this.s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 399, count: 1, damage: 0, nbt: null });
         this.s.addXp(50);
       }
-      this.s.send({ name: 'named_sound_effect', soundName: 'mob.wither.death', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'death', { jitter: 0.15 });
       this.remove(id);
       return;
     }
     if (m.type === 63) { // ender dragon: 12k XP shower + egg, no mob drops
       if (lootOn) this.s.addXp(12000);
-      this.s.send({ name: 'named_sound_effect', soundName: 'game.hostile.die', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 0.7 });
+      this._mobSnd263(m, 'death', { jitter: 0.1 });
       this.remove(id);
       this.s.onDragonKilled(m);
       return;
@@ -771,7 +932,7 @@ export class Mobs {
         this.setSlimeSize(c, half);
         c.vx = (Math.random() - 0.5) * 0.6; c.vz = (Math.random() - 0.5) * 0.6; c.vy = 0.4;
       }
-      this.s.send({ name: 'named_sound_effect', soundName: 'mob.slime.big', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'death', { jitter: 0.2 });
       this.remove(id);
       return;
     }
@@ -793,7 +954,7 @@ export class Mobs {
       else if (![64, 63].includes(m.type)) xpAmt = 1 + Math.floor(Math.random() * 3);
       if (xpAmt > 0) this.s.spawnXp(m.x, m.y + 0.5, m.z, xpAmt);
     }
-    this.s.send({ name: 'named_sound_effect', soundName: 'game.hostile.die', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 0.9 + Math.random() * 0.2 });
+    this._mobSnd263(m, 'death', { jitter: 0.2 });
     this.remove(id);
   }
 
@@ -1329,8 +1490,9 @@ export class Mobs {
     const pd = Math.hypot(s.pos.x - m.x, s.pos.z - m.z);
     if (m.type === 51 && pd > 3 && pd < 18 && s.health > 0 && !s.noHarm() && (m.atkCd || 0) <= 0) {
       m.atkCd = 50 + this.rnd.nextInt(30); this.shoot(m);
-    } else if (m.type === 54 && pd < 2.2 && s.health > 0 && !s.noHarm() && (m.atkCd || 0) <= 0) {
+    } else     if (m.type === 54 && pd < 2.2 && s.health > 0 && !s.noHarm() && (m.atkCd || 0) <= 0) {
       m.atkCd = 20;
+      this._mobSnd263(m, 'attack', { jitter: 0.2 });
       s.damage(3 * (s.difficulty === 1 ? 0.5 : s.difficulty === 3 ? 1.5 : 1), 'mob', m.id);
     }
     if ((s.tickN + m.id) % 4 === 0) s.send({ name: 'entity_teleport', entityId: m.id, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, onGround: m.onGround });
@@ -1514,7 +1676,7 @@ export class Mobs {
     const id = s.nextEid++;
     this.spits.set(id, { x: m.x, y: m.y + 1.5, z: m.z, vx: dx / d * sp, vy: 0.25, vz: dz / d * sp, age: 0, by: m.id });
     s.send({ name: 'spawn_entity', entityId: id, type: 74, x: m.x, y: m.y + 1.5, z: m.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-    s.send({ name: 'named_sound_effect', soundName: 'entity.llama.spit', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+    this._mobSnd263(m, 'spit', { jitter: 0.1 });
   }
 
   spitsTick() {
@@ -1573,8 +1735,8 @@ export class Mobs {
       if (vexes < 8 && dist < 16) {
         // summon 3 vexes (vanilla SummonSpell: the capped "limited group")
         m.spellCd = 60 + this.rnd.nextInt(60);
-        s.send({ name: 'named_sound_effect', soundName: 'entity.evoker.prepare_summon', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
-        s.send({ name: 'named_sound_effect', soundName: 'entity.evoker.cast_spell', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+        this._mobSnd263(m, 'prepare_summon', { pitch: 1, jitter: 0 });
+        this._mobSnd263(m, 'cast_spell', { pitch: 1, jitter: 0 });
         for (let k = 0; k < 3; k++) {
           const v = this.spawn(115, m.x + (this.rnd.nextFloat() - 0.5) * 4, m.y + 1, m.z + (this.rnd.nextFloat() - 0.5) * 4);
           v.owner = m.id;
@@ -1586,7 +1748,7 @@ export class Mobs {
         m.spellCd = 60 + this.rnd.nextInt(60);
         const dx = s.pos.x - m.x, dz = s.pos.z - m.z, d = Math.hypot(dx, dz) || 1;
         m.fangs = { dx: dx / d, dz: dz / d, t: 20 };
-        s.send({ name: 'named_sound_effect', soundName: 'entity.evoker.prepare_attack', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+        this._mobSnd263(m, 'prepare_attack', { pitch: 1, jitter: 0 });
       } else {
         m.spellCd = 20;
       }
@@ -1594,7 +1756,7 @@ export class Mobs {
     // fang snap (warmup done): damage anyone still standing in the line
     if (m.fangs && --m.fangs.t <= 0) {
       const f = m.fangs; m.fangs = null;
-      s.send({ name: 'named_sound_effect', soundName: 'entity.evoker.cast_spell', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'cast_spell', { pitch: 1, jitter: 0 });
       let px = s.pos.x - m.x, pz = s.pos.z - m.z;
       const along = px * f.dx + pz * f.dz;
       const perp = Math.abs(px * f.dz - pz * f.dx);
@@ -1608,7 +1770,7 @@ export class Mobs {
         if (o.type === 91 && (o.fleece || 0) === 11 && Math.hypot(o.x - m.x, o.z - m.z) < 16 && !(o.baby > 0)) {
           o.fleece = 14;
           sendMobMeta263(s, o, { force: true });
-          s.send({ name: 'named_sound_effect', soundName: 'entity.evoker.prepare_wololo', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+          this._mobSnd263(m, 'prepare_wololo', { pitch: 1, jitter: 0 });
           s.send({ name: 'entity_status', entityId: o.id, entityStatus: 7 });
           break;
         }
@@ -1628,14 +1790,14 @@ export class Mobs {
     if (s.health > 0 && !s.noHarm() && (m.phase === 1 || (m.swoopCd <= 0 && dist < 64))) {
       if (m.phase !== 1) {
         m.phase = 1; this.sendVexMeta(m);
-        s.send({ name: 'named_sound_effect', soundName: 'entity.vex.charge', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+        this._mobSnd263(m, 'charge', { pitch: 1, jitter: 0 });
       }
       tx = s.pos.x; ty = s.pos.y + 1; tz = s.pos.z; sp = 0.9;
       const d2 = (tx - m.x) * (tx - m.x) + (tz - m.z) * (tz - m.z);
       if (d2 <= 4 && Math.abs(ty - m.y) < 2.5 && (m.hitCd || 0) <= 0) {
         m.hitCd = 20;
         s.damage(14, 'mob', m.id);
-        s.send({ name: 'named_sound_effect', soundName: 'entity.vex.hurt', x: m.x, y: m.y, z: m.z, volume: 0.7, pitch: 1 });
+        this._mobSnd263(m, 'hurt', { volume: 0.7, pitch: 1, jitter: 0 });
         m.phase = 0; this.sendVexMeta(m);
         m.swoopCd = 100 + this.rnd.nextInt(100);
       }
@@ -1737,7 +1899,7 @@ export class Mobs {
     };
     if (!m.tame && held && (held.id === 295 || held.id === 361 || held.id === 362 || held.id === 7000)) {
       takeOne();
-      s.send({ name: 'named_sound_effect', soundName: 'entity.parrot.eat', x: m.x, y: m.y, z: m.z, volume: 1, pitch: this.parrotPitch() });
+      this._mobSnd263(m, 'eat', { pitch: this.parrotPitch(), jitter: 0 });
       if (this.rnd.nextInt(10) === 0) this.tameParrot(m);
       return true;
     }
@@ -1855,13 +2017,13 @@ export class Mobs {
     // ambient every 1000t: random imitation, or the plain ambient on peaceful
     if ((s.tickN + m.id) % 400 === 0 && this.rnd.nextInt(2) === 0) {
       const k = this.parrotImit(m);
-      if (k) s.send({ name: 'named_sound_effect', soundName: 'entity.parrot.imitate.' + k, x: m.x, y: m.y, z: m.z, volume: 0.7, pitch: this.parrotPitch() });
+      if (k) playSound263(s, 'entity.parrot.imitate.' + k, m.x, m.y, m.z, 0.7, this.parrotPitch(), { entityId: m.id });
     }
     if ((s.tickN + m.id) % 1000 === 0) {
       const avail = ['blaze', 'creeper', 'drowned', 'endermite', 'evoker', 'ghast', 'guardian', 'husk', 'magma_cube', 'phantom', 'silverfish', 'skeleton', 'slime', 'spider', 'stray', 'vex', 'vindicator', 'witch', 'wither', 'zombie'];
       const snd = s.difficulty === 0 ? 'entity.parrot.ambient'
         : 'entity.parrot.imitate.' + avail[this.rnd.nextInt(avail.length)];
-      s.send({ name: 'named_sound_effect', soundName: snd, x: m.x, y: m.y, z: m.z, volume: 1, pitch: this.parrotPitch() });
+      playSound263(s, snd, m.x, m.y, m.z, 1, this.parrotPitch(), { entityId: m.id });
     }
     if (m.sitting) { m.wx = 0; m.wz = 0; m.vx = 0; m.vz = 0; m.wanderT = 10; }
     if (!m.tame || m.sitting) { this.moveMob(m); return; }
@@ -1872,7 +2034,7 @@ export class Mobs {
       if (m.onGround && this.rnd.nextInt(50) === 0) m.flyT = 0;
       else {
         if (m.vy < 0 && (s.tickN + m.id) % 20 === 0)
-          s.send({ name: 'named_sound_effect', soundName: 'entity.parrot.fly', x: m.x, y: m.y, z: m.z, volume: 0.15, pitch: 1 });
+          this._mobSnd263(m, 'fly', { volume: 0.15, pitch: 1, jitter: 0 });
         this.parrotFly(m, SPEED[117] || 0.2);
         // follow the owner home while airborne (walk-teleport below covers ground)
         if (dist > 12) { m.wp = { x: s.pos.x, y: s.pos.y + 2, z: s.pos.z }; m.wpT = Math.max(m.wpT || 0, 10); }
@@ -1929,7 +2091,7 @@ export class Mobs {
     if (!s.rules.mobGriefing) return;
     m.wx = 0; m.wz = 0;
     m.digT = (m.digT || 0) + 1;
-    if ((s.tickN + m.id) % 20 === 0) s.send({ name: 'named_sound_effect', soundName: 'entity.turtle.lay_egg', x: m.x, y: m.y, z: m.z, volume: 0.5, pitch: 1 });
+    if ((s.tickN + m.id) % 20 === 0) this._mobSnd263(m, 'lay_egg', { volume: 0.5, pitch: 1, jitter: 0 });
     if (m.digT >= 200) {
       m.digT = 0; m.hasEgg = false;
       const n = 1 + this.rnd.nextInt(4); // clutch 1-4 (vanilla)
@@ -2005,7 +2167,7 @@ export class Mobs {
     if (m.inflate > 0 && m.puff === 0) { m.puff = 1; this.sendPufferMeta(m); }
     if (m.inflate > 40 && m.puff === 1) {
       m.puff = 2; this.sendPufferMeta(m);
-      s.send({ name: 'named_sound_effect', soundName: 'entity.puffer_fish.blow_up', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'blow_up', { pitch: 1, jitter: 0 });
     }
     if (m.puff === 2) {
       if (!near) {
@@ -2018,7 +2180,7 @@ export class Mobs {
       m.stingCd = 20;
       s.damage(1 + m.puff, 'mob', m.id);
       s.addFx(19, 60 * m.puff, 1); // Poison II
-      s.send({ name: 'named_sound_effect', soundName: 'entity.puffer_fish.sting', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'sting', { pitch: 1, jitter: 0 });
     } else if ((m.stingCd || 0) > 0) m.stingCd--;
   }
 
@@ -2037,7 +2199,7 @@ export class Mobs {
       // playful jump (vanilla): leap + splash near the surface
       if (this.rnd.nextInt(400) === 0) {
         m.vy = 0.9;
-        s.send({ name: 'named_sound_effect', soundName: 'entity.dolphin.jump', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+        this._mobSnd263(m, 'jump', { pitch: 1, jitter: 0 });
       }
       // grace for nearby swimmers (vanilla Dolphin's Grace I, 5s refresh)
       const feetId = (s.getBlock(Math.floor(s.pos.x), Math.floor(s.pos.y), Math.floor(s.pos.z)) >> 4);
@@ -2064,7 +2226,7 @@ export class Mobs {
       if (m.health <= 0) { this.kill(m.id); return; }
     }
     if ((s.tickN + m.id) % 25 === 0)
-      s.send({ name: 'named_sound_effect', soundName: 'entity.phantom.flap', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'flap', { pitch: 1, jitter: 0 });
     const cat = this.nearestTameCat ? this.nearestTameCat(m.x, m.z, 16) : null;
     m.swoopCd = Math.max(0, (m.swoopCd || 0) - 1);
     let tx, ty, tz, sp;
@@ -2072,12 +2234,13 @@ export class Mobs {
       // swoop at the player (vanilla AttackPhase.SWOOP)
       if (m.phase !== 1) {
         m.phase = 1;
-        s.send({ name: 'named_sound_effect', soundName: 'entity.phantom.swoop', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+        this._mobSnd263(m, 'swoop', { pitch: 1, jitter: 0 });
       }
       tx = s.pos.x; ty = s.pos.y + 1; tz = s.pos.z; sp = 0.7;
       const d2 = (tx - m.x) * (tx - m.x) + (tz - m.z) * (tz - m.z);
       if (d2 <= 4 && Math.abs(ty - m.y) < 2.5 && (m.hitCd || 0) <= 0) {
         m.hitCd = 20;
+        this._mobSnd263(m, 'attack', { jitter: 0.2 });
         s.damage(6 + (m.phantomSize || 0), 'mob', m.id);
         m.phase = 0; m.swoopCd = 100 + this.rnd.nextInt(100);
       }
@@ -2286,7 +2449,7 @@ export class Mobs {
     for (let k = 0; k < n; k++) s.spawnDrop(m.x, m.y + 1, m.z, { id: 35, count: 1, damage: m.fleece || 0, nbt: null });
     m.sheared = true; m.grazeT = 200 + this.rnd.nextInt(600);
     sendMobMeta263(s, m, { force: true });
-    s.send({ name: 'named_sound_effect', soundName: 'mob.sheep.shear', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+    this._mobSnd263(m, 'shear', { pitch: 1, jitter: 0 });
     if (!s.isCreative()) {
       held.damage = (held.damage || 0) + 1;
       if (held.damage >= (s.maxDura.get(359) || 238)) s.sinv.main[s.game.heldSlot] = null;
@@ -2325,7 +2488,7 @@ export class Mobs {
     if (held.id === 359) {
       const mid = m.shroom === 'brown' ? 39 : 40;
       for (let k = 0; k < 5; k++) s.spawnDrop(m.x, m.y + 0.8, m.z, { id: mid, count: 1, damage: 0, nbt: null });
-      s.send({ name: 'named_sound_effect', soundName: 'mob.sheep.shear', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'shear', { pitch: 1, jitter: 0 });
       if (!creative) {
         held.damage = (held.damage || 0) + 1;
         if (held.damage >= (s.maxDura.get(359) || 238)) s.sinv.main[slot] = null;
@@ -2371,7 +2534,7 @@ export class Mobs {
         m.yaw = Math.atan2(-hx, hz) * 180 / Math.PI;
         if (hd < 1.9) {
           m.atkCd = (m.atkCd || 0) - 1;
-          if (m.atkCd <= 0) { m.atkCd = 20; this.hurt(best.id, 3, m.x, m.z); }
+          if (m.atkCd <= 0) { m.atkCd = 20; this._mobSnd263(m, 'attack', { jitter: 0.2 }); this.hurt(best.id, 3, m.x, m.z); }
         } else { m.wx = hx / hd * 2; m.wz = hz / hd * 2; m.wanderT = 10; }
       }
       return; // strays wander below
@@ -2411,7 +2574,7 @@ export class Mobs {
     const id = s.nextEid++;
     s.potions.set(id, { x: m.x, y: m.y + 1.5, z: m.z, vx: dx / d * sp, vy: dy / d * sp + 0.25, vz: dz / d * sp, age: 0, dmg });
     s.send({ name: 'spawn_entity', entityId: id, type: 73, x: m.x, y: m.y + 1.5, z: m.z, pitch: 0, yaw: 0, objectData: dmg, velocity: { x: 0, y: 0, z: 0 } });
-    s.send({ name: 'named_sound_effect', soundName: 'random.bow', x: m.x, y: m.y, z: m.z, volume: 0.7, pitch: 1 });
+    this._mobSnd263(m, 'throw', { volume: 0.7, pitch: 1, jitter: 0.1 });
   }
 
   witchTick(m, dist) {
@@ -2428,7 +2591,7 @@ export class Mobs {
     if (m.health < 26) {
       if ((m.drinkCd || 0) <= 0) {
         m.drinkCd = 150; m.health = Math.min(26, m.health + 6);
-        s.send({ name: 'named_sound_effect', soundName: 'random.drink', x: m.x, y: m.y, z: m.z, volume: 0.6, pitch: 0.9 });
+        this._mobSnd263(m, 'drink', { volume: 0.6, pitch: 0.9, jitter: 0 });
       } else m.drinkCd--;
     } else m.drinkCd = 0;
   }
@@ -2447,13 +2610,13 @@ export class Mobs {
           const d = Math.hypot(dx, dy, dz) || 1;
           s.fireArrow({ x: m.x, y: m.y + 1.3, z: m.z, dx, dy: dy + d * 0.05, dz, speed: 0.8,
             inaccuracy: 3, baseDamage: 1, fromPlayer: false, owner: m.id });
-          s.send({ name: 'named_sound_effect', soundName: 'entity.breeze.wind_burst', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+          this._mobSnd263(m, 'shoot', { pitch: 1, jitter: 0.1 });
         }
         break;
       case 131: // creaking: creak animation + close crush
         m.animT = (m.animT || 0) + 1;
         if ((m.crushCd || 0) > 0) m.crushCd--;
-        else if (foe && dist < 3.5) { m.crushCd = 40; s.damage(3, 'mob', m.id); }
+        else if (foe && dist < 3.5) { m.crushCd = 40; this._mobSnd263(m, 'attack', { jitter: 0.2 }); s.damage(3, 'mob', m.id); }
         break;
       case 147: // ravager: roar + stomp shockwave
         if ((m.roarCd || 0) > 0) m.roarCd--;
@@ -2461,7 +2624,7 @@ export class Mobs {
           m.roarCd = 80;
           s.damage(6, 'mob', m.id);
           s.send({ name: 'entity_velocity', entityId: 1, velocity: { x: Math.round((m.x - s.pos.x) * 900), y: 3200, z: Math.round((m.z - s.pos.z) * 900) } });
-          s.send({ name: 'named_sound_effect', soundName: 'entity.ravager.roar', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+          this._mobSnd263(m, 'attack', { pitch: 1, jitter: 0.1 });
         }
         break;
       case 155: // warden: sonic boom at range (armor-bypassing-ish direct damage)
@@ -2469,7 +2632,7 @@ export class Mobs {
         else if (foe && dist < 15) {
           m.boomCd = 60;
           s.damage(10, 'mob', m.id);
-          s.send({ name: 'named_sound_effect', soundName: 'entity.warden.sonic_boom', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+          this._mobSnd263(m, 'attack', { event: 'entity.warden.sonic_boom', pitch: 1, jitter: 0 });
         }
         break;
       case 151: // sulfur cube hops like a small slime
@@ -2512,6 +2675,7 @@ export class Mobs {
       s.hurtCd = 0; // beams punch through i-frames (both halves land)
       s.damage(f, 'magic', m.id); // vanilla causeIndirectMagicDamage (armor-bypass)
       s.hurtCd = 0;
+      this._mobSnd263(m, 'attack', { jitter: 0.2 });
       s.damage(m.elder ? 8 : 6, 'mob', m.id); // vanilla attackDamage attribute
     }
   }
@@ -2560,7 +2724,7 @@ export class Mobs {
       const id = s.nextEid++;
       s.snows.set(id, { x: m.x, y: m.y + 1.5, z: m.z, vx: dx / d * sp, vy: dy / d * sp + 0.15, vz: dz / d * sp, age: 0, kind: 'snow' });
       s.send({ name: 'spawn_entity', entityId: id, type: 61, x: m.x, y: m.y + 1.5, z: m.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-      s.send({ name: 'named_sound_effect', soundName: 'random.bow', x: m.x, y: m.y, z: m.z, volume: 0.7, pitch: 1 });
+      this._mobSnd263(m, 'shoot', { volume: 0.7, pitch: 1, jitter: 0.1 });
     } else if ((m.snowCd || 0) > 0) m.snowCd--;
   }
 
@@ -2789,7 +2953,7 @@ export class Mobs {
       if ((this.s.getBlock(bx, Math.floor(ny) + 1, bz) >> 4) !== 0) continue;
       m.x = nx; m.y = ny; m.z = nz; m.vx = m.vy = m.vz = 0;
       this.s.send({ name: 'entity_teleport', entityId: m.id, x: nx, y: ny, z: nz, yaw: m.yaw, pitch: 0, onGround: m.onGround });
-      this.s.send({ name: 'named_sound_effect', soundName: 'mob.endermen.portal', x: nx, y: ny, z: nz, volume: 1, pitch: 1 });
+      this._mobSnd263(m, 'teleport', { x: nx, y: ny, z: nz, pitch: 1, jitter: 0.1 });
       return true;
     }
     return false;
@@ -2851,6 +3015,7 @@ export class Mobs {
 
   moveMob(m) {
     // gravity / 26.3 flight and swimming
+    const stepX = m.x, stepZ = m.z;
     const footId = (this.s.getBlock(Math.floor(m.x), Math.floor(m.y + 0.3), Math.floor(m.z)) >> 4);
     const wet = AQUATIC.has(m.type) && (footId === 8 || footId === 9 || footId === 279);
     if (FLYING.has(m.type)) {
@@ -2924,6 +3089,7 @@ export class Mobs {
       m.vy = 0;
     }
     m.vx *= 0.8; m.vz *= 0.8;
+    if (m.onGround) this._mobStep263(m, stepX, stepZ);
     if (m.y < -64) { this.remove(m.id); return; }
   }
 
@@ -2963,6 +3129,7 @@ export class Mobs {
     if (distToPlayer < 4 && s.health > 0 && !s.noHarm() && (m.atkCd-- <= 0)) {
       m.atkCd = 20;
       const mul = s.difficulty === 0 ? 0 : s.difficulty === 1 ? 0.5 : s.difficulty === 3 ? 1.5 : 1;
+      this._mobSnd263(m, 'attack', { jitter: 0.2 });
       s.damage(10 * mul, 'mob', m.id);
     }
     // crystals heal 1/s within 32 (vanilla beam)
@@ -2996,7 +3163,7 @@ export class Mobs {
     const id = s.nextEid++;
     this.fireballs.set(id, { x: m.x, y: m.y + 1.5, z: m.z, vx: dx / d * sp, vy: dy / d * sp, vz: dz / d * sp, age: 0, power, skull: !!skull, src: m.id });
     s.send({ name: 'spawn_entity', entityId: id, type: objType, x: m.x, y: m.y + 1.5, z: m.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-    s.send({ name: 'named_sound_effect', soundName: objType === 66 ? 'mob.wither.shoot' : objType === 63 ? 'mob.ghast.fireball' : 'mob.blaze.breathe', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+    this._mobSnd263(m, 'shoot', { event: objType === 66 ? 'entity.wither.shoot' : objType === 63 ? 'entity.ghast.shoot' : 'entity.blaze.shoot', pitch: 1, jitter: 0.1 });
   }
 
   fireballsTick() {
@@ -3090,7 +3257,7 @@ export class Mobs {
           // the client's explosion handler plays random.explode at volume 4 with the
           // native pitch; a second named send made every mob explosion play twice.
         }
-        s.send({ name: 'named_sound_effect', soundName: 'mob.wither.spawn', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+        this._mobSnd263(m, 'spawn', { event: 'entity.wither.spawn', pitch: 1, jitter: 0 });
       }
       if ((s.tickN + m.id) % 4 === 0)
         s.send({ name: 'entity_teleport', entityId: m.id, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, onGround: false });
@@ -3193,7 +3360,8 @@ export class Mobs {
       fromPlayer: false, owner: m.id,
       slow: m.type === 111, // stray arrows: Slowness I 30 s on hit
     });
-    s.send({ name: 'named_sound_effect', soundName: m.type === 146 || m.type === 139 ? 'item.crossbow.shoot' : 'random.bow', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+    if (m.type === 146 || m.type === 139) this._mobSnd263(m, 'shoot', { event: 'item.crossbow.shoot', pitch: 1, jitter: 0.1 });
+    else if (!this._mobSnd263(m, 'shoot', { pitch: 1, jitter: 0.1 })) this._mobSnd263(m, 'attack', { pitch: 1, jitter: 0.1 });
   }
 
   // ---- live Rust mob path (entity_mobs_tick) behind ?mobs=js / JS fallback --
@@ -3213,9 +3381,16 @@ export class Mobs {
     const s = this.s, b = s.entityBridge;
     if (!b || !b.ready) return false;
     if (this.list.size === 0 || this.list.size > ((b.caps && b.caps.mobs) || 4096)) return false;
-    if (!b.beginWorld(px, py, pz)) return false;
+    // mobsTick fills the world with the player + every mob; only check readiness here.
+    if (!b.beginWorld(px, py, pz, { skipFill: true })) return false;
     for (const m of this.list.values()) {
       if (!mobEligible(m)) return false;
+      // The Rust mob kernel only implements the 51 legacy land types. New
+      // 26.3 mobs (121..159: nautilus, glow squid, elder guardian, ...) keep
+      // their JS tick path: their special behaviour is JS-only, and sending
+      // them through the paged Rust world also forces a per-tick world fill
+      // that costs far more than the JS tick for a handful of mobs.
+      if (!SUPPORTED_MOB_TYPES.has(m.type)) return false;
     }
     return true;
   }
@@ -3243,8 +3418,10 @@ export class Mobs {
     if (type === 103) {
       // zombie -> drowned conversion (the kernel's only spawn path)
       s.send({ name: 'entity_status', entityId: id, entityStatus: 2 });
-      s.send({ name: 'named_sound_effect', soundName: 'entity.zombie.converted_to_drowned', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+      playSound263(s, 'entity.zombie.converted_to_drowned', m.x, m.y, m.z, 1, 1, { entityId: m.id });
     }
+    m.sndAmbientT = 80 + this.rnd.nextInt(220);
+    m._sndStepAcc = 0;
     return m;
   }
 
@@ -3256,6 +3433,7 @@ export class Mobs {
         const m = this.list.get(e.attackerId | 0);
         s.damage(e.amount, 'mob', e.attackerId);
         if (m) {
+          this._mobSnd263(m, 'attack', { jitter: 0.2 });
           const dx = s.pos.x - m.x, dz = s.pos.z - m.z;
           const dist = Math.hypot(dx, dz) || 1;
           s.send({ name: 'entity_velocity', entityId: 1, velocity: { x: Math.round((dx / dist) * -4000), y: 3000, z: Math.round((dz / dist) * -4000) } });
@@ -3271,7 +3449,7 @@ export class Mobs {
         s.spawnDrop(e.x, e.y, e.z, { id: e.itemId, count: e.count, damage: e.damage || 0, potion: e.potion || 0, nbt: null });
         if (e.itemId === 344) {
           // chicken egg plop (kernel event 3 carries the drop only)
-          try { s.send({ name: 'named_sound_effect', soundName: 'mob.chicken.plop', x: e.x, y: e.y - 0.5, z: e.z, volume: 1, pitch: 1 }); } catch {}
+          try { playSound263(s, 'entity.chicken.egg', e.x, e.y - 0.5, e.z, 1, 1, {}); } catch {}
         }
         break;
       case 'fireArrow': {
@@ -3284,7 +3462,8 @@ export class Mobs {
         // carries the launch point, so recover the shooter when still alive)
         const sh = this.list.get(e.owner | 0);
         try {
-          s.send({ name: 'named_sound_effect', soundName: 'random.bow', x: sh ? sh.x : e.x, y: sh ? sh.y : e.y - 1.5, z: sh ? sh.z : e.z, volume: 1, pitch: 1 });
+          if (sh) this._mobSnd263(sh, 'shoot', { pitch: 1, jitter: 0.1 });
+          else playSound263(s, 'entity.skeleton.shoot', e.x, e.y - 1.5, e.z, 1, 1, {});
         } catch {}
         break;
       }
@@ -3319,7 +3498,7 @@ export class Mobs {
           power: e.power, skull: e.fireKind === 2, src: e.ownerId,
         });
         s.send({ name: 'spawn_entity', entityId: id, type: objType, x: e.x, y: e.y, z: e.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 } });
-        try { s.send({ name: 'named_sound_effect', soundName: objType === 66 ? 'mob.wither.shoot' : objType === 63 ? 'mob.ghast.fireball' : 'mob.blaze.breathe', x: e.x, y: e.y - 1.5, z: e.z, volume: 1, pitch: 1 }); } catch {}
+        try { playSound263(s, objType === 66 ? 'entity.wither.shoot' : objType === 63 ? 'entity.ghast.shoot' : 'entity.blaze.shoot', e.x, e.y - 1.5, e.z, 1, 1, { entityId: e.ownerId }); } catch {}
         break;
       }
       case 'teleport': {
@@ -3347,24 +3526,26 @@ export class Mobs {
       }
       case 'hurtMob': {
         const t = this.list.get(e.targetId | 0);
-        if (t && (t.health || 0) > 0) this.hurt(e.targetId | 0, e.amount || 0, e.attackerId ? (this.list.get(e.attackerId)?.x ?? t.x) : t.x, e.attackerId ? (this.list.get(e.attackerId)?.z ?? t.z) : t.z, 1, 0);
+        const atk = e.attackerId ? this.list.get(e.attackerId | 0) : null;
+        if (atk) this._mobSnd263(atk, 'attack', { jitter: 0.2 });
+        if (t && (t.health || 0) > 0) this.hurt(e.targetId | 0, e.amount || 0, atk ? atk.x : t.x, atk ? atk.z : t.z, 1, 0);
         break;
       }
       case 'sound': {
         const names = {
-          1: 'random.bow', 2: 'mob.chicken.plop', 3: 'mob.zombie.remedy', 4: 'mob.witch.drink',
-          5: 'mob.witch.throw', 6: 'mob.ghast.charge', 7: 'mob.blaze.breathe', 8: 'mob.endermen.portal',
-          9: 'mob.endermen.scream', 10: 'game.potion.smash', 11: 'random.explode', 12: 'mob.sheep.say',
-          13: 'mob.villager.yes', 14: 'mob.villager.haggle', 15: 'mob.slime.big', 16: 'entity.turtle.lay_egg',
-          17: 'mob.pufferfish.blow', 18: 'mob.pufferfish.sting', 19: 'mob.dolphin.jump',
-          20: 'mob.evocation_illager.prepare_attack', 21: 'mob.evocation_illager.prepare_wololo',
-          22: 'mob.evocation_illager.prepare_summon', 23: 'mob.evocation_illager.cast_spell',
-          24: 'mob.vex.charge', 25: 'mob.vex.hurt', 26: 'mob.wither.spawn', 27: 'mob.wither.shoot',
-          29: 'mob.parrot.imitate', 30: 'mob.parrot.idle', 31: 'mob.parrot.fly', 32: 'mob.horse.leather',
+          1: 'entity.skeleton.shoot', 2: 'entity.chicken.egg', 3: 'entity.zombie_villager.cure', 4: 'entity.witch.drink',
+          5: 'entity.witch.throw', 6: 'entity.ghast.warn', 7: 'entity.blaze.shoot', 8: 'entity.enderman.teleport',
+          9: 'entity.enderman.scream', 10: 'entity.splash_potion.break', 11: 'entity.generic.explode', 12: 'entity.sheep.ambient',
+          13: 'entity.villager.yes', 14: 'entity.villager.trade', 15: 'entity.slime.squish', 16: 'entity.turtle.lay_egg',
+          17: 'entity.puffer_fish.blow_up', 18: 'entity.puffer_fish.sting', 19: 'entity.dolphin.jump',
+          20: 'entity.evoker.prepare_attack', 21: 'entity.evoker.prepare_wololo',
+          22: 'entity.evoker.prepare_summon', 23: 'entity.evoker.cast_spell',
+          24: 'entity.vex.charge', 25: 'entity.vex.hurt', 26: 'entity.wither.spawn', 27: 'entity.wither.shoot',
+          29: 'entity.parrot.ambient', 30: 'entity.parrot.ambient', 31: 'entity.parrot.fly', 32: 'entity.horse.armor',
           33: 'entity.phantom.flap', 34: 'entity.phantom.swoop',
         };
         const sn = names[e.soundCode] || null;
-        if (sn) { try { s.send({ name: 'named_sound_effect', soundName: sn, x: e.x, y: e.y, z: e.z, volume: e.volume || 1, pitch: e.pitch || 1 }); } catch {} }
+        if (sn) { try { playSound263(s, sn, e.x, e.y, e.z, e.volume || 1, e.pitch || 1, { entityId: e.mobId }); } catch {} }
         break;
       }
       case 'meta': {
@@ -3497,6 +3678,9 @@ export class Mobs {
       const burnNow = (m.burnT || 0) > 0;
       if (burnNow !== o.burn) this.sendBurnMeta(m);
       sendMobMeta263(s, m);
+      const distNow = Math.hypot(px - m.x, pz - m.z);
+      this._mobStep263(m, o.x, o.z);
+      this._mobAmbientTick263(m, distNow);
       if (m.type === 50 && o.fuse < 0 && m.fuse >= 0 && m.health > 0) {
         sendMobMeta263(s, m);
       }
@@ -3601,6 +3785,7 @@ export class Mobs {
         if (t) { dx = t.x - m.x; dz = t.z - m.z; } else m.target = 0;
       }
       const dist = Math.hypot(dx, dz);
+      this._mobAmbientTick263(m, dist);
       if (m.type === 63) { this.dragonTick(m, dist); continue; } // custom flight + sync inside
       if (m.type === 64) { this.witherTick(m, dist); continue; } // custom flight + sync inside
       if (m.type === 56) { this.ghastTick(m, dist); continue; } // custom flight + sync inside
@@ -3686,7 +3871,7 @@ export class Mobs {
           // growing turtles drop a scute (vanilla EntityTurtle)
           if (m.type === 102) {
             s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 2430, count: 1, damage: 0, nbt: null });
-            s.send({ name: 'named_sound_effect', soundName: 'entity.turtle.egg_hatch', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+            this._mobSnd263(m, 'egg_hatch', { event: 'entity.turtle.egg_hatch', pitch: 1, jitter: 0.1 });
           }
         }
       }
@@ -3701,7 +3886,7 @@ export class Mobs {
             const d = this.spawn(103, m.x, m.y, m.z);
             d.health = Math.min(20, hp);
             s.send({ name: 'entity_status', entityId: d.id, entityStatus: 2 });
-            s.send({ name: 'named_sound_effect', soundName: 'entity.zombie.converted_to_drowned', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+            playSound263(s, 'entity.zombie.converted_to_drowned', m.x, m.y, m.z, 1, 1, { entityId: d.id });
             continue;
           }
         } else m.drownT = 0;
@@ -3718,7 +3903,7 @@ export class Mobs {
         if (--m.eggT <= 0) {
           m.eggT = 6000 + this.rnd.nextInt(6000);
           s.spawnDrop(m.x, m.y + 0.5, m.z, { id: 344, count: 1, damage: 0, nbt: null });
-          s.send({ name: 'named_sound_effect', soundName: 'mob.chicken.plop', x: m.x, y: m.y, z: m.z, volume: 1, pitch: 1 });
+          this._mobSnd263(m, 'egg', { pitch: 1, jitter: 0.1 });
         }
       }
       if (m.type === 91 && m.sheared) {
@@ -3762,7 +3947,7 @@ export class Mobs {
         }
         if (door) {
           m.doorT = (m.doorT || 0) + 1;
-          if (Math.random() < 0.05) s.send({ name: 'world_event', effectId: 1010, location: { x: door[0], y: door[1], z: door[2] }, data: 0, global: false });
+          if (Math.random() < 0.05) this._zombieDoorKnock263(door);
           const stage = Math.floor(m.doorT / 240 * 10);
           if (stage !== (m.doorStage ?? -1)) { m.doorStage = stage; s.send({ name: 'block_break_animation', entityId: m.id, location: { x: door[0], y: door[1], z: door[2] }, destroyStage: stage }); }
           if (m.doorT >= 240) {
@@ -3776,8 +3961,9 @@ export class Mobs {
               s.setBlock(lx, ly, door[2], 0);
               s.doorPairClear(lx, ly, door[2], door[3], ls & 15);
               s.send({ name: 'block_break_animation', entityId: m.id, location: { x: brokeAt[0], y: brokeAt[1], z: brokeAt[2] }, destroyStage: -1 });
-              s.send({ name: 'world_event', effectId: 1012, location: { x: lx, y: ly, z: door[2] }, data: 0, global: false });
-              s.send({ name: 'world_event', effectId: 2001, location: { x: lx, y: ly, z: door[2] }, data: door[3], global: false });
+              // Real 26.3 zombie break voice; do not also send legacy
+              // world_event 1012/2001 block-break sound (that doubled it).
+              this._zombieDoorBreak263([lx, ly, door[2]]);
             }
           }
         } else {
@@ -3848,6 +4034,7 @@ export class Mobs {
               if (tm) { if (m.type === 99) tm.vy += 0.4; }
               else m.target = 0;
             } else {
+              this._mobSnd263(m, 'attack', { jitter: 0.2 });
               s.damage(dmg, 'mob', m.id);
               // wither skeletons inflict Wither I for 10s (vanilla);
               // cave spider venom (vanilla: easy none, normal 7s, hard 15s)

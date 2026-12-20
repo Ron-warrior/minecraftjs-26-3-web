@@ -18,6 +18,7 @@
 import { getEntity263ByName } from '../../world/entities263.js';
 import { blockName263 } from '../../world/ids263.js';
 import { baseEntityValues263, spawnMeta263 } from './other-meta263.js';
+import { playSound263 as emitSound263 } from './sounds263.js';
 
 export const LEASH263 = Object.freeze({
   snapDistance: 12.0,
@@ -119,9 +120,10 @@ function spawnLeadDrop263(s, x, y, z) {
   try { s.spawnDrop(x, y, z, leadStack263(s)); return true; } catch { return false; }
 }
 
-function playSound263(s, name, x, y, z, volume = 1, pitch = 1) {
-  if (typeof s.send !== 'function') return;
-  s.send({ name: 'named_sound_effect', soundName: name, x, y, z, volume, pitch });
+function playSound263(s, name, x, y, z, volume = 1, pitch = 1, entityId) {
+  if (typeof s.send !== 'function') return null;
+  return emitSound263(s, name, x, y, z, volume, pitch,
+    entityId !== undefined && entityId !== null && Number.isFinite(entityId) ? { entityId } : {});
 }
 
 function mobCenter263(m) {
@@ -255,7 +257,7 @@ export function clearLeash263(s, target, { dropLead = true, sound = true } = {})
   t.entity.leashHolder = null;
   sendLink263(s, t.id, 0);
   const c = centerOfTarget263(t);
-  if (sound) playSound263(s, 'item.lead.untied', c.x, c.y, c.z, 1, 1);
+  if (sound) playSound263(s, 'item.lead.untied', c.x, c.y, c.z, 1, 1, t.id);
   if (dropLead) spawnLeadDrop263(s, c.x, c.y, c.z);
   try { s.markDirty && s.markDirty(); } catch {}
   return true;
@@ -273,7 +275,7 @@ export function useLeadOnTarget263(s, target, stack) {
   const holder = t.entity.leashHolder;
   if (holder && holder.type === 'player') {
     clearLeash263(s, t, { dropLead: true, sound: false });
-    playSound263(s, 'item.lead.untied', centerOfTarget263(t).x, centerOfTarget263(t).y, centerOfTarget263(t).z, 1, 1);
+    playSound263(s, 'item.lead.untied', centerOfTarget263(t).x, centerOfTarget263(t).y, centerOfTarget263(t).z, 1, 1, t.id);
     return { handled: true, action: 'released' };
   }
   // canHaveALeashAttachedTo: distance to the player must be <= snap distance
@@ -282,7 +284,7 @@ export function useLeadOnTarget263(s, target, stack) {
   const pc = { x: p.x || 0, y: (p.y || 0) + 0.9, z: p.z || 0 };
   if (dist263(c, pc) > LEASH263.snapDistance) return { handled: false, action: 'too_far' };
   setLeashHolder263(s, t, { type: 'player' });
-  playSound263(s, 'item.lead.tied', c.x, c.y, c.z, 1, 1);
+  playSound263(s, 'item.lead.tied', c.x, c.y, c.z, 1, 1, t.id);
   return { handled: true, action: 'leashed' };
 }
 
@@ -347,7 +349,7 @@ export function bindPlayerMobs263(s, x, y, z) {
     }
     return false;
   }
-  playSound263(s, 'item.lead.tied', center.x, center.y, center.z, 1, 1);
+  playSound263(s, 'item.lead.tied', center.x, center.y, center.z, 1, 1, eid);
   try { s.markDirty && s.markDirty(); } catch {}
   return true;
 }
@@ -403,7 +405,7 @@ export function tickLeash263(s) {
       }
       const kc = holderCenter263(s, holder);
       if (dist263(c, kc) > LEASH263.snapDistance) {
-        playSound263(s, 'item.lead.break', kc.x, kc.y, kc.z, 1, 1);
+        playSound263(s, 'item.lead.break', kc.x, kc.y, kc.z, 1, 1, knot && knot.eid);
         clearLeash263(s, t, { dropLead: true, sound: false });
         stats.snapped++;
       }

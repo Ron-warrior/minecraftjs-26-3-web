@@ -132,7 +132,10 @@ for (const info of BOATS263) {
     pkt.entity263 && pkt.entity263.id === ent.id && pkt.entity263.width === 1.375 && pkt.entity263.height === 0.5625 &&
     pkt.boatType === info.wood && pkt.chest === info.chest,
     JSON.stringify(pkt));
-  ok(`place ${info.itemName} splash sound`, s.sent.some((p) => p.name === 'named_sound_effect' && p.soundName === 'random.splash'));
+  const placeSnd = s.sent.find((p) => p.name === 'named_sound_effect' && p.soundName === 'entity.boat.paddle_water');
+  ok(`place ${info.itemName} real 26.3 boat water sound`,
+    !!placeSnd && placeSnd.category === 'neutral' && placeSnd.range === 16 && placeSnd.entityId === b.id,
+    JSON.stringify(placeSnd));
   ok(`place ${info.itemName} only one entity`, s.boats.size === 1);
 }
 {

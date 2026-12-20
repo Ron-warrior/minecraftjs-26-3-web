@@ -1303,7 +1303,7 @@ export class Game {
 
   on_entity_status(p) {
     if (p.entityId === this.entityId) {
-      if (p.entityStatus === 2) { this.hurtTime = 10; this.sound.playAtPlayer('game.player.hurt', 1, 1); }
+      if (p.entityStatus === 2) { this.hurtTime = 10; } // hurt sound is server-sent (entity.player.hurt)
       else if (p.entityStatus === 9) { this.interaction.finishItemUse(); this.player.usingItem = false; } // item use finished
       else if (p.entityStatus === 22) this.reducedDebug = true;
       else if (p.entityStatus === 23) this.reducedDebug = false;
@@ -1420,7 +1420,7 @@ export class Game {
 
   on_world_event(p) { this.sound.onWorldEvent(p); this.particles.onWorldEvent(p); }
 
-  on_named_sound_effect(p) { this.sound.play(p.soundName, p.x, p.y, p.z, p.volume, p.pitch); }
+  on_named_sound_effect(p) { this.sound.play(p.soundName, p.x, p.y, p.z, p.volume, p.pitch, {category: p.category, maxDistance263: p.range, entityId: p.entityId, global: p.global, strict263: true}); }
 
   on_world_particles(p) { this.particles.onPacket(p); }
 
@@ -1747,8 +1747,15 @@ export class Game {
       return;
     }
     this.send(C.clientCommand(2)); // "open inventory" achievement
-    if (this.gameMode === 1) this.screens.open(new CreativeScreen(this));
-    else this.screens.open(new InventoryScreen(this));
+    // No dedicated inventory-open event exists in 26.3; use the real UI click.
+    this.sound.playUi('ui.button.click', 0.5);
+    // The screen constructor also has a soft click for direct opens; skip it
+    // here so opening the inventory plays exactly one click.
+    this._skipInvOpenClick = true;
+    try {
+      if (this.gameMode === 1) this.screens.open(new CreativeScreen(this));
+      else this.screens.open(new InventoryScreen(this));
+    } finally { this._skipInvOpenClick = false; }
   }
 
   selectSlot(i) {

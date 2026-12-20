@@ -24,6 +24,7 @@
 import { getEntity263ByName } from '../../world/entities263.js';
 import { ContainerWindow } from '../../modules/shared.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
+import { playSound263 } from './sounds263.js';
 
 const LEGACY_RAIL = 66;
 const LEGACY_RAIL_POWER = 27;
@@ -322,6 +323,9 @@ export function placeCart263(s, tx, ty, tz, itemOrStack) {
   s.carts.set(id, cart);
   s.send(cartSpawnPacket(id, cart));
   if (cart.type === 6) syncCartMeta263(s, cart);
+  // 26.3 has no separate minecart place event; a short real riding cue marks
+  // the cart landing on its rail, following the cart entity id.
+  playSound263(s, 'entity.minecart.riding', cart.x, cart.y, cart.z, 0.5, 1, { entityId: id });
   if (!isCreative(s) && held) {
     held.count--;
     if (held.count <= 0) s.sinv.main[s.game.heldSlot] = null;
@@ -365,6 +369,9 @@ export function openCartChest263(s, id) {
   const items = [];
   for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
   s.send({ name: 'window_items', windowId: idW, items });
+  // 26.3 has no separate chest-minecart open event; use the real chest open
+  // event at the cart position, following the chest-minecart entity.
+  playSound263(s, 'block.chest.open', c.x, c.y, c.z, 0.5, 0.9 + Math.random() * 0.1, { entityId: id });
 }
 
 export function syncCartWindows263(s, id) {
@@ -445,6 +452,7 @@ export function fuelCart263(s, id) {
     }
   }
   syncCartMeta263(s, c);
+  if (c.fuel > 0) playSound263(s, 'entity.minecart.riding', c.x, c.y, c.z, 0.45, 1, { entityId: id });
   if (c.fuel > 0 && s.pos) {
     let dx = c.x - s.pos.x, dz = c.z - s.pos.z;
     const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
@@ -493,6 +501,8 @@ export function cartPunch263(s, id) {
     c.hurtDir = 1;
     c.damageFloat = c.hp >= 2 ? 0 : 10;
     syncCartMeta263(s, c);
+    // No dedicated cart hurt event in 26.3: real riding cue at the cart.
+    playSound263(s, 'entity.minecart.riding', c.x, c.y, c.z, 0.45, 1.2, { entityId: id });
     return;
   }
   cartBreak263(s, id, false);
@@ -524,6 +534,10 @@ export function cartBreak263(s, id, exploded) {
   const c = s.carts && s.carts.get(id);
   if (!c) return;
   const wasRiding = s.ridingCart === id;
+  // Real 26.3 has no cart break event; use the riding cue for a normal break
+  // (TNT carts already played entity.tnt.primed and the explosion packet owns
+  // the blast sound). No entity id because the cart is removed now.
+  if (!exploded) playSound263(s, 'entity.minecart.riding', c.x, c.y, c.z, 0.6, 0.8);
   s.carts.delete(id);
   s.send({ name: 'entity_destroy', entityIds: [id] });
   if (wasRiding) {
@@ -614,7 +628,7 @@ export function cartMove263(s, id, c) {
       if (id === s.ridingCart) dismountCart263(s);
       if (c.type === 3 && c.fuse === undefined) {
         c.fuse = 80;
-        s.send({ name: 'named_sound_effect', soundName: 'game.tnt.primed', x: c.x, y: c.y, z: c.z, volume: 1, pitch: 1 });
+        playSound263(s, 'entity.tnt.primed', c.x, c.y, c.z, 1, 1, { entityId: id });
       }
       // Command minecarts run their command every 4 ticks on a powered activator rail.
       if (c.type === 6 && (c.cmd || '') && (c.age % 4 === 0) && typeof s.cmdbExec === 'function') s.cmdbExec(0, 0, 0, id);

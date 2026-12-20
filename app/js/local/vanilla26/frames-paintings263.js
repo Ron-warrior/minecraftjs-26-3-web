@@ -18,6 +18,7 @@ import { PAINTING_VARIANTS263, PAINTING_VARIANT_COUNT263 } from './painting-vari
 import { getEntity263ByName } from '../../world/entities263.js';
 import { itemName263 } from '../../world/ids263.js';
 import { baseEntityValues263, metaSnapshot263, spawnMeta263, hangingDirection263 } from './other-meta263.js';
+import { playSound263 } from './sounds263.js';
 
 export { PAINTING_VARIANTS263, PAINTING_VARIANT_COUNT263 };
 
@@ -128,8 +129,9 @@ function idAt(s, x, y, z) { return (s.getBlock(x, y, z) >> 4) & 0xfff; }
 function isCreative(s) { try { return typeof s.isCreative === 'function' ? !!s.isCreative() : false; } catch { return false; } }
 function dropsAllowed(s) { return !s.rules || s.rules.doEntityDrops !== false; }
 function markDirty(s) { if (typeof s.markDirty === 'function') s.markDirty(); }
-function playSound(s, soundName, x, y, z, volume = 1, pitch = 1) {
-  if (typeof s.send === 'function') s.send({ name: 'named_sound_effect', soundName, x, y, z, volume, pitch });
+function playSound(s, soundName, x, y, z, volume = 1, pitch = 1, entityId) {
+  return playSound263(s, soundName, x, y, z, volume, pitch,
+    entityId !== undefined && entityId !== null && Number.isFinite(entityId) ? { entityId } : {});
 }
 function consumeHeld(s, held) {
   if (!held || isCreative(s)) return;
@@ -300,7 +302,7 @@ export function placePainting263(s, x, y, z, face, held, rand = Math.random) {
   };
   (s.paintings = s.paintings || []).push(pt);
   s.send(paintingSpawnPacket263(pt));
-  playSound(s, 'entity.painting.place', tx + 0.5, ty + 0.5, tz + 0.5, 1, 1);
+  playSound(s, 'entity.painting.place', tx + 0.5, ty + 0.5, tz + 0.5, 1, 1, pt.eid);
   consumeHeld(s, held);
   markDirty(s);
   return true;
@@ -594,7 +596,7 @@ export function placeFrame263(s, x, y, z, face, held) {
   };
   (s.frames = s.frames || []).push(fr);
   s.send(frameSpawnPacket263(fr));
-  playSound(s, info.glow ? 'entity.glow_item_frame.place' : 'entity.item_frame.place', tx + 0.5, ty + 0.5, tz + 0.5, 1, 1);
+  playSound(s, info.glow ? 'entity.glow_item_frame.place' : 'entity.item_frame.place', tx + 0.5, ty + 0.5, tz + 0.5, 1, 1, eid);
   consumeHeld(s, held);
   markDirty(s);
   return true;
@@ -621,12 +623,12 @@ export function frameUse263(s, fr, held) {
     fr.rotation = 0;
     consumeHeld(s, held);
     frameMeta263(s, fr);
-    playSound(s, k.glow ? 'entity.glow_item_frame.add_item' : 'entity.item_frame.add_item', fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, 1, 1);
+    playSound(s, k.glow ? 'entity.glow_item_frame.add_item' : 'entity.item_frame.add_item', fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, 1, 1, fr.eid);
     markDirty(s);
     return true;
   }
   fr.rotation = ((fr.rotation | 0) + 1) % 8;
-  playSound(s, k.glow ? 'entity.glow_item_frame.rotate_item' : 'entity.item_frame.rotate_item', fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, 1, 1);
+  playSound(s, k.glow ? 'entity.glow_item_frame.rotate_item' : 'entity.item_frame.rotate_item', fr.x + 0.5, fr.y + 0.5, fr.z + 0.5, 1, 1, fr.eid);
   frameMeta263(s, fr);
   markDirty(s);
   return true;
@@ -642,7 +644,7 @@ export function frameHit263(s, eid) {
     if (!isCreative(s) && dropsAllowed(s)) spawnDrop(s, px, py, pz, fr.item);
     fr.item = null; fr.rotation = 0;
     frameMeta263(s, fr);
-    playSound(s, k.glow ? 'entity.glow_item_frame.remove_item' : 'entity.item_frame.remove_item', px, py, pz, 1, 1);
+    playSound(s, k.glow ? 'entity.glow_item_frame.remove_item' : 'entity.item_frame.remove_item', px, py, pz, 1, 1, fr.eid);
     markDirty(s);
     return true;
   }

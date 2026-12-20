@@ -12,6 +12,7 @@ import { getEntity263ByName } from '../../world/entities263.js';
 import { getItem263ByName } from '../../world/items263.js';
 import { ContainerWindow } from '../../modules/shared.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
+import { playSound263 as emitSound263 } from './sounds263.js';
 
 export const BOAT_WOODS263 = Object.freeze([
   'oak', 'spruce', 'birch', 'jungle', 'acacia', 'cherry', 'dark_oak',
@@ -182,7 +183,9 @@ export function placeBoat263(s, tx, ty, tz, stack) {
   if (!s.boats) s.boats = new Map();
   s.boats.set(id, b);
   s.send(boatSpawnPacket(s, id, b));
-  s.send({ name: 'named_sound_effect', soundName: 'random.splash', x: b.x, y: b.y, z: b.z, volume: 0.6, pitch: 1 });
+  // 26.3 has no boat-place event; the boat enters water with its real paddle
+  // water sound at the boat position, following the new entity id.
+  emitSound263(s, 'entity.boat.paddle_water', b.x, b.y, b.z, 0.6, 1, { entityId: id });
   if (!s.isCreative() && held) {
     held.count--;
     if (held.count <= 0) s.sinv.main[s.game.heldSlot] = null;
@@ -221,6 +224,8 @@ export function boatBreakHit263(s, id) {
   b.hurtDir = 1;
   const info = boatInfoByIndex(b.typeIndex) || BOATS263[0];
   sendMetaDiff263(s, b, info.entityName, boatMetaValues263(b, info));
+  // No dedicated boat hurt event in 26.3: use the real water paddle cue.
+  emitSound263(s, 'entity.boat.paddle_water', b.x, b.y + 0.25, b.z, 0.4, 1.1, { entityId: id });
   if (b.dmg > 40) boatBreak263(s, id, false, s.isCreative());
 }
 
@@ -229,6 +234,10 @@ export function boatBreak263(s, id, crash, noDrop = false) {
   if (!b) return;
   const info = boatInfoByIndex(b.typeIndex) || BOATS263[0];
   const wasRiding = s.ridingBoat === id;
+  // Break/crash cue: 26.3 only has the boat paddle water/land events. Use the
+  // land paddle for a crash and the water paddle for a normal break; no
+  // entity id because the boat is removed in the same tick.
+  emitSound263(s, crash ? 'entity.boat.paddle_land' : 'entity.boat.paddle_water', b.x, b.y + 0.25, b.z, 0.8, crash ? 0.8 : 1);
   s.boats.delete(id);
   s.send({ name: 'entity_destroy', entityIds: [id] });
   const dropsAllowed = !noDrop && s.rules && s.rules.doEntityDrops !== false;
@@ -301,6 +310,17 @@ export function boatsTick263(s) {
       const inputRight = (inp.side | 0) < 0;
       b.paddleLeft = (inputRight && !inputLeft) || inputUp;
       b.paddleRight = (inputLeft && !inputRight) || inputUp;
+      // Paddle sound on input while moving, at most once every 12 ticks (the
+      // real 26.3 water/land paddle events); follows the boat entity id.
+      if (((inp.fwd | 0) !== 0 || (inp.side | 0) !== 0) && (b.paddleLeft || b.paddleRight)) {
+        const now = s.tickN | 0;
+        const last = b._paddleSndT === undefined ? -999 : (b._paddleSndT | 0);
+        if (now - last >= 12) {
+          b._paddleSndT = now;
+          emitSound263(s, d0 >= 0.5 ? 'entity.boat.paddle_water' : 'entity.boat.paddle_land',
+            b.x, b.y + 0.25, b.z, 0.6, 0.8 + Math.random() * 0.4, { entityId: id });
+        }
+      }
     }
     const f = F((s.pos ? s.pos.yaw : 0) + F(-inp.side * 90));
     const a = F(F(f * F(Math.PI)) / 180);
@@ -414,6 +434,9 @@ export function openBoatChest263(s, id) {
   const items = [];
   for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
   s.send({ name: 'window_items', windowId: idW, items });
+  // 26.3 has no separate chest-boat open event; use the real chest open event
+  // at the boat position, following the chest-boat entity.
+  emitSound263(s, 'block.chest.open', b.x, b.y, b.z, 0.5, 0.9 + Math.random() * 0.1, { entityId: id });
   return true;
 }
 

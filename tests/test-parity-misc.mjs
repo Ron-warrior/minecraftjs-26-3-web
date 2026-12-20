@@ -29,10 +29,17 @@ ok(/portalT = \(this\.portalT \|\| 0\) \+ 1/.test(server), 'portal dwell counts 
 ok(/feet === B\.PORTAL_END/.test(server), 'End portals stay instant for every game mode');
 
 // ---- one explosion sound, at the client's volume 4 ------------------------
-const serverExplodeSends = (server.match(/soundName: 'random\.explode'/g) || []).length;
-ok(serverExplodeSends === 1, 'server.js sends random.explode exactly once (was two paths)');
-ok(/soundName: 'random\.explode', x: sx \+ 0\.5, y: sy, z: sz \+ 0\.5, volume: 4/.test(server),
-  'the remaining server explosion sound keeps the native volume 4');
+// Item 5 moved the server lightning explosion from legacy random.explode to
+// the real 26.3 entity.lightning_bolt.impact event (still volume 4). Charge
+// explosions stay client-owned through the explosion packet.
+const serverImpactSends = (server.match(/playSoundEvent263\('entity\.lightning_bolt\.impact'/g) || []).length;
+ok(serverImpactSends === 1, 'server.js sends entity.lightning_bolt.impact exactly once (was two paths)');
+ok(/playSoundEvent263\('entity\.lightning_bolt\.impact', sx \+ 0\.5, sy, sz \+ 0\.5, 4, 1\)/.test(server),
+  'the remaining server lightning impact sound keeps the native volume 4');
+ok(/playSoundEvent263\('entity\.lightning_bolt\.thunder', sx \+ 0\.5, sy, sz \+ 0\.5, 10000, 1\)/.test(server),
+  'lightning thunder uses the real 26.3 thunder event at range volume 10000');
+ok(!/soundName: 'random\.explode'|playSoundEvent263\('random\.explode'/.test(server),
+  'server.js no longer sends the legacy random.explode named sound');
 ok(!/soundName: 'random\.explode'/.test(mobs), 'mob.js no longer sends a second explosion sound');
 ok(!/volume: 1, pitch: 1 \}\); \/\/.*explode|soundName: 'random\.explode'[^\n]*volume: 1/.test(server),
   'no volume-1 explosion sound is left, so explosions are not doubled at a quarter volume');

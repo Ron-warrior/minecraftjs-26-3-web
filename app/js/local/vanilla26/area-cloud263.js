@@ -28,6 +28,7 @@
 // particleId 15 (mobSpell) with offsetX/Y/Z as the RGB colour in 0..1, which
 // is what the local client reads for `entity_effect`.
 import { getEntity263ByName } from '../../world/entities263.js';
+import { playSound263 } from './sounds263.js';
 import { addEffect as addEffectToMap } from '../vanilla/effects.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 
@@ -254,7 +255,7 @@ export function spawnCloud263(s, opts = {}) {
   send(s, cloudSpawnPacket263(c));
   if (opts.puff !== false) lingeredPuff263(s, c, 24);
   if (opts.sound) {
-    send(s, { name: 'named_sound_effect', soundName: opts.sound, x: c.x, y: c.y, z: c.z, volume: opts.soundVolume ?? 1, pitch: opts.soundPitch ?? 1 });
+    playSound263(s, opts.sound, c.x, c.y, c.z, opts.soundVolume ?? 1, opts.soundPitch ?? 1, { entityId: c.id });
   }
   return c;
 }
@@ -273,7 +274,7 @@ export function spawnLingeringCloud263(s, x, y, z, payload = {}) {
   s.lingered.set(c.id, c);
   send(s, cloudSpawnPacket263(c));
   lingeredPuff263(s, c, 24);
-  send(s, { name: 'named_sound_effect', soundName: CLOUD_BREAK_SOUND263, x, y, z, volume: 1, pitch: 1 });
+  playSound263(s, CLOUD_BREAK_SOUND263, x, y, z, 1, 1, { entityId: c.id });
   return c;
 }
 

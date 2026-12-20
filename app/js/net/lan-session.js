@@ -28,7 +28,7 @@ export class LanSession {
     if (this.closed) return false;
     // a host with no attached peer has no one to send world state to; events
     // such as a hit or a chat line still go through the normal path
-    if (this.peer !== undefined && !this.peer && msg && (msg.t === T.MOBS || msg.t === T.SHOTS || msg.t === T.ITEMS || msg.t === T.MOVE || msg.t === T.TIME)) return false;
+    if (this.peer !== undefined && !this.peer && msg && (msg.t === T.MOBS || msg.t === T.SHOTS || msg.t === T.ITEMS || msg.t === T.MOVE || msg.t === T.TIME || msg.t === T.SOUND || msg.t === T.EXPLOSION || msg.t === T.WORLD_EVENT || msg.t === T.BLOCK_ACTION)) return false;
     try { this.channel.send(encode(msg)); return true; } catch { return false; }
   }
 
@@ -163,6 +163,8 @@ export class LanHost extends LanSession {
   broadcastPick(id, item) { this.send({ t: T.PICK, id, item: item || null }); }
   broadcastShots(list) { this.send({ t: T.SHOTS, list }); }
   broadcastMobStatus(id, status) { this.send({ t: T.MSTAT, id, s: status }); }
+  broadcastSound(sound) { return this.send({ t: T.SOUND, ...sound }); }
+  broadcastLanEvent(msg) { return this.send({ ...msg }); }
   sendProfile(p) { this.send({ t: T.INV, main: p.main, armor: p.armor, hp: p.hp, food: p.food, level: p.level, xp: p.xp }); }
   broadcastPlayers(list) { this.send({ t: T.PLAYERS, list }); }
 }
@@ -225,6 +227,18 @@ export class LanGuest extends LanSession {
         break;
       case T.MSTAT:
         if (this.world.onMobStatus) this.world.onMobStatus(m);
+        break;
+      case T.SOUND:
+        if (this.world.onSound) this.world.onSound(m);
+        break;
+      case T.EXPLOSION:
+        if (this.world.onExplosion) this.world.onExplosion(m);
+        break;
+      case T.WORLD_EVENT:
+        if (this.world.onWorldEvent) this.world.onWorldEvent(m);
+        break;
+      case T.BLOCK_ACTION:
+        if (this.world.onBlockAction) this.world.onBlockAction(m);
         break;
       case T.PICK:
         if (this.world.onPick) this.world.onPick(m.id, m.item);

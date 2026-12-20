@@ -148,6 +148,7 @@ export function createEntityWasm263(opts = {}) {
     proj: { calls: 0, rust: 0, js: 0, fallback: 0, entities: 0, events: 0 },
     world: { fills: 0, pages: 0, chunks: 0 },
   };
+  stats.world.timing = { calls: 0, mobs: 0, fillMs: 0, rustMs: 0, totalMs: 0, pages: 0, chunks: 0, fillCalls: 0, getMs: 0, copyMs: 0, skyMs: 0, dirMs: 0 };
   let ready = false;
   let api = null;
   let raw = null;
@@ -166,6 +167,14 @@ export function createEntityWasm263(opts = {}) {
   }
   let grid = null;
   const skyCache = new Map();
+  // Persistent paged-world cache: pages/sky slots stay mapped between ticks.
+  // fillWorld only copies sections that are new or whose chunk version changed.
+  // Previously every tick of every entity tick cleared the directory and
+  // recopied every section around every mob (60+ ms/tick around ocean spawns).
+  let pageCount = 0;
+  let skyCount = 0;
+  const pageMap = new Map(); // 'cx,sy,cz' -> { pi, ver }
+  const skyMap = new Map();  // 'cx,cz' -> { si, ver }
 
   function fail(e) {
     info.error = String((e && e.message) || e);
@@ -410,12 +419,15 @@ export function createEntityWasm263(opts = {}) {
   }
 
   // Fill paged sections + sky tops around all given points (rows and player).
+  // The directory is persistent: unchanged sections are reused in place and
+  // only new/changed sections are copied from env.getSection.
   function fillWorld(points) {
     if (!ready) return;
+    const __now = () => ((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0);
+    const __ft0 = __now();
     ensure();
     stats.world.fills++;
-    pageDirView.fill(-1);
-    skyDirView.fill(-1);
+    if (stats.world.timing) stats.world.timing.fillCalls++;
     const chunkInfo = new Map(); // key -> {cx,cz,minSy,maxSy}
     const addPoint = (x, y, z) => {
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
@@ -445,42 +457,103 @@ export function createEntityWasm263(opts = {}) {
     let chunks = [...chunkInfo.values()].sort((a, b) => (Number(b.primary) - Number(a.primary)) || (a.cz - b.cz) || (a.cx - b.cx));
     if (chunks.length > SKY_CHUNKS) chunks = chunks.slice(0, SKY_CHUNKS);
 
-    // Paged sections around each point stack (3 chunks radius prioritized).
-    let pageCount = 0;
+    // Resolve chunk versions once per call.
+    const verOf = new Map();
+    const chunkVer = (cx, cz) => {
+      const k = cx + ',' + cz;
+      if (verOf.has(k)) return verOf.get(k);
+      const v = typeof env.chunkVersion === 'function' ? env.chunkVersion(cx, cz) : null;
+      verOf.set(k, v === undefined ? null : v);
+      return v === undefined ? null : v;
+    };
+    const loadedOf = new Map();
+    const chunkLoaded = (cx, cz) => {
+      const k = cx + ',' + cz;
+      if (loadedOf.has(k)) return loadedOf.get(k);
+      const v = typeof env.isLoaded === 'function' ? !!env.isLoaded(cx, cz) : true;
+      loadedOf.set(k, v);
+      return v;
+    };
+
+    // Collect the sections needed by this call, de-duplicated.
+    const needed = [];
     const sectionSeen = new Set();
-    let skyInserted = 0;
     for (const c of chunks) {
+      if (!chunkLoaded(c.cx, c.cz)) continue;
       const lo = Math.max(0, Math.min(23, c.minSy - 3));
       const hi = Math.max(0, Math.min(23, c.maxSy + 3));
-      const loaded = typeof env.isLoaded === 'function' ? !!env.isLoaded(c.cx, c.cz) : true;
-      for (let sy = lo; sy <= hi && pageCount < PAGES; sy++) {
+      const ver = chunkVer(c.cx, c.cz);
+      for (let sy = lo; sy <= hi; sy++) {
         const key = c.cx + ',' + sy + ',' + c.cz;
         if (sectionSeen.has(key)) continue;
         sectionSeen.add(key);
-        if (!loaded) continue;
-        const sec = getSection(c.cx, c.cz, sy);
-        if (!sec) continue;
+        needed.push({ cx: c.cx, cz: c.cz, sy, key, ver });
+      }
+    }
+
+    // If new pages would exceed the 2048-page scratch cap, start a fresh
+    // directory for the current view. (Old offscreen pages are dropped.)
+    let newPages = 0;
+    for (const n of needed) if (!pageMap.has(n.key)) newPages++;
+    if (pageCount + newPages > PAGES) {
+      pageDirView.fill(-1); pageMap.clear(); pageCount = 0;
+    }
+
+    let copied = 0;
+    for (const n of needed) {
+      let ent = pageMap.get(n.key);
+      if (ent && ent.ver === n.ver) continue; // unchanged: reuse page
+      const __g0 = __now();
+      const sec = getSection(n.cx, n.cz, n.sy);
+      if (stats.world.timing) stats.world.timing.getMs += __now() - __g0;
+      if (!ent) {
+        if (!sec || pageCount >= PAGES) continue;
         const pi = pageCount++;
-        pagesView.set(sec, pi * 4096);
-        let slot = hashPage(c.cx, sy, c.cz) & (PAGE_DIR_SLOTS - 1);
+        let slot = hashPage(n.cx, n.sy, n.cz) & (PAGE_DIR_SLOTS - 1);
         for (let probe = 0; probe < PAGE_DIR_SLOTS; probe++) {
           if (pageDirView[slot * 4 + 3] < 0) break;
           slot = (slot + 1) & (PAGE_DIR_SLOTS - 1);
         }
-        pageDirView[slot * 4] = c.cx;
-        pageDirView[slot * 4 + 1] = sy;
-        pageDirView[slot * 4 + 2] = c.cz;
+        pageDirView[slot * 4] = n.cx;
+        pageDirView[slot * 4 + 1] = n.sy;
+        pageDirView[slot * 4 + 2] = n.cz;
         pageDirView[slot * 4 + 3] = pi;
+        ent = { pi, ver: n.ver };
+        pageMap.set(n.key, ent);
+        const __c0 = __now();
+        pagesView.set(sec, pi * 4096);
+        if (stats.world.timing) stats.world.timing.copyMs += __now() - __c0;
+        copied++;
+      } else {
+        const __c0 = __now();
+        if (sec) pagesView.set(sec, ent.pi * 4096);
+        else pagesView.fill(0, ent.pi * 4096, (ent.pi + 1) * 4096);
+        if (stats.world.timing) stats.world.timing.copyMs += __now() - __c0;
+        ent.ver = n.ver;
+        copied++;
       }
-      if (skyInserted < SKY_CHUNKS) {
-        // Sky top: highest sky-blocking block y in each column, or min i16.
-        let tops = null;
-        const ver = typeof env.chunkVersion === 'function' ? env.chunkVersion(c.cx, c.cz) : null;
-        const ck = c.cx + ',' + c.cz;
+    }
+
+    // Sky tops: persistent slots, recomputed only when a chunk version changes.
+    let skyNew = 0;
+    for (const c of chunks) {
+      const ck = c.cx + ',' + c.cz;
+      if (!skyMap.has(ck)) skyNew++;
+    }
+    if (skyCount + skyNew > SKY_CHUNKS) {
+      skyDirView.fill(-1); skyMap.clear(); skyCount = 0;
+    }
+    let skyInserted = 0;
+    for (const c of chunks) {
+      if (!chunkLoaded(c.cx, c.cz)) continue;
+      const __s0 = __now();
+      const ck = c.cx + ',' + c.cz;
+      const ver = chunkVer(c.cx, c.cz);
+      let ent = skyMap.get(ck);
+      let tops;
+      if (ent) {
         const cached = skyCache.get(ck);
-        if (cached && ver !== null && cached.ver === ver) {
-          tops = cached.tops;
-        } else if (cached && ver === null && cached.ver === null && env.cacheVersioned === false) {
+        if (cached && cached.ver === ver) {
           tops = cached.tops;
         } else {
           tops = new Int16Array(256);
@@ -510,8 +583,42 @@ export function createEntityWasm263(opts = {}) {
           }
           skyCache.set(ck, { ver, tops });
         }
-        const si = skyInserted++;
-        skyTopView.set(tops, si * 256);
+        skyTopView.set(tops, ent.si * 256);
+        ent.ver = ver;
+      } else {
+        if (skyCount >= SKY_CHUNKS) continue;
+        const cached = skyCache.get(ck);
+        if (cached && (cached.ver === ver || (ver === null && cached.ver === null && env.cacheVersioned === false))) {
+          tops = cached.tops;
+        } else {
+          tops = new Int16Array(256);
+          tops.fill(-32768);
+          const secs = new Map();
+          for (let sy = 0; sy <= 23; sy++) {
+            const s = getSection(c.cx, c.cz, sy);
+            if (s) secs.set(sy, s);
+          }
+          for (let sy = 23; sy >= 0; sy--) {
+            const s = secs.get(sy);
+            if (!s) continue;
+            const baseY = sy * 16 - 64;
+            for (let lz = 0; lz < 16; lz++) {
+              for (let lx = 0; lx < 16; lx++) {
+                const ci = (lx << 4) | lz;
+                if (tops[ci] !== -32768) continue;
+                for (let ly = 15; ly >= 0; ly--) {
+                  const st = s[(ly << 8) | (lz << 4) | lx] & 0xffff;
+                  if (st && tables.sky[st >> 4]) {
+                    tops[ci] = baseY + ly;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+          skyCache.set(ck, { ver, tops });
+        }
+        const si = skyCount++;
         let slot = hashPage(c.cx, 0, c.cz) & (SKY_DIR_SLOTS - 1);
         for (let probe = 0; probe < SKY_DIR_SLOTS; probe++) {
           if (skyDirView[slot * 4 + 3] < 0) break;
@@ -521,17 +628,24 @@ export function createEntityWasm263(opts = {}) {
         skyDirView[slot * 4 + 1] = 0;
         skyDirView[slot * 4 + 2] = c.cz;
         skyDirView[slot * 4 + 3] = si;
+        skyMap.set(ck, { si, ver });
+        skyTopView.set(tops, si * 256);
+        skyInserted++;
       }
+      if (stats.world.timing) stats.world.timing.skyMs += __now() - __s0;
     }
-    stats.world.pages += pageCount;
+    stats.world.pages += copied;
     stats.world.chunks += skyInserted;
+    if (stats.world.timing) { stats.world.timing.pages += copied; stats.world.timing.chunks += skyInserted; stats.world.timing.dirMs += __now() - __ft0; }
     grid = { world: 'paged', x0: -30000000, x1: 30000000, y0: minY, y1: maxY, z0: -30000000, z1: 30000000 };
   }
 
-  function beginWorld(px, py, pz) {
+  function beginWorld(px, py, pz, opts = {}) {
     if (!ready) return null;
     ensure();
-    fillWorld([[Number(px ?? 0), Number(py ?? 64), Number(pz ?? 0)]]);
+    // mobsTick/itemsTick fill the paged world with all entity points, so an
+    // eligibility check can skip the redundant one-point fill.
+    if (!opts.skipFill) fillWorld([[Number(px ?? 0), Number(py ?? 64), Number(pz ?? 0)]]);
     info.used = true;
     return { ...grid };
   }
@@ -553,6 +667,7 @@ export function createEntityWasm263(opts = {}) {
 
   function mobsTick(rows, ctx = {}) {
     const st = stats.mobs;
+    const __tm0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
     st.calls++;
     if (!ready) {
       st.fallback++;
@@ -569,7 +684,10 @@ export function createEntityWasm263(opts = {}) {
       writeVillagers(ctx.villagers, n);
       const points = rowsPoints(list, MOB.X, MOB.Y, MOB.Z);
       points.push([Number(ctx.playerX ?? 0), Number(ctx.playerY ?? 64), Number(ctx.playerZ ?? 0)]);
+      const __tf0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
       fillWorld(points);
+      const __tf1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+      stats.world.timing.fillMs += __tf1 - __tf0;
       const isLoadedFn = typeof env.isLoaded === 'function' ? env.isLoaded : null;
       for (let i = 0; i < n; i++) {
         const r = list[i];
@@ -581,6 +699,7 @@ export function createEntityWasm263(opts = {}) {
       phView[0] = Number(ctx.playerHealth ?? 20);
       eidView[0] = Number(ctx.nextEid ?? 1);
       const px = Number(ctx.playerX ?? 0), py = Number(ctx.playerY ?? 0), pz = Number(ctx.playerZ ?? 0);
+      const __tr0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
       const rc = fnMobsTick(
         PTRS.ents, n, 0, 0, 0, 0, 0, 0, 0,
         PTRS.rowLoaded, 0, 0, PTRS.solid, PTRS.sky, PTRS.opaque,
@@ -588,6 +707,8 @@ export function createEntityWasm263(opts = {}) {
         Number(ctx.dim ?? 0) | 0, ctx.night ? 1 : 0, ctx.raining ? 1 : 0,
         PTRS.rng, PTRS.events, ENTITY_MAX_EV, PTRS.spawns, ENTITY_MAX_SPAWN, PTRS.eid, PTRS.counts,
       ) | 0;
+      const __tr1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+      if (stats.world.timing) stats.world.timing.rustMs += __tr1 - __tr0;
       if (rc < 0) throw new Error('entity_mobs_tick rc ' + rc);
       const evCount = cntView[0], spCount = Math.min(cntView[1], ENTITY_MAX_SPAWN);
       const liveIdx = [];
@@ -614,6 +735,12 @@ export function createEntityWasm263(opts = {}) {
       st.rust++;
       st.entities += n;
       st.events += events.length;
+      if (stats.world.timing) {
+        const __te = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+        stats.world.timing.totalMs += __te - __tm0;
+        stats.world.timing.calls++;
+        stats.world.timing.mobs += n;
+      }
       return {
         rc, rows: outRows, spawns, spawnExtras, extras: outExtras, events,
         playerHealth: phView[0],
@@ -624,6 +751,7 @@ export function createEntityWasm263(opts = {}) {
       };
     } catch (e) {
       st.fallback++;
+      st.lastError = String((e && e.stack) || (e && e.message) || e);
       return { rc: -1, error: String((e && e.message) || e), rows: rows || [], spawns: [], extras: [], spawnExtras: [], events: [], playerHealth: ctx.playerHealth, rngState: ctx.rngState, nextEid: ctx.nextEid };
     }
   }

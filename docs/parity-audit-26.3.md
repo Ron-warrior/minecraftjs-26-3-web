@@ -1,4 +1,4 @@
-# 26.3 parity audit (2026-12-18; structure template, legacy block drop, other entity and entity metadata updates 2026-12-19)
+# 26.3 parity audit (2026-12-18; structure template, legacy block drop, other entity, entity metadata and sounds updates 2026-12-20)
 
 Fresh audit of the 26.3 data against the Mojang 26.3 source already in this repo.
 Baseline: `8840002f72dd07f37b652c750e5c27b9312d8c23`.
@@ -44,11 +44,11 @@ M = days, L = 1-2 weeks, XL = a month or more.
 | Mob models | 87 mobs | legacy switch covers 51 type ids | no models for new mobs | XL | `app/js/render/entity-renderer.js:457-513` |
 | Spawn eggs | 87 mob eggs | 88 named egg items + legacy id 383 | named eggs do nothing; server checks id 383 only | M | `app/js/local/server.js:12062-12070`, `app/js/game/interaction.js:652` |
 | Entity metadata | 44 data serializers | Fixed in this pass (item 4): 44 real 26.3 serializers; jar-extracted per-class `SynchedEntityData.defineId` tables for 187 classes and all 161 entity names (43 serializers used by entity classes; `OPTIONAL_GLOBAL_POS` is unused by entities); real indices and value types for shared flags, air, optional component custom name, pose, living flags, health FLOAT, effect particles, villager data, variants, items, block states, display transforms, boats, carts, fishing hook and area cloud; protocol-777 `set_entity_data` (0x65) codec | 0 known index or type gaps for covered entity classes | - | `tools/build-entity-metadata263.mjs`, `app/data/mc263-entity-metadata.json`, `app/js/world/entityMetadata263.js`, `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`, `other-meta263.js` |
-| Sound events | 1,991 events / 4,941 oggs | 0 ogg files missing; all block sound events valid; item-3 events and aliases resolve (`MODERN_FALLBACK263`) | 4 bad live event names fixed in this pass | - | `app/js/audio/sound.js`, `app/js/render/particles.js` |
-| Sound categories | 8 volume sliders | modern events played on `master` | Fixed in this pass: modern events map to block, hostile, neutral, player, weather, music, record, ambient | - | `app/js/audio/sound.js` |
-| Music / jukebox | 32 `music.*`, 22 `music_disc.*` | 7 music names used (4 invalid); jukebox accepts 12 old disc ids | Fixed in this pass: valid End/Nether/credits music, all 22 discs playable | - | `app/js/audio/sound.js`, `app/js/local/server.js:16707-16730` |
-| Mob sounds | 929 `entity.*` events | 45 legacy ids in `MOB_SOUNDS` | Fixed in this pass: added giant, shulker, zombie_horse, donkey; new mob events unused | M | `app/js/audio/sound.js` |
-| Ambient / item / UI / weather | 22 / 117 / 10 / 3 events | only `ambient.cave`, rain/thunder | 21 ambient, ~117 item, 9 UI events unused | M | `app/js/audio/sound.js` |
+| Sound events | 1,991 events / 4,941 oggs | Fixed in this pass (item 5): jar-extracted all 1,991 real 26.3 sound events in registry order (`tools/build-sound-events263.mjs` `--check` clean), 0 fixed-range events; `SoundEvent.getRange(F)` = `max(1.0, volume) * 16.0` (`soundRange263`); `sounds.json` has 1,992 definitions (`entity.chicken_picky.step` has no registry event, `intentionally_empty` has no `sounds.json` definition); all 8,389 sample refs exist in 4,941 oggs | 0 known missing 26.3 events; unknown names are rejected instead of sent | - | `tools/build-sound-events263.mjs`, `app/data/mc263-sound-events.json`, `app/js/audio/sound-events263-data.js`, `app/js/audio/sound263.js` |
+| Sound categories | 9 mixer channels (8 source categories + master) | Fixed in this pass (item 5): real 26.3 `SoundSource` category per event — `ambient` 23, `block` 827, `hostile` 314, `master` 11, `music` 32, `neutral` 589, `player` 142, `record` 48, `weather` 5; channel resolved at runtime and carried on packets | 0 events forced to `master` | - | `app/js/audio/sound263.js`, `app/js/audio/sound.js` |
+| Music / jukebox | 32 `music.*`, 22 `music_disc.*` | Fixed in this pass (item 5): all 22 discs resolve to real `music_disc.*` events on the `record` channel with 64-block range (volume 4); jukebox play/stop still uses the server `world_event` 1005 path, client plays the real event; all 32 `music.*` names resolve through the real table | world_event 1005 remains the play/stop transport, not a named sound packet | - | `app/js/audio/sound.js`, `app/js/local/server.js` |
+| Mob sounds | 929 `entity.*` events | Fixed in this pass (item 5): real 26.3 event map for 172 entity entries (90 legacy mob mappings plus variants and other entities); server mob path emits hurt, death, ambient, idle, step, attack and ranged/special events with real ranges/channels and entity-follow `entityId` for all 90 legacy mob types, on both JS and Rust tick paths | 0 known mob sound gaps; passive mobs with no real ambient/attack event emit none, step falls back to the real block step event; creaking has no 26.3 hurt event and falls back to its real ambient event | - | `app/js/audio/entity-sounds263.js`, `app/js/local/mobs.js`, `app/js/local/vanilla26/sounds263.js` |
+| Ambient / item / UI / weather | 22 / 117 / 10 / 3 events | Fixed in this pass (item 5): server-rule triggers wired for block break/place, doors/trapdoors/gates, chests/enders, redstone components, note blocks, jukebox, anvils, enchanting tables, furnaces/blast furnaces/smokers/campfires, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, bone meal/crops/hoe/flint-and-steel/fire charge, arrow/bow/crossbow/shield, TNT/rockets/throws, fishing bobber, player hurt/death/fall/eat/drink/swim, item/XP pickup and level-up; LAN host forwards sound events to guests | no generic inventory/container/crafting-table sound exists in 26.3 (soft `ui.button.click` / `entity.item.pickup` approximations); barrel/shulker box/copper chest open-close uses real events; continuous minecart/water/lava/fire loops remain partly client-side | S | `app/js/local/server.js`, `app/js/local/vanilla26/*`, `app/js/local/mobs.js`, `app/js/audio/sound.js` |
 | Block tags | 300 files | 296 top-level in `gen263.featureTags` | 4 `mineable/*` tags not in runtime table; no tag API | S | `app/data/gen263.json`, `tools/build-gen263-data.mjs:62` |
 | Biome tags | 86 | 86, 0 value diffs | 0 | - | `app/data/gen263.json` |
 | Item / entity / enchantment / damage tags | full jar sets | not in repo fixtures | runtime tags missing | M | `tests/fixtures/263-data/data/minecraft/tags/` |
@@ -286,7 +286,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
     `tests/test-other-entities-render263.mjs` (116),
     `tests/test-other-entities-interact263.mjs` (265),
     `tests/test-other-entities-client-wiring263.mjs` (172),
-    `tests/test-other-entities-sounds263.mjs` (214),
+    `tests/test-other-entities-sounds263.mjs` (237),
     `tests/test-other-entities-rideui263.mjs` (47),
     `tests/test-other-entities-render-assets263.mjs` (66) and the updated
     `tests/test-lingering-cloud.mjs`; all 18 item-3 tests are wired in
@@ -413,6 +413,97 @@ M = days, L = 1-2 weeks, XL = a month or more.
     boats, displays, clouds and leash knots but not for throwables/arrows, and
     it is not read back on chunk load.
 
+17. **Real 26.3 sounds (item 5).** Every sound trigger now resolves a real 26.3
+    `SoundEvents` entry extracted from `external/vanilla263/client.jar`.
+    `tools/build-sound-events263.mjs` builds
+    `app/data/mc263-sound-events.json` (1,991 events in registry order, 0
+    fixed-range, 8,389 sample references across 4,941 ogg files) and the
+    runtime data module `app/js/audio/sound-events263-data.js`;
+    `app/js/audio/sound263.js` provides `resolveSoundEvent263`,
+    `soundCategory263`, `soundRange263`, `blockSoundEvent263`,
+    `toggleSoundEvent263`, `redstoneClickEvent263` and `hasSoundEvent263`.
+    `app/js/audio/entity-sounds263.js` maps 172 entity entries, variants and
+    all 90 legacy mob types to real ambient, idle, hurt, death, step, attack,
+    shoot, eat, special and other actions (`entitySound263`).
+    `app/js/local/vanilla26/sounds263.js` is the single server emitter:
+    `playSound263`, `playEntitySound263` and `playBlockSound263` send
+    `named_sound_effect` packets with canonical event name, position, volume,
+    pitch, real category, real range and optional `entityId` for movement
+    following. `app/js/local/mobs.js` uses it for hurt, death, ambient, idle variants
+    (including cat purr/stray, wolf pant/whine/growl, villager work and horse
+    breathe/gallop), step, melee and ranged/special sounds on JS and Rust mob
+    paths; zombie door attacks and breaks use real named events with entity
+    follow. The item-3
+    modules (`boats263`, `minecarts263`, `frames-paintings263`, `fishing263`,
+    `leash263`, `area-cloud263`, `conduit263`) use the same helper; displays
+    stay silent because 26.3 defines no display sound event. `server.js`
+    routes block break/place, slab merge, door placement, hand and redstone
+    doors/trapdoors/fence gates, pressure plates, weighted plates, tripwire,
+    buttons, levers, comparators, dispensers/droppers, note blocks (all 26.3
+    instruments, including copper/trumpet and mob-head imitate sounds),
+    sponge absorb, fire/lava extinguish, portal trigger/travel,
+    weather rain, lightning thunder/impact, water splash/swim, player hurt by
+    cause, death, fall, eat/drink/burp, item pickup, XP orb pickup, level-up,
+    chest/ender chest open/close, soft container window open/close, crafting
+    take, anvil use/break/destroy/land, enchanting table use, furnace/blast
+    furnace/smoker/campfire ambient, brewing/stonecutter/smithing/beacon,
+    shield block and shield break, thorns, bow/dispenser arrows, arrow hits/pickup,
+    splash/lingering potions, pearls, eyes of ender, snowballs, eggs, rockets,
+    TNT priming, fishing bobber, buckets/bottles/cauldrons, bone meal, crops,
+    hoe, flint & steel and fire charge through the real-event helper. Client
+    `sound.js` adds `playSound263` with real range/category attenuation on the
+    existing mixer, entity-follow voices, 70 ms prediction/server-echo dedupe,
+    real block step/break/place/hit events, real world-action events and real
+    record events; status 2/3 and consume audio no longer double-play because
+    the server owns those events. LAN transport (`lan-proto.js`,
+    `lan-session.js`, `lan-sync.js`, `lan-bridge.js`) validates and forwards
+    host sound traffic to guests: `named_sound_effect` packets, explosions,
+    jukebox `world_event` 1005 and piston `block_action` events, so remote LAN
+    clients hear server-triggered sounds. Appearance/cleanup wiring also covers
+    chest-boat and chest-minecart open/close sounds. New tests wired into
+    `tests/test-263-all.sh` at lines 407-428 (145 section headers total: 137
+    before item 5 plus 8 new tests): `tests/test-sound-data263.mjs` (266),
+    `tests/test-entity-sound-map263.mjs` (10,076),
+    `tests/test-sound-engine263.mjs` (83), `tests/test-mob-sounds263.mjs`
+    (2,102), `tests/test-other-entity-sounds263.mjs` (68),
+    `tests/test-world-sounds263.mjs` (950), `tests/test-ui-sounds263.mjs`
+    (261) and `tests/test-lan-sounds263.mjs` (195); the existing
+    `tests/test-other-entities-sounds263.mjs` now runs 237 checks. These tests
+    pass when run directly; the full `tests/test-263-all.sh` suite passed all
+    145 sections with `EXIT=0` (`out/test-all-item5.log`).
+    Approximations and deferred items: 26.3 has no dedicated generic inventory
+    open/close, container window or crafting-table sound, so those use a soft
+    `ui.button.click` or `entity.item.pickup` approximation and are documented
+    in code; barrel/shulker box/copper chest open/close now emit their real
+    26.3 events and use the 27-slot chest window path; player crossbow support
+    is minimal (`loading_start`, `loading_end`,
+    `shoot` only, no quick-charge/multishot timing); mining-hit sounds remain
+    client-local on the neutral 1.8.9 parity lock (no server mining-progress
+    packet; real 26.3 block `hit` events are used where a path calls them);
+    player footsteps remain client-local; jukebox playback still travels on
+    `world_event` 1005 for play/stop while the client resolves the real
+    `music_disc.*` event; continuous minecart rolling, rain/water/lava/fire
+    ambient layers and some particle-driven loops remain client-driven (server
+    emits placement, extinguish, weather, lightning and event cues); displays
+    emit no sound; passive mobs with no real 26.3 ambient/attack event emit none
+    and mob step falls back to the real block step event; creaking has no real
+    hurt event and uses its ambient event; `entity.chicken_picky.step` has no
+    registry event and is intentionally not emitted.
+    Performance check (fresh seed 42 `frozen_ocean`, render distance 4,
+    WebGL 2, 8 ocean summons, headless Chromium SwiftShader, base `7da1bf32`
+    plus the item-5 performance fixes, 120-frame phases): create+load 76.7 s
+    (was 315.5 s), settle 34.1 s (was 103.5 s); no-summons phase 120 frames in
+    2.04 s (median 16.7 ms, p95 16.8 ms, max 66.6 ms, 59.9 fps from median);
+    8-summons phase 120 frames in 2.00 s (median 16.7 ms, p95 16.7 ms, max
+    33.3 ms, 59.9 fps from median). The fixes stop `storeChunk` queueing every
+    still ocean source cell, make the paged world cache persist and reuse
+    unchanged sections, treat loaded null sections as empty, and keep new 26.3
+    mobs on their JS tick path via `SUPPORTED_MOB_TYPES`. A separate Rust-path
+    check (`out/perf/result-rust-check.json`, 8 supported ocean mobs) completed
+    120 frames in 1.98 s without summons and 2.11 s with summons, median
+    16.7 ms both. The fresh ocean spawn now reaches playable frame time in
+    this headless benchmark; real-browser GPU timing was not measured here.
+
 ## Remaining gaps and sizes
 
 ### Blocks and items
@@ -472,8 +563,31 @@ M = days, L = 1-2 weeks, XL = a month or more.
   read back on chunk load. Files: `app/js/world/entityMetadata263.js`,
   `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`,
   `other-meta263.js`, `app/js/protocol/play-codec-777.js`.
-- **Unused ambient / item / UI sounds (M).** 21 ambient, ~117 item, 9 UI
-  events are not wired. File: `app/js/audio/sound.js`.
+- **Sound approximations and remaining loops (S-M).** Item 5 wires real
+  26.3 events for mobs (including idle variants, zombie doors and real attack
+  sounds), other entities, world/redstone/doors/chests/containers, player,
+  items, UI actions, chest boats/minecarts, shield blocking and LAN forwarding
+  (named sounds, explosions, jukebox events and piston actions). Remaining
+  approximations are listed in item 17 above: generic inventory/container/
+  crafting-table sounds are soft `ui.button.click` / `entity.item.pickup`;
+  player crossbow is minimal; mining hit remains client-local on the neutral parity
+  lock; player steps are client-local; jukebox uses `world_event` 1005
+  play/stop with real disc events on the client; continuous minecart/water/
+  lava/fire and weather loops are partly client-driven; displays are silent;
+  passive mobs without real ambient/attack events emit none; creaking has no
+  real hurt event and uses its ambient event. Files:
+  `app/js/local/server.js`, `app/js/local/mobs.js`,
+  `app/js/local/vanilla26/sounds263.js`, `app/js/audio/sound.js`.
+- **Ocean-spawn performance (fixed).** The item-5 performance patch fixes the
+  fresh seed-42 RD4 `frozen_ocean` benchmark: create+load 76.7 s, settle
+  34.1 s, and both no-summons and 8-summons phases complete 120 frames at
+  59.9 fps median (median 16.7 ms) in headless Chromium SwiftShader. Root
+  causes fixed: `storeChunk` queueing every still ocean source cell, the paged
+  world cache not persisting across ticks, loaded-null section lookups
+  falling back per block, and new 26.3 mobs entering the Rust path outside
+  `SUPPORTED_MOB_TYPES`. Files: `app/js/local/server.js`,
+  `app/js/local/vanilla26/entity-wasm263.js`, `app/js/local/mobs.js`,
+  `out/perf/ocean-bench.mjs`.
 
 ### Tags and worldgen
 - **Runtime block tags (S).** 4 `mineable/*` tags are not in
@@ -520,7 +634,7 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - `node tests/test-other-entities-render263.mjs`: 116 passed, 0 failed.
 - `node tests/test-other-entities-interact263.mjs`: 265 passed, 0 failed.
 - `node tests/test-other-entities-client-wiring263.mjs`: 172 passed, 0 failed.
-- `node tests/test-other-entities-sounds263.mjs`: 214 checks, 0 failed.
+- `node tests/test-other-entities-sounds263.mjs`: 237 checks, 0 failed.
 - `node tests/test-other-entities-rideui263.mjs`: 47 passed, 0 failed.
 - `node tests/test-other-entities-render-assets263.mjs`: 66 passed, 0 failed.
 - `node tests/test-lingering-cloud.mjs`: 45 ok, 0 failed (wired as the 18th item-3 section).
@@ -540,4 +654,15 @@ M = days, L = 1-2 weeks, XL = a month or more.
 - `node tests/test-entity-metadata-render263.mjs`: 131 passed, 0 failed (renderer state/geometry for flags, poses, baby, sheep wool, slime size, creeper swell, enderman carried block, villager overlay, frames, painting, displays, boat paddles, cart display, cloud disc, armor stand poses).
 - `node tests/test-entity-metadata-all-entities263.mjs`: 96 passed, 0 failed (161 entity names, 90 legacy mob mappings, client name fallbacks, static legacy-index audit, 44-serializer round trips, `set_entity_data` 0x65).
 - `node tests/test-entity-metadata-spawn263.mjs`: 139 passed, 0 failed (126 spawn packets across 124 entity types; all 90 legacy mob mappings, the player table, items, XP orbs, projectiles, TNT, falling blocks, armor stands, frames, painting, displays, boats, carts, bobber, cloud and leash knot have a resolvable 26.3 name and a full validated real-index metadata map; includes the `wandering_trader` index 18 and `zombie_villager` index 19 fixes).
-- `bash tests/test-263-all.sh`: 137 sections (125 before item 4 plus the 12 item-4 tests above), all passed, `EXIT=0` (`out/test-all.log`).
+- `bash tests/test-263-all.sh`: 145 section headers (137 before item 5 plus the 8 new item-5 tests at lines 407-428); all 145 sections passed with `EXIT=0` (`out/test-all-item5.log`).
+- `node tests/test-sound-data263.mjs`: 266 checks, 0 failed (real 26.3 event table, categories, ranges, aliases, sample references).
+- `node tests/test-entity-sound-map263.mjs`: 10,076 checks, 0 failed (172 entity entries, 90 legacy mob mappings, all actions/variants resolve to real 26.3 events).
+- `node tests/test-sound-engine263.mjs`: 83 checks, 0 failed (real range/category playback, entity follow, dedupe, world/block events, jukebox, client wiring).
+- `node tests/test-mob-sounds263.mjs`: 2,102 passed, 0 failed (all 90 legacy mob types hurt/death/ambient/idle variants/step/attack and Rust event map).
+- `node tests/test-other-entity-sounds263.mjs`: 68 passed, 0 failed (boats, chest boats, minecarts, chest minecarts, frames/paintings, fishing, leash, area cloud, conduit real events).
+- `node tests/test-world-sounds263.mjs`: 950 passed, 0 failed (server rule-path world/block/redstone/doors/containers/player/item sounds checked against the real table).
+- `node tests/test-ui-sounds263.mjs`: 261 checks, 0 failed (UI/touch/inventory/crafting/container/note block/jukebox/ambient loops and prediction sounds).
+- `node tests/test-lan-sounds263.mjs`: 195 checks, 0 failed (validated LAN sound message, host forwarding of named/explosion/world_event/block_action sounds, guest dispatch, no echo).
+- `node tests/test-other-entities-sounds263.mjs` (existing): 237 checks, 0 failed.
+- `node tools/build-sound-events263.mjs --check`: OK (1,991 events in sync).
+- Ocean-spawn benchmarks `out/perf/ocean-bench.mjs --rd=4 --api=webgl2 --summons=8 --json=out/perf/result-item5-final.json` (headless Chromium SwiftShader): create+load 76.7 s, settle 34.1 s, no-summons 120 frames / 2.04 s median 16.7 ms (59.9 fps), 8-summons 120 frames / 2.00 s median 16.7 ms (59.9 fps); Rust-path check `out/perf/result-rust-check.json` 120 frames / 1.98 s and 2.11 s, median 16.7 ms both. Playable in this headless benchmark; see item 17.

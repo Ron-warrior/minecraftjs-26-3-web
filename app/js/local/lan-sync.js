@@ -6,6 +6,33 @@
 // is where they can hit a mob or the host player). Every call is guarded: a
 // sync failure must never break single-player.
 import { emitModEvent } from '../modules/shared.js';
+import { T, SOUND_CATEGORIES, WORLD_SOUND_EFFECTS, BLOCK_ACTION_BLOCK_IDS } from '../net/lan-proto.js';
+
+const SOUND_CATEGORY_SET = new Set(SOUND_CATEGORIES);
+const SOUND_NAME_RE = /^(?:minecraft:)?[a-z0-9_.-]+$/;
+const WORLD_EVENT_SET = new Set(WORLD_SOUND_EFFECTS);
+const BLOCK_ACTION_SET = new Set(BLOCK_ACTION_BLOCK_IDS);
+const inWorldBounds = (x, y, z) =>
+  Math.abs(x) <= 30000000 && Math.abs(y) <= 100000 && Math.abs(z) <= 30000000;
+const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
+const validLoc = (loc) => {
+  if (!loc || typeof loc !== 'object') return null;
+  const x = Number(loc.x), y = Number(loc.y), z = Number(loc.z);
+  if (![x, y, z].every(Number.isFinite) || !inWorldBounds(x, y, z)) return null;
+  return { x, y, z };
+};
+const validExplosionRecords = (records, max = 4096) => {
+  if (!Array.isArray(records)) return [];
+  const out = [];
+  for (const rec of records.slice(0, max)) {
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
+    const x = Number(rec.x), y = Number(rec.y), z = Number(rec.z);
+    if (![x, y, z].every(Number.isInteger) || !inWorldBounds(x, y, z)) continue;
+    if (Math.abs(x) > 512 || Math.abs(y) > 512 || Math.abs(z) > 512) continue;
+    out.push({ x: x | 0, y: y | 0, z: z | 0 });
+  }
+  return out;
+};
 
 const GUEST_MOB_BASE = -30000;
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
@@ -48,10 +75,261 @@ export function meleeDamage(itemId, ench, mobType) {
 
 // ---- host ----------------------------------------------------------------
 
+// ---- sounds ---------------------------------------------------------------
+// Sound packets stay on the server rule path; the host forwards every
+// named_sound_effect it sends to the LAN guest so remote players hear the
+// same event at the same place and time.
+export function soundPacketFromServer(p) {
+  if (!p || p.name !== 'named_sound_effect' || typeof p.soundName !== 'string') return null;
+  const soundName = p.soundName.trim();
+  if (!soundName || soundName.length > 128 || !SOUND_NAME_RE.test(soundName)) return null;
+  const x = Number(p.x), y = Number(p.y), z = Number(p.z);
+  if (![x, y, z].every(Number.isFinite)) return null;
+  if (Math.abs(x) > 30000000 || Math.abs(y) > 100000 || Math.abs(z) > 30000000) return null;
+  let volume = Number(p.volume);
+  if (!Number.isFinite(volume)) volume = 1;
+  volume = Math.max(0, Math.min(100000, volume));
+  let pitch = Number(p.pitch);
+  if (!Number.isFinite(pitch)) pitch = 1;
+  pitch = Math.max(0.01, Math.min(8, pitch));
+  const msg = { t: T.SOUND, soundName, x, y, z, volume, pitch };
+  if (typeof p.category === 'string' && SOUND_CATEGORY_SET.has(p.category)) msg.category = p.category;
+  else if (p.category === undefined) {
+    // no category supplied: the guest SoundManager resolves it from the event
+  }
+  if (Number.isFinite(p.range) && p.range > 0 && p.range <= 1000000) msg.range = p.range;
+  if (Number.isFinite(p.entityId) && Number.isInteger(p.entityId)) msg.entityId = p.entityId | 0;
+  return msg;
+}
+
+// Explosion packet: the guest hears the blast (client on_explosion calls
+// playExplosion) and sees the same crater. Coordinates, power, motion and the
+// block-offset record list are validated and capped before they cross the wire.
+export function explosionPacketFromServer(p) {
+  if (!p || p.name !== 'explosion') return null;
+  const x = Number(p.x), y = Number(p.y), z = Number(p.z);
+  if (![x, y, z].every(Number.isFinite) || !inWorldBounds(x, y, z)) return null;
+  const radius = Number(p.radius);
+  if (!Number.isFinite(radius) || radius <= 0 || radius > 100) return null;
+  const mx = Number.isFinite(Number(p.motionX)) ? Number(p.motionX) : 0;
+  const my = Number.isFinite(Number(p.motionY)) ? Number(p.motionY) : 0;
+  const mz = Number.isFinite(Number(p.motionZ)) ? Number(p.motionZ) : 0;
+  if (Math.abs(mx) > 1000 || Math.abs(my) > 1000 || Math.abs(mz) > 1000) return null;
+  const records = validExplosionRecords(p.records);
+  if (Array.isArray(p.records) && p.records.length > 4096) records.length = 4096;
+  return { t: T.EXPLOSION, x, y, z, radius, motionX: mx, motionY: my, motionZ: mz, records };
+}
+
+// Sound-carrying world_event packet (jukebox 1005, zombie doors 1010/1012,
+// piston/anvil/etc. events handled by SoundManager.onWorldEvent).
+export function worldEventPacketFromServer(p) {
+  if (!p || p.name !== 'world_event') return null;
+  if (!isInt(p.effectId) || !WORLD_EVENT_SET.has(p.effectId)) return null;
+  const location = validLoc(p.location);
+  if (!location) return null;
+  const data = p.data === undefined ? 0 : Number(p.data);
+  if (!isInt(data) || Math.abs(data) > 0x7fffffff) return null;
+  return { t: T.WORLD_EVENT, effectId: p.effectId, location, data: data | 0, global: !!p.global };
+}
+
+// block_action sound packet (piston extend/contract, note block play).
+export function blockActionPacketFromServer(p) {
+  if (!p || p.name !== 'block_action') return null;
+  const location = validLoc(p.location);
+  if (!location) return null;
+  if (!isInt(p.blockId) || !BLOCK_ACTION_SET.has(p.blockId)) return null;
+  if (!isInt(p.byte1) || p.byte1 < 0 || p.byte1 > 255) return null;
+  if (!isInt(p.byte2) || p.byte2 < 0 || p.byte2 > 255) return null;
+  return { t: T.BLOCK_ACTION, location, byte1: p.byte1, byte2: p.byte2, blockId: p.blockId };
+}
+
+export function soundCarrierFromServer(p) {
+  if (!p || typeof p !== 'object') return null;
+  if (p.name === 'named_sound_effect') return soundPacketFromServer(p);
+  if (p.name === 'explosion') return explosionPacketFromServer(p);
+  if (p.name === 'world_event') return worldEventPacketFromServer(p);
+  if (p.name === 'block_action') return blockActionPacketFromServer(p);
+  return null;
+}
+
+function forwardHostSound(session, msg) {
+  if (!session || session.closed || !msg) return false;
+  try {
+    if (typeof session.broadcastLanEvent === 'function') return session.broadcastLanEvent(msg);
+    if (msg.t === T.SOUND && typeof session.broadcastSound === 'function') return session.broadcastSound(msg);
+    if (msg.t === T.EXPLOSION && typeof session.broadcastExplosion === 'function') return session.broadcastExplosion(msg);
+    if (msg.t === T.WORLD_EVENT && typeof session.broadcastWorldEvent === 'function') return session.broadcastWorldEvent(msg);
+    if (msg.t === T.BLOCK_ACTION && typeof session.broadcastBlockAction === 'function') return session.broadcastBlockAction(msg);
+  } catch {}
+  return false;
+}
+
+export function installHostSoundForwarding(bridge) {
+  const S = bridge && bridge.server;
+  if (!S || typeof S.send !== 'function') return false;
+  if (!S._lanOrigSend) {
+    const orig = S.send;
+    S._lanOrigSend = orig;
+    S.send = function (p) {
+      const result = orig.call(this, p);
+      if (p && (p.name === 'named_sound_effect' || p.name === 'explosion' ||
+          p.name === 'world_event' || p.name === 'block_action')) {
+        const b = this._lanSoundBridge;
+        const session = b && b.session;
+        if (session && !session.closed) {
+          const msg = soundCarrierFromServer(p);
+          if (msg) forwardHostSound(session, msg);
+        }
+      }
+      return result;
+    };
+  }
+  S._lanSoundBridge = bridge;
+  return true;
+}
+
+export function uninstallHostSoundForwarding(server, bridge) {
+  const S = server;
+  if (!S || !S._lanOrigSend) return false;
+  if (bridge && S._lanSoundBridge && S._lanSoundBridge !== bridge) return false;
+  S.send = S._lanOrigSend;
+  delete S._lanOrigSend;
+  delete S._lanSoundBridge;
+  return true;
+}
+
+// Guest packet for one host sound. Host mob ids are remapped to the guest's
+// client entity ids; an unknown host id is dropped so the voice stays at the
+// sent position instead of following an unrelated local entity.
+export function guestSoundPacket(m) {
+  if (!m || typeof m.soundName !== 'string') return null;
+  const pkt = {
+    name: 'named_sound_effect', soundName: m.soundName,
+    x: Number(m.x) || 0, y: Number(m.y) || 0, z: Number(m.z) || 0,
+    volume: Number.isFinite(Number(m.volume)) ? Number(m.volume) : 1,
+    pitch: Number.isFinite(Number(m.pitch)) ? Number(m.pitch) : 1,
+  };
+  if (typeof m.category === 'string' && m.category) pkt.category = m.category;
+  if (Number.isFinite(Number(m.range)) && Number(m.range) > 0) pkt.range = Number(m.range);
+  if (Number.isFinite(Number(m.entityId)) && Number.isInteger(Number(m.entityId))) {
+    const mapped = MOB_EIDS.get(Number(m.entityId));
+    if (mapped !== undefined) pkt.entityId = mapped;
+  }
+  return pkt;
+}
+
+export function guestExplosionPacket(m) {
+  if (!m) return null;
+  const x = Number(m.x), y = Number(m.y), z = Number(m.z);
+  if (![x, y, z].every(Number.isFinite) || !inWorldBounds(x, y, z)) return null;
+  const radius = Number(m.radius);
+  if (!Number.isFinite(radius) || radius <= 0 || radius > 100) return null;
+  const mx = Number.isFinite(Number(m.motionX)) ? Number(m.motionX) : 0;
+  const my = Number.isFinite(Number(m.motionY)) ? Number(m.motionY) : 0;
+  const mz = Number.isFinite(Number(m.motionZ)) ? Number(m.motionZ) : 0;
+  if (Math.abs(mx) > 1000 || Math.abs(my) > 1000 || Math.abs(mz) > 1000) return null;
+  const records = validExplosionRecords(m.records);
+  if (Array.isArray(m.records) && m.records.length > 4096) records.length = 4096;
+  return { name: 'explosion', x, y, z, radius, records, motionX: mx, motionY: my, motionZ: mz };
+}
+
+export function guestWorldEventPacket(m) {
+  if (!m || !isInt(m.effectId) || !WORLD_EVENT_SET.has(m.effectId)) return null;
+  const location = validLoc(m.location);
+  if (!location) return null;
+  const data = m.data === undefined ? 0 : Number(m.data);
+  if (!isInt(data) || Math.abs(data) > 0x7fffffff) return null;
+  return { name: 'world_event', effectId: m.effectId, location, data: data | 0, global: !!m.global };
+}
+
+export function guestBlockActionPacket(m) {
+  if (!m) return null;
+  const location = validLoc(m.location);
+  if (!location) return null;
+  if (!isInt(m.blockId) || !BLOCK_ACTION_SET.has(m.blockId)) return null;
+  if (!isInt(m.byte1) || m.byte1 < 0 || m.byte1 > 255) return null;
+  if (!isInt(m.byte2) || m.byte2 < 0 || m.byte2 > 255) return null;
+  return { name: 'block_action', location, byte1: m.byte1, byte2: m.byte2, blockId: m.blockId };
+}
+
+function deliverGuestPacket(game, pkt, handlerName, soundFallback) {
+  if (!game || !pkt) return false;
+  try {
+    if (typeof game.handlePacket === 'function') { game.handlePacket(pkt); return true; }
+    if (typeof game[handlerName] === 'function') { game[handlerName](pkt); return true; }
+    if (soundFallback) return !!soundFallback(game, pkt);
+  } catch {}
+  return false;
+}
+
+export function playGuestExplosion(bridge, m) {
+  const game = bridge && bridge.game;
+  const pkt = guestExplosionPacket(m);
+  if (!game || !pkt) return false;
+  return deliverGuestPacket(game, pkt, 'on_explosion', (g, p) => {
+    if (g.sound && typeof g.sound.playExplosion === 'function') {
+      g.sound.playExplosion(p.x, p.y, p.z);
+      try { g.particles && g.particles.explosion && g.particles.explosion(p.x, p.y, p.z, p.radius); } catch {}
+      return true;
+    }
+    return false;
+  });
+}
+
+export function playGuestWorldEvent(bridge, m) {
+  const game = bridge && bridge.game;
+  const pkt = guestWorldEventPacket(m);
+  if (!game || !pkt) return false;
+  return deliverGuestPacket(game, pkt, 'on_world_event', (g, p) => {
+    if (g.sound && typeof g.sound.onWorldEvent === 'function') {
+      g.sound.onWorldEvent(p);
+      return true;
+    }
+    return false;
+  });
+}
+
+export function playGuestBlockAction(bridge, m) {
+  const game = bridge && bridge.game;
+  const pkt = guestBlockActionPacket(m);
+  if (!game || !pkt) return false;
+  return deliverGuestPacket(game, pkt, 'on_block_action', (g, p) => {
+    if (g.sound && typeof g.sound.onBlockAction === 'function') {
+      g.sound.onBlockAction(p);
+      return true;
+    }
+    return false;
+  });
+}
+
+export function playGuestSound(bridge, m) {
+  const game = bridge && bridge.game;
+  if (!game || !m) return false;
+  const pkt = guestSoundPacket(m);
+  if (!pkt) return false;
+  try {
+    if (typeof game.handlePacket === 'function') { game.handlePacket(pkt); return true; }
+    if (typeof game.on_named_sound_effect === 'function') { game.on_named_sound_effect(pkt); return true; }
+    const snd = game.sound;
+    if (snd && typeof snd.playSound263 === 'function') {
+      snd.playSound263(pkt.soundName, pkt.x, pkt.y, pkt.z, pkt.volume, pkt.pitch, {
+        category: pkt.category, range: pkt.range, entityId: pkt.entityId,
+      });
+      return true;
+    }
+    if (snd && typeof snd.play === 'function') {
+      snd.play(pkt.soundName, pkt.x, pkt.y, pkt.z, pkt.volume, pkt.pitch);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 export function installHostSync(bridge) {
   const game = bridge.game;
   const S = bridge.server;
   if (!S || !bridge.session) return;
+  installHostSoundForwarding(bridge);
   // the host re-arms a new session when a guest goes, so every send must look
   // at the current session, not the one that existed at install time
   const session = {
@@ -372,6 +650,10 @@ export function installGuestSync(bridge) {
   const w = bridge.session.world;
 
   w.onMobs = (list) => { try { applyMobList(game, list); } catch {} };
+  w.onSound = (m) => { try { playGuestSound(bridge, m); } catch {} };
+  w.onExplosion = (m) => { try { playGuestExplosion(bridge, m); } catch {} };
+  w.onWorldEvent = (m) => { try { playGuestWorldEvent(bridge, m); } catch {} };
+  w.onBlockAction = (m) => { try { playGuestBlockAction(bridge, m); } catch {} };
   w.onShots = (list) => { try { applyShotList(game, list); } catch {} };
   w.onItems = (list) => { try { applyItemList(game, list); } catch {} };
   w.onMobStatus = (m) => {

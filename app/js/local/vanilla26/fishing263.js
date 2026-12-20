@@ -37,6 +37,7 @@
 //  - set_damage uses floor((1 - fraction) * maxDurability), clamped to max-1.
 
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
+import { playSound263 as emitSound263 } from './sounds263.js';
 
 export const FISHING263 = Object.freeze({
   version: '26.3',
@@ -532,6 +533,36 @@ export function fishingReelDamage263(hook) {
   return dmg;
 }
 
+// Real 26.3 fishing bobber events. There is no separate bite event in 26.3:
+// the nibble/bite cue is entity.fishing_bobber.splash.
+export const FISHING_SOUND_EVENTS263 = Object.freeze({
+  throw: 'entity.fishing_bobber.throw',
+  splash: 'entity.fishing_bobber.splash',
+  bite: 'entity.fishing_bobber.splash',
+  nibble: 'entity.fishing_bobber.splash',
+  retrieve: 'entity.fishing_bobber.retrieve',
+});
+
+export function fishingSoundEvent263(action) {
+  const a = String(action || '').toLowerCase();
+  return FISHING_SOUND_EVENTS263[a] || null;
+}
+
+/** Emit a real fishing bobber sound at the bobber and follow its entity id. */
+export function playFishingSound263(s, f, action, opts = {}) {
+  const event = opts.event || fishingSoundEvent263(action);
+  if (!event) return null;
+  const x = Number.isFinite(opts.x) ? opts.x : (f && Number.isFinite(f.x) ? f.x : 0);
+  const y = Number.isFinite(opts.y) ? opts.y : (f && Number.isFinite(f.y) ? f.y : 0);
+  const z = Number.isFinite(opts.z) ? opts.z : (f && Number.isFinite(f.z) ? f.z : 0);
+  const volume = Number.isFinite(opts.volume) ? opts.volume : 0.5;
+  const pitch = Number.isFinite(opts.pitch) ? opts.pitch : 1;
+  const entityId = Number.isFinite(opts.entityId) ? opts.entityId :
+    (f && Number.isFinite(f.id) ? f.id : undefined);
+  return emitSound263(s, event, x, y, z, volume, pitch,
+    entityId !== undefined ? { entityId } : {});
+}
+
 const api = {
   FISHING263, FISHING_TABLE_NAMES, JUNGLE_BIOMES, FISH_HOOK_TIMING,
   FISHING_MAX_DURABILITY, FISHING_ENCHANTS263,
@@ -541,5 +572,6 @@ const api = {
   rollFishingEnchants263, fishingStackForEntry263, rollFishingLoot263,
   fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263,
   fishingBobberPacket263, bobberMetaValues263, sendBobberMeta263, fishingReelDamage263,
+  FISHING_SOUND_EVENTS263, fishingSoundEvent263, playFishingSound263,
 };
 export default api;

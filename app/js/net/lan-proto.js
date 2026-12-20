@@ -25,10 +25,51 @@ export const T = {
   SHOTS: 'shots',       // host -> guest: arrows in flight or stuck: [id,x,y,z,stuck]
   ARROW: 'arrow',       // guest -> host: an arrow the guest fired
   MSTAT: 'mstat',       // host -> guest: a mob was hurt (2) or died (3)
+  SOUND: 'sound',       // host -> guest: one positional/entity sound event
+  EXPLOSION: 'explosion', // host -> guest: an explosion happened (sound + client effects)
+  WORLD_EVENT: 'world_event', // host -> guest: sound-carrying world event (jukebox, doors, ...)
+  BLOCK_ACTION: 'block_action', // host -> guest: piston/note-block action sound
   BYE: 'bye',           // either side leaves
 };
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+export const SOUND_CATEGORIES = Object.freeze([
+  'master', 'music', 'record', 'weather', 'block', 'hostile', 'neutral', 'player', 'ambient', 'voice',
+]);
+const SOUND_CATEGORY_SET = new Set(SOUND_CATEGORIES);
+const SOUND_NAME_RE = /^(?:minecraft:)?[a-z0-9_.-]+$/;
+// World events whose client handler plays a sound (SoundManager.onWorldEvent).
+export const WORLD_SOUND_EFFECTS = Object.freeze([
+  1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011,
+  1012, 1013, 1014, 1015, 1016, 1017, 1018, 1020, 1021, 1022, 2001, 2002,
+]);
+const WORLD_SOUND_EFFECT_SET = new Set(WORLD_SOUND_EFFECTS);
+// Legacy/26.3 block ids whose block_action makes a sound (pistons, note block).
+export const BLOCK_ACTION_BLOCK_IDS = Object.freeze([25, 29, 33, 436]);
+const BLOCK_ACTION_BLOCK_SET = new Set(BLOCK_ACTION_BLOCK_IDS);
+const inWorldBounds = (x, y, z) =>
+  Math.abs(x) <= 30000000 && Math.abs(y) <= 100000 && Math.abs(z) <= 30000000;
+const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
+
+function validLocation(loc) {
+  if (!loc || typeof loc !== 'object') return null;
+  const x = loc.x, y = loc.y, z = loc.z;
+  if (![x, y, z].every(isNum) || !inWorldBounds(x, y, z)) return null;
+  return { x, y, z };
+}
+
+function validExplosionRecords(records, max = 4096) {
+  if (!Array.isArray(records) || records.length > max) return null;
+  const out = [];
+  for (const rec of records) {
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+    const x = rec.x, y = rec.y, z = rec.z;
+    if (![x, y, z].every(isInt)) return null;
+    if (Math.abs(x) > 512 || Math.abs(y) > 512 || Math.abs(z) > 512) return null;
+    out.push({ x, y, z });
+  }
+  return out;
+}
 
 export function encode(msg) {
   const m = { v: PROTO_VERSION, ...msg };
@@ -95,6 +136,57 @@ export function decode(text) {
     case T.MSTAT:
       if (!isNum(m.id) || !isNum(m.s)) return null;
       return { t: m.t, id: m.id | 0, s: m.s | 0 };
+    case T.SOUND: {
+      if (typeof m.soundName !== 'string') return null;
+      const soundName = m.soundName.trim();
+      if (!soundName || soundName.length > 128 || !SOUND_NAME_RE.test(soundName)) return null;
+      if (![m.x, m.y, m.z, m.volume, m.pitch].every(isNum)) return null;
+      if (Math.abs(m.x) > 30000000 || Math.abs(m.y) > 100000 || Math.abs(m.z) > 30000000) return null;
+      if (m.volume < 0 || m.volume > 100000 || m.pitch <= 0 || m.pitch > 8) return null;
+      const out = { t: m.t, soundName, x: m.x, y: m.y, z: m.z, volume: m.volume, pitch: m.pitch };
+      if (m.category !== undefined && m.category !== null && m.category !== '') {
+        if (typeof m.category !== 'string' || !SOUND_CATEGORY_SET.has(m.category)) return null;
+        out.category = m.category;
+      }
+      if (m.range !== undefined && m.range !== null) {
+        if (!isNum(m.range) || m.range <= 0 || m.range > 1000000) return null;
+        out.range = m.range;
+      }
+      if (m.entityId !== undefined && m.entityId !== null) {
+        if (!isNum(m.entityId) || !Number.isInteger(m.entityId)) return null;
+        out.entityId = m.entityId | 0;
+      }
+      return out;
+    }
+    case T.EXPLOSION: {
+      if (![m.x, m.y, m.z].every(isNum) || !inWorldBounds(m.x, m.y, m.z)) return null;
+      if (!isNum(m.radius) || m.radius <= 0 || m.radius > 100) return null;
+      const mx = m.motionX === undefined ? 0 : m.motionX;
+      const my = m.motionY === undefined ? 0 : m.motionY;
+      const mz = m.motionZ === undefined ? 0 : m.motionZ;
+      if (![mx, my, mz].every(isNum)) return null;
+      if (Math.abs(mx) > 1000 || Math.abs(my) > 1000 || Math.abs(mz) > 1000) return null;
+      const records = validExplosionRecords(m.records === undefined ? [] : m.records);
+      if (!records) return null;
+      return { t: m.t, x: m.x, y: m.y, z: m.z, radius: m.radius, motionX: mx, motionY: my, motionZ: mz, records };
+    }
+    case T.WORLD_EVENT: {
+      if (!isInt(m.effectId) || !WORLD_SOUND_EFFECT_SET.has(m.effectId)) return null;
+      const location = validLocation(m.location);
+      if (!location) return null;
+      const data = m.data === undefined ? 0 : m.data;
+      if (!isInt(data) || Math.abs(data) > 0x7fffffff) return null;
+      if (m.global !== undefined && typeof m.global !== 'boolean') return null;
+      return { t: m.t, effectId: m.effectId, location, data: data | 0, global: !!m.global };
+    }
+    case T.BLOCK_ACTION: {
+      const location = validLocation(m.location);
+      if (!location) return null;
+      if (!isInt(m.blockId) || !BLOCK_ACTION_BLOCK_SET.has(m.blockId)) return null;
+      if (!isInt(m.byte1) || m.byte1 < 0 || m.byte1 > 255) return null;
+      if (!isInt(m.byte2) || m.byte2 < 0 || m.byte2 > 255) return null;
+      return { t: m.t, location, byte1: m.byte1, byte2: m.byte2, blockId: m.blockId };
+    }
     case T.HELLO:
       return { t: m.t };
     case T.BYE:

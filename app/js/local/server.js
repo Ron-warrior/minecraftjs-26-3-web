@@ -81,6 +81,8 @@ import { PistonStructure, FACING as PFACING, canPush as pistonCanPush, mobilityO
 import { loadMcrs, mcrsSync } from '../../mcrs/loader.js';
 import { createWasmSim263 } from './vanilla26/sim-wasm263.js';
 import { createEntityWasm263 } from './vanilla26/entity-wasm263.js';
+import * as SND263 from './vanilla26/sounds263.js';
+import { toggleSoundEvent263, redstoneClickEvent263 } from '../audio/sound263.js';
 import { itemToRow, rowToItem, mobToRow, projectileToRow, projectileApplyRow, eventToLive } from './vanilla26/entity-rows263.js';
 import { state263At as gameplayState263At, block263At as gameplayBlock263At, blockDef263At as gameplayBlockDef263At, blockName263At as gameplayBlockName263At, setState263At as gameplaySetState263At } from './vanilla26/gameplay263.js';
 // Item 3: real 26.3 other entities (server delegates).
@@ -2242,18 +2244,20 @@ export class LocalServer {
         }
         if (c.secs) delete c.secs;
         if (c.sections) delete c.sections;
+        c._editVer = (this._chunkEditSerial = ((this._chunkEditSerial | 0) + 1) | 0);
         return c;
       }
       c = {
         sections263: native, biomes: surface, biomes263: nativeBios,
         minY: nativeMinY, height: nativeHeight, stateFormat: 'mc263',
         lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1,
+        _editVer: (this._chunkEditSerial = ((this._chunkEditSerial | 0) + 1) | 0),
         structures: g.structures || { starts: {}, References: {} },
       };
     } else {
       if (c) return c;
       const nativeBios = (g.biomes263 || g.nativeBiomes) || null;
-      c = { secs: legacy, biomes: g.biomes, biomes263: nativeBios, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1, structures: g.structures || { starts: {}, References: {} } };
+      c = { secs: legacy, biomes: g.biomes, biomes263: nativeBios, lastUse: this.tickN, x: cx, z: cz, d: dim, exact: !g.fast, ver: 1, _editVer: (this._chunkEditSerial = ((this._chunkEditSerial | 0) + 1) | 0), structures: g.structures || { starts: {}, References: {} } };
     }
     if (!c.exact) this.fastKeys.add(k); else this.fastKeys.delete(k);
       map.set(k, c);
@@ -2355,6 +2359,9 @@ export class LocalServer {
     // flowing water/lava (8/10) ride the queue. PERF-rung drive-by: fixes the
     // floating-water walls on freshly streamed customized/sea70 terrain.
     if (!this.rsFluid) this.rsFluid = this.newSimQueue('fluid');
+    const fr = this.fluidStateRanges263();
+    const wLo = fr.water[0], wHi = fr.water[1], wSrc = fr.water[2];
+    const lLo = fr.lava[0], lHi = fr.lava[1], lSrc = fr.lava[2];
     for (let sIdx = 0; sIdx < 24; ++sIdx) {
       if (c.sections263) {
         const sec = c.sections263[sIdx];
@@ -2362,13 +2369,18 @@ export class LocalServer {
         for (let i = 0; i < 4096; ++i) {
           const st = sec[i];
           if (!st) continue;
-          const nm = gameplayBlockName263At(this, cx * 16 + (i & 15), sIdx * 16 - 64 + (i >> 8), cz * 16 + ((i >> 4) & 15));
-          if (nm === 'water' || nm === 'lava') {
-            const lx = i & 15, y = sIdx * 16 - 64 + (i >> 8), lz = (i >> 4) & 15;
-            const wx = cx * 16 + lx, wz = cz * 16 + lz;
-            const fk = wx + ',' + y + ',' + wz;
-            if (!this.rsFluid.has(fk)) this.rsFluid.set(fk, { x: wx, y, z: wz, until: this.tickN + (nm === 'lava' ? 30 : 5) });
-          }
+          // Only FLOWING water/lava self-schedules (the source state is
+          // already settled). Source cells are the overwhelming majority of
+          // an ocean chunk; queueing them made every ocean tick drain a huge
+          // Map one page of 150 cells at a time.
+          let nm = null;
+          if (st >= wLo && st <= wHi) { if (st === wSrc) continue; nm = 'water'; }
+          else if (st >= lLo && st <= lHi) { if (st === lSrc) continue; nm = 'lava'; }
+          else continue;
+          const lx = i & 15, y = sIdx * 16 - 64 + (i >> 8), lz = (i >> 4) & 15;
+          const wx = cx * 16 + lx, wz = cz * 16 + lz;
+          const fk = wx + ',' + y + ',' + wz;
+          if (!this.rsFluid.has(fk)) this.rsFluid.set(fk, { x: wx, y, z: wz, until: this.tickN + (nm === 'lava' ? 30 : 5) });
         }
       } else {
         const sec = c.secs[sIdx];
@@ -2496,12 +2508,43 @@ export class LocalServer {
     return null;
   }
 
+  // 26.3 state ranges for water/lava (source state vs flowing states), used
+  // by storeChunk to queue only flowing liquids instead of every ocean cell.
+  fluidStateRanges263() {
+    if (this._fluidRanges263) return this._fluidRanges263;
+    const out = { water: [89, 104, 89], lava: [105, 120, 105] };
+    let rows = this.blocks263;
+    if (rows && !Array.isArray(rows)) rows = rows.blocks || rows.blocks263;
+    if (Array.isArray(rows)) {
+      for (const b of rows) {
+        if (!b || typeof b.name !== 'string') continue;
+        const n = b.name;
+        if (n !== 'water' && n !== 'lava') continue;
+        const lo = b.minStateId | 0, hi = b.maxStateId | 0, d = b.defaultState | 0;
+        if (hi >= lo) out[n] = [lo, hi, d];
+      }
+    }
+    this._fluidRanges263 = out;
+    return out;
+  }
+
   // 26.3 chunks store only native sections. Legacy gameplay/sim reads a cell
   // view computed on demand and never written back into the chunk.
   legacySectionView(c, si) {
     if (c.secs) return c.secs[si] || null;
     const sec = c.sections263 && c.sections263[si];
     if (!sec) return null;
+    // Cache the legacy cell view per chunk edit version. Entity physics and
+    // sim fills read the same sections every tick; rebuilding the 4096-cell
+    // array per call made native chunks fall back to per-block getBlock scans.
+    const ver = c._editVer | 0;
+    let cache = c._legacySecCache;
+    if (cache && cache.ver !== ver && this._perfCounts) this._perfCounts.cacheInvalid++;
+    if (!cache || cache.ver !== ver) {
+      cache = c._legacySecCache = { ver, secs: new Array(24) };
+    }
+    if (cache.secs[si] !== undefined) { if (this._perfCounts) this._perfCounts.viewHits++; return cache.secs[si]; }
+    if (this._perfCounts) { this._perfCounts.viewBuilds++; this._perfCounts.buildStates += 4096; }
     const out = new Uint16Array(4096);
     let any = false;
     for (let i = 0; i < 4096; i++) {
@@ -2511,12 +2554,16 @@ export class LocalServer {
       out[i] = cell;
       if (cell) any = true;
     }
-    return any ? out : null;
+    const view = any ? out : null;
+    cache.secs[si] = view;
+    return view;
   }
 
   rawSet(c, x, y, z, state) {
     const idx = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
     const si = (y + 64) >> 4;
+    c._editVer = (c._editVer | 0) + 1;
+    if (this._perfCounts) { this._perfCounts.rawSetBumps++; this._perfCounts.lastRawSet = [x, y, z, state]; }
     if (c.sections263 || c.stateFormat === 'mc263') {
       if (si < 0 || si >= 24) return;
       if (!c.sections263) c.sections263 = new Array(24).fill(null);
@@ -2547,6 +2594,7 @@ export class LocalServer {
     const idx = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
     const si = (y + 64) >> 4;
     if (si < 0 || si >= 24) return;
+    c._editVer = (c._editVer | 0) + 1;
     if (!(c.sections263 || c.stateFormat === 'mc263')) return;
     if (!c.sections263) c.sections263 = new Array(24).fill(null);
     const st = state263 | 0;
@@ -2627,6 +2675,7 @@ export class LocalServer {
     } catch { return false; }
     this.setBlockState263(tx, ty, tz, lower, def.id);
     this.setBlockState263(tx, ty + 1, tz, upper, def.id);
+    this.blockSoundAt263('place', tx, ty, tz, def ? def.id : 0, 0, { pitch: 0.9 + Math.random() * 0.1 });
     if (!this.isCreative()) {
       const h = this.sinv.main[this.game.heldSlot];
       if (h) { h.count--; if (h.count <= 0) this.sinv.main[this.game.heldSlot] = null; }
@@ -3381,7 +3430,7 @@ export class LocalServer {
       if (isPlateId(id) && !(metaOf(s) & 1)) {
         if (id === B.PLATE_STONE && !this.entityOn(k)) continue;
         this.setBlock(x, y, z, st(id, 1), { noGravity: true, noRS: true });
-        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.3, z: z + 0.5, volume: 0.6, pitch: 0.7 });
+        this.redstoneSoundAt263(x, y, z, id, 1, true);
         this.notifyRS(x, y, z);
       }
     }
@@ -3400,7 +3449,7 @@ export class LocalServer {
       const s = this.getBlock(x, y, z);
       if (idOf(s) === e.id && (metaOf(s) & 1)) {
         this.setBlock(x, y, z, st(e.id, 0), { noGravity: true, noRS: true });
-        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.3, z: z + 0.5, volume: 0.6, pitch: 0.5 });
+        this.redstoneSoundAt263(x, y, z, e.id, 0, false);
         this.notifyRS(x, y, z);
       }
       this.rsPlatesOn.delete(k);
@@ -3489,7 +3538,7 @@ export class LocalServer {
       }
       if ((n > 0) !== ((metaOf(s) & 1) !== 0)) {
         this.setBlock(x, y, z, st(id, n > 0 ? 1 : 0), { noGravity: true, noRS: true });
-        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.3, z: z + 0.5, volume: 0.6, pitch: n > 0 ? 0.7 : 0.5 });
+        this.playSoundEvent263(n > 0 ? 'block.metal_pressure_plate.click_on' : 'block.metal_pressure_plate.click_off', x + 0.5, y + 0.3, z + 0.5, 0.6, n > 0 ? 0.7 : 0.5);
         this.notifyRS(x, y, z);
       }
     }
@@ -3617,7 +3666,7 @@ export class LocalServer {
       const nm = am | (tripped ? 4 : 0);
       if (nm !== m) {
         this.setBlock(x, y, z, st(B.HOOK, nm), { noGravity: true, noRS: true });
-        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: tripped ? 0.7 : 0.5 });
+        this.redstoneSoundAt263(x, y, z, B.HOOK, nm, tripped);
         this.notifyRS(x, y, z);
         s = this.getBlock(x, y, z);
       }
@@ -4042,7 +4091,7 @@ export class LocalServer {
           if (dec.code === 4) {
             this.setBlock(lx, ly, lz, dec.lower);
             this.setBlock(lx, ly + 1, lz, dec.upper);
-            this.send({ name: 'world_event', effectId: dec.want ? 1003 : 1006, location: { x: lx, y: ly, z: lz }, data: 0, global: false });
+            this.toggleSoundAt263(lx, ly, lz, !!dec.want, id, m);
           }
           return;
         }
@@ -4070,8 +4119,8 @@ export class LocalServer {
         this.setBlock(lx, ly, lz, st(id, (m & 3) | (want ? 4 : 0)));
         if (um !== null && (um & 8)) this.setBlock(lx, ly + 1, lz, st(id, 8 | (um & 1) | (want ? 2 : 0)));
         // the client never predicts redstone toggles, so the server voices
-        // them (hand toggles ride the client's own click prediction)
-        this.send({ name: 'world_event', effectId: want ? 1003 : 1006, location: { x: lx, y: ly, z: lz }, data: 0, global: false });
+        // them with the real 26.3 door event for this material
+        this.toggleSoundAt263(lx, ly, lz, !!want, id, m);
       }
       return;
     }
@@ -4091,7 +4140,7 @@ export class LocalServer {
       const open = (m & 4) !== 0;
       if (powered !== open) {
         this.setBlock(x, y, z, st(id, (m & 3) | (m & 8) | (powered ? 4 : 0)), { noGravity: true });
-        this.send({ name: 'world_event', effectId: powered ? 1003 : 1006, location: { x, y, z }, data: 0, global: false });
+        this.toggleSoundAt263(x, y, z, powered, id, m);
       }
       return;
     }
@@ -4102,10 +4151,10 @@ export class LocalServer {
       const open = (m & 4) !== 0, mem = (m & 8) !== 0;
       if (powered && !open && !mem) {
         this.setBlock(x, y, z, st(id, (m & 3) | 4 | 8), { noGravity: true });
-        this.send({ name: 'world_event', effectId: 1003, location: { x, y, z }, data: 0, global: false });
+        this.toggleSoundAt263(x, y, z, true, id, m);
       } else if (!powered && open && mem) {
         this.setBlock(x, y, z, st(id, m & 3), { noGravity: true });
-        this.send({ name: 'world_event', effectId: 1006, location: { x, y, z }, data: 0, global: false });
+        this.toggleSoundAt263(x, y, z, false, id, m);
       } else if (powered !== mem) {
         this.setBlock(x, y, z, st(id, (m & 3) | (open ? 4 : 0) | (powered ? 8 : 0)), { noGravity: true });
       }
@@ -4247,7 +4296,7 @@ export class LocalServer {
           const [x, y, z] = k.split(',').map(Number);
           this.setBlock(x, y, z, st(b.id, b.meta), { noGravity: true, noRS: true });
           this.notifyRS(x, y, z);
-          this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.5 });
+          this.redstoneSoundAt263(x, y, z, b.id, b.meta, false);
           this.rsButtons.delete(k);
         }
       }
@@ -4363,6 +4412,7 @@ export class LocalServer {
       // landed: the entity's cell is blocked
       this.falls.delete(eid);
       this.send({ name: 'entity_destroy', entityIds: [eid] });
+      if (id === B.ANVIL) this.playSoundEvent263('block.anvil.land', bx + 0.5, cy + 0.5, bz + 0.5, 1, 0.9 + Math.random() * 0.1);
       if (!this.isOpaqueCube(bx, cy, bz)) {
         // partial block (torch/wire/plants): classic pop — the falling block
         // becomes an item and the blocker pops too (vanilla)
@@ -4402,6 +4452,16 @@ export class LocalServer {
   // ---- lifecycle ---------------------------------------------------------------
   send(p) {
     if (!this.conn) return;
+    // Generic container open feedback (chests/ender chests and the special
+    // containers below play their own real open sound in interactBlock).
+    // 26.3 has no generic container event; a soft UI click is the documented
+    // approximation for crafting/furnace/hopper/anvil/enchanting/beacon/
+    // brewing/campfire. Stonecutter and smithing table have their own real
+    // open/use event, so they skip the fallback click.
+    const softOpenSkip = !!p && (p.inventoryType === 'minecraft:stonecutter' || p.inventoryType === 'minecraft:smithing');
+    if (p && p.name === 'open_window' && p.inventoryType && p.inventoryType !== 'minecraft:chest' && !softOpenSkip) {
+      this.playSoundEvent263('ui.button.click', this.pos.x, this.pos.y, this.pos.z, 0.25, 1);
+    }
     // Tick-scoped block-change batching: vanilla sends MultiBlockChange at the
     // end of the tick, so the client relights each touched chunk once instead
     // of once per block. Outside tick() (player actions) changes go straight
@@ -4415,6 +4475,56 @@ export class LocalServer {
       return;
     }
     this.conn.toClient(p);
+  }
+
+  // ---- item 5: real 26.3 sound helpers ---------------------------------
+  playSoundEvent263(event, x, y, z, volume = 1, pitch = 1, opts = {}) {
+    return SND263.playSound263(this, event, x, y, z, volume, pitch, opts);
+  }
+  // Block row/name at a world cell (native 26.3 name first, then legacy row).
+  blockSoundName263(x, y, z, id = null, meta = 0) {
+    try {
+      const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null;
+      if (nb && !nb.air && nb.name) return nb.name;
+    } catch {}
+    let bid = id;
+    if (bid === null || bid === undefined) { try { bid = idOf(this.getBlock(x, y, z)); } catch { bid = 0; } }
+    const def = this.blockDef ? this.blockDef(bid) : null;
+    if (def) {
+      if (def.name263) return String(def.name263).replace(/^minecraft:/, '');
+      try { const st = blockStateFor(bid, meta | 0); if (st && st.name) return String(st.name).replace(/^minecraft:/, ''); } catch {}
+      if (def.name) return String(def.name).replace(/^minecraft:/, '');
+    }
+    return '';
+  }
+  blockSoundRow263(x, y, z, id = null, meta = 0) {
+    let bid = id;
+    if (bid === null || bid === undefined) { try { bid = idOf(this.getBlock(x, y, z)); } catch { bid = 0; } }
+    const def = this.blockDef ? this.blockDef(bid) : null;
+    const name = this.blockSoundName263(x, y, z, bid, meta);
+    if (def) return { ...def, name263: name || def.name263, soundName: name };
+    return name ? { name, name263: name } : null;
+  }
+  blockSoundAt263(kind, x, y, z, id = null, meta = 0, opts = {}) {
+    const block = this.blockSoundRow263(x, y, z, id, meta);
+    return SND263.playBlockSound263(this, block, kind, x, y, z, opts);
+  }
+  toggleSoundAt263(x, y, z, opening, id = null, meta = 0) {
+    let name = this.blockSoundName263(x, y, z, id, meta);
+    let ev = toggleSoundEvent263(name, opening);
+    if (!ev) ev = opening ? 'block.wooden_door.open' : 'block.wooden_door.close';
+    return this.playSoundEvent263(ev, x + 0.5, y + 0.5, z + 0.5, 1, 0.9 + Math.random() * 0.1);
+  }
+  redstoneSoundAt263(x, y, z, id, meta, on, volume = 0.6) {
+    const name = this.blockSoundName263(x, y, z, id, meta);
+    const ev = redstoneClickEvent263(name, on);
+    if (!ev) return null;
+    return this.playSoundEvent263(ev, x + 0.5, y + 0.3, z + 0.5, volume, on ? 0.7 : 0.5);
+  }
+  // Real item-use sound at the player (or a block centre when x/y/z given).
+  itemSound263(event, x, y, z, volume = 1, pitch = 1) {
+    if (x === undefined) return this.playSoundEvent263(event, this.pos.x, this.pos.y, this.pos.z, volume, pitch);
+    return this.playSoundEvent263(event, x, y, z, volume, pitch);
   }
 
   flushBlockChanges() {
@@ -6591,13 +6701,12 @@ export class LocalServer {
         getSection: (cx, cz, sy) => {
           try {
             const c = s.chunkAt(cx, cz);
-            if (!c || !c.secs) return null;
-            const sec = c.secs[sy];
-            return sec || null;
+            if (!c) return null;
+            return s.legacySectionView(c, sy);
           } catch { return null; }
         },
         chunkVersion: (cx, cz) => {
-          try { const c = s.chunkAt(cx, cz); return c ? (c.ver || 0) : 0; } catch { return 0; }
+          try { const c = s.chunkAt(cx, cz); return c ? (c._editVer | 0) : 0; } catch { return 0; }
         },
         getDim: () => s.dim ?? 0,
         tables: { solid, sky, opaque },
@@ -8397,6 +8506,16 @@ export class LocalServer {
     if (!this.running) return;
     this.tickN++;
     this._bcBatch = new Map();
+    // Opt-in phase profiler (`server._tickProf = { phases:{}, calls:0 }` in
+    // diagnostics). Disabled in normal play: only one branch per phase.
+    const __tp = this._tickProf || null;
+    let __tt = __tp ? performance.now() : 0;
+    const __lap = (name) => {
+      if (!__tp) return;
+      const n = performance.now();
+      __tp.phases[name] = (__tp.phases[name] || 0) + (n - __tt);
+      __tt = n;
+    };
     try {
     this.age++;
     // play-time stats (vanilla ticks; timeSinceDeath resets on death).
@@ -8407,51 +8526,53 @@ export class LocalServer {
     if (this.rules.doDaylightCycle) this.time += 1;
     // autosave
     if (this.dirtySave && this.tickN - (this.saveT || 0) > SAVE_INTERVAL) { this.saveT = this.tickN; this.persist(); }
-    this.streamingTick();
-    this.playerTick();
-    this.furnacesTick();
-    this.campfiresTick();
-    this.hoppersTick();
-    this.brewsTick();
-    this.potionsTick();
-    this.lingeredTick();
-    this.beaconsTick();
-    this.conduitsTick();
-    this.bubblesTick();
-    this.tntTick();
-    this.fluidTick();
-    this.fireTick();
-    this.growTick();
-    this.redstoneTick();
-    this.cmdbTick();
-    if (this.mobs) this.mobs.tick();
+    this.streamingTick(); __lap('streaming');
+    this.playerTick(); __lap('player');
+    this.furnacesTick(); __lap('furnaces');
+    this.campfiresTick(); __lap('campfires');
+    this.hoppersTick(); __lap('hoppers');
+    this.brewsTick(); __lap('brews');
+    this.potionsTick(); __lap('potions');
+    this.lingeredTick(); __lap('lingered');
+    this.beaconsTick(); __lap('beacons');
+    this.conduitsTick(); __lap('conduits');
+    this.bubblesTick(); __lap('bubbles');
+    this.tntTick(); __lap('tnt');
+    this.fluidTick(); __lap('fluid');
+    this.fireTick(); __lap('fire');
+    this.growTick(); __lap('grow');
+    this.redstoneTick(); __lap('redstone');
+    this.cmdbTick(); __lap('cmdb');
+    if (this.mobs) this.mobs.tick(); __lap('mobs');
     displayTick263(this); // item 3: display entity interpolation state
     tickLeash263(this); // item 3: leash knots, snap checks
     this.syncLeashLinks(); // item 3: re-link saved/restored leashed mobs and boats
     // mod block entities tick with the world (each mod's tick runs in its own try)
     try { tickModBlockEntities(this); } catch {}
+    __lap('entities_other');
     if (this.tickN === 1) { try { emitModEvent('player:join', { name: this.game && this.game.username, entityId: -1 }); } catch {} }
-    this.dropsTick();
-    this.orbsTick();
-    this.sleepTick();
-    this.weatherTick();
-    this.pearlsTick();
-    this.eyesTick();
-    this.rocketsTick();
-    this.fishTick();
-    this.snowsTick();
-    this.snowTick();
-    this.glowTick();
-    this.shotsTick();
-    this.fallsTick();
-    this.boatsTick();
-    this.cartsTick();
-    this.standsTick();
-    this.mapsTick();
+    this.dropsTick(); __lap('drops');
+    this.orbsTick(); __lap('orbs');
+    this.sleepTick(); __lap('sleep');
+    this.weatherTick(); __lap('weather');
+    this.pearlsTick(); __lap('pearls');
+    this.eyesTick(); __lap('eyes');
+    this.rocketsTick(); __lap('rockets');
+    this.fishTick(); __lap('fish');
+    this.snowsTick(); __lap('snows');
+    this.snowTick(); __lap('snow');
+    this.glowTick(); __lap('glow');
+    this.shotsTick(); __lap('shots');
+    this.fallsTick(); __lap('falls');
+    this.boatsTick(); __lap('boats');
+    this.cartsTick(); __lap('carts');
+    this.standsTick(); __lap('stands');
+    this.mapsTick(); __lap('maps');
     // keep-alive every 5s (vanilla cadence; client echoes)
     if (this.tickN % 100 === 0) this.send({ name: 'keep_alive', keepAliveId: this.tickN });
     } finally {
       this.flushBlockChanges();
+      if (__tp) { __lap('flush'); __tp.calls = (__tp.calls || 0) + 1; __tp.totalMs = (__tp.totalMs || 0) + 0; }
     }
   }
 
@@ -8489,6 +8610,10 @@ export class LocalServer {
     const feet = idOf(this.getBlock(fx, fy, fz));
     const head = idOf(this.getBlock(fx, fy + 1, fz));
     const inWater = feet === B.WATER || feet === B.WATER_S || head === B.WATER || head === B.WATER_S || feet === B.BUBBLE || head === B.BUBBLE;
+    if (inWater !== !!this._wasInWater) {
+      this._wasInWater = inWater;
+      if (inWater) this.playSoundEvent263('entity.player.splash', this.pos.x, this.pos.y, this.pos.z, 0.5, 1 + (Math.random() - Math.random()) * 0.4);
+    }
     // contact damage (vanilla BlockCactus.onEntityCollidedWithBlock /
     // BlockMagma.onEntityCollidedWithBlock: 1 damage on the hurt cycle)
     if (!this.noHarm()) {
@@ -8507,6 +8632,7 @@ export class LocalServer {
     if (this.portalCd > 0) { this.portalCd--; this.portalT = 0; } // loading grace after a trip
     else if (inPortal) {
       this.portalT = (this.portalT || 0) + 1;
+      if (this.portalT === 1) this.playSoundEvent263('block.portal.trigger', this.pos.x, this.pos.y, this.pos.z, 1, Math.random() * 0.4 + 0.8);
       // vanilla: Survival waits 80 ticks in the portal, Creative travels on contact.
       if (this.portalT >= (this.isCreative() ? 1 : 80)) { this.portalT = 0; this.travelTo(this.dim === 0 ? -1 : 0).catch(() => {}); }
     } else if (feet === B.PORTAL_END || head === B.PORTAL_END) {
@@ -8663,7 +8789,7 @@ export class LocalServer {
           try {
             const dmg = lv > 10 ? lv - 10 : 1 + ((Math.random() * 4) | 0);
             if (this.mobs) this.mobs.hurt(atkId, dmg, this.pos.x, this.pos.z);
-            this.send({ name: 'named_sound_effect', soundName: 'damage.thorns', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1 });
+            this.playSoundEvent263('enchant.thorns.hit', this.pos.x, this.pos.y, this.pos.z, 0.5, 1);
           } catch {}
           eat(3);
         } else eat(1);
@@ -8673,15 +8799,16 @@ export class LocalServer {
     } catch { }
   }
   isBlocking() {
-    // vanilla 1.8: holding RMB with a sword (timer live + sword still held)
+    // vanilla: holding RMB with a sword or a shield (timer live + item held)
     if (!this.blockT || this.blockT <= 0) return false;
     const h = this.sinv.main[this.game.heldSlot];
-    return !!h && (h.id === 267 || h.id === 268 || h.id === 272 || h.id === 276 || h.id === 283);
+    return !!h && (h.id === 267 || h.id === 268 || h.id === 272 || h.id === 276 || h.id === 283 || h.id === 6262);
   }
   damage(n, cause, atk) {
     if (this.testNoHarm) return; // dev console god mode
     if (this.noHarm() || this.health <= 0) return;
     if (this.hurtCd > 0 && cause !== 'void') return;
+    const rawN = n;
     // entity:hurt for the host player (the entity id -1 is the local player)
     try { emitModEvent('entity:hurt', { id: -1, type: 'player', amount: n, source: String(cause || ''), x: this.pos.x, y: this.pos.y, z: this.pos.z }); } catch {}
     this.hurtCd = 10;
@@ -8694,8 +8821,21 @@ export class LocalServer {
         cause === 'lightning' || cause === 'suffocate' || cause === 'anvil')) {
       n = (n + 1) / 2;
       try {
-        this.send({ name: 'named_sound_effect', soundName: 'random.anvil_land', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1.2 });
+        this.playSoundEvent263('item.shield.block', this.pos.x, this.pos.y + 1, this.pos.z, 1, 1.2);
         this.send({ name: 'world_particles', particleId: 9, particles: 8, x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z, offsetX: 0.3, offsetY: 0.3, offsetZ: 0.3, particleData: 0.5, data: [] });
+        // A holding shield takes durability from the blocked hit; when it
+        // breaks it plays the real 26.3 break event and leaves the hand.
+        const heldShield = this.sinv.main[this.game.heldSlot];
+        if (heldShield && heldShield.id === 6262 && !this.isCreative()) {
+          heldShield.damage = (heldShield.damage || 0) + Math.max(1, Math.floor(rawN));
+          const maxShield = this.maxDura.get(heldShield.id) || 336;
+          if (heldShield.damage >= maxShield) {
+            this.sinv.main[this.game.heldSlot] = null;
+            this.blockT = 0;
+            this.playSoundEvent263('item.shield.break', this.pos.x, this.pos.y + 1, this.pos.z, 1, 1.2);
+          }
+          this.syncInventory();
+        }
       } catch {}
     }
     // armor reduction (vanilla EntityLivingBase.applyArmorCalculations:
@@ -8744,7 +8884,7 @@ export class LocalServer {
           this.addFx(22, 100, 1); // Absorption II 5s
           this.addFx(12, 800, 0); // Fire Resistance 40s
           this.send({ name: 'update_health', health: this.health, food: this.food, foodSaturation: this.sat });
-          this.send({ name: 'named_sound_effect', soundName: 'item.totem.use', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+          this.playSoundEvent263('item.totem.use', this.pos.x, this.pos.y, this.pos.z, 1, 1);
           this.send({ name: 'entity_status', entityId: 1, entityStatus: 35 });
           this.hurtCd = 10;
           return;
@@ -8765,6 +8905,15 @@ export class LocalServer {
    // explosions with an exploder. Falls/drowning/suffocation/self-
    // potions/TNT carry no attacker (atk null) and never reflect.
    if (atk != null && (cause === 'mob' || cause === 'arrow' || cause === 'magic' || cause === 'explode')) this.thornsHit(atk);
+   if (this.health > 0) {
+     const hurtEv = cause === 'fall' ? (rawN > 4 ? 'entity.player.big_fall' : 'entity.player.small_fall')
+       : cause === 'drown' ? 'entity.player.hurt_drown'
+       : cause === 'freeze' ? 'entity.player.hurt_freeze'
+       : cause === 'cactus' ? 'entity.player.hurt_sweet_berry_bush'
+       : (cause === 'inFire' || cause === 'fire' || cause === 'lava' || cause === 'burn') ? 'entity.player.hurt_on_fire'
+       : 'entity.player.hurt';
+     this.playSoundEvent263(hurtEv, this.pos.x, this.pos.y, this.pos.z, 1, (Math.random() - Math.random()) * 0.1 + 1);
+   }
    if (this.health <= 0) this.onDeath(cause);
   }
 
@@ -8828,7 +8977,8 @@ export class LocalServer {
     // PotionHelper.getPotionEffects(damage) rounded the same tick
     if (item.id !== 373 || ((item.damage || 0) & 16384)) return false;
     for (const e of getPotionEffects(item.damage || 0)) this.addFx(e.id, e.duration, e.amplifier || 0);
-    this.send({ name: 'named_sound_effect', soundName: 'random.drink', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.6, pitch: 0.9 });
+    this.playSoundEvent263('entity.generic.drink', this.pos.x, this.pos.y, this.pos.z, 0.6, 0.9);
+    this.playSoundEvent263('entity.player.burp', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.9 + Math.random() * 0.1);
     try { this.stat('stat.useItem.373'); } catch {}
     return true;
   }
@@ -8896,7 +9046,7 @@ export class LocalServer {
     const st = simpleStack263(stackIdForMeta263(this, en, lingering ? 441 : 373), en, 1, dmg & 0x3fff, null);
     const md = spawnMeta263(en, { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
     this.send({ name: 'spawn_entity', entityId: id, type: 73, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: dmg, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:' + en, metadata: md });
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+    this.playSoundEvent263(lingering ? 'entity.lingering_potion.throw' : 'entity.splash_potion.throw', this.pos.x, this.pos.y + 1.5, this.pos.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: id });
   }
 
   splashApply(x, y, z, dmg) {
@@ -8920,7 +9070,7 @@ export class LocalServer {
         // lingering mob status fx deferred to mob-fx rung (mobs carry bare HP today)
       }
     }
-    this.send({ name: 'named_sound_effect', soundName: 'random.glass', x, y, z, volume: 1, pitch: 1 });
+    this.playSoundEvent263('entity.splash_potion.break', x, y, z, 1, 0.9 + Math.random() * 0.1);
   }
 
   // One projectile row through the Rust kernel (per-entity so events map to
@@ -9218,7 +9368,7 @@ export class LocalServer {
     const st = simpleStack263(stackIdForMeta263(this, 'ender_pearl', 368), 'ender_pearl', 1, 0);
     const md = spawnMeta263('ender_pearl', { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
     this.send({ name: 'spawn_entity', entityId: id, type: 65, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:ender_pearl', metadata: md });
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+    this.playSoundEvent263('entity.ender_pearl.throw', this.pos.x, this.pos.y + 1.5, this.pos.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: id });
   }
 
   pearlPoof(x, y, z) {
@@ -9310,7 +9460,7 @@ export class LocalServer {
     const st = simpleStack263(stackIdForMeta263(this, 'eye_of_ender', 381), 'eye_of_ender', 1, 0);
     const md = spawnMeta263('eye_of_ender', { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
     this.send({ name: 'spawn_entity', entityId: id, type: 72, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:eye_of_ender', metadata: md });
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.7, pitch: 1 });
+    this.playSoundEvent263('entity.ender_eye.launch', this.pos.x, this.pos.y + 1.5, this.pos.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: id });
   }
 
   eyesTick() {
@@ -9364,6 +9514,7 @@ export class LocalServer {
       ...baseEntityValues263({}), DATA_ID_FIREWORKS_ITEM: r.item, DATA_ATTACHED_TO_TARGET: null, DATA_SHOT_AT_ANGLE: false,
     }, r);
     this.send({ name: 'spawn_entity', entityId: id, type: 76, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:firework_rocket', metadata: md });
+    this.playSoundEvent263('entity.firework_rocket.launch', x, y, z, 1, 1, { entityId: id });
     this.markDirty();
   }
 
@@ -9435,7 +9586,7 @@ export class LocalServer {
     const md = spawnMeta263(en, { ...baseEntityValues263({}), DATA_ITEM_STACK: st }, rec);
     this.send({ name: 'spawn_entity', entityId: id, type: kind === 'snow' ? 61 : 62, x, y, z, pitch: 0, yaw: 0, objectData: 0, velocity: { x: 0, y: 0, z: 0 }, name263: 'minecraft:' + en, metadata: md });
     const [sx, sy, sz] = at || [x, y, z];
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: sx, y: sy, z: sz, volume: 0.7, pitch: 1 });
+    this.playSoundEvent263(kind === 'snow' ? 'entity.snowball.throw' : 'entity.egg.throw', sx, sy, sz, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: id });
   }
 
   snowHit(id, a) {
@@ -9572,7 +9723,8 @@ export class LocalServer {
 
   shootBow() {
     const held = this.sinv.main[this.game.heldSlot];
-    if (!held || held.id !== 261) { this.bowDrawStart = 0; return; }
+    const isCrossbow = !!held && held.id === 6306;
+    if (!held || (!isCrossbow && held.id !== 261)) { this.bowDrawStart = 0; this.bowDrawCrossbow = false; return; }
     const creative = this.isCreative();
     let power = 0, punch = 0, flame = 0, inf = 0, bane = 0, spectral = false;
     try {
@@ -9590,9 +9742,10 @@ export class LocalServer {
     // (older clients, macros) falls back to a full draw.
     const start = this.bowDrawStart | 0;
     const ticks = start > 0 && this.bowDrawSlot === this.game.heldSlot ? Math.max(0, this.tickN - start) : 20;
-    this.bowDrawStart = 0;
-    const charge = bowCharge(ticks);
-    if (!chargeCanFire(charge)) return;
+    const wasCrossbow = isCrossbow || !!this.bowDrawCrossbow;
+    this.bowDrawStart = 0; this.bowDrawCrossbow = false;
+    const charge = wasCrossbow ? 1 : bowCharge(ticks);
+    if (!wasCrossbow && !chargeCanFire(charge)) return;
     // Ammo: first arrow stack in the vanilla order. Infinity needs one arrow
     // in the inventory, keeps plain arrows, and is consumed by tipped and
     // spectral arrows (vanilla since 1.9; 1.8 had no tipped arrows).
@@ -9610,7 +9763,7 @@ export class LocalServer {
     }
     const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
     const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
-    this.fireArrow({
+    const shot = this.fireArrow({
       x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z, dx, dy, dz,
       speed: bowArrowSpeed(charge), inaccuracy: 1.0,
       baseDamage: powerBaseDamage(power), punch, flame, bane,
@@ -9622,14 +9775,19 @@ export class LocalServer {
       // infinity/creative arrows cannot be picked up in survival (pickup 2)
       item: ammo ? { id: ammo.id, count: 1, damage: ammo.damage | 0, nbt: ammo.nbt || null } : plainArrowItem(),
     });
-    this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + charge * 0.5 });
+    if (wasCrossbow) {
+      this.playSoundEvent263('item.crossbow.loading_end', this.pos.x, this.pos.y, this.pos.z, 1, 1);
+      this.playSoundEvent263('item.crossbow.shoot', this.pos.x, this.pos.y + 1.5, this.pos.z, 1, 1, { entityId: shot.id });
+    } else {
+      this.playSoundEvent263('entity.arrow.shoot', this.pos.x, this.pos.y + 1.5, this.pos.z, 1, 1 / (Math.random() * 0.4 + 1.2) + charge * 0.5, { entityId: shot.id });
+    }
     if (!creative) {
       held.damage = (held.damage || 0) + 1;
-      if (held.damage >= (this.maxDura.get(261) || 384)) this.sinv.main[this.game.heldSlot] = null;
+      if (held.damage >= (this.maxDura.get(held.id) || 384)) this.sinv.main[this.game.heldSlot] = null;
     }
     try {
-      this.stat('stat.useItem.261');
-      if (held && (held.damage | 0) >= (this.maxDura.get(261) || 384)) this.stat('stat.breakItem.261');
+      this.stat('stat.useItem.' + held.id);
+      if (held && (held.damage | 0) >= (this.maxDura.get(held.id) || 384)) this.stat('stat.breakItem.' + held.id);
     } catch {}
     this.syncInventory();
   }
@@ -9638,6 +9796,7 @@ export class LocalServer {
   shotHit(id, a) {
     this.shots.delete(id);
     this.send({ name: 'entity_destroy', entityIds: [id] });
+    this.playSoundEvent263('entity.arrow.hit', a.x, a.y, a.z, 1, 1);
     if (!this.mobs || a.mobId === undefined) return;
     const m = this.mobs.list.get(a.mobId);
     if (!m || m.health <= 0) return;
@@ -9678,6 +9837,7 @@ export class LocalServer {
   arrowHitPlayer(id, a) {
     this.shots.delete(id);
     this.send({ name: 'entity_destroy', entityIds: [id] });
+    this.playSoundEvent263('entity.arrow.hit_player', a.x, a.y, a.z, 1, 1);
     const speed = Math.hypot(a.vx || 0, a.vy || 0, a.vz || 0);
     let dmg = arrowDamage(speed, a.baseDamage);
     if (a.crit) dmg += critBonus(dmg, (n) => Math.floor(Math.random() * n));
@@ -9719,7 +9879,7 @@ export class LocalServer {
           : { id: pick.id, count: 1, damage: pick.damage | 0, nbt: null };
         this.addToPlayer(give);
         this.syncInventory();
-        this.send({ name: 'named_sound_effect', soundName: 'random.pop', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1 });
+        this.playSoundEvent263('entity.item.pickup', this.pos.x, this.pos.y, this.pos.z, 0.5, 1);
         continue;
       }
       if (!res.rows || !res.rows.length) {
@@ -9728,6 +9888,7 @@ export class LocalServer {
         continue;
       }
       projectileApplyRow(res.rows[0], 0, a);
+      if (a.stuck && !a._hitSfx) { a._hitSfx = true; this.playSoundEvent263('entity.arrow.hit', a.x, a.y, a.z, 1, 1); }
       // A stuck tipped arrow reverts to a plain arrow after 600 ticks so a
       // later pickup gives the plain arrow (JS shotsTickJS parity).
       if (a.stuck && a.item && (a.item.id | 0) === TIPPED_ARROW_ITEM && (a.stuckAge || 0) > TIPPED_REVERT_TICKS) {
@@ -9785,7 +9946,7 @@ export class LocalServer {
             const give = a.item || plainArrowItem();
             this.addToPlayer({ id: give.id, count: 1, damage: give.damage | 0, nbt: give.nbt || null });
             this.syncInventory();
-            this.send({ name: 'named_sound_effect', soundName: 'random.pop', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 1 });
+            this.playSoundEvent263('entity.item.pickup', this.pos.x, this.pos.y, this.pos.z, 0.5, 1);
             continue;
           }
         }
@@ -9820,6 +9981,7 @@ export class LocalServer {
         : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z)))); return d && d.boundingBox === 'block'; })();
       if (solid) {
         a.stuck = true; a.stuckAge = 0;
+        if (!a._hitSfx) { a._hitSfx = true; this.playSoundEvent263('entity.arrow.hit', a.x, a.y, a.z, 1, 1); }
         const en = a.spectral ? 'spectral_arrow' : 'arrow';
         sendMetaDiff263(this, a, en, arrowMetaValues263(a, a._effectColor || 0));
         continue; // stick in the block
@@ -9915,11 +10077,11 @@ export class LocalServer {
     const inside = feet === B.BUBBLE || head === B.BUBBLE;
     if (inside && this.tickN % 80 === 0) {
       const down = (idOf(this.getBlock(px, py + (feet === B.BUBBLE ? 0 : 1), pz)) & 1) === 1;
-      this.send({ name: 'named_sound_effect', soundName: down ? 'block.bubble_column.whirlpool_ambient' : 'block.bubble_column.upwards_ambient', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+      this.playSoundEvent263(down ? 'block.bubble_column.whirlpool_ambient' : 'block.bubble_column.upwards_ambient', this.pos.x, this.pos.y, this.pos.z, 1, 1);
     }
     if (inside && !this.wasInBubble) {
       const down = (idOf(this.getBlock(px, py + (feet === B.BUBBLE ? 0 : 1), pz)) & 1) === 1;
-      this.send({ name: 'named_sound_effect', soundName: down ? 'block.bubble_column.whirlpool_inside' : 'block.bubble_column.upwards_inside', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+      this.playSoundEvent263(down ? 'block.bubble_column.whirlpool_inside' : 'block.bubble_column.upwards_inside', this.pos.x, this.pos.y, this.pos.z, 1, 1);
     }
     this.wasInBubble = inside;
   }
@@ -10000,7 +10162,7 @@ export class LocalServer {
     }
     en.seed = (Math.random() * 2147483647) | 0;
     this.enchRefresh(key); // recomputes from the new item (usually no offers)
-    this.send({ name: 'named_sound_effect', soundName: 'block.enchantment_table.use', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+    { const [ex, ey, ez] = key.split(',').map(Number); this.playSoundEvent263('block.enchantment_table.use', ex + 0.5, ey + 0.5, ez + 0.5, 1, 1); }
     // enchanting-table take: itemEnchanted stat + the achievement
     try { this.stat('stat.itemEnchanted'); this.achUnlock('enchantments'); } catch {}
     this.markDirty();
@@ -10125,7 +10287,7 @@ export class LocalServer {
     }
     bc.primary = primary; bc.secondary = secondary || 0;
     this.syncBeacon(key);
-    this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+    this.playSoundEvent263('block.beacon.power_select', x + 0.5, y + 0.5, z + 0.5, 0.6, 1);
     this.markDirty();
   }
 
@@ -10180,6 +10342,7 @@ export class LocalServer {
     this.send({ name: 'craft_progress_bar', windowId: p.windowId, property: 0, value: 0 });
     // anvil degrades on use (vanilla 12% per use -> damage state)
     const [ax, ay, az] = key.split(',').map(Number);
+    this.playSoundEvent263('block.anvil.use', ax + 0.5, ay + 0.5, az + 0.5, 1, 1);
     if (Math.random() < 0.12) this.wearAnvil(ax, ay, az);
     return true;
   }
@@ -10191,8 +10354,13 @@ export class LocalServer {
     if (idOf(this.getBlock(x, y, z)) !== B.ANVIL) return -1;
     const cur = metaOf(this.getBlock(x, y, z));
     const dmg = ((cur >> 2) & 3) + 1;
-    if (dmg >= 3) { this.setBlock(x, y, z, 0); return -1; }
+    if (dmg >= 3) {
+      this.setBlock(x, y, z, 0);
+      this.playSoundEvent263('block.anvil.destroy', x + 0.5, y + 0.5, z + 0.5, 1, 0.9 + Math.random() * 0.1);
+      return -1;
+    }
     this.setBlock(x, y, z, st(B.ANVIL, (cur & 3) | (dmg << 2)));
+    this.playSoundEvent263('block.anvil.break', x + 0.5, y + 0.5, z + 0.5, 1, 0.9 + Math.random() * 0.1);
     return dmg;
   }
 
@@ -10535,10 +10703,13 @@ export class LocalServer {
     if (item.id === 365 && Math.random() < 0.3) this.addFx(17, 600, 2);
     // poisonous potato: 60% Hunger I 5s (vanilla)
     if (item.id === 394 && Math.random() < 0.6) this.addFx(17, 100, 0);
+    this.playSoundEvent263('entity.generic.eat', this.pos.x, this.pos.y, this.pos.z, 1, 0.9 + Math.random() * 0.2);
+    this.playSoundEvent263('entity.player.burp', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.9 + Math.random() * 0.1);
     return true;
   }
 
   onDeath(cause) {
+    this.playSoundEvent263('entity.player.death', this.pos.x, this.pos.y, this.pos.z, 1, (Math.random() - Math.random()) * 0.1 + 1);
     try {
       if (this.effects && this.effects.size) applyDeathEffects(this, { x: this.pos.x, y: this.pos.y, z: this.pos.z }, this.effects);
     } catch {}
@@ -10811,6 +10982,7 @@ export class LocalServer {
       this.drops.delete(id);
       this.send({ name: 'entity_destroy', entityIds: [id] });
       this.send({ name: 'collect', collectedEntityId: id, collectorEntityId: 1 });
+      this.playSoundEvent263('entity.item.pickup', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.8 + Math.random() * 0.4);
       this.syncInventory();
       try { this.onAcquire(d.item.id, d.item.damage); } catch {}
       d.item.count = 0;
@@ -10861,6 +11033,7 @@ export class LocalServer {
           this.drops.delete(id);
           this.send({ name: 'entity_destroy', entityIds: [id] });
           this.send({ name: 'collect', collectedEntityId: id, collectorEntityId: 1 });
+          this.playSoundEvent263('entity.item.pickup', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.8 + Math.random() * 0.4);
           this.syncInventory();
           try { this.onAcquire(d.item.id, d.item.damage); } catch {}
           d.item.count = 0;
@@ -10895,10 +11068,12 @@ export class LocalServer {
 
   addXp(n) {
     this.xpTotal += n;
+    const levelBefore = this.xpLevel;
     let need = LocalServer.xpCost(this.xpLevel);
     let bar = this.xpBar * need + n;
     while (bar >= need) { bar -= need; this.xpLevel++; need = LocalServer.xpCost(this.xpLevel); }
     this.xpBar = need > 0 ? bar / need : 0;
+    if (this.xpLevel > levelBefore) this.playSoundEvent263('entity.player.levelup', this.pos.x, this.pos.y, this.pos.z, 1, 1);
     this.send({ name: 'experience', experienceBar: this.xpBar, level: this.xpLevel, totalExperience: this.xpTotal });
   }
 
@@ -10997,6 +11172,7 @@ export class LocalServer {
         this.orbs.delete(id);
         this.send({ name: 'entity_destroy', entityIds: [id] });
         this.send({ name: 'collect', collectedEntityId: id, collectorEntityId: 1 });
+        this.playSoundEvent263('entity.experience_orb.pickup', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.8 + Math.random() * 0.4);
         this.addXp(o.value);
         continue;
       }
@@ -11390,6 +11566,10 @@ export class LocalServer {
               else if (this.sprinting) this.addExhaustion(horiz * 0.1);
               else this.addExhaustion(horiz * 0.1);
             }
+            if (inWater && this._swimSfxTick !== this.tickN && (this.tickN % 8) === 0) {
+              this._swimSfxTick = this.tickN;
+              this.playSoundEvent263('entity.player.swim', p.x, p.y, p.z, 0.3, 1 + (Math.random() - Math.random()) * 0.4);
+            }
             this.exploreBiome();
           }
           // vanilla: a jump costs 0.3 exhaustion; a sprint jump adds 0.05 more
@@ -11453,7 +11633,7 @@ export class LocalServer {
     if (status === 5) { // finished using item (food etc.)
       this.blockT = 0; // releasing RMB drops the block (vanilla)
       const held5 = this.sinv.main[this.game.heldSlot];
-      if (held5 && held5.id === 261) { this.shootBow(); } // bow release -> fire arrow
+      if (held5 && (held5.id === 261 || held5.id === 6306)) { this.shootBow(); } // bow/crossbow release -> fire arrow
       return;
     }
     if (status === 3 || status === 4) { // drop item / drop stack
@@ -11519,6 +11699,7 @@ export class LocalServer {
     const nativeLive = !!(nb && !nb.air && nb.row);
     const def = nativeLive ? nb.row : this.blockDef(id);
     const blockId = nativeLive ? nb.row.id : id;
+    const brkBlock263 = this.blockSoundRow263(x, y, z, id, meta);
     // tool check (survival): hard blocks need the right tool class
     let noDrop = false;
     if (!creative) {
@@ -11541,7 +11722,7 @@ export class LocalServer {
         held.damage = (held.damage || 0) + 1;
         if (held.damage >= (this.maxDura.get(held.id) || 1)) {
           this.sinv.main[this.game.heldSlot] = null;
-          this.send({ name: 'named_sound_effect', soundName: 'random.break', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+          this.playSoundEvent263('entity.item.break', this.pos.x, this.pos.y, this.pos.z, 1, 1);
           try { this.stat('stat.breakItem.' + held.id); } catch {}
         }
       }
@@ -11580,8 +11761,8 @@ export class LocalServer {
     if (isBedId(id)) this.bedPairClear(x, y, z, id, meta); // head/foot partner goes too (vanilla)
     this.popPaintings(x, y, z); // support gone: hung paintings pop
     this.popFrames(x, y, z); // support gone: hung item frames pop with contents
-    const brkSound = (def && def.sound && def.sound.break) || ('dig.' + this.digSound(blockId));
-    this.send({ name: 'named_sound_effect', soundName: brkSound, x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.9 + Math.random() * 0.2 });
+    if ((nativeLive ? nb.name === 'fire' : id === B.FIRE)) this.playSoundEvent263('block.fire.extinguish', x + 0.5, y + 0.5, z + 0.5, 0.5, 2.6 + (Math.random() - Math.random()) * 0.8);
+    else SND263.playBlockSound263(this, brkBlock263, 'break', x, y, z, { pitch: 0.9 + Math.random() * 0.2 });
     // infested stone: no drop, hatches a silverfish (vanilla, any gamemode)
     const infested = nativeLive ? /^infested_/.test(nb.name) : id === B.MONSTER_EGG;
     if (infested) { if (this.mobs) this.mobs.spawn(60, x + 0.5, y, z + 0.5); }
@@ -12207,7 +12388,7 @@ export class LocalServer {
     }
     if (n > 0) {
       this.setBlock(sx, sy, sz, st(19, 1));
-      this.send({ name: 'world_event', effectId: 2001, location: { x: sx, y: sy, z: sz }, data: 9, global: false });
+      this.playSoundEvent263('block.sponge.absorb', sx + 0.5, sy + 0.5, sz + 0.5, 1, 0.9 + Math.random() * 0.1);
     }
   }
   tryPowderHarden(x, y, z) {
@@ -12250,7 +12431,7 @@ export class LocalServer {
     const clickedId = idOf(this.getBlock(x, y, z));
     const cdef = this.blockDef ? this.blockDef(clickedId) : null;
     const cname = cdef ? (cdef.name263 || cdef.name) : '';
-    if (!this.sneaking && (clickedId === B.CHEST || clickedId === B.TRAPPED || clickedId === B.ENDER || clickedId === B.CRAFTING || clickedId === B.FURNACE || clickedId === B.FURNACE_LIT || clickedId === B.BLAST_FURNACE || clickedId === B.BLAST_FURNACE_LIT || clickedId === B.SMOKER || clickedId === B.SMOKER_LIT || clickedId === B.HOPPER || clickedId === B.DISPENSER || clickedId === B.DROPPER || clickedId === B.BREWING || clickedId === B.BEACON || clickedId === B.ANVIL || clickedId === B.ENCHANT || cname === 'stonecutter' || cname === 'smithing_table' || this.nativeCampfireInfo(x, y, z))) {
+    if (!this.sneaking && (clickedId === B.CHEST || clickedId === B.TRAPPED || clickedId === B.ENDER || clickedId === B.CRAFTING || clickedId === B.FURNACE || clickedId === B.FURNACE_LIT || clickedId === B.BLAST_FURNACE || clickedId === B.BLAST_FURNACE_LIT || clickedId === B.SMOKER || clickedId === B.SMOKER_LIT || clickedId === B.HOPPER || clickedId === B.DISPENSER || clickedId === B.DROPPER || clickedId === B.BREWING || clickedId === B.BEACON || clickedId === B.ANVIL || clickedId === B.ENCHANT || cname === 'stonecutter' || cname === 'smithing_table' || cname === 'barrel' || /(^|_)shulker_box$/.test(cname) || /(^|_)copper_chest$/.test(cname) || this.nativeCampfireInfo(x, y, z))) {
       if (this.interactBlock(x, y, z)) return;
     }
     // command blocks: creative right-click refreshes the editor cache
@@ -12375,7 +12556,7 @@ export class LocalServer {
         this.setBlock(x, y, z, st(B.CAULDRON, 3), { noGravity: true });
         if (!this.isCreative()) { held.id = 325; this.syncInventory(); }
         else if (p.item) { p.item.id = 325; }
-        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        this.playSoundEvent263('item.bucket.empty', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         return;
       }
       if (held.id === 325) {
@@ -12383,7 +12564,7 @@ export class LocalServer {
           this.setBlock(x, y, z, st(B.CAULDRON, 0), { noGravity: true });
           if (!this.isCreative()) { held.id = 326; this.syncInventory(); }
           else if (p.item) { p.item.id = 326; }
-          this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+          this.playSoundEvent263('item.bucket.fill', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         }
         return;
       }
@@ -12396,7 +12577,7 @@ export class LocalServer {
             else this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null });
           } else if (held.count === 1) { held.id = 373; held.damage = 0; }
           else { held.count--; this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null }); }
-          this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+          this.playSoundEvent263('item.bottle.fill', x + 0.5, y + 0.5, z + 0.5, 1, 1);
           this.syncInventory();
         }
         return;
@@ -12408,7 +12589,7 @@ export class LocalServer {
             if (held.count === 1) { held.id = 374; held.damage = 0; }
             else { held.count--; this.addToPlayer({ id: 374, count: 1, damage: 0, nbt: null }); }
           } else if (p.item && p.item.id === 373) { p.item.id = 374; p.item.damage = 0; }
-          this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+          this.playSoundEvent263('item.bottle.empty', x + 0.5, y + 0.5, z + 0.5, 1, 1);
           this.syncInventory();
         }
         return;
@@ -12426,7 +12607,7 @@ export class LocalServer {
         else this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null });
       } else if (held.count === 1) { held.id = 373; held.damage = 0; }
       else { held.count--; this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null }); }
-      this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+      this.playSoundEvent263('item.bottle.fill', x + 0.5, y + 0.5, z + 0.5, 1, 1);
       this.syncInventory();
       return;
     }
@@ -12441,7 +12622,7 @@ export class LocalServer {
           else this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null });
         } else if (held.count === 1) { held.id = 373; held.damage = 0; }
         else { held.count--; this.addToPlayer({ id: 373, count: 1, damage: 0, nbt: null }); }
-        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        this.playSoundEvent263('item.bottle.fill', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         this.syncInventory();
         return;
       }
@@ -12457,7 +12638,7 @@ export class LocalServer {
           if (held.count === 1) { held.id = 374; held.damage = 0; }
           else { held.count--; this.addToPlayer({ id: 374, count: 1, damage: 0, nbt: null }); }
         }
-        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        this.playSoundEvent263('item.bottle.empty', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         this.syncInventory();
         return;
       }
@@ -12468,7 +12649,7 @@ export class LocalServer {
       // water bucket fills the cauldron (vanilla stat)
       try { this.stat('stat.cauldronFilled'); } catch {}
       if (!this.isCreative()) { held.id = 325; this.syncInventory(); }
-      this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+      this.playSoundEvent263('item.bucket.empty', x + 0.5, y + 0.5, z + 0.5, 1, 1);
       return;
     }
     if (held && held.id === 325 && clickedId === B.CAULDRON) {
@@ -12478,13 +12659,14 @@ export class LocalServer {
         // empty bucket drains the cauldron (vanilla stat)
         try { this.stat('stat.cauldronUsed'); } catch {}
         if (!this.isCreative()) { held.id = 326; this.syncInventory(); }
-        this.send({ name: 'named_sound_effect', soundName: 'random.splash', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 1 });
+        this.playSoundEvent263('item.bucket.fill', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         return;
       }
     }
     // flint&steel: TNT ignites; elsewhere it lights fire on the face cell
     if (held && held.id === 259 && clickedId === B.TNT) {
       this.igniteTNT(x, y, z);
+      this.playSoundEvent263('item.flintandsteel.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
       try { this.stat('stat.useItem.259'); } catch {}
       if (!this.isCreative()) {
         held.damage = (held.damage || 0) + 1;
@@ -12505,6 +12687,7 @@ export class LocalServer {
         return;
       }
       if (this.placeFire(x + o[0], y + o[1], z + o[2])) {
+        this.playSoundEvent263('item.flintandsteel.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         try { this.stat('stat.useItem.259'); } catch {}
         if (!this.isCreative()) {
           held.damage = (held.damage || 0) + 1;
@@ -12517,6 +12700,7 @@ export class LocalServer {
     // fire charge (385): flint&steel shape, but consumed (vanilla single-use)
     if (held && held.id === 385 && clickedId === B.TNT) {
       this.igniteTNT(x, y, z);
+      this.playSoundEvent263('item.firecharge.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
       try { this.stat('stat.useItem.385'); } catch {}
       if (!this.isCreative()) {
         held.count--;
@@ -12538,6 +12722,7 @@ export class LocalServer {
         return;
       }
       if (this.placeFire(x + o[0], y + o[1], z + o[2])) {
+        this.playSoundEvent263('item.firecharge.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         try { this.stat('stat.useItem.385'); } catch {}
         if (!this.isCreative()) {
           held.count--;
@@ -12555,6 +12740,7 @@ export class LocalServer {
         const cs = this.getBlock(x, y, z);
         const nm = Math.min(adv, metaOf(cs) + 2 + Math.floor(Math.random() * 4));
         this.setBlock(x, y, z, st(clickedId, nm));
+        this.playSoundEvent263('item.bone_meal.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         try { this.stat('stat.useItem.351'); } catch {}
         if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
         return;
@@ -12563,12 +12749,14 @@ export class LocalServer {
         const cs = this.getBlock(x, y, z);
         if (metaOf(cs) & 8) this.growTree(x, y, z);
         else this.setBlock(x, y, z, st(B.SAPLING, (metaOf(cs) & 7) | 8));
+        this.playSoundEvent263('item.bone_meal.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         try { this.stat('stat.useItem.351'); } catch {}
         if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
         return;
       }
       if (clickedId === B.KELP) { // bonemeal grows the kelp tip one block (vanilla)
         this.kelpGrowStep(x, y, z);
+        this.playSoundEvent263('item.bone_meal.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         try { this.stat('stat.useItem.351'); } catch {}
         if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
         return;
@@ -12589,8 +12777,10 @@ export class LocalServer {
     if (held && held.id === 351 && (held.damage || 0) === 3 && face >= 2 &&
       (clickedId === B.LOG || clickedId === B.LOG2)) {
       const o = FACE[face];
-      if (idOf(this.getBlock(x + o[0], y + o[1], z + o[2])) === 0)
+      if (idOf(this.getBlock(x + o[0], y + o[1], z + o[2])) === 0) {
         this.setBlock(x + o[0], y + o[1], z + o[2], st(B.COCOA, face));
+        this.playSoundEvent263('item.crop.plant', x + o[0] + 0.5, y + o[1] + 0.5, z + o[2] + 0.5, 1, 0.8 + Math.random() * 0.4);
+      }
       return;
     }
     if (held && held.id !== 295 && held.id !== B.SEEDS_BEET) { // seeds have their own special-case below
@@ -12624,6 +12814,7 @@ export class LocalServer {
     if (held && [290, 291, 292, 293, 294].includes(held.id)) {
       if ((clickedId === B.GRASS || clickedId === B.DIRT) && idOf(this.getBlock(x, y + 1, z)) === 0 && face === 1) {
         this.setBlock(x, y, z, st(B.FARMLAND, 0));
+        this.playSoundEvent263('item.hoe.till', x + 0.5, y + 0.5, z + 0.5, 1, 0.8 + Math.random() * 0.4);
         if (!this.isCreative()) { held.damage = (held.damage || 0) + 1; this.syncInventory(); }
         return;
       }
@@ -12632,6 +12823,7 @@ export class LocalServer {
     if (held && (held.id === 295 || held.id === B.SEEDS_BEET)) {
       if (clickedId === B.FARMLAND && idOf(this.getBlock(x, y + 1, z)) === 0) {
         this.setBlock(x, y + 1, z, st(held.id === 295 ? B.WHEAT : B.BEETROOTS, 0));
+        this.playSoundEvent263('item.crop.plant', x + 0.5, y + 1.5, z + 0.5, 1, 0.8 + Math.random() * 0.4);
         if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
         return;
       }
@@ -12689,8 +12881,7 @@ export class LocalServer {
                 this.syncInventory();
               }
               try { this.stat('stat.useItem.' + held.id); } catch {}
-              const ps = (bdef.sound && bdef.sound.place) || ('dig.' + this.digSound(bid));
-              this.send({ name: 'named_sound_effect', soundName: ps, x: mergeAt[0] + 0.5, y: mergeAt[1] + 0.5, z: mergeAt[2] + 0.5, volume: 1, pitch: 0.9 });
+              this.blockSoundAt263('place', mergeAt[0], mergeAt[1], mergeAt[2], bid, 0, { pitch: 0.9 });
             } catch {}
             return;
           }
@@ -12712,8 +12903,12 @@ export class LocalServer {
     // the world and not from setBlock, so a mod can read and rewrite the state
     // it just placed and no mod write can start a second event.
     try { emitModEvent('block:place', { x: tx, y: ty, z: tz, state: this.getBlock(tx, ty, tz) }); } catch {}
-    const placeSound = (this.blockDef(placed >> 4)?.sound?.place) || ('dig.' + this.digSound(placed >> 4));
-    this.send({ name: 'named_sound_effect', soundName: placeSound, x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 0.9 });
+    this.blockSoundAt263('place', tx, ty, tz, placed >> 4, placed & 15, { pitch: 0.9 });
+    if (held && [295, 361, 362, 391, 392, B.SEEDS_BEET].includes(held.id)) {
+      this.playSoundEvent263('item.crop.plant', tx + 0.5, ty + 0.5, tz + 0.5, 1, 0.8 + Math.random() * 0.4);
+    } else if (held && held.id === 372) {
+      this.playSoundEvent263('item.nether_wart.plant', tx + 0.5, ty + 0.5, tz + 0.5, 1, 0.8 + Math.random() * 0.4);
+    }
     // placing a block counts as using the held item (vanilla)
     try { if (held) this.stat('stat.useItem.' + held.id); } catch {}
     // skulls: track kind for render + ritual (block state can't hold it)
@@ -13675,6 +13870,7 @@ export class LocalServer {
     const hinge = this.doorHinge(tx, ty, tz, lower);
     this.setBlock(tx, ty, tz, st(id, lower));
     this.setBlock(tx, ty + 1, tz, st(id, 8 | hinge));
+    this.blockSoundAt263('place', tx, ty, tz, id, lower, { pitch: 0.9 + Math.random() * 0.1 });
     if (!this.isCreative()) {
       const h = this.sinv.main[this.game.heldSlot];
       if (h) { h.count--; if (h.count <= 0) this.sinv.main[this.game.heldSlot] = null; }
@@ -13732,9 +13928,7 @@ export class LocalServer {
       const um = metaOf(us);
       if (um & 8) this.setBlock(lx, ly + 1, lz, st(id, 8 | (um & 1) | (um & 2)));
     }
-    // sound rides the client's own click prediction; the server stays silent
-    // here (redstone toggles in rsUpdate send world_event 1003/1006, which
-    // the client never predicts)
+    this.toggleSoundAt263(lx, ly, lz, nopen !== 0, id, m);
     return true;
   }
 
@@ -13786,6 +13980,7 @@ export class LocalServer {
     if (!TRAP_IDS.has(id)) return false;
     if (id === B.TRAPDOOR_IRON) return true;
     this.setBlock(x, y, z, st(id, m ^ 4));
+    this.toggleSoundAt263(x, y, z, (m & 4) === 0, id, m);
     return true;
   }
 
@@ -13808,6 +14003,7 @@ export class LocalServer {
       const nm = (cur === ((pf + 2) & 3)) ? (pf | 4) : (m | 4);
       this.setBlock(x, y, z, st(id, nm));
     }
+    this.toggleSoundAt263(x, y, z, (m & 4) === 0, id, m);
     return true;
   }
 
@@ -13909,8 +14105,8 @@ export class LocalServer {
     sy++;
     const eid = this.nextEid++;
     this.send({ name: 'spawn_entity_weather', entityId: eid, x: sx + 0.5, y: sy, z: sz + 0.5 });
-    this.send({ name: 'named_sound_effect', soundName: 'ambient.weather.thunder', x: sx + 0.5, y: sy, z: sz + 0.5, volume: 10000, pitch: 1 });
-    this.send({ name: 'named_sound_effect', soundName: 'random.explode', x: sx + 0.5, y: sy, z: sz + 0.5, volume: 4, pitch: 1 });
+    this.playSoundEvent263('entity.lightning_bolt.thunder', sx + 0.5, sy, sz + 0.5, 10000, 1);
+    this.playSoundEvent263('entity.lightning_bolt.impact', sx + 0.5, sy, sz + 0.5, 4, 1);
     // sets fire on the struck surface (vanilla) + hurts the player if close
     if (sy <= 320 && idOf(this.getBlock(sx, sy, sz)) === 0) this.placeFire(sx, sy, sz, true);
     const dx = sx + 0.5 - this.pos.x, dz = sz + 0.5 - this.pos.z;
@@ -13943,6 +14139,7 @@ export class LocalServer {
   // ---- weather, minimal for sleep (E-3b expands: timers, lightning) --------
   setWeather(rain, thunder) {
     // game_state 1/2 toggles + strength sync (client World.setRainStrength shape)
+    if (rain && !this.raining) this.playSoundEvent263('weather.rain', this.pos.x, this.pos.y, this.pos.z, 1, 1);
     if (rain && !this.raining) this.send({ name: 'game_state_change', reason: 1, value: 0 });
     if (!rain && this.raining) this.send({ name: 'game_state_change', reason: 2, value: 0 });
     this.raining = !!rain; this.thundering = !!thunder && !!rain;
@@ -13974,18 +14171,21 @@ export class LocalServer {
         this.waterlogged.set(this.dim + ':' + t.x + ',' + t.y + ',' + t.z, 1);
         this.markDirty();
         this.sendBlockStateProps(t.x, t.y, t.z);
+        this.playSoundEvent263('item.bucket.fill', t.x + 0.5, t.y + 0.5, t.z + 0.5, 1, 1);
         if (!this.isCreative()) held.id = 326; else held.id = 326;
         this.syncInventory();
         return true;
       }
-      if (t && (t.id === B.WATER_S || t.id === 10)) {
+      if (t && (t.id === B.WATER || t.id === B.WATER_S)) {
         this.setBlock(t.x, t.y, t.z, 0);
+        this.playSoundEvent263('item.bucket.fill', t.x + 0.5, t.y + 0.5, t.z + 0.5, 1, 1);
         try { this.stat('stat.useItem.325'); } catch {}
         if (!this.isCreative()) { held.id = 326; this.syncInventory(); }
         return true;
       }
-      if (t && t.id === B.LAVA_S) {
+      if (t && (t.id === 10 || t.id === B.LAVA_S)) {
         this.setBlock(t.x, t.y, t.z, 0);
+        this.playSoundEvent263('item.bucket.fill_lava', t.x + 0.5, t.y + 0.5, t.z + 0.5, 1, 1);
         try { this.stat('stat.useItem.325'); } catch {}
         if (!this.isCreative()) { held.id = 327; this.syncInventory(); }
         return true;
@@ -13998,6 +14198,7 @@ export class LocalServer {
     const tx = x + o[0], ty = y + o[1], tz = z + o[2];
     if (idOf(this.getBlock(tx, ty, tz)) !== 0) return false;
     this.setBlock(tx, ty, tz, st(held.id === 326 ? B.WATER_S : B.LAVA_S));
+    this.playSoundEvent263(held.id === 326 ? 'item.bucket.empty' : 'item.bucket.empty_lava', tx + 0.5, ty + 0.5, tz + 0.5, 1, 1);
     try { this.stat('stat.useItem.' + held.id); } catch {}
     if (!this.isCreative()) { held.id = 325; this.syncInventory(); }
     return true;
@@ -14023,6 +14224,13 @@ export class LocalServer {
     // charge. First press wins (the client may repeat place while held).
     if (held.id === 261) {
       if (!this.bowDrawStart) { this.bowDrawStart = this.tickN; this.bowDrawSlot = this.game.heldSlot; }
+      return;
+    }
+    if (held.id === 6306) { // crossbow: real 26.3 loading sound, release fires
+      if (!this.bowDrawStart) {
+        this.bowDrawStart = this.tickN; this.bowDrawSlot = this.game.heldSlot; this.bowDrawCrossbow = true;
+        this.playSoundEvent263('item.crossbow.loading_start', this.pos.x, this.pos.y, this.pos.z, 1, 1);
+      }
       return;
     }
     // lingering potions: thrown like a splash potion, but the impact leaves
@@ -14116,7 +14324,7 @@ export class LocalServer {
     // swords (267/268/272/276/283): right-click raises the block
     // (vanilla: halves blockable damage while RMB held; released/cleared
     // on attack, item release, slot change via timer validation)
-    if (held.id === 267 || held.id === 268 || held.id === 272 || held.id === 276 || held.id === 283) {
+    if (held.id === 267 || held.id === 268 || held.id === 272 || held.id === 276 || held.id === 283 || held.id === 6262) {
       this.blockT = 100;
       return;
     }
@@ -14270,6 +14478,7 @@ export class LocalServer {
     // crafting-table / 2x2 output take (vanilla counts each crafted item)
     try {
       if (!isFinite(id) || !(n > 0)) return;
+      this.playSoundEvent263('entity.item.pickup', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.8 + Math.random() * 0.4);
       this.stat('stat.craftItem.' + id, n);
       if (id === 58) this.achUnlock('buildWorkBench');
       else if (id === 270) this.achUnlock('buildPickaxe');
@@ -14615,7 +14824,7 @@ export class LocalServer {
     this.syncInventory();
     // talking + trading stats (vanilla)
     try { this.stat('stat.tradedWithVillager'); } catch {}
-    this.send({ name: 'named_sound_effect', soundName: 'mob.villager.yes', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 1, pitch: 1 });
+    this.playSoundEvent263('entity.villager.yes', this.pos.x, this.pos.y, this.pos.z, 1, 1);
   }
   closeTrade(id) {
     const o = this.openWin;
@@ -15287,7 +15496,7 @@ export class LocalServer {
       case 'playsound': {
         const [snd, vS, pS] = arg.split(' ');
         if (!snd) { this.chat('§e/playsound <sound> [volume] [pitch]'); break; }
-        this.send({ name: 'named_sound_effect', soundName: snd, x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: parseFloat(vS) || 1, pitch: parseFloat(pS) || 1 });
+        this.playSoundEvent263(snd, this.pos.x, this.pos.y, this.pos.z, parseFloat(vS) || 1, parseFloat(pS) || 1);
         break;
       }
       case 'particle': {
@@ -15424,6 +15633,10 @@ export class LocalServer {
       if (Math.abs(fx - this.pos.x) > 96 || Math.abs(fz - this.pos.z) > 96) continue;
       const kind = this.furnaceKindOf(key, f);
       f.kind = kind;
+      if (f.burn > 0 && Math.abs(fx - this.pos.x) < 16 && (this.tickN + fx + fz) % 24 === 0) {
+        const [fx0, fy0, fz0] = key.split(',').map(Number);
+        this.playSoundEvent263(kind === 'blast' ? 'block.blastfurnace.fire_crackle' : kind === 'smoker' ? 'block.smoker.smoke' : 'block.furnace.fire_crackle', fx0 + 0.5, fy0 + 0.5, fz0 + 0.5, 0.5, 0.9 + Math.random() * 0.2);
+      }
       const input = f.slots[0], fuel = f.slots[1], out = f.slots[2];
       const rec = this.furnaceRecipe(kind, input);
       const result = rec ? rec.result : undefined;
@@ -15500,6 +15713,9 @@ export class LocalServer {
         lit = this.campfireLit(state);
       }
       const c = this.ensureCampfire(key);
+      if (lit && Math.abs(x - this.pos.x) < 16 && (this.tickN + x + z) % 30 === 0) {
+        this.playSoundEvent263('block.campfire.crackle', x + 0.5, yOfKey(key) + 0.5, z + 0.5, 0.5, 0.9 + Math.random() * 0.2);
+      }
       if (!c._keys) c._keys = [undefined, undefined, undefined, undefined];
       let changed = false;
       for (let i = 0; i < 4; i++) {
@@ -15753,7 +15969,7 @@ export class LocalServer {
             if (ing.count <= 0) b.slots[3] = null;
             b.fuel = Math.max(0, (b.fuel | 0) - 1);
             dirty = true;
-            this.send({ name: 'named_sound_effect', soundName: 'block.brewing_stand.brew', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+            this.playSoundEvent263('block.brewing_stand.brew', x + 0.5, y + 0.5, z + 0.5, 1, 1);
             if (w) this.syncBrew(key);
           }
         } else if (!brewable || ingId !== b.ing) { b.time = 0; dirty = true; } // swap/yank cancels
@@ -16066,8 +16282,8 @@ export class LocalServer {
     if (!d) return;
     const occ = [];
     for (let i = 0; i < d.slots.length; i++) if (d.slots[i] && d.slots[i].count > 0) occ.push(i);
-    this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.6 });
-    if (!occ.length) return; // empty: clicks, does nothing (vanilla)
+    if (!occ.length) { this.playSoundEvent263('block.dispenser.fail', x + 0.5, y + 0.5, z + 0.5, 0.6, 0.6); return; } // empty: fail click (vanilla)
+    this.playSoundEvent263('block.dispenser.dispense', x + 0.5, y + 0.5, z + 0.5, 0.6, 0.6);
     const si = occ[Math.floor(Math.random() * occ.length)];
     const [dx, dy, dz] = FACE[facing & 7] || [0, 1, 0];
     const tx = x + dx, ty = y + dy, tz = z + dz;
@@ -16115,7 +16331,7 @@ export class LocalServer {
     // arrows (262 / 439 / 440) leave as real arrows: vanilla dispenser launch
     // speed 1.1, inaccuracy 6, no crit, base damage 2.0 -- same flight as bows
     if (isArrowItem(it.id)) {
-      this.fireArrow({
+      const shot = this.fireArrow({
         x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, dx, dy, dz,
         speed: DISPENSER_SPEED, inaccuracy: DISPENSER_INACCURACY,
         baseDamage: ARROW_BASE_DAMAGE, fromPlayer: false,
@@ -16123,7 +16339,7 @@ export class LocalServer {
         spectral: it.id === SPECTRAL_ARROW_ITEM,
         item: { id: it.id, count: 1, damage: it.damage | 0, nbt: it.nbt || null },
       });
-      this.send({ name: 'named_sound_effect', soundName: 'random.bow', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 1 });
+      this.playSoundEvent263('entity.arrow.shoot', tx + 0.5, ty + 0.5, tz + 0.5, 1, 1.2, { entityId: shot.id });
       after(); return;
     }
     // snowballs (332) and eggs (344) leave as real projectiles (vanilla)
@@ -16178,9 +16394,40 @@ export class LocalServer {
     const drum = below === 1 || below === 4 || below === 7 || below === 24 || below === 43 || below === 44 || below === 45 || below === 48 || below === 49 || below === 67 || below === 98;
     const snare = below === 12 || below === 13 || below === 88;
     const hat = below === 20 || below === 102;
-    const inst = wood ? 'note.bass' : snare ? 'note.snare' : hat ? 'note.hat' : drum ? 'note.bd' : 'note.harp';
+    const belowName = this.blockSoundName263(x, y - 1, z, below, 0);
+    let inst = wood ? 'block.note_block.bass' : snare ? 'block.note_block.snare' : hat ? 'block.note_block.hat' : drum ? 'block.note_block.basedrum' : 'block.note_block.harp';
+    if (/gold_block/.test(belowName)) inst = 'block.note_block.bell';
+    else if (/clay|terracotta|honeycomb/.test(belowName)) inst = 'block.note_block.flute';
+    else if (/wool/.test(belowName)) inst = 'block.note_block.guitar';
+    else if (/packed_ice|emerald_block/.test(belowName)) inst = below === 133 ? 'block.note_block.chime' : 'block.note_block.bit';
+    else if (/bone_block/.test(belowName)) inst = 'block.note_block.xylophone';
+    else if (/iron_block/.test(belowName)) inst = 'block.note_block.iron_xylophone';
+    else if (/soul_sand/.test(belowName)) inst = 'block.note_block.cow_bell';
+    else if (/pumpkin/.test(belowName)) inst = 'block.note_block.didgeridoo';
+    else if (/hay_block/.test(belowName)) inst = 'block.note_block.banjo';
+    else if (/glowstone/.test(belowName)) inst = 'block.note_block.pling';
+    // 26.3 copper note-block instruments follow the oxidation stage.
+    if (/(^|_)(copper_block|copper|cut_copper|chiseled_copper|copper_bulb|copper_grate)$/.test(belowName) &&
+        !/copper_ore|raw_copper/.test(belowName)) {
+      if (/oxidized/.test(belowName)) inst = 'block.note_block.trumpet_oxidized';
+      else if (/weathered/.test(belowName)) inst = 'block.note_block.trumpet_weathered';
+      else if (/exposed/.test(belowName)) inst = 'block.note_block.trumpet_exposed';
+      else inst = 'block.note_block.trumpet';
+    }
+    // 26.3 mob-head instruments imitate the mob's voice.
+    const headIm = {
+      skeleton_skull: 'skeleton', wither_skeleton_skull: 'wither_skeleton',
+      zombie_head: 'zombie', creeper_head: 'creeper',
+      dragon_head: 'ender_dragon', piglin_head: 'piglin',
+    }[belowName];
+    if (headIm) inst = 'block.' + 'note_block.imitate.' + headIm;
+    else if (below === B.SKULL) {
+      const kind = this.skulls && this.skulls.get(x + ',' + (y - 1) + ',' + z);
+      const imName = ['skeleton', 'wither_skeleton', 'zombie', null, 'creeper', 'ender_dragon', 'piglin'][kind | 0];
+      if (imName) inst = 'block.' + 'note_block.imitate.' + imName;
+    }
     const pitch = Math.pow(2, (tune - 12) / 12);
-    this.send({ name: 'named_sound_effect', soundName: inst, x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 3, pitch });
+    this.playSoundEvent263(inst, x + 0.5, y + 0.5, z + 0.5, 3, pitch);
     // note block played (vanilla stat; tuning counted separately at the click)
     try { this.stat('stat.noteblockPlayed'); } catch {}
   }
@@ -16198,7 +16445,7 @@ export class LocalServer {
     if (idOf(this.getBlock(x, y, z)) !== B.TNT) return;
     this.setBlock(x, y, z, 0, { noGravity: true });
     this.spawnPrimedTNT(x + 0.5, y + 0.5, z + 0.5);
-    this.send({ name: 'named_sound_effect', soundName: 'game.tnt.primed', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+    this.playSoundEvent263('entity.tnt.primed', x + 0.5, y + 0.5, z + 0.5, 1, 1);
   }
 
   tntTick() {
@@ -16441,7 +16688,7 @@ export class LocalServer {
     if (id === opStill || id === opFlow) {
       // lava-water contact: obsidian off a lava source, else cobble (vanilla)
       this.setBlock(x, y, z, st(id === B.LAVA_S ? B.OBSIDIAN : B.COBBLE, 0), { noGen: true });
-      this.send({ name: 'named_sound_effect', soundName: 'random.fizz', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+      this.playSoundEvent263('block.lava.extinguish', x + 0.5, y + 0.5, z + 0.5, 1, 1);
       return true;
     }
     if (id === myFlow) {
@@ -16478,7 +16725,7 @@ export class LocalServer {
       this.setBlock(tx, ty, tz, newState, { noGen: true });
     } else if (op === 2) {
       this.setBlock(tx, ty, tz, newState, { noGen: true });
-      this.send({ name: 'named_sound_effect', soundName: 'random.fizz', x: tx + 0.5, y: ty + 0.5, z: tz + 0.5, volume: 1, pitch: 1 });
+      this.playSoundEvent263('block.lava.extinguish', tx + 0.5, ty + 0.5, tz + 0.5, 1, 1);
     }
   }
 
@@ -16513,6 +16760,7 @@ export class LocalServer {
     if (FRAGILE.has(id)) this.dropForBlock(id, metaOf(s), x, y, z, null);
     if (id !== 0) { this.popPaintings(x, y, z); this.popFrames(x, y, z); } // hung art pops too
     this.setBlock(x, y, z, st(B.FIRE, 0), { noGen: true });
+    this.playSoundEvent263('block.fire.ambient', x + 0.5, y + 0.5, z + 0.5, 0.5, 0.9 + Math.random() * 0.2);
     return true;
   }
 
@@ -16657,7 +16905,7 @@ export class LocalServer {
       if (LocalServer.TRAMPLE_CROPS.has(aid)) this.dropForBlock(aid, metaOf(above), x, y + 1, z, null, nb);
     }
     this.setBlock(x, y, z, st(B.DIRT, 0));
-    this.send({ name: 'named_sound_effect', soundName: 'block.gravel.break', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 0.8 });
+    this.playSoundEvent263('block.gravel.break', x + 0.5, y + 0.5, z + 0.5, 1, 0.8);
     this.adjGrow(x, y, z);
     return true;
   }
@@ -16846,7 +17094,7 @@ export class LocalServer {
       if (h < 2) {
         if (!this.eggHatch) this.eggHatch = new Map();
         this.eggHatch.set(k, h);
-        this.send({ name: 'named_sound_effect', soundName: 'entity.turtle.egg_crack', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+        this.playSoundEvent263('entity.turtle.egg_crack', x + 0.5, y + 0.5, z + 0.5, 1, 1);
         this.markDirty();
         this.schedGrow(x, y, z);
         return;
@@ -16857,7 +17105,7 @@ export class LocalServer {
       else this.setBlock(x, y, z, 0, { noGravity: true });
       const b = this.mobs.spawnTurtle(x + 0.5, y + 0.1, z + 0.5);
       b.baby = 24000; this.mobs.sendAgeMeta(b);
-      this.send({ name: 'named_sound_effect', soundName: 'entity.turtle.egg_hatch', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 1, pitch: 1 });
+      this.playSoundEvent263('entity.turtle.egg_hatch', x + 0.5, y + 0.5, z + 0.5, 1, 1);
       this.markDirty();
       return;
     }
@@ -17099,6 +17347,7 @@ export class LocalServer {
     const from = this.dim;
     if (from === dim && !opts.at) return;
     if (from !== dim) {
+      this.playSoundEvent263('block.portal.travel', this.pos.x, this.pos.y, this.pos.z, 1, 0.8 + Math.random() * 0.4);
       // dimension-bound entities die with the old dimension client-side
       if (this.mobs) for (const id of [...this.mobs.list.keys()]) this.mobs.remove(id);
       if (from === 1) this.clearCrystals(); // object entities aren't in mobs.list
@@ -17313,6 +17562,8 @@ export class LocalServer {
       } else if (this.openWin.boatKey !== undefined && this.openWin.boatKey !== null) {
         const bb = this.boats && this.boats.get(this.openWin.boatKey);
         if (bb && bb.slots) { bb.slots = this.openWin.win.container.slice(); this.markDirty(); }
+      } else if (this.openWin.specialKey) {
+        this.specialContainerWriteBack263(this.openWin);
       }
       return;
     }
@@ -17341,10 +17592,18 @@ export class LocalServer {
         }
         this.openWin.win.container[3] = null;
       }
-      if (this.openWin.chestKey) this.chestWriteBack();
+      if (this.openWin.chestKey) {
+        this.chestWriteBack();
+        const [cx, cy, cz] = this.openWin.chestKey.split(',').map(Number);
+        this.playSoundEvent263('block.chest.close', cx + 0.5, cy + 0.5, cz + 0.5, 0.5, 0.9 + Math.random() * 0.1);
+      }
       if (this.openWin.enderKey) {
         this.enderInv = this.openWin.win.container.slice();
         this.markDirty();
+        if (this.openWin.enderPos) {
+          const [ex, ey, ez] = this.openWin.enderPos.split(',').map(Number);
+          this.playSoundEvent263('block.ender_chest.close', ex + 0.5, ey + 0.5, ez + 0.5, 0.5, 0.9 + Math.random() * 0.1);
+        }
       }
       if (this.openWin.trappedKey) {
         const [tx, ty, tz] = this.openWin.trappedKey.split(',').map(Number);
@@ -17399,10 +17658,24 @@ export class LocalServer {
       if (this.openWin.cartKey !== undefined && this.openWin.cartKey !== null) {
         const cc = this.carts && this.carts.get(this.openWin.cartKey);
         if (cc && cc.slots) { cc.slots = this.openWin.win.container.slice(); this.markDirty(); }
+        if (cc && Number.isFinite(cc.x) && Number.isFinite(cc.y) && Number.isFinite(cc.z)) {
+          const eid = Number.isFinite(cc.id) ? cc.id : this.openWin.cartKey;
+          this.playSoundEvent263('block.chest.close', cc.x, cc.y + 0.5, cc.z, 0.5, 0.9 + Math.random() * 0.1, { entityId: eid });
+        }
       }
       if (this.openWin.boatKey !== undefined && this.openWin.boatKey !== null) {
         const bb = this.boats && this.boats.get(this.openWin.boatKey);
         if (bb && bb.slots) { bb.slots = this.openWin.win.container.slice(); this.markDirty(); }
+        if (bb && Number.isFinite(bb.x) && Number.isFinite(bb.y) && Number.isFinite(bb.z)) {
+          const eid = Number.isFinite(bb.id) ? bb.id : this.openWin.boatKey;
+          this.playSoundEvent263('block.chest.close', bb.x, bb.y + 0.5, bb.z, 0.5, 0.9 + Math.random() * 0.1, { entityId: eid });
+        }
+      }
+      if (this.openWin.specialKey) {
+        this.specialContainerWriteBack263(this.openWin);
+        const [sx, sy, sz] = this.openWin.specialKey.split(',').map(Number);
+        const ev = this.specialContainerSound263(this.openWin.specialKind, this.openWin.specialName, false);
+        if (ev) this.playSoundEvent263(ev, sx + 0.5, sy + 0.5, sz + 0.5, 0.5, 0.9 + Math.random() * 0.1);
       }
       if (this.openWin.villagerId !== undefined) {
         // vanilla: trade inputs return to the player on close
@@ -17415,6 +17688,12 @@ export class LocalServer {
         // full length — chested pack slots ride along, never truncated)
         const m = this.mobs && this.mobs.list.get(this.openWin.horseId);
         if (m) { m.slots = this.openWin.win.container.map((s) => s || null); this.mobs.refreshHorseGear(m); }
+      }
+      if (!this.openWin.chestKey && !this.openWin.enderKey && !this.openWin.specialKey &&
+          (this.openWin.cartKey === undefined || this.openWin.cartKey === null) &&
+          (this.openWin.boatKey === undefined || this.openWin.boatKey === null)) {
+        // 26.3 has no generic container close sound: soft UI click fallback.
+        this.playSoundEvent263('ui.button.click', this.pos.x, this.pos.y, this.pos.z, 0.25, 1);
       }
       this.openWin = null;
       this.syncInventory();
@@ -17592,6 +17871,61 @@ export class LocalServer {
     return a;
   }
 
+  // 26.3 barrel / shulker box / copper chest container events. These blocks
+  // have real open/close sounds in the 26.3 table and share the ordinary
+  // 27-slot chest window on the client.
+  specialContainerSound263(kind, bname, opening) {
+    if (kind === 'barrel') return opening ? 'block.barrel.open' : 'block.barrel.close';
+    if (kind === 'shulker') return opening ? 'block.shulker_box.open' : 'block.shulker_box.close';
+    if (kind === 'copper_chest') {
+      const tier = /oxidized/.test(bname || '') ? '_oxidized' : /weathered/.test(bname || '') ? '_weathered' : '';
+      return 'block.' + 'copper_chest' + tier + (opening ? '.open' : '.close');
+    }
+    return null;
+  }
+
+  specialContainerSlots263(kind, key) {
+    if (kind === 'shulker') {
+      if (!this.shulkers) this.shulkers = new Map();
+      let e = this.shulkers.get(key);
+      if (!e) { e = { slots: new Array(27).fill(null) }; this.shulkers.set(key, e); }
+      if (!Array.isArray(e.slots)) e.slots = new Array(27).fill(null);
+      while (e.slots.length < 27) e.slots.push(null);
+      return e.slots.slice(0, 27);
+    }
+    const [x, , z] = key.split(',').map(Number);
+    return this.chestLoot27(key, x, z);
+  }
+
+  specialContainerWriteBack263(w) {
+    if (!w || !w.specialKey) return;
+    if (w.specialKind === 'shulker') {
+      if (!this.shulkers) this.shulkers = new Map();
+      let e = this.shulkers.get(w.specialKey);
+      if (!e) { e = { slots: new Array(27).fill(null) }; this.shulkers.set(w.specialKey, e); }
+      e.slots = w.win.container.slice(0, 27);
+    } else {
+      if (!this.chestLoot) this.chestLoot = new Map();
+      this.chestLoot.set(w.specialKey, w.win.container.slice(0, 27));
+    }
+    this.markDirty();
+  }
+
+  openSpecialContainer263(kind, x, y, z, bname, title) {
+    const key = x + ',' + y + ',' + z;
+    const idW = 1;
+    const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:chest', title || 'Container', 27, 0);
+    win.container = this.specialContainerSlots263(kind, key);
+    this.openWin = { win, id: idW, chestKey: null, furnaceKey: null, specialKey: key, specialKind: kind, specialName: bname };
+    this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:chest', windowTitle: chatJson(title || 'Container'), slotCount: 27 });
+    const items = [];
+    for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
+    this.send({ name: 'window_items', windowId: idW, items });
+    const ev = this.specialContainerSound263(kind, bname, true);
+    if (ev) this.playSoundEvent263(ev, x + 0.5, y + 0.5, z + 0.5, 0.5, 0.9 + Math.random() * 0.1);
+    return true;
+  }
+
   chestWriteBack() {
     // split the 54-slot window back into the two halves (comparators on both)
     const w = this.openWin;
@@ -17649,6 +17983,7 @@ export class LocalServer {
     this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:stonecutter', windowTitle: chatJson('Stonecutter'), slotCount: 2 });
     const items = []; for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
     this.send({ name: 'window_items', windowId: idW, items });
+    this.playSoundEvent263('ui.stonecutter.select_recipe', x + 0.5, y + 0.5, z + 0.5, 1, 1);
     try { this.stat('stat.interactWithStonecutter'); } catch {}
     return true;
   }
@@ -17661,6 +17996,7 @@ export class LocalServer {
     this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:smithing', windowTitle: chatJson('Smithing'), slotCount: 4 });
     const items = []; for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
     this.send({ name: 'window_items', windowId: idW, items });
+    this.playSoundEvent263('block.smithing_table.use', x + 0.5, y + 0.5, z + 0.5, 1, 1);
     try { this.stat('stat.interactWithSmithingTable'); } catch {}
     return true;
   }
@@ -17674,6 +18010,7 @@ export class LocalServer {
       if (input && beforeInput && (input.count | 0) === (beforeInput.count | 0)) {
         input.count--; if (input.count <= 0) c[0] = null;
       }
+      if (w.stonecutterKey) { const [sx, sy, sz] = w.stonecutterKey.split(',').map(Number); this.playSoundEvent263('ui.stonecutter.take_result', sx + 0.5, sy + 0.5, sz + 0.5, 1, 1); }
       w.stonecutterIndex = -1;
     } else if (beforeOut && beforeInput && input && (input.count | 0) < (beforeInput.count | 0)) {
       // The shared ContainerWindow consumed the input and reset its own choice.
@@ -17694,6 +18031,7 @@ export class LocalServer {
         // Only consume if the shared container path did not already do it.
         if (now && b && (now.count | 0) === (b.count | 0)) { now.count--; if (now.count <= 0) c[i] = null; }
       }
+      if (w.smithingKey) { const [sx, sy, sz] = w.smithingKey.split(',').map(Number); this.playSoundEvent263('block.smithing_table.use', sx + 0.5, sy + 0.5, sz + 0.5, 1, 1); }
     }
     this.refreshSmithing();
   }
@@ -17706,6 +18044,9 @@ export class LocalServer {
     if (bname263 === 'stonecutter') return this.openStonecutter(x, y, z);
     if (bname263 === 'smithing_table') return this.openSmithingTable(x, y, z);
     if (id === B.CAKE) return this.eatCake(x, y, z);
+    if (bname263 === 'barrel') return this.openSpecialContainer263('barrel', x, y, z, bname263, (bdef && bdef.displayName) || 'Barrel');
+    if (/(^|_)shulker_box$/.test(bname263)) return this.openSpecialContainer263('shulker', x, y, z, bname263, (bdef && bdef.displayName) || 'Shulker Box');
+    if (/(^|_)copper_chest$/.test(bname263)) return this.openSpecialContainer263('copper_chest', x, y, z, bname263, (bdef && bdef.displayName) || 'Copper Chest');
     if (id === B.CHEST || id === B.TRAPPED) {
       const key = x + ',' + y + ',' + z;
       const key2 = this.chestPair(x, y, z, id);
@@ -17721,6 +18062,7 @@ export class LocalServer {
         const items = [];
         for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
         this.send({ name: 'window_items', windowId: idW, items });
+        this.playSoundEvent263('block.chest.open', x + 0.5, y + 0.5, z + 0.5, 0.5, 0.9 + Math.random() * 0.1);
         if (id === B.TRAPPED) { this.notifyRS(x, y, z); const [qx, qy, qz] = key2.split(',').map(Number); this.notifyRS(qx, qy, qz); }
         // opening any chest (trapped triggers count too, vanilla)
         try { this.stat('stat.chestOpened'); if (id === B.TRAPPED) this.stat('stat.trappedChestTriggered'); } catch {}
@@ -17734,6 +18076,7 @@ export class LocalServer {
       const items = [];
       for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
       this.send({ name: 'window_items', windowId: idW, items });
+      this.playSoundEvent263('block.chest.open', x + 0.5, y + 0.5, z + 0.5, 0.5, 0.9 + Math.random() * 0.1);
       if (id === B.TRAPPED) this.notifyRS(x, y, z); // emit while a viewer has it open
       // opening any chest (trapped triggers count too, vanilla)
       try { this.stat('stat.chestOpened'); if (id === B.TRAPPED) this.stat('stat.trappedChestTriggered'); } catch {}
@@ -17750,11 +18093,12 @@ export class LocalServer {
       const idW = 1;
       const win = new ContainerWindow(this.sinv.game, idW, 'minecraft:chest', 'Ender Chest', 27, 0);
       win.container = this.enderInv.slice();
-      this.openWin = { win, id: idW, chestKey: null, enderKey: true };
+      this.openWin = { win, id: idW, chestKey: null, enderKey: true, enderPos: x + ',' + y + ',' + z };
       this.send({ name: 'open_window', windowId: idW, inventoryType: 'minecraft:chest', windowTitle: chatJson('Ender Chest'), slotCount: 27 });
       const items = [];
       for (let i = 0; i < win.slots.length; i++) items.push(win.get(i));
       this.send({ name: 'window_items', windowId: idW, items });
+      this.playSoundEvent263('block.ender_chest.open', x + 0.5, y + 0.5, z + 0.5, 0.5, 0.9 + Math.random() * 0.1);
       // ender chest opened (vanilla stat)
       try { this.stat('stat.enderchestOpened'); } catch {}
       return true;
@@ -17898,14 +18242,14 @@ export class LocalServer {
       const s = this.getBlock(x, y, z);
       const on = (metaOf(s) & 8) !== 0;
       this.setBlock(x, y, z, st(B.LEVER, (metaOf(s) & 7) | (on ? 0 : 8)));
-      this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: on ? 0.5 : 0.7 });
+      this.playSoundEvent263('block.lever.click', x + 0.5, y + 0.5, z + 0.5, 0.6, on ? 0.5 : 0.7);
       return true;
     }
     if (isButtonId(id)) {
       const s = this.getBlock(x, y, z);
       if ((metaOf(s) & 8) === 0) {
         this.setBlock(x, y, z, st(id, metaOf(s) | 8));
-        this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.7 });
+        this.redstoneSoundAt263(x, y, z, id, metaOf(s) | 8, true);
         if (!this.rsButtons) this.rsButtons = new Map();
         this.rsButtons.set(x + ',' + y + ',' + z, { id, meta: metaOf(s) & 7, until: this.tickN + (id === B.BUTTON_STONE ? 20 : 30) });
       }
@@ -17915,7 +18259,7 @@ export class LocalServer {
       // right-click toggles compare/subtract (vanilla); sneak+block places against it
       const s = this.getBlock(x, y, z);
       this.setBlock(x, y, z, st(id, metaOf(s) ^ 4), { noGravity: true });
-      this.send({ name: 'named_sound_effect', soundName: 'random.click', x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.6, pitch: 0.6 });
+      this.playSoundEvent263('block.comparator.click', x + 0.5, y + 0.5, z + 0.5, 0.6, 0.6);
       return true;
     }
     if (id === B.NOTEBLOCK) {
@@ -18123,7 +18467,7 @@ export class LocalServer {
       waitT: 0, biteT: 0, biting: false, lureSpeed: fishingLureSpeed263(rod),
     };
     this.send(fishingBobberPacket263(id, this.pos.x, this.pos.y + 1.5, this.pos.z, 1, this.fish));
-    this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.throw', x: this.pos.x, y: this.pos.y, z: this.pos.z, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) + 0.8 });
+    this.playSoundEvent263('entity.fishing_bobber.throw', this.pos.x, this.pos.y + 1.5, this.pos.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: id });
     try { this.stat('stat.useItem.346'); } catch {}
     this.syncInventory();
   }
@@ -18151,7 +18495,7 @@ export class LocalServer {
         } catch {}
         if (loot.category === 'fish') { try { this.addXp(1 + ((Math.random() * 6) | 0)); } catch {} }
       }
-      this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.retrieve', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+      this.playSoundEvent263('entity.fishing_bobber.retrieve', f.x, f.y, f.z, 0.5, 1, { entityId: f.id });
       const dmg = fishingReelDamage263(f);
       if (!this.isCreative() && held && dmg > 0) {
         held.damage = (held.damage || 0) + dmg;
@@ -18161,7 +18505,7 @@ export class LocalServer {
         }
       }
     } else {
-      this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.retrieve', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+      this.playSoundEvent263('entity.fishing_bobber.retrieve', f.x, f.y, f.z, 0.5, 1, { entityId: f.id });
     }
     this.syncInventory();
   }
@@ -18199,7 +18543,7 @@ export class LocalServer {
         f.waitT = Math.max(20, fishingWaitTicks263(Math.random, f.lureSpeed || 0));
         f.hookedT = fishingHookedTicks263(Math.random);
         f.biting = false;
-        this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 1 });
+        this.playSoundEvent263('entity.fishing_bobber.splash', f.x, f.y, f.z, 0.5, 1, { entityId: f.id });
       } else if ((this.tickN + f.id) % 2 === 0) {
         this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
       }
@@ -18214,7 +18558,7 @@ export class LocalServer {
         f.hookedT = 0;
         this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y - 0.15, z: f.z, yaw: 0, pitch: 0, onGround: false });
         this.send({ name: 'world_particles', particleId: 5, particles: 6, x: f.x, y: f.y, z: f.z, offsetX: 0.3, offsetY: 0.1, offsetZ: 0.3, particleData: 0.5, data: [] });
-        this.send({ name: 'named_sound_effect', soundName: 'entity.fishing_bobber.splash', x: f.x, y: f.y, z: f.z, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) + 0.8 });
+        this.playSoundEvent263('entity.fishing_bobber.splash', f.x, f.y, f.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: f.id });
         f.biting = true;
         sendBobberMeta263(this, f);
       } else if ((this.tickN & 7) === 0) {

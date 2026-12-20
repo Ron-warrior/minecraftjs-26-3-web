@@ -1192,8 +1192,9 @@ export class EntityManager {
     if (!e) return;
     switch (p.entityStatus) {
       case 19: if(isSquid(e)){if(!e.squid)initSquid(e);e.squid.phase=0;}break;
-      case 2: e.hurtTime = 10; g.sound.playEntityHurt(e); break;
-      case 3: e.dead = true; e.health = 0; g.sound.playEntityDeath(e); break;
+      // Server named_sound_effect owns mob hurt/death audio; status stays animation-only.
+      case 2: e.hurtTime = 10; break;
+      case 3: e.dead = true; e.health = 0; break;
       case 6: g.particles.entityEffect(e, 'smoke'); break;
       case 7: g.particles.entityEffect(e, 'heart'); break;
       case 10: e.eatingGrass = 40; break;
@@ -1454,7 +1455,7 @@ export class EntityManager {
       const f = Math.hypot(e.x - e.prevX, e.z - e.prevZ);
       if (!e.rollSound && !e.rollSoundPending) {
         e.rollSoundPending = true;
-        g.sound.playLoop('minecart.base', e.x, e.y, e.z).then((h) => { e.rollSound = h; if (!this.map.has(e.id) && h) h.stop(); });
+        g.sound.playLoop('entity.minecart.riding', e.x, e.y, e.z).then((h) => { e.rollSound = h; if (!this.map.has(e.id) && h) h.stop(); });
       }
       if (e.rollSound) {
         // Stationary carts keep position and (already-zero) volume: skip
@@ -1464,9 +1465,21 @@ export class EntityManager {
         if (Math.abs((e._rollVol ?? -1) - target) > 0.005) { e._rollVol = target; e.rollSound.setVolume(target); }
       }
       const riding = g.ridingEntityId === e.id;
+      let submerged = false;
+      if (riding) {
+        try {
+          const wb = blocks[g.world.getState(Math.floor(e.x), Math.floor(e.y + 0.5), Math.floor(e.z)) >> 4];
+          submerged = !!(wb && wb.isLiquid && /water/.test(wb.name || ''));
+        } catch { submerged = false; }
+      }
+      const insideName = submerged ? 'entity.minecart.inside.underwater' : 'entity.minecart.inside';
+      if (riding && e.insideSound && e.insideSoundName && e.insideSoundName !== insideName) {
+        e.insideSound.stop(); e.insideSound = null; e.insideSoundPending = false;
+      }
       if (riding && !e.insideSound && !e.insideSoundPending) {
         e.insideSoundPending = true;
-        g.sound.playLoop('minecart.inside', 0, 0, 0, { global: true }).then((h) => { e.insideSound = h; });
+        e.insideSoundName = insideName;
+        g.sound.playLoop(insideName, 0, 0, 0, { global: true }).then((h) => { e.insideSound = h; });
       }
       if (e.insideSound) {
         if (!riding) { e.insideSound.stop(); e.insideSound = null; e.insideSoundPending = false; }

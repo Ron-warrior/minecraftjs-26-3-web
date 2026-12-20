@@ -3,6 +3,8 @@ import {soundGain} from './sound-gain.js';
 // Sound engine: vanilla sounds.json (+ resource packs), played through the platform audio interface.
 import { blocks } from '../world/blocks.js';
 import { platform } from '../platform/platform.js';
+import { resolveSoundEvent263, soundCategory263, soundRange263, blockSoundEvent263 } from './sound263.js';
+import { entitySound263, LEGACY_MOB_SOUND_ENTITY263 } from './entity-sounds263.js';
 
 // Mining hits use Neutral through 1.14.4 (Blocks from 1.15.2).
 export const MINING_HIT_CATEGORY = 'neutral';
@@ -26,30 +28,41 @@ const SOUND_TYPES = {
 
 function soundTypeOf(b) {
   if (!b) return SOUND_TYPES.stone;
+  const snd = b.sound;
+  let baseArr = null, vol = 1, pitch = 1;
   // Expanded 26.3 rows carry their vanilla SoundType events directly.
-  if (Array.isArray(b.sound) && b.sound.length >= 3) return b.sound;
-  if (b.sound && typeof b.sound === 'object' && b.sound.step && b.sound.break && b.sound.place) {
-    return [b.sound.step, b.sound.break, b.sound.place,
-      Number.isFinite(b.sound.volume) ? b.sound.volume : 1,
-      Number.isFinite(b.sound.pitch) ? b.sound.pitch : 1];
+  if (Array.isArray(snd) && snd.length >= 3) {
+    baseArr = snd;
+    vol = Number.isFinite(snd[3]) ? snd[3] : 1;
+    pitch = Number.isFinite(snd[4]) ? snd[4] : 1;
+  } else if (snd && typeof snd === 'object' && snd.step && snd.break && snd.place) {
+    vol = Number.isFinite(snd.volume) ? snd.volume : 1;
+    pitch = Number.isFinite(snd.pitch) ? snd.pitch : 1;
+    baseArr = [snd.step, snd.break, snd.place, vol, pitch];
+  } else {
+    const n = b.name;
+    if (snd && typeof snd.type === 'string' && SOUND_TYPES[snd.type]) baseArr = SOUND_TYPES[snd.type];
+    else if (n === 'slime') baseArr = SOUND_TYPES.slime;
+    else if (n === 'anvil') baseArr = SOUND_TYPES.anvil;
+    else if (n === 'ladder') baseArr = SOUND_TYPES.ladder;
+    else if (/glass|^ice$|packed_ice|frosted_ice|glowstone|beacon|sea_lantern|redstone_lamp|portal/.test(n)) baseArr = SOUND_TYPES.glass;
+    else if (/wool|carpet|cactus|cake/.test(n)) baseArr = SOUND_TYPES.cloth;
+    else if (/^sand$|soul_sand|concrete_powder/.test(n)) baseArr = SOUND_TYPES.sand;
+    else if (/snow/.test(n)) baseArr = SOUND_TYPES.snow;
+    else if (/gravel|^dirt$|farmland|^clay$/.test(n)) baseArr = SOUND_TYPES.gravel;
+    else if (/^grass$|mycelium|leaves|sapling|tallgrass|deadbush|flower|vine|reeds|waterlily|hay_block|^tnt$|sponge|double_plant|wheat|carrots|potatoes|beetroots|nether_wart|stem|mushroom$|cocoa|redstone_wire|tripwire$|chorus/.test(n)) baseArr = SOUND_TYPES.grass;
+    else if (/iron|gold_block|diamond_block|emerald_block|lapis_block|redstone_block|rail|hopper|cauldron|piston/.test(n) && !/ore$/.test(n)) baseArr = SOUND_TYPES.metal;
+    else if (b.material === 'wood' || /pumpkin|melon_block|bookshelf|chest|crafting|jukebox|noteblock|sign|_door|fence|trapdoor|log|planks|end_rod/.test(n)) baseArr = SOUND_TYPES.wood;
+    else if (b.material === 'plant' || b.material === 'leaves') baseArr = SOUND_TYPES.grass;
+    else if (b.material === 'dirt') baseArr = SOUND_TYPES.gravel;
+    else if (b.material === 'wool') baseArr = SOUND_TYPES.cloth;
+    else baseArr = SOUND_TYPES.stone;
+    vol = Number.isFinite(baseArr[3]) ? baseArr[3] : 1;
+    pitch = Number.isFinite(baseArr[4]) ? baseArr[4] : 1;
   }
-  const n = b.name;
-  if (b.sound && typeof b.sound.type === 'string' && SOUND_TYPES[b.sound.type]) return SOUND_TYPES[b.sound.type];
-  if (n === 'slime') return SOUND_TYPES.slime;
-  if (n === 'anvil') return SOUND_TYPES.anvil;
-  if (n === 'ladder') return SOUND_TYPES.ladder;
-  if (/glass|^ice$|packed_ice|frosted_ice|glowstone|beacon|sea_lantern|redstone_lamp|portal/.test(n)) return SOUND_TYPES.glass;
-  if (/wool|carpet|cactus|cake/.test(n)) return SOUND_TYPES.cloth;
-  if (/^sand$|soul_sand|concrete_powder/.test(n)) return SOUND_TYPES.sand;
-  if (/snow/.test(n)) return SOUND_TYPES.snow;
-  if (/gravel|^dirt$|farmland|^clay$/.test(n)) return SOUND_TYPES.gravel;
-  if (/^grass$|mycelium|leaves|sapling|tallgrass|deadbush|flower|vine|reeds|waterlily|hay_block|^tnt$|sponge|double_plant|wheat|carrots|potatoes|beetroots|nether_wart|stem|mushroom$|cocoa|redstone_wire|tripwire$|chorus/.test(n)) return SOUND_TYPES.grass;
-  if (/iron|gold_block|diamond_block|emerald_block|lapis_block|redstone_block|rail|hopper|cauldron|piston/.test(n) && !/ore$/.test(n)) return SOUND_TYPES.metal;
-  if (b.material === 'wood' || /pumpkin|melon_block|bookshelf|chest|crafting|jukebox|noteblock|sign|_door|fence|trapdoor|log|planks|end_rod/.test(n)) return SOUND_TYPES.wood;
-  if (b.material === 'plant' || b.material === 'leaves') return SOUND_TYPES.grass;
-  if (b.material === 'dirt') return SOUND_TYPES.gravel;
-  if (b.material === 'wool') return SOUND_TYPES.cloth;
-  return SOUND_TYPES.stone;
+  // Per-block 26.3 events win over the generic material events when they exist.
+  const pick = (kind, fallback) => blockSoundEvent263(b, kind) || resolveSoundEvent263(fallback) || fallback;
+  return [pick('step', baseArr[0]), pick('break', baseArr[1]), pick('place', baseArr[2]), vol, pitch];
 }
 
 const MOB_SOUNDS = {
@@ -331,9 +344,34 @@ export class SoundManager {
     return b;
   }
 
+  _playKey(name, x, y, z, opts = {}) {
+    const n = resolveSoundEvent263(name) || modernSound(String(name || '').replace(/^minecraft:/, ''));
+    const q = (v) => Math.round((Number(v) || 0) * 2);
+    return n + '|' + q(x) + '|' + q(y) + '|' + q(z);
+  }
+
+  _allowPlay(name, x, y, z, opts = {}) {
+    if (opts.skipDedupe) return true;
+    const resolved = resolveSoundEvent263(name) || modernSound(String(name || '').replace(/^minecraft:/, ''));
+    // UI clicks are intentionally repeatable and never have a server echo.
+    if (opts.global && /^(ui|gui)\./.test(resolved)) return true;
+    const now = Date.now();
+    if (!this._recentPlays) this._recentPlays = new Map();
+    const k = this._playKey(name, x, y, z, opts);
+    const t = this._recentPlays.get(k);
+    if (t !== undefined && now - t < 70) return false;
+    this._recentPlays.set(k, now);
+    if (this._recentPlays.size > 256) {
+      for (const [key, ts] of this._recentPlays) if (now - ts > 500) this._recentPlays.delete(key);
+    }
+    return true;
+  }
+
   // Positional sound at world coordinates
   async play(name, x, y, z, volume = 1, pitch = 1, opts = {}) {
+    if (opts.strict263 || opts.maxDistance263 !== undefined) return this.playSound263(name, x, y, z, volume, pitch, opts);
     if (!this.audio) return null;
+    if (!this._allowPlay(name, x, y, z, opts)) return null;
     const def = this._pick(name);
     if (!def) return null;
     const cat = opts.category || def.category || categoryOf(name);
@@ -343,6 +381,10 @@ export class SoundManager {
     const buf = await this._buffer(def.file);
     if (!buf || generation !== this.generation) return null;
     const handle = { name, onEnd: null };
+    if (opts.entityId !== undefined && opts.entityId !== null) {
+      handle.followEntityId = opts.entityId;
+      handle._followSeen = false;
+    }
     const voice = this.audio.play(buf, {
       volume: soundGain(volume*def.volume,cat,this.game.settings),
       pitch: Math.max(0.5, Math.min(2, pitch * def.pitch)),
@@ -356,13 +398,51 @@ export class SoundManager {
     return handle;
   }
 
+  // 26.3 server-driven sound path: real SoundSource category and
+  // SoundEvent.getRange attenuation, with optional entity follow.
+  async playSound263(name, x, y, z, volume = 1, pitch = 1, opts = {}) {
+    if (!this.audio) return null;
+    const real = resolveSoundEvent263(name);
+    const lookup = real || modernSound(String(name || '').replace(/^minecraft:/, ''));
+    const def = this._pick(lookup) || this._pick(name);
+    if (!def) return null;
+    const cat = opts.category || (real ? soundCategory263(real) : categoryOf(name));
+    const catVol = this.volumeFor(cat);
+    if (catVol <= 0) return null;
+    if (!this._allowPlay(lookup, x, y, z, opts)) return null;
+    const generation = this.generation;
+    const buf = await this._buffer(def.file);
+    if (!buf || generation !== this.generation) return null;
+    const maxDistance = Number.isFinite(opts.maxDistance263) ? opts.maxDistance263 : soundRange263(lookup, volume);
+    const handle = { name: lookup, onEnd: null };
+    if (opts.entityId !== undefined && opts.entityId !== null) {
+      handle.followEntityId = opts.entityId;
+      handle._followSeen = false;
+    }
+    const voice = this.audio.play(buf, {
+      volume: soundGain(volume * def.volume, cat, this.game.settings),
+      pitch: Math.max(0.5, Math.min(2, pitch * def.pitch)),
+      pos: !opts.global && x !== undefined ? [x, y, z] : null,
+      maxDistance,
+      onEnd: () => { this.playing.delete(handle); if (handle.onEnd) handle.onEnd(); },
+    });
+    if (!voice) return null;
+    handle.voice = voice;
+    this.playing.add(handle);
+    return handle;
+  }
+
   playAtPlayer(name, volume = 1, pitch = 1, category) {
-    return this.play(name, 0, 0, 0, volume, pitch, category?{global:true,category}:{global:true});
+    const p = this.game && this.game.player;
+    const x = p && Number.isFinite(p.x) ? p.x : 0;
+    const y = p && Number.isFinite(p.y) ? p.y : 0;
+    const z = p && Number.isFinite(p.z) ? p.z : 0;
+    return this.play(name, x, y, z, volume, pitch, category?{global:true,category}:{global:true});
   }
 
   // SoundHandler.getRandomSoundFromCategories: any sound event of those categories
   randomEvent(categories) {
-    const names = Object.keys(this.defs || {}).filter((n) => categories.includes(this.defs[n].category));
+    const names = Object.keys(this.defs || {}).filter((n) => categories.includes(modernCategoryOf(n)));
     return names.length ? names[Math.floor(Math.random() * names.length)] : null;
   }
 
@@ -384,16 +464,16 @@ export class SoundManager {
     if (!b || b.id === 0 || b.isLiquid) return;
     const st = soundTypeOf(b);
     const p = at || [x + 0.5, y + 0.5, z + 0.5];
-    this.play(st[0], p[0], p[1], p[2], st[3] * 0.15, st[4]);
+    this.playSound263(st[0], p[0], p[1], p[2], st[3] * 0.15, st[4]);
   }
 
   // EntityLivingBase.fall (client side for the local player): fall thud, then the landing block's step sound
   playFall(damage, x, y, z, state) {
-    this.play(damage > 4 ? 'game.player.hurt.fall.big' : 'game.player.hurt.fall.small', x, y, z, 1, 1);
+    this.playSound263(damage > 4 ? 'entity.player.big_fall' : 'entity.player.small_fall', x, y, z, 1, 1);
     const b = blocks[state >> 4];
     if (b && b.id !== 0) {
       const st = soundTypeOf(b);
-      this.play(st[0], x, y, z, st[3] * 0.5, st[4] * 0.75);
+      this.playSound263(st[0], x, y, z, st[3] * 0.5, st[4] * 0.75);
     }
   }
 
@@ -402,7 +482,7 @@ export class SoundManager {
     if (!this.audio) return null;
     const def = this._pick(name);
     if (!def) return null;
-    const cat = def.category || CATEGORY_OF(name);
+    const cat = def.category || modernCategoryOf(modernSound(name));
     const generation = this.generation;
     const buf = await this._buffer(def.file);
     if (!buf || generation !== this.generation) return null;
@@ -437,36 +517,38 @@ export class SoundManager {
 
   playBlockPlace(x, y, z, state) {
     const st = soundTypeOf(blocks[state >> 4]);
-    this.play(st[2], x + 0.5, y + 0.5, z + 0.5, (st[3] + 1) / 2, st[4] * 0.8);
+    this.playSound263(st[2], x + 0.5, y + 0.5, z + 0.5, (st[3] + 1) / 2, st[4] * 0.8);
   }
 
-  // EntityLiving.getHurtSound / getDeathSound (handleStatusUpdate 2 / 3)
+  // EntityLiving.getHurtSound / getDeathSound mapped from the real 26.3
+  // entity sound table (all live mobs + variants).
   _mobSounds(e) {
-    const t = e.type;
-    if (t === 55 || t === 62) { const big = (e.size || 1) > 1 ? 'squish' : 'squish_small'; return ['entity.' + (t === 55 ? 'slime.' : 'magma_cube.') + big, 'entity.' + (t === 55 ? 'slime.' : 'magma_cube.') + big]; }
-    if (t === 100) {
-      const ht = (e.metadata && e.metadata[19]) || 0; // 0 horse, 1 donkey, 2 mule, 3 zombie, 4 skeleton
-      const k = ht === 3 ? 'zombie_horse.' : ht === 4 ? 'skeleton_horse.' : ht === 1 || ht === 2 ? 'donkey.' : 'horse.';
-      return ['entity.' + k + 'hurt', 'entity.' + k + 'death'];
+    if (!e) return [null, null];
+    let name = e.name263 ? String(e.name263).replace(/^minecraft:/, '') : LEGACY_MOB_SOUND_ENTITY263[e.type | 0];
+    if (e.type === 100 && e.horseType) {
+      name = ['horse', 'donkey', 'mule', 'zombie_horse', 'skeleton_horse'][e.horseType | 0] || name;
     }
-    if (t === 68 && e.elder) return ['entity.elder_guardian.hurt', 'entity.elder_guardian.death'];
-    if (t === 63) return ['entity.ender_dragon.hurt', 'entity.ender_dragon.death'];
-    const s = MOB_SOUNDS[t];
-    if (s) return s;
-    const hostile = [53, 63, 64].includes(t) || (t >= 50 && t <= 68);
-    return hostile ? ['entity.generic.hurt', 'entity.generic.death'] : ['entity.generic.hurt', 'entity.generic.death'];
+    if (e.type === 68 && e.elder) name = 'elder_guardian';
+    if (e.type === 63) name = 'ender_dragon';
+    if (e.type === 96) name = 'mooshroom';
+    if (e.type === 98) name = 'ocelot';
+    const opts = {
+      baby: (e.child || (e.baby | 0) > 0), angry: !!e.angry,
+      small: (e.type === 55 || e.type === 62 || e.type === 151) && (e.size || 1) <= 1,
+    };
+    return [entitySound263(name, 'hurt', opts), entitySound263(name, 'death', opts)];
   }
 
   playEntityHurt(e) {
-    if (e.kind === 'player') { this.play('game.player.hurt', e.x, e.y, e.z, 1, (Math.random() - Math.random()) * 0.2 + 1); return; }
+    if (e.kind === 'player') { this.playAtPlayer('entity.player.hurt', 1, (Math.random() - Math.random()) * 0.2 + 1, 'player'); return; }
     const s = this._mobSounds(e);
-    if (s && s[0]) this.play(s[0], e.x, e.y, e.z, 1, (Math.random() - Math.random()) * 0.2 + (e.child ? 1.5 : 1));
+    if (s && s[0]) this.playSound263(s[0], e.x, e.y, e.z, 1, (Math.random() - Math.random()) * 0.2 + (e.child ? 1.5 : 1), { entityId: e.id });
   }
 
   playEntityDeath(e) {
-    if (e.kind === 'player') { this.play('game.player.die', e.x, e.y, e.z, 1, (Math.random() - Math.random()) * 0.2 + 1); return; }
+    if (e.kind === 'player') { this.playAtPlayer('entity.player.death', 1, (Math.random() - Math.random()) * 0.2 + 1, 'player'); return; }
     const s = this._mobSounds(e);
-    if (s && s[1]) this.play(s[1], e.x, e.y, e.z, 1, (Math.random() - Math.random()) * 0.2 + (e.child ? 1.5 : 1));
+    if (s && s[1]) this.playSound263(s[1], e.x, e.y, e.z, 1, (Math.random() - Math.random()) * 0.2 + (e.child ? 1.5 : 1), { entityId: e.id });
   }
 
   // WorldClient.playMoodSoundAndCheckLight: now and then a cave sound in a dark, sky-less air block nearby
@@ -489,7 +571,7 @@ export class SoundManager {
       if (light <= Math.floor(Math.random() * 8) && w.getSkyLight(x, y, z) <= 0) {
         const dx = g.player.x - x - 0.5, dy = g.player.y - y - 0.5, dz = g.player.z - z - 0.5;
         if (dx * dx + dy * dy + dz * dz > 4) {
-          this.play('ambient.cave.cave', x + 0.5, y + 0.5, z + 0.5, 0.7, 0.8 + Math.random() * 0.2);
+          this.playSound263('ambient.cave', x + 0.5, y + 0.5, z + 0.5, 0.7, 0.8 + Math.random() * 0.2);
           this.ambientCountdown = Math.floor(Math.random() * 12000) + 6000;
           return;
         }
@@ -501,13 +583,13 @@ export class SoundManager {
     const b = blocks[p.blockId];
     if (!b) return;
     const { x, y, z } = p.location;
-    if (b.name === 'noteblock') {
-      const inst = ['harp', 'bd', 'snare', 'hat', 'bassattack'][p.byte1] || 'harp';
+    if (b.name === 'noteblock' || b.name === 'note_block' || b.name263 === 'note_block' || b.id === 436 || b.id === 25) {
+      const inst = ['harp', 'basedrum', 'snare', 'hat', 'bass'][p.byte1] || 'harp';
       const pitch = Math.pow(2, (p.byte2 - 12) / 12);
-      this.play('note.' + inst, x + 0.5, y + 0.5, z + 0.5, 3, pitch);
+      this.playSound263('block.note_block.' + inst, x + 0.5, y + 0.5, z + 0.5, 3, pitch);
       this.game.particles.note && this.game.particles.note(x, y, z, p.byte2);
     } else if (b.name === 'piston' || b.name === 'sticky_piston') {
-      this.play(p.byte1 === 0 ? 'tile.piston.out' : 'tile.piston.in', x + 0.5, y + 0.5, z + 0.5, 0.5, Math.random() * 0.25 + 0.6);
+      this.playSound263(p.byte1 === 0 ? 'block.piston.extend' : 'block.piston.contract', x + 0.5, y + 0.5, z + 0.5, 0.5, Math.random() * 0.25 + 0.6);
     }
   }
 
@@ -516,34 +598,34 @@ export class SoundManager {
     const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
     const r = () => Math.random();
     switch (p.effectId) {
-      case 1000: this.play('random.click', cx, cy, cz, 1, 1); break;
-      case 1001: this.play('random.click', cx, cy, cz, 1, 1.2); break;
-      case 1002: this.play('random.bow', cx, cy, cz, 1, 1.2); break;
-      case 1003: this.play('random.door_open', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1004: this.play('random.fizz', cx, cy, cz, 0.5, 2.6 + (r() - r()) * 0.8); break;
+      case 1000: this.playSound263('block.dispenser.dispense', cx, cy, cz, 1, 1); break;
+      case 1001: this.playSound263('block.dispenser.fail', cx, cy, cz, 1, 1.2); break;
+      case 1002: this.playSound263('entity.arrow.shoot', cx, cy, cz, 1, 1.2); break;
+      case 1003: this.playSound263('block.wooden_door.open', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1004: this.playSound263('block.fire.extinguish', cx, cy, cz, 0.5, 2.6 + (r() - r()) * 0.8); break;
       case 1005: this.playRecord(p.data, cx, cy, cz); break;
-      case 1006: this.play('random.door_close', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1007: this.play('mob.ghast.charge', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
-      case 1008: this.play('mob.ghast.fireball', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
-      case 1009: this.play('mob.ghast.fireball', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1010: this.play('mob.zombie.wood', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1011: this.play('mob.zombie.metal', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1012: this.play('mob.zombie.woodbreak', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1013: this.play('mob.wither.spawn', cx, cy, cz, 1, 1, { global: true }); break;
-      case 1014: this.play('mob.wither.shoot', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1015: this.play('mob.bat.takeoff', cx, cy, cz, 0.05, (r() - r()) * 0.2 + 1); break;
-      case 1016: this.play('mob.zombie.infect', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1017: this.play('mob.zombie.unfect', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1018: this.play('mob.enderdragon.end', cx, cy, cz, 5, 1, { global: true }); break;
-      case 1020: this.play('random.anvil_break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1021: this.play('random.anvil_use', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1022: this.play('random.anvil_land', cx, cy, cz, 0.3, r() * 0.1 + 0.9); break;
+      case 1006: this.playSound263('block.wooden_door.close', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1007: this.playSound263('entity.ghast.warn', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
+      case 1008: this.playSound263('entity.ghast.shoot', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
+      case 1009: this.playSound263('entity.ghast.shoot', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1010: this.playSound263('entity.zombie.attack_wooden_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1011: this.playSound263('entity.zombie.attack_iron_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1012: this.playSound263('entity.zombie.break_wooden_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1013: this.playSound263('entity.wither.spawn', cx, cy, cz, 1, 1, { global: true }); break;
+      case 1014: this.playSound263('entity.wither.shoot', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1015: this.playSound263('entity.bat.takeoff', cx, cy, cz, 0.05, (r() - r()) * 0.2 + 1); break;
+      case 1016: this.playSound263('entity.zombie.infect', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1017: this.playSound263('entity.zombie_villager.converted', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1018: this.playSound263('entity.ender_dragon.death', cx, cy, cz, 5, 1, { global: true }); break;
+      case 1020: this.playSound263('block.anvil.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1021: this.playSound263('block.anvil.use', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1022: this.playSound263('block.anvil.land', cx, cy, cz, 0.3, r() * 0.1 + 0.9); break;
       case 2001: {
         const id = p.data & 4095, meta = (p.data >> 12) & 15;
         this.playBlockBreak(x, y, z, (id << 4) | meta);
         break;
       }
-      case 2002: this.play('entity.splash_potion.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 2002: this.playSound263('entity.splash_potion.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
       default: break;
     }
   }
@@ -556,7 +638,7 @@ export class SoundManager {
     const n = names[itemId];
     if (!n) return;
     this.game.hud.setActionBar('§dNow playing: ' + n);
-    this.record = await this.play('music_disc.' + n, x, y, z, 4, 1);
+    this.record = await this.playSound263('music_disc.' + n, x, y, z, 4, 1, { category: 'record' });
   }
 
   // Minecraft.getAmbientMusicType: [event, minDelay, maxDelay]
@@ -604,7 +686,25 @@ export class SoundManager {
     const f = g.lookVector();
     this.audio.setListener(g.renderer.camPos, f, [0, 1, 0]);
     this._musicTick();
-
+    // Voices started by a server entity sound follow the live entity position.
+    if (this.playing.size) {
+      const now = Date.now();
+      for (const h of [...this.playing]) {
+        if (h.followEntityId === undefined || h.followEntityId === null || !h.voice) continue;
+        const e = g.entities && typeof g.entities.get === 'function' ? g.entities.get(h.followEntityId) : null;
+        if (e && Number.isFinite(e.x) && Number.isFinite(e.y) && Number.isFinite(e.z)) {
+          h._followSeen = true;
+          const half = Number.isFinite(e.height) ? e.height * 0.5 : 0.9;
+          h.voice.setPosition && h.voice.setPosition([e.x, e.y + half, e.z]);
+        } else if (h._followSeen) {
+          try { h.voice.stop && h.voice.stop(); } catch {}
+          this.playing.delete(h);
+        }
+      }
+      if (this._recentPlays) {
+        for (const [key, ts] of this._recentPlays) if (now - ts > 500) this._recentPlays.delete(key);
+      }
+    }
   }
 }
 

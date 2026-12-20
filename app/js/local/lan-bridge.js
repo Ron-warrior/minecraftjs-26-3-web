@@ -7,7 +7,7 @@
 // to the host and come back to other guests through the host's broadcast.
 import { LocalServer } from './server.js';
 import { LanHost, LanGuest } from '../net/lan-session.js';
-import { installHostSync, installGuestSync, wrapGuestAttack, meleeDamage, applyProfile } from './lan-sync.js';
+import { installHostSync, installGuestSync, wrapGuestAttack, meleeDamage, applyProfile, uninstallHostSoundForwarding } from './lan-sync.js';
 
 // Another player, drawn with the client's own player model (skin, cape,
 // armour, held item, name tag all come from the existing entity renderer).
@@ -241,7 +241,7 @@ export class LanHostBridge {
     if (this.mobRaf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(this.mobRaf); } catch {} }
     if (this.raf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(this.raf); } catch {} }
     const S = this.server;
-    if (S) { S.lanOnBlock = null; S.lanOnChat = null; }
+    if (S) { S.lanOnBlock = null; S.lanOnChat = null; uninstallHostSoundForwarding(S, this); }
   }
 }
 
