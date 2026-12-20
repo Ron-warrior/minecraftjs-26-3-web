@@ -30112,8 +30112,11 @@ def mc_dispatch(name, json_text):
   var initIds2632 = pick("initIds263", initIds263);
   var isIds263Ready2 = pick("isIds263Ready", isIds263Ready);
   var itemName2632 = pick("itemName263", itemName263);
+  var item263Data2 = pick("item263Data", item263Data);
   var itemId2632 = pick("itemId263", itemId263);
   var entityName2632 = pick("entityName263", entityName263);
+  var entityId2632 = pick("entityId263", entityId263);
+  var entityLegacyFrom2632 = pick("entityLegacyFrom263", entityLegacyFrom263);
   var blockState263FromCell2 = pick("blockState263FromCell", blockState263FromCell);
   var cellFromState2632 = pick("cellFromState263", cellFromState263);
   var blockName2632 = pick("blockName263", blockName263);
