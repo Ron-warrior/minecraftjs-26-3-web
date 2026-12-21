@@ -9,7 +9,7 @@ import {
   structureSpawnOverrides263, structureSpawnOverrideList263, pointInBox263,
   structureSpawnOverrideAt263, spawnListWithOverride263, collectStartsNear263,
   mobSpawnOverrideFor263, mobSpawnOverridesAt263, repoMobTypeForName263,
-  MOB_NAME263_SPAWN,
+  naturalSpawnGroupPlacement263, MOB_NAME263_SPAWN,
 } from '../app/js/local/vanilla26/spawn-overrides263.js';
 import { mobName263, Mobs } from '../app/js/local/mobs.js';
 import { newEffects } from '../app/js/local/vanilla/effects.js';
@@ -405,6 +405,68 @@ function mkServer(opts = {}) {
   s2.blockDef = (id) => (id === 112 ? { boundingBox: 'block', opaque: true } : {});
   for (let i = 0; i < 200; i++) s2.mobs.trySpawnNether();
   ok('without a fortress, normal Nether spawns still happen', s2.mobs.list.size > 0, String(s2.mobs.list.size));
+}
+
+// NaturalSpawner.spawnCategoryForPosition group placement for override packs.
+{
+  const spawns = [{ type: 'pillager', weight: 1, minCount: 1, maxCount: 1 }];
+  const ops = [];
+  const rng = {
+    nextFloat() { ops.push('f'); return 0.9; },
+    nextInt(n) { ops.push('i' + n); return 0; },
+  };
+  const spawned = [];
+  const n = naturalSpawnGroupPlacement263({
+    startX: 100, startY: 64, startZ: -20, spawns, rng,
+    validSpawn: () => true,
+    onSpawn: (type, x, y, z) => { spawned.push({ type, x, y, z }); return true; },
+  });
+  ok('group placement runs three NaturalSpawner groups', n === 3 && spawned.length === 3 && spawned.every((s) => s.type === 'pillager' && s.y === 64), JSON.stringify(spawned));
+  ok('group placement draws nextFloat, x/z nextInt(6) walk and weighted pick in vanilla order',
+    eq(ops, ['f', 'i6', 'i6', 'i6', 'i6', 'i1', 'f', 'i6', 'i6', 'i6', 'i6', 'i1', 'f', 'i6', 'i6', 'i6', 'i6', 'i1']), JSON.stringify(ops));
+  ok('group placement starts each group at the original x/z and applies the walk offset',
+    spawned.every((s) => s.x === 100 && s.z === -20), JSON.stringify(spawned));
+  let rejectedSpawns = 0, rejectedDraws = 0;
+  const nReject = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns,
+    rng: { nextFloat() { rejectedDraws++; return 0.9; }, nextInt() { rejectedDraws++; return 0; } },
+    validSpawn: () => false,
+    onSpawn: () => { rejectedSpawns++; return true; },
+  });
+  ok('validSpawn rejection keeps RNG draws and spawns nothing', nReject === 0 && rejectedSpawns === 0 && rejectedDraws > 0, String(rejectedDraws));
+  // Sampled group count (2..3) runs up to 3 groups, bounded by cluster cap.
+  const countSpawns = [{ type: 'pillager', weight: 1, minCount: 2, maxCount: 3 }];
+  let countCalls = 0;
+  const nCount = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: countSpawns,
+    rng: { nextFloat() { return 0.9; }, nextInt(n) { return n === 6 ? 0 : 0; } },
+    validSpawn: () => true, maxClusterSize: 10,
+    onSpawn: () => { countCalls++; return true; },
+  });
+  ok('sampled count min..max sizes each group (2 x 3 groups = 6)', nCount === 6 && countCalls === 6, String(nCount));
+  let capCalls = 0;
+  const nCap = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: countSpawns,
+    rng: { nextFloat() { return 0.9; }, nextInt() { return 0; } },
+    validSpawn: () => true, cap: 3, maxClusterSize: 10,
+    onSpawn: () => { capCalls++; return true; },
+  });
+  ok('cap bounds group placement spawns', nCap === 3 && capCalls === 3, String(nCap));
+  // Weighted list pick is per group, not once per attempt.
+  const multi = [
+    { type: 'a', weight: 1, minCount: 1, maxCount: 1 },
+    { type: 'b', weight: 1, minCount: 1, maxCount: 1 },
+  ];
+  const picks = [];
+  let pickDraws = 0;
+  naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: multi,
+    rng: { nextFloat() { return 0.9; }, nextInt(n) { if (n === 2) return pickDraws++ % 2; return 0; } },
+    validSpawn: () => true, maxClusterSize: 10,
+    onSpawn: (type) => { picks.push(type); return true; },
+  });
+  ok('weighted override pick runs once per group and uses nextInt(totalWeight)',
+    picks.join('') === 'aba' && pickDraws === 3, picks.join('') + ':' + pickDraws);
 }
 
 // ---- summary ---------------------------------------------------------------

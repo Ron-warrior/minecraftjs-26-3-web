@@ -249,6 +249,27 @@ node tests/test-recipes-tags263.mjs || exit 1
 echo '== 26.3 item 12: waterlogging neighbour fill, saved structure maps and ocean_monument fidelity =='
 node tests/test-item12-part9-263.mjs || exit 1
 
+echo '== 26.3 item 13: real ocean monument OceanMonumentPieces room graph, blocks and elders =='
+node tests/test-ocean-monument263.mjs || exit 1
+
+echo '== 26.3 item 13: exact template/fossil feature path for remaining JS template features =='
+node tests/test-template-features263.mjs || exit 1
+
+echo '== 26.3 item 13: real hanging-sign models (ceiling, wall, chains) and front/back editor =='
+node tests/test-hanging-signs263.mjs || exit 1
+
+echo '== 26.3 item 13: chiseled bookshelf per-item spine textures and models =='
+node tests/test-chiseled-bookshelf263.mjs || exit 1
+
+echo '== 26.3 item 13: vanilla fluid tick queue neighbour fill =='
+node tests/test-fluid-tick-queue263.mjs || exit 1
+
+echo '== 26.3 item 13: Rust piglin barter NBT and gap-1 loot/spawn fixes =='
+node tests/test-piglin-rust-nbt263.mjs || exit 1
+
+echo '== 26.3 item 13: leash/fishing/boat/minecart/conduit/display gaps =='
+node tests/test-remaining-gaps263.mjs || exit 1
+
 node tests/test-item-nbt.mjs
 node tests/test-worlddata.mjs
 node tests/test-save-complete.mjs

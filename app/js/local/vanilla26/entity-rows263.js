@@ -520,8 +520,21 @@ export function eventToLive(ev) {
       return { kind: 'damagePlayer', amount: ev[1], attackerId: ev[2] };
     case 2:
       return { kind: 'addFx', effectId: ev[1], duration: ev[2], amplifier: ev[3] };
-    case 3:
-      return { kind: 'spawnDrop', itemId: ev[1], count: ev[2], x: ev[3], y: ev[4], z: ev[5], damage: ev[6] || 0, potion: ev[7] || 0 };
+    case 3: {
+      // Fields 8..11 extend the original drop row with NBT without changing
+      // the 12-double event ABI: field 8 kind (0 none, 1 enchant list),
+      // 9 enchantment id, 10 level, 11 key (1 StoredEnchantments, 2 ench).
+      let nbt = null;
+      const nbtKind = ev[8] | 0;
+      if (nbtKind === 1) {
+        const key = (ev[11] | 0) === 2 ? 'ench' : 'StoredEnchantments';
+        nbt = { [key]: [{ id: ev[9] | 0, lvl: ev[10] | 0 }] };
+      }
+      return {
+        kind: 'spawnDrop', itemId: ev[1], count: ev[2], x: ev[3], y: ev[4], z: ev[5],
+        damage: ev[6] || 0, potion: ev[7] || 0, nbt,
+      };
+    }
     case 4:
       return {
         kind: 'fireArrow', x: ev[1], y: ev[2], z: ev[3], dx: ev[4], dy: ev[5], dz: ev[6],

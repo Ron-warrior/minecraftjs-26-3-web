@@ -16,6 +16,7 @@ import { initItems263, getItem263ByName } from '../app/js/world/items263.js';
 import { initBlocks263 } from '../app/js/world/blocks263.js';
 import { initItemDefaults263 } from '../app/js/world/itemDefaults263.js';
 import { initIds263, itemName263 } from '../app/js/world/ids263.js';
+import { JavaRandom } from '../app/js/util/jrandom.js';
 
 const root = new URL('../', import.meta.url).pathname;
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -292,14 +293,14 @@ ok('fishingLureSpeed263: no lure = 0', fishingLureSpeed263({ id: 346 }) === 0);
   const potion = fishingStackForEntry263(junkEnt('potion'), seq([0]));
   ok('water bottle junk stack is potion damage 0', potion.name === 'potion' && potion.potion === 'water' && potion.damage === 0);
   const lb0 = fishingStackForEntry263(junkEnt('leather_boots'), seq([0]));
-  ok('leather_boots set_damage at f=0 -> near-broken but valid', lb0.damage === FISHING_MAX_DURABILITY.leather_boots - 1, String(lb0.damage));
+  ok('leather_boots set_damage at f=0 -> floor(1*65) = 65 (26.3 SetItemDamageFunction)', lb0.damage === FISHING_MAX_DURABILITY.leather_boots, String(lb0.damage));
   const lb1 = fishingStackForEntry263(junkEnt('leather_boots'), seq([0.9999]));
   ok('leather_boots set_damage at f~0.9 -> 10% durability left', lb1.damage >= 6 && lb1.damage <= 7, String(lb1.damage));
   const fr0 = fishingStackForEntry263(junkEnt('fishing_rod'), seq([0]));
-  ok('junk fishing_rod set_damage max range valid', fr0.damage >= 0 && fr0.damage <= FISHING_MAX_DURABILITY.fishing_rod - 1, String(fr0.damage));
+  ok('junk fishing_rod set_damage at f=0 -> 64 (no enchant, junk table only)', fr0.damage === FISHING_MAX_DURABILITY.fishing_rod && fr0.nbt === null, JSON.stringify(fr0));
   for (const name of ['bow', 'fishing_rod']) {
     const max = FISHING_MAX_DURABILITY[name];
-    const lo = Math.floor(0.75 * max), hi = max - 1;
+    const lo = Math.floor(0.75 * max), hi = max;
     for (let seed = 1; seed <= 20; seed++) {
       const st = fishingStackForEntry263(treasureEnt(name), makeFishingRng(seed));
       ok(`${name} treasure set_damage within [${lo}, ${hi}] seed ${seed}`, st.damage >= lo && st.damage <= hi, String(st.damage));
@@ -358,7 +359,7 @@ ok('fishingLureSpeed263: no lure = 0', fishingLureSpeed263({ id: 346 }) === 0);
   ok('4000 full rolls: all produce a valid live stack', bad === 0, String(bad));
   ok('4000 full rolls hit fish, junk and treasure', categories.fish > 0 && categories.junk > 0 && categories.treasure > 0, JSON.stringify(categories));
   ok('fish is the most common category', categories.fish > categories.junk && categories.fish > categories.treasure, JSON.stringify(categories));
-  const expectedNames = new Set(['cod', 'salmon', 'tropical_fish', 'pufferfish', 'name_tag', 'saddle', 'bow', 'fishing_rod', 'book', 'nautilus_shell']);
+  const expectedNames = new Set(['cod', 'salmon', 'tropical_fish', 'pufferfish', 'name_tag', 'saddle', 'bow', 'fishing_rod', 'enchanted_book', 'nautilus_shell']);
   for (const e of FISHING263.tables.junk.entries) if (e.name !== 'bamboo') expectedNames.add(e.name);
   for (const n of expectedNames) ok(`rolls reach ${n}`, seen.has(n), JSON.stringify([...seen].sort()));
   ok('bamboo appears with jungle biomes in the mix', seen.has('bamboo'));
@@ -374,6 +375,75 @@ ok('fishingLureSpeed263: no lure = 0', fishingLureSpeed263({ id: 346 }) === 0);
   // rod-based luck path
   const r = rollFishingLoot263({ rng: makeFishingRng(5), rod: rodLuck3, playerLuck: 1, inOpenWater: true });
   ok('rollFishingLoot263 accepts rod + playerLuck', !!r && !!r.item);
+}
+
+// ---- 6b. exact 26.3 LootTable / EnchantmentHelper fishing rolls ----------
+{
+  const exactTables = load('app/data/mc263-structure-loot.json').tables;
+  for (const [key, file] of [
+    ['gameplay/fishing', 'tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing.json'],
+    ['gameplay/fishing/fish', 'tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing/fish.json'],
+    ['gameplay/fishing/junk', 'tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing/junk.json'],
+    ['gameplay/fishing/treasure', 'tests/fixtures/263-data/data/minecraft/loot_table/gameplay/fishing/treasure.json'],
+  ]) {
+    ok(`exact evaluator table ${key} is identical to the official 26.3 fixture`,
+      JSON.stringify(exactTables[key]) === JSON.stringify(load(file)));
+  }
+  const r1 = rollFishingLoot263({ seed: 42, luck: 0, inOpenWater: true, biome: 'plains' });
+  const r2 = rollFishingLoot263({ seed: 42, luck: 0, inOpenWater: true, biome: 'plains' });
+  ok('JavaRandom seed reproduces exact fishing roll', JSON.stringify(r1) === JSON.stringify(r2) && r1.category === 'fish' && r1.item.name === 'salmon', JSON.stringify(r1));
+  ok('seed 168 treasure bow has exact set_damage + ench (26.3 draw order)',
+    (() => { const r = rollFishingLoot263({ seed: 168, inOpenWater: true, biome: 'plains' });
+      return r.category === 'treasure' && r.item.name === 'bow' && r.item.damage === 353 &&
+        Array.isArray(r.item.nbt?.ench) && r.item.nbt.ench.length === 1 && r.item.nbt.ench[0].id === 48 && r.item.nbt.ench[0].lvl === 4; })(),
+    JSON.stringify(rollFishingLoot263({ seed: 168, inOpenWater: true, biome: 'plains' })));
+  ok('seed 96 treasure enchanted book uses StoredEnchantments and real item name',
+    (() => { const r = rollFishingLoot263({ seed: 96, inOpenWater: true, biome: 'plains' });
+      return r.category === 'treasure' && r.item.name === 'enchanted_book' && r.item.count === 1 && r.item.damage === 0 &&
+        Array.isArray(r.item.nbt?.StoredEnchantments) && r.item.nbt.StoredEnchantments.length === 2 &&
+        r.item.nbt.StoredEnchantments[0].id === 80 && r.item.nbt.StoredEnchantments[0].lvl === 3; })(),
+    JSON.stringify(rollFishingLoot263({ seed: 96, inOpenWater: true, biome: 'plains' })));
+  ok('seed 374 treasure fishing rod enchanted with mending 1',
+    (() => { const r = rollFishingLoot263({ seed: 374, inOpenWater: true, biome: 'plains' });
+      return r.category === 'treasure' && r.item.name === 'fishing_rod' && r.item.damage === 52 &&
+        Array.isArray(r.item.nbt?.ench) && r.item.nbt.ench[0].id === 78 && r.item.nbt.ench[0].lvl === 1; })(),
+    JSON.stringify(rollFishingLoot263({ seed: 374, inOpenWater: true, biome: 'plains' })));
+  let noWaterTreasure = 0;
+  for (let seed = 1; seed <= 1500; seed++) {
+    const r = rollFishingLoot263({ seed, luck: 0, inOpenWater: false, biome: 'plains' });
+    if (r && r.category === 'treasure') noWaterTreasure++;
+  }
+  ok('in_open_water=false rejects the treasure entry (1500 JavaRandom seeds)', noWaterTreasure === 0, String(noWaterTreasure));
+  let plainsBamboo = 0, jungleBamboo = 0;
+  for (let seed = 1; seed <= 3000; seed++) {
+    if (rollFishingLoot263({ seed, inOpenWater: true, biome: 'plains' }).item.name === 'bamboo') plainsBamboo++;
+    if (rollFishingLoot263({ seed, inOpenWater: true, biome: 'jungle' }).item.name === 'bamboo') jungleBamboo++;
+  }
+  ok('bamboo biome condition is exact (none in plains, present in jungle)', plainsBamboo === 0 && jungleBamboo > 10, `${plainsBamboo}/${jungleBamboo}`);
+  const cntLuck = (luck) => {
+    const c = { fish: 0, junk: 0, treasure: 0 };
+    for (let seed = 1; seed <= 1500; seed++) c[rollFishingLoot263({ seed, luck, inOpenWater: true, biome: 'plains' }).category]++;
+    return c;
+  };
+  const l0 = cntLuck(0), l10 = cntLuck(10);
+  ok('Luck of the Sea + luck upweights treasure and removes junk at luck 10 (exact floor weights)',
+    l10.treasure > l0.treasure * 3 && l0.junk > 0 && l10.junk === 0, JSON.stringify({ l0, l10 }));
+  const jb = rollFishingEnchants263('book', 30, new JavaRandom(7));
+  const jb2 = rollFishingEnchants263('book', 30, new JavaRandom(7));
+  ok('exact EnchantmentHelper book roll is deterministic and valid on_random_loot',
+    JSON.stringify(jb) === JSON.stringify(jb2) && jb.length === 2 && jb[0].id === 34 && jb[0].lvl === 3 && jb[1].id === 3 && jb[1].lvl === 4,
+    JSON.stringify(jb));
+  const jbow = rollFishingEnchants263('bow', 30, new JavaRandom(7));
+  ok('exact EnchantmentHelper bow roll uses bow-supported enchantments',
+    JSON.stringify(jbow) === JSON.stringify([{ id: 48, lvl: 3 }, { id: 49, lvl: 1 }]), JSON.stringify(jbow));
+  ok('exact EnchantmentHelper rod roll allows mending and a primary enchantment',
+    rollFishingEnchants263('fishing_rod', 30, new JavaRandom(7)).some((e) => e.id === 78 && e.lvl === 1));
+  let emptyBooks = 0;
+  for (let seed = 1; seed <= 200; seed++) if (!rollFishingEnchants263('book', 30, new JavaRandom(seed)).length) emptyBooks++;
+  ok('all 200 exact book rolls produce at least one enchantment', emptyBooks === 0, String(emptyBooks));
+  ok('junk fishing_rod has no enchantment while treasure fishing_rod does (table ownership)',
+    fishingStackForEntry263(FISHING263.tables.junk.entries.find((e) => e.name === 'fishing_rod'), () => 0).nbt === null &&
+    Array.isArray(fishingStackForEntry263(FISHING263.tables.treasure.entries.find((e) => e.name === 'fishing_rod'), () => 0).nbt?.ench));
 }
 
 // ---- 7. FishingHook timings ------------------------------------------------

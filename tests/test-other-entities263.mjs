@@ -152,7 +152,7 @@ const bare = (s) => String(s || '').replace(/^minecraft:/, '');
       isCreative() { return false; }, markDirty() {},
     };
     boatBreak263(s, 1, true, true);
-    ok('creative/noDrop boat crash drops no chest contents', drops.length === 0, JSON.stringify(drops));
+    ok('creative/noDrop boat break drops no chest contents', drops.length === 0, JSON.stringify(drops));
     const drops2 = [];
     const s2 = {
       boats: new Map([[2, { id: 2, eid: 2, x: 0.5, y: 64, z: 0.5, yaw: 0, typeIndex: 3, chest: true,
@@ -164,9 +164,9 @@ const bare = (s) => String(s || '').replace(/^minecraft:/, '');
       isCreative() { return false; }, markDirty() {},
     };
     boatBreak263(s2, 2, true, false);
-    ok('normal boat crash drops 3 planks + 2 sticks + chest contents',
-      drops2.some((d) => d.count === 3) && drops2.some((d) => d.count === 2 && d.id !== 6018) &&
-      drops2.some((d) => d.count === 2 && d.id === 6018), JSON.stringify(drops2));
+    ok('normal boat break drops the boat item + chest contents (no planks/sticks in 26.3)',
+      drops2.some((d) => d.id === 6021 && d.count === 1) &&
+      drops2.some((d) => d.count === 2 && d.id === 6018) && drops2.length === 2, JSON.stringify(drops2));
   }
   {
     const s = {
@@ -204,7 +204,7 @@ const bare = (s) => String(s || '').replace(/^minecraft:/, '');
   ok('24w13a+ cart drops own item', cartDropItemName263(1) === 'chest_minecart' && cartDropItemName263(3) === 'tnt_minecart' &&
     cartDropItemName263(4) === 'minecart' && cartDropItemName263(6) === 'minecart');
   const cart = makeCart263(CART_TYPES263[4], 1.5, 64, 1.5);
-  ok('spawner cart defaults (pig, 200..800, count 4)', cart.spawnType === 90 && cart.minSpawnDelay === 200 && cart.maxSpawnDelay === 800 && cart.spawnCount === 4);
+  ok('spawner cart defaults (empty SpawnData, delay 20, 200..800, count 4)', cart.spawnType === null && cart.spawnDelay === 20 && cart.minSpawnDelay === 200 && cart.maxSpawnDelay === 800 && cart.spawnCount === 4);
   const sp = cartSpawnPacket(77, cart);
   ok('cart spawn packet carries 26.3 spawner_minecart id 125', sp.name263 === 'minecraft:spawner_minecart' && sp.entity263.id === 125 && sp.cartKind === 'spawner_minecart');
   {
@@ -368,7 +368,8 @@ const bare = (s) => String(s || '').replace(/^minecraft:/, '');
       for (const en of list) {
         const def = enchById.get(en.id);
         if (!def || en.lvl < 1 || en.lvl > def.max) enchBad++;
-        if (def && !def.items.includes(st.name)) enchBad++;
+        const itemPoolName = st.name === 'enchanted_book' ? 'book' : st.name;
+        if (def && !def.items.includes(itemPoolName)) enchBad++;
       }
     }
   }

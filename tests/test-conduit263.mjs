@@ -22,6 +22,7 @@ import { initItems263 } from '../app/js/world/items263.js';
 import { initItemDefaults263 } from '../app/js/world/itemDefaults263.js';
 import { initIds263 } from '../app/js/world/ids263.js';
 import { blockStateFor } from '../app/js/lib/blocktable263.js';
+import { Particles } from '../app/js/render/particles.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -362,7 +363,7 @@ function soundsOf(s, name) { return s.sent.filter((p) => p && p.name === 'named_
   s.sent.length = 0;
   conduitsTick263(s);
   const parts = s.sent.filter((p) => p.name === 'world_particles');
-  ok('particles emitted for frame blocks while active', parts.length === 42 && parts.every((p) => p.particleId === CONDUIT_PARTICLE_NAUTILUS263 && p.particles === 1), String(parts.length));
+  ok('particles emitted for frame blocks while active with real nautilus id 85', parts.length === 42 && parts.every((p) => p.particleId263 === CONDUIT_PARTICLE_NAUTILUS263 && CONDUIT_PARTICLE_NAUTILUS263 === 85 && p.particleId === 4 && p.particles === 1), String(parts.length));
   ok('particle packet has start position and velocity fields', parts[0].x === CX + 0.5 && parts[0].z === CZ + 0.5 && parts[0].velocity && Number.isFinite(parts[0].velocity.x));
   // With random 0.99 none of the 42 per-tick frame particles fire.
   const s2 = makeServer();
@@ -376,13 +377,17 @@ function soundsOf(s, name) { return s.sent.filter((p) => p && p.name === 'named_
   const s3 = makeServer();
   s3.tickN = 41; s3.random = () => 0.99;
   setConduitWorld(s3, 42);
-  s3.mobs = { list: new Map([[1, { id: 1, type: 54, x: 12, y: CY, z: 10, health: 20, width: 0.6, height: 1.95 }]]), HOSTILE: new Set([54]), hurt() {} };
+      s3.mobs = { list: new Map([[1, { id: 1, type: 54, x: 12, y: CY, z: 10, health: 20, width: 0.6, height: 1.95, eyeHeight: 1.74 }]]), HOSTILE: new Set([54]), hurt() {} };
   const c3 = s3.conduits.get(KEY);
   c3.active = true; c3.frames = CONDUIT_FRAME_POSITIONS263.slice(); c3.target = 1;
   s3.sent.length = 0;
   conduitsTick263(s3);
   const tp = s3.sent.filter((p) => p.name === 'world_particles');
-  ok('held target gets a particle stream', tp.length === 1 && tp[0].x === 12 && tp[0].offsetX > 0 && tp[0].particleId === 4, JSON.stringify(tp));
+  ok('held target gets one nautilus particle at eye height with 26.3 random velocity',
+    tp.length === 1 && tp[0].x === 12 && tp[0].z === 10 && Math.abs(tp[0].y - (CY + 1.74)) < 1e-9 &&
+    tp[0].particleId263 === 85 && tp[0].particleId === 4 && tp[0].particles === 1 &&
+    Math.abs(tp[0].velocity.x - 1.764) < 1e-9 && Math.abs(tp[0].velocity.y - 0.9305) < 1e-9 &&
+    Math.abs(tp[0].velocity.z - 1.764) < 1e-9, JSON.stringify(tp));
   // Inactive conduit with 15 frame blocks still has effectBlocks on the client
   // side of 26.3, so animationTick draws its 1/50 frame particles.
   const s4 = makeServer();
@@ -417,6 +422,50 @@ function soundsOf(s, name) { return s.sent.filter((p) => p && p.name === 'named_
   const s3 = makeServer();
   const empty = loadConduits263(s3, { '1,2,3': null });
   ok('loadConduits263 tolerates null entries', empty.size === 1 && empty.get('1,2,3').active === false);
+}
+
+// ---- 7. local nautilus sprite and FlyTowardsPositionParticle motion --------
+{
+  const compatSrc = fs.readFileSync(root + 'app/js/render/particle-compat.js', 'utf8');
+  ok('particle-compat composes real particle/nautilus.png at cell 85', /put\(85,\s*P \+ 'nautilus\.png'\)/.test(compatSrc));
+  const nautilusPng = fs.readFileSync(root + 'app/assets/minecraft/textures/particle/nautilus.png');
+  ok('nautilus sprite is the real 8x8 texture', nautilusPng.readUInt32BE(16) === 8 && nautilusPng.readUInt32BE(20) === 8);
+  const particlesSrc = fs.readFileSync(root + 'app/js/render/particles.js', 'utf8');
+  ok('world_particles real id 85 routes to nautilus factory with packet velocity',
+    /rid === 85/.test(particlesSrc) && /this\.nautilus\(p\.x, p\.y, p\.z, vel\.x/.test(particlesSrc));
+  const fakeGame = {
+    renderer: { extraDraws: [] },
+    device: { createMesh: () => ({}) },
+    assets: { texture: () => null, atlasTexture: null },
+    settings: { particles: 0 },
+    world: { getSkyLight: () => 15, getBlockLight: () => 15 },
+    gui: {},
+  };
+  const particles = new Particles(fakeGame);
+  const added = [];
+  particles.add = (p) => { added.push(p); return p; };
+  particles.nautilus(10, 65, 10, 1, 2, 3);
+  const np = added[0];
+  ok('nautilus starts at start + velocity and flies back over 30..39 ticks',
+    np && np.x === 11 && np.y === 67 && np.z === 13 && np.collide === false &&
+    np.maxAge >= 30 && np.maxAge <= 39 && np.scale >= 0.2 && np.scale <= 0.7, JSON.stringify(np));
+  ok('nautilus colour is 0.9*br,0.9*br,br',
+    Math.abs(np.r - 0.9 * np.b) < 1e-9 && Math.abs(np.g - 0.9 * np.b) < 1e-9 && np.b >= 0.4 && np.b <= 1.0);
+  const age = 15;
+  np.age = age;
+  np.update(np);
+  const p0 = 1 - age / np.maxAge;
+  const dip = (1 - p0) ** 4 * 1.2;
+  ok('nautilus update matches FlyTowardsPositionParticle quartic dip',
+    Math.abs(np.x - (10 + 1 * p0)) < 1e-9 && Math.abs(np.y - (65 + 2 * p0 - dip)) < 1e-9 &&
+    Math.abs(np.z - (10 + 3 * p0)) < 1e-9, JSON.stringify({ x: np.x, y: np.y, z: np.z, p0, dip }));
+  const routed = [];
+  particles.nautilus = (...args) => routed.push(args);
+  particles.onPacket({ name: 'world_particles', particleId: 4, particleId263: 85, particles: 1,
+    x: 10, y: 65, z: 10, offsetX: 0, offsetY: 0, offsetZ: 0, particleData: 0.1,
+    velocity: { x: 1, y: 2, z: 3 }, data: [] });
+  ok('world_particles id 85 uses the packet velocity for the nautilus particle',
+    routed.length === 1 && routed[0].join(',') === '10,65,10,1,2,3', JSON.stringify(routed));
 }
 
 console.log(`conduit263: ${passed} passed, ${failed} failed`);

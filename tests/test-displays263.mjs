@@ -32,6 +32,12 @@ import { initItemDefaults263 } from '../app/js/world/itemDefaults263.js';
 import { initIds263 } from '../app/js/world/ids263.js';
 import { initLive263 } from '../app/js/world/live263.js';
 import { getEntity263ByName } from '../app/js/world/entities263.js';
+import {
+  displayItemContextTransform263, displayTextFormattedString, wrapDisplayText,
+  displayTextStyle, TEXT_DEFAULT_BACKGROUND_OPACITY263,
+} from '../app/js/render/other-entities263.js';
+import { applyTransform } from '../app/js/render/item-renderer.js';
+import { Node } from '../app/js/gfx/scene.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -328,6 +334,63 @@ function makeServer() {
     const r = displayFromNbt263(makeServer(), n);
     return r.yaw === 90 && r.pitch === 15;
   })());
+}
+
+// ---- 8. item-display context transforms, shadows and formatted text --------
+{
+  const modelDisplay = {
+    ground: { rotation: [0, 0, 0], translation: [0, 2, 0], scale: [0.5, 0.5, 0.5] },
+    head: { rotation: [0, 180, 0], translation: [0, 13, 7], scale: [1, 1, 1] },
+    thirdperson_righthand: { rotation: [0, 0, 0], translation: [0, 3, 1], scale: [0.55, 0.55, 0.55] },
+    firstperson_righthand: { rotation: [0, -90, 25], translation: [1.13, 3.2, 1.13], scale: [0.68, 0.68, 0.68] },
+    fixed: { rotation: [0, 180, 0], translation: [0, 0, 0], scale: [1, 1, 1] },
+    on_shelf: { rotation: [0, 0, 0], translation: [0, 0, 0], scale: [0.5, 0.5, 0.5] },
+  };
+  ok('item context ground selects the ground transform', displayItemContextTransform263({ item_display: 'ground' }, modelDisplay) === modelDisplay.ground);
+  ok('item context none has no transform', displayItemContextTransform263({ item_display: 'none' }, modelDisplay) === null);
+  ok('thirdperson_lefthand falls back to thirdperson_righthand like ItemTransforms',
+    displayItemContextTransform263({ item_display: 'thirdperson_lefthand' }, modelDisplay) === modelDisplay.thirdperson_righthand);
+  ok('firstperson_lefthand falls back to firstperson_righthand',
+    displayItemContextTransform263({ item_display: 'firstperson_lefthand' }, modelDisplay) === modelDisplay.firstperson_righthand);
+  ok('numeric context 7 resolves ground', displayItemContextTransform263({ item_display: 7 }, modelDisplay) === modelDisplay.ground);
+  ok('on_shelf uses the on_shelf transform', displayItemContextTransform263({ item_display: 'on_shelf' }, modelDisplay) === modelDisplay.on_shelf);
+  ok('missing transform returns null', displayItemContextTransform263({ item_display: 'gui' }, modelDisplay) === null);
+  const node = new Node();
+  applyTransform(node, modelDisplay.head);
+  ok('ItemTransform translation uses 1/16 blocks and clamps to +/-5 blocks (26.3 MAX_TRANSLATION)',
+    near(node.position.x, 0) && near(node.position.y, 13 / 16) && near(node.position.z, 7 / 16),
+    JSON.stringify([node.position.x, node.position.y, node.position.z]));
+  applyTransform(node, { translation: [999, -999, 80], rotation: [0, 0, 0], scale: [9, -9, 2] });
+  ok('ItemTransform clamps translation to +/-5 blocks and scale to +/-4',
+    near(node.position.x, 5) && near(node.position.y, -5) && near(node.position.z, 5) &&
+    node.scale.x === 4 && node.scale.y === -4 && node.scale.z === 2,
+    JSON.stringify([node.position.x, node.position.y, node.position.z, node.scale.x]));
+  const fmt = displayTextFormattedString({ text: { text: 'Hi', color: 'red', bold: true,
+    extra: [{ text: '!', color: '#0000ff', italic: true }] } });
+  ok('text component keeps colour and style codes', fmt === '§c§lHi§r§1§l§o!', fmt);
+  ok('text component translate substitutes with arguments and styles', (() => {
+    const t = displayTextFormattedString({ text: { translate: '%1$s of %2$s', color: 'green', with: [{ text: 'A', bold: true }, { text: 'B' }] } });
+    return t.includes('A') && t.includes(' of ') && t.includes('B') && t.includes('§a');
+  })());
+  const styleDefaultBg = displayTextStyle({ default_background: true });
+  ok('default_background uses the 0.25 options background (0x3f000000)',
+    styleDefaultBg.defaultBackground && styleDefaultBg.background === TEXT_DEFAULT_BACKGROUND_OPACITY263 &&
+    TEXT_DEFAULT_BACKGROUND_OPACITY263 === 0x3f000000);
+  const wrapped = wrapDisplayText({ text: { text: 'aa bb', color: 'red' }, line_width: 12 }, (s) => s.replace(/§./g, '').length * 6);
+  ok('wrapped lines carry the active colour style to the next line',
+    wrapped.length === 2 && wrapped.every((l) => l.includes('§c')) && wrapped.every((l) => l.replace(/§./g, '').length <= 2), JSON.stringify(wrapped));
+  const rendererSrc = fs.readFileSync(root + 'app/js/render/entity-renderer.js', 'utf8');
+  ok('renderer uses the real context transform, Y flip and shadow radius/strength',
+    rendererSrc.includes('OTHER.displayItemContextTransform263(data, io.model && io.model.display)') &&
+    rendererSrc.includes('holder.rotation.set(0, Math.PI, 0)') &&
+    rendererSrc.includes('_updateDisplayShadow(e, v, p, data)') &&
+    rendererSrc.includes("v.kind !== 'display'") &&
+    rendererSrc.includes('shadowGeometry(this.game.world, p, radius, pow)'));
+  ok('text render uses exact 10px line height, -0.025 scale and width/height transform',
+    rendererSrc.includes('const lineH = 10;') && rendererSrc.includes('holder.scale.set(-0.025, -0.025, -0.025)') &&
+    rendererSrc.includes('shift.position.set(1 - maxW / 2, -height, 0)'));
+  const itemSrc = fs.readFileSync(root + 'app/js/render/item-renderer.js', 'utf8');
+  ok('display item path opts out of the builtin item flip', rendererSrc.includes('noBuiltinFlip: true') && itemSrc.includes('opts && opts.noBuiltinFlip'));
 }
 
 console.log(`displays263: ${passed} passed, ${failed} failed`);

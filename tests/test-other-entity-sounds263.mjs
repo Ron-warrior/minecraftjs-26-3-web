@@ -253,7 +253,7 @@ function makeHangingServer() {
   ok('cart punch plays real riding cue with entity id', !!punch && punch.entityId === id, JSON.stringify(sounds(s)));
 
   s.sent.length = 0;
-  cartPunch263(s, id);
+  for (let i = 0; i < 4; i++) cartPunch263(s, id);
   const brk = record(s).find((p) => p.soundName === 'entity.minecart.riding' && p.entityId === undefined);
   ok('cart break plays positional real riding cue', !!brk, JSON.stringify(sounds(s)));
 

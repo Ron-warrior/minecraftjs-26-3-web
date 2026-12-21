@@ -364,13 +364,20 @@ function templateHasRecords(id) {
 
 // ---- painting -------------------------------------------------------------
 
-const WATERLOG_DIRS263 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-function isSourceFluidState263(s) {
+// StructureTemplate APPLY_WATERLOGGING passes the fluid state that occupied
+// the block's own cell to LiquidBlockContainer.placeLiquid. Any water fluid
+// state (source or flowing) waterlogs a waterloggable block; lava does not.
+// Neighbour fill happens later on the scheduled fluid tick queue, not in a
+// synchronous batch loop.
+function isWaterFluidState263(s) {
   if (!s) return false;
   const b = blockForState(s);
-  if (!b || (b.name !== 'water' && b.name !== 'lava')) return false;
-  const lvl = valueOfState263(s, 'level');
-  return lvl === undefined || String(lvl) === '0';
+  if (!b) return false;
+  if (b.name === 'water') return true;
+  try {
+    const wl = valueOfState263(s, 'waterlogged');
+    return wl === true || String(wl) === 'true';
+  } catch { return false; }
 }
 function hasWaterloggedProp263(state) {
   const b = blockForState(state);
@@ -378,59 +385,31 @@ function hasWaterloggedProp263(state) {
   for (const p of (b.states || [])) if (p.name === 'waterlogged') return true;
   return false;
 }
-function stateWaterlogged263(state) {
-  try { return String(valueOfState263(state, 'waterlogged')) === 'true'; } catch { return false; }
+function canWaterlogState263(state) {
+  if (!hasWaterloggedProp263(state)) return false;
+  const b = blockForState(state);
+  // SlabBlock.placeLiquid refuses double slabs.
+  if (b && /_slab$/.test(b.name)) {
+    try { if (String(valueOfState263(state, 'type')) === 'double') return false; } catch { /* keep */ }
+  }
+  return true;
 }
-function writeWaterlogged(world, x, y, z, state) {
+function withWaterloggedState263(state) {
   const b = blockForState(state);
   if (!b) return state;
-  if (!hasWaterloggedProp263(state)) return state;
-  // Placed cell first (real StructureTemplate APPLY_WATERLOGGING), then the
-  // neighbour fill loop: a waterloggable block touching source water is
-  // waterlogged too (vanilla fluid update into a LiquidBlockContainer).
-  const wet = (cx, cy, cz) => {
-    let cur;
-    try { cur = world.stateAt(cx, cy, cz); } catch { return false; }
-    return isSourceFluidState263(cur);
-  };
-  let wetHere = wet(x, y, z);
-  if (!wetHere) for (const [dx, dy, dz] of WATERLOG_DIRS263) { if (wet(x + dx, y + dy, z + dz)) { wetHere = true; break; } }
-  if (!wetHere) return state;
-  try { return stateWith263(b.name, { waterlogged: true }); } catch { return state; }
+  const props = {};
+  for (const p of (b.states || [])) {
+    try { props[p.name] = valueOfState263(state, p.name); } catch { /* keep */ }
+  }
+  props.waterlogged = true;
+  try { return stateWith263(b.name, props); } catch { return state; }
 }
-
-// Bounded neighbour loop across all cells painted in this batch: water /
-// waterloggable cells written together fill each other even when the world
-// did not hold them before the batch.
-function fillWaterloggedWrites263(world, writes) {
-  if (!Array.isArray(writes) || !writes.length) return;
-  const byKey = new Map();
-  for (let i = 0; i < writes.length; i++) {
-    const w = writes[i];
-    if (hasWaterloggedProp263(w[3])) byKey.set(w[0] + ',' + w[1] + ',' + w[2], i);
-  }
-  for (let pass = 0; pass < 8; pass++) {
-    let changed = false;
-    const stateOf = (x, y, z) => {
-      const i = byKey.get(x + ',' + y + ',' + z);
-      if (i !== undefined) return writes[i][3];
-      try { return world.stateAt(x, y, z); } catch { return null; }
-    };
-    for (const w of writes) {
-      const cur = w[3];
-      if (!hasWaterloggedProp263(cur) || stateWaterlogged263(cur)) continue;
-      let wet = isSourceFluidState263(stateOf(w[0], w[1], w[2]));
-      if (!wet) for (const [dx, dy, dz] of WATERLOG_DIRS263) {
-        const ns = stateOf(w[0] + dx, w[1] + dy, w[2] + dz);
-        if (isSourceFluidState263(ns) || (hasWaterloggedProp263(ns) && stateWaterlogged263(ns))) { wet = true; break; }
-      }
-      if (!wet) continue;
-      const b = blockForState(cur);
-      if (!b) continue;
-      try { w[3] = stateWith263(b.name, { waterlogged: true }); changed = true; } catch { /* keep */ }
-    }
-    if (!changed) break;
-  }
+function writeWaterlogged(world, x, y, z, state) {
+  if (!canWaterlogState263(state)) return state;
+  let cur;
+  try { cur = world.stateAt(x, y, z); } catch { return state; }
+  if (!isWaterFluidState263(cur)) return state;
+  return withWaterloggedState263(state);
 }
 
 function pieceRandomSeed(piece, ci, worldSeedNum) {
@@ -538,7 +517,6 @@ function paintOnePiece(piece, world, clip, firstFree, bucket, stats, dim, worldS
       }
     }
     if (!failed) {
-      if (pieceLiquid !== 'IGNORE_WATERLOGGING') fillWaterloggedWrites263(world, writes);
       let n = 0;
       for (const w of writes) { world.setState(w[0], w[1], w[2], w[3]); n++; }
       bucket.templateInfo.rustBlocks += n;

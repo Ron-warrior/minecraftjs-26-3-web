@@ -2337,6 +2337,12 @@ unsafe fn offset_pieces(ctx: i32, from: i32, to: i32, dy: i32) {
 
 unsafe fn simple_generate(ctx: i32, all: i32, cx: i32, cz: i32) -> i32 {
     let kind = ST_KIND[all as usize];
+    // The ocean monument's real 26.3 OceanMonumentPieces room graph and
+    // painting live in JS (ocean-monument263.js). The facade delegates its
+    // starts and painting to the JS context; this Rust pass leaves it out.
+    if kind == K_MONUMENT {
+        return -1;
+    }
     if kind == S3_SIMPLE_TRIAL {
         return s3_trial_generate(ctx, all, cx, cz);
     }

@@ -73,10 +73,10 @@ eq('every real item tag has raw values and resolved list', badTags.length, 0);
 const tagNamesAll = new Set(Object.keys(itemTags));
 ok('real tag names are bare resource paths', [...tagNamesAll].every((k) => !k.startsWith('minecraft:') && !k.endsWith('.json')));
 
-if (jarPresent) {
-// ---- 2. jar recipes + all tag references resolve ----------------------------
 const jarRecipes = new Map(), jarBlocks = new Set();
 const types = {};
+if (jarPresent) {
+// ---- 2. jar recipes + all tag references resolve ----------------------------
 for (const name of jar.names().sort()) {
   if (name.startsWith('data/minecraft/recipe/') && name.endsWith('.json')) {
     const id = name.slice('data/minecraft/recipe/'.length, -5);

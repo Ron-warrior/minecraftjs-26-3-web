@@ -192,6 +192,54 @@ function weightedPick263(spawns, rng) {
  *     type, weight, minCount, maxCount, spawn }
  * where `empty:true` means the override blocks that mob category.
  */
+/**
+ * Real NaturalSpawner.spawnCategoryForPosition group placement for a
+ * structure spawn-override list. Three group attempts, each starts at
+ * (startX, startZ); max = ceil(nextFloat()*4) until the first valid position
+ * picks a weighted SpawnerData and sets max to its sampled count; each step
+ * walks x/z by nextInt(6)-nextInt(6). onSpawn(type, x, y, z, entry) returns
+ * true when a mob was placed. Returns the number of spawned mobs.
+ */
+export function naturalSpawnGroupPlacement263(params) {
+  const p = params || {};
+  const rng = p.rng;
+  const spawns = Array.isArray(p.spawns) ? p.spawns : [];
+  const onSpawn = typeof p.onSpawn === 'function' ? p.onSpawn : () => true;
+  const validSpawn = typeof p.validSpawn === 'function' ? p.validSpawn : () => true;
+  const pick = typeof p.pick === 'function' ? p.pick : (r) => weightedPick263(spawns, r);
+  const cap = p.cap === undefined ? Infinity : Math.max(0, p.cap | 0);
+  const maxClusterSize = p.maxClusterSize === undefined ? 4 : Math.max(1, p.maxClusterSize | 0);
+  const maxGroupSize = p.maxGroupSize === undefined ? Infinity : p.maxGroupSize;
+  let clusterSize = 0;
+  if (!rng || !spawns.length || cap <= 0) return 0;
+  for (let groupCount = 0; groupCount < 3; groupCount++) {
+    let x = p.startX | 0, z = p.startZ | 0;
+    let current = null;
+    let groupSize = 0;
+    let max = Math.ceil(rng.nextFloat() * 4);
+    for (let ll = 0; ll < max; ll++) {
+      x += rng.nextInt(6) - rng.nextInt(6);
+      z += rng.nextInt(6) - rng.nextInt(6);
+      if (!validSpawn(x, p.startY | 0, z)) continue;
+      if (clusterSize >= cap) return clusterSize;
+      if (current === null) {
+        current = pick(rng);
+        if (!current) break;
+        const lo = Math.max(0, current.minCount | 0);
+        const hi = Math.max(lo, current.maxCount | 0);
+        max = lo === hi ? lo : lo + rng.nextInt(hi - lo + 1);
+        if (max <= 0) break;
+      }
+      if (!onSpawn(current.type, x, p.startY | 0, z, current)) continue;
+      clusterSize++;
+      groupSize++;
+      if (clusterSize >= cap || clusterSize >= maxClusterSize) return clusterSize;
+      if (groupSize >= maxGroupSize) break;
+    }
+  }
+  return clusterSize;
+}
+
 export function structureSpawnOverrideAt263(params) {
   const p = params || {};
   const category = p.category;
@@ -216,7 +264,9 @@ export function structureSpawnOverrideAt263(params) {
     ? pieceBoxesOf(p.pieceBoxes || p.pieces || p.Children).some((b) => pointInBox263(b, p.x, p.y, p.z))
     : pointInBox263(p.bbox || p.BB || p.boundingBox, p.x, p.y, p.z);
   if (!inside) return null;
-  const pick = weightedPick263(ov.spawns, p.rng);
+  // A presence check (rng: null) must not draw from the spawn RNG or pick a
+  // weighted entry; the real pick happens only when a pack is spawned.
+  const pick = p.rng !== undefined && p.rng !== null ? weightedPick263(ov.spawns, p.rng) : null;
   return {
     override: true,
     structure: id,
@@ -331,6 +381,11 @@ export function mobSpawnOverridesAt263(server, x, y, z, opts = {}) {
   const starts = collectStartsNear263(server, x, y, z, opts);
   return {
     starts,
+    // Presence/box check without a weighted draw (no RNG consumed).
+    has(category) {
+      if (!starts.length) return null;
+      return structureSpawnOverrideAt263({ starts, category, x, y, z, rng: null });
+    },
     at(category, rng) {
       if (!starts.length) return null;
       return structureSpawnOverrideAt263({ starts, category, x, y, z, rng });
@@ -344,6 +399,7 @@ export default {
   structureSpawnOverrideList263,
   pointInBox263,
   structureSpawnOverrideAt263,
+  naturalSpawnGroupPlacement263,
   spawnListWithOverride263,
   collectStartsNear263,
   mobSpawnOverrideFor263,

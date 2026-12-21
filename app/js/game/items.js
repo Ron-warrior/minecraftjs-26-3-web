@@ -488,6 +488,8 @@ export class Items {
     if (!m) { m = { colors: new Uint8Array(128 * 128), rgb: null, icons: [], scale: p.scale, version: 0 }; this.maps.set(p.itemDamage, m); }
     m.scale = p.scale;
     m.icons = p.icons;
+    if (Array.isArray(p.decorations)) m.decorations = p.decorations;
+    else if (!Array.isArray(m.decorations)) m.decorations = [];
     if (p.columns > 0 && p.data) {
       for (let i = 0; i < p.columns; i++) {
         for (let j = 0; j < p.rows; j++) {

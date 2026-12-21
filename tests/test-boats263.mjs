@@ -275,7 +275,7 @@ for (const info of BOATS263) {
   const id = [...s.boats.keys()][0];
   s.sent.length = 0;
   s.dropLog.length = 0;
-  // Crash: fast collision into a solid block shatters into planks + sticks.
+  // 26.3 boat collision stops the boat; it does not shatter into planks/sticks.
   s.ridingBoat = id;
   const b = s.boats.get(id);
   b.x = 4.5; b.y = 64; b.z = 4.5; b.vx = 0.35; b.vz = 0; b.speed = 0.35;
@@ -284,14 +284,14 @@ for (const info of BOATS263) {
   // Stone wall dead ahead (+z), blocking the 1.375-wide boat box.
   for (const wx of [3, 4, 5]) s.setBlock(wx, 64, 5, 1 << 4);
   s.tickN++; boatsTick263(s);
-  ok('fast crash destroys the boat', !s.boats.has(id));
+  ok('collision stops the boat without shattering it', s.boats.has(id) && b.vx === 0 && b.vz === 0, JSON.stringify({ vx: b.vx, vz: b.vz }));
+  ok('collision drops nothing', s.dropLog.length === 0, JSON.stringify(s.dropLog));
+  // VehicleEntity.hurtServer: five unarmed hits destroy the boat.
+  for (let i = 0; i < 5; i++) boatBreakHit263(s, id);
+  ok('five boat hits destroy the boat', !s.boats.has(id));
   const names = s.dropLog.map((d) => ({ id: d.item.id, count: d.item.count }));
-  const birchPlanks = s.itemId263ForDrop('birch_planks');
-  const stick = s.itemId263ForDrop('stick');
-  ok('crash drops 3 birch planks', names.some((d) => d.id === birchPlanks && d.count === 3), JSON.stringify(names));
-  ok('crash drops 2 sticks', names.some((d) => d.id === stick && d.count === 2), JSON.stringify(names));
-  ok('crash does not drop the boat item', !names.some((d) => d.id === 6022));
-  ok('crash dismounts rider', s.ridingBoat === -1 && s.sent.some((p) => p.entityId === 1 && p.vehicleId === -1));
+  ok('destroyed boat drops its own birch_boat item', names.some((d) => d.id === 6022 && d.count === 1), JSON.stringify(names));
+  ok('destroyed boat dismounts rider', s.ridingBoat === -1 && s.sent.some((p) => p.entityId === 1 && p.vehicleId === -1));
 }
 {
   const s = makeServer({ gameMode: 3 });

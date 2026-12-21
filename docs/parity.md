@@ -157,14 +157,43 @@ What is **still not 26.3** on the live path:
   `minecraft:beardifier` node with real `beard_thin`, `beard_box`, `bury`,
   `encapsulate` and junction terms; strongholds included via
   `structures2_ring_positions`; Nether/End set and clear the shared d263
-  Beardifier per chunk; the post-paint pass is removed). Item 12 adds the
-  waterlogging neighbour fill loop, saves the server structure block-entity
-  maps with the world, and raises the procedural `ocean_monument` to the
-  58x23x58 y39..61 shell/roof/entrances/sponge wings/pillars/gold core.
-  What remains: the procedural `ocean_monument` is not the vanilla room
-graph/RNG (26.3 has no monument NBT templates), the loot/spawn
-  approximations in gap 1 apply, and 16 template/fossil features stay on the
-  JS fallback; Nether/End saves keep the legacy cell form. Live 26.3 biome colour/effect
+  Beardifier per chunk; the post-paint pass is removed). Item 12 saved the
+  server structure block-entity maps with the world. Item 13 replaces the
+  bounded waterlogging neighbour pass with the real scheduled fluid tick
+  queue (waterlogged cells act as water sources at the 5-tick water delay,
+  one hop per scheduled tick, `wl` flags across `rebaseQueue` and dimension
+  state packing, JS fallback for waterlog-relevant Rust batches, template
+  `APPLY_WATERLOGGING`; the 150-entry / 8 ms tick pacing cap stays), and
+  replaces the procedural `ocean_monument` shell with the exact 26.3
+  `OceanMonumentPieces` generator (`ocean-monument263.js`: room graph and RNG
+  order, all 12 piece IDs, fitters, N/E/S/W order, `postProcess` order, gold
+  core, wet sponge and three elder guardian spawns), plus the real 29-block
+  `required_ocean_monument_surrounding` quart-cube gate and center-height
+  sampling in `structures263.js`; the Rust facade reuses this JS generator
+  and the deterministic shell stays only as the exception fallback. The 16
+  template/fossil entries now use exact 26.3 `TemplateFeature`/`FossilFeature`
+  behaviour on the JS path, while the Rust kernel still marks them
+  unsupported. Item 13 also carries piglin barter NBT through Rust
+  `EV_SPAWN_DROP` (enchanted books `StoredEnchantments`, iron boots `ench`,
+  soul speed 1..maxLevel) and closes gap-1 loot/spawn details: full 26.3
+  `EnchantmentHelper` for `enchant_with_levels`/`enchant_randomly`, fractional
+  `set_damage`, exact `LootTable.fill` shuffle/split, `LootPool` condition
+  filtering and single-entry no-RNG draws, real `exploration_map` server map
+  allocation (`MapItemSavedData.createFresh` grid snap, `map_id` NBT and legacy
+  damage field), the real `ChunkGenerator.findNearestMapStructure` locator
+  with target `MapItemSavedData` decoration and map-packet/client save/draw,
+  spawn-override pack chance/RNG order (old 1/3 gate removed) and real
+  `NaturalSpawner.spawnCategoryForPosition` group placement. What remains:
+  tag numeric ids are not stored because the 26.3 client jar has no numeric
+  tag-id report (`registries.json`) and `TagNetworkSerialization` keys tags by
+  resource location while its numeric lists are registry entry ids;
+  concentric-ring strongholds use the separate eye-of-ender locator; legacy
+  binary/proto-modern map packet decoders lack the full 26.3 map-data wire
+  layout; spawn group placement uses the default max cluster/group size 4 and
+  checks loaded chunks/player distance rather than full
+  `SpawnPlacements`/collision checks; the browser full-cube classification
+  heuristic and caller-supplied multi-palette random remain; Nether/End saves
+  keep the legacy cell form. Live 26.3 biome colour/effect
   selection now uses the native 26.3 biome table (see the 2026-12-17 note at
   the end of this file); legacy 1.8 saves/worlds keep the 1.8 palette.
 
@@ -182,7 +211,7 @@ Almost every gap below is one of two kinds:
 |---|---|---|---|
 | Live terrain/biomes | Partly ★ | XL | 26.3 worlds use the 26.3 generator over y -64..319 (24 sections) through the staged Rust terrain path (`aquifer26_*`/`surface26_*`/`carver26_*` in `terrain-wasm263.js`, with `terrain26_*` fallback), with native state ids (deepslate below y=0, copper, amethyst, sculk and the rest of the 26.3 palette) in `sections263`; 1.8 saves keep the 1.8 GenLayer and 0..255. `?terrain=js`, `?carve=js`, `?aquifer=js` and `?surface=js` keep the JS stages. Native 26.3 biome id columns now flow to the client (`Chunk.biomes263`, `World.getBiome263`, `SliceWorld.getBiome263`, `map_chunk` `pkt.biomes263`); live mesher tints, sky/fog/cloud/water-fog colours and map colours use the 26.3 biome effects with the 1.8 palette only as fallback when no 26.3 biome exists (see the 2026-12-17 note at the end). Structures are incomplete (below). |
 | Biomes (26.3 registry) | Partly | M | `app/js/world/biomes263.js` has all 67 biomes with exact ids and passes its test. Live 26.3 worldgen uses it for biome names, ids, placement and structures (`gen263.js`, `generator263.js`). Native 26.3 biome ids are stored on server/client chunks (`c.biomes263`, `Chunk.biomes263`) and mesh slices, so the live legacy mesher (`mesher.js`) takes grass/foliage/dry-foliage/water tint from `render/tint263.js` (swamp/dark-forest modifiers, fixed spruce/birch leaf colours, lily pad), the renderer takes sky/fog/water-fog/cloud colours from biome effects via `sky.js biomeSkyFog263`, and map colours use `world/map-colours263.js`. `world/biomes.js` is only the fallback for legacy 1.8 saves/worlds or missing 26.3 biome data. Live climate consumers (`world/biome-live263.js`, used by `render/weather.js` rain/snow type, `render/shader-frame.js` temperature/precipitation uniforms, `render/entity-renderer.js` temperature, the `game.js` eye temperature and the F3 biome line) also prefer 26.3 biome data with the legacy table as fallback. The main thread initialises `biomes263` and `tint263` in `assets.js` so renderer/particle lookups have the table. |
-| Structures | Mostly ★ | S | Live 26.3: all 21 vanilla 26.3 structure sets / 52 types are placed, using the real 1,511 26.3 `.nbt` templates (245 template pools, 40 processor lists, packed in `structure-templates.bin`, 5,253,476 bytes). Rust `structures26_*` / `structures2_*` handle placement with `?structures=js` fallback; templates are painted from the packed NBT data. Item 10 replaces the approximations: starts now come from the 26.3 structure JSONs (start_pool, size, start_height, start_jigsaw_name, pool_aliases, max_distance_from_center, dimension_padding, use_expansion_hack, project_start_to_heightmap), jigsaw assembly is a full `JigsawPlacement` port (pool shuffles, weighted template expansion, aliases, priorities, VoxelShape 0.25 deflate, expansion hack, groundLevelDelta, junctions, vanilla RNG order), mirror and rotation are vanilla across all 35,723 states × 12 transforms, all 40 processor lists run with vanilla positional RNG, shipwreck/ocean ruin/ruined portal/igloo/nether fossil/end city/woodland mansion use their real vanilla layouts, terrain matching uses GravityProcessor, template block entities/chest loot/spawners/entities are emitted on chunks, 137 real structure loot tables replace the hand-coded chest pool (decorated pots roll their real `pots/trial_chambers/*` table into the single-slot `chestLoot` map), spawn overrides follow the real JSON (pillager outpost, fortress, monument, swamp hut; ancient_city and trial_chambers empty), and every def is gated by its real biome tag and dimension (bastion_remnant, nether_fossil, ruined_portal_nether dim 1; end_city dim 2). The Rust template painter paints precompiled templates through wasm and records every JS fallback in `templateInfo`/stats; its parity test passes 4,553 checks. Covered by `tests/test-structures263.mjs`, `tests/test-structures3-263.mjs`, `tests/test-template-engine263.mjs`, `tests/test-jigsaw-engine263.mjs`, `tests/test-jigsaw-live263.mjs`, `tests/test-template-families263.mjs`, `tests/test-template-rust263.mjs`, `tests/test-processor-lists263.mjs`, `tests/test-structure-loot-server263.mjs`, `tests/test-terrain-fit263.mjs`, `tests/test-spawn-overrides263.mjs`, `tests/test-biome-gate263.mjs`, `tests/test-loot-integration263.mjs` and `tests/test-worker-template263.mjs`. Item 11 makes terrain adaptation real: `final_density`'s `minecraft:beardifier` node runs in the JS and Rust terrain paths with vanilla `beard_thin`/`beard_box` (`getBeardContribution`, 24³ kernel, affected box inflated by 24), `bury` and `encapsulate` (`getBuryContribution`) and junction terms (0.4); pieces come from the assembled starts and start heights use base terrain without beardifier; the post-paint pass is removed. Its gates are `tests/test-beardifier263.mjs`, `tests/test-beardifier-structures263.mjs`, `tests/test-rust-beardifier263.mjs` and `tests/test-webcraft-gaps263.mjs`. Remaining approximations: `ocean_monument` is procedural (no monument templates in 26.3), waterlogging neighbour fill is not reproduced, the new server block entity maps are in memory only, and loot/spawn details from gap 1 apply. 1.8 worlds keep their legacy structure set. |
+| Structures | Mostly ★ | S | Live 26.3: all 21 vanilla 26.3 structure sets / 52 types are placed, using the real 1,511 26.3 `.nbt` templates (245 template pools, 40 processor lists, packed in `structure-templates.bin`, 5,253,476 bytes). Rust `structures26_*` / `structures2_*` handle placement with `?structures=js` fallback; templates are painted from the packed NBT data. Item 10 replaces the approximations: starts now come from the 26.3 structure JSONs (start_pool, size, start_height, start_jigsaw_name, pool_aliases, max_distance_from_center, dimension_padding, use_expansion_hack, project_start_to_heightmap), jigsaw assembly is a full `JigsawPlacement` port (pool shuffles, weighted template expansion, aliases, priorities, VoxelShape 0.25 deflate, expansion hack, groundLevelDelta, junctions, vanilla RNG order), mirror and rotation are vanilla across all 35,723 states × 12 transforms, all 40 processor lists run with vanilla positional RNG, shipwreck/ocean ruin/ruined portal/igloo/nether fossil/end city/woodland mansion use their real vanilla layouts, terrain matching uses GravityProcessor, template block entities/chest loot/spawners/entities are emitted on chunks, 137 real structure loot tables replace the hand-coded chest pool (decorated pots roll their real `pots/trial_chambers/*` table into the single-slot `chestLoot` map), spawn overrides follow the real JSON (pillager outpost, fortress, monument, swamp hut; ancient_city and trial_chambers empty), and every def is gated by its real biome tag and dimension (bastion_remnant, nether_fossil, ruined_portal_nether dim 1; end_city dim 2). The Rust template painter paints precompiled templates through wasm and records every JS fallback in `templateInfo`/stats; its parity test passes 4,553 checks. Covered by `tests/test-structures263.mjs`, `tests/test-structures3-263.mjs`, `tests/test-template-engine263.mjs`, `tests/test-jigsaw-engine263.mjs`, `tests/test-jigsaw-live263.mjs`, `tests/test-template-families263.mjs`, `tests/test-template-rust263.mjs`, `tests/test-processor-lists263.mjs`, `tests/test-structure-loot-server263.mjs`, `tests/test-terrain-fit263.mjs`, `tests/test-spawn-overrides263.mjs`, `tests/test-biome-gate263.mjs`, `tests/test-loot-integration263.mjs` and `tests/test-worker-template263.mjs`. Item 11 makes terrain adaptation real: `final_density`'s `minecraft:beardifier` node runs in the JS and Rust terrain paths with vanilla `beard_thin`/`beard_box` (`getBeardContribution`, 24³ kernel, affected box inflated by 24), `bury` and `encapsulate` (`getBuryContribution`) and junction terms (0.4); pieces come from the assembled starts and start heights use base terrain without beardifier; the post-paint pass is removed. Its gates are `tests/test-beardifier263.mjs`, `tests/test-beardifier-structures263.mjs`, `tests/test-rust-beardifier263.mjs` and `tests/test-webcraft-gaps263.mjs`. Item 13 adds the exact 26.3 `OceanMonumentPieces` generator (room graph and RNG order, all 12 piece IDs, fitters, N/S/E/W order, `postProcess` order, gold core, wet sponge, three elder guardian spawns; the Rust facade reuses the JS generator and the deterministic shell is only the exception fallback), the full scheduled waterlogging fluid tick queue (5-tick source delay, one hop per tick, `wl` flags across `rebaseQueue` and dimension packing, template `APPLY_WATERLOGGING`; pacing cap retained), and exact 26.3 `TemplateFeature`/`FossilFeature` behaviour for the 16 template/fossil placed entries on the JS path (28 real `.nbt` templates; Rust kernel still marks them unsupported). Item 13 also adds the 29-block `required_ocean_monument_surrounding` gate and center-height sampling, carries piglin barter NBT through Rust `EV_SPAWN_DROP`, and closes gap-1 loot/spawn details (full 26.3 `EnchantmentHelper`, fractional `set_damage`, exact `LootTable.fill` shuffle/split, `LootPool` condition filtering/single-entry no-RNG draws, real exploration-map allocation and target `MapItemSavedData` decorations through the `ChunkGenerator.findNearestMapStructure` locator and `NaturalSpawner.spawnCategoryForPosition` group placement). Remaining limits: tag numeric ids are not stored (no numeric tag-id report in the 26.3 client jar; `TagNetworkSerialization` keys tags by resource location while its numeric lists are registry entry ids, so resource-name tags with resolved members are the closest real form), concentric-ring strongholds use the separate eye-of-ender locator, legacy binary/proto-modern map packet decoders lack the full 26.3 map-data wire layout, spawn group placement uses the default max cluster/group size 4 and checks loaded chunks/player distance rather than full `SpawnPlacements`/collision checks, browser full-cube heuristic and caller-supplied multi-palette random. 1.8 worlds keep their legacy structure set. |
 | Caves | Partly | M | 1.8 saves keep seed-exact worm caves + ravines. 26.3 worlds run the staged Rust aquifer, material rules and carvers across the full -64..319 range (`aquifer26_*`, `surface26_*`, `carver26_*` via `terrain-wasm263.js`, with monolithic `terrain26_*` fallback); parity is covered by the terrain/aquifer/carver diff harnesses. |
 | Ores | Partly | M | 1.8 saves keep old ore sets/heights. 26.3 worlds use the 26.3 feature stage, and native sections carry deepslate variants/ores below y=0; legacy block drops route through the real 26.3 loot tables via `drops263` (see the 26.3 data parity audit section below), while block state lookups and interactions still resolve through legacy block cells/ids. |
 | Seeds | Partly ★ | S | Was: typed seeds were cut to 32 bits at server start, so two different big seeds made the same world. Fixed with this document (see last section). Text-seed hashing already matched vanilla. |
@@ -281,8 +310,8 @@ Almost every gap below is one of two kinds:
 
 | Area | Status | Size | Note |
 |---|---|---|---|
-| Sound effects | Partly | S-M | Real 26.3 sound table: 1,991 events in registry order with 9 real categories, 1,991 `sounds.json` definitions, 8,389 sample refs, 4,941 referenced oggs (0 missing), 174 aliases. Server-rule triggers cover blocks, doors, chests, redstone, note blocks, jukebox, anvils, enchanting, furnaces, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, farming, combat, TNT, projectiles, fishing, player actions, item/XP pickup and level-up; the LAN host forwards sound events to guests. Remaining approximations: soft `ui.button.click` / `entity.item.pickup` stand-ins, client-local mining and footsteps, jukebox `world_event` 1005, partial continuous loops, silent displays, passive mob ambient/attack sounds, creaking ambient fallback. See `docs/parity-audit-26.3.md` gap 3. |
-| Music | Exists | — | Menu/creative/nether/end music rotation uses the 32 real `music.*` events; all 22 `music_disc.*` events play on the `record` channel with 64-block range (volume 4). Jukebox play/stop still uses the server `world_event` 1005 path. |
+| Sound effects | Partly | S-M | Real 26.3 sound table: 1,991 events in registry order with 9 real categories, 1,991 `sounds.json` definitions, 8,389 sample refs, 4,941 referenced oggs (0 missing), 174 aliases. Server-rule triggers cover blocks, doors, chests, redstone, note blocks, jukebox, anvils, enchanting, furnaces, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, farming, combat, TNT, projectiles, fishing, player actions, item/XP pickup and level-up; the LAN host forwards sound events to guests. Item 12 maps remaining hooks to the closest real 26.3 event and wires real loops (biome, underwater, entity, ambient-block, minecart), beacon timelines, crossbow charge and jukebox 1010/1011; fake `ui.button.click`/`entity.item.pickup` hooks are removed. Item 13 verifies 26.3 has zero display sound events (`Display.java` has no `playSound` calls), so display silence is exact. Remaining approximations: client-local mining and footsteps, passive mob ambient/attack sounds, creaking ambient fallback. See `docs/parity-audit-26.3.md` gap 3. |
+| Music | Exists | — | Menu/creative/nether/end music rotation uses the 32 real `music.*` events; all 22 `music_disc.*` events play on the `record` channel with 64-block range (volume 4). Jukebox play/stop uses real 26.3 `world_event` 1010/1011 with the 22-song registry. |
 
 ## Particles
 
@@ -344,13 +373,29 @@ and the 26.3 generator are already live; see the dated log).
    (jigsaw, processor lists, non-jigsaw layouts, biome gates, chest loot,
    spawners, spawn overrides, Rust template painter) and item 11 makes
    terrain adaptation real (Beardifier density pass in the JS and Rust
-   terrain path; the post-paint pass is removed); structure template
-   leftovers (procedural monument room graph/RNG, loot/spawn details),
-   other-entity approximations and 16 JS-only template/fossil features remain;
-   item 12 closed the tracked sound loops, metadata holder ids, exact tags,
-   decorated pot behaviours, chiseled bookshelf/hanging signs, inline item
-   defaults, recipe tag rebuild, waterlogging neighbour fill loop and saved
-   structure block-entity maps; smithing/recipe/command/advancement changes and the
+   terrain path; the post-paint pass is removed); item 13 closes the
+   structure leftovers (exact `OceanMonumentPieces` generator with the
+   29-block surrounding gate, exact `TemplateFeature`/`FossilFeature` JS
+   path, gap-1 loot/spawn details, Rust piglin barter NBT through
+   `EV_SPAWN_DROP`, scheduled waterlogging fluid tick queue) and adds real
+   other-entity physics/interpolation (leash, fishing, boats, minecarts,
+   conduit particle id 85, display base NBT and exact display silence);
+   remaining limits with plain reasons are tag numeric ids (no numeric tag-id
+   report in the 26.3 client jar; resource-name tags with resolved members are
+   the closest real form), concentric-ring strongholds using the separate
+   eye-of-ender locator, legacy binary/proto-modern map packet decoders
+   lacking the full 26.3 map-data wire layout, spawn group placement using the
+   default max cluster/group size 4 and checking loaded chunks/player distance
+   rather than full `SpawnPlacements`/collision checks, minecart
+   collision/furnace slowdown, fishing world sequence seed, leash brain/
+   passenger state and persisted holder descriptors, display hex text colours,
+   area-cloud local packet shape, browser full-cube heuristic and
+   caller-supplied multi-palette random; the Rust kernel still marks the 16 exact-JS
+   template/fossil features unsupported; item 12 closed the tracked sound
+   loops, metadata holder ids, exact tags, decorated pot behaviours, chiseled
+   bookshelf/hanging signs, inline item defaults, recipe tag rebuild and saved
+   structure block-entity maps; item 13 adds real hanging-sign block models
+   with front/back editing and per-item bookshelf spines; smithing/recipe/command/advancement changes and the
    remaining Nether/End limits (saves keep the legacy cell form; live
    Nether/End terrain, End outer islands and biomes already run exact vanilla
    26.3 on the native Rust stages). See `docs/parity-audit-26.3.md` for the
@@ -577,12 +622,47 @@ it covers:
   Beardifier terrain adaptation, Rust template painter with 4,553 parity
   checks; item 11 also ports real 26.3 `sculk_patch`/`ScatteredOreFeature`
   behaviour and the aquifer global fluid picker in JS and Rust). Item 12
-  adds the waterlogging neighbour fill loop, saves the server structure
-  block-entity maps and improves the procedural `ocean_monument` to
-  58x23x58 y39..61; remaining approximations are the procedural monument room
-  graph/RNG, loot/spawn details and 16 template/fossil features on the JS
-  fallback.
+  saved the server structure block-entity maps. Item 13 adds the exact 26.3
+  `OceanMonumentPieces` generator (room graph/RNG, all 12 piece IDs, fitters,
+  N/E/S/W order, `postProcess` order, gold core, wet sponge, three elder
+  guardians; Rust facade reuses the JS generator and the shell is only the
+  exception fallback), the full scheduled waterlogging fluid tick queue
+  (5-tick source delay, one hop per tick, `wl` flags across `rebaseQueue` and
+  dimension packing, template `APPLY_WATERLOGGING`; pacing cap retained), and
+  exact 26.3 `TemplateFeature`/`FossilFeature` algorithms for all 16
+  template/fossil entries on the JS path (28 real `.nbt` templates; Rust
+  kernel still marks them unsupported). Item 13 also adds the 29-block
+  `required_ocean_monument_surrounding` gate and center-height sampling,
+  carries piglin barter NBT through Rust `EV_SPAWN_DROP` and closes gap-1
+  loot/spawn details (full 26.3 `EnchantmentHelper`, fractional `set_damage`,
+  exact `LootTable.fill` shuffle/split, `LootPool` condition filtering and
+  single-entry no-RNG draws, real exploration-map allocation and target
+  `MapItemSavedData` decorations through the
+  `ChunkGenerator.findNearestMapStructure` locator, and real
+  `NaturalSpawner.spawnCategoryForPosition` group placement), plus real
+  other-entity physics/interpolation (leash, fishing, boats, minecarts,
+  conduit particle id 85, display base NBT and exact display silence).
+  Remaining limits: tag numeric ids are not stored (no numeric tag-id report
+  in the 26.3 client jar; `TagNetworkSerialization` keys tags by resource
+  location while its numeric lists are registry entry ids, so resource-name
+  tags with resolved members are the closest real form), concentric-ring
+  strongholds use the separate eye-of-ender locator, legacy binary/
+  proto-modern map packet decoders lack the full 26.3 map-data wire layout,
+  spawn group placement uses the default max cluster/group size 4 and checks
+  loaded chunks/player distance rather than full `SpawnPlacements`/collision
+  checks, minecart collision uses simple solid-cell checks and furnace
+  propulsion keeps the 0.0075 push, live fishing uses a fresh JavaRandom seed
+  rather than a world `gameplay/fishing` sequence, leash controlled/aggravation
+  state uses legacy mob fields and persisted holders only create player/fence
+  holders, arbitrary hex display text colours map to the nearest legacy colour
+  code, the local area-cloud packet shape sends 6 ring clusters per tick
+  (count/cadence exact), browser full-cube heuristic and caller-supplied
+  multi-palette random.
 - **Decorated pots:** 23 sherd items and 4 faces live with recipe, sync, save,
   drop and render; item 12 wires wobble, insert/remove clicks/sounds,
   comparator by item, brushing and the 6 archaeology loot tables (103-check
-  gate). Chiseled bookshelf and hanging signs are wired too (258-check gate).
+  gate). Chiseled bookshelf and hanging signs are wired (258-check gate); item
+  13 adds real hanging-sign block models (wall, ceiling, chains) with
+  front/back editing (328-check gate) and per-item bookshelf spines
+  (297-check gate), with the five shelf sprites generated at the atlas from
+  real 26.3 item palettes.

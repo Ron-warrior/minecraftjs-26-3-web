@@ -29,6 +29,8 @@ const decoders = {
   0x12: (r) => {
     const p = { name: 'update_sign', location: r.position(), lines: [] };
     for (let i = 0; i < 4; i++) { try { p.lines.push(JSON.parse(r.string()).text || ''); } catch { p.lines.push(''); } }
+    // Optional trailing side byte for a 26.3 hanging-sign back-face edit.
+    if (r.remaining() > 0) p.side = r.u8() === 1 ? 'back' : 'front';
     return p;
   },
   0x13: (r) => ({ name: 'abilities', flags: r.i8(), flySpeed: r.f32(), walkSpeed: r.f32() }),

@@ -23,7 +23,7 @@
 //   * TNT cart fuse is 80 ticks; explosion power 4 unless NBT explosion_power
 //     is set.
 import { getEntity263ByName } from '../../world/entities263.js';
-import { ContainerWindow, isIds263Ready, itemName263 } from '../../modules/shared.js';
+import { ContainerWindow, isIds263Ready, itemName263, describeState263, isSolidRender263 } from '../../modules/shared.js';
 import { hasTag263, tag263 } from './tags263.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 import { playSound263 } from './sounds263.js';
@@ -204,11 +204,11 @@ export function makeCart263(info, x, y, z, extra = {}) {
   if (def.type === 5) c.enabled = true;
   if (def.type === 6) { c.cmd = ''; c.cmdOut = ''; }
   if (def.type === 4) {
-    // Approximation: a fresh 26.3 spawner cart has empty SpawnData and spawns
-    // nothing until configured. This port keeps pig (90) as the default type
-    // because the existing server path and tests expect a spawning cart.
-    c.spawnType = 90;
-    c.spawnDelay = 200; c.minSpawnDelay = 200; c.maxSpawnDelay = 800;
+    // BaseSpawner defaults: empty SpawnData (no entity), delay 20, 200..800,
+    // count 4, range 4, player range 16, max nearby 6. An unconfigured cart
+    // spawns nothing until SpawnData/SpawnPotentials are set.
+    c.spawnType = null;
+    c.spawnDelay = 20; c.minSpawnDelay = 200; c.maxSpawnDelay = 800;
     c.spawnCount = 4; c.spawnRange = 4; c.requiredPlayerRange = 16; c.maxNearbyEntities = 6;
   }
   return Object.assign(c, extra);
@@ -243,8 +243,8 @@ function normalizeCart263(c) {
   if (def.type === 5) { if (c.enabled === undefined) c.enabled = true; else c.enabled = !!c.enabled; }
   if (def.type === 6) { if (c.cmd === undefined) c.cmd = ''; if (c.cmdOut === undefined) c.cmdOut = ''; }
   if (def.type === 4) {
-    if (c.spawnType === undefined) c.spawnType = 90;
-    if (c.spawnDelay === undefined) c.spawnDelay = 200;
+    if (c.spawnType === undefined) c.spawnType = null;
+    if (c.spawnDelay === undefined) c.spawnDelay = 20;
     if (c.minSpawnDelay === undefined) c.minSpawnDelay = 200;
     if (c.maxSpawnDelay === undefined) c.maxSpawnDelay = 800;
     if (c.spawnCount === undefined) c.spawnCount = 4;
@@ -302,6 +302,20 @@ function isRailAt(s, x, y, z) {
   if (typeof s.isRailAt === 'function') return !!s.isRailAt(x, y, z);
   const id = cellId(s.getBlock(x, y, z));
   return id === LEGACY_RAIL || id === LEGACY_RAIL_POWER || id === LEGACY_RAIL_DETECT || id === LEGACY_RAIL_ACTIV;
+}
+
+function isWaterCell263(s, x, y, z) {
+  let cell = 0;
+  try { cell = s.getBlock(x, y, z) | 0; } catch { cell = 0; }
+  const id = cellId(cell);
+  if (id === 8 || id === 9 || id === 279) return true;
+  try {
+    if (typeof s.blockName263At === 'function') {
+      const n = String(s.blockName263At(x, y, z) || '').replace(/^minecraft:/, '');
+      return n === 'water' || n === 'bubble_column';
+    }
+  } catch {}
+  return false;
 }
 
 export function placeCart263(s, tx, ty, tz, itemOrStack) {
@@ -527,16 +541,21 @@ export function dismountCart263(s) {
 export function cartPunch263(s, id) {
   const c = s.carts && s.carts.get(id);
   if (!c) return;
-  if (--c.hp > 0) {
-    c.hurtTime = 10;
-    c.hurtDir = 1;
-    c.damageFloat = c.hp >= 2 ? 0 : 10;
-    syncCartMeta263(s, c);
-    // No dedicated cart hurt event in 26.3: real riding cue at the cart.
-    playSound263(s, 'entity.minecart.riding', c.x, c.y, c.z, 0.45, 1.2, { entityId: id });
-    return;
-  }
-  cartBreak263(s, id, false);
+  // VehicleEntity.hurtServer (26.3): flip hurt direction, hurt time 10,
+  // damage += damage * 10, destroy when damage > 40 (after the hit).
+  let atk = 1;
+  try {
+    const held = s.sinv && s.sinv.main && s.game ? s.sinv.main[s.game.heldSlot] : null;
+    atk = !held ? 1 : ({ 268: 4, 272: 5, 267: 6, 276: 7, 283: 4, 275: 5, 271: 1 }[held.id] || 1);
+  } catch {}
+  c.hurtDir = -(Number.isFinite(c.hurtDir) ? c.hurtDir : 1);
+  c.hurtTime = 10;
+  c.damageFloat = (Number.isFinite(c.damageFloat) ? c.damageFloat : 0) + Math.max(1, Math.round(atk * 10));
+  c.hp = Math.max(1, 2 - Math.floor(c.damageFloat / 20));
+  syncCartMeta263(s, c);
+  // No dedicated cart hurt event in 26.3: real riding cue at the cart.
+  playSound263(s, 'entity.minecart.riding', c.x, c.y, c.z, 0.45, 1.2, { entityId: id });
+  if (c.damageFloat > 40) cartBreak263(s, id, false);
 }
 
 // Item dropped when a cart is broken (not exploded). Real 26.3 / 1.19+ rule.
@@ -587,6 +606,114 @@ export function cartBreak263(s, id, exploded) {
 }
 
 // ---- rail physics ----------------------------------------------------------
+// Port of 26.3 OldMinecartBehavior (AbstractMinecart EXITS, getPos,
+// moveAlongTrack and getRedstoneDirection). The engine stores cart entity y
+// 0.35 above the block base (clients use y - 0.35 for the rider); vanilla's
+// rail surface is block base + 0.0625, so the stored Y adds 0.2875 to the
+// vanilla rail position.
+const RAIL_SHAPES10 = [
+  'north_south', 'east_west', 'ascending_east', 'ascending_west', 'ascending_north',
+  'ascending_south', 'south_east', 'south_west', 'north_west', 'north_east',
+];
+const RAIL_SHAPES6 = [
+  'north_south', 'east_west', 'ascending_east', 'ascending_west', 'ascending_north', 'ascending_south',
+];
+const RAIL_EXITS263 = Object.freeze({
+  north_south: [[0, 0, -1], [0, 0, 1]],
+  east_west: [[-1, 0, 0], [1, 0, 0]],
+  ascending_east: [[-1, -1, 0], [1, 0, 0]],
+  ascending_west: [[-1, 0, 0], [1, -1, 0]],
+  ascending_north: [[0, 0, -1], [0, -1, 1]],
+  ascending_south: [[0, -1, -1], [0, 0, 1]],
+  south_east: [[0, 0, 1], [1, 0, 0]],
+  south_west: [[0, 0, 1], [-1, 0, 0]],
+  north_west: [[0, 0, -1], [-1, 0, 0]],
+  north_east: [[0, 0, -1], [1, 0, 0]],
+});
+const CART_RAIL_Y_OFFSET = 0.35 - 0.0625;
+
+function railExits263(shape) {
+  return RAIL_EXITS263[shape] || RAIL_EXITS263.north_south;
+}
+
+/** Real 26.3 rail block at a cell: kind, shape (10 or 6 values), powered. */
+export function railInfoAt263(s, x, y, z) {
+  const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+  let cell = 0;
+  try { cell = s.getBlock(bx, by, bz) | 0; } catch { return null; }
+  const id = cellId(cell), meta = cellMeta(cell);
+  // Native 26.3 state first: the legacy 1.8 cell can lose rail shape bits in
+  // the reverse conversion for rare waterlogged 26.3 states, while sections263
+  // holds the authoritative real shape/powered properties.
+  try {
+    if (typeof s.state263At === 'function' && typeof describeState263 === 'function') {
+      const st = s.state263At(bx, by, bz) | 0;
+      if (st > 0) {
+        const d = describeState263(st);
+        const nm = d ? bare(d.name) : '';
+        if (nm === 'rail' || nm === 'powered_rail' || nm === 'detector_rail' || nm === 'activator_rail') {
+          return {
+            x: bx, y: by, z: bz, kind: nm, shape: (d.props && d.props.shape) || 'north_south',
+            powered: !!(d.props && d.props.powered === 'true'), legacy: id === LEGACY_RAIL || id === LEGACY_RAIL_POWER || id === LEGACY_RAIL_DETECT || id === LEGACY_RAIL_ACTIV, cell,
+          };
+        }
+      }
+    }
+  } catch { /* fall through */ }
+  if (id === LEGACY_RAIL) {
+    return { x: bx, y: by, z: bz, kind: 'rail', shape: RAIL_SHAPES10[meta & 15] || 'north_south', powered: false, legacy: true, cell };
+  }
+  if (id === LEGACY_RAIL_POWER) {
+    return { x: bx, y: by, z: bz, kind: 'powered_rail', shape: RAIL_SHAPES6[meta & 7] || 'north_south', powered: (meta & 8) !== 0, legacy: true, cell };
+  }
+  if (id === LEGACY_RAIL_DETECT) {
+    return { x: bx, y: by, z: bz, kind: 'detector_rail', shape: RAIL_SHAPES6[meta & 7] || 'north_south', powered: (meta & 8) !== 0, legacy: true, cell };
+  }
+  if (id === LEGACY_RAIL_ACTIV) {
+    return { x: bx, y: by, z: bz, kind: 'activator_rail', shape: RAIL_SHAPES6[meta & 7] || 'north_south', powered: (meta & 8) !== 0, legacy: true, cell };
+  }
+  return null;
+}
+
+// AbstractMinecart.getCurrentBlockPosOrRailBelow: the current cell or the cell
+// directly below it (never the cell above).
+function currentRail263(s, x, y, z) {
+  const xt = Math.floor(x), zt = Math.floor(z);
+  let yt = Math.floor(y);
+  const below = railInfoAt263(s, xt, yt - 1, zt);
+  if (below) yt--;
+  return railInfoAt263(s, xt, yt, zt);
+}
+
+// OldMinecartBehavior.getPos: exact point on the rail line nearest (x, y, z).
+export function railPos263(s, x, y, z) {
+  const xt = Math.floor(x), zt = Math.floor(z);
+  let yt = Math.floor(y);
+  if (railInfoAt263(s, xt, yt - 1, zt)) yt--;
+  const info = railInfoAt263(s, xt, yt, zt);
+  if (!info) return null;
+  const exits = railExits263(info.shape);
+  const exit0 = exits[0], exit1 = exits[1];
+  const x0 = xt + 0.5 + exit0[0] * 0.5;
+  const y0 = yt + 0.0625 + exit0[1] * 0.5;
+  const z0 = zt + 0.5 + exit0[2] * 0.5;
+  const x1 = xt + 0.5 + exit1[0] * 0.5;
+  const y1 = yt + 0.0625 + exit1[1] * 0.5;
+  const z1 = zt + 0.5 + exit1[2] * 0.5;
+  const xD = x1 - x0;
+  const yD = (y1 - y0) * 2.0;
+  const zD = z1 - z0;
+  let progress;
+  if (xD === 0) progress = z - zt;
+  else if (zD === 0) progress = x - xt;
+  else progress = ((x - x0) * xD + (z - z0) * zD) * 2.0;
+  let px = x0 + xD * progress;
+  let py = y0 + yD * progress;
+  let pz = z0 + zD * progress;
+  if (yD < 0) py += 1;
+  else if (yD > 0) py += 0.5;
+  return { x: px, y: py, z: pz };
+}
 
 function solidCellAt(s, x, y, z) {
   const id = cellId(s.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
@@ -598,58 +725,154 @@ function solidCellAt(s, x, y, z) {
   return true;
 }
 
+function isRedstoneConductorAt263(s, x, y, z) {
+  if (typeof s.isRedstoneConductor === 'function') {
+    try { return !!s.isRedstoneConductor(x, y, z); } catch { /* fall through */ }
+  }
+  try {
+    if (typeof s.state263At === 'function' && typeof isSolidRender263 === 'function') {
+      const st = s.state263At(x, y, z) | 0;
+      if (st > 0) return !!isSolidRender263(st);
+    }
+  } catch { /* fall through */ }
+  if (typeof s.isOpaqueCube === 'function') {
+    try { return !!s.isOpaqueCube(x, y, z); } catch { /* fall through */ }
+  }
+  let cell = 0;
+  try { cell = s.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) | 0; } catch { return false; }
+  const id = cellId(cell);
+  if (!id) return false;
+  if (typeof s.blockDef === 'function') {
+    const d = s.blockDef(id);
+    return !!(d && d.boundingBox === 'block');
+  }
+  return true;
+}
+
 export function cartMove263(s, id, c) {
-  const cx = Math.floor(c.x), cz = Math.floor(c.z);
-  let ry = -1;
-  for (const yy of [Math.floor(c.y), Math.floor(c.y) + 1, Math.floor(c.y) - 1]) {
-    if (isRailAt(s, cx, yy, cz)) { ry = yy; break; }
+  const info = currentRail263(s, c.x, c.y, c.z);
+  if (!info) { cartDerailed263(s, id, c); return; } // off the rails
+  const pos = info;
+  const shape = info.shape || 'north_south';
+  const exits = railExits263(shape);
+  const exit0 = exits[0], exit1 = exits[1];
+  const inWater = isWaterCell263(s, Math.floor(c.x), Math.floor(c.y), Math.floor(c.z));
+  c.railDet = info.kind === 'detector_rail' ? (pos.x + ',' + pos.y + ',' + pos.z) : null;
+
+  const oldPos = railPos263(s, c.x, c.y, c.z);
+  const sx = c.x, sz = c.z;
+  let simY = pos.y;
+  const powerTrack = info.kind === 'powered_rail' && info.powered;
+  const haltTrack = info.kind === 'powered_rail' && !info.powered;
+  const slideSpeed = 0.0078125 * (inWater ? 0.2 : 1);
+
+  // RailShape slope: add slide speed and raise the move height (vanilla y++).
+  if (shape === 'ascending_east') { c.vx -= slideSpeed; simY++; }
+  else if (shape === 'ascending_west') { c.vx += slideSpeed; simY++; }
+  else if (shape === 'ascending_north') { c.vz += slideSpeed; simY++; }
+  else if (shape === 'ascending_south') { c.vz -= slideSpeed; simY++; }
+
+  // Project movement onto the rail exit line; flip it against current travel.
+  let xD = exit1[0] - exit0[0], zD = exit1[2] - exit0[2];
+  const length = Math.hypot(xD, zD) || 1;
+  const flip = c.vx * xD + c.vz * zD;
+  if (flip < 0) { xD = -xD; zD = -zD; }
+  const pow = Math.min(2.0, Math.hypot(c.vx, c.vz));
+  c.vx = pow * xD / length;
+  c.vz = pow * zD / length;
+
+  // Unpowered powered rail brake: stop below 0.03, otherwise halve speed.
+  if (haltTrack) {
+    const speedLength = Math.hypot(c.vx, c.vz);
+    if (speedLength < 0.03) { c.vx = 0; c.vz = 0; }
+    else { c.vx *= 0.5; c.vz *= 0.5; }
   }
-  if (ry < 0) { cartDerailed263(s, id, c); return; } // off the rails
-  const rs = s.getBlock(cx, ry, cz), rid = cellId(rs), meta = cellMeta(rs), shape = meta & 7, powered = (meta & 8) !== 0;
-  c.railDet = rid === LEGACY_RAIL_DETECT ? (cx + ',' + ry + ',' + cz) : null;
-  // Rail direction from shape + travel (BlockRailBase MATRIX exits).
-  let dx = 0, dz = 0, slope = 0;
-  if (shape === 0) dz = c.vz >= 0 ? 1 : -1;
-  else if (shape === 1) dx = c.vx >= 0 ? 1 : -1;
-  else if (shape >= 2 && shape <= 5) {
-    if (shape === 2 || shape === 3) { dx = c.vx >= 0 ? 1 : -1; slope = dx * (shape === 2 ? 1 : -1); }
-    else { dz = c.vz >= 0 ? 1 : -1; slope = dz * (shape === 5 ? 1 : -1); }
-    if (Math.hypot(c.vx, c.vz) < 0.02) { // from rest: roll downhill
-      if (shape === 2 || shape === 3) { dx = shape === 2 ? -1 : 1; dz = 0; }
-      else { dz = shape === 5 ? -1 : 1; dx = 0; }
-      slope = -1;
+
+  // Snap x/z to the nearest point on the rail segment.
+  const x0 = pos.x + 0.5 + exit0[0] * 0.5;
+  const z0 = pos.z + 0.5 + exit0[2] * 0.5;
+  const x1 = pos.x + 0.5 + exit1[0] * 0.5;
+  const z1 = pos.z + 0.5 + exit1[2] * 0.5;
+  const segX = x1 - x0, segZ = z1 - z0;
+  let progress;
+  if (segX === 0) progress = sz - pos.z;
+  else if (segZ === 0) progress = sx - pos.x;
+  else progress = ((sx - x0) * segX + (sz - z0) * segZ) * 2.0;
+  c.x = x0 + segX * progress;
+  c.z = z0 + segZ * progress;
+
+  // OldMinecartBehavior.getMaxSpeed: 0.2 in water, 0.4 on land; riding is a
+  // 0.75 movement scale. Movement is clamped per axis in MoverType.SELF.
+  const maxSpeed = inWater ? 0.2 : 0.4;
+  const moveScale = id === s.ridingCart ? 0.75 : 1.0;
+  let mx = c.x + Math.max(-maxSpeed, Math.min(maxSpeed, moveScale * c.vx));
+  let mz = c.z + Math.max(-maxSpeed, Math.min(maxSpeed, moveScale * c.vz));
+  let bump = false;
+  if (solidCellAt(s, mx, simY + 0.1, c.z) || solidCellAt(s, mx, simY + 0.65, c.z)) { mx = c.x; bump = true; }
+  if (solidCellAt(s, mx, simY + 0.1, mz) || solidCellAt(s, mx, simY + 0.65, mz)) { mz = c.z; bump = true; }
+  if (bump) { c.vx = 0; c.vz = 0; }
+  c.x = mx; c.z = mz;
+
+  // Slope exit height: crossing into an exit with a non-zero Y moves the cart.
+  if (exit0[1] !== 0 && Math.floor(c.x) - pos.x === exit0[0] && Math.floor(c.z) - pos.z === exit0[2]) {
+    simY += exit0[1];
+  } else if (exit1[1] !== 0 && Math.floor(c.x) - pos.x === exit1[0] && Math.floor(c.z) - pos.z === exit1[2]) {
+    simY += exit1[1];
+  }
+
+  // AbstractMinecart.applyNaturalSlowdown: ridden 0.997, empty 0.96, x0.95 in water.
+  const slow = (id === s.ridingCart ? 0.997 : 0.96) * (inWater ? 0.95 : 1);
+  c.vx *= slow; c.vz *= slow;
+
+  // Rail height velocity adjustment after moving, and redirect when crossing
+  // into a new block (OldMinecartBehavior.moveAlongTrack).
+  const newPos = railPos263(s, c.x, simY, c.z);
+  if (newPos && oldPos) {
+    const speed = (oldPos.y - newPos.y) * 0.05;
+    const otherPow = Math.hypot(c.vx, c.vz);
+    if (otherPow > 0) {
+      const factor = (otherPow + speed) / otherPow;
+      c.vx *= factor; c.vz *= factor;
     }
-  } else {
-    const exits = { 6: [[1, 0], [0, 1]], 7: [[-1, 0], [0, 1]], 8: [[-1, 0], [0, -1]], 9: [[1, 0], [0, -1]] }[shape] || [[1, 0], [0, 1]];
-    const sp0 = Math.hypot(c.vx, c.vz);
-    if (sp0 < 0.02) { dx = 0; dz = 0; }
-    else {
-      const a = Math.abs(c.vx) >= Math.abs(c.vz) ? [Math.sign(c.vx), 0] : [0, Math.sign(c.vz)];
-      let best = exits[0], bd = -2;
-      for (const e of exits) { const d = e[0] * a[0] + e[1] * a[1]; if (d > bd) { bd = d; best = e; } }
-      dx = best[0]; dz = best[1];
+    simY = newPos.y;
+  }
+  const xn = Math.floor(c.x), zn = Math.floor(c.z);
+  if (xn !== pos.x || zn !== pos.z) {
+    const otherPow = Math.hypot(c.vx, c.vz);
+    c.vx = otherPow * (xn - pos.x);
+    c.vz = otherPow * (zn - pos.z);
+  }
+
+  // Powered rail acceleration / redstone conductor direction.
+  if (powerTrack) {
+    const speedLength = Math.hypot(c.vx, c.vz);
+    if (speedLength > 0.01) {
+      c.vx += c.vx / speedLength * 0.06;
+      c.vz += c.vz / speedLength * 0.06;
+    } else if (shape === 'east_west') {
+      if (isRedstoneConductorAt263(s, pos.x - 1, pos.y, pos.z)) c.vx = 0.02;
+      else if (isRedstoneConductorAt263(s, pos.x + 1, pos.y, pos.z)) c.vx = -0.02;
+    } else if (shape === 'north_south') {
+      if (isRedstoneConductorAt263(s, pos.x, pos.y, pos.z - 1)) c.vz = 0.02;
+      else if (isRedstoneConductorAt263(s, pos.x, pos.y, pos.z + 1)) c.vz = -0.02;
     }
   }
-  const spd = Math.hypot(c.vx, c.vz);
-  c.vx = dx * spd; c.vz = dz * spd;
-  if (slope < 0) { c.vx += dx * 0.0075; c.vz += dz * 0.0075; } // roll downhill
-  if (rid === LEGACY_RAIL_POWER) {
-    if (powered) {
-      const s2 = Math.hypot(c.vx, c.vz);
-      if (s2 < 0.06) { c.vx = dx * 0.06; c.vz = dz * 0.06; }
-      else { c.vx += dx * 0.02; c.vz += dz * 0.02; }
-    } else { c.vx *= 0.5; c.vz *= 0.5; }
-  } else { c.vx *= 0.96; c.vz *= 0.96; }
+
   if (c.type === 2 && c.fuel > 0) { // furnace cart burns on or off rail
     c.fuel--;
     let fx = c.vx, fz = c.vz; const fs = Math.hypot(fx, fz);
-    if (fs < 0.01) { fx = dx; fz = dz; } else { fx /= fs; fz /= fs; }
+    if (fs < 0.01) { fx = xD / length; fz = zD / length; } else { fx /= fs; fz /= fs; }
     c.vx += fx * 0.0075; c.vz += fz * 0.0075;
     if (c.fuel === 0) syncCartMeta263(s, c);
   }
-  let cap = Math.hypot(c.vx, c.vz);
-  if (cap > 0.4) { c.vx *= 0.4 / cap; c.vz *= 0.4 / cap; } // 8 blocks/s cap
-  if (rid === LEGACY_RAIL_ACTIV) {
+
+  // Keep the existing real max-speed clamp after natural slowdown.
+  const moveLimit = maxSpeed * (id === s.ridingCart ? 0.75 : 1.0);
+  const cap = Math.hypot(c.vx, c.vz);
+  if (cap > moveLimit) { c.vx *= moveLimit / cap; c.vz *= moveLimit / cap; }
+
+  if (info.kind === 'activator_rail') {
+    const powered = info.powered;
     // MinecartHopper.activateMinecart: powered disables suction, unpowered enables it.
     if (c.type === 5) {
       const want = !powered;
@@ -665,27 +888,9 @@ export function cartMove263(s, id, c) {
       if (c.type === 6 && (c.cmd || '') && (c.age % 4 === 0) && typeof s.cmdbExec === 'function') s.cmdbExec(0, 0, 0, id);
     }
   }
-  let mx = c.x + c.vx, mz = c.z + c.vz, bump = false;
-  if (solidCellAt(s, mx, c.y + 0.1, c.z) || solidCellAt(s, mx, c.y + 0.65, c.z)) { mx = c.x; bump = true; }
-  if (solidCellAt(s, mx, c.y + 0.1, mz) || solidCellAt(s, mx, c.y + 0.65, mz)) { mz = c.z; bump = true; }
-  if (bump) { c.vx = 0; c.vz = 0; }
-  c.x = mx; c.z = mz;
-  let ty = ry + 0.35;
-  const nx = Math.floor(c.x), nz = Math.floor(c.z);
-  for (const yy of [Math.floor(c.y), Math.floor(c.y) + 1, Math.floor(c.y) - 1]) {
-    if (isRailAt(s, nx, yy, nz)) {
-      const sh2 = cellMeta(s.getBlock(nx, yy, nz)) & 7;
-      ty = yy + 0.35;
-      if (sh2 >= 2 && sh2 <= 5) {
-        const alongX = sh2 === 2 || sh2 === 3;
-        const up = sh2 === 2 ? 1 : sh2 === 3 ? -1 : sh2 === 5 ? 1 : -1;
-        const prog = alongX ? c.x - nx : c.z - nz;
-        ty = yy + 0.35 + (up > 0 ? prog : 1 - prog);
-      }
-      break;
-    }
-  }
-  c.y = ty; c.vy = 0;
+
+  c.y = simY + CART_RAIL_Y_OFFSET;
+  c.vy = 0;
   if (Math.hypot(c.vx, c.vz) > 0.02) c.yaw = Math.atan2(-c.vx, c.vz) * 180 / Math.PI;
   if (id === s.ridingCart && s.pos) { s.pos.x = c.x; s.pos.y = c.y - 0.35; s.pos.z = c.z; }
   if ((s.tickN + id) % 3 === 0) s.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: true });
@@ -708,12 +913,14 @@ export function cartDerailed263(s, id, c) {
 
 export function spawnerCartTick263(s, _id, c) {
   if (!s.mobs) return;
-  c.spawnDelay = (c.spawnDelay === undefined ? 200 : c.spawnDelay | 0) - 1;
+  // BaseSpawner with empty SpawnData/SpawnPotentials has no entity to spawn.
+  if (c.spawnType === null || c.spawnType === undefined) return;
+  c.spawnDelay = (c.spawnDelay === undefined ? 20 : c.spawnDelay | 0) - 1;
   if (c.spawnDelay > 0) return;
   const px = s.pos ? s.pos.x : c.x, pz = s.pos ? s.pos.z : c.z;
   const playerRange = c.requiredPlayerRange ?? 16;
   if (Math.hypot(c.x - px, c.z - pz) > playerRange) { c.spawnDelay = 20; return; }
-  const type = c.spawnType || 90;
+  const type = c.spawnType;
   const range = c.spawnRange ?? 4;
   const maxNearby = c.maxNearbyEntities ?? 6;
   let nearby = 0;
@@ -841,7 +1048,7 @@ export function cartNbt263(c) {
   if (c.type === 3) out.fuse = c.fuse ?? -1;
   if (c.type === 5) out.Enabled = c.enabled !== false;
   if (c.type === 4) {
-    out.SpawnType = c.spawnType || 90;
+    if (c.spawnType !== null && c.spawnType !== undefined) out.SpawnType = c.spawnType | 0;
     out.Delay = c.spawnDelay | 0;
     out.MinSpawnDelay = c.minSpawnDelay ?? 200;
     out.MaxSpawnDelay = c.maxSpawnDelay ?? 800;
@@ -863,5 +1070,6 @@ export default {
   useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263,
   fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263,
   cartDropItemName263, cartMove263, cartDerailed263, spawnerCartTick263,
+  railInfoAt263, railPos263,
   cartsTick263, packCarts263, loadCarts263, cartNbt263,
 };

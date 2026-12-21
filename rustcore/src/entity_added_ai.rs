@@ -1712,8 +1712,27 @@ fn illusioner_tick(host: &mut dyn Host, m: &mut [f64; 32], x: &mut [f64; 64], px
 // ---- 144 piglin -------------------------------------------------------------
 const BARTER_TOTAL_WEIGHT: u32 = 469;
 const BARTER_WEIGHTS: [u32; 19] = [5, 8, 8, 8, 10, 10, 10, 10, 20, 20, 40, 40, 40, 40, 40, 40, 40, 40, 40];
-fn barter_drop(host: &mut dyn Host, m: &[f64; 32], item: f64, count: f64, damage: f64) {
-    host.push_event([EV_SPAWN_DROP, item, count, m[M_X], m[M_Y] + 1.0, m[M_Z], damage, 0.0, 0.0, 0.0, 0.0, 0.0]);
+// EnchantRandomlyFunction: choice via Util.getRandomSafe (one nextInt(size))
+// then Mth.nextInt(minLevel, maxLevel). The 26.3 soul_speed entry has
+// max_level 3, so the level draw is nextInt(3)+1; the enchantment id is 83.
+const SOUL_SPEED_ENCH_ID: f64 = 83.0;
+const SOUL_SPEED_MAX_LEVEL: u32 = 3;
+// Extended SPAWN_DROP payload: field 8 = NBT kind (0 none, 1 enchant list),
+// field 9 = enchantment id, field 10 = level, field 11 = key (1 stored, 2 ench).
+const NBT_ENCHANT_KEY_STORED: f64 = 1.0;
+const NBT_ENCHANT_KEY_ENCH: f64 = 2.0;
+fn barter_drop(
+    host: &mut dyn Host,
+    m: &[f64; 32],
+    item: f64,
+    count: f64,
+    damage: f64,
+    nbt: (f64, f64, f64, f64),
+) {
+    host.push_event([
+        EV_SPAWN_DROP, item, count, m[M_X], m[M_Y] + 1.0, m[M_Z], damage, 0.0,
+        nbt.0, nbt.1, nbt.2, nbt.3,
+    ]);
 }
 fn piglin_barter_roll(host: &mut dyn Host, m: &[f64; 32]) {
     // gameplay/piglin_bartering: 19 weighted entries, one roll; same RNG order
@@ -1724,28 +1743,41 @@ fn piglin_barter_roll(host: &mut dyn Host, m: &[f64; 32]) {
         if pick < *w as i32 { idx = i; break; }
         pick -= *w as i32;
     }
-    let (item, count, damage): (f64, f64, f64) = match idx {
-        0 => { host.rnd_int(1); (403.0, 1.0, 0.0) } // enchanted book (soul_speed)
-        1 => { host.rnd_int(1); (309.0, 1.0, 0.0) } // iron boots (soul_speed)
-        2 => (373.0, 1.0, 8195.0), // potion of fire resistance
-        3 => (373.0, 1.0, 24579.0), // splash potion of fire resistance
-        4 => (373.0, 1.0, 0.0), // water bottle
-        5 => (6271.0, (10 + host.rnd_int(27)) as f64, 0.0),
-        6 => (368.0, (2 + host.rnd_int(3)) as f64, 0.0),
-        7 => (3063.0, 1.0, 0.0),
-        8 => (287.0, (3 + host.rnd_int(7)) as f64, 0.0),
-        9 => (406.0, (5 + host.rnd_int(8)) as f64, 0.0),
-        10 => (49.0, 1.0, 0.0),
-        11 => (3185.0, (1 + host.rnd_int(3)) as f64, 0.0),
-        12 => (385.0, 1.0, 0.0),
-        13 => (334.0, (2 + host.rnd_int(3)) as f64, 0.0),
-        14 => (88.0, (2 + host.rnd_int(7)) as f64, 0.0),
-        15 => (112.0, (2 + host.rnd_int(7)) as f64, 0.0),
-        16 => (439.0, (6 + host.rnd_int(7)) as f64, 0.0),
-        17 => (13.0, (8 + host.rnd_int(9)) as f64, 0.0),
-        _ => (2433.0, (8 + host.rnd_int(9)) as f64, 0.0),
+    let (item, count, damage, nbt): (f64, f64, f64, (f64, f64, f64, f64)) = match idx {
+        0 => {
+            // book -> EnchantRandomlyFunction picks the only option (nextInt(1)),
+            // rolls soul_speed's 1..3 level, then EnchantmentHelper turns the
+            // book into an enchanted_book with StoredEnchantments.
+            host.rnd_int(1);
+            let lvl = 1 + host.rnd_int(SOUL_SPEED_MAX_LEVEL);
+            (403.0, 1.0, 0.0, (1.0, SOUL_SPEED_ENCH_ID, lvl as f64, NBT_ENCHANT_KEY_STORED))
+        }
+        1 => {
+            // iron_boots: same random-enchant path, but the boots keep their
+            // item id and carry the soul_speed entry in `ench`.
+            host.rnd_int(1);
+            let lvl = 1 + host.rnd_int(SOUL_SPEED_MAX_LEVEL);
+            (309.0, 1.0, 0.0, (1.0, SOUL_SPEED_ENCH_ID, lvl as f64, NBT_ENCHANT_KEY_ENCH))
+        }
+        2 => (373.0, 1.0, 8195.0, (0.0, 0.0, 0.0, 0.0)), // potion of fire resistance
+        3 => (373.0, 1.0, 24579.0, (0.0, 0.0, 0.0, 0.0)), // splash potion of fire resistance
+        4 => (373.0, 1.0, 0.0, (0.0, 0.0, 0.0, 0.0)), // water bottle
+        5 => (6271.0, (10 + host.rnd_int(27)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        6 => (368.0, (2 + host.rnd_int(3)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        7 => (3063.0, 1.0, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        8 => (287.0, (3 + host.rnd_int(7)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        9 => (406.0, (5 + host.rnd_int(8)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        10 => (49.0, 1.0, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        11 => (3185.0, (1 + host.rnd_int(3)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        12 => (385.0, 1.0, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        13 => (334.0, (2 + host.rnd_int(3)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        14 => (88.0, (2 + host.rnd_int(7)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        15 => (112.0, (2 + host.rnd_int(7)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        16 => (439.0, (6 + host.rnd_int(7)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        17 => (13.0, (8 + host.rnd_int(9)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
+        _ => (2433.0, (8 + host.rnd_int(9)) as f64, 0.0, (0.0, 0.0, 0.0, 0.0)),
     };
-    barter_drop(host, m, item, count, damage);
+    barter_drop(host, m, item, count, damage, nbt);
 }
 fn piglin_tick(host: &mut dyn Host, m: &mut [f64; 32], x: &mut [f64; 64], px: f64, py: f64, pz: f64, dist: f64) -> u8 {
     if x[X_AI_CD] > 0.0 { x[X_AI_CD] -= 1.0; }

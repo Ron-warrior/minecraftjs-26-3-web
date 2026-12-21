@@ -852,6 +852,11 @@ function normalizeProcessorSpec(spec) {
   if (typeof spec === 'object') {
     if (Array.isArray(spec.processors)) return spec.processors;
     if (spec.processor_type || spec.type) return [spec];
+    // Holder<StructureProcessorList> JSON ({id: "minecraft:fossil_rot"}).
+    if (typeof spec.id === 'string') {
+      const j = getProcessorList(spec.id);
+      return j ? normalizeProcessorSpec(j) : [];
+    }
   }
   return [];
 }
@@ -1450,29 +1455,51 @@ function isAirName(name) {
   return name === 'air' || name === 'cave_air' || name === 'void_air';
 }
 
-function fluidSourceAt(world, x, y, z) {
+// FluidState of a cell for StructureTemplate APPLY_WATERLOGGING: source and
+// flowing water both count (SimpleWaterloggedBlock.placeLiquid accepts any
+// water fluid state); lava never fills a waterloggable block. A waterlogged
+// block's own fluid state is a water source. Neighbour fluids are not read
+// here: vanilla applies the cell's own replaced fluid state and lets the
+// scheduled fluid tick queue fill neighbours later.
+function fluidStateAt(world, x, y, z) {
   if (!world || typeof world.stateAt !== 'function') return null;
   let st;
   try { st = world.stateAt(x, y, z); } catch { return null; }
   if (st == null) return null;
   const b = blockForState(st);
-  if (!b || (b.name !== 'water' && b.name !== 'lava')) return null;
-  const lvl = valueOfState263(st, 'level');
-  if (lvl !== undefined && String(lvl) !== '0') return null;
-  return b.name;
+  if (!b) return null;
+  if (b.name === 'water' || b.name === 'lava') {
+    let lvl;
+    try { lvl = valueOfState263(st, 'level'); } catch { lvl = undefined; }
+    return { name: b.name, source: lvl === undefined || String(lvl) === '0' };
+  }
+  try {
+    const wl = valueOfState263(st, 'waterlogged');
+    if (wl === true || String(wl) === 'true') return { name: 'water', source: true };
+  } catch { /* not waterloggable */ }
+  return null;
 }
 
-// Item 12: neighbour fill loop. A waterloggable cell is waterlogged when the
-// cell itself or any of its six neighbours holds water (vanilla water fluid
-// updating a LiquidBlockContainer next to a source).
-const FLUID_NEIGHBOURS263 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-function fluidSourceAtOrNeighbour(world, x, y, z) {
-  const own = fluidSourceAt(world, x, y, z);
-  if (own) return own;
-  for (const [dx, dy, dz] of FLUID_NEIGHBOURS263) {
-    if (fluidSourceAt(world, x + dx, y + dy, z + dz) === 'water') return 'water';
+function canAcceptWaterLiquid263(name, state) {
+  // SlabBlock refuses LiquidBlockContainer placement on a double slab.
+  if (/_slab$/.test(name || '')) {
+    let type;
+    try { type = valueOfState263(state, 'type'); } catch { type = undefined; }
+    if (type !== undefined && String(type) === 'double') return false;
   }
-  return null;
+  return true;
+}
+
+// Keep every rotated/mirrored property while flipping waterlogged true.
+function withWaterloggedState263(state) {
+  const b = blockForState(state);
+  if (!b) return state;
+  const props = {};
+  for (const p of (b.states || [])) {
+    try { props[p.name] = valueOfState263(state, p.name); } catch { /* keep */ }
+  }
+  props.waterlogged = true;
+  try { return stateWith263(b.name, props); } catch { return state; }
 }
 
 function runTemplate(templateIdOrObj, optsIn, collector) {
@@ -1487,6 +1514,7 @@ function runTemplate(templateIdOrObj, optsIn, collector) {
   const mirror = mirrorName(opts.mirror);
   const clip = normalizeClip(opts.clip);
   const referencePos = opts.referencePos ? normalizePos(opts.referencePos) : origin;
+  const targetPosition = opts.targetPosition ? normalizePos(opts.targetPosition) : origin;
   const world = opts.world || null;
   const keepJigsaw = !!opts.keepJigsawBlocks;
   const placeAir = opts.placeAir !== false;
@@ -1521,7 +1549,7 @@ function runTemplate(templateIdOrObj, optsIn, collector) {
   const paletteBlocks = (palettes[paletteIdx % palettes.length] || palettes[0]).blocks || [];
 
   const settings = {
-    processorRandom: null,
+    processorRandom: normalizeRandom(opts.processorRandom || null),
     worldSeed,
     rotation,
     mirror,
@@ -1536,20 +1564,25 @@ function runTemplate(templateIdOrObj, optsIn, collector) {
   // BlockIgnore(STRUCTURE_AND_AIR) after the element + projection processors.
   const legacy = opts.legacy === true || opts.elementType === 'legacy_single_pool_element'
     || opts.poolElementType === 'legacy_single_pool_element';
-  if (!legacy) specs.push({ processor_type: 'minecraft:block_ignore', blocks: ['minecraft:structure_block'] });
-  if (!keepJigsaw) specs.push({ processor_type: 'minecraft:jigsaw_replacement' });
+  // TemplateFeature/FossilFeature build a bare StructurePlaceSettings: no
+  // implicit BlockIgnore/JigsawReplacement processors are added.
+  const bareSettings = !!opts.noDefaultProcessors;
+  if (!bareSettings) {
+    if (!legacy) specs.push({ processor_type: 'minecraft:block_ignore', blocks: ['minecraft:structure_block'] });
+    if (!keepJigsaw) specs.push({ processor_type: 'minecraft:jigsaw_replacement' });
+  }
   for (const p of normalizeProcessorSpec(opts.processors)) specs.push(p);
   if (projection === 'terrain_matching') {
     specs.push({ processor_type: 'minecraft:gravity', heightmap: 'WORLD_SURFACE_WG', offset: -1 });
   }
-  if (legacy && !(specs.length && isStructureAndAirIgnoreSpec(specs[specs.length - 1]))) {
+  if (!bareSettings && legacy && !(specs.length && isStructureAndAirIgnoreSpec(specs[specs.length - 1]))) {
     specs.push({ processor_type: 'minecraft:block_ignore', blocks: ['minecraft:air', 'minecraft:structure_block'] });
   }
   const procs = specs.map((s) => makeProcessor(s, env, settings));
   const processAll = procs.some((p) => p.evaluatesEntirePieceState);
 
   const ctx = makeCtx(env, settings);
-  ctx.targetPosition = origin;
+  ctx.targetPosition = targetPosition;
   ctx.referencePos = referencePos;
   ctx.heightAt = heightAt;
   ctx.worldState = (info) => {
@@ -1598,15 +1631,16 @@ function runTemplate(templateIdOrObj, optsIn, collector) {
     if (finalName === 'structure_void' || finalName === 'structure_block') continue;
     if (!placeAir && isAirName(info.raw?.name ?? '') && isAir263(outState)) continue;
     let emitState = outState;
-    // APPLY_WATERLOGGING: source fluid at the target cell fills waterloggable blocks.
+    // APPLY_WATERLOGGING (StructureTemplate.placeInWorld): liquid replaced at
+    // the block's own cell is passed to LiquidBlockContainer.placeLiquid.
+    // Flowing water is a water fluid state too, so it waterlogs the cell;
+    // lava and neighbour fluids do not (the fluid tick queue spreads later).
     if (liquidSettings !== 'IGNORE_WATERLOGGING' && world && typeof world.stateAt === 'function') {
-      const fluid = fluidSourceAtOrNeighbour(world, px, py, pz);
-      if (fluid && fb) {
+      const prevFluid = fluidStateAt(world, px, py, pz);
+      if (prevFluid && prevFluid.name === 'water' && fb && canAcceptWaterLiquid263(finalName, outState)) {
         let wl = false;
         for (const p of (fb.states || [])) if (p.name === 'waterlogged' && p.type === 'bool') { wl = true; break; }
-        if (wl) {
-          try { emitState = stateWith263(finalName, { waterlogged: true }); } catch { /* keep */ }
-        }
+        if (wl) emitState = withWaterloggedState263(outState);
       }
     }
     let nbt = info.nbt;

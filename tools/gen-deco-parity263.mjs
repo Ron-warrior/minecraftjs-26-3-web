@@ -14,7 +14,7 @@ import fs from 'node:fs';
 const ROOT = process.cwd() + '/';
 const FIXTURE = 'tests/fixtures/263-deco-parity.json';
 const CHECK = process.argv.includes('--check');
-const NOTE = 'Golden decorated-chunk hashes regenerated 2026-12-20 after item 10 real 26.3 structure templates (wasm density path).';
+const NOTE = 'Golden decorated-chunk hashes regenerated 2026-12-21 after item 13 real 26.3 TemplateFeature/FossilFeature placement (wasm density path).';
 
 const load = (p) => JSON.parse(fs.readFileSync(ROOT + p, 'utf8'));
 const tables = {

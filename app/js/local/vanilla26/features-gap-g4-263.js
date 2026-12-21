@@ -5,6 +5,7 @@ import {
   hasTemplatePack, tryLoadDefaultPackNode, getTemplate, placeTemplate,
   transformedSize, resolveId,
 } from './template263.js';
+import { blockForState as blockStateOf263 } from '../../modules/shared.js';
 
 const f = Math.fround;
 
@@ -292,52 +293,140 @@ function makeScatteredOre(config, api) {
 }
 
 // ---- fossil -------------------------------------------------------------
-// 26.3 FossilFeature: pick a base and an overlay template (both uniformly
-// from their configured lists), use one shared random rotation and place the
-// base with fossil_processors, then the overlay centered on the base
-// (X/Z half-size difference, same Y) with overlay_processors. The real jar
-// templates are fossil/{spine_*,skull_*} and their *_coal / *_diamonds
-// overlays. max_empty_corners_allowed is accepted and not used here: our
-// template emitter writes only non-air blocks and has no empty-corner gate.
+// Exact 26.3 FossilFeature (net.minecraft.world.level.levelgen.feature.
+// FossilFeature):
+//   rotation = Rotation.getRandom(random) -> nextInt(4)
+//   fossilIndex = random.nextInt(fossilStructures.size())
+//   boundingBox = chunk +-16 blocks, full world height
+//   size = base.getSize(rotation); lowCorner = origin - (size/2, 0, size/2)
+//   lowestSurfaceY = min(origin.y, OCEAN_FLOOR_WG height over the footprint)
+//   targetY = max(lowestSurfaceY - 15 - nextInt(10), minY + 10)
+//   targetPos = getZeroPositionWithTransform(lowCorner.atY(targetY), NONE, rot)
+//   countEmptyCorners(boundingBox) > max_empty_corners_allowed -> false
+//   base.placeInWorld(fossil_processors), overlay.placeInWorld(overlay_processors)
+// Both templates use the SAME index and the SAME targetPos; palette picks and
+// BlockRotProcessor draws come from the feature's WorldgenRandom.
 
-function pickUniform(list, rng) {
-  const n = list.length;
-  const i = rng && typeof rng.nextInt === 'function'
-    ? rng.nextInt(n)
-    : Math.floor((rng && rng.nextFloat ? rng.nextFloat() : 0) * n);
-  return list[Math.max(0, Math.min(n - 1, i))];
+function zeroShiftForSize(size, rotation) {
+  const sx = size[0] | 0, sz = size[2] | 0;
+  if (rotation === 1) return [sz - 1, 0, 0];
+  if (rotation === 2) return [sx - 1, 0, sz - 1];
+  if (rotation === 3) return [0, 0, sx - 1];
+  return [0, 0, 0];
+}
+
+function fossilBlockName(api, state) {
+  const b = api && typeof api.blockForState === 'function'
+    ? api.blockForState(state) : blockStateOf263(state);
+  return b ? b.name : '';
 }
 
 function makeFossil(config, api) {
   const baseList = Array.isArray(config.fossil_structures) ? config.fossil_structures : [];
   const overlayList = Array.isArray(config.overlay_structures) ? config.overlay_structures : [];
+  const maxEmptyCorners = Number.isFinite(Number(config.max_empty_corners_allowed))
+    ? Number(config.max_empty_corners_allowed) | 0 : 4;
   return {
     place(ctx, rng, origin) {
-      if (!baseList.length || !overlayList.length) return false;
+      if (!baseList.length || !overlayList.length || baseList.length !== overlayList.length) return false;
       if (!hasTemplatePack() && !tryLoadDefaultPackNode()) return false;
-      const rotation = rng && typeof rng.nextInt === 'function' ? rng.nextInt(4) : 0;
-      const baseId = resolveId(pickUniform(baseList, rng));
-      const overlayId = resolveId(pickUniform(overlayList, rng));
-      const ox = origin.x | 0, oy = origin.y | 0, oz = origin.z | 0;
-      let placed = 0;
+      if (!rng || typeof rng.nextInt !== 'function') return false;
+      const world = ctx.world;
+      const minY = Number.isFinite(world.minY) ? world.minY | 0 : -64;
+      const height = Number.isFinite(world.height) ? world.height | 0 : 384;
+      const maxY = minY + height - 1;
+      // Rotation.getRandom(random).
+      const rotation = rng.nextInt(4);
+      // One index selects both the base and its paired overlay template.
+      const fossilIndex = rng.nextInt(baseList.length);
+      const baseId = resolveId(baseList[fossilIndex]);
+      const overlayId = resolveId(overlayList[fossilIndex]);
+      let baseT, overlayT;
       try {
-        placed += placeTemplate(baseId, {
-          origin: { x: ox, y: oy, z: oz }, rotation, mirror: false,
-          processors: config.fossil_processors, world: ctx.world, rng,
-        });
-        const baseT = getTemplate(baseId), overT = getTemplate(overlayId);
-        const bs = transformedSize(baseT.size, rotation);
-        const os = transformedSize(overT.size, rotation);
-        const dx = (bs[0] - os[0]) >> 1;
-        const dz = (bs[2] - os[2]) >> 1;
-        placed += placeTemplate(overlayId, {
-          origin: { x: ox + dx, y: oy, z: oz + dz }, rotation, mirror: false,
-          processors: config.overlay_processors, world: ctx.world, rng,
-        });
+        baseT = getTemplate(baseId);
+        overlayT = getTemplate(overlayId);
       } catch (e) {
-        return placed > 0;
+        return false;
       }
-      return placed > 0;
+      if (!baseT || !overlayT) return false;
+      if (!Array.isArray(baseT.palettes) || !baseT.palettes.length) return false;
+      if (!Array.isArray(overlayT.palettes) || !overlayT.palettes.length) return false;
+      const ox = origin.x | 0, oy = origin.y | 0, oz = origin.z | 0;
+      const chunkX = Math.floor(ox / 16), chunkZ = Math.floor(oz / 16);
+      const minX = chunkX * 16 - 16, maxX = chunkX * 16 + 31;
+      const minZ = chunkZ * 16 - 16, maxZ = chunkZ * 16 + 31;
+      const clip = [minX, minY, minZ, maxX, maxY, maxZ];
+      const size = transformedSize(baseT.size, rotation);
+      const lowCorner = { x: ox - (size[0] >> 1), y: oy, z: oz - (size[2] >> 1) };
+      let lowestSurfaceY = oy;
+      if (typeof world.heightAt === 'function') {
+        for (let xscan = 0; xscan < size[0]; xscan++) {
+          for (let zscan = 0; zscan < size[2]; zscan++) {
+            const h = world.heightAt(lowCorner.x + xscan, lowCorner.z + zscan, 'OCEAN_FLOOR_WG');
+            if (Number.isFinite(h) && h < lowestSurfaceY) lowestSurfaceY = h | 0;
+          }
+        }
+      }
+      const targetY = Math.max(lowestSurfaceY - 15 - rng.nextInt(10), minY + 10);
+      const baseZero = zeroShiftForSize(baseT.size, rotation);
+      const targetPos = {
+        x: lowCorner.x + baseZero[0], y: targetY, z: lowCorner.z + baseZero[2],
+      };
+      // getBoundingBox(settings, targetPos) with rotation pivot 0 is the
+      // transformed footprint starting at lowCorner.
+      const box = [
+        lowCorner.x, targetY, lowCorner.z,
+        lowCorner.x + size[0] - 1, targetY + size[1] - 1, lowCorner.z + size[2] - 1,
+      ];
+      // countEmptyCorners: 8 box corners; air / water / lava count as empty.
+      let emptyCorners = 0;
+      for (const cy of [box[1], box[4]]) {
+        for (const cx of [box[0], box[3]]) {
+          for (const cz of [box[2], box[5]]) {
+            const nm = fossilBlockName(api, world.stateAt(cx, cy, cz));
+            const air = !nm || nm === 'air' || nm === 'cave_air' || nm === 'void_air';
+            if (air || nm === 'water' || nm === 'lava') emptyCorners++;
+          }
+        }
+      }
+      if (emptyCorners > maxEmptyCorners) return false;
+      const recordBe = (x, y, z, nbt, info) => {
+        const blk = info && info.name ? info.name : '';
+        if (api && typeof api.recordBlockEntity === 'function') api.recordBlockEntity(ctx, x, y, z, nbt, blk, info);
+        else if (ctx && typeof ctx.onBlockEntity === 'function') ctx.onBlockEntity(x, y, z, nbt, blk, info);
+        else if (world && typeof world.recordFeatureBlockEntity === 'function') world.recordFeatureBlockEntity(x, y, z, blk, nbt);
+      };
+      const placeOne = (id, tmpl, processors) => {
+        const palettes = tmpl.palettes;
+        // getRandomPalette draws nextInt(paletteCount) from settings.random.
+        const palette = rng.nextInt(palettes.length);
+        const zero = zeroShiftForSize(tmpl.size, rotation);
+        const jsOrigin = {
+          x: targetPos.x - zero[0], y: targetPos.y, z: targetPos.z - zero[2],
+        };
+        placeTemplate(id, {
+          origin: jsOrigin,
+          targetPosition: targetPos,
+          referencePos: targetPos,
+          rotation,
+          mirror: 'NONE',
+          palette,
+          processors,
+          clip,
+          world,
+          random: rng,
+          processorRandom: rng,
+          noDefaultProcessors: true,
+          onBlockEntity: recordBe,
+        });
+      };
+      try {
+        placeOne(baseId, baseT, config.fossil_processors);
+        placeOne(overlayId, overlayT, config.overlay_processors);
+      } catch (e) {
+        return false;
+      }
+      return true;
     },
   };
 }

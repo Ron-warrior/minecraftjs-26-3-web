@@ -1,8 +1,15 @@
-# Full 26.3 audit (rebuilt 2026-12-20)
+# Full 26.3 audit (rebuilt 2026-12-21)
 
-Current content audit of the tree at main `9c1ed3b9`, after items 1-9, with
-item 10 (structure template fidelity) added.
-Every number here was re-run on 2026-12-20 with the real 26.3 client jar
+Current content audit of the tree at main `dfab2eb8` (item 12), with item 13
+complete: exact `OceanMonumentPieces` generator with the real
+`required_ocean_monument_surrounding` gate, exact 26.3
+`TemplateFeature`/`FossilFeature` JS path, real hanging-sign block models and
+back-face editor, per-item chiseled-bookshelf spines, the full scheduled
+waterlogging fluid tick queue, Rust piglin barter NBT through
+`EV_SPAWN_DROP`, the gap-1 loot/spawn fixes and real other-entity
+physics/interpolation. Remaining limits and plain reasons are in the open
+list below and in the handoff `NOTES.md`.
+Every number here was re-run on 2026-12-21 with the real 26.3 client jar
 present in `external/vanilla263/` (and the checked-in "OK without jar" data
 when it is absent). The detailed headline table, the current open list with
 sizes and owners, and the check log are in
@@ -36,7 +43,7 @@ data.
 | Structures | 52 types, 21 sets | 52 / 21; real 26.3 JSON defs and sets from item 10 (jigsaw and non-jigsaw layouts, biome gates, spawn overrides, template records) | 0 |
 | Structure templates | 1,511 `.nbt` | 1,511, all load; `structure-templates.bin` 5,253,476 bytes; 1,170,664 blocks incl. 607,252 air and 4,272 jigsaw blocks; paint pack `structure-templates-paint.bin` 1,507,116 bytes | 0 |
 | Template pools / processor lists | 245 / 40 | 245 / 40 | 0 |
-| Structure loot tables | 137 non-block, non-entity 26.3 tables | 137 real tables in `app/data/mc263-structure-loot.json` (206,142 bytes); 0 unsupported features, 0 unmapped names; `structureChests` records roll from them; decorated pots roll `pots/trial_chambers/*` (1 slot) through the same path | 0 |
+| Structure loot tables | 137 non-block, non-entity 26.3 tables | 137 real tables in `app/data/mc263-structure-loot.json` (221,835 bytes); 0 unsupported features, 0 unmapped names; `structureChests` records roll from them; decorated pots roll `pots/trial_chambers/*` (1 slot) through the same path | 0 |
 | Blockstate files | 1,286 | 1,286; 0 missing models/textures; 2,599 models and 1,288 textures referenced by blockstates | 0 |
 | Pack assets | - | 4,192 models, 4,195 textures, 1,658 item definitions, 2,042 recipe files, 4,961 oggs, 300 block tag files | 0 |
 | Paintings | 51 | 51 | 0 |
@@ -58,10 +65,15 @@ data.
   0 name gaps; 7 technical aliases map to the closest real item.
 - Creative: 14 real 26.3 tabs in order; 1,657 non-air items all in a content
   tab and search; 22 vanilla-omitted items appended to `op`.
-- Chiseled bookshelf and hanging signs are wired in item 12: chiseled
-  bookshelf six-slot block entity, insert/remove sounds and drops, comparator
-  output, NBT save/load and renderer; hanging signs attach/drop/support,
-  editor, glow/wax/color, front/back text, NBT save/load and renderer.
+- Chiseled bookshelf and hanging signs are wired in item 12 (block entity,
+  insert/remove sounds and drops, comparator output, NBT save/load,
+  attach/drop/support, glow/wax/color and text). Item 13 adds real 26.3
+  hanging-sign block models for all 13 wood types (ceiling unattached,
+  ceiling attached and wall; boards, brackets and chain links from real atlas
+  textures) and front-plus-back four-line editing in the sign editor. The
+  chiseled bookshelf now renders five per-item spine variants (`book`,
+  `enchanted_book`, `written_book`, `writable_book`, `knowledge_book`) with
+  3D spine models and atlas sprites generated from real 26.3 item palettes.
 - Decorated pots: 23 sherd items and 4 faces are live and render; item 12 adds
   wobble animation, item insert/remove clicks/sounds, comparator output by
   item, brushing and the 6 archaeology loot tables.
@@ -104,7 +116,9 @@ data.
 
 - 67 biomes, 86 biome tags, 240 features, 273 placed feature files.
 - Feature table: 373 placed entries; 357 Rust-supported; 16 template/fossil
-  entries use the JS fallback.
+  entries use the JS fallback. All 16 now run exact 26.3 `TemplateFeature` or
+  `FossilFeature` behaviour on that JS path; the Rust kernel still marks
+  `template`/`fossil` unsupported.
 - 52 structure types, 21 structure sets, 1,511 real templates, 245 pools,
   40 processor lists. 0 structure types missing.
 - Item 10 makes the structure templates real: 26.3 starts (start_pool, size,
@@ -120,7 +134,7 @@ data.
   loot tables (decorated pots roll their real `pots/trial_chambers/*` table
   into the single-slot `chestLoot` map and `structureBlockEntities` entries
   clear on block clear), spawn overrides per real JSON, and the Rust template
-  painter (1,507,116-byte pack, wasm 1,585,147 bytes) with a JS fallback flag
+  painter (1,507,116-byte pack, wasm 1,585,301 bytes) with a JS fallback flag
   and 4,553 parity checks. Item 11 replaces the terrain-adaptation pass with
   a real Beardifier density pass in the JS and Rust terrain paths
   (  `final_density`'s `minecraft:beardifier` node; real `beard_thin`,
@@ -136,37 +150,107 @@ data.
   `MaterialSystem` and `StructureTemplate` twins are optimisation-only, and
   the `ConcentricRingsStructurePlacement` patch only changes a ring-position
   accessor and radius config.
-- Item 12 closes the part 9 carryovers: waterlogging now runs a neighbour
-  fill loop in `template263.js`, `templates-pass263.js` and `server.js`;
-  `structureBlockEntities`, `structureEntitiesAll`,
-  `structureEntitiesSpawned` and `blockEntityExtra` are saved and restored
-  with the world; the procedural `ocean_monument` now lays out the real
-  58x23x58 y39..61 footprint with prismarine-brick shell/roof, dark
-  prismarine frame, sea-lantern windows, four water entrances, flooded
-  interior, four sponge wings, pillars and a 2x2x2 gold-block treasure room
-  (Still procedural: no vanilla room graph/RNG, because 26.3 has no monument
-  `.nbt` templates).
-- Still approximated: loot/spawn details from gap 1 (enchant_with_levels,
-  set_damage, synthetic map id, shuffle/split slot placement, 1/3 spawn
-  override pack chance), 16 template/fossil features on the JS fallback, and
-  the hanging-sign mesh reuses the sign board rather than the exact 26.3
-  hanging-sign model.
+- Item 12 closed the part 9 carryovers: `structureBlockEntities`,
+  `structureEntitiesAll`, `structureEntitiesSpawned` and `blockEntityExtra`
+  save and restore with the world. Item 13 replaces the bounded waterlogging
+  neighbour pass with the real scheduled fluid tick queue (waterlogged cells
+  as sources at the 5-tick water delay, one hop per scheduled tick, `wl`
+  flags preserved across `rebaseQueue` and dimension state packing, JS
+  fallback for waterlog-relevant Rust fluid batches, template placement
+  following `StructureTemplate.APPLY_WATERLOGGING`; the 150-entry / 8 ms tick
+  pacing cap stays). Item 13 also replaces the procedural monument shell with
+  the exact 26.3 `OceanMonumentPieces` generator (`ocean-monument263.js`):
+  full room-definition graph and RNG order, all 12 piece IDs, all fitters,
+  N/E/S/W orientation order, every `postProcess` block/write order,
+  sea-level handling, the gold core, wet-sponge clusters and the three elder
+  guardian spawns. `structures263.js` applies the real 29-block
+  `required_ocean_monument_surrounding` quart cube around `chunkMin+9` at sea
+  level and checks `has_structure/ocean_monument` at the real
+  `onTopOfChunkCenter` stub height (`getFirstOccupiedHeight = getBaseHeight -
+  1`, chunk middle) before creating a start; the real candidate `(-50,-335)`
+  now yields no start. The deterministic shell stays only as the exception
+  fallback; the Rust structures facade delegates monument starts, painting
+  and entity records to the shared JS generator (the old Rust
+  `monument_paint` is unused). The 16 template/fossil placed entries now use
+  exact 26.3 `TemplateFeature`/`FossilFeature` algorithms on the JS path
+  (all 28 referenced `.nbt` templates load). Item 13 carries piglin barter
+  NBT through Rust `EV_SPAWN_DROP` fields 8-11 (`kind`, enchant id, level,
+  key): `eventToLive` decodes enchanted books to `StoredEnchantments` and
+  iron boots to `ench` for soul speed 1..maxLevel, and `mobs.js` forwards
+  `e.nbt` to `spawnDrop`, matching the JS roll. Item 13 also closes gap-1
+  loot/spawn details: full 26.3 `EnchantmentHelper` behaviour for
+  `enchant_with_levels`/`enchant_randomly` (costs, primary/supported item
+  tags, weights, compatibility, book transmutation, multiple compatible
+  enchants and real levels), fractional `set_damage`, exact `LootTable.fill`
+  slot shuffle/split, `LootPool` condition filtering, `alternatives`
+  selection and single-entry no-RNG draws, `exploration_map` real server map
+  allocation (`MapItemSavedData.createFresh` grid snap, `map_id` NBT and
+  legacy damage field), real `ChunkGenerator.findNearestMapStructure` locator
+  with target `MapItemSavedData` decoration and map-packet/client save/draw,
+  spawn-override pack chance/RNG order (old 1/3 gate and presence RNG
+  consumption removed), and real `NaturalSpawner.spawnCategoryForPosition`
+  group placement (3 attempts, random walk, per-group weighted pick/count,
+  cluster limits) on surface, water and Nether paths;
+  `tools/build-structure-loot263.mjs` emits enchantable/max-damage data and
+  enchantment item tags.
+- Remaining limits with plain reasons: tag numeric ids are not stored (the
+  26.3 client jar has no numeric tag-id report and `TagNetworkSerialization`
+  keys tags by resource location while its numeric lists are registry entry
+  ids); concentric-ring strongholds use the separate eye-of-ender locator
+  rather than exploration-map scanning; legacy binary/proto-modern map packet
+  decoders lack the full 26.3 map-data wire layout; spawn group placement uses
+  the default max cluster/group size 4 and checks loaded chunks/player distance
+  rather than full `SpawnPlacements`/collision checks; minecart collision uses
+  simple solid-cell checks and furnace-cart propulsion keeps the 0.0075 rail
+  push formula; the live fishing call uses a fresh JavaRandom seed instead of
+  a world `gameplay/fishing` sequence (seeded calls are exact); leash
+  controlled/aggravation state uses legacy mob fields and persisted holder
+  descriptors only create player/fence holders; arbitrary hex display text
+  colours map to the nearest legacy colour code in the font mesh path; the
+  local area-cloud packet shape sends 6 ring clusters per tick rather than
+  vanilla random disc positions (count and cadence are exact). Minecart rail
+  curves/exits/slopes/conductor, fishing loot-table rolls and enchantments,
+  per-entity `canBeLeashed`/quad-leash rules, conduit's real nautilus sprite
+  and flight, display item-context transforms/shadows/text and exact area-cloud
+  counts are real (display physics, interpolation, metadata and Silent NBT are
+  real, and display silence is exact because 26.3 has no display sound events).
+  The browser full-cube classification uses a tag/name heuristic; multi-palette
+  selection uses the caller-supplied random; the Rust kernel still marks the
+  16 exact-JS template/fossil features unsupported. No browser visual check
+  was run for the new hanging-sign, bookshelf, vehicle or display rendering.
 
 ## 5. Current open list (priority order)
 
 Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
 
-1. **Structure template leftovers (S).** Closed in item 12 except loot/spawn
-   details and 16 template/fossil features on the JS fallback. Item 12 adds
-   the waterlogging neighbour fill loop, saves the server structure
-   block-entity maps with the world, and raises the procedural
-   `ocean_monument` to the 58x23x58 y39..61 shell (`templates-pass263.js`,
-   `template263.js`, `structures.rs`, `structures263.js`, `server.js`).
-2. **Other entity approximations (S-M).** (Non-item-12 scope.)
-   `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `fishing263.js`,
+1. **Structure template leftovers (S).** Closed in item 13: the full
+   scheduled waterlogging fluid tick queue (`template263.js`,
+   `templates-pass263.js`, `server.js`; pacing cap retained), the exact 26.3
+   `OceanMonumentPieces` generator with the real 29-block
+   `required_ocean_monument_surrounding` gate and center-height sampling
+   (`ocean-monument263.js`, `structures263.js`, `structures-wasm263.js`,
+   `rustcore/src/structures.rs`, `generator263.js`), the exact
+   `TemplateFeature`/`FossilFeature` JS path (`features-gap-g3-263.js`,
+   `features-gap-g4-263.js`, `template263.js`, `features263.js`), the gap-1
+   loot/spawn fixes (`loot-structure263.js`, `spawn-overrides263.js`,
+   `tools/build-structure-loot263.mjs`, `app/data/mc263-structure-loot.json`)
+   and Rust piglin barter NBT through `EV_SPAWN_DROP`
+   (`rustcore/src/entity_added_ai.rs`, `entity-rows263.js`, `mobs.js`). Gates:
+   `test-ocean-monument263` 78, `test-template-features263` 68,
+   `test-fluid-tick-queue263` 44, `test-piglin-rust-nbt263` 102,
+   `test-spawn-overrides263` 198, updated `test-item12-part9-263` 50.
+2. **Other entity approximations (S-M).** Item 13 adds real 26.3 physics and
+   interpolation for leashes, fishing, boats, minecarts, conduit particles
+   and displays; remaining limits are listed above and in
+   `docs/parity-audit-26.3.md` gap 2. Gate `test-remaining-gaps263` 67; updated
+   gates: `test-minecarts263` 294, `test-leash263` 102, `test-fishing263` 612,
+   `test-conduit263` 99, `test-displays263` 127.
+   Owners: `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `fishing263.js`,
    `leash263.js`, `area-cloud263.js`, `conduit263.js`, `display263.js`,
-   `frames-paintings263.js`, `app/js/game/other-entities263.js`,
-   `app/js/render/other-entities263.js`.
+   `frames-paintings263.js`, `app/js/game/other-entities263.js`, `app/js/game/items.js`,
+   `app/js/render/other-entities263.js`, `app/js/render/particles.js`,
+   `app/js/render/particle-compat.js`, `app/js/render/entity-renderer.js`,
+   `app/js/render/item-renderer.js`.
 3. **Sound approximations and loops (S-M).** Closed in item 12: real 26.3
    loop manager, closest real sound events, jukebox 1010/1011 (22 songs),
    crossbow timeline, beacon loops; fake UI clicks removed
@@ -182,10 +266,24 @@ Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
 6. **Decorated pot behaviours (S).** Closed in item 12: wobble, insert/remove
    clicks/sounds, comparator by item, brushing, 6 archaeology loot tables
    (`pot-behaviours263.js`, `potDecorations263.js`, `server.js`).
-7. **Chiseled bookshelf and hanging signs (S-M).** Closed in item 12:
-   six-slot chiseled bookshelf (insert/remove, comparator, drops, NBT,
-   renderer) and hanging signs (attach/drop/edit, text/wax/glow/color,
-   renderer) in `bookshelfSigns263.js`, `server.js`, `tile-renderer.js`.
+7. **Chiseled bookshelf and hanging signs (S-M).** Closed in item 12 for the
+   block entities and base behaviours, and completed visually in item 13:
+   real 26.3 hanging-sign block models (ceiling unattached `rot_0..3`,
+   ceiling attached `attached_rot_0..3`, wall `wall_hanging_sign`; 14, 8 and
+   20 quads with boards, brackets and chain links, real atlas textures and
+   face shading) and front/back four-line editing (`hanging-sign263.js`,
+   `tile-renderer.js`, `sign.js`, `server.js`, `packets.js`, `transport.js`,
+   `game.js`); per-item chiseled-bookshelf spines for `book`,
+   `enchanted_book`, `written_book`, `writable_book` and `knowledge_book`
+   with 3D spine models and generated atlas sprites
+   (`chiseled-bookshelf263.js`, `gen-textures.js`, `tile-renderer.js`). The
+   per-item shelf sprites are generated at the atlas from real 26.3 item
+   palettes because vanilla 26.3 ships only generic occupied/empty slot
+   sprites. The native chunk mesher emits the hanging-sign block model and the
+   tile renderer draws text plus a fallback model only, guarded against
+   double-draw (all 936 states checked). No browser visual check was run for
+   the new meshes. Gates: `test-hanging-signs263` 328,
+   `test-chiseled-bookshelf263` 297 (plus `test-bookshelf-signs263` 258).
 8. **Legacy inline item defaults (S).** Closed in item 12: inline defaults
    removed from `app/data/items.json`; real 26.3 component defaults are loaded
    from `mc263-item-defaults.json` through `itemDefaults263.js`.
@@ -196,7 +294,10 @@ Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
     `tools/build-loot-tables.mjs`, `tools/build-tags263.mjs`,
     `tools/build-sound-events263.mjs`, `tools/build-entity-metadata263.mjs`,
     `tools/enrich-legacy-items263.mjs`.
-11. **Template and fossil features on the JS fallback (S).**
+11. **Template and fossil features on the JS path (S).** All 16 entries (4
+    top-level + 12 inline children) run exact 26.3 `TemplateFeature`/
+    `FossilFeature` behaviour on the JS path; the Rust kernel still marks
+    `template`/`fossil` unsupported (`supported=0` in `mc263-features.bin`).
     `tools/build-feature-tables.mjs`, `app/js/local/vanilla26/features-gap-g3-263.js`,
     `features-gap-g4-263.js`, `rustcore/src/features.rs`.
 
@@ -218,9 +319,14 @@ Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
 - Item 12 closure: real piglin bartering loot table and eyeHeight, 23
   `natural:false` mob audit, closest real sounds and real loops, metadata
   holder ids, exact tags, decorated pot behaviours, chiseled bookshelf and
-  hanging signs, real item component defaults, rebuilt recipe tags,
-  waterlogging neighbour fill loop, saved structure block-entity maps and
-  the improved procedural `ocean_monument`.
+  hanging signs, real item component defaults, rebuilt recipe tags and saved
+  structure block-entity maps. Item 13 closure: exact `OceanMonumentPieces`
+  generator with the 29-block surrounding gate, exact
+  `TemplateFeature`/`FossilFeature` JS path, real hanging-sign models with
+  back-face editor, per-item bookshelf spines, the full scheduled waterlogging
+  fluid tick queue, Rust piglin barter NBT through `EV_SPAWN_DROP`, the gap-1
+  loot/spawn fixes and real other-entity physics/interpolation (display base
+  NBT and exact silence included).
 - Structure template fidelity (item 10): real template engine, jigsaw
   assembler, processor lists, non-jigsaw family layouts, structure sets and
   starts from JSON, biome gates, terrain matching, template
@@ -259,7 +365,7 @@ including the 30 parity lock files (1,184 checks), `test-registries263`
 Item 10 gates: `test-template-engine263` 210, `test-jigsaw-engine263` 237,
 `test-jigsaw-live263` 160, `test-template-families263` 411,
 `test-template-rust263` 4,553, `test-structure-loot-server263` 439,
-`test-terrain-fit263` 113, `test-spawn-overrides263` 191,
+`test-terrain-fit263` 113, `test-spawn-overrides263` 198,
 `test-processor-lists263` 240, `test-worker-template263` 46,
 `test-biome-gate263` 677, `test-loot-integration263` 154,
 `test-pot-loot263` 50. Item 11 gates added: `test-beardifier263` 94,
@@ -275,4 +381,14 @@ checks). Item 12 gates: `test-entity-approx263` 32, `test-rust-mobs-all263`
 `test-item12-part9-263` 49, plus `test-item-defaults263` 8,319; item 12 full
 suite: exit 0, 196 sections, 209 direct `node tests/...` gates, 0 failed
 (63,117 checks on `N checks` lines + 625,254 on `N passed` lines = 688,371
-reported checks).
+reported checks). Item 13 gates added: `test-ocean-monument263` 78,
+`test-template-features263` 68, `test-hanging-signs263` 328,
+`test-chiseled-bookshelf263` 297, `test-fluid-tick-queue263` 44,
+`test-piglin-rust-nbt263` 102, `test-remaining-gaps263` 67; updated
+`test-item12-part9-263` 50. Updated related gates: `test-minecarts263` 294,
+`test-leash263` 102, `test-fishing263` 612, `test-conduit263` 99,
+`test-displays263` 127; `test-recipes-tags263` 30 with the jar and 12
+without it. Item 13 full suite: exit 0 after 1,313 s, 203 sections, 216
+direct `node tests/...` gates (219 invocations including 3 env-prefixed
+oracle/GATE runs), 0 failed (63,185 checks on `N checks` lines + 626,563 on
+`N passed` lines = 689,748 reported checks).

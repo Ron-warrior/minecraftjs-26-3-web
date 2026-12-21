@@ -157,7 +157,9 @@ section('piglin barter table');
   }
   for (const v of seen.values()) if (!allowedIds.has(v.id)) rangeBad++;
   ok('4000 rolls only produce the 19 real barter items (incl. enchanted book upgrade)', rangeBad === 0, 'bad=' + rangeBad + ' unique=' + seen.size);
-  ok('all 19 real entries appear over 4000 rolls', seen.size === 19, 'unique=' + seen.size);
+  // 19 real entries (incl. 3 potion damage payloads); soul_speed levels add 4 variants
+  const baseIds = new Set([...seen.values()].map((v) => v.id + ':' + v.damage));
+  ok('all 19 real entries appear over 4000 rolls (23 variants with real soul_speed levels)', baseIds.size === 19 && seen.size === 23, 'base=' + baseIds.size + ' variants=' + seen.size);
   // count ranges from the fixture
   const bounds = { iron_boots: [1, 1], iron_nugget: [10, 36], ender_pearl: [2, 4], dried_ghast: [1, 1], string: [3, 9], quartz: [5, 12], crying_obsidian: [1, 3], leather: [2, 4], soul_sand: [2, 8], nether_brick: [2, 8], spectral_arrow: [6, 12], gravel: [8, 16], blackstone: [8, 16], obsidian: [1, 1], fire_charge: [1, 1] };
   let countBad = 0;
@@ -173,8 +175,8 @@ section('piglin barter table');
   ok('potion entries keep real fire_resistance (8195), splash fire_resistance (24579) and water (0) damage',
     !!potionDmg && !!splashDmg && !!waterDmg && !seen.has('373:16384:null'));
   const bookDrop = [...seen.values()].find((v) => v.id === DATA.items.enchanted_book.id);
-  ok('soul_speed book roll becomes an enchanted book with StoredEnchantments',
-    !!bookDrop && Array.isArray(bookDrop.nbt?.StoredEnchantments) && bookDrop.nbt.StoredEnchantments.length === 1 && bookDrop.nbt.StoredEnchantments[0].lvl === 1);
+  ok('soul_speed book roll becomes an enchanted book with a real 1..3 StoredEnchantments level',
+    !!bookDrop && Array.isArray(bookDrop.nbt?.StoredEnchantments) && bookDrop.nbt.StoredEnchantments.length === 1 && [1, 2, 3].includes(bookDrop.nbt.StoredEnchantments[0].lvl));
   const bootsDrop = seen.get('309:0:' + JSON.stringify({ ench: [{ id: 83, lvl: 1 }] }));
   ok('iron boots roll gets enchanted with soul_speed (ench id 83, lvl 1)', !!bootsDrop);
   const heavy = [...seen.values()].filter((v) => v.id === DATA.items.obsidian.id).reduce((a, v) => a + v.n, 0);

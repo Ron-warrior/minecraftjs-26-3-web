@@ -147,7 +147,7 @@ export function createWasmStructures263(opts) {
     api.structures26.clearShapes(ctx);
   }
 
-  function place(ctx, world, cx, cz, decoSeed, baseCtx) {
+  function place(ctx, world, cx, cz, decoSeed, baseCtx, random) {
     if (!ready) return false;
     try {
       features.begin(world);
@@ -187,6 +187,13 @@ export function createWasmStructures263(opts) {
       }
       drainShapes(ctx, baseCtx);
       features.flushStructures();
+      // The exact 26.3 ocean monument generator is shared with the JS path.
+      // Paint monument start pieces for this chunk after Rust flushes its
+      // writes so both structure paths produce the same blocks and entities.
+      if (baseCtx && typeof baseCtx.placeStructureStep === 'function') {
+        baseCtx.placeStructureStep(world, cx, cz, decoSeed, random,
+          { onlyIds: ['minecraft:monument'] });
+      }
       lastWrites = features.writes() - w0;
       info.used = true;
       return true;
@@ -234,6 +241,7 @@ export function createWasmStructures263(opts) {
 
   function startForChunk(ctx, sid, cx, cz, baseCtx) {
     if (!ready) return baseCtx.startForChunk(sid, cx, cz);
+    if (sid === 'minecraft:monument') return baseCtx.startForChunk(sid, cx, cz);
     const all = parsed.allIndex.get(sid);
     if (all === undefined) return baseCtx.startForChunk(sid, cx, cz);
     const si = api.structures26.startIndex(ctx, all, cx, cz);
@@ -250,13 +258,18 @@ export function createWasmStructures263(opts) {
       gatherStarts(cx, cz, sid) {
         const found = [];
         if (!ready) return baseCtx.gatherStarts(cx, cz, sid);
-        for (let dz = -8; dz <= 8; dz++) {
-          for (let dx = -8; dx <= 8; dx++) {
+        const rad = String(sid).replace(/^minecraft:/, '') === 'monument' ? 2 : 8;
+        for (let dz = -rad; dz <= rad; dz++) {
+          for (let dx = -rad; dx <= rad; dx++) {
             const st = startForChunk(ctx, sid, cx + dx, cz + dz, baseCtx);
             if (st) found.push(st);
           }
         }
         return found;
+      },
+      takeStructureEntities(cx, cz) {
+        return baseCtx && typeof baseCtx.takeStructureEntities === 'function'
+          ? baseCtx.takeStructureEntities(cx, cz) : [];
       },
       startForChunk(sid, cx, cz) {
         return startForChunk(ctx, sid, cx, cz, baseCtx);
@@ -266,7 +279,7 @@ export function createWasmStructures263(opts) {
         return baseCtx.serializeStart(st);
       },
       placeStructureStep(world, cx, cz, decoSeed, random) {
-        const ok = ready ? place(ctx, world, cx, cz, decoSeed, baseCtx) : false;
+        const ok = ready ? place(ctx, world, cx, cz, decoSeed, baseCtx, random) : false;
         if (!ok) baseCtx.placeStructureStep(world, cx, cz, decoSeed, random);
       },
       placeInChunk(world, cx, cz, random) {

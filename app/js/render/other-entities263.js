@@ -392,6 +392,147 @@ export function displayBlockLegacyCell(data, mapCell = null) {
 
 // ---- text display -----------------------------------------------------------
 
+export const ITEM_DISPLAY_CONTEXTS263 = Object.freeze([
+  'none', 'thirdperson_lefthand', 'thirdperson_righthand',
+  'firstperson_lefthand', 'firstperson_righthand', 'head', 'gui', 'ground',
+  'fixed', 'on_shelf',
+]);
+export const TEXT_DEFAULT_BACKGROUND_OPACITY263 = 0x3f000000; // options.getBackgroundOpacity(0.25F) << 24
+
+const MC_COLOR_CODES = Object.freeze({
+  black: '0', dark_blue: '1', dark_green: '2', dark_aqua: '3', dark_red: '4', dark_purple: '5',
+  gold: '6', gray: '7', dark_gray: '8', blue: '9', green: 'a', aqua: 'b', red: 'c',
+  light_purple: 'd', yellow: 'e', white: 'f',
+});
+const MC_CODE_RGB = Object.freeze([
+  0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa,
+  0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff,
+]);
+
+// Display item context -> the matching ItemTransforms entry. Left-hand contexts
+// fall back to the right-hand transform like ItemTransforms.Deserializer.
+export function displayItemContextTransform263(data, modelDisplay) {
+  const raw = data && data.item_display !== undefined ? data.item_display : (data && data.item_display_context);
+  let ctx;
+  if (typeof raw === 'number' && Number.isInteger(raw)) ctx = ITEM_DISPLAY_CONTEXTS263[clamp(raw, 0, 9)];
+  else ctx = String(raw === undefined || raw === null ? 'none' : raw).toLowerCase();
+  if (!ITEM_DISPLAY_CONTEXTS263.includes(ctx) || ctx === 'none') return null;
+  if (!modelDisplay || typeof modelDisplay !== 'object') return null;
+  let t = modelDisplay[ctx];
+  if (!t && ctx === 'thirdperson_lefthand') t = modelDisplay.thirdperson_righthand;
+  if (!t && ctx === 'firstperson_lefthand') t = modelDisplay.firstperson_righthand;
+  return t || null;
+}
+
+function nearestLegacyColorCode(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  let best = 0, bestDist = Infinity;
+  for (let i = 0; i < MC_CODE_RGB.length; i++) {
+    const c = MC_CODE_RGB[i];
+    const dr = r - ((c >> 16) & 255), dg = g - ((c >> 8) & 255), db = b - (c & 255);
+    const d = dr * dr + dg * dg + db * db;
+    if (d < bestDist) { bestDist = d; best = i; }
+  }
+  return '0123456789abcdef'[best];
+}
+
+function displayColorCode(color) {
+  if (typeof color !== 'string') return null;
+  const c = color.trim().toLowerCase();
+  if (MC_COLOR_CODES[c]) return MC_COLOR_CODES[c];
+  if (c.startsWith('#')) return nearestLegacyColorCode(c);
+  return null;
+}
+
+function displayStyleCodes(style) {
+  // Same reset behaviour as the chat renderer: false flags clear inherited styles.
+  let s = ['obfuscated', 'bold', 'strikethrough', 'underlined', 'italic'].some((k) => style && style[k] === false) ? '§r' : '';
+  const code = displayColorCode(style && style.color);
+  if (code) s += '§' + code;
+  if (style && style.obfuscated) s += '§k';
+  if (style && style.bold) s += '§l';
+  if (style && style.strikethrough) s += '§m';
+  if (style && style.underlined) s += '§n';
+  if (style && style.italic) s += '§o';
+  return s;
+}
+
+function displayInheritStyle(parent, c) {
+  const st = { ...(parent || {}) };
+  for (const k of ['color', 'bold', 'italic', 'underlined', 'strikethrough', 'obfuscated']) {
+    if (c[k] !== undefined && c[k] !== null) {
+      st[k] = k === 'color' ? c[k] : (c[k] === true || c[k] === 'true');
+    }
+  }
+  return st;
+}
+
+function displayRootStyle(c, parent) {
+  if (Array.isArray(c)) return c.length ? displayRootStyle(c[0], parent) : parent;
+  return c && typeof c === 'object' ? displayInheritStyle(parent, c) : parent;
+}
+
+function displayTranslate263(pattern, args) {
+  let auto = 0;
+  return String(pattern).replace(/%(?:(\d+)\$)?s/g, (m, idx) => {
+    const i = idx ? parseInt(idx, 10) - 1 : auto++;
+    return args[i] !== undefined ? args[i] : '';
+  });
+}
+
+function componentToFormattedText(c, parentStyle, depth = 0) {
+  if (depth > 24 || c === null || c === undefined) return '';
+  if (typeof c === 'string' || typeof c === 'number' || typeof c === 'boolean') {
+    return c === '' ? '' : displayStyleCodes(parentStyle) + String(c);
+  }
+  if (Array.isArray(c)) {
+    if (!c.length) return '';
+    const base = displayRootStyle(c[0], parentStyle);
+    return c.map((x, i) => componentToFormattedText(x, i === 0 ? parentStyle : base, depth + 1)).filter(Boolean).join('§r');
+  }
+  if (typeof c !== 'object') return '';
+  const style = displayInheritStyle(parentStyle, c);
+  const codes = displayStyleCodes(style);
+  let text = '';
+  if (c.text !== undefined) text = String(c.text);
+  else if (c.translate !== undefined) {
+    const args = (Array.isArray(c.with) ? c.with : []).map((w) => componentToFormattedText(w, style, depth + 1));
+    text = displayTranslate263(c.translate, args);
+  } else if (c.score && c.score.value !== undefined) text = String(c.score.value);
+  else if (c.selector !== undefined) text = String(c.selector);
+  let out = text ? codes + text : '';
+  if (Array.isArray(c.extra)) {
+    for (const e of c.extra) {
+      const part = componentToFormattedText(e, style, depth + 1);
+      if (part) out += (out ? '§r' : '') + part;
+    }
+  }
+  return out;
+}
+
+// Rich component string with legacy section-sign colour/style codes (the font
+// mesh renderer consumes these and keeps bold/italic/underline/strike/obfuscated).
+export function displayTextFormattedString(data) {
+  const d = data || {};
+  const raw = d.text_json !== undefined && d.text_json !== null ? d.text_json : d.text;
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (t.startsWith('{') || t.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(t);
+        return componentToFormattedText(parsed, {}, 0);
+      } catch { /* literal string */ }
+    }
+    return raw;
+  }
+  if (Array.isArray(raw) || typeof raw === 'object') return componentToFormattedText(raw, {}, 0);
+  return String(raw);
+}
+
 function textFromComponent(input, depth = 0) {
   if (depth > 16 || input === null || input === undefined) return '';
   if (typeof input === 'string') {
@@ -430,28 +571,59 @@ export function displayTextString(data) {
   return '';
 }
 
-/** Greedy word wrap using a width function (font.width). Keeps explicit \n. */
-export function wrapDisplayText(data, measureFn = (s) => s.length * 6) {
+/** Greedy word wrap using a width function (font.width). Keeps explicit \n and
+ * carries active section-sign styles to following wrapped lines. */
+export function wrapDisplayText(data, measureFn = (s) => String(s).replace(/§./g, '').length * 6) {
   const maxWidth = Math.max(1, (data && (data.line_width | 0)) || 200);
-  const text = displayTextString(data);
+  const text = displayTextFormattedString(data);
   const lines = [];
-  const measure = (s) => { try { return Math.max(0, Number(measureFn(s)) || 0); } catch { return s.length * 6; } };
+  const measure = (s) => {
+    try { return Math.max(0, Number(measureFn(s)) || 0); }
+    catch { return String(s).replace(/§./g, '').length * 6; }
+  };
+  const activeCodes = (value) => {
+    let active = '';
+    for (const match of String(value).matchAll(/§[0-9a-fk-or]/gi)) {
+      const code = match[0].toLowerCase();
+      active = /§[0-9a-fr]/.test(code) ? code : active + code;
+    }
+    return active;
+  };
+  let carry = '';
   for (const paragraph of String(text).split('\n')) {
     if (paragraph === '') { lines.push(''); continue; }
     let cur = '';
+    const pushLine = (line) => {
+      let out = line;
+      if (carry && out && !out.startsWith(carry)) out = carry + out;
+      lines.push(out);
+      carry = activeCodes(out) || carry;
+    };
     for (const word of paragraph.split(' ')) {
       if (cur !== '' && measure(cur + ' ' + word) <= maxWidth) { cur += ' ' + word; continue; }
-      if (cur !== '') { lines.push(cur); cur = ''; }
-      if (measure(word) <= maxWidth) { cur = word; continue; }
-      // a single word is wider than the line: split it by characters
-      let chunk = '';
-      for (const ch of word) {
-        if (chunk !== '' && measure(chunk + ch) > maxWidth) { lines.push(chunk); chunk = ''; }
-        chunk += ch;
+      if (cur !== '') { pushLine(cur); cur = ''; }
+      if (measure(word) <= maxWidth) {
+        cur = (carry && word && !word.startsWith(carry) ? carry : '') + word;
+        continue;
+      }
+      // a single word is wider than the line: split it by code-safe units
+      const units = [];
+      for (let i = 0; i < word.length;) {
+        if (word[i] === '§' && i + 1 < word.length) { units.push(word.slice(i, i + 2)); i += 2; continue; }
+        const cp = word.codePointAt(i); const ch = String.fromCodePoint(cp); units.push(ch); i += ch.length;
+      }
+      let chunk = carry;
+      for (const u of units) {
+        if (u.startsWith('§')) { chunk += u; continue; }
+        if (chunk !== carry && measure(chunk + u) > maxWidth) {
+          pushLine(chunk);
+          chunk = carry;
+        }
+        chunk += u;
       }
       cur = chunk;
     }
-    if (cur !== '' || lines.length === 0) lines.push(cur);
+    if (cur !== '' || lines.length === 0) pushLine(cur);
   }
   return lines.length ? lines : [''];
 }
@@ -461,13 +633,15 @@ export function displayTextStyle(data) {
   const flags = d.flags | 0;
   const opacity = d.text_opacity === undefined || d.text_opacity === null || (d.text_opacity | 0) < 0 ? 255 : clamp(d.text_opacity | 0, 0, 255);
   const alignment = d.alignment || ((flags & 8) ? 'left' : (flags & 16) ? 'right' : 'center');
+  const defaultBackground = d.default_background !== undefined ? !!d.default_background : !!(flags & 4);
   return {
     opacity,
     shadow: d.shadow !== undefined ? !!d.shadow : !!(flags & 1),
     seeThrough: d.see_through !== undefined ? !!d.see_through : !!(flags & 2),
-    defaultBackground: d.default_background !== undefined ? !!d.default_background : !!(flags & 4),
+    defaultBackground,
     alignment,
-    background: (d.background === undefined || d.background === null ? 0x40000000 : d.background) >>> 0,
+    background: (defaultBackground ? TEXT_DEFAULT_BACKGROUND_OPACITY263
+      : (d.background === undefined || d.background === null ? 0x40000000 : d.background)) >>> 0,
   };
 }
 
@@ -737,7 +911,8 @@ const api = {
   displayKindOf, displayDataOf, displayPrevDataOf, displayInterpStartOf,
   interpolateDisplayData, displayInterpProgress, sampleDisplayData, argbLerp,
   displayItemStack, displayBlockState, displayBlockLegacyCell,
-  displayTextString, wrapDisplayText, displayTextStyle,
+  ITEM_DISPLAY_CONTEXTS263, TEXT_DEFAULT_BACKGROUND_OPACITY263,
+  displayItemContextTransform263, displayTextString, displayTextFormattedString, wrapDisplayText, displayTextStyle,
   isFilledMapStack, frameMapInfo, frameGlow, frameBakePlan,
   BOAT_WOODS, boatVisualInfo, MINECART_KINDS, cartTypeOf, CART_CONTENT_CELLS, cartDisplayCell,
   minecartTexturePath, minecartFallbackTexturePath, leashKnotTexturePath, leashKnotFallbackTexturePath,

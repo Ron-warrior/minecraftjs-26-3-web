@@ -173,7 +173,7 @@ function makeServer() {
   s.sent.length = 0;
   boatsTick263(s);
   const mb = metaOf(s.sent, 7);
-  ok('bubble column sets DATA_ID_BUBBLE_TIME (13) to 60', b.bubbleTime === 60 && mb.some((p) => p.metadata[13] === 60), JSON.stringify({ b: b.bubbleTime, boats: s.boats.size, sent: mb.map((p) => p.metadata) }));
+  ok('bubble column sets DATA_ID_BUBBLE_TIME (13) from 60 to 59 after the first tick', b.bubbleTime === 59 && mb.some((p) => p.metadata[13] === 59), JSON.stringify({ b: b.bubbleTime, boats: s.boats.size, sent: mb.map((p) => p.metadata) }));
   s.getBlock = () => 0;
   // damage hit: VehicleEntity DATA_ID_DAMAGE (10, FLOAT) and DATA_ID_HURT (8)
   s.sent.length = 0; b.dmg = 0;
@@ -362,7 +362,7 @@ function makeServer() {
   ok('server.js has no legacy literal metadata maps ({10: stack}, {16: 1}, {20: ...}) left',
     !/metadata:\s*\{\s*10:\s*(?:stack|d\.item)/.test(src) && !/metadata:\s*\{\s*16:\s*1\s*\}/.test(src) && !/metadata:\s*\{\s*20:/.test(src) && !/metadata:\s*\{\s*23:/.test(src));
   ok('server.js routes non-mob metadata through the real helpers',
-    src.includes("spawnMeta263('item'") && src.includes("spawnMeta263('tnt'") && src.includes("spawnMeta263('armor_stand'") && src.includes('sendBobberMeta263(this, f)') && src.includes('syncCartMeta263(this, cart)'));
+    src.includes("spawnMeta263('item'") && src.includes("spawnMeta263('tnt'") && src.includes("spawnMeta263('armor_stand'") && src.includes('stepFishingHook263(this, f)') && src.includes('syncCartMeta263(this, cart)'));
   const di = readFileSync(new URL('app/js/local/vanilla26/display263.js', root), 'utf8');
   ok('display263.js sends real display metadata on spawn and updates', di.includes('displayMetaValues263') && di.includes('displaySpawnMeta263') && di.includes('sendMetaDiff263(s, d, d.entityName'));
   const cl = readFileSync(new URL('app/js/local/vanilla26/area-cloud263.js', root), 'utf8');

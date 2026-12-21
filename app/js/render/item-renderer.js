@@ -468,15 +468,19 @@ export class ItemRenderer {
     return r;
   }
 
-  // Scene node for an item (held, dropped, framed...). atlasMat: entity material using the atlas.
-  objectFor(item, atlasMat) {
+  // Scene node for an item (held, dropped, framed, displayed...). atlasMat: entity material using the atlas.
+  objectFor(item, atlasMat, opts = null) {
     if (!item) return null;
     const res = this.meshFor(item);
     if (res.builtin) {
       const o = res.builtin.clone();
       o.position.set(o.position.x - 0.5, o.position.y - 0.5, o.position.z - 0.5);
-      // RenderItem.renderItem: isBuiltInRenderer -> rotate(180, Y) before translate(-0.5)
-      const g = new Node(); g.rotation.set(0, Math.PI, 0); g.add(o);
+      // RenderItem.renderItem: isBuiltInRenderer -> rotate(180, Y) before translate(-0.5).
+      // Display entities already rotate 180 around Y in DisplayRenderer, so the
+      // display path opts out of this extra flip.
+      const g = new Node();
+      if (!(opts && opts.noBuiltinFlip)) g.rotation.set(0, Math.PI, 0);
+      g.add(o);
       return { obj: g, gui3d: true, model: res.model };
     }
     if (!res.mesh) return null;
@@ -552,7 +556,9 @@ export class ItemRenderer {
 
 const WHITE = [1, 1, 1, 1];
 
-// ItemTransformVec3f.apply on a node: translate, rotate Y, X, Z, scale
+// 26.3 ItemTransform.apply on a node: translate (JSON 1/16 units, clamped to
+// +/-5 blocks = +/-80 JSON units), rotate, scale (clamped to +/-4). Item meshes
+// are already centred at the origin, so the vanilla -0.5 centring is implicit.
 export function applyTransform(obj, t) {
   obj.position.set(0, 0, 0);
   obj.rotation.set(0, 0, 0, 'YXZ');
@@ -561,7 +567,7 @@ export function applyTransform(obj, t) {
   const tr = t.translation || [0, 0, 0];
   const ro = t.rotation || [0, 0, 0];
   const sc = t.scale || [1, 1, 1];
-  obj.position.set(clamp(tr[0], -24, 24) / 16, clamp(tr[1], -24, 24) / 16, clamp(tr[2], -24, 24) / 16);
+  obj.position.set(clamp(tr[0], -80, 80) / 16, clamp(tr[1], -80, 80) / 16, clamp(tr[2], -80, 80) / 16);
   obj.rotation.set(ro[0] * D2R, ro[1] * D2R, ro[2] * D2R, 'YXZ');
   obj.scale.set(clamp(sc[0], -4, 4), clamp(sc[1], -4, 4), clamp(sc[2], -4, 4));
 }
@@ -572,7 +578,7 @@ export function transformMatrix(m, t) {
   const tr = t.translation || [0, 0, 0];
   const ro = t.rotation || [0, 0, 0];
   const sc = t.scale || [1, 1, 1];
-  mat4.translate(m, m, clamp(tr[0], -24, 24) / 16, clamp(tr[1], -24, 24) / 16, clamp(tr[2], -24, 24) / 16);
+  mat4.translate(m, m, clamp(tr[0], -80, 80) / 16, clamp(tr[1], -80, 80) / 16, clamp(tr[2], -80, 80) / 16);
   mat4.rotateY(m, m, ro[1] * D2R);
   mat4.rotateX(m, m, ro[0] * D2R);
   mat4.rotateZ(m, m, ro[2] * D2R);

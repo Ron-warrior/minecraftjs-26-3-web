@@ -109,7 +109,7 @@ const EV_STRIDE: usize = 12;
 // event kinds (events[row*12 + 0]):
 // 1 damage player [1, amount, attackerId]
 // 2 addFx         [2, effectId, duration, amplifier]
-// 3 spawnDrop     [3, itemId, count, x, y, z]
+// 3 spawnDrop     [3, itemId, count, x, y, z, damage, potion, nbtKind, nbtA, nbtB, nbtKey]
 // 4 fireArrow     [4, x, y, z, dx, dy, dz, speed, inaccuracy, baseDamage, owner, slow]
 // 5 explode       [5, x, y, z, radius, sourceId]
 // 6 arrow pickup  [6, itemId]

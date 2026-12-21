@@ -25,7 +25,7 @@ only, what is still JavaScript, and where the code came from.
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,494,147 bytes, 299 exports). The
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,585,301 bytes, 327 exports). The
   hand-written WAT fallback `app/mcrs/pkg/mcrs_core.wasm` is 20,212 bytes with
   50 exports. The crate is a plain `cdylib` with `extern "C"` exports and no
   `wasm-bindgen`, so the page instantiates it with a bare
@@ -130,9 +130,33 @@ their JS paths.
   real `ScatteredOreFeature` offsets/`RuleTest`/`isAir()` adjacency with
   `cave_air`/`void_air` in `features.rs` and JS, and uses the aquifer global
   fluid picker `y < Math.min(-54, sea_level)` in `aquifer.rs` and
-  `aquifer263.js`. Remaining approximations: `ocean_monument` is
-  procedural (no monument templates in 26.3), and waterlogging neighbour fill
-  is not reproduced.
+  `aquifer263.js`. Item 13 adds the exact 26.3 `OceanMonumentPieces`
+  generator in `app/js/local/vanilla26/ocean-monument263.js`, including the
+  real 29-block `required_ocean_monument_surrounding` gate and center-height
+  sampling: the Rust structures facade delegates monument starts, painting
+  and entity records to that shared JS generator
+  (`structures-wasm263.js`, `rustcore/src/structures.rs`), and the
+  deterministic shell stays only as the exception fallback. Item 13 also runs
+  waterlogging on the real scheduled fluid tick queue (with JS fallback for
+  waterlog-relevant Rust fluid batches; the 150-entry / 8 ms pacing cap
+  stays). The 16 template/fossil placed entries now use exact 26.3
+  `TemplateFeature`/`FossilFeature` behaviour on the JS path, while the Rust
+  kernel still marks `template`/`fossil` unsupported. Rust piglin barter now
+  carries NBT through `EV_SPAWN_DROP` fields 8-11 (`kind`, enchant id, level,
+  key): enchanted books decode to `StoredEnchantments` and iron boots to
+  `ench` for soul speed 1..maxLevel, matching the JS roll. Gap-1 loot/spawn
+  details are fixed in the shared structure-loot path (full 26.3
+  `EnchantmentHelper`, fractional `set_damage`, exact `LootTable.fill`
+  shuffle/split, `LootPool` condition filtering and single-entry no-RNG
+  draws, real exploration-map allocation and target `MapItemSavedData`
+  decorations through the `ChunkGenerator.findNearestMapStructure` locator,
+  and `NaturalSpawner.spawnCategoryForPosition` group placement). Remaining
+  limit: tag numeric ids are not stored because the 26.3
+  client jar has no numeric tag-id report (`registries.json`) and
+  `TagNetworkSerialization` keys tags by resource location while its numeric
+  lists are registry entry ids; resource-name tags with resolved member lists
+  are the closest real alternative. Other-entity physics/interpolation and
+  display base NBT/silence also use the real 26.3 behaviour on the JS side.
 - `structures2_*` — modern 26.3 structures: stronghold, ancient city, woodland
   mansion, trail ruins, nether fortress/bastion/fossil and end city. Used by
   the overworld generator and by the live native Nether/End generators
@@ -451,7 +475,7 @@ Run the harnesses in `rustcore/tools/` directly (`node rustcore/tools/<name>.mjs
 | `mesh-diff.mjs` | 0 vertex/quad/visibility/light diffs; 87 light chunks; 1.8 mesher 1,669 real + 5,476 sweep sections, 0 diffs |
 
 The harnesses above ran against the checked-in `app/mcrs/pkg/mcjs_core.wasm`
-(1,494,147 bytes, 299 exports). The numbers above are harness comparison
+(1,585,301 bytes, 327 exports). The numbers above are harness comparison
 counts, not live world counts.
 
 ## Terrain sharing across the pool

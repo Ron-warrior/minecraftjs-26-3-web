@@ -34,6 +34,14 @@ export const HANGING_SIGN263 = Object.freeze({
   ]),
   lines: 4,
   maxLineLength: 384,
+  // HangingSignBlockEntity (26.3): 60 px line width, 9 px line height.
+  maxLineWidth: 60,
+  lineHeight: 9,
+  // HangingSignRenderer (26.3): TEXT_RENDER_SCALE and TEXT_OFFSET.
+  textScale: 0.0140625,
+  textPivot: Object.freeze([0.5, 0.9375, 0.5]),
+  textDrop: -0.3125,
+  textOffset: Object.freeze([0, -0.32, 0.073]),
   sounds: Object.freeze({
     place: 'block.hanging_sign.place',
     break: 'block.hanging_sign.break',
@@ -341,6 +349,59 @@ export function hangingSignCanPlaceBelow263(blockName, props, getBlockName, x, y
   return true;
 }
 
+// HangingSignRenderer uses RotationSegment.convertToDegrees(rotation) for a
+// ceiling sign and Direction.toYRot() for a wall sign.
+const HANGING_SIGN_FACING_Y_ROT = Object.freeze({ south: 0, west: 90, north: 180, east: 270 });
+export function hangingSignTextAngle263(blockName, props = {}) {
+  const p = props || {};
+  if (isWallHangingSign263(blockName)) {
+    const facing = hangingSignFacing263(p.facing);
+    return HANGING_SIGN_FACING_Y_ROT[facing] ?? 180;
+  }
+  const raw = Number(p.rotation);
+  const segment = Number.isFinite(raw) ? (Math.trunc(raw) & 15) : 8;
+  return segment * 360 / 16;
+}
+
+// SignBlockEntity.getSlotPlayerIsFacing (26.3): compare the sign's Y rotation
+// with the direction from the sign centre to the player. A player within 90
+// degrees of the front sees the front slot; the other side sees the back slot.
+export function hangingSignPlayerSide263(blockName, props, x, z, px, pz) {
+  if (!isHangingSign263(blockName)) return 'front';
+  const dx = Number(px) - ((x | 0) + 0.5);
+  const dz = Number(pz) - ((z | 0) + 0.5);
+  if (!Number.isFinite(dx) || !Number.isFinite(dz)) return 'front';
+  if (Math.abs(dx) < 1e-9 && Math.abs(dz) < 1e-9) return 'front';
+  const signYRot = hangingSignTextAngle263(blockName, props);
+  const playerYRot = Math.atan2(dz, dx) * 180 / Math.PI - 90;
+  let diff = Math.abs(signYRot - playerYRot) % 360;
+  if (diff > 180) diff = 360 - diff;
+  return diff <= 90 ? 'front' : 'back';
+}
+
+// 26.3 DyeColor.getTextColor() values.
+export const SIGN_TEXT_COLORS263 = Object.freeze({
+  white: 0xf9fffe, orange: 0xf9801d, magenta: 0xc74ebd, light_blue: 0x3ab3da,
+  yellow: 0xfed83d, lime: 0x80c71f, pink: 0xf38baa, gray: 0x474f52,
+  light_gray: 0x9d9d97, cyan: 0x169c9c, purple: 0x8932b8, blue: 0x3c44aa,
+  brown: 0x835432, green: 0x5e7c16, red: 0xb02e26, black: 0x1d1d21,
+});
+
+function scaleRgb263(rgb, f) {
+  const r = Math.floor(((rgb >> 16) & 255) * f);
+  const g = Math.floor(((rgb >> 8) & 255) * f);
+  const b = Math.floor((rgb & 255) * f);
+  return (r << 16) | (g << 8) | b;
+}
+
+// AbstractSignRenderer colors: glowing text keeps the dye color; normal text
+// uses ARGB.scaleRGB(color, 0.4F).
+export function hangingSignTextColor263(side) {
+  const name = String((side && side.color) || 'black').replace(/^minecraft:/, '').toLowerCase();
+  const rgb = SIGN_TEXT_COLORS263[name] ?? SIGN_TEXT_COLORS263.black;
+  return side && side.glowing ? rgb : scaleRgb263(rgb, 0.4);
+}
+
 export function normalizeHangingSignSide263(side) {
   const s = side && typeof side === 'object' ? side : {};
   const lines = Array.isArray(s.lines) ? s.lines.slice(0, 4).map((l) => String(l ?? '')) : ['', '', '', ''];
@@ -399,7 +460,7 @@ function chatPlain263(c) {
 export function applyHangingSignEdit263(data, side, lines, opts = {}) {
   const d = createHangingSignData263(data || {});
   if (d.waxed) return { ok: false, reason: 'waxed', data: d, sound: 'block.hanging_sign.waxed_interact_fail' };
-  const s = side === 'back' ? 'back' : 'front';
+  const s = String(side || 'front').toLowerCase() === 'back' ? 'back' : 'front';
   const parsed = hangingSignEditLines263(lines);
   if (!parsed) return { ok: false, reason: 'bad_lines', data: d };
   const before = d[s];
@@ -468,6 +529,7 @@ export default {
   hangingSignBlockName263, hangingSignItemName263, hangingSignSoundEvent263,
   hangingSignRotation263, hangingSignFacing263, hangingSignPlacement263,
   hangingSignSupportOk263, hangingSignCanPlaceBelow263,
+  hangingSignTextAngle263, hangingSignPlayerSide263, SIGN_TEXT_COLORS263, hangingSignTextColor263,
   normalizeHangingSignSide263, createHangingSignData263, hangingSignEditLines263,
   applyHangingSignEdit263, waxHangingSign263, hangingSignPlainNbt263, hangingSignFromPlainNbt263,
 };

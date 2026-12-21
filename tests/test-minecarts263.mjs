@@ -10,9 +10,10 @@ import {
   useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263,
   fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263,
   cartDropItemName263, cartMove263, cartDerailed263, spawnerCartTick263,
-  cartsTick263, packCarts263, loadCarts263, cartNbt263,
+  cartsTick263, packCarts263, loadCarts263, cartNbt263, railInfoAt263, railPos263,
 } from '../app/js/local/vanilla26/minecarts263.js';
 import { initEntities263, getEntity263ByName } from '../app/js/world/entities263.js';
+import { initIds263, stateWith263 } from '../app/js/modules/shared.js';
 
 const root = new URL('../', import.meta.url).pathname;
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -34,6 +35,7 @@ function ok(name, cond, detail = '') {
   return false;
 }
 const bare = (n) => String(n || '').replace(/^minecraft:/, '');
+const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
 // ---- fake server -----------------------------------------------------------
 function makeServer() {
@@ -228,13 +230,15 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
 {
   const s = makeServer();
   s.setBlock(5, 64, 5, (27 << 4) | 8 | 1); // powered straight east-west rail (+x)
+  s.setBlock(4, 64, 5, 1 << 4); // stone conductor west of the powered rail
   const c = makeCart263(cartInfoForType(0), 5.5, 64.35, 5.5);
   s.carts.set(1500, c);
   s.nextEid = 2000;
   const x0 = c.x;
   cartMove263(s, 1500, c);
-  ok('powered rail starts the cart', c.x > x0 && c.vx > 0 && Math.abs(c.y - 64.35) < 1e-9, `x=${c.x} vx=${c.vx}`);
-  ok('rail turn snaps y and yaw', Math.abs(c.vy) < 1e-9 && Math.abs(c.yaw) === 90);
+  ok('powered rail starts from rest via west redstone conductor', near(c.x, x0, 1e-12) && near(c.vx, 0.02, 1e-12) && near(c.y, 64.35, 1e-12), `x=${c.x} vx=${c.vx}`);
+  cartMove263(s, 1500, c);
+  ok('powered rail moves on the next tick and snaps y/yaw', c.x > x0 && near(c.y, 64.35, 1e-12) && Math.abs(c.vy) < 1e-9 && Math.abs(c.yaw) === 90, `x=${c.x} vx=${c.vx} yaw=${c.yaw}`);
   let maxSpeed = 0;
   for (let i = 0; i < 30; i++) {
     s.tickN++;
@@ -299,6 +303,140 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   ok('exploded TNT cart sends entity_destroy', s.sent.some((p) => p.name === 'entity_destroy' && p.entityIds.includes(1700)));
 }
 
+// ---- 5b. OldMinecartBehavior rail geometry, exits, slopes, conductors ------
+{
+  const shapes10 = ['north_south', 'east_west', 'ascending_east', 'ascending_west', 'ascending_north',
+    'ascending_south', 'south_east', 'south_west', 'north_west', 'north_east'];
+  const shapes6 = ['north_south', 'east_west', 'ascending_east', 'ascending_west', 'ascending_north', 'ascending_south'];
+  const mapSrv = makeServer();
+  for (let m = 0; m < 10; m++) {
+    mapSrv.setBlock(5, 64, 5, (66 << 4) | m);
+    const info = railInfoAt263(mapSrv, 5, 64, 5);
+    ok(`rail meta ${m} maps to ${shapes10[m]}`, info && info.kind === 'rail' && info.shape === shapes10[m] && info.powered === false, JSON.stringify(info));
+  }
+  for (const [rid, kind] of [[27, 'powered_rail'], [28, 'detector_rail'], [157, 'activator_rail']]) {
+    for (let m = 0; m < 16; m++) {
+      mapSrv.setBlock(5, 64, 5, (rid << 4) | m);
+      const info = railInfoAt263(mapSrv, 5, 64, 5);
+      const expected = shapes6[m & 7] || 'north_south';
+      ok(`${kind} meta ${m} shape/powered`, info && info.kind === kind && info.shape === expected && info.powered === ((m & 8) !== 0), JSON.stringify(info));
+    }
+  }
+  // Real getPos: flat, curve projection/overshoot, all four slopes.
+  const ps = makeServer();
+  ps.setBlock(5, 64, 5, (66 << 4) | 1); // east_west
+  const pFlat = railPos263(ps, 5.25, 64.35, 5.75);
+  ok('railPos flat east_west snaps to z=5.5 and y=64.0625', pFlat && near(pFlat.x, 5.25) && near(pFlat.y, 64.0625) && near(pFlat.z, 5.5), JSON.stringify(pFlat));
+  ps.setBlock(5, 64, 5, (66 << 4) | 6); // south_east
+  const pCurve = railPos263(ps, 5.75, 64.35, 5.75);
+  ok('railPos curve center keeps (5.75, 5.75)', pCurve && near(pCurve.x, 5.75) && near(pCurve.y, 64.0625) && near(pCurve.z, 5.75), JSON.stringify(pCurve));
+  const pOver = railPos263(ps, 5.95, 64.35, 5.0);
+  ok('railPos curve projects along the exit line (6.225, 5.275)', pOver && near(pOver.x, 6.225) && near(pOver.z, 5.275), JSON.stringify(pOver));
+  ps.setBlock(5, 64, 5, (66 << 4) | 2); // ascending_east
+  const pAE = railPos263(ps, 5.25, 64.35, 5.5);
+  ok('railPos ascending_east raises y by progress (64.3125)', pAE && near(pAE.x, 5.25) && near(pAE.y, 64.3125) && near(pAE.z, 5.5), JSON.stringify(pAE));
+  ps.setBlock(5, 64, 5, (66 << 4) | 3); // ascending_west
+  const pAW = railPos263(ps, 5.25, 64.35, 5.5);
+  ok('railPos ascending_west raises y by 1-progress (64.8125)', pAW && near(pAW.y, 64.8125), JSON.stringify(pAW));
+  ps.setBlock(5, 64, 5, (66 << 4) | 4); // ascending_north
+  const pAN = railPos263(ps, 5.5, 64.35, 5.25);
+  ok('railPos ascending_north raises y by 1-progress (64.8125)', pAN && near(pAN.z, 5.25) && near(pAN.y, 64.8125), JSON.stringify(pAN));
+  ps.setBlock(5, 64, 5, (66 << 4) | 5); // ascending_south
+  const pAS = railPos263(ps, 5.5, 64.35, 5.25);
+  ok('railPos ascending_south raises y by progress (64.3125)', pAS && near(pAS.y, 64.3125), JSON.stringify(pAS));
+  ok('railPos returns null off the rails', railPos263(ps, 9.5, 64.35, 9.5) === null);
+
+  // Curve move: exit line flips against current velocity and turns the cart.
+  const cs = makeServer();
+  cs.setBlock(5, 64, 5, (66 << 4) | 6); // south_east
+  const cc = makeCart263(cartInfoForType(0), 5.75, 64.35, 5.75, { vz: 0.2 });
+  cs.carts.set(2100, cc);
+  cartMove263(cs, 2100, cc);
+  ok('curve keeps magnitude/√2 per axis and turns south-east travel to -x/+z',
+    near(cc.vx, -0.2 * Math.SQRT1_2 * 0.96, 1e-9) && near(cc.vz, 0.2 * Math.SQRT1_2 * 0.96, 1e-9) && cc.x < 5.75 && cc.z > 5.75,
+    JSON.stringify({ x: cc.x, z: cc.z, vx: cc.vx, vz: cc.vz }));
+  ok('curve keeps stored engine y at rail surface + 0.2875 (64.35)', near(cc.y, 64.35, 1e-9), String(cc.y));
+
+  // Ascending east from rest: slide speed rolls the cart west/downhill.
+  const ss = makeServer();
+  ss.setBlock(5, 64, 5, (66 << 4) | 2); // ascending_east
+  const sStart = railPos263(ss, 5.25, 64.35, 5.5);
+  const sc = makeCart263(cartInfoForType(0), 5.25, sStart.y + 0.2875, 5.5);
+  ss.carts.set(2200, sc);
+  cartMove263(ss, 2200, sc);
+  ok('ascending_east from rest adds -slideSpeed and rolls west', sc.vx < 0 && sc.x < 5.25 && near(sc.y, 64.3046875 + 0.2875, 1e-6), JSON.stringify({ x: sc.x, y: sc.y, vx: sc.vx }));
+
+  // Slope exit height: ascending_east top exit moves onto the upper rail.
+  const us = makeServer();
+  us.setBlock(5, 64, 5, (66 << 4) | 2); // ascending_east
+  us.setBlock(6, 65, 5, (66 << 4) | 1); // upper flat east_west rail
+  const uStart = railPos263(us, 5.95, 64.35, 5.5);
+  const uc = makeCart263(cartInfoForType(0), 5.95, uStart.y + 0.2875, 5.5, { vx: 0.3 });
+  us.carts.set(2300, uc);
+  cartMove263(us, 2300, uc);
+  ok('ascending_east top exit crosses to the upper rail at y 65.35', uc.x > 6 && near(uc.y, 65.35, 1e-6) && uc.vx > 0, JSON.stringify({ x: uc.x, y: uc.y, vx: uc.vx }));
+
+  // Slope exit height: ascending_east west (lower) exit drops to y 64.35.
+  const ds = makeServer();
+  ds.setBlock(5, 64, 5, (66 << 4) | 2); // ascending_east
+  ds.setBlock(4, 64, 5, (66 << 4) | 1); // lower flat west rail
+  const dStart = railPos263(ds, 5.05, 64.35, 5.5);
+  const dc = makeCart263(cartInfoForType(0), 5.05, dStart.y + 0.2875, 5.5, { vx: -0.2 });
+  ds.carts.set(2400, dc);
+  cartMove263(ds, 2400, dc);
+  ok('ascending_east lower exit drops to the west rail at y 64.35', dc.x < 5 && near(dc.y, 64.35, 1e-6) && dc.vx < 0, JSON.stringify({ x: dc.x, y: dc.y, vx: dc.vx }));
+
+  // Redstone conductor start direction on a powered rail from rest.
+  const power = (shapeMeta, conductor, vx = 0, vz = 0) => {
+    const p = makeServer();
+    p.setBlock(5, 64, 5, (27 << 4) | 8 | shapeMeta);
+    if (conductor) p.setBlock(conductor[0], conductor[1], conductor[2], 1 << 4);
+    const cart = makeCart263(cartInfoForType(0), 5.5, 64.35, 5.5, { vx, vz });
+    p.carts.set(2500, cart);
+    cartMove263(p, 2500, cart);
+    return cart;
+  };
+  const pwWest = power(1, [4, 64, 5]);
+  ok('powered east_west + west conductor starts +0.02 x', near(pwWest.vx, 0.02, 1e-12) && near(pwWest.vz, 0, 1e-12), `${pwWest.vx},${pwWest.vz}`);
+  const pwEast = power(1, [6, 64, 5]);
+  ok('powered east_west + east conductor starts -0.02 x', near(pwEast.vx, -0.02, 1e-12) && near(pwEast.vz, 0, 1e-12), `${pwEast.vx},${pwEast.vz}`);
+  const pwNone = power(1, null);
+  ok('powered east_west with no conductor stays still', near(pwNone.vx, 0, 1e-12) && near(pwNone.vz, 0, 1e-12), `${pwNone.vx},${pwNone.vz}`);
+  const pwNorth = power(0, [5, 64, 4]);
+  ok('powered north_south + north conductor starts +0.02 z', near(pwNorth.vx, 0, 1e-12) && near(pwNorth.vz, 0.02, 1e-12), `${pwNorth.vx},${pwNorth.vz}`);
+  const pwSouth = power(0, [5, 64, 6]);
+  ok('powered north_south + south conductor starts -0.02 z', near(pwSouth.vx, 0, 1e-12) && near(pwSouth.vz, -0.02, 1e-12), `${pwSouth.vx},${pwSouth.vz}`);
+
+  // Unpowered powered rail: halts speed below 0.03, halves faster carts.
+  const hs = makeServer();
+  hs.setBlock(5, 64, 5, (27 << 4) | 1); // powered=false east_west
+  const hc = makeCart263(cartInfoForType(0), 5.5, 64.35, 5.5, { vx: 0.2 });
+  hs.carts.set(2600, hc);
+  cartMove263(hs, 2600, hc);
+  ok('unpowered powered rail halves 0.2 to 0.2*0.5*0.96=0.096', near(hc.vx, 0.096, 1e-9), String(hc.vx));
+  const hc0 = makeCart263(cartInfoForType(0), 5.5, 64.35, 5.5);
+  hs.carts.set(2601, hc0);
+  cartMove263(hs, 2601, hc0);
+  ok('unpowered powered rail stops a cart below 0.03', hc0.vx === 0 && hc0.vz === 0, `${hc0.vx},${hc0.vz}`);
+
+  // Detector occupancy marker and rail-below-only lookup (never rail above).
+  const det = makeServer();
+  det.setBlock(5, 64, 5, (28 << 4) | 1);
+  const detC = makeCart263(cartInfoForType(0), 5.5, 64.35, 5.5);
+  det.carts.set(2700, detC);
+  cartMove263(det, 2700, detC);
+  ok('detector rail sets cart railDet', detC.railDet === '5,64,5', String(detC.railDet));
+  detC.x = 20.5; detC.z = 20.5; det.tickN = 3;
+  cartMove263(det, 2700, detC);
+  ok('leaving the detector rail clears railDet and derails', detC.railDet === null && detC.vy < 0, JSON.stringify({ railDet: detC.railDet, vy: detC.vy }));
+  const above = makeServer();
+  above.setBlock(5, 65, 5, (66 << 4) | 0); // rail only above the cart
+  const ac = makeCart263(cartInfoForType(0), 5.5, 64.35, 5.5);
+  above.carts.set(2800, ac);
+  cartMove263(above, 2800, ac);
+  ok('current rail lookup checks current cell or below, never the cell above', ac.vy < 0 && ac.y < 64.35, JSON.stringify({ y: ac.y, vy: ac.vy }));
+}
+
 // ---- 6. drops for every cart type + contents -------------------------------
 {
   const s = makeServer();
@@ -324,14 +462,14 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   cartBreak263(s, [...s.carts.keys()][0], false);
   ok('doEntityDrops=false drops nothing', s.dropLog.length === 0);
   s.rules.doEntityDrops = true;
-  // cartPunch takes two hits (hp 2) and drops the cart item
+  // VehicleEntity.hurtServer: five unarmed hits (damage 10 each, >40 on hit 5)
   s.carts.clear(); s.dropLog.length = 0; s.sent.length = 0;
   summonCart263(s, 'minecart', 3, 64, 3);
   const pid = [...s.carts.keys()][0];
+  for (let i = 0; i < 4; i++) cartPunch263(s, pid);
+  ok('first four punches only wobble (DATA_ID_HURT 8 = 10, damage 40, hurt dir alternates)', s.carts.has(pid) && s.carts.get(pid).damageFloat === 40 && s.carts.get(pid).hurtDir === 1 && s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === pid && p.metadata[8] === 10));
   cartPunch263(s, pid);
-  ok('first punch only wobbles (DATA_ID_HURT index 8 = 10)', s.carts.has(pid) && s.sent.some((p) => p.name === 'entity_metadata' && p.entityId === pid && p.metadata[8] === 10));
-  cartPunch263(s, pid);
-  ok('second punch breaks and drops minecart', !s.carts.has(pid) && JSON.stringify(dropNames(s)) === JSON.stringify(['minecart']));
+  ok('fifth punch breaks and drops minecart', !s.carts.has(pid) && JSON.stringify(dropNames(s)) === JSON.stringify(['minecart']));
   // riding cart break ejects the player
   s.carts.clear(); s.ridingCart = -1;
   summonCart263(s, 'minecart', 3, 64, 3);
@@ -395,17 +533,21 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   cartMove263(s, fid, fc);
   ok('furnace cart burns fuel and propels itself', fc.fuel === 9 && fc.vx > 0);
 
-  // spawner cart: default pig, 4 spawned in range 4, delay resets 200..800
+  // spawner cart: empty SpawnData (26.3 BaseSpawner), 4 spawned once configured
   s.carts.clear();
   const sc = summonCart263(s, 'spawner_minecart', 12, 64, 12);
   const sid = [...s.carts.keys()][0];
-  ok('spawner cart defaults', sc.spawnType === 90 && sc.spawnCount === 4 && sc.spawnRange === 4 && sc.requiredPlayerRange === 16 && sc.maxNearbyEntities === 6 && sc.minSpawnDelay === 200 && sc.maxSpawnDelay === 800);
+  ok('spawner cart defaults (empty SpawnData, delay 20, 200..800, count 4)', sc.spawnType === null && sc.spawnDelay === 20 && sc.spawnCount === 4 && sc.spawnRange === 4 && sc.requiredPlayerRange === 16 && sc.maxNearbyEntities === 6 && sc.minSpawnDelay === 200 && sc.maxSpawnDelay === 800);
   s.pos = { x: 12.5, y: 64, z: 12.5 };
   const spawned = [];
   s.mobs = {
     list: new Map(),
     spawn(type, x, y, z) { const m = { id: spawned.length + 1, type, x, y, z }; spawned.push(m); this.list.set(m.id, m); return m; },
   };
+  sc.spawnDelay = 1;
+  spawnerCartTick263(s, sid, sc);
+  ok('unconfigured spawner cart spawns nothing', spawned.length === 0, JSON.stringify(spawned));
+  sc.spawnType = 90;
   sc.spawnDelay = 1;
   spawnerCartTick263(s, sid, sc);
   ok('spawner cart spawns 4 pigs', spawned.length === 4 && spawned.every((m) => m.type === 90), JSON.stringify(spawned.map((m) => m.type)));
@@ -479,6 +621,24 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   ok('cartKindName263', cartKindName263({ type: 1 }) === 'chest_minecart' && cartKindName263({ type: 4 }) === 'spawner_minecart' && cartKindName263({ type: 99 }) === 'minecart');
   const pk = cartSpawnPacket(77, chest);
   ok('cartSpawnPacket helper', pk.name === 'spawn_entity' && pk.type === 10 && pk.entityId === 77 && pk.entity263.id === 25 && pk.name263 === 'minecraft:chest_minecart' && pk.cartKind === 'chest_minecart');
+}
+
+// ---- 9. native 26.3 rail state wins over lossy legacy meta ------------------
+{
+  initIds263({
+    blocks263: load('app/data/mc263-blocks.json'),
+    items263: load('app/data/mc263-items.json'),
+    entities263, blocks18: load('app/data/blocks.json'), items18: rawItems,
+    convertTables: fs.readFileSync(root + 'app/data/mc263-convert.bin'),
+  });
+  const state = stateWith263('rail', { shape: 'east_west', waterlogged: false });
+  const s = { getBlock() { return 66 << 4; }, state263At() { return state; } };
+  const info = railInfoAt263(s, 5, 64, 5);
+  ok('native 26.3 rail state wins over legacy meta 0 north_south', info && info.shape === 'east_west' && info.legacy === true, JSON.stringify(info));
+  const pstate = stateWith263('powered_rail', { shape: 'north_south', powered: true, waterlogged: false });
+  const sp = { getBlock() { return 27 << 4; }, state263At() { return pstate; } };
+  const pinfo = railInfoAt263(sp, 5, 64, 5);
+  ok('native 26.3 powered_rail state keeps powered true', pinfo && pinfo.kind === 'powered_rail' && pinfo.powered === true, JSON.stringify(pinfo));
 }
 
 console.log(`minecarts263: ${passed} passed, ${failed} failed`);

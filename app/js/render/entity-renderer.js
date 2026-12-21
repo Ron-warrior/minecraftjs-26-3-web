@@ -49,6 +49,38 @@ const MAP_BASE_COLORS = [
 ];
 // Shade multipliers: variant 0 = 180/255, 1 = 220/255, 2 = 255/255, 3 = 135/255
 const MAP_SHADES = [180, 220, 255, 135];
+// Map decoration marker pixels for the 128x128 map texture. Uses the real
+// 26.3 decoration type names (red_x, woodland_mansion, player, banners...).
+const MAP_DECO_COLOURS = { woodland_mansion: [128, 96, 64], ocean_monument: [64, 200, 220], ancient_city: [80, 160, 190], trial_chambers: [200, 150, 60], abandoned_camp: [180, 90, 60], mineshaft: [140, 140, 140], desert_pyramid: [230, 200, 110], jungle_temple: [70, 150, 70], swamp_hut: [110, 90, 70], warm_ocean_ruins: [100, 180, 170] };
+const MAP_DYE_COLOURS = { white: [255, 255, 255], orange: [240, 150, 40], magenta: [190, 70, 190], light_blue: [110, 170, 240], yellow: [240, 230, 60], lime: [120, 220, 60], pink: [240, 140, 170], gray: [120, 120, 120], light_gray: [180, 180, 180], cyan: [60, 190, 200], purple: [130, 60, 190], blue: [60, 80, 220], brown: [120, 80, 50], green: [80, 150, 60], red: [220, 50, 50], black: [30, 30, 30] };
+/** Draw one map decoration marker into a 128x128 RGBA map texture. */
+export function mapMarkerPixels263(rgba, px, pz, type, direction = 0) {
+  const t = String(type == null ? 'frame' : type).replace(/^minecraft:/, '');
+  const cx = Math.round(Number(px) || 0), cz = Math.round(Number(pz) || 0);
+  const put = (dx, dz, c, a = 255) => {
+    const x = cx + dx, z = cz + dz;
+    if (x < 0 || x > 127 || z < 0 || z > 127) return;
+    const i = (z * 128 + x) * 4;
+    rgba[i] = c[0]; rgba[i + 1] = c[1]; rgba[i + 2] = c[2]; rgba[i + 3] = a;
+  };
+  if (t === 'red_x' || t === 'target_x' || t === 'red_marker') {
+    for (let d = -3; d <= 3; d++) { put(d, d, [220, 30, 30]); put(d, -d, [220, 30, 30]); }
+    return;
+  }
+  if (t === 'player') {
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) put(dx, dz, [245, 245, 245]);
+    put(0, 0, [30, 30, 30]);
+    const dir = Number(direction) & 15;
+    const ox = Math.round(Math.sin((dir / 16) * Math.PI * 2) * 3), oz = Math.round(-Math.cos((dir / 16) * Math.PI * 2) * 3);
+    put(ox, oz, [245, 245, 245]);
+    return;
+  }
+  let col = MAP_DECO_COLOURS[t];
+  if (!col && t.endsWith('_banner')) col = MAP_DYE_COLOURS[t.slice(0, -7)];
+  if (!col) col = [230, 205, 70];
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) put(dx, dz, col);
+  put(0, 0, [30, 30, 30]);
+}
 const FLEECE = [[1, 1, 1], [0.85, 0.5, 0.2], [0.7, 0.3, 0.85], [0.4, 0.6, 0.85], [0.9, 0.9, 0.2], [0.5, 0.8, 0.1], [0.95, 0.5, 0.65], [0.3, 0.3, 0.3],
   [0.6, 0.6, 0.6], [0.3, 0.5, 0.6], [0.5, 0.25, 0.7], [0.2, 0.3, 0.7], [0.4, 0.3, 0.2], [0.4, 0.5, 0.2], [0.6, 0.2, 0.2], [0.1, 0.1, 0.1]];
 const VILLAGER_TEX = ['farmer', 'librarian', 'priest', 'smith', 'butcher'];
@@ -945,8 +977,8 @@ export class EntityRenderer {
     return new Node().addDrawable(mesh, mat);
   }
 
-  _itemObject(item, mat) {
-    return this.game.itemRenderer.objectFor(item, mat);
+  _itemObject(item, mat, opts = null) {
+    return this.game.itemRenderer.objectFor(item, mat, opts);
   }
 
   _build(e) {
@@ -1144,6 +1176,7 @@ export class EntityRenderer {
         v.content = new Node();
         v.transform.add(v.content);
         v.root.add(v.transform);
+        this._addShadow(v);
         break;
       }
       case 'area_cloud': case 'cloud': case 'area_effect_cloud': {
@@ -1291,7 +1324,7 @@ export class EntityRenderer {
           default: break;
         }
       } catch (err) { console.warn('entity render', e.kind, err); }
-      if (v.shadow) this._updateShadow(e, v, p);
+      if (v.shadow && v.kind !== 'display') this._updateShadow(e, v, p);
     }
     // RenderManager.playerViewY: the camera's yaw (front view looks back)
     let viewYaw = g.player.prevYaw + (g.player.yaw - g.player.prevYaw) * partial;
@@ -2007,6 +2040,29 @@ export class EntityRenderer {
     }
   }
 
+  // DisplayRenderer.getShadowRadius/getShadowStrength + EntityRenderer.extractShadow:
+  // shadow_radius is clamped to 32, strength fades with distance^2/256, and the
+  // shared shadowGeometry projects onto eligible ground below the display.
+  _updateDisplayShadow(e, v, p, data) {
+    if (!v.shadow) return;
+    const radius = Math.max(0, Math.min(32, Number(data.shadow_radius) || 0));
+    const strength = Number.isFinite(data.shadow_strength) ? data.shadow_strength : 1;
+    const camera = this.r.camPos || [p.x, p.y, p.z];
+    const distSq = (p.x - camera[0]) ** 2 + (p.y - camera[1]) ** 2 + (p.z - camera[2]) ** 2;
+    const pow = (1 - distSq / 256) * strength;
+    if (e.invisible || !this.game.settings.entityShadows || radius <= 0 || distSq >= 256 || pow <= 0) {
+      v.shadow.visible = false;
+      return;
+    }
+    const vertices = shadowGeometry(this.game.world, p, radius, pow);
+    v.shadow.visible = vertices.length > 0;
+    if (!vertices.length) return;
+    v.shadowParams[3] = 1;
+    v.shadow.scale.set(1, 1, 1);
+    v.shadow.position.set(p.x - v.root.position.x, p.y - v.root.position.y, p.z - v.root.position.z);
+    this.device.updateMesh(v.shadowMesh, vertices, { quads: true });
+  }
+
   _renderDisplay(e, v, p, partial) {
     const tick = (this.game.ticks | 0) || 0;
     const data = OTHER.sampleDisplayData(e, tick, partial);
@@ -2031,13 +2087,14 @@ export class EntityRenderer {
     const viewRange = (Number.isFinite(data.view_range) ? data.view_range : 1) * 64;
     const visible = dist <= Math.max(1, viewRange);
     v.content.visible = visible;
-    if (!visible) return;
+    if (!visible) { if (v.shadow) v.shadow.visible = false; return; }
+    this._updateDisplayShadow(e, v, p, data);
     if (kind === 'text') {
       const font = this.game.gui && this.game.gui.font;
       if (!font) return;
       const lines = OTHER.wrapDisplayText(data, (s) => font.width(s));
       const style = OTHER.displayTextStyle(data);
-      const key = 't:' + lines.join('\n') + ':' + JSON.stringify([style.opacity, style.shadow, style.seeThrough, style.alignment, style.background, data.shadow, data.flags | 0]);
+      const key = 't:' + lines.join('\n') + ':' + JSON.stringify([style.opacity, style.shadow, style.seeThrough, style.alignment, style.background, style.defaultBackground, data.shadow, data.flags | 0]);
       if (v.contentKey === key) { this._applyDisplayBrightness(v, data); return; }
       if (v.textMats && v.textMats.length) {
         const old = new Set(v.textMats);
@@ -2048,41 +2105,48 @@ export class EntityRenderer {
       destroyTextMeshes(this.device, v.textMeshes);
       v.textMeshes = [];
       v.content.clear();
-      const lineH = 9;
+      // DisplayRenderer.TextDisplayRenderer.submitInner: lineHeight = 9 + 1,
+      // height = lines * lineHeight - 1, rotate PI around Y, scale -0.025 on
+      // every axis, translate(1 - width/2, -height, 0), then draw aligned lines.
+      const lineH = 10;
       const widths = lines.map((l) => font.width(l));
-      const maxW = Math.max(1, ...widths);
+      const maxW = Math.max(0, ...widths);
+      const height = lines.length * lineH - 1;
       const items = [];
       for (let i = 0; i < lines.length; i++) {
         const w = widths[i];
-        let x = -w / 2;
-        if (style.alignment === 'left') x = -maxW / 2;
-        else if (style.alignment === 'right') x = maxW / 2 - w;
+        let x = 0;
+        if (style.alignment === 'right') x = maxW - w;
+        else if (style.alignment === 'center') x = maxW / 2 - w / 2;
         items.push({ text: lines[i], x, y: i * lineH, color: 0xffffff, shadow: style.shadow, alpha: style.opacity / 255 });
       }
       const rects = [];
       const bg = style.background >>> 0;
-      if (!style.seeThrough && (bg >>> 24) > 0) {
+      if (bg !== 0) {
         const a = ((bg >>> 24) & 255) / 255;
-        rects.push({ x0: -maxW / 2 - 1, y0: -1, x1: maxW / 2 + 1, y1: lines.length * lineH - 1, color: [((bg >> 16) & 255) / 255, ((bg >> 8) & 255) / 255, (bg & 255) / 255, a] });
+        rects.push({ x0: -1, y0: -1, x1: maxW, y1: height, color: [((bg >> 16) & 255) / 255, ((bg >> 8) & 255) / 255, (bg & 255) / 255, a] });
       }
       const meshes = buildTextMeshes(this.device, font, items, rects, 0);
       v.textMeshes = meshes;
       const holder = new Node();
       holder.rotation.set(0, Math.PI, 0);
-      holder.scale.set(0.025, -0.025, 0.025);
+      holder.scale.set(-0.025, -0.025, -0.025);
+      const shift = new Node();
+      shift.position.set(1 - maxW / 2, -height, 0);
       const white = this.game.gui.white;
       const worldLight = this._light(p.x, p.y + (e.eyeHeight || 0.5), p.z);
       const mats = [];
       for (const m of meshes) {
         const isBg = m.tex === null;
         const tex = m.tex || white;
-        const mat = material('color', tex, colorParams(1, 1, 1, 1, isBg ? 0 : 0.004, 0), { blend: 'alpha', depthTest: !style.seeThrough, depthWrite: !style.seeThrough });
+        const mat = material('color', tex, colorParams(1, 1, 1, 1, isBg ? 0 : 0.004, 0), { blend: 'alpha', depthTest: !style.seeThrough, depthWrite: !style.seeThrough, polygonOffset: !style.seeThrough });
         if (mat && mat.params && mat.params.setLight) mat.params.setLight(worldLight[0], worldLight[1]);
         if (mat) mats.push(mat);
-        holder.addDrawable(m.mesh, mat, { order: isBg ? 20 : 21 });
+        shift.addDrawable(m.mesh, mat, { order: isBg ? 20 : 21 });
       }
       v.textMats = mats;
       for (const mat of mats) v.materials.push(mat);
+      holder.add(shift);
       v.content.add(holder);
       v.textHolder = holder;
       this._applyDisplayBrightness(v, data);
@@ -2111,11 +2175,20 @@ export class EntityRenderer {
     v.textMeshes = [];
     v.content.clear();
     if (stack) {
-      const io = this._itemObject(stack, v.atlasMat);
+      const io = this._itemObject(stack, v.atlasMat, { noBuiltinFlip: true });
       if (io) {
+        // DisplayRenderer.ItemDisplayRenderer.submitInner rotates PI around Y,
+        // then ItemStackRenderState applies the ItemDisplayContext transform
+        // (with left-hand fallback) before the 0.5 item render scale.
         const holder = new Node();
-        holder.scale.setScalar(0.5);
-        holder.add(io.obj);
+        holder.rotation.set(0, Math.PI, 0);
+        const ctx = new Node();
+        applyTransform(ctx, OTHER.displayItemContextTransform263(data, io.model && io.model.display));
+        const scale = new Node();
+        scale.scale.setScalar(0.5);
+        scale.add(io.obj);
+        ctx.add(scale);
+        holder.add(ctx);
         v.content.add(holder);
       }
     }
@@ -2143,6 +2216,8 @@ export class EntityRenderer {
         rgba[i * 4 + 2] = (col[2] * mul / 255) | 0;
         rgba[i * 4 + 3] = 255;
       }
+      for (const ic of m.icons || []) mapMarkerPixels263(rgba, ic.x, ic.z, ic.type === undefined || typeof ic.type === 'number' ? 'player' : ic.type, ic.direction);
+      for (const d of m.decorations || []) mapMarkerPixels263(rgba, d.x, d.z, d.type, d.rot);
       this.device.updateTexture(t.tex, rgba);
     }
     return t.tex;

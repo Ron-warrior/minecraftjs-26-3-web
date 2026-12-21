@@ -316,9 +316,12 @@ export const C = {
   transaction: (windowId, action, accepted) => pkt(0x0f).i8(windowId).i16(action).bool(accepted).build(),
   creativeSlot: (slot, item) => pkt(0x10).i16(slot).slot(item).build(),
   enchantItem: (windowId, enchantment) => pkt(0x11).i8(windowId).i8(enchantment).build(),
-  updateSign: (x, y, z, lines) => {
+  updateSign: (x, y, z, lines, side) => {
     const w = pkt(0x12).position(x, y, z);
     for (let i = 0; i < 4; i++) w.string(JSON.stringify({ text: lines[i] || '' }));
+    // Hanging-sign back-face edits carry one trailing side byte. Front edits
+    // keep the exact 1.8 packet so vanilla servers see unchanged bytes.
+    if (String(side || '').toLowerCase() === 'back') w.u8(1);
     return w.build();
   },
   abilities: (flags, flySpeed, walkSpeed) => pkt(0x13).i8(flags).f32(flySpeed).f32(walkSpeed).build(),

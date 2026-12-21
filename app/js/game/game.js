@@ -1495,7 +1495,7 @@ export class Game {
     if (!p.accepted) this.send(C.transaction(p.windowId, p.action, true));
   }
 
-  on_update_sign(p) { this.tileRenderer.setSign(p.location, p.lines.map((l) => chatToLegacy(l))); }
+  on_update_sign(p) { this.tileRenderer.setSign(p.location, p.lines.map((l) => chatToLegacy(l)), p.side); }
 
   on_map(p) { this.items.updateMap(p); }
 
@@ -1506,7 +1506,7 @@ export class Game {
     this.tileRenderer.setTileEntity(p.location, p.action, data, p.nbtData);
   }
 
-  on_open_sign_entity(p) { this.screens.open(new SignEditScreen(this, p.location)); }
+  on_open_sign_entity(p) { this.screens.open(new SignEditScreen(this, p.location, p.side || 'front')); }
 
   // S37PacketStatistics only carries stats that changed since the last one, so keep a running copy
   // (StatFileWriter) and hand screens the whole map

@@ -405,7 +405,7 @@ function slotsForBlock(block) {
   return 27;
 }
 function rollForRecord(table, rec, slots, serverSeed = '42') {
-  const opts = { slots, worldSeed: serverSeed, x: rec.x, y: rec.y, z: rec.z };
+  const opts = { slots, worldSeed: serverSeed, x: rec.x, y: rec.y, z: rec.z, origin: { x: rec.x, y: rec.y, z: rec.z } };
   if (Number.isFinite(rec.seedLo) || Number.isFinite(rec.seedHi)) { opts.seedLo = rec.seedLo | 0; opts.seedHi = rec.seedHi | 0; }
   else if (rec.nbt && rec.nbt.LootTableSeed !== undefined) opts.seed = rec.nbt.LootTableSeed;
   return L.rollStructureLoot(table, opts);

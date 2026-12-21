@@ -19,6 +19,7 @@ import { getEntity263ByName } from '../../world/entities263.js';
 import { blockName263 } from '../../world/ids263.js';
 import { baseEntityValues263, spawnMeta263 } from './other-meta263.js';
 import { playSound263 as emitSound263 } from './sounds263.js';
+import { mobName263 } from '../mobs.js';
 
 export const LEASH263 = Object.freeze({
   snapDistance: 12.0,
@@ -26,19 +27,53 @@ export const LEASH263 = Object.freeze({
   maxDistance: 16.0,
   bindRange: 32.0,
   playerHolderId: 1,
+  // Real 26.3 Leashable constants (Leashable.java).
+  axisSpecificElasticity: Object.freeze([0.8, 0.2, 0.8]),
+  springDampening: 0.7,
+  torsionalElasticity: 10.0,
+  stiffness: 0.11,
+  sameDirectionScale: 0.3,
 });
 
 export const LEASH_KNOT_ENTITY263 = Object.freeze({
   name: 'leash_knot', fullName: 'minecraft:leash_knot', id: 77, width: 0.375, height: 0.5,
 });
 
-// 1.8 legacy mob types that are Mob (not Enemy) in 26.3 and can be leashed
-// with a lead. Hostile monsters, villagers and fish-like mobs cannot be
-// leashed without NBT. (Approximation: one fixed allow list.)
+// Legacy allow list kept only as a fallback when an entity has no resolvable
+// 26.3 name/type. Each live mob is checked by the real 26.3 rules below.
 export const LEASHABLE_LEGACY_TYPES = new Set([
   90, 91, 92, 93, 94, 95, 96, 98, 100, 101, 102, 116, 117, 118, 119,
   121, 122, 123, 124, 127, 128, 129, 130, 133, 134, 135, 137, 138, 140,
   141, 142, 148, 149, 150, 151, 153, 154, 158,
+]);
+
+// Real 26.3 Mob.canBeLeashed() = !(this instanceof Enemy). The hostile mobs
+// below implement Enemy and do not override canBeLeashed(); the four explicit
+// Animal/AbstractHorse/TamableAnimal overrides are handled before this set.
+export const ENEMY_MOBS263 = new Set([
+  'blaze', 'bogged', 'breeze', 'cave_spider', 'creaking', 'creeper', 'drowned',
+  'elder_guardian', 'enderman', 'endermite', 'ender_dragon', 'evoker', 'ghast',
+  'giant', 'guardian', 'husk', 'illusioner', 'magma_cube', 'parched', 'phantom',
+  'piglin', 'piglin_brute', 'pillager', 'ravager', 'shulker', 'silverfish',
+  'skeleton', 'slime', 'spider', 'stray', 'sulfur_cube', 'vex', 'vindicator',
+  'warden', 'witch', 'wither', 'wither_skeleton', 'zoglin', 'zombie',
+  'zombie_villager', 'zombified_piglin',
+]);
+
+// WaterAnimal.canBeLeashed() returns false (fish and tadpoles). Dolphin, Squid,
+// GlowSquid and Axolotl override it to true; Nautilus inherits the TamableAnimal
+// override; ZombieNautilus has its own override handled below.
+export const WATER_ANIMAL_NO_LEASH263 = new Set(['cod', 'salmon', 'pufferfish', 'tropical_fish', 'tadpole']);
+export const QUAD_LEASH_MOBS263 = new Set(['horse', 'skeleton_horse', 'zombie_horse', 'donkey', 'mule', 'camel', 'camel_husk']);
+export const QUAD_LEASH_OFFSET_PARAMS263 = Object.freeze({
+  default: Object.freeze([0.04, 0.52, 0.23, 0.87]),
+  camel: Object.freeze([0.02, 0.48, 0.25, 0.82]),
+  zombie_horse: Object.freeze([0.04, 0.41, 0.18, 0.73]),
+  happy_ghast_holder: Object.freeze([-0.03125, 0.4375, 0.46875, 0.03125]),
+});
+export const SHARED_QUAD_ATTACHMENT_POINTS263 = Object.freeze([
+  Object.freeze([-0.5, 0.5, 0.5]), Object.freeze([-0.5, 0.5, -0.5]),
+  Object.freeze([0.5, 0.5, -0.5]), Object.freeze([0.5, 0.5, 0.5]),
 ]);
 
 export function leashKnotEntity263() {
@@ -48,6 +83,90 @@ export function leashKnotEntity263() {
 }
 
 function bare(v) { return String(v || '').replace(/^minecraft:/, ''); }
+
+/** Resolve a live mob's 26.3 entity name from its fields or legacy type id. */
+export function mobNameOf263(m) {
+  if (!m) return null;
+  const direct = bare(m.name263 || m.entityName263 || m.entityName || m.mobName263 || '');
+  if (direct) return direct;
+  const t = m.type;
+  if (typeof t === 'number' || (typeof t === 'string' && /^\d+$/.test(t))) {
+    const n = mobName263(t | 0);
+    if (n) return n;
+  }
+  return null;
+}
+
+function isTamed263(m) {
+  if (!m) return false;
+  if (m.tame === true || m.tamed === true || m.isTame === true) return true;
+  if (typeof m.isTame === 'function') { try { return !!m.isTame(); } catch {} }
+  try { return !!m.getFlag?.(2); } catch {}
+  return false;
+}
+
+function isMobControlled263(m) {
+  if (!m) return false;
+  if (typeof m.isMobControlled === 'function') { try { return !!m.isMobControlled(); } catch {} }
+  if (typeof m.mobControlled === 'boolean') return m.mobControlled;
+  const ps = [];
+  for (const k of ['firstPassenger', 'passenger', 'controllingPassenger', 'controller']) {
+    if (m[k]) ps.push(m[k]);
+  }
+  if (Array.isArray(m.passengers)) ps.push(...m.passengers);
+  if (Array.isArray(m.riders)) ps.push(...m.riders);
+  return ps.some((p) => p && (typeof p.type === 'number' || typeof p.entityName263 === 'string' || typeof p.name263 === 'string' || p.mob === true));
+}
+
+function isAngry263(m) {
+  if (!m) return false;
+  if (m.angry === true || m.isAngry === true) return true;
+  try { if (typeof m.isAngry === 'function' && m.isAngry()) return true; } catch {}
+  return (m.anger | 0) > 0 || (m.angerTime | 0) > 0;
+}
+
+function isAggravated263(m) {
+  if (!m) return false;
+  if (m.aggravated === true || m.angry === true) return true;
+  if ((m.anger | 0) > 0 || (m.angerTime | 0) > 0) return true;
+  if (m.target && m.target !== 0) return true;
+  return false;
+}
+
+/** Real 26.3 Leashable.canBeLeashed() for a live mob object. */
+export function mobCanBeLeashed263(m) {
+  if (!m) return false;
+  if (typeof m.canBeLeashed === 'function') { try { return !!m.canBeLeashed(); } catch {} }
+  if (typeof m.canBeLeashed === 'boolean') return m.canBeLeashed;
+  const name = mobNameOf263(m);
+  if (!name) return LEASHABLE_LEGACY_TYPES.has(m.type | 0);
+  // Explicit 26.3 overrides.
+  if (name === 'wolf') return !isAngry263(m);
+  if (name === 'zombie_horse') return isTamed263(m) || !isMobControlled263(m);
+  if (name === 'camel_husk') return !isMobControlled263(m);
+  if (name === 'zombie_nautilus') return !isAggravated263(m) && !isMobControlled263(m);
+  if (name === 'hoglin') return true;
+  if (name === 'squid' || name === 'glow_squid' || name === 'axolotl' || name === 'dolphin') return true;
+  if (WATER_ANIMAL_NO_LEASH263.has(name)) return false;
+  return !ENEMY_MOBS263.has(name);
+}
+
+/** True when a target descriptor/entity can be leashed under 26.3 rules. */
+export function canBeLeashed263(s, target) {
+  if (!target) return false;
+  if (target.entity && (target.kind === 'mob' || target.kind === 'boat')) {
+    return target.kind === 'boat' ? true : mobCanBeLeashed263(target.entity);
+  }
+  const t = typeof target === 'object' ? (s.mobs?.list?.get(target.id | 0) || target) : null;
+  if (t) {
+    if (s.boats instanceof Map && s.boats.has(t.id | 0)) return true;
+    return mobCanBeLeashed263(t);
+  }
+  const id = target | 0;
+  if (s.mobs && s.mobs.list && s.mobs.list.has(id)) return mobCanBeLeashed263(s.mobs.list.get(id));
+  if (s.boats instanceof Map && s.boats.has(id)) return true;
+  return false;
+}
 
 /** True when the stack is a 26.3 lead (legacy id 420 or a row named lead). */
 export function isLead263(stack) {
@@ -143,14 +262,13 @@ function dist263(a, b) {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-/** Every leashable entity the server tracks (mobs + boats), as descriptors. */
-export function leashableTargets263(s) {
+/** Every live mob + boat the server tracks, regardless of current leash rules. */
+function allTrackedLeashTargets263(s) {
   const out = [];
   try {
     if (s.mobs && s.mobs.list) {
       for (const [id, m] of s.mobs.list) {
         if (!m || (m.health | 0) <= 0) continue;
-        if (!LEASHABLE_LEGACY_TYPES.has(m.type | 0)) continue;
         out.push({ kind: 'mob', id: id | 0, entity: m });
       }
     }
@@ -166,14 +284,23 @@ export function leashableTargets263(s) {
   return out;
 }
 
+/** Every leashable entity the server tracks (mobs + boats), as descriptors. */
+export function leashableTargets263(s) {
+  return allTrackedLeashTargets263(s).filter((t) =>
+    t.kind === 'boat' || mobCanBeLeashed263(t.entity) || !!t.entity.leashHolder);
+}
+
 /** Find a target descriptor for a mob/boat object or id. */
 export function asLeashTarget263(s, target) {
   if (!target) return null;
-  if (target.entity && (target.kind === 'mob' || target.kind === 'boat')) return target;
+  if (target.entity && target.kind === 'mob') {
+    return mobCanBeLeashed263(target.entity) && (target.entity.health | 0) > 0 ? target : null;
+  }
+  if (target.entity && target.kind === 'boat') return target;
   const id = typeof target === 'object' ? (target.id | 0) : (target | 0);
   if (s.mobs && s.mobs.list && s.mobs.list.has(id)) {
     const m = s.mobs.list.get(id);
-    if (m && LEASHABLE_LEGACY_TYPES.has(m.type | 0) && (m.health | 0) > 0) return { kind: 'mob', id, entity: m };
+    if (m && mobCanBeLeashed263(m) && (m.health | 0) > 0) return { kind: 'mob', id, entity: m };
   }
   if (s.boats instanceof Map && s.boats.has(id)) return { kind: 'boat', id, entity: s.boats.get(id) };
   return null;
@@ -181,12 +308,12 @@ export function asLeashTarget263(s, target) {
 
 /** Targets currently attached to the player. */
 export function playerLeashedTargets263(s) {
-  return leashableTargets263(s).filter((t) => t.entity.leashHolder && t.entity.leashHolder.type === 'player');
+  return allTrackedLeashTargets263(s).filter((t) => t.entity.leashHolder && t.entity.leashHolder.type === 'player');
 }
 
 /** Targets attached to a fence knot at x,y,z. */
 export function fenceLeashedTargets263(s, x, y, z) {
-  return leashableTargets263(s).filter((t) => {
+  return allTrackedLeashTargets263(s).filter((t) => {
     const h = t.entity.leashHolder;
     return h && h.type === 'fence' && (h.x | 0) === (x | 0) && (h.y | 0) === (y | 0) && (h.z | 0) === (z | 0);
   });
@@ -194,9 +321,248 @@ export function fenceLeashedTargets263(s, x, y, z) {
 
 function holderCenter263(s, holder) {
   if (!holder) return null;
-  if (holder.type === 'fence') return { x: (holder.x | 0) + 0.5, y: (holder.y | 0) + 0.5, z: (holder.z | 0) + 0.5 };
+  const h = holderDims263(s, holder);
+  if (!h) return null;
+  return { x: h.x, y: h.y + h.height / 2, z: h.z };
+}
+
+// Vec3.yRot(radians) from 26.3: x' = x*cos + z*sin, z' = z*cos - x*sin.
+function yRot263(v, radians) {
+  const c = Math.cos(radians), s = Math.sin(radians);
+  return [v[0] * c + v[2] * s, v[1], v[2] * c - v[0] * s];
+}
+
+function entityDims263(t) {
+  const e = t.entity;
+  if (t.kind === 'boat') {
+    return {
+      x: e.x || 0, y: e.y || 0, z: e.z || 0,
+      width: Number.isFinite(e.width) ? e.width : 1.375,
+      height: Number.isFinite(e.height) ? e.height : 0.5625,
+      yaw: e.yaw || 0,
+    };
+  }
+  return {
+    x: e.x || 0, y: e.y || 0, z: e.z || 0,
+    width: Number.isFinite(e.width) ? e.width : 0.6,
+    height: Number.isFinite(e.height) ? e.height : 1.8,
+    yaw: e.yaw || 0,
+  };
+}
+
+function holderDims263(s, holder) {
+  if (!holder) return null;
+  if (holder.type === 'fence') {
+    return {
+      // LeashFenceKnotEntity.recalculateBoundingBox: block centre X/Z, +0.375 Y.
+      x: (holder.x | 0) + 0.5, y: (holder.y | 0) + 0.375, z: (holder.z | 0) + 0.5,
+      width: 0.375, height: 0.5, yaw: 0,
+    };
+  }
+  if (holder.type === 'happy_ghast' || holder.entity || holder.type === 'mob') {
+    const ent = holder.entity || holder;
+    return {
+      x: ent.x || 0, y: ent.y || 0, z: ent.z || 0,
+      width: Number.isFinite(ent.width) ? ent.width : 4.0,
+      height: Number.isFinite(ent.height) ? ent.height : 4.0,
+      yaw: ent.yaw || 0,
+    };
+  }
   const p = s.pos || { x: 0, y: 0, z: 0 };
-  return { x: p.x || 0, y: (p.y || 0) + 0.9, z: p.z || 0 };
+  return {
+    x: p.x || 0, y: p.y || 0, z: p.z || 0,
+    width: Number.isFinite(p.width) ? p.width : 0.6,
+    height: Number.isFinite(p.height) ? p.height : 1.8,
+    yaw: p.yaw || 0,
+  };
+}
+
+/** AbstractHorse (and Camel/CamelHusk/ZombieHorse) override supportQuadLeash true. */
+export function supportQuadLeash263(t) {
+  if (!t) return false;
+  const kind = t.kind || (t.entity ? 'mob' : 'mob');
+  if (kind !== 'mob') return false;
+  const m = t.entity || t;
+  const name = mobNameOf263(m);
+  return !!name && QUAD_LEASH_MOBS263.has(name);
+}
+
+function createQuadLeashOffsets263(width, height, params) {
+  const [frontOffset, frontBack, leftRight, h] = params;
+  const fo = frontOffset * width, fb = frontBack * width, lr = leftRight * width, hh = h * height;
+  return [
+    [-lr, hh, fb + fo], [-lr, hh, -fb + fo],
+    [lr, hh, -fb + fo], [lr, hh, fb + fo],
+  ];
+}
+
+export function getQuadLeashOffsets263(t) {
+  const e = entityDims263(t);
+  const name = mobNameOf263(t && t.entity);
+  let params = QUAD_LEASH_OFFSET_PARAMS263.default;
+  if (name === 'camel' || name === 'camel_husk') params = QUAD_LEASH_OFFSET_PARAMS263.camel;
+  else if (name === 'zombie_horse') params = QUAD_LEASH_OFFSET_PARAMS263.zombie_horse;
+  return createQuadLeashOffsets263(e.width, e.height, params);
+}
+
+/** HappyGhast overrides supportQuadLeashAsHolder true with its own offsets. */
+export function supportQuadLeashAsHolder263(holder) {
+  if (!holder) return false;
+  if (typeof holder === 'string') return bare(holder) === 'happy_ghast';
+  if (holder.type === 'happy_ghast') return true;
+  if (holder.name263 && bare(holder.name263) === 'happy_ghast') return true;
+  if (holder.name && bare(holder.name) === 'happy_ghast') return true;
+  const ent = holder.entity || holder;
+  if (ent && (holder.type === 'mob' || holder.entity)) return mobNameOf263(ent) === 'happy_ghast';
+  return false;
+}
+
+function happyGhastHolderDims263(holder) {
+  if (holder && holder.entity) {
+    const e = holder.entity;
+    return { width: Number.isFinite(e.width) ? e.width : 4.0, height: Number.isFinite(e.height) ? e.height : 4.0 };
+  }
+  if (holder && (Number.isFinite(holder.width) || Number.isFinite(holder.height))) {
+    return { width: Number.isFinite(holder.width) ? holder.width : 4.0, height: Number.isFinite(holder.height) ? holder.height : 4.0 };
+  }
+  return { width: 4.0, height: 4.0 };
+}
+
+export function getQuadLeashHolderOffsets263(holder) {
+  const d = happyGhastHolderDims263(holder);
+  return createQuadLeashOffsets263(d.width, d.height, QUAD_LEASH_OFFSET_PARAMS263.happy_ghast_holder);
+}
+
+/** HappyGhast overrides leashSnapDistance 16 / leashElasticDistance 10. */
+export function leashSnapDistance263(t) {
+  const name = mobNameOf263(t && t.entity);
+  return name === 'happy_ghast' ? 16.0 : LEASH263.snapDistance;
+}
+
+export function leashElasticDistance263(t) {
+  const name = mobNameOf263(t && t.entity);
+  return name === 'happy_ghast' ? 10.0 : LEASH263.elasticDistance;
+}
+
+function attachmentPoints263(t, holder) {
+  const quad = supportQuadLeashAsHolder263(holder) && supportQuadLeash263(t);
+  return {
+    quad,
+    scale: quad ? 0.25 : 1,
+    entity: quad ? SHARED_QUAD_ATTACHMENT_POINTS263 : [[0, 0.5, 0.5]],
+    leasher: quad ? SHARED_QUAD_ATTACHMENT_POINTS263 : [[0, 0.5, 0]],
+  };
+}
+
+/** First real attachment pair (single point, or the first of four quad points). */
+export function leashAttachmentInfo263(t, s, holder) {
+  const e = entityDims263(t);
+  const h = holderDims263(s, holder);
+  if (!h) return null;
+  const sets = attachmentPoints263(t, holder);
+  const ep = sets.entity[0], hp = sets.leasher[0];
+  const eVec = yRot263([ep[0] * e.width, ep[1] * e.height, ep[2] * e.width], -(e.yaw * Math.PI / 180));
+  const hVec = yRot263([hp[0] * h.width, hp[1] * h.height, hp[2] * h.width], -(h.yaw * Math.PI / 180));
+  return {
+    entity: e,
+    holder: h,
+    entityVector: eVec,
+    holderVector: hVec,
+    entityPosition: [e.x + eVec[0], e.y + eVec[1], e.z + eVec[2]],
+    holderPosition: [h.x + hVec[0], h.y + hVec[1], h.z + hVec[2]],
+    quad: sets.quad,
+    quadScale: sets.scale,
+  };
+}
+
+/**
+ * Real 26.3 Leashable.checkElasticInteractions (Leashable.java). Each
+ * attachment pair beyond leashElasticDistance applies a dampened spring
+ * wrench; a quad connection (supportQuadLeash && supportQuadLeashAsHolder)
+ * uses the four shared quad points and scales the accumulated force and
+ * torque by 0.25. Torque is computed from the unscaled displacement, force
+ * same-direction scaling 0.3, axis elasticity (0.8, 0.2, 0.8), relative
+ * velocity gain 0.11 and torsion 10. `holderMovement` is holder delta vector.
+ */
+export function applyLeashSpring263(s, target, holder, holderMovement = [0, 0, 0]) {
+  const e = entityDims263(target);
+  const h = holderDims263(s, holder);
+  if (!h) return { applied: false, distance: 0, force: [0, 0, 0], torque: 0, delta: [0, 0, 0] };
+  const sets = attachmentPoints263(target, holder);
+  const slack = leashElasticDistance263(target);
+  const ent = target.entity;
+  const motion = [Number.isFinite(ent.vx) ? ent.vx : 0, Number.isFinite(ent.vy) ? ent.vy : 0, Number.isFinite(ent.vz) ? ent.vz : 0];
+  let forceSum = [0, 0, 0], torqueSum = 0, appliedPoints = 0, firstDistance = 0;
+  let firstInfo = null;
+  const eYaw = -(e.yaw * Math.PI / 180), hYaw = -(h.yaw * Math.PI / 180);
+  for (let i = 0; i < sets.entity.length; i++) {
+    const ep = sets.entity[i], hp = sets.leasher[i];
+    const eVec = yRot263([ep[0] * e.width, ep[1] * e.height, ep[2] * e.width], eYaw);
+    const hVec = yRot263([hp[0] * h.width, hp[1] * h.height, hp[2] * h.width], hYaw);
+    const epos = [e.x + eVec[0], e.y + eVec[1], e.z + eVec[2]];
+    const hpos = [h.x + hVec[0], h.y + hVec[1], h.z + hVec[2]];
+    const dx = hpos[0] - epos[0], dy = hpos[1] - epos[1], dz = hpos[2] - epos[2];
+    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (i === 0) {
+      firstDistance = distance;
+      firstInfo = {
+        entity: e, holder: h, entityVector: eVec, holderVector: hVec,
+        entityPosition: epos, holderPosition: hpos, quad: sets.quad, quadScale: sets.scale,
+      };
+    }
+    if (distance < slack) continue;
+    const inv = 1 / distance, mag = distance - slack;
+    const disp = [dx * inv * mag, dy * inv * mag, dz * inv * mag];
+    // Wrench.torqueFromForce uses the unscaled displacement (26.3).
+    const torque = eVec[2] * disp[0] - eVec[0] * disp[2];
+    if (motion[0] * disp[0] + motion[1] * disp[1] + motion[2] * disp[2] >= 0) {
+      disp[0] *= LEASH263.sameDirectionScale;
+      disp[1] *= LEASH263.sameDirectionScale;
+      disp[2] *= LEASH263.sameDirectionScale;
+    }
+    forceSum[0] += disp[0]; forceSum[1] += disp[1]; forceSum[2] += disp[2];
+    torqueSum += torque;
+    appliedPoints++;
+  }
+  if (!appliedPoints) {
+    return { applied: false, distance: firstDistance, force: [0, 0, 0], torque: 0, delta: [0, 0, 0], info: firstInfo, quad: sets.quad, appliedPoints: 0 };
+  }
+  const scale = sets.scale;
+  const force = [forceSum[0] * scale, forceSum[1] * scale, forceSum[2] * scale];
+  const torque = torqueSum * scale;
+  const momentum = (Number.isFinite(ent.leashAngularMomentum) ? ent.leashAngularMomentum : 0)
+    + LEASH263.torsionalElasticity * torque;
+  ent.leashAngularMomentum = momentum;
+  const rel = [holderMovement[0] - motion[0], holderMovement[1] - motion[1], holderMovement[2] - motion[2]];
+  const axis = LEASH263.axisSpecificElasticity;
+  const delta = [
+    force[0] * axis[0] + rel[0] * LEASH263.stiffness,
+    force[1] * axis[1] + rel[1] * LEASH263.stiffness,
+    force[2] * axis[2] + rel[2] * LEASH263.stiffness,
+  ];
+  ent.vx = motion[0] + delta[0];
+  ent.vy = motion[1] + delta[1];
+  ent.vz = motion[2] + delta[2];
+  return { applied: true, distance: firstDistance, force, torque, delta, momentum, info: firstInfo, quad: sets.quad, appliedPoints };
+}
+
+function angularFriction263(s, t) {
+  const e = t.entity;
+  if (t.kind === 'boat') {
+    let id = 0;
+    try { id = cellIdOfBlock(s, Math.floor(e.x), Math.floor(e.y), Math.floor(e.z)); } catch {}
+    return (id === 8 || id === 9 || id === 279) ? 0.8 : 0.91;
+  }
+  if (e.onGround) return 0.6 * 0.91;
+  let id = 0;
+  try { id = cellIdOfBlock(s, Math.floor(e.x), Math.floor(e.y), Math.floor(e.z)); } catch {}
+  if (id === 8 || id === 9 || id === 279) return 0.8;
+  return 0.91;
+}
+
+function cellIdOfBlock(s, x, y, z) {
+  if (!s || typeof s.getBlock !== 'function') return 0;
+  return ((s.getBlock(x, y, z) | 0) >> 4) & 0xfff;
 }
 
 /** Spawn packet for a leash knot (26.3 id 77, 0.375 x 0.5). */
@@ -282,7 +648,7 @@ export function useLeadOnTarget263(s, target, stack) {
   const c = centerOfTarget263(t);
   const p = s.pos || { x: 0, y: 0, z: 0 };
   const pc = { x: p.x || 0, y: (p.y || 0) + 0.9, z: p.z || 0 };
-  if (dist263(c, pc) > LEASH263.snapDistance) return { handled: false, action: 'too_far' };
+  if (dist263(c, pc) > leashSnapDistance263(t)) return { handled: false, action: 'too_far' };
   setLeashHolder263(s, t, { type: 'player' });
   playSound263(s, 'item.lead.tied', c.x, c.y, c.z, 1, 1, t.id);
   return { handled: true, action: 'leashed' };
@@ -321,6 +687,7 @@ export function bindPlayerMobs263(s, x, y, z) {
   const center = { x: bx + 0.5, y: by + 0.5, z: bz + 0.5 };
   const half = LEASH263.bindRange / 2;
   const victims = playerLeashedTargets263(s).filter((t) => {
+    if (t.kind === 'mob' && !mobCanBeLeashed263(t.entity)) return false;
     const c = centerOfTarget263(t);
     return Math.abs(c.x - center.x) <= half && Math.abs(c.y - center.y) <= half && Math.abs(c.z - center.z) <= half;
   });
@@ -335,7 +702,7 @@ export function bindPlayerMobs263(s, x, y, z) {
   let tied = 0;
   for (const t of victims) {
     const c = centerOfTarget263(t);
-    if (dist263(c, center) > LEASH263.snapDistance) continue; // canHaveALeashAttachedTo
+    if (dist263(c, center) > leashSnapDistance263(t)) continue; // canHaveALeashAttachedTo
     t.entity.leashHolder = { type: 'fence', x: bx, y: by, z: bz };
     sendLink263(s, t.id, eid);
     tied++;
@@ -387,14 +754,21 @@ export function cutLeash263(s, target, stack) {
  * Returns { checked, snapped, released, knotsRemoved }.
  */
 export function tickLeash263(s) {
-  const stats = { checked: 0, snapped: 0, released: 0, knotsRemoved: 0 };
+  const stats = { checked: 0, snapped: 0, released: 0, knotsRemoved: 0, pulled: 0 };
   if (!s) return stats;
-  const targets = leashableTargets263(s);
+  // Player getKnownMovement(): track the player's per-tick position delta.
+  let playerMove = [0, 0, 0];
+  if (s.pos && s._leashPrevPos) {
+    playerMove = [(s.pos.x || 0) - s._leashPrevPos.x, (s.pos.y || 0) - s._leashPrevPos.y, (s.pos.z || 0) - s._leashPrevPos.z];
+  }
+  const targets = allTrackedLeashTargets263(s);
   for (const t of targets) {
     const holder = t.entity.leashHolder;
     if (!holder) continue;
     stats.checked++;
     const c = centerOfTarget263(t);
+    let holderAt = null;
+    let snapped = false;
     if (holder.type === 'fence') {
       const knot = fenceKnotAt263(s, holder.x, holder.y, holder.z);
       if (!knot || !isFenceAt263(s, holder.x, holder.y, holder.z)) {
@@ -403,21 +777,46 @@ export function tickLeash263(s) {
         stats.released++;
         continue;
       }
-      const kc = holderCenter263(s, holder);
-      if (dist263(c, kc) > LEASH263.snapDistance) {
-        playSound263(s, 'item.lead.break', kc.x, kc.y, kc.z, 1, 1, knot && knot.eid);
+      holderAt = holderCenter263(s, holder);
+      if (dist263(c, holderAt) > leashSnapDistance263(t)) {
+        playSound263(s, 'item.lead.break', holderAt.x, holderAt.y, holderAt.z, 1, 1, knot && knot.eid);
         clearLeash263(s, t, { dropLead: true, sound: false });
         stats.snapped++;
+        snapped = true;
       }
     } else if (holder.type === 'player') {
-      const pc = holderCenter263(s, holder);
-      if (dist263(c, pc) > LEASH263.snapDistance) {
-        playSound263(s, 'item.lead.break', pc.x, pc.y, pc.z, 1, 1);
+      holderAt = holderCenter263(s, holder);
+      if (dist263(c, holderAt) > leashSnapDistance263(t)) {
+        playSound263(s, 'item.lead.break', holderAt.x, holderAt.y, holderAt.z, 1, 1);
         clearLeash263(s, t, { dropLead: true, sound: false });
         stats.snapped++;
+        snapped = true;
       }
     }
+    if (snapped) continue;
+    if (holderAt) {
+      // Leashable.tickLeash: between snap (12) and elastic (6 - widths) run
+      // the real spring interaction; always apply angular momentum/friction.
+      const info = leashAttachmentInfo263(t, s, holder);
+      const widthSum = info ? info.entity.width + info.holder.width : 0;
+      const elasticTrigger = leashElasticDistance263(t) - widthSum;
+      const centerDistance = dist263(c, holderAt);
+      if (centerDistance > elasticTrigger) {
+        const move = holder.type === 'player' ? playerMove : [0, 0, 0];
+        const spring = applyLeashSpring263(s, t, holder, move);
+        if (spring.applied) stats.pulled++;
+      }
+      const e = t.entity;
+      const momentum = Number.isFinite(e.leashAngularMomentum) ? e.leashAngularMomentum : 0;
+      if (momentum !== 0) {
+        let yaw = (Number.isFinite(e.yaw) ? e.yaw : 0) - momentum;
+        yaw = ((yaw + 180) % 360 + 360) % 360 - 180;
+        e.yaw = yaw;
+      }
+      e.leashAngularMomentum = momentum * angularFriction263(s, t);
+    }
   }
+  if (s.pos) s._leashPrevPos = { x: s.pos.x || 0, y: s.pos.y || 0, z: s.pos.z || 0 };
   // A knot with no leashed entities is removed (LeashFenceKnotEntity discards
   // when its last leashee detaches).
   for (const [key, knot] of [...ensureLeashState263(s)]) {
@@ -436,7 +835,7 @@ export function tickLeash263(s) {
 export function spawnLeashKnots263(s) {
   let n = 0;
   for (const knot of ensureLeashState263(s).values()) { emitLeashKnot263(s, knot, { resend: true }); n++; }
-  for (const t of leashableTargets263(s)) {
+  for (const t of allTrackedLeashTargets263(s)) {
     const holder = t.entity.leashHolder;
     if (!holder) continue;
     sendLink263(s, t.id, holderEntityId263(s, holder));
@@ -447,7 +846,7 @@ export function spawnLeashKnots263(s) {
 /** Re-send only the link packets (knots already spawned). */
 export function spawnLeashLinks263(s) {
   let n = 0;
-  for (const t of leashableTargets263(s)) {
+  for (const t of allTrackedLeashTargets263(s)) {
     const holder = t.entity.leashHolder;
     if (!holder) continue;
     sendLink263(s, t.id, holderEntityId263(s, holder));
@@ -481,7 +880,7 @@ export function loadLeashKnots263(s, rows) {
  */
 export function packLeashLinks263(s) {
   const out = [];
-  for (const t of leashableTargets263(s)) {
+  for (const t of allTrackedLeashTargets263(s)) {
     if (t.entity.leashHolder) out.push({ kind: t.kind, id: t.id, holder: { ...t.entity.leashHolder } });
   }
   return out;
@@ -515,13 +914,19 @@ export function leashKnotNbt263(knot) {
 }
 
 const api = {
-  LEASH263, LEASH_KNOT_ENTITY263, LEASHABLE_LEGACY_TYPES,
+  LEASH263, LEASH_KNOT_ENTITY263, LEASHABLE_LEGACY_TYPES, ENEMY_MOBS263,
+  WATER_ANIMAL_NO_LEASH263, QUAD_LEASH_MOBS263, QUAD_LEASH_OFFSET_PARAMS263,
+  SHARED_QUAD_ATTACHMENT_POINTS263, mobNameOf263, mobCanBeLeashed263,
+  canBeLeashed263, supportQuadLeash263, getQuadLeashOffsets263,
+  supportQuadLeashAsHolder263, getQuadLeashHolderOffsets263,
+  leashSnapDistance263, leashElasticDistance263,
   leashKnotEntity263, isLead263, leadInfo263, isShears263,
   ensureLeashState263, knotKey263, fenceKnotAt263, isFenceAt263,
   leashableTargets263, asLeashTarget263, playerLeashedTargets263,
   fenceLeashedTargets263, leashKnotSpawnPacket263, emitLeashKnot263,
   setLeashHolder263, clearLeash263, useLeadOnTarget263, removeLeashKnot263,
   bindPlayerMobs263, useLeadOnFence263, cutLeash263, tickLeash263,
+  applyLeashSpring263, leashAttachmentInfo263,
   spawnLeashKnots263, spawnLeashLinks263, packLeashKnots263,
   loadLeashKnots263, packLeashLinks263, loadLeashLinks263, leashKnotNbt263,
 };

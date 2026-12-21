@@ -2,7 +2,7 @@
 // coral_tree, coral_claw, chorus_plant, end_*, void_start_platform, template.
 
 import {
-  hasTemplatePack, tryLoadDefaultPackNode, placeTemplate, resolveId,
+  hasTemplatePack, tryLoadDefaultPackNode, getTemplate, placeTemplate, resolveId,
 } from './template263.js';
 
 const HORIZ = ['north', 'east', 'south', 'west'];
@@ -382,11 +382,27 @@ function voidStartPlatform(config, api) {
 }
 
 // ---- TemplateFeature ----------------------------------------------------
-// 26.3 TemplateFeature: pick one of the weighted configured templates and
-// place it at the feature origin with a random rotation (Rotation.getRandom
-// -> nextInt(4)). Templates are the real jar NBT files (desert_well/*,
-// spring/sulfur_spring_*). Optional config.processors run through the same
-// structure-processor pipeline as structure pieces.
+// Exact 26.3 TemplateFeature (net.minecraft.world.level.levelgen.feature.
+// TemplateFeature):
+//   TemplateEntry = templates.getRandomOrThrow(random)
+//   rotation = Util.getRandom(entry.rotations(), random)
+//   pos = origin + rotated(corner) half-size offsets (pivot 0 transform)
+//   settings = StructurePlaceSettings().setRotation(rotation).setRandom(random)
+//   template.placeInWorld(level, pos, pos, settings, random, 3)
+// Templates are the real jar NBT files (desert_well/*, spring/sulfur_spring_*).
+// Processors are optional Holder<StructureProcessorList>. RNG draws happen in
+// vanilla order: weighted pick, rotation, palette, processors.
+
+const ROTATION_VALUES = [0, 1, 2, 3]; // Rotation.values(): NONE, CW90, 180, CCW90
+function parseTemplateRotation(rot) {
+  if (typeof rot === 'number') return ((rot | 0) % 4 + 4) % 4;
+  const s = String(rot ?? '').trim().toLowerCase().replace(/^minecraft:/, '');
+  if (s === 'none' || s === '0') return 0;
+  if (s === 'clockwise_90' || s === 'clockwise90' || s === '90') return 1;
+  if (s === 'clockwise_180' || s === '180' || s === 'cw180') return 2;
+  if (s === 'counterclockwise_90' || s === 'counter_clockwise_90' || s === 'ccw90' || s === '270') return 3;
+  return 0;
+}
 
 function templateChoices(config) {
   let raw = config.templates;
@@ -398,51 +414,98 @@ function templateChoices(config) {
   const arr = Array.isArray(raw) ? raw : [raw];
   const out = [];
   for (const e of arr) {
-    let id = null, weight = 1;
+    let id = null, weight = 1, rotations = ROTATION_VALUES;
     if (typeof e === 'string') id = e;
     else if (e && typeof e === 'object') {
-      weight = Number.isFinite(Number(e.weight)) ? Number(e.weight) : 1;
+      weight = Number.isFinite(Number(e.weight)) ? (Number(e.weight) | 0) : 1;
+      if (weight < 0) weight = 0;
       const d = e.data !== undefined ? e.data : e;
       if (typeof d === 'string') id = d;
-      else if (d && typeof d === 'object') id = d.id ?? d.template ?? d.location ?? null;
+      else if (d && typeof d === 'object') {
+        id = d.id ?? d.template ?? d.location ?? null;
+        if (Array.isArray(d.rotations)) rotations = d.rotations.map(parseTemplateRotation);
+      }
     }
-    if (id) out.push({ id: resolveId(id), weight: weight > 0 ? weight : 1 });
+    if (id) out.push({ id: resolveId(id), weight, rotations });
   }
   return out;
 }
 
-function pickTemplateChoice(choices, rng) {
-  if (choices.length === 1) return choices[0].id;
-  let total = 0;
-  for (const c of choices) total += c.weight;
-  let roll = rng && typeof rng.nextInt === 'function'
-    ? rng.nextInt(total)
-    : Math.floor(((rng && rng.nextFloat ? rng.nextFloat() : 0)) * total);
-  for (const c of choices) {
-    roll -= c.weight;
-    if (roll < 0) return c.id;
-  }
-  return choices[choices.length - 1].id;
-}
-
 function templateFeature(config, api) {
   const choices = templateChoices(config || {});
+  const totalWeight = choices.reduce((s, c) => s + c.weight, 0);
   return {
     place(ctx, rng, origin) {
-      if (!choices.length) return false;
+      if (!choices.length || totalWeight <= 0) return false;
       if (!hasTemplatePack() && !tryLoadDefaultPackNode()) return false;
-      const rotation = rng && typeof rng.nextInt === 'function' ? rng.nextInt(4) : 0;
-      const id = pickTemplateChoice(choices, rng);
+      if (!rng || typeof rng.nextInt !== 'function') return false;
+      // WeightedList.getRandomOrThrow: nextInt(totalWeight), then sequential
+      // subtraction. The draw happens even when only one entry exists.
+      let roll = rng.nextInt(totalWeight);
+      let choice = choices[choices.length - 1];
+      for (const c of choices) {
+        if (c.weight <= 0) continue;
+        roll -= c.weight;
+        if (roll < 0) { choice = c; break; }
+      }
+      if (!choice || !choice.rotations.length) return false;
+      // Util.getRandom(entry.rotations(), random).
+      const rotation = choice.rotations[rng.nextInt(choice.rotations.length)];
+      let template;
+      try { template = getTemplate(choice.id); } catch { return false; }
+      if (!template || !Array.isArray(template.palettes) || !template.palettes.length) return false;
+      const size = template.size || [0, 0, 0];
+      const sx = size[0] | 0, sy = size[1] | 0, sz = size[2] | 0;
+      if (sx < 1 || sy < 1 || sz < 1) return false;
+      const halfSX = sx >> 1, halfSZ = sz >> 1;
+      // TemplateFeature.getRotatedOffset for Axis.X.getNegative() (WEST) and
+      // Axis.Z.getNegative() (NORTH), then converted from the pivot-0 transform
+      // coordinates to the JS min-corner/template-space origin.
+      let ox = 0, oz = 0;
+      if (rotation === 0) { ox = -halfSX; oz = -halfSZ; }
+      else if (rotation === 1) { ox = halfSZ; oz = -halfSX; }
+      else if (rotation === 2) { ox = halfSX; oz = halfSZ; }
+      else { ox = -halfSZ; oz = halfSX; }
+      const zeroX = rotation === 1 ? sz - 1 : rotation === 2 ? sx - 1 : 0;
+      const zeroZ = rotation === 2 ? sz - 1 : rotation === 3 ? sx - 1 : 0;
+      const jsOrigin = {
+        x: (origin.x | 0) + ox - zeroX,
+        y: (origin.y | 0),
+        z: (origin.z | 0) + oz - zeroZ,
+      };
+      // Vanilla placeInWorld(position=pos, referencePos=pos): the pivot-0 pos.
+      const vanillaPos = {
+        x: (origin.x | 0) + ox, y: (origin.y | 0), z: (origin.z | 0) + oz,
+      };
+      // StructurePlaceSettings.getRandomPalette draws nextInt(paletteCount)
+      // from settings.random even for one palette.
+      const palette = rng.nextInt(template.palettes.length);
+      const recordBe = (x, y, z, nbt, info) => {
+        const blk = info && info.name ? info.name : '';
+        if (api && typeof api.recordBlockEntity === 'function') {
+          api.recordBlockEntity(ctx, x, y, z, nbt, blk, info);
+        } else if (ctx && typeof ctx.onBlockEntity === 'function') {
+          ctx.onBlockEntity(x, y, z, nbt, blk, info);
+        } else if (ctx && ctx.world && typeof ctx.world.recordFeatureBlockEntity === 'function') {
+          ctx.world.recordFeatureBlockEntity(x, y, z, blk, nbt);
+        }
+      };
       try {
-        const n = placeTemplate(id, {
-          origin: { x: origin.x | 0, y: origin.y | 0, z: origin.z | 0 },
+        placeTemplate(choice.id, {
+          origin: jsOrigin,
+          targetPosition: vanillaPos,
+          referencePos: vanillaPos,
           rotation,
-          mirror: false,
+          mirror: 'NONE',
+          palette,
           processors: config.processors,
           world: ctx.world,
-          rng,
+          random: rng,
+          processorRandom: rng,
+          noDefaultProcessors: true,
+          onBlockEntity: recordBe,
         });
-        return n > 0;
+        return true;
       } catch (e) {
         return false;
       }

@@ -17,6 +17,8 @@ function cells() {
   for (let i = 0; i < 8; i++) put(i, P + 'generic_' + i + '.png'); // smoke/poof/cloud/reddust/portal
   for (let i = 0; i < 4; i++) put(19 + i, P + 'splash_' + i + '.png'); // rain + splash
   put(32, P + 'bubble.png');
+  // Real 26.3 ParticleTypes.NAUTILUS (id 85) sprite (conduit frame/target particles).
+  put(85, P + 'nautilus.png');
   put(48, P + 'flame.png');
   put(49, P + 'lava.png');
   put(64, P + 'note.png');

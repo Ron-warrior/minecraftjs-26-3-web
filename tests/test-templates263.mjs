@@ -542,6 +542,12 @@ function fakeWorld() {
 
   const fossilCfg = JSON.parse(fs.readFileSync(root + 'tests/fixtures/263-data/data/minecraft/worldgen/feature/fossil_coal.json', 'utf8'));
   const w4 = fakeWorld();
+  // Real FossilFeature checks the 8 bounding-box corners against the world;
+  // give the test world a solid ground volume and an OCEAN_FLOOR_WG height.
+  w4.minY = -64; w4.height = 384; w4.heightAt = () => 10;
+  const stone4 = stateWith263('stone');
+  const rawStateAt4 = w4.stateAt.bind(w4);
+  w4.stateAt = (x, y, z) => rawStateAt4(x, y, z) || (y <= 20 ? stone4 : 0);
   const fossilFeature = makeGapG4(fossilCfg, {});
   ok(!!fossilFeature && typeof fossilFeature.place === 'function', 'makeGapG4 builds the fossil feature');
   const ok4 = fossilFeature.place({ world: w4 }, new CarverRandom(42), { x: 0, y: 10, z: 0 });

@@ -2,8 +2,8 @@
 // Run: node tests/test-item12-part9-263.mjs
 //
 // Covers the three item 11 carryovers:
-//   1. waterlogging neighbour fill loop (template263 + templates-pass batch
-//      loop + server waterlog/flow fill loop);
+//   1. waterlogging neighbour fill via the scheduled fluid tick queue
+//      (template263 APPLY_WATERLOGGING own cell + server queue/flow fill);
 //   2. server structure block-entity maps saved with the world and restored
 //      (structureBlockEntities, structureEntitiesAll, structureEntitiesSpawned,
 //      blockEntityExtra);
@@ -61,7 +61,8 @@ const nameOf = (st) => { const b = blockForState(st); return b ? b.name : ''; };
 const propOf = (st, p) => { try { return describeState263(st).props[p]; } catch { return undefined; } };
 
 // ---------------------------------------------------------------------------
-// 1. template263 placeTemplate: waterloggable block next to water
+// 1. template263 placeTemplate: vanilla StructureTemplate APPLY_WATERLOGGING
+//    uses the block's own replaced fluid state (neighbour fill is queued)
 // ---------------------------------------------------------------------------
 {
   const stairs = S('oak_stairs', { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: false });
@@ -83,7 +84,23 @@ const propOf = (st, p) => { try { return describeState263(st).props[p]; } catch 
     T.placeTemplate(tpl, { origin: { x: 10, y: 64, z: 10 }, world: w });
     ok(propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'true', 'template waterlogs the placed cell when it replaces source water');
   }
-  // neighbour fill loop: six neighbours each seed waterlogging
+  // Flowing water in the own cell is still a WaterFluid state: placeLiquid
+  // accepts it. Lava is refused. The rotated/mirrored properties survive.
+  {
+    const map = new Map([['10,64,10', S('water', { level: '3', waterlogged: false })]]);
+    const w = { stateAt: (x, y, z) => map.get(x + ',' + y + ',' + z) ?? 0, setState: (x, y, z, st) => map.set(x + ',' + y + ',' + z, st) };
+    T.placeTemplate(tpl, { origin: { x: 10, y: 64, z: 10 }, world: w });
+    ok(propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'true', 'template waterlogs when the own cell held flowing water');
+    ok(propOf(w.stateAt(10, 64, 10), 'facing') === 'north', 'waterlogging keeps the placed state facing');
+  }
+  {
+    const map = new Map([['10,64,10', S('lava', { level: '0', waterlogged: false })]]);
+    const w = { stateAt: (x, y, z) => map.get(x + ',' + y + ',' + z) ?? 0, setState: (x, y, z, st) => map.set(x + ',' + y + ',' + z, st) };
+    T.placeTemplate(tpl, { origin: { x: 10, y: 64, z: 10 }, world: w });
+    ok(propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'false', 'template does not waterlog from lava');
+  }
+  // Neighbour fluids are not read by StructureTemplate placement: six
+  // neighbours each leave the placed cell dry until the fluid tick queue runs.
   {
     let hit = 0;
     for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
@@ -91,7 +108,7 @@ const propOf = (st, p) => { try { return describeState263(st).props[p]; } catch 
       T.placeTemplate(tpl, { origin: { x: 10, y: 64, z: 10 }, world: w });
       if (propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'true') hit++;
     }
-    ok(hit === 6, 'template neighbour fill loop waterlogs from all six adjacent water cells', `hit ${hit}/6`);
+    ok(hit === 0, 'template APPLY_WATERLOGGING leaves neighbour fill to the fluid tick queue', `hit ${hit}/6`);
   }
   // no neighbour, no water
   {
@@ -99,16 +116,25 @@ const propOf = (st, p) => { try { return describeState263(st).props[p]; } catch 
     T.placeTemplate(tpl, { origin: { x: 10, y: 64, z: 10 }, world: w });
     ok(propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'false', 'template leaves a dry stairs block dry without water');
   }
-  // IGNORE_WATERLOGGING keeps it dry even next to water
+  // IGNORE_WATERLOGGING keeps it dry even in its own water cell
   {
-    const w = mkWorld(['11,64,10']);
+    const w = mkWorld(['10,64,10']);
     T.placeTemplate(tpl, { origin: { x: 10, y: 64, z: 10 }, world: w, liquidSettings: 'IGNORE_WATERLOGGING' });
-    ok(propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'false', 'IGNORE_WATERLOGGING disables the neighbour fill loop');
+    ok(propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'false', 'IGNORE_WATERLOGGING disables APPLY_WATERLOGGING');
+  }
+  // SlabBlock.placeLiquid refuses double slabs.
+  {
+    const dbl = S('oak_slab', { type: 'double', waterlogged: false });
+    const dtpl = { id: 'test/waterlog-double-slab', size: [1, 1, 1], blocks: [{ x: 0, y: 0, z: 0, state: dbl, name: 'oak_slab' }] };
+    const w = mkWorld(['10,64,10']);
+    T.placeTemplate(dtpl, { origin: { x: 10, y: 64, z: 10 }, world: w });
+    ok(propOf(w.stateAt(10, 64, 10), 'waterlogged') === 'false', 'double slabs refuse placeLiquid and stay dry');
   }
 }
 
 // ---------------------------------------------------------------------------
-// 2. server: waterlogging neighbour fill loop + flowing water fill + save
+// 2. server: waterlogging via the scheduled fluid tick queue + flowing water
+//    fill + save (item 13 replaced the bounded per-call flood loop)
 // ---------------------------------------------------------------------------
 function makeServer() {
   const s = Object.create(LocalServer.prototype);
@@ -145,7 +171,7 @@ function makeServer() {
   s.stat = () => {}; s.achUnlock = () => {}; s.addExhaustion = () => {}; s.noHarm = () => true;
   s.isCreative = () => s.gameMode === 1;
   s.maxDura = new Map();
-  s.checkGravity = () => {}; s.observerTrip = () => {}; s.notifyRS = () => {}; s.adjFluid = () => {};
+  s.checkGravity = () => {}; s.observerTrip = () => {}; s.notifyRS = () => {};
   s.adjFireGrow = () => {}; s.schedGrow = () => {}; s.trySpongeAbsorb = () => {}; s.tryPowderHarden = () => {};
   s.popPaintings = () => {}; s.popFrames = () => {}; s.bedPairClear = () => {}; s.doorPairClear = () => {};
   s.isOpaqueCube = () => true; s.mod = { loot: new Map() }; s._gcv = -1;
@@ -168,39 +194,55 @@ const setNative = (s, x, y, z, st) => { const c = s.getChunk(Math.floor(x / 16),
 {
   const s = makeServer();
   const stairs = (w) => S('oak_stairs', { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: w });
+  const runTo = (to) => { while (s.tickN < to) { s.tickN++; s.fluidTick(); } };
+  // stone floor so the test water does not fall away
+  for (let x = -3; x <= 12; x++) for (let z = -2; z <= 2; z++) setNative(s, x, 63, z, S('stone', {}));
   setNative(s, 0, 64, 0, S('water', { level: '0', waterlogged: false }));
   setNative(s, 1, 64, 0, stairs(false));
   setNative(s, 2, 64, 0, stairs(false));
   setNative(s, 3, 64, 0, stairs(false));
-  const changed = s.fillWaterloggedNeighbours263(0, 64, 0);
-  ok(changed === 3, 'server neighbour fill loop waterlogs the adjacent block and its touching waterloggable chain', `changed ${changed}`);
-  ok(s.nativeBlock263At(1, 64, 0).props.waterlogged === 'true', 'server waterlogs stairs next to a water source');
-  ok(s.nativeBlock263At(2, 64, 0).props.waterlogged === 'true', 'server fill loop propagates into the touching waterloggable chain');
-  ok(s.nativeBlock263At(3, 64, 0).props.waterlogged === 'true', 'server fill loop reaches the end of the touching chain');
-  ok(s.waterlogged.has('0:1,64,0') && s.waterlogged.has('0:2,64,0') && s.waterlogged.has('0:3,64,0'),
-    'server records waterlogged keys in the per-dimension map');
-  // a dry cell separated by a non-waterloggable solid block is not reached
   setNative(s, 4, 64, 0, S('stone', {}));
   setNative(s, 5, 64, 0, stairs(false));
-  const changed2 = s.fillWaterloggedNeighbours263(0, 64, 0);
-  ok(changed2 === 0 && s.nativeBlock263At(5, 64, 0).props.waterlogged === 'false',
-    'server fill loop does not cross a non-waterloggable solid block');
+  s.adjFluid(0, 64, 0);
+  ok(s.rsFluid && s.rsFluid.has('0,64,0') && s.rsFluid.get('0,64,0').until === 6 && s.rsFluid.get('0,64,0').wl === 1,
+    'water next to a dry waterloggable block schedules a 5-tick fluid update (JS waterlog path)');
+  ok(s.nativeBlock263At(1, 64, 0).props.waterlogged === 'false',
+    'no synchronous per-call flood: the neighbour stays dry until its fluid tick is due');
+  runTo(6);
+  ok(s.nativeBlock263At(1, 64, 0).props.waterlogged === 'true', 'tick 6 waterlogs the first stairs next to the source');
+  ok(s.nativeBlock263At(2, 64, 0).props.waterlogged === 'false', 'the second stairs waits for its own scheduled tick');
+  ok(s.rsFluid && s.rsFluid.has('1,64,0') && s.rsFluid.get('1,64,0').until === 11 && s.rsFluid.get('1,64,0').wl === 1,
+    'placeLiquid schedules the new waterlogged source 5 ticks later');
+  runTo(11);
+  ok(s.nativeBlock263At(2, 64, 0).props.waterlogged === 'true', 'tick 11 spreads waterlogging from the first stairs to the second');
+  ok(s.nativeBlock263At(3, 64, 0).props.waterlogged === 'false', 'the third stairs still waits for its tick');
+  runTo(16);
+  ok(s.nativeBlock263At(3, 64, 0).props.waterlogged === 'true', 'tick 16 reaches the end of the touching chain');
+  ok(s.waterlogged.has('0:1,64,0') && s.waterlogged.has('0:2,64,0') && s.waterlogged.has('0:3,64,0'),
+    'server records waterlogged keys in the per-dimension map');
+  ok(s.nativeBlock263At(5, 64, 0).props.waterlogged === 'false',
+    'the queue does not cross the non-waterloggable stone block');
   ok(s.sent.some((p) => p.name === 'block_change' && p.location.x === 1), 'server sends block_change for a waterlogged cell');
 
-  // placing a waterloggable block next to water triggers the loop through setBlock
+  // placing a waterloggable block next to a source wakes the source through setBlock
+  s.rsFluid = null; // let the first chain settle so this checks only the placed block
   setNative(s, 6, 64, 0, S('water', { level: '0', waterlogged: false }));
-  const c = s.getChunk(0, 0);
-  s.setBlock(7, 64, 0, 0, { noGen: true });
-  s.rawSet263(c, 7, 64, 0, stairs(false));
-  s.fillWaterloggedNeighbours263(7, 64, 0);
-  ok(s.nativeBlock263At(7, 64, 0).props.waterlogged === 'true', 'server waterlogs a waterloggable cell placed beside a source');
+  setNative(s, 8, 64, 0, S('stone', {}));
+  s.setBlockState263(7, 64, 0, stairs(false));
+  ok(s.nativeBlock263At(7, 64, 0).props.waterlogged === 'false', 'placed dry stairs are not filled synchronously');
+  runTo(s.tickN + 5);
+  ok(s.nativeBlock263At(7, 64, 0).props.waterlogged === 'true', 'the queued source tick waterlogs a block placed beside it');
 
-  // trySetFluid: flowing water into a waterloggable block waterlogs it instead of being blocked
+  // trySetFluid: LiquidBlockContainer.placeLiquid sets the block immediately and
+  // schedules its own water tick
   setNative(s, 9, 64, 0, stairs(false));
+  s.tickN = 100;
   const filled = s.trySetFluid(9, 64, 0, true, 1, false);
   ok(filled === true && s.nativeBlock263At(9, 64, 0).props.waterlogged === 'true',
     'flowing water fills a waterloggable block (LiquidBlockContainer) instead of stopping');
   ok(nameOf(s.nativeBlock263At(9, 64, 0).state) === 'oak_stairs', 'flowing-water fill keeps the stairs block itself');
+  ok(s.rsFluid && s.rsFluid.has('9,64,0') && s.rsFluid.get('9,64,0').until === 105 && s.rsFluid.get('9,64,0').wl === 1,
+    'placeLiquid schedules the waterlogged block tick 5 ticks ahead');
 
   // persistence: server structure block-entity maps save + reload
   s.structureBlockEntities = new Map([
@@ -241,19 +283,19 @@ const setNative = (s, x, y, z, st) => { const c = s.getChunk(Math.floor(x / 16),
 }
 
 // ---------------------------------------------------------------------------
-// 3. procedural ocean_monument fidelity (seed 42, monument at cx -51 / cz -364)
+// 3. real ocean_monument generator (seed 42, monument at cx -51 / cz -364)
 // ---------------------------------------------------------------------------
 {
   const adapter = createGenerator263Adapter({
     seed: '42', data, blocks263, biomes263, blocks18, biomes18, structure2Tables: s2Tables,
   });
   const MCX = -51, MCZ = -364;
-  const centerX = MCX * 16 + 8, centerZ = MCZ * 16 + 8; // -808, -5816
-  const x0 = centerX - 29, z0 = centerZ - 29; // -837, -5845
+  const x0 = MCX * 16 - 29, z0 = MCZ * 16 - 29; // real OceanMonumentStructure west/north: -845, -5853
   const counts = new Map();
   let nBlocks = 0;
   let xmin = Infinity, xmax = -Infinity, zmin = Infinity, zmax = -Infinity, ymin = Infinity, ymax = -Infinity;
-  const poly = new Set(['prismarine', 'prismarine_bricks', 'dark_prismarine', 'sea_lantern', 'gold_block', 'sponge']);
+  const poly = new Set(['prismarine', 'prismarine_bricks', 'dark_prismarine', 'sea_lantern', 'gold_block', 'wet_sponge', 'sponge']);
+  const entities = [];
   const chunkAt = (x, y, z) => {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const ch = adapter.genChunkNative(cx, cz);
@@ -262,7 +304,8 @@ const setNative = (s, x, y, z, st) => { const c = s.getChunk(Math.floor(x / 16),
   };
   for (let cx = -53; cx <= -49; cx++) for (let cz = -366; cz <= -362; cz++) {
     const ch = adapter.genChunkNative(cx, cz);
-    for (let y = 38; y <= 62; y++) {
+    for (const e of ch.structureEntities || []) entities.push(e);
+    for (let y = 20; y <= 66; y++) {
       const sec = (ch.sections263 || [])[(y + 64) >> 4];
       if (!sec) continue;
       for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
@@ -272,42 +315,38 @@ const setNative = (s, x, y, z, st) => { const c = s.getChunk(Math.floor(x / 16),
         const x = cx * 16 + lx, z = cz * 16 + lz;
         counts.set(b.name, (counts.get(b.name) || 0) + 1);
         nBlocks++;
-        if (x < xmin) xmin = x; if (x > xmax) xmax = x;
-        if (z < zmin) zmin = z; if (z > zmax) zmax = z;
-        if (y < ymin) ymin = y; if (y > ymax) ymax = y;
+        if (x < xmin) xmin = x;
+        if (x > xmax) xmax = x;
+        if (z < zmin) zmin = z;
+        if (z > zmax) zmax = z;
+        if (y < ymin) ymin = y;
+        if (y > ymax) ymax = y;
       }
     }
   }
-  ok(nBlocks > 15000, 'ocean monument paints a full 58x23x58 procedural structure (' + nBlocks + ' palette blocks)');
-  ok(xmin === x0 && xmax === x0 + 57, 'monument x footprint is 58 wide centred on the start chunk (x ' + xmin + '..' + xmax + ')');
-  ok(zmin === z0 && zmax === z0 + 57, 'monument z footprint is 58 deep centred on the start chunk (z ' + zmin + '..' + zmax + ')');
-  ok(ymin === 39 && ymax === 61, 'monument y range is the real y39..61 23-high box (y ' + ymin + '..' + ymax + ')');
-  ok((counts.get('prismarine_bricks') || 0) >= 12000, 'monument has the prismarine-brick shell/roof (' + (counts.get('prismarine_bricks') || 0) + ')');
-  ok((counts.get('dark_prismarine') || 0) >= 6000, 'monument has the dark-prismarine frame/corners (' + (counts.get('dark_prismarine') || 0) + ')');
-  ok((counts.get('prismarine') || 0) >= 400, 'monument has rough prismarine texture variation (' + (counts.get('prismarine') || 0) + ')');
-  ok((counts.get('sea_lantern') || 0) >= 100, 'monument embeds sea-lantern windows/roof/core lights (' + (counts.get('sea_lantern') || 0) + ')');
-  ok((counts.get('sponge') || 0) === 12, 'monument has 4 corner sponge wings x 3 sponge blocks (' + (counts.get('sponge') || 0) + ')');
-  ok((counts.get('gold_block') || 0) === 8, 'monument has the 2x2x2 gold-block treasure core (' + (counts.get('gold_block') || 0) + ')');
-  // direct cell checks (world coords)
-  const at = (rx, ry, rz) => nameOf(chunkAt(x0 + rx, 39 + ry, z0 + rz));
-  ok(at(0, 0, 0) === 'dark_prismarine' && at(57, 0, 57) === 'dark_prismarine', 'base corners are dark prismarine');
-  ok(at(1, 10, 10) === 'prismarine_bricks' || at(1, 10, 10) === 'dark_prismarine' || at(1, 10, 10) === 'prismarine',
-    'outer wall at mid-height is prismarine brick/dark frame/rough prismarine');
-  for (const [rx, rz, label] of [[28, 0, 'north'], [28, 57, 'south'], [0, 28, 'west'], [57, 28, 'east']]) {
-    ok(at(rx, 10, rz) === 'water', 'monument ' + label + ' entrance is a water opening at mid-height');
+  ok(nBlocks > 12000, 'ocean monument paints the real OceanMonumentPieces structure (' + nBlocks + ' palette blocks)');
+  ok(xmin === x0 && xmax === x0 + 57, 'monument x footprint uses the vanilla west = chunkMin - 29 box (x ' + xmin + '..' + xmax + ')');
+  ok(zmin === z0 && zmax === z0 + 57, 'monument z footprint uses the vanilla north = chunkMin - 29 box (z ' + zmin + '..' + zmax + ')');
+  ok(ymin <= 38 && ymax === 60, 'monument box sits at y39..61 with fillColumnDown pillars below 39 (y ' + ymin + '..' + ymax + ')');
+  ok((counts.get('prismarine_bricks') || 0) >= 6000, 'monument has prismarine bricks (' + (counts.get('prismarine_bricks') || 0) + ')');
+  ok((counts.get('prismarine') || 0) >= 6000, 'monument has rough prismarine floors/walls (' + (counts.get('prismarine') || 0) + ')');
+  ok((counts.get('dark_prismarine') || 0) >= 250, 'monument has dark prismarine trim (' + (counts.get('dark_prismarine') || 0) + ')');
+  ok((counts.get('sea_lantern') || 0) >= 100, 'monument has sea lanterns (' + (counts.get('sea_lantern') || 0) + ')');
+  ok((counts.get('wet_sponge') || 0) >= 60, 'monument has real wet sponge clusters (' + (counts.get('wet_sponge') || 0) + ')');
+  ok((counts.get('sponge') || 0) === 0, 'monument no longer uses the old dry-sponge shell blocks');
+  ok((counts.get('gold_block') || 0) === 8, 'monument has the 2x2x2 gold-block core (' + (counts.get('gold_block') || 0) + ')');
+  let goldOk = 0;
+  for (let gx = -821; gx <= -820; gx++) for (let gy = 43; gy <= 44; gy++) for (let gz = -5842; gz <= -5841; gz++) {
+    if (nameOf(chunkAt(gx, gy, gz)) === 'gold_block') goldOk++;
   }
-  ok(at(28, 15, 28) === 'water' || at(28, 15, 28) === 'sea_lantern' || at(28, 15, 28) === 'prismarine_bricks',
-    'central treasure room interior is flooded around the core');
-  ok(at(28, 11, 28) === 'gold_block' && at(29, 12, 29) === 'gold_block',
-    'gold core sits at the centre of the treasure room (y11..12)');
-  ok(at(14, 8, 14) === 'sponge', 'north-west wing holds a sponge block');
-  ok(at(43, 9, 43) === 'sponge', 'south-east wing holds a sponge block');
-  ok(at(28, 13, 28) === 'sea_lantern' && at(29, 13, 29) === 'sea_lantern', 'sea lanterns top the gold core');
-  ok(at(7, 22, 7) === 'dark_prismarine' && !poly.has(at(6, 22, 6)),
-    'second roof tier is inset to 7..50 with dark prismarine rim');
-  ok(at(28, 22, 28) === 'sea_lantern', 'roof crown has a central 2x2 sea-lantern light');
-  ok(at(21, 9, 12) === 'sea_lantern' || at(21, 9, 12) === 'dark_prismarine',
-    'interior pillar stands at (21,12) with lantern accents');
+  ok(goldOk === 8, 'gold core is the real core-room 7..8 x 4..5 x 7..8 box (' + goldOk + '/8)');
+  ok(nameOf(chunkAt(-828, 39, -5849)) === 'prismarine', 'core room floor sits on the base slab at the core room position');
+  const start = adapter.genChunkNative(MCX, MCZ).structures?.starts?.['minecraft:monument'];
+  const piece = start && start.Children && start.Children[0];
+  ok(!!piece && piece.id === 'minecraft:omb' && piece.O === 'NORTH' && JSON.stringify(piece.BB) === JSON.stringify([-845, 39, -5853, -788, 61, -5796]),
+    'seed-42 monument start is the vanilla OMB piece orientation NORTH in the real box');
+  ok(entities.length === 3 && entities.every((e) => e.nbt && e.nbt.id === 'minecraft:elder_guardian'),
+    'monument spawns three elder guardian structure entities (' + entities.length + ')');
   // determinism: a fresh adapter generates the same central chunk signature
   {
     const sig = (ad) => {
@@ -321,7 +360,7 @@ const setNative = (s, x, y, z, st) => { const c = s.getChunk(Math.floor(x / 16),
     };
     const a1 = createGenerator263Adapter({ seed: '42', data, blocks263, biomes263, blocks18, biomes18, structure2Tables: s2Tables });
     const a2 = createGenerator263Adapter({ seed: '42', data, blocks263, biomes263, blocks18, biomes18, structure2Tables: s2Tables });
-    ok(sig(a1) === sig(a2), 'procedural monument generation is deterministic across fresh adapters');
+    ok(sig(a1) === sig(a2), 'ocean monument generation is deterministic across fresh adapters');
   }
 }
 

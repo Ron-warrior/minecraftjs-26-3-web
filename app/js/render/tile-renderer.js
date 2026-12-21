@@ -17,9 +17,12 @@ import { Pistons } from '../game/pistons.js';
 import { JavaRandom } from '../util/jrandom.js';
 import { decoratedPotNode263, potTileDecorations263, potTileKey263 } from './decorated-pot263.js';
 import { potWobbleAt263, potWobbleStyleName263 } from '../lib/potDecorations263.js';
+import { hangingSignMesh263, hangingSignTextNodeParams263, nativeMesherDrawsHangingSign263 } from './hanging-sign263.js';
+import { bookshelfSpinesNode263 } from './chiseled-bookshelf263.js';
 import {
   isHangingSign263, hangingSignWood263, bookshelfOccupiedMask263,
   hangingSignFromPlainNbt263, createHangingSignData263,
+  HANGING_SIGN263, hangingSignTextAngle263, hangingSignTextColor263,
 } from '../world/bookshelfSigns263.js';
 const FLOWER_POT = {
   'minecraft:red_flower': ['rose', 'blue_orchid', 'allium', 'houstonia', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy'],
@@ -75,6 +78,7 @@ export class TileEntityRenderer {
     for (const m of t.ownMeshes || []) this.device.destroyMesh(m);
     t.ownMeshes = [];
     t.mats = null;
+    t.bookshelfModel = null;
     destroyTextMeshes(this.device, t.textMeshes);
     t.textMeshes = null;
     if (t.texture) { this.device.destroyTexture(t.texture); t.texture = null; }
@@ -134,10 +138,21 @@ export class TileEntityRenderer {
     const t = this.tiles.get(k);
     const info = this._tileInfoAt(x, y, z, newState);
     if (t) {
+      let keepBookshelf = false;
+      if (t.type === 'chiseled_bookshelf' && info.type === 'chiseled_bookshelf' && (newState >> 4) === (oldState >> 4)) {
+        // Occupied-slot properties changed: keep the block entity items and
+        // rebuild the per-item spine models instead of dropping the tile.
+        t.state = newState;
+        t.state263 = info.state263;
+        t.props = info.props;
+        t.name = info.name;
+        this._rebuild(t);
+        keepBookshelf = true;
+      }
       const propsChanged = (info.type === 'decorated_pot' && t.props && info.props &&
         (info.props.facing !== t.props.facing || info.props.waterlogged !== t.props.waterlogged || info.props.cracked !== t.props.cracked)) ||
         ((info.type === 'chiseled_bookshelf' || info.type === 'hanging_sign') && (info.state263 !== t.state263 || info.name !== t.name));
-      if ((newState >> 4) !== (oldState >> 4) || !info.type || info.type !== t.type || propsChanged) {
+      if (!keepBookshelf && ((newState >> 4) !== (oldState >> 4) || !info.type || info.type !== t.type || propsChanged)) {
         this._dispose(t); this.tiles.delete(k);
       }
     }
@@ -208,14 +223,24 @@ export class TileEntityRenderer {
     }
   }
 
-  setSign(pos, lines) {
-    this.signs.set(key(pos.x, pos.y, pos.z), lines);
+  setSign(pos, lines, side = 'front') {
+    const s = side === 'back' ? 'back' : 'front';
+    const clean = Array.isArray(lines) ? lines.slice(0, 4).map((l) => String(l ?? '')) : ['', '', '', ''];
+    while (clean.length < 4) clean.push('');
+    const k = key(pos.x, pos.y, pos.z);
+    if (s === 'front') this.signs.set(k, clean.slice());
     const t = this._ensure(pos.x, pos.y, pos.z, this.game.world.getState(pos.x, pos.y, pos.z));
     if (t) {
-      t.lines = lines;
-      if (t.type === 'hanging_sign' && t.hangingData) {
-        t.hangingData.front.lines = lines.slice(0, 4);
-        while (t.hangingData.front.lines.length < 4) t.hangingData.front.lines.push('');
+      if (t.type === 'hanging_sign') {
+        if (!t.hangingData) t.hangingData = createHangingSignData263({ lines: this.signs.get(k) || [] });
+        t.hangingData[s].lines = clean.slice();
+        if (s === 'front') {
+          t.lines = clean.slice();
+          this.signs.set(k, clean.slice());
+        }
+      } else {
+        t.lines = clean.slice();
+        this.signs.set(k, clean.slice());
       }
       this._rebuild(t);
     }
@@ -225,6 +250,16 @@ export class TileEntityRenderer {
     const w = this.game.world;
     const st = w.getState(pos.x, pos.y, pos.z);
     if (!data) return;
+    // 26.3 chiseled bookshelf block entity items (real Items list).
+    if (action === 9) {
+      const t = this._ensure(pos.x, pos.y, pos.z, st);
+      if (t && t.type === 'chiseled_bookshelf') {
+        t.data = data;
+        t.bookshelfItems = Array.isArray(data.Items) ? data.Items : (Array.isArray(data.items) ? data.items : null);
+        this._rebuild(t);
+      }
+      return;
+    }
     // Flower pot contents -> mesher property override
     if ((st >> 4) === 140 || action === 5) {
       let item = data.Item;
@@ -238,6 +273,11 @@ export class TileEntityRenderer {
     const t = this._ensure(pos.x, pos.y, pos.z, st);
     if (!t) return;
     t.data = data;
+    if (t.type === 'chiseled_bookshelf') {
+      if (Array.isArray(data.Items) || Array.isArray(data.items)) t.bookshelfItems = data.Items || data.items;
+      this._rebuild(t);
+      return;
+    }
     if (t.type === 'decorated_pot') {
       // Block entity faces changed: rebuild the pot mesh with the new sides.
       t.built = false;
@@ -643,12 +683,39 @@ export class TileEntityRenderer {
         break;
       }
       case 'chiseled_bookshelf': {
-        // Real 26.3 chiseled bookshelf: six slots (2 rows x 3 columns) from
-        // the occupied blockstate properties. Each filled slot draws a small
-        // coloured book spine on the front face so stored books are visible.
+        // Real 26.3 chiseled bookshelf: the mesher draws the body and the
+        // real empty/occupied slot textures. Stored books render in front of
+        // the six real slot rectangles with per-item 3D spine models and
+        // per-item atlas spine textures (book, enchanted_book, written_book,
+        // writable_book, knowledge_book) from the block entity `Items` list.
+        // The occupied state mask is the fallback when item data is absent.
         const info = this._tileInfoAt(t.x, t.y, t.z, st);
         if (info.props) t.props = info.props;
         const mask = bookshelfOccupiedMask263(t.props || {});
+        const facing = (t.props && t.props.facing) || 'north';
+        const atlas = g.assets && g.assets.atlas;
+        const built = mask && atlas && typeof atlas.uv === 'function'
+          ? bookshelfSpinesNode263({
+              items: t.bookshelfItems || t.data || null,
+              mask,
+              facing,
+              atlas,
+              atlasTexture: () => g.assets.atlasTexture,
+            })
+          : null;
+        if (built) {
+          obj.add(built.node);
+          for (const m of built.meshes) t.ownMeshes.push(m);
+          t.mats = built.materials;
+          mat = built.materials[0];
+          t.bookshelfModel = {
+            variants: built.variants.slice(), slots: built.slots.slice(),
+            textures: built.textures.slice(), models: built.models.slice(), facing,
+          };
+          break;
+        }
+        // Assetless fallback (synthetic tests with no atlas): draw the
+        // occupied slots as coloured spine quads.
         const palette = [[0.54, 0.23, 0.18], [0.23, 0.37, 0.54], [0.31, 0.48, 0.23], [0.54, 0.48, 0.18], [0.42, 0.23, 0.48], [0.23, 0.48, 0.48]];
         const v = [];
         for (let i = 0; i < 6; i++) {
@@ -668,7 +735,6 @@ export class TileEntityRenderer {
           t.ownMeshes.push(mesh);
           const holder = new Node(); holder.position.set(0.5, 0.5, 0.5);
           const inner = new Node(); inner.position.set(-0.5, -0.5, -0.5);
-          const facing = (t.props && t.props.facing) || 'north';
           inner.rotation.y = (facing === 'south' ? 180 : facing === 'east' ? -90 : facing === 'west' ? 90 : 0) * D2R;
           inner.addDrawable(mesh, material('color', g.gui.white, colorParams(1, 1, 1, 1, 0, 0), { blend: 'none' }));
           holder.add(inner); obj.add(holder);
@@ -676,44 +742,27 @@ export class TileEntityRenderer {
         break;
       }
       case 'hanging_sign': {
-        // 26.3 hanging signs: wood board + two chains + 4 text lines on the
-        // front (and mirrored back text when block entity data carries it).
+        // Real 26.3 hanging sign: bake the blockstate's own block model (board,
+        // wall bracket, ceiling chain(s)) with its real texture, then draw
+        // front/back text with HangingSignRenderer's 26.3 transforms.
         const info = this._tileInfoAt(t.x, t.y, t.z, st);
         if (info.props) t.props = info.props;
-        const wood = hangingSignWood263(info.name || t.name || '') || 'oak';
-        let tex = null;
-        try { tex = g.assets.texture('blocks/' + wood + '_planks'); } catch { tex = null; }
-        mat = entityMaterial(tex || g.assets.texture('blocks/oak_planks'), { alphaTest: 0.1 });
-        const { board } = blockModel('sign', ['board']);
-        const f = 0.6666667;
-        const isWall = /_wall_hanging_sign$/.test(info.name || t.name || '');
-        const outer = new Node();
-        outer.position.set(0.5, 0.80 * f + (isWall ? 0.05 : 0), 0.5);
-        if (isWall) {
-          const face = (t.props && t.props.facing) || 'north';
-          outer.rotation.y = (face === 'south' ? 180 : face === 'east' ? -90 : face === 'west' ? 90 : 0) * D2R;
-        } else {
-          const rot = Number(t.props && t.props.rotation);
-          outer.rotation.y = -(Number.isFinite(rot) ? rot : 8) * 360 / 16 * D2R;
-        }
-        const inner = new Node();
-        inner.position.set(0, isWall ? -0.22 : -0.34, isWall ? 0.16 : 0);
-        const sc = new Node(); sc.scale.set(f, -f, -f);
-        const model = new Node(); model.scale.set(1 / 16, 1 / 16, 1 / 16);
-        model.add(board.build()); board.setMaterial(mat);
-        // chains: two thin vertical boxes from the board top to the ceiling/wall
-        if (!isWall) {
-          const chainMat = mat;
-          for (const cx of [-0.34, 0.34]) {
-            const chain = new Node();
-            chain.position.set(cx, 0.42, 0);
-            chain.scale.set(0.035, 0.55, 0.035);
-            const cube = blockModel('sign', ['board']);
-            chain.add(cube.board.build()); cube.board.setMaterial(chainMat);
-            inner.add(chain);
+        const name = String(info.name || t.name || '').replace(/^minecraft:/, '');
+        const props = t.props || {};
+        t.hangModel = null;
+        // Native 26.3 sections already bake the blockstate's own model into
+        // the chunk mesh. Draw only the text then; keep the tile-renderer model
+        // for legacy/mixed slices and assetless test worlds (the fallback).
+        const nativeDrawsModel = nativeMesherDrawsHangingSign263(g.world, t.x, t.y, t.z);
+        t.hangNativeMesh = nativeDrawsModel;
+        if (!nativeDrawsModel) {
+          const model = this._hangingSignMesh(name, props);
+          if (model) {
+            mat = entityMaterial(() => g.assets.atlasTexture, { alphaTest: 0.1, noLighting: true });
+            obj.add(new Node().addDrawable(model.mesh, mat));
+            t.hangModel = { name, props: { ...props }, model: model.model, y: model.y, quads: model.quads, texture: model.texture };
           }
         }
-        sc.add(model); inner.add(sc);
         const mapLines = this.signs.get(key(t.x, t.y, t.z));
         const data = t.hangingData || createHangingSignData263({ lines: t.lines || mapLines || [] });
         if (mapLines && mapLines.some((l) => l) && !data.front.lines.some((l) => l)) {
@@ -721,30 +770,39 @@ export class TileEntityRenderer {
           while (data.front.lines.length < 4) data.front.lines.push('');
         }
         t.hangingData = data;
+        const angle = hangingSignTextAngle263(name, props);
+        const font = g.gui.font;
+        const rootP = hangingSignTextNodeParams263(angle, false, HANGING_SIGN263).root;
+        const textRoot = new Node();
+        textRoot.position.set(rootP.position[0], rootP.position[1], rootP.position[2]);
+        textRoot.rotation.y = rootP.rotationY;
+        t.hangTextNodes = { root: textRoot, front: null, back: null, angle, width: HANGING_SIGN263.maxLineWidth, height: HANGING_SIGN263.lineHeight };
         const addText = (side, back) => {
           const lines = side.lines || ['', '', '', ''];
           if (!lines.some((l) => l)) return;
-          const font = g.gui.font;
-          const items = signTextItems(font, lines, { color: 0x000000 });
+          const style = { color: hangingSignTextColor263(side), glow: !!side.glowing };
+          const items = signTextItems(font, lines, style, HANGING_SIGN263.maxLineWidth, HANGING_SIGN263.lineHeight);
+          if (!items.length) return;
           if (!t.textMeshes) t.textMeshes = [];
           const meshes = buildTextMeshes(this.device, font, items);
           t.textMeshes.push(...meshes);
+          const p = hangingSignTextNodeParams263(angle, back, HANGING_SIGN263).side;
           const tn = new Node();
-          const f3 = Math.fround(.0125 * Math.fround(f));
-          tn.position.set(0, back ? -0.02 : 0.13, back ? -0.13 : 0.13);
-          if (back) tn.rotation.y = Math.PI;
-          tn.scale.set(f3, -f3, f3);
+          tn.position.set(p.position[0], p.position[1], p.position[2]);
+          tn.rotation.y = p.rotationY;
+          tn.scale.set(p.scale[0], p.scale[1], p.scale[2]);
           t.signTextParams = t.signTextParams || [];
           for (const m of meshes) {
             const params = colorParams(1, 1, 1, 1, 0.05, 1);
             t.signTextParams.push(params);
             tn.addDrawable(m.mesh, material('color', m.tex || g.gui.white, params, { blend: 'none' }));
           }
-          inner.add(tn);
+          textRoot.add(tn);
+          if (back) t.hangTextNodes.back = tn; else t.hangTextNodes.front = tn;
         };
         addText(data.front, false);
         addText(data.back, true);
-        outer.add(inner); obj.add(outer);
+        obj.add(textRoot);
         break;
       }
       default: break;
@@ -807,6 +865,18 @@ export class TileEntityRenderer {
       const w = g.world;
       o.mat.params.setLight(w.getSkyLight(t.x, t.y, t.z), w.getBlockLight(t.x, t.y, t.z));
     }
+  }
+
+  // Real 26.3 hanging-sign block model (board + chain(s)) baked through the
+  // 26.3 blockstate JSON. Cached per block name and property map.
+  _hangingSignMesh(name, props) {
+    this.hangModels ||= new Map();
+    const k = name + '|' + JSON.stringify(props || {});
+    if (this.hangModels.has(k)) return this.hangModels.get(k);
+    let res = null;
+    try { res = hangingSignMesh263(this.game.assets && this.game.assets.modelStore, name, props || {}); } catch { res = null; }
+    this.hangModels.set(k, res);
+    return res;
   }
 
   // Block model mesh with the terrain's per-face shading baked in (cached per state and property override)

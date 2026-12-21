@@ -315,10 +315,16 @@ export function mapToNbt(map) {
   const decorations = [];
   for (const d of m.decorations || []) {
     if (!d || !Number.isFinite(Number(d.x)) || !Number.isFinite(Number(d.z))) continue;
-    const type = typeof d.type === 'string' ? (DECO_TYPES[d.type] ?? 1) : (d.type | 0);
+    const legacy = typeof d.type === 'string' ? DECO_TYPES[d.type] : undefined;
+    // Legacy frame/banner/player markers keep the numeric byte older saves
+    // use; real 26.3 exploration-map target markers (red_x, mansion, ...) keep
+    // their resource-name type so they survive save/reload without loss.
+    const typeTag = typeof d.type === 'string' && legacy === undefined
+      ? String(d.type).replace(/^minecraft:/, '')
+      : new Byte((typeof d.type === 'string' ? legacy : (d.type | 0)) & 0xff);
     decorations.push({
       id: String(d.id || ('freebuff-' + decorations.length)),
-      type: new Byte(type & 0xff),
+      type: typeTag,
       x: new Double(Math.round(((Number(d.x) - (m.xCenter | 0)) / step) * 100) / 100 + 64),
       z: new Double(Math.round(((Number(d.z) - (m.zCenter | 0)) / step) * 100) / 100 + 64),
       rot: new Float(Number(d.rot) || 0),

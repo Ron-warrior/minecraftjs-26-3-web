@@ -403,6 +403,33 @@ export class Particles {
     return this.add(p);
   }
 
+  // 26.3 FlyTowardsPositionParticle (ParticleTypes.NAUTILUS id 85, NautilusProvider):
+  // starts at start+velocity, flies back to start over 30..39 ticks with the
+  // 1.2-block quartic upward dip, 0.2..0.7 quad size, no physics and no gravity.
+  // Sprite is the real particle/nautilus.png, composed at legacy cell 85.
+  nautilus(x, y, z, mx, my, mz) {
+    const vx = mx || 0, vy = my || 0, vz = mz || 0;
+    const p = {
+      x: x + vx, y: y + vy, z: z + vz,
+      startX: x, startY: y, startZ: z,
+      mx: vx, my: vy, mz: vz,
+      tex: 85, collide: false, gravity: 0,
+    };
+    p.scale = rand() * 0.5 + 0.2;
+    const br = rand() * 0.6 + 0.4;
+    p.r = 0.9 * br; p.g = 0.9 * br; p.b = br; p.a = 1;
+    p.maxAge = Math.floor(rand() * 10) + 30;
+    p.update = (q) => {
+      const pos = 1 - q.age / q.maxAge;
+      let pp = 1 - pos;
+      pp *= pp; pp *= pp;
+      q.x = q.startX + q.mx * pos;
+      q.y = q.startY + q.my * pos - pp * 1.2;
+      q.z = q.startZ + q.mz * pos;
+    };
+    return this.add(p);
+  }
+
   spell(x, y, z, mx, my, mz, r = 1, g = 1, b = 1, instant = false, witch = false) {
     const p = { x, y, z, mx: mx, my: my, mz: mz };
     p.my *= 0.2;
@@ -683,7 +710,8 @@ export class Particles {
       }
     };
     // Real 26.3 particle option (world_particles particle263 / particleId263):
-    // entity_effect (id 28) uses the ColorParticleOption colour.
+    // entity_effect (id 28) uses the ColorParticleOption colour; nautilus
+    // (id 85) uses the real FlyTowardsPositionParticle motion and sprite.
     if (p.particle263 || p.particleId263 !== undefined) {
       const real = p.particle263 || {};
       const rid = p.particleId263 !== undefined ? (p.particleId263 | 0) : (real.id | 0);
@@ -691,6 +719,27 @@ export class Particles {
         const col = (real.color !== undefined ? real.color : (p.color !== undefined ? p.color : 0)) >>> 0;
         const r = ((col >> 16) & 255) / 255, g = ((col >> 8) & 255) / 255, b = (col & 255) / 255;
         emit((x, y, z) => this.spell(x, y, z, 0, 0, 0, r, g, b));
+        return;
+      }
+      if (rid === 85) {
+        const vel = p.velocity && typeof p.velocity === 'object' ? p.velocity : null;
+        const count = Math.max(0, n | 0);
+        if (count === 0) {
+          const vx = vel ? (vel.x || 0) : p.offsetX * p.particleData;
+          const vy = vel ? (vel.y || 0) : p.offsetY * p.particleData;
+          const vz = vel ? (vel.z || 0) : p.offsetZ * p.particleData;
+          this.nautilus(p.x, p.y, p.z, vx, vy, vz);
+        } else {
+          for (let i = 0; i < count; i++) {
+            if (vel) {
+              this.nautilus(p.x, p.y, p.z, vel.x || 0, vel.y || 0, vel.z || 0);
+            } else {
+              const gx = gauss() * p.offsetX, gy = gauss() * p.offsetY, gz = gauss() * p.offsetZ;
+              this.nautilus(p.x + gx, p.y + gy, p.z + gz,
+                gauss() * p.particleData, gauss() * p.particleData, gauss() * p.particleData);
+            }
+          }
+        }
         return;
       }
       // Other real 26.3 particles fall back to the legacy id when present.

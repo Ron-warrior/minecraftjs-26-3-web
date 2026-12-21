@@ -8,7 +8,11 @@
 import { loadDensityContext263 } from './density263.js';
 import { Aquifer263 } from './aquifer263.js';
 import { MaterialContext263 } from './material263.js';
-import { createStructureContext263, StructureRandom } from './structures263.js';
+import {
+  createStructureContext263, StructureRandom, SETS, S2_OWNED_SETS,
+  refreshSets263, dimensionAllowsStructure263,
+} from './structures263.js';
+import { JavaRandom } from '../../util/jrandom.js';
 import { carveChunk263, applyCarvingMask263 } from './carver263.js';
 import { BiomeSource263, createFastBiomeLookup263 } from './biomesource263.js';
 import { createFeatureContext263, FeatureWorld263, loadBlockTags263 } from './features263.js';
@@ -371,12 +375,46 @@ export function createGenerator263(opts) {
     ? wasmStructures.makeFacade(0, structureCtx) : structureCtx;
   const activeFastStructureCtx = (fastStructureCtx && wasmStructures && wasmStructures.ready)
     ? wasmStructures.makeFacade(1, fastStructureCtx) : fastStructureCtx;
-  const attachTemplateRecords = (chunk, recs) => {
+  // Template-backed features (desert well suspicious sand) emit block-entity
+  // records through the feature world; merge them after structure records.
+  const mergeFeatureBlockEntities = (chunk, recs) => {
+    if (!chunk || !recs || !recs.length) return;
+    const list = Array.isArray(chunk.structureBlockEntities) ? chunk.structureBlockEntities.slice() : [];
+    const index = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (r) index.set(r.x + ',' + r.y + ',' + r.z, i);
+    }
+    for (const r of recs) {
+      if (!r) continue;
+      const k = r.x + ',' + r.y + ',' + r.z;
+      const at = index.get(k);
+      if (at !== undefined) list[at] = r;
+      else { index.set(k, list.length); list.push(r); }
+    }
+    chunk.structureBlockEntities = list;
+  };
+  const attachTemplateRecords = (chunk, recs, cx, cz, ctx = activeStructureCtx) => {
     if (!chunk) return;
     chunk.structureBlockEntities = recs ? (recs.structureBlockEntities || []) : (chunk.structureBlockEntities || []);
     chunk.structureChests = recs ? (recs.structureChests || []) : (chunk.structureChests || []);
     chunk.structureSpawners = recs ? (recs.structureSpawners || []) : (chunk.structureSpawners || []);
-    chunk.structureEntities = recs ? (recs.structureEntities || []) : (chunk.structureEntities || []);
+    const extra = (ctx && Number.isFinite(cx) && Number.isFinite(cz) && typeof ctx.takeStructureEntities === 'function')
+      ? (ctx.takeStructureEntities(cx, cz) || []) : [];
+    const prev = Array.isArray(chunk.structureEntities) ? chunk.structureEntities : [];
+    const recEnt = recs ? (recs.structureEntities || []) : prev;
+    const merged = [];
+    const seen = new Set();
+    for (const list of [prev, recEnt, extra]) {
+      for (const e of list || []) {
+        if (!e) continue;
+        const k = ((e.nbt && e.nbt.id) ? e.nbt.id : (e.entity || '')) + '|' + e.x + ',' + e.y + ',' + e.z;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        merged.push(e);
+      }
+    }
+    chunk.structureEntities = merged;
     chunk.templateInfo = recs ? (recs.templateInfo || null) : (chunk.templateInfo || null);
   };
   templatePass = (templatesOn && (activeStructureCtx || s2Ready()))
@@ -415,7 +453,10 @@ export function createGenerator263(opts) {
               cx === world._s2TargetCx && cz === world._s2TargetCz);
             if (templatePass) {
               templatePass.paintChunk(world, cx, cz, { ctxIndex: 0 });
-              attachTemplateRecords(world.chunkAt(cx * 16, cz * 16), templatePass.takeChunkRecords(cx, cz));
+              attachTemplateRecords(world.chunkAt(cx * 16, cz * 16), templatePass.takeChunkRecords(cx, cz),
+                cx, cz, activeStructureCtx);
+            } else {
+              attachTemplateRecords(world.chunkAt(cx * 16, cz * 16), null, cx, cz, activeStructureCtx);
             }
             mark('structures', t);
             return r;
@@ -666,11 +707,160 @@ export function createGenerator263(opts) {
       return { blocks: blocksOut, biomes: biomesOut, minY, height, structures: { starts: {}, References: {} } };
   };
 
+  // ---- nearest-map-structure locator (ChunkGenerator.findNearestMapStructure) ----
+  // Exact 26.3 order: scan random-spread placement rings around the origin chunk,
+  // perimeter cells only, first generating structure per placement, then compare
+  // squared distances across placements at the first ring that found anything.
+  // Concentric-ring strongholds are not an exploration-map destination; they use
+  // the separate eye-of-ender stronghold locator.
+  const mapSeedBig = BigInt.asIntN(64, BigInt(seed ?? 0));
+  function mapSpreadPotentialChunk(set, sourceX, sourceZ) {
+    const rx = floorDiv(sourceX, set.spacing), rz = floorDiv(sourceZ, set.spacing);
+    const r = new JavaRandom(0);
+    r.setSeed(BigInt(rx) * 341873128712n + BigInt(rz) * 132897987541n + mapSeedBig + BigInt(set.salt | 0));
+    const range = set.spacing - set.separation;
+    const tri = set.spread === 'triangular';
+    const ox = tri ? (r.nextInt(range) + r.nextInt(range)) >> 1 : r.nextInt(range);
+    const oz = tri ? (r.nextInt(range) + r.nextInt(range)) >> 1 : r.nextInt(range);
+    return { x: rx * set.spacing + ox, z: rz * set.spacing + oz };
+  }
+  function mapSpreadFrequencyPass(set, cx, cz) {
+    if (set.frequency >= 1) return true;
+    const r = new JavaRandom(0);
+    if (set.reduction === 'legacy_type_1') {
+      const i = cx >> 4, j = cz >> 4;
+      r.setSeed(BigInt(i) ^ (BigInt(j) << 4n) ^ mapSeedBig);
+      r.nextInt();
+      return r.nextInt(Math.trunc(1 / set.frequency)) === 0;
+    }
+    if (set.reduction === 'legacy_type_2') {
+      r.setSeed(BigInt(cx) * 341873128712n + BigInt(cz) * 132897987541n + mapSeedBig + 10387320n);
+      return r.nextFloat() < set.frequency;
+    }
+    if (set.reduction === 'legacy_type_3') {
+      r.setSeed(mapSeedBig);
+      const a = r.nextLong();
+      const b = r.nextLong();
+      r.setSeed(BigInt.asIntN(64, BigInt(cx) * a ^ BigInt(cz) * b ^ mapSeedBig));
+      return r.nextDouble() < set.frequency;
+    }
+    r.setSeed(BigInt(set.salt | 0) * 341873128712n + BigInt(cx) * 132897987541n + mapSeedBig + BigInt(cz));
+    return r.nextFloat() < set.frequency;
+  }
+  function mapSpreadExcluded(set, cx, cz) {
+    if (!set.exclusionZone) return false;
+    const cc = set.exclusionZone.chunkCount | 0;
+    const other = SETS.find((s) => s.name === set.exclusionZone.otherSet);
+    if (!other) return false;
+    for (let dx = -cc; dx <= cc; dx++) {
+      for (let dz = -cc; dz <= cc; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) > cc) continue;
+        const pc = mapSpreadPotentialChunk(other, cx + dx, cz + dz);
+        if (pc.x === cx + dx && pc.z === cz + dz && mapSpreadFrequencyPass(other, cx + dx, cz + dz)) return true;
+      }
+    }
+    return false;
+  }
+  function mapLocateStart(info, sid, cx, cz) {
+    if (!info.s2) {
+      try {
+        if (activeStructureCtx && typeof activeStructureCtx.startForChunk === 'function') {
+          const st = activeStructureCtx.startForChunk('minecraft:' + sid, cx, cz);
+          if (st) return st;
+        }
+      } catch { /* fall through */ }
+      return null;
+    }
+    if (!s2Ready()) return null;
+    const want = 'minecraft:' + sid;
+    try {
+      let arr = wasmStructures2.startsForChunk(cx, cz, 0) || [];
+      let hit = arr.find((st) => st && st.id === want);
+      if (hit) return hit;
+      // The Rust starts are produced by the chunk fill pass; run it into a
+      // no-op world when the map lookup asks for a chunk not generated yet.
+      wasmStructures2.placeChunk(0, cx, cz, { setState() {} }, false);
+      arr = wasmStructures2.startsForChunk(cx, cz, 0) || [];
+      return arr.find((st) => st && st.id === want) || null;
+    } catch { return null; }
+  }
+  function findNearestMapStructure(structureIds, origin, maxSearchRadius = 50, options = {}) {
+    if (!opts.structures) return null;
+    const wanted = new Set((Array.isArray(structureIds) ? structureIds : [structureIds])
+      .map((s) => String(s == null ? '' : s).replace(/^minecraft:/, '')).filter(Boolean));
+    if (!wanted.size) return null;
+    const dim = Number.isInteger(options.dim) ? options.dim | 0 : 0;
+    if (dim !== 0) return null;
+    refreshSets263();
+    const infos = [];
+    for (const set of SETS) {
+      if (!set || set.placementType === 'concentric_rings' || !(set.spacing > 0)) continue;
+      const ids = (set.entries || []).map((e) => String(e && e.structure || '').replace(/^minecraft:/, ''))
+        .filter((id) => wanted.has(id) && dimensionAllowsStructure263(id, dim));
+      if (!ids.length) continue;
+      infos.push({ set, ids, s2: S2_OWNED_SETS.has(set.name) });
+    }
+    if (!infos.length) return null;
+    const originX = Number(origin && origin.x) || 0;
+    const originY = Number(origin && origin.y) || 0;
+    const originZ = Number(origin && origin.z) || 0;
+    const chunkX = floorDiv(Math.floor(originX), 16), chunkZ = floorDiv(Math.floor(originZ), 16);
+    const maxRadius = Math.max(0, maxSearchRadius | 0);
+    const skipExisting = !!options.skipExisting;
+    const isReferenced = typeof options.isReferenced === 'function' ? options.isReferenced : () => false;
+    const addReference = typeof options.addReference === 'function' ? options.addReference : () => {};
+    const refKey = (sid, cx, cz) => sid + '|' + cx + '|' + cz;
+    for (let radius = 0; radius <= maxRadius; radius++) {
+      let foundSomething = false;
+      let nearest = null;
+      let bestDist = Infinity;
+      for (const info of infos) {
+        const set = info.set;
+        let foundHere = null;
+        outer:
+        for (let gx = -radius; gx <= radius; gx++) {
+          const edgeX = gx === -radius || gx === radius;
+          for (let gz = -radius; gz <= radius; gz++) {
+            const edgeZ = gz === -radius || gz === radius;
+            if (!edgeX && !edgeZ) continue;
+            const sectorX = chunkX + set.spacing * gx;
+            const sectorZ = chunkZ + set.spacing * gz;
+            const pc = mapSpreadPotentialChunk(set, sectorX, sectorZ);
+            if (!mapSpreadFrequencyPass(set, pc.x, pc.z)) continue;
+            if (mapSpreadExcluded(set, pc.x, pc.z)) continue;
+            for (const sid of info.ids) {
+              const key = refKey(sid, pc.x, pc.z);
+              if (skipExisting && isReferenced(key)) continue;
+              if (!mapLocateStart(info, sid, pc.x, pc.z)) continue;
+              if (skipExisting) addReference(key);
+              const lo = set.locateOffset || [0, 0, 0];
+              foundHere = {
+                x: pc.x * 16 + (lo[0] | 0), y: (lo[1] | 0), z: pc.z * 16 + (lo[2] | 0),
+                structure: 'minecraft:' + sid, chunkX: pc.x, chunkZ: pc.z,
+              };
+              break outer;
+            }
+          }
+        }
+        if (foundHere) {
+          foundSomething = true;
+          const dx = foundHere.x - originX, dy = foundHere.y - originY, dz = foundHere.z - originZ;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bestDist) { bestDist = d2; nearest = foundHere; }
+        }
+      }
+      if (foundSomething) return nearest;
+    }
+    return null;
+  }
+
   return {
     seed, ctx, settings, biomeSource, minY, height, seaLevel, biomeAtQuart,
     structureCtx: activeStructureCtx,
     jsStructureCtx,
     templatePass,
+    s2Bridge: wasmStructures2,
+    findNearestMapStructure,
     get templatesInfo() {
       return templatePass ? { used: true, ...templatePass.stats, ...templatePass.templateInfo } : { used: false };
     },
@@ -743,7 +933,9 @@ export function createGenerator263(opts) {
       if (s2Ready()) wasmStructures2.placeChunk(1, cx, cz, world);
       if (templatePass) {
         templatePass.paintChunk(world, cx, cz, { ctxIndex: 1 });
-        attachTemplateRecords(target, templatePass.takeChunkRecords(cx, cz));
+        attachTemplateRecords(target, templatePass.takeChunkRecords(cx, cz), cx, cz, activeFastStructureCtx);
+      } else {
+        attachTemplateRecords(target, null, cx, cz, activeFastStructureCtx);
       }
       activeFastStructureCtx.finishShapes(world);
       const structureStarts = {};
@@ -869,7 +1061,12 @@ export function createGenerator263(opts) {
       mark('decorate', decoT0);
       const targetChunk = chunks.get(cx + ',' + cz);
       if (templatePass && targetChunk && targetChunk.templateInfo === undefined) {
-        attachTemplateRecords(targetChunk, templatePass.takeChunkRecords(cx, cz));
+        attachTemplateRecords(targetChunk, templatePass.takeChunkRecords(cx, cz), cx, cz, activeStructureCtx);
+      } else if (targetChunk && activeStructureCtx && targetChunk.templateInfo === undefined) {
+        attachTemplateRecords(targetChunk, null, cx, cz, activeStructureCtx);
+      }
+      if (targetChunk) {
+        mergeFeatureBlockEntities(targetChunk, world.takeFeatureBlockEntities(cx, cz));
       }
       return { ...targetChunk, cx, cz, structures: { starts: structureStarts, References: {} } };
     },
@@ -918,6 +1115,11 @@ export function createGenerator263(opts) {
         world._s2TargetCx = x;
         world._s2TargetCz = z;
         featureCtx.applyDecorations(world, [[x, z]]);
+      }
+      for (const [key, chunk] of chunks) {
+        const comma = key.indexOf(',');
+        const cx = +key.slice(0, comma), cz = +key.slice(comma + 1);
+        mergeFeatureBlockEntities(chunk, world.takeFeatureBlockEntities(cx, cz));
       }
       if (activeStructureCtx) activeStructureCtx.finishShapes(world);
       return { world, chunks, get: (x, z) => chunks.get(ck(x, z)) };

@@ -60,7 +60,7 @@ import {
   bookshelfItemsNbt263, bookshelfItemsFromNbt263,
   hangingSignWood263, isHangingSign263, isWallHangingSign263, hangingSignBlockName263,
   hangingSignItemName263, hangingSignSoundEvent263, hangingSignPlacement263,
-  hangingSignSupportOk263, hangingSignCanPlaceBelow263,
+  hangingSignSupportOk263, hangingSignCanPlaceBelow263, hangingSignPlayerSide263,
   createHangingSignData263, normalizeHangingSignSide263, hangingSignEditLines263,
   applyHangingSignEdit263, waxHangingSign263, hangingSignPlainNbt263, hangingSignFromPlainNbt263,
 } from '../world/bookshelfSigns263.js';
@@ -164,7 +164,7 @@ import { state263At as gameplayState263At, block263At as gameplayBlock263At, blo
 import { boatInfoForStack, boatInfoByName, boatSpawnPacket, placeBoat263, spawnBoats263, boatsTick263, tryBoardBoat263, dismountBoat263, boatUse263, openBoatChest263, syncBoatWindows263, boatBreakHit263, boatBreak263, packBoats263, loadBoats263, boatSaveNbt263 } from './vanilla26/boats263.js';
 import { cartInfoForStack, cartTypeOf263, cartItemOf263, spawnCarts263, spawnCmdCart263, summonCart263, placeCart263, useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263, fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263, cartMove263, cartDerailed263, cartsTick263, packCarts263, loadCarts263, cartNbt263, cartSpawnPacket, cartMetaValues263, syncCartMeta263 } from './vanilla26/minecarts263.js';
 import { isPaintingStack, paintingAt263, paintingLoc263, paintingVariants263, paintingVariant263, paintingSpawnPacket263, paintingFoot263, paintingFits263, placePainting263, breakPainting263, popPaintings263, spawnPaintings263, packPaintings263, loadPaintings263, paintingNbt263, frameAt263, frameMeta263, frameKindForName, frameSpawnPacket263, spawnFrames263, placeFrame263, frameUse263, frameHit263, popFrames263, packFrames263, loadFrames263, frameNbt263, frameInfoForStack } from './vanilla26/frames-paintings263.js';
-import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263, sendBobberMeta263 } from './vanilla26/fishing263.js';
+import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263, sendBobberMeta263, stepFishingHook263 } from './vanilla26/fishing263.js';
 import { rollStructureLoot } from './vanilla26/loot-structure263.js';
 import { baseEntityValues263, baseLivingValues263, metaSnapshot263, metaPatch263, sendMetaDiff263, spawnMeta263, simpleStack263 } from './vanilla26/other-meta263.js';
 import { sendMobMeta263 } from './vanilla26/mob-meta263.js';
@@ -2317,6 +2317,68 @@ export class LocalServer {
     return st;
   }
 
+  // ---- exploration-map structure locator (ChunkGenerator.findNearestMapStructure) ----
+  // Resolve the real 26.3 structure tag (worldgen/structure) to structure ids.
+  mapStructureIds263(destination) {
+    const raw = String(destination == null ? '' : destination);
+    if (raw.startsWith('#')) {
+      try {
+        return TAGS263.tag263('worldgen/structure', raw.slice(1))
+          .map((v) => String(v).replace(/^minecraft:/, ''));
+      } catch { return []; }
+    }
+    const id = raw.replace(/^minecraft:/, '');
+    return id ? [id] : [];
+  }
+  // ExplorationMapFunction.claimStructureAt: a valid start at the loot position
+  // is referenced so skip_existing_chunks=true will not point back at it.
+  claimMapStructureAt263(ids, origin, dim) {
+    if (!origin || !this.chunks || (dim | 0) !== (this.dim | 0)) return;
+    const wanted = new Set((ids || []).map((s) => String(s).replace(/^minecraft:/, '')));
+    if (!wanted.size) return;
+    const refs = this.mapStructureRefs263 || (this.mapStructureRefs263 = new Set());
+    const cx0 = Math.floor(origin.x / 16), cz0 = Math.floor(origin.z / 16);
+    const inside = (bb) => {
+      if (!Array.isArray(bb) || bb.length < 6) return false;
+      return origin.x >= bb[0] && origin.x <= bb[3] && origin.y >= bb[1] && origin.y <= bb[4] && origin.z >= bb[2] && origin.z <= bb[5];
+    };
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const c = this.chunks.get(this.key(cx0 + dx, cz0 + dz));
+        const starts = c && c.structures && c.structures.starts;
+        if (!starts) continue;
+        for (const [sid, rec] of Object.entries(starts)) {
+          const bareId = String(sid).replace(/^minecraft:/, '');
+          if (!wanted.has(bareId) || !rec) continue;
+          const bb = rec.BB || rec.bbox || rec.boundingBox;
+          if (!inside(bb)) continue;
+          const scx = rec.ChunkX !== undefined ? rec.ChunkX : (rec.chunkX !== undefined ? rec.chunkX : null);
+          const scz = rec.ChunkZ !== undefined ? rec.ChunkZ : (rec.chunkZ !== undefined ? rec.chunkZ : null);
+          if (scx !== null && scz !== null) refs.add(bareId + '|' + scx + '|' + scz);
+        }
+      }
+    }
+  }
+  // Return the nearest generated structure target, null when the locator found
+  // none, or undefined when this world has no 26.3 locator.
+  findNearestMapStructure263(destination, origin, radius, skipExisting, dim) {
+    if ((dim | 0) !== 0) return null;
+    const raw = this.gen263 && typeof this.gen263._raw === 'function' ? this.gen263._raw() : null;
+    if (!raw || typeof raw.findNearestMapStructure !== 'function') return undefined;
+    const ids = this.mapStructureIds263(destination);
+    if (!ids.length) return null;
+    const refs = this.mapStructureRefs263 || (this.mapStructureRefs263 = new Set());
+    if (skipExisting) this.claimMapStructureAt263(ids, origin, 0);
+    try {
+      const res = raw.findNearestMapStructure(ids, origin, radius === undefined ? 50 : radius, {
+        dim: 0, skipExisting: !!skipExisting,
+        isReferenced: (k) => refs.has(k),
+        addReference: (k) => { refs.add(k); },
+      });
+      return res || null;
+    } catch { return null; }
+  }
+
   // Seed a freshly generated chunk: store sections + overlay persisted edits
   // + seed loot/spawn tables. Shared by the sync path and worker completions
   // (identical results — same code, same seed; only the thread differs).
@@ -2352,6 +2414,41 @@ export class LocalServer {
     };
     const seedOpts = (r, nbt, slots) => {
       const o = { slots, worldSeed: this.seed, x: r.x, y: r.y, z: r.z };
+      // Real loot params: chest origin for ExplorationMapFunction so map
+      // lookups/decoration use the container position instead of a fake id.
+      o.origin = { x: r.x, y: r.y, z: r.z };
+      const dimId = dim | 0;
+      if (typeof this.mapAlloc === 'function') {
+        o.mapAlloc = (req) => {
+          const zoom = Math.max(0, Math.min(4, req && req.zoom !== undefined ? (req.zoom | 0) : 2));
+          const tx = req && Number.isFinite(req.targetX) ? (req.targetX | 0) : (r.x | 0);
+          const tz = req && Number.isFinite(req.targetZ) ? (req.targetZ | 0) : (r.z | 0);
+          // MapItemSavedData.createFresh snaps the centre to the map grid.
+          const size = 128 * (1 << zoom);
+          const cx = Math.floor((tx + 64) / size) * size + size / 2 - 64;
+          const cz = Math.floor((tz + 64) / size) * size + size / 2 - 64;
+          const id = this.mapAlloc(zoom, cx, cz, dimId);
+          // MapItemSavedData.addTargetDecoration: the loot map's static "+"
+          // decoration is part of the map's saved data, so it persists and is
+          // sent to the client with the map packet.
+          if (this.mapData && this.mapData.has(id)) {
+            const md = this.mapData.get(id);
+            const dec = String((req && req.decoration) || 'woodland_mansion').replace(/^minecraft:/, '');
+            const list = Array.isArray(md.decorations) ? md.decorations.slice() : [];
+            if (!list.some((d) => d && d.id === '+' && d.type === dec && d.x === tx && d.z === tz)) {
+              list.push({ id: '+', type: dec, x: tx, z: tz, rot: 180 });
+            }
+            md.decorations = list;
+            md.ver = (md.ver | 0) + 1;
+          }
+          return { id, x: tx, z: tz };
+        };
+      }
+      // Wire the real nearest-structure locator when a 26.3 generator exists.
+      // Without one, findNearestMapStructure263 returns undefined and the loot
+      // evaluator keeps its standalone loot-origin fallback.
+      o.mapLocate = (req) => this.findNearestMapStructure263(
+        req && req.destination, o.origin, req && req.searchRadius, req && req.skipExisting, dimId);
       if (Number.isFinite(r.seedLo) || Number.isFinite(r.seedHi)) { o.seedLo = r.seedLo | 0; o.seedHi = r.seedHi | 0; }
       else if (nbt && nbt.LootTableSeed !== undefined && nbt.LootTableSeed !== null) {
         if (typeof nbt.LootTableSeed === 'object' && nbt.LootTableSeed !== null) {
@@ -2941,21 +3038,43 @@ export class LocalServer {
     return this.setBlock(x, y, z, cell, { state263: st });
   }
 
-  // ---- item 12: waterlogging neighbour fill loop -------------------------
+  // ---- 26.3 waterlogging through the scheduled fluid tick queue -----------
   isWaterloggable263(x, y, z, id) {
-    if (WATERLOG_IDS.has(id)) return true;
     try {
       const nb = this.nativeBlock263At(x, y, z);
-      return !!(nb && !nb.air && nb.props && Object.prototype.hasOwnProperty.call(nb.props, 'waterlogged'));
+      if (nb) {
+        if (nb.air || !nb.props || !Object.prototype.hasOwnProperty.call(nb.props, 'waterlogged')) return false;
+        // SlabBlock.placeLiquid refuses double slabs.
+        if (/_slab$/.test(nb.name || '') && String(nb.props.type ?? '') === 'double') return false;
+        return true;
+      }
+    } catch { /* legacy path */ }
+    // Legacy double stone/wood slabs (43, 44, 125, 126) cannot hold water.
+    if (id === 43 || id === 44 || id === 125 || id === 126) return false;
+    return WATERLOG_IDS.has(id);
+  }
+
+  isWaterlogged263(x, y, z) {
+    const key = this.dim + ':' + x + ',' + y + ',' + z;
+    if (this.waterlogged && this.waterlogged.has(key)) return true;
+    try {
+      const nb = this.nativeBlock263At(x, y, z);
+      return !!(nb && !nb.air && nb.props && String(nb.props.waterlogged ?? 'false') === 'true');
     } catch { return false; }
   }
 
-  isWaterSource263(x, y, z) {
-    const id = idOf(this.getBlock(x, y, z));
-    return id === B.WATER || id === B.WATER_S;
+  hasDryWaterloggableNeighbour263(x, y, z) {
+    for (const [dx, dy, dz] of NB6) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      if (!this.isWaterloggable263(nx, ny, nz, idOf(this.getBlock(nx, ny, nz)))) continue;
+      if (!this.isWaterlogged263(nx, ny, nz)) return true;
+    }
+    return false;
   }
 
-  // Fill one waterloggable cell and tell clients + save props. Returns true
+  // LiquidBlockContainer.placeLiquid: set waterlogged=true, then schedule the
+  // water source tick (5 ticks) like SimpleWaterloggedBlock.placeLiquid. The
+  // setBlock call also wakes the neighbours through adjFluid. Returns true
   // when the cell changed.
   waterlogCell263(x, y, z) {
     if (!this.waterlogged) this.waterlogged = new Map();
@@ -2969,53 +3088,36 @@ export class LocalServer {
         const st = stateWith263(nb.name, { ...(nb.props || {}), waterlogged: 'true' });
         this.waterlogged.set(key, 1);
         const cell = this.displayCell263(st, id);
-        this.setBlock(x, y, z, cell, { state263: st, noGen: true, noWaterlog: true, noSupport: true });
+        this.setBlock(x, y, z, cell, { state263: st, noGen: true, noSupport: true });
         this.sendBlockStateProps(x, y, z);
+        this.schedFluid(x, y, z);
         return true;
       }
     } catch { /* legacy path below */ }
     this.waterlogged.set(key, 1);
     this.sendBlockStateProps(x, y, z);
+    this.schedFluid(x, y, z);
     return true;
   }
 
-  // Water source <-> waterloggable neighbour loop. A source seeds its six
-  // neighbours; a placed waterloggable cell checks its water source
-  // neighbours; the bounded loop also fills touching waterloggable cells.
-  fillWaterloggedNeighbours263(x, y, z) {
-    const D = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-    if (!this.waterlogged) this.waterlogged = new Map();
-    const queue = [];
-    let guard = 0;
-    const hereId = idOf(this.getBlock(x, y, z));
-    if (hereId === B.WATER || hereId === B.WATER_S) {
-      for (const [dx, dy, dz] of D) queue.push([x + dx, y + dy, z + dz]);
-    } else if (this.isWaterloggable263(x, y, z, hereId)) {
-      queue.push([x, y, z]);
-    } else return 0;
-    let changed = 0;
-    while (queue.length && guard++ < 512) {
-      const [cx, cy, cz] = queue.shift();
-      const cid = idOf(this.getBlock(cx, cy, cz));
-      if (!this.isWaterloggable263(cx, cy, cz, cid)) continue;
-      const ck = this.dim + ':' + cx + ',' + cy + ',' + cz;
-      if (this.waterlogged.has(ck)) continue;
-      let wet = this.isWaterSource263(cx, cy, cz);
-      if (!wet) {
-        for (const [dx, dy, dz] of D) {
-          const nx = cx + dx, ny = cy + dy, nz = cz + dz;
-          if (this.isWaterSource263(nx, ny, nz) || this.waterlogged.has(this.dim + ':' + nx + ',' + ny + ',' + nz)) { wet = true; break; }
-        }
-      }
-      if (!wet) continue;
-      if (this.waterlogCell263(cx, cy, cz)) changed++;
-      for (const [dx, dy, dz] of D) {
-        const nx = cx + dx, ny = cy + dy, nz = cz + dz;
-        const nk = this.dim + ':' + nx + ',' + ny + ',' + nz;
-        if (!this.waterlogged.has(nk) && this.isWaterloggable263(nx, ny, nz, idOf(this.getBlock(nx, ny, nz)))) queue.push([nx, ny, nz]);
-      }
-    }
-    return changed;
+  // A queued tick must run in JS when it is a waterlogged source (Rust reads
+  // legacy cells only) or when water touches a dry waterloggable block.
+  fluidEntryNeedsJs263(q) {
+    if (!q) return false;
+    if (q.wl === 1 || q.wl === true) return true;
+    if (q.wl === 0 || q.wl === false) return false;
+    // Chunk-stream / restored entries do not carry a flag yet: classify once
+    // from the world (waterlogged source or water next to dry waterloggable).
+    const need = this.fluidCellNeedsJs263(q.x, q.y, q.z);
+    q.wl = need ? 1 : 0;
+    return need;
+  }
+
+  fluidCellNeedsJs263(x, y, z) {
+    if (this.isWaterlogged263(x, y, z)) return true;
+    const id = idOf(this.getBlock(x, y, z));
+    if (id !== B.WATER && id !== B.WATER_S) return false;
+    return this.hasDryWaterloggableNeighbour263(x, y, z);
   }
 
   cellForSlab263(id, type, name) {
@@ -3171,6 +3273,7 @@ export class LocalServer {
       this.send({ name: 'update_sign', location: { x, y, z }, lines });
     } else if (data.kind === 'bookshelf') {
       this.bookshelfEntry263(key).items = normalizeBookshelfItems263(data.items);
+      try { this.sendChiseledBookshelf263(x, y, z); } catch {}
     } else if (data.kind === 'hanging_sign' || data.kind === 'hangingSign') {
       if (!this.hangingSigns) this.hangingSigns = new Map();
       this.hangingSigns.set(key, createHangingSignData263(data));
@@ -3289,13 +3392,22 @@ export class LocalServer {
     else this.rawSet(c, x, y, z, state);
     // hanging signs fall when their ceiling/wall support disappears
     if (!opts.noSupport) { try { this.checkSSAround263(x, y, z); } catch {} }
-    // 26.3 waterlogging neighbour fill loop: water entering next to a
-    // waterloggable block (or a waterloggable block placed next to water)
-    // waterlogs the block; a waterlogged block removed leaves its water.
-    if (!opts.noWaterlog) { try { this.fillWaterloggedNeighbours263(x, y, z); } catch {} }
+    // 26.3 waterlogging runs on the scheduled fluid tick queue: adjFluid below
+    // wakes waterlogged cells on updateShape and water sources next to dry
+    // waterloggable blocks; trySetFluid/waterlogCell263 schedule placed water.
     // breaking or replacing a block takes its extra state with it
     const extraKey = this.dim + ':' + x + ',' + y + ',' + z;
-    if (this.waterlogged && !WATERLOG_IDS.has(nextId)) this.waterlogged.delete(extraKey);
+    if (this.waterlogged) {
+      let keepWl = false;
+      if (want263 !== null) {
+        // Exact 26.3 state knows its own waterlogged value; this also covers
+        // blocks whose legacy display id is not in WATERLOG_IDS.
+        try { keepWl = String(describeState263(want263).props.waterlogged ?? 'false') === 'true'; } catch { keepWl = false; }
+      } else {
+        keepWl = WATERLOG_IDS.has(nextId);
+      }
+      if (!keepWl) this.waterlogged.delete(extraKey);
+    }
     if (this.stairShape && !STAIR_LIKE_IDS.has(nextId)) this.stairShape.delete(extraKey);
     let e = this.edits.get(k);
     if (!e) { e = new Map(); this.edits.set(k, e); }
@@ -5118,6 +5230,7 @@ export class LocalServer {
     this.sendSkulls(); // reboot: replay skull tile entities (render kind)
     this.sendBanners(); // reboot: replay banner tile entities (base + patterns)
     this.sendDecoratedPots(); // reboot: replay decorated pot faces
+    this.sendChiseledBookshelves(); // reboot: replay bookshelf block entity items
   }
 
   stop(save = true) {
@@ -5208,7 +5321,7 @@ export class LocalServer {
           const raw = decodeBase64(e.data || '');
           const full = new Uint8Array(128 * 128);
           full.set(raw.subarray(0, 128 * 128));
-          this.mapData.set(e.id, { scale: e.scale | 0, cx: e.cx | 0, cz: e.cz | 0, dim: e.dim | 0, colors: full, h: new Int16Array(128 * 128), ver: 1 });
+          this.mapData.set(e.id, { scale: e.scale | 0, cx: e.cx | 0, cz: e.cz | 0, dim: e.dim | 0, colors: full, h: new Int16Array(128 * 128), ver: 1, decorations: Array.isArray(e.decorations) ? e.decorations.map((d) => ({ ...d })) : [] });
         } catch {}
       }
     }
@@ -5628,7 +5741,7 @@ export class LocalServer {
   rebaseQueue(o, delay) {
     if (!o || !Object.keys(o).length) return null;
     const map = new Map();
-    for (const [k, q] of Object.entries(o)) map.set(k, { x: q.x, y: q.y, z: q.z, until: delay });
+    for (const [k, q] of Object.entries(o)) map.set(k, { x: q.x, y: q.y, z: q.z, until: delay, ...(q.wl !== undefined ? { wl: q.wl } : {}) });
     return map;
   }
 
@@ -5687,7 +5800,15 @@ export class LocalServer {
     this.saveN = (this.saveN || 0) + 1; // monotonic: detects clobbers/rollbacks
     this.mapInit();
     const mapList = [];
-    for (const [id, m] of this.mapData) mapList.push({ id, scale: m.scale, cx: m.cx, cz: m.cz, dim: m.dim, data: mapB64(m.colors) });
+    for (const [id, m] of this.mapData) {
+      const entry = { id, scale: m.scale, cx: m.cx, cz: m.cz, dim: m.dim, data: mapB64(m.colors) };
+      // Exploration-map targets (and any other stored decorations) survive
+      // the browser-JSON save path too, not only map_<id>.dat.
+      if (Array.isArray(m.decorations) && m.decorations.length) {
+        entry.decorations = m.decorations.map((d) => ({ ...d }));
+      }
+      mapList.push(entry);
+    }
     const edits = {};
     for (const [k, m] of this.edits) {
       let arr = this._editsCache ? this._editsCache.get(k) : undefined;
@@ -7019,6 +7140,7 @@ export class LocalServer {
     this.sendPotsChunk(cx, cz);
     this.sendBannersChunk(cx, cz);
     this.sendDecoratedPotsChunk(cx, cz);
+    this.sendChiseledBookshelvesChunk(cx, cz);
     // Mirror what the client holds: unload packets are the only removals
     // (see unloadChunk + travelTo), so a stored-but-unsent chunk is a hole
     // the streaming pass must heal (it never re-sends stored chunks).
@@ -12105,7 +12227,7 @@ export class LocalServer {
   mapAlloc(scale, cx, cz, dim) {
     this.mapInit();
     const id = this.mapNext++;
-    const m = { scale, cx, cz, dim, colors: new Uint8Array(128 * 128), h: new Int16Array(128 * 128), ver: 0 };
+    const m = { scale, cx, cz, dim, colors: new Uint8Array(128 * 128), h: new Int16Array(128 * 128), ver: 0, decorations: [] };
     this.mapData.set(id, m);
     this.mapRender(m);
     this.markDirty();
@@ -12172,6 +12294,21 @@ export class LocalServer {
     const yaw = ((this.pos.yaw % 360) + 360) % 360;
     return [{ type: 0, direction: Math.round(yaw / 22.5) % 16, x: px, z: pz }];
   }
+  mapDecorationPacket(m) {
+    const out = [];
+    const step = 1 << (m.scale | 0);
+    for (const d of m.decorations || []) {
+      if (!d || !Number.isFinite(Number(d.x)) || !Number.isFinite(Number(d.z))) continue;
+      const px = Math.round((Number(d.x) - (m.cx | 0)) / step) + 64;
+      const pz = Math.round((Number(d.z) - (m.cz | 0)) / step) + 64;
+      if (px < 0 || px > 127 || pz < 0 || pz > 127) continue;
+      out.push({
+        id: String(d.id || ''), type: String(d.type || 'frame').replace(/^minecraft:/, ''),
+        x: px, z: pz, rot: Number(d.rot) || 0,
+      });
+    }
+    return out;
+  }
   mapSend(id, x0, y0, w, h) {
     const m = this.mapData.get(id);
     if (!m) return;
@@ -12186,7 +12323,10 @@ export class LocalServer {
         rgb[d] = rgbAll[s]; rgb[d + 1] = rgbAll[s + 1]; rgb[d + 2] = rgbAll[s + 2];
       }
     }
-    this.send({ name: 'map', itemDamage: id, scale: m.scale, icons: this.mapIcon(m), columns: w, rows: h, data, rgb, x: x0, y: y0 });
+    this.send({
+      name: 'map', itemDamage: id, scale: m.scale, icons: this.mapIcon(m),
+      decorations: this.mapDecorationPacket(m), columns: w, rows: h, data, rgb, x: x0, y: y0,
+    });
   }
   mapSendFull(id) {
     this.mapSend(id, 0, 0, 128, 128);
@@ -13423,10 +13563,15 @@ export class LocalServer {
     if (clickedName263 === 'chiseled_bookshelf' && !this.sneaking) {
       if (this.chiseledBookshelfUse(x, y, z, held, p)) return;
     }
-    // 26.3 hanging sign: right-click edits (front side); sneak + honeycomb
-    // waxes; sneak + axe removes wax.
+    // 26.3 hanging sign: right-click edits the side facing the player (front
+    // or back); sneak + honeycomb waxes; sneak + axe removes wax.
     if (isHangingSign263(clickedName263)) {
-      if (!this.sneaking) { if (this.openHangingSignEditor(x, y, z, 'front')) return; }
+      if (!this.sneaking) {
+        let hangProps = {};
+        try { const hb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null; hangProps = (hb && hb.props) || {}; } catch {}
+        const editSide = hangingSignPlayerSide263(clickedName263, hangProps, x, z, this.pos && this.pos.x, this.pos && this.pos.z);
+        if (this.openHangingSignEditor(x, y, z, editSide)) return;
+      }
       else if (held) {
         const hn = String(this.itemBareName263 ? this.itemBareName263(held) : '').replace(/^minecraft:/, '');
         const key = x + ',' + y + ',' + z;
@@ -17570,14 +17715,22 @@ export class LocalServer {
   isFluid(id) { return id === B.WATER || id === B.WATER_S || id === 10 || id === B.LAVA_S; }
 
   schedFluid(x, y, z) {
-    // queue a flow update: water every 5 ticks, lava every 30 (vanilla rates)
+    // queue a flow update: water every 5 ticks, lava every 30 (vanilla rates).
+    // A waterlogged block holds a water source in 26.3 (SimpleWaterloggedBlock
+    // updateShape schedules its fluid tick) and uses the water delay.
     const id = idOf(this.getBlock(x, y, z));
-    if (!this.isFluid(id)) return;
+    const fluid = this.isFluid(id);
+    const wl = this.isWaterlogged263(x, y, z);
+    if (!fluid && !wl) return;
     if (!this.rsFluid) this.rsFluid = this.newSimQueue('fluid');
     const k = x + ',' + y + ',' + z;
-    if (this.rsFluid.has(k)) return;
-    const lava = id === 10 || id === B.LAVA_S;
-    this.rsFluid.set(k, { x, y, z, until: this.tickN + (lava ? 30 : 5) });
+    const lava = !wl && (id === 10 || id === B.LAVA_S);
+    // Rust plans legacy cells and cannot call LiquidBlockContainer.placeLiquid,
+    // so water touching a dry waterloggable block must use the JS spread path.
+    const needsJs = wl || (fluid && !lava && this.hasDryWaterloggableNeighbour263(x, y, z));
+    const cur = this.rsFluid.get(k);
+    if (cur) { if (needsJs && !cur.wl) cur.wl = 1; return; }
+    this.rsFluid.set(k, { x, y, z, until: this.tickN + (lava ? 30 : 5), wl: needsJs ? 1 : 0 });
   }
 
   adjFluid(x, y, z) {
@@ -17600,6 +17753,23 @@ export class LocalServer {
         if (rr) {
           this.rsFluid.opN = 0;
           const ro = rr.o, rn = rr.n;
+          let needsJs = false;
+          for (let i = 0; i < rn && !needsJs; i++) {
+            const rb = i * 5;
+            const k = (ro[rb] | 0) + ',' + (ro[rb + 1] | 0) + ',' + (ro[rb + 2] | 0);
+            if (this.fluidEntryNeedsJs263(this.rsFluid.map.get(k))) needsJs = true;
+          }
+          if (needsJs) {
+            for (let i = 0; i < rn; i++) {
+              const rb = i * 5;
+              const x = ro[rb] | 0, y = ro[rb + 1] | 0, z = ro[rb + 2] | 0;
+              const k = x + ',' + y + ',' + z;
+              this.rsFluid.map.delete(k);
+              try { this.updateFluid(x, y, z); } catch {}
+            }
+            if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+            return;
+          }
           const batch = rn ? this.sim.fluidTickGridRaw(ro, rn) : { n: 0, o: null };
           if (batch) {
             let ai = 0;
@@ -17651,6 +17821,20 @@ export class LocalServer {
       }
       const due = this.rsFluid.dueBatch(this.tickN, 150);
       if (due) {
+        let needsJs = false;
+        for (let i = 0; i < due.length && !needsJs; i++) {
+          if (this.fluidEntryNeedsJs263(due[i][1])) needsJs = true;
+        }
+        if (needsJs) {
+          for (let i = 0; i < due.length; i++) {
+            const [k, q] = due[i];
+            if (this.rsFluid.map.get(k) !== q) continue;
+            this.rsFluid.map.delete(k);
+            try { this.updateFluid(q.x, q.y, q.z); } catch {}
+          }
+          if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+          return;
+        }
         const cells = new Array(due.length);
         for (let i = 0; i < due.length; i++) cells[i] = due[i][1];
         let batch = (this.sim && typeof this.sim.fluidTickGrid === 'function')
@@ -17731,8 +17915,8 @@ export class LocalServer {
         if (bi === 0 || this.isFluid(bi)) { falling = true; }
       }
     } else if (id !== 0 && !FRAGILE.has(id)) {
-      // 26.3 LiquidBlockContainer: flowing water waterlogs an adjacent
-      // waterloggable block instead of being blocked (neighbour fill loop).
+      // 26.3 LiquidBlockContainer: water flowing into a dry waterloggable
+      // block calls placeLiquid (waterlogged=true + scheduled fluid tick).
       if (water && this.isWaterloggable263(x, y, z, id) && this.waterlogCell263(x, y, z)) return true;
       return false; // solid: blocked
     }
@@ -17759,18 +17943,22 @@ export class LocalServer {
   }
 
   updateFluid(x, y, z) {
-    if (this.simFluidOn && this.sim && this.sim.ready) {
+    const wlCenter = this.isWaterlogged263(x, y, z);
+    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
+    const water = id === B.WATER || id === B.WATER_S || wlCenter;
+    const lava = !wlCenter && (id === 10 || id === B.LAVA_S);
+    if (!water && !lava) return;
+    // A waterlogged source, or water touching a dry waterloggable block, needs
+    // the JS path (Rust sees legacy cells only and has no placeLiquid target).
+    const needsJs = wlCenter || (water && this.hasDryWaterloggableNeighbour263(x, y, z));
+    if (!needsJs && this.simFluidOn && this.sim && this.sim.ready) {
       const acts = this.sim.fluidUpdate(x, y, z);
       for (const a of acts) {
         this.applyFluidAction(x + a.dx, y + a.dy, z + a.dz, a.op, a.newState, a.oldState);
       }
       return;
     }
-    const s = this.getBlock(x, y, z), id = idOf(s), m = metaOf(s);
-    const water = id === B.WATER || id === B.WATER_S;
-    const lava = id === 10 || id === B.LAVA_S;
-    if (!water && !lava) return;
-    const still = id === B.WATER_S || id === B.LAVA_S;
+    const still = wlCenter || id === B.WATER_S || id === B.LAVA_S;
     const maxLvl = water ? 7 : 3; // lava only runs 3 out (vanilla overworld)
     const lvl = still ? 0 : (m & 7);
     const eff = (still || (m & 8)) ? 0 : lvl; // stills + falls spread full-strength
@@ -18453,6 +18641,7 @@ export class LocalServer {
     this.spawnOrbs(); // new dim's experience orbs
     this.sendBanners(); // new dimension's persisted banners
     this.sendDecoratedPots(); // new dimension's persisted decorated pot faces
+    this.sendChiseledBookshelves(); // new dimension's persisted bookshelf block entities
     this.game.handlePacket({ name: 'position', x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.pos.yaw, pitch: 0, flags: 0 });
   }
 
@@ -19352,6 +19541,57 @@ export class LocalServer {
     return b;
   }
 
+  // Real 26.3 ChiseledBookShelfBlockEntity NBT (Items + last_interacted_slot)
+  // for the per-item spine renderer.
+  bookshelfTileNbt263(entry) {
+    const slots = normalizeBookshelfItems263(entry && entry.items);
+    const items = [];
+    for (let i = 0; i < 6; i++) {
+      const it = slots[i];
+      if (!it) continue;
+      let name = '';
+      try { if (typeof this.itemNameOf === 'function') name = this.itemNameOf(it.id | 0, it.damage || 0) || ''; } catch {}
+      if (!name) { try { if (typeof this.itemBareName263 === 'function') name = this.itemBareName263(it) || ''; } catch {} }
+      if (!name) {
+        const row = (this.itemsData || []).find((r) => (r.id | 0) === (it.id | 0));
+        if (row) name = row.name263 || row.name || '';
+      }
+      name = String(name || 'book').replace(/^minecraft:/, '');
+      items.push({
+        Slot: { t: NBT_TAG.BYTE, v: i },
+        id: { t: NBT_TAG.STRING, v: 'minecraft:' + name },
+        Count: { t: NBT_TAG.BYTE, v: 1 },
+      });
+    }
+    return { t: NBT_TAG.COMPOUND, v: {
+      Items: { t: NBT_TAG.LIST, v: { et: NBT_TAG.COMPOUND, items } },
+      last_interacted_slot: { t: NBT_TAG.INT, v: Number.isFinite(entry && entry.lastInteractedSlot) ? entry.lastInteractedSlot : -1 },
+    }};
+  }
+
+  sendChiseledBookshelf263(x, y, z) {
+    if (typeof this.send !== 'function') return;
+    const entry = this.bookshelfEntry263(x + ',' + y + ',' + z);
+    this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 9, nbtData: this.bookshelfTileNbt263(entry) });
+  }
+
+  sendChiseledBookshelvesChunk(cx, cz) {
+    if (!this.bookshelves) return;
+    for (const k of this.bookshelves.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (Math.floor(x / 16) !== cx || Math.floor(z / 16) !== cz) continue;
+      this.sendChiseledBookshelf263(x, y, z);
+    }
+  }
+
+  sendChiseledBookshelves() {
+    if (!this.bookshelves) return;
+    for (const k of this.bookshelves.keys()) {
+      const [x, y, z] = k.split(',').map(Number);
+      this.sendChiseledBookshelf263(x, y, z);
+    }
+  }
+
   nativeNameAt263(x, y, z) {
     try { const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null; return nb && !nb.air ? nb : null; } catch { return null; }
   }
@@ -19390,6 +19630,7 @@ export class LocalServer {
       this.setBlockState263(x, y, z, stt, idOf(this.getBlock(x, y, z)));
     } catch {}
     this.playSoundEvent263(res.sound, x + 0.5, y + 0.5, z + 0.5, 1, 1);
+    this.sendChiseledBookshelf263(x, y, z);
     this.notifyRS(x, y, z);
     this.markDirty();
     return true;
@@ -19421,6 +19662,7 @@ export class LocalServer {
         this.setBlockState263(tx, ty, tz, stt, bid);
       } catch { return false; }
       this.bookshelfEntry263(tx + ',' + ty + ',' + tz);
+      this.sendChiseledBookshelf263(tx, ty, tz);
       this.playSoundEvent263(BOOKSHELF263.sounds.place, tx + 0.5, ty + 0.5, tz + 0.5, 1, 0.9 + Math.random() * 0.2);
     } else {
       const [cx, cy, cz] = [x, y, z];
@@ -19476,14 +19718,16 @@ export class LocalServer {
   }
 
   sendHangingSignLines263(x, y, z, side = 'front') {
+    const editSide = String(side || 'front').toLowerCase() === 'back' ? 'back' : 'front';
     const hs = this.hangingSignEntry263(x + ',' + y + ',' + z);
-    const lines = (side === 'back' ? hs.back : hs.front).lines;
-    this.send({ name: 'update_sign', location: { x, y, z }, lines: lines.map((l) => JSON.stringify({ text: String(l ?? '') })) });
+    const lines = (editSide === 'back' ? hs.back : hs.front).lines;
+    this.send({ name: 'update_sign', location: { x, y, z }, lines: lines.map((l) => JSON.stringify({ text: String(l ?? '') })), side: editSide });
     // Full 26.3 block entity data (front/back text, waxed, glow, colour).
     this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 8, nbtData: hangingSignPlainNbt263(hs) });
   }
 
   openHangingSignEditor(x, y, z, side = 'front') {
+    const editSide = String(side || 'front').toLowerCase() === 'back' ? 'back' : 'front';
     const nb = this.nativeNameAt263(x, y, z);
     if (!nb || !isHangingSign263(bare263(nb.name))) return false;
     const hs = this.hangingSignEntry263(x + ',' + y + ',' + z);
@@ -19491,8 +19735,8 @@ export class LocalServer {
       this.playSoundEvent263('block.hanging_sign.waxed_interact_fail', x + 0.5, y + 0.5, z + 0.5, 1, 1);
       return true;
     }
-    this.sendHangingSignLines263(x, y, z, side);
-    this.send({ name: 'open_sign_entity', location: { x, y, z } });
+    this.sendHangingSignLines263(x, y, z, editSide);
+    this.send({ name: 'open_sign_entity', location: { x, y, z }, side: editSide });
     return true;
   }
 
@@ -19963,16 +20207,27 @@ export class LocalServer {
   useRod(held) {
     if (this.fish) { this.reelRod(held); return; }
     const rod = this.rod263(held);
-    const yaw = this.pos.yaw * Math.PI / 180, pitch = this.pos.pitch * Math.PI / 180;
-    const dx = -Math.sin(yaw) * Math.cos(pitch), dy = -Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    // Real 26.3 FishingHook(player, level, luck, lureSpeed) cast setup.
+    const yawRad = (this.pos.yaw || 0) * Math.PI / 180;
+    const pitchRad = (this.pos.pitch || 0) * Math.PI / 180;
+    const ySin = Math.sin(yawRad);
+    const yCos = -Math.cos(yawRad);
+    const dyDir = Math.max(-5, Math.min(5, -Math.tan(pitchRad)));
+    const dist = Math.sqrt(1 + dyDir * dyDir);
+    const tri = () => 0.5 + (Math.random() - Math.random()) * 0.0103365;
+    const speed = 0.6 / dist;
+    const vx = -ySin * (speed + tri());
+    const vy = dyDir * (speed + tri());
+    const vz = -yCos * (speed + tri());
     const id = this.nextEid++;
+    const sx = this.pos.x - ySin * 0.3, sy = this.pos.y + 1.62, sz = this.pos.z - yCos * 0.3;
     this.fish = {
-      id, rod: rod, x: this.pos.x, y: this.pos.y + 1.5, z: this.pos.z,
-      vx: dx * 1.1, vy: dy * 1.1 + 0.1, vz: dz * 1.1, age: 0, state: 'fly',
-      waitT: 0, biteT: 0, biting: false, lureSpeed: fishingLureSpeed263(rod),
+      id, rod: rod, x: sx, y: sy, z: sz, vx, vy, vz, age: 0, state: 'fly',
+      waitT: 0, hookedT: 0, biteT: 0, nibble: 0, biting: false, onGround: false,
+      outOfWaterTime: 0, openWater: false, lureSpeed: fishingLureSpeed263(rod),
     };
-    this.send(fishingBobberPacket263(id, this.pos.x, this.pos.y + 1.5, this.pos.z, 1, this.fish));
-    this.playSoundEvent263('entity.fishing_bobber.throw', this.pos.x, this.pos.y + 1.5, this.pos.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: id });
+    this.send(fishingBobberPacket263(id, sx, sy, sz, 1, this.fish));
+    this.playSoundEvent263('entity.fishing_bobber.throw', this.pos.x, this.pos.y + 1.62, this.pos.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: id });
     try { this.stat('stat.useItem.346'); } catch {}
     this.syncInventory();
   }
@@ -20029,55 +20284,15 @@ export class LocalServer {
   fishTick() {
     const f = this.fish;
     if (!f) return;
-    f.age++;
-    if (f.age > 1200) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
-    const waterAt = (x, y, z) => {
-      const id = idOf(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
-      return id === B.WATER || id === B.WATER_S || id === B.BUBBLE;
-    };
-    const inWater = waterAt(f.x, f.y, f.z);
-    if (f.state === 'fly') {
-      f.vy = Math.max(-2, f.vy - 0.05);
-      f.x += f.vx; f.y += f.vy; f.z += f.vz;
-      const solid = this.mobs ? this.mobs.solidAt(f.x, f.y, f.z)
-        : (() => { const d = this.blockDef(idOf(this.getBlock(Math.floor(f.x), Math.floor(f.y), Math.floor(f.z)))); return d && d.boundingBox === 'block'; })();
-      const wet = waterAt(f.x, f.y, f.z);
-      if (solid && !wet) { this.fish = null; this.send({ name: 'entity_destroy', entityIds: [f.id] }); return; }
-      if (wet) {
-        f.state = 'wait';
-        f.waitT = Math.max(20, fishingWaitTicks263(Math.random, f.lureSpeed || 0));
-        f.hookedT = fishingHookedTicks263(Math.random);
-        f.biting = false;
-        this.playSoundEvent263('entity.fishing_bobber.splash', f.x, f.y, f.z, 0.5, 1, { entityId: f.id });
-      } else if ((this.tickN + f.id) % 2 === 0) {
-        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
-      }
+    const res = stepFishingHook263(this, f);
+    if (res && res.discard) {
+      this.fish = null;
+      this.send({ name: 'entity_destroy', entityIds: [f.id] });
       return;
     }
-    if (f.state === 'wait') {
-      if (!inWater) { f.y -= 0.05; }
-      f.waitT = (f.waitT | 0) - 1;
-      if (f.waitT <= 0) {
-        f.state = 'bite';
-        f.biteT = f.hookedT || fishingHookedTicks263(Math.random);
-        f.hookedT = 0;
-        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y - 0.15, z: f.z, yaw: 0, pitch: 0, onGround: false });
-        this.send({ name: 'world_particles', particleId: 5, particles: 6, x: f.x, y: f.y, z: f.z, offsetX: 0.3, offsetY: 0.1, offsetZ: 0.3, particleData: 0.5, data: [] });
-        this.playSoundEvent263('entity.fishing_bobber.splash', f.x, f.y, f.z, 0.5, 0.4 / (Math.random() * 0.4 + 0.8) + 0.8, { entityId: f.id });
-        f.biting = true;
-        sendBobberMeta263(this, f);
-      } else if ((this.tickN & 7) === 0) {
-        this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: false });
-      }
-      return;
-    }
-    // hooked window: 20..80 ticks (real 26.3 hooked time), then back to waiting
-    if (--f.biteT <= 0) {
-      f.state = 'wait';
-      f.waitT = Math.max(20, fishingWaitTicks263(Math.random, f.lureSpeed || 0));
-      f.hookedT = fishingHookedTicks263(Math.random);
-      f.biting = false;
-      sendBobberMeta263(this, f);
+    // Position sync for the client while the bobber bobs/waits.
+    if (f.state !== 'fly' && (f.age % 8) === 0) {
+      this.send({ name: 'entity_teleport', entityId: f.id, x: f.x, y: f.y, z: f.z, yaw: 0, pitch: 0, onGround: !!f.onGround });
     }
   }
 }

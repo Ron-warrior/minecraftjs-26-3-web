@@ -17,10 +17,11 @@
 //     8 blocks for 4 magic damage, keeping the target until it dies or leaves;
 //   * ambient sound every 80 ticks plus a random ambient.short every 60..99
 //     ticks while active;
-//   * nautilus-style particles: each frame block has a 1/50 chance per tick
-//     and the attack target gets a stream while targeted. The legacy wire has
-//     no nautilus particle id, so the nearest local particle (bubble, id 4)
-//     carries the same positions/spread.
+//   * nautilus particles: each frame block has a 1/50 chance per tick and the
+//     attack target gets a particle with the real random velocity while
+//     targeted. The wire carries real 26.3 nautilus id 85 (rendered with the
+//     real particle/nautilus.png and FlyTowardsPositionParticle motion) plus
+//     legacy bubble id 4 for older transports.
 //
 // The server keeps one entry per conduit in `s.conduits` (Map keyed
 // "x,y,z" -> { active, hunting, target, ... }). packConduits263 /
@@ -50,8 +51,11 @@ export const CONDUIT_SOUNDS263 = Object.freeze({
   ambientShort: 'block.conduit.ambient.short',
   attack: 'block.conduit.attack.target',
 });
-// Particle ids on the legacy world_particles wire.
-export const CONDUIT_PARTICLE_NAUTILUS263 = 4; // approximation: bubble sprite
+// Particle ids: real 26.3 ParticleTypes.NAUTILUS is id 85; the local renderer
+// draws it with the real particle/nautilus.png sprite and motion. Legacy
+// bubble id 4 remains the wire fallback for older transports.
+export const CONDUIT_PARTICLE_NAUTILUS263 = 85;
+export const CONDUIT_PARTICLE_LEGACY_BUBBLE263 = 4;
 export const CONDUIT_PARTICLE_COLOR263 = 0;
 
 // The 42 frame cells of Java updateShape(): a cell (ox,oy,oz) in -2..2 is a
@@ -320,9 +324,9 @@ export function conduitAttackTarget263(s, x, y, z, c, hunting = true) {
   return t.id;
 }
 
-// Ambient nautilus-like particles. Vanilla animationTick runs every tick while
-// the conduit has a block entity; the legacy wire carries the bubble sprite
-// (id 4) because there is no nautilus particle id.
+// Ambient nautilus particles. Vanilla animationTick runs every tick while the
+// conduit has a block entity; the wire carries the real 26.3 nautilus id 85
+// (particleId263) and legacy bubble id 4 for the local renderer fallback.
 export function conduitParticles263(s, x, y, z, c) {
   if (!s || typeof s.send !== 'function' || !c) return 0;
   const tickCount = c.tickCount | 0;
@@ -338,7 +342,8 @@ export function conduitParticles263(s, x, y, z, c) {
       const dy = -2.0 + randFloat(s) + p[1];
       const dz = -0.5 + randFloat(s) + p[2];
       s.send({
-        name: 'world_particles', particleId: CONDUIT_PARTICLE_NAUTILUS263, particles: 1,
+        name: 'world_particles', particleId: CONDUIT_PARTICLE_LEGACY_BUBBLE263,
+        particleId263: CONDUIT_PARTICLE_NAUTILUS263, particles: 1,
         x: ex, y: ey, z: ez, offsetX: 0, offsetY: 0, offsetZ: 0, particleData: 0.1,
         velocity: { x: dx, y: dy, z: dz }, data: [],
       });
@@ -348,12 +353,19 @@ export function conduitParticles263(s, x, y, z, c) {
   if (c.target !== null && c.target !== undefined && s.mobs && s.mobs.list) {
     const t = s.mobs.list.get(c.target);
     if (t && t.health > 0) {
-      const w = (t.width || 0.6);
+      const w = (t.width || 0.6), h = (t.height || 1.8);
+      const eyeY = Number.isFinite(t.eyeHeight) ? t.y + t.eyeHeight : t.y + h * 0.85;
+      // 26.3 animationTick: one nautilus particle at the target's eye with a
+      // random velocity in (-0.5+rand)*(3+width), -1+rand*height, same for z.
+      const vx = (-0.5 + randFloat(s)) * (3 + w);
+      const vy = -1 + randFloat(s) * h;
+      const vz = (-0.5 + randFloat(s)) * (3 + w);
       s.send({
-        name: 'world_particles', particleId: CONDUIT_PARTICLE_NAUTILUS263, particles: 1,
-        x: t.x, y: t.y + (t.height || 1.8) * 0.85, z: t.z,
-        offsetX: (3 + w) * 0.5, offsetY: (t.height || 1.8) * 0.5, offsetZ: (3 + w) * 0.5,
-        particleData: 0.1, data: [],
+        name: 'world_particles', particleId: CONDUIT_PARTICLE_LEGACY_BUBBLE263,
+        particleId263: CONDUIT_PARTICLE_NAUTILUS263, particles: 1,
+        x: t.x, y: eyeY, z: t.z,
+        offsetX: 0, offsetY: 0, offsetZ: 0, particleData: 0, data: [],
+        velocity: { x: vx, y: vy, z: vz },
       });
       sent++;
     }
@@ -479,7 +491,7 @@ const api = {
   CONDUIT_FRAME_TAG263, CONDUIT_FRAME_TAG_SET263, CONDUIT_FRAME_POSITIONS263,
   CONDUIT_MIN_ACTIVE, CONDUIT_MIN_KILL, CONDUIT_KILL_RANGE, CONDUIT_EFFECT_ID,
   CONDUIT_EFFECT_DURATION, CONDUIT_REFRESH_TICKS, CONDUIT_AMBIENT_SOUND_TICKS,
-  CONDUIT_SOUNDS263, CONDUIT_PARTICLE_NAUTILUS263,
+  CONDUIT_SOUNDS263, CONDUIT_PARTICLE_NAUTILUS263, CONDUIT_PARTICLE_LEGACY_BUBBLE263,
   conduitBlockNameAt263, isWaterAt263, conduitBlockAt263, conduitSurroundedByWater263,
   conduitFramePositionsAt263, conduitFrameCount263, conduitUpdate263, conduitRange263,
   conduitActiveRange263, playerInWaterOrRain263, mobInWaterOrRain263,

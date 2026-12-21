@@ -11,6 +11,11 @@ import {
   bindPlayerMobs263, useLeadOnFence263, cutLeash263, tickLeash263,
   spawnLeashKnots263, spawnLeashLinks263, packLeashKnots263,
   loadLeashKnots263, packLeashLinks263, loadLeashLinks263, leashKnotNbt263,
+  mobNameOf263, mobCanBeLeashed263, canBeLeashed263, ENEMY_MOBS263,
+  QUAD_LEASH_MOBS263, supportQuadLeash263, getQuadLeashOffsets263,
+  supportQuadLeashAsHolder263, getQuadLeashHolderOffsets263,
+  leashSnapDistance263, leashElasticDistance263,
+  applyLeashSpring263, leashAttachmentInfo263,
 } from '../app/js/local/vanilla26/leash263.js';
 import { initEntities263, getEntity263ByName } from '../app/js/world/entities263.js';
 import { initItems263 } from '../app/js/world/items263.js';
@@ -330,6 +335,94 @@ ok('leashable mob allow list is non-empty', LEASHABLE_LEGACY_TYPES.has(90) && LE
     s.sent.some((p) => p.name === 'named_sound_effect' && p.soundName === 'item.lead.untied'));
   ok('empty pack helpers', packLeashKnots263(s).length === 0 && packLeashLinks263(s).length === 0 && loadLeashLinks263(s, []) === 0);
   ok('default pack helper handles servers without leashKnots', packLeashKnots263({}) .length === 0);
+}
+
+// ---- 9. real per-entity 26.3 canBeLeashed rules ----------------------------
+{
+  const s = makeServer();
+  const mk = (id, type, extra = {}) => addMob(s, id, type, 1.5, 64, 0.5, extra);
+  const can = (type, extra = {}) => mobCanBeLeashed263({ id: 900 + type, type, health: 10, ...extra });
+  ok('mobNameOf263 resolves legacy type ids through the 26.3 mob table',
+    mobNameOf263({ type: 90 }) === 'pig' && mobNameOf263({ type: 118 }) === 'zombie_horse' &&
+    mobNameOf263({ type: 138 }) === 'hoglin' && mobNameOf263({ type: 158 }) === 'zombie_nautilus');
+  ok('Mob.canBeLeashed default: Enemy hostile mobs refuse a lead',
+    !can(54) && !can(50) && !can(51) && !can(58) && !can(56) && !can(68) && !can(64) && !can(63) && !can(126) && !can(155) &&
+    !can(144) && !can(145) && !can(157) && ENEMY_MOBS263.has('zombie') && ENEMY_MOBS263.has('piglin'));
+  ok('passive, ambient and golem/animal mobs are leashable',
+    can(90) && can(91) && can(92) && can(93) && can(97) && can(98) && can(99) && can(120) && can(154) &&
+    can(121) && can(122) && can(124) && can(130) && can(134) && can(137) && can(149) && can(65) && can(100) && can(116));
+  ok('WaterAnimal.canBeLeashed false for fish/tadpole; Squid/GlowSquid/Axolotl/Dolphin/Nautilus true',
+    !can(105) && !can(106) && !can(107) && !can(108) && !can(152) &&
+    can(94) && can(136) && can(123) && can(109) && can(141));
+  ok('Wolf.canBeLeashed = !isAngry()', can(95) && !can(95, { angry: true }) && !can(95, { anger: 400 }));
+  ok('Hoglin overrides canBeLeashed true although it implements Enemy', can(138));
+  ok('ZombieHorse.canBeLeashed = isTamed() || !isMobControlled()',
+    can(118) && !can(118, { passenger: { type: 54 } }) && can(118, { tame: true, passenger: { type: 54 } }) &&
+    !can(118, { mobControlled: true }));
+  ok('CamelHusk.canBeLeashed = !isMobControlled()', can(128) && !can(128, { passenger: { type: 54 } }) && !can(128, { mobControlled: true }));
+  ok('ZombieNautilus.canBeLeashed = !isAggravated() && !isMobControlled()',
+    can(158) && !can(158, { angry: true }) && !can(158, { target: 55 }) && !can(158, { passenger: { type: 54 } }));
+  ok('explicit canBeLeashed override is honoured', !can(90, { canBeLeashed: () => false }) && can(54, { canBeLeashed: () => true }));
+  // target list and lead interaction use the per-entity rule
+  const zombie = mk(3001, 54), pig = mk(3002, 90), hog = mk(3003, 138), angryWolf = mk(3004, 95, { anger: 400 });
+  const fish = mk(3005, 105), ghast = mk(3006, 56);
+  const ids = leashableTargets263(s).filter((t) => t.kind === 'mob').map((t) => t.id).sort((a, b) => a - b);
+  ok('leashableTargets uses per-entity rules (hoglin/pig kept; zombie/angry wolf/fish/ghast refused)',
+    ids.includes(3002) && ids.includes(3003) && !ids.includes(3001) && !ids.includes(3004) && !ids.includes(3005) && !ids.includes(3006), JSON.stringify(ids));
+  ok('useLeadOnTarget refuses a zombie and an angry wolf, accepts a hoglin',
+    useLeadOnTarget263(s, zombie, LEAD_STACK).action === 'none' && useLeadOnTarget263(s, angryWolf, LEAD_STACK).action === 'none' &&
+    useLeadOnTarget263(s, hog, LEAD_STACK).action === 'leashed' && hog.leashHolder?.type === 'player', JSON.stringify(hog.leashHolder));
+  ok('canBeLeashed263 accepts a target descriptor/id and refuses non-leashable',
+    canBeLeashed263(s, pig) && canBeLeashed263(s, 3002) && !canBeLeashed263(s, zombie) && !canBeLeashed263(s, 3001));
+}
+
+// ---- 10. real 26.3 quad leash + per-entity distances ----------------------
+{
+  const tgt = (type, extra = {}) => ({ kind: 'mob', id: 1, entity: { id: 1, type, health: 10, width: 1, height: 1, ...extra } });
+  ok('AbstractHorse family supports quad leash; Llama and non-horses do not',
+    supportQuadLeash263(tgt(100)) && supportQuadLeash263(tgt(148)) && supportQuadLeash263(tgt(118)) &&
+    supportQuadLeash263(tgt(119)) && supportQuadLeash263(tgt(140)) && supportQuadLeash263(tgt(127)) && supportQuadLeash263(tgt(128)) &&
+    !supportQuadLeash263(tgt(116)) && !supportQuadLeash263(tgt(153)) && !supportQuadLeash263(tgt(90)) &&
+    !supportQuadLeash263({ kind: 'boat', entity: { width: 1.375, height: 0.5625 } }) && QUAD_LEASH_MOBS263.size === 7);
+  const nearV = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
+  const horse = { kind: 'mob', id: 1, entity: { type: 100, x: 0, y: 0, z: 0, width: 1.3964844, height: 1.6, yaw: 0 } };
+  const ho = getQuadLeashOffsets263(horse);
+  const w = 1.3964844, lr = 0.23 * w, fb = 0.52 * w, fo = 0.04 * w, hh = 0.87 * 1.6;
+  ok('Horse AbstractHorse quad offsets (0.04,0.52,0.23,0.87)', ho.length === 4 &&
+    nearV(ho[0][0], -lr) && nearV(ho[0][1], hh) && nearV(ho[0][2], fb + fo) &&
+    nearV(ho[1][2], -fb + fo) && nearV(ho[2][0], lr) && nearV(ho[3][2], fb + fo));
+  const camel = getQuadLeashOffsets263({ kind: 'mob', entity: { type: 127, width: 1.7, height: 2.375, yaw: 0 } });
+  ok('Camel quad offsets override (0.02,0.48,0.25,0.82)', nearV(camel[0][0], -0.25 * 1.7) &&
+    nearV(camel[0][1], 0.82 * 2.375) && nearV(camel[0][2], 0.48 * 1.7 + 0.02 * 1.7));
+  const zh = getQuadLeashOffsets263({ kind: 'mob', entity: { type: 118, width: 1.3964844, height: 1.6, yaw: 0 } });
+  ok('ZombieHorse quad offsets override (0.04,0.41,0.18,0.73)', nearV(zh[0][0], -0.18 * w) &&
+    nearV(zh[0][1], 0.73 * 1.6) && nearV(zh[0][2], 0.41 * w + 0.04 * w));
+  ok('HappyGhast supports quad leash as holder; player and fence do not',
+    supportQuadLeashAsHolder263({ type: 'happy_ghast' }) &&
+    supportQuadLeashAsHolder263({ type: 'mob', entity: { type: 135 } }) &&
+    !supportQuadLeashAsHolder263({ type: 'player' }) && !supportQuadLeashAsHolder263({ type: 'fence', x: 1, y: 64, z: 1 }));
+  const hoffs = getQuadLeashHolderOffsets263({ type: 'happy_ghast', width: 4, height: 4 });
+  ok('HappyGhast holder offsets (-0.03125,0.4375,0.46875,0.03125)', hoffs.length === 4 &&
+    nearV(hoffs[0][0], -0.46875 * 4) && nearV(hoffs[0][1], 0.03125 * 4) &&
+    nearV(hoffs[0][2], 0.4375 * 4 + -0.03125 * 4) && nearV(hoffs[2][2], -0.4375 * 4 + -0.03125 * 4));
+  ok('per-entity leash distances: HappyGhast snap 16 / elastic 10, horse defaults 12 / 6',
+    leashSnapDistance263(tgt(135)) === 16 && leashElasticDistance263(tgt(135)) === 10 &&
+    leashSnapDistance263(tgt(100)) === 12 && leashElasticDistance263(tgt(100)) === 6);
+  // Quad spring uses four shared attachment points and 0.25 scale.
+  const s = makeServer();
+  const ent = { id: 7, type: 100, x: 0.5, y: 64, z: 0.5, width: 1.3964844, height: 1.6, yaw: 0, health: 10, vx: 0, vy: 0, vz: 0 };
+  const holder = { type: 'happy_ghast', x: 20.5, y: 64, z: 0.5, width: 4, height: 4, yaw: 0 };
+  const info = leashAttachmentInfo263({ kind: 'mob', id: 7, entity: ent }, s, holder);
+  ok('quad attachment info reports quad mode and 0.25 scale', info && info.quad === true && info.quadScale === 0.25);
+  const sq = applyLeashSpring263(s, { kind: 'mob', id: 7, entity: ent }, holder, [0, 0, 0]);
+  ok('quad spring applies all four shared points and scales force by 0.25', sq.applied && sq.quad === true && sq.appliedPoints === 4 &&
+    sq.force[0] > 0 && sq.force[1] > 0 && sq.force[2] === 0, JSON.stringify(sq));
+  const sPlayer = makeServer();
+  sPlayer.pos = { x: 20.5, y: 64, z: 0.5, yaw: 0 };
+  const ent2 = { id: 8, type: 100, x: 0.5, y: 64, z: 0.5, width: 1.3964844, height: 1.6, yaw: 0, health: 10, vx: 0, vy: 0, vz: 0 };
+  const sp = applyLeashSpring263(sPlayer, { kind: 'mob', id: 8, entity: ent2 }, { type: 'player' }, [0, 0, 0]);
+  ok('player holder stays single-point (no quad)', sp.applied && sp.quad === false && sp.appliedPoints === 1,
+    JSON.stringify({ quad: sp.quad, pts: sp.appliedPoints }));
 }
 
 console.log(`leash263: ${passed} passed, ${failed} failed`);

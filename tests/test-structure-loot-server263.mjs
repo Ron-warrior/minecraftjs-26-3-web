@@ -356,7 +356,7 @@ ok(s.chestLoot.has('1,64,2'), 'chest record populates chestLoot');
 ok(s.chestLoot.get('1,64,2').length === 27, 'chest loot has 27 slots');
 ok(s.chestLoot.get('1,64,2').filter(Boolean).length > 0, 'chest loot has rolled items');
 ok(s.chestLoot.get('1,64,2').filter(Boolean).every(itemIdsOk), 'chest loot slots have valid stack shape');
-ok(eq(s.chestLoot.get('1,64,2'), L.rollStructureLoot('chests/abandoned_camp_common_chest', { seedLo: 11, seedHi: 0, slots: 27 })), 'chest loot matches the real table roll for its seed');
+ok(eq(s.chestLoot.get('1,64,2'), L.rollStructureLoot('chests/abandoned_camp_common_chest', { seedLo: 11, seedHi: 0, slots: 27, origin: { x: 1, y: 64, z: 2 } })), 'chest loot matches the real table roll for its seed with the container origin');
 ok(s.chestLoot.has('2,64,2') && s.chestLoot.get('2,64,2').filter(Boolean).length > 0, 'zero seed chest falls back to a deterministic roll');
 ok(s.chestLoot.has('3,64,2'), 'barrel record populates chestLoot');
 ok(s.chestLoot.has('4,64,2'), 'copper chest record populates chestLoot');

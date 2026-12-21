@@ -14,6 +14,10 @@
 import { CarverRandom } from './carver263.js';
 import { generateTrialChambers } from './trial_chambers263.js';
 import { generateAbandonedCamp } from './abandoned_camp263.js';
+import {
+  createOceanMonumentStart263, oceanMonumentSurroundingCheck263,
+  REQUIRED_OCEAN_MONUMENT_SURROUNDING_TAG,
+} from './ocean-monument263.js';
 import { JavaRandom } from '../../modules/shared.js';
 import {
   blockForState, defaultState263, isAir263, properties263, valueOfState263, stateWith263,
@@ -1460,6 +1464,7 @@ export function createStructureContext263(opts) {
   refreshSets263();
   if (biomeTags) setBiomeTags263(biomeTags);
   const starts = new Map(); // chunk key -> { [structureId]: start|null }
+  const chunkEntityRecords = new Map(); // chunk key -> elder guardian records from monument pieces
   // The structures2 bridge owns its sets (they are placed and gated in Rust;
   // templates-pass paints their templates from those start records). Keep the
   // original structures263 sets and order here so feature-seed indices match.
@@ -1580,6 +1585,41 @@ export function createStructureContext263(opts) {
         return wrapHelperStart(structureId, cx, cz, result);
       } catch (e) {
         return null;
+      }
+    }
+    if (kind === 'monument') {
+      const tag = structureTag(structureId);
+      const sea = Number.isFinite(seaLevel) ? seaLevel : 63;
+      // OceanMonumentStructure.findGenerationPoint rejects the start unless
+      // every quart biome within 29 blocks of chunkMin+9 at sea level is in
+      // #minecraft:required_ocean_monument_surrounding. No RNG is drawn on a
+      // rejected candidate, matching the lazy GenerationStub in vanilla.
+      const surround = oceanMonumentSurroundingCheck263({
+        cx, cz, seaLevel: sea, biomeAtQuart,
+        biomeAllowed: (b) => biomeHasTag(b, REQUIRED_OCEAN_MONUMENT_SURROUNDING_TAG),
+      });
+      if (!surround.ok) return null;
+      // Structure.findValidGenerationPoint checks the structure's own biome
+      // at onTopOfChunkCenter's stub: chunk middle x/z and
+      // getFirstOccupiedHeight(OCEAN_FLOOR_WG) = getBaseHeight - 1. The
+      // column precheck (couldValidBiomeExistOnTopOfChunkCenter) is implied by
+      // this at-height check because that height lies inside the column.
+      const midX = cx * 16 + 8, midZ = cz * 16 + 8;
+      let centerY = 64; // existing fallback when no terrain height source is supplied
+      if (typeof heightAt === 'function') {
+        const base = heightAt(midX, midZ, 'ocean');
+        if (Number.isFinite(base)) centerY = base - 1;
+      }
+      const biome = biomeAtQuart(Math.floor(midX / 4), Math.floor(centerY / 4), Math.floor(midZ / 4));
+      if (!biomeHasTag(biome, tag)) return null;
+      try {
+        const rng = new StructureRandom(0);
+        rng.setLargeFeatureSeed(BigInt.asIntN(64, BigInt(seed)), cx, cz);
+        return createOceanMonumentStart263({
+          rng, structureId, cx, cz, seaLevel: sea,
+        });
+      } catch (e) {
+        // Fall through to the deterministic shell fallback below.
       }
     }
     if (kind === 'abandoned_camp') {
@@ -1740,15 +1780,23 @@ export function createStructureContext263(opts) {
     shapePositions.clear();
   }
 
-  function gatherStarts(cx, cz, structureId) {
+  function gatherStarts(cx, cz, structureId, radius = 8) {
     const found = [];
-    for (let dz = -8; dz <= 8; dz++) {
-      for (let dx = -8; dx <= 8; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
         const start = startForChunk(structureId, cx + dx, cz + dz);
         if (start) found.push(start);
       }
     }
     return found;
+  }
+
+  function takeStructureEntities(cx, cz) {
+    const k = cx + ',' + cz;
+    const list = chunkEntityRecords.get(k);
+    if (!list || !list.length) return [];
+    chunkEntityRecords.delete(k);
+    return list;
   }
 
   // GenerationStep.Decoration ordinal 3 (underground_structures). Vanilla
@@ -1821,39 +1869,68 @@ export function createStructureContext263(opts) {
 
   return {
     seed, minY, height, seaLevel, biomeHasTag,
-    startForChunk, gatherStarts, finishShapes,
+    startForChunk, gatherStarts, finishShapes, takeStructureEntities,
     /** Add a fence/bars position collected by another placement pass. */
     addShape(x, y, z) { shapePositions.add(x + ',' + y + ',' + z); },
     serializeStart,
     structureIds: () => ALL_STRUCTURE_IDS.slice(),
     /** world must expose stateAt/setState/heightAt/minY/height/biomeHasTag. */
-    placeStructureStep(world, cx, cz, decoSeed, random) {
+    placeStructureStep(world, cx, cz, decoSeed, random, options = null) {
       world.noteStructureShape = noteShape;
       const chunkBB = new BoundingBox263(cx * 16, minY + 1, cz * 16, cx * 16 + 15, minY + height - 1, cz * 16 + 15);
-      for (let index = 0; index < ALL_STRUCTURE_IDS.length; index++) {
-        const structureId = ALL_STRUCTURE_IDS[index];
-        if (!structureId) continue;
-        random.setSeed(BigInt.asIntN(64, BigInt(decoSeed) + BigInt(index) + BigInt(10000 * STEP)));
-        const starts = gatherStarts(cx, cz, structureId);
-        if (skipPaintIds && skipPaintIds.has(structureId)) continue;
-        for (const start of starts) {
-          for (const piece of start.pieces) {
-            if (!pieceTouchesChunk(piece, chunkBB)) continue;
-            piece.postProcess(world, random, chunkBB);
+      const onlyIds = options && options.onlyIds ? new Set(options.onlyIds) : null;
+      const prevSink = world.__mc263StructureEntitySink;
+      const sink = [];
+      world.__mc263StructureEntitySink = sink;
+      try {
+        for (let index = 0; index < ALL_STRUCTURE_IDS.length; index++) {
+          const structureId = ALL_STRUCTURE_IDS[index];
+          if (!structureId) continue;
+          if (onlyIds && !onlyIds.has(structureId)) continue;
+          random.setSeed(BigInt.asIntN(64, BigInt(decoSeed) + BigInt(index) + BigInt(10000 * STEP)));
+          const monumentOnly = onlyIds && onlyIds.has('minecraft:monument');
+          const starts = gatherStarts(cx, cz, structureId, monumentOnly ? 2 : 8);
+          if (skipPaintIds && skipPaintIds.has(structureId)) continue;
+          for (const start of starts) {
+            for (const piece of start.pieces) {
+              if (!pieceTouchesChunk(piece, chunkBB)) continue;
+              piece.postProcess(world, random, chunkBB);
+            }
           }
+        }
+      } finally {
+        world.__mc263StructureEntitySink = prevSink;
+        if (sink.length) {
+          const key = cx + ',' + cz;
+          let list = chunkEntityRecords.get(key);
+          if (!list) { list = []; chunkEntityRecords.set(key, list); }
+          for (const r of sink) list.push(r);
         }
       }
     },
     placeInChunk(world, cx, cz, random) {
       const chunkBB = new BoundingBox263(cx * 16, minY + 1, cz * 16, cx * 16 + 15, minY + height - 1, cz * 16 + 15);
-      for (const structureId of ALL_STRUCTURE_IDS) {
-        if (!structureId) continue;
-        if (skipPaintIds && skipPaintIds.has(structureId)) continue;
-        for (const start of gatherStarts(cx, cz, structureId)) {
-          for (const piece of start.pieces) {
-            if (!pieceTouchesChunk(piece, chunkBB)) continue;
-            piece.postProcess(world, random, chunkBB);
+      const prevSink = world.__mc263StructureEntitySink;
+      const sink = [];
+      world.__mc263StructureEntitySink = sink;
+      try {
+        for (const structureId of ALL_STRUCTURE_IDS) {
+          if (!structureId) continue;
+          if (skipPaintIds && skipPaintIds.has(structureId)) continue;
+          for (const start of gatherStarts(cx, cz, structureId)) {
+            for (const piece of start.pieces) {
+              if (!pieceTouchesChunk(piece, chunkBB)) continue;
+              piece.postProcess(world, random, chunkBB);
+            }
           }
+        }
+      } finally {
+        world.__mc263StructureEntitySink = prevSink;
+        if (sink.length) {
+          const key = cx + ',' + cz;
+          let list = chunkEntityRecords.get(key);
+          if (!list) { list = []; chunkEntityRecords.set(key, list); }
+          for (const r of sink) list.push(r);
         }
       }
     },

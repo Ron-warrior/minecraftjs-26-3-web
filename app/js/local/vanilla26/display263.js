@@ -33,7 +33,7 @@
 import { parseSnbt } from '../../protocol/snbt.js';
 import { simplify } from '../../protocol/nbt.js';
 import { getEntity263ByName } from '../../world/entities263.js';
-import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
+import { baseEntityValues263, spawnMeta263, sendMetaDiff263, sharedFlags263 } from './other-meta263.js';
 import {
   getBlock263ByName, stateWith263, defaultState263, describeState263,
 } from '../../world/blocks263.js';
@@ -106,6 +106,26 @@ function intVal(v, d = 0) {
 function boolVal(v) {
   if (v === true || v === 1 || v === 'true' || v === '1b' || v === '1') return true;
   return false;
+}
+
+// Entity base NBT flags carried by every Display (Display extends Entity):
+// Silent, NoGravity, Glowing, Invulnerable, CustomName/Visible, Air, Tags.
+function readEntityFlags263(src) {
+  const o = src && typeof src === 'object' ? src : {};
+  const val = (a, b) => (o[a] !== undefined ? o[a] : o[b]);
+  return {
+    silent: boolVal(val('Silent', 'silent')),
+    noGravity: boolVal(val('NoGravity', 'noGravity')),
+    glowing: boolVal(val('Glowing', 'glowing')),
+    invulnerable: boolVal(val('Invulnerable', 'invulnerable')),
+    customName: val('CustomName', 'customName') ?? null,
+    customNameVisible: boolVal(val('CustomNameVisible', 'customNameVisible')),
+    air: val('Air', 'air') !== undefined ? intVal(val('Air', 'air'), 300) : 300,
+    tags: Array.isArray(o.Tags) ? o.Tags.slice() : (Array.isArray(o.tags) ? o.tags.slice() : null),
+    portalCooldown: val('PortalCooldown', 'portalCooldown') !== undefined ? intVal(val('PortalCooldown', 'portalCooldown'), 0) : 0,
+    fallDistance: val('FallDistance', 'fallDistance') !== undefined ? num(val('FallDistance', 'fallDistance'), 0) : 0,
+    fireTicks: val('Fire', 'fireTicks') !== undefined ? intVal(val('Fire', 'fireTicks'), 0) : 0,
+  };
 }
 function isTypedTag(v) {
   return v && typeof v === 'object' && !Array.isArray(v) &&
@@ -585,7 +605,14 @@ export function displayMetaValues263(d, s) {
   const v3 = (a) => ({ x: num(a && a[0], 0), y: num(a && a[1], 0), z: num(a && a[2], 0) });
   const q4 = (a) => ({ x: num(a && a[0], 0), y: num(a && a[1], 0), z: num(a && a[2], 0), w: num(a && a[3], 1) });
   const values = {
-    ...baseEntityValues263({}),
+    ...baseEntityValues263({
+      flags: sharedFlags263({ onFire: ((d && d.fireTicks) | 0) > 0, glowing: !!(d && d.glowing) }),
+      silent: !!(d && d.silent),
+      noGravity: !!(d && d.noGravity),
+      airSupply: d && Number.isFinite(d.air) ? d.air | 0 : 300,
+      customName: d && d.customName !== undefined ? d.customName : null,
+      customNameVisible: !!(d && d.customNameVisible),
+    }),
     DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: data.start_interpolation | 0,
     DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID: data.interpolation_duration | 0,
     DATA_POS_ROT_INTERPOLATION_DURATION_ID: data.teleport_duration | 0,
@@ -625,7 +652,7 @@ export function displaySpawnMeta263(d, s) {
 export function displaySpawnPacket263(d, s) {
   return {
     name: 'spawn_entity_display', entityId: d.eid, displayType: d.displayType,
-    x: d.x, y: d.y, z: d.z, yaw: d.yaw || 0, pitch: d.pitch || 0,
+    x: d.x, y: d.y, z: d.z, yaw: d.yaw || 0, pitch: d.pitch || 0, silent: !!d.silent,
     data: displayPacketData263(d), name263: d.fullName || displayEntityNameForKind263(d.displayType),
     entity263: { id: d.entityId, name: d.entityName, width: num(d.width, 0), height: num(d.height, 0) },
     metadata: displaySpawnMeta263(d, s),
@@ -654,6 +681,7 @@ export function createDisplay263(s, typeName, x, y, z, input) {
     yaw, pitch,
     prevX: num(x, 0), prevY: num(y, 0), prevZ: num(z, 0),
     prevYaw: yaw, prevPitch: pitch,
+    ...readEntityFlags263(raw),
     data, prevData: null, interpolationStartTick: tick + (data.start_interpolation | 0),
     updateTick: tick, tickCount: 0,
   };
@@ -805,6 +833,11 @@ export function packDisplays263(s) {
     out.push({
       displayType: d.displayType, entityName: d.entityName,
       x: d.x, y: d.y, z: d.z, yaw: d.yaw || 0, pitch: d.pitch || 0,
+      silent: !!d.silent, noGravity: !!d.noGravity, glowing: !!d.glowing,
+      invulnerable: !!d.invulnerable, customName: d.customName ?? null,
+      customNameVisible: !!d.customNameVisible, air: Number.isFinite(d.air) ? d.air | 0 : 300,
+      tags: Array.isArray(d.tags) ? d.tags.slice() : null,
+      portalCooldown: d.portalCooldown | 0, fallDistance: d.fallDistance || 0, fireTicks: d.fireTicks | 0,
       data: displayPacketData263(d),
     });
   }
@@ -828,6 +861,7 @@ export function loadDisplays263(s, arr) {
         yaw: num(o.yaw, 0), pitch: num(o.pitch, 0),
         prevX: num(o.x, 0), prevY: num(o.y, 0), prevZ: num(o.z, 0),
         prevYaw: num(o.yaw, 0), prevPitch: num(o.pitch, 0),
+        ...readEntityFlags263(o),
         data: parseDisplayData263(s, info.kind, o.data, defaultDisplayData263(info.kind)),
         prevData: null, interpolationStartTick: 0, updateTick: 0, tickCount: 0,
       };
@@ -845,6 +879,7 @@ export function loadDisplays263(s, arr) {
         yaw: num(rot[0], 0), pitch: num(rot[1], 0),
         prevX: num(pos[0], 0), prevY: num(pos[1], 0), prevZ: num(pos[2], 0),
         prevYaw: num(rot[0], 0), prevPitch: num(rot[1], 0),
+        ...readEntityFlags263(o),
         data: parseDisplayData263(s, info.kind, o, defaultDisplayData263(info.kind)),
         prevData: null, interpolationStartTick: 0, updateTick: 0, tickCount: 0,
       };
@@ -875,6 +910,17 @@ export function displayNbt263(d) {
     height: data.height,
     glow_color_override: data.glow_color_override,
   };
+  if (d.silent) out.Silent = true;
+  if (d.noGravity) out.NoGravity = true;
+  if (d.glowing) out.Glowing = true;
+  if (d.invulnerable) out.Invulnerable = true;
+  if (d.customName !== null && d.customName !== undefined) out.CustomName = deepClone(d.customName);
+  if (d.customNameVisible) out.CustomNameVisible = true;
+  if (Number.isFinite(d.air) && (d.air | 0) !== 300) out.Air = d.air | 0;
+  if (Array.isArray(d.tags) && d.tags.length) out.Tags = d.tags.slice();
+  if (d.portalCooldown) out.PortalCooldown = d.portalCooldown | 0;
+  if (d.fallDistance) out.FallDistance = Number(d.fallDistance);
+  if ((d.fireTicks | 0) > 0) out.Fire = d.fireTicks | 0;
   if (data.brightness) out.brightness = { sky: data.brightness.sky | 0, block: data.brightness.block | 0 };
   if (d.displayType === 'block') {
     const bs = data.block_state || resolveBlockState263(null);

@@ -658,6 +658,9 @@ export class FeatureWorld263 {
     // shipped path pays nothing.
     this.countWrites = false;
     this.writes = 0;
+    // Block-entity records emitted by template-backed features (for example
+    // the desert well's suspicious sand loot). Keyed by chunk, then position.
+    this.featureRecords = new Map();
   }
 
   /** BiomeManager.getBiome: fiddled 3D zoom of the surrounding quart corners. */
@@ -896,6 +899,50 @@ export class FeatureWorld263 {
     const b = getBiome263(this.biomeIdAt(x, y, z));
     return b ? 'minecraft:' + b.name : 'minecraft:plains';
   }
+
+  /** Record block-entity NBT from a template-backed feature into its chunk. */
+  recordFeatureBlockEntity(x, y, z, block, nbt) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+    const cx = floorDiv(x, 16), cz = floorDiv(z, 16);
+    if (!this.chunks.has(cx + ',' + cz)) return;
+    const key = cx + ',' + cz;
+    let bucket = this.featureRecords.get(key);
+    if (!bucket) { bucket = new Map(); this.featureRecords.set(key, bucket); }
+    const pk = (x | 0) + ',' + (y | 0) + ',' + (z | 0);
+    bucket.set(pk, {
+      x: x | 0, y: y | 0, z: z | 0,
+      block: String(block || '').replace(/^minecraft:/, ''),
+      nbt: plainFeatureNbt(nbt),
+    });
+  }
+
+  /** Take the block-entity records assigned to chunk (cx, cz). */
+  takeFeatureBlockEntities(cx, cz) {
+    const key = cx + ',' + cz;
+    const bucket = this.featureRecords.get(key);
+    if (!bucket || !bucket.size) return [];
+    this.featureRecords.delete(key);
+    return [...bucket.values()];
+  }
+}
+
+// Structured-clone/save-safe NBT copy for feature block-entity records.
+function plainFeatureNbt(v, depth = 0) {
+  if (v === null || v === undefined) return v;
+  if (typeof v === 'bigint') {
+    return (v >= -9007199254740991n && v <= 9007199254740991n) ? Number(v) : v.toString();
+  }
+  if (typeof v !== 'object') return v;
+  if (depth > 32) return null;
+  if (ArrayBuffer.isView(v)) return Array.from(v, (x) => plainFeatureNbt(x, depth + 1));
+  if (Array.isArray(v)) return v.map((x) => plainFeatureNbt(x, depth + 1));
+  const out = {};
+  for (const k of Object.keys(v)) {
+    const x = v[k];
+    if (x === undefined) continue;
+    out[k] = plainFeatureNbt(x, depth + 1);
+  }
+  return out;
 }
 
 // Heightmap.Types predicates. WG variants use the same predicates during
@@ -2716,6 +2763,12 @@ export function createFeatureContext263(opts) {
     stateWith: stateWith263, properties: properties263, valueOfState: valueOfState263,
     isSolidBlock: isSolidBlock263, blocksMotion: blocksMotion263,
     stateTagName: (state, world, tag) => stateTag(state, world.tags, tag),
+    recordBlockEntity: (ctx, x, y, z, nbt, block, info) => {
+      if (ctx && typeof ctx.onBlockEntity === 'function') return ctx.onBlockEntity(x, y, z, nbt, block, info);
+      if (ctx && ctx.world && typeof ctx.world.recordFeatureBlockEntity === 'function') {
+        return ctx.world.recordFeatureBlockEntity(x, y, z, block, nbt);
+      }
+    },
   };
 
   function makeImpl(config) {
@@ -2895,6 +2948,11 @@ export function createFeatureContext263(opts) {
             stats,
             featProf: featProf ? { tried: 0, placed: 0 } : undefined,
             biomeHasFeature, blocks, stateFor, onPlace: onPlace, resolvePlaced,
+            onBlockEntity: (x, y, z, nbt, block) => {
+              if (typeof world.recordFeatureBlockEntity === 'function') {
+                world.recordFeatureBlockEntity(x, y, z, block, nbt);
+              }
+            },
             onOrigin: globalThis.__MC263_ORIGINS && String(id).includes(globalThis.__MC263_ORIGINS)
               ? (fid, ox, oy, oz, ch) => console.log('ORIGIN', ch.join(','), fid, ox, oy, oz)
               : undefined,

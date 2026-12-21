@@ -13,7 +13,7 @@ import { isBreedFood263 } from './vanilla26/item-tags263.js';
 import { smeltsLootEnchant263 } from './vanilla26/enchant263.js';
 import { enchantment263 } from './vanilla26/tags263.js';
 import { NATURAL_SPAWNS263_BY_ID, SPAWN_RULES263, spawnRule263 } from './vanilla26/mob-spawn-data263.js';
-import { mobSpawnOverridesAt263, repoMobTypeForName263 } from './vanilla26/spawn-overrides263.js';
+import { mobSpawnOverridesAt263, repoMobTypeForName263, naturalSpawnGroupPlacement263 } from './vanilla26/spawn-overrides263.js';
 import { MOB_STATS263, mobStats263 } from './vanilla26/mob-stats263.js';
 import { MOB_AI263, mobAI263 } from './vanilla26/ai263.js';
 import { mobMetadata263, sendMobMeta263, mobMetaForFields263, recordMobMeta263, mobMetaIndex263, mobEntityName263, ownerUuidFor263 } from './vanilla26/mob-meta263.js';
@@ -3550,7 +3550,7 @@ export class Mobs {
         if (s.health > 0) s.addFx(e.effectId, e.duration, e.amplifier || 0);
         break;
       case 'spawnDrop':
-        s.spawnDrop(e.x, e.y, e.z, { id: e.itemId, count: e.count, damage: e.damage || 0, potion: e.potion || 0, nbt: null });
+        s.spawnDrop(e.x, e.y, e.z, { id: e.itemId, count: e.count, damage: e.damage || 0, potion: e.potion || 0, nbt: e.nbt || null });
         if (e.itemId === 344) {
           // chicken egg plop (kernel event 3 carries the drop only)
           try { playSound263(s, 'entity.chicken.egg', e.x, e.y - 0.5, e.z, 1, 1, {}); } catch {}
@@ -4481,20 +4481,33 @@ export class Mobs {
     if (!ovs || typeof ovs.at !== 'function') return null;
     try { return ovs.at(category, this.rnd); } catch { return null; }
   }
-  // Spawn one pack from a spawn override (weighted pick already done).
-  _spawnOverridePack263(ov, x, y, z, cap) {
-    if (!ov || ov.empty || !ov.type || cap <= 0) return 0;
-    const type = repoMobTypeForName263(ov.type);
-    if (type < 0) return 0;
-    const lo = Math.max(1, ov.minCount | 0);
-    const hi = Math.max(lo, ov.maxCount | 0);
-    const n = Math.min(lo + this.rnd.nextInt(hi - lo + 1), cap);
-    for (let k = 0; k < n; k++) {
-      const px = x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
-      const pz = z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
-      this.spawn(type, px, y, pz);
-    }
-    return n;
+  // Real NaturalSpawner.spawnCategoryForPosition group placement for a spawn
+  // override list (three group attempts, random walk offsets, weighted pick
+  // and count sample per group, cluster/group limits).
+  _spawnOverridePack263(ov, category, x, y, z, cap) {
+    if (!ov || ov.empty || !Array.isArray(ov.spawns) || !ov.spawns.length || cap <= 0) return 0;
+    const s = this.s;
+    const validSpawn = (px, py, pz) => {
+      try {
+        const cx = Math.floor(px / 16), cz = Math.floor(pz / 16);
+        if (s.chunks && typeof s.chunks.has === 'function' && !s.chunks.has(s.key(cx, cz))) return false;
+      } catch { /* keep the position */ }
+      try {
+        if (s.pos && Math.hypot(px - s.pos.x, pz - s.pos.z) <= 24) return false;
+      } catch { /* keep the position */ }
+      return true;
+    };
+    return naturalSpawnGroupPlacement263({
+      startX: x, startY: y, startZ: z, spawns: ov.spawns, rng: this.rnd, cap,
+      maxClusterSize: 4, maxGroupSize: 4,
+      validSpawn,
+      onSpawn: (name, px, py, pz) => {
+        const type = repoMobTypeForName263(name);
+        if (type < 0) return false;
+        this.spawn(type, px, py, pz);
+        return true;
+      },
+    });
   }
 
   trySpawn() {
@@ -4529,14 +4542,15 @@ export class Mobs {
       // replaces the biome's list for that mob category; an empty list blocks
       // natural spawns of that category there (vanilla getMobsAt).
       const sov = this._structureOverridesAt263(x, gy, z);
-      const ovMonster = this._spawnOverrideAt263(sov, 'monster');
-      const ovCreature = this._spawnOverrideAt263(sov, 'creature');
-      if (ovMonster && !ovMonster.empty && hostile < 70 && this.rnd.nextInt(3) === 0) {
+      const ovCheck = (cat) => (sov && typeof sov.has === 'function') ? sov.has(cat) : this._spawnOverrideAt263(sov, cat);
+      const ovMonster = ovCheck('monster');
+      const ovCreature = ovCheck('creature');
+      if (ovMonster && !ovMonster.empty && hostile < 70) {
         const ovy = inWater ? Math.max(gy - 2, this.groundY(x, z, gy) + 1) : gy;
-        hostile += this._spawnOverridePack263(ovMonster, x, ovy, z, 70 - hostile);
+        hostile += this._spawnOverridePack263(ovMonster, 'monster', x, ovy, z, 70 - hostile);
       }
-      if (ovCreature && !ovCreature.empty && passive < 10 && this.rnd.nextInt(3) === 0) {
-        passive += this._spawnOverridePack263(ovCreature, x, gy, z, 10 - passive);
+      if (ovCreature && !ovCreature.empty && passive < 10) {
+        passive += this._spawnOverridePack263(ovCreature, 'creature', x, gy, z, 10 - passive);
       }
       if (night && hostile < 70 && !inWater && gy > 55 && !oceanBio && !ovMonster && this.lightZeroAt(Math.floor(x), Math.floor(gy), Math.floor(z))) {
         // vanilla weighted monster list + pack sizes (SpawnerAnimals);
@@ -4671,8 +4685,9 @@ export class Mobs {
         if (ovMonster) {
           // Water structure monster override (ocean monument: guardians); an
           // empty override blocks drowned inside the box.
-          if (!ovMonster.empty && this.rnd.nextInt(8) === 0) passive += this._spawnOverridePack263(ovMonster, x, swimY, z, Math.max(0, 10 - passive));
-          else if (!night) { this.spawn(94, x, swimY, z); passive++; }
+          if (!ovMonster.empty) {
+            passive += this._spawnOverridePack263(ovMonster, 'monster', x, swimY, z, Math.max(0, 10 - passive));
+          } else if (!night) { this.spawn(94, x, swimY, z); passive++; }
         } else if (nearMon && this.rnd.nextInt(8) === 0) { this.spawn(68, x, swimY, z); passive++; }
         // drowned: night (or deep day) ocean water (vanilla EntityDrowned);
         // night surface at/below sea level, day only over a deep floor.
@@ -4830,9 +4845,9 @@ export class Mobs {
       const surf = (s.getBlock(Math.floor(x), Math.floor(gy - 1), Math.floor(z)) >> 4);
       // Structure monster override (nether fortress piece boxes).
       const sovN = this._structureOverridesAt263(x, gy, z);
-      const ovMonsterN = this._spawnOverrideAt263(sovN, 'monster');
-      if (ovMonsterN && !ovMonsterN.empty && hostile < 70 && this.rnd.nextInt(3) === 0) {
-        hostile += this._spawnOverridePack263(ovMonsterN, x, gy, z, 70 - hostile);
+      const ovMonsterN = (sovN && typeof sovN.has === 'function') ? sovN.has('monster') : this._spawnOverrideAt263(sovN, 'monster');
+      if (ovMonsterN && !ovMonsterN.empty && hostile < 70) {
+        hostile += this._spawnOverridePack263(ovMonsterN, 'monster', x, gy, z, 70 - hostile);
       }
       const roll = this.rnd.nextFloat();
       if (ovMonsterN) {

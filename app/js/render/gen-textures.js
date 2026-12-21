@@ -128,6 +128,46 @@ function potionOverlayItem() {
   return { width: SIZE, height: SIZE, data };
 }
 
+// Per-item chiseled-bookshelf spine sprites. Vanilla 26.3 only ships the
+// generic occupied/empty slot textures; these 16x16 sprites use the real 26.3
+// item palettes (book, enchanted_book, written_book, writable_book,
+// knowledge_book) so each stored book renders its own spine texture/model.
+const BOOKSPINE_PALETTES = {
+  book: { edge: [49, 33, 4], base: [101, 75, 23], hi: [138, 105, 39], band: [183, 183, 183], mark: [228, 210, 160], pages: [222, 222, 222] },
+  enchanted_book: { edge: [38, 20, 66], base: [93, 52, 140], hi: [150, 108, 214], band: [64, 222, 220], mark: [255, 220, 120], pages: [210, 190, 240] },
+  written_book: { edge: [57, 16, 3], base: [117, 50, 30], hi: [164, 79, 49], band: [183, 183, 183], mark: [240, 220, 180], pages: [230, 225, 210] },
+  writable_book: { edge: [57, 16, 3], base: [117, 50, 30], hi: [160, 96, 62], band: [222, 222, 222], mark: [245, 245, 245], pages: [235, 235, 235] },
+  knowledge_book: { edge: [27, 54, 27], base: [42, 89, 42], hi: [86, 173, 86], band: [240, 210, 90], mark: [250, 232, 130], pages: [210, 235, 210] },
+};
+const SPINE_MARKS = {
+  book: [[7, 5], [6, 6], [7, 6], [8, 6], [5, 7], [6, 7], [7, 7], [8, 7], [9, 7], [6, 8], [7, 8], [8, 8], [7, 9]],
+  enchanted_book: [[7, 4], [7, 5], [5, 6], [6, 6], [7, 6], [8, 6], [9, 6], [6, 7], [8, 7], [7, 8], [5, 9], [9, 9]],
+  written_book: [[5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [5, 7], [6, 7], [7, 7], [8, 7], [5, 9], [6, 9], [7, 9]],
+  writable_book: [[5, 9], [6, 8], [7, 8], [8, 7], [9, 6], [9, 5], [10, 5], [8, 8], [8, 9]],
+  knowledge_book: [[7, 4], [5, 5], [9, 5], [4, 7], [10, 7], [5, 9], [9, 9], [7, 10], [7, 5], [7, 6], [7, 7], [7, 8], [7, 9]],
+};
+function bookshelfSpine(variant) {
+  const p = BOOKSPINE_PALETTES[variant] || BOOKSPINE_PALETTES.book;
+  const data = new Uint8Array(SIZE * SIZE * 4);
+  const put = (x, y, col) => {
+    if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
+    const i = (y * SIZE + x) * 4;
+    data[i] = col[0]; data[i + 1] = col[1]; data[i + 2] = col[2]; data[i + 3] = 255;
+  };
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) put(x, y, p.edge);
+  for (let y = 1; y < 15; y++) {
+    for (let x = 1; x < 15; x++) {
+      const col = x <= 2 ? p.hi : x >= 13 ? p.edge : x >= 12 ? p.band : p.base;
+      put(x, y, col);
+    }
+  }
+  // raised spine bands and the page block at the bottom
+  for (let x = 1; x < 15; x++) { put(x, 2, p.band); put(x, 3, p.band); put(x, 11, p.band); put(x, 12, p.band); }
+  for (let x = 2; x < 14; x++) { put(x, 13, p.pages); put(x, 14, p.pages); }
+  for (const [x, y] of SPINE_MARKS[variant] || SPINE_MARKS.book) put(x, y, p.mark);
+  return { width: SIZE, height: SIZE, data };
+}
+
 // name -> texture; the atlas asks for these when the pack has nothing.
 export const GENERATED = {
   'block/copper_ore': () => copperOre(false),
@@ -140,6 +180,11 @@ export const GENERATED = {
   'items/lingering_potion': lingeringPotionItem,
   'item/potion_overlay': potionOverlayItem,
   'items/potion_overlay': potionOverlayItem,
+  'block/chiseled_bookshelf_spine_book': () => bookshelfSpine('book'),
+  'block/chiseled_bookshelf_spine_enchanted_book': () => bookshelfSpine('enchanted_book'),
+  'block/chiseled_bookshelf_spine_written_book': () => bookshelfSpine('written_book'),
+  'block/chiseled_bookshelf_spine_writable_book': () => bookshelfSpine('writable_book'),
+  'block/chiseled_bookshelf_spine_knowledge_book': () => bookshelfSpine('knowledge_book'),
 };
 
 // The 1.8 sign texture (ModelSign: a 24x12 board at 0,0 and a 2x14 stick at

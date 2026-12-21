@@ -231,8 +231,8 @@ function withMobs(s) {
   const id2 = [...s.boats.keys()][0];
   s.boatBreak(id2, true);
   const crash = drops(s);
-  ok('boat: fast crash drops 3 oak planks + 2 sticks',
-    crash.some((d) => d.name === 'oak_planks' && d.count === 3) && crash.some((d) => d.name === 'stick' && d.count === 2),
+  ok('boat: destroyed boat drops its own item (26.3 has no crash planks/sticks)',
+    crash.some((d) => d.name === 'oak_boat' && d.count === 1) && !crash.some((d) => d.name === 'oak_planks' || d.name === 'stick'),
     JSON.stringify(crash));
 }
 
@@ -319,8 +319,7 @@ function withMobs(s) {
   const chestId = [...s.carts.keys()][0];
   s.carts.get(chestId).slots[0] = item(rowId('diamond'), { count: 2 });
   s.drops.clear(); held(s, null);
-  s.onUseEntity({ target: chestId, mouse: 1 });
-  s.onUseEntity({ target: chestId, mouse: 1 });
+  for (let i = 0; i < 5; i++) s.onUseEntity({ target: chestId, mouse: 1 });
   ok('chest minecart: breaking drops the chest_minecart item + contents',
     !s.carts.has(chestId) && drops(s).some((d) => d.name === 'chest_minecart') && drops(s).some((d) => d.name === 'diamond' && d.count === 2),
     JSON.stringify(drops(s)));
@@ -332,8 +331,7 @@ function withMobs(s) {
   s.carts.get(hopId).slots[0] = item(rowId('iron_ingot'), { count: 4 });
   s.drops.clear(); held(s, null);
   s.cartsTick(); // hopper suction tick (nothing above)
-  s.onUseEntity({ target: hopId, mouse: 1 });
-  s.onUseEntity({ target: hopId, mouse: 1 });
+  for (let i = 0; i < 5; i++) s.onUseEntity({ target: hopId, mouse: 1 });
   ok('hopper minecart: breaking drops hopper_minecart + contents',
     drops(s).some((d) => d.name === 'hopper_minecart') && drops(s).some((d) => d.name === 'iron_ingot' && d.count === 4),
     JSON.stringify(drops(s)));
@@ -348,8 +346,7 @@ function withMobs(s) {
   ok('furnace minecart: coal adds 3600 fuel and consumes one coal',
     s.carts.get(furId).fuel === 3600 && s.sinv.main[0].count === 1, `fuel=${s.carts.get(furId).fuel}`);
   s.drops.clear(); held(s, null);
-  s.onUseEntity({ target: furId, mouse: 1 });
-  s.onUseEntity({ target: furId, mouse: 1 });
+  for (let i = 0; i < 5; i++) s.onUseEntity({ target: furId, mouse: 1 });
   ok('furnace minecart: breaking drops furnace_minecart', drops(s).some((d) => d.name === 'furnace_minecart'), JSON.stringify(drops(s)));
   // TNT cart fuses 80 ticks then explodes with power 4 and drops nothing
   s.put(39, 64, 30, st(66, 0));
@@ -368,8 +365,7 @@ function withMobs(s) {
     s.carts.clear(); s.drops.clear(); held(s, null);
     s._onCommand('summon ' + nm + ' 42 64 30');
     const id = [...s.carts.keys()][0];
-    s.carts.get(id).hp = 1;
-    s.onUseEntity({ target: id, mouse: 1 });
+    for (let i = 0; i < 5; i++) s.onUseEntity({ target: id, mouse: 1 });
     ok(nm + ': breaking drops a plain minecart item', drops(s).length === 1 && drops(s)[0].name === 'minecart', JSON.stringify(drops(s)));
   }
   // hopper minecart sucks from a hopper above
@@ -660,20 +656,28 @@ function withMobs(s) {
   ok('fishing: cast spawns real 26.3 fishing_bobber (id 160, 0.25x0.25) and throw sound',
     !!f && !!bp && bp.type === 90 && bp.entity263.id === 160 && bp.entity263.width === 0.25 && bp.entity263.height === 0.25 &&
     pkts(s, 'named_sound_effect').some((p) => p.soundName === 'entity.fishing_bobber.throw'), JSON.stringify(bp));
-  // drop the bobber into the water -> waiting
+  // drop the bobber into the water -> waiting (26.3 FLYING -> BOBBING, then lured timer)
   f.x = 20.5; f.y = 63.5; f.z = 20.5;
   clear(s);
   s.fishTick();
-  ok('fishing: bobber landing in water enters wait state with 26.3 splash sound and wait timer',
-    f.state === 'wait' && f.waitT >= 20 && f.waitT <= 600 &&
-    pkts(s, 'named_sound_effect').some((p) => p.soundName === 'entity.fishing_bobber.splash'), `state=${f.state} waitT=${f.waitT}`);
-  // bite
+  const landedState = f.state;
+  s.fishTick();
+  ok('fishing: bobber landing in water enters wait state and sets the lured timer',
+    landedState === 'wait' && f.state === 'wait' && f.waitT >= 20 && f.waitT <= 600,
+    `landed=${landedState} state=${f.state} waitT=${f.waitT}`);
+  // bite: wait -> hooked timer -> nibble window with 26.3 splash and particles
   f.waitT = 1;
   clear(s);
   s.fishTick();
-  ok('fishing: wait expires into a 20..80 tick bite window with bobber dip and particles',
-    f.state === 'bite' && f.biteT >= 20 && f.biteT <= 80 &&
-    pkts(s, 'entity_teleport').length === 1 && pkts(s, 'world_particles').length === 1, `state=${f.state} biteT=${f.biteT}`);
+  const hookedT = f.hookedT;
+  f.hookedT = 1;
+  clear(s);
+  s.fishTick();
+  ok('fishing: wait expires into a 20..40 tick nibble window with splash sound and particles',
+    hookedT >= 20 && hookedT <= 80 && f.state === 'bite' && f.biteT >= 20 && f.biteT <= 40 && f.biting === true &&
+    pkts(s, 'world_particles').length === 2 &&
+    pkts(s, 'named_sound_effect').some((p) => p.soundName === 'entity.fishing_bobber.splash'),
+    `hooked=${hookedT} state=${f.state} biteT=${f.biteT} particles=${pkts(s, 'world_particles').length}`);
   // reel on bite -> real loot + rod damage
   clear(s);
   s.useHeldItem();

@@ -257,7 +257,7 @@ eq("template paint templates", paintHeader.templateCount, templateFiles);
 eq("template paint blocks", paintHeader.blockCount, 1170664);
 eq("template paint orientation rows", paintHeader.rowCount, 1725);
 eq("template paint palette records", paintHeader.paletteRecords, 1651);
-eq("wasm core size", wasmSize, 1585147);
+eq("wasm core size", wasmSize, 1585301);
 eq("entity loot tables", entityLootN, 109);
 eq("mc loot tables total", mcLootKeys.length, entityLootN + 1);
 eq("added mobs live", addedMobsLive, 39);
@@ -313,8 +313,34 @@ has(PA, "item 12 adds the real 22-song registry (`jukeboxSongs263.js`)");
 has(PA, "item 12 closes the exact-tag gaps: 20 registries / 883 tags, exact `requiresCorrectToolForDrops` for 470 blocks");
 has(PA, "item 12 removes inline `defaults` from all rows of `app/data/items.json`");
 has(PA, "item 12 rebuilds recipes from the real 26.3 jar and expands the 236 real item tags");
-has(PA, "Item 12 closes the part 9 carryovers: the waterlogging neighbour fill loop runs in");
-has(PA, "procedural `ocean_monument` lays out the real 58x23x58 y39..61");
+has(PA, "Item 13 replaces the bounded waterlogging neighbour pass with the real scheduled fluid tick queue");
+has(PA, "Item 13 also replaces the procedural monument shell with the exact 26.3 `OceanMonumentPieces` generator");
+has(PA, "the Rust structures facade delegates monument starts, painting and entity records to this shared exact JS generator");
+has(PA, "exact 26.3 `TemplateFeature` and `FossilFeature` behaviour on the JS path");
+has(PA, "pacing cap (150 entries / 8 ms per server tick, deferred cells run next");
+has(PA, "test-ocean-monument263` 78");
+has(PA, "test-template-features263` 68");
+has(PA, "test-hanging-signs263` 328");
+has(PA, "test-chiseled-bookshelf263` 297");
+has(PA, "test-fluid-tick-queue263` 44");
+has(PA, "test-piglin-rust-nbt263` 102");
+has(PA, "test-remaining-gaps263` 67");
+has(PA, "test-minecarts263` 294");
+has(PA, "test-leash263` 102");
+has(PA, "test-fishing263` 612");
+has(PA, "test-conduit263` 99");
+has(PA, "test-displays263` 127");
+has(PA, "12-check jar-absent fallback");
+has(PA, "OldMinecartBehavior` 10-shape/6-shape rail exit table");
+has(PA, "real 26.3 `canBeLeashed` rules");
+has(PA, "FlyTowardsPositionParticle");
+has(PA, "guarded against double-draw");
+has(PA, "real `ChunkGenerator.findNearestMapStructure` locator");
+has(PA, "target `MapItemSavedData` decoration");
+has(PA, "`NaturalSpawner.spawnCategoryForPosition` group placement loop");
+has(PA, "concentric-ring stronghold placement is not part of");
+has(PA, "legacy 1.8 binary map-packet decoder");
+has(PA, "the live fishing call");
 has(PA, "Item 9 mob gates: `test-mob-stats263` 964");
 has(PA, "`test-mob-tick-parity263` 33");
 has(PA, "legacy `shulker` 69 peek/bullet/teleport/dye AI mirrored in JS and Rust");
@@ -353,6 +379,12 @@ has(PA, `wasm \`mcjs_core.wasm\` ${fmt(wasmSize)} bytes`);
 has(PA, "parity 4,553 checks");
 has(PA, "1. **Structure template leftovers (S).**");
 has(PA, "item 10 gates: `test-template-engine263` 210; `test-jigsaw-engine263` 237;");
+has(PA, "Item 13 is complete in this tree");
+has(PA, "required_ocean_monument_surrounding");
+has(PA, "carries that drop NBT through Rust `EV_SPAWN_DROP`");
+has(PA, "tag numeric ids are not stored");
+has(PA, "reuses the JS exact generator");
+has(PA, "The 16 template/fossil placed entries now use exact 26.3 `TemplateFeature` and `FossilFeature` behaviour on the JS path");
 has(PA, "`test-biome-gate263` 677; `test-loot-integration263` 154;");
 has(PA, "`test-pot-loot263` 50;");
 has(PA, "decorated pots roll their real `pots/trial_chambers/*` table (1 slot) into the single-slot `chestLoot` map");
@@ -384,18 +416,40 @@ has(CG, `Item 10 adds ${structureLootN} structure loot tables`);
 has(CG, `a ${fmt(paintPackSize)}-byte Rust template paint pack, a ${fmt(wasmSize)}-byte wasm core`);
 has(CG, "1. Structure template leftovers (S)");
 has(CG, "Item 12 adds 9 new gate files");
-has(CG, "closes the item 11 carryovers: waterlogging neighbour fill loop, saved server");
-has(CG, "structure block-entity maps and the improved procedural `ocean_monument`");
+has(CG, "Item 13 adds 7 new gate files");
+has(CG, "tests/test-piglin-rust-nbt263.mjs` 102");
+has(CG, "tests/test-spawn-overrides263.mjs` (198)");
+has(CG, "`ChunkGenerator.findNearestMapStructure`");
+has(CG, "`NaturalSpawner.spawnCategoryForPosition` group");
+has(CG, "tests/test-remaining-gaps263.mjs` 67");
+has(CG, "tests/test-minecarts263.mjs` (294)");
+has(CG, "tests/test-hanging-signs263.mjs` (328");
+has(CG, "tests/test-fishing263.mjs` (612)");
+has(CG, "tests/test-leash263.mjs` (102)");
+has(CG, "tests/test-conduit263.mjs` (99)");
+has(CG, "tests/test-displays263.mjs` (127)");
+has(CG, "saves the server structure block-entity maps with the world");
+has(CG, "ports the real `OceanMonumentPieces` generator");
+has(CG, "exact 26.3 `TemplateFeature`/`FossilFeature` behaviour on the JS path");
 has(CG, "all 39 added mobs tick");
 has(CG, "Structure template update (item 10)");
-has(CG, "11. Template and fossil features on the JS fallback (S)");
+has(CG, "11. Template and fossil features on the JS path (S)");
+has(CG, "Remaining limits with plain reasons");
+has(CG, "Item 13 also adds real other-entity physics/interpolation");
 
 // parity.md
 has(PT, `All ${legacyMobs + nonMobLegacy} legacy live mob types (${legacyMobs} legacy mobs plus \`snow_golem\`, \`iron_golem\` and \`villager\`)`);
 has(PT, `The ${addedMobsLive} added mobs (ids 121..159) have per-mob 26.3 AI in`);
 has(PT, "all 39 added mobs tick");
 has(PT, "in Rust (`ADDED_MOB_RUST_READY` true for all 39)");
-has(PT, "waterlogging neighbour fill loop, saves the server structure block-entity");
+has(PT, "bounded waterlogging neighbour pass with the real scheduled fluid tick queue");
+has(PT, "exact 26.3 `OceanMonumentPieces` generator");
+has(PT, "The 16 template/fossil entries now use exact 26.3 `TemplateFeature`/`FossilFeature` behaviour on the JS path");
+has(PT, "carries piglin barter NBT through Rust `EV_SPAWN_DROP`");
+has(PT, "tag numeric ids are not stored");
+has(PT, "ChunkGenerator.findNearestMapStructure");
+has(PT, "NaturalSpawner.spawnCategoryForPosition");
+has(PT, "328-check gate");
 has(PT, "`gameplay/piglin_bartering` table");
 has(PT, "All 39 have per-mob 26.3 AI goals, one stats table");
 has(PT, "Gap 1 closed in audit item 9");
@@ -449,6 +503,18 @@ has(FA, "Structure template fidelity (item 10):");
 has(FA, `Item 10 gates: \`test-template-engine263\` 210`);
 has(FA, `\`test-biome-gate263\` 677, \`test-loot-integration263\` 154,`);
 has(FA, "`test-pot-loot263` 50.");
+has(FA, "with item 13 complete");
+has(FA, "test-ocean-monument263` 78");
+has(FA, "test-piglin-rust-nbt263` 102");
+has(FA, "test-remaining-gaps263` 67");
+has(FA, "test-hanging-signs263` 328");
+has(FA, "test-minecarts263` 294");
+has(FA, "guarded against double-draw");
+has(FA, "Rust piglin barter NBT through `EV_SPAWN_DROP`");
+has(FA, "`ChunkGenerator.findNearestMapStructure` locator");
+has(FA, "target `MapItemSavedData` decoration");
+has(FA, "`NaturalSpawner.spawnCategoryForPosition`");
+has(FA, "test-spawn-overrides263` 198");
 has(FA, `| Template pools / processor lists | ${poolFiles} / ${processorFiles} | ${poolFiles} / ${processorFiles} | 0 |`);
 has(FA, `| Blockstate files | ${fmt(blockstateFiles)} | ${fmt(blockstateFiles)}; 0 missing models/textures; 2,599 models and 1,288 textures referenced by blockstates | 0 |`);
 has(FA, `| Pack assets | - | ${fmt(modelFiles)} models, ${fmt(textureFiles)} textures, ${fmt(itemDefFiles)} item definitions, ${fmt(recipeFiles)} recipe files, ${fmt(oggFiles)} oggs, ${tagBlocks} block tag files | 0 |`);
@@ -472,8 +538,28 @@ has(VG, `item 12 wires the chiseled bookshelf (\`chiseled_bookshelf\` id ${chise
 has(VG, "item 12 wires the hanging-sign block entity and renderer");
 has(VG, "103-check gate `tests/test-pot-behaviours263.mjs`");
 has(VG, "258-check gate `tests/test-bookshelf-signs263.mjs`");
-has(VG, "the real 58x23x58 y39..61 footprint");
-has(VG, "Gate: `tests/test-item12-part9-263.mjs`");
+has(VG, "ports the real 26.3 `OceanMonumentPieces` generator");
+has(VG, "all 12 piece IDs, all fitters, N/E/S/W orientation order");
+has(VG, "`tests/test-ocean-monument263.mjs` 78");
+has(VG, "`tests/test-template-features263.mjs` 68");
+has(VG, "`tests/test-fluid-tick-queue263.mjs` 44");
+has(VG, "`tests/test-piglin-rust-nbt263.mjs` 102");
+has(VG, "`tests/test-spawn-overrides263.mjs` 198");
+has(VG, "`ChunkGenerator.findNearestMapStructure`");
+has(VG, "`NaturalSpawner.spawnCategoryForPosition`");
+has(VG, "`tests/test-remaining-gaps263.mjs` 67");
+has(VG, "tests/test-item12-part9-263.mjs` 50");
+has(VG, "297-check `tests/test-chiseled-bookshelf263.mjs`");
+has(VG, "328-check `tests/test-hanging-signs263.mjs`");
+has(VG, "tests/test-fishing263.mjs` 612");
+has(VG, "tests/test-conduit263.mjs` 99");
+has(VG, "tests/test-minecarts263.mjs` 294");
+has(VG, "the editor edits four lines on both front and back faces");
+has(VG, "real 26.3 hanging-sign blockstate models for all 13 wood types");
+has(VG, "generated at the atlas from real 26.3 item palettes");
+has(VG, "Limits with plain reasons that remain");
+has(VG, "Rust piglin barter NBT through");
+has(VG, "real other-entity");
 has(VG, `armadillo, camel, sniffer and the other 26.3-era mobs are live now (${mobs.length}/${mobs.length} mobs)`);
 has(VG, "item 9 added per-mob AI including armadillo rolling/scute, sniffer digging and warden sensing");
 has(VG, `the ${legacyItems.length} legacy item rows and ${variations} variations carry real 26.3 names since audit item 7`);
@@ -485,13 +571,32 @@ has(VG, `${structureLootN} real 26.3 loot`);
 
 // operator-notes.md
 has(ON, `${fmt(blockstateFiles)} blockstates, ${fmt(modelFiles)} models, ${fmt(textureFiles)} textures`);
-has(ON, "## Current audit (2026-12-20)");
+has(ON, "## Current audit (2026-12-21)");
 has(ON, "Legacy `shulker` 69 has peek/bullet/teleport/dye AI in JS");
 has(ON, "Item 9 has 40 per-mob test files in `tests/mobs263/`");
 has(ON, "Item 10 adds 13 gate tests to `tests/test-263-all.sh`");
-has(ON, "Item 12 completes this");
-has(ON, "the waterlogging neighbour fill loop runs in `template263.js`");
-has(ON, "the real 58x23x58 y39..61");
+has(ON, "Item 13 completes the carryovers");
+has(ON, "waterlogging runs on the real scheduled fluid tick queue in `template263.js`");
+has(ON, "is the exact 26.3 `OceanMonumentPieces` port");
+has(ON, "test-ocean-monument263` 78");
+has(ON, "test-template-features263` 68");
+has(ON, "test-hanging-signs263` 328");
+has(ON, "test-chiseled-bookshelf263` 297");
+has(ON, "test-fluid-tick-queue263` 44");
+has(ON, "test-piglin-rust-nbt263` 102");
+has(ON, "test-spawn-overrides263` 198");
+has(ON, "`ChunkGenerator.findNearestMapStructure`");
+has(ON, "`NaturalSpawner.spawnCategoryForPosition`");
+has(ON, "test-remaining-gaps263` 67");
+has(ON, "test-minecarts263` 294");
+has(ON, "test-leash263` 102");
+has(ON, "test-fishing263` 612");
+has(ON, "test-conduit263` 99");
+has(ON, "test-displays263` 127");
+has(ON, "30 with the jar and 12 without it");
+has(ON, "Rust piglin barter carries NBT through");
+has(ON, "tag numeric ids are not stored");
+has(ON, "skip their jar-vs-data checks with a clear");
 has(ON, "all 39 added mobs tick in Rust");
 has(ON, "decorated pots with `LootTable` roll their real");
 has(ON, "196 direct `node tests/...` gates (13 new item 10");
@@ -545,6 +650,38 @@ const STALE = [
   "Structure assembly is approximated (jigsaw RNG, terrain fit, block entities/chest loot/mobs in templates)",
   "1. Structure template fidelity (M)",
   "1. **Structure template fidelity (M).**",
+  "the procedural monument is not the vanilla room graph/RNG",
+  "hanging-sign geometry reuses the existing sign board",
+  "bookshelf spines are coloured by occupied slot bits",
+  "Rotations, processor variants and template picks are approximate",
+  "hanging-sign geometry reuses the existing sign",
+  "the improved procedural `ocean_monument`",
+  "item 13 parts 6-7 pending",
+  "Item 13 parts 6-7",
+  "Item 13 parts 1-5",
+  "test-ocean-monument263` 62",
+  "Item 13 full suite is not run yet",
+  "rail curve/exit/height geometry still uses the legacy shape/Y mapping",
+  "fishing loot roll details stay on the existing JS RNG path",
+  "fishing loot rolls stay on the existing JS RNG path",
+  "leash eligibility uses the fixed legacy allow-list",
+  "leash eligibility still uses the fixed legacy allow-list",
+  "particle renderer falls back to the bubble sprite (id 4) because no nautilus sprite is wired",
+  "display item-context transforms/shadows and font-mesh text rendering remain visual approximations",
+  "area-effect-cloud local particle swirl packets cap at 24",
+  "local particle swirl packets cap at 24",
+  "area-cloud local swirl packets cap at 24",
+  "area-cloud 24-packet swirl cap",
+  "verify in-game that the native chunk mesher and tile-renderer hanging-sign copies do not double-draw",
+  "exploration-map targets fall back to the loot origin",
+  "spawn-override pack placement uses the simplified spawn helper",
+  "spawn-override pack placement still uses the simplified spawn helper",
+  "both pending follow-up",
+  "pending follow-up",
+  "test-piglin-rust-nbt263` 77",
+  "test-piglin-rust-nbt263.mjs` 77",
+  "test-spawn-overrides263` 191",
+  "tests/test-spawn-overrides263.mjs` (191)",
 ];
 for (const f of DOC_FILES) for (const s of STALE) stale(f, s);
 // The 2026-12-18 audit counts must not survive in the parity audit bottom.

@@ -234,14 +234,16 @@ export function lingeredPuff263(s, c, count) {
   const inner = c.waiting ? 0.2 : Math.max(0.1, c.r * 0.6);
   const ring = Math.min(1, Math.max(0, inner));
   const points = Math.min(6, n);
-  const per = Math.max(1, Math.round(n / points));
+  // Distribute the exact clientTick particle count (Mth.ceil(pi * radius^2))
+  // across the local ring packets without rounding the total up or down.
+  const base = Math.floor(n / points), extra = n % points;
   const phase = (c.age || 0) * 0.05;
   const particle = entityEffectParticle263(color);
   for (let i = 0; i < points; i++) {
     const a = (i / points) * Math.PI * 2 + phase;
     send(s, {
       name: 'world_particles', particleId: particle.id, particleId263: particle.id,
-      particle263: particle, particles: per,
+      particle263: particle, particles: base + (i < extra ? 1 : 0),
       x: c.x + Math.cos(a) * ring, y: c.y + 0.05, z: c.z + Math.sin(a) * ring,
       offsetX: r, offsetY: g, offsetZ: b, particleData: 0.15, data: [], color: particle.color,
     });
@@ -452,9 +454,10 @@ function tickOneCloud263(s, id, c) {
       }
     }
   }
-  // clientTick non-waiting: ceil(pi * radius^2) particles over the disc.
-  const count = Math.min(24, Math.max(2, Math.ceil(Math.PI * c.r * c.r)));
-  lingeredPuff263(s, c, count);
+  // clientTick non-waiting: Mth.ceil(pi * radius^2) particles over the disc,
+  // with no local cap (26.3 has none; radius <= 32 bounds it naturally).
+  const count = Math.max(0, Math.ceil(Math.PI * c.r * c.r));
+  if (count > 0) lingeredPuff263(s, c, count);
   if (c.age % 20 === 0) {
     send(s, { name: 'entity_teleport', entityId: c.id, x: c.x, y: c.y, z: c.z, yaw: 0, pitch: 0, onGround: false });
   }

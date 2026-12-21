@@ -584,10 +584,13 @@ const findSpawn = (s, eid) => s.sent.find((p) => p && p.entityId === eid && /^(s
   const fp = findSpawn(s, f.id);
   ok('fishing bobber: spawn metadata HOOKED_ENTITY 8 INT and BITING 9 false', !!fp && bare(fp.name263) === 'fishing_bobber' && md[8] === 0 && md[9] === false, JSON.stringify({ 8: md[8], 9: md[9] }));
   f.x = 20.5; f.y = 63.5; f.z = 20.5;
-  s.fishTick(); // land in water -> wait
+  s.fishTick(); // land in water -> BOBBING
+  s.fishTick(); // lured timer
   f.waitT = 1;
+  s.fishTick(); // wait -> hooked timer
+  f.hookedT = 1;
   clear(s);
-  s.fishTick(); // bite
+  s.fishTick(); // hooked -> nibble/bite
   audit.scan();
   md = mergedState(audit, f.id);
   ok('fishing bobber: bite sends BITING 9 = true metadata', f.state === 'bite' && md[9] === true, JSON.stringify({ state: f.state, 9: md[9] }));

@@ -120,20 +120,25 @@ function build() {
 
   const defaultsPath = DEFAULTS_PATH;
   const maxDamageByName = new Map();
+  const enchantableByName = new Map();
   if (fs.existsSync(defaultsPath)) {
     for (const d of readJson(defaultsPath).items || []) {
       const md = d && d.defaults && d.defaults.max_damage;
       if (d && d.name && Number.isFinite(md) && md > 0) maxDamageByName.set(bare(d.name), md | 0);
+      const ev = d && d.defaults && d.defaults.enchantable && d.defaults.enchantable.value;
+      if (d && d.name && Number.isFinite(ev) && ev > 0) enchantableByName.set(bare(d.name), ev | 0);
     }
   }
   const items = {};
   const unresolved = [];
   for (const n of [...itemNames].sort()) {
     const md = maxDamageByName.get(n) || (maxDamageByName.get(n.replace(/^wooden_/, 'wood_')) || 0) | 0;
+    const ev = enchantableByName.get(n) || (enchantableByName.get(n.replace(/^wooden_/, 'wood_')) || 0) | 0;
     const r = rowByName.get(n);
     if (r) {
       const o = { id: r.id | 0, damage: 0, stackSize: r.stackSize || 64 };
       if (md) o.maxDamage = md;
+      if (ev) o.enchantable = ev;
       items[n] = o;
       continue;
     }
@@ -141,6 +146,7 @@ function build() {
     if (v) {
       const o = { id: v.r.id | 0, damage: v.v.metadata | 0, stackSize: v.r.stackSize || 64 };
       if (md) o.maxDamage = md;
+      if (ev) o.enchantable = ev;
       items[n] = o;
       continue;
     }
@@ -156,20 +162,52 @@ function build() {
     potions[k] = { damage: v.damage | 0, effects: v.effects || [] };
   }
 
-  // Enchantments: repo numeric ids (classic 1.8 ids + stable 70+ ids).
+  // Enchantments: repo numeric ids (classic 1.8 ids + stable 70+ ids) plus the
+  // real 26.3 definition fields used by EnchantmentHelper.selectEnchantment
+  // (min/max cost, supported/primary item holder sets, exclusive set).
   const ench = readJson(ENCH_PATH);
   const enchantments = {};
   for (const e of ench.enchantments || []) {
     const id = ench.ids && ench.ids[e.name] !== undefined ? ench.ids[e.name] : e.id;
-    enchantments[e.name] = { id: id | 0, maxLevel: e.maxLevel || 1, weight: e.weight || 1 };
+    enchantments[e.name] = {
+      id: id | 0,
+      maxLevel: e.maxLevel || 1,
+      weight: e.weight || 1,
+      minCost: e.minCost || { base: 1, per: 0 },
+      maxCost: e.maxCost || { base: 1, per: 0 },
+      supportedItems: e.supportedItems || null,
+      primaryItems: e.primaryItems || null,
+      exclusiveMembers: Array.isArray(e.exclusiveMembers) ? e.exclusiveMembers.slice() : [],
+    };
   }
 
   // Enchantment tags used by options (e.g. #minecraft:on_random_loot) and
-  // item tags for set_instrument options (#minecraft:regular_goat_horns).
+  // item tags for set_instrument options (#minecraft:regular_goat_horns) and
+  // enchantment supported/primary item holder sets.
   const tagSrc = readJson(TAGS_PATH).tags || {};
   const enchantTags = {};
   const onRandom = tagSrc.enchantment && tagSrc.enchantment.on_random_loot;
   if (onRandom && Array.isArray(onRandom.resolved)) enchantTags.on_random_loot = onRandom.resolved.slice();
+  const itemTags = {};
+  const neededItemTags = new Set();
+  for (const e of Object.values(enchantments)) {
+    for (const spec of [e.supportedItems, e.primaryItems]) {
+      const seen = new Set();
+      const collect = (v) => {
+        if (typeof v === 'string') {
+          if (v.startsWith('#minecraft:')) neededItemTags.add(bare(v.slice(1)));
+        } else if (Array.isArray(v)) v.forEach(collect);
+        else if (v && typeof v === 'object') {
+          for (const k of ['id', 'values', 'value']) if (v[k] !== undefined) collect(v[k]);
+        }
+      };
+      if (!seen.has(spec)) collect(spec);
+    }
+  }
+  for (const t of [...neededItemTags].sort()) {
+    const row = tagSrc.item && tagSrc.item[t];
+    if (row && Array.isArray(row.resolved)) itemTags[t] = row.resolved.slice();
+  }
   const instrumentTags = {};
   const goatTagPath = 'data/minecraft/tags/instrument/regular_goat_horns.json';
   if (zip.names().includes(goatTagPath)) {
@@ -196,6 +234,7 @@ function build() {
     potions,
     enchantments,
     enchantTags,
+    itemTags,
     instrumentTags,
   };
 }

@@ -17,7 +17,9 @@ const ITEM_INFO = DATA.items || {};
 const POTIONS = DATA.potions || {};
 const ENCHANTS = DATA.enchantments || {};
 const ENCH_TAGS = DATA.enchantTags || {};
+const ITEM_TAGS = DATA.itemTags || {};
 const INST_TAGS = DATA.instrumentTags || {};
+const ENCHANT_NAMES = Object.keys(ENCHANTS);
 
 const TABLE_NAMES = Object.keys(TABLES).sort();
 const _tableSet = new Set(TABLE_NAMES);
@@ -115,8 +117,8 @@ function resolveFloat(provider, rnd) {
   const t = bare(provider.type || 'constant');
   if (t === 'constant') return Number(provider.value) || 0;
   if (t === 'uniform') {
-    const min = Number(provider.min) || 0, max = Number(provider.max) || 0;
-    return min + rnd.nextFloat() * (max - min);
+    const min = Math.fround(Number(provider.min) || 0), max = Math.fround(Number(provider.max) || 0);
+    return Math.fround(min + Math.fround(rnd.nextFloat() * Math.fround(max - min)));
   }
   noteUnsupported('provider', t);
   return 0;
@@ -176,13 +178,16 @@ function checkConditions(cond, ctx, rnd) {
 function makeBaseStack(name, entry) {
   const n = bare(name);
   const kind = entry && entry._potionKind;
-  if (n === 'potion') return { id: 373, count: 1, damage: 0, nbt: null, _potionKind: 'potion', _stack: 1 };
-  if (n === 'splash_potion') return { id: 373, count: 1, damage: 0x4000, nbt: null, _potionKind: 'splash', _stack: 1 };
-  if (n === 'lingering_potion') return { id: 441, count: 1, damage: 0, nbt: null, _potionKind: 'lingering', _stack: 1 };
-  if (n === 'tipped_arrow') return { id: 440, count: 1, damage: 0, nbt: null, _potionKind: 'tipped', _stack: 64 };
+  if (n === 'potion') return { id: 373, count: 1, damage: 0, nbt: null, _name: n, _potionKind: 'potion', _stack: 1 };
+  if (n === 'splash_potion') return { id: 373, count: 1, damage: 0x4000, nbt: null, _name: n, _potionKind: 'splash', _stack: 1 };
+  if (n === 'lingering_potion') return { id: 441, count: 1, damage: 0, nbt: null, _name: n, _potionKind: 'lingering', _stack: 1 };
+  if (n === 'tipped_arrow') return { id: 440, count: 1, damage: 0, nbt: null, _name: n, _potionKind: 'tipped', _stack: 64 };
   const info = ITEM_INFO[n];
   if (!info) { noteUnsupported('item', n); return null; }
-  return { id: info.id | 0, count: 1, damage: info.damage | 0, nbt: null, _stack: info.stackSize || 64, _maxDamage: info.maxDamage || 0 };
+  return {
+    id: info.id | 0, count: 1, damage: info.damage | 0, nbt: null, _name: n,
+    _stack: info.stackSize || 64, _maxDamage: info.maxDamage || 0, _enchantable: info.enchantable || 0,
+  };
 }
 
 function ensureNbt(stack) {
@@ -190,15 +195,25 @@ function ensureNbt(stack) {
   return stack.nbt;
 }
 
-function addEnchant(stack, name, lvl) {
-  // Vanilla enchant_randomly / enchant_with_levels turn a plain book into an
-  // enchanted book (StoredEnchantments) before adding the enchantment.
+function isPlainBook(stack) {
   const bookInfo = ITEM_INFO.book || { id: 340, damage: 0 };
+  return (stack.id | 0) === (bookInfo.id | 0) && (stack.damage | 0) === (bookInfo.damage | 0);
+}
+
+function transmuteBook(stack) {
   const enchBook = ITEM_INFO.enchanted_book || { id: 403, damage: 0, stackSize: 1 };
-  if ((stack.id | 0) === (bookInfo.id | 0) && (stack.damage | 0) === (bookInfo.damage | 0)) {
-    stack.id = enchBook.id | 0; stack.damage = enchBook.damage | 0; stack._stack = enchBook.stackSize || 1;
-    if (stack.nbt && stack.nbt.ench) { stack.nbt.StoredEnchantments = stack.nbt.ench; delete stack.nbt.ench; }
-  }
+  stack.id = enchBook.id | 0; stack.damage = enchBook.damage | 0;
+  stack._stack = enchBook.stackSize || 1;
+  stack._name = 'enchanted_book';
+  stack._maxDamage = enchBook.maxDamage || 0;
+  stack._enchantable = enchBook.enchantable || 0;
+  if (stack.nbt && stack.nbt.ench) { stack.nbt.StoredEnchantments = stack.nbt.ench; delete stack.nbt.ench; }
+}
+
+function addEnchant(stack, name, lvl) {
+  // Vanilla EnchantmentHelper.enchantItem turns a plain book into an
+  // enchanted book (StoredEnchantments) before adding the enchantment.
+  if (isPlainBook(stack)) transmuteBook(stack);
   const en = ENCHANTS[bare(name)];
   if (!en) { noteUnsupported('enchant', bare(name)); return; }
   const level = Math.max(1, Math.min(en.maxLevel || 1, lvl | 0));
@@ -216,6 +231,7 @@ function addEnchant(stack, name, lvl) {
 }
 
 function enchantOptions(options) {
+  if (options === undefined || options === null) return ENCHANT_NAMES.slice();
   if (Array.isArray(options)) return options.map(bare);
   if (typeof options !== 'string') return [];
   const o = bare(options);
@@ -227,6 +243,146 @@ function enchantOptions(options) {
     return [];
   }
   return [o];
+}
+
+// HolderSet<Item> lookup for 26.3 enchantment supported_items/primary_items.
+function holderSetItems(spec, depth = 0) {
+  if (spec == null || depth > 4) return [];
+  if (typeof spec === 'string') {
+    if (spec.startsWith('#')) return (ITEM_TAGS[bare(spec.slice(1))] || []).slice();
+    return [bare(spec)];
+  }
+  if (Array.isArray(spec)) {
+    const out = [];
+    for (const v of spec) for (const n of holderSetItems(v, depth + 1)) out.push(n);
+    return out;
+  }
+  if (typeof spec === 'object') {
+    for (const k of ['values', 'value', 'id']) {
+      if (spec[k] !== undefined) return holderSetItems(spec[k], depth + 1);
+    }
+  }
+  return [];
+}
+
+function enchantmentSupportsItem(en, itemName) {
+  if (!en || !itemName) return false;
+  return holderSetItems(en.supportedItems).includes(itemName);
+}
+
+function enchantmentIsPrimaryItem(en, itemName) {
+  if (!enchantmentSupportsItem(en, itemName)) return false;
+  if (en.primaryItems == null) return true;
+  return holderSetItems(en.primaryItems).includes(itemName);
+}
+
+function enchantmentCompatible(a, b) {
+  if (!a || !b || a.name === b.name) return false;
+  const exA = Array.isArray(a.en.exclusiveMembers) ? a.en.exclusiveMembers : [];
+  const exB = Array.isArray(b.en.exclusiveMembers) ? b.en.exclusiveMembers : [];
+  return !exA.includes(b.name) && !exB.includes(a.name);
+}
+
+function mthNextInt(rnd, min, max) {
+  return min >= max ? min : min + rnd.nextInt(max - min + 1);
+}
+
+function weightedPickEnchant(list, rnd) {
+  let total = 0;
+  for (const e of list) total += e.en.weight | 0;
+  if (total <= 0) return null;
+  let pick = rnd.nextInt(total);
+  for (const e of list) {
+    pick -= e.en.weight | 0;
+    if (pick < 0) return e;
+  }
+  return null;
+}
+
+function availableEnchantmentResults(value, stack, source) {
+  const results = [];
+  const book = isPlainBook(stack);
+  const itemName = stack._name || stackNameOf(stack);
+  for (const name of source) {
+    const en = ENCHANTS[bare(name)];
+    if (!en || !(book || enchantmentIsPrimaryItem(en, itemName))) continue;
+    const minCost = en.minCost || { base: 1, per: 0 };
+    const maxCost = en.maxCost || { base: 1, per: 0 };
+    for (let level = en.maxLevel || 1; level >= 1; level--) {
+      const lo = (minCost.base || 0) + (minCost.per || 0) * (level - 1);
+      const hi = (maxCost.base || 0) + (maxCost.per || 0) * (level - 1);
+      if (value >= lo && value <= hi) {
+        results.push({ name: bare(name), en, level });
+        break;
+      }
+    }
+  }
+  return results;
+}
+
+// EnchantmentHelper.selectEnchantment + enchantItem for EnchantWithLevelsFunction.
+function enchantWithLevels(stack, mod, ctx, rnd) {
+  const baseCost = resolveInt(mod.levels, rnd);
+  let cost = baseCost;
+  const source = enchantOptions(mod.options);
+  const enchValue = stack._enchantable | 0;
+  if (!(enchValue > 0)) { if (isPlainBook(stack)) transmuteBook(stack); return; }
+  const bound = Math.trunc(enchValue / 4) + 1;
+  cost += 1 + rnd.nextInt(bound) + rnd.nextInt(bound);
+  // Java float arithmetic for (nextFloat()+nextFloat()-1.0F)*0.15F and the
+  // following Mth.clamp(Math.round(cost + cost*span), 1, MAX_VALUE).
+  const fsum = Math.fround(Math.fround(rnd.nextFloat()) + Math.fround(rnd.nextFloat()));
+  const span = Math.fround(Math.fround(fsum - 1) * Math.fround(0.15));
+  const fc = Math.fround(cost);
+  const adj = Math.fround(fc + Math.fround(fc * span));
+  cost = Math.round(adj);
+  if (cost < 1) cost = 1;
+  if (cost > 2147483647) cost = 2147483647;
+  let avail = availableEnchantmentResults(cost, stack, source);
+  const results = [];
+  if (avail.length) {
+    const first = weightedPickEnchant(avail, rnd);
+    if (first) results.push(first);
+    while (rnd.nextInt(50) <= cost) {
+      if (results.length) {
+        const target = results[results.length - 1];
+        avail = avail.filter((e) => enchantmentCompatible(target, e));
+      }
+      if (!avail.length) break;
+      const next = weightedPickEnchant(avail, rnd);
+      if (next) results.push(next);
+      cost = Math.trunc(cost / 2);
+    }
+  }
+  // EnchantmentHelper.enchantItem changes a BOOK even when selection is empty.
+  if (isPlainBook(stack)) transmuteBook(stack);
+  for (const r of results) addEnchant(stack, r.name, r.level);
+  if (mod.include_additional_cost_component && ctx.additionalCostAllowed && !stack._discard && baseCost > 0) {
+    ensureNbt(stack).additional_trade_cost = baseCost;
+  }
+}
+
+// EnchantRandomlyFunction: filter options by canEnchant (books skip it), pick
+// one with Util.getRandomSafe, then roll Mth.nextInt(1, maxLevel).
+function enchantRandomly(stack, mod, ctx, rnd) {
+  const source = enchantOptions(mod.options);
+  const book = isPlainBook(stack);
+  const itemName = stack._name || stackNameOf(stack);
+  const onlyCompatible = mod.only_compatible !== false;
+  const list = source.filter((n) => {
+    const en = ENCHANTS[bare(n)];
+    return !!en && (book || !onlyCompatible || enchantmentSupportsItem(en, itemName));
+  });
+  if (!list.length) return;
+  const name = bare(list[rnd.nextInt(list.length)]);
+  const en = ENCHANTS[name];
+  const maxLevel = en.maxLevel || 1;
+  const level = mthNextInt(rnd, 1, maxLevel);
+  if (isPlainBook(stack)) transmuteBook(stack);
+  addEnchant(stack, name, level);
+  if (mod.include_additional_cost_component && ctx.additionalCostAllowed) {
+    ensureNbt(stack).additional_trade_cost = 2 + rnd.nextInt(5 + level * 10) + 3 * level;
+  }
 }
 
 function pickWeighted(list, weightOf, rnd) {
@@ -252,10 +408,15 @@ function applyModifier(stack, mod, ctx, rnd) {
       break;
     }
     case 'set_damage': {
+      // SetItemDamageFunction: non-damageable items are left untouched.
+      const md = stack._maxDamage | 0;
+      if (!(md > 0)) break;
       const frac = Math.max(0, Math.min(1, resolveFloat(mod.damage, rnd)));
-      const md = stack._maxDamage || 0;
-      if (md > 0) stack.damage = Math.floor((1 - frac) * md) | 0;
-      else ensureNbt(stack).damage_fraction = frac;
+      const add = !!mod.add;
+      const base = add ? Math.fround(1 - Math.fround((stack.damage | 0) / md)) : 0;
+      const clamped = Math.max(0, Math.min(1, Math.fround(Math.fround(frac) + base)));
+      const pct = Math.fround(1 - Math.fround(clamped));
+      stack.damage = Math.floor(Math.fround(pct * Math.fround(md))) | 0;
       break;
     }
     case 'set_potion': {
@@ -267,21 +428,11 @@ function applyModifier(stack, mod, ctx, rnd) {
       break;
     }
     case 'enchant_randomly': {
-      const list = enchantOptions(mod.options || []);
-      if (!list.length) break;
-      const name = list[rnd.nextInt(list.length)];
-      addEnchant(stack, name, 1);
+      enchantRandomly(stack, mod, ctx, rnd);
       break;
     }
     case 'enchant_with_levels': {
-      const lvl = resolveInt(mod.levels, rnd);
-      const list = enchantOptions(mod.options || []);
-      if (!list.length) break;
-      const name = pickWeighted(list, (n) => (ENCHANTS[n] && ENCHANTS[n].weight) || 1, rnd);
-      if (!name) break;
-      const en = ENCHANTS[name];
-      const cap = Math.max(1, Math.min(en ? en.maxLevel || 1 : 1, Math.floor(lvl / 2) + 1));
-      addEnchant(stack, name, Math.min(cap, 1 + (lvl > 0 ? rnd.nextInt(cap) : 0)));
+      enchantWithLevels(stack, mod, ctx, rnd);
       break;
     }
     case 'set_enchantments': {
@@ -317,14 +468,71 @@ function applyModifier(stack, mod, ctx, rnd) {
       break;
     }
     case 'exploration_map': {
+      const zoom = mod.zoom !== undefined ? (Number(mod.zoom) | 0) : 2;
+      const decoration = bare(mod.decoration || 'woodland_mansion');
+      const skipExisting = mod.skip_existing_chunks !== false;
+      const searchRadius = mod.search_radius !== undefined ? (Number(mod.search_radius) | 0) : 50;
+      const origin = ctx.origin || null;
+      let target = ctx.mapTarget || origin;
+      // Server / real-world locator: ExplorationMapFunction finds the nearest
+      // structure from the destination tag. A null result means no structure
+      // was found, and vanilla returns the original item unchanged (no filled
+      // map conversion, no map allocation). Undefined keeps the standalone
+      // evaluator fallback (loot origin) for callers without a world.
+      if (typeof ctx.mapLocate === 'function') {
+        let located;
+        try {
+          located = ctx.mapLocate({
+            zoom, decoration, destination: mod.destination || null,
+            skipExisting, origin, searchRadius,
+          });
+        } catch { located = undefined; }
+        if (located === null) break;
+        if (located && Number.isFinite(Number(located.x)) && Number.isFinite(Number(located.z))) {
+          target = { x: Number(located.x) | 0, y: Number(located.y) || (origin ? origin.y | 0 : 0), z: Number(located.z) | 0 };
+        }
+      }
       const fm = ITEM_INFO.filled_map;
-      if (fm) { stack.id = fm.id | 0; stack.damage = fm.damage | 0; stack._stack = fm.stackSize || 64; stack._maxDamage = fm.maxDamage || 0; }
+      if (fm) {
+        stack.id = fm.id | 0; stack.damage = fm.damage | 0; stack._stack = fm.stackSize || 64;
+        stack._maxDamage = fm.maxDamage || 0; stack._name = 'filled_map';
+      }
       const nbt = ensureNbt(stack);
-      const seed = ctx.seedBase | 0;
-      ctx.mapSeq = (ctx.mapSeq || 0) + 1;
-      nbt.map_id = ((seed ^ Math.imul(ctx.mapSeq, 0x9E3779B1)) & 0x7fffffff) | 0;
-      nbt.map_decoration = bare(mod.decoration || '');
+      let allocated = null;
+      if (typeof ctx.mapAlloc === 'function') {
+        try {
+          allocated = ctx.mapAlloc({
+            zoom, decoration, destination: mod.destination || null,
+            skipExisting, origin, targetX: target ? target.x : null, targetZ: target ? target.z : null,
+            searchRadius,
+          });
+        } catch { allocated = null; }
+      }
+      let mapId;
+      if (allocated && typeof allocated === 'object' && allocated.id !== undefined) mapId = allocated.id | 0;
+      else if (allocated !== null && allocated !== undefined) mapId = allocated | 0;
+      else {
+        // Standalone evaluator fallback (no level map storage): deterministic
+        // id; callers with a level map allocator receive the real free id.
+        const seed = ctx.seedBase | 0;
+        ctx.mapSeq = (ctx.mapSeq || 0) + 1;
+        mapId = ((seed ^ Math.imul(ctx.mapSeq, 0x9E3779B1)) & 0x7fffffff) | 0;
+      }
+      nbt.map_id = mapId;
+      // Legacy map items use the damage/metadata field as the map id; the
+      // held-map path reads it there while frames also see nbt.map_id.
+      stack.damage = mapId | 0;
+      nbt.map_scale = zoom;
+      nbt.map_tracking = true;
+      nbt.map_unlimited_tracking = true;
+      nbt.map_decoration = decoration;
+      nbt.map_skip_existing_chunks = skipExisting;
       if (mod.destination) nbt.map_destination = String(mod.destination);
+      const tx = allocated && typeof allocated === 'object' && Number.isFinite(allocated.x) ? allocated.x : (target ? target.x | 0 : null);
+      const tz = allocated && typeof allocated === 'object' && Number.isFinite(allocated.z) ? allocated.z : (target ? target.z | 0 : null);
+      if (tx !== null && tz !== null) {
+        nbt.map_decorations = { '+': { type: decoration, x: tx, z: tz, rot: 180 } };
+      }
       break;
     }
     case 'filtered': {
@@ -395,9 +603,29 @@ function applyModifiers(stack, mod, ctx, rnd) {
 }
 
 // ---- table evaluation ------------------------------------------------------
-function expandEntry(entry, ctx, rnd, out, depth) {
+// LootPool.addRandomItem expands entries first, filters conditions/weights, then
+// picks by weight; a single valid entry consumes no RNG draw (26.3 LootPool).
+function collectEntryCandidates(entry, ctx, rnd, out, skipCondition = false) {
   if (!entry || typeof entry !== 'object') return;
-  if (entry.condition && !checkConditions(entry.condition, ctx, rnd)) return;
+  if (!skipCondition && entry.condition && !checkConditions(entry.condition, ctx, rnd)) return;
+  const t = bare(entry.type || '');
+  if (t === 'alternatives') {
+    for (const k of entry.children || []) {
+      if (!k || typeof k !== 'object') continue;
+      if (k.condition && !checkConditions(k.condition, ctx, rnd)) continue;
+      collectEntryCandidates(k, ctx, rnd, out, true);
+      return; // first passing alternative is expanded
+    }
+    return;
+  }
+  const raw = entry.weight === undefined ? 1 : Number(entry.weight) || 0;
+  const weight = Math.max(0, raw | 0);
+  if (weight > 0) out.push({ entry, weight });
+}
+
+function expandEntry(entry, ctx, rnd, out, depth, skipCondition = false) {
+  if (!entry || typeof entry !== 'object') return;
+  if (!skipCondition && entry.condition && !checkConditions(entry.condition, ctx, rnd)) return;
   const t = bare(entry.type || '');
   if (t === 'item') {
     const base = makeBaseStack(entry.name, entry);
@@ -443,20 +671,25 @@ function rollTableObjectInto(table, ctx, rnd, out, depth) {
     if (!(rolls > 0)) continue;
     const entries = Array.isArray(pool.entries) ? pool.entries : [];
     if (!entries.length) continue;
-    const totalWeight = entries.reduce((a, e) => a + Math.max(0, e && e.weight !== undefined ? Number(e.weight) || 0 : 1), 0);
-    if (totalWeight <= 0) continue;
     for (let r = 0; r < rolls; r++) {
-      // Vanilla picks one entry by weight, then expands it (conditions are
-      // evaluated during expansion).
-      let pick = rnd.nextInt(totalWeight);
-      let chosen = entries[entries.length - 1];
-      for (const e of entries) {
-        const w = Math.max(0, e && e.weight !== undefined ? Number(e.weight) || 0 : 1);
-        if (pick < w) { chosen = e; break; }
-        pick -= w;
+      // Vanilla LootPool.addRandomItem: expand entries and keep only those
+      // whose conditions pass and weight > 0; a single valid entry is used
+      // without a random draw.
+      const candidates = [];
+      for (const e of entries) collectEntryCandidates(e, ctx, rnd, candidates);
+      let totalWeight = 0;
+      for (const c of candidates) totalWeight += c.weight;
+      if (totalWeight <= 0) continue;
+      let chosen = candidates[candidates.length - 1];
+      if (candidates.length > 1) {
+        let pick = rnd.nextInt(totalWeight);
+        for (const c of candidates) {
+          if (pick < c.weight) { chosen = c; break; }
+          pick -= c.weight;
+        }
       }
       const tmp = [];
-      expandEntry(chosen, ctx, rnd, tmp, depth + 1);
+      expandEntry(chosen.entry, ctx, rnd, tmp, depth + 1, true);
       for (const s of tmp) {
         if (pool.modifier) {
           applyModifiers(s, pool.modifier, ctx, rnd);
@@ -490,15 +723,28 @@ export function rollStructureLoot(tableName, opts = {}) {
     block: opts.block || null,
     blockState: opts.blockState || null,
     seedBase: Number(seed & 0x7fffffffn) | 0,
+    origin: opts.origin || null,
+    mapTarget: opts.mapTarget || null,
+    mapLocate: typeof opts.mapLocate === 'function' ? opts.mapLocate : null,
+    mapAlloc: typeof opts.mapAlloc === 'function' ? opts.mapAlloc : null,
+    additionalCostAllowed: !!opts.additionalCostAllowed,
   };
   const stacks = [];
   rollTableInto(tableName, ctx, rnd, stacks, 0);
   return fillSlots(stacks, rnd, slotCount);
 }
 
+function cloneStack(s, count) {
+  return {
+    id: s.id | 0, count: count === undefined ? s.count | 0 : count | 0, damage: s.damage | 0,
+    nbt: s.nbt && typeof s.nbt === 'object' ? JSON.parse(JSON.stringify(s.nbt)) : null,
+  };
+}
+
 function fillSlots(stacks, rnd, slotCount) {
   const slots = new Array(slotCount).fill(null);
-  const live = [];
+  const rolled = [];
+  // LootTable.createStackSplitter: split rolled stacks into max-stack chunks.
   for (const s of stacks) {
     if (!s || s._discard) continue;
     let count = s.count | 0;
@@ -506,19 +752,37 @@ function fillSlots(stacks, rnd, slotCount) {
     const maxStack = Math.max(1, s._stack || 64);
     while (count > 0) {
       const take = Math.min(count, maxStack);
-      live.push({ id: s.id | 0, count: take, damage: s.damage | 0, nbt: s.nbt && typeof s.nbt === 'object' ? JSON.parse(JSON.stringify(s.nbt)) : null });
+      rolled.push(cloneStack(s, take));
       count -= take;
     }
   }
-  if (!live.length) return slots;
-  // Vanilla 1.21+ fills a container by shuffling the empty slot list and the
-  // rolled item list, then splitting stacks across the available slots.
+  if (!rolled.length) return slots;
+  // LootTable.fill: getAvailableSlots first (Util.shuffle), then
+  // shuffleAndSplitItems (splittable >1 stacks, random split, final shuffle).
   const free = [];
   for (let i = 0; i < slotCount; i++) free.push(i);
   shuffle(free, rnd);
-  shuffle(live, rnd);
-  for (const stack of live) {
-    if (!free.length) break; // overflow drops: no slot left
+  const result = [];
+  const splittable = [];
+  for (const s of rolled) {
+    if (s.count > 1) splittable.push(s);
+    else result.push(s);
+  }
+  while (slotCount - result.length - splittable.length > 0 && splittable.length) {
+    const idx = mthNextInt(rnd, 0, splittable.length - 1);
+    const stack = splittable.splice(idx, 1)[0];
+    const remove = mthNextInt(rnd, 1, Math.trunc(stack.count / 2));
+    const copy = cloneStack(stack, remove);
+    stack.count -= remove;
+    if (stack.count > 1 && rnd.nextBoolean()) splittable.push(stack);
+    else result.push(stack);
+    if (copy.count > 1 && rnd.nextBoolean()) splittable.push(copy);
+    else result.push(copy);
+  }
+  for (const s of splittable) result.push(s);
+  shuffle(result, rnd);
+  for (const stack of result) {
+    if (!free.length) break; // vanilla warns and stops when the container is full
     slots[free.pop()] = stack;
   }
   return slots;

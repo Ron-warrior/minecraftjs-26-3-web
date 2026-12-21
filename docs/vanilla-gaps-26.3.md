@@ -9,8 +9,15 @@ were read first; the rows marked **matches** are now pinned by a test that
 asserts his number, so a future change that breaks parity fails
 (`tests/test-parity-*.mjs`, 30 files, 1,184 checks, re-run 2026-12-20).
 
-Updated 2026-12-20: parity lock count, chiseled bookshelf, hanging signs,
-armadillo and 26.3 item names below reflect the current tree at main `9c1ed3b9`.
+Updated 2026-12-21: parity lock count, chiseled bookshelf, hanging signs,
+armadillo and 26.3 item names below reflect the current tree at main `dfab2eb8`
+with item 13 complete (exact `OceanMonumentPieces` generator with the 29-block
+surrounding gate, exact `TemplateFeature`/`FossilFeature` JS path,
+hanging-sign models and back-face editor, per-item bookshelf spines, the
+scheduled waterlogging fluid tick queue, Rust piglin barter NBT through
+`EV_SPAWN_DROP`, the gap-1 loot/spawn fixes and real other-entity
+physics/interpolation). Remaining limits with plain reasons are listed below
+and in `docs/parity-audit-26.3.md`.
 Item 10 (structure template fidelity) makes the structure templates, jigsaw
 assembly, processor lists, template chest loot/entities and biome gates real;
 the remaining approximations are listed in section 4b.
@@ -130,9 +137,9 @@ section 2, each with its own reason and its own locked number.
 | Behaviour (his doc) | Why not | Closest real alternative |
 |---|---|---|
 | Fabulous graphics: separate colour/depth layers per category, premultiplied composition (`fabulous-rendering.md`) | the renderer has one colour target and one depth target per frame; there is no layer split, no per-layer depth copy and no composition program | Fast and Fancy exist and are correct; a third mode needs the layer system first |
-| Chiseled bookshelf: six slots, hit-point to slot mapping, `bookshelf_books` tag (`bookshelf-parity.md`) | item 12 wires the chiseled bookshelf (`chiseled_bookshelf` id 512): six-slot block entity, click insert/remove with the real `bookshelf_books` tag, sounds and drops, comparator output, NBT save/load and renderer (`bookshelfSigns263.js`, `server.js`, `tile-renderer.js`); spines are coloured by occupied slot bits rather than per-item textures | 258-check gate `tests/test-bookshelf-signs263.mjs`; owner files `app/js/world/bookshelfSigns263.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
+| Chiseled bookshelf: six slots, hit-point to slot mapping, `bookshelf_books` tag (`bookshelf-parity.md`) | item 12 wires the chiseled bookshelf (`chiseled_bookshelf` id 512): six-slot block entity, click insert/remove with the real `bookshelf_books` tag, sounds and drops, comparator output, NBT save/load and renderer (`bookshelfSigns263.js`, `server.js`, `tile-renderer.js`). Item 13 renders per-item spine textures and models for `book`, `enchanted_book`, `written_book`, `writable_book` and `knowledge_book` (`chiseled-bookshelf263.js`, `gen-textures.js`); vanilla 26.3 ships only generic occupied/empty slot sprites, so the five sprites are generated at the atlas from real 26.3 item palettes. No browser visual check was run for the new meshes | 258-check gate `tests/test-bookshelf-signs263.mjs` plus 297-check `tests/test-chiseled-bookshelf263.mjs`; owner files `app/js/render/chiseled-bookshelf263.js`, `app/js/render/gen-textures.js`, `app/js/world/bookshelfSigns263.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
 | Decorated pot: sherd sides, placement, wobble, brushing (`archaeology-pot-parity.md`) | Fixed in audit item 7: `decorated_pot` is live; the 3x3 cross recipe stores the four faces (back/left/right/front) with all 23 real sherds, placement stores/syncs/saves the block entity `sherds` tag, the break drop keeps `pot_decorations`, and the client renders the real body plus pattern textures. Item 12 wires wobble animation, item insert/remove clicks/sounds, comparator output by item, brushing and the 6 archaeology loot tables | 103-check gate `tests/test-pot-behaviours263.mjs`; the `7`/`10`-tick wobble, `200`-tick brush and every-tenth-tick particle constants stay tested |
-| Hanging signs: 60-pixel wrap, chains (`sign-banner-parity-1.20.6.md`) | item 12 wires the hanging-sign block entity and renderer (`oak_hanging_sign`, `crimson_hanging_sign`, etc.): wall/ceiling attach, support drop, editor, wax/glow/color, front/back text, NBT save/load and text rendering; the board mesh reuses the sign board and the editor UI edits the front four lines (back text is stored/rendered/NBT-saved and editable via packet/helper) | 258-check gate `tests/test-bookshelf-signs263.mjs`; the sign layout helper still takes a width, so a 60-pixel call keeps 8 glyphs |
+| Hanging signs: 60-pixel wrap, chains (`sign-banner-parity-1.20.6.md`) | item 12 wires the hanging-sign block entity and renderer (`oak_hanging_sign`, `crimson_hanging_sign`, etc.): wall/ceiling attach, support drop, editor, wax/glow/color, front/back text, NBT save/load and text rendering. Item 13 uses the real 26.3 hanging-sign blockstate models for all 13 wood types (ceiling unattached `rot_0..3`, ceiling attached `attached_rot_0..3`, wall `wall_hanging_sign`; boards, wall brackets and chain links with real atlas textures and exact text transform, 60 px width, 9 px line height), and the editor edits four lines on both front and back faces (`hanging-sign263.js`, `sign.js`, `server.js`, packets carry `side`). The native chunk mesher emits the hanging-sign model and the tile renderer draws text plus a fallback model only, guarded against double-draw (all 936 states have MODEL shape); no browser visual check was run for the new meshes | 258-check gate `tests/test-bookshelf-signs263.mjs` plus 328-check `tests/test-hanging-signs263.mjs`; owner files `app/js/render/hanging-sign263.js`, `app/js/gui/screens/sign.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
 | Armadillo, wolf variants, snake plant, bat full-scale model (`armored-paws-parity.md`) | armadillo, camel, sniffer and the other 26.3-era mobs are live now (87/87 mobs), and item 9 added per-mob AI including armadillo rolling/scute, sniffer digging and warden sensing; wolf variants keep the legacy index tables and the bat full-scale model stays 1.8 form; no snake plant content | the existing wolf/cat/ocelot models and dye colours; this is the remaining open gap tracked in section 4 |
 | Chat signing, reporting, trust indicators (`chat-*` docs) | there is no Mojang session server and no signed-chat endpoint; singleplayer has no chat signature at all | plain chat and the LAN chat channel |
 | Protocol 766/762 packet audits (`packet-parity-1.20.6`, `protocol-758`) | this client speaks its own LAN transport plus a protocol-777 codec; those audits are for a different wire version | the 777 codec and the LAN transport keep working |
@@ -220,7 +227,7 @@ rules:
   and `trial_chambers` (all categories empty).
 - **Rust template painter.** `rustcore/src/templates.rs` paints precompiled
 templates from `app/assets/minecraft/structure-templates-paint.bin`
-  (1,507,116 bytes; wasm 1,585,147 bytes) and returns a fallback flag when a
+  (1,507,116 bytes; wasm 1,585,301 bytes) and returns a fallback flag when a
   piece is painted in JS. Its parity test compares Rust and JS block sets on
   all 1,511 templates at rotation 0 and 250+ templates × 4 rotations × 3
   mirrors (4,553 checks, 0 differences).
@@ -244,23 +251,88 @@ templates from `app/assets/minecraft/structure-templates-paint.bin`
   (JS prefix bug fixed; `cave_air`/`void_air` adjacency in JS and Rust), a
   real `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` port in JS and Rust, and
   the aquifer global fluid picker `y < Math.min(-54, sea_level)`.
-- **Item 12 closure.** Waterlogging now runs a neighbour fill loop in
-  `template263.js`, `templates-pass263.js` and `server.js`; the server
-  structure block-entity maps (`structureBlockEntities`,
-  `structureEntitiesAll`, `structureEntitiesSpawned`, `blockEntityExtra`)
-  save and restore with the world; the procedural `ocean_monument` lays out
-  the real 58x23x58 y39..61 footprint (prismarine-brick shell/roof, dark
-  prismarine frame, sea-lantern windows, four water entrances, flooded
-  interior, four sponge wings, pillars and 2x2x2 gold-block core).
-  Gate: `tests/test-item12-part9-263.mjs`.
-- **Approximations that remain.** The procedural `ocean_monument` is not the
-  vanilla `OceanMonumentPieces` room graph/RNG (no monument templates in
-  26.3); the browser full-cube classification uses a tag/name heuristic;
-  multi-palette selection uses the caller-supplied placement random; loot
-  details (enchant_with_levels picks one weighted enchant, set_damage uses the
-  legacy damage field, exploration_map uses a synthetic map id, slot placement
-  uses shuffle/split) and the 1/3 spawn-override pack chance are
-  approximations; 16 template/fossil features stay on the JS fallback.
+- **Item 12 and item 13 closure.** Item 12 saved the server structure
+  block-entity maps (`structureBlockEntities`, `structureEntitiesAll`,
+  `structureEntitiesSpawned`, `blockEntityExtra`) with the world. Item 13
+  replaces the bounded waterlogging neighbour pass with the real scheduled
+  fluid tick queue: waterlogged cells are water sources at the 5-tick water
+  delay, spread one hop per scheduled tick, keep `wl` flags across
+  `rebaseQueue` and dimension state packing, fall back to JS for
+  waterlog-relevant Rust fluid batches, and template placement follows
+  `StructureTemplate.APPLY_WATERLOGGING` (`template263.js`,
+  `templates-pass263.js`, `server.js`; pacing cap 150 entries / 8 ms per tick
+  retained). Item 13 also ports the real 26.3 `OceanMonumentPieces` generator
+  (`app/js/local/vanilla26/ocean-monument263.js`): full room-definition graph
+  and RNG order, all 12 piece IDs, all fitters, N/E/S/W orientation order,
+  every `postProcess` block/write order, sea-level handling, the gold core,
+  wet-sponge clusters and the three elder guardian spawns.   `structures263.js` returns the real start, applies the real 29-block
+  `required_ocean_monument_surrounding` quart cube around `chunkMin+9` at sea
+  level and checks `has_structure/ocean_monument` at the real
+  `onTopOfChunkCenter` stub height (`getFirstOccupiedHeight = getBaseHeight -
+  1`, chunk middle) before creating a start; `generator263.js` merges the
+  guardian structure entities, and the Rust structures facade delegates
+  monument starts, painting and entity records to the shared JS exact
+  generator; the deterministic shell stays only as the exception fallback. The 16
+  template/fossil placed entries now run exact 26.3 `TemplateFeature` and
+  `FossilFeature` algorithms on the JS path (28 real `.nbt` templates load);
+  the Rust kernel still marks `template`/`fossil` unsupported. Item 13 carries
+  piglin barter NBT through Rust `EV_SPAWN_DROP` fields 8-11 so enchanted
+  books use `StoredEnchantments` and iron boots use `ench` at the rolled soul
+  speed level, matching the JS roll, and closes gap-1 loot/spawn details:
+  full 26.3 `EnchantmentHelper` behaviour for
+  `enchant_with_levels`/`enchant_randomly` (costs, primary/supported item
+  tags, weights, compatibility, book transmutation, multiple compatible
+  enchants and real levels), fractional `set_damage`, exact `LootTable.fill`
+  slot shuffle/split, `LootPool` condition filtering, `alternatives`
+  selection and single-entry no-RNG draws, `exploration_map` real server map
+  allocation (`MapItemSavedData.createFresh` grid snap, `map_id` NBT and
+  legacy damage field), the real `ChunkGenerator.findNearestMapStructure`
+  locator with target `MapItemSavedData` decoration and map-packet/client
+  save/draw, spawn-override pack chance/RNG order (old 1/3 gate and presence
+  RNG consumption removed), and the real
+  `NaturalSpawner.spawnCategoryForPosition` group placement loop on surface,
+  water and Nether paths. Leashes, fishing, boats,
+  minecarts, conduit particles and displays now use real 26.3
+  physics/interpolation; display base NBT/flags are carried and display
+  silence is exact because 26.3 has zero display sound events. Gates:
+  `tests/test-ocean-monument263.mjs` 78,
+  `tests/test-template-features263.mjs` 68,
+  `tests/test-fluid-tick-queue263.mjs` 44,
+  `tests/test-piglin-rust-nbt263.mjs` 102,
+  `tests/test-remaining-gaps263.mjs` 67, updated
+  `tests/test-item12-part9-263.mjs` 50; updated related gates:
+  `tests/test-spawn-overrides263.mjs` 198, `tests/test-minecarts263.mjs` 294,
+  `tests/test-leash263.mjs` 102,
+  `tests/test-fishing263.mjs` 612, `tests/test-conduit263.mjs` 99,
+  `tests/test-displays263.mjs` 127, `tests/test-hanging-signs263.mjs` 328,
+- **Limits with plain reasons that remain.** Tag numeric ids are not stored:
+  the 26.3 client jar has no numeric tag-id report (`registries.json`) and
+  `TagNetworkSerialization` keys tags by resource location while its numeric
+  lists are registry entry ids, not tag ids; resource-name tags with resolved
+  member lists are the closest real alternative. Concentric-ring strongholds
+  use the separate eye-of-ender locator rather than exploration-map scanning,
+  and legacy binary/proto-modern map packet decoders lack the full 26.3
+  map-data wire layout; spawn group placement uses the default max
+  cluster/group size 4 and checks loaded chunks/player distance rather than
+  full `SpawnPlacements`/collision checks; minecart collision uses the
+  server's simple solid-cell checks instead of
+  full `Entity.move` AABB resolution and furnace-cart propulsion retains the
+  0.0075 rail push; the live fishing call uses a fresh JavaRandom seed instead
+  of a world `gameplay/fishing` sequence (seeded calls are exact); leash
+  controlled/aggravation state uses legacy mob fields and persisted holder
+  descriptors only create player/fence holders; arbitrary hex display text
+  colours map to the nearest legacy colour code in the font mesh path; the
+  local area-cloud packet shape sends 6 ring clusters per tick rather than
+  vanilla random disc positions (count and cadence are exact). Minecart rail
+  curves/exits/slopes/conductor, fishing loot rolls and enchantments,
+  per-entity `canBeLeashed` and quad-leash rules, conduit's real nautilus sprite
+  and flight, display item-context transforms/shadows/text and exact area-cloud
+  counts are real. The browser full-cube classification uses a tag/name
+  heuristic; multi-palette selection uses the caller-supplied placement random;
+  the Rust kernel still marks the 16 exact-JS template/fossil features
+  unsupported; Rust does not duplicate the monument room-graph code (its
+  facade reuses the JS exact generator). No browser visual check was run for
+  the new hanging-sign, bookshelf, vehicle or display rendering.
 
 ## 5. What the numbers mean for a player
 
