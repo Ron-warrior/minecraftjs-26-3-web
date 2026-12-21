@@ -821,3 +821,19 @@ per-call scale it is not faster than the JS reference, but every compared
 state, queue, drop, sound and block action matches. The full
 `tests/test-263-all.sh` suite stays green, including oracle263 on both seeds,
 worldgen-parity and terrain-share.
+
+## Item 11: Beardifier terrain adaptation
+
+Item 11 moves structure terrain adaptation out of the post-paint pass and
+into the density path: `final_density` already ends in the
+`minecraft:beardifier` node, and the JS density sampler and the Rust `d263`
+op array (new `BEARDIFIER` op, fed by `d263_beardifier_set`) evaluate it per
+block column with the vanilla `beard_thin`/`beard_box`/`bury`/`encapsulate`
+and junction formulas. The terrain stage still fills the same 4x8x4
+interpolation grid and per-block volume; piece collection only runs for
+chunks near assembled starts. Strongholds (concentric rings) are included via
+the new `structures2_ring_positions` export, and the live Nether/End bridge
+sets and clears the shared d263 Beardifier around each chunk call (using a
+base raw Nether cache without beardifier for structure heights, so
+`nether_fossil` pieces cannot recurse into terrain generation). The measured
+numbers above pre-date item 11 and were not re-measured for it.

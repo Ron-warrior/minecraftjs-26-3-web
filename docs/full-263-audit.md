@@ -96,15 +96,28 @@ data.
   (shipwreck, ocean ruin, ruined portal, igloo, nether fossil, end city,
   woodland mansion), 21 real structure sets, per-def biome tags and dimension
   gates (bastion_remnant, nether_fossil and ruined_portal_nether only dim 1;
-  end_city only dim 2), terrain matching, terrain adaptation pass, template
+  end_city only dim 2), terrain matching, template
   block entities/chest loot/spawners/entities on chunks, 137 real structure
   loot tables (decorated pots roll their real `pots/trial_chambers/*` table
   into the single-slot `chestLoot` map and `structureBlockEntities` entries
   clear on block clear), spawn overrides per real JSON, and the Rust template
-  painter (1,507,116-byte pack, wasm 1,510,032 bytes) with a JS fallback flag
-  and 4,553 parity checks.
-- Still approximated: terrain adaptation is a post-pass (beard kernel ring,
-  conservative bury, 3-block tuff/stone encapsulate shell), `ocean_monument`
+  painter (1,507,116-byte pack, wasm 1,525,878 bytes) with a JS fallback flag
+  and 4,553 parity checks. Item 11 replaces the terrain-adaptation pass with
+  a real Beardifier density pass in the JS and Rust terrain paths
+  (  `final_density`'s `minecraft:beardifier` node; real `beard_thin`,
+  `beard_box`, `bury`, `encapsulate` and junction terms; no post-paint pass;
+  strongholds included via `structures2_ring_positions`; Nether/End set and
+  clear the shared d263 Beardifier per chunk),
+  and closes the ore/sculk/aquifer gaps from the webcraft reference:
+  real `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` behaviour in JS and Rust
+  (`sculk-patch263.js`, `features_gap_g2.rs`), real `ScatteredOreFeature`
+  offsets/`RuleTest`/`isAir()` adjacency (the JS prefix bug is fixed and ore
+  adjacency accepts `cave_air`/`void_air`), and the aquifer global fluid
+  picker `y < Math.min(-54, sea_level)`. The webcraft `OreFeature`,
+  `MaterialSystem` and `StructureTemplate` twins are optimisation-only, and
+  the `ConcentricRingsStructurePlacement` patch only changes a ring-position
+  accessor and radius config.
+- Still approximated: `ocean_monument`
   stays procedural (no monument templates in 26.3), waterlogging neighbour
   fill is not reproduced, loot/spawn details from gap 1, and the new server
   block entity maps are in memory only.
@@ -114,9 +127,11 @@ data.
 Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
 
 1. **Structure template leftovers (S).**
-   `app/js/local/vanilla26/templates-pass263.js`, `terrain-fit263.js`,
-   `template263.js`, `spawn-overrides263.js`, `loot-structure263.js`,
-   `server.js`.
+   `app/js/local/vanilla26/templates-pass263.js`, `beardifier263.js`,
+   `terrain-fit263.js`, `template263.js`, `spawn-overrides263.js`,
+   `loot-structure263.js`, `server.js` (procedural `ocean_monument`,
+   waterlogging neighbour fill, loot/spawn approximations, in-memory block
+   entity maps).
 2. **Other entity approximations (S-M).**
    `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `fishing263.js`,
    `leash263.js`, `area-cloud263.js`, `conduit263.js`, `display263.js`,
@@ -166,10 +181,15 @@ Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
   poison arrows; added-mob AI state save/load persistence).
 - Structure template fidelity (item 10): real template engine, jigsaw
   assembler, processor lists, non-jigsaw family layouts, structure sets and
-  starts from JSON, biome gates, terrain matching and adaptation pass,
-  template block entities/chest loot/entities, spawners, spawn overrides,
+  starts from JSON, biome gates, terrain matching, template
+  block entities/chest loot/entities, spawners, spawn overrides,
   137 real structure loot tables (hand-coded chest pool removed), and the
   Rust template painter with JS fallback flag.
+- Terrain adaptation (item 11): real Beardifier density pass in the JS and
+  Rust terrain paths (`final_density`'s `minecraft:beardifier` node; real
+  `beard_thin`, `beard_box`, `bury`, `encapsulate` and junction terms;
+  post-paint pass removed); pieces from assembled starts, start heights from
+  base terrain without beardifier.
 
 ## 7. Checks run on 2026-12-20
 
@@ -195,9 +215,15 @@ including the 30 parity lock files (1,184 checks), `test-registries263`
 `test-sound-engine263` 83, `test-entity-sound-map263` 10,076,
 `test-features263` (`GATE=1`), `test-creative263-tabs` 164.
 Item 10 gates: `test-template-engine263` 210, `test-jigsaw-engine263` 237,
-`test-jigsaw-live263` 147, `test-template-families263` 411,
+`test-jigsaw-live263` 160, `test-template-families263` 411,
 `test-template-rust263` 4,553, `test-structure-loot-server263` 439,
-`test-terrain-fit263` 95, `test-spawn-overrides263` 191,
+`test-terrain-fit263` 113, `test-spawn-overrides263` 191,
 `test-processor-lists263` 240, `test-worker-template263` 46,
 `test-biome-gate263` 677, `test-loot-integration263` 154,
-`test-pot-loot263` 50.
+`test-pot-loot263` 50. Item 11 gates added: `test-beardifier263` 94,
+`test-beardifier-structures263` (130 checks, one structure per family
+before/after), `test-rust-beardifier263` 61, `test-webcraft-gaps263` 42, plus
+the rewritten `test-terrain-fit263` 113; item 11 full suite exit 0 after
+1,342 s: 188 sections, 200 direct `node tests/...` gates, 0 failed (63,137
+checks on `N checks` lines + 624,183 on `N passed` lines = 687,320 reported
+checks).

@@ -249,7 +249,8 @@ export class Aquifer263 {
   }
 
   globalStatus(x, y, z) {
-    return y < -54 ? this.globalLava : this.globalWater;
+    // NoiseBasedChunkGenerator.createFluidPicker: y < Math.min(-54, seaLevel)
+    return y < Math.min(-54, this.seaLevel) ? this.globalLava : this.globalWater;
   }
 
   calculatePressure(x, y, z, cache, a, b) {

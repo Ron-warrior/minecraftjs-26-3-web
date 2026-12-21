@@ -39,6 +39,7 @@ import {
 } from './structures2-legacy263.js';
 import { hasTemplatePack } from './template263.js';
 import { createTemplatePass263 } from './templates-pass263.js';
+import { writeBeardifierForWasm } from './density-wasm263.js';
 
 export const DIM_MIN_Y = 0;
 export const DIM_HEIGHT = 256; // 26.3 dimension_type height (min_y 0)
@@ -368,7 +369,9 @@ export function createNether263Generator(opts = {}) {
   let api = null;
   let seaLevel = 32;
   const rawCache = new Map();
+  const baseRawCache = new Map();
   const RAW_MAX = 96;
+  let templatePass = null;
   const s2opts = opts && opts.structures2 ? opts.structures2 : null;
   const structuresEnabled = opts.structures !== false;
   const biomeIds = resolveBiomeIds263(opts.biomes263, NETHER_BIOME_IDS);
@@ -465,6 +468,9 @@ export function createNether263Generator(opts = {}) {
   const bedrockState = states ? states[3] : defaultState263('bedrock');
   const lavaState = states ? states[2] : defaultState263('lava');
 
+  // Final Nether terrain for one chunk. The 26.3 nether final_density ends in
+  // a beardifier node (d263 op 33), so set the pieces near this chunk before
+  // the Rust call and always clear the global state afterwards.
   function rawFor(cx, cz) {
     if (!ready) throw new Error(info.error || 'nether26 not ready');
     const key = cx + ',' + cz;
@@ -474,8 +480,18 @@ export function createNether263Generator(opts = {}) {
       rawCache.set(key, hit);
       return hit;
     }
+    let beard = null;
+    if (templatePass) {
+      try { beard = templatePass.beardifierNear(cx, cz, 0); } catch { beard = null; }
+    }
     pushTables(api, ptrs);
-    const rc = api.nether26.chunk(seedLo, seedHi, cx | 0, cz | 0, blocksPtr, biomesPtr);
+    writeBeardifierForWasm(api, beard);
+    let rc;
+    try {
+      rc = api.nether26.chunk(seedLo, seedHi, cx | 0, cz | 0, blocksPtr, biomesPtr);
+    } finally {
+      writeBeardifierForWasm(api, null);
+    }
     if (rc !== 0) throw new Error('nether26_chunk rc ' + rc + ' at ' + cx + ',' + cz);
     const D2 = api.mcrsMemory().buffer;
     const raw = {
@@ -487,6 +503,52 @@ export function createNether263Generator(opts = {}) {
     return raw;
   }
 
+  // Base Nether terrain without Beardifier: used for structure heights and
+  // biome lookups while rawFor is assembling pieces, so those lookups never
+  // recurse back into templatePass.beardifierNear.
+  function rawBaseFor(cx, cz) {
+    if (!ready) throw new Error(info.error || 'nether26 not ready');
+    const key = cx + ',' + cz;
+    const hit = baseRawCache.get(key);
+    if (hit) {
+      baseRawCache.delete(key);
+      baseRawCache.set(key, hit);
+      return hit;
+    }
+    pushTables(api, ptrs);
+    writeBeardifierForWasm(api, null);
+    let rc;
+    try {
+      rc = api.nether26.chunk(seedLo, seedHi, cx | 0, cz | 0, blocksPtr, biomesPtr);
+    } finally {
+      writeBeardifierForWasm(api, null);
+    }
+    if (rc !== 0) throw new Error('nether26_chunk rc ' + rc + ' at ' + cx + ',' + cz);
+    const D2 = api.mcrsMemory().buffer;
+    const raw = {
+      blocks: new Uint16Array(D2, blocksPtr, NBLOCKS).slice(),
+      biomes: new Uint8Array(D2, biomesPtr, NCELLS).slice(),
+    };
+    baseRawCache.set(key, raw);
+    if (baseRawCache.size > RAW_MAX) baseRawCache.delete(baseRawCache.keys().next().value);
+    return raw;
+  }
+
+  // First free Nether surface Y (vanilla getFirstFreeHeight(WORLD_SURFACE_WG)):
+  // one above the highest non-air block in the column, base terrain only.
+  function netherSurfaceHeightAt(x, z) {
+    const bx = Math.floor(x), bz = Math.floor(z);
+    const cx = floorDiv(bx, 16), cz = floorDiv(bz, 16);
+    const raw = rawBaseFor(cx, cz);
+    const lx = bx - cx * 16, lz = bz - cz * 16;
+    const col = (lz << 4) | lx;
+    for (let y = TERRAIN_HEIGHT - 1; y >= 0; y--) {
+      const s = raw.blocks[(y << 8) | col] | 0;
+      if (s && !isAir263(s)) return y + 1;
+    }
+    return TERRAIN_MIN_Y;
+  }
+
   function biomeAtQuart(qx, qy, qz) {
     if (!ready) return biomeIds.nether_wastes;
     const cx = floorDiv(qx, 4), cz = floorDiv(qz, 4);
@@ -494,14 +556,14 @@ export function createNether263Generator(opts = {}) {
     const cy = Math.max(TERRAIN_MIN_Y, Math.min(TERRAIN_MIN_Y + TERRAIN_HEIGHT - 1, qy * 4));
     const sy = Math.max(0, Math.min(7, Math.floor((cy - TERRAIN_MIN_Y) / 16)));
     const qyl = Math.max(0, Math.min(3, (cy - TERRAIN_MIN_Y - sy * 16) >> 2));
-    const raw = rawFor(cx, cz);
+    const raw = rawBaseFor(cx, cz);
     return raw.biomes[((sy * 4 + qyl) << 4) + (lz << 2) + lx] | 0;
   }
 
   // structures2 height provider: markers in native blocks using the legacy
   // Nether convention (ignored: air/bedrock/lava; floor from y=40, top from 127).
   function heightChunk(cx, cz) {
-    const raw = rawFor(cx, cz);
+    const raw = rawBaseFor(cx, cz);
     const blocks = new Uint16Array(16 * 128 * 16);
     for (let col = 0; col < 256; col++) {
       let floor = 40, top = 0;
@@ -523,7 +585,6 @@ export function createNether263Generator(opts = {}) {
     return { blocks, minY: 0, height: 128 };
   }
 
-  let templatePass = null;
   if (structuresEnabled && s2opts) {
     s2Bridge = createLegacyStructures2({
       dim: 1, seed, tables: s2opts.tables, stateTable,
@@ -534,7 +595,7 @@ export function createNether263Generator(opts = {}) {
       s2Bridge.setTemplateMode(true);
       templatePass = createTemplatePass263({
         seed, primaryCtx: null, s2Bridge,
-        surfaceHeightAt: () => 33,
+        surfaceHeightAt: netherSurfaceHeightAt,
         minY: DIM_MIN_Y, height: DIM_HEIGHT, dim: 1,
         startYForS2: (sid, px, pz, rec) => (
           sid === 'minecraft:bastion_remnant' ? 33 : (rec && rec.BB ? rec.BB[1] : 32)),
@@ -650,6 +711,7 @@ export function createNether263Generator(opts = {}) {
     logicalHeight: 128, seaLevel,
     genChunk,
     _rawFor: rawFor,
+    _templatePass: () => templatePass,
     _debug: debugPtrs,
     biomeAtQuart,
     heightChunk,
@@ -760,7 +822,15 @@ export function createEnd263Generator(opts = {}) {
       return hit;
     }
     pushTables(api, ptrs);
-    const rc = api.end26.chunk(cx | 0, cz | 0, blocksPtr, biomesPtr);
+    // End structures have no terrain_adaptation in 26.3; always clear the
+    // shared d263 Beardifier so no Overworld pieces can leak into End terrain.
+    writeBeardifierForWasm(api, null);
+    let rc;
+    try {
+      rc = api.end26.chunk(cx | 0, cz | 0, blocksPtr, biomesPtr);
+    } finally {
+      writeBeardifierForWasm(api, null);
+    }
     if (rc !== 0) throw new Error('end26_chunk rc ' + rc + ' at ' + cx + ',' + cz);
     const D2 = api.mcrsMemory().buffer;
     const raw = {

@@ -19,6 +19,7 @@ import { createWasmStructures263 } from './structures-wasm263.js';
 import { createWasmStructures2_263 } from './structures2-wasm263.js';
 import { hasTemplatePack } from './template263.js';
 import { createTemplatePass263, TEMPLATE_S26_IDS } from './templates-pass263.js';
+import { createBeardifier263 } from './beardifier263.js';
 import { initBlocks263, defaultState263, isAir263 } from '../../modules/shared.js';
 import { getBiome263, getBiome263ByName } from '../../modules/shared.js';
 
@@ -284,16 +285,21 @@ export function createGenerator263(opts) {
   // createGenerator263 caller, e.g. an offline check) generate the real
   // terrain instead of falling back to a fixed y=64, so offline and the live
   // adapter put a structure at the same height.
+  // Vanilla structure-start terrain heights (getBaseHeight) use the noise
+  // column without a Beardifier. Keep that base terrain in its own small cache
+  // so structure placement never recurses into the structure-aware terrain
+  // path and stays identical to item 10's placements.
   const heightCache = new Map();
+  let templatePass = null;
+  const beardifierEnabled = opts.beardifier !== false;
+  const beardStats = { chunks: 0, chunksWithBeard: 0, rigids: 0, junctions: 0, errors: 0, lastError: null };
   const heightTerrain = (cx, cz) => {
-    if (opts.terrainProvider) return opts.terrainProvider(cx, cz);
     const k = cx + ',' + cz;
     let c = heightCache.get(k);
-    if (!c) {
-      c = generateTerrainChunk(cx, cz);
-      heightCache.set(k, c);
-      if (heightCache.size > 8) heightCache.delete(heightCache.keys().next().value);
-    }
+    if (c) { heightCache.delete(k); heightCache.set(k, c); return c; }
+    c = generateTerrainChunk(cx, cz, { noBeard: true });
+    heightCache.set(k, c);
+    if (heightCache.size > 32) heightCache.delete(heightCache.keys().next().value);
     return c;
   };
 
@@ -373,7 +379,7 @@ export function createGenerator263(opts) {
     chunk.structureEntities = recs ? (recs.structureEntities || []) : (chunk.structureEntities || []);
     chunk.templateInfo = recs ? (recs.templateInfo || null) : (chunk.templateInfo || null);
   };
-  const templatePass = (templatesOn && (activeStructureCtx || s2Ready()))
+  templatePass = (templatesOn && (activeStructureCtx || s2Ready()))
     ? createTemplatePass263({
         seed, primaryCtx: activeStructureCtx, primaryFastCtx: activeFastStructureCtx,
         s2Bridge: wasmStructures2, surfaceHeightAt, minY, height, dim: 0,
@@ -434,18 +440,39 @@ export function createGenerator263(opts) {
 
   // Terrain + caves for one chunk. Hoisted so generateStructures' height
   // lookup can build real terrain when the caller supplied no provider.
-    const generateTerrainChunk = (cx, cz) => {
+    const generateTerrainChunk = (cx, cz, o = {}) => {
     const terrainT0 = prof ? nowMs() : 0;
+    const beardOn = !o.noBeard && beardifierEnabled;
+    let beard = null;
+    if (beardOn) {
+      beardStats.chunks++;
+      if (templatePass && typeof templatePass.beardifierNear === 'function') {
+        try {
+          beard = templatePass.beardifierNear(cx, cz, 0);
+        } catch (e) {
+          beard = null;
+          beardStats.errors++;
+          beardStats.lastError = String((e && e.message) || e);
+        }
+      }
+      if (beard && (!beard.rigids || beard.rigids.length === 0) &&
+          (!beard.junctions || beard.junctions.length === 0)) beard = null;
+      if (beard) {
+        beardStats.chunksWithBeard++;
+        beardStats.rigids += beard.rigids ? beard.rigids.length : 0;
+        beardStats.junctions += beard.junctions ? beard.junctions.length : 0;
+      }
+    }
     if (wasmTerrain && wasmTerrain.ready) {
       // Staged Rust path: density -> biomes -> standalone Rust aquifer ->
       // standalone Rust surface/material rules -> standalone Rust carver.
       // Falls back to the monolithic terrain26_chunk if staged setup fails.
       let r = null, staged = false;
       if (wasmTerrain.stagedChunk) {
-        r = wasmTerrain.stagedChunk(cx, cz);
+        r = wasmTerrain.stagedChunk(cx, cz, beard);
         staged = !!r;
       }
-      if (!r) r = wasmTerrain.terrain(cx, cz);
+      if (!r) r = wasmTerrain.terrain(cx, cz, beard);
       if (r) {
         chunkBiomes = r.biomes;
         // The terrain path evaluates the density tree, the climate grid and
@@ -578,10 +605,12 @@ export function createGenerator263(opts) {
       mat.topMap = tops;
 
       // One WASM call computes the whole density volume for this chunk.
+      const jsBeard = beard ? createBeardifier263(beard.rigids, beard.junctions) : null;
+      ctx.beardifier = jsBeard && !jsBeard.isEmpty ? jsBeard : null;
       let densityVolume = null;
       if (wasmDensity) {
         const tWas = prof ? nowMs() : 0;
-        try { densityVolume = wasmDensity.fill(cx, cz); } catch { densityVolume = null; }
+        try { densityVolume = wasmDensity.fill(cx, cz, beard); } catch { densityVolume = null; }
         if (prof && densityVolume) prof.density = (prof.density || 0); // keep stage keys stable
         if (prof) prof.densityWasm = (prof.densityWasm || 0) + (nowMs() - tWas);
       }
@@ -632,6 +661,7 @@ export function createGenerator263(opts) {
         mark('carvers', tMark);
         if (prof) prof.carverMs = (prof.carverMs || 0) + (nowMs() - tMark);
       }
+      ctx.beardifier = null;
       if (prof) prof.terrain = (prof.terrain || 0) + (nowMs() - terrainT0);
       return { blocks: blocksOut, biomes: biomesOut, minY, height, structures: { starts: {}, References: {} } };
   };
@@ -643,6 +673,17 @@ export function createGenerator263(opts) {
     templatePass,
     get templatesInfo() {
       return templatePass ? { used: true, ...templatePass.stats, ...templatePass.templateInfo } : { used: false };
+    },
+    get beardifierInfo() {
+      return {
+        enabled: beardifierEnabled,
+        chunks: beardStats.chunks,
+        chunksWithBeard: beardStats.chunksWithBeard,
+        rigids: beardStats.rigids,
+        junctions: beardStats.junctions,
+        errors: beardStats.errors,
+        lastError: beardStats.lastError,
+      };
     },
     densityInfo: wasmDensity ? wasmDensity.info : { used: false, error: 'js path selected' },
     climateInfo: wasmClimate ? wasmClimate.info : { used: false, error: 'js path selected' },
@@ -668,8 +709,8 @@ export function createGenerator263(opts) {
       : { chunks: 0, placed: 0, blocks: 0, starts: 0 }),
     _densityVolume: (cx, cz) => (wasmDensity ? wasmDensity.fill(cx, cz) : null),
     /** @returns {{blocks:Uint16Array,biomes:Uint8Array,minY:number,height:number}} */
-    generateChunk(cx, cz) {
-      return generateTerrainChunk(cx, cz);
+    generateChunk(cx, cz, o) {
+      return generateTerrainChunk(cx, cz, o || {});
     },
 
     /**
@@ -681,7 +722,9 @@ export function createGenerator263(opts) {
     generateStructures(cx, cz) {
       if (!activeFastStructureCtx || !featureCtx) return null;
       const structT0 = prof ? nowMs() : 0;
-      const base = heightTerrain(cx, cz);
+      // Provisional streamed chunk: full structure-aware terrain (Beardifier
+      // included), matching the decorated path's terrain bytes.
+      const base = generateTerrainChunk(cx, cz);
       const target = {
         blocks: base.blocks.slice(), biomes: base.biomes,
         minY: base.minY, height: base.height, cx, cz,

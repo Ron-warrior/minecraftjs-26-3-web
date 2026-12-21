@@ -10,6 +10,7 @@
 // When the core has no terrain26_* exports (the WAT fallback) or anything
 // throws, `ready` stays false and the generator keeps its JS path.
 import { loadDensityContext263, compileDensity263 } from './density263.js';
+import { writeBeardifierForWasm } from './density-wasm263.js';
 import { Xoroshiro263 } from './noise263.js';
 import { mcrsSync } from '../../../mcrs/loader.js';
 
@@ -97,6 +98,7 @@ export function createWasmTerrain263(opts) {
   let names = null;
   let biomeIdByParam = null;
   let states = null;
+  let beardArmed = false;
 
   try {
     const api0 = mcrsSync();
@@ -396,16 +398,33 @@ export function createWasmTerrain263(opts) {
       ready = false;
     },
     /**
+     * Upload (or clear, with null) the Beardifier for the next terrain call.
+     * stagedChunk(cx, cz, beard) and terrain(cx, cz, beard) also accept the
+     * descriptor directly and always clear the Rust state afterwards.
+     */
+    setBeardifier(beard) {
+      const api = mcrsSync();
+      if (!api || api.impl !== 'wasm' || typeof api.d263BeardifierSet !== 'function') return false;
+      const ok = writeBeardifierForWasm(api, beard);
+      beardArmed = !!beard;
+      return ok;
+    },
+    /**
      * Run the standalone Rust stages (density -> biomes -> aquifer ->
      * surface/material rules -> carver) for one overworld chunk.
      * Returns null on failure (with info.error set).
+     * @param {object|null} [beard] Beardifier descriptor ({rigids, junctions})
      */
-    stagedChunk(cx, cz) {
+    stagedChunk(cx, cz, beard) {
       if (!ready || !stagedReady) return null;
       const tStart = nowMs();
+      const hasArg = beard !== undefined;
+      let api = null;
       try {
-        const api = mcrsSync();
+        api = mcrsSync();
         if (!api || !api.aquifer26 || !api.carver26 || !api.surface26) return null;
+        if (hasArg || !beardArmed) writeBeardifierForWasm(api, hasArg ? beard : null);
+        beardArmed = false;
         pushTables(api);
         const mem = api.mcrsMemory();
         const D = mem.buffer;
@@ -532,16 +551,24 @@ export function createWasmTerrain263(opts) {
       } catch (e) {
         info.error = String((e && e.message) || e);
         return null;
+      } finally {
+        beardArmed = false;
+        if (api) writeBeardifierForWasm(api, null);
       }
     },
     /**
+     * @param {object|null} [beard] Beardifier descriptor ({rigids, junctions})
      * @returns {{blocks: Uint16Array, biomes: Uint8Array, minY: number, height: number}|null}
      */
-    terrain(cx, cz) {
+    terrain(cx, cz, beard) {
       if (!ready) return null;
+      const hasArg = beard !== undefined;
+      let api = null;
       try {
-        const api = mcrsSync();
+        api = mcrsSync();
         if (!api || !api.terrain26) return null;
+        if (hasArg || !beardArmed) writeBeardifierForWasm(api, hasArg ? beard : null);
+        beardArmed = false;
         pushTables(api);
         const seedWords = bigWords(BigInt(seed));
         const rc = api.terrain26.chunk(seedWords[0], seedWords[1], cx | 0, cz | 0);
@@ -554,6 +581,9 @@ export function createWasmTerrain263(opts) {
       } catch (e) {
         this.fail(e);
         return null;
+      } finally {
+        beardArmed = false;
+        if (api) writeBeardifierForWasm(api, null);
       }
     },
   };

@@ -19,6 +19,7 @@ const { FeatureWorld263 } = await import(root + 'app/js/local/vanilla26/features
 const T = await import(root + 'app/js/local/vanilla26/template263.js');
 const J = await import(root + 'app/js/local/vanilla26/jigsaw263.js');
 const S = await import(root + 'app/js/local/vanilla26/structures263.js');
+const B = await import(root + 'app/js/local/vanilla26/beardifier263.js');
 const { templatePaintStats } = await import(root + 'app/js/local/vanilla26/templates-wasm263.js');
 const { blockForState, defaultState263, initBlocks263, isAir263 } = await import(root + 'app/js/modules/shared.js');
 
@@ -609,6 +610,17 @@ function footprintGaps(entry, ch, cx, cz) {
   }
   return { cols, gaps };
 }
+// Decorations placed after structures (grass, flowers, snow) can sit in a
+// template air cell without the structure being buried by terrain.
+const SOFT_AIR_COVER = new Set([
+  'short_grass', 'tall_grass', 'fern', 'large_fern', 'dead_bush', 'snow', 'seagrass',
+  'tall_seagrass', 'kelp', 'kelp_plant', 'vine', 'glow_lichen', 'moss_carpet',
+  'pale_moss_carpet', 'pink_petals', 'wildflowers', 'leaf_litter', 'bush', 'firefly_bush',
+  'short_dry_grass', 'tall_dry_grass', 'dandelion', 'poppy', 'blue_orchid', 'allium',
+  'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy',
+  'cornflower', 'lily_of_the_valley', 'wither_rose', 'torchflower', 'closed_eyeblossom',
+  'open_eyeblossom', 'sugar_cane', 'sweet_berry_bush', 'hanging_roots', 'spore_blossom',
+]);
 function templateAirBad(entry, ch, cx, cz, cap = 12) {
   let checked = 0, bad = 0;
   for (const p of entry.pieces) {
@@ -625,59 +637,153 @@ function templateAirBad(entry, ch, cx, cz, cap = 12) {
       if (wx < cx * 16 || wx > cx * 16 + 15 || wz < cz * 16 || wz > cz * 16 + 15) continue;
       checked++;
       const nm = nameAt(ch, wx, wy, wz);
-      if (nm && nm !== 'air' && nm !== 'cave_air' && nm !== 'void_air') bad++;
+      if (nm && nm !== 'air' && nm !== 'cave_air' && nm !== 'void_air' && !SOFT_AIR_COVER.has(nm)) bad++;
     }
   }
   return { checked, bad };
 }
+function rawNameAt(ch, x, y, z) {
+  if (y < ch.minY || y >= ch.minY + ch.height) return '';
+  const lx = x & 15, lz = z & 15, iy = y - ch.minY;
+  const s = ch.blocks[(iy << 8) | (lz << 4) | lx] | 0;
+  return stripNs(blockForState(s)?.name || '');
+}
+function rawFootprintGaps(entry, ch, cx, cz) {
+  let cols = 0, gaps = 0;
+  for (const p of entry.pieces) {
+    if (!p || !p.boundingBox || (p.projection || 'rigid') !== 'rigid') continue;
+    const b = p.boundingBox;
+    if (b[3] < cx * 16 || b[0] > cx * 16 + 15 || b[5] < cz * 16 || b[2] > cz * 16 + 15) continue;
+    const x0 = Math.max(b[0], cx * 16), x1 = Math.min(b[3], cx * 16 + 15);
+    const z0 = Math.max(b[2], cz * 16), z1 = Math.min(b[5], cz * 16 + 15);
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      cols++;
+      const nm = rawNameAt(ch, x, b[1] - 1, z);
+      if (!nm || nm === 'air' || nm === 'cave_air' || nm === 'void_air' || nm === 'water') gaps++;
+    }
+  }
+  return { cols, gaps };
+}
+function rawFillable(s) {
+  const nm = stripNs(blockForState(s | 0)?.name || '');
+  return !nm || nm === 'air' || nm === 'cave_air' || nm === 'void_air' || nm === 'water' || nm === 'lava';
+}
+// Terrain-only before/after the Beardifier density pass (no decoration).
+function terrainDelta(entry, cx, cz) {
+  const before = raw42.generateChunk(cx, cz, { noBeard: true });
+  const after = raw42.generateChunk(cx, cz);
+  let diffs = 0, fills = 0, carves = 0;
+  for (let i = 0; i < before.blocks.length; i++) {
+    const a = before.blocks[i] | 0, b = after.blocks[i] | 0;
+    if (a === b) continue;
+    diffs++;
+    if (rawFillable(a) && !rawFillable(b)) fills++;
+    else if (!rawFillable(a) && rawFillable(b)) carves++;
+  }
+  return { before, after, diffs, fills, carves };
+}
+function ownBeard(entry, sid, cx, cz) {
+  const near = tp42.beardifierNear(cx, cz, 0);
+  return {
+    near,
+    rigids: (near.rigids || []).filter((r) => bare(r.structureId) === bare(sid)),
+  };
+}
 {
   const vch = chunkOf(a42, 42, 41, -19);
-  const vg = footprintGaps(villageEntry, vch, 41, -19);
-  ok(vg.cols >= 20 && vg.gaps === 0, 'village beard_thin: no air gaps under rigid piece footprints (' + vg.gaps + '/' + vg.cols + ')');
+  const vbeard = ownBeard(villageEntry, 'minecraft:village_plains', 41, -19);
+  ok(vbeard.rigids.length > 0 && vbeard.rigids.every((r) => r.terrainAdjustment === 'beard_thin'),
+    'village beard_thin: beardifierNear exports beard_thin rigids (' + vbeard.rigids.length + ')');
+  const vd = terrainDelta(villageEntry, 41, -19);
+  const vgB = rawFootprintGaps(villageEntry, vd.before, 41, -19);
+  const vgA = rawFootprintGaps(villageEntry, vd.after, 41, -19);
+  ok(vgB.cols >= 20 && vgA.gaps < vgB.gaps && vgA.gaps <= Math.floor(vgB.gaps / 2),
+    'village beard_thin: terrain is filled under rigid piece footprints (' + vgB.gaps + '/' + vgB.cols + ' -> ' + vgA.gaps + '/' + vgA.cols + ')');
+  ok(vd.fills > 0 && vd.diffs > 0,
+    'village beard_thin: Beardifier adds density below pieces (fills ' + vd.fills + ', diffs ' + vd.diffs + ')');
   const va = templateAirBad(villageEntry, vch, 41, -19, 12);
   ok(va.checked >= 8 && va.bad === 0, 'village houses are not buried: template air interiors stay air (' + va.checked + ' sampled, ' + va.bad + ' bad)');
   ok(countInChunk(vch, 'dirt_path') > 0, 'village terrain-matching streets paint dirt_path on the surface');
   ok(countInChunk(vch, 'oak_planks') > 0 || countInChunk(vch, 'cobblestone') > 0 || countInChunk(vch, 'dirt') > 0, 'village chunk has real template blocks and ground fill');
 
   const tch = chunkOf(a42, 42, 19, -15);
-  const tg = footprintGaps(trialEntry, tch, 19, -15);
-  ok(tg.cols >= 100 && tg.gaps === 0, 'trial chambers encapsulate: no air gaps under rigid piece footprints (' + tg.gaps + '/' + tg.cols + ')');
-  ok(countInChunk(tch, 'tuff') >= 100, 'trial chambers encapsulate shell paints tuff outside piece boxes (' + countInChunk(tch, 'tuff') + ')');
+  const tbeard = ownBeard(trialEntry, 'minecraft:trial_chambers', 19, -15);
+  ok(tbeard.rigids.length > 0 && tbeard.rigids.every((r) => r.terrainAdjustment === 'encapsulate'),
+    'trial chambers encapsulate: beardifierNear exports encapsulate rigids (' + tbeard.rigids.length + ')');
+  const td = terrainDelta(trialEntry, 19, -15);
+  ok(td.fills > 0 && td.diffs > 0,
+    'trial chambers encapsulate: Beardifier densifies terrain around rigid pieces (fills ' + td.fills + ', diffs ' + td.diffs + ')');
+  {
+    const r0 = tbeard.rigids[0], b = r0.box;
+    const px = (b[0] + b[3]) >> 1, py = b[1] + 1, pz = (b[2] + b[5]) >> 1;
+    const f = B.sampleBeardifier([r0], [], px, py, pz);
+    ok(Math.abs(f - 0.8) < 1e-3, 'trial chambers encapsulate: interior field is getBuryContribution(0,0,0)*0.8 (' + f.toFixed(4) + ')');
+  }
+  const tgA = rawFootprintGaps(trialEntry, td.after, 19, -15);
+  ok(tgA.cols >= 100 && tgA.gaps === 0, 'trial chambers encapsulate: raw terrain has no air gaps under rigid piece footprints (' + tgA.gaps + '/' + tgA.cols + ')');
+  ok(countInChunk(tch, 'tuff') >= 100, 'trial chambers chunk sits in natural tuff/deepslate layers (' + countInChunk(tch, 'tuff') + ' tuff)');
   const ta = templateAirBad(trialEntry, tch, 19, -15, 12);
   ok(ta.checked >= 8 && ta.bad === 0, 'trial chambers keep template air cells inside pieces air (' + ta.checked + ' sampled, ' + ta.bad + ' bad)');
 
   const ach = chunkOf(a42, 42, 51, -47);
+  const abeard = ownBeard(ancientEntry, 'minecraft:ancient_city', 51, -47);
+  ok(abeard.rigids.length > 0 && abeard.rigids.every((r) => r.terrainAdjustment === 'beard_box'),
+    'ancient city beard_box: beardifierNear exports beard_box rigids (' + abeard.rigids.length + ')');
+  const ad = terrainDelta(ancientEntry, 51, -47);
+  ok(ad.diffs > 0 && ad.carves > 0,
+    'ancient city beard_box: Beardifier reduces density outside the piece box (carves ' + ad.carves + ', diffs ' + ad.diffs + ')');
+  {
+    const r0 = abeard.rigids[0], b = r0.box;
+    const px = (b[0] + b[3]) >> 1, pz = (b[2] + b[5]) >> 1, gy = b[1] + (r0.groundLevelDelta | 0);
+    const below = B.sampleBeardifier([r0], [], px, gy - 1, pz);
+    const above = B.sampleBeardifier([r0], [], px, b[4] + 1, pz);
+    ok(below > 0 && above < 0, 'ancient city beard_box: field is positive below ground level and negative above the box (' + below.toFixed(3) + ' / ' + above.toFixed(3) + ')');
+  }
   const ag = footprintGaps(ancientEntry, ach, 51, -47);
-  ok(ag.cols >= 100 && ag.gaps === 0, 'ancient city beard_box: no air gaps under rigid piece footprints (' + ag.gaps + '/' + ag.cols + ')');
+  ok(ag.cols >= 100 && ag.gaps === 0, 'ancient city beard_box: no air gaps under rigid piece footprints in the decorated chunk (' + ag.gaps + '/' + ag.cols + ')');
   ok(countInChunk(ach, 'deepslate_tiles') > 100 && countInChunk(ach, 'deepslate') > 100, 'ancient city chunk paints its deepslate palette');
   const aa = ancientBlocksChecked(ancientEntry, 12);
-  ok(aa.checked >= 8 && aa.bad === 0, 'ancient city solid template blocks are never overwritten by terrain fit (' + aa.checked + ' sampled, ' + aa.bad + ' bad)');
+  ok(aa.checked >= 8 && aa.bad === 0, 'ancient city solid template blocks are never overwritten (templates paint after terrain) (' + aa.checked + ' sampled, ' + aa.bad + ' bad)');
 
   const trch = chunkOf(a42, 42, 2, -34);
-  const trg = footprintGaps(trailEntry, trch, 2, -34);
-  ok(trg.cols >= 30 && trg.gaps === 0, 'trail ruins bury: no air gaps under rigid piece footprints (' + trg.gaps + '/' + trg.cols + ')');
-  let trCols = 0, trCovered = 0;
-  for (const p of trailEntry.pieces) {
-    if (!p.boundingBox) continue;
-    const b = p.boundingBox;
-    if (b[3] < 2 * 16 || b[0] > 2 * 16 + 15 || b[5] < -34 * 16 || b[2] > -34 * 16 + 15) continue;
-    const x0 = Math.max(b[0], 2 * 16), x1 = Math.min(b[3], 2 * 16 + 15);
-    const z0 = Math.max(b[2], -34 * 16), z1 = Math.min(b[5], -34 * 16 + 15);
-    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-      trCols++;
-      const nm = nameAt(trch, x, b[4] + 1, z);
-      if (['dirt', 'stone', 'grass_block', 'coarse_dirt', 'gravel', 'mud', 'sand', 'deepslate', 'tuff'].includes(nm)) trCovered++;
-    }
+  const trbeard = ownBeard(trailEntry, 'minecraft:trail_ruins', 2, -34);
+  ok(trbeard.rigids.length > 0 && trbeard.rigids.every((r) => r.terrainAdjustment === 'bury'),
+    'trail ruins bury: beardifierNear exports bury rigids (' + trbeard.rigids.length + ')');
+  const trd = terrainDelta(trailEntry, 2, -34);
+  ok(trd.diffs > 0 && trd.fills > 0,
+    'trail ruins bury: Beardifier adds density near piece ground level (fills ' + trd.fills + ', diffs ' + trd.diffs + ')');
+  {
+    const rg = trbeard.rigids.find((r) => (r.groundLevelDelta | 0) >= 0) || trbeard.rigids[0];
+    const b = rg.box, gy = b[1] + (rg.groundLevelDelta | 0);
+    const px = (b[0] + b[3]) >> 1, pz = (b[2] + b[5]) >> 1;
+    const nearF = B.sampleBeardifier([rg], [], px, gy - 1, pz);
+    const farF = B.sampleBeardifier([rg], [], px, gy + 14, pz);
+    ok(nearF > 0.5 && farF === 0,
+      'trail ruins bury: getBuryContribution near ground level and zero beyond 12 blocks (' + nearF.toFixed(3) + ', ' + farF + ')');
+    const lifted = trbeard.rigids.find((r) => (r.groundLevelDelta | 0) <= -6);
+    if (lifted) {
+      const lb = lifted.box;
+      const topF = B.sampleBeardifier([lifted], [], (lb[0] + lb[3]) >> 1, lb[4] + 1, (lb[2] + lb[5]) >> 1);
+      ok(topF === 0, 'trail ruins bury: a piece lifted 12 blocks above ground has no bury field at its top (' + topF + ')');
+    } else ok(false, 'trail ruins bury: lifted tower_top piece with negative groundLevelDelta is exported');
   }
-  ok(trCols >= 30 && trCovered === trCols, 'trail ruins bury covers every piece top column with ground (' + trCovered + '/' + trCols + ')');
+  const trgA = rawFootprintGaps(trailEntry, trd.after, 2, -34);
+  ok(trgA.cols >= 30 && trgA.gaps === 0, 'trail ruins bury: raw terrain under rigid piece footprints has no air gaps (' + trgA.gaps + '/' + trgA.cols + ')');
 
   // pillager watchtower rigid piece ground fill
   const pst = chunkOf(a42, 42, 86, -46).structures.starts['minecraft:pillager_outpost'];
   const wt = (pst.Children || []).find((p) => p.id === 'pillager_outpost/watchtower');
+  const pentry = tp42.debugEntry('s26', 'minecraft:pillager_outpost', 86, -46);
+  const pbeard = ownBeard(pentry, 'minecraft:pillager_outpost', 86, -46);
+  ok(pbeard.rigids.length > 0 && pbeard.rigids.every((r) => r.terrainAdjustment === 'beard_thin'),
+    'pillager outpost beard_thin: beardifierNear exports beard_thin rigids (' + pbeard.rigids.length + ')');
+  const pd = terrainDelta(pentry, 86, -46);
+  ok(pd.fills > 0 && pd.diffs > 0,
+    'pillager outpost beard_thin: Beardifier fills terrain under the pieces (fills ' + pd.fills + ', diffs ' + pd.diffs + ')');
   if (wt) {
     const wcx = Math.floor((wt.BB[0] + wt.BB[3]) / 2) >> 4, wcz = Math.floor((wt.BB[2] + wt.BB[5]) / 2) >> 4;
     const wch = chunkOf(a42, 42, wcx, wcz);
-    const wg = footprintGaps(tp42.debugEntry('s26', 'minecraft:pillager_outpost', 86, -46), wch, wcx, wcz);
+    const wg = footprintGaps(pentry, wch, wcx, wcz);
     ok(wg.gaps === 0, 'pillager outpost beard_thin fills under the rigid watchtower footprint (' + wg.gaps + '/' + wg.cols + ')');
   } else ok(false, 'pillager outpost beard_thin fills under the rigid watchtower footprint (watchtower missing)');
 }

@@ -1915,9 +1915,9 @@ unsafe fn can_place_ore(rule: i32, state: i32, x: i32, y: i32, z: i32, discard: 
     if discard < 1.0 && RNG.next_float() >= discard {
         return true;
     }
-    // adjacency check: any of the six neighbours is state 0 (air)
-    if state_at(x, y - 1, z) == 0 || state_at(x, y + 1, z) == 0 || state_at(x, y, z - 1) == 0
-        || state_at(x, y, z + 1) == 0 || state_at(x - 1, y, z) == 0 || state_at(x + 1, y, z) == 0
+    // adjacency check: any of the six neighbours is air (air/cave_air/void_air)
+    if is_air(state_at(x, y - 1, z)) || is_air(state_at(x, y + 1, z)) || is_air(state_at(x, y, z - 1))
+        || is_air(state_at(x, y, z + 1)) || is_air(state_at(x - 1, y, z)) || is_air(state_at(x + 1, y, z))
     {
         return false;
     }

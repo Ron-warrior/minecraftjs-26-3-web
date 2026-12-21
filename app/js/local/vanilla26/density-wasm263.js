@@ -12,6 +12,7 @@
 // graph uses an op the interpreter does not carry) the fill calls return null
 // and the generator keeps its JS loops.
 import { compileDensity263 } from './density263.js';
+import { encodeBeardifier263, BEARD_KERNEL } from './beardifier263.js';
 import { mcrsSync } from '../../../mcrs/loader.js';
 
 // Above the lights queue region (1.26 MB + 4 MB) and inside the core's memory.
@@ -30,6 +31,100 @@ const GRADIENT = [
 ];
 
 const align16 = (n) => (n + 15) & ~15;
+
+// ---- Beardifier upload (shared with terrain-wasm263.js) -------------------
+// The Rust core keeps the active Beardifier for d263 op 33. The JS side
+// writes the encoded arrays into Rust scratch memory (d263_beardifier_*_buf)
+// and calls d263_beardifier_set. Rigid record: 8 i32 (minX,minY,minZ,maxX,
+// maxY,maxZ, adaptCode, groundLevelDelta); junction: 3 i32 (sourceX,
+// sourceGroundY, sourceZ). adaptCode: 0 none, 1 bury, 2 beard_thin,
+// 3 beard_box, 4 encapsulate.
+const WASM_MAX_RIGIDS = 8192;
+const WASM_MAX_JUNCTIONS = 8192;
+
+/**
+ * Encode a Beardifier descriptor ({rigids, junctions}) into the flat i32
+ * arrays the Rust d263 op 33 uses. Delegates to beardifier263.js so the JS
+ * sampler and the wasm core see exactly the same pieces (RIGID filter,
+ * normalization and ordering). Already-encoded Int32Arrays pass through.
+ */
+export function encodeBeardifierForWasm(beard) {
+  if (!beard) return { rigids: new Int32Array(0), junctions: new Int32Array(0) };
+  if (beard.rigids instanceof Int32Array && beard.junctions instanceof Int32Array) {
+    return { rigids: beard.rigids, junctions: beard.junctions };
+  }
+  const enc = encodeBeardifier263(beard);
+  return { rigids: enc.rigids, junctions: enc.junctions };
+}
+
+let kernelUploadedApi = null;
+let kernelUploadedFor = 0;
+
+// Upload the JS/Java Math.pow(E, x) kernel table once per wasm instance into
+// the Rust KERNEL array. The wasm exp() builtin can differ by 1 ulp from
+// Math.pow, which would make the wasm density samples drift from JS.
+function ensureWasmKernel(api) {
+  if (typeof api.d263BeardifierKernelBuf !== 'function') return true;
+  const ptr = api.d263BeardifierKernelBuf();
+  if (!ptr || (api === kernelUploadedApi && ptr === kernelUploadedFor)) return true;
+  try {
+    const D = api.mcrsMemory().buffer;
+    if (ptr + BEARD_KERNEL.byteLength > D.byteLength) return false;
+    new Float32Array(D, ptr, BEARD_KERNEL.length).set(BEARD_KERNEL);
+    if (typeof api.d263BeardifierKernelReady === 'function') api.d263BeardifierKernelReady();
+    kernelUploadedApi = api;
+    kernelUploadedFor = ptr;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearWasmBeardifier(api) {
+  if (api && api.impl === 'wasm' && typeof api.d263BeardifierSet === 'function') {
+    try { api.d263BeardifierSet(0, 0, 0, 0); } catch { /* core without the export */ }
+  }
+}
+
+/**
+ * Upload one Beardifier descriptor (or null/undefined to clear) to the Rust
+ * d263 core. Returns true when the state was applied (or cleared).
+ */
+export function writeBeardifierForWasm(api, beard) {
+  if (!api || api.impl !== 'wasm') return false;
+  if (typeof api.d263BeardifierSet !== 'function') return false;
+  if (!beard) {
+    return api.d263BeardifierSet(0, 0, 0, 0) === 0;
+  }
+  const enc = encodeBeardifierForWasm(beard);
+  const nr = (enc.rigids.length / 8) | 0;
+  const nj = (enc.junctions.length / 3) | 0;
+  if (nr === 0 && nj === 0) return api.d263BeardifierSet(0, 0, 0, 0) === 0;
+  if (!ensureWasmKernel(api)) { clearWasmBeardifier(api); return false; }
+  if (nr > WASM_MAX_RIGIDS || nj > WASM_MAX_JUNCTIONS) {
+    clearWasmBeardifier(api);
+    return false;
+  }
+  try {
+    const mem = api.mcrsMemory();
+    const D = mem.buffer;
+    const rp = api.d263BeardifierRigidBuf();
+    const jp = api.d263BeardifierJunctionBuf();
+    if (!rp || !jp) { clearWasmBeardifier(api); return false; }
+    if (rp + nr * 32 > D.byteLength || jp + nj * 12 > D.byteLength) {
+      clearWasmBeardifier(api);
+      return false;
+    }
+    if (nr > 0) new Int32Array(D, rp, nr * 8).set(enc.rigids);
+    if (nj > 0) new Int32Array(D, jp, nj * 3).set(enc.junctions);
+    const rc = api.d263BeardifierSet(rp, nr, jp, nj);
+    if (rc !== 0) { clearWasmBeardifier(api); return false; }
+    return true;
+  } catch {
+    clearWasmBeardifier(api);
+    return false;
+  }
+}
 
 /**
  * @param {object} opts
@@ -50,6 +145,7 @@ export function createWasmDensity263(opts) {
   let climateOut = null;
   let ptrs = null;
   let rootsPtr = 0;
+  let beardArmed = false;
   const info = { ops: 0, grids: 0, stacks: 0, layers: 0, roots: 0, used: false, error: null };
 
   try {
@@ -197,19 +293,45 @@ export function createWasmDensity263(opts) {
     get error() { return error; },
     get ready() { return built; },
     get roots() { return plan ? plan.roots : null; },
-    /** @returns {Float32Array|null} dense volume, layout (y<<8)|(z<<4)|x */
-    fill(cx, cz) {
+    /**
+     * Upload (or clear, with null) the Beardifier for the next density call.
+     * fill(cx, cz, beard) also accepts the descriptor directly as its third
+     * argument and always clears the Rust state afterwards.
+     */
+    setBeardifier(beard) {
+      const api = mcrsSync();
+      if (!api || api.impl !== 'wasm' || typeof api.d263BeardifierSet !== 'function') {
+        return false;
+      }
+      const ok = writeBeardifierForWasm(api, beard);
+      beardArmed = !!beard;
+      return ok;
+    },
+    /**
+     * @param {number} cx
+     * @param {number} cz
+     * @param {object|null} [beard] Beardifier descriptor for this chunk
+     *   ({rigids, junctions}); null clears, undefined keeps a pending
+     *   setBeardifier() value (or clears when none is pending).
+     * @returns {Float32Array|null} dense volume, layout (y<<8)|(z<<4)|x
+     */
+    fill(cx, cz, beard) {
       if (!plan || !wantVolume) return null;
       const api = mcrsSync();
       if (!api || api.impl !== 'wasm' || typeof api.d263Chunk !== 'function') return null;
+      const hasArg = beard !== undefined;
       try {
         ensure(api);
+        if (hasArg || !beardArmed) writeBeardifierForWasm(api, hasArg ? beard : null);
         const rc = api.d263Chunk(plan.roots[0], cx, cz, minY, height, volume.byteOffset, plan.gridCount);
         if (rc !== 0) return fail('d263_chunk rc ' + rc);
         info.used = true;
         return volume;
       } catch (e) {
         return fail(e);
+      } finally {
+        beardArmed = false;
+        clearWasmBeardifier(api);
       }
     },
     /**

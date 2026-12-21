@@ -5726,6 +5726,36 @@ pub extern "C" fn structures2_chunk(ctx: i32, cx: i32, cz: i32) -> i32 {
     }
 }
 
+/// Stronghold ring start chunk positions for this seed (dim 0 only).
+/// Writes (lx, lz) i32 pairs to `out` (max NRING = 128 pairs) and returns
+/// the count written. Returns -2 when a biome square request is pending
+/// (host fills it, calls structures2_provide(), then calls again), -1 when
+/// not ready / wrong dimension / bad arguments.
+#[no_mangle]
+pub extern "C" fn structures2_ring_positions(ctx: i32, out: i32) -> i32 {
+    unsafe {
+        if !S2_READY || S2_DIM != 0 || ctx < 0 || (ctx as usize) >= S2_MAX_CTX || out <= 0 {
+            return -1;
+        }
+        let mut count = 0i32;
+        let mut i = 0usize;
+        while i < NRING {
+            match ring_result(ctx, i) {
+                Ok((lx, lz)) => {
+                    let p = (out as usize) + (count as usize) * 8;
+                    *(p as *mut i32) = lx;
+                    *((p + 4) as *mut i32) = lz;
+                    count += 1;
+                }
+                Err(2) => return -2,
+                Err(_) => return -1,
+            }
+            i += 1;
+        }
+        count
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn structures2_start_count(ctx: i32, cx: i32, cz: i32) -> i32 {
     unsafe {

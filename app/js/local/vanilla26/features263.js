@@ -1186,12 +1186,13 @@ function shouldSkipAirCheck(rng, chance) {
 }
 
 function adjacentToAir(world, x, y, z) {
-  return world.stateAt(x, y - 1, z) === AIR
-    || world.stateAt(x, y + 1, z) === AIR
-    || world.stateAt(x, y, z - 1) === AIR
-    || world.stateAt(x, y, z + 1) === AIR
-    || world.stateAt(x - 1, y, z) === AIR
-    || world.stateAt(x + 1, y, z) === AIR;
+  // BlockState.isAir(): air, cave_air and void_air.
+  return isAir263(world.stateAt(x, y - 1, z))
+    || isAir263(world.stateAt(x, y + 1, z))
+    || isAir263(world.stateAt(x, y, z - 1))
+    || isAir263(world.stateAt(x, y, z + 1))
+    || isAir263(world.stateAt(x - 1, y, z))
+    || isAir263(world.stateAt(x + 1, y, z));
 }
 
 // Compile an ore RuleTest into a predicate. Tag and block matches become one

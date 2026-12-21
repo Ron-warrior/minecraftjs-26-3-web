@@ -368,12 +368,76 @@ export function createWasmStructures2_263(opts) {
     if (ready && api) applyTemplateMode();
   }
 
+  // Stronghold ring start chunks (concentric rings placement). The landed
+  // chunk list is computed once per seed in Rust; expose it as [cx, cz] pairs
+  // so the terrain-time Beardifier can find a stronghold start without
+  // scanning every nearby chunk. Requests for biome squares during the ring
+  // search are serviced through the same run() loop as every other call.
+  let ringCache = null;
+  function strongholdRings() {
+    if ((dim | 0) !== 0) return [];
+    if (ringCache) return ringCache;
+    if (!ensureActive()) return [];
+    const raw = api.raw;
+    const fn = raw && typeof raw.structures2_ring_positions === 'function'
+      ? raw.structures2_ring_positions
+      : (api.structures2 && typeof api.structures2.ringPositions === 'function'
+        ? (ctx, outPtr) => api.structures2.ringPositions(ctx, outPtr)
+        : null);
+    const out = [];
+    if (!fn) { ringCache = out; return out; }
+    try {
+      const outPtr = api.structures2.scratchPtr();
+      const count = run(fn, 0, outPtr);
+      if (count > 0) {
+        const n = Math.min(count, 128);
+        const buf = new Int32Array(memBuf(), outPtr, n * 2);
+        for (let i = 0; i < n; i++) out.push([buf[i * 2] | 0, buf[i * 2 + 1] | 0]);
+      }
+    } catch (e) {
+      fail(e);
+      return [];
+    }
+    ringCache = out;
+    return out;
+  }
+
+  // Stronghold starts whose ring chunk lies near (cx, cz). A stronghold is
+  // ~40-70 blocks across, so ring chunks within 8 chunks are the only ones
+  // whose pieces can reach the chunk; cache the result per chunk/context.
+  const shNearCache = new Map();
+  function strongholdStartsNear(cx, cz, ctx = 0, reach = 8) {
+    const ci = ctx | 0;
+    const key = ci + '|' + (cx | 0) + ',' + (cz | 0);
+    const hit = shNearCache.get(key);
+    if (hit) return hit;
+    const out = [];
+    const rings = strongholdRings();
+    if (rings.length && ensureActive()) {
+      const x0 = (cx | 0) - reach, x1 = (cx | 0) + reach;
+      const z0 = (cz | 0) - reach, z1 = (cz | 0) + reach;
+      for (const [rx, rz] of rings) {
+        if (rx < x0 || rx > x1 || rz < z0 || rz > z1) continue;
+        let starts = [];
+        try { starts = startsForChunk(rx, rz, ci) || []; } catch { starts = []; }
+        for (const st of starts) {
+          if (st && st.id === 'minecraft:stronghold') out.push(st);
+        }
+      }
+    }
+    shNearCache.set(key, out);
+    if (shNearCache.size > 2048) shNearCache.delete(shNearCache.keys().next().value);
+    return out;
+  }
+
   return {
     info,
     get ready() { return ready; },
     fail,
     placeChunk,
     startsForChunk,
+    strongholdRings,
+    strongholdStartsNear,
     setTemplateMode,
     chunkStats: statsFor,
   };

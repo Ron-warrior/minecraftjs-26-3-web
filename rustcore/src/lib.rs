@@ -24,6 +24,8 @@
 // app/mcrs/mcrs.wat). Exports d263_* with the same ABI.
 mod simd;
 mod d263;
+// 26.3 Beardifier density contribution (d263 op 33, d263_beardifier_set).
+mod beardifier;
 // 26.3 terrain stage: aquifer, material rules, carvers (terrain26_*).
 mod terrain;
 // 26.3 cave/canyon carver, standalone (carver26_*).

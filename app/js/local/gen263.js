@@ -594,6 +594,7 @@ export function createGenerator263Adapter(opts) {
     structuresPath, structureTables: structureBin,
     structures2Path, structure2Tables: structure2Bin,
     templatePaintPack: opts.templatePaintPack || null,
+    beardifier: opts.beardifier,
   });
   const stats = { decorated: 0, terrainOnly: 0, featureErrors: 0, lastError: null };
 

@@ -243,7 +243,8 @@ impl Aq {
         (g << 4) + d
     }
     fn global_status(&self, _x: i32, y: i32, _z: i32) -> (i32, i32) {
-        if y < -54 {
+        // NoiseBasedChunkGenerator.createFluidPicker: y < Math.min(-54, seaLevel)
+        if y < self.sea.min(-54) {
             (self.gl_level, self.gl_type)
         } else {
             (self.gw_level, self.gw_type)

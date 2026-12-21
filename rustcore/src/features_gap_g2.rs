@@ -508,28 +508,20 @@ unsafe fn g2_root_system(cfg: i32, origin: &Pos) -> bool {
 }
 
 // ---- sculk helpers ------------------------------------------------------
-const SCULK_NAMES: &str = "andesite basalt black_terracotta blackstone blue_terracotta brown_terracotta calcite cinnabar clay \
-coarse_dirt cobbled_deepslate cracked_deepslate_bricks cracked_deepslate_tiles crimson_nylium cyan_terracotta \
-deepslate deepslate_bricks deepslate_tiles diorite dirt dripstone_block end_stone granite grass_block \
-gravel gray_terracotta green_terracotta light_blue_terracotta light_gray_terracotta lime_terracotta \
-magenta_terracotta moss_block mud muddy_mangrove_roots mycelium netherrack orange_terracotta pale_moss_block \
-pink_terracotta podzol polished_deepslate purple_terracotta red_sand red_sandstone red_terracotta rooted_dirt \
-sand sandstone smooth_basalt soul_sand soul_soil stone sulfur terracotta tuff warped_nylium white_terracotta \
-yellow_terracotta";
-
+// Real 26.3 SculkPatchFeature / SculkSpreader / SculkBlock / SculkVeinBlock /
+// MultifaceSpreader world-generation path; mirrors sculk-patch263.js.
 const SCULK_NON_CORNER: [[i32; 3]; 18] = [
     [0, -1, -1], [-1, 0, -1], [0, 0, -1], [1, 0, -1], [0, 1, -1],
     [-1, -1, 0], [0, -1, 0], [1, -1, 0], [-1, 0, 0], [1, 0, 0], [-1, 1, 0], [0, 1, 0], [1, 1, 0],
     [0, -1, 1], [-1, 0, 1], [0, 0, 1], [1, 0, 1], [0, 1, 1],
 ];
+const SCULK_DIR_AXIS: [i32; 6] = [1, 1, 2, 2, 0, 0]; // y, y, z, z, x, x
+const SCULK_REPLACEABLE_TOKENS: &str = "air cave_air void_air water lava short_grass tall_grass fern large_fern dead_bush seagrass tall_seagrass kelp kelp_plant sugar_cane bamboo snow fire soul_fire vine glow_lichen hanging_roots spore_blossom big_dripleaf small_dripleaf dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley wither_rose torchflower closed_eyeblossom open_eyeblossom pink_petals wildflowers leaf_litter bush firefly_bush short_dry_grass tall_dry_grass sunflower lilac rose_bush peony pitcher_plant sweet_berry_bush oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling dark_oak_sapling cherry_sapling pale_oak_sapling structure_void light bubble_column";
+const SCULK_WORLDGEN_TOKENS: &str = "andesite basalt black_terracotta blackstone blue_terracotta brown_terracotta calcite cinnabar clay coarse_dirt cobbled_deepslate cracked_deepslate_bricks cracked_deepslate_tiles crimson_nylium cyan_terracotta deepslate deepslate_bricks deepslate_tiles diorite dirt dripstone_block end_stone granite grass_block gravel gray_terracotta green_terracotta light_blue_terracotta light_gray_terracotta lime_terracotta magenta_terracotta moss_block mud muddy_mangrove_roots mycelium netherrack orange_terracotta pale_moss_block pink_terracotta podzol polished_deepslate purple_terracotta red_sand red_sandstone red_terracotta rooted_dirt sand sandstone smooth_basalt soul_sand soul_soil stone sulfur terracotta tuff warped_nylium white_terracotta yellow_terracotta";
 
-unsafe fn sculk_is_behaviour(state: i32) -> bool {
-    g2_name_is(state, "sculk") || g2_name_is(state, "sculk_vein")
-}
-
-unsafe fn sculk_is_replaceable(state: i32) -> bool {
+unsafe fn sculk_token(state: i32, list: &'static str) -> bool {
     let name = g2_strip(sstr(state_name(state)));
-    let mut rest = SCULK_NAMES;
+    let mut rest = list;
     while !rest.is_empty() {
         let bytes = rest.as_bytes();
         let mut cut = 0usize;
@@ -543,6 +535,76 @@ unsafe fn sculk_is_replaceable(state: i32) -> bool {
         rest = rest[cut..].trim_start();
     }
     false
+}
+
+unsafe fn sculk_is_behaviour(state: i32) -> bool {
+    g2_name_is(state, "sculk") || g2_name_is(state, "sculk_vein")
+}
+
+unsafe fn sculk_has_waterlogged(state: i32) -> bool {
+    let p = find_str_runtime("waterlogged");
+    if p < 0 {
+        return false;
+    }
+    let v = state_prop_value(state, p);
+    v >= 0 && str_bytes(v) == b"true"
+}
+
+unsafe fn sculk_water_source(state: i32) -> bool {
+    if !g2_name_is(state, "water") {
+        return false;
+    }
+    let p = find_str_runtime("level");
+    if p < 0 {
+        return true;
+    }
+    let v = state_prop_value(state, p);
+    v < 0 || str_bytes(v) == b"0"
+}
+
+unsafe fn sculk_fluid_name(state: i32) -> i32 {
+    if g2_name_is(state, "water") || g2_name_is(state, "bubble_column") || g2_name_is(state, "seagrass")
+        || g2_name_is(state, "tall_seagrass") || g2_name_is(state, "kelp") || g2_name_is(state, "kelp_plant")
+        || sculk_has_waterlogged(state)
+    {
+        1
+    } else if g2_name_is(state, "lava") {
+        2
+    } else {
+        0
+    }
+}
+
+unsafe fn sculk_water_fluid_source(state: i32) -> bool {
+    if g2_name_is(state, "water") {
+        return sculk_water_source(state);
+    }
+    if sculk_has_waterlogged(state) {
+        return true;
+    }
+    g2_name_is(state, "bubble_column") || g2_name_is(state, "seagrass") || g2_name_is(state, "tall_seagrass")
+        || g2_name_is(state, "kelp") || g2_name_is(state, "kelp_plant")
+}
+
+unsafe fn sculk_is_fire(state: i32) -> bool {
+    state_in_tag_named(state, "minecraft:fire") || g2_name_is(state, "fire") || g2_name_is(state, "soul_fire")
+}
+
+unsafe fn sculk_is_growth_inhibitor(state: i32) -> bool {
+    state_in_tag_named(state, "minecraft:sculk_growth_inhibitors")
+        || g2_name_is(state, "sculk_sensor") || g2_name_is(state, "sculk_shrieker")
+}
+
+unsafe fn sculk_is_replaceable_state(state: i32) -> bool {
+    is_air(state) || sculk_token(state, SCULK_REPLACEABLE_TOKENS)
+}
+
+unsafe fn sculk_is_replaceable_world_gen(state: i32) -> bool {
+    state_in_tag_named(state, "minecraft:sculk_replaceable_world_gen") || sculk_token(state, SCULK_WORLDGEN_TOKENS)
+}
+
+unsafe fn sculk_is_replaceable_substrate(state: i32) -> bool {
+    state_in_tag_named(state, "minecraft:sculk_replaceable") || sculk_token(state, SCULK_WORLDGEN_TOKENS)
 }
 
 unsafe fn sculk_has_face(state: i32, dir_idx: i32) -> bool {
@@ -572,22 +634,20 @@ unsafe fn sculk_has_any_face(state: i32) -> bool {
     false
 }
 
-unsafe fn sculk_supports_face(x: i32, y: i32, z: i32, face_idx: i32) -> bool {
-    let d = DIRS_ALL[face_idx as usize];
-    is_solid(state_at(x + d[0], y + d[1], z + d[2]))
-}
-
-unsafe fn sculk_new_vein(face_idx: i32, waterlogged: bool) -> i32 {
-    let mut st = state_named("minecraft:sculk_vein");
-    st = sculk_with_face(st, face_idx, true);
-    if waterlogged {
-        st = state_named_prop(st, "waterlogged", "true");
+unsafe fn sculk_face_mask(state: i32) -> u8 {
+    let mut m = 0u8;
+    let mut i = 0;
+    while i < 6 {
+        if sculk_has_face(state, i) {
+            m |= 1u8 << i;
+        }
+        i += 1;
     }
-    st
+    m
 }
 
 unsafe fn sculk_on_discharged(x: i32, y: i32, z: i32) {
-    let mut st = state_at(x, y, z);
+    let st = state_at(x, y, z);
     if !g2_name_is(st, "sculk_vein") {
         return;
     }
@@ -604,7 +664,7 @@ unsafe fn sculk_on_discharged(x: i32, y: i32, z: i32) {
         i += 1;
     }
     if !sculk_has_any_face(out) {
-        out = if fluid_of(state_at(x, y, z)) == 1 {
+        out = if fluid_of(st) != 0 {
             state_named("minecraft:water")
         } else {
             state_named("minecraft:air")
@@ -613,56 +673,160 @@ unsafe fn sculk_on_discharged(x: i32, y: i32, z: i32) {
     set_state(x, y, z, out);
 }
 
-unsafe fn sculk_spread_vein_at(x: i32, y: i32, z: i32) -> bool {
-    let existing = state_at(x, y, z);
-    let existing_air = is_air(existing);
-    let existing_water = g2_is_water_block(existing);
-    let existing_vein = g2_name_is(existing, "sculk_vein");
-    let existing_glow = g2_name_is(existing, "glow_lichen");
-    if !(existing_air || existing_water || existing_vein || existing_glow) {
+unsafe fn sculk_can_attach_to(face: i32, nx: i32, ny: i32, nz: i32) -> bool {
+    let _ = face;
+    is_solid(state_at(nx, ny, nz))
+}
+
+unsafe fn sculk_valid_state_for_placement(target: i32, tx: i32, ty: i32, tz: i32, face: i32) -> bool {
+    if g2_name_is(target, "sculk_vein") && sculk_has_face(target, face) {
         return false;
     }
-    if !(existing_air || existing_water || existing_vein) {
+    let d = DIRS_ALL[face as usize];
+    sculk_can_attach_to(face, tx + d[0], ty + d[1], tz + d[2])
+}
+
+unsafe fn sculk_vein_state_can_be_replaced(
+    ox: i32, oy: i32, oz: i32, tx: i32, ty: i32, tz: i32, face: i32, target: i32,
+) -> bool {
+    let fd = DIRS_ALL[face as usize];
+    let nb = state_at(tx + fd[0], ty + fd[1], tz + fd[2]);
+    if g2_name_is(nb, "sculk") || g2_name_is(nb, "sculk_catalyst") || g2_name_is(nb, "moving_piston") {
         return false;
     }
-    let water = existing_water;
-    let mut st = if existing_vein { existing } else { state_named("minecraft:sculk_vein") };
+    if (ox - tx).abs() + (oy - ty).abs() + (oz - tz).abs() == 2 {
+        let opp = DIRS_ALL[(face ^ 1) as usize];
+        if is_solid(state_at(ox + opp[0], oy + opp[1], oz + opp[2])) {
+            return false;
+        }
+    }
+    let fluid = sculk_fluid_name(target);
+    if fluid != 0 && fluid != 1 {
+        return false;
+    }
+    if sculk_is_fire(target) {
+        return false;
+    }
+    if sculk_is_replaceable_state(target) {
+        return true;
+    }
+    if is_air(target) {
+        return true;
+    }
+    if g2_name_is(target, "sculk_vein") {
+        return true;
+    }
+    if g2_name_is(target, "water") && sculk_water_source(target) {
+        return true;
+    }
+    false
+}
+
+unsafe fn sculk_vein_placement_state(target: i32, tx: i32, ty: i32, tz: i32, face: i32) -> i32 {
+    if !sculk_valid_state_for_placement(target, tx, ty, tz, face) {
+        return -1;
+    }
+    if g2_name_is(target, "sculk_vein") {
+        return sculk_with_face(target, face, true);
+    }
+    let mut res = state_named("minecraft:sculk_vein");
+    if sculk_fluid_name(target) == 1 && sculk_water_fluid_source(target) {
+        res = state_named_prop(res, "waterlogged", "true");
+    }
+    sculk_with_face(res, face, true)
+}
+
+unsafe fn sculk_place_spread(sx: i32, sy: i32, sz: i32, face: i32, target: i32) -> bool {
+    let st = sculk_vein_placement_state(target, sx, sy, sz, face);
+    if st < 0 {
+        return false;
+    }
+    set_state(sx, sy, sz, st)
+}
+
+// MultifaceSpreader.spreadAll; mode 0 = SAME_POSITION only (sameSpaceSpreader),
+// mode 1 = SAME_POSITION, SAME_PLANE, WRAP_AROUND.
+unsafe fn sculk_spread_all(snapshot: i32, x: i32, y: i32, z: i32, mode: i32) -> bool {
+    let other_valid = !g2_name_is(snapshot, "sculk_vein");
+    let mut placed = 0i32;
+    let ntypes = if mode == 0 { 1 } else { 3 };
+    let mut d = 0;
+    while d < 6 {
+        if !(other_valid || sculk_has_face(snapshot, d)) {
+            d += 1;
+            continue;
+        }
+        let mut s = 0;
+        while s < 6 {
+            if SCULK_DIR_AXIS[s as usize] != SCULK_DIR_AXIS[d as usize]
+                && !sculk_has_face(snapshot, s)
+            {
+                let sd = DIRS_ALL[s as usize];
+                let fd = DIRS_ALL[d as usize];
+                let mut ti = 0;
+                while ti < ntypes {
+                    let (sx, sy, sz, face) = if ti == 0 {
+                        (x, y, z, s)
+                    } else if ti == 1 {
+                        (x + sd[0], y + sd[1], z + sd[2], d)
+                    } else {
+                        (x + sd[0] + fd[0], y + sd[1] + fd[1], z + sd[2] + fd[2], s ^ 1)
+                    };
+                    let target = state_at(sx, sy, sz);
+                    if sculk_vein_state_can_be_replaced(x, y, z, sx, sy, sz, face, target)
+                        && sculk_valid_state_for_placement(target, sx, sy, sz, face)
+                    {
+                        if sculk_place_spread(sx, sy, sz, face, target) {
+                            placed += 1;
+                        }
+                        break;
+                    }
+                    ti += 1;
+                }
+            }
+            s += 1;
+        }
+        d += 1;
+    }
+    placed > 0
+}
+
+unsafe fn sculk_regrow(x: i32, y: i32, z: i32, state: i32, mask: u8) -> bool {
+    let mut st = state_named("minecraft:sculk_vein");
     let mut any = false;
-    let mut i = 0;
-    while i < 6 {
-        if !sculk_has_face(st, i) && sculk_supports_face(x, y, z, i) {
-            let d = DIRS_ALL[i as usize];
-            let nb = state_at(x + d[0], y + d[1], z + d[2]);
-            if !(g2_name_is(nb, "sculk") || g2_name_is(nb, "sculk_catalyst") || g2_name_is(nb, "moving_piston")) {
-                st = sculk_with_face(st, i, true);
+    let mut d = 0;
+    while d < 6 {
+        if (mask & (1u8 << d)) != 0 {
+            let dd = DIRS_ALL[d as usize];
+            if sculk_can_attach_to(d, x + dd[0], y + dd[1], z + dd[2]) {
+                st = sculk_with_face(st, d, true);
                 any = true;
             }
         }
-        i += 1;
+        d += 1;
     }
     if !any {
         return false;
     }
-    if water {
+    if sculk_fluid_name(state) != 0 {
         st = state_named_prop(st, "waterlogged", "true");
     }
-    set_state(x, y, z, st);
-    true
+    set_state(x, y, z, st)
 }
 
 unsafe fn sculk_has_substrate_access(state: i32, x: i32, y: i32, z: i32) -> bool {
     if !g2_name_is(state, "sculk_vein") {
         return false;
     }
-    let mut i = 0;
-    while i < 6 {
-        if sculk_has_face(state, i) {
-            let d = DIRS_ALL[i as usize];
-            if sculk_is_replaceable(state_at(x + d[0], y + d[1], z + d[2])) {
+    let mut d = 0;
+    while d < 6 {
+        if sculk_has_face(state, d) {
+            let dd = DIRS_ALL[d as usize];
+            if sculk_is_replaceable_substrate(state_at(x + dd[0], y + dd[1], z + dd[2])) {
                 return true;
             }
         }
-        i += 1;
+        d += 1;
     }
     false
 }
@@ -673,39 +837,39 @@ unsafe fn sculk_attempt_place_sculk(x: i32, y: i32, z: i32) -> bool {
         return false;
     }
     let mut order: [i32; 6] = [0, 1, 2, 3, 4, 5];
-    let mut i = 5;
-    while i >= 1 {
-        let j = rng_int_bound(i + 1);
-        let t = order[i as usize];
-        order[i as usize] = order[j as usize];
+    let mut i = 6;
+    while i > 1 {
+        let j = rng_int_bound(i);
+        let t = order[(i - 1) as usize];
+        order[(i - 1) as usize] = order[j as usize];
         order[j as usize] = t;
         i -= 1;
     }
     let mut oi = 0;
     while oi < 6 {
-        let idx = order[oi];
-        if sculk_has_face(state, idx) {
-            let d = DIRS_ALL[idx as usize];
-            let sx = x + d[0];
-            let sy = y + d[1];
-            let sz = z + d[2];
-            let sstate = state_at(sx, sy, sz);
-            if sculk_is_replaceable(sstate) {
-                set_state(sx, sy, sz, state_named("minecraft:sculk"));
-                sculk_spread_vein_at(sx, sy, sz);
-                let skip = idx ^ 1;
-                let mut vi = 0;
-                while vi < 6 {
-                    if vi != skip {
-                        let vd = DIRS_ALL[vi as usize];
-                        let vx = sx + vd[0];
-                        let vy = sy + vd[1];
-                        let vz = sz + vd[2];
+        let dir_idx = order[oi];
+        if sculk_has_face(state, dir_idx) {
+            let d = DIRS_ALL[dir_idx as usize];
+            let nx = x + d[0];
+            let ny = y + d[1];
+            let nz = z + d[2];
+            let nst = state_at(nx, ny, nz);
+            if sculk_is_replaceable_world_gen(nst) {
+                set_state(nx, ny, nz, state_named("minecraft:sculk"));
+                sculk_spread_all(state_named("minecraft:sculk"), nx, ny, nz, 1);
+                let opposite = dir_idx ^ 1;
+                let mut vd = 0;
+                while vd < 6 {
+                    if vd != opposite {
+                        let vdir = DIRS_ALL[vd as usize];
+                        let vx = nx + vdir[0];
+                        let vy = ny + vdir[1];
+                        let vz = nz + vdir[2];
                         if g2_name_is(state_at(vx, vy, vz), "sculk_vein") {
                             sculk_on_discharged(vx, vy, vz);
                         }
                     }
-                    vi += 1;
+                    vd += 1;
                 }
                 return true;
             }
@@ -717,7 +881,7 @@ unsafe fn sculk_attempt_place_sculk(x: i32, y: i32, z: i32) -> bool {
 
 unsafe fn sculk_can_place_growth(x: i32, y: i32, z: i32) -> bool {
     let above = state_at(x, y + 1, z);
-    if !(is_air(above) || g2_is_water_block(above)) {
+    if !(is_air(above) || g2_name_is(above, "water")) {
         return false;
     }
     let mut count = 0;
@@ -727,8 +891,7 @@ unsafe fn sculk_can_place_growth(x: i32, y: i32, z: i32) -> bool {
         while dz <= 4 {
             let mut dy = 0;
             while dy <= 2 {
-                let st = state_at(x + dx, y + dy, z + dz);
-                if g2_name_is(st, "sculk_sensor") || g2_name_is(st, "sculk_shrieker") {
+                if sculk_is_growth_inhibitor(state_at(x + dx, y + dy, z + dz)) {
                     count += 1;
                     if count > 2 {
                         return false;
@@ -746,11 +909,17 @@ unsafe fn sculk_can_place_growth(x: i32, y: i32, z: i32) -> bool {
 unsafe fn sculk_growth_state(x: i32, y: i32, z: i32) -> i32 {
     let mut state;
     if rng_int_bound(11) == 0 {
-        state = state_named_prop(state_named("minecraft:sculk_shrieker"), "can_summon", "true");
+        state = state_named("minecraft:sculk_shrieker");
+        state = state_named_prop(state, "can_summon", "true");
+        state = state_named_prop(state, "shrieking", "false");
+        state = state_named_prop(state, "waterlogged", "false");
     } else {
         state = state_named("minecraft:sculk_sensor");
+        state = state_named_prop(state, "power", "0");
+        state = state_named_prop(state, "sculk_sensor_phase", "inactive");
+        state = state_named_prop(state, "waterlogged", "false");
     }
-    if fluid_of(state_at(x, y, z)) == 1 {
+    if fluid_of(state_at(x, y, z)) != 0 {
         state = state_named_prop(state, "waterlogged", "true");
     }
     state
@@ -764,6 +933,223 @@ struct G2Cursor {
     charge: i32,
     update_delay: i32,
     decay_delay: i32,
+    facings_valid: bool,
+    facings_mask: u8,
+}
+
+unsafe fn sculk_decay_penalty(c: &G2Cursor, origin: &Pos, charge: i32) -> i32 {
+    let dx = (c.x - origin.x) as f64;
+    let dy = (c.y - origin.y) as f64;
+    let dz = (c.z - origin.z) as f64;
+    let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+    let outer = (dist as f32) - 1.0f32;
+    let g = outer * outer;
+    let denom = ((24 - 1) * (24 - 1)) as f32;
+    let factor = (g / denom).min(1.0f32);
+    (((charge as f32) * factor * 0.5f32) as i32).max(1)
+}
+
+unsafe fn sculk_block_use_charge(c: &G2Cursor, origin: &Pos) -> i32 {
+    let charge = c.charge;
+    if charge != 0 && rng_int_bound(5) == 0 {
+        let dx = c.x - origin.x;
+        let dy = c.y - origin.y;
+        let dz = c.z - origin.z;
+        let close = dx * dx + dy * dy + dz * dz < 1;
+        if !close && sculk_can_place_growth(c.x, c.y, c.z) {
+            let cost = 50;
+            if rng_int_bound(cost) < charge {
+                let gy = c.y + 1;
+                let gs = sculk_growth_state(c.x, gy, c.z);
+                if ensure_can_write(c.x, gy, c.z) {
+                    set_state(c.x, gy, c.z, gs);
+                }
+            }
+            return (charge - cost).max(0);
+        }
+        if rng_int_bound(10) == 0 {
+            if close {
+                return charge - 1;
+            }
+            return charge - sculk_decay_penalty(c, origin, charge);
+        }
+    }
+    charge
+}
+
+unsafe fn sculk_vein_use_charge(c: &G2Cursor, spread_veins: bool) -> i32 {
+    if spread_veins && sculk_attempt_place_sculk(c.x, c.y, c.z) {
+        return c.charge - 1;
+    }
+    if rng_int_bound(5) == 0 {
+        return ((c.charge as f32) * 0.5f32).floor() as i32;
+    }
+    c.charge
+}
+
+unsafe fn sculk_is_unobstructed(x: i32, y: i32, z: i32, dir_idx: i32) -> bool {
+    let d = DIRS_ALL[dir_idx as usize];
+    !is_solid(state_at(x + d[0], y + d[1], z + d[2]))
+}
+
+unsafe fn sculk_movement_unobstructed(ox: i32, oy: i32, oz: i32, cx: i32, cy: i32, cz: i32) -> bool {
+    if (ox - cx).abs() + (oy - cy).abs() + (oz - cz).abs() == 1 {
+        return true;
+    }
+    let dx = cx - ox;
+    let dy = cy - oy;
+    let dz = cz - oz;
+    let dir_x = if dx < 0 { 4 } else { 5 };
+    let dir_y = if dy < 0 { 0 } else { 1 };
+    let dir_z = if dz < 0 { 2 } else { 3 };
+    if dx == 0 {
+        return sculk_is_unobstructed(ox, oy, oz, dir_y) || sculk_is_unobstructed(ox, oy, oz, dir_z);
+    }
+    if dy == 0 {
+        return sculk_is_unobstructed(ox, oy, oz, dir_x) || sculk_is_unobstructed(ox, oy, oz, dir_z);
+    }
+    sculk_is_unobstructed(ox, oy, oz, dir_x) || sculk_is_unobstructed(ox, oy, oz, dir_y)
+}
+
+unsafe fn sculk_valid_movement_pos(c: &G2Cursor, origin: &Pos) -> Option<(i32, i32, i32)> {
+    let mut order = SCULK_NON_CORNER;
+    let mut i = 18;
+    while i > 1 {
+        let j = rng_int_bound(i);
+        let t = order[(i - 1) as usize];
+        order[(i - 1) as usize] = order[j as usize];
+        order[j as usize] = t;
+        i -= 1;
+    }
+    let mut best = (origin.x, origin.y, origin.z);
+    let mut oi = 0;
+    while oi < 18 {
+        let off = order[oi];
+        let nx = origin.x + off[0];
+        let ny = origin.y + off[1];
+        let nz = origin.z + off[2];
+        let ddx = c.x - nx;
+        let ddz = c.z - nz;
+        if ddx * ddx + ddz * ddz > 144 {
+            oi += 1;
+            continue;
+        }
+        let nst = state_at(nx, ny, nz);
+        if !sculk_is_behaviour(nst) {
+            oi += 1;
+            continue;
+        }
+        if !sculk_movement_unobstructed(origin.x, origin.y, origin.z, nx, ny, nz) {
+            oi += 1;
+            continue;
+        }
+        best = (nx, ny, nz);
+        if sculk_has_substrate_access(nst, nx, ny, nz) {
+            break;
+        }
+        oi += 1;
+    }
+    if best == (origin.x, origin.y, origin.z) {
+        None
+    } else {
+        Some(best)
+    }
+}
+
+unsafe fn sculk_update_cursor(c: &mut G2Cursor, origin: &Pos, spread_veins: bool) {
+    if c.charge <= 0 {
+        return;
+    }
+    if c.update_delay > 0 {
+        c.update_delay -= 1;
+        return;
+    }
+    let mut state = state_at(c.x, c.y, c.z);
+    let mut beh = if g2_name_is(state, "sculk") {
+        1
+    } else if g2_name_is(state, "sculk_vein") {
+        2
+    } else {
+        0
+    };
+    if spread_veins {
+        let spread = if beh != 0 {
+            sculk_spread_all(state_at(c.x, c.y, c.z), c.x, c.y, c.z, 1)
+        } else if !c.facings_valid {
+            sculk_spread_all(state_at(c.x, c.y, c.z), c.x, c.y, c.z, 0)
+        } else if c.facings_mask != 0 && (is_air(state) || sculk_fluid_name(state) == 1) {
+            sculk_regrow(c.x, c.y, c.z, state, c.facings_mask)
+        } else {
+            sculk_spread_all(state_at(c.x, c.y, c.z), c.x, c.y, c.z, 1)
+        };
+        if spread && beh != 1 {
+            state = state_at(c.x, c.y, c.z);
+            beh = if g2_name_is(state, "sculk") {
+                1
+            } else if g2_name_is(state, "sculk_vein") {
+                2
+            } else {
+                0
+            };
+        }
+    }
+    if beh == 1 {
+        let nv = sculk_block_use_charge(c, origin);
+        c.charge = nv;
+    } else if beh == 2 {
+        let nv = sculk_vein_use_charge(c, spread_veins);
+        c.charge = nv;
+    } else if c.decay_delay <= 0 {
+        c.charge = 0;
+    }
+    if c.charge <= 0 {
+        if beh == 2 {
+            sculk_on_discharged(c.x, c.y, c.z);
+        }
+        return;
+    }
+    if let Some(m) = sculk_valid_movement_pos(c, origin) {
+        if beh == 2 {
+            sculk_on_discharged(c.x, c.y, c.z);
+        }
+        c.x = m.0;
+        c.y = m.1;
+        c.z = m.2;
+        state = state_at(c.x, c.y, c.z);
+        if g2_name_is(state, "sculk") {
+            c.facings_valid = true;
+            c.facings_mask = 0;
+        } else if g2_name_is(state, "sculk_vein") {
+            c.facings_valid = true;
+            c.facings_mask = sculk_face_mask(state);
+        }
+        c.decay_delay = 1;
+        c.update_delay = 1;
+    } else {
+        if beh == 2 {
+            sculk_on_discharged(c.x, c.y, c.z);
+        }
+        c.charge = 0;
+    }
+}
+
+unsafe fn sculk_can_spread_from(x: i32, y: i32, z: i32) -> bool {
+    let state = state_at(x, y, z);
+    if sculk_is_behaviour(state) {
+        return true;
+    }
+    if !(is_air(state) || (g2_name_is(state, "water") && sculk_water_source(state))) {
+        return false;
+    }
+    let mut d = 0;
+    while d < 6 {
+        let dd = DIRS_ALL[d as usize];
+        if is_solid(state_at(x + dd[0], y + dd[1], z + dd[2])) {
+            return true;
+        }
+        d += 1;
+    }
+    false
 }
 
 unsafe fn g2_sculk_patch(cfg: i32, origin: &Pos) -> bool {
@@ -772,25 +1158,14 @@ unsafe fn g2_sculk_patch(cfg: i32, origin: &Pos) -> bool {
     let spread_attempts = g2_int_field(cfg, "spread_attempts", 0);
     let growth_rounds = g2_int_field(cfg, "growth_rounds", 0);
     let spread_rounds = g2_int_field(cfg, "spread_rounds", 0);
-    let origin_state = state_at(origin.x, origin.y, origin.z);
-    let mut can_start = sculk_is_behaviour(origin_state);
-    if !can_start {
-        if is_air(origin_state) || g2_is_water_block(origin_state) {
-            let mut i = 0;
-            while i < 6 {
-                let d = DIRS_ALL[i as usize];
-                if is_solid(state_at(origin.x + d[0], origin.y + d[1], origin.z + d[2])) {
-                    can_start = true;
-                    break;
-                }
-                i += 1;
-            }
-        }
-    }
-    if !can_start {
+    if !sculk_can_spread_from(origin.x, origin.y, origin.z) {
         return false;
     }
-    let mut cursors: [G2Cursor; 32] = [G2Cursor { x: 0, y: 0, z: 0, charge: 0, update_delay: 0, decay_delay: 0 }; 32];
+    let empty = G2Cursor {
+        x: 0, y: 0, z: 0, charge: 0, update_delay: 0, decay_delay: 0,
+        facings_valid: false, facings_mask: 0,
+    };
+    let mut cursors: [G2Cursor; 32] = [empty; 32];
     let mut n_cursors = 0usize;
     let total_rounds = spread_rounds + growth_rounds;
     let mut round = 0;
@@ -802,7 +1177,8 @@ unsafe fn g2_sculk_patch(cfg: i32, origin: &Pos) -> bool {
                 let cur = charge.min(1000);
                 if n_cursors < 32 {
                     cursors[n_cursors] = G2Cursor {
-                        x: origin.x, y: origin.y, z: origin.z, charge: cur, update_delay: 0, decay_delay: 1,
+                        x: origin.x, y: origin.y, z: origin.z, charge: cur,
+                        update_delay: 0, decay_delay: 1, facings_valid: false, facings_mask: 0,
                     };
                     n_cursors += 1;
                 }
@@ -810,159 +1186,35 @@ unsafe fn g2_sculk_patch(cfg: i32, origin: &Pos) -> bool {
             }
             ci += 1;
         }
+        let spread_veins = round < spread_rounds;
         let mut attempt = 0;
         while attempt < spread_attempts {
-            let spread_veins = round < spread_rounds;
-            let mut idx = 0;
+            if n_cursors == 0 {
+                attempt += 1;
+                continue;
+            }
+            let mut next: [G2Cursor; 32] = cursors;
+            let mut n_next = 0usize;
+            let mut idx = 0usize;
             while idx < n_cursors {
                 let mut c = cursors[idx];
-                // update one cursor
-                if c.charge != 0 {
-                    if c.update_delay > 0 {
-                        c.update_delay -= 1;
-                    } else {
-                        let mut cur_state = state_at(c.x, c.y, c.z);
-                        let mut cur_sculk = g2_name_is(cur_state, "sculk");
-                        let mut cur_vein = g2_name_is(cur_state, "sculk_vein");
-                        let mut cur_behaviour = cur_sculk || cur_vein;
-                        if spread_veins {
-                            let spread = sculk_spread_vein_at(c.x, c.y, c.z);
-                            if spread && !cur_sculk {
-                                cur_state = state_at(c.x, c.y, c.z);
-                                cur_sculk = g2_name_is(cur_state, "sculk");
-                                cur_vein = g2_name_is(cur_state, "sculk_vein");
-                                cur_behaviour = cur_sculk || cur_vein;
-                            }
-                        }
-                        if cur_vein {
-                            if spread_veins && sculk_attempt_place_sculk(c.x, c.y, c.z) {
-                                c.charge = (c.charge - 1).max(0);
-                            } else if rng_int_bound(5) == 0 {
-                                c.charge /= 2;
-                            }
-                        } else if cur_sculk {
-                            if rng_int_bound(5) == 0 {
-                                let dx = c.x - origin.x;
-                                let dy = c.y - origin.y;
-                                let dz = c.z - origin.z;
-                                let close = dx * dx + dy * dy + dz * dz < 1;
-                                if !close && sculk_can_place_growth(c.x, c.y, c.z) {
-                                    if rng_int_bound(50) < c.charge {
-                                        if ensure_can_write(c.x, c.y + 1, c.z) {
-                                            let gs = sculk_growth_state(c.x, c.y + 1, c.z);
-                                            set_state(c.x, c.y + 1, c.z, gs);
-                                        }
-                                    }
-                                    c.charge = (c.charge - 50).max(0);
-                                } else if rng_int_bound(10) == 0 {
-                                    if close {
-                                        c.charge = (c.charge - 1).max(0);
-                                    } else {
-                                        let d = ((dx * dx + dy * dy + dz * dz) as f64).sqrt();
-                                        let outer = d as f32 - 1.0f32;
-                                        let factor = ((outer * outer) / (23.0f32 * 23.0f32)).min(1.0f32);
-                                        let penalty = ((((c.charge as f32) * factor) * 0.5f32) as i32).max(1);
-                                        c.charge = (c.charge - penalty).max(0);
-                                    }
-                                }
-                            }
-                        } else if c.decay_delay <= 0 {
-                            c.charge = 0;
-                        }
-                        if c.charge == 0 {
-                            if cur_vein {
-                                sculk_on_discharged(c.x, c.y, c.z);
-                            }
-                        } else {
-                            let mut order: [i32; 18] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
-                            let mut oi = 17;
-                            while oi >= 1 {
-                                let j = rng_int_bound(oi + 1);
-                                let t = order[oi as usize];
-                                order[oi as usize] = order[j as usize];
-                                order[j as usize] = t;
-                                oi -= 1;
-                            }
-                            let mut moved = false;
-                            let mut mx = 0;
-                            let mut my = 0;
-                            let mut mz = 0;
-                            let mut k = 0;
-                            while k < 18 {
-                                let off = SCULK_NON_CORNER[order[k] as usize];
-                                let nx = c.x + off[0];
-                                let ny = c.y + off[1];
-                                let nz = c.z + off[2];
-                                let ddx = origin.x - nx;
-                                let ddz = origin.z - nz;
-                                if ddx * ddx + ddz * ddz > 144 {
-                                    k += 1;
-                                    continue;
-                                }
-                                let nst = state_at(nx, ny, nz);
-                                let nn = g2_name_is(nst, "sculk") || g2_name_is(nst, "sculk_vein");
-                                if !nn {
-                                    k += 1;
-                                    continue;
-                                }
-                                let man = (nx - c.x).abs() + (ny - c.y).abs() + (nz - c.z).abs();
-                                if man > 1 {
-                                    let dxm = nx - c.x;
-                                    let dym = ny - c.y;
-                                    let obs = |dir_idx: i32| -> bool {
-                                        let d = DIRS_ALL[dir_idx as usize];
-                                        let tx = c.x + d[0];
-                                        let ty = c.y + d[1];
-                                        let tz = c.z + d[2];
-                                        ensure_can_write(tx, ty, tz) && is_solid(state_at(tx, ty, tz))
-                                    };
-                                    let ok = if dxm == 0 {
-                                        !obs(1) || !obs(3)
-                                    } else if dym == 0 {
-                                        !obs(5) || !obs(3)
-                                    } else {
-                                        !obs(5) || !obs(1)
-                                    };
-                                    if !ok {
-                                        k += 1;
-                                        continue;
-                                    }
-                                }
-                                moved = true;
-                                mx = nx;
-                                my = ny;
-                                mz = nz;
-                                if sculk_has_substrate_access(nst, nx, ny, nz) {
-                                    break;
-                                }
-                                k += 1;
-                            }
-                            if moved {
-                                if cur_vein {
-                                    sculk_on_discharged(c.x, c.y, c.z);
-                                }
-                                c.x = mx;
-                                c.y = my;
-                                c.z = mz;
-                            } else {
-                                if cur_vein {
-                                    sculk_on_discharged(c.x, c.y, c.z);
-                                }
-                                c.charge = 0;
-                            }
-                            if c.charge != 0 {
-                                c.decay_delay = if cur_behaviour { 1 } else { (c.decay_delay - 1).max(0) };
-                                c.update_delay = 1;
-                            }
-                        }
-                    }
+                let chess = (c.x - origin.x).abs().max((c.y - origin.y).abs()).max((c.z - origin.z).abs());
+                if chess > 1024 {
+                    idx += 1;
+                    continue;
                 }
-                cursors[idx] = c;
+                sculk_update_cursor(&mut c, origin, spread_veins);
+                if c.charge > 0 {
+                    next[n_next] = c;
+                    n_next += 1;
+                }
                 idx += 1;
             }
+            cursors = next;
+            n_cursors = n_next;
             attempt += 1;
         }
-        n_cursors = 0;
+        n_cursors = 0; // SculkSpreader.clear() at the end of every round
         round += 1;
     }
     true

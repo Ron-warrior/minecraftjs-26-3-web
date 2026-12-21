@@ -220,14 +220,32 @@ rules:
   and `trial_chambers` (all categories empty).
 - **Rust template painter.** `rustcore/src/templates.rs` paints precompiled
 templates from `app/assets/minecraft/structure-templates-paint.bin`
-  (1,507,116 bytes; wasm 1,510,032 bytes) and returns a fallback flag when a
+  (1,507,116 bytes; wasm 1,525,878 bytes) and returns a fallback flag when a
   piece is painted in JS. Its parity test compares Rust and JS block sets on
   all 1,511 templates at rotation 0 and 250+ templates × 4 rotations × 3
   mirrors (4,553 checks, 0 differences).
-- **Approximations that remain.** Terrain adaptation is a post-generation
-  pass (beard_thin/beard_box kernel ring, conservative bury, 3-block
-  tuff/stone encapsulate shell), not a Beardifier terrain-density change;
-  waterlogging neighbour fill is not reproduced; the browser full-cube
+- **Terrain adaptation (item 11).** Terrain adaptation is now a real
+  Beardifier density pass in the terrain path: `final_density`'s
+  `minecraft:beardifier` node runs in both JS and Rust with vanilla
+  `beard_thin`/`beard_box` (`getBeardContribution`, 24³ kernel, affected box
+  inflated by 24), `bury` and `encapsulate` (`getBuryContribution`) and
+  jigsaw junction terms (0.4); pieces come from the assembled starts
+  (including concentric-ring strongholds via `structures2_ring_positions`,
+  as non-pool rigid pieces with `groundLevelDelta` 0 and `bury`) and start
+  heights use base terrain without beardifier. The Nether/End stages set
+  and clear the shared d263 Beardifier per chunk (End always clears; Nether
+  feeds assembled `nether_fossil` pieces and uses base raw terrain without
+  beardifier for structure heights). The old post-paint terrain-fit pass is
+  removed. Gates: `tests/test-beardifier263.mjs`,
+  `tests/test-beardifier-structures263.mjs`,
+  `tests/test-rust-beardifier263.mjs`, `tests/test-webcraft-gaps263.mjs`.
+  Item 11 also closes the ore/sculk/aquifer approximations from the webcraft
+  reference: real `ScatteredOreFeature` offsets/`RuleTest`/`isAir()` adjacency
+  (JS prefix bug fixed; `cave_air`/`void_air` adjacency in JS and Rust), a
+  real `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` port in JS and Rust, and
+  the aquifer global fluid picker `y < Math.min(-54, sea_level)`.
+- **Approximations that remain.** Waterlogging neighbour fill is not
+  reproduced; the browser full-cube
   classification uses a tag/name heuristic; multi-palette selection uses the
   caller-supplied placement random; loot details (enchant_with_levels picks
   one weighted enchant, set_damage uses the legacy damage field,

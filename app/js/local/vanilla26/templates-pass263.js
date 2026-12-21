@@ -31,16 +31,15 @@ import {
   collectPieceMarkers,
 } from './template-structures263.js';
 import {
-  JavaRandom, blockForState, defaultState263, isAir263, valueOfState263, stateWith263,
+  JavaRandom, blockForState, defaultState263, valueOfState263, stateWith263,
 } from '../../modules/shared.js';
 import {
   templatePaintReady, rustTemplatePaint, templatePaintStats, resetTemplatePaintStats,
   loadTemplatePaintPack,
 } from './templates-wasm263.js';
-import { applyTerrainFit263 } from './terrain-fit263.js';
 
 const NS = 'minecraft:';
-const MAX_CACHE = 48;
+const MAX_CACHE = 512;
 const S26_RADIUS = 9;
 
 const bare = (id) => resolveId(String(id ?? ''));
@@ -151,13 +150,6 @@ function bbIntersectsClip(bb, clip, margin = 0) {
 
 function insideClip(clip, x, y, z) {
   return x >= clip[0] && x <= clip[3] && y >= clip[1] && y <= clip[4] && z >= clip[2] && z <= clip[5];
-}
-
-function isAirWaterLava(state) {
-  if (!state || isAir263(state)) return true;
-  const b = blockForState(state);
-  if (!b) return true;
-  return b.name === 'water' || b.name === 'lava' || b.name === 'cave_air' || b.name === 'void_air';
 }
 
 function blockNameOfState(state) {
@@ -368,163 +360,6 @@ function templateHasRecords(id) {
     for (const b of t.blocks || []) if (b.nbt != null) return true;
   } catch { /* missing */ }
   return false;
-}
-
-// ---- terrain adaptation ---------------------------------------------------
-
-function solidAt(world, x, y, z) {
-  const s = world.stateAt(x, y, z);
-  if (!s || isAir263(s)) return false;
-  const b = blockForState(s);
-  return !!b && b.name !== 'water' && b.name !== 'lava' && b.name !== 'cave_air' && b.name !== 'void_air';
-}
-
-function groundState(dim, depth, top) {
-  if (dim === 1) return defaultState263('netherrack');
-  if (dim === 2) return defaultState263('end_stone');
-  if (depth >= 3) return defaultState263('stone');
-  return defaultState263(top ? 'grass_block' : 'dirt');
-}
-
-function topBelow(world, x, z, yStart, yMin) {
-  let y = yStart;
-  while (y >= yMin) {
-    if (solidAt(world, x, y, z)) return y;
-    y--;
-  }
-  return yMin - 1;
-}
-function topInColumn(world, x, z, yStart, yMin) {
-  let y = yStart;
-  while (y >= yMin) {
-    if (solidAt(world, x, y, z)) return y;
-    y--;
-  }
-  return yMin;
-}
-
-/**
- * Terrain adaptation for one structure's pieces inside `clip`.
- * Handles beard_thin, beard_box, bury and encapsulate without ever replacing
- * a non-air template block or a template air cell inside a piece box.
- */
-function applyAdaptationFallback(world, pieces, clip, adaptation, opts = {}) {
-  const { dim = 0, minY = clip[1] } = opts;
-  if (!adaptation || adaptation === 'none') return;
-  const pieceBoxes = pieces.map((p) => p && p.boundingBox).filter(Boolean);
-  const inAnyPiece = (x, y, z) => {
-    for (const b of pieceBoxes) {
-      if (x >= b[0] && x <= b[3] && y >= b[1] && y <= b[4] && z >= b[2] && z <= b[5]) return true;
-    }
-    return false;
-  };
-  const footprintFill = (b, matTop) => {
-    const x0 = Math.max(b[0], clip[0]), x1 = Math.min(b[3], clip[3]);
-    const z0 = Math.max(b[2], clip[2]), z1 = Math.min(b[5], clip[5]);
-    if (x0 > x1 || z0 > z1) return;
-    for (let z = z0; z <= z1; z++) {
-      for (let x = x0; x <= x1; x++) {
-        const base = b[1];
-        if (base - 1 < clip[1]) continue;
-        let top = base - 1;
-        while (top >= clip[1] && !solidAt(world, x, top, z)) top--;
-        if (top >= base - 1) continue;
-        for (let y = top + 1; y <= base - 1; y++) {
-          const depth = base - 1 - y;
-          const st = groundState(dim, depth, y === base - 1 && matTop);
-          if (isAirWaterLava(world.stateAt(x, y, z))) world.setState(x, y, z, st);
-        }
-      }
-    }
-  };
-
-  if (adaptation === 'encapsulate') {
-    // Shell around every piece box plus fill under the footprint.
-    const mat = dim === 1 ? defaultState263('netherrack') : defaultState263('tuff');
-    const near = [];
-    for (const b of pieceBoxes) {
-      if (!bbIntersectsClip(b, clip, 1)) continue;
-      near.push(b);
-      footprintFill(b, false);
-    }
-    const visit = (x, y, z) => {
-      if (!insideClip(clip, x, y, z)) return;
-      if (inAnyPiece(x, y, z)) return;
-      if (isAirWaterLava(world.stateAt(x, y, z))) world.setState(x, y, z, mat);
-    };
-    for (const b of near) {
-      const x0 = b[0] - 1, x1 = b[3] + 1, y0 = b[1] - 1, y1 = b[4] + 1, z0 = b[2] - 1, z1 = b[5] + 1;
-      for (let x = x0; x <= x1; x++) {
-        for (let z = z0; z <= z1; z++) { visit(x, y0, z); visit(x, y1, z); }
-      }
-      for (let x = x0; x <= x1; x++) {
-        for (let y = y0; y <= y1; y++) { visit(x, y, z0); visit(x, y, z1); }
-      }
-      for (let y = y0; y <= y1; y++) {
-        for (let z = z0; z <= z1; z++) { visit(x0, y, z); visit(x1, y, z); }
-      }
-    }
-    return;
-  }
-
-  if (adaptation === 'bury') {
-    for (const b of pieceBoxes) {
-      if (!bbIntersectsClip(b, clip, 2)) continue;
-      footprintFill(b, false);
-      const x0 = Math.max(b[0], clip[0]), x1 = Math.min(b[3], clip[3]);
-      const z0 = Math.max(b[2], clip[2]), z1 = Math.min(b[5], clip[5]);
-      if (x0 > x1 || z0 > z1) continue;
-      for (let z = z0; z <= z1; z++) {
-        for (let x = x0; x <= x1; x++) {
-          // Natural terrain height sampled just outside the piece footprint.
-          let ref = b[4] + 2;
-          for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
-            const rt = topInColumn(world, x + dx, z + dz, clip[4], clip[1] + 1);
-            if (rt > ref) ref = rt;
-          }
-          const cap = Math.min(ref + 1, clip[4]);
-          for (let y = b[4] + 1; y <= cap; y++) {
-            if (inAnyPiece(x, y, z)) continue;
-            if (isAirWaterLava(world.stateAt(x, y, z))) {
-              world.setState(x, y, z, groundState(dim, 3, y === cap));
-            }
-          }
-        }
-      }
-    }
-    return;
-  }
-
-  // beard_thin / beard_box: fill below every rigid piece, and soften the
-  // terrain ring up to 12 blocks out toward the piece ground level.
-  const matTop = adaptation !== 'beard_box';
-  for (const b of pieceBoxes) {
-    if (!bbIntersectsClip(b, clip, 12)) continue;
-    footprintFill(b, matTop);
-    const groundY = b[1] - 1;
-    const R = 12;
-    const x0 = Math.max(b[0] - R, clip[0]), x1 = Math.min(b[3] + R, clip[3]);
-    const z0 = Math.max(b[2] - R, clip[2]), z1 = Math.min(b[5] + R, clip[5]);
-    for (let z = z0; z <= z1; z++) {
-      for (let x = x0; x <= x1; x++) {
-        const dx = x < b[0] ? b[0] - x : (x > b[3] ? x - b[3] : 0);
-        const dz = z < b[2] ? b[2] - z : (z > b[5] ? z - b[5] : 0);
-        const d = Math.max(dx, dz);
-        if (d === 0 || d > R) continue;
-        const curTop = topInColumn(world, x, z, clip[4], clip[1]);
-        if (curTop >= groundY) continue; // never cut into high terrain
-        const w = 1 - d / (R + 1);
-        const target = Math.round(curTop + (groundY - curTop) * w);
-        if (target <= curTop) continue;
-        for (let y = curTop + 1; y <= target; y++) {
-          if (inAnyPiece(x, y, z)) continue;
-          if (isAirWaterLava(world.stateAt(x, y, z))) {
-            world.setState(x, y, z, groundState(dim, adaptation === 'beard_box' ? 3 : (target - y >= 3 ? 3 : 1), y === target && matTop));
-          }
-        }
-      }
-    }
-  }
 }
 
 // ---- painting -------------------------------------------------------------
@@ -1041,38 +876,8 @@ export function createTemplatePass263(opts) {
       wrote += paintOnePiece(p, world, clip, heightCb, bucket, stats, dim, worldSeedNum);
     }
     applyMarkers(pieces, world, clip, bucket, stats, worldSeedNum);
-    // Terrain adaptation runs after painting: template blocks are never
-    // overwritten; only terrain air/water gaps and the ring around rigid
-    // pieces are adjusted (Beardifier / bury / encapsulate behaviour).
-    const adapt = entry.adaptation;
-    if (adapt && adapt !== 'none') {
-      const rigid = adapt === 'encapsulate' ? pieces
-        : pieces.filter((p) => p && (p.projection || 'rigid') !== 'terrain_matching');
-      // Pass every piece so cells inside neighboring (e.g. terrain_matching)
-      // pieces stay protected; only the rigid set gets the adaptation.
-      const rigidSet = new Set(rigid);
-      const fitPieces = pieces.filter((p) => p && p.boundingBox).map((p) => ({
-        boundingBox: p.boundingBox, projection: p.projection || 'rigid',
-        groundLevelDelta: p.groundLevelDelta || 0, junctions: p.junctions || p.junctions263,
-        structureId: entry.sid, terrainAdaptation: rigidSet.has(p) ? adapt : 'none',
-      }));
-      let fitDone = false;
-      // bury keeps the conservative fallback (air/fluid fill only, never
-      // cuts into natural terrain above the piece top).
-      if (fitPieces.length && adapt !== 'bury') {
-        try {
-          const fs = applyTerrainFit263(world, clip, fitPieces, {
-            dim, minY, height, clip, structureId: entry.sid, adaptation: adapt,
-            includeTerrainMatching: adapt === 'encapsulate',
-          });
-          fitDone = !!(fs && (fs.pieces > 0 || fs.filled > 0 || fs.carved > 0));
-        } catch { fitDone = false; }
-      }
-      if (!fitDone) {
-        try { applyAdaptationFallback(world, rigid, clip, adapt, { dim, minY }); }
-        catch { /* a fit approximation must never break chunk generation */ }
-      }
-    }
+    // Terrain adaptation is applied in the density stage (Beardifier), not
+    // after painting: template cells and the terrain around pieces are final.
     return wrote;
   }
 
@@ -1104,6 +909,112 @@ export function createTemplatePass263(opts) {
       if (entry) stats.paintedBlocks += paintEntry(entry, world, clip, bucket);
     }
     return stats.paintedBlocks - before;
+  }
+
+  // ---- terrain-time Beardifier input -------------------------------------
+  // Vanilla Beardifier.forStructuresInChunk collects, for each structure
+  // start overlapping the chunk whose terrain_adaptation is not none, the
+  // RIGID pieces close to the chunk (StructurePiece.isCloseToChunk(pos, 12),
+  // X/Z only) plus all their junctions. Terrain generation calls this before
+  // density evaluation; painting later reuses the same assembled entries.
+  function localPieceBox263(b) {
+    if (!b) return null;
+    if (Array.isArray(b) && b.length >= 6) return [b[0] | 0, b[1] | 0, b[2] | 0, b[3] | 0, b[4] | 0, b[5] | 0];
+    if (Number.isFinite(b.minX)) return [b.minX | 0, b.minY | 0, b.minZ | 0, b.maxX | 0, b.maxY | 0, b.maxZ | 0];
+    return null;
+  }
+
+  function beardifierNear(cx, cz, ctxIndex = 0) {
+    const out = { rigids: [], junctions: [] };
+    if (!active) return out;
+    const ci = ctxIndex | 0;
+    const ctx = ci === 1 && primaryFastCtx ? primaryFastCtx : primaryCtx;
+    const minX = (cx | 0) * 16, minZ = (cz | 0) * 16;
+    const limMinX = minX - 12, limMaxX = minX + 15 + 12;
+    const limMinZ = minZ - 12, limMaxZ = minZ + 15 + 12;
+    const seen = new Set();
+    const addEntry = (entry) => {
+      if (!entry) return;
+      const adapt = bare(entry.adaptation || 'none');
+      if (!adapt || adapt === 'none') return;
+      for (const p of entry.pieces || []) {
+        if (!p) continue;
+        const b = localPieceBox263(p.boundingBox);
+        if (!b) continue;
+        if (b[3] < limMinX || b[0] > limMaxX || b[5] < limMinZ || b[2] > limMaxZ) continue;
+        const proj = bare(p.projection || 'rigid');
+        if (proj !== 'terrain_matching') {
+          out.rigids.push({
+            box: b,
+            terrainAdjustment: adapt,
+            groundLevelDelta: Number.isFinite(p.groundLevelDelta) ? (p.groundLevelDelta | 0) : 0,
+            projection: 'rigid',
+            structureId: entry.sid,
+          });
+        }
+        const js = p.junctions || p.junctions263;
+        if (Array.isArray(js)) {
+          for (const j of js) {
+            if (!j) continue;
+            const jx = j.sourceX | 0, jz = j.sourceZ | 0;
+            if (jx > limMinX && jz > limMinZ && jx < limMaxX && jz < limMaxZ) {
+              out.junctions.push({
+                sourceX: jx,
+                sourceGroundY: j.sourceGroundY | 0,
+                sourceZ: jz,
+              });
+            }
+          }
+        }
+      }
+    };
+    for (const g of gatherS26(cx, cz, ctx)) {
+      const key = `s26|${g.sid}|${g.cx}|${g.cz}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      addEntry(assembleS26(g.sid, g.cx, g.cz, g.rec, ctx, g.fromRust));
+    }
+    for (const st of gatherS2(cx, cz, ci)) {
+      const key = `s2|${st.id}|${st.ChunkX | 0}|${st.ChunkZ | 0}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      addEntry(assembleS2(st));
+    }
+    // Strongholds use concentric_rings placement, so they are not in the
+    // random-spread S2_DIM_SETS list. Their Rust starts carry raw piece boxes
+    // (non-pool StructurePiece rules: groundLevelDelta 0, no junctions) and
+    // terrain_adaptation "bury" from the 26.3 structure JSON.
+    if (dim === 0 && s2Bridge && s2Bridge.ready && typeof s2Bridge.strongholdStartsNear === 'function') {
+      let shStarts = [];
+      try { shStarts = s2Bridge.strongholdStartsNear(cx, cz, ci, 8) || []; } catch { shStarts = []; }
+      let shAdapt = 'bury';
+      try {
+        const def = getStructureDef('stronghold');
+        if (def && def.terrain_adaptation) shAdapt = bare(def.terrain_adaptation);
+      } catch { /* keep bury */ }
+      if (shAdapt && shAdapt !== 'none') {
+        for (const st of shStarts) {
+          if (!st || bare(st.id) !== 'stronghold') continue;
+          const key = `s2|${st.id}|${st.ChunkX | 0}|${st.ChunkZ | 0}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          for (const p of st.pieces || []) {
+            if (!p) continue;
+            const b = localPieceBox263(p.BB !== undefined ? p.BB : p.boundingBox);
+            if (!b) continue;
+            if (b[3] < limMinX || b[0] > limMaxX || b[5] < limMinZ || b[2] > limMaxZ) continue;
+            out.rigids.push({
+              box: b,
+              terrainAdjustment: shAdapt,
+              groundLevelDelta: 0,
+              projection: 'rigid',
+              structureId: st.id,
+            });
+          }
+        }
+      }
+    }
+    return out;
   }
 
   /** Real Children/pieces for a structures26 start, or null. */
@@ -1162,6 +1073,7 @@ export function createTemplatePass263(opts) {
     takeChunkRecords,
     peekChunkRecords,
     debugEntry,
+    beardifierNear,
     potentialChunksNear: (set, cx, cz, R) => potentialChunksNear(set, seedBig, cx, cz, R),
     startBiomeOk: (sid, info, cx, cz) => startBiomeOk(sid, info, cx, cz),
     revalidateStartBiome: (sid, cx, cz, y) => {

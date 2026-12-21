@@ -987,6 +987,19 @@ function wrapWasm(exports, mem) {
     d263Biome: (bounds, off, n, cells, ncells, out) =>
       exports.d263_biome(bounds, off, n, cells, ncells, out),
     d263Fuzz: (slo, shi, x, y, z) => exports.d263_fuzz(slo, shi, x, y, z),
+    // 26.3 Beardifier state for the density pipeline (op 33).
+    d263BeardifierSet: typeof exports.d263_beardifier_set === "function"
+      ? (rigidPtr, rigidCount, junctionPtr, junctionCount) =>
+          exports.d263_beardifier_set(rigidPtr, rigidCount, junctionPtr, junctionCount)
+      : () => -1,
+    d263BeardifierRigidBuf: typeof exports.d263_beardifier_rigid_buf === "function"
+      ? () => exports.d263_beardifier_rigid_buf() : () => 0,
+    d263BeardifierJunctionBuf: typeof exports.d263_beardifier_junction_buf === "function"
+      ? () => exports.d263_beardifier_junction_buf() : () => 0,
+    d263BeardifierKernelBuf: typeof exports.d263_beardifier_kernel_buf === "function"
+      ? () => exports.d263_beardifier_kernel_buf() : () => 0,
+    d263BeardifierKernelReady: typeof exports.d263_beardifier_kernel_ready === "function"
+      ? () => exports.d263_beardifier_kernel_ready() : () => -1,
     // 26.3 terrain stage (Rust core only; null on the WAT fallback so the
     // generator keeps its JS path).
     terrain26: typeof exports.terrain26_chunk === "function" ? {
@@ -1079,6 +1092,7 @@ function wrapWasm(exports, mem) {
       scratchPtr: () => exports.structures2_scratch_ptr(),
       provide: () => exports.structures2_provide(),
       startCount: (ctx, cx, cz) => exports.structures2_start_count(ctx, cx, cz),
+      ringPositions: (ctx, outPtr) => exports.structures2_ring_positions(ctx, outPtr),
       startFields: (ctx, cx, cz, si) => exports.structures2_start_fields(ctx, cx, cz, si),
       pieceFields: (ctx, cx, cz, si, pi) => exports.structures2_piece_fields(ctx, cx, cz, si, pi),
       countStart: (ctx, cx, cz, si) => exports.structures2_count_start(ctx, cx, cz, si),

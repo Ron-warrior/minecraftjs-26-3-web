@@ -8,7 +8,8 @@
 // Scope: the full 26.3 JSON vocabulary (overworld, nether, end, caves).
 // Blending (`blend_alpha`/`blend_offset`/`blend_density`) is the identity for
 // chunks with no old-neighbour data, which is the singleplayer-new-world case;
-// `beardifier` is zero until structure pieces feed it.
+// `beardifier` reads `ctx.beardifier` (set per chunk from the structure
+// starts around it) and is zero when no pieces contribute.
 
 import { Xoroshiro263, NormalNoise263, createFbm263, F263 } from './noise263.js';
 import { EndIslandNoise263 } from './end-simplex263.js';
@@ -384,7 +385,13 @@ class Cache2D263 extends Node263 {
 
 class BlendAlpha263 extends Node263 { sample() { return 1; } }
 class BlendOffset263 extends Node263 { sample() { return 0; } }
-class Beardifier263 extends Node263 { sample() { return 0; } }
+class Beardifier263 extends Node263 {
+  sample(ctx, x, y, z) {
+    const b = ctx.beardifier;
+    if (!b || b.isEmpty) return 0;
+    return b.sampleValue(x | 0, y | 0, z | 0);
+  }
+}
 // 26.3 `minecraft:end_outer_islands` (EndIslandFunction): the outer-islands
 // simplex field, seeded from the world seed. The main island is a separate
 // density node in `end/islands` (slice + clamp), so this node only returns the
@@ -407,6 +414,8 @@ export class DensityContext263 {
     this.parsed = new Map();
     this.refCache = new Map();
     this.oldBlendedNoise = [];
+    // Per-chunk Beardifier set by the terrain path (null = no pieces).
+    this.beardifier = null;
   }
 
   randomFor(id) {
@@ -547,7 +556,7 @@ export const D263_OP = Object.freeze({
   SQUEEZE: 14, SQRT: 15, LOG: 16, SIGN: 17, RECIP: 18,
   CLAMP: 19, LERP: 20, GRADIENT: 21, RANGE: 22, INTERVAL: 23,
   NOISE: 24, SHIFT: 25, OLD_BLENDED: 26, INTERP: 27, ONE: 28, ZERO: 29, PASS: 30,
-  SPLINE: 31,
+  SPLINE: 31, BEARDIFIER: 33,
 });
 
 const UNARY_CODE = {
@@ -677,8 +686,10 @@ export function compileDensity263(ctx, rootId) {
       // The d263 op table has no EndIslandFunction op (the native End stage
       // evaluates it directly in end.rs), so never compile it to a wrong zero.
       fail('end_outer_islands');
-    } else if (node instanceof BlendOffset263 || node instanceof Beardifier263) {
+    } else if (node instanceof BlendOffset263) {
       idx = pushOp(D263_OP.ZERO);
+    } else if (node instanceof Beardifier263) {
+      idx = pushOp(D263_OP.BEARDIFIER);
     } else if (node instanceof FindTopSurface263) {
       const dens = emit(node.density);
       const upper = emit(node.upper);

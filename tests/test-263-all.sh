@@ -212,6 +212,18 @@ node tests/test-worker-template263.mjs || exit 1
 echo '== 26.3 item 10: decorated pot template loot =='
 node tests/test-pot-loot263.mjs || exit 1
 
+echo '== 26.3 item 11: Beardifier core, formulas and fixed-column density values =='
+node tests/test-beardifier263.mjs || exit 1
+
+echo '== 26.3 item 11: one structure per family before and after terrain =='
+node tests/test-beardifier-structures263.mjs || exit 1
+
+echo '== 26.3 item 11: Rust vs JS Beardifier parity =='
+node tests/test-rust-beardifier263.mjs || exit 1
+
+echo '== 26.3 item 11: webcraft-derived aquifer, ore and structure-placement behaviour =='
+node tests/test-webcraft-gaps263.mjs || exit 1
+
 node tests/test-item-nbt.mjs
 node tests/test-worlddata.mjs
 node tests/test-save-complete.mjs

@@ -499,8 +499,9 @@ unsafe fn eval_inner(i: i32, x: f64, y: f64, z: f64) -> f32 {
             }
         }
         28 => r = 1.0,                   // ONE
-        29 => r = 0.0,                   // ZERO
+        29 => r = 0.0,                   // ZERO (blend_offset)
         30 => r = eval(a, x, y, z),      // PASS (cache / blend_density)
+        33 => r = crate::beardifier::sample(x as i32, y as i32, z as i32), // BEARDIFIER
         32 => {
             // FIND_TOP_SURFACE: a = density, b = upper bound, i0 = lower,
             // i1 = cell height. Each inner sample gets a fresh epoch.

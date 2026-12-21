@@ -106,8 +106,8 @@ their JS paths.
   `templates-pass263.js`: full jigsaw assembly, mirror/rotation across all
   35,723 states, template air placed, processor lists with vanilla positional
   RNG, real non-jigsaw layouts, biome/dimension gates from the 26.3 structure
-  JSONs, terrain matching and a terrain-adaptation post-pass, and template
-  block entity / chest / spawner / entity records on chunks. Container loot
+  JSONs, terrain matching, real Beardifier terrain adaptation (item 11), and
+  template block entity / chest / spawner / entity records on chunks. Container loot
   rolls from 137 real 26.3 tables in `app/data/mc263-structure-loot.json` (the
   hand-coded chest pool is gone); decorated pots with `LootTable` roll their
   real `pots/trial_chambers/*` table into the single-slot `chestLoot` map,
@@ -117,16 +117,35 @@ their JS paths.
   bytes) handles processor-free rigid template blocks; every JS fallback is
   counted and listed in `templateInfo`/stats, and
   `tests/test-template-rust263.mjs` checks Rust vs JS block parity (4,553
-  checks). Remaining approximations: terrain adaptation is a post-pass (not a
-  terrain-density change), `ocean_monument` is procedural (no monument
-  templates in 26.3), and waterlogging neighbour fill is not reproduced.
+  checks). Item 11 adds the `minecraft:beardifier` density op to `d263.rs`
+  (vanilla `beard_thin`/`beard_box`/`bury`/`encapsulate` and junction
+  formulas) with the `d263_beardifier_set` FFI export;
+  `terrain-wasm263.js` and `density-wasm263.js` pass the per-chunk pieces and
+  junctions from `beardifier263.js`, and `tests/test-rust-beardifier263.mjs`
+  checks Rust vs JS parity (61 checks, including the monolithic `terrain()`
+  path). The same release ports the real 26.3
+  `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` behaviour for `sculk_patch`
+  to Rust (`rustcore/src/features_gap_g2.rs`) and JS
+  (`app/js/local/vanilla26/sculk-patch263.js`), fixes `scattered_ore` to the
+  real `ScatteredOreFeature` offsets/`RuleTest`/`isAir()` adjacency with
+  `cave_air`/`void_air` in `features.rs` and JS, and uses the aquifer global
+  fluid picker `y < Math.min(-54, sea_level)` in `aquifer.rs` and
+  `aquifer263.js`. Remaining approximations: `ocean_monument` is
+  procedural (no monument templates in 26.3), and waterlogging neighbour fill
+  is not reproduced.
 - `structures2_*` — modern 26.3 structures: stronghold, ancient city, woodland
   mansion, trail ruins, nether fortress/bastion/fossil and end city. Used by
   the overworld generator and by the live native Nether/End generators
   (`nether-end-wasm263.js`) through `structures2-wasm263.js`, with native-height
   and native-biome providers; `?structures2=js` keeps the legacy path without
   these placements (native Nether/End terrain still runs, with the legacy
-  Nether fortress fallback and End overlays).
+  Nether fortress fallback and End overlays). Item 11 adds
+  `structures2_ring_positions` (wrapped in `loader.js` as
+  `structures2.ringPositions`) so `templates-pass263.js` can include
+  concentric-ring stronghold starts in the Beardifier (`bury`, non-pool
+  `groundLevelDelta` 0 pieces); the Nether/End bridge sets and clears the
+  shared d263 Beardifier around each chunk call and uses a base raw Nether
+  cache without beardifier for structure heights.
 - `nether26_*`, `end26_*` — live native 26.3 Nether/End stages through the
   same worker/wasm pool as the Overworld (the Nether chunk call runs the 26.3
   nether cave carver; the `nether_cave26_*` loader wrapper remains available

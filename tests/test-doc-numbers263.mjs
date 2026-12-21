@@ -257,7 +257,7 @@ eq("template paint templates", paintHeader.templateCount, templateFiles);
 eq("template paint blocks", paintHeader.blockCount, 1170664);
 eq("template paint orientation rows", paintHeader.rowCount, 1725);
 eq("template paint palette records", paintHeader.paletteRecords, 1651);
-eq("wasm core size", wasmSize, 1510032);
+eq("wasm core size", wasmSize, 1525878);
 eq("entity loot tables", entityLootN, 109);
 eq("mc loot tables total", mcLootKeys.length, entityLootN + 1);
 eq("added mobs live", addedMobsLive, 39);

@@ -512,10 +512,32 @@ block is cleared, and the stronghold set keeps its `preferred_biomes`. The
 Rust template painter (`rustcore/src/
 templates.rs`, `tools/build-template-paint263.mjs`) uses the precompiled
 `app/assets/minecraft/structure-templates-paint.bin` pack (1,507,116 bytes,
-wasm 1,510,032 bytes) and records every JS fallback in `templateInfo`/stats;
-its parity test passes 4,553 checks. Terrain adaptation is a post-generation
-pass (beard_thin/beard_box kernel ring, conservative bury, 3-block tuff/stone
-encapsulate shell), not a Beardifier density change; in 26.3 `ocean_monument`
+wasm 1,525,878 bytes) and records every JS fallback in `templateInfo`/stats;
+its parity test passes 4,553 checks. Item 11 replaces the terrain-adaptation
+post-pass with a real Beardifier density pass in the JS and Rust terrain
+paths: `final_density`'s `minecraft:beardifier` node is evaluated with
+vanilla `beard_thin`/`beard_box` (`getBeardContribution`, 24³ kernel,
+affected box inflated by 24), `bury` and `encapsulate` (`getBuryContribution`)
+and jigsaw junction terms (0.4); pieces come from the assembled starts and
+start heights use base terrain without beardifier. Strongholds (concentric
+rings) join the Beardifier as non-pool rigid pieces with `groundLevelDelta`
+0 and `bury` through the new `structures2_ring_positions` export; the
+Nether/End stages set and clear the shared d263 Beardifier per chunk call
+(End always clears; Nether feeds assembled `nether_fossil` pieces and uses
+base raw terrain without beardifier for structure heights). Item 11 also closes the
+ore, sculk-patch and aquifer gaps found from the webcraft reference:
+`scattered_ore` uses the real 26.3 `ScatteredOreFeature` offsets, `RuleTest`
+evaluation and `isAir()` adjacency (the JS predicate-name prefix bug is
+fixed, and ore adjacency accepts `cave_air`/`void_air` in JS and Rust),
+`sculk_patch` is a real port of `SculkPatchFeature`/`SculkSpreader`/
+`SculkBlock`/`SculkVeinBlock` behaviour in JS
+(`app/js/local/vanilla26/sculk-patch263.js`) and Rust, and the aquifer
+global fluid picker uses `y < Math.min(-54, sea_level)` in JS and Rust.
+The webcraft twins for `OreFeature`, `MaterialSystem` and
+`StructureTemplate` are optimisation-only; the
+`ConcentricRingsStructurePlacement` patch only renames the ring-position
+accessor and makes the radius configurable, and our stronghold data/ring
+search already matched. In 26.3 `ocean_monument`
 is procedural `OceanMonumentPieces` with no monument NBT templates;
 waterlogging handles the placed cell and not vanilla's neighbour fill; loot
 and spawn details (enchant_with_levels, set_damage, synthetic map id,
@@ -524,14 +546,24 @@ approximated, and the new server block entity maps are in memory only.
 
 Focused item 10 tests: `tests/test-template-engine263.mjs` (210),
 `tests/test-jigsaw-engine263.mjs` (237), `tests/test-jigsaw-live263.mjs`
-(147), `tests/test-template-families263.mjs` (411),
+(160, rewritten for real Beardifier semantics in item 11),
+`tests/test-template-families263.mjs` (411),
 `tests/test-template-rust263.mjs` (4,553),
 `tests/test-structure-loot-server263.mjs` (439), `tests/test-terrain-fit263.mjs`
-(95), `tests/test-spawn-overrides263.mjs` (191),
+(113, rewritten for real Beardifier semantics in item 11),
+`tests/test-spawn-overrides263.mjs` (191),
 `tests/test-processor-lists263.mjs` (240), `tests/test-worker-template263.mjs`
 (46), `tests/test-biome-gate263.mjs` (677),
 `tests/test-loot-integration263.mjs` (154) and `tests/test-pot-loot263.mjs`
 (50).
+
+Focused item 11 tests: `tests/test-beardifier263.mjs` (94 checks: Beardifier
+formulas and fixed-column density values), `tests/test-beardifier-structures263.mjs`
+(130 checks: one structure per family before and after terrain),
+`tests/test-rust-beardifier263.mjs` (61 checks: Rust vs JS parity plus the
+monolithic terrain path) and
+`tests/test-webcraft-gaps263.mjs` (42 checks: aquifer, ore and
+structure-placement behaviour from the webcraft patches).
 
 ## Remaining limits
 
@@ -545,10 +577,13 @@ Focused item 10 tests: `tests/test-template-engine263.mjs` (210),
 - **Empty end spike list.** `minecraft:end_spike` in the 26.3 data has
   `"spikes": []`. Both paths draw no spike and write no block, which matches
   the empty config.
-- **Scattered ore and sculk patch approximations.** `scattered_ore` and
-  `sculk_patch` use simplified generators in both Rust and JS. They match each
-  other block for block, but may differ from Java on rare shapes. The common
-  cases are covered by the feature diff gates.
+- **Scattered ore and sculk patch (closed in item 11).** `scattered_ore` now
+  follows the real 26.3 `ScatteredOreFeature` offsets, `RuleTest` evaluation
+  and `isAir()` adjacency, and `sculk_patch` follows the real 26.3
+  `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` behaviour in both Rust and
+  JS (`app/js/local/vanilla26/sculk-patch263.js`,
+  `rustcore/src/features_gap_g2.rs`). `rustcore/tools/features-diff.mjs`
+  still compares Rust and JS block for block (0 blocks differ).
 
 ## How it is checked
 
@@ -573,9 +608,18 @@ recipes, 1,201 block loot tables, 109 entity loot tables (+4 fishing tables),
 1,286 blockstate files, 51 paintings, 44 serializers / 187 classes / 161
 entity names. Item 10 adds 137 structure loot tables (1,201 block loot tables
 plus 137 structure tables), a 1,507,116-byte Rust template paint pack, a
-1,510,032-byte wasm core, 1,170,664 template blocks (607,252 air, 4,272
+1,525,878-byte wasm core, 1,170,664 template blocks (607,252 air, 4,272
 jigsaw) and 13 new test files (including `tests/test-pot-loot263.mjs` for
 decorated pot loot, block entity cleanup and stronghold preferred biomes).
+Item 11 adds four new gate files (`tests/test-beardifier263.mjs`,
+`tests/test-beardifier-structures263.mjs`,
+`tests/test-rust-beardifier263.mjs`, `tests/test-webcraft-gaps263.mjs`) and
+replaces the terrain-adaptation post-pass with the real Beardifier density
+pass. Item 11 full gate suite (2026-12-21): `bash tests/test-263-all.sh`
+exit 0 after 1,342 s (~22 min 22 s); 188 sections, 200 direct `node tests/...`
+gates (plus 3 env-prefixed oracle/GATE runs = 203 invocations), 0 failed.
+The log audit counted 63,137 checks on `N checks` lines and 624,183 on
+`N passed` lines (687,320 reported checks in total), 0 failed.
 
 The full open list with sizes and owner files is in
 `docs/parity-audit-26.3.md`. Audit item 9 closed the added-mob AI gap: all 39
@@ -588,10 +632,10 @@ save/load; item 9 has 40 per-mob test files in `tests/mobs263/`. Summary in prio
 L = 1-2 weeks, XL = a month or more):
 
 1. Structure template leftovers (S) — `app/js/local/vanilla26/templates-pass263.js`,
-   `terrain-fit263.js`, `template263.js`, `spawn-overrides263.js`,
-   `loot-structure263.js`, `server.js` (terrain-adaptation post-pass,
-   procedural `ocean_monument`, waterlogging neighbour fill, loot/spawn
-   approximations, in-memory block entity maps).
+   `beardifier263.js`, `terrain-fit263.js`, `template263.js`,
+   `spawn-overrides263.js`, `loot-structure263.js`, `server.js` (procedural
+   `ocean_monument`, waterlogging neighbour fill, loot/spawn approximations,
+   in-memory block entity maps).
 2. Other entity approximations (S-M) — `boats263.js`, `minecarts263.js`,
    `fishing263.js`, `leash263.js`, `area-cloud263.js`, `conduit263.js`,
    `display263.js`, `frames-paintings263.js`, `app/js/game/other-entities263.js`,

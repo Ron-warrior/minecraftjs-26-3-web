@@ -22,9 +22,10 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
 `docs/CURRENT_TASK.md` holds the 2026-12-05 Iris shader phase-1 record.
 
 ## Current audit (2026-12-20)
-- Tree: base main `9c1ed3b9`, item 9 applied. Item 10 (structure template
-  fidelity) is done on branch `freebuff/047e343ebb2ee60d44737165`; it is not
-  pushed and not applied to main. All audit docs were rebuilt;
+- Tree: base main `ce1b071b` (item 10 applied), item 11 (real Beardifier
+  terrain adaptation and worldgen gap fixes) on branch
+  `freebuff/047e343ebb2ee60d44737165`; it is not pushed and not applied to
+  main. All audit docs were rebuilt;
   `docs/parity-audit-26.3.md` is the current headline table, the open list
   with sizes and owner files, and the check log.
 - Item 10: structure templates are real 26.3 data now
@@ -49,17 +50,51 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   overrides per real JSON, and the Rust template painter
   (`rustcore/src/templates.rs`, `app/assets/minecraft/structure-templates-paint.bin`
   1,507,116 bytes) with an explicit JS fallback flag. Approximations:
-  terrain adaptation is a post-generation pass (not a terrain-density change),
   `ocean_monument` is procedural (no monument templates in 26.3), waterlogging
   neighbour fill is not reproduced, and the new server block entity maps are
-  in memory only. Item 10 adds 13 gate tests to `tests/test-263-all.sh` (the
+  in memory only. Item 11 also makes the webcraft-derived ore, sculk and
+  aquifer behaviour real in JS and Rust: `scattered_ore` offsets/`RuleTest`/
+  `isAir()` adjacency (JS prefix bug fixed, `cave_air`/`void_air` accepted),
+  a real `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` port
+  (`app/js/local/vanilla26/sculk-patch263.js`, `rustcore/src/features_gap_g2.rs`),
+  and the aquifer global fluid picker `y < Math.min(-54, sea_level)`;
+  the `OreFeature`/`MaterialSystem`/`StructureTemplate` webcraft twins are
+  optimisation-only and the concentric-rings patch only renames an accessor
+  and configures the radius. Item 10 adds 13 gate tests to
+  `tests/test-263-all.sh` (the
   12 template/engine/loot/biome/live/worker gates plus `test-pot-loot263` for
   decorated pot loot, block entity cleanup and stronghold `preferred_biomes`).
+- Item 11: terrain adaptation is now a real Beardifier pass in the terrain
+  density path (`app/js/local/vanilla26/beardifier263.js`, `density263.js`,
+  `generator263.js`, `templates-pass263.js`, `terrain-wasm263.js`,
+  `density-wasm263.js`, `rustcore/src/d263.rs` + `terrain.rs`): JS and Rust
+  evaluate `final_density`'s `minecraft:beardifier` node with vanilla
+  `beard_thin`/`beard_box` (`getBeardContribution`, 24³ kernel, affected box
+  inflated by 24), `bury` and `encapsulate` (`getBuryContribution`) and
+  jigsaw junction terms (0.4); terrain-time pieces come from the assembled
+  starts (chunk margin 12) and structure start heights use base terrain
+  without beardifier; the post-paint terrain-fit pass is removed. Strongholds
+  (concentric rings) join the Beardifier as non-pool rigid pieces with
+  `groundLevelDelta` 0 and `bury`, using the new `structures2_ring_positions`
+  export; the live Nether/End stages set/clear the shared d263 Beardifier
+  around each chunk call (End always clears; Nether feeds assembled
+  `nether_fossil` pieces and uses base raw terrain without beardifier for
+  structure heights). Item 11 adds four gate tests to `tests/test-263-all.sh`
+  (`test-beardifier263` 94, `test-beardifier-structures263` 130,
+  `test-rust-beardifier263` 61, `test-webcraft-gaps263` 42) and rewrites
+  `test-terrain-fit263` (113).
 - Full gate suite (2026-12-20, item 10 branch): `bash tests/test-263-all.sh`
   exit 0 after 1,003 s (~16 min 43 s); 184 sections, 196 direct `node tests/...`
   gates (13 new item 10 tests), all gates passed with 0 failed. The log audit
   counted 21,767 checks on `N checks` lines and 624,158 on `N passed` lines
   (645,925 reported checks in total), 0 failed.
+- Full gate suite (2026-12-21, item 11 branch): `bash tests/test-263-all.sh`
+  exit 0 after 1,342 s (~22 min 22 s); 188 sections, 200 direct `node tests/...`
+  gates (4 new item 11 gates; 203 invocations including env-prefixed
+  oracle/GATE runs), all gates passed with 0 failed. The log audit counted
+  63,137 checks on `N checks` lines and 624,183 on `N passed` lines (687,320
+  reported checks in total), 0 failed. `test-recipe-book-speed.mjs` passed
+  in-run; no solo rerun needed.
 - Item 9: the 39 added mobs have per-mob 26.3 AI (`app/js/local/vanilla26/ai-*.js`),
   one stats table (`app/data/mc263-mob-stats.json`), real spawn rules
   (`app/data/mc263-mob-spawn-rules.json`) and Rust ticks for `breeze` 126,
@@ -77,7 +112,7 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   161 entity names; 373 placed feature entries (357 Rust + 16 JS fallback); 52
   structure types / 21 sets from 1,511 real `.nbt` templates; 30 parity lock
   files with 1,184 checks. Item 10 adds 137 structure loot tables (1,201 block
-  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,510,032-byte
+  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,525,878-byte
   wasm core.
 - `tests/test-doc-numbers263.mjs` (wired in `tests/test-263-all.sh`) fails when
   a doc number disagrees with the data.

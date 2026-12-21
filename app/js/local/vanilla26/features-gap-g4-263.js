@@ -22,7 +22,7 @@ function blockName(api, state) {
 
 function stripMc(s) {
   const v = String(s);
-  return v.startsWith('minecraft:') ? v.slice(11) : v;
+  return v.startsWith('minecraft:') ? v.slice(10) : v;
 }
 
 // ---- huge_fungus -------------------------------------------------------
