@@ -682,6 +682,19 @@ export class Particles {
         }
       }
     };
+    // Real 26.3 particle option (world_particles particle263 / particleId263):
+    // entity_effect (id 28) uses the ColorParticleOption colour.
+    if (p.particle263 || p.particleId263 !== undefined) {
+      const real = p.particle263 || {};
+      const rid = p.particleId263 !== undefined ? (p.particleId263 | 0) : (real.id | 0);
+      if (rid === 28) {
+        const col = (real.color !== undefined ? real.color : (p.color !== undefined ? p.color : 0)) >>> 0;
+        const r = ((col >> 16) & 255) / 255, g = ((col >> 8) & 255) / 255, b = (col & 255) / 255;
+        emit((x, y, z) => this.spell(x, y, z, 0, 0, 0, r, g, b));
+        return;
+      }
+      // Other real 26.3 particles fall back to the legacy id when present.
+    }
     const id = p.particleId;
     switch (id) {
       case 0: emit((x, y, z, mx, my, mz) => this.poof(x, y, z, mx, my, mz)); break;

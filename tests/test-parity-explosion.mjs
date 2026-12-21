@@ -64,7 +64,7 @@ ok('the fire empty-selection rule is repeated in the later fallback chain',
   /if \(n === 'fire' \|\| n === 'portal' \|\| n === 'end_portal'/.test(game));
 
 const interaction = readFileSync(new URL('../app/js/game/interaction.js', import.meta.url), 'utf8');
-ok('clicking the block next to fire still extinguishes it', /effectId: 1004/.test(interaction));
+ok('clicking the block next to fire still extinguishes it (26.3 LevelEvent 1009)', /effectId: 1009/.test(interaction));
 ok('the extinguish only touches the fire cell, not the support',
   /g\.world\.setState\(x, y, z, 0\);/.test(interaction) && /b\.name !== 'fire'/.test(interaction));
 ok('a Creative sword is still allowed to put out adjacent fire',

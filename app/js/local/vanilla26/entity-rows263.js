@@ -20,15 +20,133 @@ export const SUPPORTED_MOB_TYPES = new Set([
 // the JS tick path (the flag keeps both paths usable).
 export const ADDED_MOB_TYPES = Object.freeze(Array.from({ length: 39 }, (_, i) => 121 + i));
 export const ADDED_MOB_RUST_READY = Object.freeze({
-  121: false, 122: false, 123: false, 124: false, 125: false, 126: true, 127: false,
-  128: false, 129: false, 130: false, 131: true, 132: false, 133: false, 134: false,
-  135: false, 136: false, 137: false, 138: false, 139: false, 140: false, 141: false,
-  142: false, 143: false, 144: false, 145: false, 146: false, 147: false, 148: false,
-  149: false, 150: false, 151: true, 152: false, 153: false, 154: false, 155: false,
-  156: false, 157: false, 158: false, 159: false,
+  121: true, 122: true, 123: true, 124: true, 125: true, 126: true, 127: true,
+  128: true, 129: true, 130: true, 131: true, 132: true, 133: true, 134: true,
+  135: true, 136: true, 137: true, 138: true, 139: true, 140: true, 141: true,
+  142: true, 143: true, 144: true, 145: true, 146: true, 147: true, 148: true,
+  149: true, 150: true, 151: true, 152: true, 153: true, 154: true, 155: true,
+  156: true, 157: true, 158: true, 159: true,
 });
 export function isAddedMobRustReady(type) {
   return ADDED_MOB_RUST_READY[type | 0] === true;
+}
+
+// ---- 26.3 added-mob state codec (ids 121..159) -----------------------------
+// Added mobs reuse the spare extras slots per type (legacy layouts stay
+// unchanged): slot 0 flags, 39 sndAmbientT, 47..55 AI core, 61 pre-tick biome
+// id, 63 guardian init; handler fields live in the spare slots below.
+const ADDED_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 43, 44, 45, 46, 56, 57, 58, 59, 60];
+const ADDED_STATE = {
+  121: { idle: 0, cooldown: 1, deliver: 2, pickup: 3, follow_player: 4 },
+  122: { idle: 0, rolled: 1, peek: 2, unroll: 3 },
+  123: { idle: 0, bucket: 1, play_dead: 2, hunt: 3, swim: 4, flop: 5 },
+  124: { idle: 0, angry: 1, sting: 2, rest: 3, return: 4, pollinate: 5 },
+  127: { idle: 0, sit: 1, stand: 2, eat_cactus: 3, dash: 4 },
+  129: { idle: 0, sleep: 1, sit: 2, flee: 3, beg: 4, stalk: 5, pounce: 6 },
+  130: { idle: 0, rest: 1, deliver: 2, cooldown: 3, pickup: 4, press: 5 },
+  133: { idle: 0, sleep: 1, wake: 2, flee: 3, pounce: 4, carry_item: 5, eat: 6, stalk: 7 },
+  134: { idle: 0, tongue: 1, eat: 2, jump: 3 },
+  135: { float: 0, dodge: 1 },
+  136: { idle: 0, beached: 1, flee: 2, rest: 3 },
+  137: { idle: 0, ram: 1, stunned: 2, jump: 3, graze: 4 },
+  141: { swim: 0, land: 1, shell: 2 },
+  142: { idle: 0, aggressive: 1, roll: 2, sneeze: 3, sit: 4, eat: 5 },
+  149: { idle: 0, sniffing: 1, searching: 2, digging: 3, happy: 4, cooldown: 5 },
+  150: { idle: 0, steered: 1, retreat: 2, walk: 3, cold: 4 },
+};
+// [property, kind] in slot order (ADDED_SLOTS). Kinds: num, bool, wp (x/y/z
+// triple stored as one entry), biome (lastSeedBiome name code).
+const ADDED_SCHEMA = {
+  121: [['carriedItem', 'num'], ['homeX', 'num'], ['homeZ', 'num']],
+  122: [['scuteCd', 'num'], ['rolled', 'bool']],
+  123: [['playDeadT', 'num'], ['bucketed', 'bool'], ['wp', 'wp'], ['wpT', 'num']],
+  124: [['hasNectar', 'bool'], ['homeX', 'num'], ['homeZ', 'num']],
+  127: [['sitRequested', 'bool'], ['seat2', 'num'], ['passenger2', 'num']],
+  129: [['sitRequested', 'bool'], ['catType', 'num']],
+  130: [['carriedItem', 'num'], ['oxidized', 'num'], ['statue', 'bool'], ['homeX', 'num'], ['homeZ', 'num']],
+  133: [['mouthItem', 'num'], ['foxSleeping', 'bool'], ['foxType', 'num']],
+  134: [['frogT', 'num'], ['tongueT', 'num'], ['tongueTarget', 'num'], ['lilyCd', 'num'], ['magmaCd', 'num'],
+    ['frogVariant', 'num'], ['tongueKind', 'num'], ['eatCount', 'num'], ['magmaEaten', 'num'], ['frogHurt', 'num']],
+  135: [['dodgeCd', 'num'], ['dodgeT', 'num'], ['dodgeX', 'num'], ['dodgeZ', 'num'], ['dodgeCount', 'num']],
+  136: [['jetCd', 'num'], ['glowT', 'num']],
+  137: [['ramCd', 'num'], ['jumpCd', 'num'], ['grazeT', 'num'], ['goatT', 'num'], ['horns', 'bool'],
+    ['ramDirX', 'num'], ['ramDirZ', 'num'], ['hornBreak', 'num'], ['headbutts', 'num'], ['longJumps', 'num']],
+  138: [['aiZombT', 'num']],
+  139: [['illusion', 'bool'], ['illusionOwner', 'num']],
+  140: [['chestOpen', 'bool']],
+  141: [['shellT', 'num'], ['biteCd', 'num']],
+  142: [['pandaT', 'num'], ['rollCd', 'num'], ['sneezeCd', 'num'], ['provoked', 'num'], ['rolls', 'num'],
+    ['sneezes', 'num'], ['hurts', 'num'], ['pandaVariant', 'num']],
+  144: [['aiZombT', 'num']],
+  148: [['horseType', 'num'], ['trap', 'bool'], ['rider', 'num'], ['riderOf', 'num'], ['riding', 'num']],
+  149: [['sniffT', 'num'], ['digCd', 'num'], ['lastSeed', 'num'], ['lastSeedBiome', 'biome'], ['digs', 'num']],
+  150: [['coldCd', 'num'], ['retreatT', 'num'], ['striderCold', 'num'], ['coldHits', 'num'], ['steered', 'bool'],
+    ['rider', 'num'], ['riderOf', 'num']],
+  152: [['fromBucket', 'bool'], ['ageLocked', 'bool']],
+  153: [['angry', 'num'], ['traderId', 'num'], ['llamaCoat', 'num'], ['strength', 'num']],
+  154: [['unhappy', 'num'], ['despawnT', 'num'], ['llamasSpawned', 'bool'], ['drinkCd', 'num'], ['tradeSeed', 'num']],
+  155: [['clientAnger', 'num']],
+  158: [['metaVariant', 'num']],
+  159: [['villagerType', 'num'], ['cureT', 'num'], ['converting', 'bool'], ['specialType', 'num'],
+    ['dataFinalized', 'bool'], ['villagerLevel', 'num']],
+};
+const ADDED_BIOMES = ['plains', 'desert', 'snowy_plains', 'savanna', 'jungle', 'badlands', 'taiga', 'swamp'];
+function addedStateCode(type, v) {
+  const tab = ADDED_STATE[type];
+  if (!tab) return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  return tab[v] !== undefined ? tab[v] : 0;
+}
+function addedStateName(type, code) {
+  const tab = ADDED_STATE[type];
+  if (!tab) return code;
+  for (const k of Object.keys(tab)) if (tab[k] === code) return k;
+  return 'idle';
+}
+function addedWriteFields(type, e, m) {
+  const sc = ADDED_SCHEMA[type];
+  if (!sc) return;
+  let i = 0;
+  for (const [name, kind] of sc) {
+    if (kind === 'wp') {
+      const wp = (m && m.wp) || null;
+      e[ADDED_SLOTS[i++]] = wp ? num(wp.x) : 0;
+      e[ADDED_SLOTS[i++]] = wp ? num(wp.y) : 0;
+      e[ADDED_SLOTS[i++]] = wp ? num(wp.z) : 0;
+    } else if (kind === 'bool') {
+      e[ADDED_SLOTS[i++]] = m && m[name] ? 1 : 0;
+    } else if (kind === 'biome') {
+      const nm = m && typeof m[name] === 'string' ? m[name] : '';
+      const ix = ADDED_BIOMES.indexOf(nm);
+      e[ADDED_SLOTS[i++]] = ix >= 0 ? ix + 1 : 0;
+    } else if (name === 'riding') {
+      e[ADDED_SLOTS[i++]] = m && m.riding !== undefined && m.riding !== null && m.riding >= 0 ? num(m.riding) : -1;
+    } else {
+      e[ADDED_SLOTS[i++]] = m ? num(m[name]) : 0;
+    }
+  }
+}
+function addedReadFields(type, e, m) {
+  const sc = ADDED_SCHEMA[type];
+  if (!sc) return;
+  let i = 0;
+  for (const [name, kind] of sc) {
+    if (kind === 'wp') {
+      const wx = num(e[ADDED_SLOTS[i++]]), wy = num(e[ADDED_SLOTS[i++]]), wz = num(e[ADDED_SLOTS[i++]]);
+      m.wp = { x: wx, y: wy, z: wz };
+    } else if (kind === 'bool') {
+      m[name] = !!e[ADDED_SLOTS[i++]];
+    } else if (kind === 'biome') {
+      const code = e[ADDED_SLOTS[i++]] | 0;
+      if (code > 0 && code <= ADDED_BIOMES.length) m[name] = ADDED_BIOMES[code - 1];
+    } else if (name === 'riding') {
+      const v = e[ADDED_SLOTS[i++]];
+      if (v >= 0) m.riding = v; else if (m.riding === undefined) m.riding = undefined;
+    } else {
+      m[name] = num(e[ADDED_SLOTS[i++]]);
+    }
+  }
 }
 
 // ---- mob extras (companion stride 64 f64) ----------------------------------
@@ -91,6 +209,21 @@ export function mobToExtras(m) {
   if (m.riding !== undefined && m.riding !== null && m.riding >= 0) flags |= MOBX_FLAG.RIDING;
   if ((m.customName || m.name) && !m.persisted) flags |= MOBX_FLAG.PERSISTNAME;
   e[MOBX.FLAGS] = flags;
+  const mty = m.type | 0;
+  if (mty >= 121 && mty <= 159) {
+    addedWriteFields(mty, e, m);
+    e[MOBX.AI_STATE] = addedStateCode(mty, m.aiState);
+    e[MOBX.AI_TIMER] = num(m.aiT);
+    e[MOBX.AI_CD] = num(m.aiCd);
+    e[MOBX.AI_CD2] = num(m.aiCd2);
+    e[MOBX.AI_VAR] = num(m.aiVar);
+    e[MOBX.AI_X] = num(m.aiX);
+    e[MOBX.AI_Z] = num(m.aiZ);
+    e[MOBX.AI_ANGER] = num(m.aiAnger);
+    e[MOBX.AI_HOME] = typeof m.homeY === 'number' && Number.isFinite(m.homeY) ? m.homeY : -99999;
+    e[MOBX.RESERVED] = num(m.sndAmbientT);
+    return e;
+  }
   e[MOBX.CARRIED] = num(m.carried);
   e[MOBX.FLEECE] = m.fleece === undefined ? 0 : num(m.fleece);
   e[MOBX.CATTYPE] = num(m.catType);
@@ -152,7 +285,7 @@ export function mobToExtras(m) {
   // every other legacy mob keeps the old layout (indices 47..63 stay 0 so the
   // Rust kernel's legacy special fields such as X_OUTT/X_WPX are untouched).
   const ty = m.type | 0;
-  if ((ty >= 121 && ty <= 159) || ty === 69) {
+  if (ty === 69) {
     e[MOBX.AI_STATE] = typeof m.aiState === 'number' && Number.isFinite(m.aiState) ? m.aiState : 0;
     e[MOBX.AI_TIMER] = num(m.aiT);
     e[MOBX.AI_CD] = num(m.aiCd);
@@ -187,6 +320,29 @@ export function rowToMob(row, m, extra) {
   m.wither = !!row[MOB.WITHER];
   m.tame = !!row[MOB.TAME];
   m.persisted = !!row[MOB.PERSISTED];
+  const mty = m.type | 0;
+  if (extra && extra.length >= MOBX.LEN && mty >= 121 && mty <= 159) {
+    const f = extra[MOBX.FLAGS] | 0;
+    m.sitting = !!(f & MOBX_FLAG.SITTING);
+    m.saddled = !!(f & MOBX_FLAG.SADDLED);
+    m.elder = !!(f & MOBX_FLAG.ELDER);
+    m.hasChest = !!(f & MOBX_FLAG.HASCHEST);
+    m.shouldered = !!(f & MOBX_FLAG.SHOULDERED);
+    if (f & MOBX_FLAG.TAME) m.tame = true;
+    if (f & MOBX_FLAG.NOCLIP) m.noClip = true;
+    addedReadFields(mty, extra, m);
+    m.aiState = addedStateName(mty, extra[MOBX.AI_STATE]);
+    m.aiT = extra[MOBX.AI_TIMER];
+    m.aiCd = extra[MOBX.AI_CD];
+    m.aiCd2 = extra[MOBX.AI_CD2];
+    m.aiVar = extra[MOBX.AI_VAR];
+    m.aiX = extra[MOBX.AI_X];
+    m.aiZ = extra[MOBX.AI_Z];
+    m.aiAnger = extra[MOBX.AI_ANGER];
+    if (mty !== 132 && extra[MOBX.AI_HOME] > -90000) m.homeY = extra[MOBX.AI_HOME];
+    if (extra[MOBX.RESERVED] > 0) m.sndAmbientT = extra[MOBX.RESERVED];
+    return m;
+  }
   if (extra && extra.length >= MOBX.LEN) {
     const f = extra[MOBX.FLAGS] | 0;
     m.charged = !!(f & MOBX_FLAG.CHARGED);
@@ -399,6 +555,32 @@ export function eventToLive(ev) {
       return { kind: 'sound', soundCode: ev[1] | 0, x: ev[2], y: ev[3], z: ev[4], volume: ev[5] || 1, pitch: ev[6] || 1 };
     case 18:
       return { kind: 'meta', mobId: ev[1] | 0, metaKind: ev[2] | 0, value: ev[3] };
+    case 19:
+      return { kind: 'entitySound', mobId: ev[1] | 0, action: ev[2] | 0, pitch: ev[3], jitter: ev[4], explicit: ev[5] | 0 };
+    case 20:
+      return { kind: 'playerVelocity', x: ev[1], y: ev[2], z: ev[3] };
+    case 21:
+      return { kind: 'addPlayerItem', itemId: ev[1] | 0, count: ev[2] | 0 };
+    case 22:
+      return { kind: 'hurtMobAt', targetId: ev[1] | 0, amount: ev[2], x: ev[3], z: ev[4] };
+    case 23:
+      return { kind: 'gameState', reason: ev[1] | 0, value: ev[2] | 0 };
+    case 24:
+      return { kind: 'removeMob', mobId: ev[1] | 0 };
+    case 26:
+      return {
+        kind: 'fireArrow', x: ev[1], y: ev[2], z: ev[3], dx: ev[4], dy: ev[5], dz: ev[6],
+        speed: ev[7], inaccuracy: ev[8], baseDamage: ev[9], owner: ev[10],
+        slow: !!(ev[11] & 1), poison: (ev[11] & 2) ? 200 : 0, suppressAuto: !!(ev[11] & 4),
+      };
+    case 28:
+      return { kind: 'damagePlayerPlain', amount: ev[1], attackerId: ev[2] | 0, magic: !!ev[3] };
+    case 29:
+      return { kind: 'damagePlayerPlain', amount: ev[1], attackerId: ev[2] | 0, magic: !!ev[3], force: true };
+    case 30:
+      return { kind: 'entityStatus', mobId: ev[1] | 0, status: ev[2] | 0 };
+    case 31:
+      return { kind: 'setMobField', mobId: ev[1] | 0, code: ev[2] | 0, value: ev[3] };
     default:
       return { kind: 'unknown', raw: ev };
   }

@@ -52,6 +52,19 @@ const POI_WORKSTATIONS = {
   nether_portal: 'minecraft:nether_portal', respawn_anchor: 'minecraft:respawn_anchor',
 };
 import { decodeBase64 } from '../modules/shared.js';
+import { jukeboxSongForItem263, isJukeboxDiscItem263 } from '../world/jukeboxSongs263.js';
+import {
+  BOOKSHELF263, HANGING_SIGN263, bookshelfSlotFromHit263, bookshelfProps263,
+  bookshelfOccupiedMask263, bookshelfOccupiedCount263, bookshelfComparatorOutput263,
+  bookshelfUseSlot263, isBookshelfBookStack263, normalizeBookshelfItems263,
+  bookshelfItemsNbt263, bookshelfItemsFromNbt263,
+  hangingSignWood263, isHangingSign263, isWallHangingSign263, hangingSignBlockName263,
+  hangingSignItemName263, hangingSignSoundEvent263, hangingSignPlacement263,
+  hangingSignSupportOk263, hangingSignCanPlaceBelow263,
+  createHangingSignData263, normalizeHangingSignSide263, hangingSignEditLines263,
+  applyHangingSignEdit263, waxHangingSign263, hangingSignPlainNbt263, hangingSignFromPlainNbt263,
+} from '../world/bookshelfSigns263.js';
+import { crossbowChargeTick263 } from '../audio/sound-loops263.js';
 import { blocks as regBlocks } from '../modules/shared.js';
 import { staticCollisionBoxes } from '../modules/shared.js';
 import { Mobs, mobName263 } from './mobs.js';
@@ -59,7 +72,16 @@ import { legacyTypeForEggItem } from '../lib/spawn-eggs263.js';
 import {
   potDecorationsFromItem263, potDecorationsFromNbt263, potDecorationsDefault263,
   normalizePotDecorations263, potDecorationsNbt263, potBlockEntityNbt263,
+  potEntryNormalize263, potEntryPresentSides263, potDecorationsPresentSides263,
+  potContainerSignal263, samePotStack263, potWobbleStyleName263,
 } from '../lib/potDecorations263.js';
+import {
+  POT_DUST_EVENT263, BRUSH_COOLDOWN_TICKS263, BRUSH_RESET_TICKS263, BRUSH_RETRACTION_TICKS263,
+  BRUSH_REQUIRED263, BRUSH_TICK_DELAY263, BRUSH_USE_DURATION263, BRUSH_PARTICLES263,
+  brushCompletionState263, brushHitDue263, isBrushableBlock263, brushTurnsInto263,
+  brushSoundEvent263, brushCompletedSoundEvent263, brushDirectionName263, brushDirectionIndex263,
+  brushDropPosition263, brushDropCount263, brushableFromNbt263,
+} from './vanilla26/pot-behaviours263.js';
 import { bowCharge, chargeCanFire, bowArrowSpeed, powerBaseDamage, arrowDamage, critBonus, isCritical, punchPush, FLAME_TICKS, flameIgnores, arrowStep, aimVelocity, ARROW_BASE_DAMAGE, ARROW_STUCK_TICKS, TIPPED_REVERT_TICKS, tippedDuration, SPECTRAL_GLOWING_TICKS, EFFECT_GLOWING, DISPENSER_SPEED, DISPENSER_INACCURACY, MAX_USE_TICKS } from './vanilla/arrow.js';
 import { addEffect, newEffects, effectAmp, hasEffect, tickEffects, packEffects, unpackEffects } from './vanilla/effects.js';
 import { applyInfestedOnHurt, applyDeathEffects } from './vanilla/potion-effects263.js';
@@ -1504,6 +1526,8 @@ export class LocalServer {
     this.edits = new Map();  // "cx,cz" -> Map "x,y,z" -> state
     this._editsCache = new Map(); // chunkKey -> serialized [[x,y,z,s]] (persist fast-path; invalidated on edit)
     this.signs = new Map();  // "x,y,z" -> [l1..l4]
+    this.bookshelves = new Map(); // "x,y,z" -> { items:[6 slots], lastInteractedSlot:-1 } (26.3 chiseled bookshelf)
+    this.hangingSigns = new Map(); // "x,y,z" -> {front:{lines,color,glowing}, back:{...}, waxed} (26.3 hanging sign)
     // State the engine keeps outside the 4-bit meta, per dimension:
     // "dim:x,y,z" -> 1 (waterlogged) or a stair shape name.
     this.waterlogged = new Map();
@@ -1511,7 +1535,9 @@ export class LocalServer {
     this.pots = new Map(); // "x,y,z" -> {item, data} flower-pot contents (tile action 5)
     this.banners = new Map(); // "x,y,z" -> {base, patterns:[{Color,Pattern}]} banner contents (tile action 6)
     this.beehives = new Map(); // "x,y,z" -> {bees:[...]} beehive/bee_nest block entity data
-    this.decoratedPots = new Map(); // "x,y,z" -> {decorations:{back,left,right,front}} 26.3 decorated pot block entity faces
+    this.decoratedPots = new Map(); // "x,y,z" -> {decorations,item,wobbleStartedAtTick,lastWobbleStyle,presentSides} 26.3 decorated pot block entity
+    this.brushables = new Map(); // "x,y,z" -> 26.3 brushable block entity {lootTable,lootSeed,item,brushCount,...}
+    this.brushUse = null; // live BrushItem use: {x,y,z,startTick,face,slot}
     this.blockEntityExtra = new Map(); // "x,y,z" -> extra copied block-entity components
     this.structureBlockEntities = new Map(); // "x,y,z" -> {x,y,z,block,kind,nbt} from template blocks (item 10)
     this.structureEntitiesAll = new Map(); // "x,y,z" -> template entity records (mobs + non-mobs)
@@ -1846,7 +1872,7 @@ export class LocalServer {
     this.dimState[this.dim] = {
       hoppers: this.hoppers, furnaces: this.furnaces, campfires: this.campfires, disp: this.disp,
       brews: this.brews, beacons: this.beacons, anvils: this.anvils, enchants: this.enchants,
-      signs: this.signs, chestLoot: this.chestLoot, noteTune: this.noteTune, cmdb: this.cmdb,
+      signs: this.signs, bookshelves: this.bookshelves, hangingSigns: this.hangingSigns, chestLoot: this.chestLoot, noteTune: this.noteTune, cmdb: this.cmdb,
       rsWeighted: this.rsWeighted, rsSens: this.rsSens, rsRails: this.rsRails,
       rsHooks: this.rsHooks, rsNote: this.rsNote, rsAnalog: this.rsAnalog,
       rsPow: this.rsPow, rsCompLvl: this.rsCompLvl, rsTorchOut: this.rsTorchOut,
@@ -1873,6 +1899,7 @@ export class LocalServer {
     this.dimState[this.dim].pots = this.pots;
     this.dimState[this.dim].banners = this.banners;
     this.dimState[this.dim].decoratedPots = this.decoratedPots;
+    this.dimState[this.dim].brushables = this.brushables;
     this.dimState[this.dim].jukes = this.jukes;
     this.dimState[this.dim].eggHatch = this.eggHatch;
     this.dimState[this.dim].leashLinks = packLeashLinks263(this);
@@ -1902,6 +1929,7 @@ export class LocalServer {
     const st8 = this.dimState[dim] || {};
     this.hoppers = st8.hoppers || new Map(); this.furnaces = st8.furnaces || new Map(); this.campfires = st8.campfires || new Map();
     this.disp = st8.disp || new Map(); this.signs = st8.signs || new Map();
+    this.bookshelves = st8.bookshelves || new Map(); this.hangingSigns = st8.hangingSigns || new Map();
     this.brews = st8.brews || new Map(); this.beacons = st8.beacons || new Map(); this.anvils = st8.anvils || new Map(); this.enchants = st8.enchants || new Map();
     this.chestLoot = st8.chestLoot || new Map(); this.noteTune = st8.noteTune || new Map();
     this.cmdb = st8.cmdb || null;
@@ -1927,7 +1955,12 @@ export class LocalServer {
     this.skulls = st8.skulls || null;
     this.pots = st8.pots || new Map();
     this.banners = st8.banners || new Map();
-    this.decoratedPots = st8.decoratedPots || new Map();
+    {
+      const dp = st8.decoratedPots instanceof Map ? st8.decoratedPots : new Map(Object.entries(st8.decoratedPots || {}));
+      this.decoratedPots = new Map([...dp].map(([k, v]) => [k, potEntryNormalize263(v)]));
+    }
+    this.brushables = st8.brushables instanceof Map ? st8.brushables : new Map(Object.entries(st8.brushables || {}));
+    this.brushUse = null;
     this.jukes = st8.jukes || new Map();
     this.eggHatch = st8.eggHatch || null; // turtle-egg crack stages "x,y,z" -> 1
     this.shulkers = st8.shulkers || null;
@@ -2179,7 +2212,7 @@ export class LocalServer {
   // would let one dimension's chest appear in another dimension's file (the
   // Nether chest leaking into the overworld), so every container map is copied.
   packContainerMaps(st) {
-    for (const key of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'conduits', 'anvils', 'enchants', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes', 'decoratedPots']) {
+    for (const key of ['signs', 'bookshelves', 'hangingSigns', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'conduits', 'anvils', 'enchants', 'noteTune', 'cmdb', 'pots', 'banners', 'jukes', 'decoratedPots', 'brushables']) {
       const v = st[key];
       st[key] = (v instanceof Map) ? new Map(v) : new Map(Object.entries(v || {}));
     }
@@ -2304,6 +2337,8 @@ export class LocalServer {
     if (!this.disp) this.disp = new Map();
     if (!this.hoppers) this.hoppers = new Map();
     if (!this.shulkers) this.shulkers = new Map();
+    if (!this.decoratedPots) this.decoratedPots = new Map();
+    if (!this.brushables) this.brushables = new Map();
     const keyOf = (r) => r.x + ',' + r.y + ',' + r.z;
     const bareBlock = (b) => String(b || '').replace(/^minecraft:/, '');
     const putBlockEntity = (r, kind) => {
@@ -2324,6 +2359,20 @@ export class LocalServer {
         } else o.seed = nbt.LootTableSeed;
       }
       return o;
+    };
+    const cleanSeedOpts = (r, nbt) => {
+      const o = seedOpts(r, nbt, 1);
+      const out = {};
+      if (o.seedLo !== undefined) out.seedLo = o.seedLo | 0;
+      if (o.seedHi !== undefined) out.seedHi = o.seedHi | 0;
+      if (o.seed !== undefined) {
+        if (typeof o.seed === 'bigint') { out.seedLo = Number(o.seed & 0xffffffffn) | 0; out.seedHi = Number(o.seed >> 32n) | 0; }
+        else if (Number.isFinite(Number(o.seed))) out.seed = Number(o.seed);
+      }
+      if (out.seed === undefined && out.seedLo === undefined && out.seedHi === undefined) {
+        for (const k of ['worldSeed', 'x', 'y', 'z']) if (o[k] !== undefined) out[k] = o[k];
+      }
+      return out;
     };
     // Real loot-table containers (chests, trapped chests, copper chests,
     // barrels, trial-chamber dispensers, hoppers, shulker boxes).
@@ -2365,6 +2414,22 @@ export class LocalServer {
       if (!key) continue;
       const block = bareBlock(r.block);
       const nbt = r.nbt && typeof r.nbt === 'object' ? r.nbt : null;
+      if (block === 'suspicious_sand' || block === 'suspicious_gravel') {
+        if (!this.brushables.has(key)) {
+          const entry = brushableFromNbt263(nbt || {});
+          entry.lootTable = entry.lootTable || (r.lootTable ? String(r.lootTable) : null);
+          entry.lootSeed = entry.lootSeed || cleanSeedOpts(r, nbt);
+          this.brushables.set(key, entry);
+        }
+      } else if (block === 'decorated_pot' && nbt && nbt.sherds && !this.decoratedPots.has(key)) {
+        const raw = { sherds: nbt.sherds };
+        const dec = potDecorationsFromNbt263(raw);
+        if (dec) {
+          const e = potEntryNormalize263({ decorations: dec });
+          e.presentSides = potDecorationsPresentSides263(raw);
+          this.decoratedPots.set(key, e);
+        }
+      }
       if (block === 'spawner' && nbt && this.mobs && this.mobs.spawners) {
         const type = mobTypeForName263(spawnerEntityName263(nbt));
         const skey = dim + ':' + key;
@@ -2876,6 +2941,83 @@ export class LocalServer {
     return this.setBlock(x, y, z, cell, { state263: st });
   }
 
+  // ---- item 12: waterlogging neighbour fill loop -------------------------
+  isWaterloggable263(x, y, z, id) {
+    if (WATERLOG_IDS.has(id)) return true;
+    try {
+      const nb = this.nativeBlock263At(x, y, z);
+      return !!(nb && !nb.air && nb.props && Object.prototype.hasOwnProperty.call(nb.props, 'waterlogged'));
+    } catch { return false; }
+  }
+
+  isWaterSource263(x, y, z) {
+    const id = idOf(this.getBlock(x, y, z));
+    return id === B.WATER || id === B.WATER_S;
+  }
+
+  // Fill one waterloggable cell and tell clients + save props. Returns true
+  // when the cell changed.
+  waterlogCell263(x, y, z) {
+    if (!this.waterlogged) this.waterlogged = new Map();
+    const key = this.dim + ':' + x + ',' + y + ',' + z;
+    const s = this.getBlock(x, y, z), id = idOf(s);
+    if (!this.isWaterloggable263(x, y, z, id) || this.waterlogged.has(key)) return false;
+    try {
+      const nb = this.nativeBlock263At(x, y, z);
+      if (nb && !nb.air) {
+        if (String((nb.props && nb.props.waterlogged) ?? 'false') === 'true') { this.waterlogged.set(key, 1); return false; }
+        const st = stateWith263(nb.name, { ...(nb.props || {}), waterlogged: 'true' });
+        this.waterlogged.set(key, 1);
+        const cell = this.displayCell263(st, id);
+        this.setBlock(x, y, z, cell, { state263: st, noGen: true, noWaterlog: true, noSupport: true });
+        this.sendBlockStateProps(x, y, z);
+        return true;
+      }
+    } catch { /* legacy path below */ }
+    this.waterlogged.set(key, 1);
+    this.sendBlockStateProps(x, y, z);
+    return true;
+  }
+
+  // Water source <-> waterloggable neighbour loop. A source seeds its six
+  // neighbours; a placed waterloggable cell checks its water source
+  // neighbours; the bounded loop also fills touching waterloggable cells.
+  fillWaterloggedNeighbours263(x, y, z) {
+    const D = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    if (!this.waterlogged) this.waterlogged = new Map();
+    const queue = [];
+    let guard = 0;
+    const hereId = idOf(this.getBlock(x, y, z));
+    if (hereId === B.WATER || hereId === B.WATER_S) {
+      for (const [dx, dy, dz] of D) queue.push([x + dx, y + dy, z + dz]);
+    } else if (this.isWaterloggable263(x, y, z, hereId)) {
+      queue.push([x, y, z]);
+    } else return 0;
+    let changed = 0;
+    while (queue.length && guard++ < 512) {
+      const [cx, cy, cz] = queue.shift();
+      const cid = idOf(this.getBlock(cx, cy, cz));
+      if (!this.isWaterloggable263(cx, cy, cz, cid)) continue;
+      const ck = this.dim + ':' + cx + ',' + cy + ',' + cz;
+      if (this.waterlogged.has(ck)) continue;
+      let wet = this.isWaterSource263(cx, cy, cz);
+      if (!wet) {
+        for (const [dx, dy, dz] of D) {
+          const nx = cx + dx, ny = cy + dy, nz = cz + dz;
+          if (this.isWaterSource263(nx, ny, nz) || this.waterlogged.has(this.dim + ':' + nx + ',' + ny + ',' + nz)) { wet = true; break; }
+        }
+      }
+      if (!wet) continue;
+      if (this.waterlogCell263(cx, cy, cz)) changed++;
+      for (const [dx, dy, dz] of D) {
+        const nx = cx + dx, ny = cy + dy, nz = cz + dz;
+        const nk = this.dim + ':' + nx + ',' + ny + ',' + nz;
+        if (!this.waterlogged.has(nk) && this.isWaterloggable263(nx, ny, nz, idOf(this.getBlock(nx, ny, nz)))) queue.push([nx, ny, nz]);
+      }
+    }
+    return changed;
+  }
+
   cellForSlab263(id, type, name) {
     const want = name ? bare263(name) : '';
     for (let m = 0; m < 16; m++) {
@@ -3027,6 +3169,12 @@ export class LocalServer {
       if (!this.signs) this.signs = new Map();
       this.signs.set(key, lines);
       this.send({ name: 'update_sign', location: { x, y, z }, lines });
+    } else if (data.kind === 'bookshelf') {
+      this.bookshelfEntry263(key).items = normalizeBookshelfItems263(data.items);
+    } else if (data.kind === 'hanging_sign' || data.kind === 'hangingSign') {
+      if (!this.hangingSigns) this.hangingSigns = new Map();
+      this.hangingSigns.set(key, createHangingSignData263(data));
+      this.sendHangingSignLines263(x, y, z, 'front');
     } else if (data.kind === 'banner' && (id === B.BAN_STAND || id === B.BAN_WALL)) {
       if (!this.banners) this.banners = new Map();
       this.banners.set(key, { base: data.base | 0, patterns: (data.patterns || []).map((p) => ({ Pattern: String(p.Pattern), Color: p.Color | 0 })) });
@@ -3034,7 +3182,7 @@ export class LocalServer {
     } else if (data.kind === 'jukebox' && id === B.JUKEBOX) {
       if (!this.jukes) this.jukes = new Map();
       this.jukes.set(key, data.record | 0);
-      this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: data.record | 0, global: false });
+      this.sendJukeboxPlay263(x, y, z, data.record | 0);
     } else if (data.kind === 'mod' && modBlockEntityFor(id)) {
       return setModBlockEntityData(this, x, y, z, data.modData || {});
     } else return false;
@@ -3048,9 +3196,10 @@ export class LocalServer {
     const key = x + ',' + y + ',' + z;
     for (const m of [this.signs, this.chestLoot, this.furnaces, this.campfires, this.hoppers, this.disp, this.brews,
       this.beacons, this.shulkers, this.anvils, this.enchants, this.jukes, this.banners, this.skulls, this.pots,
-      this.beehives, this.decoratedPots, this.blockEntityExtra, this.structureBlockEntities]) {
+      this.beehives, this.decoratedPots, this.brushables, this.blockEntityExtra, this.structureBlockEntities]) {
       if (m && m.delete) m.delete(key);
     }
+    if (this.brushUse && this.brushUse.x === x && this.brushUse.y === y && this.brushUse.z === z) this.brushUse = null;
     if (modBlockEntityFor(idOf(this.getBlock(x, y, z)))) removeModBlockEntity(this, x, y, z);
     return true;
   }
@@ -3138,6 +3287,12 @@ export class LocalServer {
     const prevId = idOf(prev), nextId = idOf(state);
     if (want263 !== null) this.rawSet263(c, x, y, z, want263);
     else this.rawSet(c, x, y, z, state);
+    // hanging signs fall when their ceiling/wall support disappears
+    if (!opts.noSupport) { try { this.checkSSAround263(x, y, z); } catch {} }
+    // 26.3 waterlogging neighbour fill loop: water entering next to a
+    // waterloggable block (or a waterloggable block placed next to water)
+    // waterlogs the block; a waterlogged block removed leaves its water.
+    if (!opts.noWaterlog) { try { this.fillWaterloggedNeighbours263(x, y, z); } catch {} }
     // breaking or replacing a block takes its extra state with it
     const extraKey = this.dim + ':' + x + ',' + y + ',' + z;
     if (this.waterlogged && !WATERLOG_IDS.has(nextId)) this.waterlogged.delete(extraKey);
@@ -3942,6 +4097,21 @@ export class LocalServer {
   }
 
   measureContainer(x, y, z) {
+    // 26.3 decorated pot: BlockContainerSingleItem -> container signal from
+    // the single stored stack (floor(f * 14) + 1 when non-empty).
+    let nativeName = '';
+    try { const nb = typeof this.nativeBlock263At === 'function' ? this.nativeBlock263At(x, y, z) : null; if (nb && !nb.air && nb.name) nativeName = bare263(nb.name); } catch {}
+    if (nativeName === 'decorated_pot') return this.decoratedPotSignal(x, y, z);
+    // 26.3 ChiseledBookShelfBlock: comparator output equals the number of
+    // occupied slots (0..6).
+    if (nativeName === 'chiseled_bookshelf') {
+      try {
+        const nb = this.nativeNameAt263(x, y, z);
+        if (nb && nb.props) return bookshelfComparatorOutput263(nb.props);
+      } catch {}
+      const bs = this.bookshelves && this.bookshelves.get(x + ',' + y + ',' + z);
+      return bookshelfComparatorOutput263(bs ? bs.items : []);
+    }
     // vanilla Container.calcRedstoneFromInventory: fraction of slots filled,
     // weighted by stack size; min 1 if anything inside.
     let slots = null;
@@ -4686,16 +4856,10 @@ export class LocalServer {
   // ---- lifecycle ---------------------------------------------------------------
   send(p) {
     if (!this.conn) return;
-    // Generic container open feedback (chests/ender chests and the special
-    // containers below play their own real open sound in interactBlock).
-    // 26.3 has no generic container event; a soft UI click is the documented
-    // approximation for crafting/furnace/hopper/anvil/enchanting/beacon/
-    // brewing/campfire. Stonecutter and smithing table have their own real
-    // open/use event, so they skip the fallback click.
-    const softOpenSkip = !!p && (p.inventoryType === 'minecraft:stonecutter' || p.inventoryType === 'minecraft:smithing');
-    if (p && p.name === 'open_window' && p.inventoryType && p.inventoryType !== 'minecraft:chest' && !softOpenSkip) {
-      this.playSoundEvent263('ui.button.click', this.pos.x, this.pos.y, this.pos.z, 0.25, 1);
-    }
+    // 26.3 has no generic container open/close sound: every container with a
+    // real open/close sound sends it from its interact/close path. Windows
+    // without one (crafting, furnace, hopper, anvil, enchanting, beacon,
+    // brewing, campfire) open and close silently in vanilla 26.3.
     // Tick-scoped block-change batching: vanilla sends MultiBlockChange at the
     // end of the tick, so the client relights each touched chunk once instead
     // of once per block. Outside tick() (player actions) changes go straight
@@ -5099,8 +5263,12 @@ export class LocalServer {
     if (saved.datErrors) this.datErrors = saved.datErrors;
     this.saveFormat = (saved.levelDat || saved.regions) ? 2 : 1;
     if (saved.signs) this.signs = new Map(Object.entries(saved.signs));
+    if (saved.bookshelves) this.bookshelves = new Map(Object.entries(saved.bookshelves).map(([k, b]) => [k, { items: normalizeBookshelfItems263(b && b.items), lastInteractedSlot: (b && b.lastInteractedSlot) ?? -1 }]));
+    this.loadStructureMaps263(saved);
+    if (saved.hangingSigns) this.hangingSigns = new Map(Object.entries(saved.hangingSigns).map(([k, h]) => [k, createHangingSignData263(h || {})]));
     if (saved.pots) this.pots = new Map(Object.entries(saved.pots));
-    if (saved.decoratedPots) this.decoratedPots = new Map(Object.entries(saved.decoratedPots).map(([k, v]) => [k, { decorations: normalizePotDecorations263(v && (v.decorations || v.sherds || v)) }]));
+    if (saved.decoratedPots) this.decoratedPots = new Map(Object.entries(saved.decoratedPots).map(([k, v]) => [k, potEntryNormalize263(v)]));
+    if (saved.brushables) this.brushables = new Map(Object.entries(saved.brushables));
     if (saved.jukes) this.jukes = new Map(Object.entries(saved.jukes));
     if (saved.chests) this.chestLoot = new Map(Object.entries(saved.chests));
     if (saved.furnaces) this.furnaces = new Map(Object.entries(saved.furnaces).map(([k, f]) => [k, { ...f, kind: f.kind || 'furnace' }]));
@@ -5366,7 +5534,7 @@ export class LocalServer {
     const s = (v) => v ? [...v] : [];
     return {
       hoppers: m(src.hoppers), furnaces: m(src.furnaces), campfires: m(src.campfires), disp: m(src.disp), brews: m(src.brews), beacons: m(src.beacons), conduits: src.conduits instanceof Map ? packConduits263({ conduits: src.conduits, tickN: this.tickN }) : (src.conduits || {}), anvils: m(src.anvils), enchants: m(src.enchants),
-      signs: m(src.signs), chestLoot: m(src.chestLoot), noteTune: m(src.noteTune), cmdb: m(src.cmdb),
+      signs: m(src.signs), bookshelves: m(src.bookshelves), hangingSigns: m(src.hangingSigns), chestLoot: m(src.chestLoot), noteTune: m(src.noteTune), cmdb: m(src.cmdb),
       rsWeighted: s(src.rsWeighted), rsSens: s(src.rsSens), rsRails: s(src.rsRails),
       rsHooks: s(src.rsHooks), rsNote: s(src.rsNote),
       rsAnalog: m(src.rsAnalog), rsPow: m(src.rsPow), rsCompLvl: m(src.rsCompLvl),
@@ -5395,7 +5563,7 @@ export class LocalServer {
       rsDetect: s(src.rsDetect),
       skulls: m(src.skulls),
       banners: m(src.banners),
-      decoratedPots: m(src.decoratedPots),
+      decoratedPots: m(src.decoratedPots), brushables: m(src.brushables),
       shulkers: m(src.shulkers),
       crystals: (src.crystals || []).map((c) => ({ x: c.x, y: c.y, z: c.z, alive: !!c.alive, eid: null })),
       paintings: packPaintings263(src),
@@ -5470,7 +5638,7 @@ export class LocalServer {
     const tmp = { tickN: this.tickN };
     return {
       hoppers: m(s.hoppers), furnaces: m(s.furnaces), campfires: m(s.campfires), disp: m(s.disp), brews: new Map(Object.entries(s.brews || {}).map(([k, b]) => [k, this.normalizeBrew(b)])), beacons: m(s.beacons), conduits: (() => { const cm = loadConduits263(tmp, s.conduits && typeof s.conduits === 'object' && !(s.conduits instanceof Map) ? s.conduits : (s.conduits instanceof Map ? Object.fromEntries(s.conduits) : {})); return cm.size ? cm : null; })(), anvils: m(s.anvils), enchants: m(s.enchants),
-      signs: m(s.signs), chestLoot: m(s.chestLoot), noteTune: m(s.noteTune), cmdb: m(s.cmdb),
+      signs: m(s.signs), bookshelves: new Map(Object.entries(s.bookshelves || {}).map(([k, b]) => [k, { items: normalizeBookshelfItems263(b && b.items), lastInteractedSlot: (b && b.lastInteractedSlot) ?? -1 }])), hangingSigns: new Map(Object.entries(s.hangingSigns || {}).map(([k, h]) => [k, createHangingSignData263(h || {})])), chestLoot: m(s.chestLoot), noteTune: m(s.noteTune), cmdb: m(s.cmdb),
       rsWeighted: t(s.rsWeighted), rsSens: t(s.rsSens), rsRails: t(s.rsRails),
       rsHooks: t(s.rsHooks), rsNote: t(s.rsNote),
       rsAnalog: m(s.rsAnalog), rsPow: m(s.rsPow), rsCompLvl: m(s.rsCompLvl),
@@ -5495,7 +5663,7 @@ export class LocalServer {
       rsDetect: t(s.rsDetect),
       skulls: (s.skulls && Object.keys(s.skulls).length) ? m(s.skulls) : null,
       banners: m(s.banners),
-      decoratedPots: m(s.decoratedPots),
+      decoratedPots: m(s.decoratedPots), brushables: m(s.brushables),
       shulkers: m(s.shulkers),
       rsFire: this.rebaseQueue(s.rsFire, 30),
       rsGrow: this.rebaseQueue(s.rsGrow, 120),
@@ -5564,9 +5732,15 @@ export class LocalServer {
         achs: [...(this.achs || [])],
         visited: [...(this.visited || [])],
       },
-      edits, signs: Object.fromEntries(this.signs), chests: Object.fromEntries(this.chestLoot),
+      edits,       signs: Object.fromEntries(this.signs), bookshelves: this.bookshelves ? Object.fromEntries(this.bookshelves) : {}, hangingSigns: this.hangingSigns ? Object.fromEntries(this.hangingSigns) : {}, chests: Object.fromEntries(this.chestLoot),
+      // item 12: server structure block-entity maps persist with the world
+      structureBlockEntities: this.structureBlockEntities ? Object.fromEntries(this.structureBlockEntities) : {},
+      structureEntitiesAll: this.structureEntitiesAll ? Object.fromEntries(this.structureEntitiesAll) : {},
+      structureEntitiesSpawned: this.structureEntitiesSpawned ? [...this.structureEntitiesSpawned] : [],
+      blockEntityExtra: this.blockEntityExtra ? Object.fromEntries(this.blockEntityExtra) : {},
       pots: this.pots ? Object.fromEntries(this.pots) : {},
       decoratedPots: this.decoratedPots ? Object.fromEntries(this.decoratedPots) : {},
+      brushables: this.brushables ? Object.fromEntries(this.brushables) : {},
       jukes: this.jukes ? Object.fromEntries(this.jukes) : {},
       furnaces: this.furnaces ? Object.fromEntries([...this.furnaces.entries()].map(([k, f]) => [k, { slots: f.slots, burn: f.burn, burnMax: f.burnMax, cook: f.cook, kind: f.kind || 'furnace' }])) : {},
       campfires: this.campfires ? Object.fromEntries([...this.campfires.entries()].map(([k, c]) => [k, { slots: c.slots, cook: c.cook }])) : {},
@@ -5728,7 +5902,7 @@ export class LocalServer {
   // never thrown away while its dimension is not loaded.
   chunkHasContainers(cx, cz) {
     const here = (k) => { const [x, , z] = k.split(',').map(Number); return (Math.floor(x) >> 4) === cx && (Math.floor(z) >> 4) === cz; };
-    for (const m of [this.signs, this.chestLoot, this.furnaces, this.campfires, this.hoppers, this.disp, this.brews, this.beacons, this.shulkers, this.anvils, this.enchants]) {
+    for (const m of [this.signs, this.bookshelves, this.hangingSigns, this.chestLoot, this.furnaces, this.campfires, this.hoppers, this.disp, this.brews, this.beacons, this.shulkers, this.anvils, this.enchants, this.structureBlockEntities, this.blockEntityExtra]) {
       if (!m) continue;
       for (const k of m.keys()) if (here(String(k))) return true;
     }
@@ -5869,7 +6043,7 @@ export class LocalServer {
     if ((dim | 0) === this.dim) return this;
     if (!this.dimState) this.dimState = {};
     const st = this.dimState[dim] || (this.dimState[dim] = {});
-    for (const k of ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'pots', 'decoratedPots', 'conduits', 'anvils', 'enchants']) {
+    for (const k of ['signs', 'bookshelves', 'hangingSigns', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'pots', 'decoratedPots', 'brushables', 'conduits', 'anvils', 'enchants']) {
       if (!st[k]) st[k] = new Map();
     }
     return st;
@@ -5965,7 +6139,7 @@ export class LocalServer {
     const dim = chunk.dim | 0;
     if (dim === this.dim) return this.chunkExtrasNow(chunk, false);
     const st = this.containerState(dim);
-    const keys = ['signs', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'noteTune', 'cmdb', 'pots', 'decoratedPots', 'banners', 'jukes', 'skulls', 'conduits', 'anvils', 'enchants'];
+    const keys = ['signs', 'bookshelves', 'hangingSigns', 'chestLoot', 'furnaces', 'campfires', 'hoppers', 'disp', 'brews', 'beacons', 'shulkers', 'noteTune', 'cmdb', 'pots', 'decoratedPots', 'brushables', 'banners', 'jukes', 'skulls', 'conduits', 'anvils', 'enchants'];
     const saved = {};
     for (const k of keys) { saved[k] = this[k]; this[k] = st[k]; }
     try { return this.chunkExtrasNow(chunk, true); } finally { for (const k of keys) this[k] = saved[k]; }
@@ -6006,6 +6180,17 @@ export class LocalServer {
     }
     for (const k of [...sent]) if (!alive.has(k)) sent.delete(k);
     if (fresh && emit) spawnLeashLinks263(this);
+  }
+
+  // Item 12: restore the server structure block-entity maps that
+  // buildSaveData writes (structureBlockEntities, template entities/spawn
+  // markers, blockEntityExtra). Older saves have none of these keys.
+  loadStructureMaps263(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    if (saved.structureBlockEntities) this.structureBlockEntities = new Map(Object.entries(saved.structureBlockEntities));
+    if (saved.structureEntitiesAll) this.structureEntitiesAll = new Map(Object.entries(saved.structureEntitiesAll));
+    if (saved.structureEntitiesSpawned) this.structureEntitiesSpawned = new Set(saved.structureEntitiesSpawned);
+    if (saved.blockEntityExtra) this.blockEntityExtra = new Map(Object.entries(saved.blockEntityExtra));
   }
 
   chunkExtrasNow(chunk, containersOnly) {
@@ -6076,6 +6261,30 @@ export class LocalServer {
         back_text: { messages: msgs(), color: 'black', has_glowing_text: new NbtByte(0) },
       });
     }
+    // 26.3 chiseled bookshelf: real block entity `items` list.
+    for (const [k, bs] of this.bookshelves || []) {
+      const [x, y, z] = xyz(k);
+      if (!here(x, z)) continue;
+      const slots = normalizeBookshelfItems263(bs && bs.items);
+      const items = slots.map((it, i) => this.itemTag(it, i)).filter(Boolean);
+      be('minecraft:chiseled_bookshelf', x, y, z, { Items: new NbtList(NBT_TAG.COMPOUND, items) });
+    }
+    // 26.3 hanging signs: front/back text, waxed, glow, colour.
+    for (const [k, hs] of this.hangingSigns || []) {
+      const [x, y, z] = xyz(k);
+      if (!here(x, z)) continue;
+      const nbt = hangingSignPlainNbt263(hs);
+      const side = (s) => ({
+        messages: new NbtList(NBT_TAG.STRING, s.messages),
+        color: s.color,
+        has_glowing_text: new NbtByte(s.has_glowing_text ? 1 : 0),
+      });
+      be('minecraft:hanging_sign', x, y, z, {
+        is_waxed: new NbtByte(nbt.is_waxed ? 1 : 0),
+        front_text: side(nbt.front_text),
+        back_text: side(nbt.back_text),
+      });
+    }
     const boxes = [
       ['minecraft:chest', this.chestLoot], ['minecraft:hopper', this.hoppers],
       ['minecraft:furnace', this.furnaces], ['minecraft:dispenser', this.disp],
@@ -6123,14 +6332,37 @@ export class LocalServer {
         });
       }
     }
-    // decorated pots (real 26.3 block entity tag `sherds` = PotDecorations)
+    // decorated pots (real 26.3 block entity tag `sherds` = PotDecorations and
+    // `item` when a stack is stored)
     if (this.decoratedPots) {
       for (const [k, p] of this.decoratedPots) {
         const [x, y, z] = xyz(k);
         if (!here(x, z)) continue;
         const d = normalizePotDecorations263(p && (p.decorations || p.sherds || p.pot_decorations));
         const side = (v) => ({ id: String(v) });
-        be('minecraft:decorated_pot', x, y, z, { sherds: { back: side(d.back), left: side(d.left), right: side(d.right), front: side(d.front) } });
+        const sides = p && Array.isArray(p.presentSides) ? p.presentSides : ['back', 'left', 'right', 'front'];
+        const sherds = {};
+        for (const s of sides) if (s in d) sherds[s] = side(d[s]);
+        const extra = { sherds };
+        if (p && p.item) extra.item = this.itemTag(p.item);
+        be('minecraft:decorated_pot', x, y, z, extra);
+      }
+    }
+    // 26.3 brushable blocks (suspicious sand / gravel) keep hit_direction,
+    // pending LootTable+seed or the unpacked item stack.
+    if (this.brushables) {
+      for (const [k, b] of this.brushables) {
+        const [x, y, z] = xyz(k);
+        if (!here(x, z) || !b) continue;
+        const extra = {};
+        if (b.lootTable) {
+          extra.LootTable = String(b.lootTable);
+          const ls = b.lootSeed || {};
+          if (ls.seedLo !== undefined || ls.seedHi !== undefined) extra.LootTableSeed = { lo: ls.seedLo | 0, hi: ls.seedHi | 0 };
+          else if (ls.seed !== undefined) extra.LootTableSeed = ls.seed;
+        } else if (b.item) extra.item = this.itemTag(b.item);
+        if (b.hitDirection !== null && b.hitDirection !== undefined) extra.hit_direction = brushDirectionName263(b.hitDirection);
+        be('minecraft:brushable_block', x, y, z, extra);
       }
     }
     // banners
@@ -6582,23 +6814,52 @@ export class LocalServer {
   restoreBlockEntities(chunk, dim = this.dim) {
     const tgt = this.containerState(dim);
     const list = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.value) ? v.value : []));
+    const nbtNum = (v) => (v && typeof v === 'object' && v.value !== undefined) ? Number(v.value) : Number(v);
     for (const be of list(chunk.blockEntities)) {
       if (!be) continue;
       const name = String(be.id || '').replace('minecraft:', '');
-      const key = (be.x | 0) + ',' + (be.y | 0) + ',' + (be.z | 0);
+      const key = (nbtNum(be.x) | 0) + ',' + (nbtNum(be.y) | 0) + ',' + (nbtNum(be.z) | 0);
       // a shulker box restores even when it is empty
       if (/shulker_box$/.test(name)) {
         tgt.shulkers = tgt.shulkers || new Map();
         tgt.shulkers.set(key, { slots: shulkerSlotsFromEntity(be, { idForName: (n) => this.itemIdOf(n) }) });
         continue;
       }
-      // decorated pot faces (real 26.3 block entity tag `sherds`)
+      // decorated pot faces (real 26.3 block entity tag `sherds`) + stored item
       if (name === 'decorated_pot') {
         const dec = potDecorationsFromNbt263({ sherds: be.sherds });
         if (dec) {
           tgt.decoratedPots = tgt.decoratedPots || new Map();
-          tgt.decoratedPots.set(key, { decorations: dec });
+          const entry = potEntryNormalize263({ decorations: dec, presentSides: potDecorationsPresentSides263({ sherds: be.sherds }) });
+          if (be.item) { try { entry.item = this.itemFromTag(be.item); } catch {} }
+          tgt.decoratedPots.set(key, entry);
         }
+        continue;
+      }
+      // 26.3 brushable block entity (suspicious sand / gravel)
+      if (name === 'brushable_block' || name === 'suspicious_sand' || name === 'suspicious_gravel') {
+        tgt.brushables = tgt.brushables || new Map();
+        const entry = brushableFromNbt263(be);
+        if (be.item) { try { entry.item = this.itemFromTag(be.item) || entry.item; } catch {} }
+        tgt.brushables.set(key, entry);
+        continue;
+      }
+      // 26.3 chiseled bookshelf
+      if (name === 'chiseled_bookshelf') {
+        tgt.bookshelves = tgt.bookshelves || new Map();
+        const items = bookshelfItemsFromNbt263(be.Items, ({ id, count }) => {
+          let iid = null;
+          try { iid = typeof this.itemId263ForDrop === 'function' ? this.itemId263ForDrop(id) : this.itemIdOf(id); } catch { iid = null; }
+          if (iid === null || iid === undefined) return null;
+          return { id: iid | 0, count: Math.max(1, count | 0), damage: 0, nbt: null };
+        });
+        tgt.bookshelves.set(key, { items, lastInteractedSlot: -1 });
+        continue;
+      }
+      // 26.3 hanging sign
+      if (name === 'hanging_sign') {
+        tgt.hangingSigns = tgt.hangingSigns || new Map();
+        tgt.hangingSigns.set(key, hangingSignFromPlainNbt263(be));
         continue;
       }
       const rawItems = list(be.Items);
@@ -8825,6 +9086,8 @@ export class LocalServer {
     this.furnacesTick(); __lap('furnaces');
     this.campfiresTick(); __lap('campfires');
     this.hoppersTick(); __lap('hoppers');
+    this.brushUseTick(); __lap('brush');
+    this.crossbowTick(); __lap('crossbow');
     this.brewsTick(); __lap('brews');
     this.potionsTick(); __lap('potions');
     this.lingeredTick(); __lap('lingered');
@@ -10042,6 +10305,27 @@ export class LocalServer {
     return a;
   }
 
+  // Real 26.3 CrossbowItem.onUseTick: loading_start at 20 %, loading_middle
+  // at 50 %, loading_end at 100 % of the charge duration (25 ticks, or
+  // 20/15/10 with Quick Charge I/II/III).
+  crossbowTick() {
+    if (!this.bowDrawStart || !this.bowDrawCrossbow) return;
+    const held = this.sinv.main[this.game.heldSlot];
+    if (!held || held.id !== 6306 || this.bowDrawSlot !== this.game.heldSlot) {
+      this.bowDrawStart = 0; this.bowDrawCrossbow = false; this.crossbowCharged = false; this.crossbowChargeState = null;
+      return;
+    }
+    let qc = 0;
+    try { for (const [eid, lv] of this.anvilEnchPairs(held)) if (eid === 81) qc += lv | 0; } catch {}
+    if (!this.crossbowChargeState) this.crossbowChargeState = { startPlayed: false, midPlayed: false, endPlayed: false, charged: false };
+    const ticks = Math.max(0, this.tickN - (this.bowDrawStart | 0));
+    const r = crossbowChargeTick263(this.crossbowChargeState, ticks, qc, Math.random);
+    this.crossbowCharged = r.charged;
+    for (const ev of r.events) {
+      if (ev && ev.event) this.playSoundEvent263(ev.event, this.pos.x, this.pos.y, this.pos.z, ev.volume, ev.pitch);
+    }
+  }
+
   shootBow() {
     const held = this.sinv.main[this.game.heldSlot];
     const isCrossbow = !!held && held.id === 6306;
@@ -10064,7 +10348,8 @@ export class LocalServer {
     const start = this.bowDrawStart | 0;
     const ticks = start > 0 && this.bowDrawSlot === this.game.heldSlot ? Math.max(0, this.tickN - start) : 20;
     const wasCrossbow = isCrossbow || !!this.bowDrawCrossbow;
-    this.bowDrawStart = 0; this.bowDrawCrossbow = false;
+    if (wasCrossbow && !this.crossbowCharged) { this.bowDrawStart = 0; this.bowDrawCrossbow = false; this.crossbowChargeState = null; return; }
+    this.bowDrawStart = 0; this.bowDrawCrossbow = false; this.crossbowCharged = false; this.crossbowChargeState = null;
     const charge = wasCrossbow ? 1 : bowCharge(ticks);
     if (!wasCrossbow && !chargeCanFire(charge)) return;
     // Ammo: first arrow stack in the vanilla order. Infinity needs one arrow
@@ -10097,7 +10382,6 @@ export class LocalServer {
       item: ammo ? { id: ammo.id, count: 1, damage: ammo.damage | 0, nbt: ammo.nbt || null } : plainArrowItem(),
     });
     if (wasCrossbow) {
-      this.playSoundEvent263('item.crossbow.loading_end', this.pos.x, this.pos.y, this.pos.z, 1, 1);
       this.playSoundEvent263('item.crossbow.shoot', this.pos.x, this.pos.y + 1.5, this.pos.z, 1, 1, { entityId: shot.id });
     } else {
       this.playSoundEvent263('entity.arrow.shoot', this.pos.x, this.pos.y + 1.5, this.pos.z, 1, 1 / (Math.random() * 0.4 + 1.2) + charge * 0.5, { entityId: shot.id });
@@ -10414,6 +10698,31 @@ export class LocalServer {
     // vanilla TileEntityBeacon.updateEntity: every 80t apply powers to
     // players in range (10 + 10*levels); window levels refreshed too.
     if (!this.beacons) return;
+    // Real 26.3 BeaconBlockEntity sounds: activate when a paid pyramid becomes
+    // active, ambient every 80 ticks, deactivate when it stops or is removed.
+    if (!this._beaconActive263) this._beaconActive263 = new Map();
+    for (const [key, was] of [...this._beaconActive263]) {
+      if (this.beacons.has(key)) continue;
+      this._beaconActive263.delete(key);
+      if (was) {
+        const [bx, by, bz] = key.split(',').map(Number);
+        this.playSoundEvent263('block.beacon.deactivate', bx + 0.5, by + 1.5, bz + 0.5, 1, 1);
+      }
+    }
+    for (const [key, bc] of this.beacons) {
+      const [x, y, z] = key.split(',').map(Number);
+      let lv = 0;
+      try { if (idOf(this.getBlock(x, y, z)) === B.BEACON) lv = this.beaconLevels(x, y, z); } catch {}
+      const active = lv > 0 && !!bc.primary;
+      const was = this._beaconActive263.get(key) || false;
+      if (active !== was) {
+        this._beaconActive263.set(key, active);
+        this.playSoundEvent263(active ? 'block.beacon.activate' : 'block.beacon.deactivate', x + 0.5, y + 1.5, z + 0.5, 1, 1);
+      }
+      if (active && (this.tickN % 80) === 0 && Math.abs(x - this.pos.x) <= 64 && Math.abs(z - this.pos.z) <= 64) {
+        this.playSoundEvent263('block.beacon.ambient', x + 0.5, y + 1.5, z + 0.5, 1, 1);
+      }
+    }
     if ((this.tickN & 63) === 0) {
       for (const key of this.beacons.keys()) {
         if (this.openWin && this.openWin.beaconKey === key) this.syncBeacon(key);
@@ -10504,6 +10813,19 @@ export class LocalServer {
     // enchanting-table take: itemEnchanted stat + the achievement
     try { this.stat('stat.itemEnchanted'); this.achUnlock('enchantments'); } catch {}
     this.markDirty();
+  }
+
+  // MinecartCommandBlock.interact: validate the creative-only editor target
+  // and make sure the client has the real command metadata. The client screen
+  // opens from use-entity and sends MC|AdvCdm mode 1 back here on Done.
+  openCmdCart(id, cart) {
+    const c = cart || (this.carts && this.carts.get(id));
+    if (!c || c.type !== 6) return false;
+    if (this.gameMode !== 1 && !(this.isCreative && this.isCreative())) return false;
+    if (!c._meta263Sent || c._meta263Sent[13] !== String(c.cmd || '') || c._meta263Sent[14] !== String(c.cmdOut || '')) {
+      syncCartMeta263(this, c);
+    }
+    return true;
   }
 
   onCustomPayload(p) {
@@ -12165,6 +12487,7 @@ export class LocalServer {
     const { x, y, z } = location;
     if (status === 5) { // finished using item (food etc.)
       this.blockT = 0; // releasing RMB drops the block (vanilla)
+      this.brushUse = null;
       const held5 = this.sinv.main[this.game.heldSlot];
       if (held5 && (held5.id === 261 || held5.id === 6306)) { this.shootBow(); } // bow/crossbow release -> fire arrow
       return;
@@ -12745,16 +13068,67 @@ export class LocalServer {
       }
       if (view263) {
         const n263 = bare263(view263.name263);
-        if (tileDrops) {
+        const key = x + ',' + y + ',' + z;
+        // 26.3 DecoratedPotBlock.playerWillDestroy: a tool in
+        // #breaks_decorated_pots without #prevents_decorated_pot_shattering
+        // sets cracked=true before the loot table runs; cracked pots drop the
+        // present sherd/brick sides instead of the pot item.
+        const potEntry = n263 === 'decorated_pot' && this.decoratedPots ? this.decoratedPots.get(key) : null;
+        const potDec = n263 === 'decorated_pot' ? normalizePotDecorations263(potEntry && (potEntry.decorations || potEntry.sherds || potEntry.pot_decorations)) : null;
+        let potShatter = false, potSides = null;
+        if (n263 === 'decorated_pot') {
+          const tn = heldTool ? (typeof this.itemBareName263 === 'function' ? this.itemBareName263(heldTool) : '') : '';
+          const cracked = !!(native && native.props && String(native.props.cracked) === 'true');
+          const breaks = !!(tn && TAGS263.hasTag263('item', 'breaks_decorated_pots', tn));
+          const silk = heldTool ? (this.enchLvlOf ? (this.enchLvlOf(heldTool, 33) | 0) : 0) : 0;
+          potShatter = cracked || (breaks && !silk);
+          potSides = potEntryPresentSides263(potEntry).map((sd) => potDec[sd]).filter(Boolean);
+        }
+        // 26.3 chiseled bookshelf: drop every stored book (ungated, like other
+        // container preRemoveSideEffects), then the block item from its table.
+        if (n263 === 'chiseled_bookshelf') {
+          const bs = this.bookshelves && this.bookshelves.get(key);
+          if (bs) {
+            for (const it of normalizeBookshelfItems263(bs.items)) {
+              if (it && it.count > 0) put(it.id, 1, it.damage || 0, it.nbt || null);
+            }
+            this.bookshelves.delete(key);
+          }
+        }
+        // Wall hanging signs have no loot table: drop the wood's hanging sign.
+        if (isWallHangingSign263(n263) && this.rules.doTileDrops !== false) {
+          const hsName = hangingSignItemName263(n263);
+          let hiid = null;
+          try { hiid = hsName ? (typeof this.itemId263ForDrop === 'function' ? this.itemId263ForDrop(hsName) : this.itemIdOf(hsName)) : null; } catch { hiid = null; }
+          if (hiid !== null && hiid !== undefined) put(hiid | 0, 1, 0);
+        }
+        if (isHangingSign263(n263)) {
+          if (this.hangingSigns) this.hangingSigns.delete(key);
+          if (this.signs) this.signs.delete(key);
+        }
+        if (tileDrops && !potShatter) {
           const state = typeof this.getBlock === 'function' ? this.getBlock(x, y, z) : 0;
           const props = native && native.props ? native.props : undefined;
           const drops = this.dropsFor263Row(view263, heldTool, randInt, { x, y, z, state, meta, props, native });
           for (const d of drops) put(d.id, d.count, d.damage || 0, d.nbt || null);
         }
+        if (n263 === 'decorated_pot') {
+          if (tileDrops && potShatter) {
+            for (const nm of potSides || []) {
+              const iid = typeof this.itemId263ForDrop === 'function' ? this.itemId263ForDrop(nm) : (this.itemIdOf ? this.itemIdOf(nm) : null);
+              if (iid !== null && iid !== undefined) put(iid | 0, 1, 0, null);
+            }
+          }
+          // BlockEntity.preRemoveSideEffects: a Container block entity drops
+          // its contents (the pot's single item stack) when removed.
+          const p0 = this.decoratedPots && this.decoratedPots.get(key);
+          const potItem = (p0 && p0.item) || (this.chestLoot && Array.isArray(this.chestLoot.get(key)) ? this.chestLoot.get(key)[0] : null);
+          if (potItem && potItem.count > 0) put(potItem.id, potItem.count, potItem.damage || 0, potItem.nbt || null);
+        }
         // Block-entity side effects run even when doTileDrops is off: pot
         // plants and jukebox discs are spawnAsEntity drops in vanilla, and
         // stale tile data must always be cleared.
-        const key = x + ',' + y + ',' + z;
+        if (this.brushables && (n263 === 'suspicious_sand' || n263 === 'suspicious_gravel')) this.brushables.delete(key);
         if (this.banners && (/_banner$|_wall_banner$/.test(n263))) this.banners.delete(key);
         if (this.shulkers && /(^|_)shulker_box$/.test(n263)) this.shulkers.delete(key);
         if (this.skulls && (/_head$|_skull$/.test(n263))) this.skulls.delete(key);
@@ -12762,6 +13136,7 @@ export class LocalServer {
         if (this.chestLoot && (n263 === 'barrel' || /_chest$/.test(n263) || n263 === 'decorated_pot')) this.chestLoot.delete(key);
         if (this.decoratedPots && n263 === 'decorated_pot') this.decoratedPots.delete(key);
         if (this.structureBlockEntities) this.structureBlockEntities.delete(key);
+        if (n263 === 'decorated_pot' && this.decoratedPots && this.decoratedPots.get(key)) this.decoratedPots.delete(key);
         if (n263 === 'flower_pot' || /^potted_/.test(n263)) {
           const t = this.pots && this.pots.get(key);
           if (t) {
@@ -12774,7 +13149,7 @@ export class LocalServer {
           if (rec !== undefined && rec !== null) {
             put(rec);
             this.jukes.delete(key);
-            if (typeof this.send === 'function') this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: 0, global: false });
+            if (typeof this.send === 'function') this.sendJukeboxStop263(x, y, z);
           }
         }
         if (tileDrops) {
@@ -12841,7 +13216,7 @@ export class LocalServer {
       if (rec) {
         put(rec);
         this.jukes.delete(x + ',' + y + ',' + z);
-        this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: 0, global: false });
+        this.sendJukeboxStop263(x, y, z);
       }
       return;
     }
@@ -13036,6 +13411,47 @@ export class LocalServer {
     // jukeboxes: plain right-click inserts/ejects the disc (vanilla); sneaking places against it
     if (!this.sneaking && idOf(this.getBlock(x, y, z)) === B.JUKEBOX) {
       if (this.jukeboxUse(x, y, z, held)) return;
+    }
+    // 26.3 decorated pot and brushable blocks (useItemOn / useWithoutItem and
+    // BrushItem.useOn). The native block name wins over the legacy row name.
+    let clickedName263 = bare263(cname);
+    try { const cnb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null; if (cnb && !cnb.air && cnb.name) clickedName263 = bare263(cnb.name); } catch {}
+    if (clickedName263 === 'decorated_pot' && !(this.sneaking && held)) {
+      if (this.decoratedPotUse(x, y, z, held)) return;
+    }
+    // 26.3 chiseled bookshelf: insert/remove a book from the clicked slot.
+    if (clickedName263 === 'chiseled_bookshelf' && !this.sneaking) {
+      if (this.chiseledBookshelfUse(x, y, z, held, p)) return;
+    }
+    // 26.3 hanging sign: right-click edits (front side); sneak + honeycomb
+    // waxes; sneak + axe removes wax.
+    if (isHangingSign263(clickedName263)) {
+      if (!this.sneaking) { if (this.openHangingSignEditor(x, y, z, 'front')) return; }
+      else if (held) {
+        const hn = String(this.itemBareName263 ? this.itemBareName263(held) : '').replace(/^minecraft:/, '');
+        const key = x + ',' + y + ',' + z;
+        const hs = this.hangingSignEntry263(key);
+        if (hn === 'honeycomb') {
+          this.hangingSigns.set(key, waxHangingSign263(hs, true));
+          this.playSoundEvent263('item.honeycomb.wax_on', x + 0.5, y + 0.5, z + 0.5, 1, 1);
+          if (!this.isCreative()) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; this.syncInventory(); }
+          this.markDirty(); return;
+        }
+        if (/axe$/.test(hn) && hs.waxed) {
+          this.hangingSigns.set(key, waxHangingSign263(hs, false));
+          this.playSoundEvent263('item.axe.wax_off', x + 0.5, y + 0.5, z + 0.5, 1, 1);
+          if (!this.isCreative()) {
+            held.damage = (held.damage || 0) + 1;
+            if (held.damage >= (this.maxDura.get(held.id) || 250)) this.sinv.main[this.game.heldSlot] = null;
+            this.syncInventory();
+          }
+          this.markDirty(); return;
+        }
+      }
+    }
+    if (held && this.isBrushItem263(held)) {
+      this.startBrushUse(x, y, z, face, held);
+      return;
     }
     // 26.3 leads/shears on fence knots (item 3)
     if (held && isShears263(held) && fenceKnotAt263(this, x, y, z)) { cutLeash263(this, { kind: 'knot', x, y, z }, held); return; }
@@ -13390,6 +13806,9 @@ export class LocalServer {
     // placeState has side effects, so this runs before it)
     if (this.gameMode === 2 && held && !ADVENTURE_FREE_USE.has(held.id) &&
         !this.advCan(held, 'CanPlaceOn', idOf(this.getBlock(x, y, z)))) return;
+    // 26.3 chiseled bookshelf and hanging signs write exact 26.3 block states
+    // and create their block entity data.
+    if (this.tryPlaceBookshelfOrHangingSign263(held, x, y, z, face, p)) return;
     // Native 26.3 placement: doors write both halves as real 26.3 states; a
     // matching single slab merges into the double state in place (consuming
     // one item). Legacy worlds keep the legacy placeDoor/placeState path.
@@ -13522,7 +13941,10 @@ export class LocalServer {
       }
       if (placedName263 === 'decorated_pot') {
         if (!this.decoratedPots) this.decoratedPots = new Map();
-        this.decoratedPots.set(key, { decorations: potDecorationsFromItem263(held) });
+        const entry = potEntryNormalize263({ decorations: potDecorationsFromItem263(held) });
+        const rawPs = held ? potDecorationsPresentSides263(held.nbt) : null;
+        if (rawPs && rawPs.length) entry.presentSides = rawPs;
+        this.decoratedPots.set(key, entry);
         this.sendDecoratedPot(tx, ty, tz);
         this.markDirty();
       }
@@ -14741,8 +15163,8 @@ export class LocalServer {
       const t = this.rayTarget();
       // an empty bucket on a waterloggable block fills that block instead of
       // replacing it with a full water block (vanilla) 
-      if (t && WATERLOG_IDS.has(t.id) && !this.waterlogged.has(this.dim + ':' + t.x + ',' + t.y + ',' + t.z)) {
-        this.waterlogged.set(this.dim + ':' + t.x + ',' + t.y + ',' + t.z, 1);
+      if (t && this.isWaterloggable263(t.x, t.y, t.z, t.id) && !this.waterlogged.has(this.dim + ':' + t.x + ',' + t.y + ',' + t.z)) {
+        this.waterlogCell263(t.x, t.y, t.z);
         this.markDirty();
         this.sendBlockStateProps(t.x, t.y, t.z);
         this.playSoundEvent263('item.bucket.fill', t.x + 0.5, t.y + 0.5, t.z + 0.5, 1, 1);
@@ -14800,10 +15222,11 @@ export class LocalServer {
       if (!this.bowDrawStart) { this.bowDrawStart = this.tickN; this.bowDrawSlot = this.game.heldSlot; }
       return;
     }
-    if (held.id === 6306) { // crossbow: real 26.3 loading sound, release fires
+    if (held.id === 6306) { // crossbow: real 26.3 charge timeline, release fires
       if (!this.bowDrawStart) {
         this.bowDrawStart = this.tickN; this.bowDrawSlot = this.game.heldSlot; this.bowDrawCrossbow = true;
-        this.playSoundEvent263('item.crossbow.loading_start', this.pos.x, this.pos.y, this.pos.z, 1, 1);
+        this.crossbowCharged = false;
+        this.crossbowChargeState = { startPlayed: false, midPlayed: false, endPlayed: false, charged: false };
       }
       return;
     }
@@ -15052,7 +15475,7 @@ export class LocalServer {
     // crafting-table / 2x2 output take (vanilla counts each crafted item)
     try {
       if (!isFinite(id) || !(n > 0)) return;
-      this.playSoundEvent263('entity.item.pickup', this.pos.x, this.pos.y, this.pos.z, 0.5, 0.8 + Math.random() * 0.4);
+      // Vanilla 26.3 crafting output take is silent (no item pickup sound).
       this.stat('stat.craftItem.' + id, n);
       if (id === 58) this.achUnlock('buildWorkBench');
       else if (id === 270) this.achUnlock('buildPickaxe');
@@ -16642,6 +17065,26 @@ export class LocalServer {
       const b = this.ensureBrew(x + ',' + y + ',' + z);
       return b ? b.slots : null;
     }
+    // 26.3 decorated pot is a BlockContainerSingleItem: hoppers can insert
+    // and pull its single stack. The proxy array writes through to entry.item.
+    try {
+      const nb = typeof this.nativeBlock263At === 'function' ? this.nativeBlock263At(x, y, z) : null;
+      if (nb && !nb.air && nb.name === 'decorated_pot') {
+        const self = this;
+        const p = this.ensureDecoratedPot(x, y, z);
+        const arr = [null];
+        Object.defineProperty(arr, 0, {
+          configurable: true, enumerable: true,
+          get() { return p.item || null; },
+          set(v) {
+            p.item = v && v.count > 0 ? v : null;
+            try { self.markDirty(); } catch {}
+            try { if (self.notifyRS) self.notifyRS(x, y, z); } catch {}
+          },
+        });
+        return arr;
+      }
+    } catch {}
     return null;
   }
 
@@ -17287,7 +17730,12 @@ export class LocalServer {
         const bi = idOf(this.getBlock(x, y - 1, z));
         if (bi === 0 || this.isFluid(bi)) { falling = true; }
       }
-    } else if (id !== 0 && !FRAGILE.has(id)) return false; // solid: blocked
+    } else if (id !== 0 && !FRAGILE.has(id)) {
+      // 26.3 LiquidBlockContainer: flowing water waterlogs an adjacent
+      // waterloggable block instead of being blocked (neighbour fill loop).
+      if (water && this.isWaterloggable263(x, y, z, id) && this.waterlogCell263(x, y, z)) return true;
+      return false; // solid: blocked
+    }
     const want = (falling ? 8 : 0) | (lvl & 7);
     if (FRAGILE.has(id)) this.dropForBlock(id, m, x, y, z, null); // wash away + drop (no tool)
     if (id !== 0) { this.popPaintings(x, y, z); this.popFrames(x, y, z); } // hung art pops too
@@ -18271,12 +18719,8 @@ export class LocalServer {
         const m = this.mobs && this.mobs.list.get(this.openWin.horseId);
         if (m) { m.slots = this.openWin.win.container.map((s) => s || null); this.mobs.refreshHorseGear(m); }
       }
-      if (!this.openWin.chestKey && !this.openWin.enderKey && !this.openWin.specialKey &&
-          (this.openWin.cartKey === undefined || this.openWin.cartKey === null) &&
-          (this.openWin.boatKey === undefined || this.openWin.boatKey === null)) {
-        // 26.3 has no generic container close sound: soft UI click fallback.
-        this.playSoundEvent263('ui.button.click', this.pos.x, this.pos.y, this.pos.z, 0.25, 1);
-      }
+      // 26.3 has no generic container close sound; containers with a real
+      // close event already played it above. Others close silently.
       this.openWin = null;
       this.syncInventory();
     }
@@ -18400,6 +18844,230 @@ export class LocalServer {
     }
   }
 
+  // ---- 26.3 decorated pot and brushable block behaviours -------------------
+  isBrushItem263(held) {
+    if (!held) return false;
+    try { if (typeof this.itemBareName263 === 'function' && this.itemBareName263(held) === 'brush') return true; } catch {}
+    try { if (typeof this.itemLabel === 'function' && bare263(this.itemLabel(held.id)) === 'brush') return true; } catch {}
+    return false;
+  }
+
+  ensureDecoratedPot(x, y, z) {
+    if (!this.decoratedPots) this.decoratedPots = new Map();
+    const key = x + ',' + y + ',' + z;
+    let p = this.decoratedPots.get(key);
+    if (!p) {
+      let decorations = null, presentSides = null;
+      const sbe = this.structureBlockEntities && this.structureBlockEntities.get(key);
+      if (sbe && bare263(sbe.block) === 'decorated_pot' && sbe.nbt) {
+        const raw = { sherds: sbe.nbt.sherds !== undefined ? sbe.nbt.sherds : sbe.nbt.PotDecorations };
+        const dec = potDecorationsFromNbt263(raw);
+        if (dec) { decorations = dec; presentSides = potDecorationsPresentSides263(raw); }
+      }
+      p = potEntryNormalize263({ decorations: decorations || potDecorationsDefault263(), presentSides: presentSides || undefined });
+      this.decoratedPots.set(key, p);
+    } else {
+      const norm = potEntryNormalize263(p);
+      for (const k of Object.keys(p)) if (!(k in norm)) delete p[k];
+      Object.assign(p, norm);
+    }
+    // DecoratedPotBlockEntity.getTheItem() unpacks a pending LootTable once.
+    if (!p.item && this.chestLoot && this.chestLoot.has(key)) {
+      const loot = this.chestLoot.get(key);
+      if (Array.isArray(loot) && loot[0]) p.item = { ...loot[0] };
+      this.chestLoot.delete(key);
+    }
+    return p;
+  }
+
+  decoratedPotWobble(x, y, z, style) {
+    const s = potWobbleStyleName263(style) || 'positive';
+    const ordinal = s === 'positive' ? 0 : 1;
+    const p = this.ensureDecoratedPot(x, y, z);
+    p.lastWobbleStyle = s;
+    p.wobbleStartedAtTick = this.tickN | 0;
+    let bid = 0;
+    try { bid = idOf(this.getBlock(x, y, z)); } catch {}
+    this.send({ name: 'block_action', location: { x, y, z }, byte1: 1, byte2: ordinal, blockId: bid });
+    this.markDirty();
+  }
+
+  decoratedPotUse(x, y, z, held) {
+    const p = this.ensureDecoratedPot(x, y, z);
+    const potItem = p.item;
+    const heldMax = held ? ((this.stackSize && this.stackSize.get(held.id)) || 64) : 64;
+    const potMax = potItem ? ((this.stackSize && this.stackSize.get(potItem.id)) || 64) : heldMax;
+    const fits = !!(held && held.count > 0 && (!potItem ||
+      (samePotStack263(potItem, held) && potItem.count < Math.min(potMax, heldMax))));
+    if (fits) {
+      const creative = !!(this.isCreative && this.isCreative());
+      if (!potItem) {
+        const added = { id: held.id, count: 1, damage: held.damage || 0, nbt: held.nbt || null };
+        if (held.components) added.components = held.components;
+        p.item = added;
+        if (!creative) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; }
+      } else {
+        potItem.count++;
+        if (!creative) { held.count--; if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null; }
+      }
+      const pitchBend = Math.min(1, p.item.count / potMax);
+      this.decoratedPotWobble(x, y, z, 'positive');
+      this.playSoundEvent263('block.decorated_pot.insert', x + 0.5, y + 0.5, z + 0.5, 1, 0.7 + 0.5 * pitchBend);
+      this.send({ name: 'world_particles', particleId: 29, particles: 7, x: x + 0.5, y: y + 1.2, z: z + 0.5, offsetX: 0, offsetY: 0, offsetZ: 0, particleData: 0, data: [] });
+      try { this.stat('stat.useItem.' + held.id); } catch {}
+      if (this.syncInventory) this.syncInventory();
+      if (this.notifyRS) { try { this.notifyRS(x, y, z); } catch {} }
+      this.markDirty();
+      return true;
+    }
+    // useWithoutItem: sound + negative wobble, even with an empty hand.
+    this.playSoundEvent263('block.decorated_pot.insert_fail', x + 0.5, y + 0.5, z + 0.5, 1, 1);
+    this.decoratedPotWobble(x, y, z, 'negative');
+    if (this.notifyRS) { try { this.notifyRS(x, y, z); } catch {} }
+    this.markDirty();
+    return true;
+  }
+
+  decoratedPotSignal(x, y, z) {
+    const key = x + ',' + y + ',' + z;
+    let p = this.decoratedPots && this.decoratedPots.get(key);
+    if (!p || !p.item) p = this.ensureDecoratedPot(x, y, z);
+    const it = p && p.item;
+    if (!it || !(it.count > 0)) return 0;
+    const max = (this.stackSize && this.stackSize.get(it.id)) || 64;
+    return potContainerSignal263(it.count, max);
+  }
+
+  ensureBrushable(x, y, z) {
+    if (!this.brushables) this.brushables = new Map();
+    const key = x + ',' + y + ',' + z;
+    let e = this.brushables.get(key);
+    if (!e) {
+      const sbe = this.structureBlockEntities && this.structureBlockEntities.get(key);
+      e = brushableFromNbt263(sbe && sbe.nbt ? sbe.nbt : {});
+      if (sbe && !e.lootTable && sbe.lootTable) e.lootTable = String(bare263(sbe.lootTable));
+      this.brushables.set(key, e);
+    }
+    return e;
+  }
+
+  startBrushUse(x, y, z, face, held) {
+    this.brushUse = { x, y, z, startTick: this.tickN | 0, face: face | 0, slot: this.game.heldSlot | 0 };
+    return true;
+  }
+
+  brushBlock263(x, y, z, face, held) {
+    const blockName = this.blockSoundName263(x, y, z);
+    if (!isBrushableBlock263(blockName)) return false;
+    const e = this.ensureBrushable(x, y, z);
+    if (e.hitDirection === null || e.hitDirection === undefined) e.hitDirection = brushDirectionIndex263(face);
+    const now = this.tickN | 0;
+    e.brushCountResetsAtTick = now + BRUSH_RESET_TICKS263;
+    if (now < (e.coolDownEndsAtTick | 0)) { this.markDirty(); return false; }
+    e.coolDownEndsAtTick = now + BRUSH_COOLDOWN_TICKS263;
+    if (e.lootTable) {
+      try {
+        const rolled = rollStructureLoot(e.lootTable, { ...(e.lootSeed || {}), slots: 1 });
+        e.item = rolled && rolled[0] ? { ...rolled[0] } : null;
+      } catch { e.item = null; }
+      e.lootTable = null; e.lootSeed = null;
+      this.markDirty();
+    }
+    const prev = brushCompletionState263(e.brushCount);
+    e.brushCount = (e.brushCount | 0) + 1;
+    if (e.brushCount >= BRUSH_REQUIRED263) {
+      this.completeBrush263(x, y, z, e, blockName);
+      return true;
+    }
+    const cs = brushCompletionState263(e.brushCount);
+    e.nextResetCheckAt = now + BRUSH_TICK_DELAY263;
+    if (cs !== prev) {
+      try {
+        const stt = stateWith263(blockName, { dusted: cs });
+        this.setBlockState263(x, y, z, stt, idOf(this.getBlock(x, y, z)));
+      } catch {}
+    }
+    this.markDirty();
+    return false;
+  }
+
+  completeBrush263(x, y, z, e, blockName) {
+    const item = e.item;
+    if (item && item.count > 0) {
+      const cnt = brushDropCount263(item.count, (n) => Math.floor(Math.random() * n));
+      const pos = brushDropPosition263(x, y, z, e.hitDirection === null || e.hitDirection === undefined ? 1 : e.hitDirection);
+      this.spawnDrop(pos.x, pos.y, pos.z, { id: item.id, count: cnt, damage: item.damage || 0, nbt: item.nbt || null });
+    }
+    e.item = null;
+    e.lootTable = null; e.lootSeed = null;
+    const turns = brushTurnsInto263(blockName);
+    if (turns) {
+      try {
+        const stt = stateWith263(turns, {});
+        this.setBlockState263(x, y, z, stt, idOf(this.getBlock(x, y, z)));
+      } catch {}
+    }
+    this.playSoundEvent263(brushCompletedSoundEvent263(blockName), x + 0.5, y + 0.5, z + 0.5, 1, 1);
+    this.send({ name: 'world_event', effectId: POT_DUST_EVENT263, location: { x, y, z }, data: 0, global: false });
+    if (this.brushables) this.brushables.delete(x + ',' + y + ',' + z);
+    if (this.structureBlockEntities) this.structureBlockEntities.delete(x + ',' + y + ',' + z);
+    this.markDirty();
+  }
+
+  brushUseTick() {
+    const now = this.tickN | 0;
+    // BrushableBlockEntity.checkReset runs on the 2-tick scheduled tick.
+    if (this.brushables && this.brushables.size) {
+      for (const [k, e] of [...this.brushables]) {
+        if (!e || !(e.brushCount > 0)) continue;
+        if (now < (e.nextResetCheckAt | 0)) continue;
+        const prev = brushCompletionState263(e.brushCount);
+        if (now >= (e.brushCountResetsAtTick | 0)) {
+          e.brushCount = Math.max(0, (e.brushCount | 0) - 2);
+          const cs = brushCompletionState263(e.brushCount);
+          if (cs !== prev) {
+            const [x, y, z] = k.split(',').map(Number);
+            const bn = this.blockSoundName263(x, y, z);
+            if (isBrushableBlock263(bn)) {
+              try { this.setBlockState263(x, y, z, stateWith263(bn, { dusted: cs }), idOf(this.getBlock(x, y, z))); } catch {}
+            }
+          }
+          e.brushCountResetsAtTick = now + BRUSH_RETRACTION_TICKS263;
+        }
+        if (e.brushCount === 0) { e.hitDirection = null; e.brushCountResetsAtTick = 0; e.coolDownEndsAtTick = 0; e.nextResetCheckAt = 0; }
+        else e.nextResetCheckAt = now + BRUSH_TICK_DELAY263;
+        this.markDirty();
+      }
+    }
+    const u = this.brushUse;
+    if (!u) return;
+    const elapsed = now - (u.startTick | 0);
+    if (elapsed >= BRUSH_USE_DURATION263) { this.brushUse = null; return; }
+    const held = this.sinv && this.sinv.main ? this.sinv.main[u.slot | 0] : null;
+    if (!held || !this.isBrushItem263(held)) { this.brushUse = null; return; }
+    const blockName = this.blockSoundName263(u.x, u.y, u.z);
+    if (!blockName || /^(air|cave_air|void_air)$/.test(blockName)) { this.brushUse = null; return; }
+    if (elapsed > 0 && brushHitDue263(elapsed)) {
+      this.playSoundEvent263(brushSoundEvent263(blockName), u.x + 0.5, u.y + 0.5, u.z + 0.5, 1, 1);
+      const n = BRUSH_PARTICLES263[0] + Math.floor(Math.random() * (BRUSH_PARTICLES263[1] - BRUSH_PARTICLES263[0]));
+      const state = this.getBlock(u.x, u.y, u.z);
+      this.send({ name: 'world_particles', particleId: 37, particles: n, x: u.x + 0.5, y: u.y + 0.5, z: u.z + 0.5, offsetX: 0.2, offsetY: 0.2, offsetZ: 0.2, particleData: 0.1, data: [state] });
+      if (isBrushableBlock263(blockName)) {
+        const done = this.brushBlock263(u.x, u.y, u.z, u.face, held);
+        if (done) {
+          const max = (this.maxDura && this.maxDura.get(held.id)) || 64;
+          held.damage = (held.damage || 0) + 1;
+          if (held.damage >= max) {
+            if (this.sinv && this.sinv.main) this.sinv.main[u.slot | 0] = null;
+            this.playSoundEvent263('entity.item.break', this.pos.x, this.pos.y, this.pos.z, 1, 1);
+            this.brushUse = null;
+          }
+          if (this.syncInventory) this.syncInventory();
+        }
+      }
+    }
+  }
+
   sendDecoratedPot(x, y, z) {
     // tile_entity_data action 4 with the real 26.3 block entity tag `sherds`
     // (PotDecorations codec). The client pot renderer rebuilds its four faces.
@@ -18419,7 +19087,9 @@ export class LocalServer {
     }
     if (!isPot) { this.decoratedPots.delete(k); return; }
     const dec = p.decorations || p.sherds || p.pot_decorations || potDecorationsDefault263();
-    this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 4, nbtData: potBlockEntityNbt263(dec) });
+    const tag = potBlockEntityNbt263(dec);
+    if (p.item && tag && tag.v) { try { tag.v.item = this.itemTag(p.item); } catch {} }
+    this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 4, nbtData: tag });
   }
 
   sendDecoratedPotsChunk(cx, cz) {
@@ -18439,9 +19109,25 @@ export class LocalServer {
     }
   }
 
+  sendJukeboxPlay263(x, y, z, itemId) {
+    const song = jukeboxSongForItem263(itemId);
+    if (!song) return false;
+    if (typeof this.send === 'function') {
+      this.send({ name: 'world_event', effectId: 1010, location: { x, y, z }, data: song.id, global: false });
+    }
+    return true;
+  }
+
+  sendJukeboxStop263(x, y, z) {
+    if (typeof this.send === 'function') {
+      this.send({ name: 'world_event', effectId: 1011, location: { x, y, z }, data: 0, global: false });
+    }
+  }
+
   jukeboxUse(x, y, z, held) {
-    // vanilla: click a playing box ejects the disc (music stops); click an
-    // empty box with a record (2256-2267) inserts it and plays (consumes 1)
+    // Real 26.3: click a playing box ejects the disc (LevelEvent 1011 stops);
+    // click an empty box with a jukebox disc item inserts it and sends 1010
+    // with the jukebox song id (variant of the item's jukebox_playable component).
     if ((this.getBlock(x, y, z) >> 4) !== B.JUKEBOX) return false;
     const k = x + ',' + y + ',' + z;
     if (!this.jukes) this.jukes = new Map();
@@ -18449,13 +19135,13 @@ export class LocalServer {
     if (cur) {
       this.spawnDrop(x + 0.5, y + 1, z + 0.5, { id: cur, count: 1, damage: 0, nbt: null });
       this.jukes.delete(k);
-      this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: 0, global: false });
+      this.sendJukeboxStop263(x, y, z);
       this.markDirty();
       return true;
     }
-    if (!held || !((held.id >= 2256 && held.id <= 2267) || (held.id >= 6275 && held.id <= 6296))) return false;
+    if (!held || !isJukeboxDiscItem263(held.id)) return false;
     this.jukes.set(k, held.id);
-    this.send({ name: 'world_event', effectId: 1005, location: { x, y, z }, data: held.id, global: false });
+    this.sendJukeboxPlay263(x, y, z, held.id);
     // a record played (vanilla stat)
     try { this.stat('stat.recordPlayed'); } catch {}
     if (!this.isCreative()) {
@@ -18655,6 +19341,199 @@ export class LocalServer {
       if (w.smithingKey) { const [sx, sy, sz] = w.smithingKey.split(',').map(Number); this.playSoundEvent263('block.smithing_table.use', sx + 0.5, sy + 0.5, sz + 0.5, 1, 1); }
     }
     this.refreshSmithing();
+  }
+
+  // ---- 26.3 chiseled bookshelf + hanging signs ---------------------------
+  bookshelfEntry263(key) {
+    if (!this.bookshelves) this.bookshelves = new Map();
+    let b = this.bookshelves.get(key);
+    if (!b) { b = { items: new Array(6).fill(null), lastInteractedSlot: -1 }; this.bookshelves.set(key, b); }
+    b.items = normalizeBookshelfItems263(b.items);
+    return b;
+  }
+
+  nativeNameAt263(x, y, z) {
+    try { const nb = this.nativeBlock263At ? this.nativeBlock263At(x, y, z) : null; return nb && !nb.air ? nb : null; } catch { return null; }
+  }
+
+  chiseledBookshelfUse(x, y, z, held, p) {
+    const nb = this.nativeNameAt263(x, y, z);
+    if (!nb || bare263(nb.name) !== 'chiseled_bookshelf') return false;
+    const face = p ? p.face : undefined;
+    if (face === 0 || face === 1) return false; // top/bottom faces do not select a slot
+    const facing = (nb.props && nb.props.facing) || 'north';
+    const cx = p && Number.isFinite(p.cx) ? p.cx : 8;
+    const cy = p && Number.isFinite(p.cy) ? p.cy : 12;
+    const cz = p && Number.isFinite(p.cz) ? p.cz : 8;
+    const slot = bookshelfSlotFromHit263(facing, cx / 16, cy / 16, cz / 16);
+    if (slot < 0 || slot > 5) return false;
+    const key = x + ',' + y + ',' + z;
+    const entry = this.bookshelfEntry263(key);
+    const res = bookshelfUseSlot263(entry.items, slot, held, (st) => (typeof this.itemBareName263 === 'function' ? this.itemBareName263(st) : (st && st.name) || ''));
+    if (!res.ok) return false;
+    entry.items = res.items;
+    entry.lastInteractedSlot = slot;
+    if (res.action === 'remove') {
+      const prev = res.previous;
+      if (prev && prev.count > 0) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: prev.id | 0, count: 1, damage: prev.damage | 0, nbt: prev.nbt || null });
+    } else if (res.action === 'insert' && held) {
+      if (!this.isCreative()) {
+        held.count--;
+        if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+        this.syncInventory();
+      }
+    }
+    let occ = 0;
+    for (let i = 0; i < 6; i++) if (entry.items[i]) occ |= 1 << i;
+    try {
+      const stt = stateWith263('chiseled_bookshelf', bookshelfProps263(facing, occ));
+      this.setBlockState263(x, y, z, stt, idOf(this.getBlock(x, y, z)));
+    } catch {}
+    this.playSoundEvent263(res.sound, x + 0.5, y + 0.5, z + 0.5, 1, 1);
+    this.notifyRS(x, y, z);
+    this.markDirty();
+    return true;
+  }
+
+  tryPlaceBookshelfOrHangingSign263(held, x, y, z, face, p) {
+    if (!held) return false;
+    let bid = null;
+    try { bid = this.itemToBlock(held.id); } catch { bid = null; }
+    if (bid === null || bid === -1) return false;
+    const row = this.blockDef(bid);
+    const rowName = row && row.name263 ? bare263(row.name263) : '';
+    const bookshelf = rowName === 'chiseled_bookshelf';
+    const wood = hangingSignWood263(rowName);
+    if (!bookshelf && !wood) return false;
+    const o = FACE[face] || [0, 1, 0];
+    const tx = x + o[0], ty = y + o[1], tz = z + o[2];
+    const tgt = idOf(this.getBlock(tx, ty, tz));
+    const tdef = this.blockDef(tgt);
+    const replaceable = tgt === 0 || (tdef && tdef.replaceable) || tgt === B.WATER || tgt === B.WATER_S || tgt === B.LAVA_S;
+    if (!replaceable) return false;
+    if (bookshelf) {
+      // ChiseledBookShelfBlock.getStateForPlacement: front faces the placer.
+      const a = ((this.pos.yaw % 360) + 360) % 360;
+      const look = (a >= 45 && a < 135) ? 'west' : (a >= 135 && a < 225) ? 'north' : (a >= 225 && a < 315) ? 'east' : 'south';
+      const facing = ({ north: 'south', south: 'north', west: 'east', east: 'west' })[look] || 'north';
+      try {
+        const stt = stateWith263('chiseled_bookshelf', bookshelfProps263(facing, 0));
+        this.setBlockState263(tx, ty, tz, stt, bid);
+      } catch { return false; }
+      this.bookshelfEntry263(tx + ',' + ty + ',' + tz);
+      this.playSoundEvent263(BOOKSHELF263.sounds.place, tx + 0.5, ty + 0.5, tz + 0.5, 1, 0.9 + Math.random() * 0.2);
+    } else {
+      const [cx, cy, cz] = [x, y, z];
+      const clickedNb = this.nativeNameAt263(cx, cy, cz);
+      const clickedCell = idOf(this.getBlock(cx, cy, cz));
+      const clickedRowDef = clickedCell ? this.blockDef(clickedCell) : null;
+      const clickedRowName = clickedRowDef ? bare263(clickedRowDef.name263 || clickedRowDef.name) : '';
+      const solid = clickedNb
+        ? (this.isOpaqueCube ? this.isOpaqueCube(cx, cy, cz) || !/^(air|water|lava|short_grass|tall_grass|fern|large_fern)$/.test(bare263(clickedNb.name)) : true)
+        : (clickedCell !== 0 && !(clickedRowDef && clickedRowDef.replaceable));
+      let canPlaceHanging = false;
+      if (face === 0 || face === 1) {
+        const above = this.nativeNameAt263(tx, ty + 1, tz);
+        const aboveName = above ? bare263(above.name) : '';
+        if (above) canPlaceHanging = isHangingSign263(aboveName) || (this.isOpaqueCube ? this.isOpaqueCube(tx, ty + 1, tz) : true);
+        else {
+          const aboveCell = idOf(this.getBlock(tx, ty + 1, tz));
+          const aboveDef = aboveCell ? this.blockDef(aboveCell) : null;
+          const aboveRow = aboveDef ? bare263(aboveDef.name263 || aboveDef.name) : '';
+          canPlaceHanging = aboveCell !== 0 && !(aboveDef && aboveDef.replaceable);
+        }
+      }
+      const placed = hangingSignPlacement263(wood, face, this.pos.yaw || 0, {
+        x: tx, y: ty, z: tz, hasSupport: solid, canPlaceHanging,
+        waterlogged: tgt === B.WATER || tgt === B.WATER_S,
+      });
+      if (!placed.ok) return false;
+      try {
+        const stt = stateWith263(placed.block, placed.props);
+        this.setBlockState263(tx, ty, tz, stt, bid);
+      } catch { return false; }
+      const key = tx + ',' + ty + ',' + tz;
+      if (!this.hangingSigns) this.hangingSigns = new Map();
+      this.hangingSigns.set(key, createHangingSignData263({}));
+      this.playSoundEvent263(hangingSignSoundEvent263(placed.block, 'place'), tx + 0.5, ty + 0.5, tz + 0.5, 1, 0.9 + Math.random() * 0.2);
+      this.sendHangingSignLines263(tx, ty, tz);
+      this.send({ name: 'open_sign_entity', location: { x: tx, y: ty, z: tz } });
+      this.markDirty();
+    }
+    if (!this.isCreative()) {
+      held.count--;
+      if (held.count <= 0) this.sinv.main[this.game.heldSlot] = null;
+      this.syncInventory();
+    }
+    return true;
+  }
+
+  hangingSignEntry263(key) {
+    if (!this.hangingSigns) this.hangingSigns = new Map();
+    let h = this.hangingSigns.get(key);
+    if (!h) { h = createHangingSignData263({}); this.hangingSigns.set(key, h); }
+    return h;
+  }
+
+  sendHangingSignLines263(x, y, z, side = 'front') {
+    const hs = this.hangingSignEntry263(x + ',' + y + ',' + z);
+    const lines = (side === 'back' ? hs.back : hs.front).lines;
+    this.send({ name: 'update_sign', location: { x, y, z }, lines: lines.map((l) => JSON.stringify({ text: String(l ?? '') })) });
+    // Full 26.3 block entity data (front/back text, waxed, glow, colour).
+    this.send({ name: 'tile_entity_data', location: { x, y, z }, action: 8, nbtData: hangingSignPlainNbt263(hs) });
+  }
+
+  openHangingSignEditor(x, y, z, side = 'front') {
+    const nb = this.nativeNameAt263(x, y, z);
+    if (!nb || !isHangingSign263(bare263(nb.name))) return false;
+    const hs = this.hangingSignEntry263(x + ',' + y + ',' + z);
+    if (hs.waxed) {
+      this.playSoundEvent263('block.hanging_sign.waxed_interact_fail', x + 0.5, y + 0.5, z + 0.5, 1, 1);
+      return true;
+    }
+    this.sendHangingSignLines263(x, y, z, side);
+    this.send({ name: 'open_sign_entity', location: { x, y, z } });
+    return true;
+  }
+
+  breakHangingSignSupport263(x, y, z) {
+    const nb = this.nativeNameAt263(x, y, z);
+    if (!nb) return false;
+    const name = bare263(nb.name);
+    if (!isHangingSign263(name)) return false;
+    this.playSoundEvent263(hangingSignSoundEvent263(name, 'break'), x + 0.5, y + 0.5, z + 0.5, 0.8, 0.8 + Math.random() * 0.2);
+    if (this.rules.doTileDrops !== false) {
+      const itemName = hangingSignItemName263(name);
+      let iid = null;
+      try { iid = itemName ? (typeof this.itemId263ForDrop === 'function' ? this.itemId263ForDrop(itemName) : this.itemIdOf(itemName)) : null; } catch { iid = null; }
+      if (iid !== null && iid !== undefined) this.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: iid | 0, count: 1, damage: 0, nbt: null });
+    }
+    const key = x + ',' + y + ',' + z;
+    if (this.hangingSigns) this.hangingSigns.delete(key);
+    if (this.signs) this.signs.delete(key);
+    this.setBlock(x, y, z, 0, { state263: 0, noGravity: true, noRS: true, noFluid: true, noFire: true, noGrow: true, noSupport: true });
+    this.markDirty();
+    return true;
+  }
+
+  checkSSAround263(x, y, z) {
+    if (this._ssSupportCheck) return;
+    this._ssSupportCheck = true;
+    try {
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nx = x + dx, ny = y + dy, nz = z + dz;
+        const nb = this.nativeNameAt263(nx, ny, nz);
+        if (!nb) continue;
+        const name = bare263(nb.name);
+        if (!isHangingSign263(name)) continue;
+        const getName = (qx, qy, qz) => { const q = this.nativeNameAt263(qx, qy, qz); return q ? bare263(q.name) : ''; };
+        const solid = (qx, qy, qz, bn) => {
+          if (!bn || isHangingSign263(bn)) return false;
+          try { return this.isOpaqueCube ? this.isOpaqueCube(qx, qy, qz) : true; } catch { return true; }
+        };
+        if (!hangingSignSupportOk263(name, nb.props || {}, getName, nx, ny, nz, solid)) this.breakHangingSignSupport263(nx, ny, nz);
+      }
+    } finally { this._ssSupportCheck = false; }
   }
 
   interactBlock(x, y, z) {
@@ -18951,7 +19830,22 @@ export class LocalServer {
 
   onSign(p) {
     const { x, y, z } = p.location;
-    this.signs.set(x + ',' + y + ',' + z, p.lines.slice(0, 4));
+    const key = x + ',' + y + ',' + z;
+    const nb = this.nativeNameAt263 ? this.nativeNameAt263(x, y, z) : null;
+    if (nb && isHangingSign263(bare263(nb.name))) {
+      const hs = this.hangingSignEntry263(key);
+      const side = p.side === 'back' ? 'back' : 'front';
+      const res = applyHangingSignEdit263(hs, side, p.lines);
+      if (!res.ok) {
+        if (res.reason === 'waxed') this.playSoundEvent263('block.hanging_sign.waxed_interact_fail', x + 0.5, y + 0.5, z + 0.5, 1, 1);
+        return;
+      }
+      this.hangingSigns.set(key, res.data);
+      this.sendHangingSignLines263(x, y, z, side);
+      this.markDirty();
+      return;
+    }
+    this.signs.set(key, p.lines.slice(0, 4));
     this.send({ name: 'update_sign', location: { x, y, z }, lines: p.lines.map((l) => JSON.stringify({ text: l })) });
     this.markDirty();
   }

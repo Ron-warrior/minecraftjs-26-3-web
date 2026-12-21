@@ -108,7 +108,10 @@ const SC_DARK_OAK_FENCE_E: usize = 32;
 const SC_WALL_TORCH_S: usize = 33;
 const SC_WALL_TORCH_N: usize = 34;
 const SC_WATER: usize = 35;
-const SC_N: usize = 36;
+const SC_PRISMARINE: usize = 36;
+const SC_GOLD_BLOCK: usize = 37;
+const SC_SPONGE: usize = 38;
+const SC_N: usize = 39;
 
 // simple kinds (order must match build-structure-tables.mjs)
 const K_DEFAULT: i32 = 0;
@@ -1163,8 +1166,7 @@ unsafe fn paint_structure(ctx: i32, p: &Piece, kind: i32, clip: &BBox) {
             simple_pillars(SCALAR[SC_OAK_LOG], &b);
         }
         K_MONUMENT => {
-            generate_box(ctx, p, clip, minx, miny, minz, maxx, maxy, maxz, SCALAR[SC_DARK_PRISMARINE], SCALAR[SC_PRISMARINE_BRICKS], false);
-            features::structures_set_state(cx, miny + 1, cz, SCALAR[SC_SEA_LANTERN]);
+            monument_paint(ctx, p, clip);
         }
         K_OCEAN_RUIN => {
             generate_box(ctx, p, clip, minx, miny, minz, maxx, maxy, maxz, SCALAR[SC_STONE_BRICKS], SCALAR[SC_COBBLESTONE], false);
@@ -1185,6 +1187,226 @@ unsafe fn paint_structure(ctx: i32, p: &Piece, kind: i32, clip: &BBox) {
         }
     }
 }
+// Item 12: procedural ocean monument. Real 26.3 footprint 58x23x58 at
+// y=39..61 (OceanMonumentPieces is code-generated, no monument .nbt). Shell,
+// tiered roof, entrances, flooded rooms, sponge wings, pillars and gold core
+// are laid out deterministically; it is an approximation, not the vanilla
+// room graph/RNG. Mirrors paintMonument263 in structures263.js.
+unsafe fn monument_paint(ctx: i32, p: &Piece, clip: &BBox) {
+    let x0 = p.bb.x0; let y0 = p.bb.y0; let z0 = p.bb.z0;
+    let dark = SCALAR[SC_DARK_PRISMARINE];
+    let brick = SCALAR[SC_PRISMARINE_BRICKS];
+    let rough = SCALAR[SC_PRISMARINE];
+    let lantern = SCALAR[SC_SEA_LANTERN];
+    let gold = SCALAR[SC_GOLD_BLOCK];
+    let sponge = SCALAR[SC_SPONGE];
+    let water = SCALAR[SC_WATER];
+    let mut rx = 0; let mut rz = 0;
+    // base slab (y 0)
+    while rx < 58 {
+        rz = 0;
+        while rz < 58 {
+            let corner = (rx < 6 || rx > 51) && (rz < 6 || rz > 51);
+            place_block(ctx, p, if corner { dark } else { brick }, x0 + rx, y0, z0 + rz, clip);
+            rz += 1;
+        }
+        rx += 1;
+    }
+    // outer walls (thickness 4, y 1..20), water entrances and interior water
+    let mut ry = 1;
+    while ry <= 20 {
+        rx = 0;
+        while rx < 58 {
+            rz = 0;
+            while rz < 58 {
+                let edge = rx < 4 || rx > 53 || rz < 4 || rz > 53;
+                if !edge {
+                    place_block(ctx, p, water, x0 + rx, y0 + ry, z0 + rz, clip);
+                } else {
+                    let ns = rz < 4 || rz > 53;
+                    let opening = ((ns && rx >= 27 && rx <= 30) || (!ns && rz >= 27 && rz <= 30))
+                        && ry >= 7 && ry <= 13;
+                    if opening {
+                        place_block(ctx, p, water, x0 + rx, y0 + ry, z0 + rz, clip);
+                    } else {
+                        let u = if ns { rx } else { rz };
+                        let corner = (rx < 8 || rx > 49) && (rz < 8 || rz > 49);
+                        let dark_band = corner || ry == 1 || ry >= 19 || (u % 10 == 4) || (u % 10 == 5);
+                        let lamp = !dark_band && (u % 12 == 8) && (ry == 4 || ry == 10 || ry == 16);
+                        let tex = !dark_band && !lamp && ((rx * 7 + ry * 13 + rz * 17) & 15) == 0;
+                        let st = if dark_band { dark } else if lamp { lantern } else if tex { rough } else { brick };
+                        place_block(ctx, p, st, x0 + rx, y0 + ry, z0 + rz, clip);
+                    }
+                }
+                rz += 1;
+            }
+            rx += 1;
+        }
+        ry += 1;
+    }
+    // entrance arches (dark frames + lanterns) on four sides
+    let mut k = 25;
+    while k <= 32 {
+        let mut y = 6;
+        while y <= 14 {
+            let open = k >= 27 && k <= 30 && y >= 7 && y <= 13;
+            if !open {
+                let mut d = 0;
+                while d <= 3 {
+                    place_block(ctx, p, dark, x0 + k, y0 + y, z0 + d, clip);
+                    place_block(ctx, p, dark, x0 + k, y0 + y, z0 + 57 - d, clip);
+                    place_block(ctx, p, dark, x0 + d, y0 + y, z0 + k, clip);
+                    place_block(ctx, p, dark, x0 + 57 - d, y0 + y, z0 + k, clip);
+                    d += 1;
+                }
+            }
+            y += 1;
+        }
+        k += 1;
+    }
+    place_block(ctx, p, lantern, x0 + 26, y0 + 15, z0 + 1, clip);
+    place_block(ctx, p, lantern, x0 + 31, y0 + 15, z0 + 1, clip);
+    place_block(ctx, p, lantern, x0 + 26, y0 + 15, z0 + 56, clip);
+    place_block(ctx, p, lantern, x0 + 31, y0 + 15, z0 + 56, clip);
+    place_block(ctx, p, lantern, x0 + 1, y0 + 15, z0 + 26, clip);
+    place_block(ctx, p, lantern, x0 + 1, y0 + 15, z0 + 31, clip);
+    place_block(ctx, p, lantern, x0 + 56, y0 + 15, z0 + 26, clip);
+    place_block(ctx, p, lantern, x0 + 56, y0 + 15, z0 + 31, clip);
+    // tiered roof: y 21 full, y 22 inset 7..50
+    rx = 0;
+    while rx < 58 {
+        rz = 0;
+        while rz < 58 {
+            let edge = rx < 4 || rx > 53 || rz < 4 || rz > 53;
+            let lamp = !edge && rx % 8 == 5 && rz % 8 == 5;
+            let tex = !edge && !lamp && ((rx * 7 + 21 * 13 + rz * 17) & 15) == 0;
+            let st = if edge { dark } else if lamp { lantern } else if tex { rough } else { brick };
+            place_block(ctx, p, st, x0 + rx, y0 + 21, z0 + rz, clip);
+            rz += 1;
+        }
+        rx += 1;
+    }
+    rx = 7;
+    while rx <= 50 {
+        rz = 7;
+        while rz <= 50 {
+            let edge = rx == 7 || rx == 50 || rz == 7 || rz == 50;
+            let lamp = (rx == 28 || rx == 29) && (rz == 28 || rz == 29);
+            let st = if edge { dark } else if lamp { lantern } else { brick };
+            place_block(ctx, p, st, x0 + rx, y0 + 22, z0 + rz, clip);
+            rz += 1;
+        }
+        rx += 1;
+    }
+    // four corner sponge wings
+    let rooms = [(14, 14), (43, 14), (14, 43), (43, 43)];
+    let mut ri = 0;
+    while ri < 4 {
+        let (ccx, ccz) = rooms[ri];
+        let mut x = ccx - 6;
+        while x <= ccx + 6 {
+            let mut z = ccz - 6;
+            while z <= ccz + 6 {
+                place_block(ctx, p, dark, x0 + x, y0 + 6, z0 + z, clip);
+                place_block(ctx, p, dark, x0 + x, y0 + 15, z0 + z, clip);
+                let mut y = 7;
+                while y <= 14 {
+                    let wall = x == ccx - 6 || x == ccx + 6 || z == ccz - 6 || z == ccz + 6;
+                    if !wall {
+                        place_block(ctx, p, water, x0 + x, y0 + y, z0 + z, clip);
+                    } else {
+                        let corner = (x == ccx - 6 || x == ccx + 6) && (z == ccz - 6 || z == ccz + 6);
+                        let door_x = ccx + if ccx < 28 { 6 } else { -6 };
+                        let door_z = ccz + if ccz < 28 { 6 } else { -6 };
+                        let doorway = y >= 8 && y <= 11 && (
+                            (x == door_x && (z == ccz - 1 || z == ccz)) ||
+                            (z == door_z && (x == ccx - 1 || x == ccx)));
+                        let st = if doorway { water } else if corner { dark } else { brick };
+                        place_block(ctx, p, st, x0 + x, y0 + y, z0 + z, clip);
+                    }
+                    y += 1;
+                }
+                z += 1;
+            }
+            x += 1;
+        }
+        place_block(ctx, p, lantern, x0 + ccx, y0 + 15, z0 + ccz, clip);
+        place_block(ctx, p, sponge, x0 + ccx, y0 + 8, z0 + ccz, clip);
+        place_block(ctx, p, sponge, x0 + ccx + 1, y0 + 8, z0 + ccz, clip);
+        place_block(ctx, p, sponge, x0 + ccx, y0 + 9, z0 + ccz, clip);
+        ri += 1;
+    }
+    // central gold-core treasure room (x/z 22..35, y 10..18)
+    rx = 22;
+    while rx <= 35 {
+        rz = 22;
+        while rz <= 35 {
+            place_block(ctx, p, dark, x0 + rx, y0 + 10, z0 + rz, clip);
+            place_block(ctx, p, dark, x0 + rx, y0 + 18, z0 + rz, clip);
+            rz += 1;
+        }
+        rx += 1;
+    }
+    ry = 11;
+    while ry <= 17 {
+        rx = 22;
+        while rx <= 35 {
+            rz = 22;
+            while rz <= 35 {
+                let wall = rx == 22 || rx == 35 || rz == 22 || rz == 35;
+                if !wall {
+                    place_block(ctx, p, water, x0 + rx, y0 + ry, z0 + rz, clip);
+                } else {
+                    let corner = (rx == 22 || rx == 35) && (rz == 22 || rz == 35);
+                    let doorway = ry >= 13 && ry <= 15 && (
+                        ((rx == 22 || rx == 35) && rz >= 27 && rz <= 30) ||
+                        ((rz == 22 || rz == 35) && rx >= 27 && rx <= 30));
+                    let st = if doorway { water } else if corner { dark } else { brick };
+                    place_block(ctx, p, st, x0 + rx, y0 + ry, z0 + rz, clip);
+                }
+                rz += 1;
+            }
+            rx += 1;
+        }
+        ry += 1;
+    }
+    let lcs = [(22, 22), (22, 35), (35, 22), (35, 35)];
+    let mut li = 0;
+    while li < 4 {
+        let (lx, lz) = lcs[li];
+        place_block(ctx, p, lantern, x0 + lx, y0 + 18, z0 + lz, clip);
+        li += 1;
+    }
+    let mut gy = 11;
+    while gy <= 12 {
+        rx = 28;
+        while rx <= 29 {
+            rz = 28;
+            while rz <= 29 {
+                place_block(ctx, p, gold, x0 + rx, y0 + gy, z0 + rz, clip);
+                rz += 1;
+            }
+            rx += 1;
+        }
+        gy += 1;
+    }
+    place_block(ctx, p, lantern, x0 + 28, y0 + 13, z0 + 28, clip);
+    place_block(ctx, p, lantern, x0 + 29, y0 + 13, z0 + 29, clip);
+    // four dark prismarine pillars with lanterns
+    let pillars = [(21, 12), (36, 12), (21, 45), (36, 45)];
+    let mut pi = 0;
+    while pi < 4 {
+        let (px, pz) = pillars[pi];
+        ry = 1;
+        while ry <= 20 {
+            let st = if ry == 9 || ry == 16 { lantern } else { dark };
+            place_block(ctx, p, st, x0 + px, y0 + ry, z0 + pz, clip);
+            ry += 1;
+        }
+        pi += 1;
+    }
+}
+
 unsafe fn simple_pillars(log: i32, b: &BBox) {
     let pts = [(b.x0, b.z0), (b.x0, b.z1), (b.x1, b.z0), (b.x1, b.z1)];
     let mut i = 0;
@@ -2127,22 +2349,30 @@ unsafe fn simple_generate(ctx: i32, all: i32, cx: i32, cz: i32) -> i32 {
     if !biome_has_tag(biome, ST_TAG[all as usize]) {
         return -1;
     }
-    let ocean = kind == K_SHIPWRECK || kind == K_BURIED || kind == K_MONUMENT || kind == K_OCEAN_RUIN;
-    let mut base_y;
-    if kind == K_BURIED {
-        let h = height_get(ctx, cx, cz, 1);
-        if h == i32::MIN { return -2; }
-        base_y = h - 3;
-    } else if ocean {
-        let h = height_get(ctx, cx, cz, 1);
-        if h == i32::MIN { return -2; }
-        base_y = h - 1;
+    let ocean = kind == K_SHIPWRECK || kind == K_BURIED || kind == K_OCEAN_RUIN;
+    let bb;
+    if kind == K_MONUMENT {
+        // Real ocean monument footprint: 58x23x58 centred on the start chunk
+        // (cx*16+8) at fixed y=39..61, like OceanMonumentPieces.
+        let mx = cx * 16 + 8; let mz = cz * 16 + 8;
+        bb = BBox::new(mx - 29, 39, mz - 29, mx + 28, 61, mz + 28);
     } else {
-        let h = height_get(ctx, cx, cz, 0);
-        if h == i32::MIN { return -2; }
-        base_y = h;
+        let base_y;
+        if kind == K_BURIED {
+            let h = height_get(ctx, cx, cz, 1);
+            if h == i32::MIN { return -2; }
+            base_y = h - 3;
+        } else if ocean {
+            let h = height_get(ctx, cx, cz, 1);
+            if h == i32::MIN { return -2; }
+            base_y = h - 1;
+        } else {
+            let h = height_get(ctx, cx, cz, 0);
+            if h == i32::MIN { return -2; }
+            base_y = h;
+        }
+        bb = BBox::new(cx * 16 + 12, base_y, cz * 16 + 12, cx * 16 + 19, base_y + 7, cz * 16 + 19);
     }
-    let bb = BBox::new(cx * 16 + 12, base_y, cz * 16 + 12, cx * 16 + 19, base_y + 7, cz * 16 + 19);
     let piece = Piece {
         kind,
         id: ST_BARE_STR[all as usize],
@@ -2164,7 +2394,6 @@ unsafe fn simple_generate(ctx: i32, all: i32, cx: i32, cz: i32) -> i32 {
     if s < 0 {
         return -1;
     }
-    let _ = base_y;
     s
 }
 

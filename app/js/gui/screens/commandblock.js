@@ -7,6 +7,7 @@ import { Button, TextField } from '../widgets.js';
 import { chatToPlain } from '../chat.js';
 import { C } from '../../protocol/packets.js';
 import { Writer } from '../../protocol/buffer.js';
+import { entityMetaIndex263 } from '../../world/entityMetadata263.js';
 
 // CommandBlockLogic.getLastOutput().getUnformattedText()
 function lastOutput(json) {
@@ -23,8 +24,14 @@ export class CommandBlockScreen extends Screen {
     this.output = null;
     if (target.entity) {
       const m = target.entity.metadata || {};
-      this.command = String(m[23] || '');
-      this.output = m[24] ? lastOutput(m[24]) : null;
+      // 26.3 MinecartCommandBlock: DATA_ID_COMMAND_NAME index 13 (STRING) and
+      // DATA_ID_LAST_OUTPUT index 14 (COMPONENT); no legacy 23/24 indices.
+      const iCmd = entityMetaIndex263('command_block_minecart', 'command_name');
+      const iOut = entityMetaIndex263('command_block_minecart', 'last_output');
+      const cmd = iCmd >= 0 ? (m[iCmd] ?? m[13]) : m[13];
+      const out = iOut >= 0 ? (m[iOut] ?? m[14]) : m[14];
+      this.command = cmd == null ? '' : String(cmd);
+      this.output = out ? lastOutput(out) : null;
     } else {
       const d = target.data || {};
       this.command = String(d.Command || '');

@@ -482,7 +482,7 @@ function rollTableInto(name, ctx, rnd, out, depth) {
 export function rollStructureLoot(tableName, opts = {}) {
   const slotCount = Math.max(1, (opts.slots | 0) || 27);
   const seed = resolveSeed(opts);
-  const rnd = new JavaRandom(seed);
+  const rnd = opts.rnd || new JavaRandom(seed);
   const ctx = {
     biome: opts.biome || null,
     entityType: opts.entityType || null,

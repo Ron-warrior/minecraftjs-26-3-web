@@ -53,6 +53,7 @@ const SCALAR_DEFS = [
   ['wall_torch', { facing: 'south' }],
   ['wall_torch', { facing: 'north' }],
   ['water'],
+  ['prismarine'], ['gold_block'], ['sponge'],
 ];
 const scalars = SCALAR_DEFS.map(([name, props]) => {
   const s = props ? stateWith263(name, props) : defaultState263(name);

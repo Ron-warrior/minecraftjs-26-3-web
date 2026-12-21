@@ -71,31 +71,33 @@ ok('blockRequiresTool263: real property default + opts.requiresTool override', b
     blockNeedsTool263('deepslate', richRow('deepslate')) === true && blockNeedsTool263('oak_log', richRow('oak_log')) === false);
   // Real 26.3 blocks that require the right tool for drops.
   for (const n of ['deepslate', 'cobbled_deepslate', 'tuff', 'calcite', 'dripstone_block', 'stone_bricks',
-    'granite', 'nether_bricks', 'white_concrete', 'white_concrete_slab', 'lantern', 'grindstone',
+    'granite', 'nether_bricks', 'white_concrete', 'white_concrete_slab', 'grindstone',
     'stonecutter', 'cauldron', 'water_cauldron', 'lava_cauldron', 'powder_snow_cauldron',
-    'amethyst_block', 'pointed_dripstone', 'snow_block', 'snow', 'cobweb', 'spawner',
+    'amethyst_block', 'snow_block', 'snow', 'cobweb', 'spawner',
     'budding_amethyst', 'copper_grate', 'copper_bulb',
     'stone', 'iron_ore', 'gold_ore', 'diamond_ore', 'obsidian', 'ancient_debris']) {
     ok(`requires tool: ${n}`, blockNeedsTool263(n) === true);
   }
-  // Copper doors/trapdoors: picked as tool-required (like iron trapdoors);
-  // note iron doors are hand-free in real 26.3, so copper doors are the one
-  // approximated family here.
-  for (const n of ['copper_door', 'copper_trapdoor', 'exposed_copper_door', 'waxed_copper_trapdoor']) ok(`requires tool (copper family): ${n}`, blockNeedsTool263(n) === true);
+  // Exact 26.3 Blocks.java property: copper doors are hand-free like iron
+  // doors, while copper trapdoors require a tool.
+  for (const n of ['copper_door', 'exposed_copper_door', 'weathered_copper_door', 'oxidized_copper_door', 'waxed_copper_door', 'waxed_exposed_copper_door', 'waxed_weathered_copper_door', 'waxed_oxidized_copper_door']) ok(`drops by hand (copper door): ${n}`, blockNeedsTool263(n) === false);
+  for (const n of ['copper_trapdoor', 'exposed_copper_trapdoor', 'weathered_copper_trapdoor', 'oxidized_copper_trapdoor', 'waxed_copper_trapdoor', 'waxed_exposed_copper_trapdoor', 'waxed_weathered_copper_trapdoor', 'waxed_oxidized_copper_trapdoor']) ok(`requires tool (copper trapdoor): ${n}`, blockNeedsTool263(n) === true);
   // Real 26.3 blocks that drop by hand.
   for (const n of ['oak_log', 'dirt', 'sand', 'gravel', 'white_wool', 'oak_planks', 'oak_slab', 'oak_stairs',
     'white_carpet', 'wheat', 'sugar_cane', 'vine', 'glass', 'torch', 'stone_button',
     'stone_pressure_plate', 'polished_blackstone_button', 'polished_blackstone_pressure_plate',
     'shulker_box', 'purple_shulker_box', 'white_shulker_box', 'ice', 'packed_ice', 'blue_ice',
     'piston', 'ender_chest', 'brewing_stand', 'infested_stone', 'infested_deepslate', 'rail',
-    'powered_rail', 'iron_door', 'scaffolding', 'white_concrete_powder', 'white_wool_slab']) {
+    'powered_rail', 'iron_door', 'scaffolding', 'white_concrete_powder', 'white_wool_slab',
+    'lantern', 'soul_lantern', 'bell', 'pointed_dripstone', 'packed_mud', 'amethyst_cluster',
+    'large_amethyst_bud', 'medium_amethyst_bud', 'small_amethyst_bud', 'crafter', 'heavy_core']) {
     ok(`drops by hand: ${n}`, blockNeedsTool263(n) === false);
   }
   ok('HAND_FREE_PICKAXE263 entries are real hand-free blocks',
     HAND_FREE_PICKAXE263.every((n) => blockNeedsTool263(n) === false && hasTag263('block', 'mineable/pickaxe', n)));
   ok('EXTRA_REQUIRES_TOOL263 entries require a tool', EXTRA_REQUIRES_TOOL263.every((n) => blockNeedsTool263(n) === true));
-  ok('REQUIRES_TOOL263 matches blockNeedsTool263 for all 1286 real 26.3 blocks',
-    blocks263.every((b) => blockNeedsTool263(b.name) === REQUIRES_TOOL263.includes(b.name)) && REQUIRES_TOOL263.length > 450);
+  ok('REQUIRES_TOOL263 matches blockNeedsTool263 for all 1286 real 26.3 blocks (470 true)',
+    blocks263.every((b) => blockNeedsTool263(b.name) === REQUIRES_TOOL263.includes(b.name)) && REQUIRES_TOOL263.length === 470);
   // Every legacy pickaxe row that requires a tool is a pickaxe block in real 26.3.
   const badLegacyPick = legacy.filter((r) => r.requiresTool && r.tool !== 'pickaxe' && r.tool !== 'shovel' && r.tool !== 'sword');
   ok('legacy requiresTool rows are only pickaxe/shovel/sword blocks', badLegacyPick.length === 0, badLegacyPick.map((r) => r.name).join(','));

@@ -158,7 +158,7 @@ function mkServer() {
   ok('pufferfish: puff_state 17 = 2', md[17] === 2, JSON.stringify(md));
 
   md = mobMetadata263({ id: 20, type: 108, health: 3, tropShape: 1, tropBase: 5, tropPattern: 4, tropPatternColor: 11 });
-  ok('tropical_fish: packed id_type_variant 17', md[17] === (5 | (4 << 8) | (11 << 16) | (1 << 24)), JSON.stringify(md));
+  ok('tropical_fish: packed id_type_variant 17', md[17] === (((1 << 8) | 3) | (5 << 16) | (11 << 24)), JSON.stringify(md));
 
   md = mobMetadata263({ id: 21, type: 50, health: 20, burnT: 40, invisible: true, swimming: true, sneaking: true, sprinting: true, glowing: true });
   ok('shared flags 0: on fire|sneak|sprint|swim|invisible|glowing = 1|2|8|16|32|64 = 123', md[0] === 123, String(md[0]));
@@ -263,7 +263,7 @@ function mkServer() {
 
   const tr = mobs.spawnTropical(10, 64, 2, [1, 5, 4, 11]);
   const trm = s.sent.filter((pkt) => pkt.name === 'entity_metadata' && pkt.entityId === tr.id).pop();
-  ok('tropical fish spawn sends packed variant at 17', trm && trm.metadata[17] === (5 | (4 << 8) | (11 << 16) | (1 << 24)));
+  ok('tropical fish spawn sends packed variant at 17', trm && trm.metadata[17] === (((1 << 8) | 3) | (5 << 16) | (11 << 24)));
 }
 
 // ---- 4. every live mob spawns through Mobs.spawn with full real metadata ----

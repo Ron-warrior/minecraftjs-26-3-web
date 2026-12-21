@@ -3501,8 +3501,11 @@ export class Mobs {
       health: row[9], age: row[10], atkCd: 0, fuse: -1, wanderT: 0, wx: 0, wz: 0, panic: 0,
       onGround: false, uuid: this.mobUuid(), persisted: false, effects: newEffects(),
     };
-    const aiDef = mobAI263(type);
-    if (aiDef && typeof aiDef.defaults === 'function') { try { aiDef.defaults(m, this); } catch {} }
+    const addedSpawn = type >= 121 && type <= 159;
+    if (!addedSpawn) {
+      const aiDef = mobAI263(type);
+      if (aiDef && typeof aiDef.defaults === 'function') { try { aiDef.defaults(m, this); } catch {} }
+    }
     rowToMob(row, m, extra);
     if (m.fuse === undefined) m.fuse = -1;
     if (m.eggT === undefined) m.eggT = -1;
@@ -3510,6 +3513,7 @@ export class Mobs {
     this.list.set(id, m);
     const slime = type === 55 || type === 62;
     const maxHp = slime && (m.size || 0) > 0 ? m.size * m.size : maxHp263(type);
+    m.maxHealth = maxHp; m.maxHp = maxHp;
     const md = mobMetadata263(m); m._meta263Sent = md;
     s.send({ name: 'spawn_entity_living', entityId: id, type, x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, headPitch: 0, velocity: { x: 0, y: 0, z: 0 }, name263: mobEntityName263(m), metadata: md });
     s.send({ name: 'update_attributes', entityId: id, properties: [{ key: 'generic.maxHealth', value: maxHp }] });
@@ -3519,7 +3523,8 @@ export class Mobs {
       s.send({ name: 'entity_status', entityId: id, entityStatus: 2 });
       playSound263(s, 'entity.zombie.converted_to_drowned', m.x, m.y, m.z, 1, 1, { entityId: m.id });
     }
-    m.sndAmbientT = 80 + this.rnd.nextInt(220);
+    const amb = extra && extra[39] > 0 ? extra[39] : 0;
+    m.sndAmbientT = amb > 0 ? amb : 80 + this.rnd.nextInt(220);
     m._sndStepAcc = 0;
     return m;
   }
@@ -3555,15 +3560,17 @@ export class Mobs {
         s.fireArrow({
           x: e.x, y: e.y, z: e.z, dx: e.dx, dy: e.dy, dz: e.dz,
           speed: e.speed, inaccuracy: e.inaccuracy || 0, baseDamage: e.baseDamage,
-          fromPlayer: false, owner: e.owner, slow: !!e.slow,
+          fromPlayer: false, owner: e.owner, slow: !!e.slow, poison: e.poison || 0,
         });
         // Mobs.shoot() plays the bow sound at the shooter (the kernel event
         // carries the launch point, so recover the shooter when still alive)
-        const sh = this.list.get(e.owner | 0);
-        try {
-          if (sh) this._mobSnd263(sh, 'shoot', { pitch: 1, jitter: 0.1 });
-          else playSound263(s, 'entity.skeleton.shoot', e.x, e.y - 1.5, e.z, 1, 1, {});
-        } catch {}
+        if (!e.suppressAuto) {
+          const sh = this.list.get(e.owner | 0);
+          try {
+            if (sh) this._mobSnd263(sh, 'shoot', { pitch: 1, jitter: 0.1 });
+            else playSound263(s, 'entity.skeleton.shoot', e.x, e.y - 1.5, e.z, 1, 1, {});
+          } catch {}
+        }
         break;
       }
       case 'explode':
@@ -3676,6 +3683,61 @@ export class Mobs {
         }
         break;
       }
+      case 'entitySound': {
+        const m = this.list.get(e.mobId | 0);
+        if (!m) break;
+        const actions = ['', 'ambient', 'attack', 'shoot', 'hurt', 'death', 'eat', 'angry', 'retreat', 'tongue',
+          'jump', 'squirt', 'ram', 'long_jump', 'horn_break', 'shell', 'roll', 'sneeze', 'sniffing', 'searching',
+          'digging', 'happy', 'spit', 'trade', 'drink_milk', 'dig', 'admiring_item', 'celebrate', 'cast_spell',
+          'prepare_mirror', 'stand', 'sit', 'dash', 'stray_ambient', 'beg_for_food', 'pounce', 'item_given',
+          'item_pickup', 'item_give', 'press_button', 'screech', 'sleep', 'cure'];
+        const events = ['', 'item.crossbow.shoot', 'entity.goat.horn_break', 'entity.illusioner.cast_spell',
+          'entity.illusioner.prepare_mirror', 'entity.warden.sonic_boom'];
+        const act = actions[e.action | 0] || 'ambient';
+        const opts = { pitch: Number.isFinite(e.pitch) ? e.pitch : 1, jitter: Number.isFinite(e.jitter) ? e.jitter : 0.2 };
+        const ev = events[e.explicit | 0];
+        if (ev) opts.event = ev;
+        try { this._mobSnd263(m, act, opts); } catch {}
+        break;
+      }
+      case 'playerVelocity': {
+        s.send({ name: 'entity_velocity', entityId: 1, velocity: { x: e.x, y: e.y, z: e.z } });
+        break;
+      }
+      case 'addPlayerItem': {
+        try { if (typeof s.addToPlayer === 'function') s.addToPlayer({ id: e.itemId | 0, count: e.count | 0, damage: 0, nbt: null }); } catch {}
+        break;
+      }
+      case 'hurtMobAt': {
+        const t = this.list.get(e.targetId | 0);
+        if (t && (t.health || 0) > 0) this.hurt(e.targetId | 0, e.amount || 0, e.x, e.z, 1, 0);
+        break;
+      }
+      case 'gameState': {
+        s.send({ name: 'game_state_change', reason: e.reason | 0, value: e.value | 0 });
+        break;
+      }
+      case 'removeMob': {
+        this.remove(e.mobId | 0);
+        break;
+      }
+      case 'damagePlayerPlain': {
+        if (e.force) s.hurtCd = 0;
+        const m = this.list.get(e.attackerId | 0);
+        s.damage(e.amount, e.magic ? 'magic' : 'mob', m ? m.id : e.attackerId);
+        break;
+      }
+      case 'entityStatus': {
+        s.send({ name: 'entity_status', entityId: e.mobId | 0, entityStatus: e.status | 0 });
+        break;
+      }
+      case 'setMobField': {
+        const m = this.list.get(e.mobId | 0);
+        if (!m) break;
+        if (e.code === 1) m.villagerType = e.value | 0;
+        else if (e.code === 2) m.villagerLevel = e.value | 0;
+        break;
+      }
       default:
         break;
     }
@@ -3696,11 +3758,32 @@ export class Mobs {
         burn: (m.burnT || 0) > 0,
       });
       rows.push(mobToRow(m));
-      extras.push(mobToExtras(m));
+      const ex = mobToExtras(m);
+      if (m.type >= 121 && m.type <= 159) {
+        let bio = -1;
+        try { if (typeof this.biome263At === 'function') bio = this.biome263At(m.x, m.y, m.z) | 0; } catch {}
+        ex[61] = bio;
+      }
+      extras.push(ex);
       villagers.push(m.type === 120 && Array.isArray(m.vinv) ? m.vinv : null);
     }
     const rnd = this.rnd;
     const rngState = BigInt(rnd.s0) + (BigInt(rnd.s1) << 16n) + (BigInt(rnd.s2) << 32n);
+    const armor = s.sinv && Array.isArray(s.sinv.armor) ? s.sinv.armor : null;
+    const goldArmor = s.goldArmor !== undefined ? !!s.goldArmor
+      : !!armor && armor.some((it) => it && (it.id === 314 || it.id === 315 || it.id === 316 || it.id === 317));
+    const shots = [];
+    try {
+      if (s.incomingProjectile && typeof s.incomingProjectile.x === 'number') shots.push([s.incomingProjectile.x, s.incomingProjectile.z]);
+      if (s.incomingProjectiles && typeof s.incomingProjectiles[Symbol.iterator] === 'function') {
+        for (const p of s.incomingProjectiles) if (p && typeof p.x === 'number') shots.push([p.x, p.z]);
+      }
+      if (s.shots && typeof s.shots.values === 'function') {
+        for (const p of s.shots.values()) if (p && typeof p.x === 'number') shots.push([p.x, p.z]);
+      } else if (Array.isArray(s.shots)) {
+        for (const p of s.shots) if (p && typeof p.x === 'number') shots.push([p.x, p.z]);
+      }
+    } catch {}
     const res = b.mobsTick(rows, {
       // The kernel only uses the health pointer as an alive/dead flag (ph > 0)
       // and subtracts raw melee damage from it. Live damage goes through
@@ -3714,6 +3797,15 @@ export class Mobs {
       playerYaw: s.pos?.yaw ?? 0, playerPitch: s.pos?.pitch ?? 0,
       mobGriefing: s.rules ? !!s.rules.mobGriefing : true,
       villagers,
+      sneaking: !!s.sneaking,
+      noHarm: typeof s.noHarm === 'function' ? !!s.noHarm() : false,
+      sprinting: !!(s.sprinting || s.playerSprinting),
+      goldArmor,
+      fishHeld: !!s.fishHeld,
+      ridingHorse: Number.isFinite(s.ridingHorse) ? s.ridingHorse : -1,
+      ridingStrider: Number.isFinite(s.ridingStrider) ? s.ridingStrider : -1,
+      steered: !!s.steered,
+      shots,
     });
     if (!res || res.rc < 0) return false;
     // Too many rows for the kernel: fall back to the JS loop so nothing is dropped.

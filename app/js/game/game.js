@@ -33,6 +33,8 @@ import { Writer, Reader } from '../protocol/buffer.js';
 import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMoveRot, unframedMoveStatus, unframedPlayerCommand } from '../protocol/modern-play.js';
 import { unframedClientTickEnd, unframedPlayerAction, unframedUseItemOn, unframedSetCarriedItem, unframedSetCreativeSlot, unframedPunch } from '../protocol/proto-modern.js';
 import { initIds263, isIds263Ready, item263Data } from '../world/ids263.js';
+import { initEntities263 } from '../world/entities263.js';
+import { initItemDefaults263 } from '../world/itemDefaults263.js';
 import { loadStates } from '../protocol/mc-states.js';
 import { simplify } from '../protocol/nbt.js';
 import { World } from '../world/world.js';
@@ -1040,12 +1042,15 @@ export class Game {
             return r.ok ? await r.json() : null;
           } catch { return null; }
         };
-        const [blocks263, items263, entities263, blocks18, items18] = await Promise.all([
+        const [blocks263, items263, entities263, defaults263, blocks18, items18] = await Promise.all([
           get('mc263-blocks', 'mc263-blocks'), get('mc263-items', 'mc263-items'),
-          get('mc263-entities', 'mc263-entities'), get('blocks', 'blocks'), get('items', 'items'),
+          get('mc263-entities', 'mc263-entities'), get('mc263-item-defaults', 'mc263-item-defaults'),
+          get('blocks', 'blocks'), get('items', 'items'),
         ]);
         if (!blocks263 || !items263) return false;
+        if (defaults263) initItemDefaults263(defaults263);
         initIds263({ blocks263, items263, entities263, blocks18, items18 });
+        if (entities263) initEntities263(entities263);
         this._modernIds = true;
         return true;
       } catch (e) { return false; } finally { this._modernIdsPromise = null; }
@@ -1747,15 +1752,9 @@ export class Game {
       return;
     }
     this.send(C.clientCommand(2)); // "open inventory" achievement
-    // No dedicated inventory-open event exists in 26.3; use the real UI click.
-    this.sound.playUi('ui.button.click', 0.5);
-    // The screen constructor also has a soft click for direct opens; skip it
-    // here so opening the inventory plays exactly one click.
-    this._skipInvOpenClick = true;
-    try {
-      if (this.gameMode === 1) this.screens.open(new CreativeScreen(this));
-      else this.screens.open(new InventoryScreen(this));
-    } finally { this._skipInvOpenClick = false; }
+    // 26.3 plain inventory open is silent (no UI click).
+    if (this.gameMode === 1) this.screens.open(new CreativeScreen(this));
+    else this.screens.open(new InventoryScreen(this));
   }
 
   selectSlot(i) {

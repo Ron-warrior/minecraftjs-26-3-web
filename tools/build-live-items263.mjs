@@ -123,36 +123,18 @@ for (const src of missingItems) {
   if (isBlock) usedIds.add(id);
   const stackSize = src.stackSize || defaults.max_stack_size || 64;
   const maxDamage = defaults.max_damage || 0;
+  // Legacy engine row fields only. Real 26.3 item components/defaults live in
+  // app/data/mc263-item-defaults.json and are read through itemDefaults263.js;
+  // no inline `defaults` or copied component objects are stored here.
   const row = {
     id,
     displayName: displayNameOf(src.name, isBlock),
     name: src.name,
     stackSize,
     itemId263: src.id,
-    defaults: {
-      max_stack_size: stackSize,
-      ...(maxDamage ? { max_damage: maxDamage } : {}),
-      ...(defaults.food ? { food: defaults.food } : {}),
-      ...(defaults.tool ? { tool: defaults.tool } : {}),
-      ...(defaults.equippable ? { equippable: defaults.equippable } : {}),
-      ...(defaults.consumable ? { consumable: defaults.consumable } : {}),
-      ...(defaults.use_effects ? { use_effects: defaults.use_effects } : {}),
-      ...(defaults.weapon ? { weapon: defaults.weapon } : {}),
-      ...(defaults.attribute_modifiers ? { attribute_modifiers: defaults.attribute_modifiers } : {}),
-      ...(defaults.repairable ? { repairable: defaults.repairable } : {}),
-      ...(defaults.enchantable ? { enchantable: defaults.enchantable } : {}),
-      ...(defaults.rarity ? { rarity: defaults.rarity } : {}),
-    },
   };
   if (isBlock) row.legacyBlockId = blockIdByName.get(src.name);
   if (maxDamage) row.maxDurability = maxDamage;
-  if (defaults.food) row.food = defaults.food;
-  if (defaults.tool) row.tool = defaults.tool;
-  if (defaults.equippable) row.equippable = defaults.equippable;
-  if (defaults.weapon) row.weapon = defaults.weapon;
-  const armor = armorInfo(defaults);
-  if (armor) row.armor = armor;
-  if (defaults.attribute_modifiers?.modifiers?.length) row.attributeModifiers = defaults.attribute_modifiers.modifiers;
   newItems.push(row);
   id263ToLive.set(src.id, id);
   nameToLive.set(src.name, { id, damage: 0 });

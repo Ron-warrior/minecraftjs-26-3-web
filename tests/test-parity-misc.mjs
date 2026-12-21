@@ -49,7 +49,7 @@ ok(/play\('random\.explode', x, y, z, 4, \(1 \+ \(Math\.random\(\) - Math\.rando
   'client explosion: volume 4, block category, pitch (1 + (r - r) * .2) * .7');
 
 // ---- sign editor: 90 pixels, four rows ------------------------------------
-ok(/this\.lines = \['', '', '', ''\]/.test(sign), 'a sign has four lines');
+ok(/\['', '', '', ''\]/.test(sign) && /existing\.slice\(0, 4\)/.test(sign) && /while \(this\.lines\.length < 4\) this\.lines\.push\(''\)/.test(sign), 'a sign has four lines (default four rows, existing front lines copied and capped at four)');
 ok(/this\.gui\.textWidth\(t\) <= 90/.test(sign), 'typing stops at the native 90-pixel line width');
 ok(!/maxLength|slice\(0, 15\)/.test(sign), 'the editor does not use a character-count cap instead of the width rule');
 

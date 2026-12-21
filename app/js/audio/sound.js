@@ -5,6 +5,12 @@ import { blocks } from '../world/blocks.js';
 import { platform } from '../platform/platform.js';
 import { resolveSoundEvent263, soundCategory263, soundRange263, blockSoundEvent263 } from './sound263.js';
 import { entitySound263, LEGACY_MOB_SOUND_ENTITY263 } from './entity-sounds263.js';
+import {
+  LOOP_EVENTS263, biomeAmbient263, underwaterFadeStep263, underwaterAdditionEvent263,
+  biomeLoopStep263, beeLoopParams263, guardianAttackParams263, elytraLoopParams263,
+  minecartRollParams263, ridingLoopVolume263, ambientBlockSounds263, AMBIENT_BLOCK_NAMES263,
+} from './sound-loops263.js';
+import { jukeboxSongById263, jukeboxSongForItem263 } from '../world/jukeboxSongs263.js';
 
 // Mining hits use Neutral through 1.14.4 (Blocks from 1.15.2).
 export const MINING_HIT_CATEGORY = 'neutral';
@@ -270,6 +276,18 @@ export class SoundManager {
     this.playing = new Set();
     this.musicTimer = 100;
     this.music = null;
+    this._loops = new Map();
+    this._wasUnderwater = false;
+    this._uwFade = -1;
+    this._uwLoop = null;
+    this._uwLoopPending = false;
+    this._biomeLoop = null;
+    this._biomeLoopPending = false;
+    this._biomeLoopEvent = null;
+    this._biomeLoopFade = -1;
+    this._elytraLoop = null;
+    this._elytraLoopPending = false;
+    this._elytraTime = 0;
     this.reload();
   }
 
@@ -450,9 +468,14 @@ export class SoundManager {
 
   stopAll() {
     this.generation = (this.generation || 0) + 1;
-    for (const h of this.playing) h.voice.stop();
+    for (const h of this.playing) { try { h.voice.stop(); } catch {} }
     this.playing.clear();
     if (this.music) { this.music.voice.stop(); this.music = null; }
+    this.record = null;
+    this._loops.clear();
+    this._wasUnderwater = false; this._uwFade = -1; this._uwLoop = null; this._uwLoopPending = false;
+    this._biomeLoop = null; this._biomeLoopPending = false; this._biomeLoopEvent = null; this._biomeLoopFade = -1;
+    this._elytraLoop = null; this._elytraLoopPending = false; this._elytraTime = 0;
   }
 
   // Footsteps (Entity.playStepSound)
@@ -480,16 +503,26 @@ export class SoundManager {
   // Looping sound whose volume / position the caller updates every tick (vanilla ITickableSound)
   async playLoop(name, x, y, z, opts = {}) {
     if (!this.audio) return null;
-    const def = this._pick(name);
+    const real = resolveSoundEvent263(name) || modernSound(String(name || '').replace(/^minecraft:/, ''));
+    const def = this._pick(real) || this._pick(name);
     if (!def) return null;
-    const cat = def.category || modernCategoryOf(modernSound(name));
+    const cat = opts.category || (resolveSoundEvent263(name) ? soundCategory263(real) : (def.category || modernCategoryOf(modernSound(name))));
     const generation = this.generation;
     const buf = await this._buffer(def.file);
     if (!buf || generation !== this.generation) return null;
     const base = def.volume * this.volumeFor(cat);
-    const voice = this.audio.play(buf, { volume: 0, pitch: def.pitch, pos: opts.global ? null : [x, y, z], maxDistance: sampleAttenuation(1,def), loop: true });
+    const maxDistance = Number.isFinite(opts.maxDistance263) ? opts.maxDistance263 : sampleAttenuation(1, def);
+    const voice = this.audio.play(buf, { volume: 0, pitch: Math.max(0.5, Math.min(2, def.pitch)), pos: opts.global ? null : [x, y, z], maxDistance, loop: true });
     if (!voice) return null;
-    const handle = { voice, base, stop: () => { voice.stop(); this.playing.delete(handle); }, setVolume: (v) => voice.setVolume && voice.setVolume(soundGain(v*def.volume,cat,this.game.settings)), setPosition: (p) => voice.setPosition && voice.setPosition(p), setPitch: (v) => voice.setPitch?.(Math.max(0.5, Math.min(2, v * def.pitch))) };
+    const handle = { name: real, voice, base, opts: { ...opts },
+      stop: () => { try { voice.stop(); } catch {} this.playing.delete(handle); },
+      setVolume: (v) => voice.setVolume && voice.setVolume(soundGain(v * def.volume, cat, this.game.settings)),
+      setPosition: (p) => voice.setPosition && voice.setPosition(p),
+      setPitch: (v) => voice.setPitch?.(Math.max(0.5, Math.min(2, v * def.pitch))) };
+    if (opts.entityId !== undefined && opts.entityId !== null) {
+      handle.followEntityId = opts.entityId;
+      handle._followSeen = false;
+    }
     this.playing.add(handle);
     return handle;
   }
@@ -551,10 +584,162 @@ export class SoundManager {
     if (s && s[1]) this.playSound263(s[1], e.x, e.y, e.z, 1, (Math.random() - Math.random()) * 0.2 + (e.child ? 1.5 : 1), { entityId: e.id });
   }
 
-  // WorldClient.playMoodSoundAndCheckLight: now and then a cave sound in a dark, sky-less air block nearby
+  _playerPos() {
+    const p = this.game && this.game.player;
+    return p && Number.isFinite(p.x) ? p : null;
+  }
+
+  _playerUnderwater() {
+    const g = this.game || {}, p = this._playerPos(), w = g.world;
+    if (!p || !w || typeof w.getState !== 'function') return false;
+    const eh = Number.isFinite(p.eyeHeight) ? p.eyeHeight : 1.62;
+    try {
+      const b = blocks[w.getState(Math.floor(p.x), Math.floor(p.y + eh), Math.floor(p.z)) >> 4];
+      return !!(b && (b.isWater || /(?:^|_)water$/.test(String(b.name263 || b.name || ''))));
+    } catch { return false; }
+  }
+
+  _biomeEffects() {
+    const g = this.game || {}, p = this._playerPos(), w = g.world;
+    if (!p || !w) return null;
+    try {
+      const info = typeof w.getBiomeInfo === 'function' ? w.getBiomeInfo(Math.floor(p.x), Math.floor(p.z)) : null;
+      return info && info.effects ? info.effects : null;
+    } catch { return null; }
+  }
+
+  _addLoop(key, kind, promise) {
+    if (this._loops.has(key)) return;
+    const rec = { kind, handle: null, stopping: false };
+    this._loops.set(key, rec);
+    Promise.resolve(promise).then((h) => {
+      if (!h) { if (this._loops.get(key) === rec) this._loops.delete(key); return; }
+      if (rec.stopping || this._loops.get(key) !== rec) { rec.stopping = true; try { h.stop && h.stop(); } catch {} return; }
+      rec.handle = h;
+    }).catch(() => { if (this._loops.get(key) === rec) this._loops.delete(key); });
+  }
+
+  _stopLoop(key) {
+    const rec = this._loops.get(key);
+    if (!rec) return;
+    rec.stopping = true;
+    this._loops.delete(key);
+    if (rec.handle) { try { rec.handle.stop && rec.handle.stop(); } catch {} }
+  }
+
+  // Real 26.3 underwater loop (AmbientSoundHandler.UnderwaterAmbientSoundHandler):
+  // start when the eye enters water, stop 40 ticks after leaving; rare
+  // underwater additions around the player while submerged.
+  _underwaterTick() {
+    const g = this.game || {}, p = this._playerPos();
+    if (!g.inWorld || !p) return;
+    const under = this._playerUnderwater();
+    if (under) {
+      const step = underwaterFadeStep263(Math.max(0, this._uwFade), true);
+      this._uwFade = step.fade;
+      if (!this._uwLoop && !this._uwLoopPending) {
+        this._uwLoopPending = true;
+        const pr = this.playLoop(LOOP_EVENTS263.underwater, p.x, p.y, p.z, { category: 'ambient', global: true });
+        Promise.resolve(pr).then((h) => {
+          this._uwLoopPending = false;
+          if (h && this._wasUnderwater) { this._uwLoop = h; h.setVolume && h.setVolume(underwaterFadeStep263(this._uwFade, true).volume); }
+          else if (h) { try { h.stop(); } catch {} }
+        });
+      } else if (this._uwLoop && this._uwLoop.setVolume) this._uwLoop.setVolume(step.volume);
+      // AmbientSoundHandler: one random float each tick; 0.01 %, 0.1 %, 1 %.
+      const ev = underwaterAdditionEvent263(Math.random);
+      if (ev) this.playSound263(ev, p.x, p.y, p.z, 0.5, 1);
+    } else if (this._uwFade >= 0) {
+      const step = underwaterFadeStep263(this._uwFade, false);
+      this._uwFade = step.fade;
+      if (this._uwLoop && this._uwLoop.setVolume) this._uwLoop.setVolume(step.volume);
+      if (step.stop || step.fade < 0) {
+        if (this._uwLoop) { try { this._uwLoop.stop(); } catch {} }
+        this._uwLoop = null; this._uwLoopPending = false;
+      }
+    }
+    this._wasUnderwater = under;
+  }
+
+  // Real 26.3 biome ambient loop, plus mood and additions sounds from the
+  // 26.3 biome effects JSON (BiomeAmbientSoundsHandler).
+  _biomeAmbientTick() {
+    const g = this.game || {}, p = this._playerPos();
+    if (!g.inWorld || !p) return;
+    const fx = this._biomeEffects();
+    const amb = fx && fx.ambient_sound ? String(fx.ambient_sound).replace(/^minecraft:/, '') : null;
+    if (amb && (this._biomeLoopEvent === null || this._biomeLoopEvent === undefined)) {
+      this._biomeLoopEvent = amb;
+      this._biomeLoopFade = 0;
+    } else if (amb && this._biomeLoopEvent !== amb && this._biomeLoop) {
+      // Biome changed: fade out the old loop; a new one starts after it stops.
+      this._biomeLoopPending = false;
+    }
+    if (this._biomeLoopEvent && !this._biomeLoop && !this._biomeLoopPending) {
+      const ev = this._biomeLoopEvent;
+      this._biomeLoopPending = true;
+      const pr = this.playLoop(ev, p.x, p.y, p.z, { category: 'ambient', global: true });
+      Promise.resolve(pr).then((h) => {
+        this._biomeLoopPending = false;
+        if (h && this._biomeLoopEvent === ev) { this._biomeLoop = h; h.setVolume && h.setVolume(biomeLoopStep263(this._biomeLoopFade, 0).volume); }
+        else if (h) { try { h.stop(); } catch {} }
+      });
+    } else if (this._biomeLoop) {
+      const fadingOut = this._biomeLoopEvent !== amb;
+      const step = biomeLoopStep263(this._biomeLoopFade, fadingOut ? -2 : 1);
+      this._biomeLoopFade = step.fade;
+      if (this._biomeLoop.setVolume) this._biomeLoop.setVolume(step.volume);
+      if (step.stop) {
+        try { this._biomeLoop.stop(); } catch {}
+        this._biomeLoop = null; this._biomeLoopEvent = amb; this._biomeLoopFade = 0;
+      }
+    } else if (!amb && this._biomeLoopEvent) {
+      this._biomeLoopEvent = null;
+    }
+    // Mood sound: countdown and darkness check, event from biome effects.
+    if (fx && fx.mood_sound && fx.mood_sound.sound) {
+      const m = fx.mood_sound;
+      if (this.moodCountdown === undefined) this.moodCountdown = Math.floor(Math.random() * (m.tick_delay || 6000));
+      if (this.moodCountdown-- <= 0) {
+        const rng = Math.random() * (m.tick_delay || 6000);
+        const rd = Math.min(g.settings?.renderDistance || 8, 7);
+        const pcx = Math.floor(p.x) >> 4, pcz = Math.floor(p.z) >> 4;
+        const extent = Number.isFinite(m.block_search_extent) ? m.block_search_extent : 8;
+        for (let n = 0; n < 10; n++) {
+          const cx = pcx + Math.floor(Math.random() * (rd * 2 + 1)) - rd, cz = pcz + Math.floor(Math.random() * (rd * 2 + 1)) - rd;
+          if (typeof g.world.isLoaded === 'function' && !g.world.isLoaded(cx << 16 >> 0, cz << 4)) continue;
+          const x = (cx << 4) + Math.floor(Math.random() * 16), z = (cz << 4) + Math.floor(Math.random() * 16);
+          const y = Math.max(-64, Math.min(319, Math.floor(p.y) + Math.floor(Math.random() * 2 * extent) - extent));
+          let st = 0; try { st = g.world.getState(x, y, z) >> 4; } catch { continue; }
+          if (st) continue;
+          const sl = typeof g.world.getSkyLight === 'function' ? g.world.getSkyLight(x, y, z) : 0;
+          if (sl > 0) continue;
+          const dx = p.x - x - 0.5, dy = p.y - y - 0.5, dz = p.z - z - 0.5;
+          if (dx * dx + dy * dy + dz * dz > 4) {
+            const ev = String(m.sound).replace(/^minecraft:/, '');
+            this.playSound263(ev, x + 0.5, y + 0.5, z + 0.5, 0.7, 0.8 + Math.random() * 0.2);
+            this.moodCountdown = rng;
+            break;
+          }
+        }
+      }
+    }
+    // Additions sound: rare, event from biome effects.
+    if (fx && fx.additions_sound && fx.additions_sound.sound) {
+      const a = fx.additions_sound;
+      if (Math.random() < (Number(a.tick_chance) || 0)) {
+        const ev = String(a.sound).replace(/^minecraft:/, '');
+        this.playSound263(ev, p.x + (Math.random() * 2 - 1) * 8, p.y + (Math.random() * 2 - 1) * 8, p.z + (Math.random() * 2 - 1) * 8, 0.5, 1);
+      }
+    }
+  }
+
+  // WorldClient.playMoodSoundAndCheckLight: legacy cave mood sound for old biomes.
   _moodTick() {
     const g = this.game, w = g.world;
     if (!g.inWorld) return;
+    const fx = this._biomeEffects();
+    if (fx && fx.mood_sound && fx.mood_sound.sound) return; // 26.3 biome mood handled above
     if (this.ambientCountdown === undefined) this.ambientCountdown = Math.floor(Math.random() * 12000);
     if (this.ambientCountdown > 0) { this.ambientCountdown--; return; }
     const rd = Math.min(g.settings.renderDistance, 7);
@@ -579,6 +764,143 @@ export class SoundManager {
     }
   }
 
+  // Real 26.3 per-entity loops (bee, guardian, elytra, minecart, riding, bat, sniffer).
+  _entityLoopsTick() {
+    const g = this.game || {}, p = this._playerPos();
+    if (!g.inWorld || !p || !g.entities) return;
+    const coll = g.entities;
+    const list = typeof coll.all === 'function' ? coll.all()
+      : (coll.map instanceof Map ? [...coll.map.values()]
+        : (typeof coll.map === 'function' ? coll.map()
+          : (coll.map && typeof coll.map[Symbol.iterator] === 'function' ? [...coll.map] : [])));
+    const seen = new Set();
+    const update = (key, vol, pitch) => {
+      const rec = this._loops.get(key);
+      if (!rec || !rec.handle) return;
+      if (Number.isFinite(vol) && rec.handle.setVolume) rec.handle.setVolume(vol);
+      if (Number.isFinite(pitch) && rec.handle.setPitch) rec.handle.setPitch(pitch);
+    };
+    for (const e of list) {
+      if (!e || e.dead) continue;
+      const name = String(e.name263 || e.type263 || '').replace(/^minecraft:/, '');
+      const speed = Math.hypot(Number(e.vx) || 0, Number(e.vz) || 0);
+      const isBee = e.type === 140 || name === 'bee' || e.bee;
+      const isGuardian = e.type === 68 || name === 'guardian' || name === 'elder_guardian';
+      const isMinecart = /minecart/.test(name) || e.type === 40 || (e.vehicle && /minecart/.test(String(e.vehicle.name263 || '')));
+      const isSniffer = name === 'sniffer' || e.type === 151;
+      if (isBee) {
+        const key = 'bee:' + e.id; seen.add(key);
+        const prm = beeLoopParams263(speed, !!(e.child || (e.baby | 0) > 0));
+        if (prm.audible && !this._loops.has(key) && !(e.silent && e.silentLoops)) {
+          const target = (e.angry || e.hasStung) ? LOOP_EVENTS263.beeAggressive : LOOP_EVENTS263.bee;
+          this._addLoop(key, 'bee', this.playLoop(target, e.x, e.y, e.z, { entityId: e.id, category: 'neutral' }).then((h) => { if (h) { h.setPitch && h.setPitch(prm.pitch); h.setVolume && h.setVolume(prm.volume); } return h; }));
+        } else update(key, prm.volume, prm.pitch);
+      } else if (isGuardian) {
+        const key = 'guardian:' + e.id; seen.add(key);
+        const par = guardianAttackParams263(e.attackTime || 0, !!e.attackTarget);
+        if (par.stop) { if (this._loops.has(key)) this._stopLoop(key); }
+        else if (!this._loops.has(key)) {
+          this._addLoop(key, 'guardian', this.playLoop(LOOP_EVENTS263.guardianAttack, e.x, e.y, e.z, { entityId: e.id, category: 'hostile', maxDistance263: 48 }).then((h) => { if (h) { h.setPitch && h.setPitch(par.pitch); h.setVolume && h.setVolume(par.volume); } return h; }));
+        } else update(key, par.volume, par.pitch);
+      } else if (isMinecart) {
+        const key = 'minecart:' + e.id; seen.add(key);
+        const rec = this._loops.get(key);
+        const prm = minecartRollParams263(speed, e.onRail === false, rec ? rec.pitch : 0);
+        if (prm.volume > 0) {
+          if (rec) { rec.pitch = prm.pitch; update(key, prm.volume, prm.pitch); }
+          else this._addLoop(key, 'minecart', this.playLoop(LOOP_EVENTS263.minecart, e.x, e.y, e.z, { entityId: e.id, category: 'neutral' }).then((h) => { if (h) { h.setPitch && h.setPitch(prm.pitch); h.setVolume && h.setVolume(prm.volume); } return h; }));
+        }
+      } else if (isSniffer) {
+        const key = 'sniffer:' + e.id; seen.add(key);
+        if (e.digging && !this._loops.has(key)) {
+          this._addLoop(key, 'sniffer', this.playLoop(LOOP_EVENTS263.snifferDigging, e.x, e.y, e.z, { entityId: e.id, category: 'neutral' }));
+        } else if (!e.digging && this._loops.has(key)) this._stopLoop(key);
+      }
+    }
+    // Drop loops for entities no longer present.
+    for (const key of [...this._loops.keys()]) {
+      if (/^(bee|guardian|minecart|sniffer):/.test(key) && !seen.has(key)) this._stopLoop(key);
+    }
+    // Elytra loop: player is fall-flying (or gliding in our engine).
+    const pl = g.player;
+    const ely = !!(pl && (pl.gliding || pl.fallFlying || (pl.elytra && pl.flying && !pl.onGround)));
+    const speedSq = pl ? (Number(pl.vx) || 0) ** 2 + (Number(pl.vy) || 0) ** 2 + (Number(pl.vz) || 0) ** 2 : 0;
+    if (ely || this._elytraLoop || this._elytraLoopPending) {
+      const eprm = elytraLoopParams263(this._elytraTime, speedSq, ely);
+      this._elytraTime = eprm.time;
+      if (!eprm.stop) {
+        if (!this._elytraLoop && !this._elytraLoopPending) {
+          this._elytraLoopPending = true;
+          const pr = this.playLoop(LOOP_EVENTS263.elytra, pl.x, pl.y, pl.z, { entityId: pl.id, category: 'player' });
+          Promise.resolve(pr).then((h) => { this._elytraLoopPending = false; if (h && ely) { this._elytraLoop = h; h.setPitch && h.setPitch(eprm.pitch); h.setVolume && h.setVolume(eprm.volume); } else if (h) { try { h.stop(); } catch {} } });
+        } else if (this._elytraLoop) {
+          this._elytraLoop.setPosition && this._elytraLoop.setPosition([pl.x, pl.y + 0.5, pl.z]);
+          this._elytraLoop.setVolume && this._elytraLoop.setVolume(eprm.volume);
+          this._elytraLoop.setPitch && this._elytraLoop.setPitch(eprm.pitch);
+        }
+      } else {
+        if (this._elytraLoop) { try { this._elytraLoop.stop(); } catch {} }
+        this._elytraLoop = null; this._elytraLoopPending = false; this._elytraTime = 0;
+      }
+    } else {
+      this._elytraTime = 0;
+    }
+    // Riding loop: volume changes with the ridden entity speed.
+    const ride = pl && pl.riding && g.entities.get ? g.entities.get(pl.riding) : null;
+    if (ride) {
+      const rname = String(ride.name263 || '').replace(/^minecraft:/, '');
+      const isCart = /minecart/.test(rname) || ride.type === 40;
+      const under = this._playerUnderwater();
+      const rspeed = Math.hypot(Number(ride.vx) || 0, Number(ride.vz) || 0);
+      const ev = isCart ? (under ? LOOP_EVENTS263.minecartInsideUnderwater : LOOP_EVENTS263.minecartInside) : 'entity.player.riding';
+      const key = 'riding:' + ride.id;
+      const vol = ridingLoopVolume263(rspeed, isCart, under);
+      if (!this._loops.has(key)) this._addLoop(key, 'riding', this.playLoop(ev, ride.x, ride.y, ride.z, { entityId: ride.id, category: isCart ? 'neutral' : 'player' }).then((h) => { if (h && vol > 0) h.setVolume && h.setVolume(vol); return h; }));
+      else update(key, vol, NaN);
+    } else {
+      for (const key of [...this._loops.keys()]) if (key.startsWith('riding:')) this._stopLoop(key);
+    }
+  }
+
+  // Client-side block ambient sounds (AnimateTick in 26.3): water, lava,
+  // portal, fire, candle, bubble column, brewing stand, etc.
+  _ambientBlocksTick() {
+    const g = this.game || {}, p = this._playerPos(), w = g.world;
+    if (!g.inWorld || !p || !w || typeof w.getState !== 'function') return;
+    let budget = 24;
+    for (let n = 0; n < 32 && budget > 0; n++) {
+      const x = Math.floor(p.x) + Math.floor(Math.random() * 33) - 16;
+      const z = Math.floor(p.z) + Math.floor(Math.random() * 33) - 16;
+      const y = Math.floor(p.y) + Math.floor(Math.random() * 17) - 8;
+      let st;
+      try { st = w.getState(x, y, z); } catch { continue; }
+      const id = st >> 4, meta = st & 15;
+      if (!id) continue;
+      const b = blocks[id];
+      if (!b) continue;
+      let name = String(b.name263 || b.name || '').replace(/^minecraft:/, '');
+      if (name === 'portal') name = 'nether_portal';
+      if (!AMBIENT_BLOCK_NAMES263.has(name)) continue;
+      // Furnace / campfire crackle is already sent by the server loop ticks.
+      if (name === 'furnace' || name === 'smoker' || name === 'blast_furnace' || name === 'campfire' || name === 'soul_campfire') continue;
+      budget--;
+      const above = w.getState(x, y + 1, z) >> 4;
+      const airAbove = !above || above === 0;
+      const props = { level: meta, airAbove, lit: true, drag: meta === 1 ? 'true' : 'false', waterlogged: false };
+      for (const s of ambientBlockSounds263(name, props, Math.random, { airAbove })) {
+        if (s && s.event) this.playSound263(s.event, x + 0.5, y + 0.5, z + 0.5, s.volume, s.pitch, { category: s.category });
+      }
+    }
+  }
+
+  _loopsTick() {
+    if (!this.game || !this.game.inWorld) return;
+    this._underwaterTick();
+    this._biomeAmbientTick();
+    this._entityLoopsTick();
+    this._ambientBlocksTick();
+  }
+
   onBlockAction(p) {
     const b = blocks[p.blockId];
     if (!b) return;
@@ -598,47 +920,85 @@ export class SoundManager {
     const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
     const r = () => Math.random();
     switch (p.effectId) {
+      // Real 26.3 LevelEvent ids (net.minecraft.world.level.block.LevelEvent).
       case 1000: this.playSound263('block.dispenser.dispense', cx, cy, cz, 1, 1); break;
       case 1001: this.playSound263('block.dispenser.fail', cx, cy, cz, 1, 1.2); break;
       case 1002: this.playSound263('entity.arrow.shoot', cx, cy, cz, 1, 1.2); break;
-      case 1003: this.playSound263('block.wooden_door.open', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1004: this.playSound263('block.fire.extinguish', cx, cy, cz, 0.5, 2.6 + (r() - r()) * 0.8); break;
-      case 1005: this.playRecord(p.data, cx, cy, cz); break;
-      case 1006: this.playSound263('block.wooden_door.close', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1007: this.playSound263('entity.ghast.warn', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
-      case 1008: this.playSound263('entity.ghast.shoot', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
-      case 1009: this.playSound263('entity.ghast.shoot', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1010: this.playSound263('entity.zombie.attack_wooden_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1011: this.playSound263('entity.zombie.attack_iron_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1012: this.playSound263('entity.zombie.break_wooden_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1013: this.playSound263('entity.wither.spawn', cx, cy, cz, 1, 1, { global: true }); break;
-      case 1014: this.playSound263('entity.wither.shoot', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1015: this.playSound263('entity.bat.takeoff', cx, cy, cz, 0.05, (r() - r()) * 0.2 + 1); break;
-      case 1016: this.playSound263('entity.zombie.infect', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1017: this.playSound263('entity.zombie_villager.converted', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
-      case 1018: this.playSound263('entity.ender_dragon.death', cx, cy, cz, 5, 1, { global: true }); break;
-      case 1020: this.playSound263('block.anvil.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1021: this.playSound263('block.anvil.use', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
-      case 1022: this.playSound263('block.anvil.land', cx, cy, cz, 0.3, r() * 0.1 + 0.9); break;
+      case 1004: this.playSound263('entity.firework_rocket.shoot', cx, cy, cz, 1, 1); break;
+      case 1009: this.playSound263('block.fire.extinguish', cx, cy, cz, 0.5, 2.6 + (r() - r()) * 0.8); break;
+      case 1010: this.playJukeboxSong(p.data, cx, cy, cz); break;
+      case 1011: this.stopJukeboxSong(); break;
+      case 1015: this.playSound263('entity.ghast.warn', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
+      case 1016: this.playSound263('entity.ghast.shoot', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
+      case 1017: this.playSound263('entity.ender_dragon.shoot', cx, cy, cz, 10, (r() - r()) * 0.2 + 1); break;
+      case 1018: this.playSound263('entity.blaze.shoot', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1019: this.playSound263('entity.zombie.attack_wooden_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1020: this.playSound263('entity.zombie.attack_iron_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1021: this.playSound263('entity.zombie.break_wooden_door', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1022: this.playSound263('entity.wither.break_block', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1023: this.playSound263('entity.wither.spawn', cx, cy, cz, 1, 1, { global: true }); break;
+      case 1024: this.playSound263('entity.wither.shoot', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1025: this.playSound263('entity.bat.takeoff', cx, cy, cz, 0.05, (r() - r()) * 0.2 + 1); break;
+      case 1026: this.playSound263('entity.zombie.infect', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1027: this.playSound263('entity.zombie_villager.converted', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1028: this.playSound263('entity.ender_dragon.death', cx, cy, cz, 5, 1, { global: true }); break;
+      case 1029: this.playSound263('block.anvil.destroy', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1030: this.playSound263('block.anvil.use', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1031: this.playSound263('block.anvil.land', cx, cy, cz, 0.3, r() * 0.1 + 0.9); break;
+      case 1032: this.playSound263('block.portal.travel', cx, cy, cz, 0.25, r() * 0.4 + 0.8, { global: true }); break;
+      case 1033: this.playSound263('block.chorus_flower.grow', cx, cy, cz, 1, 1); break;
+      case 1034: this.playSound263('block.chorus_flower.death', cx, cy, cz, 1, 1); break;
+      case 1035: this.playSound263('block.brewing_stand.brew', cx, cy, cz, 1, 1); break;
+      case 1038: this.playSound263('block.end_portal.spawn', cx, cy, cz, 1, 1, { global: true }); break;
+      case 1039: this.playSound263('entity.phantom.bite', cx, cy, cz, 1, 1); break;
+      case 1040: this.playSound263('entity.zombie.converted_to_drowned', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1041: this.playSound263('entity.husk.converted_to_zombie', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1042: this.playSound263('block.grindstone.use', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1043: this.playSound263('item.book.page_turn', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1044: this.playSound263('block.smithing_table.use', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1045: this.playSound263('block.pointed_dripstone.land', cx, cy, cz, 1, 1); break;
+      case 1046: this.playSound263('block.pointed_dripstone.drip_lava_into_cauldron', cx, cy, cz, 1, 1); break;
+      case 1047: this.playSound263('block.pointed_dripstone.drip_water_into_cauldron', cx, cy, cz, 1, 1); break;
+      case 1048: this.playSound263('entity.skeleton.converted_to_stray', cx, cy, cz, 2, (r() - r()) * 0.2 + 1); break;
+      case 1049: this.playSound263('block.crafter.craft', cx, cy, cz, 1, 1); break;
+      case 1050: this.playSound263('block.crafter.fail', cx, cy, cz, 1, 1); break;
+      case 1051: this.playSound263('entity.wind_charge.throw', cx, cy, cz, 1, 1); break;
+      case 1053: this.playSound263('entity.splash_potion.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1054: this.playSound263('entity.splash_potion.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 1500: this.playSound263('block.composter.fill', cx, cy, cz, 1, 0.9 + r() * 0.2); break;
+      case 1501: this.playSound263('block.lava.extinguish', cx, cy, cz, 0.5, 2.6 + (r() - r()) * 0.8); break;
+      case 1502: this.playSound263('block.redstone_torch.burnout', cx, cy, cz, 1, 0.9 + r() * 0.2); break;
+      case 1503: this.playSound263('block.end_portal_frame.fill', cx, cy, cz, 1, 1); break;
+      case 1504: this.playSound263('block.pointed_dripstone.drip_water', cx, cy, cz, 1, 1); break;
+      case 1505: this.playSound263('block.big_dripleaf.tilt_down', cx, cy, cz, 1, 1); break;
       case 2001: {
         const id = p.data & 4095, meta = (p.data >> 12) & 15;
         this.playBlockBreak(x, y, z, (id << 4) | meta);
         break;
       }
-      case 2002: this.playSound263('entity.splash_potion.break', cx, cy, cz, 1, r() * 0.1 + 0.9); break;
+      case 3008: this.playSound263('item.brush.brushing.generic', cx, cy, cz, 1, 1); break;
       default: break;
     }
   }
 
+  async playJukeboxSong(songId, x, y, z) {
+    this.stopJukeboxSong();
+    const song = jukeboxSongById263(songId);
+    if (!song) return null;
+    this.game.hud?.setActionBar?.('§dNow playing: ' + song.key);
+    const h = await this.playSound263(song.sound, x, y, z, 4, 1, { category: 'record' });
+    this.record = h;
+    return h;
+  }
+
+  stopJukeboxSong() {
+    if (this.record) { try { this.record.voice.stop(); } catch {} this.record = null; }
+  }
+
   async playRecord(itemId, x, y, z) {
-    if (this.record) { this.record.voice.stop(); this.record = null; }
-    if (!itemId) return;
-    const names = { 2256: '13', 2257: 'cat', 2258: 'blocks', 2259: 'chirp', 2260: 'far', 2261: 'mall', 2262: 'mellohi', 2263: 'stal', 2264: 'strad', 2265: 'ward', 2266: '11', 2267: 'wait',
-      6275: '13', 6276: 'cat', 6277: 'blocks', 6278: 'bounce', 6279: 'chirp', 6280: 'creator', 6281: 'creator_music_box', 6282: 'far', 6283: 'lava_chicken', 6284: 'mall', 6285: 'mellohi', 6286: 'stal', 6287: 'strad', 6288: 'ward', 6289: '11', 6290: 'wait', 6291: 'otherside', 6292: 'relic', 6293: '5', 6294: 'pigstep', 6295: 'precipice', 6296: 'tears' };
-    const n = names[itemId];
-    if (!n) return;
-    this.game.hud.setActionBar('§dNow playing: ' + n);
-    this.record = await this.playSound263('music_disc.' + n, x, y, z, 4, 1, { category: 'record' });
+    const song = itemId ? jukeboxSongForItem263(itemId) : null;
+    if (!song) { this.stopJukeboxSong(); return null; }
+    return this.playJukeboxSong(song.id, x, y, z);
   }
 
   // Minecraft.getAmbientMusicType: [event, minDelay, maxDelay]
@@ -682,6 +1042,7 @@ export class SoundManager {
     const g = this.game;
     if (!this.audio) return;
     this._moodTick();
+    this._loopsTick();
     // Listener follows camera
     const f = g.lookVector();
     this.audio.setListener(g.renderer.camPos, f, [0, 1, 0]);

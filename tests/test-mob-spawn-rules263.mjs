@@ -159,7 +159,7 @@ ok('strider on lava in all nether biomes', rules.strider.placement === 'IN_LAVA'
   ['basalt_deltas', 'crimson_forest', 'nether_wastes', 'soul_sand_valley', 'warped_forest'].every((b) => rules.strider.biomes.includes(b)));
 ok('sniffer only from egg', rules.sniffer.natural === false && rules.sniffer.source === 'egg' && rules.sniffer.sources.includes('sniffer_egg') && rules.sniffer.biomes.length === 0);
 ok('warden summoned by sculk shrieker', rules.warden.source === 'sculk_shrieker' && rules.warden.sources.includes('sculk_shrieker'));
-ok('tadpole from frogspawn', rules.tadpole.source === 'frogspawn' && rules.tadpole.placement === 'IN_WATER');
+ok('tadpole from frogspawn', rules.tadpole.source === 'frogspawn' && rules.tadpole.placement === 'NO_RESTRICTIONS' && rules.tadpole.blocks.includes('water'));
 ok('camel desert day', JSON.stringify(rules.camel.biomes) === JSON.stringify(['desert']));
 ok('nautilus ocean water', rules.nautilus.placement === 'IN_WATER' && rules.nautilus.blocks.includes('water') && rules.nautilus.biomes.length >= 8);
 ok('sulfur cube dark sulfur caves', JSON.stringify(rules.sulfur_cube.biomes) === JSON.stringify(['sulfur_caves']) && dark(rules.sulfur_cube));

@@ -13,6 +13,7 @@ import * as M from './entity-models.js';
 import * as M263 from './entity-models263.js';
 import * as OTHER from './other-entities263.js';
 import { cellFromState263 } from '../world/ids263.js';
+import { variantTexture263, variantInfo263, defaultVariantId263 } from '../world/entityVariants263.js';
 
 const M_dragon = () => M.dragonParts();
 import { entityMaterial, entityMesh, modelDevice } from './boxmodel.js';
@@ -424,12 +425,15 @@ export class EntityRenderer {
       case 66: return 'entity/witch/witch.png';
       case 67: return 'entity/endermite/endermite.png';
       case 68: return e.elder ? 'entity/guardian/guardian_elder.png' : 'entity/guardian/guardian.png';
-      case 90: return 'entity/pig/pig_' + farmVariant(this.game, e) + '.png';
+      case 90: { const vt = variantTexture263('pig_variant', e.pigVariant263); return (vt ? vt + '.png' : 'entity/pig/pig_' + farmVariant(this.game, e) + '.png'); }
       case 91: return 'entity/sheep/sheep.png';
-      case 92: return 'entity/cow/cow_' + farmVariant(this.game, e) + '.png';
-      case 93: return 'entity/chicken/chicken_' + farmVariant(this.game, e) + '.png';
+      case 92: { const vt = variantTexture263('cow_variant', e.cowVariant263); return (vt ? vt + '.png' : 'entity/cow/cow_' + farmVariant(this.game, e) + '.png'); }
+      case 93: { const vt = variantTexture263('chicken_variant', e.chickenVariant263); return (vt ? vt + '.png' : 'entity/chicken/chicken_' + farmVariant(this.game, e) + '.png'); }
       case 94: return 'entity/squid/squid.png';
-      case 95: return e.tamed ? 'entity/wolf/wolf_tame.png' : e.angry ? 'entity/wolf/wolf_angry.png' : 'entity/wolf/wolf.png';
+      case 95: {
+        const wt = variantTexture263('wolf_variant', e.wolfVariant263 ?? defaultVariantId263('wolf_variant'), { tamed: !!e.tamed, angry: !!e.angry, baby: !!e.child });
+        return (wt || (e.tamed ? 'entity/wolf/wolf_tame' : e.angry ? 'entity/wolf/wolf_angry' : 'entity/wolf/wolf')) + '.png';
+      }
       case 96: return 'entity/cow/mooshroom_red.png';
       case 97: return 'entity/snow_golem/snow_golem.png';
       case 98: return 'entity/cat/' + (CAT_SKIN[CAT_TEX[e.catType || 0]] || 'ocelot') + '.png';
@@ -470,14 +474,20 @@ export class EntityRenderer {
       case 128: return 'entity/camel/camel_husk.png';
       case 129: {
         const ct = e.catType;
-        const skin = typeof ct === 'string' ? (CAT_SKIN[ct] || ct) : CAT263_TEX[ct | 0];
-        return 'entity/cat/' + (CAT263_SKINS.has(skin) ? skin : 'cat_tabby') + '.png';
+        const ctTex = variantTexture263('cat_variant', ct ?? defaultVariantId263('cat_variant'));
+        if (ctTex) return ctTex + '.png';
+        if (typeof ct === 'string') return 'entity/cat/' + (CAT_SKIN[ct] || (/^cat_/.test(ct) ? ct : 'ocelot')) + '.png';
+        return 'entity/cat/cat_black.png';
       }
       case 130: return 'entity/copper_golem/copper_golem.png';
       case 131: return 'entity/creaking/creaking.png';
       case 132: return 'entity/guardian/guardian_elder.png';
       case 133: return e.foxType === 1 ? 'entity/fox/fox_snow.png' : 'entity/fox/fox.png';
-      case 134: return 'entity/frog/' + (FROG263_TEX[e.frogVariant | 0] || 'frog_temperate') + '.png';
+      case 134: {
+        const ft = variantTexture263('frog_variant', e.frogVariant ?? defaultVariantId263('frog_variant'));
+        if (ft) return ft + '.png';
+        return 'entity/frog/frog_temperate.png';
+      }
       case 135: return 'entity/ghast/happy_ghast.png';
       case 136: return 'entity/squid/glow_squid.png';
       case 137: return 'entity/goat/goat.png';
@@ -501,7 +511,11 @@ export class EntityRenderer {
       case 155: return 'entity/warden/warden.png';
       case 156: return 'entity/skeleton/wither_skeleton.png';
       case 157: return 'entity/hoglin/zoglin.png';
-      case 158: return 'entity/nautilus/zombie_nautilus.png';
+      case 158: {
+        const zt = variantTexture263('zombie_nautilus_variant', e.zombieNautilusVariant263 ?? e.metaVariant ?? defaultVariantId263('zombie_nautilus_variant'));
+        if (zt) return zt + '.png';
+        return 'entity/nautilus/zombie_nautilus.png';
+      }
       case 159: return 'entity/zombie_villager/zombie_villager.png';
       default: return 'entity/steve.png';
     }

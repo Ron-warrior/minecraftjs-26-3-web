@@ -16,6 +16,7 @@ import {
   stateWith263, defaultState263, getBlock263ByName, blockForState, stateCount263,
 } from './blocks263.js';
 import { getItem263ByName } from './items263.js';
+import { getItemDefaults263 } from './itemDefaults263.js';
 
 let blockRows = null;
 let itemRows = null;
@@ -300,7 +301,10 @@ export function itemToolInfo(item, def = null) {
   } else if (name === 'mace') {
     out.isSword = true; // sword-like block interaction (creative cannot break)
   }
-  const tool = (row && row.tool) || (row && row.defaults && row.defaults.tool) || null;
+  // Real 26.3 tool component from the item defaults table; row.tool is the
+  // legacy engine helper field kept for rows that have not been enriched.
+  const d263 = getItemDefaults263(bare263((row && (row.name263 || row.name)) || name))?.defaults || null;
+  const tool = (row && row.tool) || d263?.tool || (row && row.defaults && row.defaults.tool) || null;
   if (tool && Array.isArray(tool.rules)) {
     for (const rule of tool.rules) {
       if (rule && Number.isFinite(rule.speed)) {
@@ -404,11 +408,12 @@ const CREATIVE_NATURAL_PART = /(^|_)(ore|leaves|sapling|propagule|flower|tulip|o
 export function creativeTabFor263Item(name, row = null) {
   const n = bare263(name);
   const r = row || liveItemRowByName(n);
-  const defaults = (r && (r.defaults || r)) || {};
+  const d263 = getItemDefaults263(bare263((r && (r.name263 || r.name)) || n))?.defaults || null;
+  const defaults = (r && r.defaults) || d263 || {};
   if (CREATIVE_OP.has(n)) return 'op';
   if (/_spawn_egg$/.test(n)) return 'spawnEggs';
   if (CREATIVE_COLORED_BASE.has(n) || CREATIVE_COLORS.some((c) => CREATIVE_COLORED_SUFFIXES.some((s) => n === c + '_' + s))) return 'coloredBlocks';
-  if (defaults.food || CREATIVE_FOOD_EXTRA.has(n) || /^(potion|splash_potion|lingering_potion)$/.test(n)) return 'foodAndDrink';
+  if (defaults.food || (d263 && d263.food) || CREATIVE_FOOD_EXTRA.has(n) || /^(potion|splash_potion|lingering_potion)$/.test(n)) return 'foodAndDrink';
   if (/^(spawner|trial_spawner|creaking_heart)$/.test(n)) return 'spawnEggs';
   if (/^(redstone|redstone_torch|redstone_block|repeater|comparator|target|lever|tripwire_hook|string|lectern|daylight_detector|piston|sticky_piston|slime_block|honey_block|dispenser|dropper|crafter|hopper|chest|trapped_chest|barrel|chiseled_bookshelf|furnace|jukebox|decorated_pot|observer|note_block|composter|cauldron|rail|powered_rail|detector_rail|activator_rail|minecart|hopper_minecart|chest_minecart|furnace_minecart|tnt_minecart|tnt|redstone_lamp|bell|big_dripleaf|armor_stand|redstone_ore|deepslate_redstone_ore)$/.test(n) ||
       /(redstone|repeater|comparator|piston|dispenser|dropper|hopper|observer|lever|tripwire|daylight_detector|target|lightning_rod|sculk_sensor|sculk_shrieker|note_block|tnt|crafter|_bulb$)/.test(n) ||

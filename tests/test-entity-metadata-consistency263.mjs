@@ -210,8 +210,8 @@ ok(ALL_NAMES.length === 161, `all 161 26.3 entity names are present in the metad
   const pt = { eid: 2, x: 1, y: 64, z: 1, facing: 1, variant: 'kebab' };
   const pp = paintingSpawnPacket263(pt);
   checkMeta('painting', pp.metadata, 'painting');
-  ok(pp.metadata[8] === 4 && pp.metadata[9] === 'kebab',
-    'painting: DIRECTION 8 = WEST(4), PAINTING_VARIANT_ID 9 = kebab', JSON.stringify({ 8: pp.metadata[8], 9: pp.metadata[9] }));
+  ok(pp.metadata[8] === 4 && pp.metadata[9] === 24,
+    'painting: DIRECTION 8 = WEST(4), PAINTING_VARIANT_ID 9 = kebab holder 24', JSON.stringify({ 8: pp.metadata[8], 9: pp.metadata[9] }));
   ok(entry('painting', 8)?.serializer === 'DIRECTION' && entry('painting', 9)?.serializer === 'PAINTING_VARIANT',
     'painting: 8 DIRECTION, 9 PAINTING_VARIANT');
 }
@@ -224,8 +224,8 @@ ok(ALL_NAMES.length === 161, `all 161 26.3 entity names are present in the metad
   };
   const pkt = cloudSpawnPacket263(c);
   checkMeta('area_effect_cloud', pkt.metadata, 'area_effect_cloud');
-  ok(pkt.metadata[8] === 3 && pkt.metadata[9] === true && pkt.metadata[10] && pkt.metadata[10].id === 15,
-    'cloud: RADIUS 8 = 3, WAITING 9 = true, PARTICLE 10', JSON.stringify({ 8: pkt.metadata[8], 9: pkt.metadata[9], 10: pkt.metadata[10] }));
+  ok(pkt.metadata[8] === 3 && pkt.metadata[9] === true && pkt.metadata[10] && pkt.metadata[10].id === 28,
+    'cloud: RADIUS 8 = 3, WAITING 9 = true, PARTICLE 10 entity_effect 28', JSON.stringify({ 8: pkt.metadata[8], 9: pkt.metadata[9], 10: pkt.metadata[10] }));
   ok(entry('area_effect_cloud', 8)?.serializer === 'FLOAT' && entry('area_effect_cloud', 9)?.serializer === 'BOOLEAN' &&
     entry('area_effect_cloud', 10)?.serializer === 'PARTICLE' && !entry('area_effect_cloud', 20),
     'cloud: 8 FLOAT, 9 BOOLEAN, 10 PARTICLE; no legacy index 20');

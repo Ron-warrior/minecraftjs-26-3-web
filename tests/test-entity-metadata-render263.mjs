@@ -604,13 +604,13 @@ function renderLiving(r, e, v, partial = 0) {
   const cp = cloudSpawnPacket263(c);
   const e = mgr.spawnCloud(cp);
   mgr.setMetadata(e.id, { 9: false });
-  ok('cloud metadata radius/waiting/particle decode', near(e.radius, 2.5) && e.waiting === false && e.particle && e.particle.id === 15 && e.particle.color === 0xff0000);
+  ok('cloud metadata radius/waiting/particle decode', near(e.radius, 2.5) && e.waiting === false && e.particle && e.particle.id === 28 && e.particle.color === 0xff0000);
   const v = r._build(e);
   r._renderCloud(e, v);
   let info = OTHER.cloudVisualInfo263(e);
   ok('cloud render node scales with DATA_RADIUS', near(v.cloudNode.scale.x, 2.5) && near(v.cloudNode.scale.z, 2.5) && v.cloudNode.visible === true);
   ok('cloud particle colour tints the cloud material', near(v.cloudMat.params[0], 1) && near(v.cloudMat.params[1], 0) && near(v.cloudMat.params[2], 0) && near(v.cloudMat.params[3], info.alpha));
-  mgr.setMetadata(e.id, { 8: 5, 10: { id: 15, color: 0x00ff00 } });
+  mgr.setMetadata(e.id, { 8: 5, 10: { id: 28, color: 0x00ff00 } });
   ok('cloud radius + particle colour update decode', near(e.radius, 5) && e.particle.color === 0x00ff00);
   r._renderCloud(e, v);
   ok('cloud radius 5 scales the node and green particle recolours it', near(v.cloudNode.scale.x, 5) && near(v.cloudMat.params[0], 0) && near(v.cloudMat.params[1], 1));

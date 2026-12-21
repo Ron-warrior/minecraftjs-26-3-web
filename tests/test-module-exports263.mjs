@@ -124,6 +124,10 @@ const ENGINE_DEPS = new Set([
   'app/js/protocol/snbt.js', 'app/js/world/entity-metadata263-data.js',
   'app/js/world/entityMetadata263.js', 'app/js/audio/sound-events263-data.js',
   'app/js/audio/sound263.js', 'app/js/audio/entity-sounds263.js',
+  'app/js/world/particles263.js', 'app/js/world/particles263-data.js',
+  'app/js/world/effects263-data.js', 'app/js/world/entityVariants263.js',
+  'app/js/world/entity-variants263-data.js', 'app/js/world/jukeboxSongs263.js',
+  'app/js/audio/sound-loops263.js', 'app/js/world/bookshelfSigns263.js',
 ]);
 const SHARED_BOUNDARY = 'app/js/modules/shared.js';
 

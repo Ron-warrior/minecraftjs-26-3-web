@@ -45,18 +45,18 @@ more.
 | Block items | 1,129 block items + 529 non-block items = 1,658 items | 1,129 block items and 529 non-block items resolve; 157 blocks have no item (water, lava, wall signs, wall hanging signs, etc.) | 0 | - | `app/data/blocks.json`, `app/data/items.json` |
 | Item rows | 1,658 items | 1,737 rows: 475 legacy (no `itemId263`) + 1,262 with `itemId263` | 0 item names or stack sizes missing | - | `app/data/items.json`, `tools/enrich-legacy-items263.mjs` |
 | Legacy item display names | 26.3 lang names | 475/475 legacy rows and 316/316 variations carry `name263` and the 26.3 display name; 0 name gaps; 7 technical aliases map to the closest real item (`spawn_egg`→`pig_spawn_egg`, `double_purpur_slab`→`purpur_slab`, `end_gateway`→`end_stone_bricks`, `frosted_ice`→`ice`, `kelp_plant`→`kelp`, `tall_seagrass`→`seagrass`, `double_prismarine_slab`→`prismarine_slab`) | 0 | - | `tools/enrich-legacy-items263.mjs`, `app/js/world/ids263.js`, `app/js/game/itemnames.js`, `tests/test-legacy-item-names263.mjs` |
-| Legacy inline item defaults | `mc263-item-defaults.json` | 1,262 mapped rows carry `defaults`; 475 legacy rows have no inline `defaults`; the runtime lookup by 26.3 name works for every item | inline field gap | S | `app/data/items.json`, `app/js/world/itemDefaults263.js` |
+| Legacy inline item defaults | `mc263-item-defaults.json` | item 12 removes inline `defaults` from all rows of `app/data/items.json`; all 1,737 rows keep legacy engine fields, and the 1,262 mapped rows read real 26.3 component defaults from `app/data/mc263-item-defaults.json` via `itemDefaults263.js` (8,319 checks) | 0 | - | `app/data/items.json`, `app/js/world/itemDefaults263.js`, `app/data/mc263-item-defaults.json`, `tests/test-item-defaults263.mjs` |
 | Creative tabs | 14 real 26.3 tabs (7 top + 7 bottom; `en_us.json` has 16 `itemGroup.*` keys, but `consumables` and `crafting` are unused historical names) | 14 vanilla tabs in registration order and positions: buildingBlocks 475, coloredBlocks 278, natural 254, functional 236, redstone 70, hotbar 0, search 1838, tools 149, combat 124, foodAndDrink 183, ingredients 152, spawnEggs 89, op 35, inventory 0; all 1,657 non-air 26.3 items are in a content tab and in search; 22 items vanilla omits are appended to `op` | 0 for 26.3 items | - | `app/data/creative.json`, `tools/creative263-vanilla.json`, `tests/test-creative263-tabs.mjs` |
 | Crafting / cooking / stonecutting / smithing | 1,266 / 116 / 351 / 30 | 1,266 / 116 (73 smelting, 25 blasting, 9 smoking, 9 campfire) / 351 / 30 (12 transform, 18 trim); all 1,763 non-brewing recipe ids match | 0 data gap | - | `app/data/recipes263.json`, `cooking263.json`, `stonecutting263.json`, `smithing263.json` |
 | Brewing recipes | 279 | 279 in `brewing263.json`; the server uses them; `check-brewing263` passes 4,095 checks | 0 | - | `app/data/brewing263.json`, `tools/check-brewing263.mjs` |
 | Total recipe files | 2,042 | 1,266 + 116 + 351 + 30 + 279 = 2,042; the pack has 2,042 recipe files | 0 | - | `tools/build-paintings263.mjs` reports the asset counts; `tests/test-assets263.mjs` |
-| Recipe tags | 21 item tags used by 192 recipes | pre-expanded into recipe ids; all 236 real item tags are in `app/data/mc263-tags.json` | recipe data stores pre-expanded ids; the fixture has 1 item tag file | S | `app/data/recipes263.json`, `app/data/mc263-tags.json`, `tools/build-data263.mjs`, `tests/fixtures/263-data/data/minecraft/tags/item/` |
+| Recipe tags | 21 item tags used by 192 recipes | item 12 rebuilds recipes from the real 26.3 jar and expands the 236 real item tags (49 tag refs, 0 unknown/unresolved) with `--check`; template/cooking/stonecutting/smithing/loot outputs are byte-identical on rerun | 0 | - | `app/data/recipes263.json`, `app/data/mc263-tags.json`, `tools/build-data263.mjs`, `tests/test-recipes-tags263.mjs` |
 | Block loot tables | 1,201 | 1,201 in `app/data/loot263.json`; 0 unknown conditions; `match_block`, `random_chance`, `limit_count`, `copy_components` and `copy_state` all covered | 0 | - | `tools/build-loot-tables.mjs`, `app/data/loot263.json`, `tests/test-loot-data263.mjs` |
 | Legacy block drops | 26.3 loot rules (1,201 tables) | 341 legacy rows compile `drops263`: 541 mapped names across 574 row/name pairs; 528 table-backed (517 own + 11 shared: `oak_wall_sign` + 10 coral wall fans); 13 no-table names drop nothing; 5 table-backed names compile to zero rules (`cake`, `fire`, `frosted_ice`, `nether_portal`, `spawner`), so 18 names / 20 entries yield no rules; 0 legacy rows decide drops from 1.8 rules | 0 | - | `tools/enrich-legacy-drops263.mjs`, `app/data/blocks.json`, `app/data/loot263.json`, `app/js/local/server.js` |
 | Entity loot tables | 109 | 109/109 in `app/data/mc263-loot.json` and `rustcore/src/loot_tables.rs` (110 tables each with `gameplay/fishing/fish`); 4 fishing tables in `app/data/fishing263.json` | 0 missing | - | `tools/build-loot-tables.mjs`, `app/data/mc263-loot.json`, `rustcore/src/loot_tables.rs`, `tests/test-loot263.mjs` |
 | Loot item name map | 26.3 items | 0 unmapped loot item names (`unmapped: []`) | 0 | - | `tools/build-loot-tables.mjs`, `app/js/local/vanilla26/loot-data263.js` |
 | Mobs | 87 `type: mob` | 87/87 mobs live: 90 legacy mob type mappings = 48 legacy mobs + 3 non-mob legacy types (`snow_golem`, `iron_golem`, `villager`) + 39 added mobs (ids 121..159) | 0 mobs missing | - | `app/js/local/vanilla26/entity-rows263.js`, `mob-meta263.js`, `app/js/local/mobs.js`, `tests/test-newmobs263.mjs` |
-| Added mobs (ids 121..159) | 39 mobs | 39 added in commit `0d3552fc`: spawn, tick, damage, kill with real loot, 88 named spawn egg rows, 39 models/textures, natural spawns (60 biomes, 16 mobs match the fixture), 12,248 checks in `test-newmobs263`; audit item 9 adds per-mob 26.3 AI goals for all 39 (`app/js/local/vanilla26/ai-*.js`), one stats table (`app/data/mc263-mob-stats.json`: max health, movement speed, follow range, attack damage, armour, knockback resistance, size, eye height, XP drop), real spawn rules for all 39 (`app/data/mc263-mob-spawn-rules.json`: 16 natural fixture-accurate mobs + 23 mechanism-only non-natural mobs with sources), Rust ticks for `breeze` 126, `creaking` 131 and `sulfur_cube` 151 with an explicit `ADDED_MOB_RUST_READY` flag for the other 36 (JS path), legacy `shulker` 69 peek/bullet/teleport/dye AI mirrored in JS and Rust (`ai-shulker263.js`, `shulker_tick`), bogged poison arrows and added-mob AI state persistence in `server.js`, 40 per-mob AI/stats tests (39 added mobs plus legacy `shulker` 69), spawn-rules tests, a Rust-vs-JS tick parity test, module-export checks and shulker/server gates | 0 | - | `app/js/local/vanilla26/ai-*.js`, `mob-stats263.js`, `mob-spawn-data263.js`, `app/data/mc263-mob-stats.json`, `mc263-mob-spawn-rules.json`, `app/js/local/mobs.js`, `server.js`, `entity-rows263.js`, `rustcore/src/entity_special.rs`, `entity_extra_ai.rs`, `tests/mobs263/`, `tests/test-mob-stats263.mjs`, `tests/test-mob-spawn-rules263.mjs`, `tests/test-mob-tick-parity263.mjs`, `tests/test-shulker263.mjs`, `tests/test-server-mob263.mjs`, `tests/test-module-exports263.mjs` |
+| Added mobs (ids 121..159) | 39 mobs | 39 added in commit `0d3552fc`: spawn, tick, damage, kill with real loot, 88 named spawn egg rows, 39 models/textures, natural spawns (60 biomes, 16 mobs match the fixture), 12,248 checks in `test-newmobs263`; audit item 9 adds per-mob 26.3 AI goals for all 39 (`app/js/local/vanilla26/ai-*.js`), one stats table (`app/data/mc263-mob-stats.json`: max health, movement speed, follow range, attack damage, armour, knockback resistance, size, eye height, XP drop), real spawn rules for all 39 (`app/data/mc263-mob-spawn-rules.json`: 16 natural fixture-accurate mobs + 23 mechanism-only non-natural mobs with sources), item 12 ports the remaining 9 handlers and 13 empty stubs to Rust so all 39 added mobs tick in Rust (`ADDED_MOB_RUST_READY` true for all 39; `test-rust-mobs-all263` 29, `test-rust-stubs263` 48), real per-entity eyeHeight from 26.3 data, real 26.3 piglin barter loot table weights/ranges, and the 23 `natural:false` mob audit (all confirmed absent from real biome spawn lists; `test-entity-approx263` 32); legacy `shulker` 69 peek/bullet/teleport/dye AI mirrored in JS and Rust (`ai-shulker263.js`, `shulker_tick`), bogged poison arrows and added-mob AI state persistence in `server.js`, 40 per-mob AI/stats tests (39 added mobs plus legacy `shulker` 69), spawn-rules tests, a Rust-vs-JS tick parity test, module-export checks and shulker/server gates | 0 | - | `app/js/local/vanilla26/ai-*.js`, `mob-stats263.js`, `mob-spawn-data263.js`, `app/data/mc263-mob-stats.json`, `mc263-mob-spawn-rules.json`, `app/js/local/mobs.js`, `server.js`, `entity-rows263.js`, `rustcore/src/entity_special.rs`, `entity_extra_ai.rs`, `tests/mobs263/`, `tests/test-mob-stats263.mjs`, `tests/test-mob-spawn-rules263.mjs`, `tests/test-mob-tick-parity263.mjs`, `tests/test-shulker263.mjs`, `tests/test-server-mob263.mjs`, `tests/test-module-exports263.mjs` |
 | Spawn eggs | 88 named spawn egg items + legacy egg id 383 | all 88 named rows (6158..6245) and base egg 383 resolve to legacy mob types; server and client paths wired; 39 checks pass | 0 | - | `app/js/lib/spawn-eggs263.js`, `tests/test-spawn-eggs263.mjs` |
 | Mob models | 87 mobs | 39 added mob models and textures verified (`test-mob-models263`: 790 checks); legacy mobs keep their models | 0 known missing mob models | - | `app/js/render/entity-models263.js`, `app/js/render/models.js` |
 | Other entities | 161 entity types (87 mob, 73 other, 1 player) | 38 item-3 types use real 26.3 registry ids/dims: 22 boats/chest boats, 7 minecarts, 2 item frames, 3 display entities, fishing bobber, leash_knot, area effect cloud, painting; conduit is a block entity | approximations remain (open gap 2) | S-M | `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `fishing263.js`, `leash263.js`, `area-cloud263.js`, `conduit263.js`, `display263.js`, `frames-paintings263.js`, `app/js/game/other-entities263.js`, `app/js/render/other-entities263.js` |
@@ -64,19 +64,19 @@ more.
 | Sounds | 1,991 events, 4,941 referenced oggs (4,961 ogg files) | 1,991 events in registry order; 1,991 `sounds.json` definitions (1,990 event keys + `entity.chicken_picky.step`; `intentionally_empty` is class-only); 8,389 sample refs, 0 missing oggs; 9 categories; alias table 174 | 0 data gap; approximations and loops remain (open gap 3) | S-M | `app/data/mc263-sound-events.json`, `app/js/audio/sound-events263-data.js`, `app/js/audio/sound.js`, `app/js/local/vanilla26/sounds263.js` |
 | Sound categories | ambient 23, block 827, hostile 314, master 11, music 32, neutral 589, player 142, record 48, weather 5 | all 1,991 events carry the real category; 0 fixed-range events; `entity.` 928, `block.` 850, `item.` 117, `ui.` 10, `ambient.` 22, `weather.` 3, `music.` 32, `music_disc.` 22, `block.note_block.` 26 | 0 | - | `tools/build-sound-events263.mjs`, `tests/test-sound-data263.mjs` |
 | Entity / mob sounds | 172 entity entries, 928 `entity.*` events | 172 entity entries and all 90 live legacy mob mappings wired; 10,076 checks pass | passive mobs have no ambient/attack sounds; creaking ambient fallback (open gap 3) | S-M | `app/js/audio/entity-sounds263.js`, `app/js/audio/sound.js`, `app/js/local/mobs.js` |
-| Music / jukebox | 32 `music.*`, 22 `music_disc.*` | 22 discs resolve to real `music_disc.*` events on the `record` channel with 64-block range (volume 4); jukebox play/stop uses the server `world_event` 1005 path, the client plays the real event; all 32 `music.*` names resolve | world_event 1005 remains the play/stop transport, not a named sound packet | S | `app/js/audio/sound.js`, `app/js/local/server.js` |
-| Ambient / item / UI / weather | 22 / 117 / 10 / 3 events | server-rule triggers wired for block break/place, doors/trapdoors/gates, chests/enders, redstone components, note blocks, jukebox, anvils, enchanting tables, furnaces/blast furnaces/smokers/campfires, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, bone meal/crops/hoe/flint-and-steel/fire charge, arrow/bow/crossbow/shield, TNT/rockets/throws, fishing bobber, player hurt/death/fall/eat/drink/swim, item/XP pickup and level-up; LAN host forwards sound events to guests | no generic inventory/container/crafting-table sound exists in 26.3 (soft `ui.button.click` / `entity.item.pickup` approximations); continuous minecart/water/lava/fire loops remain partly client-side | S-M | `app/js/local/server.js`, `app/js/local/vanilla26/*`, `app/js/local/mobs.js`, `app/js/audio/sound.js` |
-| Block / item / entity / enchantment / damage tags | 643 tags: block 300, item 236, entity_type 49, enchantment 22, damage_type 36; 43 enchantments; 51 damage types | all 643 tags in `app/data/mc263-tags.json` (raw + resolved, 0 unresolved refs, 0 unknown values); `cooking_fuel` 347 items, `food` 44 items; 0 tags missing | tag numeric ids not stored; 18 post-1.8 enchantment local ids 70..87; some helpers not wired; Rust loot hardcodes the `skeletons` entity tag and damage-tag bits (open gap 5) | S | `tools/build-tags263.mjs`, `app/data/mc263-tags.json`, `app/js/local/vanilla26/tags263.js`, `mining263.js`, `item-tags263.js`, `rustcore/src/loot.rs` |
+| Music / jukebox | 32 `music.*`, 22 `music_disc.*` | item 12 adds the real 22-song registry (`jukeboxSongs263.js`); jukebox play/stop uses real 26.3 `world_event` 1010 (play with song id) / 1011 (stop), the client plays the real `music_disc.*` event on the `record` channel with 64-block range; all 32 `music.*` names resolve | 0 (item 12) | - | `app/js/world/jukeboxSongs263.js`, `app/js/audio/sound.js`, `app/js/local/server.js` |
+| Ambient / item / UI / weather | 22 / 117 / 10 / 3 events | server-rule triggers wired for block break/place, doors/trapdoors/gates, chests/enders, redstone components, note blocks, jukebox, anvils, enchanting tables, furnaces/blast furnaces/smokers/campfires, brewing/stonecutter/smithing/beacon, buckets/bottles/cauldrons, bone meal/crops/hoe/flint-and-steel/fire charge, arrow/bow/crossbow/shield, TNT/rockets/throws, fishing bobber, player hurt/death/fall/eat/drink/swim, item/XP pickup and level-up; LAN host forwards sound events to guests | item 12 maps remaining approximated sound hooks to the closest real 26.3 event, wires the real loop manager in `sound.js` (biome, underwater, entity, ambient-block and minecart loops), real beacon activate/ambient/deactivate, real crossbow charge timeline, real 3008 brush event; fake inventory/crafting `ui.button.click` and `entity.item.pickup` hooks are removed (226-check gate) | 0 (item 12) | - | `app/js/audio/sound-loops263.js`, `app/js/audio/sound.js`, `app/js/local/server.js`, `tests/test-sounds-loops263.mjs` |
+| Block / item / entity / enchantment / damage tags | 643 tags: block 300, item 236, entity_type 49, enchantment 22, damage_type 36; 43 enchantments; 51 damage types | all 643 tags in `app/data/mc263-tags.json` (raw + resolved, 0 unresolved refs, 0 unknown values); `cooking_fuel` 347 items, `food` 44 items; 0 tags missing | item 12 closes the exact-tag gaps: 20 registries / 883 tags, exact `requiresCorrectToolForDrops` for 470 blocks, villager food, 33 temptation tags and `skeleton_horse` 148 in Rust `skeletons` loot (60-check gate); tag numeric ids are not stored and the remaining helpers outside item 12 scope stay open | S | `tools/build-tags263.mjs`, `app/data/mc263-tags.json`, `app/js/local/vanilla26/tags263.js`, `mining263.js`, `item-tags263.js`, `rustcore/src/loot.rs` |
 | Biome tags | 86 | 86 in `app/data/gen263.json`; 0 value diffs against the fixture | 0 | - | `app/data/gen263.json`, `tests/test-biomes263.mjs` |
 | Biomes | 67 | 67 in `app/data/gen263.json` | 0 | - | `app/data/gen263.json`, `tests/test-biomes263.mjs` |
 | Features / placed features | 240 / 273 placed feature files | 240 / 273; the feature table has 373 placed entries (273 registry + 100 inline children): 357 Rust-supported + 16 template/fossil on the JS fallback | 0 data gap; 16 JS-only (open gap 11) | S | `app/data/mc263-features.bin`, `tools/build-feature-tables.mjs`, `app/js/local/vanilla26/features-gap263.js`, `features-gap-g3-263.js`, `features-gap-g4-263.js` |
 | Structures | 52 structure types / 21 structure sets | 52 / 21; real 26.3 JSON defs and sets; real jigsaw assembly, non-jigsaw family layouts, processor lists, terrain matching, template block entities/chest loot/mobs, spawner blocks, spawn overrides and per-def biome gates (item 10), real Beardifier terrain adaptation in the terrain density path (item 11); 0 types missing | `ocean_monument` stays procedural; waterlogging neighbour fill not reproduced; loot/spawn details from gap 1 apply (open gap 1) | S | `app/js/local/vanilla26/templates-pass263.js`, `beardifier263.js`, `jigsaw263.js`, `template-structures263.js`, `template263.js`, `structures263.js`, `terrain-fit263.js`, `spawn-overrides263.js`, `app/js/local/mobs.js` |
 | Structure templates | 1,511 `.nbt` templates, 245 template pools, 40 processor lists, 52 structure definitions, 21 structure sets | shipped in `app/assets/minecraft/structure` and packed in `structure-templates.bin` (5,253,476 bytes); all 1,511 load with 0 errors; 1,170,664 template blocks incl. 607,252 air blocks and 4,272 jigsaw blocks; precompiled paint pack `structure-templates-paint.bin` (1,507,116 bytes) | 0 | - | `app/assets/minecraft/structure`, `app/assets/minecraft/structure-templates.bin`, `app/assets/minecraft/structure-templates-paint.bin`, `tools/build-structure-templates263.mjs`, `tools/build-template-paint263.mjs` |
 | Structure loot tables | 137 non-block, non-entity 26.3 loot tables | 137 real tables compiled from the client jar into `app/data/mc263-structure-loot.json` (206,142 bytes: 58 chests incl. village and trial_chambers, 1 barrel, 1 pot, 3 dispensers, 6 archaeology, 5 spawners, plus gameplay/equipment/shearing etc.); every LootTable referenced by the 1,511 templates and 40 processor lists resolves; 0 unsupported features; 0 unmapped item names (item 10); decorated pots roll their real `pots/trial_chambers/*` table (1 slot) into the single-slot `chestLoot` map, and `clearBlockEntityAt` clears `structureBlockEntities` entries | 0 | - | `tools/build-structure-loot263.mjs`, `app/data/mc263-structure-loot.json`, `app/js/local/vanilla26/loot-structure263.js`, `app/js/local/server.js` |
-| Rust template painter | 1,511 templates × 4 rotations × 3 mirrors | precompiled RLE pack `structure-templates-paint.bin` (1,507,116 bytes), wasm `mcjs_core.wasm` 1,525,878 bytes; FFI `tpl263_load`/`tpl263_paint`/`tpl263_fallback`, 1,725 orientation rows; parity 4,553 checks (all 1,511 templates at rotation 0 + 250+ templates × 4 rotations × 3 mirrors, clips, keepJigsaws, multi-palette, fallback flag) | processors, block entities and entities stay in JS and set the fallback flag | - | `rustcore/src/templates.rs`, `app/js/local/vanilla26/templates-wasm263.js`, `tools/build-template-paint263.mjs` |
+| Rust template painter | 1,511 templates × 4 rotations × 3 mirrors | precompiled RLE pack `structure-templates-paint.bin` (1,507,116 bytes), wasm `mcjs_core.wasm` 1,585,147 bytes; FFI `tpl263_load`/`tpl263_paint`/`tpl263_fallback`, 1,725 orientation rows; parity 4,553 checks (all 1,511 templates at rotation 0 + 250+ templates × 4 rotations × 3 mirrors, clips, keepJigsaws, multi-palette, fallback flag) | processors, block entities and entities stay in JS and set the fallback flag | - | `rustcore/src/templates.rs`, `app/js/local/vanilla26/templates-wasm263.js`, `tools/build-template-paint263.mjs` |
 | States / shapes / render | 1,286 blocks / 35,723 states | 1,286 / 35,723; 0 state gaps; shapes: 35,575 selectable, 148 empty; 0 empty multipart states | 0 | - | `app/data/mc263-states.json`, `app/data/mc263-shapes.json`, `app/js/world/blockstates263.js`, `app/js/render/models.js` |
 | Visual assets | 1,286 blockstates, 1,658 item models | 1,286 blockstate files; 4,192 models and 4,195 textures in the pack; 2,599 models and 1,288 textures referenced by blockstates; 0 missing; 0 empty multipart states; 64 wall fallback states (32 walls × 2 waterlogged) use the wall's real `*_wall_post` model and post shapes | 0 | - | `app/assets/minecraft/blockstates`, `app/assets/bundles/models.json`, `app/js/render/models.js`, `tests/test-visual263.mjs`, `tests/test-wall-fallback263.mjs` |
-| Decorated pot sherds | 23 sherd items, 4 faces (back/left/right/front) | all 23 real 26.3 sherd items are live with `provides_pottery_pattern`; 3x3 cross recipe (back (1,0), left (0,1), right (2,1), front (1,2)); placement stores/syncs/saves block entity `sherds`; break drops keep `pot_decorations`; client renders the real body and pattern textures | wobble, insert/remove clicks, comparator output, brushing and 6 archaeology loot tables not wired (open gap 6) | S | `app/js/lib/potDecorations263.js`, `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
+| Decorated pot sherds | 23 sherd items, 4 faces (back/left/right/front) | all 23 real 26.3 sherd items are live with `provides_pottery_pattern`; 3x3 cross recipe (back (1,0), left (0,1), right (2,1), front (1,2)); placement stores/syncs/saves block entity `sherds`; break drops keep `pot_decorations`; client renders the real body and pattern textures; item 12 wires wobble animation, insert/remove clicks/sounds, comparator output by item, brushing and 6 archaeology loot tables (103-check gate) | 0 (item 12) | - | `app/js/lib/potDecorations263.js`, `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
 | Paintings | 51 variants | 51 variants in sync (`build-paintings263 --check`) | 0 | - | `tools/build-paintings263.mjs`, `app/data/paintings263.json` |
 | Parity locks | 30 files | 30 files, 1,184 checks (1,149 numbered + 35 in `test-parity-placement.mjs`), all pass | 0 | - | `tests/test-parity-*.mjs`, `tests/test-263-all.sh` |
 
@@ -94,81 +94,88 @@ Each row is a piece that can be sent on its own. Size key as above.
    inflated by 24), `bury` and `encapsulate` (`getBuryContribution`), and
    jigsaw junction terms (0.4); terrain-time pieces come from the assembled
    starts (chunk margin 12) and start heights use base terrain without
-   beardifier. The post-paint terrain-fit approximation is removed. What is
-   still approximated: in 26.3 `ocean_monument` is procedural
-   `OceanMonumentPieces` with no monument NBT templates; waterlogging handles
-   the placed cell and not vanilla's neighbour fill loop; the browser full-cube
+   beardifier. The post-paint terrain-fit approximation is removed. Item 12 closes the part 9 carryovers: the waterlogging neighbour fill loop runs in `template263.js`, `templates-pass263.js` and `server.js`; server structure
+   block-entity maps (`structureBlockEntities`, `structureEntitiesAll`,
+   `structureEntitiesSpawned`, `blockEntityExtra`) save and restore with the
+   world; the procedural `ocean_monument` lays out the real 58x23x58 y39..61
+   footprint with shell, tiered roof, four entrances, flooded interior, four
+   sponge wings, pillars and gold core. What is still approximated: the
+   procedural monument is not the vanilla `OceanMonumentPieces` room graph/RNG
+   (26.3 has no monument `.nbt` templates); the browser full-cube
    classification uses a tag/name heuristic; multi-palette selection uses the
    caller-supplied placement random; loot details (enchant_with_levels picks
    one weighted enchant, set_damage uses the legacy damage field,
    exploration_map uses a synthetic map id, slot placement uses shuffle/split,
-   not a byte-exact RNG stream); the new server block entity maps are in
-   memory and not saved; spawn override packs spawn at 1/3 chance per attempt.
+   not a byte-exact RNG stream); spawn override packs spawn at 1/3 chance per
+   attempt; 16 template/fossil features stay on the JS fallback.
    Owners: `app/js/local/vanilla26/templates-pass263.js`, `beardifier263.js`,
    `terrain-fit263.js`, `template263.js`, `spawn-overrides263.js`,
-   `loot-structure263.js`, `server.js`.
-2. **Other entity approximations (S-M).** Boats/chests, minecarts (move and
-   shake), fishing bobber and its 4 tables, leads, area effect clouds, conduit,
-   item frames and displays are live but simplified (physics, some sounds,
-   display interpolation). The 4 lead knots and item frame rotation rules are
-   basic.
+   `loot-structure263.js`, `structures263.js`, `rustcore/src/structures.rs`,
+   `server.js`.
+2. **Other entity approximations (S-M).** (Outside item 12 scope.)
+   Boats/chests, minecarts (move and shake), fishing bobber and its 4 tables,
+   leads, area effect clouds, conduit, item frames and displays are live but
+   simplified (physics, some sounds, display interpolation). The 4 lead knots
+   and item frame rotation rules are basic.
    Owners: `app/js/local/vanilla26/boats263.js`, `minecarts263.js`,
-   `fishing263.js`, `leash263.js`, `area-cloud263.js`, `conduit263.js`,
-   `display263.js`, `frames-paintings263.js`, `app/js/game/other-entities263.js`,
+   `fishing263.js`, `leash263.js`, `area-cloud263.js`, `conduit263.js`, `display263.js`,
+   `frames-paintings263.js`, `app/js/game/other-entities263.js`,
    `app/js/render/other-entities263.js`.
-3. **Sound approximations and remaining loops (S-M).** No generic
-   inventory/container/crafting sound exists in 26.3, so soft
-   `ui.button.click` / `entity.item.pickup` stand in; mining and footsteps are
-   client-local; jukebox play/stop uses `world_event` 1005; display entities
-   are silent; passive mobs have no ambient/attack sounds; creaking ambient is
-   a fallback; several continuous minecart/water/lava/fire loops are partly
-   client-side; crossbow and some container sounds are minimal.
+3. **Sound approximations and loops (S-M).** Closed in item 12 for the tracked
+   gaps: each remaining approximated sound hook uses the closest real 26.3
+   event; real loops (biome/underwater/entity/ambient-block/minecart) run
+   through `sound-loops263.js` and `sound.js`; jukebox uses 1010/1011 with the
+   22-song registry; beacon activate/ambient/deactivate and crossbow charge
+   timeline are real; fake `ui.button.click` / `entity.item.pickup` hooks are
+   removed. Mining/footstep sounds stay client-local.
    Owners: `app/js/local/server.js`, `app/js/local/mobs.js`,
-   `app/js/local/vanilla26/sounds263.js`, `app/js/audio/sound.js`.
-4. **Entity metadata approximations (S).** Mob effect particle lists are empty
-   unless set, legacy particle id 15 is used, painting variants resolve by
-   name instead of holders, optional entity references send a zero UUID,
-   `PLAY_FIELDS_777` has no spawn packet tables, the command minecart editor
-   hook is basic, and chunk entity NBT is not read back for throwables/arrows.
-   Variant textures keep the legacy index tables.
+   `app/js/local/vanilla26/sounds263.js`, `app/js/audio/sound.js`,
+   `app/js/world/jukeboxSongs263.js`.
+4. **Entity metadata approximations (S).** Closed in item 12 for the tracked
+   gaps: tropical fish uses the real 26.3 packed variant encoding, painting
+   variant and cloud particle use real registry holder ids, and the metadata
+   tests match real registry values.
    Owners: `app/js/world/entityMetadata263.js`, `app/js/game/entity-metadata-777.js`,
    `app/js/local/vanilla26/mob-meta263.js`, `other-meta263.js`,
    `app/js/protocol/play-codec-777.js`.
-5. **Tag approximations (S).** Tag registry numeric ids are not stored; 18
-   post-1.8 enchantments use local numeric ids 70..87; fuel comes from the
-   `cooking_fuel` component; `requiresCorrectToolForDrops` is derived; villager
-   trade and spawn-equipment tag helpers exist but are not wired; plant/seed,
-   tempt, egg, trimmable armor, bundles, beacon payment and smelts_to_glass
-   helpers are not wired; client tool speed is unverified; Rust loot still
-   hardcodes the `skeletons` entity tag (5 of 6 kinds: `skeleton_horse` 148 is
-   missing) and the damage-tag bits.
+5. **Tag approximations (S).** Closed in item 12 for the tracked gaps: 20 tag
+   registries / 883 tags are loaded, `requiresCorrectToolForDrops` matches the
+   exact 26.3 per-block property for 470 blocks, villager food and 33
+   temptation tags are wired, and Rust `skeletons` loot includes
+   `skeleton_horse` 148. Tag numeric ids are not stored; helpers outside item
+   12 scope remain.
    Owners: `tools/build-tags263.mjs`, `app/data/mc263-tags.json`,
    `app/js/local/vanilla26/mining263.js`, `item-tags263.js`, `rustcore/src/loot.rs`.
-6. **Decorated pot behaviours (S).** Wobble animation, item insert/remove
-   clicks, comparator output, brushing and the 6 archaeology loot tables are
-   not wired. The item payload uses legacy NBT `BlockEntityTag.PotDecorations`;
-   26.3 components use `minecraft:custom_data`.
+6. **Decorated pot behaviours (S).** Closed in item 12: wobble animation,
+   item insert/remove clicks/sounds, comparator output by item, brushing and
+   the 6 archaeology loot tables are wired (`pot-behaviours263.js`,
+   `potDecorations263.js`, `server.js`, `tile-renderer.js`).
    Owners: `app/js/lib/potDecorations263.js`, `app/js/render/decorated-pot263.js`,
    `app/js/game/crafting.js`, `app/js/local/server.js`,
    `app/js/render/tile-renderer.js`.
-7. **Chiseled bookshelf and hanging signs (S-M).** The live block rows exist
-   (`chiseled_bookshelf` id 512, `oak_hanging_sign`, `crimson_hanging_sign`,
-   etc.) and the data helpers exist, but the chiseled bookshelf block entity
-   (six slots, `bookshelf_books` tag, slot click) and its renderer, and the
-   hanging sign block entity and renderer, are not wired.
-   Owners: `app/js/world/blockEntities263.js`, `app/js/local/server.js`,
-   `app/js/render/tile-renderer.js`.
-8. **Legacy inline item defaults (S).** The 475 legacy item rows have no
-   `defaults` object; 1,262 mapped rows do. The runtime lookup by 26.3 name
-   works for every item, but any tool that reads `defaults` directly must
-   fall back to `itemDefaults263.js`.
+7. **Chiseled bookshelf and hanging signs (S-M).** Closed in item 12: the
+   chiseled bookshelf six-slot block entity (insert/remove, sounds, drops,
+   comparator, NBT, renderer) and the hanging sign block entity (attach,
+   support drop, editor, wax/glow/color, front/back text, NBT, renderer) are
+   wired in `bookshelfSigns263.js`, `server.js` and `tile-renderer.js`.
+   Remaining visual limits: hanging-sign geometry reuses the existing sign
+   board mesh rather than the exact 26.3 model; the editor UI edits the front
+   four lines while back text is stored/rendered/NBT-saved and editable via
+   packet/helper; bookshelf spines are coloured by occupied slot bits rather
+   than per-item textures.
+   Owners: `app/js/world/bookshelfSigns263.js`, `app/js/local/server.js`,
+   `app/js/render/tile-renderer.js`, `app/js/gui/screens/sign.js`.
+8. **Legacy inline item defaults (S).** Closed in item 12: inline `defaults`
+   are removed from `app/data/items.json`; all 1,262 mapped rows take real 26.3
+   component defaults from `mc263-item-defaults.json` through
+   `itemDefaults263.js`.
    Owners: `app/data/items.json`, `app/js/world/itemDefaults263.js`.
-9. **Recipe tag rebuild (S).** Recipe item tags are pre-expanded in
-    `app/data/recipes263.json`; the fixture has only 1 item tag file. All 236
-    real item tags are now in `app/data/mc263-tags.json`, so the recipe data
-    can be rebuilt with tag references kept.
-    Owners: `tools/build-data263.mjs`, `app/data/recipes263.json`,
-    `tests/fixtures/263-data/data/minecraft/tags/item/`.
+9. **Recipe tag rebuild (S).** Closed in item 12: `tools/build-data263.mjs`
+   reads the real 26.3 recipes and block loot and expands the 236 real item
+   tags (49 tag refs, 0 unknown/unresolved), with `--check` and
+   byte-identical reruns.
+   Owners: `tools/build-data263.mjs`, `app/data/recipes263.json`,
+   `tests/test-recipes-tags263.mjs`.
 10. **In-repo rebuild without the client jar (S-M).** The live block, item,
     creative and loot tables were built from `external/vanilla263/jar`
     (gitignored; present in this workspace, absent in a fresh clone). Block
@@ -234,8 +241,14 @@ events (1,991), legacy item names (475 rows, 316 variations), legacy opacity
 blockstates (2 files), decorated pot faces (23 sherds), and added-mob AI
 details (item 9: 39 added-mob per-mob AI goal sets plus legacy `shulker` 69
 peek/bullet/teleport/dye AI mirrored in JS and Rust, single stats table, real
-spawn rules, Rust ticks for 126/131/151 with `ADDED_MOB_RUST_READY`, bogged
-poison arrows and added-mob AI state persistence).
+spawn rules, Rust ticks for all 39 added mobs with `ADDED_MOB_RUST_READY`,
+bogged poison arrows and added-mob AI state persistence). Item 12 closes the
+remaining tracked gaps: piglin barter table and eyeHeight, 23 `natural:false`
+mob audit, closest real sounds and real loops, metadata holder ids, exact
+20-registry / 883-tag data, decorated pot behaviours, chiseled bookshelf and
+hanging signs, real item component defaults, rebuilt recipe tags, waterlogging
+neighbour fill loop, saved structure block-entity maps and the improved
+procedural `ocean_monument`.
 
 ## What is approximated (short list)
 
@@ -245,33 +258,43 @@ poison arrows and added-mob AI state persistence).
   block entities/chest loot/entities, spawner blocks, spawn overrides and
   biome gates), and item 11 makes terrain adaptation real (Beardifier density
   pass in the JS and Rust terrain paths: `beard_thin`, `beard_box`, `bury`,
-  `encapsulate` and junction terms); what remains is procedural
-  `ocean_monument` (no monument templates in 26.3), waterlogging neighbour
-  fill, the loot/spawn approximations in gap 1, and 16 template/fossil
-  features on the JS fallback.
+  `encapsulate` and junction terms). Item 12 adds the waterlogging neighbour
+  fill loop, saves the server structure block-entity maps with the world, and
+  raises the procedural `ocean_monument` to the 58x23x58 y39..61 layout
+  (shell, roof, entrances, flooded rooms, sponge wings, pillars, gold core).
+  What remains: the procedural monument is not the vanilla room graph/RNG,
+  the loot/spawn approximations in gap 1, and 16 template/fossil features on
+  the JS fallback.
 - **Mobs:** per-mob 26.3 AI goal sets for all 39 added mobs (`ai-passive263.js`,
   `ai-nature263.js`, `ai-hostile263.js`, `ai-special263.js`, merged by
-  `ai263.js`); 3 of them (`breeze` 126, `creaking` 131, `sulfur_cube` 151) tick
-  in Rust and the other 36 stay on the JS path through `ADDED_MOB_RUST_READY`;
-  legacy `shulker` 69 has peek/bullet/teleport/dye AI in `ai-shulker263.js`
-  mirrored by Rust `shulker_tick`; `server.js` applies bogged poison arrows
-  and saves added-mob AI state. Some goal selector details are simplified
-  approximations of vanilla.
+  `ai263.js`); item 12 ports the remaining 9 handlers and 13 stubs so all 39
+  tick in Rust (`ADDED_MOB_RUST_READY` true for all 39), with real eyeHeight,
+  real piglin bartering loot and the 23 `natural:false` audit. Legacy
+  `shulker` 69 keeps peek/bullet/teleport/dye AI in `ai-shulker263.js` and
+  Rust `shulker_tick`; `server.js` applies bogged poison arrows and saves
+  added-mob AI state. Some goal selector details are simplified
+  approximations of vanilla; Rust piglin barter `EV_SPAWN_DROP` cannot carry
+  NBT for enchanted books/boots yet.
 - **Other entities:** boat/minecart physics, fishing minigame details, lead
-  physics, display interpolation, conduit details.
-- **Sounds:** soft stand-ins for container/UI actions, client-local mining
-  and footsteps, `world_event` 1005 for jukebox, partial continuous loops,
-  silent displays, passive mob ambient/attack sounds missing, creaking ambient
-  fallback.
-- **Metadata:** empty effect particle lists unless set, legacy particle id 15,
-  variant textures use legacy index tables, zero-UUID optional references,
-  no spawn packet tables in `PLAY_FIELDS_777`.
-- **Tags/loot:** Rust loot hardcodes the `skeletons` entity tag and
-  damage-tag bits; tag numeric ids not stored; some tag helpers unwired.
-- **Blocks/items:** 475 legacy item rows without inline `defaults`; recipe
-  item tags pre-expanded; chiseled bookshelf and hanging sign block entities
-  unwired; decorated pot wobble/clicks/comparator/brushing/archaeology loot
-  missing.
+  physics, display interpolation, conduit details (outside item 12 scope).
+- **Sounds:** item 12 uses the closest real 26.3 event for each remaining
+  approximated hook, the real loop manager for looping sounds, real 1010/1011
+  jukebox events with the 22-song registry, real beacon and crossbow timeline
+  sounds; fake UI clicks are removed. Mining/footsteps stay client-local;
+  display entities stay silent.
+- **Metadata:** item 12 closes the tracked gaps (tropical fish packed variant,
+  painting/cloud registry holder ids); variant textures keep legacy index
+  tables for untracked variants.
+- **Tags/loot:** item 12 closes the exact-tag gaps (20 registries / 883 tags,
+  470 exact `requiresCorrectToolForDrops` blocks, villager food, 33 temptation
+  tags, `skeleton_horse` 148 in Rust loot); tag numeric ids are not stored.
+- **Blocks/items:** item 12 removes inline item defaults (real 26.3 component
+  defaults through `itemDefaults263.js`), rebuilds recipes from real tags,
+  wires chiseled bookshelf and hanging signs, and wires decorated pot
+  wobble/clicks/comparator/brushing/archaeology loot. Hanging-sign geometry
+  reuses the sign board mesh; back sign text is stored/rendered/NBT-saved but
+  the editor UI edits the front four lines; bookshelf spines are coloured by
+  occupied slot bits rather than per-item textures.
 
 ## Checks run on 2026-12-20
 
@@ -297,7 +320,7 @@ Audit tools (client jar present), all pass:
 Data gates (all `EXIT=0`):
 
 - `test-registries263` 7,294; `test-states263` 78,454; `test-blocks263`
-  15,099; `test-item-defaults263` 8,308; `test-shapes263` 64,166;
+  15,099; `test-item-defaults263` 8,319; `test-shapes263` 64,166;
   `test-blockstates263` 158,436; `test-visual263` 7 (0 missing, 0 empty
   multipart); `test-render263` 178,663.
 - `test-loot-data263` 60; `test-loot-engine263` 141;

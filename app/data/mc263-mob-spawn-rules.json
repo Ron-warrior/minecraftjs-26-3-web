@@ -1,6 +1,6 @@
 {
   "version": "26.3",
-  "source": "Natural biome spawners from tests/fixtures/263-data/data/minecraft/worldgen/biome (spawns_by_category); placement predicates from 26.3 spawn rules",
+  "source": "Natural biome spawners from tests/fixtures/263-data/data/minecraft/worldgen/biome (spawns_by_category); placement and SpawnPlacements registration from tests/fixtures/263-data/spawn-placements263.json",
   "count": 39,
   "rules": {
     "allay": {
@@ -23,6 +23,9 @@
         "air"
       ],
       "placement": "NO_RESTRICTIONS",
+      "registered": false,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": null,
       "notes": "Spawns from allay cages in woodland mansions and pillager outposts; released allays persist near their player."
     },
     "armadillo": {
@@ -55,6 +58,9 @@
         "grass_block"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Armadillo.checkArmadilloSpawnRules",
       "notes": "Warm daytime creature (badlands and savanna); rolls up when hurt.",
       "biomeSpawns": [
         {
@@ -126,6 +132,9 @@
         "water"
       ],
       "placement": "IN_WATER",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Axolotl.checkAxolotlSpawnRules",
       "notes": "Lush caves water below y=0; only spawns in water, never on land.",
       "biomeSpawns": [
         {
@@ -166,6 +175,9 @@
         "bee_nest"
       ],
       "placement": "NO_RESTRICTIONS",
+      "registered": false,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": null,
       "notes": "Comes from bee nests that generate with trees; no biome spawner entry."
     },
     "bogged": {
@@ -194,6 +206,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkMonsterSpawnRules",
       "notes": "Swamp and mangrove swamp monsters in darkness; shoots poison arrows.",
       "biomeSpawns": [
         {
@@ -231,7 +246,10 @@
       "blocks": [
         "air"
       ],
-      "placement": "NO_RESTRICTIONS",
+      "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkAnyLightMonsterSpawnRules",
       "notes": "Spawns from trial spawners; no natural biome spawner entry."
     },
     "camel": {
@@ -258,6 +276,9 @@
         "terracotta"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Camel.checkCamelSpawnRules",
       "notes": "Desert daytime creature; can sit, stand, dash and carry two riders.",
       "biomeSpawns": [
         {
@@ -288,6 +309,9 @@
         "sand"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkSurfaceMonstersSpawnRules",
       "notes": "No entry in the 26.3 natural_mob_spawns biome data; special spawn only."
     },
     "cat": {
@@ -310,6 +334,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Animal.checkAnimalSpawnRules",
       "notes": "Village and swamp hut cats (not a biome spawner entry); can be tamed with fish."
     },
     "copper_golem": {
@@ -332,7 +359,10 @@
         "solid_top",
         "copper_block"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": false,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": null,
       "notes": "No entry in the 26.3 natural_mob_spawns biome data; built/spawned by copper golem mechanics."
     },
     "creaking": {
@@ -362,6 +392,9 @@
         "creaking_heart"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkMonsterSpawnRules",
       "notes": "Linked to a creaking heart in the pale garden; not a biome spawner entry."
     },
     "elder_guardian": {
@@ -388,6 +421,9 @@
         "water"
       ],
       "placement": "IN_WATER",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Guardian.checkGuardianSpawnRules",
       "notes": "Three per ocean monument; no biome spawner entry."
     },
     "fox": {
@@ -417,7 +453,10 @@
         "grass_block",
         "snow"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Fox.checkFoxSpawnRules",
       "notes": "Taiga and snowy taiga creature; sleeps during the day and hunts at night.",
       "biomeSpawns": [
         {
@@ -488,6 +527,9 @@
         "water_nearby"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Frog.checkFrogSpawnRules",
       "notes": "Swamp and mangrove swamp creature; variant follows the biome (cold=2, warm=1, temperate=0); jumps to lily pads and tongue-catches small mobs including small magma cubes.",
       "biomeSpawns": [
         {
@@ -565,7 +607,10 @@
         "air",
         "water"
       ],
-      "placement": "NO_RESTRICTIONS",
+      "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Animal.checkAnimalSpawnRules",
       "notes": "Rehydrated from a dried ghast block; no biome spawner entry."
     },
     "glow_squid": {
@@ -649,6 +694,9 @@
         "water"
       ],
       "placement": "IN_WATER",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "GlowSquid.checkGlowSquidSpawnRules",
       "notes": "Dark underground water (block light 0), y <= 30.",
       "biomeSpawns": [
         {
@@ -1061,6 +1109,9 @@
         "grass_block"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Goat.checkGoatSpawnRules",
       "notes": "Mountain biomes (peaks/slopes/windswept hills) at high ground; rams, long-jumps and breaks horns on stone.",
       "biomeSpawns": [
         {
@@ -1109,6 +1160,9 @@
         "crimson_nylium"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Hoglin.checkHoglinSpawnRules",
       "notes": "Crimson forest only; retreats from warped fungus and nether portals; converts to a zoglin in the Overworld.",
       "biomeSpawns": [
         {
@@ -1139,7 +1193,10 @@
       "blocks": [
         "solid_top"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkMonsterSpawnRules",
       "notes": "Woodland mansion resident; no biome spawner or named egg."
     },
     "mule": {
@@ -1161,6 +1218,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Animal.checkAnimalSpawnRules",
       "notes": "Sterile hybrid bred from a horse and a donkey; never spawns naturally."
     },
     "nautilus": {
@@ -1192,6 +1252,9 @@
         "water"
       ],
       "placement": "IN_WATER",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "AbstractNautilus.checkNautilusSpawnRules",
       "notes": "Ocean water creature; shell retreat and aquatic mount.",
       "biomeSpawns": [
         {
@@ -1283,7 +1346,10 @@
         "grass_block",
         "podzol"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Animal.checkAnimalSpawnRules",
       "notes": "Jungle and bamboo jungle creature; eats bamboo, rolls and sneezes.",
       "biomeSpawns": [
         {
@@ -1331,6 +1397,9 @@
         "terracotta"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkSurfaceMonstersSpawnRules",
       "notes": "Desert and badlands monster in darkness; shoots arrows.",
       "biomeSpawns": [
         {
@@ -1367,6 +1436,9 @@
         "netherrack"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Piglin.checkPiglinSpawnRules",
       "notes": "Crimson forest / nether wastes; barters gold ingots and zombifies in the Overworld.",
       "biomeSpawns": [
         {
@@ -1404,7 +1476,10 @@
       "blocks": [
         "solid_top"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": false,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": null,
       "notes": "Bastion remnant resident; never barters or retreats."
     },
     "pillager": {
@@ -1428,6 +1503,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "PatrollingMonster.checkPatrollingMonsterSpawnRules",
       "notes": "Pillager outposts, patrols and raids; no biome spawner entry."
     },
     "ravager": {
@@ -1450,6 +1528,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkMonsterSpawnRules",
       "notes": "Patrol and raid beast; no biome spawner or egg entry."
     },
     "skeleton_horse": {
@@ -1472,6 +1553,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "SkeletonHorse.checkSkeletonHorseSpawnRules",
       "notes": "Skeleton trap lightning only; never a biome spawner entry."
     },
     "sniffer": {
@@ -1493,7 +1577,10 @@
         "solid_top",
         "sniffer_egg"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": false,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": null,
       "notes": "Only hatches from a sniffer egg; no natural biome spawn and no spawner entry."
     },
     "strider": {
@@ -1521,6 +1608,9 @@
         "lava"
       ],
       "placement": "IN_LAVA",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Strider.checkStriderSpawnRules",
       "notes": "Nether lava (all five Nether biomes); freezes when off lava unless steered with a saddle.",
       "biomeSpawns": [
         {
@@ -1593,6 +1683,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "SulfurCube.checkSulfurCubeSpawnRules",
       "notes": "Sulfur caves monster in darkness below y=30; hops and splits like a slime.",
       "biomeSpawns": [
         {
@@ -1626,7 +1719,10 @@
       "blocks": [
         "water"
       ],
-      "placement": "IN_WATER",
+      "placement": "NO_RESTRICTIONS",
+      "registered": false,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": null,
       "notes": "Hatches from frogspawn laid by frogs in swamp and mangrove swamp; grows into the frog variant of its biome."
     },
     "trader_llama": {
@@ -1647,7 +1743,10 @@
       "blocks": [
         "solid_top"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Animal.checkAnimalSpawnRules",
       "notes": "Caravan llama led by a wandering trader; spits at threats."
     },
     "wandering_trader": {
@@ -1669,6 +1768,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Mob.checkMobSpawnRules",
       "notes": "Periodic trader event with two trader llamas; despawns after its timer."
     },
     "warden": {
@@ -1694,7 +1796,10 @@
         "solid_top",
         "sculk"
       ],
-      "placement": "ON_GROUND",
+      "placement": "NO_RESTRICTIONS",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkMonsterSpawnRules",
       "notes": "Summoned by a sculk shrieker; vibration and smell sensing, anger levels, sonic boom, digs back down when calm."
     },
     "wither_skeleton": {
@@ -1723,6 +1828,9 @@
         "netherrack"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkMonsterSpawnRules",
       "notes": "Nether fortress spawner; no biome spawner entry; withers targets."
     },
     "zoglin": {
@@ -1744,6 +1852,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkAnyLightMonsterSpawnRules",
       "notes": "A hoglin that spent time in the Overworld; never a biome spawner entry."
     },
     "zombie_nautilus": {
@@ -1762,7 +1873,10 @@
       "blocks": [
         "water"
       ],
-      "placement": "IN_WATER",
+      "placement": "NO_RESTRICTIONS",
+      "registered": false,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": null,
       "notes": "No entry in the 26.3 natural_mob_spawns biome data; special/command spawn only."
     },
     "zombie_villager": {
@@ -1843,6 +1957,9 @@
         "solid_top"
       ],
       "placement": "ON_GROUND",
+      "registered": true,
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "spawnPredicate": "Monster.checkMonsterSpawnRules",
       "notes": "Night monster (weight 5) wherever zombies spawn; can be cured into a villager.",
       "biomeSpawns": [
         {

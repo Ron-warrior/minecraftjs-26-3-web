@@ -197,11 +197,13 @@ eq('button off wood', redstoneClickEvent263('wooden_button', false), 'block.wood
   const { s, game } = mkManager();
   const calls = [];
   s.playSound263 = async (name, x, y, z, vol, pitch, opts) => { calls.push({ name, x, y, z, vol, pitch, opts }); return null; };
-  s.onWorldEvent({ effectId: 1003, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
-  s.onWorldEvent({ effectId: 1004, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
-  s.onWorldEvent({ effectId: 1022, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
-  s.onWorldEvent({ effectId: 2002, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
-  eq('door world event plays wooden door open', calls[0]?.name, 'block.wooden_door.open');
+  // Real 26.3 LevelEvent ids: 1019 zombie wooden door, 1009 fire extinguish,
+  // 1031 anvil land, 1053 spell potion splash.
+  s.onWorldEvent({ effectId: 1019, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
+  s.onWorldEvent({ effectId: 1009, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
+  s.onWorldEvent({ effectId: 1031, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
+  s.onWorldEvent({ effectId: 1053, location: { x: 1, y: 2, z: 3 }, data: 0, global: false });
+  eq('door world event plays wooden door attack', calls[0]?.name, 'entity.zombie.attack_wooden_door');
   eq('fizz world event plays fire extinguish', calls[1]?.name, 'block.fire.extinguish');
   eq('anvil land world event plays anvil.land', calls[2]?.name, 'block.anvil.land');
   eq('potion break world event plays splash potion break', calls[3]?.name, 'entity.splash_potion.break');

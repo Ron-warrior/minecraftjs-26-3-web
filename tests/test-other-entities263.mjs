@@ -428,7 +428,7 @@ const bare = (s) => String(s || '').replace(/^minecraft:/, '');
   const sp = spawnLingeringCloud263(s, 0.5, 64.5, 0.5, { effects: [{ id: 19, duration: 900, amplifier: 0 }], color: 0x2e9b4a });
   const pkt = sent.find((p) => p.name === 'spawn_entity_cloud');
   ok('cloud spawn packet is 26.3 area_effect_cloud 3', pkt && pkt.entity263.id === 3 && pkt.entity263.width === 6 && pkt.radius === 3 && pkt.duration === 600 && pkt.waitTime === 10);
-  ok('cloud spawn sends entity_effect particles and break sound', sent.some((p) => p.name === 'world_particles' && p.particleId === 15) &&
+  ok('cloud spawn sends entity_effect particles (26.3 holder id 28) and break sound', sent.some((p) => p.name === 'world_particles' && p.particleId === 28) &&
     sent.some((p) => p.name === 'named_sound_effect' && p.soundName === 'entity.splash_potion.break'));
   const packed = packClouds263(s);
   ok('cloud pack keeps radius/duration/effects', packed.length === 1 && packed[0].r === 3 && packed[0].duration === 600 && packed[0].effects[0].id === 19);

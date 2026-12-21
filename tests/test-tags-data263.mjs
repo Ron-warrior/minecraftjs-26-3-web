@@ -213,7 +213,7 @@ ok('tools/build-tags263.mjs --check passes', check.status === 0, (check.stdout |
 ok('generated JS data module matches the JSON counts', (() => { return tagsJson.tags.item && tagsJson.tags.block && tagsJson.tags.entity_type && tagsJson.tags.enchantment && tagsJson.tags.damage_type && enchs.length === 43 && damageOrder263().length === 51; })());
 const jarPresent = fs.existsSync('external/vanilla263/client.jar');
 if (!jarPresent) console.log('note: external/vanilla263/client.jar absent; jar-vs-data comparison skipped (checked-in outputs still validated)');
-ok('all 5 tag families present', TAG_FAMILIES.every((f) => listTags263(f).length > 0));
+ok('all 20 tag registries present with 883 tag files in total', TAG_FAMILIES.length === 20 && TAG_FAMILIES.every((f) => listTags263(f).length > 0) && Object.values(counts).reduce((a, b) => a + b, 0) === 883);
 
 if (failed) {
   console.error(`FAILURES (${failed}):`);

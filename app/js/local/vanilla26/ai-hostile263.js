@@ -10,12 +10,11 @@
 // bit by rustcore/src/entity_extra_ai.rs. Keep their tick() logic EXACTLY as
 // written and use only the documented fields (aiCd / leapCd); the bridge maps
 // those to the Rust extra row slots.
+import { rollStructureLoot } from './loot-structure263.js';
 const GOLD_ARMOR_IDS = new Set([314, 315, 316, 317]); // 26.3 golden armor item rows
-// Piglin barter pool (real 26.3 items): [item row id, min count, max count].
-const BARTER_ITEMS = [
-  [368, 2, 4], [287, 3, 9], [385, 1, 1], [406, 5, 12], [49, 1, 1], [3185, 1, 3],
-  [348, 3, 6], [378, 1, 1], [439, 2, 4], [2433, 8, 16], [334, 4, 10], [13, 8, 16],
-];
+// Real 26.3 Piglin barter table (gameplay/piglin_bartering): weights, ranges,
+// potion entries and enchant_randomly rolls all come from the jar table.
+const BARTER_TABLE = 'gameplay/piglin_bartering';
 // Blocks that make a hoglin flee: warped fungus, nether portal. Both the
 // classic legacy ids and the real 26.3 block ids are accepted.
 const HOGLIN_FLEE_BLOCKS = new Set([1037, 957, 90, 598, 344]);
@@ -416,9 +415,8 @@ export const MOB_AI263 = {
       } else if (m.aiState === 3) {
         m.aiT++;
         if (m.aiT >= 60) {
-          const pick = BARTER_ITEMS[sim.rnd.nextInt(BARTER_ITEMS.length)];
-          const count = pick[1] + sim.rnd.nextInt(pick[2] - pick[1] + 1);
-          s.spawnDrop(m.x, m.y + 1, m.z, { id: pick[0], count, damage: 0, nbt: null });
+          const rolled = rollStructureLoot(BARTER_TABLE, { rnd: sim.rnd, slots: 1 });
+          for (const drop of rolled) if (drop) s.spawnDrop(m.x, m.y + 1, m.z, drop);
           sim._mobSnd263(m, 'celebrate', { pitch: 1, jitter: 0.1 });
           m.aiCd = 200; m.aiState = 0; m.aiT = 0;
         }

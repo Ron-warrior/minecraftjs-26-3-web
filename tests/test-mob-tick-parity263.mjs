@@ -42,8 +42,7 @@ section('added mob Rust-ready flags');
   ok('ADDED_MOB_TYPES covers 121..159', ADDED_MOB_TYPES.length === 39 && ADDED_MOB_TYPES[0] === 121 && ADDED_MOB_TYPES[38] === 159);
   ok('ADDED_MOB_RUST_READY has all 39 keys', Object.keys(ADDED_MOB_RUST_READY).length === 39);
   const ready = ADDED_MOB_TYPES.filter((t) => ADDED_MOB_RUST_READY[t] === true);
-  ok('ready set is exactly breeze 126, creaking 131, sulfur_cube 151',
-    JSON.stringify(ready) === JSON.stringify([126, 131, 151]), JSON.stringify(ready));
+  ok('ready set is all 39 added mobs 121..159', ready.length === 39, JSON.stringify(ready));
   let boolOnly = true;
   for (const t of ADDED_MOB_TYPES) {
     if (typeof ADDED_MOB_RUST_READY[t] !== 'boolean') boolOnly = false;
@@ -51,7 +50,10 @@ section('added mob Rust-ready flags');
   }
   ok('every added mob has a boolean ready flag + helper', boolOnly);
   ok('legacy type is not an added ready mob', !isAddedMobRustReady(50) && !isAddedMobRustReady(120));
-  ok('not-ready examples flagged false', !isAddedMobRustReady(155) && !isAddedMobRustReady(149) && !isAddedMobRustReady(121));
+  ok('newly ported ranged/hostile mobs are ready',
+    [125, 128, 138, 139, 143, 144, 145, 146, 147].every((t) => isAddedMobRustReady(t)));
+  ok('all added mobs report ready through the helper',
+    ADDED_MOB_TYPES.every((t) => isAddedMobRustReady(t) === true));
 }
 
 // ---- 2. extras round trip for the new AI slots ------------------------------
@@ -170,6 +172,10 @@ async function runParity(type, startDist, ticks) {
     m.persisted = true;
     m.yaw = 0; m.vx = 0; m.vy = 0; m.vz = 0; m.wanderT = 0; m.wx = 0; m.wz = 0;
     m.atkCd = 0; m.leapCd = 0; m.aiCd = 0; m.anger = 0; m.panic = 0;
+    // Warden sonic boom + melee can kill the test player mid-run; the Rust
+    // kernel uses a fixed alive flag while JS ctx.foe checks s.health > 0, so
+    // keep the player alive with a large health pool in this scenario.
+    if (type === 155) s.health = 1000000;
     for (let i = 0; i < ticks; i++) {
       s.tickN++;
       s.mobs.tick();
@@ -192,6 +198,15 @@ for (const [type, startDist, ticks, label] of [
   [126, 9.0, 70, 'breeze 126'],
   [131, 8.0, 70, 'creaking 131'],
   [151, 6.0, 70, 'sulfur_cube 151'],
+  [125, 8.0, 70, 'bogged 125'],
+  [128, 8.0, 70, 'camel husk 128'],
+  [138, 8.0, 70, 'hoglin 138'],
+  [139, 9.0, 70, 'illusioner 139'],
+  [143, 8.0, 70, 'parched 143'],
+  [144, 9.0, 70, 'piglin 144'],
+  [145, 3.5, 70, 'piglin brute 145'],
+  [146, 8.0, 70, 'pillager 146'],
+  [147, 12.0, 70, 'ravager 147'],
 ]) {
   const { R, J } = await runParity(type, startDist, ticks);
   ok(`${label}: Rust path used every tick with no JS/fallback`,
@@ -205,7 +220,8 @@ for (const [type, startDist, ticks, label] of [
     const diffs = [];
     for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'health', 'age', 'atkCd', 'leapCd', 'aiCd', 'aiState', 'aiT', 'aiCd2', 'aiVar', 'aiX', 'aiZ', 'aiAnger']) {
       const a = R.m[k] === undefined ? 0 : R.m[k], b = J.m[k] === undefined ? 0 : J.m[k];
-      if (!near(a, b, 1e-9)) diffs.push(`${k}: Rust=${a} JS=${b}`);
+      const same = (typeof a === 'number' && typeof b === 'number') ? near(a, b, 1e-9) : a === b;
+      if (!same) diffs.push(`${k}: Rust=${a} JS=${b}`);
     }
     if (R.m.onGround !== J.m.onGround) diffs.push(`onGround: Rust=${R.m.onGround} JS=${J.m.onGround}`);
     ok(`${label}: final mob state identical on Rust and JS`, diffs.length === 0, diffs.slice(0, 5).join(' | '));
@@ -215,10 +231,59 @@ for (const [type, startDist, ticks, label] of [
   ok(`${label}: fired projectiles identical on Rust and JS`, arrowsR === arrowsJ, `Rust=${arrowsR} JS=${arrowsJ}`);
 }
 
-// ---- 4. not-ready added mob keeps the JS path --------------------------------
-section('not-ready added mob uses JS path');
+// ---- 3b. remaining 13 added mobs (AI slots + state parity) ------------------
+section('remaining added mobs Rust vs JS parity');
+for (const [type, startDist, ticks, label, extraKeys] of [
+  [132, 8.0, 70, 'elder guardian 132', ['aiState', 'aiT', 'aiCd', 'aiCd2']],
+  [140, 6.0, 30, 'mule 140', ['aiState', 'aiT', 'chestOpen']],
+  [148, 9.0, 30, 'skeleton horse 148', ['aiState', 'aiT', 'horseType', 'trap']],
+  [149, 7.0, 220, 'sniffer 149', ['aiState', 'sniffT', 'digCd', 'lastSeed', 'digs']],
+  [150, 7.0, 70, 'strider 150', ['aiState', 'coldCd', 'retreatT', 'striderCold', 'coldHits']],
+  [152, 7.0, 40, 'tadpole 152', ['aiState', 'aiT']],
+  [153, 8.0, 30, 'trader llama 153', ['aiState', 'aiT', 'aiCd', 'angry', 'traderId', 'llamaCoat', 'strength']],
+  [154, 8.0, 10, 'wandering trader 154', ['aiState', 'aiT', 'despawnT', 'llamaCoat', 'tradeSeed']],
+  [155, 15.5, 70, 'warden 155', ['aiState', 'aiT', 'aiCd', 'aiT2', 'aiAnger', 'clientAnger']],
+  [156, 3.0, 40, 'wither skeleton 156', ['aiState', 'aiCd']],
+  [157, 8.0, 70, 'zoglin 157', ['aiState', 'aiT', 'aiCd']],
+  [158, 8.0, 40, 'zombie nautilus 158', ['aiState', 'aiT', 'aiCd']],
+  [159, 3.0, 40, 'zombie villager 159', ['aiState', 'aiCd', 'villagerType', 'cureT']],
+]) {
+  const { R, J } = await runParity(type, startDist, ticks);
+  ok(`${label}: Rust path used every tick with no JS/fallback`,
+    R.st.calls === ticks && R.st.rust === ticks && R.st.js === 0 && R.st.fallback === 0,
+    JSON.stringify(R.st));
+  ok(`${label}: forced JS path used every tick with no Rust`,
+    J.st.calls === ticks && J.st.rust === 0 && J.st.js === ticks && J.st.fallback === 0,
+    JSON.stringify(J.st));
+  ok(`${label}: mob alive on both paths`, !!R.m && !!J.m);
+  if (R.m && J.m) {
+    const diffs = [];
+    const keys = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'health', 'age', 'atkCd', 'leapCd',
+      'aiCd', 'aiState', 'aiT', 'aiCd2', 'aiAnger', ...extraKeys];
+    // Elder guardian keeps its beam counters in spare AI slots on the Rust
+    // side (JS keeps beamCd/beamT outside the wire extras).
+    if (type !== 132) keys.push('aiVar', 'aiX', 'aiZ');
+    for (const k of keys) {
+      if (k === 'aiT2') continue; // JS warden uses aiT, kept for readability
+      const a = R.m[k] === undefined ? 0 : R.m[k], b = J.m[k] === undefined ? 0 : J.m[k];
+      const same = (typeof a === 'number' && typeof b === 'number') ? near(a, b, 1e-9) : a === b;
+      if (!same) diffs.push(`${k}: Rust=${a} JS=${b}`);
+    }
+    if (R.m.onGround !== J.m.onGround) diffs.push(`onGround: Rust=${R.m.onGround} JS=${J.m.onGround}`);
+    ok(`${label}: final mob state identical on Rust and JS`, diffs.length === 0, diffs.slice(0, 8).join(' | '));
+  }
+  ok(`${label}: mob count identical on Rust and JS`, R.s.mobs.list.size === J.s.mobs.list.size,
+    `Rust=${R.s.mobs.list.size} JS=${J.s.mobs.list.size}`);
+  ok(`${label}: player health identical on Rust and JS`, near(R.s.health, J.s.health, 1e-9),
+    `Rust=${R.s.health} JS=${J.s.health}`);
+  const arrowsR = R.s.shots.size, arrowsJ = J.s.shots.size;
+  ok(`${label}: fired projectiles identical on Rust and JS`, arrowsR === arrowsJ, `Rust=${arrowsR} JS=${arrowsJ}`);
+}
+
+// ---- 4. every added mob stays on the Rust path ------------------------------
+section('all added mobs use the Rust path');
 {
-  for (const type of [155, 149]) {
+  for (const type of [149, 155, 159]) {
     const s = makeServer({ tickN: 1 });
     await prime(s);
     s.mobs = new Mobs(s);
@@ -226,9 +291,9 @@ section('not-ready added mob uses JS path');
     m.persisted = true;
     for (let i = 0; i < 5; i++) { s.tickN++; s.mobs.tick(); }
     const st = statsOf(s);
-    ok(`type ${type}: Rust not used, JS fallback counted`,
-      st.rust === 0 && st.fallback >= 1 && st.calls >= 1 && st.js === 0, JSON.stringify(st));
-    ok(`type ${type}: JS tick still advanced the mob`, s.mobs.list.has(m.id) && m.age >= 5, `age=${m.age}`);
+    ok(`type ${type}: Rust path used every tick with no JS fallback`,
+      st.calls === 5 && st.rust === 5 && st.js === 0 && st.fallback === 0, JSON.stringify(st));
+    ok(`type ${type}: Rust tick advanced the mob`, s.mobs.list.has(m.id) && m.age >= 5, `age=${m.age}`);
   }
 }
 

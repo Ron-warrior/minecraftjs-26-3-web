@@ -472,8 +472,8 @@ function checkLootData(row, meta) {
         d.map((x) => x.id + ':' + nameOf(x)).join(','));
       ok(`legacy jukebox with disc ${disc} clears the jukes entry`,
         !server.jukes.has('0,64,0'));
-      ok(`legacy jukebox with disc ${disc} emits the stop-music world event`,
-        server.sent.some((p) => p && p.name === 'world_event' && p.effectId === 1005),
+      ok(`legacy jukebox with disc ${disc} emits the stop-music world event 1011`,
+        server.sent.some((p) => p && p.name === 'world_event' && p.effectId === 1011),
         JSON.stringify(server.sent.slice(0, 3)));
     }
   }

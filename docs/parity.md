@@ -120,9 +120,12 @@ What is **still not 26.3** on the live path:
   JS around kernel movement; packets, sounds and pickup merging stay in JS.
   The 39 added mobs (ids 121..159) have per-mob 26.3 AI in
   `app/js/local/vanilla26/ai-*.js` (stats in `app/data/mc263-mob-stats.json`,
-  spawn rules in `app/data/mc263-mob-spawn-rules.json`). `breeze` 126,
-  `creaking` 131 and `sulfur_cube` 151 tick in Rust too; the other 36 stay on
-  the JS tick path through the `ADDED_MOB_RUST_READY` flag. Legacy `shulker`
+  spawn rules in `app/data/mc263-mob-spawn-rules.json`). Item 12 ports the
+  remaining 9 handlers and 13 empty stubs to Rust, so all 39 added mobs tick
+  in Rust (`ADDED_MOB_RUST_READY` true for all 39); it also uses real
+  per-entity eyeHeight from 26.3 data, rolls piglin bartering from the real
+  `gameplay/piglin_bartering` table and confirms all 23 `natural:false` mobs
+  are absent from real biome spawn lists. Legacy `shulker`
   69 has real peek/bullet/teleport/dye AI in `ai-shulker263.js` mirrored by
   Rust `shulker_tick`. `server.js` applies bogged poison arrows and persists
   added-mob AI state across save/load. They use the same real 26.3 loot
@@ -154,11 +157,14 @@ What is **still not 26.3** on the live path:
   `minecraft:beardifier` node with real `beard_thin`, `beard_box`, `bury`,
   `encapsulate` and junction terms; strongholds included via
   `structures2_ring_positions`; Nether/End set and clear the shared d263
-  Beardifier per chunk; the post-paint pass is removed). What
-  remains: `ocean_monument` is procedural (26.3 has no monument NBT
-  templates), waterlogging neighbour fill is not reproduced, and the
-  loot/spawn approximations in gap 1 apply; Nether/End saves keep the legacy
-  cell form. Live 26.3 biome colour/effect
+  Beardifier per chunk; the post-paint pass is removed). Item 12 adds the
+  waterlogging neighbour fill loop, saves the server structure block-entity
+  maps with the world, and raises the procedural `ocean_monument` to the
+  58x23x58 y39..61 shell/roof/entrances/sponge wings/pillars/gold core.
+  What remains: the procedural `ocean_monument` is not the vanilla room
+graph/RNG (26.3 has no monument NBT templates), the loot/spawn
+  approximations in gap 1 apply, and 16 template/fossil features stay on the
+  JS fallback; Nether/End saves keep the legacy cell form. Live 26.3 biome colour/effect
   selection now uses the native 26.3 biome table (see the 2026-12-17 note at
   the end of this file); legacy 1.8 saves/worlds keep the 1.8 palette.
 
@@ -339,12 +345,12 @@ and the 26.3 generator are already live; see the dated log).
    spawners, spawn overrides, Rust template painter) and item 11 makes
    terrain adaptation real (Beardifier density pass in the JS and Rust
    terrain path; the post-paint pass is removed); structure template
-   leftovers (procedural `ocean_monument`, waterlogging neighbour fill,
-   loot/spawn details), other-entity and
-   sound approximations, entity metadata, tag helpers, decorated pot
-   behaviours, chiseled bookshelf/hanging sign block entities, legacy inline
-   item defaults, recipe tag rebuild and the 16 JS-only template/fossil
-   features remain; smithing/recipe/command/advancement changes and the
+   leftovers (procedural monument room graph/RNG, loot/spawn details),
+   other-entity approximations and 16 JS-only template/fossil features remain;
+   item 12 closed the tracked sound loops, metadata holder ids, exact tags,
+   decorated pot behaviours, chiseled bookshelf/hanging signs, inline item
+   defaults, recipe tag rebuild, waterlogging neighbour fill loop and saved
+   structure block-entity maps; smithing/recipe/command/advancement changes and the
    remaining Nether/End limits (saves keep the legacy cell form; live
    Nether/End terrain, End outer islands and biomes already run exact vanilla
    26.3 on the native Rust stages). See `docs/parity-audit-26.3.md` for the
@@ -531,9 +537,9 @@ it covers:
   `snow_layer` 78); meta-0 histogram 0: 154, 1: 54, 15: 133.
 - **Recipes and brewing:** 1,266 crafting, 116 cooking (73 smelting, 25
   blasting, 9 smoking, 9 campfire), 351 stonecutting, 30 smithing (12
-  transform, 18 trim) and 279 brewing = 2,042 recipes match 26.3. Recipe item
-  tags are pre-expanded; all 236 real item tags are in
-  `app/data/mc263-tags.json` (gap S).
+  transform, 18 trim) and 279 brewing = 2,042 recipes match 26.3. Item 12
+  rebuilds the recipe tables from the real jar and expands the 236 real item
+  tags (49 tag refs, 0 unknown/unresolved) with `--check` (closed).
 - **Block loot:** 1,201 tables in `loot263.json`, 0 unknown conditions. Legacy
   rows drop 26.3 items: 541 mapped names, 528 table-backed (517 own + 11
   shared), 13 names with no table, 5 table-backed names compiling to zero
@@ -545,16 +551,22 @@ it covers:
   non-mob types + 39 added mobs, ids 121..159); 0 mobs missing. The 39 added
   mobs have spawn, tick, damage, loot, 88 named spawn eggs, 39 models/textures,
   natural spawns (60 biomes, 16 mobs), per-mob 26.3 AI, one stats table and
-  real spawn rules (item 9). Legacy `shulker` 69 has peek/bullet/teleport/dye
+  real spawn rules (item 9); item 12 makes all 39 tick in Rust, adds real
+  eyeHeight and the real piglin barter table and audits the 23
+  `natural:false` mobs. Legacy `shulker` 69 has peek/bullet/teleport/dye
   AI mirrored in JS and Rust, bogged arrows carry poison and added-mob AI
   state survives save/load.
 - **Sounds:** 1,991 events, 1,991 `sounds.json` definitions, 9 categories,
   8,389 sample refs, 4,941 referenced oggs, 0 missing; `entity.` 928 events;
-  172 entity entries and 90 legacy mob mappings. Approximations
-  remain (gap S-M).
-- **Tags:** 643 tags (block 300, item 236, entity_type 49, enchantment 22,
-  damage_type 36), 43 enchantments, 51 damage types, 347 fuel items, 44 foods,
-  0 unresolved refs; 86 biome tags. Approximations remain (gap S).
+  172 entity entries and 90 legacy mob mappings. Item 12 wires the real loop
+  manager (biome/underwater/entity/ambient-block/minecart), closest real
+  events for remaining approximations, jukebox 1010/1011 (22-song registry),
+  real beacon loops and crossbow charge timeline, and removes fake UI clicks
+  (226-check gate); mining/footsteps stay client-local.
+- **Tags:** 643 tags (block 300, item 236, entity_type 49, enchantment 22, damage_type 36), 43 enchantments, 51 damage types, 347 fuel items, 44 foods, 0 unresolved refs; 86 biome tags. Across all tag registries: 20 registries / 883 tags in all.
+  Item 12 makes `requiresCorrectToolForDrops` exact for 470 blocks, wires
+  villager food and 33 temptation tags and adds `skeleton_horse` 148 to Rust
+  `skeletons` loot (60-check gate).
 - **Worldgen:** 240 features / 273 placed feature files, 373 placed entries
   (357 Rust + 16 template/fossil on the JS fallback), 67 biomes, 52 structure
   types, 21 structure sets, 1,511 real templates, 245 pools, 40 processor
@@ -564,10 +576,13 @@ it covers:
   spawn overrides, per-def biome gates, terrain matching and item 11 real
   Beardifier terrain adaptation, Rust template painter with 4,553 parity
   checks; item 11 also ports real 26.3 `sculk_patch`/`ScatteredOreFeature`
-  behaviour and the aquifer global fluid picker in JS and Rust). Remaining
-  approximations: procedural `ocean_monument`,
-  waterlogging neighbour fill, loot/spawn details and in-memory block entity
-  maps (gap S).
+  behaviour and the aquifer global fluid picker in JS and Rust). Item 12
+  adds the waterlogging neighbour fill loop, saves the server structure
+  block-entity maps and improves the procedural `ocean_monument` to
+  58x23x58 y39..61; remaining approximations are the procedural monument room
+  graph/RNG, loot/spawn details and 16 template/fossil features on the JS
+  fallback.
 - **Decorated pots:** 23 sherd items and 4 faces live with recipe, sync, save,
-  drop and render; wobble, insert/remove clicks, comparator, brushing and 6
-  archaeology loot tables remain (gap S).
+  drop and render; item 12 wires wobble, insert/remove clicks/sounds,
+  comparator by item, brushing and the 6 archaeology loot tables (103-check
+  gate). Chiseled bookshelf and hanging signs are wired too (258-check gate).

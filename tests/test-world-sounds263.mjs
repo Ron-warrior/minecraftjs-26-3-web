@@ -554,15 +554,16 @@ function expectEvent(s, ev, label, opts = {}) {
     expectEvent(vs, 'block.chest.close', 'chest ' + kind + ' close', { pos: [10.5, 64.5, 10.5], entityId: key });
     ok('chest ' + kind + ' close has no soft click double', !hasEvent(vs, 'ui.button.click'), JSON.stringify(eventsOf(vs)));
   }
-  // generic container open/close approximations (real-only ui.button.click)
+  // vanilla 26.3: crafting/furnace/hopper/anvil/enchanting/beacon/brewing
+  // windows open and close silently; crafting output take is silent too.
   s.put(5, 64, 3, st(blockId('crafting_table'), 0));
   clear(s); s.interactBlock(5, 64, 3);
-  expectEvent(s, 'ui.button.click', 'crafting table open ui click approximation', { atPlayer: true });
   ok('crafting table open sends open_window', s.openWin && s.openWin.win.type === 'minecraft:crafting_table');
+  ok('crafting table open has no fake ui.button.click', !hasEvent(s, 'ui.button.click'), JSON.stringify(eventsOf(s)));
   clear(s); s.onCloseWindow({ windowId: s.openWin.id });
-  expectEvent(s, 'ui.button.click', 'generic container close ui click approximation', { atPlayer: true });
+  ok('generic container close has no fake ui.button.click', !hasEvent(s, 'ui.button.click'), JSON.stringify(eventsOf(s)));
   clear(s); s.onCraftTake(1, 1, 0);
-  expectEvent(s, 'entity.item.pickup', 'crafting output take approximation', { atPlayer: true });
+  ok('crafting output take has no fake item pickup', !hasEvent(s, 'entity.item.pickup'), JSON.stringify(eventsOf(s)));
   // anvil use / break / destroy / fall land
   const av = { slots: [item(277, { damage: 1000 }), null, item(277, { damage: 0 })], name: 'Digger', cost: 1, mat: 0 };
   s.anvils.set('7,64,7', av);
@@ -632,18 +633,18 @@ function expectEvent(s, ev, label, opts = {}) {
   clear(fs2); fs2.campfiresTick();
   expectEvent(fs2, 'block.campfire.crackle', 'campfire crackle', { pos: [3.5, 64.5, 2.5] });
 
-  // jukebox world_event 1005 play/stop + real music_disc event exists
+  // real 26.3 jukebox LevelEvent 1010 play (jukebox song id) / 1011 stop
   const js = makeServer();
   js.put(2, 64, 2, st(blockId('jukebox'), 0));
   const rec = item(2256, { count: 1 });
   clear(js); js.jukeboxUse(2, 64, 2, rec);
-  const playEv = js.sent.find((p) => p && p.name === 'world_event' && p.effectId === 1005 && p.data === 2256);
-  ok('jukebox insert sends world_event 1005 with the disc item id', !!playEv && playEv.location.x === 2 && playEv.location.z === 2);
+  const playEv = js.sent.find((p) => p && p.name === 'world_event' && p.effectId === 1010 && p.data === 1);
+  ok('jukebox insert sends world_event 1010 with the jukebox song id', !!playEv && playEv.location.x === 2 && playEv.location.z === 2);
   ok('jukebox disc id 2256 resolves a real 26.3 music_disc event', resolveSoundEvent263('music_disc.13') === 'music_disc.13' &&
     soundCategory263('music_disc.13') === 'record' && soundRange263('music_disc.13', 4) === 64);
   clear(js); js.jukeboxUse(2, 64, 2, null);
-  ok('jukebox eject sends world_event 1005 data 0 (stop)',
-    js.sent.some((p) => p && p.name === 'world_event' && p.effectId === 1005 && p.data === 0));
+  ok('jukebox eject sends world_event 1011 (stop)',
+    js.sent.some((p) => p && p.name === 'world_event' && p.effectId === 1011));
 }
 
 // ===========================================================================
@@ -748,14 +749,22 @@ function expectEvent(s, ev, label, opts = {}) {
   s.shots.set(991, { id: 991, x: 4, y: 65, z: 4, vx: 0, vy: 0, vz: 0, baseDamage: 2, owner: null });
   s.arrowHitPlayer(991, s.shots.get(991));
   expectEvent(s, 'entity.arrow.hit_player', 'arrow hit player', { pos: [4, 65, 4] });
-  // crossbow loading_start + loading_end + shoot
+  // crossbow real 26.3 charge timeline: start at 20 % (tick 5 of 25), middle
+  // at 50 % (tick 13), end at 100 % (tick 25); release shoots.
   held(s, item(rowId('crossbow'), { count: 1, damage: 0 }));
   s.sinv.main[1] = item(rowId('arrow'), { count: 5 });
-  s.bowDrawStart = 0; s.bowDrawCrossbow = false; clear(s);
+  s.bowDrawStart = 0; s.bowDrawCrossbow = false; s.tickN = 40; clear(s);
   s.useHeldItem();
-  expectEvent(s, 'item.crossbow.loading_start', 'crossbow loading start', { atPlayer: true });
-  s.tickN = 60; clear(s); s.shootBow();
-  expectEvent(s, 'item.crossbow.loading_end', 'crossbow loading end', { atPlayer: true });
+  ok('crossbow use starts charging silently', !hasEvent(s, 'item.crossbow.loading_start'), JSON.stringify(eventsOf(s)));
+  s.tickN = 44; clear(s); s.crossbowTick();
+  ok('crossbow charge tick 4 makes no sound', eventsOf(s).length === 0, JSON.stringify(eventsOf(s)));
+  s.tickN = 45; clear(s); s.crossbowTick();
+  expectEvent(s, 'item.crossbow.loading_start', 'crossbow loading start at 20 %', { atPlayer: true });
+  s.tickN = 53; clear(s); s.crossbowTick();
+  expectEvent(s, 'item.crossbow.loading_middle', 'crossbow loading middle at 50 %', { atPlayer: true });
+  s.tickN = 65; clear(s); s.crossbowTick();
+  expectEvent(s, 'item.crossbow.loading_end', 'crossbow loading end at 100 %', { atPlayer: true });
+  clear(s); s.shootBow();
   expectEvent(s, 'item.crossbow.shoot', 'crossbow shoot', { pos: [2.5, 65.5, 2.5] });
 
   // buckets fill/empty water and lava

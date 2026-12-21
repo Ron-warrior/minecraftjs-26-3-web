@@ -178,7 +178,7 @@ pub fn eval_cond(c: &Cond, ctx: &Ctx, rng: &mut u64) -> bool {
         Cond::EntityTag { who, tag } => {
             let k = ctx.who_kind(*who);
             match tag {
-                0 => k == 51 || k == 111 || k == 125 || k == 143 || k == 156,
+                0 => k == 51 || k == 111 || k == 125 || k == 143 || k == 148 || k == 156,
                 _ => false,
             }
         }

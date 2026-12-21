@@ -5,13 +5,25 @@
 // the core client, the singleplayer server module and Node tests can all
 // import it.
 //
-// Families: item, block, entity_type, enchantment, damage_type. Tag keys and
-// values are bare resource names ("planks", "oak_planks"); nested "#tag"
-// references in the raw registry are expanded once and cached here (the same
-// flattened "vanilla tag table" that mc263-tags.json stores).
+// Families: all 20 tag registries in the 26.3 client jar, including the five
+// core gameplay families (item, block, entity_type, enchantment, damage_type)
+// plus banner_pattern, dialog, fluid, game_event, instrument, painting_variant,
+// point_of_interest_type, potion, timeline, villager_trade and the five worldgen
+// registries (worldgen/biome, feature, flat_level_generator_preset, structure,
+// world_preset). Tag
+// keys and values are bare resource names ("planks", "oak_planks"); nested
+// "#tag" references in the raw registry are expanded once and cached here (the
+// same flattened "vanilla tag table" that mc263-tags.json stores).
 import DATA from './tags263-data.js';
 
-export const TAG_FAMILIES = Object.freeze(['item', 'block', 'entity_type', 'enchantment', 'damage_type']);
+export const TAG_FAMILIES = Object.freeze([
+  'banner_pattern', 'block', 'damage_type', 'dialog', 'enchantment',
+  'entity_type', 'fluid', 'game_event', 'instrument', 'item',
+  'painting_variant', 'point_of_interest_type', 'potion', 'timeline',
+  'villager_trade', 'worldgen/biome', 'worldgen/feature',
+  'worldgen/flat_level_generator_preset', 'worldgen/structure',
+  'worldgen/world_preset',
+]);
 
 /** Strip a "minecraft:" namespace and a leading "#" tag marker. */
 export function bare263Tag(name) {
@@ -124,6 +136,12 @@ export function foodInfo263(name) {
   return (DATA.foods && DATA.foods[bare263Tag(name)]) || null;
 }
 export function foodNames263() { return Object.keys(DATA.foods || {}).sort(); }
+/** Real 26.3 villager_food component nutrition for an item name (0 = not villager food). */
+export function villagerFood263(name) {
+  return (DATA.villagerFood && DATA.villagerFood[bare263Tag(name)]) | 0;
+}
+/** Item names carrying the 26.3 villager_food component (bread, carrot, potato, beetroot). */
+export function villagerFoodNames263() { return Object.keys(DATA.villagerFood || {}).sort(); }
 
 export function itemDefaults263(name) {
   return (DATA.itemDefaults && DATA.itemDefaults[bare263Tag(name)]) || null;
@@ -268,7 +286,8 @@ export function tagTableSummary263() {
 export default {
   TAG_FAMILIES, bare263Tag, listTags263, tag263, tagSet263, hasTag263, tagsOf263, hasAnyTag263,
   tagCounts263, tagTableSummary263,
-  fuelInfo263, fuelBurnTime263, isFuel263, fuelNames263, foodInfo263, foodNames263, itemDefaults263, itemEnchantability263,
+  fuelInfo263, fuelBurnTime263, isFuel263, fuelNames263, foodInfo263, foodNames263,
+  villagerFood263, villagerFoodNames263, itemDefaults263, itemEnchantability263,
   repairItems263, canRepairWith263, toolComponent263, toolRuleFor263, toolHasTagRule263,
   enchantments263, enchantment263, enchantmentId263, enchantmentsInTag263, enchantsExclusive263,
   enchantmentCost263, enchantmentSupports263, enchantmentPrimary263,

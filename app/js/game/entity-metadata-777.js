@@ -15,6 +15,8 @@ import {
   metadataSerializerName263, metadataCoerce263,
   entityMetaEntry263, entityMetaField263, entityMetaIndex263, entityMetadataEntries263,
 } from '../world/entityMetadata263.js';
+import { normalizeParticle263, particleInfo263, particleId263 } from '../world/particles263.js';
+import { variantId263, variantName263, VARIANT_SERIALIZER_REGISTRY263 } from '../world/entityVariants263.js';
 
 export const META_END = 0xff;
 export const META_MAX_INDEX = 254;
@@ -155,31 +157,148 @@ function toSlotValue(v) {
   return { count, id, added: v.added || [], removed: v.removed || [] };
 }
 
-const EXTRA_PARTICLE_KEYS = ['data', 'color', 'colour', 'blockState', 'state', 'item', 'scale',
-  'from', 'to', 'roll', 'power', 'alpha', 'r', 'g', 'b'];
+const PARTICLE_DATA_FIELDS263 = Object.freeze({
+  block: ['blockState'], color: ['color'], spell: ['color', 'power'],
+  power: ['power'], dust: ['color', 'scale'],
+  dust_color_transition: ['from', 'to', 'scale'], item: ['item'],
+  sculk_charge: ['roll'], shriek: ['delay'], trail: ['target', 'color', 'duration'],
+  vibration: ['destination', 'arrivalInTicks'], geyser: ['waterBlocks'],
+  geyser_base: ['waterBlocks', 'burstImpulseBase'],
+});
+
+function particleHasExtra(value) {
+  if (!value || typeof value !== 'object') return false;
+  const p = particleInfo263(value);
+  if (!p) return false;
+  const allowed = new Set(['id', 'name', 'kind', 'particleId', 'type']);
+  for (const f of PARTICLE_DATA_FIELDS263[p.kind] || []) allowed.add(f);
+  // Accept common alternate spellings as data fields too.
+  for (const k of ['colour', 'scale', 'block_state', 'state', 'stack', 'fromColor', 'toColor', 'life', 'target', 'destination', 'positionSource']) {
+    if (k in value) allowed.add(k);
+  }
+  return Object.keys(value).some((k) => !allowed.has(k));
+}
+
+function writeParticleItemTemplate(w, value) {
+  const slot = toSlotValue(value);
+  if (!slot || !slot.count) throw new TypeError('ITEM particle needs a non-empty item stack');
+  w.varint(slot.id).varint(slot.count);
+  const added = Array.isArray(slot.added) ? slot.added : [];
+  const removed = Array.isArray(slot.removed) ? slot.removed : [];
+  w.varint(added.length).varint(removed.length);
+  for (const c of added) {
+    const cid = Number.isInteger(c.id) ? c.id : 0;
+    w.varint(cid);
+    writeNbtAnonymous(w, c.value ?? c.nbt ?? { t: 10, v: {} });
+  }
+  for (const c of removed) w.varint(Number.isInteger(c.id) ? c.id : 0);
+}
+
+function readParticleItemTemplate(r) {
+  const id = r.varint();
+  const count = r.varint();
+  if (!id || !count) return null;
+  const nAdd = r.varint(), nRem = r.varint();
+  if (nAdd < 0 || nAdd > 1024 || nRem < 0 || nRem > 1024) throw new Error('Invalid particle item components');
+  const added = [], removed = [];
+  for (let i = 0; i < nAdd; i++) added.push({ id: r.varint(), value: readNbtAnonymous(r) });
+  for (let i = 0; i < nRem; i++) removed.push({ id: r.varint() });
+  return { count, id, added, removed };
+}
+
+function writePositionSource263(w, destination) {
+  const d = destination || { type: 'block', pos: { x: 0, y: 0, z: 0 } };
+  if (d.type === 'entity') {
+    w.varint(1).varint(d.entityId | 0).f32(Number.isFinite(d.yOffset) ? d.yOffset : 0);
+  } else {
+    const p0 = d.pos || d;
+    w.varint(0);
+    w.i64(((BigInt(p0.x | 0) & 0x3ffffffn) << 38n) | ((BigInt(p0.z | 0) & 0x3ffffffn) << 12n) | (BigInt(p0.y | 0) & 0xfffn));
+  }
+}
+
+function readPositionSource263(r) {
+  const type = r.varint();
+  if (type === 1) return { type: 'entity', entityId: r.varint(), yOffset: r.f32() };
+  if (type === 0) {
+    const v = r.i64();
+    const x = Number(BigInt.asIntN(26, v >> 38n));
+    const y = Number(BigInt.asIntN(12, v));
+    const z = Number(BigInt.asIntN(26, (v >> 12n) & 0x3ffffffn));
+    return { type: 'block', pos: { x, y, z } };
+  }
+  throw new Error('Unknown 26.3 position source type ' + type);
+}
+
+function writeParticleData263(w, p) {
+  switch (p.kind) {
+    case 'simple': break;
+    case 'block': w.varint(p.blockState | 0); break;
+    case 'color': w.varint(p.color | 0); break;
+    case 'spell': w.varint(p.color | 0).f32(p.power); break;
+    case 'power': w.f32(p.power); break;
+    case 'dust': w.varint(p.color | 0).f32(p.scale); break;
+    case 'dust_color_transition': w.varint(p.from | 0).varint(p.to | 0).f32(p.scale); break;
+    case 'item': writeParticleItemTemplate(w, p.item); break;
+    case 'vibration': writePositionSource263(w, p.destination); w.varint(p.arrivalInTicks | 0); break;
+    case 'trail': w.f64(p.target.x).f64(p.target.y).f64(p.target.z).varint(p.color | 0).varint(p.duration | 0); break;
+    case 'sculk_charge': w.f32(p.roll); break;
+    case 'shriek': w.varint(p.delay | 0); break;
+    case 'geyser': w.varint(p.waterBlocks | 0); break;
+    case 'geyser_base': w.varint(p.waterBlocks | 0).f32(p.burstImpulseBase); break;
+    default: throw new Error('No 26.3 particle codec for ' + p.kind);
+  }
+}
+
+function readParticleData263(r, id) {
+  const info = particleInfo263(id);
+  if (!info) return {};
+  switch (info.kind) {
+    case 'simple': return {};
+    case 'block': return { blockState: r.varint() };
+    case 'color': return { color: r.varint() };
+    case 'spell': return { color: r.varint(), power: r.f32() };
+    case 'power': return { power: r.f32() };
+    case 'dust': return { color: r.varint(), scale: r.f32() };
+    case 'dust_color_transition': return { from: r.varint(), to: r.varint(), scale: r.f32() };
+    case 'item': return { item: readParticleItemTemplate(r) };
+    case 'vibration': return { destination: readPositionSource263(r), arrivalInTicks: r.varint() };
+    case 'trail': return { target: { x: r.f64(), y: r.f64(), z: r.f64() }, color: r.varint(), duration: r.varint() };
+    case 'sculk_charge': return { roll: r.f32() };
+    case 'shriek': return { delay: r.varint() };
+    case 'geyser': return { waterBlocks: r.varint() };
+    case 'geyser_base': return { waterBlocks: r.varint(), burstImpulseBase: r.f32() };
+    default: throw new Error('No 26.3 particle codec for ' + info.kind);
+  }
+}
 
 function writeParticle(w, value, opts) {
-  const p = metadataCoerce263('PARTICLE', value);
-  w.varint(p.id);
+  const id = particleId263(value);
+  if (id < 0) throw new TypeError('Unknown 26.3 particle ' + JSON.stringify(value));
+  w.varint(id);
   if (typeof opts.writeParticleData === 'function') {
-    opts.writeParticleData(w, p, opts);
+    opts.writeParticleData(w, value, opts);
     return;
   }
-  for (const k of EXTRA_PARTICLE_KEYS) {
-    if (p[k] !== undefined) {
-      throw new Error('PARTICLE data field ' + k + ' needs opts.writeParticleData');
-    }
+  const p = normalizeParticle263(value);
+  if (p.kind === 'simple' && particleHasExtra(value)) {
+    const bad = Object.keys(value).filter((k) => !['id', 'name', 'kind', 'particleId', 'type'].includes(k));
+    throw new Error('PARTICLE data field ' + bad[0] + ' is not valid for simple particle ' + p.name);
   }
+  writeParticleData263(w, p);
 }
 
 function readParticle(r, opts) {
   const id = r.varint();
-  if (id < 0) throw new Error('Invalid particle id ' + id);
+  if (id < 0 || id > 127) throw new Error('Invalid 26.3 particle id ' + id);
+  const info = particleInfo263(id);
   const out = { id };
   if (typeof opts.readParticleData === 'function') {
     const extra = opts.readParticleData(r, id, opts);
     if (extra && typeof extra === 'object') Object.assign(out, extra);
+    return out;
   }
+  if (info && info.kind !== 'simple') Object.assign(out, readParticleData263(r, id));
   return out;
 }
 
@@ -200,12 +319,15 @@ function readOptionalGlobalPos(r, opts) {
   return { dimension, x: p.x, y: p.y, z: p.z };
 }
 
-function resolveVariantId(name, opts) {
+function resolveVariantId(name, opts, serializerName) {
   if (typeof opts.variantId === 'function') {
     const id = opts.variantId(name);
     if (Number.isInteger(id) && id >= 0) return id;
   }
   if (opts.variants && Number.isInteger(opts.variants[name])) return opts.variants[name];
+  const reg = VARIANT_SERIALIZER_REGISTRY263[serializerName] || null;
+  const id = reg ? variantId263(reg, name) : -1;
+  if (id >= 0) return id;
   throw new Error('Variant name ' + name + ' needs a registry id (opts.variantId or opts.variants)');
 }
 
@@ -276,11 +398,15 @@ export function writeMetadataValue777(w, serializerIdOrName, value, opts = {}) {
     case 'OPTIONAL_LIVING_ENTITY_REFERENCE':
       if (v === null) w.bool(false);
       else {
+        let uuid = v;
         if (typeof v === 'number') {
-          throw new TypeError('OPTIONAL_LIVING_ENTITY_REFERENCE wire value must be a UUID string, got entity id ' + v);
+          if (typeof opts.entityUuid === 'function') uuid = opts.entityUuid(v);
+          if (typeof uuid !== 'string' || !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(uuid)) {
+            throw new TypeError('OPTIONAL_LIVING_ENTITY_REFERENCE wire value must be a UUID string, got entity id ' + v);
+          }
         }
         w.bool(true);
-        w.uuid(v);
+        w.uuid(uuid);
       }
       break;
     case 'BLOCK_STATE': w.varint(v); break;
@@ -304,7 +430,7 @@ export function writeMetadataValue777(w, serializerIdOrName, value, opts = {}) {
     case 'DYE_COLOR': w.varint(v); break;
     default:
       if (typeof v === 'string') {
-        w.varint(resolveVariantId(v, opts));
+        w.varint(resolveVariantId(v, opts, name));
       } else {
         w.varint(v);
       }
@@ -500,8 +626,8 @@ const SELF_TEST_SAMPLES = {
   OPTIONAL_LIVING_ENTITY_REFERENCE: '12345678-1234-5678-1234-567812345678',
   BLOCK_STATE: 1234,
   OPTIONAL_BLOCK_STATE: 77,
-  PARTICLE: { id: 3 },
-  PARTICLES: [{ id: 1 }, { id: 2 }],
+  PARTICLE: { id: 28, color: 0x336699 },
+  PARTICLES: [{ id: 1, blockState: 5 }, { id: 21, color: 0x336699, scale: 1.5 }],
   VILLAGER_DATA: { type: 1, profession: 2, level: 3 },
   OPTIONAL_UNSIGNED_INT: 42,
   POSE: 5,

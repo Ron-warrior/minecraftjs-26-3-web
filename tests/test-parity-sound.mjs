@@ -27,7 +27,7 @@ eq('radius ignores the sample volume on 1.8.9', sampleAttenuation(2, { volume: 0
 eq('radius at volume 0.15 (step sound) is 16', sampleAttenuation(0.15, { volume: 1 }), 16);
 ok('radius uses float rounding (Math.fround)', sampleAttenuation(1.00000001, {}) === 16);
 ok('play() passes the radius as maxDistance', /maxDistance: sampleAttenuation\(volume,def\)/.test(source));
-ok('looped sounds use the same radius helper', /maxDistance: sampleAttenuation\(1,def\)/.test(source));
+ok('looped sounds use the same radius helper', /const maxDistance = Number\.isFinite\(opts\.maxDistance263\) \? opts\.maxDistance263 : sampleAttenuation\(1, def\);/.test(source));
 ok('the network SoundEvent range is not used for attenuation', !/\.range\b/.test(source));
 
 // ---- 2. Sample selection: weighted, and no server seed on a 1.8.9 target ----

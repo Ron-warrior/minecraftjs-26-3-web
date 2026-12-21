@@ -1,0 +1,241 @@
+{
+  "version": "26.3",
+  "source": "net/minecraft/world/entity/SpawnPlacements.class <clinit> (client.jar); types without an entry use SpawnPlacements.getPlacementType default NO_RESTRICTIONS, getHeightmapType default MOTION_BLOCKING_NO_LEAVES, and checkSpawnRules default true",
+  "count": 39,
+  "entities": {
+    "allay": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": null,
+      "registered": false
+    },
+    "armadillo": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Armadillo.checkArmadilloSpawnRules",
+      "registered": true
+    },
+    "axolotl": {
+      "placement": "IN_WATER",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Axolotl.checkAxolotlSpawnRules",
+      "registered": true
+    },
+    "bee": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": null,
+      "registered": false
+    },
+    "bogged": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkMonsterSpawnRules",
+      "registered": true
+    },
+    "breeze": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkAnyLightMonsterSpawnRules",
+      "registered": true
+    },
+    "camel": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Camel.checkCamelSpawnRules",
+      "registered": true
+    },
+    "camel_husk": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkSurfaceMonstersSpawnRules",
+      "registered": true
+    },
+    "cat": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Animal.checkAnimalSpawnRules",
+      "registered": true
+    },
+    "copper_golem": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": null,
+      "registered": false
+    },
+    "creaking": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkMonsterSpawnRules",
+      "registered": true
+    },
+    "elder_guardian": {
+      "placement": "IN_WATER",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Guardian.checkGuardianSpawnRules",
+      "registered": true
+    },
+    "fox": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Fox.checkFoxSpawnRules",
+      "registered": true
+    },
+    "frog": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Frog.checkFrogSpawnRules",
+      "registered": true
+    },
+    "happy_ghast": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Animal.checkAnimalSpawnRules",
+      "registered": true
+    },
+    "glow_squid": {
+      "placement": "IN_WATER",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "GlowSquid.checkGlowSquidSpawnRules",
+      "registered": true
+    },
+    "goat": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Goat.checkGoatSpawnRules",
+      "registered": true
+    },
+    "hoglin": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Hoglin.checkHoglinSpawnRules",
+      "registered": true
+    },
+    "illusioner": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkMonsterSpawnRules",
+      "registered": true
+    },
+    "mule": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Animal.checkAnimalSpawnRules",
+      "registered": true
+    },
+    "nautilus": {
+      "placement": "IN_WATER",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "AbstractNautilus.checkNautilusSpawnRules",
+      "registered": true
+    },
+    "panda": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Animal.checkAnimalSpawnRules",
+      "registered": true
+    },
+    "parched": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkSurfaceMonstersSpawnRules",
+      "registered": true
+    },
+    "piglin": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Piglin.checkPiglinSpawnRules",
+      "registered": true
+    },
+    "piglin_brute": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": null,
+      "registered": false
+    },
+    "pillager": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "PatrollingMonster.checkPatrollingMonsterSpawnRules",
+      "registered": true
+    },
+    "ravager": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkMonsterSpawnRules",
+      "registered": true
+    },
+    "skeleton_horse": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "SkeletonHorse.checkSkeletonHorseSpawnRules",
+      "registered": true
+    },
+    "sniffer": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": null,
+      "registered": false
+    },
+    "strider": {
+      "placement": "IN_LAVA",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Strider.checkStriderSpawnRules",
+      "registered": true
+    },
+    "sulfur_cube": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "SulfurCube.checkSulfurCubeSpawnRules",
+      "registered": true
+    },
+    "tadpole": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": null,
+      "registered": false
+    },
+    "trader_llama": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Animal.checkAnimalSpawnRules",
+      "registered": true
+    },
+    "wandering_trader": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Mob.checkMobSpawnRules",
+      "registered": true
+    },
+    "warden": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkMonsterSpawnRules",
+      "registered": true
+    },
+    "wither_skeleton": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkMonsterSpawnRules",
+      "registered": true
+    },
+    "zoglin": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkAnyLightMonsterSpawnRules",
+      "registered": true
+    },
+    "zombie_nautilus": {
+      "placement": "NO_RESTRICTIONS",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": null,
+      "registered": false
+    },
+    "zombie_villager": {
+      "placement": "ON_GROUND",
+      "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+      "predicate": "Monster.checkMonsterSpawnRules",
+      "registered": true
+    }
+  }
+}

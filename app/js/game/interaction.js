@@ -773,7 +773,7 @@ export class Interaction {
     const x = pos.x + d[0], y = pos.y + d[1], z = pos.z + d[2];
     const b = blocks[g.world.getState(x, y, z) >> 4];
     if (!b || b.name !== 'fire') return false;
-    g.sound.onWorldEvent({ effectId: 1004, location: { x, y, z }, data: 0 });
+    g.sound.onWorldEvent({ effectId: 1009, location: { x, y, z }, data: 0 });
     g.world.setState(x, y, z, 0);
     return true;
   }
@@ -1000,6 +1000,15 @@ export class Interaction {
     const st = w.getState(t.x, t.y, t.z), b = blocks[st >> 4];
     const above = (y) => blocks[w.getState(t.x, y, t.z) >> 4];
     const air = (bb) => !bb || bb.id === 0;
+    // 26.3 BrushItem.useOn: right-clicking a block starts the 200-tick use;
+    // the server starts brushing on its next ticks and sends block updates.
+    const heldName = g.items && typeof g.items.name === 'function' ? g.items.name(held.id) : '';
+    const heldDef = g.items && typeof g.items.def === 'function' ? g.items.def(held.id) : null;
+    if ((heldName === 'brush' || heldName === 'minecraft:brush' || (heldDef && heldDef.name === 'brush')) && b && b.id !== 0) {
+      this.player.usingItem = true;
+      this.useTicks = 0;
+      return true;
+    }
     // Item-3 families (boats, carts, frames, paintings, lead) are never block
     // items, even when a caller hands in a canonical item with a placeholder
     // id; resolve them before the ItemBlock placer path.

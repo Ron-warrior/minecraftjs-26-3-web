@@ -106,7 +106,7 @@ function tick(s, n) { for (let i = 0; i < n; i++) { s.tickN++; s.lingeredTick();
   assert(spawn && spawn.name263 === 'minecraft:area_effect_cloud' && spawn.entity263 && spawn.entity263.id === 3 &&
     spawn.entity263.width === 6 && spawn.entity263.height === 0.5, 'cloud packet carries the real 26.3 area_effect_cloud entity data');
   assert(s.sent.some((p) => p.name === 'named_sound_effect' && p.soundName === 'entity.splash_potion.break'), 'cloud plays the 26.3 break sound event');
-  const puffs = s.sent.filter((p) => p.name === 'world_particles' && p.particleId === 15);
+  const puffs = s.sent.filter((p) => p.name === 'world_particles' && p.particleId === 28);
   assert(puffs.length > 0, 'the cloud sends coloured potion particles (mobSpell)');
   const c = cloud.color;
   assert(puffs[0].offsetX === ((c >> 16) & 255) / 255 && puffs[0].offsetY === ((c >> 8) & 255) / 255,

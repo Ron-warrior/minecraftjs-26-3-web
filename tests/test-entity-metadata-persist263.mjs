@@ -303,7 +303,7 @@ const save3 = { expected: {}, before: {} };
   s3.lingered.set(3005, cloud);
   save3.expected.cloud = metaOf('area_effect_cloud', cloudMetaValues263(cloud));
   ok('cloud metadata before save: radius 8 = 2.25, waiting 9 = true, particle 10 carries colour',
-    save3.expected.cloud[8] === 2.25 && save3.expected.cloud[9] === true && save3.expected.cloud[10] && save3.expected.cloud[10].id === 15 && save3.expected.cloud[10].color === (0x336699 >>> 0),
+    save3.expected.cloud[8] === 2.25 && save3.expected.cloud[9] === true && save3.expected.cloud[10] && save3.expected.cloud[10].id === 28 && save3.expected.cloud[10].color === (0x336699 >>> 0),
     J(save3.expected.cloud));
 
   // ---- boats --------------------------------------------------------------

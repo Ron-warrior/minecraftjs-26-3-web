@@ -266,7 +266,7 @@ const SAMPLES_NONNULL = {
   OPTIONAL_LIVING_ENTITY_REFERENCE: '12345678-1234-5678-1234-567812345678',
   OPTIONAL_BLOCK_STATE: 1234, OPTIONAL_UNSIGNED_INT: 4000000000,
   OPTIONAL_GLOBAL_POS: { dimension: 'minecraft:overworld', x: -5, y: 70, z: 12 },
-  PARTICLE: { id: 7 }, PARTICLES: [{ id: 1 }, { id: 2 }],
+  PARTICLE: { id: 12 }, PARTICLES: [{ id: 12 }, { id: 12 }],
   COMPONENT: 'Plain text', BOOLEAN: true, BYTE: 127, INT: 2147483647, FLOAT: 1.5,
   LONG: 1234567890123, POSE: 5, RESOLVABLE_PROFILE: {
     uuid: '12345678-1234-5678-1234-567812345678', name: 'Steve',
@@ -354,12 +354,13 @@ const SAMPLES_NONNULL = {
       const back = readMetadataValue777(new Reader(w.build()), 'PARTICLE', { readParticleData: (rr) => ({ color: rr.i32() }) });
       return back.id === 3 && back.color === 5;
     })());
-  check('variant name needs resolver', throws(() => writeMetadataValue777(new Writer(), 'CAT_VARIANT', 'black')) &&
-    (() => {
-      const w = new Writer();
-      writeMetadataValue777(w, 'CAT_VARIANT', 'black', { variants: { black: 5 } });
-      return readMetadataValue777(new Reader(w.build()), 'CAT_VARIANT') === 5;
-    })());
+  check('variant name resolves through the real 26.3 registry and opts.variants overrides it', (() => {
+    const id = readMetadataValue777(new Reader(writeMetadataValue777(new Writer(), 'CAT_VARIANT', 'black').build()), 'CAT_VARIANT');
+    const w = new Writer();
+    writeMetadataValue777(w, 'CAT_VARIANT', 'black', { variants: { black: 5 } });
+    const over = readMetadataValue777(new Reader(w.build()), 'CAT_VARIANT');
+    return id === 1 && over === 5;
+  })());
 }
 
 // ---- 8. entity metadata frame encode/decode ------------------------------------

@@ -100,6 +100,7 @@ const PTRS = (() => {
   take('projMobs', ENTITY_MAX_MOBS * ENTITY_MOB_STRIDE * 8, 8);
   take('rowLoaded', ENTITY_MAX_MOBS, 8);
   take('vstock', ENTITY_MAX_MOBS * ENTITY_VILLAGER_SLOTS * 2 * 8, 8);
+  take('shots', 256 * 2 * 8, 8);
   take('pages', PAGES * 4096 * 2, 16);
   take('pageDir', PAGE_DIR_SLOTS * 4 * 4, 8);
   take('skyTop', SKY_CHUNKS * 256 * 2, 8);
@@ -158,7 +159,7 @@ export function createEntityWasm263(opts = {}) {
   let entsView = null, spawnsView = null, itemsView = null, projView = null, evView = null;
   let mobExtraView = null, spawnExtraView = null, projExtraView = null, projMobsView = null;
   let rowLoadedView = null, vstockView = null, pagesView = null, pageDirView = null, skyTopView = null, skyDirView = null;
-  let rngView = null, phView = null, eidView = null, cntView = null;
+  let rngView = null, phView = null, eidView = null, cntView = null, shotsView = null;
   let tables = deriveTables(env.tables ? null : (env.blocks || env.blockDef || null));
   if (env.tables) {
     for (const k of ['solid', 'sky', 'opaque']) {
@@ -209,6 +210,7 @@ export function createEntityWasm263(opts = {}) {
       projMobsView = new Float64Array(b, PTRS.projMobs, ENTITY_MAX_MOBS * ENTITY_MOB_STRIDE);
       rowLoadedView = new Uint8Array(b, PTRS.rowLoaded, ENTITY_MAX_MOBS);
       vstockView = new Float64Array(b, PTRS.vstock, ENTITY_MAX_MOBS * ENTITY_VILLAGER_SLOTS * 2);
+      shotsView = new Float64Array(b, PTRS.shots, 256 * 2);
       pagesView = new Uint16Array(b, PTRS.pages, PAGES * 4096);
       pageDirView = new Int32Array(b, PTRS.pageDir, PAGE_DIR_SLOTS * 4);
       skyTopView = new Int16Array(b, PTRS.skyTop, SKY_CHUNKS * 256);
@@ -239,6 +241,9 @@ export function createEntityWasm263(opts = {}) {
     if (typeof raw.entity_mobs_villager_setup === 'function') {
       raw.entity_mobs_villager_setup(PTRS.vstock, ENTITY_MAX_MOBS, ENTITY_VILLAGER_SLOTS);
     }
+    if (typeof raw.entity_mobs_shots_setup === 'function') {
+      raw.entity_mobs_shots_setup(PTRS.shots, 256);
+    }
   }
 
   // Host look direction + mob-griefing rule for the Rust special-mob kernels.
@@ -248,6 +253,31 @@ export function createEntityWasm263(opts = {}) {
     const pitch = Number.isFinite(Number(ctx.playerPitch)) ? Number(ctx.playerPitch) : 0;
     const grief = ctx.mobGriefing === undefined ? 1 : (ctx.mobGriefing ? 1 : 0);
     raw.entity_mobs_host_setup(yaw, pitch, grief);
+    if (typeof raw.entity_mobs_host_setup2 === 'function') {
+      let flags = 0;
+      if (ctx.sneaking) flags |= 1;
+      if (ctx.sprinting) flags |= 2;
+      if (ctx.goldArmor) flags |= 4;
+      if (ctx.fishHeld) flags |= 8;
+      if (ctx.steered) flags |= 16;
+      if (ctx.noHarm) flags |= 32;
+      const rh = Number.isFinite(Number(ctx.ridingHorse)) ? Number(ctx.ridingHorse) : -1;
+      const rs = Number.isFinite(Number(ctx.ridingStrider)) ? Number(ctx.ridingStrider) : -1;
+      raw.entity_mobs_host_setup2(rh, rs, flags);
+    }
+  }
+
+  function writeShots(shots) {
+    if (!shotsView) return;
+    shotsView.fill(0, 0, 256 * 2);
+    if (!Array.isArray(shots)) return;
+    const n = Math.min(shots.length, 256);
+    for (let i = 0; i < n; i++) {
+      const p = shots[i];
+      if (!p) continue;
+      shotsView[i * 2] = Number.isFinite(p[0]) ? p[0] : 0;
+      shotsView[i * 2 + 1] = Number.isFinite(p[1]) ? p[1] : 0;
+    }
   }
 
   // Per-mob villager inventory <-> Rust buffer (8 slots x [id, count]).
@@ -681,6 +711,7 @@ export function createEntityWasm263(opts = {}) {
       if (truncated) (st.truncated = (st.truncated || 0) + truncated);
       writeExtras(mobExtraView, ctx.extras, n, ENTITY_MOBX_STRIDE);
       writeHostOpts(ctx);
+      writeShots(ctx.shots);
       writeVillagers(ctx.villagers, n);
       const points = rowsPoints(list, MOB.X, MOB.Y, MOB.Z);
       points.push([Number(ctx.playerX ?? 0), Number(ctx.playerY ?? 64), Number(ctx.playerZ ?? 0)]);

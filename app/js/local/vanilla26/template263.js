@@ -1462,6 +1462,19 @@ function fluidSourceAt(world, x, y, z) {
   return b.name;
 }
 
+// Item 12: neighbour fill loop. A waterloggable cell is waterlogged when the
+// cell itself or any of its six neighbours holds water (vanilla water fluid
+// updating a LiquidBlockContainer next to a source).
+const FLUID_NEIGHBOURS263 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+function fluidSourceAtOrNeighbour(world, x, y, z) {
+  const own = fluidSourceAt(world, x, y, z);
+  if (own) return own;
+  for (const [dx, dy, dz] of FLUID_NEIGHBOURS263) {
+    if (fluidSourceAt(world, x + dx, y + dy, z + dz) === 'water') return 'water';
+  }
+  return null;
+}
+
 function runTemplate(templateIdOrObj, optsIn, collector) {
   const opts = optsIn || {};
   const template = typeof templateIdOrObj === 'string' ? getTemplate(templateIdOrObj)
@@ -1587,7 +1600,7 @@ function runTemplate(templateIdOrObj, optsIn, collector) {
     let emitState = outState;
     // APPLY_WATERLOGGING: source fluid at the target cell fills waterloggable blocks.
     if (liquidSettings !== 'IGNORE_WATERLOGGING' && world && typeof world.stateAt === 'function') {
-      const fluid = fluidSourceAt(world, px, py, pz);
+      const fluid = fluidSourceAtOrNeighbour(world, px, py, pz);
       if (fluid && fb) {
         let wl = false;
         for (const p of (fb.states || [])) if (p.name === 'waterlogged' && p.type === 'bool') { wl = true; break; }

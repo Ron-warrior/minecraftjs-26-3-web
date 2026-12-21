@@ -3,11 +3,13 @@
 // jar (external/vanilla263/client.jar).
 //
 // Source of truth:
-//   data/minecraft/tags/item/*.json           236 tags (205 top-level + 31 nested)
-//   data/minecraft/tags/block/*.json          300 tags (incl. mineable/*, needs_*_tool)
-//   data/minecraft/tags/entity_type/*.json    49 tags
-//   data/minecraft/tags/enchantment/*.json    22 tags (incl. exclusive_set/*)
-//   data/minecraft/tags/damage_type/*.json    36 tags
+//   data/minecraft/tags/<registry>/*.json     all 20 tag registries in the jar
+//     (883 tag files): item 236, block 300, entity_type 49, enchantment 22,
+//     damage_type 36, banner_pattern 11, dialog 2, fluid 10, game_event 5,
+//     instrument 3, painting_variant 1, point_of_interest_type 3, potion 5,
+//     timeline 4, villager_trade 73, worldgen/biome 86, worldgen/feature 1,
+//     worldgen/flat_level_generator_preset 1, worldgen/structure 33,
+//     worldgen/world_preset 2
 //   data/minecraft/enchantment/*.json         43 data-driven enchantments
 //   data/minecraft/damage_type/*.json         51 damage types
 //   data/minecraft/context_int_provider/cooking/*.json
@@ -297,6 +299,7 @@ function buildFuelAndFood(zip, defaults) {
   const fuel = {};
   const foods = {};
   const itemDefaults = {};
+  const villagerFood = {};
   for (const row of defaults.items || []) {
     const d = row.defaults || {};
     if (d.cooking_fuel) {
@@ -321,6 +324,9 @@ function buildFuelAndFood(zip, defaults) {
       if (Array.isArray(c.on_consume_effects) && c.on_consume_effects.length) food.effects = c.on_consume_effects;
       foods[row.name] = food;
     }
+    if (d.villager_food && typeof d.villager_food.nutrition === 'number') {
+      villagerFood[row.name] = d.villager_food.nutrition | 0;
+    }
     const extra = {};
     if (d.enchantable && typeof d.enchantable.value === 'number') extra.enchantable = d.enchantable.value;
     if (d.repairable && d.repairable.items) extra.repairable = d.repairable.items;
@@ -328,7 +334,7 @@ function buildFuelAndFood(zip, defaults) {
     if (d.use_effects && (d.use_effects.can_sprint !== undefined || d.use_effects.can_always_eat !== undefined)) extra.useEffects = d.use_effects;
     if (Object.keys(extra).length) itemDefaults[row.name] = extra;
   }
-  return { fuel, foods, itemDefaults };
+  return { fuel, foods, itemDefaults, villagerFood };
 }
 
 // ---- main ------------------------------------------------------------------
@@ -357,8 +363,16 @@ if (hasJar) {
     if (/^data\/minecraft\/enchantment\/[^/]+\.json$/.test(n)) knownNames.enchantment.add(n.replace(/^.*\//, '').replace(/\.json$/, ''));
     if (/^data\/minecraft\/damage_type\/[^/]+\.json$/.test(n)) knownNames.damage_type.add(n.replace(/^.*\//, '').replace(/\.json$/, ''));
   }
+  // Tag registries are directories under data/minecraft/tags/; worldgen holds
+  // five sub-registries (biome, feature, structure, ...), each a tag family.
+  const familyNames = [...new Set(zipNames
+    .filter((n) => n.startsWith('data/minecraft/tags/') && n.endsWith('.json'))
+    .map((n) => {
+      const parts = n.slice('data/minecraft/tags/'.length).split('/');
+      return parts[0] === 'worldgen' ? parts[0] + '/' + parts[1] : parts[0];
+    }))].sort();
   const rawTags = {};
-  for (const fam of ['item', 'block', 'entity_type', 'enchantment', 'damage_type']) rawTags[fam] = parseTagFamily(zip, fam);
+  for (const fam of familyNames) rawTags[fam] = parseTagFamily(zip, fam);
   const missingRefsAll = [];
   const resolved = {};
   const unknownAll = [];
@@ -376,7 +390,7 @@ if (hasJar) {
   }
   const tagsJson = stable({
     version: '26.3',
-    source: 'official 26.3 client jar data/minecraft/tags (raw + resolved vanilla tag table)',
+    source: 'official 26.3 client jar data/minecraft/tags (all families, raw + resolved vanilla tag table)',
     counts,
     registry,
     unresolvedRefs: [...new Set(missingRefsAll)],
@@ -404,7 +418,7 @@ if (hasJar) {
     types: dmg.types,
   });
   const defaults = readJson(DEFAULTS_FILE);
-  const { fuel, foods, itemDefaults } = buildFuelAndFood(zip, defaults);
+  const { fuel, foods, itemDefaults, villagerFood } = buildFuelAndFood(zip, defaults);
   const jsData = {
     version: '26.3',
     tags: rawTags,
@@ -414,10 +428,11 @@ if (hasJar) {
     fuel,
     foods,
     itemDefaults,
+    villagerFood,
   };
   out = { tagsJson, enchJson, dmgJson, jsData };
-  console.log(`tags: item ${counts.item}, block ${counts.block}, entity_type ${counts.entity_type}, enchantment ${counts.enchantment}, damage_type ${counts.damage_type}`);
-  console.log(`enchantments ${ench.rows.length} (${ench.fresh.length} post-1.8), damage types ${dmg.order.length}, fuel items ${Object.keys(fuel).length}, foods ${Object.keys(foods).length}`);
+  console.log(`tags: item ${counts.item}, block ${counts.block}, entity_type ${counts.entity_type}, enchantment ${counts.enchantment}, damage_type ${counts.damage_type}; ${familyNames.length} families, ${Object.values(counts).reduce((a, b) => a + b, 0)} tag files in total`);
+  console.log(`enchantments ${ench.rows.length} (${ench.fresh.length} post-1.8), damage types ${dmg.order.length}, fuel items ${Object.keys(fuel).length}, foods ${Object.keys(foods).length}, villager foods ${Object.keys(villagerFood).length}`);
   if (unknownAll.length) console.log('unknown tag values (kept, not in checked-in registry): ' + [...new Set(unknownAll)].slice(0, 12).join(', '));
   console.log(JSON.stringify(dmg.order.reduce((a, n) => { a[dmg.types[n].effects] = (a[dmg.types[n].effects] || 0) + 1; return a; }, {})));
 }

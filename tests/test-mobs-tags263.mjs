@@ -200,8 +200,10 @@ ok('mobName263 unknown=null', mobName263(9999) === null);
   ok('263 villager does not enter love mode from feeding', !r.m.love);
   r = feed(120, heldItem(296, null)); // wheat not plantable seed / not food
   ok('263 villager refuses wheat', r.res === false);
-  r = feed(120, heldItem(295, null)); // wheat_seeds is plantable but not a villager food quota
-  ok('263 villager does not eat wheat_seeds as food (no love/no inv change)', r.res === true && r.m.vinv && r.m.vinv.length === 1);
+  r = feed(120, heldItem(295, null)); // wheat_seeds is plantable but not in the villager_food component
+  ok('263 villager refuses wheat_seeds (villager_food component only bread/carrot/potato/beetroot)', r.res === false && (!r.m.vinv || r.m.vinv.length === 0) && r.slot && r.slot.count === 1);
+  r = feed(120, heldItem(297, null)); // bread is a real villager_food item (nutrition 4)
+  ok('263 villager accepts bread into its inventory', r.res === true && r.m.vinv && r.m.vinv.length === 1 && r.m.vinv[0].count === 1);
   // baby grows with tag food
   const baby = addMob(mobs, 90, { baby: 1000, love: 0, cool: 0 });
   s.sinv.main[0] = heldItem(391, null);

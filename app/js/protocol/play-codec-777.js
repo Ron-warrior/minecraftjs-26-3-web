@@ -99,11 +99,55 @@ function primWrite(w, name, v) {
   }
 }
 
+// 26.3 LpVec3 (net/minecraft/network/LpVec3.java): quantized 3D vector.
+const LP_MAX_QUANT_777 = 32766.0;
+const LP_ABS_MIN_777 = 3.051944088384301e-5;
+const LP_ABS_MAX_777 = 1.7179869183e10;
+function lpSanitize777(v) {
+  return Number.isNaN(v) ? 0 : Math.max(-LP_ABS_MAX_777, Math.min(v, LP_ABS_MAX_777));
+}
+function lpPack777(v) { return Math.round((v * 0.5 + 0.5) * LP_MAX_QUANT_777); }
+function lpUnpack777(packed, shift) {
+  const q = Math.min(Math.floor(packed / Math.pow(2, shift)) % 0x8000, LP_MAX_QUANT_777);
+  return (q * 2.0) / LP_MAX_QUANT_777 - 1.0;
+}
+function readLpVec3_777(r) {
+  const lowest = r.u8();
+  if (lowest === 0) return { x: 0, y: 0, z: 0 };
+  const middle = r.u8();
+  const highest = r.i32() >>> 0;
+  const buffer = highest * 65536 + middle * 256 + lowest;
+  let scale = lowest & 3;
+  if ((lowest & 4) === 4) scale += (r.varint() >>> 0) * 4;
+  return {
+    x: lpUnpack777(buffer, 3) * scale,
+    y: lpUnpack777(buffer, 18) * scale,
+    z: lpUnpack777(buffer, 33) * scale,
+  };
+}
+function writeLpVec3_777(w, value) {
+  const x = lpSanitize777(Number(value && value.x) || 0);
+  const y = lpSanitize777(Number(value && value.y) || 0);
+  const z = lpSanitize777(Number(value && value.z) || 0);
+  const max = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+  if (max < LP_ABS_MIN_777) { w.u8(0); return; }
+  const scale = Math.ceil(max);
+  const partial = scale > 3;
+  const markers = partial ? ((scale % 4) | 4) : scale;
+  const buffer = markers + lpPack777(x / scale) * 8 + lpPack777(y / scale) * 0x40000 +
+    lpPack777(z / scale) * 0x200000000;
+  w.u8(buffer % 256);
+  w.u8(Math.floor(buffer / 256) % 256);
+  w.i32(Math.floor(buffer / 65536) % 0x100000000);
+  if (partial) w.varint(Math.floor(scale / 4));
+}
+
 // ---- schema type engine ----
 export function readType777(r, spec, ctx = null, depth = 0) {
   if (depth > 64) throw new Error("Schema nesting too deep");
   if (typeof spec === "string") {
     if (spec === "metadataEntries") return readMetadataEntries777(r);
+    if (spec === "lpVec3") return readLpVec3_777(r);
     const p = primRead(r, spec);
     if (p !== undefined || ["void"].includes(spec)) return p;
     throw new Error("Unknown 777 type " + spec);
@@ -207,6 +251,7 @@ export function writeType777(w, spec, value, ctx = null, depth = 0) {
   if (depth > 64) throw new Error("Schema nesting too deep");
   if (typeof spec === "string") {
     if (spec === "metadataEntries") { writeMetadataEntries777(w, value || []); return; }
+    if (spec === "lpVec3") { writeLpVec3_777(w, value); return; }
     if (primWrite(w, spec, value)) return;
     throw new Error("Unknown 777 type " + spec);
   }
@@ -265,6 +310,22 @@ export const PLAY_FIELDS_777 = {
   set_entity_data: [["container", [
     { name: "entityId", type: "varint" },
     { name: "metadata", type: "metadataEntries" },
+  ]]],
+  // add_entity (0x01): the only 26.3 spawn packet (all entity types; metadata
+  // follows in set_entity_data 0x65). Field order matches
+  // ClientboundAddEntityPacket.write.
+  add_entity: [["container", [
+    { name: "entityId", type: "varint" },
+    { name: "uuid", type: "UUID" },
+    { name: "type", type: "varint" },
+    { name: "x", type: "f64" },
+    { name: "y", type: "f64" },
+    { name: "z", type: "f64" },
+    { name: "velocity", type: "lpVec3" },
+    { name: "pitch", type: "i8" },
+    { name: "yaw", type: "i8" },
+    { name: "headYaw", type: "i8" },
+    { name: "data", type: "varint" },
   ]]],
 };
 
@@ -364,6 +425,28 @@ export function runPlayCodec777SelfTest() {
     const p2 = decodePlay777(id, w2.build());
     t("set-entity-data-reencode", p2.fields.entityId === 42 && p2.fields.metadata.length === 4 && p2.fields.metadata[3].value === "hi");
   }
-  const failed = checks.filter(([, ok]) => !ok).map(([n, , d]) => n + (d ? " — " + d : ""));
+  // add_entity spawn table (real 26.3 spawn packet; metadata is separate 0x65)
+  {
+    const spec = PLAY_FIELDS_777.add_entity[0];
+    const val = {
+      entityId: 12, uuid: '12345678-1234-5678-1234-567812345678', type: 29,
+      x: 1.5, y: 64.0, z: -3.25, velocity: { x: 0.1, y: -0.2, z: 0.3 },
+      pitch: 10, yaw: -20, headYaw: 5, data: 0,
+    };
+    const w = new Writer();
+    writeType777(w, spec, val);
+    const id = PLAY_CLIENT_IDS.ADD_ENTITY;
+    const p = decodePlay777(id, w.build());
+    const v = p.fields.velocity;
+    t('add-entity', p.name === 'add_entity' && p.fields.entityId === 12 && p.fields.type === 29 &&
+      p.fields.x === 1.5 && p.fields.y === 64 && p.fields.z === -3.25 && p.fields.pitch === 10 &&
+      p.fields.yaw === -20 && p.fields.headYaw === 5 && Math.abs(v.x - 0.1) < 0.01 &&
+      Math.abs(v.y + 0.2) < 0.01 && Math.abs(v.z - 0.3) < 0.01, JSON.stringify(p.fields));
+    const wZero = new Writer();
+    writeType777(wZero, spec, { ...val, velocity: { x: 0, y: 0, z: 0 } });
+    const pz = decodePlay777(id, wZero.build());
+    t('add-entity-zero-velocity', pz.fields.velocity.x === 0 && pz.fields.velocity.y === 0 && pz.fields.velocity.z === 0);
+  }
+  const failed = checks.filter(([, ok]) => !ok).map(([n, , d]) => n + (d ? ' — ' + d : ''));
   return { passed: checks.length - failed.length, total: checks.length, failed };
 }

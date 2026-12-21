@@ -847,7 +847,7 @@ function withMobs(s) {
   ok('cloud: spawn_entity_cloud carries area_effect_cloud (id 3, 6x0.5) and colour',
     !!cp && cp.name263 === 'minecraft:area_effect_cloud' && cp.entity263.id === 3 && cp.entity263.width === 6 && cp.entity263.height === 0.5 &&
     cp.radius === 3 && cp.duration === 600 && cp.color === cloud.color, JSON.stringify(cp && { n: cp.name263, e: cp.entity263, c: cp.color }));
-  ok('cloud: coloured particle puff emitted (world_particles id 15)', pkts(s, 'world_particles').some((p) => p.particleId === 15));
+  ok('cloud: coloured particle puff emitted (world_particles 26.3 id 28)', pkts(s, 'world_particles').some((p) => p.particleId === 28));
   // waitTime: no effects while the cloud waits (ages 1..9); first scan at age 10 (age % 5 == 0)
   clear(s);
   for (let i = 0; i < 9; i++) { s.tickN++; s.lingeredTick(); }

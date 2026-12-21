@@ -16,6 +16,11 @@ import { blockState263FromCell } from '../world/ids263.js';
 import { Pistons } from '../game/pistons.js';
 import { JavaRandom } from '../util/jrandom.js';
 import { decoratedPotNode263, potTileDecorations263, potTileKey263 } from './decorated-pot263.js';
+import { potWobbleAt263, potWobbleStyleName263 } from '../lib/potDecorations263.js';
+import {
+  isHangingSign263, hangingSignWood263, bookshelfOccupiedMask263,
+  hangingSignFromPlainNbt263, createHangingSignData263,
+} from '../world/bookshelfSigns263.js';
 const FLOWER_POT = {
   'minecraft:red_flower': ['rose', 'blue_orchid', 'allium', 'houstonia', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy'],
   'minecraft:yellow_flower': ['dandelion'],
@@ -88,7 +93,22 @@ export class TileEntityRenderer {
     if (st263) { try { b263 = blockForState(st263); } catch { b263 = null; } }
     const nativeName = b263 ? b263.name : '';
     const b = blocks[state >> 4];
-    const n = nativeName === 'decorated_pot' ? 'decorated_pot' : (b ? b.name : '');
+    const n = (nativeName === 'decorated_pot' || nativeName === 'chiseled_bookshelf') ? nativeName : (b ? b.name : '');
+    if (nativeName === 'chiseled_bookshelf' || n === 'chiseled_bookshelf') {
+      let props = { facing: 'north' };
+      let st = st263 || state;
+      if (!st && state) { try { st = blockState263FromCell(state) | 0; } catch { st = 0; } }
+      if (st) { try { const d = describeState263(st); if (d && d.props) props = d.props; } catch { /* defaults */ } }
+      return { type: 'chiseled_bookshelf', name: 'chiseled_bookshelf', state263: st263 || st, props };
+    }
+    const hangName = isHangingSign263(nativeName) ? nativeName : (isHangingSign263(n || '') ? n : '');
+    if (hangName) {
+      let props = {};
+      let st = st263;
+      if (!st && state) { try { st = blockState263FromCell(state) | 0; } catch { st = 0; } }
+      if (st) { try { const d = describeState263(st); if (d && d.props) props = d.props; } catch { /* defaults */ } }
+      return { type: 'hanging_sign', name: hangName, state263: st, props };
+    }
     if (n === 'decorated_pot') {
       let props = { facing: 'north', waterlogged: 'false', cracked: 'false' };
       let st = st263;
@@ -114,8 +134,9 @@ export class TileEntityRenderer {
     const t = this.tiles.get(k);
     const info = this._tileInfoAt(x, y, z, newState);
     if (t) {
-      const propsChanged = info.type === 'decorated_pot' && t.props && info.props &&
-        (info.props.facing !== t.props.facing || info.props.waterlogged !== t.props.waterlogged || info.props.cracked !== t.props.cracked);
+      const propsChanged = (info.type === 'decorated_pot' && t.props && info.props &&
+        (info.props.facing !== t.props.facing || info.props.waterlogged !== t.props.waterlogged || info.props.cracked !== t.props.cracked)) ||
+        ((info.type === 'chiseled_bookshelf' || info.type === 'hanging_sign') && (info.state263 !== t.state263 || info.name !== t.name));
       if ((newState >> 4) !== (oldState >> 4) || !info.type || info.type !== t.type || propsChanged) {
         this._dispose(t); this.tiles.delete(k);
       }
@@ -143,7 +164,7 @@ export class TileEntityRenderer {
   // Use the live model (including lid/cloth transforms) for the damage pass.
   breakingModel(pos,state) {
     let t=this._ensure(pos.x,pos.y,pos.z,state);
-    if(!t||!['chest','sign','skull','banner','bed','shulker','conduit','decorated_pot'].includes(t.type))return null;
+    if(!t||!['chest','sign','skull','banner','bed','shulker','conduit','decorated_pot','chiseled_bookshelf','hanging_sign'].includes(t.type))return null;
     if(!t.built)this._build(t);
     if(t.type==='chest'&&t.secondary){
       const current=this.game.world.getBlockDef(pos.x,pos.y,pos.z).id;
@@ -170,7 +191,7 @@ export class TileEntityRenderer {
           if (!st263) continue;
           let nb = null;
           try { nb = blockForState(st263); } catch { nb = null; }
-          if (nb && nb.name === 'decorated_pot') {
+          if (nb && (nb.name === 'decorated_pot' || nb.name === 'chiseled_bookshelf' || isHangingSign263(nb.name))) {
             const x = c.x * 16 + (i & 15), y = sy * 16 - 64 + (i >> 8), z = c.z * 16 + ((i >> 4) & 15);
             this._ensure(x, y, z, legacyCellFromState263(st263));
             continue;
@@ -179,7 +200,7 @@ export class TileEntityRenderer {
         } else cell = s.blocks[i];
         if (!cell) continue;
         const id = cell >> 4;
-        if (id === 54 || id === 146 || id === 130 || id === 63 || id === 68 || id === 144 || id === 176 || id === 177 || id === 116 || id === 138 || id === 119 || id === 219 || id === 278) {
+        if (id === 54 || id === 146 || id === 130 || id === 63 || id === 68 || id === 144 || id === 176 || id === 177 || id === 116 || id === 138 || id === 119 || id === 219 || id === 278 || id === 512 || (id >= 555 && id <= 580)) {
           const x = c.x * 16 + (i & 15), y = sy * 16 - 64 + (i >> 8), z = c.z * 16 + ((i >> 4) & 15);
           this._ensure(x, y, z, cell);
         }
@@ -190,7 +211,14 @@ export class TileEntityRenderer {
   setSign(pos, lines) {
     this.signs.set(key(pos.x, pos.y, pos.z), lines);
     const t = this._ensure(pos.x, pos.y, pos.z, this.game.world.getState(pos.x, pos.y, pos.z));
-    if (t) { t.lines = lines; this._rebuild(t); }
+    if (t) {
+      t.lines = lines;
+      if (t.type === 'hanging_sign' && t.hangingData) {
+        t.hangingData.front.lines = lines.slice(0, 4);
+        while (t.hangingData.front.lines.length < 4) t.hangingData.front.lines.push('');
+      }
+      this._rebuild(t);
+    }
   }
 
   setTileEntity(pos, action, data) {
@@ -216,6 +244,15 @@ export class TileEntityRenderer {
       this._rebuild(t);
       return;
     }
+    if (t.type === 'hanging_sign' && (data.front_text || data.back_text || data.front || data.back || data.is_waxed !== undefined)) {
+      // Real 26.3 hanging sign block entity text (front/back, colour, glow).
+      t.hangingData = hangingSignFromPlainNbt263(data);
+      t.lines = t.hangingData.front.lines;
+      this.signs.set(key(pos.x, pos.y, pos.z), t.hangingData.front.lines.slice());
+      t.built = false;
+      this._rebuild(t);
+      return;
+    }
     if (t.type === 'sign' && data.Text1 !== undefined) {
       // Signs can also arrive as tile entity NBT
     }
@@ -223,6 +260,22 @@ export class TileEntityRenderer {
   }
 
   onBlockAction(p) {
+    const loc = p.location;
+    // 26.3 decorated pot block event 1: data 0 = POSITIVE (7 ticks),
+    // 1 = NEGATIVE (10 ticks). The tile's renderer animates the wobble.
+    const pt = this.tiles.get(key(loc.x, loc.y, loc.z));
+    if ((pt && pt.type === 'decorated_pot') || p.byte1 === 1) {
+      let t = pt;
+      if (!t) { try { t = this._ensure(loc.x, loc.y, loc.z, this.game.world.getState(loc.x, loc.y, loc.z)); } catch {} }
+      if (t && t.type === 'decorated_pot' && p.byte1 === 1) {
+        const style = potWobbleStyleName263(p.byte2 & 1);
+        if (style) {
+          t.lastWobbleStyle = style;
+          t.wobbleStartedAtTick = this.ticks;
+          return;
+        }
+      }
+    }
     const b = blocks[p.blockId];
     if (!b) return;
     if (b.name === 'chest' || b.name === 'trapped_chest' || b.name === 'ender_chest') {
@@ -575,7 +628,123 @@ export class TileEntityRenderer {
         t.mats = built.materials;
         t.potKey = potTileKey263({ decorations: dec, facing });
         mat = built.materials[0];
-        obj.add(built.node);
+        // Wobble pivot (0.5, 0, 0.5) in block-local space: holder rotates,
+        // the inner node offsets the geometry back to its block-local origin.
+        const holder = new Node();
+        holder.position.set(0.5, 0, 0.5);
+        holder.rotation.order = 'XZY';
+        const inner = new Node();
+        inner.position.set(-0.5, 0, -0.5);
+        inner.add(built.node);
+        holder.add(inner);
+        obj.add(holder);
+        t.potWobble = holder;
+        t.potWobbleInner = inner;
+        break;
+      }
+      case 'chiseled_bookshelf': {
+        // Real 26.3 chiseled bookshelf: six slots (2 rows x 3 columns) from
+        // the occupied blockstate properties. Each filled slot draws a small
+        // coloured book spine on the front face so stored books are visible.
+        const info = this._tileInfoAt(t.x, t.y, t.z, st);
+        if (info.props) t.props = info.props;
+        const mask = bookshelfOccupiedMask263(t.props || {});
+        const palette = [[0.54, 0.23, 0.18], [0.23, 0.37, 0.54], [0.31, 0.48, 0.23], [0.54, 0.48, 0.18], [0.42, 0.23, 0.48], [0.23, 0.48, 0.48]];
+        const v = [];
+        for (let i = 0; i < 6; i++) {
+          if (!(mask & (1 << i))) continue;
+          const col = i % 3, row = i < 3 ? 0 : 1;
+          const x0 = 0.08 + col * 0.28, x1 = x0 + 0.20;
+          const y0 = row === 0 ? 0.56 : 0.10, y1 = y0 + 0.33;
+          const z = -0.02;
+          const c = palette[i];
+          const quad = [
+            [x0, y1, z], [x0, y0, z], [x1, y0, z], [x1, y1, z],
+          ];
+          for (const [px, py, pz] of quad) v.push(px, py, pz, 0, 0, c[0], c[1], c[2], 1);
+        }
+        if (v.length) {
+          const mesh = this.device.createMesh(FORMAT.color, new Float32Array(v), { quads: true });
+          t.ownMeshes.push(mesh);
+          const holder = new Node(); holder.position.set(0.5, 0.5, 0.5);
+          const inner = new Node(); inner.position.set(-0.5, -0.5, -0.5);
+          const facing = (t.props && t.props.facing) || 'north';
+          inner.rotation.y = (facing === 'south' ? 180 : facing === 'east' ? -90 : facing === 'west' ? 90 : 0) * D2R;
+          inner.addDrawable(mesh, material('color', g.gui.white, colorParams(1, 1, 1, 1, 0, 0), { blend: 'none' }));
+          holder.add(inner); obj.add(holder);
+        }
+        break;
+      }
+      case 'hanging_sign': {
+        // 26.3 hanging signs: wood board + two chains + 4 text lines on the
+        // front (and mirrored back text when block entity data carries it).
+        const info = this._tileInfoAt(t.x, t.y, t.z, st);
+        if (info.props) t.props = info.props;
+        const wood = hangingSignWood263(info.name || t.name || '') || 'oak';
+        let tex = null;
+        try { tex = g.assets.texture('blocks/' + wood + '_planks'); } catch { tex = null; }
+        mat = entityMaterial(tex || g.assets.texture('blocks/oak_planks'), { alphaTest: 0.1 });
+        const { board } = blockModel('sign', ['board']);
+        const f = 0.6666667;
+        const isWall = /_wall_hanging_sign$/.test(info.name || t.name || '');
+        const outer = new Node();
+        outer.position.set(0.5, 0.80 * f + (isWall ? 0.05 : 0), 0.5);
+        if (isWall) {
+          const face = (t.props && t.props.facing) || 'north';
+          outer.rotation.y = (face === 'south' ? 180 : face === 'east' ? -90 : face === 'west' ? 90 : 0) * D2R;
+        } else {
+          const rot = Number(t.props && t.props.rotation);
+          outer.rotation.y = -(Number.isFinite(rot) ? rot : 8) * 360 / 16 * D2R;
+        }
+        const inner = new Node();
+        inner.position.set(0, isWall ? -0.22 : -0.34, isWall ? 0.16 : 0);
+        const sc = new Node(); sc.scale.set(f, -f, -f);
+        const model = new Node(); model.scale.set(1 / 16, 1 / 16, 1 / 16);
+        model.add(board.build()); board.setMaterial(mat);
+        // chains: two thin vertical boxes from the board top to the ceiling/wall
+        if (!isWall) {
+          const chainMat = mat;
+          for (const cx of [-0.34, 0.34]) {
+            const chain = new Node();
+            chain.position.set(cx, 0.42, 0);
+            chain.scale.set(0.035, 0.55, 0.035);
+            const cube = blockModel('sign', ['board']);
+            chain.add(cube.board.build()); cube.board.setMaterial(chainMat);
+            inner.add(chain);
+          }
+        }
+        sc.add(model); inner.add(sc);
+        const mapLines = this.signs.get(key(t.x, t.y, t.z));
+        const data = t.hangingData || createHangingSignData263({ lines: t.lines || mapLines || [] });
+        if (mapLines && mapLines.some((l) => l) && !data.front.lines.some((l) => l)) {
+          data.front.lines = mapLines.slice(0, 4).map((l) => String(l ?? ''));
+          while (data.front.lines.length < 4) data.front.lines.push('');
+        }
+        t.hangingData = data;
+        const addText = (side, back) => {
+          const lines = side.lines || ['', '', '', ''];
+          if (!lines.some((l) => l)) return;
+          const font = g.gui.font;
+          const items = signTextItems(font, lines, { color: 0x000000 });
+          if (!t.textMeshes) t.textMeshes = [];
+          const meshes = buildTextMeshes(this.device, font, items);
+          t.textMeshes.push(...meshes);
+          const tn = new Node();
+          const f3 = Math.fround(.0125 * Math.fround(f));
+          tn.position.set(0, back ? -0.02 : 0.13, back ? -0.13 : 0.13);
+          if (back) tn.rotation.y = Math.PI;
+          tn.scale.set(f3, -f3, f3);
+          t.signTextParams = t.signTextParams || [];
+          for (const m of meshes) {
+            const params = colorParams(1, 1, 1, 1, 0.05, 1);
+            t.signTextParams.push(params);
+            tn.addDrawable(m.mesh, material('color', m.tex || g.gui.white, params, { blend: 'none' }));
+          }
+          inner.add(tn);
+        };
+        addText(data.front, false);
+        addText(data.back, true);
+        outer.add(inner); obj.add(outer);
         break;
       }
       default: break;
@@ -694,7 +863,7 @@ export class TileEntityRenderer {
         t.mat.params.setLight(sky, blk);
         if (t.mats) for (const m of t.mats) if (m !== t.mat && m.params && m.params.setLight) m.params.setLight(sky, blk);
         t._lightSky = sky; t._lightBlk = blk;
-        if (t.type === 'sign' && t.signTextParams) {
+        if ((t.type === 'sign' || t.type === 'hanging_sign') && t.signTextParams) {
           const index = ((Math.max(0, Math.min(15, sky)) << 4) + Math.max(0, Math.min(15, blk))) * 4;
           for (const params of t.signTextParams) for (let i = 0; i < 3; i++) params[i] = g.renderer.lightmapData[index + i] / 255;
         }
@@ -739,6 +908,12 @@ export class TileEntityRenderer {
           if (m === t.mat) continue;
           m.params.setLight(t._lightSky || 0, t._lightBlk || 0);
         }
+      } else if (t.type === 'decorated_pot' && t.potWobble) {
+        const elapsed = (this.ticks + partial) - (t.wobbleStartedAtTick | 0);
+        const w = potWobbleAt263(t.lastWobbleStyle || null, elapsed);
+        t.potWobble.rotation.x = w.x;
+        t.potWobble.rotation.y = w.y;
+        t.potWobble.rotation.z = w.z;
       } else if (t.type === 'banner' && t.bannerSwing) {
         const time = Number(this.game.world.worldAge ?? this.ticks) + partial + t.x * 7 + t.y * 9 + t.z * 13;
         t.bannerSwing.rotation.x = bannerSwing(time);

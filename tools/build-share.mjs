@@ -305,6 +305,12 @@ async function buildModule(id, entryRel, defines = {}) {
     // shared mutable state, so they are safe to bundle in both places.
     "app/js/audio/sound-events263-data.js", "app/js/audio/sound263.js",
     "app/js/audio/entity-sounds263.js",
+    // Pure 26.3 particle/effect/variant/jukebox tables + loop helpers.
+    "app/js/world/particles263.js", "app/js/world/particles263-data.js",
+    "app/js/world/effects263-data.js", "app/js/world/entityVariants263.js",
+    "app/js/world/entity-variants263-data.js", "app/js/world/jukeboxSongs263.js",
+    "app/js/audio/sound-loops263.js", "app/js/world/itemDefaults263.js",
+    "app/js/world/bookshelfSigns263.js",
   ]);
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
@@ -367,6 +373,8 @@ const build = async () => {
     "/vanilla26/tags263.js",
     "/vanilla26/tags263-data.js",
     "/vanilla26/mining263.js",
+    // Item 12 (exact tags): pure 26.3 requiresCorrectToolForDrops table
+    "/vanilla26/requires-tool263-data.js",
   ];
   for (const input of Object.keys(metafile.inputs)) {
     const rel = input.replace(/\\/g, "/");
@@ -519,7 +527,7 @@ const build = async () => {
   // so it ships as sibling files instead of inside the 1.9 MB core payload.
   const dataOut = join(dirname(OUT), "data");
   await mkdir(dataOut, { recursive: true });
-  for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json", "mc263-render.json", "mc263-shapes.json", "mc263-states.json", "mc263-structures2.bin"]) {
+  for (const f of ["gen263.json", "mc263-blocks.json", "mc263-biomes.json", "mc263-item-defaults.json", "mc263-render.json", "mc263-shapes.json", "mc263-states.json", "mc263-structures2.bin"]) {
     await cp(join("app/data", f), join(dataOut, f));
   }
   // Native 26.3 structure template pack (templates + pools + processors +

@@ -224,6 +224,31 @@ node tests/test-rust-beardifier263.mjs || exit 1
 echo '== 26.3 item 11: webcraft-derived aquifer, ore and structure-placement behaviour =='
 node tests/test-webcraft-gaps263.mjs || exit 1
 
+echo '== 26.3 item 12: piglin barter loot, entity eyeHeight, natural placement audit =='
+node tests/test-entity-approx263.mjs || exit 1
+
+echo '== 26.3 item 12: all 39 added-mob Rust handlers and 13 former stubs =='
+node tests/test-rust-mobs-all263.mjs || exit 1
+node tests/test-rust-stubs263.mjs || exit 1
+
+echo '== 26.3 item 12: real sound loops, ambient blocks, jukebox 1010/1011 and crossbow timeline =='
+node tests/test-sounds-loops263.mjs || exit 1
+
+echo '== 26.3 item 12: exact 26.3 tags (20 registries, 883 tags) =='
+node tests/test-tags-exact263.mjs || exit 1
+
+echo '== 26.3 item 12: decorated pot wobble, clicks, comparator, brushing and archaeology loot =='
+node tests/test-pot-behaviours263.mjs || exit 1
+
+echo '== 26.3 item 12: chiseled bookshelf and hanging signs (block entities, comparator, editor, render) =='
+node tests/test-bookshelf-signs263.mjs || exit 1
+
+echo '== 26.3 item 12: rebuilt recipe tags =='
+node tests/test-recipes-tags263.mjs || exit 1
+
+echo '== 26.3 item 12: waterlogging neighbour fill, saved structure maps and ocean_monument fidelity =='
+node tests/test-item12-part9-263.mjs || exit 1
+
 node tests/test-item-nbt.mjs
 node tests/test-worlddata.mjs
 node tests/test-save-complete.mjs

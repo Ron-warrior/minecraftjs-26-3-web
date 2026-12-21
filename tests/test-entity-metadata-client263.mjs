@@ -263,9 +263,11 @@ function entriesNotContiguous(entries) {
   // Fish
   const sm = spawnMob(mgr, 106); setField(mgr, sm, 'type', 2);
   const pf = spawnMob(mgr, 107); setField(mgr, pf, 'puff_state', 2);
-  const tf = spawnMob(mgr, 108); setField(mgr, tf, 'id_type_variant', 0x13321000);
+  // Real 26.3 TropicalFish.packVariant: (Base.id << 8 | pattern index) | base << 16 | pattern colour << 24.
+  const tropPacked = ((1 << 8) | 1) | (3 << 16) | (1 << 24);
+  const tf = spawnMob(mgr, 108); setField(mgr, tf, 'id_type_variant', tropPacked);
   ok('salmon size/type 2, pufferfish puff_state 2, tropical fish packed variant decode',
-    sm.salmonSize === 2 && pf.puff === 2 && tf.tropVariant263 === 0x13321000 && tf.tropShape === 1 && tf.tropBase === 3 && tf.tropPattern === 2 && tf.tropPatternColor === 1);
+    sm.salmonSize === 2 && pf.puff === 2 && tf.tropVariant263 === tropPacked && tf.tropShape === 1 && tf.tropBase === 3 && tf.tropPattern === 2 && tf.tropPatternColor === 1);
   // Guardian / elder guardian
   const gu = spawnMob(mgr, 68); setField(mgr, gu, 'id_moving', true); setField(mgr, gu, 'id_attack_target', 77);
   const eg = spawnMob(mgr, 132);

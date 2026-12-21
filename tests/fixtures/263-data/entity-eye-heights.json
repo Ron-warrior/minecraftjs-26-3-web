@@ -1,0 +1,973 @@
+{
+  "version": "26.3",
+  "source": "net/minecraft/world/entity/EntityTypes.class <clinit> (external/vanilla263/client.jar): explicit EntityType.Builder.eyeHeight(F) values, else EntityDimensions.defaultEyeHeight(height)=height*0.85F",
+  "count": 161,
+  "entities": {
+    "acacia_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "acacia_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "allay": {
+      "width": 0.35,
+      "height": 0.6,
+      "eyeHeight": 0.36,
+      "explicit": true
+    },
+    "area_effect_cloud": {
+      "width": 6,
+      "height": 0.5,
+      "eyeHeight": 0.425,
+      "explicit": false
+    },
+    "armadillo": {
+      "width": 0.7,
+      "height": 0.65,
+      "eyeHeight": 0.26,
+      "explicit": true
+    },
+    "armor_stand": {
+      "width": 0.5,
+      "height": 1.975,
+      "eyeHeight": 1.7775,
+      "explicit": true
+    },
+    "arrow": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.13,
+      "explicit": true
+    },
+    "axolotl": {
+      "width": 0.75,
+      "height": 0.42,
+      "eyeHeight": 0.2751,
+      "explicit": true
+    },
+    "bamboo_chest_raft": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "bamboo_raft": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "bat": {
+      "width": 0.5,
+      "height": 0.9,
+      "eyeHeight": 0.45,
+      "explicit": true
+    },
+    "bee": {
+      "width": 0.55,
+      "height": 0.5,
+      "eyeHeight": 0.3,
+      "explicit": true
+    },
+    "birch_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "birch_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "blaze": {
+      "width": 0.6,
+      "height": 1.8,
+      "eyeHeight": 1.53,
+      "explicit": false
+    },
+    "block_display": {
+      "width": 0,
+      "height": 0,
+      "eyeHeight": 0.0,
+      "explicit": false
+    },
+    "bogged": {
+      "width": 0.6,
+      "height": 1.99,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "breeze": {
+      "width": 0.6,
+      "height": 1.77,
+      "eyeHeight": 1.3452,
+      "explicit": true
+    },
+    "breeze_wind_charge": {
+      "width": 0.3125,
+      "height": 0.3125,
+      "eyeHeight": 0.0,
+      "explicit": true
+    },
+    "camel": {
+      "width": 1.7,
+      "height": 2.375,
+      "eyeHeight": 2.275,
+      "explicit": true
+    },
+    "camel_husk": {
+      "width": 1.7,
+      "height": 2.375,
+      "eyeHeight": 2.275,
+      "explicit": true
+    },
+    "cat": {
+      "width": 0.6,
+      "height": 0.7,
+      "eyeHeight": 0.35,
+      "explicit": true
+    },
+    "cave_spider": {
+      "width": 0.7,
+      "height": 0.5,
+      "eyeHeight": 0.45,
+      "explicit": true
+    },
+    "cherry_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "cherry_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "chest_minecart": {
+      "width": 0.98,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "chicken": {
+      "width": 0.4,
+      "height": 0.7,
+      "eyeHeight": 0.644,
+      "explicit": true
+    },
+    "cod": {
+      "width": 0.5,
+      "height": 0.3,
+      "eyeHeight": 0.195,
+      "explicit": true
+    },
+    "copper_golem": {
+      "width": 0.49,
+      "height": 0.98,
+      "eyeHeight": 0.8125,
+      "explicit": true
+    },
+    "command_block_minecart": {
+      "width": 0.98,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "cow": {
+      "width": 0.9,
+      "height": 1.4,
+      "eyeHeight": 1.3,
+      "explicit": true
+    },
+    "creaking": {
+      "width": 0.9,
+      "height": 2.7,
+      "eyeHeight": 2.3,
+      "explicit": true
+    },
+    "creeper": {
+      "width": 0.6,
+      "height": 1.7,
+      "eyeHeight": 1.445,
+      "explicit": false
+    },
+    "cushion": {
+      "width": 1,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "dark_oak_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "dark_oak_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "dolphin": {
+      "width": 0.9,
+      "height": 0.6,
+      "eyeHeight": 0.3,
+      "explicit": true
+    },
+    "donkey": {
+      "width": 1.3964844,
+      "height": 1.5,
+      "eyeHeight": 1.425,
+      "explicit": true
+    },
+    "dragon_fireball": {
+      "width": 1,
+      "height": 1,
+      "eyeHeight": 0.85,
+      "explicit": false
+    },
+    "drowned": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "egg": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "elder_guardian": {
+      "width": 1.9975,
+      "height": 1.9975,
+      "eyeHeight": 0.99875,
+      "explicit": true
+    },
+    "enderman": {
+      "width": 0.6,
+      "height": 2.9,
+      "eyeHeight": 2.55,
+      "explicit": true
+    },
+    "endermite": {
+      "width": 0.4,
+      "height": 0.3,
+      "eyeHeight": 0.13,
+      "explicit": true
+    },
+    "ender_dragon": {
+      "width": 16,
+      "height": 8,
+      "eyeHeight": 6.8,
+      "explicit": false
+    },
+    "ender_pearl": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "end_crystal": {
+      "width": 2,
+      "height": 2,
+      "eyeHeight": 1.7,
+      "explicit": false
+    },
+    "evoker": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.6575,
+      "explicit": false
+    },
+    "evoker_fangs": {
+      "width": 0.5,
+      "height": 0.8,
+      "eyeHeight": 0.68,
+      "explicit": false
+    },
+    "experience_bottle": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "experience_orb": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.425,
+      "explicit": false
+    },
+    "eye_of_ender": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "falling_block": {
+      "width": 0.98,
+      "height": 0.98,
+      "eyeHeight": 0.833,
+      "explicit": false
+    },
+    "fireball": {
+      "width": 1,
+      "height": 1,
+      "eyeHeight": 0.85,
+      "explicit": false
+    },
+    "firework_rocket": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "fox": {
+      "width": 0.6,
+      "height": 0.7,
+      "eyeHeight": 0.4,
+      "explicit": true
+    },
+    "frog": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.425,
+      "explicit": false
+    },
+    "furnace_minecart": {
+      "width": 0.98,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "ghast": {
+      "width": 4,
+      "height": 4,
+      "eyeHeight": 2.6,
+      "explicit": true
+    },
+    "happy_ghast": {
+      "width": 4,
+      "height": 4,
+      "eyeHeight": 2.6,
+      "explicit": true
+    },
+    "giant": {
+      "width": 3.6,
+      "height": 12,
+      "eyeHeight": 10.44,
+      "explicit": true
+    },
+    "glow_item_frame": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.0,
+      "explicit": true
+    },
+    "glow_squid": {
+      "width": 0.8,
+      "height": 0.8,
+      "eyeHeight": 0.4,
+      "explicit": true
+    },
+    "goat": {
+      "width": 0.9,
+      "height": 1.3,
+      "eyeHeight": 1.105,
+      "explicit": false
+    },
+    "guardian": {
+      "width": 0.85,
+      "height": 0.85,
+      "eyeHeight": 0.425,
+      "explicit": true
+    },
+    "hoglin": {
+      "width": 1.3964844,
+      "height": 1.4,
+      "eyeHeight": 1.19,
+      "explicit": false
+    },
+    "hopper_minecart": {
+      "width": 0.98,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "horse": {
+      "width": 1.3964844,
+      "height": 1.6,
+      "eyeHeight": 1.52,
+      "explicit": true
+    },
+    "husk": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "illusioner": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.6575,
+      "explicit": false
+    },
+    "interaction": {
+      "width": 0,
+      "height": 0,
+      "eyeHeight": 0.0,
+      "explicit": false
+    },
+    "iron_golem": {
+      "width": 1.4,
+      "height": 2.7,
+      "eyeHeight": 2.295,
+      "explicit": false
+    },
+    "item": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": true
+    },
+    "item_display": {
+      "width": 0,
+      "height": 0,
+      "eyeHeight": 0.0,
+      "explicit": false
+    },
+    "item_frame": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.0,
+      "explicit": true
+    },
+    "jungle_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "jungle_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "leash_knot": {
+      "width": 0.375,
+      "height": 0.5,
+      "eyeHeight": 0.0625,
+      "explicit": true
+    },
+    "lightning_bolt": {
+      "width": 0,
+      "height": 0,
+      "eyeHeight": 0.0,
+      "explicit": false
+    },
+    "llama": {
+      "width": 0.9,
+      "height": 1.87,
+      "eyeHeight": 1.7765,
+      "explicit": true
+    },
+    "llama_spit": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "magma_cube": {
+      "width": 0.52,
+      "height": 0.52,
+      "eyeHeight": 0.325,
+      "explicit": true
+    },
+    "mangrove_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "mangrove_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "mannequin": {
+      "width": 0.6,
+      "height": 1.8,
+      "eyeHeight": 1.62,
+      "explicit": true
+    },
+    "marker": {
+      "width": 0,
+      "height": 0,
+      "eyeHeight": 0.0,
+      "explicit": false
+    },
+    "minecart": {
+      "width": 0.98,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "mooshroom": {
+      "width": 0.9,
+      "height": 1.4,
+      "eyeHeight": 1.3,
+      "explicit": true
+    },
+    "mule": {
+      "width": 1.3964844,
+      "height": 1.6,
+      "eyeHeight": 1.52,
+      "explicit": true
+    },
+    "nautilus": {
+      "width": 0.875,
+      "height": 0.95,
+      "eyeHeight": 0.2751,
+      "explicit": true
+    },
+    "oak_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "oak_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "ocelot": {
+      "width": 0.6,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "ominous_item_spawner": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "painting": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.425,
+      "explicit": false
+    },
+    "pale_oak_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "pale_oak_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "panda": {
+      "width": 1.3,
+      "height": 1.25,
+      "eyeHeight": 1.0625,
+      "explicit": false
+    },
+    "parched": {
+      "width": 0.6,
+      "height": 1.99,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "parrot": {
+      "width": 0.5,
+      "height": 0.9,
+      "eyeHeight": 0.54,
+      "explicit": true
+    },
+    "phantom": {
+      "width": 0.9,
+      "height": 0.5,
+      "eyeHeight": 0.175,
+      "explicit": true
+    },
+    "pig": {
+      "width": 0.9,
+      "height": 0.9,
+      "eyeHeight": 0.765,
+      "explicit": false
+    },
+    "piglin": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.79,
+      "explicit": true
+    },
+    "piglin_brute": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.79,
+      "explicit": true
+    },
+    "pillager": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.6575,
+      "explicit": false
+    },
+    "polar_bear": {
+      "width": 1.4,
+      "height": 1.4,
+      "eyeHeight": 1.19,
+      "explicit": false
+    },
+    "poplar_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "poplar_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "splash_potion": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "lingering_potion": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "pufferfish": {
+      "width": 0.7,
+      "height": 0.7,
+      "eyeHeight": 0.455,
+      "explicit": true
+    },
+    "rabbit": {
+      "width": 0.49,
+      "height": 0.6,
+      "eyeHeight": 0.59,
+      "explicit": true
+    },
+    "ravager": {
+      "width": 1.95,
+      "height": 2.2,
+      "eyeHeight": 1.87,
+      "explicit": false
+    },
+    "salmon": {
+      "width": 0.7,
+      "height": 0.4,
+      "eyeHeight": 0.26,
+      "explicit": true
+    },
+    "sheep": {
+      "width": 0.9,
+      "height": 1.3,
+      "eyeHeight": 1.235,
+      "explicit": true
+    },
+    "shulker": {
+      "width": 1,
+      "height": 1,
+      "eyeHeight": 0.5,
+      "explicit": true
+    },
+    "shulker_bullet": {
+      "width": 0.3125,
+      "height": 0.3125,
+      "eyeHeight": 0.265625,
+      "explicit": false
+    },
+    "silverfish": {
+      "width": 0.4,
+      "height": 0.3,
+      "eyeHeight": 0.13,
+      "explicit": true
+    },
+    "skeleton": {
+      "width": 0.6,
+      "height": 1.99,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "skeleton_horse": {
+      "width": 1.3964844,
+      "height": 1.6,
+      "eyeHeight": 1.52,
+      "explicit": true
+    },
+    "slime": {
+      "width": 0.52,
+      "height": 0.52,
+      "eyeHeight": 0.325,
+      "explicit": true
+    },
+    "small_fireball": {
+      "width": 0.3125,
+      "height": 0.3125,
+      "eyeHeight": 0.265625,
+      "explicit": false
+    },
+    "sniffer": {
+      "width": 1.9,
+      "height": 1.75,
+      "eyeHeight": 1.05,
+      "explicit": true
+    },
+    "snowball": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    },
+    "snow_golem": {
+      "width": 0.7,
+      "height": 1.9,
+      "eyeHeight": 1.7,
+      "explicit": true
+    },
+    "spawner_minecart": {
+      "width": 0.98,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "spectral_arrow": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.13,
+      "explicit": true
+    },
+    "spider": {
+      "width": 1.4,
+      "height": 0.9,
+      "eyeHeight": 0.65,
+      "explicit": true
+    },
+    "spruce_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "spruce_chest_boat": {
+      "width": 1.375,
+      "height": 0.5625,
+      "eyeHeight": 0.5625,
+      "explicit": true
+    },
+    "squid": {
+      "width": 0.8,
+      "height": 0.8,
+      "eyeHeight": 0.4,
+      "explicit": true
+    },
+    "stray": {
+      "width": 0.6,
+      "height": 1.99,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "strider": {
+      "width": 0.9,
+      "height": 1.7,
+      "eyeHeight": 1.445,
+      "explicit": false
+    },
+    "sulfur_cube": {
+      "width": 0.49,
+      "height": 0.49,
+      "eyeHeight": 0.175,
+      "explicit": true
+    },
+    "tadpole": {
+      "width": 0.4,
+      "height": 0.3,
+      "eyeHeight": 0.195,
+      "explicit": true
+    },
+    "text_display": {
+      "width": 0,
+      "height": 0,
+      "eyeHeight": 0.0,
+      "explicit": false
+    },
+    "tnt": {
+      "width": 0.98,
+      "height": 0.98,
+      "eyeHeight": 0.15,
+      "explicit": true
+    },
+    "tnt_minecart": {
+      "width": 0.98,
+      "height": 0.7,
+      "eyeHeight": 0.595,
+      "explicit": false
+    },
+    "trader_llama": {
+      "width": 0.9,
+      "height": 1.87,
+      "eyeHeight": 1.7765,
+      "explicit": true
+    },
+    "trident": {
+      "width": 0.5,
+      "height": 0.5,
+      "eyeHeight": 0.13,
+      "explicit": true
+    },
+    "tropical_fish": {
+      "width": 0.5,
+      "height": 0.4,
+      "eyeHeight": 0.26,
+      "explicit": true
+    },
+    "turtle": {
+      "width": 1.2,
+      "height": 0.4,
+      "eyeHeight": 0.34,
+      "explicit": false
+    },
+    "vex": {
+      "width": 0.4,
+      "height": 0.8,
+      "eyeHeight": 0.51875,
+      "explicit": true
+    },
+    "villager": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.62,
+      "explicit": true
+    },
+    "vindicator": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.6575,
+      "explicit": false
+    },
+    "wandering_trader": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.62,
+      "explicit": true
+    },
+    "warden": {
+      "width": 0.9,
+      "height": 2.9,
+      "eyeHeight": 2.465,
+      "explicit": false
+    },
+    "wind_charge": {
+      "width": 0.3125,
+      "height": 0.3125,
+      "eyeHeight": 0.0,
+      "explicit": true
+    },
+    "witch": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.62,
+      "explicit": true
+    },
+    "wither": {
+      "width": 0.9,
+      "height": 3.5,
+      "eyeHeight": 2.975,
+      "explicit": false
+    },
+    "wither_skeleton": {
+      "width": 0.7,
+      "height": 2.4,
+      "eyeHeight": 2.1,
+      "explicit": true
+    },
+    "wither_skull": {
+      "width": 0.3125,
+      "height": 0.3125,
+      "eyeHeight": 0.265625,
+      "explicit": false
+    },
+    "wolf": {
+      "width": 0.6,
+      "height": 0.85,
+      "eyeHeight": 0.68,
+      "explicit": true
+    },
+    "zoglin": {
+      "width": 1.3964844,
+      "height": 1.4,
+      "eyeHeight": 1.19,
+      "explicit": false
+    },
+    "zombie": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "zombie_horse": {
+      "width": 1.3964844,
+      "height": 1.6,
+      "eyeHeight": 1.52,
+      "explicit": true
+    },
+    "zombie_nautilus": {
+      "width": 0.875,
+      "height": 0.95,
+      "eyeHeight": 0.2751,
+      "explicit": true
+    },
+    "zombie_villager": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.74,
+      "explicit": true
+    },
+    "zombified_piglin": {
+      "width": 0.6,
+      "height": 1.95,
+      "eyeHeight": 1.79,
+      "explicit": true
+    },
+    "player": {
+      "width": 0.6,
+      "height": 1.8,
+      "eyeHeight": 1.62,
+      "explicit": true
+    },
+    "fishing_bobber": {
+      "width": 0.25,
+      "height": 0.25,
+      "eyeHeight": 0.2125,
+      "explicit": false
+    }
+  }
+}

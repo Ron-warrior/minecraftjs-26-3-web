@@ -24,13 +24,15 @@
 //     once per affected entity (discard when radius < 0.5 or duration <= 0)
 //   * each victim is immune to a new application for reapplicationDelay ticks
 //
-// The legacy wire has one particle packet shape. Coloured potion swirls use
-// particleId 15 (mobSpell) with offsetX/Y/Z as the RGB colour in 0..1, which
-// is what the local client reads for `entity_effect`.
+// Coloured potion swirls use the real 26.3 entity_effect particle option
+// (ParticleTypes.ENTITY_EFFECT id 28, ColorParticleOption colour int) in both
+// DATA_PARTICLE metadata and the local world_particles packet. The packet also
+// keeps offsetX/Y/Z (RGB 0..1) for the local particle renderer.
 import { getEntity263ByName } from '../../world/entities263.js';
 import { playSound263 } from './sounds263.js';
 import { addEffect as addEffectToMap } from '../vanilla/effects.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
+import { entityEffectParticle263 } from '../../world/particles263.js';
 
 export const AREA_CLOUD263_ID = 3;
 export const AREA_CLOUD263_NAME = 'area_effect_cloud';
@@ -183,14 +185,14 @@ export function lingeringDuration263(payload) {
 export const lingeringDuration = lingeringDuration263;
 
 // Real 26.3 AreaEffectCloud metadata: Entity shared fields, DATA_RADIUS
-// (FLOAT), DATA_WAITING (BOOLEAN) and DATA_PARTICLE (PARTICLE; the local wire
-// carries the legacy entity_effect particle id 15 with the cloud colour).
+// (FLOAT), DATA_WAITING (BOOLEAN) and DATA_PARTICLE (PARTICLE, real
+// entity_effect id 28 with ColorParticleOption colour).
 export function cloudMetaValues263(c) {
   return {
     ...baseEntityValues263({}),
     DATA_RADIUS: c.r,
     DATA_WAITING: !!c.waiting,
-    DATA_PARTICLE: { id: 15, color: (c.color | 0) >>> 0, name: 'minecraft:entity_effect' },
+    DATA_PARTICLE: entityEffectParticle263(c.color),
   };
 }
 
@@ -224,8 +226,7 @@ function send(s, pkt) {
   if (s && typeof s.send === 'function') s.send(pkt);
 }
 
-// Coloured potion swirls at the cloud. particleId 15 reads offsetX/Y/Z as the
-// particle colour in 0..1 on the local client.
+// Coloured potion swirls at the cloud (real 26.3 entity_effect particle id 28).
 export function lingeredPuff263(s, c, count) {
   const color = c.color | 0;
   const r = ((color >> 16) & 255) / 255, g = ((color >> 8) & 255) / 255, b = (color & 255) / 255;
@@ -235,12 +236,14 @@ export function lingeredPuff263(s, c, count) {
   const points = Math.min(6, n);
   const per = Math.max(1, Math.round(n / points));
   const phase = (c.age || 0) * 0.05;
+  const particle = entityEffectParticle263(color);
   for (let i = 0; i < points; i++) {
     const a = (i / points) * Math.PI * 2 + phase;
     send(s, {
-      name: 'world_particles', particleId: 15, particles: per,
+      name: 'world_particles', particleId: particle.id, particleId263: particle.id,
+      particle263: particle, particles: per,
       x: c.x + Math.cos(a) * ring, y: c.y + 0.05, z: c.z + Math.sin(a) * ring,
-      offsetX: r, offsetY: g, offsetZ: b, particleData: 0.15, data: [],
+      offsetX: r, offsetY: g, offsetZ: b, particleData: 0.15, data: [], color: particle.color,
     });
   }
 }

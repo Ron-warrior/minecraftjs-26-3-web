@@ -58,10 +58,20 @@ data.
   0 name gaps; 7 technical aliases map to the closest real item.
 - Creative: 14 real 26.3 tabs in order; 1,657 non-air items all in a content
   tab and search; 22 vanilla-omitted items appended to `op`.
-- Chiseled bookshelf and hanging signs have live block rows but no wired
-  block entity or renderer yet.
-- Decorated pots: 23 sherd items and 4 faces are live and render; wobble,
-  clicks, comparator, brushing and 6 archaeology loot tables are not wired.
+- Chiseled bookshelf and hanging signs are wired in item 12: chiseled
+  bookshelf six-slot block entity, insert/remove sounds and drops, comparator
+  output, NBT save/load and renderer; hanging signs attach/drop/support,
+  editor, glow/wax/color, front/back text, NBT save/load and renderer.
+- Decorated pots: 23 sherd items and 4 faces are live and render; item 12 adds
+  wobble animation, item insert/remove clicks/sounds, comparator output by
+  item, brushing and the 6 archaeology loot tables.
+- Item defaults: item 12 removes legacy inline `defaults` from
+  `app/data/items.json`; all 1,737 rows keep legacy engine fields and the
+  1,262 mapped rows read real 26.3 component defaults from
+  `app/data/mc263-item-defaults.json` through `itemDefaults263.js`.
+- Recipes: item 12 rebuilds `recipes263.json`, `cooking263.json`,
+  `stonecutting263.json`, `smithing263.json` and `loot263.json` from the real
+  26.3 jar with all 236 real item tags expanded (49 tag refs, 0 unresolved).
 
 ## 3. Mobs and other entities
 
@@ -72,12 +82,21 @@ data.
   16 mobs), 88 named spawn eggs plus base egg 383, 39 models/textures. Audit
   item 9 adds per-mob 26.3 AI goals for all 39 (`ai-*.js` in
   `app/js/local/vanilla26/`), one stats table (`app/data/mc263-mob-stats.json`),
-  real spawn rules for all 39 (`app/data/mc263-mob-spawn-rules.json`) and Rust
-  ticks for 126/131/151 with `ADDED_MOB_RUST_READY` for the other 36. Legacy
+  real spawn rules for all 39 (`app/data/mc263-mob-spawn-rules.json`). Item 12
+  ports the remaining 9 handlers and 13 empty stubs to Rust, so all 39 added
+  mobs tick in Rust (`ADDED_MOB_RUST_READY` true for all 39), uses real
+  per-entity eyeHeight from 26.3 data, rolls piglin bartering from the real
+  26.3 `gameplay/piglin_bartering` loot table, and audits all 23
+  `natural:false` mobs (none is in a real biome spawn list). Legacy
   `shulker` 69 has peek/bullet/teleport/dye AI in JS and Rust (`ai-shulker263.js`,
   `shulker_tick`); `server.js` applies bogged poison arrows and saves added-mob
   AI state across save/load.
-- Mob sounds: 172 entity entries and all 90 legacy mob mappings.
+- Mob sounds: 172 entity entries and all 90 legacy mob mappings. Item 12
+  maps remaining approximated sound hooks to the closest real 26.3 event,
+  uses the real loop manager in `sound.js` (ambient blocks, biome loops,
+  entity loops), the real 1010/1011 jukebox world events with the 22-song
+  registry, the crossbow charge timeline and beacon loops, and removes fake
+  inventory/crafting UI clicks.
 - Other entities: 38 item-3 types use real 26.3 ids; conduit is a block
   entity.
 
@@ -101,7 +120,7 @@ data.
   loot tables (decorated pots roll their real `pots/trial_chambers/*` table
   into the single-slot `chestLoot` map and `structureBlockEntities` entries
   clear on block clear), spawn overrides per real JSON, and the Rust template
-  painter (1,507,116-byte pack, wasm 1,525,878 bytes) with a JS fallback flag
+  painter (1,507,116-byte pack, wasm 1,585,147 bytes) with a JS fallback flag
   and 4,553 parity checks. Item 11 replaces the terrain-adaptation pass with
   a real Beardifier density pass in the JS and Rust terrain paths
   (  `final_density`'s `minecraft:beardifier` node; real `beard_thin`,
@@ -117,45 +136,61 @@ data.
   `MaterialSystem` and `StructureTemplate` twins are optimisation-only, and
   the `ConcentricRingsStructurePlacement` patch only changes a ring-position
   accessor and radius config.
-- Still approximated: `ocean_monument`
-  stays procedural (no monument templates in 26.3), waterlogging neighbour
-  fill is not reproduced, loot/spawn details from gap 1, and the new server
-  block entity maps are in memory only.
+- Item 12 closes the part 9 carryovers: waterlogging now runs a neighbour
+  fill loop in `template263.js`, `templates-pass263.js` and `server.js`;
+  `structureBlockEntities`, `structureEntitiesAll`,
+  `structureEntitiesSpawned` and `blockEntityExtra` are saved and restored
+  with the world; the procedural `ocean_monument` now lays out the real
+  58x23x58 y39..61 footprint with prismarine-brick shell/roof, dark
+  prismarine frame, sea-lantern windows, four water entrances, flooded
+  interior, four sponge wings, pillars and a 2x2x2 gold-block treasure room
+  (Still procedural: no vanilla room graph/RNG, because 26.3 has no monument
+  `.nbt` templates).
+- Still approximated: loot/spawn details from gap 1 (enchant_with_levels,
+  set_damage, synthetic map id, shuffle/split slot placement, 1/3 spawn
+  override pack chance), 16 template/fossil features on the JS fallback, and
+  the hanging-sign mesh reuses the sign board rather than the exact 26.3
+  hanging-sign model.
 
 ## 5. Current open list (priority order)
 
 Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
 
-1. **Structure template leftovers (S).**
-   `app/js/local/vanilla26/templates-pass263.js`, `beardifier263.js`,
-   `terrain-fit263.js`, `template263.js`, `spawn-overrides263.js`,
-   `loot-structure263.js`, `server.js` (procedural `ocean_monument`,
-   waterlogging neighbour fill, loot/spawn approximations, in-memory block
-   entity maps).
-2. **Other entity approximations (S-M).**
+1. **Structure template leftovers (S).** Closed in item 12 except loot/spawn
+   details and 16 template/fossil features on the JS fallback. Item 12 adds
+   the waterlogging neighbour fill loop, saves the server structure
+   block-entity maps with the world, and raises the procedural
+   `ocean_monument` to the 58x23x58 y39..61 shell (`templates-pass263.js`,
+   `template263.js`, `structures.rs`, `structures263.js`, `server.js`).
+2. **Other entity approximations (S-M).** (Non-item-12 scope.)
    `app/js/local/vanilla26/boats263.js`, `minecarts263.js`, `fishing263.js`,
    `leash263.js`, `area-cloud263.js`, `conduit263.js`, `display263.js`,
    `frames-paintings263.js`, `app/js/game/other-entities263.js`,
    `app/js/render/other-entities263.js`.
-3. **Sound approximations and loops (S-M).** `app/js/local/server.js`,
-   `app/js/local/mobs.js`, `app/js/local/vanilla26/sounds263.js`,
-   `app/js/audio/sound.js`.
-4. **Entity metadata approximations (S).** `app/js/world/entityMetadata263.js`,
-   `app/js/game/entity-metadata-777.js`, `app/js/local/vanilla26/mob-meta263.js`,
-   `other-meta263.js`, `app/js/protocol/play-codec-777.js`.
-5. **Tag approximations (S).** `tools/build-tags263.mjs`,
-   `app/data/mc263-tags.json`, `app/js/local/vanilla26/mining263.js`,
-   `item-tags263.js`, `rustcore/src/loot.rs`.
-6. **Decorated pot behaviours (S).** `app/js/lib/potDecorations263.js`,
-   `app/js/render/decorated-pot263.js`, `app/js/game/crafting.js`,
-   `app/js/local/server.js`, `app/js/render/tile-renderer.js`.
-7. **Chiseled bookshelf and hanging signs (S-M).**
-   `app/js/world/blockEntities263.js`, `app/js/local/server.js`,
-   `app/js/render/tile-renderer.js`.
-8. **Legacy inline item defaults (S).** `app/data/items.json`,
-   `app/js/world/itemDefaults263.js`.
-9. **Recipe tag rebuild (S).** `tools/build-data263.mjs`,
-    `app/data/recipes263.json`, fixture item tags.
+3. **Sound approximations and loops (S-M).** Closed in item 12: real 26.3
+   loop manager, closest real sound events, jukebox 1010/1011 (22 songs),
+   crossbow timeline, beacon loops; fake UI clicks removed
+   (`app/js/audio/sound-loops263.js`, `sound.js`, `server.js`,
+   `jukeboxSongs263.js`).
+4. **Entity metadata approximations (S).** Closed in item 12 for the tracked
+   gaps: tropical fish packed 26.3 variant, painting/cloud registry holder
+   ids, client/server metadata test alignment
+   (`app/js/world/entityMetadata263.js`, `mob-meta263.js`).
+5. **Tag approximations (S).** Closed in item 12: 20 registries / 883 tags,
+   exact `requiresCorrectToolForDrops` for 470 blocks, villager food,
+   33 temptation tags and `skeleton_horse` 148 in Rust loot.
+6. **Decorated pot behaviours (S).** Closed in item 12: wobble, insert/remove
+   clicks/sounds, comparator by item, brushing, 6 archaeology loot tables
+   (`pot-behaviours263.js`, `potDecorations263.js`, `server.js`).
+7. **Chiseled bookshelf and hanging signs (S-M).** Closed in item 12:
+   six-slot chiseled bookshelf (insert/remove, comparator, drops, NBT,
+   renderer) and hanging signs (attach/drop/edit, text/wax/glow/color,
+   renderer) in `bookshelfSigns263.js`, `server.js`, `tile-renderer.js`.
+8. **Legacy inline item defaults (S).** Closed in item 12: inline defaults
+   removed from `app/data/items.json`; real 26.3 component defaults are loaded
+   from `mc263-item-defaults.json` through `itemDefaults263.js`.
+9. **Recipe tag rebuild (S).** Closed in item 12: `tools/build-data263.mjs`
+   now expands the 236 real item tags (49 refs, 0 unresolved) with `--check`.
 10. **In-repo rebuild without the client jar (S-M).**
     `tools/build-live-blocks263.mjs`, `tools/build-live-items263.mjs`,
     `tools/build-loot-tables.mjs`, `tools/build-tags263.mjs`,
@@ -176,9 +211,16 @@ Sizes: S = hours, M = days, L = 1-2 weeks, XL = a month or more.
   1,201 tables).
 - 2 stale `item_frame` blockstates; decorated pot faces (23 sherds).
 - Added-mob AI details (item 9: per-mob AI for the 39 added mobs, one stats
-  table, real spawn rules, Rust ticks for 126/131/151 with a ready flag;
-  legacy `shulker` 69 peek/bullet/teleport/dye AI in JS and Rust; bogged
-  poison arrows; added-mob AI state save/load persistence).
+  table, real spawn rules; legacy `shulker` 69 peek/bullet/teleport/dye AI
+  in JS and Rust; bogged poison arrows; added-mob AI state save/load
+  persistence). Item 12 closes the remaining Rust ticks: all 39 added mobs
+  tick in Rust (`ADDED_MOB_RUST_READY` true for every added mob).
+- Item 12 closure: real piglin bartering loot table and eyeHeight, 23
+  `natural:false` mob audit, closest real sounds and real loops, metadata
+  holder ids, exact tags, decorated pot behaviours, chiseled bookshelf and
+  hanging signs, real item component defaults, rebuilt recipe tags,
+  waterlogging neighbour fill loop, saved structure block-entity maps and
+  the improved procedural `ocean_monument`.
 - Structure template fidelity (item 10): real template engine, jigsaw
   assembler, processor lists, non-jigsaw family layouts, structure sets and
   starts from JSON, biome gates, terrain matching, template
@@ -200,7 +242,7 @@ All audit tools pass: `check-registry263 --strict` (0 errors),
 `build-paintings263 --check`. All data gates in `tests/test-263-all.sh` pass,
 including the 30 parity lock files (1,184 checks), `test-registries263`
 7,294, `test-states263` 78,454, `test-blocks263` 15,099,
-`test-item-defaults263` 8,308, `test-shapes263` 64,166,
+`test-item-defaults263` 8,319, `test-shapes263` 64,166,
 `test-blockstates263` 158,436, `test-visual263`, `test-render263` 178,663,
 `test-loot-data263` 60, `test-loot-engine263` 141, `test-loot263` 194,
 `test-newmobs263` 12,248, `test-mob-models263` 790, `test-spawn-eggs263` 39,
@@ -226,4 +268,11 @@ before/after), `test-rust-beardifier263` 61, `test-webcraft-gaps263` 42, plus
 the rewritten `test-terrain-fit263` 113; item 11 full suite exit 0 after
 1,342 s: 188 sections, 200 direct `node tests/...` gates, 0 failed (63,137
 checks on `N checks` lines + 624,183 on `N passed` lines = 687,320 reported
-checks).
+checks). Item 12 gates: `test-entity-approx263` 32, `test-rust-mobs-all263`
+29, `test-rust-stubs263` 48, `test-sounds-loops263` 226,
+`test-tags-exact263` 60, `test-pot-behaviours263` 103,
+`test-bookshelf-signs263` 258, `test-recipes-tags263` 30,
+`test-item12-part9-263` 49, plus `test-item-defaults263` 8,319; item 12 full
+suite: exit 0, 196 sections, 209 direct `node tests/...` gates, 0 failed
+(63,117 checks on `N checks` lines + 625,254 on `N passed` lines = 688,371
+reported checks).

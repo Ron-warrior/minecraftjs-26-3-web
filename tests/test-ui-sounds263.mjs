@@ -207,27 +207,20 @@ function mkManager() {
     const { game, calls, sent, inv } = makeScreenGame();
     const scr = new InventoryScreen(game);
     game.screens.current = scr;
-    eq('InventoryScreen open plays one soft click', calls.length, 1);
-    eq('InventoryScreen open event is ui.button.click', calls[0]?.n, 'ui.button.click');
-    eq('InventoryScreen open click volume is soft 0.5', calls[0]?.p, 0.5);
-    eq('inventory open click resolves to the real UI event', resolveSoundEvent263(calls[0]?.n), 'ui.button.click');
-    eq('inventory open click is on the master channel', soundCategory263(resolveSoundEvent263(calls[0]?.n)), 'master');
+    eq('InventoryScreen open is silent in 26.3 (no fake click)', calls.length, 0);
     scr.close();
     eq('InventoryScreen close sends close_window', sent.length, 1);
-    eq('InventoryScreen close plays a soft click', calls.length, 2);
-    eq('InventoryScreen close event is ui.button.click', calls[1]?.n, 'ui.button.click');
+    eq('InventoryScreen close is silent in 26.3 (no fake click)', calls.length, 0);
     eq('InventoryScreen close clears the crafting grid', inv.craft.every((x) => x === null) && inv.craftResult === null, true);
   }
   {
     const { game, calls, sent } = makeScreenGame();
     const scr = new CreativeScreen(game);
     game.screens.current = scr;
-    eq('CreativeScreen open plays one soft click', calls.length, 1);
-    eq('CreativeScreen open event is ui.button.click', calls[0]?.n, 'ui.button.click');
+    eq('CreativeScreen open is silent in 26.3 (no fake click)', calls.length, 0);
     scr.close();
     eq('CreativeScreen close sends close_window', sent.length, 1);
-    eq('CreativeScreen close plays a soft click', calls.length, 2);
-    eq('CreativeScreen close event is ui.button.click', calls[1]?.n, 'ui.button.click');
+    eq('CreativeScreen close is silent in 26.3 (no fake click)', calls.length, 0);
   }
   {
     const { game, calls, sent } = makeScreenGame();
@@ -243,8 +236,8 @@ function mkManager() {
     eq('generic container close leaves the local click to the server (no duplicate)', calls.length, 0);
   }
   const gameSrc = read('app/js/game/game.js');
-  ok('game.openInventory plays the soft real ui.button.click',
-    /openInventory\(\) \{[\s\S]{0,600}playUi\('ui\.button\.click', 0\.5\)/.test(gameSrc));
+  ok('game.openInventory is silent in 26.3 (no fake ui.button.click)',
+    !/openInventory\(\) \{[\s\S]{0,600}playUi\('ui\.button\.click'/.test(gameSrc));
 
   // Every literal playUi argument in client UI code resolves to a real 26.3 event on master.
   const files = [];
@@ -394,7 +387,7 @@ function mkManager() {
 
   const soundSrc = read('app/js/audio/sound.js');
   ok('legacy play() still contains the sampleAttenuation lock', /maxDistance: sampleAttenuation\(volume,def\)/.test(soundSrc));
-  ok('legacy playLoop() still contains the sampleAttenuation lock', /maxDistance: sampleAttenuation\(1,def\)/.test(soundSrc));
+  ok('legacy playLoop() still contains the sampleAttenuation lock', /sampleAttenuation\(1, def\)/.test(soundSrc));
   ok('sound.js never uses the network .range property', !/\.range\b/.test(soundSrc));
 
   // Real Manager: place/step/fall pick real events and the right channels/ranges.
@@ -539,18 +532,20 @@ function mkManager() {
   calls.length = 0;
   const broken = [];
   s.playBlockBreak = (x, y, z, state) => broken.push({ x, y, z, state });
-  s.onWorldEvent({ effectId: 1003, location: { x: 1, y: 2, z: 3 }, data: 0 });
-  s.onWorldEvent({ effectId: 1006, location: { x: 1, y: 2, z: 3 }, data: 0 });
+  // Real 26.3 LevelEvent ids: 1019/1020 zombie door attacks, 1029-1031 anvil,
+  // 1053 spell potion splash; 2001 destroy block particles/sound.
+  s.onWorldEvent({ effectId: 1019, location: { x: 1, y: 2, z: 3 }, data: 0 });
   s.onWorldEvent({ effectId: 1020, location: { x: 1, y: 2, z: 3 }, data: 0 });
-  s.onWorldEvent({ effectId: 1021, location: { x: 1, y: 2, z: 3 }, data: 0 });
-  s.onWorldEvent({ effectId: 1022, location: { x: 1, y: 2, z: 3 }, data: 0 });
-  s.onWorldEvent({ effectId: 2002, location: { x: 1, y: 2, z: 3 }, data: 0 });
+  s.onWorldEvent({ effectId: 1029, location: { x: 1, y: 2, z: 3 }, data: 0 });
+  s.onWorldEvent({ effectId: 1030, location: { x: 1, y: 2, z: 3 }, data: 0 });
+  s.onWorldEvent({ effectId: 1031, location: { x: 1, y: 2, z: 3 }, data: 0 });
+  s.onWorldEvent({ effectId: 1053, location: { x: 1, y: 2, z: 3 }, data: 0 });
   const anvil = blocksByName['anvil'];
   s.onWorldEvent({ effectId: 2001, location: { x: 1, y: 2, z: 3 }, data: anvil.id });
   const wantWorld = [
-    ['block.wooden_door.open', 'block'],
-    ['block.wooden_door.close', 'block'],
-    ['block.anvil.break', 'block'],
+    ['entity.zombie.attack_wooden_door', 'hostile'],
+    ['entity.zombie.attack_iron_door', 'hostile'],
+    ['block.anvil.destroy', 'block'],
     ['block.anvil.use', 'block'],
     ['block.anvil.land', 'block'],
     ['entity.splash_potion.break', 'neutral'],

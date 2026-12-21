@@ -5,6 +5,12 @@
 // max damage, food, tool rules, attributes, enchantability, rarity, item model
 // and name, etc. Wire patches (A's item-slot-777) override these per stack.
 //
+// The legacy engine rows in app/data/items.json no longer carry inline
+// `defaults` (or copied component objects). They keep only legacy engine
+// lookup fields (id, name, name263, displayName, stackSize, itemId263,
+// legacyBlockId, maxDurability). Runtime lookups resolve those rows through
+// this table with getLiveRowDefaults263(row) / itemDefault263(name, comp).
+//
 // This is data only; the 26.3 ItemStack/inventory semantics are the next layer.
 
 let items = [];
@@ -46,11 +52,26 @@ export function itemDefaultMaxStack263(name) {
 export function itemDefaultsCount263() { return items.length; }
 export function itemComponentNames263() { return [...componentNames]; }
 export function itemAttributeNames263() { return attributeNames.slice(); }
+/** Bare 26.3 item name for a legacy engine row, 26.3 item row, or name. */
+export function itemDefaultsKey263(rowOrName) {
+  const raw = typeof rowOrName === 'string' ? rowOrName : (rowOrName && (rowOrName.name263 || rowOrName.name));
+  return String(raw || '').replace(/^minecraft:/, '');
+}
+/** Real 26.3 component defaults for a legacy items.json row (or 26.3 item). */
+export function getLiveRowDefaults263(rowOrName) {
+  return getItemDefaults263(itemDefaultsKey263(rowOrName))?.defaults || null;
+}
+/** One real 26.3 component default for a legacy items.json row. */
+export function itemDefaultForRow263(rowOrName, component) {
+  return getLiveRowDefaults263(rowOrName)?.[component];
+}
+export function itemDefaultsLoaded263() { return items.length > 0; }
 export { items as itemDefaults263 };
 
 const api = {
   initItemDefaults263, loadItemDefaults263, getItemDefaults263,
   itemDefault263, itemDefaultMaxStack263, itemDefaultsCount263,
   itemComponentNames263, itemAttributeNames263,
+  itemDefaultsKey263, getLiveRowDefaults263, itemDefaultForRow263, itemDefaultsLoaded263,
 };
 export default api;

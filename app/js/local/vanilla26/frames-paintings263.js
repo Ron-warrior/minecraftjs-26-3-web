@@ -15,6 +15,7 @@
 // Every function takes the live server as its first argument. Buffy wires
 // them into server.js; nothing here edits the server.
 import { PAINTING_VARIANTS263, PAINTING_VARIANT_COUNT263 } from './painting-variants263-data.js';
+import { variantId263 } from '../../world/entityVariants263.js';
 import { getEntity263ByName } from '../../world/entities263.js';
 import { itemName263 } from '../../world/ids263.js';
 import { baseEntityValues263, metaSnapshot263, spawnMeta263, hangingDirection263 } from './other-meta263.js';
@@ -247,10 +248,13 @@ export function paintingLoc263(pt) {
 // HangingEntity DATA_DIRECTION (Direction enum) and DATA_PAINTING_VARIANT_ID.
 export function paintingMetaValues263(pt) {
   const v = paintingVariant263(pt.variant) || paintingVariant263(pt.title) || BY_ID.get('kebab');
+  // PAINTING_VARIANT is a registry holder: the value is the 26.3 painting
+  // variant registry id (kebab = 24 in resource-location order).
+  const holderId = v ? variantId263('painting_variant', v.id) : -1;
   return {
     ...baseEntityValues263({}),
     DATA_DIRECTION: hangingDirection263(pt.facing),
-    DATA_PAINTING_VARIANT_ID: v ? v.id : (pt.variant || 'kebab'),
+    DATA_PAINTING_VARIANT_ID: holderId >= 0 ? holderId : variantId263('painting_variant', 'kebab'),
   };
 }
 

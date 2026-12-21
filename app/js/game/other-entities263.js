@@ -9,6 +9,7 @@
 // checks. It is dependency-free apart from the generated painting table so it
 // runs in the browser and in Node tests.
 import { PAINTING_VARIANTS263 } from '../local/vanilla26/painting-variants263-data.js';
+import { variantInfo263 } from '../world/entityVariants263.js';
 
 function bare(name) { return String(name || '').replace(/^minecraft:/, ''); }
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -290,6 +291,11 @@ export function leashKnotFromPacket263(p) {
 const PAINTING_VARIANTS = Array.isArray(PAINTING_VARIANTS263) ? PAINTING_VARIANTS263 : [];
 const PAINTING_BY_ID = new Map(PAINTING_VARIANTS.map((v) => [v.id, v]));
 const PAINTING_BY_TITLE = new Map(PAINTING_VARIANTS.map((v) => [String(v.title).toLowerCase(), v]));
+const PAINTING_BY_HOLDER = new Map();
+for (const v of PAINTING_VARIANTS) {
+  const info = variantInfo263('painting_variant', v.id);
+  if (info) PAINTING_BY_HOLDER.set(info.registryId, v);
+}
 
 // 1.8 EnumArt camel-case title -> 26.3 variant id (Kebab -> kebab, ...).
 export function legacyPaintingVariantId263(title) {
@@ -297,12 +303,15 @@ export function legacyPaintingVariantId263(title) {
 }
 
 export function paintingVariantInfo263(idOrTitle) {
-  if (!idOrTitle) return null;
+  if (idOrTitle === null || idOrTitle === undefined || idOrTitle === '') return null;
+  if (typeof idOrTitle === 'number' && Number.isInteger(idOrTitle)) return PAINTING_BY_HOLDER.get(idOrTitle) || null;
   if (typeof idOrTitle === 'object') {
+    if (Number.isInteger(idOrTitle.registryId)) return PAINTING_BY_HOLDER.get(idOrTitle.registryId) || null;
     const v = idOrTitle.id ? PAINTING_BY_ID.get(bare(idOrTitle.id)) : null;
-    return v || (idOrTitle.variant ? PAINTING_BY_ID.get(bare(idOrTitle.variant)) : null) || null;
+    return v || (idOrTitle.variant ? paintingVariantInfo263(idOrTitle.variant) : null) || null;
   }
   const raw = String(idOrTitle);
+  if (/^-?\d+$/.test(raw.trim())) return PAINTING_BY_HOLDER.get(Number(raw.trim())) || null;
   const id = bare(raw).toLowerCase();
   if (PAINTING_BY_ID.has(id)) return PAINTING_BY_ID.get(id);
   if (PAINTING_BY_TITLE.has(raw.toLowerCase())) return PAINTING_BY_TITLE.get(raw.toLowerCase());
@@ -359,7 +368,7 @@ export function cloudFromPacket263(p) {
     waiting: !!(p && p.waiting),
     width: ent.width ?? CLOUD_DEFAULTS263.width,
     height: ent.height ?? CLOUD_DEFAULTS263.height,
-    eyeHeight: 0.075,
+    eyeHeight: 0.425,
     entityName: 'area_effect_cloud', entityId263: ent.id ?? 3,
     name263: 'minecraft:area_effect_cloud',
     entity263: { id: ent.id ?? 3, name: 'area_effect_cloud', width: ent.width ?? 6, height: ent.height ?? 0.5 },

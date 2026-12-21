@@ -130,10 +130,10 @@ section 2, each with its own reason and its own locked number.
 | Behaviour (his doc) | Why not | Closest real alternative |
 |---|---|---|
 | Fabulous graphics: separate colour/depth layers per category, premultiplied composition (`fabulous-rendering.md`) | the renderer has one colour target and one depth target per frame; there is no layer split, no per-layer depth copy and no composition program | Fast and Fancy exist and are correct; a third mode needs the layer system first |
-| Chiseled bookshelf: six slots, hit-point to slot mapping, `bookshelf_books` tag (`bookshelf-parity.md`) | the live block row exists (`chiseled_bookshelf` id 512), but the block entity (six slots, `bookshelf_books` tag, slot clicks) and its renderer are not wired yet; the slot count, the tag name and the four/five-book fallback are held as data in `world/blockEntities263.js` with a test | open gap S-M in `docs/parity-audit-26.3.md` (gap 7); owner files `app/js/world/blockEntities263.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
-| Decorated pot: sherd sides, placement, wobble, brushing (`archaeology-pot-parity.md`) | Fixed in audit item 7: `decorated_pot` is live; the 3x3 cross recipe stores the four faces (back/left/right/front) with all 23 real sherds, placement stores/syncs/saves the block entity `sherds` tag, the break drop keeps `pot_decorations`, and the client renders the real body plus pattern textures | wobble animation, item insertion/removal clicks, comparator output, brushing and the 6 archaeology loot tables are not wired; the `7`/`10`-tick wobble, `200`-tick brush and every-tenth-tick particle constants stay tested |
-| Hanging signs: 60-pixel wrap, chains (`sign-banner-parity-1.20.6.md`) | the live block rows exist (`oak_hanging_sign`, `crimson_hanging_sign`, etc.), but there is no hanging-sign block entity or renderer yet | the sign layout helper already takes a width, so a 60-pixel call keeps 8 glyphs; the test proves it; owner files as in gap 7 of `docs/parity-audit-26.3.md` |
-| Armadillo, wolf variants, snake plant, bat full-scale model (`armored-paws-parity.md`) | armadillo, camel, sniffer and the other 26.3-era mobs are live now (87/87 mobs), and item 9 added per-mob AI including armadillo rolling/scute, sniffer digging and warden sensing; wolf variants keep the legacy index tables and the bat full-scale model stays 1.8 form; no snake plant content | the existing wolf/cat/ocelot models and dye colours; metadata approximations (gap 4) |
+| Chiseled bookshelf: six slots, hit-point to slot mapping, `bookshelf_books` tag (`bookshelf-parity.md`) | item 12 wires the chiseled bookshelf (`chiseled_bookshelf` id 512): six-slot block entity, click insert/remove with the real `bookshelf_books` tag, sounds and drops, comparator output, NBT save/load and renderer (`bookshelfSigns263.js`, `server.js`, `tile-renderer.js`); spines are coloured by occupied slot bits rather than per-item textures | 258-check gate `tests/test-bookshelf-signs263.mjs`; owner files `app/js/world/bookshelfSigns263.js`, `app/js/local/server.js`, `app/js/render/tile-renderer.js` |
+| Decorated pot: sherd sides, placement, wobble, brushing (`archaeology-pot-parity.md`) | Fixed in audit item 7: `decorated_pot` is live; the 3x3 cross recipe stores the four faces (back/left/right/front) with all 23 real sherds, placement stores/syncs/saves the block entity `sherds` tag, the break drop keeps `pot_decorations`, and the client renders the real body plus pattern textures. Item 12 wires wobble animation, item insert/remove clicks/sounds, comparator output by item, brushing and the 6 archaeology loot tables | 103-check gate `tests/test-pot-behaviours263.mjs`; the `7`/`10`-tick wobble, `200`-tick brush and every-tenth-tick particle constants stay tested |
+| Hanging signs: 60-pixel wrap, chains (`sign-banner-parity-1.20.6.md`) | item 12 wires the hanging-sign block entity and renderer (`oak_hanging_sign`, `crimson_hanging_sign`, etc.): wall/ceiling attach, support drop, editor, wax/glow/color, front/back text, NBT save/load and text rendering; the board mesh reuses the sign board and the editor UI edits the front four lines (back text is stored/rendered/NBT-saved and editable via packet/helper) | 258-check gate `tests/test-bookshelf-signs263.mjs`; the sign layout helper still takes a width, so a 60-pixel call keeps 8 glyphs |
+| Armadillo, wolf variants, snake plant, bat full-scale model (`armored-paws-parity.md`) | armadillo, camel, sniffer and the other 26.3-era mobs are live now (87/87 mobs), and item 9 added per-mob AI including armadillo rolling/scute, sniffer digging and warden sensing; wolf variants keep the legacy index tables and the bat full-scale model stays 1.8 form; no snake plant content | the existing wolf/cat/ocelot models and dye colours; this is the remaining open gap tracked in section 4 |
 | Chat signing, reporting, trust indicators (`chat-*` docs) | there is no Mojang session server and no signed-chat endpoint; singleplayer has no chat signature at all | plain chat and the LAN chat channel |
 | Protocol 766/762 packet audits (`packet-parity-1.20.6`, `protocol-758`) | this client speaks its own LAN transport plus a protocol-777 codec; those audits are for a different wire version | the 777 codec and the LAN transport keep working |
 | Proxy, Eagler and Wisp transports (`eagler-protocol`, `wisp-v1-fixes`) | no outbound proxy in this build | LAN in two tabs on one machine |
@@ -220,7 +220,7 @@ rules:
   and `trial_chambers` (all categories empty).
 - **Rust template painter.** `rustcore/src/templates.rs` paints precompiled
 templates from `app/assets/minecraft/structure-templates-paint.bin`
-  (1,507,116 bytes; wasm 1,525,878 bytes) and returns a fallback flag when a
+  (1,507,116 bytes; wasm 1,585,147 bytes) and returns a fallback flag when a
   piece is painted in JS. Its parity test compares Rust and JS block sets on
   all 1,511 templates at rotation 0 and 250+ templates × 4 rotations × 3
   mirrors (4,553 checks, 0 differences).
@@ -244,14 +244,23 @@ templates from `app/assets/minecraft/structure-templates-paint.bin`
   (JS prefix bug fixed; `cave_air`/`void_air` adjacency in JS and Rust), a
   real `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` port in JS and Rust, and
   the aquifer global fluid picker `y < Math.min(-54, sea_level)`.
-- **Approximations that remain.** Waterlogging neighbour fill is not
-  reproduced; the browser full-cube
-  classification uses a tag/name heuristic; multi-palette selection uses the
-  caller-supplied placement random; loot details (enchant_with_levels picks
-  one weighted enchant, set_damage uses the legacy damage field,
-  exploration_map uses a synthetic map id, slot placement uses shuffle/split)
-  and the 1/3 spawn-override pack chance are approximations; the new server
-  block entity maps are in memory and not saved.
+- **Item 12 closure.** Waterlogging now runs a neighbour fill loop in
+  `template263.js`, `templates-pass263.js` and `server.js`; the server
+  structure block-entity maps (`structureBlockEntities`,
+  `structureEntitiesAll`, `structureEntitiesSpawned`, `blockEntityExtra`)
+  save and restore with the world; the procedural `ocean_monument` lays out
+  the real 58x23x58 y39..61 footprint (prismarine-brick shell/roof, dark
+  prismarine frame, sea-lantern windows, four water entrances, flooded
+  interior, four sponge wings, pillars and 2x2x2 gold-block core).
+  Gate: `tests/test-item12-part9-263.mjs`.
+- **Approximations that remain.** The procedural `ocean_monument` is not the
+  vanilla `OceanMonumentPieces` room graph/RNG (no monument templates in
+  26.3); the browser full-cube classification uses a tag/name heuristic;
+  multi-palette selection uses the caller-supplied placement random; loot
+  details (enchant_with_levels picks one weighted enchant, set_damage uses the
+  legacy damage field, exploration_map uses a synthetic map id, slot placement
+  uses shuffle/split) and the 1/3 spawn-override pack chance are
+  approximations; 16 template/fossil features stay on the JS fallback.
 
 ## 5. What the numbers mean for a player
 
@@ -292,9 +301,10 @@ down.
 
 Everything else in his notes either already held (section 2, 28 rows), was
 closed on 2026-12-14 (section 1a), or is listed in section 4 (12 rows): 8 are
-outside this engine, and 4 are current open gaps (chiseled bookshelf, decorated
-pot behaviours, hanging signs, armadillo/wolf variants) tracked in
-`docs/parity-audit-26.3.md`. Nothing is left in section 3.
+outside this engine, 3 were closed by item 12 (chiseled bookshelf, decorated
+pot behaviours, hanging signs), and 1 remains a current open gap (armadillo
+and wolf variants) tracked in `docs/parity-audit-26.3.md`. Nothing is left in
+section 3.
 
 ## 6. How to check
 

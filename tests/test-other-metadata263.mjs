@@ -252,8 +252,8 @@ function makeServer() {
 
   const pt = { x: 0, y: 64, z: 1, facing: 0, w: 2, h: 2, variant: 'fire', title: 'Fire', eid: 90 };
   const pp = paintingSpawnPacket263(pt);
-  ok('painting spawn metadata: DIRECTION 8 = 3, PAINTING_VARIANT_ID 9 = fire',
-    pp.metadata[8] === 3 && pp.metadata[9] === 'fire' && Object.keys(pp.metadata).length === 10, JSON.stringify(pp.metadata));
+  ok('painting spawn metadata: DIRECTION 8 = 3, PAINTING_VARIANT_ID 9 = fire holder 21',
+    pp.metadata[8] === 3 && pp.metadata[9] === 21 && Object.keys(pp.metadata).length === 10, JSON.stringify(pp.metadata));
   ok('painting facing mapping matches HangingEntity Direction (north 2, west 4, east 5)',
     paintingMetaValues263({ ...pt, facing: 1 }).DATA_DIRECTION === 4 && paintingMetaValues263({ ...pt, facing: 2 }).DATA_DIRECTION === 2 && paintingMetaValues263({ ...pt, facing: 3 }).DATA_DIRECTION === 5);
 }
@@ -299,8 +299,8 @@ function makeServer() {
   s.sent.length = 0;
   const c = spawnCloud263(s, { x: 1, y: 64, z: 1, radius: 3, duration: 100, waitTime: 2, radiusPerTick: -0.005, color: 0x2e9b4a });
   const sp = s.sent.find((p) => p.name === 'spawn_entity_cloud');
-  ok('cloud spawn metadata: RADIUS 8 = 3, WAITING 9 = true, PARTICLE 10 entity_effect id 15 with colour',
-    sp.metadata[8] === 3 && sp.metadata[9] === true && sp.metadata[10] && sp.metadata[10].id === 15 && sp.metadata[10].color === 0x2e9b4a, JSON.stringify(sp.metadata));
+  ok('cloud spawn metadata: RADIUS 8 = 3, WAITING 9 = true, PARTICLE 10 entity_effect id 28 with colour',
+    sp.metadata[8] === 3 && sp.metadata[9] === true && sp.metadata[10] && sp.metadata[10].id === 28 && sp.metadata[10].color === 0x2e9b4a, JSON.stringify(sp.metadata));
   s.sent.length = 0;
   lingeredTick263(s); // age 1, still waiting
   const w1 = metaOf(s.sent, c.id).filter((p) => p.metadata[9] !== undefined);

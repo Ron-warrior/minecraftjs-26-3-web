@@ -159,7 +159,7 @@ function payloadFor(dmg, extra = {}) {
   const snd = s.sent.find((q) => q.name === 'named_sound_effect');
   check('lingering cloud break uses the 26.3 sound event', snd && snd.soundName === 'entity.splash_potion.break' && snd.volume === 1 && snd.pitch === 1, JSON.stringify(snd));
   const puffs = s.sent.filter((q) => q.name === 'world_particles');
-  check('spawn emits coloured potion particles', puffs.length > 0 && puffs.every((q) => q.particleId === 15) &&
+  check('spawn emits coloured potion particles', puffs.length > 0 && puffs.every((q) => q.particleId === 28 && q.particleId263 === 28) &&
     puffs[0].offsetX === ((p.color >> 16) & 255) / 255 && puffs[0].offsetY === ((p.color >> 8) & 255) / 255 && puffs[0].offsetZ === (p.color & 255) / 255,
     JSON.stringify(puffs[0]));
   const total = puffs.reduce((n, q) => n + q.particles, 0);
@@ -191,7 +191,7 @@ function payloadFor(dmg, extra = {}) {
   check('cloud stays waiting and keeps radius 3', cloud.waiting === true && cloud.r === 3 && cloud.age === 9);
   check('no radius metadata while waiting', !s.sent.some((q) => q.name === 'entity_metadata'));
   const waitPuffs = s.sent.filter((q) => q.name === 'world_particles');
-  check('waiting clouds emit sparse coloured particles', waitPuffs.length > 0 && waitPuffs.every((q) => q.particleId === 15 && q.offsetX === (((p.color >> 16) & 255) / 255)));
+  check('waiting clouds emit sparse coloured particles', waitPuffs.length > 0 && waitPuffs.every((q) => q.particleId === 28 && q.offsetX === (((p.color >> 16) & 255) / 255)));
   tick(s, 1);
   check('effect starts when age reaches waitTime (10)', pig.effects.has(19) && s.mobs.addEffectCalls.length === 1);
   check('poison applied at quarter duration (225 ticks)', pig.effects.get(19).duration === 225 && s.mobs.addEffectCalls[0].dur === 225, JSON.stringify(pig.effects.get(19)));
@@ -201,7 +201,7 @@ function payloadFor(dmg, extra = {}) {
   check('radius change sends entity_metadata DATA_RADIUS (index 8) on every change (shrink and use)',
     radiusMeta.length >= 2 && radiusMeta.some((q) => near(q.metadata[8], 2.995, 1e-5)) && radiusMeta.some((q) => near(q.metadata[8], cloud.r, 1e-5)),
     JSON.stringify(firstMeta.map((q) => q.metadata[8])));
-  check('non-waiting cloud emits coloured particles each tick', s.sent.filter((q) => q.name === 'world_particles' && q.particleId === 15).length >= 6);
+  check('non-waiting cloud emits coloured particles each tick', s.sent.filter((q) => q.name === 'world_particles' && q.particleId === 28).length >= 6);
   tick(s, 10);
   const tp = s.sent.find((q) => q.name === 'entity_teleport' && q.entityId === cloud.id);
   check('cloud position syncs with entity_teleport every 20 ticks', !!tp && tp.x === cloud.x && tp.y === cloud.y && tp.z === cloud.z);
@@ -590,7 +590,7 @@ function payloadFor(dmg, extra = {}) {
   s.sent.length = 0;
   lingeredPuff263(s, c, 12);
   const puffs = s.sent;
-  check('lingeredPuff263 splits particles across up to 6 ring packets', puffs.length === 6 && puffs.every((q) => q.name === 'world_particles' && q.particleId === 15));
+  check('lingeredPuff263 splits particles across up to 6 ring packets', puffs.length === 6 && puffs.every((q) => q.name === 'world_particles' && q.particleId === 28));
   check('lingeredPuff263 particle count matches the request', puffs.reduce((n, q) => n + q.particles, 0) === 12);
   check('lingeredPuff263 uses the cloud position and colour', puffs.every((q) => q.x >= 10 - 3 && q.x <= 10 + 3 && q.z >= 20 - 3 && q.z <= 20 + 3 && Math.abs(q.y - 65.05) < 1e-9) &&
     puffs[0].offsetX === ((c.color >> 16) & 255) / 255);

@@ -152,6 +152,7 @@ import { Atlas } from './render/atlas.js';
 import { initBlocks } from './world/blocks.js';
 import { initBiomes } from './world/biomes.js';
 import { initBiomes263 } from './world/biomes263.js';
+import { initItemDefaults263 } from './world/itemDefaults263.js';
 import { initTint263 } from './render/tint263.js';
 import { ModelStore } from './render/models.js';
 import { MeshPool } from './render/mesh-service.js';
@@ -363,7 +364,7 @@ export class Assets {
     if (!meta) throw new Error('Game assets not found (pack.mcmeta missing from the Mojang CDN download)');
     try { this.defaultPackMeta = JSON.parse(decodeUtf8(meta)); } catch (e) { this.defaultPackMeta = {}; }
     step('Loading game data...', 5);
-    const names = ['blocks', 'items', 'entities', 'blockCollisionShapes', 'biomes', 'foods', 'effects', 'enchantments', 'windows', 'particles', 'materials', 'recipes', 'recipes263', 'cooking263', 'stonecutting263', 'smithing263', 'brewing263', 'loot263', 'creative', 'mc263-blocks', 'mc263-biomes', 'mc263-render', 'mc263-shapes', 'mc263-states'];
+    const names = ['blocks', 'items', 'entities', 'blockCollisionShapes', 'biomes', 'foods', 'effects', 'enchantments', 'windows', 'particles', 'materials', 'recipes', 'recipes263', 'cooking263', 'stonecutting263', 'smithing263', 'brewing263', 'loot263', 'creative', 'mc263-blocks', 'mc263-biomes', 'mc263-item-defaults', 'mc263-render', 'mc263-shapes', 'mc263-states'];
     const datas = await Promise.all(names.map((n) => this.source.data(n)));
     names.forEach((n, i) => { this.data[n] = datas[i]; });
     // Entity and block entity models, extracted from the jar when the assets were built
@@ -427,6 +428,7 @@ export class Assets {
     applyModCreative(this);
     initBiomes(this.data.biomes, this.grassPixels, this.foliagePixels);
     try { initBiomes263(this.data['mc263-biomes']); } catch {}
+    try { if (this.data['mc263-item-defaults']) initItemDefaults263(this.data['mc263-item-defaults']); } catch {}
     try { initTint263(this.grassPixels, this.foliagePixels); } catch {}
     this.modelStore = new ModelStore(this.models, this.blockstates, this.atlas);
 

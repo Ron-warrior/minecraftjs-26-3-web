@@ -49,10 +49,17 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   `structureBlockEntities` entries clear when a block is cleared), spawn
   overrides per real JSON, and the Rust template painter
   (`rustcore/src/templates.rs`, `app/assets/minecraft/structure-templates-paint.bin`
-  1,507,116 bytes) with an explicit JS fallback flag. Approximations:
-  `ocean_monument` is procedural (no monument templates in 26.3), waterlogging
-  neighbour fill is not reproduced, and the new server block entity maps are
-  in memory only. Item 11 also makes the webcraft-derived ore, sculk and
+  1,507,116 bytes) with an explicit JS fallback flag. Item 12 completes this
+  area: the waterlogging neighbour fill loop runs in `template263.js`,
+  `templates-pass263.js` and `server.js`; the server structure block-entity
+  maps (`structureBlockEntities`, `structureEntitiesAll`,
+  `structureEntitiesSpawned`, `blockEntityExtra`) save and restore with the
+  world; the procedural `ocean_monument` lays out the real 58x23x58 y39..61
+  footprint (prismarine-brick shell/roof, dark prismarine frame, sea-lantern
+  windows, four water entrances, flooded interior, four sponge wings, pillars
+  and 2x2x2 gold-block core). What remains approximated: the procedural
+  monument is not the vanilla room graph/RNG, loot/spawn details, and 16
+  template/fossil features on the JS fallback. Item 11 also makes the webcraft-derived ore, sculk and
   aquifer behaviour real in JS and Rust: `scattered_ore` offsets/`RuleTest`/
   `isAir()` adjacency (JS prefix bug fixed, `cave_air`/`void_air` accepted),
   a real `SculkSpreader`/`SculkBlock`/`SculkVeinBlock` port
@@ -97,9 +104,9 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   in-run; no solo rerun needed.
 - Item 9: the 39 added mobs have per-mob 26.3 AI (`app/js/local/vanilla26/ai-*.js`),
   one stats table (`app/data/mc263-mob-stats.json`), real spawn rules
-  (`app/data/mc263-mob-spawn-rules.json`) and Rust ticks for `breeze` 126,
-  `creaking` 131 and `sulfur_cube` 151 with `ADDED_MOB_RUST_READY` for the other
-  36 (JS tick path). Legacy `shulker` 69 has peek/bullet/teleport/dye AI in JS
+  (`app/data/mc263-mob-spawn-rules.json`) and Rust ticks; item 12 ports the
+  remaining 9 handlers and 13 empty stubs so all 39 added mobs tick in Rust
+  (`ADDED_MOB_RUST_READY` true for all 39). Legacy `shulker` 69 has peek/bullet/teleport/dye AI in JS
   and Rust; bogged arrows carry poison and added-mob AI state survives
   save/load. Item 9 has 40 per-mob test files in `tests/mobs263/` (39 added
   mobs plus legacy `shulker` 69).
@@ -112,8 +119,13 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   161 entity names; 373 placed feature entries (357 Rust + 16 JS fallback); 52
   structure types / 21 sets from 1,511 real `.nbt` templates; 30 parity lock
   files with 1,184 checks. Item 10 adds 137 structure loot tables (1,201 block
-  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,525,878-byte
-  wasm core.
+  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,585,147-byte
+  wasm core. Item 12 adds the exact-tag table, real item component defaults,
+  sound loop data, pot behaviour and bookshelf/sign block-entity tests, and
+  the 9 new gate files; item 12 full gate suite: exit 0, 196 sections, 209
+  direct `node tests/...` gates (212 invocations with 3 env-prefixed
+  oracle/GATE runs), 0 failed; log audit 63,117 on `N checks` lines + 625,254
+  on `N passed` lines = 688,371 reported checks, 0 failed.
 - `tests/test-doc-numbers263.mjs` (wired in `tests/test-263-all.sh`) fails when
   a doc number disagrees with the data.
 - Open gaps with sizes and owners: `docs/parity-audit-26.3.md`.

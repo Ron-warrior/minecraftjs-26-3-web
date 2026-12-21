@@ -8,6 +8,8 @@ import * as META from '../../world/entityMetadata263.js';
 import { LEGACY_MOB_ENTITY263 } from './entities-live263.js';
 import { blockStateFor } from '../../lib/blocktable263.js';
 import { stateWith263 } from '../../world/blocks263.js';
+import { effectParticlesFor263, effectAmbienceFor263 } from '../../world/effects263-data.js';
+import { variantInfo263, defaultVariantId263 } from '../../world/entityVariants263.js';
 
 const S = META.SHARED_FLAGS263 || { ON_FIRE: 1, SHIFT_KEY_DOWN: 2, SPRINTING: 8, SWIMMING: 16, INVISIBLE: 32, GLOWING: 64, FALL_FLYING: 128 };
 const L = META.LIVING_FLAGS263 || { IS_USING: 1, OFF_HAND: 2, SPIN_ATTACK: 4 };
@@ -85,9 +87,11 @@ function stateBlockId263(m) {
 export function ownerUuidFor263(owner) {
   if (owner === null || owner === undefined || owner === '') return null;
   if (typeof owner === 'number' && Number.isInteger(owner)) return owner;
-  const s = String(owner);
+  let s = String(owner);
   if (/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s)) return s.toLowerCase();
-  if (/^-?\d+$/.test(s) && Number.isSafeInteger(Number(s))) return Number(s);
+  // Numeric entity ids also get a stable UUID: the 26.3 wire reference is
+  // always a UUID, never a raw entity id or a zero UUID.
+  if (/^-?\d+$/.test(s) && Number.isSafeInteger(Number(s))) s = 'entity:' + s;
   let a = 0x811c9dc5, b = 0x9e3779b9, c = 0x85ebca6b, d = 0xc2b2ae35;
   for (let i = 0; i < s.length; i++) {
     const ch = s.charCodeAt(i);
@@ -156,6 +160,25 @@ function horseFlags263(m) {
   return (m.tame ? 2 : 0) | (m.saddled ? 4 : 0) | (m.hasChest ? 8 : 0) | (m.eating ? 16 : 0);
 }
 
+// Real 26.3 variant holder id for a mob. Explicit values may be registry ids
+// or names; otherwise the vanilla default variants are used.
+function variantSent263(registry, value) {
+  if (value !== undefined && value !== null && value !== '') {
+    const v = variantInfo263(registry, value);
+    if (v) return v.registryId;
+  }
+  return defaultVariantId263(registry);
+}
+// Engine frogVariant uses the legacy biome order (0 temperate, 1 warm,
+// 2 cold); 26.3 registry ids are 0 cold, 1 temperate, 2 warm.
+const FROG_LEGACY_TO_263 = [1, 2, 0];
+function frogVariantSent263(m) {
+  const raw = m.frogVariantName ?? m.frogVariant ?? m.metaVariant ?? m.variant;
+  if (typeof raw === 'string') return variantSent263('frog_variant', raw);
+  if (Number.isInteger(raw) && raw >= 0 && raw <= 2) return FROG_LEGACY_TO_263[raw];
+  return defaultVariantId263('frog_variant');
+}
+
 // Value resolvers by normalized field alias (DATA_X_ID -> x). Each returns
 // undefined when the mob does not carry that state (field left out).
 const GENERIC = {
@@ -169,8 +192,8 @@ const GENERIC = {
   ticks_frozen: (m) => (m.ticksFrozen | 0),
   living_entity_flags: (m) => livingFlags263(m),
   health: (m) => (Number.isFinite(m.health) ? +m.health : 0),
-  effect_particles: (m) => (Array.isArray(m.effectParticles) ? m.effectParticles : []),
-  effect_ambience: (m) => !!m.effectAmbience,
+  effect_particles: (m) => (Array.isArray(m.effectParticles) ? m.effectParticles : effectParticlesFor263(m.effects)),
+  effect_ambience: (m) => (m.effectAmbience !== undefined ? !!m.effectAmbience : effectAmbienceFor263(m.effects)),
   arrow_count: (m) => (m.arrowCount | 0),
   stinger_count: (m) => (m.stingerCount | 0),
   sleeping_pos: (m) => (m.sleepingPos && Number.isFinite(m.sleepingPos.x) ? { x: m.sleepingPos.x | 0, y: m.sleepingPos.y | 0, z: m.sleepingPos.z | 0 } : null),
@@ -221,18 +244,18 @@ const SPECIFIC = {
   elder_guardian: { id_moving: (m) => !!m.moving, id_attack_target: (m) => (m.beamT ? int263(m.target) : 0) },
   // DATA_COLOR_ID is a raw BYTE: 0..15 dye colour, 16 = uncoloured (default).
   shulker: { attach_face: (m) => int263(m.attachFace), peek: (m) => int263(m.peek ?? ((m.armorT | 0) ? 100 : 0)), color: (m) => Math.max(0, Math.min(16, m.color == null ? 16 : (m.color | 0))) },
-  pig: { boost_time: (m) => int263(m.boostT), variant: (m) => int263(m.metaVariant ?? m.variant), sound_variant: (m) => int263(m.soundVariant) },
+  pig: { boost_time: (m) => int263(m.boostT), variant: (m) => variantSent263('pig_variant', m.pigVariant263 ?? m.metaVariant ?? m.variant), sound_variant: (m) => variantSent263('pig_sound_variant', m.pigSoundVariant ?? m.soundVariant) },
   sheep: { wool: (m) => col263(m.fleece || 0) | (m.sheared ? 16 : 0) },
-  cow: { variant: (m) => int263(m.metaVariant ?? m.variant), sound_variant: (m) => int263(m.soundVariant) },
-  chicken: { variant: (m) => int263(m.metaVariant ?? m.variant), sound_variant: (m) => int263(m.soundVariant) },
+  cow: { variant: (m) => variantSent263('cow_variant', m.cowVariant263 ?? m.metaVariant ?? m.variant), sound_variant: (m) => variantSent263('cow_sound_variant', m.cowSoundVariant ?? m.soundVariant) },
+  chicken: { variant: (m) => variantSent263('chicken_variant', m.chickenVariant263 ?? m.metaVariant ?? m.variant), sound_variant: (m) => variantSent263('chicken_sound_variant', m.chickenSoundVariant ?? m.soundVariant) },
   wolf: {
     flags: (m) => tameFlags263(m),
     owneruuid: (m) => ownerUuid263(m),
     interested: (m) => !!(m.love > 0 || m.interested),
     collar_color: (m) => col263(m.collar ?? 14),
     anger_end_time: (m) => int263(m.angerEndTime),
-    variant: (m) => int263(m.wolfVariant ?? m.metaVariant ?? m.variant),
-    sound_variant: (m) => int263(m.soundVariant),
+    variant: (m) => variantSent263('wolf_variant', m.wolfVariant ?? m.wolfVariant263 ?? m.metaVariant ?? m.variant),
+    sound_variant: (m) => variantSent263('wolf_sound_variant', m.wolfSoundVariant ?? m.soundVariant),
   },
   mooshroom: { type: (m) => (m.shroom === 'brown' ? 1 : 0) },
   snow_golem: { pumpkin: (m) => (m.pumpkin === false ? 0 : 1) },
@@ -252,7 +275,15 @@ const SPECIFIC = {
   salmon: { type: (m) => int263(m.salmonSize), from_bucket: (m) => !!m.fromBucket },
   pufferfish: { puff_state: (m) => int263(m.puff), from_bucket: (m) => !!m.fromBucket },
   tropical_fish: {
-    id_type_variant: (m) => (int263(m.tropBase) & 0xff) | ((int263(m.tropPattern) & 0xff) << 8) | ((int263(m.tropPatternColor) & 0xff) << 16) | ((int263(m.tropShape) & 0xff) << 24),
+    // 26.3 TropicalFish.packVariant: Pattern.getPackedId() & 0xffff with
+    // (Base.id << 8) | pattern index (small base 0, large base 1, index 0..5),
+    // base colour id << 16, pattern colour id << 24. The engine stores the
+    // 1..6 texture pattern index and a separate shape bit.
+    id_type_variant: (m) => {
+      const pat = Math.max(1, Math.min(6, int263(m.tropPattern) || 1));
+      const packedPattern = ((m.tropShape ? 1 : 0) << 8) | (pat - 1);
+      return (packedPattern & 0xffff) | ((int263(m.tropBase) & 0xff) << 16) | ((int263(m.tropPatternColor) & 0xff) << 24);
+    },
     from_bucket: (m) => !!m.fromBucket,
   },
   dolphin: { got_fish: (m) => !!m.gotFish, moistness_level: (m) => int263(m.moist) },
@@ -309,11 +340,11 @@ const SPECIFIC = {
   cat: {
     flags: (m) => (m.sitting ? 1 : 0) | (m.tame ? 4 : 0),
     owneruuid: (m) => ownerUuid263(m),
-    variant: (m) => int263(m.catType),
+    variant: (m) => variantSent263('cat_variant', m.catType ?? m.metaVariant ?? m.variant),
     is_lying: (m) => !!m.sitting,
     relax_state_one: (m) => !!m.sitting,
     collar_color: (m) => col263(m.collar ?? 14),
-    sound_variant: (m) => int263(m.soundVariant),
+    sound_variant: (m) => variantSent263('cat_sound_variant', m.catSoundVariant ?? m.soundVariant),
   },
   copper_golem: { weather_state: (m) => int263(m.weatherState), copper_golem_state: (m) => int263(m.golemState) },
   creaking: {
@@ -328,7 +359,7 @@ const SPECIFIC = {
     trusted_id_0: (m) => null,
     trusted_id_1: (m) => null,
   },
-  frog: { variant: (m) => int263(m.frogVariant), tongue_target: (m) => (Number.isFinite(m.tongueTarget) ? m.tongueTarget | 0 : null) },
+  frog: { variant: (m) => frogVariantSent263(m), tongue_target: (m) => (Number.isFinite(m.tongueTarget) ? m.tongueTarget | 0 : null) },
   happy_ghast: { is_leash_holder: (m) => !!m.leashHolder, stays_still: (m) => !!m.staysStill },
   glow_squid: { dark_ticks_remaining: (m) => int263(m.darkTicks) },
   goat: { is_screaming_goat: (m) => !!m.screaming, has_left_horn: (m) => m.hasLeftHorn !== false, has_right_horn: (m) => m.hasRightHorn !== false },
@@ -349,7 +380,7 @@ const SPECIFIC = {
   sulfur_cube: { id_size: (m) => Math.max(1, int263(m.size) || 1), max_fuse: (m) => int263(m.maxFuse ?? 30), from_bucket: (m) => !!m.fromBucket },
   tadpole: { from_bucket: (m) => !!m.fromBucket, age_locked: (m) => !!m.ageLocked },
   warden: { client_anger_level: (m) => int263(m.clientAnger ?? m.anger) },
-  zombie_nautilus: { flags: (m) => (m.sitting ? 1 : 0) | (m.tame ? 4 : 0), owneruuid: (m) => ownerUuid263(m), dash: (m) => !!m.dash, variant: (m) => int263(m.metaVariant ?? m.variant) },
+  zombie_nautilus: { flags: (m) => (m.sitting ? 1 : 0) | (m.tame ? 4 : 0), owneruuid: (m) => ownerUuid263(m), dash: (m) => !!m.dash, variant: (m) => variantSent263('zombie_nautilus_variant', m.metaVariant ?? m.variant) },
 };
 
 function resolveValue263(entityName, entry, m) {

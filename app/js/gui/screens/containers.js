@@ -329,8 +329,7 @@ export class ContainerScreen extends Screen {
     // Crafting grid contents are returned by the server
     if (this.container === g.inventory) {
       for (let i = 0; i < 4; i++) g.inventory.craft[i] = null; g.inventory.craftResult = null;
-      // 26.3 has no plain inventory open/close event; use the real UI click softly.
-      try { g.sound && g.sound.playUi && g.sound.playUi('ui.button.click', 0.5); } catch {}
+      // 26.3 plain inventory close is silent.
     }
     g.screens.current = null;
     if (g.inWorld) g.input.lock();
@@ -347,8 +346,7 @@ export class ContainerScreen extends Screen {
 export class InventoryScreen extends ContainerScreen {
   constructor(game) {
     super(game, game.inventory);
-    // 26.3 has no plain inventory open/close event; use the real UI click softly.
-    if (!game._skipInvOpenClick) { try { game.sound && game.sound.playUi && game.sound.playUi('ui.button.click', 0.5); } catch {} }
+    // 26.3 plain inventory open is silent.
     const s = [[0, 144, 36]];
     for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) s.push([1 + j + i * 2, 88 + j * 18, 26 + i * 18]);
     for (let k = 0; k < 4; k++) s.push([5 + k, 8, 8 + k * 18]);
@@ -1067,8 +1065,7 @@ function buildCreativeTabs(game) {
 export class CreativeScreen extends ContainerScreen {
   constructor(game) {
     super(game, game.inventory);
-    // 26.3 has no plain inventory open/close event; use the real UI click softly.
-    if (!game._skipInvOpenClick) { try { game.sound && game.sound.playUi && game.sound.playUi('ui.button.click', 0.5); } catch {} }
+    // 26.3 creative inventory open is silent.
     this.xSize = 195; this.ySize = 136;
     this.creative = buildCreativeTabs(game);
     CreativeScreen.tabs = this.creative.byLabel;
@@ -1440,7 +1437,6 @@ export class CreativeScreen extends ContainerScreen {
     const g = this.game;
     if (this.inv.cursor) { g.sendCreativeSlot(-1, this.inv.cursor); this.inv.cursor = null; }
     g.send(C.closeWindow(0));
-    try { g.sound && g.sound.playUi && g.sound.playUi('ui.button.click', 0.5); } catch {}
     g.screens.current = null;
     if (g.inWorld) g.input.lock();
   }

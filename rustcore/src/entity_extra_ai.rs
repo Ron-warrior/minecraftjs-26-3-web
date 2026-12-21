@@ -200,6 +200,8 @@ pub struct MobRef {
     pub fleece: f64,
     pub shouldered: f64,
     pub variant: f64,
+    pub size: f64,
+    pub extra: [f64; 64],
 }
 
 /// Host services supplied by rustcore/src/entity.rs.
@@ -256,6 +258,18 @@ pub trait Host {
     fn nearest_tame_cat(&self, _x: f64, _z: f64, _r: f64) -> bool { false }
     fn juke_near(&self, _x: f64, _y: f64, _z: f64, _r: f64) -> bool { false }
     fn set_mob_fleece(&mut self, _id: f64, _fleece: f64) -> bool { false }
+    // ---- added-mob (121..159) probes (safe defaults for standalone tests) ----
+    fn in_water(&self, x: f64, y: f64, z: f64) -> bool {
+        let id = self.block(x.floor() as i32, (y + 0.3).floor() as i32, z.floor() as i32) >> 4;
+        id == 8 || id == 9 || id == 279
+    }
+    fn player_sprinting(&self) -> bool { false }
+    fn player_wearing_gold(&self) -> bool { false }
+    fn player_fish_held(&self) -> bool { false }
+    fn player_riding_horse_263(&self, _mob_id: f64) -> bool { false }
+    fn player_riding_strider(&self, _mob_id: f64) -> bool { false }
+    fn player_steered(&self) -> bool { false }
+    fn incoming_projectile(&self, _x: f64, _z: f64, _r: f64) -> Option<(f64, f64)> { None }
 }
 
 #[inline(always)]

@@ -6,6 +6,7 @@ import {
   initLive263, itemToolInfo, isRichBlockDef, tierCanHarvest,
   blockName263ForRow, is263AwareBlockDef,
 } from '../world/live263.js';
+import { initItemDefaults263, itemDefault263 } from '../world/itemDefaults263.js';
 import * as mining263 from '../local/vanilla26/mining263.js';
 import { ItemNames } from './itemnames.js';
 import { POTIONS, getPotionEffects, liquidColor, modifierAmount } from './potionhelper.js';
@@ -76,7 +77,11 @@ export class Items {
   constructor(assets) {
     this.assets = assets;
     try {
-      if (assets && assets.data) initLive263({ blocks: assets.data.blocks, items: assets.data.items });
+      if (assets && assets.data) {
+        initLive263({ blocks: assets.data.blocks, items: assets.data.items });
+        const d263 = assets.data['mc263-item-defaults'];
+        if (d263) initItemDefaults263(d263);
+      }
     } catch {}
     this.names = new ItemNames(assets, this);
     this.byId = assets.itemsById;
@@ -98,7 +103,11 @@ export class Items {
 
   maxDurability(id) {
     const d = this.def(id);
-    return d && (d.maxDurability || d.max_damage || (d.defaults && d.defaults.max_damage)) || 0;
+    if (!d) return 0;
+    // Real 26.3 max_damage component when the defaults table is loaded; the
+    // legacy maxDurability / max_damage row fields stay for old saves/mods.
+    const real = itemDefault263(d.name263 || d.name, 'max_damage');
+    return d.maxDurability || d.max_damage || real || (d.defaults && d.defaults.max_damage) || 0;
   }
 
   // A 26.3 stack (world/itemStack263.js) carries its values as data components;
@@ -300,16 +309,17 @@ export class Items {
     return lines;
   }
 
-  // Use action: 'none' | 'eat' | 'drink' | 'block' | 'bow'
+  // Use action: 'none' | 'eat' | 'drink' | 'block' | 'bow' | 'brush'
   useAction(item) {
     if (!item) return 'none';
     if (item.id === 373 && !(item.damage & 16384)) return 'drink';
     if (item.id === 335) return 'drink';
     if (FOOD_IDS.has(item.id)) return 'eat';
     const d = this.def(item.id);
-    if (d && d.defaults && d.defaults.food) return 'eat';
+    if (d && (d.food || itemDefault263(d.name263 || d.name, 'food') || (d.defaults && d.defaults.food))) return 'eat';
     if (SWORDS.has(item.id)) return 'block';
     if (d && /_sword$/.test(d.name || '')) return 'block';
+    if (d && (d.name === 'brush' || d.name === 'minecraft:brush')) return 'brush';
     if (item.id === 261) return 'bow';
     return 'none';
   }
@@ -317,6 +327,7 @@ export class Items {
   useDuration(item) {
     const a = this.useAction(item);
     if (a === 'eat' || a === 'drink') return item.id === 322 ? 32 : 32;
+    if (a === 'brush') return 200; // BrushItem.getUseDuration
     if (a === 'block' || a === 'bow') return 72000;
     return 0;
   }
@@ -325,7 +336,7 @@ export class Items {
     if (!item) return false;
     if (FOOD_IDS.has(item.id)) return true;
     const d = this.def(item.id);
-    return !!(d && d.defaults && d.defaults.food);
+    return !!(d && (d.food || itemDefault263(d.name263 || d.name, 'food') || (d.defaults && d.defaults.food)));
   }
 
   // Legacy tool class of an old block, inferred from its harvestTools keys

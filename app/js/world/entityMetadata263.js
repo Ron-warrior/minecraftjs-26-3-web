@@ -23,6 +23,7 @@
 //   DYE_COLOR -> 0..15.
 
 import DEFAULT_DATA from './entity-metadata263-data.js';
+import { VARIANT_SERIALIZER_REGISTRY263, defaultVariantId263 } from './entityVariants263.js';
 
 let DATA263 = DEFAULT_DATA;
 
@@ -393,6 +394,12 @@ export function metadataSerializerName263(idOrName) {
   return null;
 }
 
+// Registry name for a variant serializer (PAINTING_VARIANT -> painting_variant).
+export function metadataVariantRegistry263(serializer) {
+  const name = serializerNameStrict(serializer);
+  return VARIANT_SERIALIZER_REGISTRY263[name] || null;
+}
+
 // Legacy / alternate serializer names accepted on input.
 export const SERIALIZER_ALIASES263 = Object.freeze({
   VARINT: 1, INT: 1, BOOL: 8, BOOLEAN: 8, ROTATION: 9, POSITION: 10,
@@ -439,7 +446,7 @@ function isItemStack(v) {
 function isParticle(v) {
   if (!isPlainObject(v)) return false;
   const id = v.id ?? v.particleId;
-  return Number.isInteger(id) && id >= 0;
+  return Number.isInteger(id) && id >= 0 && id <= 127;
 }
 function isVillagerData(v) {
   return isPlainObject(v) &&
@@ -495,7 +502,10 @@ export function metadataDefault263(serializer) {
     case 'HUMANOID_ARM': return HUMANOID_ARM263.RIGHT;
     case 'DYE_COLOR': return 0;
     default:
-      if (VARIANT_SERIALIZERS263.has(name)) return 0;
+      if (VARIANT_SERIALIZERS263.has(name)) {
+        const reg = VARIANT_SERIALIZER_REGISTRY263[name];
+        return reg ? defaultVariantId263(reg) : 0;
+      }
       if (STATE_ENUM_SERIALIZERS263.has(name)) return 0;
       return null;
   }

@@ -16,18 +16,21 @@
 // path.
 //
 // "Requires a correct tool for drops" is a per-block Java property in 26.3
-// (requiresCorrectToolForDrops), not a tag. blockNeedsTool263 derives it:
+// (requiresCorrectToolForDrops), not a tag. blockNeedsTool263 reads the exact
+// 26.3 Blocks.java property from requires-tool263-data.js (470 of 1286 blocks):
 //   * legacy rows carry an explicit boolean `requiresTool` (checked against
 //     26.3 Blocks.java in tools/enrich-legacy-blocks263.mjs);
-//   * needs_stone/iron/diamond_tool blocks require a tool;
-//   * mineable/pickaxe blocks require a pickaxe EXCEPT the hand-free set
-//     below (buttons, pressure plates, shulker boxes, infested blocks, ice,
-//     rails, pistons, brewing stand, ender chest, conduit, iron door);
-//   * snow layers/blocks (shovel) and cobweb (sword/shears) require a tool;
-//   * every other mineable/axe|shovel|hoe block drops by hand.
+//   * every 26.3 block name uses the extracted Blocks.class property, so the
+//     old tag/tier/hand-free derivation approximation is gone (copper_doors,
+//     lanterns, amethyst buds, packed_mud, crafter, command blocks, ...).
 import {
   bare263Tag, hasTag263, tag263, toolComponent263, toolRuleFor263,
 } from './tags263.js';
+import {
+  REQUIRES_TOOL263, HAND_FREE_PICKAXE263, EXTRA_REQUIRES_TOOL263,
+} from './requires-tool263-data.js';
+
+export { REQUIRES_TOOL263, HAND_FREE_PICKAXE263, EXTRA_REQUIRES_TOOL263 };
 
 /** Tool material tiers: wood/gold 0, copper/stone 1, iron 2, diamond 3, netherite 4. */
 export const TOOL_TIERS263 = Object.freeze({
@@ -42,36 +45,11 @@ const MATERIAL_SPEED263 = Object.freeze({
 
 export const MINED_WITH_TAGS263 = Object.freeze(['pickaxe', 'axe', 'shovel', 'hoe']);
 
-// Blocks that are mined with a pickaxe but do NOT require a tool for drops in
-// real 26.3 (no requiresCorrectToolForDrops): verified against the frozen
-// legacy id set in tools/enrich-legacy-blocks263.mjs. Pattern families
-// (*_button, *_pressure_plate, *_shulker_box, infested_*) are handled in
-// isHandFreePickaxe263 as well.
-export const HAND_FREE_PICKAXE263 = Object.freeze([
-  'activator_rail', 'detector_rail', 'powered_rail', 'rail',
-  'brewing_stand', 'conduit', 'ender_chest',
-  'piston', 'piston_head', 'sticky_piston',
-  'iron_door', 'ice', 'packed_ice', 'blue_ice',
-]);
-
-// Non-pickaxe blocks that do require the right tool: snow layers/blocks need
-// a shovel, cobweb needs a sword or shears. 'snow_layer' is the 1.8 row name
-// for the 26.3 'snow' block.
-export const EXTRA_REQUIRES_TOOL263 = Object.freeze(['snow', 'snow_layer', 'snow_block', 'cobweb']);
-
+const HAND_FREE_PICKAXE_SET263 = new Set(HAND_FREE_PICKAXE263);
+const REQUIRES_TOOL_SET263 = new Set(REQUIRES_TOOL263);
 function isHandFreePickaxe263(name) {
-  if (HAND_FREE_PICKAXE263.includes(name)) return true;
-  if (/_button$/.test(name) || /_pressure_plate$/.test(name)) return true;
-  if (/^infested_/.test(name)) return true;
-  if (/(^|_)shulker_box$/.test(name)) return true;
-  return false;
+  return HAND_FREE_PICKAXE_SET263.has(name);
 }
-
-// Every real 26.3 block name that needs the correct tool for drops.
-export const REQUIRES_TOOL263 = Object.freeze([...new Set([
-  ...tag263('block', 'mineable/pickaxe').map(bare263Tag).filter((n) => !isHandFreePickaxe263(n)),
-  ...EXTRA_REQUIRES_TOOL263,
-])].sort());
 
 const TOOL_NAME_RE = /^(wooden|golden|copper|stone|iron|diamond|netherite)_(pickaxe|axe|shovel|hoe|sword)$/;
 const ANY_TOOL_RE = /(?:^|_)(pickaxe|axe|shovel|hoe|sword)$/;
@@ -122,10 +100,7 @@ export function blockNeedsTool263(blockName, row = null) {
   const b = bare263Tag(blockName);
   if (!b) return false;
   if (row && typeof row.requiresTool === 'boolean') return row.requiresTool;
-  if (requiredTier263(b) > 0) return true;
-  if (EXTRA_REQUIRES_TOOL263.includes(b)) return true;
-  if (hasTag263('block', 'mineable/pickaxe', b)) return !isHandFreePickaxe263(b);
-  return false;
+  return REQUIRES_TOOL_SET263.has(b);
 }
 
 /** Does the block need the correct tool for drops? Uses opts.requiresTool when given, else blockNeedsTool263. */

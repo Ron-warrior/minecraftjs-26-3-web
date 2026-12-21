@@ -85,8 +85,9 @@ const serverLits = new Set([
   ...[...serverSrc.matchAll(/soundName:\s*'([^']+)'/g)].map((m) => m[1]),
   ...[...serverSrc.matchAll(/'((?:entity|block|item|ui|random|game|mob|ambient|music|weather|enchant)\.[a-z0-9_.]+)'/g)].map((m) => m[1]),
 ]);
-for (const n of ['entity.lightning_bolt.impact', 'entity.arrow.shoot', 'entity.item.pickup', 'entity.generic.drink', 'entity.player.death', 'block.chest.open', 'block.enchantment_table.use', 'item.shield.block', 'ui.button.click', 'weather.rain', 'entity.fishing_bobber.throw'])
+for (const n of ['entity.lightning_bolt.impact', 'entity.arrow.shoot', 'entity.item.pickup', 'entity.generic.drink', 'entity.player.death', 'block.chest.open', 'block.enchantment_table.use', 'item.shield.block', 'weather.rain', 'entity.fishing_bobber.throw'])
   ok('server.js event set has real 26.3 event ' + n, serverLits.has(n));
+ok('server.js has no fake ui.button.click event (item 12 removed UI click approximations)', !serverLits.has('ui.button.click'));
 for (const n of ['random.splash', 'random.bow', 'random.pop', 'random.drink', 'random.explode', 'game.tnt.primed'])
   ok('server.js event set no longer has legacy key ' + n, !serverLits.has(n));
 ok('server.js has no raw named_sound_effect soundName literal', !/soundName:\s*'/.test(serverSrc));

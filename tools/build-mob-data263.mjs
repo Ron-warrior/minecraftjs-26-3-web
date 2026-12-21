@@ -31,6 +31,7 @@ const CHECK = process.argv.includes('--check');
 
 const BIOME_DIR = path.join(ROOT, 'tests/fixtures/263-data/data/minecraft/worldgen/biome');
 const ENTITIES_PATH = path.join(ROOT, 'app/data/mc263-entities.json');
+const SPAWN_PLACEMENTS_PATH = path.join(ROOT, 'tests/fixtures/263-data/spawn-placements263.json');
 const BIOMES_PATH = path.join(ROOT, 'app/data/mc263-biomes.json');
 const STATS_JSON = path.join(ROOT, 'app/data/mc263-mob-stats.json');
 const RULES_JSON = path.join(ROOT, 'app/data/mc263-mob-spawn-rules.json');
@@ -162,13 +163,13 @@ const round = (v, d = 4) => {
 // ---- stats table ------------------------------------------------------------
 const entities = readJson(ENTITIES_PATH).entities;
 const entityByName = new Map(entities.map((e) => [e.name, e]));
-const statsOut = { version: '26.3', source: 'Minecraft 26.3 client.jar entity attribute classes; dimensions from app/data/mc263-entities.json; eye height = 0.85 x 26.3 height; XP from 26.3 entity experience rewards', count: 0, mobs: {} };
+const statsOut = { version: '26.3', source: 'Minecraft 26.3 client.jar entity attribute classes; dimensions and real per-entity eye heights from app/data/mc263-entities.json; XP from 26.3 entity experience rewards', count: 0, mobs: {} };
 const statsByName = {};
 for (const [type, name] of MOBS) {
   const s = STATS[name];
   const e = entityByName.get(name);
   if (!s || !e) throw new Error('missing stats or entity for ' + name);
-  const eyeHeight = round(e.height * 0.85, 3);
+  const eyeHeight = e.eyeHeight;
   const entry = {
     type, name, entityId: e.id,
     maxHealth: round(s.maxHealth, 4),
@@ -234,10 +235,13 @@ for (const biome of Object.keys(natural).sort()) {
     }
   }
 }
-const rulesOut = { version: '26.3', source: 'Natural biome spawners from tests/fixtures/263-data/data/minecraft/worldgen/biome (spawns_by_category); placement predicates from 26.3 spawn rules', count: 0, rules: {} };
+const placements263 = readJson(SPAWN_PLACEMENTS_PATH).entities || {};
+const rulesOut = { version: '26.3', source: 'Natural biome spawners from tests/fixtures/263-data/data/minecraft/worldgen/biome (spawns_by_category); placement and SpawnPlacements registration from tests/fixtures/263-data/spawn-placements263.json', count: 0, rules: {} };
 for (const [type, name] of MOBS) {
   const p = PLACEMENTS[name];
   if (!p) throw new Error('missing placement rule for ' + name);
+  const sp = placements263[name];
+  if (!sp) throw new Error('missing 26.3 spawn placement fixture entry for ' + name);
   const bs = biomeSpawnsByMob[name] || [];
   const isNatural = bs.length > 0;
   const rule = {
@@ -251,7 +255,10 @@ for (const [type, name] of MOBS) {
     light: p.light ?? null,
     height: p.height ?? null,
     blocks: p.blocks || [],
-    placement: p.placement || 'ON_GROUND',
+    placement: sp.placement || p.placement || 'ON_GROUND',
+    registered: sp.registered !== false,
+    heightmap: sp.heightmap || 'MOTION_BLOCKING_NO_LEAVES',
+    spawnPredicate: sp.predicate || null,
     notes: p.notes || '',
   };
   if (isNatural) {

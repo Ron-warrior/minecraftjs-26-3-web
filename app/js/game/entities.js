@@ -19,6 +19,7 @@ import {
 import {
   entityMetaField263, metadataFieldAlias263, POSE_NAMES263, POSE263,
 } from '../world/entityMetadata263.js';
+import { getEntity263ByName } from '../world/entities263.js';
 
 // Entity.moveEntity / EntityLivingBase.collideWithNearbyEntities / applyEntityCollision (1.8.9).
 // The docs call this the native nearby living-entity collision impulse and note that player
@@ -72,32 +73,33 @@ export function bodyBox(e) {
 }
 
 const MOB_SIZES = {
-  50: [0.6, 1.8, 1.62], 51: [0.6, 1.95, 1.74], 52: [1.4, 0.9, 0.65], 53: [3.6, 10.8, 10.44], 54: [0.6, 1.95, 1.74], 55: [0.51, 0.51, 0.31],
-  56: [4, 4, 2.6], 57: [0.6, 1.95, 1.74], 58: [0.6, 2.9, 2.55], 59: [0.7, 0.5, 0.45], 60: [0.4, 0.3, 0.1], 61: [0.6, 1.8, 1.62],
-  62: [0.51, 0.51, 0.31], 63: [16, 8, 6.8], 64: [0.9, 3.5, 3.15], 65: [0.5, 0.9, 0.81], 66: [0.6, 1.95, 1.62], 67: [0.4, 0.3, 0.1],
-  68: [0.85, 0.85, 0.425], 90: [0.9, 0.9, 0.765], 91: [0.9, 1.3, 1.105], 92: [0.9, 1.3, 1.105], 93: [0.4, 0.7, 0.595],
-  94: [0.95, 0.95, 0.475], 95: [0.6, 0.8, 0.68], 96: [0.9, 1.3, 1.105], 97: [0.7, 1.9, 1.7], 98: [0.6, 0.7, 0.595],
-  99: [1.4, 2.9, 2.465], 100: [1.4, 1.6, 1.36], 101: [0.6, 0.7, 0.595], 120: [0.6, 1.95, 1.62],
-  102: [1.2, 0.4, 0.3], 103: [0.6, 1.95, 1.74],
-  104: [0.9, 0.5, 0.4], 105: [0.5, 0.3, 0.2], 106: [0.7, 0.4, 0.3],
-  107: [0.7, 0.7, 0.35], 108: [0.5, 0.4, 0.3], 109: [0.9, 0.6, 0.4],
-  110: [0.6, 1.95, 1.74], 111: [0.6, 1.95, 1.74], 112: [1.3, 1.4, 1.0],
-  113: [0.6, 1.95, 1.74], 114: [0.6, 1.95, 1.74], 115: [0.4, 0.8, 0.4], 116: [0.9, 1.87, 1.62],
-  117: [0.5, 0.9, 0.7],
-  // 26.3 mobs (width, height, eye height)
-  121: [0.35, 0.6, 0.51], 122: [0.7, 0.65, 0.55], 123: [0.75, 0.42, 0.36],
-  124: [0.55, 0.5, 0.43], 125: [0.6, 1.99, 1.74], 126: [0.6, 1.77, 1.5],
-  127: [1.7, 2.375, 2.02], 128: [1.7, 2.375, 2.02], 129: [0.6, 0.7, 0.6],
-  130: [0.49, 0.98, 0.83], 131: [0.9, 2.7, 2.3], 132: [1.9975, 1.9975, 0.99875],
-  133: [0.6, 0.7, 0.6], 134: [0.5, 0.5, 0.43], 135: [4, 4, 2.6],
-  136: [0.8, 0.8, 0.64], 137: [0.9, 1.3, 1.1], 138: [1.3964844, 1.4, 1.19],
-  139: [0.6, 1.95, 1.62], 140: [1.3964844, 1.6, 1.36], 141: [0.875, 0.95, 0.81],
-  142: [1.3, 1.25, 1.06], 143: [0.6, 1.99, 1.74], 144: [0.6, 1.95, 1.62],
-  145: [0.6, 1.95, 1.62], 146: [0.6, 1.95, 1.62], 147: [1.95, 2.2, 1.87],
-  148: [1.3964844, 1.6, 1.36], 149: [1.9, 1.75, 1.49], 150: [0.9, 1.7, 1.445],
-  151: [0.49, 0.49, 0.31], 152: [0.4, 0.3, 0.25], 153: [0.9, 1.87, 1.62],
+  50: [0.6, 1.7, 1.445], 51: [0.6, 1.99, 1.74], 52: [1.4, 0.9, 0.65], 53: [3.6, 12, 10.44], 54: [0.6, 1.95, 1.74], 55: [0.52, 0.52, 0.325],
+  56: [4, 4, 2.6], 57: [0.6, 1.95, 1.79], 58: [0.6, 2.9, 2.55], 59: [0.7, 0.5, 0.45], 60: [0.4, 0.3, 0.13], 61: [0.6, 1.8, 1.53],
+  62: [0.52, 0.52, 0.325], 63: [16, 8, 6.8], 64: [0.9, 3.5, 2.975], 65: [0.5, 0.9, 0.45], 66: [0.6, 1.95, 1.62], 67: [0.4, 0.3, 0.13],
+  68: [0.85, 0.85, 0.425],
+  90: [0.9, 0.9, 0.765], 91: [0.9, 1.3, 1.235], 92: [0.9, 1.4, 1.3], 93: [0.4, 0.7, 0.644],
+  94: [0.8, 0.8, 0.4], 95: [0.6, 0.85, 0.68], 96: [0.9, 1.4, 1.3], 97: [0.7, 1.9, 1.7], 98: [0.6, 0.7, 0.595],
+  99: [1.4, 2.7, 2.295], 100: [1.396484, 1.6, 1.52], 101: [0.49, 0.6, 0.59], 120: [0.6, 1.95, 1.62],
+  102: [1.2, 0.4, 0.34], 103: [0.6, 1.95, 1.74],
+  104: [0.9, 0.5, 0.175], 105: [0.5, 0.3, 0.195], 106: [0.7, 0.4, 0.26],
+  107: [0.7, 0.7, 0.455], 108: [0.5, 0.4, 0.26], 109: [0.9, 0.6, 0.3],
+  110: [0.6, 1.95, 1.74], 111: [0.6, 1.99, 1.74], 112: [1.4, 1.4, 1.19],
+  113: [0.6, 1.95, 1.6575], 114: [0.6, 1.95, 1.6575], 115: [0.4, 0.8, 0.51875], 116: [0.9, 1.87, 1.7765],
+  117: [0.5, 0.9, 0.54],
+  // 26.3 mobs (real 26.3 width, height, eye height)
+  121: [0.35, 0.6, 0.36], 122: [0.7, 0.65, 0.26], 123: [0.75, 0.42, 0.2751],
+  124: [0.55, 0.5, 0.3], 125: [0.6, 1.99, 1.74], 126: [0.6, 1.77, 1.3452],
+  127: [1.7, 2.375, 2.275], 128: [1.7, 2.375, 2.275], 129: [0.6, 0.7, 0.35],
+  130: [0.49, 0.98, 0.8125], 131: [0.9, 2.7, 2.3], 132: [1.9975, 1.9975, 0.99875],
+  133: [0.6, 0.7, 0.4], 134: [0.5, 0.5, 0.425], 135: [4, 4, 2.6],
+  136: [0.8, 0.8, 0.4], 137: [0.9, 1.3, 1.105], 138: [1.396484, 1.4, 1.19],
+  139: [0.6, 1.95, 1.6575], 140: [1.396484, 1.6, 1.52], 141: [0.875, 0.95, 0.2751],
+  142: [1.3, 1.25, 1.0625], 143: [0.6, 1.99, 1.74], 144: [0.6, 1.95, 1.79],
+  145: [0.6, 1.95, 1.79], 146: [0.6, 1.95, 1.6575], 147: [1.95, 2.2, 1.87],
+  148: [1.396484, 1.6, 1.52], 149: [1.9, 1.75, 1.05], 150: [0.9, 1.7, 1.445],
+  151: [0.49, 0.49, 0.175], 152: [0.4, 0.3, 0.195], 153: [0.9, 1.87, 1.7765],
   154: [0.6, 1.95, 1.62], 155: [0.9, 2.9, 2.465], 156: [0.7, 2.4, 2.1],
-  157: [1.3964844, 1.4, 1.19], 158: [0.875, 0.95, 0.81], 159: [0.6, 1.95, 1.74],
+  157: [1.396484, 1.4, 1.19], 158: [0.875, 0.95, 0.2751], 159: [0.6, 1.95, 1.74],
 };
 const MOB_NAMES = {
   50: 'Creeper', 51: 'Skeleton', 52: 'Spider', 53: 'Giant', 54: 'Zombie', 55: 'Slime', 56: 'Ghast', 57: 'PigZombie', 58: 'Enderman',
@@ -121,9 +123,9 @@ const MOB_NAMES = {
   155: 'Warden', 156: 'Wither Skeleton', 157: 'Zoglin', 158: 'Zombie Nautilus', 159: 'Zombie Villager',
 };
 const OBJECT_SIZES = {
-  1: [1.5, 0.6], 2: [0.25, 0.25], 10: [0.98, 0.7], 50: [0.98, 0.98], 51: [2, 2], 60: [0.5, 0.5], 61: [0.25, 0.25], 62: [0.25, 0.25],
-  63: [1, 1], 64: [0.3125, 0.3125], 65: [0.25, 0.25], 66: [0.3125, 0.3125], 70: [0.98, 0.98], 71: [0.5, 0.5], 72: [0.25, 0.25],
-  73: [0.25, 0.25], 75: [0.25, 0.25], 76: [0.25, 0.25], 77: [0.375, 0.5], 78: [0.5, 1.975], 90: [0.25, 0.25],
+  1: [1.375, 0.5625, 0.5625], 2: [0.25, 0.25, 0.2125], 10: [0.98, 0.7, 0.595], 50: [0.98, 0.98, 0.15], 51: [2, 2, 1.7], 60: [0.5, 0.5, 0.13], 61: [0.25, 0.25, 0.2125], 62: [0.25, 0.25, 0.2125],
+  63: [1, 1, 0.85], 64: [0.3125, 0.3125, 0.265625], 65: [0.25, 0.25, 0.2125], 66: [0.25, 0.25, 0.2125], 70: [0.98, 0.98, 0.833], 71: [0.5, 0.5, 0], 72: [0.25, 0.25, 0.2125],
+  73: [0.25, 0.25, 0.2125], 75: [0.25, 0.25, 0.2125], 76: [0.25, 0.25, 0.2125], 77: [0.375, 0.5, 0.0625], 78: [0.5, 1.975, 1.7775], 90: [0.25, 0.25, 0.2125],
 };
 
 const wrap = (a) => { a %= 360; if (a >= 180) a -= 360; if (a < -180) a += 360; return a; };
@@ -265,14 +267,19 @@ export class EntityManager {
     if (mobName) {
       e.entityName263 = mobName; e.name263 = 'minecraft:' + mobName;
       const f263 = p.entity263 && typeof p.entity263 === 'object' ? p.entity263 : {};
-      e.entity263 = { id: Number.isFinite(f263.id) ? f263.id | 0 : null, name: mobName, width: Number.isFinite(f263.width) ? f263.width : null, height: Number.isFinite(f263.height) ? f263.height : null };
+      const ent263 = getEntity263ByName(mobName);
+      e.entity263 = { id: Number.isFinite(f263.id) ? f263.id | 0 : (ent263 ? ent263.id : null), name: mobName,
+        width: ent263 ? ent263.width : (Number.isFinite(f263.width) ? f263.width : null),
+        height: ent263 ? ent263.height : (Number.isFinite(f263.height) ? f263.height : null),
+        eyeHeight: ent263 ? ent263.eyeHeight : null };
     }
     e.headYaw = e.prevHeadYaw = p.headPitch; // packet's "headPitch" is actually head yaw in 1.8
-    const s = MOB_SIZES[p.type] || [0.6, 1.8, 1.62];
-    e.width = s[0]; e.height = s[1]; e.eyeHeight = s[2];
+    const entSize263 = mobName ? getEntity263ByName(mobName) : null;
+    if (entSize263) { e.width = entSize263.width; e.height = entSize263.height; e.eyeHeight = entSize263.eyeHeight; }
+    else { const s = MOB_SIZES[p.type] || [0.6, 1.8, 1.62]; e.width = s[0]; e.height = s[1]; e.eyeHeight = s[2]; }
     e.motionX = p.velocity.x / 8000; e.motionY = p.velocity.y / 8000; e.motionZ = p.velocity.z / 8000;
     // EntityList id 30: handleSpawnMob creates a real armor stand (ViaRewind sends hologram stands this way)
-    if (p.type === 30) { e.kind = 'armorstand'; e.typeName = 'ArmorStand'; e.width = 0.5; e.height = 1.975; e.eyeHeight = 1.975 * 0.85; }
+    if (p.type === 30) { e.kind = 'armorstand'; e.typeName = 'ArmorStand'; const as263 = getEntity263ByName('armor_stand'); e.width = as263 ? as263.width : 0.5; e.height = as263 ? as263.height : 1.975; e.eyeHeight = as263 ? as263.eyeHeight : 1.7775; }
     e.metadata = p.metadata;
     this._applyMeta(e);
     this.add(e);
@@ -287,7 +294,7 @@ export class EntityManager {
     const objName = objectEntityName263(p.type);
     if (objName) { e.entityName263 = objName; e.name263 = 'minecraft:' + objName; }
     const s = OBJECT_SIZES[p.type] || [0.5, 0.5];
-    e.width = s[0]; e.height = s[1]; e.eyeHeight = s[1] * 0.85;
+    e.width = s[0]; e.height = s[1]; e.eyeHeight = s.length > 2 ? s[2] : s[1] * 0.85;
     if (p.velocity) { e.motionX = p.velocity.x / 8000; e.motionY = p.velocity.y / 8000; e.motionZ = p.velocity.z / 8000; }
     switch (p.type) {
       case 1: {
@@ -356,6 +363,8 @@ export class EntityManager {
       }
       default: e.kind = 'projectile'; break;
     }
+    const objEnt263 = e.entityName263 ? getEntity263ByName(e.entityName263) : null;
+    if (objEnt263) { e.width = objEnt263.width; e.height = objEnt263.height; e.eyeHeight = objEnt263.eyeHeight; }
     const fields263 = entity263FieldsFromPacket(p);
     if (fields263) {
       if (!e.entity263) e.entity263 = fields263.entity263;
@@ -739,7 +748,7 @@ export class EntityManager {
     if (e.kind === 'falling' && alias === 'start_pos') { e.startPos263 = value || null; return; }
     if (e.kind === 'painting' && (alias === 'painting_variant' || alias === 'variant')) {
       e.paintingVariant263 = value;
-      const v = typeof value === 'string' ? paintingVariantInfo263(value) : null;
+      const v = (typeof value === 'string' || typeof value === 'number') ? paintingVariantInfo263(value) : null;
       if (v) {
         e.variant = v.id; e.title = v.title; e.legacyTitle = v.title;
         e.paintingWidth = v.width; e.paintingHeight = v.height; e.texture = v.texture;
@@ -972,7 +981,7 @@ export class EntityManager {
         if (alias === 'type' || alias === 'fox_type') { e.foxType = typeof value === 'number' ? (iv & 1) : 0; return; }
         break;
       case 134: // frog
-        if (alias === 'variant' || alias === 'frog_variant') { e.frogVariant = typeof value === 'number' ? (iv & 3) : 0; return; }
+        if (alias === 'variant' || alias === 'frog_variant') { e.frogVariant263 = value; e.frogVariant = typeof value === 'number' ? iv : value; return; }
         break;
       case 142: // panda
         if (alias === 'main_gene') { e.pandaVariant = iv & 7; return; }
@@ -1017,9 +1026,15 @@ export class EntityManager {
         if (alias === 'variant' || alias === 'packed_variant' || alias === 'type_variant' || alias === 'id_type_variant') {
           e.tropVariant263 = value;
           if (typeof value === 'number') {
+            // 26.3 TropicalFish.packVariant: Pattern.getPackedId() low 16 bits
+            // = (Base.id << 8) | pattern index (0..5); base colour << 16;
+            // pattern colour << 24 (DyeColor.getId() & 255 each).
             const v = value >>> 0;
-            e.tropPattern = (v >>> 16) & 7; e.tropShape = (v >>> 20) & 1;
-            e.tropBase = (v >>> 24) & 15; e.tropPatternColor = (v >>> 28) & 15;
+            const packedPattern = v & 0xffff;
+            e.tropShape = ((packedPattern >> 8) & 1) ? 1 : 0;
+            e.tropPattern = (packedPattern & 0xff) + 1;
+            e.tropBase = (v >>> 16) & 0xff;
+            e.tropPatternColor = (v >>> 24) & 0xff;
           }
           return;
         }
@@ -1110,6 +1125,9 @@ export class EntityManager {
       case 51: // skeleton (stray conversion)
         if (alias === 'stray_conversion') { e.strayConversion = !!value; return; }
         if (alias === 'type' || alias === 'skeleton_type') { e.wither = iv === 1; return; }
+        break;
+      case 158: // zombie nautilus
+        if (alias === 'variant') { e.zombieNautilusVariant263 = value; e.metaVariant = iv; return; }
         break;
       case 155: // warden
         if (alias === 'client_anger_level') { e.angerLevel = iv; return; }

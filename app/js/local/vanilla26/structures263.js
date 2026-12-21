@@ -366,7 +366,108 @@ class StructurePiece263 {
   }
 }
 
-function paintStructure(kind, piece, world, random, bb) {
+// Item 12: procedural ocean monument. 26.3 has no monument .nbt templates
+// (OceanMonumentPieces is generated in code), so this lays out the real
+// 58x23x58 footprint at y39..61 with prismarine brick shell, dark prismarine
+// frame/corners, sea lantern windows, four water entrances, flooded interior,
+// four sponge wings, pillars and a gold-core treasure room. It is still a
+// procedural approximation (no vanilla room graph/RNG), never a template.
+function paintMonument263(world, bb, chunkBB) {
+  const x0 = bb.minX, y0 = bb.minY, z0 = bb.minZ;
+  const darkS = stateOf('dark_prismarine'), brickS = stateOf('prismarine_bricks');
+  const roughS = stateOf('prismarine'), lanternS = stateOf('sea_lantern');
+  const goldS = stateOf('gold_block'), spongeS = stateOf('sponge'), waterS = stateOf('water');
+  const put = (rx, ry, rz, st) => {
+    const x = x0 + rx, y = y0 + ry, z = z0 + rz;
+    if (chunkBB && !chunkBB.isInside(x, y, z)) return;
+    world.setState(x, y, z, st);
+  };
+  const rough = (rx, ry, rz) => ((rx * 7 + ry * 13 + rz * 17) & 15) === 0;
+  // base slab (y 0)
+  for (let rx = 0; rx < 58; rx++) for (let rz = 0; rz < 58; rz++) {
+    const corner = (rx < 6 || rx > 51) && (rz < 6 || rz > 51);
+    put(rx, 0, rz, corner ? darkS : brickS);
+  }
+  // outer walls (thickness 4, y 1..20) with four water entrances and interior water
+  for (let ry = 1; ry <= 20; ry++) for (let rx = 0; rx < 58; rx++) for (let rz = 0; rz < 58; rz++) {
+    const edge = rx < 4 || rx > 53 || rz < 4 || rz > 53;
+    if (!edge) { put(rx, ry, rz, waterS); continue; }
+    const ns = rz < 4 || rz > 53;
+    const opening = ((ns && rx >= 27 && rx <= 30) || (!ns && rz >= 27 && rz <= 30)) && ry >= 7 && ry <= 13;
+    if (opening) { put(rx, ry, rz, waterS); continue; }
+    const u = ns ? rx : rz;
+    const corner = (rx < 8 || rx > 49) && (rz < 8 || rz > 49);
+    const darkBand = corner || ry === 1 || ry >= 19 || (u % 10 === 4) || (u % 10 === 5);
+    const lantern = !darkBand && (u % 12 === 8) && (ry === 4 || ry === 10 || ry === 16);
+    put(rx, ry, rz, darkBand ? darkS : lantern ? lanternS : (rough(rx, ry, rz) ? roughS : brickS));
+  }
+  // entrance arches: dark prismarine frames + lanterns on all four sides
+  for (let x = 25; x <= 32; x++) for (let y = 6; y <= 14; y++) {
+    const open = x >= 27 && x <= 30 && y >= 7 && y <= 13;
+    if (open) continue;
+    for (let z = 0; z <= 3; z++) { put(x, y, z, darkS); put(x, y, 57 - z, darkS); }
+  }
+  for (let z = 25; z <= 32; z++) for (let y = 6; y <= 14; y++) {
+    const open = z >= 27 && z <= 30 && y >= 7 && y <= 13;
+    if (open) continue;
+    for (let x = 0; x <= 3; x++) { put(x, y, z, darkS); put(57 - x, y, z, darkS); }
+  }
+  put(26, 15, 1, lanternS); put(31, 15, 1, lanternS); put(26, 15, 56, lanternS); put(31, 15, 56, lanternS);
+  put(1, 15, 26, lanternS); put(1, 15, 31, lanternS); put(56, 15, 26, lanternS); put(56, 15, 31, lanternS);
+  // tiered roof (y 21 full, y 22 inset)
+  for (let rx = 0; rx < 58; rx++) for (let rz = 0; rz < 58; rz++) {
+    const edge = rx < 4 || rx > 53 || rz < 4 || rz > 53;
+    const lantern = !edge && rx % 8 === 5 && rz % 8 === 5;
+    put(rx, 21, rz, edge ? darkS : lantern ? lanternS : (rough(rx, 21, rz) ? roughS : brickS));
+  }
+  for (let rx = 7; rx <= 50; rx++) for (let rz = 7; rz <= 50; rz++) {
+    const edge = rx === 7 || rx === 50 || rz === 7 || rz === 50;
+    const lantern = (rx === 28 || rx === 29) && (rz === 28 || rz === 29);
+    put(rx, 22, rz, edge ? darkS : lantern ? lanternS : brickS);
+  }
+  // four corner sponge wings
+  const rooms = [[14, 14], [43, 14], [14, 43], [43, 43]];
+  for (const [ccx, ccz] of rooms) {
+    for (let rx = ccx - 6; rx <= ccx + 6; rx++) for (let rz = ccz - 6; rz <= ccz + 6; rz++) {
+      put(rx, 6, rz, darkS);
+      put(rx, 15, rz, darkS);
+      for (let ry = 7; ry <= 14; ry++) {
+        const wall = rx === ccx - 6 || rx === ccx + 6 || rz === ccz - 6 || rz === ccz + 6;
+        if (!wall) { put(rx, ry, rz, waterS); continue; }
+        const corner = (rx === ccx - 6 || rx === ccx + 6) && (rz === ccz - 6 || rz === ccz + 6);
+        const doorway = ry >= 8 && ry <= 11 && (
+          (rx === ccx + (ccx < 28 ? 6 : -6) && (rz === ccz - 1 || rz === ccz)) ||
+          (rz === ccz + (ccz < 28 ? 6 : -6) && (rx === ccx - 1 || rx === ccx)));
+        put(rx, ry, rz, doorway ? waterS : corner ? darkS : brickS);
+      }
+    }
+    put(ccx, 15, ccz, lanternS);
+    put(ccx, 8, ccz, spongeS); put(ccx + 1, 8, ccz, spongeS); put(ccx, 9, ccz, spongeS);
+  }
+  // central gold-core treasure room
+  for (let rx = 22; rx <= 35; rx++) for (let rz = 22; rz <= 35; rz++) {
+    put(rx, 10, rz, darkS);
+    put(rx, 18, rz, darkS);
+  }
+  for (let ry = 11; ry <= 17; ry++) for (let rx = 22; rx <= 35; rx++) for (let rz = 22; rz <= 35; rz++) {
+    const wall = rx === 22 || rx === 35 || rz === 22 || rz === 35;
+    if (!wall) { put(rx, ry, rz, waterS); continue; }
+    const corner = (rx === 22 || rx === 35) && (rz === 22 || rz === 35);
+    const doorway = ry >= 13 && ry <= 15 && (
+      ((rx === 22 || rx === 35) && rz >= 27 && rz <= 30) ||
+      ((rz === 22 || rz === 35) && rx >= 27 && rx <= 30));
+    put(rx, ry, rz, doorway ? waterS : corner ? darkS : brickS);
+  }
+  for (const [lx, lz] of [[22, 22], [22, 35], [35, 22], [35, 35]]) put(lx, 18, lz, lanternS);
+  for (let gy = 11; gy <= 12; gy++) for (let rx = 28; rx <= 29; rx++) for (let rz = 28; rz <= 29; rz++) put(rx, gy, rz, goldS);
+  put(28, 13, 28, lanternS); put(29, 13, 29, lanternS);
+  // four dark prismarine pillars with lanterns
+  for (const [px, pz] of [[21, 12], [36, 12], [21, 45], [36, 45]]) {
+    for (let ry = 1; ry <= 20; ry++) put(px, ry, pz, (ry === 9 || ry === 16) ? lanternS : darkS);
+  }
+}
+
+function paintStructure(kind, piece, world, random, bb, chunkBB) {
   const minX = bb.minX, minY = bb.minY, minZ = bb.minZ;
   const maxX = bb.maxX, maxY = bb.maxY, maxZ = bb.maxZ;
   const cx = Math.floor((minX + maxX) / 2);
@@ -399,8 +500,7 @@ function paintStructure(kind, piece, world, random, bb) {
       pillars('oak_log');
       break;
     case 'monument':
-      piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('dark_prismarine'), stateOf('prismarine_bricks'), false);
-      world.setState(cx, minY + 1, cz, stateOf('sea_lantern'));
+      paintMonument263(world, bb, chunkBB);
       break;
     case 'ocean_ruin':
       piece.generateBox(world, bb, minX, minY, minZ, maxX, maxY, maxZ, stateOf('stone_bricks'), stateOf('cobblestone'), false);
@@ -434,7 +534,7 @@ class SimpleStructurePiece extends StructurePiece263 {
   postProcess(world, random, chunkBB) {
     const b = this.boundingBox;
     const fullBB = new BoundingBox263(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
-    paintStructure(this.kind, this, world, random, fullBB);
+    paintStructure(this.kind, this, world, random, fullBB, chunkBB);
   }
 }
 
@@ -1521,9 +1621,13 @@ export function createStructureContext263(opts) {
         baseY = (Number.isFinite(h) ? h : 64);
       }
     }
+    const isMonument = kind === 'monument';
+    const mx = cx * 16 + 8, mz = cz * 16 + 8;
     const piece = new SimpleStructurePiece(
       structureId.replace(/^minecraft:/, ''), 0,
-      new BoundingBox263(cx * 16 + 12, baseY, cz * 16 + 12, cx * 16 + 19, baseY + 7, cz * 16 + 19),
+      isMonument
+        ? new BoundingBox263(mx - 29, 39, mz - 29, mx + 28, 61, mz + 28)
+        : new BoundingBox263(cx * 16 + 12, baseY, cz * 16 + 12, cx * 16 + 19, baseY + 7, cz * 16 + 19),
       kind,
     );
     const builder = new StructurePiecesBuilder();

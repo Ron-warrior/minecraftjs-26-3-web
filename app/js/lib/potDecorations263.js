@@ -282,6 +282,144 @@ export function potFacingDegrees263(facing) {
 
 export const POT_WOBBLE_AMPLITUDE = 0.125;
 export const POT_WOBBLE_TICKS = Object.freeze({ POSITIVE: 7, NEGATIVE: 10 });
+// Real 26.3 DecoratedPotRenderer wobble constants (decompiled 26.3):
+// positive wobble = 1.5 * (cos(t) + 0.5) * sin(t/2) * 0.015625 around X and
+// sin(t) * 0.015625 around Z; negative wobble = sin(-p * 3*PI) * 0.125 * (1-p)
+// around Y. All rotations pivot at (0.5, 0, 0.5).
+export const POT_WOBBLE_POSITIVE_AMPLITUDE = 0.015625;
+export const POT_WOBBLE_NEGATIVE_AMPLITUDE = 0.125;
+export const POT_WOBBLE_PIVOT = Object.freeze([0.5, 0, 0.5]);
+const f32 = Math.fround;
+
+// Wobble style as the canonical lowercase name ('positive'/'negative') or null.
+export function potWobbleStyleName263(style) {
+  if (style === null || style === undefined) return null;
+  if (typeof style === 'number') return style === 0 ? 'positive' : style === 1 ? 'negative' : null;
+  const s = String(style).toLowerCase();
+  if (s === 'positive' || s === '0' || s === 'pos') return 'positive';
+  if (s === 'negative' || s === '1' || s === 'neg') return 'negative';
+  return null;
+}
+
+export function potWobbleDuration263(style) {
+  const s = potWobbleStyleName263(style);
+  return s === 'positive' ? POT_WOBBLE_TICKS.POSITIVE : s === 'negative' ? POT_WOBBLE_TICKS.NEGATIVE : 0;
+}
+
+// DecoratedPotRenderer.extractRenderState:
+// wobbleProgress = ((float)(gameTime - wobbleStartedAtTick) + partialTicks)
+//                   / (float) wobbleStyle.duration
+export function potWobbleProgress263(style, elapsedTicks) {
+  const dur = potWobbleDuration263(style);
+  if (!dur) return 0;
+  return f32(f32(Number(elapsedTicks) || 0) / f32(dur));
+}
+
+// DecoratedPotRenderer.submit wobble transform. Angles are radians around the
+// pivot (0.5, 0, 0.5) in block-local space; `order` is the scene-graph Euler
+// order that multiplies Rx then Rz (vanilla PoseStack rotateAround X then Z).
+export function potWobbleAngles263(style, progress) {
+  const s = potWobbleStyleName263(style);
+  const p = Number(progress);
+  const base = { style: s, active: false, x: 0, y: 0, z: 0, order: 'XZY', pivot: POT_WOBBLE_PIVOT };
+  if (!s || !(p >= 0 && p <= 1)) return base;
+  if (s === 'positive') {
+    const dt = f32(p * f32(Math.PI * 2));
+    const cos = f32(Math.cos(dt));
+    const sinHalf = f32(Math.sin(dt / 2));
+    const tiltX = f32(-1.5 * f32(cos + 0.5) * sinHalf);
+    const tiltZ = f32(Math.sin(dt));
+    return {
+      ...base, active: true,
+      x: f32(tiltX * f32(POT_WOBBLE_POSITIVE_AMPLITUDE)),
+      z: f32(tiltZ * f32(POT_WOBBLE_POSITIVE_AMPLITUDE)),
+    };
+  }
+  const raw = f32(-p * 3 * f32(Math.PI));
+  const turnAngle = f32(f32(Math.sin(raw)) * f32(POT_WOBBLE_NEGATIVE_AMPLITUDE));
+  const decay = f32(1 - p);
+  return { ...base, active: true, y: f32(turnAngle * decay) };
+}
+
+// Combined elapsed-ticks helper (elapsedTicks includes the render partial tick).
+export function potWobbleAt263(style, elapsedTicks) {
+  const progress = potWobbleProgress263(style, elapsedTicks);
+  return { progress, ...potWobbleAngles263(style, progress) };
+}
+
+// AbstractContainerMenu.getRedstoneSignalFromBlockEntity on a
+// DecoratedPotBlockEntity (BlockContainerSingleItem: one slot, max stack 64).
+// Vanilla: Mth.floor(f * 14) + (f > 0 ? 1 : 0), f = count / maxStack.
+export function potContainerSignal263(count, maxStack = 64) {
+  const n = Math.max(0, Number(count) | 0);
+  const max = Math.max(1, Number(maxStack) | 0);
+  if (!n) return 0;
+  const f = Math.min(1, n / max);
+  return Math.min(15, Math.floor(f * 14) + 1);
+}
+
+// ItemStack.isSameItemSameComponents for this engine's stack shapes (legacy
+// damage + nbt, plus optional 26.3 components map). Count is ignored.
+export function samePotStack263(a, b) {
+  if (!a || !b) return false;
+  if ((a.id | 0) !== (b.id | 0)) return false;
+  if ((a.damage | 0) !== (b.damage | 0)) return false;
+  const an = a.nbt ? JSON.stringify(a.nbt) : '';
+  const bn = b.nbt ? JSON.stringify(b.nbt) : '';
+  if (an !== bn) return false;
+  const ac = a.components ? JSON.stringify(a.components) : '';
+  const bc = b.components ? JSON.stringify(b.components) : '';
+  return ac === bc;
+}
+
+// Side names explicitly present in a PotDecorations compound. Missing sides
+// are PotDecorations.EMPTY optionals (the renderer still shows brick, but
+// cracked drops only yield the present items). Accepts raw NBT/plain wrappers.
+export function potDecorationsPresentSides263(input) {
+  if (input === null || input === undefined) return [];
+  if (Array.isArray(input)) {
+    const out = [];
+    for (let i = 0; i < POT_SIDE_NAMES.length && i < input.length; i++) if (input[i] !== null && input[i] !== undefined) out.push(POT_SIDE_NAMES[i]);
+    return out;
+  }
+  if (typeof input !== 'object') return [];
+  let n = input;
+  for (let i = 0; i < 12; i++) {
+    if (n === null || n === undefined || typeof n !== 'object') break;
+    if (Array.isArray(n)) return potDecorationsPresentSides263(n);
+    if (typeof n.t === 'number' && n.v !== undefined) { n = n.v; continue; }
+    if (n.BlockEntityTag !== undefined && n.Back !== undefined) { /* not a pot */ }
+    if (n.sherds !== undefined) { n = n.sherds; continue; }
+    if (n.PotDecorations !== undefined) { n = n.PotDecorations; continue; }
+    if (n.pot_decorations !== undefined) { n = n.pot_decorations; continue; }
+    if (n.BlockEntityTag !== undefined) { n = n.BlockEntityTag; continue; }
+    if (n.decorations !== undefined) { n = n.decorations; continue; }
+    if (Array.isArray(n.items)) return potDecorationsPresentSides263(n.items);
+    break;
+  }
+  if (!n || typeof n !== 'object') return [];
+  const out = [];
+  for (const side of POT_SIDE_NAMES) if (n[side] !== undefined && n[side] !== null) out.push(side);
+  return out;
+}
+
+// Entry used by server maps/chunk extras: decorations + item + wobble state +
+// optional presentSides. Accepts the old {decorations} shape and new fields.
+export function potEntryNormalize263(v) {
+  const src = v && typeof v === 'object' ? v : {};
+  const entry = {
+    decorations: normalizePotDecorations263(src.decorations || src.sherds || src.pot_decorations || src),
+    item: src.item && typeof src.item === 'object' ? { ...src.item } : null,
+    wobbleStartedAtTick: Number.isFinite(src.wobbleStartedAtTick) ? (src.wobbleStartedAtTick | 0) : 0,
+    lastWobbleStyle: potWobbleStyleName263(src.lastWobbleStyle),
+  };
+  if (Array.isArray(src.presentSides)) entry.presentSides = src.presentSides.filter((s) => POT_SIDE_NAMES.includes(s));
+  return entry;
+}
+
+export function potEntryPresentSides263(entry) {
+  return entry && Array.isArray(entry.presentSides) ? entry.presentSides.slice() : POT_SIDE_NAMES.slice();
+}
 
 const api = {
   POT_SIDE_NAMES, POT_SIDES, POT_BRICK_ITEM, POT_BRICK_SIDE, POTTERY_PATTERNS,
@@ -293,5 +431,9 @@ const api = {
   potDecorationsFromItem263, potDecorationsNbt263, potDecoratedItemNbt263,
   potBlockEntityNbt263, potLegacyItemName263, potFacingToYRot263,
   potFacingRotation263, potFacingDegrees263, POT_WOBBLE_AMPLITUDE, POT_WOBBLE_TICKS,
+  POT_WOBBLE_POSITIVE_AMPLITUDE, POT_WOBBLE_NEGATIVE_AMPLITUDE, POT_WOBBLE_PIVOT,
+  potWobbleStyleName263, potWobbleDuration263, potWobbleProgress263, potWobbleAngles263,
+  potWobbleAt263, potContainerSignal263, samePotStack263, potDecorationsPresentSides263,
+  potEntryNormalize263, potEntryPresentSides263,
 };
 export default api;

@@ -8,7 +8,9 @@ export class SignEditScreen extends Screen {
   constructor(game, pos) {
     super(game);
     this.pos = pos;
-    this.lines = ['', '', '', ''];
+    const existing = game.tileRenderer && game.tileRenderer.signs && game.tileRenderer.signs.get(pos.x + ',' + pos.y + ',' + pos.z);
+    this.lines = Array.isArray(existing) ? existing.slice(0, 4).map((l) => String(l ?? '')) : ['', '', '', ''];
+    while (this.lines.length < 4) this.lines.push('');
     this.line = 0;
     this.counter = 0;
   }

@@ -8,6 +8,7 @@
 import {
   tag263, tagSet263, hasTag263, tagsOf263,
   fuelInfo263, fuelBurnTime263, fuelNames263, foodInfo263, foodNames263,
+  villagerFood263, villagerFoodNames263,
   itemDefaults263, itemEnchantability263, repairItems263, canRepairWith263,
   toolComponent263,
 } from './tags263.js';
@@ -108,8 +109,9 @@ export function foodEffectEntries263(itemName) {
 
 // ---- breeding / temptation item tags --------------------------------------
 
-// Mob name -> its 26.3 food tag. 26.3 has no villager_food tag; villagers use
-// the plantable seeds tag (bread stays a legacy-only food for the old path).
+// Mob name -> its 26.3 food tag. Vanilla Villager is not a tag: it uses the
+// 26.3 villager_food item component (bread 4, carrot/potato/beetroot 1), so
+// breedFoods263/isBreedFood263 special-case villagers with that real data.
 export const BREED_TAGS263 = Object.freeze({
   pig: 'pig_food', sheep: 'sheep_food', cow: 'cow_food', chicken: 'chicken_food',
   wolf: 'wolf_food', cat: 'cat_food', ocelot: 'ocelot_food', rabbit: 'rabbit_food',
@@ -120,16 +122,34 @@ export const BREED_TAGS263 = Object.freeze({
   axolotl: 'axolotl_food', frog: 'frog_food', hoglin: 'hoglin_food',
   happy_ghast: 'happy_ghast_food', nautilus: 'nautilus_food', parrot: 'parrot_food',
   strider: 'strider_food', sniffer: 'sniffer_food', sulfur_cube: 'sulfur_cube_food',
-  zombie_horse: 'zombie_horse_food', villager: 'villager_plantable_seeds',
-  mooshroom: 'cow_food',
+  zombie_horse: 'zombie_horse_food', mooshroom: 'cow_food',
 });
 
-// Mob name -> temptation item tag (follow range only; separate from breeding).
+// Real 26.3 villager_food component items and nutrition (no villager_food tag
+// exists in the jar; ItemTags.VILLAGER_PLANTABLE_SEEDS is only for farmer
+// planting).
+export const VILLAGER_FOOD_ITEMS263 = Object.freeze(villagerFoodNames263());
+export function villagerFoods263() { return villagerFoodNames263(); }
+export function isVillagerFood263(itemName) { return villagerFood263(itemName) > 0; }
+export function villagerFoodNutrition263(itemName) { return villagerFood263(itemName); }
+
+// Mob name -> temptation item tag. Vanilla Animal temptation uses isFood() (the
+// mob's food tag) unless a mob has a specific temptation/taming tag: horses,
+// donkeys and mules use horse_tempt_items, llamas use llama_tempt_items,
+// happy ghasts and striders have their own *_tempt_items, and an untamed adult
+// nautilus uses nautilus_taming_items (tamed/baby nautilus uses nautilus_food).
+// Tadpoles are tempted by frog_food via SensorType.FROG_TEMPTATIONS.
 export const TEMPT_TAGS263 = Object.freeze({
+  pig: 'pig_food', sheep: 'sheep_food', cow: 'cow_food', chicken: 'chicken_food',
+  wolf: 'wolf_food', cat: 'cat_food', ocelot: 'ocelot_food', rabbit: 'rabbit_food',
   horse: 'horse_tempt_items', donkey: 'horse_tempt_items', mule: 'horse_tempt_items',
-  llama: 'llama_tempt_items', trader_llama: 'llama_tempt_items',
-  happy_ghast: 'happy_ghast_tempt_items', strider: 'strider_tempt_items',
-  nautilus: 'nautilus_taming_items',
+  llama: 'llama_tempt_items', trader_llama: 'llama_tempt_items', turtle: 'turtle_food',
+  panda: 'panda_food', fox: 'fox_food', bee: 'bee_food', goat: 'goat_food',
+  camel: 'camel_food', camel_husk: 'camel_husk_food', armadillo: 'armadillo_food',
+  axolotl: 'axolotl_food', frog: 'frog_food', tadpole: 'frog_food', hoglin: 'hoglin_food',
+  happy_ghast: 'happy_ghast_tempt_items', nautilus: 'nautilus_taming_items', parrot: 'parrot_food',
+  strider: 'strider_tempt_items', sniffer: 'sniffer_food', sulfur_cube: 'sulfur_cube_food',
+  zombie_horse: 'zombie_horse_food', mooshroom: 'cow_food',
 });
 
 export function loveFoodTagForMob263(mobName) {
@@ -137,11 +157,15 @@ export function loveFoodTagForMob263(mobName) {
 }
 /** Resolved breeding foods (26.3 item names) for a mob name. */
 export function breedFoods263(mobName) {
-  const t = BREED_TAGS263[bare(mobName)];
+  const n = bare(mobName);
+  if (n === 'villager') return villagerFoodNames263();
+  const t = BREED_TAGS263[n];
   return t ? tag263('item', t).slice() : [];
 }
 export function isBreedFood263(mobName, itemName) {
-  const t = BREED_TAGS263[bare(mobName)];
+  const n = bare(mobName);
+  if (n === 'villager') return villagerFood263(itemName) > 0;
+  const t = BREED_TAGS263[n];
   return !!t && hasTag263('item', t, itemName);
 }
 /** Resolved temptation items for a mob name. */
@@ -152,6 +176,10 @@ export function temptItems263(mobName) {
 export function isTemptItem263(mobName, itemName) {
   const t = TEMPT_TAGS263[bare(mobName)];
   return !!t && hasTag263('item', t, itemName);
+}
+/** Exact AbstractNautilus.isFood: untamed adults use nautilus_taming_items, tamed/baby nautilus_food. */
+export function isNautilusFood263(itemName, { tamed = false, baby = false } = {}) {
+  return hasTag263('item', (!tamed && !baby) ? 'nautilus_taming_items' : 'nautilus_food', itemName);
 }
 
 // ---- planting --------------------------------------------------------------
@@ -191,7 +219,8 @@ export default {
   fuelBurnTimeFor263, fuelInfoFor263, isFuelFor263, furnaceFuelItems263, fuelTagItems263,furnaceFuelRemainder263,
   foodFor263, foodItems263, canAlwaysEat263, foodEffectEntries263,
   loveFoodTagForMob263, breedFoods263, isBreedFood263, temptItems263, isTemptItem263,
-  plantableSeeds263, isPlantableSeed263, isEggItem263,
+  VILLAGER_FOOD_ITEMS263, villagerFoods263, isVillagerFood263, villagerFoodNutrition263,
+  isNautilusFood263, plantableSeeds263, isPlantableSeed263, isEggItem263,
   toolKindFromTags263, toolItemsForTag263, isShears263, isTrimmableArmor263, isBundle263,
   isBeaconPayment263, isSmeltsToGlass263, isEnchantableItem263, itemTagsOf263,
   repairItems263, canRepairWith263, itemEnchantability263, itemDefaults263,

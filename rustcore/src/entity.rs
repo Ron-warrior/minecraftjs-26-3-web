@@ -327,7 +327,7 @@ fn fd_rem_pio2(x: f64) -> (i32, f64, f64) {
         (n, y0, y1)
     }
 }
-fn js_sin(x: f64) -> f64 {
+pub(crate) fn js_sin(x: f64) -> f64 {
     let ix = hi_word(x) & 0x7FFFFFFF;
     if ix <= 0x3FE921FB {
         return fd_kernel_sin(x, 0.0, 0);
@@ -343,7 +343,7 @@ fn js_sin(x: f64) -> f64 {
         _ => -fd_kernel_cos(y0, y1),
     }
 }
-fn js_cos(x: f64) -> f64 {
+pub(crate) fn js_cos(x: f64) -> f64 {
     let ix = hi_word(x) & 0x7FFFFFFF;
     if ix <= 0x3FE921FB {
         return fd_kernel_cos(x, 0.0);
@@ -377,7 +377,7 @@ fn is_added_always_hostile(t: i32) -> bool {
             | 156 | 157 | 158 | 159
     )
 }
-fn max_hp(t: i32) -> f64 {
+pub(crate) fn max_hp(t: i32) -> f64 {
     match t {
         50 => 20.0, 51 => 20.0, 52 => 16.0, 59 => 12.0, 60 => 8.0, 54 => 20.0, 58 => 40.0,
         90 => 10.0, 91 => 8.0, 92 => 10.0, 93 => 4.0, 94 => 10.0, 63 => 200.0, 64 => 300.0,
@@ -469,6 +469,12 @@ struct ExtraCfg {
 static mut MOB_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 64 };
 static mut SPAWN_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 64 };
 static mut PROJ_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, stride: 8 };
+#[derive(Clone, Copy)]
+struct ShotsCfg {
+    ptr: *const f64,
+    cap: usize,
+}
+static mut SHOTS_CFG: ShotsCfg = ShotsCfg { ptr: std::ptr::null(), cap: 0 };
 
 // Host defaults for the special-mob bridge (entity_special / entity_extra_ai).
 // entity_mobs_host_setup feeds the live player look direction and the world's
@@ -477,6 +483,14 @@ static mut PROJ_EXTRA: ExtraCfg = ExtraCfg { ptr: std::ptr::null_mut(), cap: 0, 
 static mut HOST_YAW: f64 = 0.0;
 static mut HOST_PITCH: f64 = 0.0;
 static mut HOST_MOB_GRIEFING: bool = true;
+static mut HOST_RIDING_HORSE: f64 = -1.0;
+static mut HOST_RIDING_STRIDER: f64 = -1.0;
+static mut HOST_SNEAKING: bool = false;
+static mut HOST_SPRINTING: bool = false;
+static mut HOST_GOLD_ARMOR: bool = false;
+static mut HOST_FISH_HELD: bool = false;
+static mut HOST_STEERED: bool = false;
+static mut HOST_NO_HARM: bool = false;
 
 // Optional per-mob villager stock buffer. Layout: `cap` rows, `slots` slots per
 // row, two f64 per slot [itemId, count]. The bridge writes it before the tick
@@ -505,11 +519,49 @@ pub extern "C" fn entity_mobs_host_setup(yaw: f64, pitch: f64, mob_griefing: i32
 }
 
 #[no_mangle]
+pub extern "C" fn entity_mobs_host_setup2(riding_horse: f64, riding_strider: f64, flags: i32) -> i32 {
+    if !riding_horse.is_finite() || !riding_strider.is_finite() {
+        return -1;
+    }
+    unsafe {
+        HOST_RIDING_HORSE = riding_horse;
+        HOST_RIDING_STRIDER = riding_strider;
+        HOST_SNEAKING = flags & 1 != 0;
+        HOST_SPRINTING = flags & 2 != 0;
+        HOST_GOLD_ARMOR = flags & 4 != 0;
+        HOST_FISH_HELD = flags & 8 != 0;
+        HOST_STEERED = flags & 16 != 0;
+        HOST_NO_HARM = flags & 32 != 0;
+    }
+    0
+}
+
+#[no_mangle]
 pub extern "C" fn entity_mobs_host_reset() -> i32 {
     unsafe {
         HOST_YAW = 0.0;
         HOST_PITCH = 0.0;
         HOST_MOB_GRIEFING = true;
+        HOST_RIDING_HORSE = -1.0;
+        HOST_RIDING_STRIDER = -1.0;
+        HOST_SNEAKING = false;
+        HOST_SPRINTING = false;
+        HOST_GOLD_ARMOR = false;
+        HOST_FISH_HELD = false;
+        HOST_STEERED = false;
+        HOST_NO_HARM = false;
+        SHOTS_CFG = ShotsCfg { ptr: std::ptr::null(), cap: 0 };
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn entity_mobs_shots_setup(ptr: *const f64, cap: usize) -> i32 {
+    unsafe {
+        SHOTS_CFG = ShotsCfg {
+            ptr: if cap == 0 || ptr.is_null() { std::ptr::null() } else { ptr },
+            cap,
+        };
     }
     0
 }
@@ -968,6 +1020,8 @@ impl<'a, 'b> entity_extra_ai::Host for MobHost<'a, 'b> {
                 continue;
             }
             let flags = x[0];
+            let mut ex = [0.0f64; 64];
+            ex.copy_from_slice(x);
             f(&entity_extra_ai::MobRef {
                 id: r[M_ID],
                 typ: r[M_TYPE] as i32,
@@ -981,6 +1035,8 @@ impl<'a, 'b> entity_extra_ai::Host for MobHost<'a, 'b> {
                 fleece: x[2],
                 shouldered: if (flags as i32 & (1 << 8)) != 0 { 1.0 } else { 0.0 },
                 variant: x[28],
+                size: r[M_SIZE],
+                extra: ex,
             });
         }
     }
@@ -992,6 +1048,36 @@ impl<'a, 'b> entity_extra_ai::Host for MobHost<'a, 'b> {
     }
     fn mob_type(&self, id: f64) -> i32 {
         self.snap.iter().find(|(r, _)| r[M_ID] == id).map(|(r, _)| r[M_TYPE] as i32).unwrap_or(0)
+    }
+    fn no_harm(&self) -> bool { unsafe { HOST_NO_HARM } }
+    fn player_sprinting(&self) -> bool { unsafe { HOST_SPRINTING } }
+    fn player_wearing_gold(&self) -> bool { unsafe { HOST_GOLD_ARMOR } }
+    fn player_fish_held(&self) -> bool { unsafe { HOST_FISH_HELD } }
+    fn player_sneaking(&self) -> bool { unsafe { HOST_SNEAKING } }
+    fn player_riding_horse_263(&self, mob_id: f64) -> bool {
+        unsafe { HOST_RIDING_HORSE >= 0.0 && HOST_RIDING_HORSE == mob_id }
+    }
+    fn player_riding_strider(&self, mob_id: f64) -> bool {
+        unsafe { HOST_RIDING_STRIDER >= 0.0 && HOST_RIDING_STRIDER == mob_id }
+    }
+    fn player_steered(&self) -> bool { unsafe { HOST_STEERED } }
+    fn incoming_projectile(&self, x: f64, z: f64, r: f64) -> Option<(f64, f64)> {
+        unsafe {
+            let cfg = SHOTS_CFG;
+            if cfg.ptr.is_null() || cfg.cap == 0 {
+                return None;
+            }
+            let slice = std::slice::from_raw_parts(cfg.ptr, cfg.cap * 2);
+            for i in 0..cfg.cap {
+                let px = slice[i * 2];
+                let pz = slice[i * 2 + 1];
+                let d = ((px - x) * (px - x) + (pz - z) * (pz - z)).sqrt();
+                if d <= r {
+                    return Some((px, pz));
+                }
+            }
+            None
+        }
     }
 }
 
@@ -1017,10 +1103,47 @@ fn mob_impulse(ax: f64, az: f64, bx: f64, bz: f64, a_reduction: f64) -> Option<(
 // Hitbox half-width and height for the 26.3 added mobs that run on Rust. Legacy
 // rows keep the old 0.6 x 1.8 default (mob records carry no width/height).
 fn added_mob_dims(ty: i32) -> Option<(f64, f64)> {
+    // (half width, height) from app/data/mc263-mob-stats.json
     match ty {
+        121 => Some((0.175, 0.6)),
+        122 => Some((0.35, 0.65)),
+        123 => Some((0.375, 0.42)),
+        124 => Some((0.275, 0.5)),
+        125 => Some((0.3, 1.99)),
         126 => Some((0.3, 1.77)),
+        127 => Some((0.85, 2.375)),
+        128 => Some((0.85, 2.375)),
+        129 => Some((0.3, 0.7)),
+        130 => Some((0.245, 0.98)),
         131 => Some((0.45, 2.7)),
+        132 => Some((0.99875, 1.9975)),
+        133 => Some((0.3, 0.7)),
+        134 => Some((0.25, 0.5)),
+        135 => Some((2.0, 4.0)),
+        136 => Some((0.4, 0.8)),
+        137 => Some((0.45, 1.3)),
+        138 => Some((0.6982422, 1.4)),
+        139 => Some((0.3, 1.95)),
+        140 => Some((0.6982422, 1.6)),
+        141 => Some((0.4375, 0.95)),
+        142 => Some((0.65, 1.25)),
+        143 => Some((0.3, 1.99)),
+        144 => Some((0.3, 1.95)),
+        145 => Some((0.3, 1.95)),
+        146 => Some((0.3, 1.95)),
+        147 => Some((0.975, 2.2)),
+        148 => Some((0.6982422, 1.6)),
+        149 => Some((0.95, 1.75)),
+        150 => Some((0.45, 1.7)),
         151 => Some((0.245, 0.49)),
+        152 => Some((0.2, 0.3)),
+        153 => Some((0.45, 1.87)),
+        154 => Some((0.3, 1.95)),
+        155 => Some((0.45, 2.9)),
+        156 => Some((0.35, 2.4)),
+        157 => Some((0.6982422, 1.4)),
+        158 => Some((0.4375, 0.95)),
+        159 => Some((0.3, 1.95)),
         _ => None,
     }
 }
@@ -1054,6 +1177,11 @@ fn mob_boxes_touch(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> bool
     mob_boxes_touch_dims(ax, ay, az, 0.3, 1.8, bx, by, bz, 0.3, 1.8)
 }
 
+fn host_in_water(w: &World, x: f64, y: f64, z: f64) -> bool {
+    let id = (w.block(x.floor() as i32, (y + 0.3).floor() as i32, z.floor() as i32) >> 4) as i32;
+    id == 8 || id == 9 || id == 279
+}
+
 // Core of Mobs.moveMob; returns true when the mob was removed (y < -64).
 fn move_mob(w: &World, m: &mut [f64; MSTRIDE], home_y: f64) -> bool {
     let ty = m[M_TYPE] as i32;
@@ -1072,7 +1200,13 @@ fn move_mob(w: &World, m: &mut [f64; MSTRIDE], home_y: f64) -> bool {
             m[M_VY] -= 0.04;
         }
     } else {
-        m[M_VY] = (-3.0f64).max(m[M_VY] - 0.08);
+        let foot = (w.block(m[M_X].floor() as i32, (m[M_Y] + 0.3).floor() as i32, m[M_Z].floor() as i32) >> 4) as i32;
+        let aquatic = matches!(ty, 123 | 136 | 141 | 152 | 158);
+        if aquatic && (foot == 8 || foot == 9 || foot == 279) {
+            m[M_VY] = (m[M_VY] * 0.6 + 0.03).max(-0.08).min(0.08);
+        } else {
+            m[M_VY] = (-3.0f64).max(m[M_VY] - 0.08);
+        }
     }
     // bubble columns (block 279; meta bit 0 = down)
     let cell = w.block(m[M_X].floor() as i32, (m[M_Y] + 0.3).floor() as i32, m[M_Z].floor() as i32);
@@ -1308,6 +1442,7 @@ pub extern "C" fn entity_mobs_tick(
             m[M_AGE] += 1.0;
             let was_burning = m[M_BURNT] > 0.0;
             let mut special_early = false;
+            let mut added_early = false;
             let mut remove_flags: f64 = 0.0;
             if special_on {
                 let mut host = MobHost {
@@ -1329,7 +1464,17 @@ pub extern "C" fn entity_mobs_tick(
                 };
                 let e1 = entity_special::special_tick(&mut host, &mut m, &mut mx, px, py, pz, night != 0, raining != 0);
                 let e2 = entity_extra_ai::special_tick(&mut host, &mut m, &mut mx, px, py, pz, night != 0, raining != 0);
-                special_early = e1 || e2;
+                let e3 = if ty >= 121 && ty <= 159 {
+                    crate::entity_added_ai::added_tick(&mut host, &mut m, &mut mx, px, py, pz, night != 0)
+                } else { 0 };
+                special_early = e1 || e2 || e3 != 0;
+                added_early = e3 != 0;
+                if e3 == 2 {
+                    m[M_DEAD] = 1.0;
+                    remove_flags = 2.0;
+                } else if e3 == 3 {
+                    m[M_DEAD] = 1.0;
+                }
                 rng_state = host.rng;
                 next_eid_v = host.next_eid;
                 for e in host.events.drain(..) {
@@ -1341,6 +1486,9 @@ pub extern "C" fn entity_mobs_tick(
             }
 
             'mob: {
+                if added_early {
+                    break 'mob;
+                }
                 if difficulty == 0 && is_hostile(ty) {
                     m[M_DEAD] = 1.0;
                     remove_flags = 2.0;
@@ -1554,12 +1702,14 @@ pub extern "C" fn entity_mobs_tick(
                                     if difficulty == 1 { 5.0 } else if difficulty == 3 { 12.0 } else { 8.0 }
                                 } else if ty == 101 && m[M_RABBITTYPE] as i32 == 99 {
                                     8.0
+                                } else if ty == 156 {
+                                    if difficulty == 1 { 5.0 } else if difficulty == 3 { 12.0 } else { 8.0 }
                                 } else {
                                     melee_of(ty).unwrap_or(2.0)
                                 };
                                 *ph -= base;
                                 ev.push(&[1.0, base, m[M_ID]]);
-                                if ty == 51 && m[M_WITHER] != 0.0 && *ph > 0.0 {
+                                if ((ty == 51 && m[M_WITHER] != 0.0) || ty == 156) && *ph > 0.0 {
                                     ev.push(&[2.0, 20.0, 200.0, 0.0]);
                                 }
                                 if ty == 110 && *ph > 0.0 {
@@ -1622,6 +1772,12 @@ pub extern "C" fn entity_mobs_tick(
                 }
                 if ty == 101 && m[M_ONGROUND] != 0.0 {
                     m[M_VY] = 0.5;
+                }
+                if matches!(ty, 123 | 136 | 141 | 152 | 158)
+                    && m[M_ONGROUND] != 0.0
+                    && !host_in_water(&w, m[M_X], m[M_Y], m[M_Z])
+                {
+                    m[M_VY] = 0.14;
                 }
                 } // !special_early
                 if special_on && !special_early && m[M_DEAD] == 0.0 {

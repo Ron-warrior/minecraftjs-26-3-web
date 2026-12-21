@@ -1,9 +1,14 @@
 // Build the live 26.3 recipe, processing and loot data tables.
 //
-// Source: external/vanilla263/derived (extracted from the official 26.3
-// client jar) plus the live block/item id tables in app/data. Every 26.3
-// name resolves to its direct live row id (new rows carry the full 26.3 item
-// set), so recipes use the same numeric ids as the game.
+// Sources:
+//   external/vanilla263/client.jar            official 26.3 data/minecraft/recipe
+//                                            and data/minecraft/loot_table/blocks
+//   app/data/mc263-tags.json                 real 26.3 tags extracted from the
+//                                            same jar (236 item tags, 300 block tags)
+//   app/data/items.json, blocks.json         live engine id tables
+//
+// All recipe tags are resolved against the real 26.3 item tags only. There is
+// no legacy tag fallback: an unknown tag fails the build.
 //
 // Outputs:
 //   app/data/recipes263.json       shaped/shapeless/special crafting
@@ -12,26 +17,85 @@
 //   app/data/smithing263.json      smithing transform + trim
 //   app/data/loot263.json          raw block loot tables
 //
-// Run: node tools/build-data263.mjs
+// Run: node tools/build-data263.mjs [--check]
+//   --check builds everything in memory and fails if any checked-in output
+//   differs byte for byte (deterministic rebuild check; writes nothing).
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DERIVED = path.resolve(ROOT, '../external/vanilla263/derived');
+const CHECK = process.argv.slice(2).includes('--check');
+const JAR_PATH = path.join(ROOT, 'external/vanilla263/client.jar');
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const bare = (s) => String(s == null ? '' : s).replace(/^#/, '').replace(/^minecraft:/, '');
 
-if (!fs.existsSync(path.join(DERIVED, 'recipes.json'))) {
-  throw new Error('missing external/vanilla263/derived/recipes.json; run tools/extract-vanilla263.mjs first');
+// ---- minimal zip reader (central directory + local headers) ---------------
+function readZipEntries(buf) {
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('zip end-of-central-directory not found');
+  const total = buf.readUInt16LE(eocd + 10);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  const entries = new Map();
+  let p = cdOffset;
+  for (let n = 0; n < total; n++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('bad central directory header at ' + p);
+    const method = buf.readUInt16LE(p + 10);
+    const compSize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const localOff = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    entries.set(name, { method, compSize, localOff });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return {
+    names: () => [...entries.keys()],
+    has: (name) => entries.has(name),
+    read(name) {
+      const e = entries.get(name);
+      if (!e) return null;
+      const lo = e.localOff;
+      if (buf.readUInt32LE(lo) !== 0x04034b50) throw new Error('bad local header for ' + name);
+      const nl = buf.readUInt16LE(lo + 26);
+      const el = buf.readUInt16LE(lo + 28);
+      const start = lo + 30 + nl + el;
+      const raw = buf.subarray(start, start + e.compSize);
+      if (e.method === 0) return Buffer.from(raw);
+      if (e.method === 8) return zlib.inflateRawSync(raw);
+      throw new Error('unsupported zip method ' + e.method + ' for ' + name);
+    },
+  };
 }
 
+if (!fs.existsSync(JAR_PATH)) {
+  throw new Error('missing external/vanilla263/client.jar; cannot read 26.3 recipes/loot tables');
+}
+const zip = readZipEntries(fs.readFileSync(JAR_PATH));
 const items = readJson(path.join(ROOT, 'app/data/items.json'));
 const blocks = readJson(path.join(ROOT, 'app/data/blocks.json'));
-const recipesRaw = readJson(path.join(DERIVED, 'recipes.json')).recipes || [];
-const itemTagsRaw = readJson(path.join(DERIVED, 'item_tags.json')).tags || {};
-const blockTagsRaw = readJson(path.join(DERIVED, 'block_tags.json')).tags || {};
-const lootRaw = readJson(path.join(DERIVED, 'loot_tables.json')).tables || {};
+const TAGS = readJson(path.join(ROOT, 'app/data/mc263-tags.json')).tags || {};
+if (!TAGS.item || Object.keys(TAGS.item).length !== 236) {
+  throw new Error('mc263-tags.json: expected 236 real 26.3 item tags, got ' + Object.keys(TAGS.item || {}).length);
+}
+const recipesRaw = [];
+for (const name of zip.names().sort()) {
+  if (!name.startsWith('data/minecraft/recipe/') || !name.endsWith('.json')) continue;
+  const id = name.slice('data/minecraft/recipe/'.length, -'.json'.length);
+  const j = JSON.parse(zip.read(name).toString('utf8'));
+  recipesRaw.push({ id, type: j.type, raw: j });
+}
+const lootRaw = {};
+for (const name of zip.names().sort()) {
+  if (!name.startsWith('data/minecraft/loot_table/blocks/') || !name.endsWith('.json')) continue;
+  const key = 'blocks/' + name.slice('data/minecraft/loot_table/blocks/'.length, -'.json'.length);
+  lootRaw[key] = JSON.parse(zip.read(name).toString('utf8'));
+}
 
 // ---- live name -> id map ---------------------------------------------------
 // Prefer existing rows (which keep legacy ids for the 1.8 item names) and
@@ -67,9 +131,11 @@ function itemId(name) {
 // Item recipes use item tags. Block loot tables use block tags; a tag may
 // list the other kind of name, so resolve both and keep whichever names have
 // a live item id.
+// Real 26.3 item tags only. values are raw entries (bare item names or nested
+// #tag references); a recipe turning a #tag into live item ids uses this map.
 const rawTags = new Map();
-for (const [k, v] of Object.entries(itemTagsRaw)) rawTags.set(bare(k), { kind: 'item', values: v.values || [] });
-for (const [k, v] of Object.entries(blockTagsRaw)) if (!rawTags.has(bare(k))) rawTags.set(bare(k), { kind: 'block', values: v.values || [] });
+for (const [k, v] of Object.entries(TAGS.item)) rawTags.set(bare(k), v.values || []);
+const unknownRecipeTags = [];
 
 const tagCache = new Map();
 function tagNames(name, seen = new Set()) {
@@ -78,9 +144,10 @@ function tagNames(name, seen = new Set()) {
   if (seen.has(k)) return new Set();
   seen.add(k);
   const out = new Set();
-  const t = rawTags.get(k);
-  if (t) {
-    for (const raw of t.values) {
+  const values = rawTags.get(k);
+  if (!values) unknownRecipeTags.push(k);
+  else {
+    for (const raw of values) {
       const v = typeof raw === 'string' ? raw : (raw && raw.id) || '';
       if (!v) continue;
       if (v.startsWith('#')) for (const n of tagNames(v, seen)) out.add(n);
@@ -248,8 +315,9 @@ for (const rec of recipesRaw) {
   }
 }
 
+const outFiles = new Map();
 const write = (name, value) => {
-  fs.writeFileSync(path.join(ROOT, 'app/data', name), JSON.stringify(value));
+  outFiles.set(name, JSON.stringify(value));
 };
 
 const counts = {};
@@ -313,9 +381,27 @@ const summary = {
   skippedRawRecipes: skipped,
   unresolved: unresolved.length,
   unresolvedSample: unresolved.slice(0, 10),
+  realItemTags: Object.keys(TAGS.item).length,
+  recipeTagRefs: [...tagCache.keys()].filter((k) => Object.prototype.hasOwnProperty.call(TAGS.item, k)).length,
+  unknownRecipeTags: [...new Set(unknownRecipeTags)],
 };
-console.log(JSON.stringify(summary, null, 1));
-if (unresolved.length) {
-  console.error('Unresolved recipe ingredients: ' + unresolved.length);
+if (unresolved.length || unknownRecipeTags.length) {
+  console.error('Unresolved recipe ingredients: ' + unresolved.length + ', unknown recipe tags: ' + unknownRecipeTags.length);
+  if (unknownRecipeTags.length) console.error('Unknown recipe tags: ' + [...new Set(unknownRecipeTags)].join(', '));
   process.exit(1);
+}
+if (CHECK) {
+  const diffs = [];
+  for (const [name, text] of outFiles) {
+    const p = path.join(ROOT, 'app/data', name);
+    if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== text) diffs.push(name);
+  }
+  if (diffs.length) {
+    console.error('build-data263 --check: stale outputs: ' + diffs.join(', '));
+    process.exit(1);
+  }
+  console.log(JSON.stringify({ ...summary, check: 'OK' }, null, 1));
+} else {
+  for (const [name, text] of outFiles) fs.writeFileSync(path.join(ROOT, 'app/data', name), text);
+  console.log(JSON.stringify({ ...summary, wrote: [...outFiles.keys()] }, null, 1));
 }
