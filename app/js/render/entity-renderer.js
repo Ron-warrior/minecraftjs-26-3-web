@@ -649,8 +649,34 @@ export class EntityRenderer {
 
   _makeModelObject(model, mat) {
     const g = new Node();
-    for (const r of model.roots) g.add(r.build());
-    for (const r of model.roots) r.setMaterial(mat);
+    const roots = model && Array.isArray(model.roots) ? model.roots : [];
+    if (!roots.length) {
+      console.warn('entity render: model has no roots; skipping');
+      return g;
+    }
+    const built = [];
+    for (const r of roots) {
+      if (!r || typeof r.build !== 'function') {
+        console.warn('entity render: skipping model root without build()');
+        continue;
+      }
+      let obj;
+      try { obj = r.build(); } catch (err) {
+        console.warn('entity render: skipping model root that failed to build', err);
+        continue;
+      }
+      if (!obj || typeof obj !== 'object') {
+        console.warn('entity render: skipping model root with invalid build result');
+        continue;
+      }
+      g.add(obj);
+      built.push(r);
+    }
+    for (const r of built) {
+      if (typeof r.setMaterial === 'function') r.setMaterial(mat);
+      else console.warn('entity render: model root has no setMaterial()');
+    }
+    if (!built.length) console.warn('entity render: model has no usable roots; skipping');
     return g;
   }
 
@@ -760,7 +786,8 @@ export class EntityRenderer {
         v.horseArmor = [1, 2, 3].map((a) => addLayer(M.horse(), ['entity/equipment/horse_body/iron.png', 'entity/equipment/horse_body/gold.png', 'entity/equipment/horse_body/diamond.png'][a - 1], { horseArmor: a }));
         // vanilla LayerChestedHorse: chest boxes only, base coat texture
         const hcm = M.horse();
-        v.horseChest = addLayer({ parts: hcm.parts, roots: [hcm.parts.muleLeftChest, hcm.parts.muleRightChest].filter(Boolean), animate() {} }, this._texFor(e), { horseChest: true });
+        const chestRoots = [hcm.parts.muleLeftChest, hcm.parts.muleRightChest].filter(Boolean);
+        if (chestRoots.length) v.horseChest = addLayer({ parts: hcm.parts, roots: chestRoots, animate() {} }, this._texFor(e), { horseChest: true });
       }
       if (e.type === 51 || e.type === 53 || e.type === 54 || e.type === 57) this._addArmorLayers(v, e);
       if (e.type === 96) v.mushroomLayer = true;
@@ -1287,8 +1314,17 @@ export class EntityRenderer {
           else { if (v) v.root.visible = false; this.stats.culled++; continue; }
         }
       }
-      if (!v) v = this._build(e);
+      if (!v) {
+        try { v = this._build(e); }
+        catch (err) {
+          console.warn('entity render: could not build model for', e.kind, e.type, err);
+          v = { root: new Node(), kind: 'invalid', materials: [] };
+          this.group.add(v.root);
+          this.visuals.set(e.id, v);
+        }
+      }
       if (!v) continue;
+      if (v.kind === 'invalid') continue;
       v.root.visible = true;
       if (v.yawGroup) v.yawGroup.visible = !tagOnly;
       if (tagOnly) {
@@ -1530,8 +1566,7 @@ export class EntityRenderer {
     }
     v.posed = true;
     v.wasInvisible = !!e.invisible;
-    model.animate(model, args);
-    for (const r of model.roots) r.sync();
+    this._animateModel(model, args);
     for (const draw of v.bodyDrawables) draw.visible = !e.invisible;
     // Player-specific visibility
     if (e.kind === 'player') {
@@ -1547,9 +1582,8 @@ export class EntityRenderer {
     // Layers follow the main pose
     if (v.cape) this._poseCape(e, v, partial);
     for (const L of v.layers) {
-      L.model.animate(L.model, args);
+      this._animateModel(L.model, args);
       copyPose(model, L.model);
-      for (const r of L.model.roots) r.sync();
       if(!L.wolfCollar)L.obj.visible = !e.invisible;
     }
     if (v.wool) v.wool.obj.visible = !e.sheared && !e.invisible;
@@ -1612,6 +1646,23 @@ export class EntityRenderer {
     this._updateHeadItem(e, v);
     // Name tag
     this._updateNameTag(e, v, p);
+  }
+
+  _animateModel(model, args) {
+    if (!model) return;
+    const warn = (err) => {
+      if (model && typeof model === 'object') {
+        if (!this._animWarned) this._animWarned = new WeakSet();
+        if (this._animWarned.has(model)) return;
+        this._animWarned.add(model);
+      }
+      console.warn('entity render: model animate failed', err || 'missing animate()');
+    };
+    if (typeof model.animate === 'function') {
+      try { model.animate(model, args); } catch (err) { warn(err); }
+    } else warn();
+    const roots = Array.isArray(model.roots) ? model.roots : [];
+    for (const r of roots) if (r && typeof r.sync === 'function') r.sync();
   }
 
   _updateArmor(e, v, model, args) {

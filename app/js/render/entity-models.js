@@ -308,61 +308,67 @@ export function ocelot() {
 }
 
 export function rabbit() {
-  const p = J('rabbit', ['leftFoot', 'rightFoot', 'leftThigh', 'rightThigh', 'body', 'leftArm', 'rightArm', 'head', 'rightEar', 'leftEar', 'tail', 'nose']);
+  // 26.3 rabbit rig: 11 fields (no nose); the hind legs sit under the jar's
+  // unnamed "backlegs" group, so rebuild that group around their pivots.
+  const p = J('rabbit', ['left_haunch', 'right_haunch', 'left_hind_leg', 'right_hind_leg', 'body', 'left_front_leg', 'right_front_leg', 'head', 'right_ear', 'left_ear', 'tail']);
+  const backlegs = new Part(64, 64).pivot(0, 23, 4);
+  backlegs.add(p.right_hind_leg, p.left_hind_leg);
+  p.backlegs = backlegs;
+  const rest = {
+    headRx: p.head.rx, headRy: p.head.ry,
+    leftHindRx: p.left_hind_leg.rx, rightHindRx: p.right_hind_leg.rx,
+    leftFrontRx: p.left_front_leg.rx, rightFrontRx: p.right_front_leg.rx,
+    leftHaunchRx: p.left_haunch.rx, rightHaunchRx: p.right_haunch.rx,
+    rightEarRy: p.right_ear.ry, leftEarRy: p.left_ear.ry,
+  };
   return {
-    parts: p, roots: Object.values(p), modelScale: 0.6, modelTranslateY: 16 * 0.0625 * (1 / 0.6 - 1) * 0.6,
-    animate: (m, a) => {
+    parts: p, roots: [p.body, p.backlegs], modelScale: 0.6, modelTranslateY: 16 * 0.0625 * (1 / 0.6 - 1) * 0.6,
+    animate: (m, a = {}) => {
       const q = m.parts;
-      const yaw = a.yaw * PI / 180, pitch = a.pitch * PI / 180;
-      for (const k of ['head', 'nose', 'rightEar', 'leftEar']) { q[k].rx = pitch; q[k].ry = yaw; }
-      q.rightEar.ry = yaw - 0.2617994; q.leftEar.ry = yaw + 0.2617994;
-      const jump = a.onGround ? 0 : sin(a.age * 0.5) * 0.5 + 0.5;
-      q.leftThigh.rx = (jump * 50 - 21) * PI / 180; q.rightThigh.rx = q.leftThigh.rx;
-      q.leftFoot.rx = jump * 50 * PI / 180; q.rightFoot.rx = q.leftFoot.rx;
-      q.leftArm.rx = (jump * -40 - 11) * PI / 180; q.rightArm.rx = q.leftArm.rx;
+      const yaw = (a.yaw || 0) * PI / 180, pitch = (a.pitch || 0) * PI / 180;
+      q.head.rx = rest.headRx + pitch;
+      q.head.ry = rest.headRy + yaw;
+      q.right_ear.ry = rest.rightEarRy - 0.2617994;
+      q.left_ear.ry = rest.leftEarRy + 0.2617994;
+      const jump = a.onGround ? 0 : sin((a.age || 0) * 0.5) * 0.5 + 0.5;
+      const thigh = (jump * 50 - 21) * PI / 180;
+      q.left_hind_leg.rx = rest.leftHindRx + thigh;
+      q.right_hind_leg.rx = rest.rightHindRx + thigh;
+      // The child haunch keeps its old absolute foot angle (thigh + 21 deg).
+      q.left_haunch.rx = rest.leftHaunchRx + 21 * PI / 180;
+      q.right_haunch.rx = rest.rightHaunchRx + 21 * PI / 180;
+      const arm = (jump * -40 - 11) * PI / 180;
+      q.left_front_leg.rx = rest.leftFrontRx + arm;
+      q.right_front_leg.rx = rest.rightFrontRx + arm;
     },
   };
 }
 
 export function horse() {
-  const p = J('horse', ['head', 'upperJaw', 'lowerJaw', 'leftEar', 'rightEar', 'muleLeftEar', 'muleRightEar', 'neck', 'faceRopes', 'mane', 'body',
-    'tailBase', 'tailMiddle', 'tailTip', 'backLeftLeg', 'backLeftShin', 'backLeftHoof', 'backRightLeg', 'backRightShin', 'backRightHoof',
-    'frontLeftLeg', 'frontLeftShin', 'frontLeftHoof', 'frontRightLeg', 'frontRightShin', 'frontRightHoof', 'muleLeftChest', 'muleRightChest',
-    'saddle', 'saddleFront', 'saddleBack', 'leftSaddleRope', 'leftSaddleMetal', 'rightSaddleRope', 'rightSaddleMetal', 'leftFaceMetal',
-    'rightFaceMetal', 'leftRein', 'rightRein']);
-  // the jaws are children of the head; ModelHorse.setLivingAnimations keeps them closed at these points
-  p.upperJaw.pivot(0, 0.02, 0.02).rot(0, 0, 0);
-  p.lowerJaw.pivot(0, 0, 0).rot(0, 0, 0);
-  const legs = ['backLeftLeg', 'backLeftShin', 'backLeftHoof', 'backRightLeg', 'backRightShin', 'backRightHoof',
-    'frontLeftLeg', 'frontLeftShin', 'frontLeftHoof', 'frontRightLeg', 'frontRightShin', 'frontRightHoof'];
+  // 26.3 horse rig has nine fields: body, head_parts, four single-bone legs,
+  // tail, saddle geometry and rein lines. Earlier builds mapped 39 1.8 names
+  // onto this data, which put the saddle array into roots and crashed build().
+  const p = J('horse', ['body', 'head_parts', 'right_hind_leg', 'left_hind_leg', 'right_front_leg', 'left_front_leg', 'tail', 'saddleParts', 'reinLines']);
+  const rest = { headRx: p.head_parts.rx, headRy: p.head_parts.ry, tailRx: p.tail.rx, tailRy: p.tail.ry };
+  for (const s of [...(p.saddleParts || []), ...(p.reinLines || [])]) if (s) s.visible = false;
   return {
     parts: p,
-    roots: [p.head, p.leftEar, p.rightEar, p.muleLeftEar, p.muleRightEar, p.neck, p.mane, p.body, p.tailBase, p.tailMiddle, p.tailTip, ...legs.map((k) => p[k]), p.saddle],
-    animate: (m, a) => {
+    roots: [p.body, p.head_parts, p.right_hind_leg, p.left_hind_leg, p.right_front_leg, p.left_front_leg],
+    animate: (m, a = {}) => {
       const q = m.parts;
-      const mule = a.horseType === 1 || a.horseType === 2;
-      q.leftEar.visible = q.rightEar.visible = !mule;
-      q.muleLeftEar.visible = q.muleRightEar.visible = mule;
-      q.mane.visible = !mule;
-      q.saddle.visible = !!a.saddled;
-      const headX = 0.5235988 + a.pitch * PI / 180;
-      const headY = a.yaw * PI / 180;
-      for (const k of ['head', 'leftEar', 'rightEar', 'muleLeftEar', 'muleRightEar', 'neck', 'mane']) { q[k].rx = headX; q[k].ry = headY; }
-      q.muleLeftEar.rz = 0.2617994; q.muleRightEar.rz = -0.2617994;
-      const f = cos(a.ls * 0.6662 + PI) * 0.8 * a.lsa;
-      const g = cos(a.ls * 0.6662) * 0.8 * a.lsa;
-      q.backLeftLeg.rx = g; q.backLeftShin.rx = g; q.backLeftHoof.rx = g;
-      q.backRightLeg.rx = f; q.backRightShin.rx = f; q.backRightHoof.rx = f;
-      q.frontLeftLeg.rx = f; q.frontLeftShin.rx = f; q.frontLeftHoof.rx = f;
-      q.frontRightLeg.rx = g; q.frontRightShin.rx = g; q.frontRightHoof.rx = g;
-      // keep shins attached below the upper legs
-      for (const [up, shin, hoof] of [['backLeftLeg', 'backLeftShin', 'backLeftHoof'], ['backRightLeg', 'backRightShin', 'backRightHoof'], ['frontLeftLeg', 'frontLeftShin', 'frontLeftHoof'], ['frontRightLeg', 'frontRightShin', 'frontRightHoof']]) {
-        const L = q[up]; const len = up.startsWith('back') ? 7 : 7;
-        q[shin].py = L.py + cos(L.rx) * len; q[shin].pz = L.pz + sin(L.rx) * len;
-        q[hoof].py = q[shin].py; q[hoof].pz = q[shin].pz;
-      }
-      const tailSwing = cos(a.ls * 0.6662) * 0.3 * a.lsa;
-      q.tailBase.ry = q.tailMiddle.ry = q.tailTip.ry = tailSwing;
+      const w = a.lsa || 0;
+      q.head_parts.rx = rest.headRx + (a.pitch || 0) * PI / 180;
+      q.head_parts.ry = rest.headRy + (a.yaw || 0) * PI / 180;
+      const stride = (a.ls || 0) * 0.6662;
+      q.right_front_leg.rx = cos(stride) * 0.8 * w;
+      q.left_front_leg.rx = cos(stride + PI) * 0.8 * w;
+      q.right_hind_leg.rx = cos(stride + PI) * 0.8 * w;
+      q.left_hind_leg.rx = cos(stride) * 0.8 * w;
+      q.tail.rx = rest.tailRx + sin((a.age || 0) * 0.15) * 0.12;
+      q.tail.ry = rest.tailRy + cos(stride) * 0.25 * w;
+      const saddled = !!a.saddled;
+      for (const s of q.saddleParts || []) if (s) s.visible = saddled;
+      for (const s of q.reinLines || []) if (s) s.visible = saddled;
     },
   };
 }

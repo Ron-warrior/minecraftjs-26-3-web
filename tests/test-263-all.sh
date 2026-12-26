@@ -439,6 +439,7 @@ node tests/test-newmobs263.mjs
 
 node tests/test-spawn-eggs263.mjs
 node tests/test-mob-models263.mjs
+node tests/test-entity-render-models263.mjs || exit 1
 node tests/test-natural-spawns263.mjs
 node tests/test-natural-live263.mjs
 
