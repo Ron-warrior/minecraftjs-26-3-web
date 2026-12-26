@@ -138,7 +138,7 @@ data.
   loot tables (decorated pots roll their real `pots/trial_chambers/*` table
   into the single-slot `chestLoot` map and `structureBlockEntities` entries
   clear on block clear), spawn overrides per real JSON, and the Rust template
-  painter (1,507,116-byte pack, wasm 1,618,848 bytes) with a JS fallback flag
+  painter (1,507,116-byte pack, wasm 1,619,927 bytes) with a JS fallback flag
   and 4,553 parity checks. Item 11 replaces the terrain-adaptation pass with
   a real Beardifier density pass in the JS and Rust terrain paths
   (  `final_density`'s `minecraft:beardifier` node; real `beard_thin`,

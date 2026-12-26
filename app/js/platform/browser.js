@@ -457,7 +457,8 @@ export class BrowserPlatform extends Emitter {
   //     the GPU-side resources with Game.replaceGraphicsDevice. No reload.
   _armWebgpuLoss(api, k) {
     if (api !== 'webgpu' || !this.device) return;
-    this.device.onlost = (info) => {
+    const dev = this.device;
+    dev.onlost = (info) => {
       if (this._webgpuLostHandled) return;
       this._webgpuLostHandled = true;
       console.warn('WebGPU device lost; falling back to WebGL 2', info || '');
@@ -469,9 +470,10 @@ export class BrowserPlatform extends Emitter {
       if (!g || typeof g.replaceGraphicsDevice !== 'function') {
         // Boot is still running (main.js owns the splash/assets). Flag this
         // tab so a retry prefers WebGL 2, then stop boot on the dead device;
-        // main.js boots WebGL 2 in place and saves the setting only on success.
+        // main.js reloads once or boots WebGL 2 in place and saves the setting
+        // only on success.
         try { this._flagWebgpuFallback(); } catch {}
-        try { this.device.failBoot?.(); } catch {}
+        try { dev.failBoot?.(); } catch {}
         return;
       }
       try { this.setLoading('Graphics device lost — switching to WebGL 2…', 1); } catch {}
@@ -481,6 +483,10 @@ export class BrowserPlatform extends Emitter {
         return null;
       });
     };
+    // A loss can land between WebGPUDevice.create() and this handler being
+    // installed (for example during new Game()). Handle it now instead of
+    // waiting for a lost event that has already fired.
+    if (dev.lostInfo) dev.onlost(dev.lostInfo);
   }
 
   // Creates a WebGL 2 device only. Used after a WebGPU loss, where falling
@@ -550,6 +556,11 @@ export class BrowserPlatform extends Emitter {
         return this.device;
       } catch (e) {
         console.warn(api + ' unavailable:', e.message);
+        // A boot-time WebGPU loss or hung GPU promise can also mean the GPU
+        // process is gone. Do not compile WebGL 2 synchronously in this page;
+        // let main.js reload once with WebGL 2 selected. When WebGPU was only
+        // a later fallback, keep trying the remaining APIs (software).
+        if (e && e.code === 'webgpu-boot-lost' && api === 'webgpu' && k === 0) throw e;
         errors.push(api + ': ' + e.message);
       }
     }

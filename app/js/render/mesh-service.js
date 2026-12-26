@@ -197,20 +197,22 @@ export class MeshPool {
   constructor(url, count, opts = {}) {
     this.onmessage = null;
     this.workers = [];
-    const hook = (w) => {
-      w.busy = 0;
-      w.onmessage = (e) => {
-        if (e.data.type === 'built') w.busy--;
-        if (this.onmessage) this.onmessage(e);
-      };
-      this.workers.push(w);
-    };
     for (let i = 0; i < count; i++) {
       const w = platform().createWorker(url, opts);
       if (!w) break;
-      hook(w);
+      this._attach(w);
     }
-    if (!this.workers.length) hook(new LocalMeshWorker());
+    if (!this.workers.length) this._attach(new LocalMeshWorker());
+    this.size = this.workers.length;
+  }
+
+  _attach(w) {
+    w.busy = 0;
+    w.onmessage = (e) => {
+      if (e.data?.type === 'built') w.busy = Math.max(0, (w.busy || 1) - 1);
+      if (this.onmessage) this.onmessage(e);
+    };
+    this.workers.push(w);
     this.size = this.workers.length;
   }
 
@@ -232,15 +234,89 @@ export class MeshPool {
     for (const w of this.workers) w.postMessage(msg);
   }
 
-  // Resolves when every worker has answered 'ready' to an init message
-  init(msg) {
-    let pending = this.workers.length;
-    return new Promise((resolve) => {
-      const prev = this.onmessage;
-      this.onmessage = (e) => {
-        if (e.data.type === 'ready') { if (--pending === 0) { this.onmessage = prev; resolve(); } } else if (prev) prev(e);
+  // Resolves when the surviving workers have answered 'ready' to an init
+  // message. Failed or stalled workers are removed; if none survive, one
+  // in-thread LocalMeshWorker is started instead of hanging boot forever.
+  init(msg, { timeoutMs = 30000 } = {}) {
+    const waitMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 30000;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let fallbackTried = false;
+      const pending = new Set();
+      const states = new Map();
+      const errors = [];
+
+      const restore = (w) => {
+        const s = states.get(w);
+        if (!s) return;
+        if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+        if (w.onmessage === s.wrappedMessage) w.onmessage = s.message;
+        if (w.onerror === s.wrappedError) w.onerror = s.error;
+        if (w.onmessageerror === s.wrappedMessageError) w.onmessageerror = s.messageerror;
+        states.delete(w);
       };
-      for (const w of this.workers) w.postMessage(msg);
+      const cleanup = () => { for (const w of [...states.keys()]) restore(w); };
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        this.size = this.workers.length;
+        if (err) reject(err); else resolve();
+      };
+      const settleOrFallback = () => {
+        if (settled || pending.size) return;
+        if (!this.workers.length && !fallbackTried) {
+          fallbackTried = true;
+          try { console.warn('Mesh workers failed to initialize; using in-thread meshing'); } catch {}
+          let w;
+          try { w = new LocalMeshWorker(); this._attach(w); } catch (e) { finish(e); return; }
+          arm(w);
+          try { w.postMessage(msg); } catch (e) { fail(w, e?.message || String(e)); }
+          return;
+        }
+        if (!this.workers.length) {
+          finish(new Error('Mesh worker initialization failed' + (errors.length ? ': ' + errors[errors.length - 1] : '')));
+          return;
+        }
+        finish();
+      };
+      const fail = (w, reason) => {
+        if (settled || !pending.has(w)) return;
+        pending.delete(w);
+        restore(w);
+        const i = this.workers.indexOf(w);
+        if (i >= 0) this.workers.splice(i, 1);
+        this.size = this.workers.length;
+        try { w.terminate?.(); } catch {}
+        if (reason) errors.push(String(reason));
+        settleOrFallback();
+      };
+      const ready = (w) => {
+        if (settled || !pending.has(w)) return;
+        pending.delete(w);
+        restore(w);
+        settleOrFallback();
+      };
+      function arm(w) {
+        pending.add(w);
+        const state = { message: w.onmessage, error: w.onerror || null, messageerror: w.onmessageerror || null, timer: null };
+        state.wrappedMessage = (e) => {
+          if (e?.data?.type === 'ready') { ready(w); return; }
+          if (state.message) state.message(e);
+        };
+        state.wrappedError = (e) => fail(w, (e && (e.message || e.error?.message)) || 'worker error');
+        state.wrappedMessageError = () => fail(w, 'worker message error');
+        w.onmessage = state.wrappedMessage;
+        w.onerror = state.wrappedError;
+        w.onmessageerror = state.wrappedMessageError;
+        state.timer = setTimeout(() => fail(w, `worker init timed out after ${waitMs} ms`), waitMs);
+        states.set(w, state);
+      }
+      if (!this.workers.length) { finish(new Error('No mesh workers')); return; }
+      for (const w of [...this.workers]) arm(w);
+      for (const w of [...this.workers]) {
+        try { w.postMessage(msg); } catch (e) { fail(w, e?.message || String(e)); }
+      }
     });
   }
 }

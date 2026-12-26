@@ -74,6 +74,9 @@ async function startGame(settings, proxies, preference) {
   if (assets.data.recipes) initRecipes(assets.data.recipes);
   if (assets.data.recipes263) initRecipes263(assets.data.recipes263);
   const game = new Game(assets, settings, device,{deferStart:true});
+  // A device loss during new Game() has no live game yet, so fail the boot
+  // cleanly instead of marking a dead-device game live.
+  if (device.lostInfo) { try { splash.stop(); } catch {} throw bootLostError(); }
   // Tell the platform the live game before any more async work: a device loss
   // from here on is handled in place by Game.replaceGraphicsDevice, no reload.
   P._liveGame = game;
@@ -159,10 +162,41 @@ async function boot() {
     _pending: null,
   };
   const requestedApi = settings.graphicsApi;
+  const fallbackAlreadyActive = P._webgpuFallbackActive?.() === true;
   try {
     await startGame(settings, proxies, requestedApi);
+    // A previous boot flagged WebGL 2 after a WebGPU loss. Persist it once
+    // this reloaded WebGL 2 boot actually reached the game.
+    if (fallbackAlreadyActive && (requestedApi === 'webgpu' || requestedApi === 'auto') && P.device?.name === 'WebGL 2') {
+      try { P._markWebgpuFallback?.(); } catch {}
+      try { settings.graphicsApi = 'webgl2'; settings.save?.(); } catch {}
+    }
   } catch (e) {
     if (e && e.code === 'webgpu-boot-lost' && requestedApi !== 'webgl2' && requestedApi !== 'software') {
+      // The GPU process may be gone. A synchronous WebGL 2 shader compile in
+      // this page can then block the main thread forever. On the first boot
+      // failure, flag WebGL 2 and reload once for a fresh GPU process; the
+      // flag prevents a reload loop.
+      if (fallbackAlreadyActive) {
+        P.setLoadingError('Graphics device lost — WebGL 2 is unavailable on this device.');
+        return;
+      }
+      try { P._flagWebgpuFallback?.(); } catch {}
+      // Reload only when the tab flag was actually stored; otherwise the
+      // retry would come back on WebGPU and could reload forever.
+      if (P._webgpuFallbackActive?.() === true) {
+        console.warn('WebGPU device lost during startup; reloading to start on WebGL 2');
+        try {
+          // Skip the app's beforeunload prompt so the automatic fallback reload
+          // is not blocked; reset if the reload call itself fails.
+          P._graphicsReloadPending = true;
+          location.reload();
+          return;
+        } catch (err) {
+          P._graphicsReloadPending = false;
+          console.warn('WebGPU fallback reload unavailable; retrying in place', err);
+        }
+      }
       console.warn('WebGPU device lost during startup; retrying on WebGL 2 without a reload');
       try {
         await startGame(settings, proxies, 'webgl2-fallback');

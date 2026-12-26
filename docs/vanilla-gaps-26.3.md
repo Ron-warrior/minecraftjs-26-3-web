@@ -233,7 +233,7 @@ rules:
   and `trial_chambers` (all categories empty).
 - **Rust template painter.** `rustcore/src/templates.rs` paints precompiled
 templates from `app/assets/minecraft/structure-templates-paint.bin`
-  (1,507,116 bytes; wasm 1,618,848 bytes) and returns a fallback flag when a
+  (1,507,116 bytes; wasm 1,619,927 bytes) and returns a fallback flag when a
   piece is painted in JS. Its parity test compares Rust and JS block sets on
   all 1,511 templates at rotation 0 and 250+ templates × 4 rotations × 3
   mirrors (4,553 checks, 0 differences).

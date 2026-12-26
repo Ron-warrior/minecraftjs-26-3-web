@@ -178,7 +178,7 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   161 entity names; 373 placed feature entries (373 Rust + 0 JS fallback); 52
   structure types / 21 sets from 1,511 real `.nbt` templates; 30 parity lock
   files with 1,184 checks. Item 10 adds 137 structure loot tables (1,201 block
-  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,618,848-byte
+  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,619,927-byte
   wasm core. Item 12 adds the exact-tag table, real item component defaults,
   sound loop data, pot behaviour and bookshelf/sign block-entity tests, and
   the 9 new gate files; item 12 full gate suite: exit 0, 196 sections, 209
@@ -215,7 +215,7 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   `test-template-features263` 106, `test-hanging-signs263` 330,
   `test-area-cloud263` 145, `test-leash263` 129, `test-displays263` 136,
   `test-remaining-gaps263` 68. The 150-entry / 8 ms cap is removed. Wasm is
-  1,618,848 bytes, 330 exports (items 14 and 15 build).
+  1,619,927 bytes, 330 exports (items 14 and 15 build).
 - Item 15 adds `app/js/net/lan-access.js`, `app/js/net/lan-relay.js`,
   `tools/lan-relay-server.mjs`, `app/js/gui/setting-search.js`, the LAN relay
   UI/session/bridge wiring, settings search on Video/Controls/Extras, the

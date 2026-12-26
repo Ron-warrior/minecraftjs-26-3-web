@@ -98,7 +98,7 @@ ok('mask inside the silhouette is hollow (software)', /if \(px\[3\] > 0\.5\) con
 
 // pixel width
 ok('WebGL2 takes the width from uP[1].y (a vec4 slot)', /float R = max\(1\.0, uP\[1\]\.y\)/.test(gl2));
-ok('WebGPU takes the width from D.p[5]', /let R = max\(1\.0, D\.p\[5\]\)/.test(gpu));
+ok('WebGPU takes the width from D.p[1].y and alpha from D.p[1].x', /let R = max\(1\.0, D\.p\[1\]\.y\)/.test(gpu) && /vec4f\(cc \/ sw, D\.p\[1\]\.x \* min\(1\.0, sw\)\)/.test(gpu));
 ok('flat taps use the full weight', /1\.0, 1\.0, 1\.0, 1\.0, 0\.75/.test(gl2) && /1\.0, 1\.0, 1\.0, 1\.0, 0\.75/.test(gpu));
 
 // outer tap fades

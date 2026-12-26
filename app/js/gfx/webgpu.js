@@ -127,11 +127,11 @@ fn fetchAux(c: vec2f) -> vec4f {
   let inSize = vec2f(textureDimensions(tex0, 0));
   // 17: Glowing outline (see glow-outline.js). tex0 is the silhouette mask:
   // alpha 1 where the glowing model covers, 0 elsewhere. Keep a ring around it
-  // of D.p[5] pixels, hollow inside, coloured D.p[1..4].
+  // of D.p[1].y pixels, hollow inside, coloured D.p[1..4].
   if (m == 17) {
     let one = 1.0 / inSize;
     if (fetchIn(tc).a > 0.5) { discard; }
-    let R = max(1.0, D.p[5]);
+    let R = max(1.0, D.p[1].y);
     var cc = vec3f(0.0);
     var sw = 0.0;
     var off = array<vec2f, 12>(
@@ -146,7 +146,7 @@ fn fetchAux(c: vec2f) -> vec4f {
       sw = sw + k;
     }
     if (sw < 0.02) { discard; }
-    return vec4f(cc / sw, D.p[1] * min(1.0, sw));
+    return vec4f(cc / sw, D.p[1].x * min(1.0, sw));
   }
   if (m == 0) { return fetchIn(tc) * D.p[1]; }
   if (m == 1) { let d = fetchIn(tc); return vec4f(mix(d, 1.0 - d, D.p[0].y).rgb, 1.0); }
@@ -288,24 +288,63 @@ const BLENDS = {
 
 const DRAW_STRIDE = 256;
 const GLOBAL_STRIDE = 256;
+const WEBGPU_CREATE_TIMEOUT_MS = 8000;
+
+const bootLost = (message) => {
+  const e = new Error(message || 'WebGPU device lost during startup');
+  e.code = 'webgpu-boot-lost';
+  return e;
+};
+
+// Bound GPU-promise waits so a wedged adapter/device cannot stall boot forever.
+function withTimeout(promise, ms, label, code = '') {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const e = new Error(`${label} timed out after ${ms} ms`);
+      if (code) e.code = code;
+      reject(e);
+    }, ms);
+  });
+  return Promise.race([
+    Promise.resolve(promise).finally(() => clearTimeout(timer)),
+    timeout,
+  ]);
+}
 
 export class WebGPUDevice {
-  static async create(canvas) {
+  static async create(canvas, timeoutMs = WEBGPU_CREATE_TIMEOUT_MS) {
     if(globalThis.isSecureContext===false)throw new Error('WebGPU requires HTTPS or localhost; this page uses an insecure connection');
     if (typeof navigator === 'undefined' || !navigator.gpu) throw new Error('This browser does not expose WebGPU');
     // Ask for the fast GPU first (integrated GPUs can otherwise win by default
     // and run the game at half speed); fall back to any adapter that gives a device.
-    let adapter = null, device = null;
+    let adapter = null, device = null, lastError = null;
     for (const opts of [{ powerPreference: 'high-performance' }, undefined]) {
       try {
-        const a = await navigator.gpu.requestAdapter(opts);
+        const a = await withTimeout(navigator.gpu.requestAdapter(opts), timeoutMs, 'WebGPU adapter request', 'webgpu-boot-lost');
         if (!a) continue;
-        const d = await a.requestDevice();
+        const d = await withTimeout(a.requestDevice(), timeoutMs, 'WebGPU device request', 'webgpu-boot-lost');
         adapter = a; device = d; break;
-      } catch {}
+      } catch (e) { lastError = e; }
     }
-    if (!device) throw new Error('No WebGPU adapter');
-    const d = new WebGPUDevice(canvas, device);
+    if (!device) {
+      if (lastError && lastError.code === 'webgpu-boot-lost') throw lastError;
+      throw new Error('No WebGPU adapter' + (lastError ? ` (${lastError.message || lastError})` : ''));
+    }
+    let d;
+    try {
+      d = new WebGPUDevice(canvas, device);
+      if (d.lostInfo) throw bootLost('WebGPU device lost during initialization');
+      try { await d.validateShaders(timeoutMs); }
+      catch (e) {
+        if (d.lostInfo) throw bootLost('WebGPU device lost during initialization');
+        throw e;
+      }
+      if (d.lostInfo) throw bootLost('WebGPU device lost during initialization');
+    } catch (e) {
+      try { device.destroy?.(); } catch {}
+      throw e;
+    }
     const ai = adapter.info || {};
     d.info = { vendor: ai.vendor || 'unknown', renderer: [ai.architecture, ai.device, ai.description].filter(Boolean).join(' ') || 'WebGPU adapter', version: 'WebGPU' };
     return d;
@@ -363,6 +402,25 @@ export class WebGPUDevice {
     this.deferredDestroy = [];
     this.captureWaiters = [];
     this._makeDepth();
+  }
+
+  // Check every shader module before the device is handed to the game. A
+  // compile error then becomes a clean create() rejection, so browser.js falls
+  // back to WebGL 2 instead of booting a device whose pipelines are invalid.
+  async validateShaders(timeoutMs = WEBGPU_CREATE_TIMEOUT_MS) {
+    const checks = [];
+    for (const [name, mod] of Object.entries(this.modules || {})) {
+      if (!mod || typeof mod.getCompilationInfo !== 'function') continue;
+      checks.push((async () => {
+        const info = await mod.getCompilationInfo();
+        const err = (info?.messages || []).find((m) => m.type === 'error');
+        if (err) {
+          const where = err.lineNum != null ? ` (line ${err.lineNum}${err.linePos != null ? ':' + err.linePos : ''})` : '';
+          throw new Error(`WebGPU shader '${name}' failed to compile${where}: ${err.message || 'unknown error'}`);
+        }
+      })());
+    }
+    if (checks.length) await withTimeout(Promise.all(checks), timeoutMs, 'WebGPU shader compilation check', 'webgpu-boot-lost');
   }
 
   // Resolves when the device is lost. main.js races this against the boot

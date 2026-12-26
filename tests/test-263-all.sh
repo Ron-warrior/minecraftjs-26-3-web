@@ -143,6 +143,12 @@ node tests/test-drawskip.mjs
 echo '== WebGPU loss fallback (unit) =='
 node tests/test-webgpu-fallback.mjs
 
+echo '== WebGPU boot fix: WGSL compile check, bounded create, loss code =='
+node tests/test-webgpu-boot263.mjs || exit 1
+
+echo '== mesh worker init timeout/fallback =='
+node tests/test-mesh-pool-init.mjs || exit 1
+
 echo '== survival parity (docs/parity.md) =='
 node tests/test-mob-persistence.mjs
 node tests/test-hunger-xp-furnace.mjs
@@ -676,3 +682,8 @@ for t in tests/test-parity-*.mjs; do
   echo "-- $t"
   node "$t" || exit 1
 done
+
+if [ -f dist/play.html ]; then
+  echo '== 26.3 built page boot: first frame in Node shim =='
+  node tests/test-boot-first-frame263.mjs || exit 1
+fi

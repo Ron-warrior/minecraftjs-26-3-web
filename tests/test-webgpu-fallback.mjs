@@ -155,4 +155,26 @@ assert.match(loadingText.textContent, /WebGL 2 is unavailable/, "failed switch s
 await wait(1700);
 assert.equal(reloads, 0, "failed switch never reloads");
 
+// Device lost before the handler was armed: handled immediately.
+globalThis.game = null;
+store.clear();
+p._liveGame = null;
+p._webgpuLostHandled = false;
+const alreadyLost = { name: "WebGPU", lostInfo: { reason: "unknown", message: "lost early" }, onlost: null, graphicsSelection: { errors: [] }, failBoot() { this.bootFailed = true; } };
+p.device = alreadyLost;
+p._armWebgpuLoss("webgpu", 0);
+assert.equal(alreadyLost.bootFailed, true, "already-lost device fails boot immediately");
+assert.equal(p._webgpuLostHandled, true, "already-lost device is marked handled");
+assert.equal(store.get("minecraftjs.webgpuDeviceLost"), "1", "already-lost device flags WebGL fallback");
+
+// Callback uses its own device even if platform.device was replaced.
+p._liveGame = null;
+p._webgpuLostHandled = false;
+const captured = { name: "WebGPU", lostInfo: null, onlost: null, graphicsSelection: { errors: [] }, failBoot() { this.bootFailed = true; } };
+p.device = captured;
+p._armWebgpuLoss("webgpu", 0);
+p.device = { name: "Other", failBoot() {} };
+captured.onlost("late");
+assert.equal(captured.bootFailed, true, "captured device receives failBoot");
+
 console.log("test-webgpu-fallback: ALL PASS");

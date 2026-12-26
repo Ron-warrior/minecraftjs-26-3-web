@@ -25,7 +25,7 @@ only, what is still JavaScript, and where the code came from.
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,618,848 bytes, 330 exports). The
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,619,927 bytes, 330 exports). The
   hand-written WAT fallback `app/mcrs/pkg/mcrs_core.wasm` is 20,212 bytes with
   50 exports. The crate is a plain `cdylib` with `extern "C"` exports and no
   `wasm-bindgen`, so the page instantiates it with a bare
@@ -482,7 +482,7 @@ Run the harnesses in `rustcore/tools/` directly (`node rustcore/tools/<name>.mjs
 | `mesh-diff.mjs` | 0 vertex/quad/visibility/light diffs; 87 light chunks; 1.8 mesher 1,669 real + 5,476 sweep sections, 0 diffs |
 
 The harnesses above ran against the checked-in `app/mcrs/pkg/mcjs_core.wasm`
-(1,618,848 bytes, 330 exports). The numbers above are harness comparison
+(1,619,927 bytes, 330 exports). The numbers above are harness comparison
 counts, not live world counts. Item 15 adds `mesher26_set_fancy` and fast-leaf
 culling/visibility so the Fuzzy Leaves option uses the Rust mesher; water
 cauldrons use biome water tint (JS tint kind 12 / mesher tint kind 5).

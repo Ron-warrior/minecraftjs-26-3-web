@@ -522,7 +522,7 @@ block is cleared, and the stronghold set keeps its `preferred_biomes`. The
 Rust template painter (`rustcore/src/
 templates.rs`, `tools/build-template-paint263.mjs`) uses the precompiled
 `app/assets/minecraft/structure-templates-paint.bin` pack (1,507,116 bytes,
-wasm 1,618,848 bytes) and records every JS fallback in `templateInfo`/stats;
+wasm 1,619,927 bytes) and records every JS fallback in `templateInfo`/stats;
 its parity test passes 4,553 checks. Item 11 replaces the terrain-adaptation
 post-pass with a real Beardifier density pass in the JS and Rust terrain
 paths: `final_density`'s `minecraft:beardifier` node is evaluated with
@@ -739,7 +739,7 @@ recipes, 1,201 block loot tables, 109 entity loot tables (+4 fishing tables),
 1,286 blockstate files, 51 paintings, 44 serializers / 187 classes / 161
 entity names. Item 10 adds 137 structure loot tables (1,201 block loot tables
 plus 137 structure tables), a 1,507,116-byte Rust template paint pack, a
-1,618,848-byte wasm core, 1,170,664 template blocks (607,252 air, 4,272
+1,619,927-byte wasm core, 1,170,664 template blocks (607,252 air, 4,272
 jigsaw) and 13 new test files (including `tests/test-pot-loot263.mjs` for
 decorated pot loot, block entity cleanup and stronghold preferred biomes).
 Item 12 adds 9 new gate files (`tests/test-entity-approx263.mjs`,
