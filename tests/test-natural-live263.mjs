@@ -83,9 +83,11 @@ function makeServer(opts = {}) {
   const ceiling = opts.ceiling;
   s.getBlock = (x, y, z) => {
     y = Math.floor(y);
+    if (wet && y >= floorY && y < floorY + (opts.waterDepth || 1)) return 8 << 4;
     if (y === floorY) return (wet ? 8 : surfaceId) << 4;
     if (opts.lavaY !== undefined && y === opts.lavaY) return 10 << 4;
-    if (y < floorY) return 1 << 4;
+    if (opts.lavaY !== undefined && y === opts.lavaY + 1) return 0;
+    if (y < floorY) return (opts.bottomId ?? 1) << 4;
     if (ceiling !== undefined && y === ceiling) return 1 << 4;
     return 0;
   };
@@ -136,7 +138,7 @@ for (const [biome, type, name, extra] of DAY) {
 
 // Ocean nautilus in water.
 {
-  const seen = collectSpawns({ biome: 'ocean', time: 6000, water: true, floorY: 55, posY: 60.2, legacyBiome: 0 }, 500);
+  const seen = collectSpawns({ biome: 'ocean', time: 6000, water: true, waterDepth: 4, floorY: 55, posY: 60.2, legacyBiome: 0 }, 500);
   ok('natural water spawn ocean: nautilus (141)', seen.has(141), JSON.stringify([...seen]));
 }
 
@@ -146,7 +148,7 @@ for (const [biome, types, extra] of [
   ['desert', [143], { surfaceId: 12, legacyBiome: 2 }],
   ['swamp', [125], { surfaceId: 2, legacyBiome: 6 }],
 ]) {
-  const seen = collectSpawns({ biome, time: 18000, ceiling: 100, ...extra }, 700);
+  const seen = collectSpawns({ biome, time: 18000, ...extra }, 900);
   for (const t of types) ok(`natural night spawn ${biome}: type ${t}`, seen.has(t), JSON.stringify([...seen]));
 }
 
@@ -165,7 +167,7 @@ for (const [biome, types, extra] of [
   ok('natural cave spawn sulfur_caves: sulfur_cube (151)', seen.has(151), JSON.stringify([...seen]));
 }
 {
-  const seen = collectSpawns({ biome: 'lush_caves', floorY: -20, posY: -18.8, water: true, ceiling: 100, time: 6000, legacyBiome: 1 }, 900);
+  const seen = collectSpawns({ biome: 'lush_caves', floorY: -20, posY: -18.8, water: true, bottomId: 82, ceiling: 100, time: 6000, legacyBiome: 1 }, 900);
   ok('natural cave spawn lush_caves: axolotl (123)', seen.has(123), JSON.stringify([...seen]));
 }
 {

@@ -704,8 +704,8 @@ const forkAt = (worldSeed, pos) => {
   const mast = 'shipwreck/with_mast';
   eq(getTemplateRaw(mast).palettes.length, 8, 'shipwreck/with_mast has 8 palettes');
   const r2 = fakeRandom(1, 0n);
-  const res2 = processTemplate(mast, { origin: { x: 0, y: 0, z: 0 }, random: r2 });
-  eq(r2.calls[0], 'int:8', 'multi-palette placement asks nextInt(8) first');
+  const res2 = processTemplate(mast, { origin: { x: 0, y: 0, z: 0 }, settingsRandom: r2 });
+  eq(r2.calls[0], 'int:8', 'multi-palette placement with settings random asks nextInt(8) first');
   const planks = new Set(res2.blocks.map((b) => B(b.state)).filter((n) => /_planks$/.test(n)));
   ok(planks.has('jungle_planks') && !planks.has('oak_planks'), 'nextInt(8)=1 selects the jungle shipwreck palette');
   const r3 = fakeRandom(7, 0n);

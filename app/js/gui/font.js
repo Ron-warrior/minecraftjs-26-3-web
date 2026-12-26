@@ -18,6 +18,15 @@ const CHAR_INDEX = new Map();
 for (let i = 0; i < CHARS.length; i++) if (CHARS[i] !== '\u0000' && !CHAR_INDEX.has(CHARS[i])) CHAR_INDEX.set(CHARS[i], i);
 
 const rgb = (c, a) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, a];
+const HEX_COLOR_RE = /^§#([0-9a-f]{6})/i;
+export function hexColorAt(text, i) {
+  if (i + 8 > text.length) return null;
+  const m = HEX_COLOR_RE.exec(text.slice(i, i + 8));
+  return m ? { code: text.slice(i, i + 8), rgb: parseInt(m[1], 16), len: 8 } : null;
+}
+export function stripFontCodes(s) {
+  return String(s == null ? '' : s).replace(/§#[0-9a-f]{6}|§./gi, '');
+}
 
 export class FontRenderer {
   // texPath: font/ascii.png, or font/ascii_sga.png for Minecraft.standardGalacticFontRenderer
@@ -83,6 +92,8 @@ export class FontRenderer {
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
       if (ch === '§' && i + 1 < text.length) {
+        const hex = hexColorAt(text, i);
+        if (hex) { bold = false; i += hex.len - 1; continue; }
         const code = text[i + 1].toLowerCase();
         if (code === 'l') bold = true;
         else if (code === 'r' || '0123456789abcdef'.includes(code)) bold = false;
@@ -114,6 +125,13 @@ export class FontRenderer {
     for (let i = 0; i < text.length; i++) {
       let ch = text[i];
       if (ch === '§' && i + 1 < text.length) {
+        const hex = hexColorAt(text, i);
+        if (hex) {
+          bold = italic = underline = strike = obf = false;
+          color = isShadow ? shadowOf(hex.rgb) : hex.rgb;
+          i += hex.len - 1;
+          continue;
+        }
         const code = text[i + 1].toLowerCase();
         const idx = '0123456789abcdef'.indexOf(code);
         if (idx >= 0) { bold = italic = underline = strike = obf = false; color = COLOR_CODES[idx + (isShadow ? 16 : 0)]; }
@@ -224,16 +242,18 @@ export class FontRenderer {
     const out = []; let start = 0, prefix = '';
     const format = value => {
       let active = '';
-      for (const match of value.matchAll(/§[0-9a-fk-or]/gi)) {
+      for (const match of String(value).matchAll(/§#[0-9a-f]{6}|§[0-9a-fk-or]/gi)) {
         const code = match[0].toLowerCase();
-        active = /§[0-9a-fr]/.test(code) ? code : active + code;
+        if (code === '§r') active = '';
+        else if (/^§(#|[0-9a-f])/.test(code)) active = code;
+        else active = active + code;
       }
       return active;
     };
     while (start < text.length) {
       let end = start, space = -1;
       while (end < text.length && text[end] !== '\n') {
-        if (text[end] === '§' && end + 1 < text.length) { end += 2; continue; }
+        if (text[end] === '§' && end + 1 < text.length) { const hex = hexColorAt(text, end); end += hex ? hex.len : 2; continue; }
         const next = end + (text.codePointAt(end) > 0xffff ? 2 : 1);
         if (this.width(prefix + text.slice(start, next)) > maxWidth) {
           if (space >= start) end = space;
@@ -255,7 +275,13 @@ export class FontRenderer {
   trimToWidth(text, w) {
     let s = '';
     for (let i = 0; i < text.length;) {
-      const ch = text[i] === '§' && i + 1 < text.length ? text.slice(i, i + 2) : String.fromCodePoint(text.codePointAt(i));
+      let ch;
+      if (text[i] === '§' && i + 1 < text.length) {
+        const hex = hexColorAt(text, i);
+        ch = text.slice(i, i + (hex ? hex.len : 2));
+      } else {
+        ch = String.fromCodePoint(text.codePointAt(i));
+      }
       if (this.width(s + ch) > w) break;
       s += ch; i += ch.length;
     }
@@ -327,4 +353,4 @@ function bidiReorder(text) {
   if (cur) runs.push([cur, curRtl]);
   return runs.reverse().map(([s, rtl]) => (rtl ? [...s].reverse().join('') : s)).join('');
 }
-export function stripCodes(s) { return s ? s.replace(/§./g, '') : ''; }
+export function stripCodes(s) { return stripFontCodes(s); }

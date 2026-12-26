@@ -10,12 +10,26 @@ import {
   structureSpawnOverrideAt263, spawnListWithOverride263, collectStartsNear263,
   mobSpawnOverrideFor263, mobSpawnOverridesAt263, repoMobTypeForName263,
   naturalSpawnGroupPlacement263, MOB_NAME263_SPAWN,
+  spawnPlacementType263, spawnHeightmapType263, spawnPredicateName263,
+  spawnPlacementValid263, spawnHeightmapY263, maxSpawnClusterFor263,
+  spawnIsMaxGroupSizeReached263, mobCategoryFor263, blockCollisionBoxesAtRest263,
 } from '../app/js/local/vanilla26/spawn-overrides263.js';
+import {
+  DEFAULT_MAX_SPAWN_CLUSTER_SIZE263, MOB_CLUSTER_SIZE263, MOB_CATEGORY263,
+  maxSpawnClusterSize263, isMaxGroupSizeReached263, mobCategory263, mobCategoryName263,
+  canSpawnFarFromPlayer263, MOB_NOT_IN_PEACEFUL263, MOB_FIRE_IMMUNE263, MOB_SPAWN_FAR_FROM_PLAYER_EXTRA263,
+} from '../app/js/local/vanilla26/spawn-cluster-data263.js';
+import { initBlocks } from '../app/js/world/blocks.js';
 import { mobName263, Mobs } from '../app/js/local/mobs.js';
 import { newEffects } from '../app/js/local/vanilla/effects.js';
+import { spawnRule263 } from '../app/js/local/vanilla26/mob-spawn-data263.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIX_DIR = path.join(ROOT, 'tests/fixtures/263-data/data/minecraft/worldgen/structure');
+const CLUSTER_FIX = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/263-data/spawn-clusters263.json'), 'utf8'));
+const BLOCKS_FIX = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/data/blocks.json'), 'utf8'));
+const SHAPES_FIX = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/data/blockCollisionShapes.json'), 'utf8'));
+initBlocks(BLOCKS_FIX, SHAPES_FIX);
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -409,7 +423,7 @@ function mkServer(opts = {}) {
 
 // NaturalSpawner.spawnCategoryForPosition group placement for override packs.
 {
-  const spawns = [{ type: 'pillager', weight: 1, minCount: 1, maxCount: 1 }];
+  const spawns = [{ type: 'witch', weight: 1, minCount: 1, maxCount: 1 }];
   const ops = [];
   const rng = {
     nextFloat() { ops.push('f'); return 0.9; },
@@ -421,7 +435,7 @@ function mkServer(opts = {}) {
     validSpawn: () => true,
     onSpawn: (type, x, y, z) => { spawned.push({ type, x, y, z }); return true; },
   });
-  ok('group placement runs three NaturalSpawner groups', n === 3 && spawned.length === 3 && spawned.every((s) => s.type === 'pillager' && s.y === 64), JSON.stringify(spawned));
+  ok('group placement runs three NaturalSpawner groups', n === 3 && spawned.length === 3 && spawned.every((s) => s.type === 'witch' && s.y === 64), JSON.stringify(spawned));
   ok('group placement draws nextFloat, x/z nextInt(6) walk and weighted pick in vanilla order',
     eq(ops, ['f', 'i6', 'i6', 'i6', 'i6', 'i1', 'f', 'i6', 'i6', 'i6', 'i6', 'i1', 'f', 'i6', 'i6', 'i6', 'i6', 'i1']), JSON.stringify(ops));
   ok('group placement starts each group at the original x/z and applies the walk offset',
@@ -467,6 +481,322 @@ function mkServer(opts = {}) {
   });
   ok('weighted override pick runs once per group and uses nextInt(totalWeight)',
     picks.join('') === 'aba' && pickDraws === 3, picks.join('') + ':' + pickDraws);
+}
+
+// ---- 8. real 26.3 per-mob cluster/group sizes and category data ------------
+{
+  ok('cluster fixture version 26.3', CLUSTER_FIX.version === '26.3');
+  ok('cluster fixture default max cluster 4 (Mob.getMaxSpawnClusterSize)', CLUSTER_FIX.defaultMaxSpawnClusterSize === 4 && DEFAULT_MAX_SPAWN_CLUSTER_SIZE263 === 4);
+  ok('MOB_CLUSTER_SIZE263 matches real 26.3 fixture', eq(MOB_CLUSTER_SIZE263, CLUSTER_FIX.clusterSizes));
+  ok('MOB_CATEGORY263 matches real 26.3 MobCategory enum', eq(MOB_CATEGORY263, CLUSTER_FIX.categories));
+  ok('notInPeaceful set matches real 26.3 EntityTypes fixture', eq([...MOB_NOT_IN_PEACEFUL263].sort(), [...CLUSTER_FIX.notInPeaceful].sort()));
+  ok('fireImmune set matches real 26.3 EntityTypes fixture', eq([...MOB_FIRE_IMMUNE263].sort(), [...CLUSTER_FIX.fireImmune].sort()));
+  ok('spawnFarFromPlayer extras match real 26.3 EntityTypes fixture', eq([...MOB_SPAWN_FAR_FROM_PLAYER_EXTRA263].sort(), [...CLUSTER_FIX.spawnFarFromPlayerExtra].sort()));
+  let catMismatch = [];
+  for (const [n, c] of Object.entries(CLUSTER_FIX.mobCategories)) {
+    if (mobCategoryName263(n) !== c) catMismatch.push(n + '=' + mobCategoryName263(n) + '/' + c);
+  }
+  ok('fixture mobCategories matches real 26.3 category table', catMismatch.length === 0, catMismatch.join(','));
+  ok('fixture lists iron_golem and villager in misc', CLUSTER_FIX.mobCategories.iron_golem === 'misc' && CLUSTER_FIX.mobCategories.villager === 'misc');
+  ok('camel_husk is monster with max cluster size 6', mobCategoryName263('camel_husk') === 'monster'
+    && maxSpawnClusterSize263('camel_husk') === 6 && CLUSTER_FIX.clusterSizes.camel_husk === 6);
+  ok('iron_golem/villager category misc and not natural-spawnable',
+    mobCategoryName263('iron_golem') === 'misc' && mobCategoryName263('villager') === 'misc'
+    && mobCategory263('iron_golem').maxInstancesPerChunk === -1 && mobCategory263('villager').maxInstancesPerChunk === -1);
+  const expectClusters = { horse: 6, camel: 6, camel_husk: 6, donkey: 6, mule: 6, zombie_horse: 6, skeleton_horse: 6, llama: 6, trader_llama: 6, wolf: 8, cod: 8, pufferfish: 8, tadpole: 8, tropical_fish: 8, salmon: 5, ghast: 1, pillager: 1, happy_ghast: 1, zombie: 4, cow: 4, frog: 4 };
+  for (const [name, n] of Object.entries(expectClusters)) {
+    ok(`maxSpawnClusterSize263(${name}) = ${n}`, maxSpawnClusterSize263(name) === n && maxSpawnClusterFor263(name) === n, String(maxSpawnClusterSize263(name)));
+  }
+  ok('lookup by repo mob id: pillager 146 -> 1', maxSpawnClusterFor263(146) === 1);
+  ok('lookup by repo mob id: horse 100 -> 6', maxSpawnClusterFor263(100) === 6);
+  ok('lookup by repo mob id: cod 105 -> 8', maxSpawnClusterFor263(105) === 8);
+  ok('lookup by repo mob id: salmon 106 -> 5', maxSpawnClusterFor263(106) === 5);
+  ok('lookup by repo mob id: happy_ghast 135 -> 1', maxSpawnClusterFor263(135) === 1);
+  ok('lookup by repo mob id: zombie 54 -> default 4', maxSpawnClusterFor263(54) === 4);
+  ok('lookup strips minecraft: prefix', maxSpawnClusterSize263('minecraft:wolf') === 8 && maxSpawnClusterFor263('entity.pillager') === 1);
+  ok('unknown mob uses default 4', maxSpawnClusterSize263('no_such_mob') === 4);
+  ok('category monster max 70 / despawn 128', mobCategory263('zombie').maxInstancesPerChunk === 70 && mobCategory263('zombie').despawnDistance === 128);
+  ok('category creature max 10 / persistent', mobCategory263('cow').maxInstancesPerChunk === 10 && mobCategory263('cow').persistent === true);
+  ok('category water_ambient max 20 / despawn 64', mobCategory263('cod').maxInstancesPerChunk === 20 && mobCategory263('cod').despawnDistance === 64);
+  ok('category misc max -1', mobCategory263('copper_golem').maxInstancesPerChunk === -1);
+  ok('mobCategoryFor263 id lookup', mobCategoryFor263(50).name === 'monster' && mobCategoryFor263(90).name === 'creature' && mobCategoryFor263(94).name === 'water_creature');
+  ok('TropicalFish isMaxGroupSizeReached non-school -> true', isMaxGroupSizeReached263('tropical_fish', 1, { isSchool: false }) === true && spawnIsMaxGroupSizeReached263(108, 1, { school: false }) === true);
+  ok('TropicalFish school group keeps spawning', isMaxGroupSizeReached263('tropical_fish', 1, { isSchool: true }) === false);
+  ok('default isMaxGroupSizeReached false (Pillager)', isMaxGroupSizeReached263('pillager', 4) === false && spawnIsMaxGroupSizeReached263(146, 4) === false);
+}
+
+// Real NaturalSpawner cluster caps (not flat 4): pillager 1, default 4, horse 6.
+{
+  const rng = { nextFloat() { return 0.9; }, nextInt() { return 0; } };
+  let n1 = 0;
+  const p = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: [{ type: 'pillager', weight: 1, minCount: 1, maxCount: 1 }],
+    rng, validSpawn: () => true, onSpawn: () => { n1++; return true; },
+  });
+  ok('per-mob cluster: Pillager stops after 1 (getMaxSpawnClusterSize=1)', p === 1 && n1 === 1, `n=${p}`);
+  let n4 = 0;
+  const z = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: [{ type: 'zombie', weight: 1, minCount: 2, maxCount: 2 }],
+    rng, validSpawn: () => true, onSpawn: () => { n4++; return true; },
+  });
+  ok('per-mob cluster: default zombie size 4 stops a 2-per-group run at 4', z === 4 && n4 === 4, `n=${z}`);
+  let n6 = 0;
+  const h = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: [{ type: 'horse', weight: 1, minCount: 4, maxCount: 4 }],
+    rng, validSpawn: () => true, onSpawn: () => { n6++; return true; },
+  });
+  ok('per-mob cluster: horse runs to 6 (AbstractHorse override, not flat 4)', h === 6 && n6 === 6, `n=${h}`);
+  let frogCalls = 0;
+  const f = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: [{ mob: 'frog', weight: 10, min: 4, max: 5 }],
+    rng, validSpawn: () => true, onSpawn: () => { frogCalls++; return true; },
+  });
+  ok('biome-shaped entry {mob,weight,min,max} normalizes and caps frog at default 4', f === 4 && frogCalls === 4, `n=${f}`);
+  const weightsOps = [];
+  const weightedPicks = [];
+  const wrng = {
+    nextFloat() { return 0.9; },
+    nextInt(n) {
+      weightsOps.push(n);
+      if (n === 4) return 3; // total weight 1 + 3 -> second entry
+      return 0;
+    },
+  };
+  naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0,
+    spawns: [{ mob: 'zombie', weight: 1, min: 1, max: 1 }, { mob: 'skeleton', weight: 3, min: 1, max: 1 }],
+    rng: wrng, validSpawn: () => true,
+    onSpawn: (type) => { weightedPicks.push(type); return true; },
+  });
+  ok('real biome weights: weighted pick draws nextInt(totalWeight) and picks by weight', weightsOps.includes(4) && weightedPicks.length > 0 && weightedPicks.every((t) => t === 'skeleton'), JSON.stringify({ weightsOps, weightedPicks }));
+  const args = [];
+  let pre = 0, post = 0;
+  naturalSpawnGroupPlacement263({
+    startX: 5, startY: 64, startZ: 5, spawns: [{ type: 'witch', weight: 1, minCount: 1, maxCount: 1 }], rng,
+    validSpawn: (x, y, z, type) => { args.push(type); if (type === undefined) pre++; else post++; return true; },
+    onSpawn: () => true,
+  });
+  ok('validSpawn runs pre-pick (no type) and post-pick (real type)', pre >= 3 && post === pre && args.every((v) => v === undefined || v === 'witch'), JSON.stringify(args));
+  let postRejectSpawns = 0;
+  const rej = naturalSpawnGroupPlacement263({
+    startX: 0, startY: 64, startZ: 0, spawns: [{ type: 'witch', weight: 1, minCount: 2, maxCount: 2 }], rng,
+    validSpawn: (x, y, z, type) => type === undefined ? true : false,
+    onSpawn: () => { postRejectSpawns++; return true; },
+  });
+  ok('post-pick SpawnPlacements rejection keeps the picked entry and spawns nothing', rej === 0 && postRejectSpawns === 0, String(rej));
+}
+
+// ---- 9. real SpawnPlacements registrations + validity -----------------------
+ok('SpawnPlacements: pillager ON_GROUND / PatrollingMonster', spawnPlacementType263('pillager') === 'ON_GROUND' && spawnPredicateName263('pillager') === 'PatrollingMonster.checkPatrollingMonsterSpawnRules');
+ok('SpawnPlacements: cow ON_GROUND / Animal', spawnPlacementType263('cow') === 'ON_GROUND' && spawnPredicateName263('cow') === 'Animal.checkAnimalSpawnRules');
+ok('SpawnPlacements: fox NO_RESTRICTIONS / Fox predicate', spawnPlacementType263('fox') === 'NO_RESTRICTIONS' && spawnPredicateName263('fox') === 'Fox.checkFoxSpawnRules');
+ok('SpawnPlacements: panda NO_RESTRICTIONS / Animal', spawnPlacementType263('panda') === 'NO_RESTRICTIONS' && spawnPredicateName263('panda') === 'Animal.checkAnimalSpawnRules');
+ok('SpawnPlacements: cod IN_WATER / WaterAnimal', spawnPlacementType263('cod') === 'IN_WATER' && spawnPredicateName263('cod') === 'WaterAnimal.checkSurfaceWaterAnimalSpawnRules');
+ok('SpawnPlacements: strider IN_LAVA / Strider', spawnPlacementType263('strider') === 'IN_LAVA' && spawnPredicateName263('strider') === 'Strider.checkStriderSpawnRules');
+ok('SpawnPlacements: warden NO_RESTRICTIONS / Monster', spawnPlacementType263('warden') === 'NO_RESTRICTIONS' && spawnPredicateName263('warden') === 'Monster.checkMonsterSpawnRules');
+ok('SpawnPlacements: ocelot heightmap MOTION_BLOCKING', spawnHeightmapType263('ocelot') === 'MOTION_BLOCKING' && spawnHeightmapType263('parrot') === 'MOTION_BLOCKING');
+ok('SpawnPlacements: default heightmap MOTION_BLOCKING_NO_LEAVES', spawnHeightmapType263('cow') === 'MOTION_BLOCKING_NO_LEAVES' && spawnHeightmapType263('no_such_mob') === 'MOTION_BLOCKING_NO_LEAVES');
+ok('SpawnPlacements: unregistered default NO_RESTRICTIONS + no predicate', spawnPlacementType263('no_such_mob') === 'NO_RESTRICTIONS' && spawnPredicateName263('no_such_mob') === null);
+const ADDED_MOB_NAMES = ['allay', 'armadillo', 'axolotl', 'bee', 'bogged', 'breeze', 'camel', 'camel_husk', 'cat', 'copper_golem', 'creaking', 'elder_guardian', 'fox', 'frog', 'happy_ghast', 'glow_squid', 'goat', 'hoglin', 'illusioner', 'mule', 'nautilus', 'panda', 'parched', 'piglin', 'piglin_brute', 'pillager', 'ravager', 'skeleton_horse', 'sniffer', 'strider', 'sulfur_cube', 'tadpole', 'trader_llama', 'wandering_trader', 'warden', 'wither_skeleton', 'zoglin', 'zombie_nautilus', 'zombie_villager'];
+const addedMatch = ADDED_MOB_NAMES.filter((n) => {
+  const r = spawnRule263(n);
+  return r && spawnPlacementType263(n) === r.placement && spawnHeightmapType263(n) === r.heightmap;
+});
+ok('all 39 added mobs resolve SpawnPlacements from real fixture data', addedMatch.length === 39, `${addedMatch.length}/39`);
+
+function mkPlacementWorld() {
+  const blocks = new Map();
+  const w = {
+    blocks, seaLevel263: 63, difficulty: 2, thundering: false, pos: { x: 0.5, y: 64, z: 0.5 },
+    rnd: { nextInt(n) { return n - 1; }, nextFloat() { return 0.5; }, nextBoolean() { return false; } },
+    set(x, y, z, name, props = {}) {
+      blocks.set(x + ',' + y + ',' + z, { name, props, air: name === 'air', fluid: name === 'water' ? 'water' : name === 'lava' ? 'lava' : '' });
+    },
+    blockAt263(x, y, z) { return blocks.get(x + ',' + y + ',' + z) || { name: 'air', props: {}, air: true, fluid: '' }; },
+    isFullBlock263(x, y, z) {
+      const b = this.blockAt263(x, y, z);
+      return !b.air && !b.fluid && !/(?:torch|rail|leaves|water|lava)$/.test(b.name);
+    },
+    getSkyBrightness263() { return 0; }, getBlockBrightness263() { return 0; }, canSeeSky263() { return false; },
+  };
+  return w;
+}
+function ground(w, x, z, below, feet = 'air', head = 'air') {
+  w.set(x, 63, z, below); w.set(x, 64, z, feet); w.set(x, 65, z, head);
+}
+function setBright(w, sky = 0, block = 0, seeSky = false) {
+  w.getSkyBrightness263 = () => sky; w.getBlockBrightness263 = () => block; w.canSeeSky263 = () => seeSky;
+}
+
+{
+  let w = mkPlacementWorld(); ground(w, 10, 10, 'grass_block');
+  ok('validSpawn Pillager ON_GROUND on grass passes', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 10, 10, 'grass_block', 'air', 'stone');
+  ok('validSpawn rejects a full block in the head cell', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 10, 10, 'grass_block', 'torch');
+  ok('validSpawn ON_GROUND rejects a signal source in the feet cell', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 10, 10, 'grass_block', 'water');
+  ok('validSpawn ON_GROUND rejects water in the feet cell', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 10, 10, 'bedrock');
+  ok('validSpawn block type: bedrock is never a valid spawn floor', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 10, 10, 'glass');
+  ok('validSpawn block type: glass is never a valid spawn floor', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 10, 10, 'oak_leaves');
+  ok('validSpawn block type: leaves reject non-ocelot/parrot mobs', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 10, 10, 'oak_leaves'); w.rnd = { nextInt(n) { return 1; } };
+  ok('validSpawn block type: leaves accept Ocelot (ocelotOrParrot) with grass/leaves obstruction', spawnPlacementValid263('ocelot', w, 10, 64, 10, { distanceSq: 2000 }) === true);
+  // Fox uses its own predicate: leaves are not in foxes_spawnable_on.
+  w = mkPlacementWorld(); ground(w, 10, 10, 'snow'); setBright(w, 15, 0, true);
+  ok('validSpawn Fox NO_RESTRICTIONS still checks foxes_spawnable_on + light', spawnPlacementValid263('fox', w, 10, 64, 10, { distanceSq: 2000 }) === true);
+  setBright(w, 8, 0, true);
+  ok('validSpawn Fox rejects raw brightness 8 (needs > 8)', spawnPlacementValid263('fox', w, 10, 64, 10, { distanceSq: 2000 }) === false);
+  setBright(w, 9, 0, true);
+  ok('validSpawn Fox accepts raw brightness 9', spawnPlacementValid263('fox', w, 10, 64, 10, { distanceSq: 2000 }) === true);
+  // Real player distance rules.
+  w = mkPlacementWorld(); ground(w, 10, 10, 'grass_block');
+  ok('player distance <= 24 blocks rejects (576 squared)', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 576 }) === false);
+  ok('player distance > 24 blocks passes (577 squared)', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 577 }) === true);
+  ok('canSpawnFarFromPlayer flags: Pillager/Cow true, Zombie false', canSpawnFarFromPlayer263('pillager') === true && canSpawnFarFromPlayer263('cow') === true && canSpawnFarFromPlayer263('zombie') === false);
+  ok('Pillager within 128-block despawn distance passes (distanceSq 16384)', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 16384 }) === true);
+  ok('Pillager beyond removeWhenFarAway distance is rejected (post-spawn gate)', spawnPlacementValid263('pillager', w, 10, 64, 10, { distanceSq: 40000 }) === false);
+  ok('Zombie cannot spawn beyond 128-block despawn distance', spawnPlacementValid263('zombie', w, 10, 64, 10, { distanceSq: 16385 }) === false);
+  ok('Zombie within 128 blocks passes distance rule', spawnPlacementValid263('zombie', w, 10, 64, 10, { distanceSq: 16000 }) === true);
+  // Light and tags.
+  w = mkPlacementWorld(); ground(w, 2, 2, 'grass_block');
+  ok('Cow animals_spawnable_on + light rejects dark grass', spawnPlacementValid263('cow', w, 2, 64, 2, { distanceSq: 2000 }) === false);
+  setBright(w, 8, 0, true);
+  ok('Cow rejects raw brightness 8 (isBrightEnoughToSpawn > 8)', spawnPlacementValid263('cow', w, 2, 64, 2, { distanceSq: 2000 }) === false);
+  setBright(w, 9, 0, true);
+  ok('Cow accepts bright grass', spawnPlacementValid263('cow', w, 2, 64, 2, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 2, 2, 'dirt'); setBright(w, 15, 0, true);
+  ok('Cow rejects dirt (26.3 animals_spawnable_on is grass_block only)', spawnPlacementValid263('cow', w, 2, 64, 2, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 3, 3, 'sand'); setBright(w, 15, 0, true);
+  ok('Camel camels_spawnable_on accepts sand', spawnPlacementValid263('camel', w, 3, 64, 3, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 3, 3, 'grass_block'); setBright(w, 15, 0, true);
+  ok('Camel rejects grass', spawnPlacementValid263('camel', w, 3, 64, 3, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 4, 4, 'mud'); setBright(w, 15, 0, true);
+  ok('Frog frogs_spawnable_on accepts mud', spawnPlacementValid263('frog', w, 4, 64, 4, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 4, 4, 'snow'); setBright(w, 15, 0, true);
+  ok('Frog rejects snow', spawnPlacementValid263('frog', w, 4, 64, 4, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 5, 5, 'red_sand'); setBright(w, 15, 0, true);
+  ok('Armadillo armadillo_spawnable_on accepts red_sand', spawnPlacementValid263('armadillo', w, 5, 64, 5, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 5, 5, 'sand'); setBright(w, 15, 0, true);
+  ok('Armadillo rejects plain sand', spawnPlacementValid263('armadillo', w, 5, 64, 5, { distanceSq: 2000 }) === false);
+  // Monster light draw order: nextInt(32) sky roll, nextInt(8) combined brightness.
+  w = mkPlacementWorld(); ground(w, 6, 6, 'grass_block'); setBright(w, 0, 0, false);
+  const ops = []; w.rnd = { nextInt(n) { ops.push(n); return n - 1; } };
+  ok('Zombie monster spawn passes dark cell', spawnPlacementValid263('zombie', w, 6, 64, 6, { distanceSq: 2000 }) === true);
+  ok('Zombie Monster.checkMonsterSpawnRules draws nextInt(32) then nextInt(8)', eq(ops, [32, 8]), JSON.stringify(ops));
+  setBright(w, 15, 0, false);
+  ok('Zombie rejects bright sky', spawnPlacementValid263('zombie', w, 6, 64, 6, { distanceSq: 2000 }) === false);
+  setBright(w, 0, 8, false);
+  ok('Zombie rejects combined brightness 8 (roll max 7)', spawnPlacementValid263('zombie', w, 6, 64, 6, { distanceSq: 2000 }) === false);
+  setBright(w, 0, 7, false);
+  ok('Zombie accepts combined brightness 7', spawnPlacementValid263('zombie', w, 6, 64, 6, { distanceSq: 2000 }) === true);
+  // Water placement and predicates.
+  w = mkPlacementWorld(); w.set(7, 20, 7, 'water'); w.set(7, 21, 7, 'water'); setBright(w, 0, 0, false);
+  ok('GlowSquid dark water y=20 passes (IN_WATER + y<=sea-33 + brightness 0)', spawnPlacementValid263('glow_squid', w, 7, 20, 7, { distanceSq: 2000 }) === true);
+  setBright(w, 1, 0, false);
+  ok('GlowSquid rejects lit water', spawnPlacementValid263('glow_squid', w, 7, 20, 7, { distanceSq: 2000 }) === false);
+  w.set(7, 31, 7, 'water'); w.set(7, 32, 7, 'water'); setBright(w, 0, 0, false);
+  ok('GlowSquid rejects y=31 (above sea-33)', spawnPlacementValid263('glow_squid', w, 7, 31, 7, { distanceSq: 2000 }) === false);
+  w.set(7, 22, 7, 'stone');
+  ok('IN_WATER rejects a redstone conductor above the water cell', spawnPlacementValid263('glow_squid', w, 7, 21, 7, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); w.set(8, 49, 8, 'water'); w.set(8, 50, 8, 'water'); w.set(8, 51, 8, 'water');
+  ok('Nautilus sea-25..sea-5 water column passes at y=50', spawnPlacementValid263('nautilus', w, 8, 50, 8, { distanceSq: 2000 }) === true);
+  ok('Nautilus rejects y=60 (above sea-5)', spawnPlacementValid263('nautilus', w, 8, 60, 8, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); w.set(8, 49, 8, 'stone'); w.set(8, 50, 8, 'water'); w.set(8, 51, 8, 'water');
+  ok('Nautilus rejects water without water below', spawnPlacementValid263('nautilus', w, 8, 50, 8, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); w.set(8, 49, 8, 'water'); w.set(8, 50, 8, 'water'); w.set(8, 51, 8, 'stone');
+  ok('Nautilus rejects water without water above', spawnPlacementValid263('nautilus', w, 8, 50, 8, { distanceSq: 2000 }) === false);
+  // Lava placement and Strider's air-above-lava predicate.
+  w = mkPlacementWorld(); w.set(9, 63, 9, 'stone'); w.set(9, 64, 9, 'lava'); w.set(9, 65, 9, 'air');
+  ok('Strider IN_LAVA with open air above passes', spawnPlacementValid263('strider', w, 9, 64, 9, { distanceSq: 2000 }) === true);
+  w.set(9, 65, 9, 'lava'); w.set(9, 66, 9, 'stone');
+  ok('Strider rejects lava column capped by stone', spawnPlacementValid263('strider', w, 9, 64, 9, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); w.set(9, 63, 9, 'stone'); w.set(9, 64, 9, 'air'); w.set(9, 65, 9, 'air');
+  ok('Strider rejects non-lava cell (IN_LAVA placement type)', spawnPlacementValid263('strider', w, 9, 64, 9, { distanceSq: 2000 }) === false);
+  // Nether predicates.
+  w = mkPlacementWorld(); ground(w, 11, 11, 'crimson_nylium');
+  ok('Hoglin accepts crimson_nylium floor', spawnPlacementValid263('hoglin', w, 11, 64, 11, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 11, 11, 'nether_wart_block');
+  ok('Hoglin rejects nether_wart_block floor', spawnPlacementValid263('hoglin', w, 11, 64, 11, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 12, 12, 'netherrack');
+  ok('Piglin accepts netherrack floor', spawnPlacementValid263('piglin', w, 12, 64, 12, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 12, 12, 'nether_wart_block');
+  ok('Piglin rejects nether_wart_block floor', spawnPlacementValid263('piglin', w, 12, 64, 12, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 13, 13, 'netherrack'); w.difficulty = 0;
+  ok('Piglin is allowed in peaceful (no notInPeaceful flag in 26.3 EntityTypes)', spawnPlacementValid263('piglin', w, 13, 64, 13, { distanceSq: 2000 }) === true);
+  w = mkPlacementWorld(); ground(w, 14, 14, 'stone'); w.difficulty = 0;
+  ok('Zombie rejected in peaceful (notInPeaceful + SpawnPlacements.checkSpawnRules)', spawnPlacementValid263('zombie', w, 14, 64, 14, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 15, 15, 'grass_block'); w.difficulty = 0;
+  ok('Pillager rejected in peaceful', spawnPlacementValid263('pillager', w, 15, 64, 15, { distanceSq: 2000 }) === false);
+  // Ghast random roll + peaceful gate.
+  w = mkPlacementWorld(); ground(w, 16, 16, 'stone'); setBright(w, 15, 0, false);
+  w.rnd = { nextInt(n) { return 0; }, nextFloat() { return 0.5; }, nextBoolean() { return false; } };
+  ok('Ghast passes with nextInt(20)==0 and valid floor', spawnPlacementValid263('ghast', w, 16, 64, 16, { distanceSq: 2000 }) === true);
+  w.rnd = { nextInt(n) { return 1; }, nextFloat() { return 0.5; }, nextBoolean() { return false; } };
+  ok('Ghast fails when nextInt(20)!=0', spawnPlacementValid263('ghast', w, 16, 64, 16, { distanceSq: 2000 }) === false);
+  // Ocelot random + obstruction rule.
+  w = mkPlacementWorld(); ground(w, 17, 17, 'grass_block'); w.rnd = { nextInt(n) { return 1; } };
+  ok('Ocelot passes random 1/3 and grass obstruction above sea level', spawnPlacementValid263('ocelot', w, 17, 64, 17, { distanceSq: 2000 }) === true);
+  w.rnd = { nextInt(n) { return 0; } };
+  ok('Ocelot fails when random nextInt(3)==0', spawnPlacementValid263('ocelot', w, 17, 64, 17, { distanceSq: 2000 }) === false);
+  w.rnd = { nextInt(n) { return 1; } }; w.seaLevel263 = 70;
+  ok('Ocelot obstruction rejects below sea level', spawnPlacementValid263('ocelot', w, 17, 64, 17, { distanceSq: 2000 }) === false);
+  // Collision AABB for NO_RESTRICTIONS mobs.
+  w = mkPlacementWorld(); ground(w, 18, 18, 'grass_block', 'air', 'stone'); setBright(w, 15, 0, true);
+  ok('NO_RESTRICTIONS Panda still fails Entity AABB collision at y+1', spawnPlacementValid263('panda', w, 18, 64, 18, { distanceSq: 2000 }) === false);
+  w = mkPlacementWorld(); ground(w, 18, 18, 'grass_block', 'air', 'stone'); setBright(w, 15, 0, true);
+  ok('NO_RESTRICTIONS Bee AABB height 0.5 clears ceiling at y+1', spawnPlacementValid263('bee', w, 18, 64, 18, { distanceSq: 2000 }) === true);
+  // Heightmap types and values.
+  w = mkPlacementWorld(); w.set(19, 63, 19, 'grass_block'); w.set(19, 70, 19, 'oak_leaves');
+  ok('heightmap MOTION_BLOCKING_NO_LEAVES ignores leaves (64)', spawnHeightmapY263(w, 'MOTION_BLOCKING_NO_LEAVES', 19, 19) === 64);
+  ok('heightmap MOTION_BLOCKING counts leaves (71)', spawnHeightmapY263(w, 'MOTION_BLOCKING', 19, 19) === 71);
+  ok('heightmap WORLD_SURFACE counts leaves (71)', spawnHeightmapY263(w, 'WORLD_SURFACE', 19, 19) === 71);
+  ok('Ocelot uses MOTION_BLOCKING heightmap', spawnHeightmapY263(w, spawnHeightmapType263('ocelot'), 19, 19) === 71);
+  ok('Cow uses MOTION_BLOCKING_NO_LEAVES heightmap', spawnHeightmapY263(w, spawnHeightmapType263('cow'), 19, 19) === 64);
+  // Bat uses WORLD_SURFACE heightmap position + random/light draws.
+  w = mkPlacementWorld(); w.set(20, 63, 20, 'stone'); w.set(20, 64, 20, 'air'); w.set(20, 65, 20, 'air'); w.set(20, 100, 20, 'stone');
+  setBright(w, 0, 0, false);
+  w.rnd = { nextBoolean() { return false; }, nextInt(n) { return n - 1; } };
+  ok('Bat below WORLD_SURFACE on bats_spawnable_on passes', spawnPlacementValid263('bat', w, 20, 64, 20, { distanceSq: 2000 }) === true);
+  w.set(20, 63, 20, 'grass_block');
+  ok('Bat rejects non-bats_spawnable_on floor', spawnPlacementValid263('bat', w, 20, 64, 20, { distanceSq: 2000 }) === false);
+}
+
+// ---- 10. live Mobs exact collision-shape hook ------------------------------
+{
+  const s = mkServer({ time: 6000 });
+  s.getBlock = (x, y, z) => {
+    y = Math.floor(y);
+    if (y === 63) return 2 << 4;   // grass floor
+    if (y === 65) return 44 << 4;  // stone bottom slab ceiling
+    return 0;
+  };
+  s.blockDef = (id) => (id === 2 || id === 44 ? { boundingBox: 'block' } : {});
+  s.mobs.getSkyBrightness263 = () => 15;
+  s.mobs.getBlockBrightness263 = () => 0;
+  s.mobs.canSeeSky263 = () => true;
+  ok('Mobs exposes blockHasCollision263 and blockCollisionBoxes263',
+    typeof s.mobs.blockHasCollision263 === 'function' && typeof s.mobs.blockCollisionBoxes263 === 'function');
+  const slab = s.mobs.blockCollisionBoxes263(10, 65, 10);
+  ok('live Mobs collision hook returns the exact bottom-slab shape',
+    Array.isArray(slab) && slab.length === 1 && Math.abs(slab[0][4] - 0.5) < 1e-6, JSON.stringify(slab));
+  ok('live Mobs blockHasCollision263 is true for slab, false for air',
+    s.mobs.blockHasCollision263(10, 65, 10) === true && s.mobs.blockHasCollision263(10, 64, 10) === false);
+  ok('rest collision helper agrees with live Mobs hook',
+    eq(blockCollisionBoxesAtRest263(s.mobs, 10, 65, 10), slab));
+  ok('exact AABB lets Bee (height 0.5) spawn under a slab ceiling',
+    spawnPlacementValid263('bee', s.mobs, 10, 64, 10, { distanceSq: 2000 }) === true);
+  ok('exact AABB rejects Panda (height 1.25) overlapping a slab ceiling',
+    spawnPlacementValid263('panda', s.mobs, 10, 64, 10, { distanceSq: 2000 }) === false);
+  s.getBlock = (x, y, z) => (Math.floor(y) === 63 ? 44 << 4 : 0);
+  ok('ON_GROUND rejects a half-slab floor (not a full block)',
+    spawnPlacementValid263('pillager', s.mobs, 10, 64, 10, { distanceSq: 2000 }) === false);
+  ok('MobCategory.MISC rejects iron_golem/villager spawn placements',
+    spawnPlacementValid263('iron_golem', s.mobs, 10, 64, 10, { distanceSq: 2000 }) === false
+    && spawnPlacementValid263('villager', s.mobs, 10, 64, 10, { distanceSq: 2000 }) === false);
 }
 
 // ---- summary ---------------------------------------------------------------

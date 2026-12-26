@@ -1058,6 +1058,10 @@ function wrapWasm(exports, mem) {
       hmOkPtr: () => exports.features26_hm_ok_ptr(),
       hmValsPtr: () => exports.features26_hm_vals_ptr(),
       setOrigin: (cx, cz) => exports.features26_set_origin(cx, cz),
+      recordCount: typeof exports.features26_record_count === "function"
+        ? () => exports.features26_record_count() : () => 0,
+      recordsPtr: typeof exports.features26_records_ptr === "function"
+        ? () => exports.features26_records_ptr() : () => 0,
     } : null,
     // 26.3 structure placement and terrain fit. Null on the WAT core.
     structures26: typeof exports.structures26_chunk === "function" ? {

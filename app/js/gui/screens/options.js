@@ -4,7 +4,8 @@ import { VANILLA_UI } from '../vanilla-layout.js';
 // snooper, broadcast).
 // Scrolling lists are GuiSlot / GuiListExtended ports (ListOf): drag the list or its scrollbar, or use the wheel.
 import { Screen } from './manager.js';
-import { Button, Slider } from '../widgets.js';
+import { Button, Slider, TextField } from '../widgets.js';
+import { matchesSettingSearch } from '../setting-search.js';
 import { ListOf } from '../slot-list.js';
 import { DEFAULT_KEYS } from '../../game/settings.js';
 import { platform } from '../../platform/platform.js';
@@ -17,10 +18,26 @@ class OptionsBase extends Screen {
     this.parent = parent;
     this.titleKey = titleKey;
     this.background = game.inWorld ? 'world' : 'dirt';
+    this.searchText = '';
   }
   get s() { return this.game.settings; }
   done() { this.s.save(); this.game.screens.open(this.parent); }
   close() { this.done(); }
+  addSearchField(y = 18) {
+    this.searchField = new TextField(this.width / 2 - 100, y, 200, 16, {
+      text: this.searchText, maxLength: 64,
+      onChange: (text) => { this.searchText = text; this.refreshSearch(); },
+    });
+    this.fields.push(this.searchField);
+  }
+  refreshSearch() {}
+  renderSearchField(gui) {
+    if (!this.searchField) return;
+    this.searchField.render(gui);
+    if (!this.searchField.text && !this.searchField.focused) {
+      gui.text(tr('minecraftjs.options.search'), this.searchField.x + 4, this.searchField.y + 4, 0x808080, false);
+    }
+  }
   renderContent(gui) { gui.textCentered(tr(this.titleKey), this.width / 2, 15, 0xffffff); }
   // Two-column layout helper (fixed rows, e.g. sounds / chat / skin)
   grid(items, y0 = this.height / 6 - 12) {
@@ -138,16 +155,45 @@ class LanguageScreen extends OptionsBase {
 // GuiVideoSettings: GuiOptionsRowList (two columns, scrolling) with GameSettings.Options in 1.8.9 order
 export class MinecraftJSExtrasScreen extends OptionsBase{
   constructor(game,parent,options){super(game,parent,'minecraftjs.extras.title');this.options=options||[];}
-  init(){const g=this.game,s=this.s,toggle=(key,field)=>({label:()=>trOption(key,onOff(!!s[field])),click:()=>{s[field]=!s[field];}});
+  refreshSearch(){ this.rebuildButtons(); }
+  rebuildButtons(){
+    const items=this.allItems.filter(it=>matchesSettingSearch(this.searchText,it.search));
+    this.buttons=items.map((it,i)=>makeOption(i,this.width/2-155+(i%2)*160,44+24*(i>>1),it));
+    this.buttons.push(new Button(200,this.width/2-100,this.height-27,200,20,tr('gui.done'),()=>this.done()));
+  }
+  init(){const g=this.game,s=this.s,toggle=(key,field)=>({key,label:()=>trOption(key,onOff(!!s[field])),click:()=>{s[field]=!s[field];}});
     const items=this.options.map(it=>it.extra==='shaders'?{...it,click:()=>import('./shaders.js').then(m=>g.screens.open(new m.ShaderPacksScreen(g,this)))}:it);
-    items.push(toggle('minecraftjs.extras.lodFastLeaves','lodFastLeaves'),toggle('minecraftjs.extras.reduceDistantAnimations','reduceDistantAnimations'),toggle('minecraftjs.extras.animateDistantTextures','animateDistantTextures'),toggle('minecraftjs.extras.preloadTextures','preloadTextures'),toggle('minecraftjs.extras.functionKeys','functionKeyChords'),toggle('minecraftjs.extras.zoom','zoomEnabled'),toggle('minecraftjs.extras.dynamicLights','dynamicLights'),toggle('minecraftjs.extras.otherLights','dynamicLightsOthers'),toggle('minecraftjs.extras.fullBright','fullBright'));
-    this.grid(items);this.doneButton();
+    items.push(toggle('minecraftjs.extras.lodFastLeaves','lodFastLeaves'),toggle('minecraftjs.extras.fuzzyLeaves','fuzzyLeaves'),toggle('minecraftjs.extras.reduceDistantAnimations','reduceDistantAnimations'),toggle('minecraftjs.extras.animateDistantTextures','animateDistantTextures'),toggle('minecraftjs.extras.preloadTextures','preloadTextures'),toggle('minecraftjs.extras.functionKeys','functionKeyChords'),toggle('minecraftjs.extras.zoom','zoomEnabled'),toggle('minecraftjs.extras.dynamicLights','dynamicLights'),toggle('minecraftjs.extras.otherLights','dynamicLightsOthers'),toggle('minecraftjs.extras.fullBright','fullBright'));
+    this.allItems=items.map(it=>({...it,search:[it.key||'',it.key?tr(it.key):'',it.label?it.label():'',it.search||''].join(' ')}));
+    this.addSearchField(24);
+    this.buttons=[];this.rebuildButtons();
+  }
+  renderContent(gui){gui.textCentered(tr(this.titleKey),this.width/2,8,0xffffff);}
+  render(gui,mx,my){
+    if(this.background==='world')gui.worldBackground();else gui.dirtBackground();
+    this.renderContent(gui);
+    for(const b of this.buttons)b.render(gui,mx,my);
+    this.renderSearchField(gui);
   }
   done(){this.game.applyGraphicsSettings?.();super.done();}
 }
 
 class VideoScreen extends OptionsBase {
   constructor(game, parent) { super(game, parent, 'options.videoTitle'); }
+  _rebuildRows() {
+    const list = this.allVideoItems.filter((it) => matchesSettingSearch(this.searchText, it.search));
+    this.rows = [];
+    let col = 0;
+    list.forEach((it, i) => {
+      if (it.wide && col === 1) col = 0; // a wide option starts its own row
+      const b = makeOption(i, this.width / 2 - 155 + col * 160, 0, it);
+      b.optionKey = it.key || null;
+      if (col === 0) this.rows.push([b]); else this.rows[this.rows.length - 1].push(b);
+      col = it.wide ? 0 : 1 - col;
+    });
+    if (this.list) { this.list.amountScrolled = 0; this.list.clamp(); }
+  }
+  refreshSearch() { this._rebuildRows(); }
   init() {
     const g = this.game, s = this.s;
     this.mipsBefore = s.mipmapLevels;
@@ -198,19 +244,13 @@ class VideoScreen extends OptionsBase {
     });
     this.extraOptions=items.filter(it=>!it.key);
     const orderedItems = [...vanillaItems,{label:()=>tr('minecraftjs.extras.title')+'…',click:()=>g.screens.open(new MinecraftJSExtrasScreen(g,this,this.extraOptions))}];
-    // GuiOptionsRowList: GuiListExtended(32, height - 32, 25), list width 400, scrollbar 32 further right
+    this.allVideoItems = orderedItems.map((it) => ({ ...it, search: [it.key || '', it.key ? tr(it.key) : '', it.label ? String(it.label()) : '', it.search || ''].join(' ') }));
+    this.addSearchField(18);
     this.rows = [];
-    let col = 0;
-    orderedItems.forEach((it, i) => {
-      if (it.wide && col === 1) col = 0; // a wide option starts its own row
-      const b = makeOption(i, this.width / 2 - 155 + col * 160, 0, it);
-      b.optionKey = it.key || null;
-      if (col === 0) this.rows.push([b]); else this.rows[this.rows.length - 1].push(b);
-      col = it.wide ? 0 : 1 - col;
-    });
+    this._rebuildRows();
     this.buttons.push(new Button(200, this.width / 2 - 100, this.height - 27, 200, 20, tr('gui.done'), () => this.done()));
     const old = this.list;
-    this.list = new ListOf(this, 32, this.height - 32, 25, {
+    this.list = new ListOf(this, 40, this.height - 32, 25, {
       size: () => this.rows.length,
       draw: (gui, i, x, y, h, mx, my, rmx, rmy) => { for (const b of this.rows[i]) { b.y = y; b.render(gui, b.dragging ? rmx : mx, b.dragging ? rmy : my); } },
       click: (i, dbl, mx, my) => this.rows[i].some((b) => b.mouseDown(mx, my, this.game)),
@@ -220,8 +260,10 @@ class VideoScreen extends OptionsBase {
   render(gui, mx, my) {
     this.list.render(gui, mx, my);
     gui.textCentered(tr(this.titleKey), this.width / 2, 5, 0xffffff);
+    this.renderSearchField(gui);
+    if (!this.rows.length) gui.textCentered(tr('minecraftjs.options.noResults'), this.width / 2, 78, 0xa0a0a0);
     for (const b of this.buttons) b.render(gui, mx, my);
-    if(my>=32&&my<this.height-32){const b=this.rows.flat().find(b=>b.tip&&b.hovered(mx,my)),tip=b?.tip();if(tip)gui.tooltip(gui.font.wrap(tip,Math.min(300,this.width-20)),mx,my);}
+    if(my>=40&&my<this.height-32){const b=this.rows.flat().find(b=>b.tip&&b.hovered(mx,my)),tip=b?.tip();if(tip)gui.tooltip(gui.font.wrap(tip,Math.min(300,this.width-20)),mx,my);}
   }
   mouseDown(mx, my, button, e) { return super.mouseDown(mx, my, button) || this.list.mouseDown(mx, my, button, e); }
   mouseUp(mx, my, button) {
@@ -308,18 +350,30 @@ const compareText = (a,b) => a < b ? -1 : a > b ? 1 : 0; // Java String.compareT
 // headers, sorted like KeyBinding.compareTo; list width 252, scrollbar 15 further right
 class ControlsScreen extends OptionsBase {
   constructor(game, parent) { super(game, parent, 'controls.title'); this.binding = null; }
+  _rebuildEntries() {
+    this.entries = [];
+    let cat = null;
+    for (const k of this._controlKeys || []) {
+      if (!matchesSettingSearch(this.searchText, tr(KEY_BINDINGS[k][0]), tr(KEY_BINDINGS[k][1]), k)) continue;
+      if (KEY_BINDINGS[k][1] !== cat) { cat = KEY_BINDINGS[k][1]; this.entries.push({ header: cat }); }
+      this.entries.push({ key: k });
+    }
+    if (this.list) { this.list.amountScrolled = 0; this.list.clamp(); }
+  }
+  refreshSearch() { this._rebuildEntries(); }
   init() {
     const s = this.s;
     const cx = this.width / 2;
     this.buttons.push(new Button(200, cx - 155 + 160, this.height - 29, 150, 20, tr('gui.done'), () => this.done()));
     this.resetAll = new Button(201, cx - 155, this.height - 29, 150, 20, tr('controls.resetAll'), () => { s.keys = { ...DEFAULT_KEYS }; });
     this.buttons.push(this.resetAll);
+    this.addSearchField(18);
     this.grid([
       { label: () => trOption('options.invertMouse', onOff(s.invertMouse)), click: () => { s.invertMouse = !s.invertMouse; } },
       { slider: true, label: (v) => trOption('options.sensitivity', v === 0 ? tr('options.sensitivity.min') : v === 1 ? tr('options.sensitivity.max') : Math.round(v * 200) + '%'), value: () => s.sensitivity, set: (v) => { s.sensitivity = v; } },
       { label: () => trOption('options.touchscreen', onOff(s.touchscreen)), click: () => { s.touchscreen = !s.touchscreen; } },
       { label: () => trOption('options.gamepad', onOff(s.gamepad !== false)), click: () => { s.gamepad = s.gamepad === false; } },
-    ], 18);
+    ], 42);
     const keys = Object.keys(KEY_BINDINGS).sort((a, b) => {
       const ca=KEY_BINDINGS[a][1], cb=KEY_BINDINGS[b][1];
       const order=VANILLA_UI.categoryOrder;
@@ -327,16 +381,12 @@ class ControlsScreen extends OptionsBase {
       const c=order.length ? index(ca)-index(cb) : compareText(tr(ca),tr(cb));
       return c || compareText(tr(KEY_BINDINGS[a][0]),tr(KEY_BINDINGS[b][0]));
     });
-    this.entries = [];
-    let cat = null;
-    for (const k of keys) {
-      if (KEY_BINDINGS[k][1] !== cat) { cat = KEY_BINDINGS[k][1]; this.entries.push({ header: cat }); }
-      this.entries.push({ key: k });
-    }
+    this._controlKeys = keys;
+    this._rebuildEntries();
     const gui = this.game.gui;
     this.maxLabel = Math.max(...keys.map((k) => gui.textWidth(tr(KEY_BINDINGS[k][0]))));
     const old = this.list;
-    this.list = new ListOf(this, 63, this.height - 32, 20, {
+    this.list = new ListOf(this, 90, this.height - 32, 20, {
       size: () => this.entries.length,
       draw: (g2, i, x, y, h, mx, my) => this._drawEntry(g2, this.entries[i], x, y, h, mx, my),
       click: (i, dbl, mx, my) => this._clickEntry(this.entries[i], mx, my),
@@ -372,7 +422,9 @@ class ControlsScreen extends OptionsBase {
   render(gui, mx, my) {
     if (this.background === 'world') gui.worldBackground(); else gui.dirtBackground();
     this.list.render(gui, mx, my);
-    gui.textCentered(tr(this.titleKey), this.width / 2, 8, 0xffffff);
+    gui.textCentered(tr(this.titleKey), this.width / 2, 5, 0xffffff);
+    this.renderSearchField(gui);
+    if (!this.entries.length) gui.textCentered(tr('minecraftjs.options.noResults'), this.width / 2, 108, 0xa0a0a0);
     // GuiControls.drawScreen: "Reset Keys" only while something differs from the defaults
     this.resetAll.enabled = Object.keys(KEY_BINDINGS).some((k) => this.s.keys[k] !== DEFAULT_KEYS[k]);
     for (const b of this.buttons) b.render(gui, mx, my);

@@ -61,6 +61,7 @@ mod features_gap_g1;
 mod features_gap_g2;
 mod features_gap_g3;
 mod features_gap_g4;
+mod features_tpl;
 // 26.3 structure placement and terrain fit (structures26_*).
 mod structures;
 // Fixed-address storage for large caches (keeps the static data segment small).
@@ -147,7 +148,7 @@ mod light;
 pub use light::{light_compute, light_sections, light_volume};
 pub use mesher::{
     mesher26_chunk, mesher26_model_stride, mesher26_quad_stride, mesher26_scratch_len,
-    mesher26_scratch_ptr, mesher26_setup, mesher26_variant_stride,
+    mesher26_scratch_ptr, mesher26_set_fancy, mesher26_setup, mesher26_variant_stride,
 };
 
 // ---- varint (protobuf-style LE128, 32-bit) ----

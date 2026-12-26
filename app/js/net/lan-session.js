@@ -12,9 +12,18 @@ export class LanSession {
     this.world = world || {};
     this.open = false;
     this.closed = false;
+    let constructed = false;
     channel.onMessage((text) => this._message(text));
-    channel.onOpen(() => { this.open = true; this._opened(); });
+    channel.onOpen(() => {
+      this.open = true;
+      // A channel can already be open when it is handed to a session (local
+      // BroadcastChannel and relay channels). Defer the callback until the
+      // subclass fields (guest id and name) exist before HELLO is sent.
+      if (constructed) this._opened();
+      else queueMicrotask(() => { if (!this.closed) this._opened(); });
+    });
     channel.onClose(() => this._close('channel closed'));
+    constructed = true;
   }
 
   _opened() {}
@@ -33,10 +42,13 @@ export class LanSession {
   }
 
   close(reason = '') {
-    if (this.closed) return;
-    try { this.send({ t: T.BYE, reason }); } catch {}
+    if (!this.closed) {
+      try { this.send({ t: T.BYE, reason }); } catch {}
+      this._close(reason || 'closed');
+    }
+    // Even if the session was already marked closed (for example after a
+    // JOIN_DENY), still close the transport so no socket or channel leaks.
     try { this.channel.close(); } catch {}
-    this._close(reason || 'closed');
   }
 
   _message(text) {
@@ -56,15 +68,126 @@ export class LanHost extends LanSession {
     // one session for the life of the host: the attached peer changes, the
     // session and the channel do not
     this.peer = null;
+    this.pendingJoins = new Map();
+    this.pendingTimers = new Map();
+    this.pendingTimeoutMs = Number(this.world && this.world.pendingTimeoutMs) > 0
+      ? (Number(this.world.pendingTimeoutMs) | 0) : 60000;
+  }
+
+  _clearPending(id, reason = '', notify = false) {
+    const key = String(id || '');
+    const peer = this.pendingJoins.get(key) || null;
+    const timer = this.pendingTimers.get(key);
+    if (timer) clearTimeout(timer);
+    this.pendingTimers.delete(key);
+    this.pendingJoins.delete(key);
+    if (notify && peer && this.world.onJoinAnswered) {
+      try { this.world.onJoinAnswered(peer, false, reason); } catch {}
+    }
+    return peer;
+  }
+
+  _clearAllPending() {
+    for (const [id] of [...this.pendingJoins]) this._clearPending(id);
+    for (const t of this.pendingTimers.values()) clearTimeout(t);
+    this.pendingTimers.clear();
+    this.pendingJoins.clear();
+  }
+
+  _expirePending(id) {
+    const peer = this.pendingJoins.get(String(id));
+    if (!peer || this.closed) return;
+    const reason = 'The host did not answer.';
+    this._clearPending(peer.id, reason, true);
+    this.send({ t: T.JOIN_DENY, reason });
   }
 
   // a HELLO attaches its sender; a newer peer replaces an older one
-  attachPeer(id) {
+  attachPeer(id, name) {
     const prev = this.peer;
-    this.peer = { id: id || ('peer' + Date.now()) };
+    this.peer = { id: id || ('peer' + Date.now()), name: name ? String(name).slice(0, 32) : undefined };
     this.lastMove = Date.now();
     if (this.world.onPeerAttached) { try { this.world.onPeerAttached(this.peer, prev); } catch {} }
     return this.peer;
+  }
+
+  // The host may refuse, admit, or hold a join for the host's decision. Any
+  // unknown policy result fails closed instead of admitting the guest.
+  requestJoin(m) {
+    const id = String((m && m.id) || ('peer' + Date.now())).slice(0, 64);
+    const name = String((m && m.name) || '').replace(/§./g, '').trim().slice(0, 32);
+    if (this.peer && this.peer.id === id) { this.sendWelcome(); return; }
+    let decision = { action: 'accept' };
+    if (typeof this.world.onJoinRequest === 'function') {
+      let r;
+      try { r = this.world.onJoinRequest({ id, name: name || 'Guest' }); } catch { r = { action: 'deny', reason: 'The host could not check the join.' }; }
+      if (r === false) decision = { action: 'deny' };
+      else if (r === true || r === undefined || r === null) decision = { action: 'accept' };
+      else if (typeof r === 'string') {
+        if (r === 'accept') decision = { action: 'accept' };
+        else if (r === 'ask') decision = { action: 'ask' };
+        else if (r === 'deny') decision = { action: 'deny' };
+        else decision = { action: 'deny', reason: 'The host could not check the join.' };
+      } else if (r && typeof r === 'object') {
+        if (r.action === 'accept') decision = { action: 'accept' };
+        else if (r.action === 'ask') decision = { action: 'ask' };
+        else if (r.action === 'deny') decision = { action: 'deny', reason: r.reason };
+        else decision = { action: 'deny', reason: r.reason || 'The host could not check the join.' };
+      } else decision = { action: 'deny', reason: 'The host could not check the join.' };
+    }
+    if (decision.action === 'deny') {
+      this._clearPending(id);
+      this.send({ t: T.JOIN_DENY, reason: String(decision.reason || 'The host refused the join.') });
+      return;
+    }
+    if (decision.action === 'ask') {
+      const peer = { id, name: name || 'Guest' };
+      if (this.pendingJoins.has(id)) {
+        // Repeated HELLO from the same pending guest: keep the first request.
+        this.send({ t: T.JOIN_WAIT });
+        return;
+      }
+      if (this.pendingJoins.size >= 1) {
+        this.send({ t: T.JOIN_DENY, reason: 'The host is answering another request. Try again shortly.' });
+        return;
+      }
+      this.pendingJoins.set(id, peer);
+      const timer = setTimeout(() => this._expirePending(id), this.pendingTimeoutMs);
+      if (timer && timer.unref) timer.unref();
+      this.pendingTimers.set(id, timer);
+      this.send({ t: T.JOIN_WAIT });
+      if (this.world.onJoinPending) { try { this.world.onJoinPending(peer); } catch {} }
+      return;
+    }
+    this._clearPending(id);
+    this.attachPeer(id, name);
+    this.sendWelcome();
+  }
+
+  acceptJoin(id) {
+    const key = id === undefined || id === null ? [...this.pendingJoins.keys()][0] : String(id);
+    const peer = key !== undefined ? this.pendingJoins.get(key) : null;
+    if (!peer || this.closed) return false;
+    this._clearPending(peer.id);
+    if (this.world.onJoinAnswered) { try { this.world.onJoinAnswered(peer, true); } catch {} }
+    this.attachPeer(peer.id, peer.name);
+    this.sendWelcome();
+    return true;
+  }
+
+  denyJoin(id, reason = 'The host refused the join.') {
+    const key = id === undefined || id === null ? [...this.pendingJoins.keys()][0] : String(id);
+    const peer = key !== undefined ? this.pendingJoins.get(key) : null;
+    if (!peer) return false;
+    this._clearPending(peer.id);
+    if (this.world.onJoinAnswered) { try { this.world.onJoinAnswered(peer, false, reason); } catch {} }
+    this.send({ t: T.JOIN_DENY, reason: String(reason || 'The host refused the join.') });
+    return true;
+  }
+
+  _close(reason) {
+    this._clearAllPending();
+    super._close(reason);
   }
 
   // the guest went away: the session stays open and ready for the next one
@@ -75,7 +198,9 @@ export class LanHost extends LanSession {
     return p;
   }
 
-  _opened() { this.sendWelcome(); }
+  // No welcome at open time: the guest must send HELLO first so the host's
+  // join policy (lock, whitelist, Ask to Join) decides whether to send it.
+  _opened() {}
 
   sendWelcome() {
     const s = this.world.snapshot ? this.world.snapshot() : {};
@@ -91,7 +216,7 @@ export class LanHost extends LanSession {
       gameMode: String(s.gameMode || 'survival'),
       x: Number(s.x) || 0, y: Number(s.y) || 0, z: Number(s.z) || 0,
       yaw: Number(s.yaw) || 0, pitch: Number(s.pitch) || 0,
-      you: String(s.guestName || 'Guest'),
+      you: String(s.guestName || (this.peer && this.peer.name) || 'Guest'),
       host: String(s.hostName || 'Host'),
       hostId: 'host',
     });
@@ -106,15 +231,17 @@ export class LanHost extends LanSession {
 
   _handle(m) {
     if (this.closed) return; // a closed host answers nothing
+    if (m.t === T.HELLO) {
+      // every new guest asks for the world: a same-browser channel has no
+      // buffer, so a welcome sent at open time may reach nobody. The host's
+      // join policy decides whether to send the world, hold the request, or
+      // refuse it.
+      this.requestJoin(m);
+      return;
+    }
+    // A pending, denied, or not-yet-attached guest may not change the world.
+    if (!this.peer) return;
     switch (m.t) {
-      case T.HELLO:
-        // every new guest asks for the world: a same-browser channel has no
-        // buffer, so a welcome sent at open time may reach nobody. Any HELLO
-        // attaches, and a newer one wins, so a stale half-open guest is
-        // harmless.
-        this.attachPeer(m.id);
-        this.sendWelcome();
-        break;
       case T.MOVE:
         this.guest = m;
         this.lastMove = Date.now();
@@ -170,17 +297,32 @@ export class LanHost extends LanSession {
 }
 
 export class LanGuest extends LanSession {
-  constructor(channel, world) {
+  constructor(channel, world, opts = {}) {
     super(channel, world);
     this.welcome = null;
     this.players = [];
+    this.id = String(opts.id || 'guest').slice(0, 64);
+    this.name = String(opts.name || 'Guest').slice(0, 32);
+    this.waiting = false;
   }
 
-  _opened() { this.send({ t: T.HELLO }); }
+  _opened() { this.send({ t: T.HELLO, id: this.id, name: this.name }); }
 
   _handle(m) {
     switch (m.t) {
+      case T.JOIN_WAIT:
+        this.waiting = true;
+        if (this.world.onJoinWait) { try { this.world.onJoinWait(m); } catch {} }
+        break;
+      case T.JOIN_DENY:
+        this.waiting = false;
+        if (this.world.onJoinDenied) { try { this.world.onJoinDenied(m.reason || 'The host refused the join.'); } catch {} }
+        this._close(m.reason || 'The host refused the join.');
+        // Close the transport too: a refused guest must not keep a live link.
+        try { this.channel.close(); } catch {}
+        break;
       case T.WELCOME:
+        this.waiting = false;
         if (this.welcome) return; // one world only
         this.welcome = m;
         if (this.world.onWelcome) this.world.onWelcome(m);

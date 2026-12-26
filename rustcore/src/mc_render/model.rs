@@ -298,6 +298,8 @@ pub fn tint_for(input: &SectionInput, state: u16, tint: i8, x: i32, y: i32, z: i
         ),
         // `short_dry_grass` / `tall_dry_grass`: dry foliage colormap.
         11 => biome_blend(input, x, y, z, TintKind::DryFoliage),
+        // water_cauldron content: biome water tint.
+        12 => biome_blend(input, x, y, z, TintKind::Water),
         _ => 0xff_ffff,
     }
 }
@@ -348,6 +350,10 @@ pub fn should_render_face(input: &SectionInput, state: u16, nstate: u16, dir: us
         return true;
     }
     let nb = input.props_of(nstate);
+    // Fast/fuzzy-off leaves are opaque cubes: every touching face is culled.
+    if !input.fancy && nb.is_leaves {
+        return false;
+    }
     if nb.face_mask & (1 << (dir ^ 1)) != 0 {
         return false;
     }

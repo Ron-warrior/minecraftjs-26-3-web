@@ -31,7 +31,7 @@ import { isEaglerAddress } from '../util/address.js';
 import { C } from '../protocol/packets.js';
 import { Writer, Reader } from '../protocol/buffer.js';
 import { decodeModernGamePacket, unframedMovePos, unframedMovePosRot, unframedMoveRot, unframedMoveStatus, unframedPlayerCommand } from '../protocol/modern-play.js';
-import { unframedClientTickEnd, unframedPlayerAction, unframedUseItemOn, unframedSetCarriedItem, unframedSetCreativeSlot, unframedPunch } from '../protocol/proto-modern.js';
+import { unframedClientTickEnd, unframedPlayerAction, unframedUseItemOn, unframedSetCarriedItem, unframedSetCreativeSlot, unframedPunch, unframedSignUpdate } from '../protocol/proto-modern.js';
 import { initIds263, isIds263Ready, item263Data } from '../world/ids263.js';
 import { initEntities263 } from '../world/entities263.js';
 import { initItemDefaults263 } from '../world/itemDefaults263.js';
@@ -130,7 +130,7 @@ export class Game {
     import('../modules/runtime.js').then(({ loadModule }) => loadModule('multiplayer')).then(({ mod }) => { this.eaglerTextures = new mod.EaglerTextures(this); }).catch(() => {});
     this.handRenderer = new HandRenderer(this);
     this.tileRenderer = new TileEntityRenderer(this);
-    this.renderer.breakContext=()=>({world:this.world,tileRenderer:this.tileRenderer,tileProps:this.tileProps,alternatives:this.settings.blockAlternatives!==false,fancy:!!this.settings.fancyGraphics});
+    this.renderer.breakContext=()=>({world:this.world,tileRenderer:this.tileRenderer,tileProps:this.tileProps,alternatives:this.settings.blockAlternatives!==false,fancy:!!(this.settings.fancyGraphics&&this.settings.fuzzyLeaves!==false)});
     this.commandBlocks = new Map(); // "x,y,z" -> command block tile entity data
     this.pistons = new Pistons(this);
     this.serverPacks = new ServerPacks(this);
@@ -367,7 +367,7 @@ export class Game {
         r.fov = oldRenderer.fov;
         r.aspect = oldRenderer.aspect;
       }
-      r.breakContext = () => ({ world: this.world, tileRenderer: this.tileRenderer, tileProps: this.tileProps, alternatives: this.settings.blockAlternatives !== false, fancy: !!this.settings.fancyGraphics });
+      r.breakContext = () => ({ world: this.world, tileRenderer: this.tileRenderer, tileProps: this.tileProps, alternatives: this.settings.blockAlternatives !== false, fancy: !!(this.settings.fancyGraphics && this.settings.fuzzyLeaves !== false) });
       r.drawEntities = (d, camRot) => this.entityRenderer.draw(d, camRot);
       r.columnLoaded = (cx, cz) => !!this.world.getChunk(cx, cz);
       r.columnRevision = () => this.world._gen;
@@ -638,7 +638,7 @@ export class Game {
     if(this._distantTextures===false&&s.animateDistantTextures!==false&&this.assets.atlasTexture)this.device.updateTexture(this.assets.atlasTexture,this.assets.atlas.data);
     this._distantTextures=s.animateDistantTextures!==false;
     // Minimum and Maximum smooth lighting render the same in 1.8.9 (only 'ambient occlusion on' is checked)
-    const opts = { lodFastLeaves: !!s.lodFastLeaves, fancy: !!s.fancyGraphics, smooth: (s.smoothLighting | 0) > 0 ? 2 : 0, alt: s.blockAlternatives !== false };
+    const opts = { lodFastLeaves: !!s.lodFastLeaves, fancy: !!(s.fancyGraphics && s.fuzzyLeaves !== false), smooth: (s.smoothLighting | 0) > 0 ? 2 : 0, alt: s.blockAlternatives !== false };
     this.assets.setMipmapLevels(s.mipmapLevels === undefined ? 4 : s.mipmapLevels);
     platform().vsync = s.enableVsync !== false;
     const key = JSON.stringify(opts);
@@ -1025,6 +1025,15 @@ export class Game {
   sendArmAnimation() {
     if (this.modernServer) this.send(unframedPunch());
     else this.send(C.armAnimation());
+  }
+  sendUpdateSign(x, y, z, lines, side = 'front') {
+    // Real 26.3 sign_update carries the SignTextSlot (0=back, 1=front);
+    // old 1.8 servers/clients keep the legacy four-JSON-string packet.
+    if (this.modernServer || (this.conn && this.conn.supportsSignUpdate263)) {
+      this.send(unframedSignUpdate(x, y, z, lines, side));
+    } else {
+      this.send(C.updateSign(x, y, z, lines));
+    }
   }
   // 26.3 item id for a legacy stack (needs ids263 data loaded once).
   async ensureModernIds263() {

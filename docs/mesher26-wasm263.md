@@ -111,7 +111,8 @@ full suite:  js 2.075 ms/section, rust 0.812 ms/section, tables 2215 ms once, x2
   JS 2.075 ms/section, Rust 0.812 ms/section, x2.55, tables 2215 ms once).
 - Browser check (cloud browser on 2026-12-18):
   - Live site `https://minecraftjs-26-3-web-7nnkbz.freebuff.site/play`: gate,
-    assets load, and title screen render normally. Not deployed; unchanged.
+    assets load, and title screen render normally. (Historical 2026-12-18
+    check; the live site was redeployed later for item 14/15.)
   - New single-file build served from `dist/play.html`: gate, assets load,
     title screen, singleplayer world creation. In the live world the game
     reported `meshWasm.ok = true`, `builds: 6, rust: 6, fallback: 0`, 71

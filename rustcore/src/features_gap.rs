@@ -773,6 +773,12 @@ pub(crate) unsafe fn j_place_ref(node: i32, origin: &Pos) -> bool {
 pub(crate) unsafe fn eval_gap(type_idx: i32, cfg: i32, origin: &Pos) -> bool {
     let ty = sstr(type_idx);
     let ty = strip_mc(ty);
+    if ty == "template" {
+        return crate::features_tpl::eval_template(cfg, origin);
+    }
+    if ty == "fossil" {
+        return crate::features_tpl::eval_fossil(cfg, origin);
+    }
     if let Some(r) = crate::features_gap_g1::try_eval(ty, cfg, origin) {
         return r;
     }

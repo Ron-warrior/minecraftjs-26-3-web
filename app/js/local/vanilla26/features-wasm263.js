@@ -399,6 +399,35 @@ export function createWasmFeatures263(opts) {
         syncHmOut();
         lastWrites = api.features26.writes() - w0;
         if (rc !== 0) throw new Error('features26_chunk rc ' + rc);
+        // Template/fossil block-entity records (desert well suspicious sand).
+        const recN = api.features26.recordCount ? api.features26.recordCount() : 0;
+        if (recN > 0 && world && typeof world.recordFeatureBlockEntity === 'function') {
+          const recPtr = api.features26.recordsPtr();
+          const rec = new Int32Array(api.mcrsMemory().buffer, recPtr, recN * 8);
+          for (let ri = 0; ri < recN; ri++) {
+            const o = ri * 8;
+            const x = rec[o], y = rec[o + 1], z = rec[o + 2];
+            const block = parsed.strings[rec[o + 3] < 0 ? -1 : rec[o + 3]];
+            if (block === undefined) continue;
+            const kind = rec[o + 4];
+            const lootIdx = rec[o + 5];
+            const loot = lootIdx >= 0 ? parsed.strings[lootIdx] : null;
+            let nbt = null;
+            if (kind === 1) {
+              nbt = { components: {}, id: 'minecraft:brushable_block' };
+            } else if (kind === 2) {
+              nbt = {};
+            }
+            if (nbt !== null) {
+              if (loot !== null && loot !== undefined) nbt.LootTable = loot;
+              if (lootIdx >= 0) {
+                const seed = (BigInt(rec[o + 7] >>> 0) << 32n) | BigInt(rec[o + 6] >>> 0);
+                nbt.LootTableSeed = BigInt.asIntN(64, seed);
+              }
+              world.recordFeatureBlockEntity(x, y, z, block, nbt);
+            }
+          }
+        }
         const mask = api.features26.dirty();
         if (mask) {
           for (let ci = 0; ci < NCH; ci++) {

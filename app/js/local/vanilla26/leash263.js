@@ -7,9 +7,9 @@
 // a fence knot re-leashes every player-leashed entity in range).
 //
 // Leash knot entity: 26.3 registry `leash_knot` id 77, width 0.375, height
-// 0.5. Holder objects stored on mobs/boats are plain JSON so mobs.packMob:
-//   { type: 'player' }                       (holder is the player)
-//   { type: 'fence', x, y, z }               (holder is a fence knot block pos)
+// 0.5. Holder descriptors stored on mobs/boats are plain JSON in mobs.packMob
+// and cover every 26.3 holder type: player, fence knot (`{ type: 'fence', x,
+// y, z }`), mob, boat, happy_ghast and generic entity holders (id/UUID).
 // Leash links use the existing wire packet
 //   { name: 'attach_entity', entityId: targetId, vehicleId: holderEid, leash:
 //   true }  (vehicleId 0 clears it; the player holder id on the wire is 1,
@@ -18,6 +18,7 @@
 import { getEntity263ByName } from '../../world/entities263.js';
 import { blockName263 } from '../../world/ids263.js';
 import { baseEntityValues263, spawnMeta263 } from './other-meta263.js';
+import { sendMobMeta263 } from './mob-meta263.js';
 import { playSound263 as emitSound263 } from './sounds263.js';
 import { mobName263 } from '../mobs.js';
 
@@ -105,17 +106,69 @@ function isTamed263(m) {
   return false;
 }
 
-function isMobControlled263(m) {
+function isMobLike263(p, s = null) {
+  if (!p || typeof p === 'object') {
+    if (!p) return false;
+    if (p.mob === true) return true;
+    if (p.kind === 'player' || p.kind === 'boat' || p.type === 'player' || p.entityName === 'player' || p.name === 'player') return false;
+    if (Number.isFinite(p.id) && s) {
+      if (s.mobs?.list?.has(p.id | 0)) return true;
+      if (s.boats instanceof Map && s.boats.has(p.id | 0)) return false;
+    }
+    if (typeof p.type === 'number' && mobName263(p.type | 0)) return true;
+    if (typeof p.type === 'string' && p.type) {
+      const bt = bare(p.type);
+      if (bt && bt !== 'player' && bt !== 'boat' && bt !== 'leash_knot') {
+        try { if (getEntity263ByName(bt)?.type === 'mob') return true; } catch {}
+      }
+    }
+    for (const raw of [p.entityName263, p.name263, p.entityName, p.name]) {
+      if (!raw) continue;
+      const b = bare(raw);
+      if (!b) continue;
+      if (b === 'player' || b === 'boat' || b.endsWith('_boat') || b.endsWith('_raft') || b === 'leash_knot') return false;
+      if (mobNameOf263(p) === b) return true;
+      try { if (getEntity263ByName(b)?.type === 'mob') return true; } catch {}
+      if (b === 'happy_ghast' || /^(zombie|camel|pig|sheep|cow|chicken|horse|donkey|mule|wolf|cat|llama|zombie_horse|camel_husk)$/.test(b)) return true;
+    }
+    if (typeof p.isMob === 'function') { try { return !!p.isMob(); } catch {} }
+    if (typeof p.isMob === 'boolean') return p.isMob;
+  }
+  return false;
+}
+
+/**
+ * Real 26.3 ZombieHorse/CamelHusk/AbstractNautilus isMobControlled():
+ * getFirstPassenger() instanceof Mob. Uses the live first-passenger/rider
+ * state when present, then the legacy helper fields.
+ */
+export function isMobControlled263(m, s = null) {
   if (!m) return false;
   if (typeof m.isMobControlled === 'function') { try { return !!m.isMobControlled(); } catch {} }
-  if (typeof m.mobControlled === 'boolean') return m.mobControlled;
+  const has = (k) => Object.prototype.hasOwnProperty.call(m, k);
+  if (has('firstPassenger')) return isMobLike263(m.firstPassenger, s);
+  // The live server records a mob jockey as m.rider (id) and m.riderOf on it.
+  if (has('rider') && m.rider !== null && m.rider !== undefined && m.rider !== 0 && m.rider !== false) {
+    if (typeof m.rider === 'number') {
+      if (s && s.mobs?.list) return s.mobs.list.has(m.rider | 0);
+      return m.rider > 0;
+    }
+    return isMobLike263(m.rider, s);
+  }
+  if (s && s.mobs?.list && Number.isFinite(m.id)) {
+    for (const p of s.mobs.list.values()) {
+      if (p && p.riderOf === m.id && isMobLike263(p, s)) return true;
+    }
+  }
   const ps = [];
-  for (const k of ['firstPassenger', 'passenger', 'controllingPassenger', 'controller']) {
+  for (const k of ['passenger', 'controllingPassenger', 'controller']) {
     if (m[k]) ps.push(m[k]);
   }
   if (Array.isArray(m.passengers)) ps.push(...m.passengers);
   if (Array.isArray(m.riders)) ps.push(...m.riders);
-  return ps.some((p) => p && (typeof p.type === 'number' || typeof p.entityName263 === 'string' || typeof p.name263 === 'string' || p.mob === true));
+  if (ps.some((p) => isMobLike263(p, s))) return true;
+  if (typeof m.mobControlled === 'boolean') return m.mobControlled;
+  return false;
 }
 
 function isAngry263(m) {
@@ -125,16 +178,70 @@ function isAngry263(m) {
   return (m.anger | 0) > 0 || (m.angerTime | 0) > 0;
 }
 
-function isAggravated263(m) {
+// Real 26.3 brain memory lookup: ANGRY_AT (UUID with expiry) or ATTACK_TARGET.
+function brainHasMemory263(m, name) {
   if (!m) return false;
+  const keys = name === 'ANGRY_AT' ? ['ANGRY_AT', 'angry_at', 'angryAt'] : ['ATTACK_TARGET', 'attack_target', 'attackTarget'];
+  const present = (v) => v !== undefined && v !== null && v !== false;
+  if (m.brain) {
+    const b = m.brain;
+    if (typeof b.hasMemoryValue === 'function') {
+      for (const k of keys) { try { if (b.hasMemoryValue(k)) return true; } catch {} }
+    }
+    const mem = b.memories || b.memory || b;
+    if (mem instanceof Map) {
+      for (const k of keys) {
+        if (!mem.has(k)) continue;
+        const v = mem.get(k);
+        if (present(v)) return true;
+      }
+    } else if (mem && typeof mem === 'object') {
+      for (const k of keys) {
+        if (!Object.prototype.hasOwnProperty.call(mem, k)) continue;
+        const v = mem[k];
+        if (v && typeof v === 'object' && !Array.isArray(v) && (v.expiresAt !== undefined || v.expiry !== undefined || v.expiresIn !== undefined)) {
+          const exp = v.expiresAt ?? v.expiry ?? v.expiresIn;
+          if (exp !== null && exp !== undefined && Number.isFinite(exp) && Number.isFinite(m.tickCount) && exp <= m.tickCount) continue;
+          if (v.value === null || v.value === undefined) continue;
+        }
+        if (present(v)) return true;
+      }
+    }
+  }
+  if (m.memories instanceof Map || (m.memories && typeof m.memories === 'object')) {
+    const mem = m.memories;
+    if (mem instanceof Map) {
+      for (const k of keys) if (present(mem.get(k))) return true;
+    } else {
+      for (const k of keys) if (present(mem[k])) return true;
+    }
+  }
+  return false;
+}
+
+function hasBrainData263(m) {
+  return !!(m && (m.brain || (m.memories && typeof m.memories === 'object')));
+}
+
+/**
+ * Real 26.3 AbstractNautilus.isAggravated(): brain has ANGRY_AT or
+ * ATTACK_TARGET memory. When no brain memory store exists on the live mob,
+ * fall back to the server's target/anger fields that drive that memory.
+ */
+export function isAggravated263(m) {
+  if (!m) return false;
+  if (hasBrainData263(m)) return brainHasMemory263(m, 'ANGRY_AT') || brainHasMemory263(m, 'ATTACK_TARGET');
   if (m.aggravated === true || m.angry === true) return true;
   if ((m.anger | 0) > 0 || (m.angerTime | 0) > 0) return true;
+  if (m.angryAt !== undefined && m.angryAt !== null && m.angryAt !== 0 && m.angryAt !== false) return true;
+  if (m.ANGER_AT !== undefined && m.ANGER_AT !== null) return true;
+  if (m.attackTarget !== undefined && m.attackTarget !== null && m.attackTarget !== 0 && m.attackTarget !== false) return true;
   if (m.target && m.target !== 0) return true;
   return false;
 }
 
 /** Real 26.3 Leashable.canBeLeashed() for a live mob object. */
-export function mobCanBeLeashed263(m) {
+export function mobCanBeLeashed263(m, s = null) {
   if (!m) return false;
   if (typeof m.canBeLeashed === 'function') { try { return !!m.canBeLeashed(); } catch {} }
   if (typeof m.canBeLeashed === 'boolean') return m.canBeLeashed;
@@ -142,9 +249,9 @@ export function mobCanBeLeashed263(m) {
   if (!name) return LEASHABLE_LEGACY_TYPES.has(m.type | 0);
   // Explicit 26.3 overrides.
   if (name === 'wolf') return !isAngry263(m);
-  if (name === 'zombie_horse') return isTamed263(m) || !isMobControlled263(m);
-  if (name === 'camel_husk') return !isMobControlled263(m);
-  if (name === 'zombie_nautilus') return !isAggravated263(m) && !isMobControlled263(m);
+  if (name === 'zombie_horse') return isTamed263(m) || !isMobControlled263(m, s);
+  if (name === 'camel_husk') return !isMobControlled263(m, s);
+  if (name === 'zombie_nautilus') return !isAggravated263(m) && !isMobControlled263(m, s);
   if (name === 'hoglin') return true;
   if (name === 'squid' || name === 'glow_squid' || name === 'axolotl' || name === 'dolphin') return true;
   if (WATER_ANIMAL_NO_LEASH263.has(name)) return false;
@@ -155,15 +262,15 @@ export function mobCanBeLeashed263(m) {
 export function canBeLeashed263(s, target) {
   if (!target) return false;
   if (target.entity && (target.kind === 'mob' || target.kind === 'boat')) {
-    return target.kind === 'boat' ? true : mobCanBeLeashed263(target.entity);
+    return target.kind === 'boat' ? true : mobCanBeLeashed263(target.entity, s);
   }
   const t = typeof target === 'object' ? (s.mobs?.list?.get(target.id | 0) || target) : null;
   if (t) {
     if (s.boats instanceof Map && s.boats.has(t.id | 0)) return true;
-    return mobCanBeLeashed263(t);
+    return mobCanBeLeashed263(t, s);
   }
   const id = target | 0;
-  if (s.mobs && s.mobs.list && s.mobs.list.has(id)) return mobCanBeLeashed263(s.mobs.list.get(id));
+  if (s.mobs && s.mobs.list && s.mobs.list.has(id)) return mobCanBeLeashed263(s.mobs.list.get(id), s);
   if (s.boats instanceof Map && s.boats.has(id)) return true;
   return false;
 }
@@ -284,23 +391,162 @@ function allTrackedLeashTargets263(s) {
   return out;
 }
 
+function uuidEq263(a, b) {
+  if (a === null || a === undefined || b === null || b === undefined) return false;
+  if (a === b) return true;
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+}
+
+function isHappyGhast263(name, ent) {
+  if (bare(name) === 'happy_ghast') return true;
+  if (!ent) return false;
+  return bare(ent.name263 || ent.entityName || ent.name || '') === 'happy_ghast' || mobNameOf263(ent) === 'happy_ghast';
+}
+
+// Resolve a holder descriptor/raw holder to the live entity on this server.
+// The real 26.3 LeashData stores a block pos for a fence knot and a UUID for
+// every other entity holder (mob, boat, happy ghast, player). Local saves also
+// keep stable entity ids so a same-dimension restore can resolve immediately.
+function resolveLiveHolderEntity263(s, holder) {
+  if (!holder || !s) return null;
+  if (typeof holder === 'number') {
+    if ((holder | 0) === 1) return { kind: 'player', id: 1, entity: null, name: 'player' };
+    const id = holder | 0;
+    if (s.mobs?.list?.has(id)) return { kind: 'mob', id, entity: s.mobs.list.get(id), name: mobNameOf263(s.mobs.list.get(id)) };
+    if (s.boats instanceof Map && s.boats.has(id)) return { kind: 'boat', id, entity: s.boats.get(id), name: bare(s.boats.get(id).entityName || 'boat') };
+    return null;
+  }
+  if (typeof holder === 'string') return bare(holder) === 'player' ? { kind: 'player', id: 1, entity: null, name: 'player' } : null;
+  if (typeof holder !== 'object') return null;
+  if (holder.type === 'player') return { kind: 'player', id: 1, entity: null, name: 'player' };
+  if (holder.type === 'fence') return null;
+  if (holder.entity && typeof holder.entity === 'object') {
+    const e = holder.entity;
+    const kind = holder.kind === 'boat' || holder.entityKind === 'boat' ? 'boat' : 'mob';
+    return { kind, id: Number.isFinite(e.id) ? e.id | 0 : (Number.isFinite(holder.id) ? holder.id | 0 : 0), entity: e, name: mobNameOf263(e) || bare(e.entityName || e.name || holder.name || '') || null };
+  }
+  const kindHint = holder.kind || holder.entityKind || (holder.type === 'boat' ? 'boat' : null);
+  const id = Number.isFinite(holder.id) ? holder.id | 0 : (Number.isFinite(holder.entityId) ? holder.entityId | 0 : null);
+  const findId = (idv) => {
+    if (idv === null) return null;
+    if (kindHint === 'boat') {
+      if (s.boats instanceof Map && s.boats.has(idv)) return { kind: 'boat', id: idv, entity: s.boats.get(idv), name: bare(s.boats.get(idv).entityName || 'boat') };
+      if (holder.type !== 'boat' && s.mobs?.list?.has(idv)) return { kind: 'mob', id: idv, entity: s.mobs.list.get(idv), name: mobNameOf263(s.mobs.list.get(idv)) };
+    } else {
+      if (s.mobs?.list?.has(idv)) return { kind: 'mob', id: idv, entity: s.mobs.list.get(idv), name: mobNameOf263(s.mobs.list.get(idv)) };
+      if (s.boats instanceof Map && s.boats.has(idv)) return { kind: 'boat', id: idv, entity: s.boats.get(idv), name: bare(s.boats.get(idv).entityName || 'boat') };
+    }
+    return null;
+  };
+  let found = findId(id);
+  if (found) return found;
+  if (holder.uuid && s.mobs?.list) {
+    for (const [mid, m] of s.mobs.list) {
+      if (m && uuidEq263(m.uuid, holder.uuid)) return { kind: 'mob', id: mid | 0, entity: m, name: mobNameOf263(m) };
+    }
+  }
+  if (holder.uuid && s.boats instanceof Map) {
+    for (const [bid, b] of s.boats) {
+      if (b && uuidEq263(b.uuid, holder.uuid)) return { kind: 'boat', id: bid | 0, entity: b, name: bare(b.entityName || 'boat') };
+    }
+  }
+  return null;
+}
+
+/**
+ * Canonical persisted holder descriptor for every 26.3 holder kind:
+ *   player (UUID on the wire), fence knot {x,y,z}, or an entity holder
+ *   (mob, boat, happy ghast) carrying type/kind, live id, UUID and geometry.
+ * Legacy {type:'player'|'fence'} forms stay byte-identical on round trip.
+ */
+export function normalizeLeashHolder263(holder, s = null) {
+  if (holder === null || holder === undefined) return null;
+  if (typeof holder === 'number' || (typeof holder === 'string' && /^\d+$/.test(holder))) {
+    const id = holder | 0;
+    if (id === 1) return { type: 'player' };
+    const live = resolveLiveHolderEntity263(s, id);
+    if (!live) return { type: 'entity', id };
+    return normalizeLeashHolder263({ type: live.kind === 'boat' ? 'boat' : (live.name === 'happy_ghast' ? 'happy_ghast' : 'mob'), kind: live.kind, id, entity: live.entity, name: live.name }, s);
+  }
+  if (typeof holder === 'string') {
+    const b = bare(holder);
+    if (!b) return null;
+    if (b === 'player') return { type: 'player' };
+    return { type: b === 'happy_ghast' ? 'happy_ghast' : 'mob', kind: 'mob', name: b };
+  }
+  if (typeof holder !== 'object') return null;
+  const type = holder.type;
+  if (type === 'player') {
+    const out = { type: 'player' };
+    if (holder.uuid !== undefined) out.uuid = holder.uuid;
+    else if (s && s.playerUuid !== undefined) out.uuid = s.playerUuid;
+    return out;
+  }
+  if (type === 'fence') {
+    if (!Number.isFinite(holder.x) || !Number.isFinite(holder.y) || !Number.isFinite(holder.z)) return null;
+    return { type: 'fence', x: holder.x | 0, y: holder.y | 0, z: holder.z | 0 };
+  }
+  const live = resolveLiveHolderEntity263(s, holder);
+  const ent = live && live.entity ? live.entity : (holder.entity && typeof holder.entity === 'object' ? holder.entity : null);
+  const src = ent || holder;
+  let kind = live ? live.kind : (holder.kind || holder.entityKind || (type === 'boat' ? 'boat' : ((type === 'mob' || type === 'happy_ghast') ? 'mob' : 'entity')));
+  const name = bare(holder.name || holder.entityName || '') || (ent ? (mobNameOf263(ent) || bare(ent.entityName || ent.name || '') || null) : null) || (type === 'happy_ghast' ? 'happy_ghast' : null);
+  let outType;
+  if (type === 'happy_ghast' || isHappyGhast263(name, ent)) outType = 'happy_ghast';
+  else if (kind === 'boat' || type === 'boat' || type === 'entity_boat') outType = 'boat';
+  else if (live || ent || type === 'mob') { if (kind !== 'boat' && kind !== 'entity') outType = 'mob'; else if (type === 'mob') outType = 'mob'; else outType = 'entity'; }
+  else if (type === 'entity') outType = (holder.id !== undefined || holder.uuid !== undefined) ? 'entity' : null;
+  else if (type === undefined) outType = null;
+  else outType = type;
+  if (!outType) return null;
+  const out = { type: outType };
+  if (kind) out.kind = kind;
+  const id = live && Number.isFinite(live.id) && live.id ? live.id | 0
+    : (Number.isFinite(holder.id) ? holder.id | 0 : (Number.isFinite(holder.entityId) ? holder.entityId | 0 : (Number.isFinite(holder.eid) ? holder.eid | 0 : null)));
+  if (id !== null && id > 0) out.id = id;
+  if (holder.uuid !== undefined) out.uuid = Array.isArray(holder.uuid) ? holder.uuid.slice() : holder.uuid;
+  else if (ent && ent.uuid !== undefined) out.uuid = Array.isArray(ent.uuid) ? ent.uuid.slice() : ent.uuid;
+  if (name) out.name = name;
+  for (const k of ['x', 'y', 'z', 'width', 'height', 'yaw']) {
+    const v = ent && Number.isFinite(ent[k]) ? ent[k] : holder[k];
+    if (Number.isFinite(v)) out[k] = v;
+  }
+  return out;
+}
+
+/** Restore helper for saved holder rows (used by boat/mob load paths). */
+export function restoreLeashHolder263(holder, s = null) {
+  return normalizeLeashHolder263(holder, s);
+}
+
+/** Stable key for syncing leash link packets across saves/restores. */
+export function leashHolderKey263(holder) {
+  if (!holder) return '';
+  if (typeof holder !== 'object') return String(holder);
+  if (holder.type === 'player') return 'p';
+  if (holder.type === 'fence') return `f${holder.x | 0},${holder.y | 0},${holder.z | 0}`;
+  const id = Number.isFinite(holder.id) ? holder.id | 0 : (Number.isFinite(holder.eid) ? holder.eid | 0 : '');
+  const uuid = holder.uuid !== undefined ? JSON.stringify(holder.uuid) : '';
+  return `${holder.type || holder.kind || 'e'}:${holder.kind || ''}:${id}:${uuid}`;
+}
+
 /** Every leashable entity the server tracks (mobs + boats), as descriptors. */
 export function leashableTargets263(s) {
   return allTrackedLeashTargets263(s).filter((t) =>
-    t.kind === 'boat' || mobCanBeLeashed263(t.entity) || !!t.entity.leashHolder);
+    t.kind === 'boat' || mobCanBeLeashed263(t.entity, s) || !!t.entity.leashHolder);
 }
 
 /** Find a target descriptor for a mob/boat object or id. */
 export function asLeashTarget263(s, target) {
   if (!target) return null;
   if (target.entity && target.kind === 'mob') {
-    return mobCanBeLeashed263(target.entity) && (target.entity.health | 0) > 0 ? target : null;
+    return mobCanBeLeashed263(target.entity, s) && (target.entity.health | 0) > 0 ? target : null;
   }
   if (target.entity && target.kind === 'boat') return target;
   const id = typeof target === 'object' ? (target.id | 0) : (target | 0);
   if (s.mobs && s.mobs.list && s.mobs.list.has(id)) {
     const m = s.mobs.list.get(id);
-    if (m && mobCanBeLeashed263(m) && (m.health | 0) > 0) return { kind: 'mob', id, entity: m };
+    if (m && mobCanBeLeashed263(m, s) && (m.health | 0) > 0) return { kind: 'mob', id, entity: m };
   }
   if (s.boats instanceof Map && s.boats.has(id)) return { kind: 'boat', id, entity: s.boats.get(id) };
   return null;
@@ -308,7 +554,7 @@ export function asLeashTarget263(s, target) {
 
 /** Targets currently attached to the player. */
 export function playerLeashedTargets263(s) {
-  return allTrackedLeashTargets263(s).filter((t) => t.entity.leashHolder && t.entity.leashHolder.type === 'player');
+  return allTrackedLeashTargets263(s).filter((t) => t.entity.leashHolder && normalizeLeashHolder263(t.entity.leashHolder, s)?.type === 'player');
 }
 
 /** Targets attached to a fence knot at x,y,z. */
@@ -352,19 +598,34 @@ function entityDims263(t) {
 
 function holderDims263(s, holder) {
   if (!holder) return null;
-  if (holder.type === 'fence') {
+  const n = (typeof holder === 'object' ? holder : normalizeLeashHolder263(holder, s)) || holder;
+  if (n.type === 'fence') {
     return {
       // LeashFenceKnotEntity.recalculateBoundingBox: block centre X/Z, +0.375 Y.
-      x: (holder.x | 0) + 0.5, y: (holder.y | 0) + 0.375, z: (holder.z | 0) + 0.5,
+      x: (n.x | 0) + 0.5, y: (n.y | 0) + 0.375, z: (n.z | 0) + 0.5,
       width: 0.375, height: 0.5, yaw: 0,
     };
   }
-  if (holder.type === 'happy_ghast' || holder.entity || holder.type === 'mob') {
-    const ent = holder.entity || holder;
+  if (n.type === 'player') {
+    const p = s.pos || { x: 0, y: 0, z: 0 };
+    return {
+      x: p.x || 0, y: p.y || 0, z: p.z || 0,
+      width: Number.isFinite(p.width) ? p.width : 0.6,
+      height: Number.isFinite(p.height) ? p.height : 1.8,
+      yaw: p.yaw || 0,
+    };
+  }
+  const live = resolveLiveHolderEntity263(s, n);
+  const ent = live && live.entity ? live.entity : (n.entity && typeof n.entity === 'object' ? n.entity : n);
+  const isGhast = isHappyGhast263(n.name, ent) || n.type === 'happy_ghast';
+  const isBoat = n.type === 'boat' || n.kind === 'boat' || (live && live.kind === 'boat');
+  const dw = isGhast ? 4.0 : (isBoat ? 1.375 : 0.6);
+  const dh = isGhast ? 4.0 : (isBoat ? 0.5625 : 1.8);
+  if (ent || n.type === 'happy_ghast' || n.type === 'mob' || n.type === 'boat' || n.type === 'entity') {
     return {
       x: ent.x || 0, y: ent.y || 0, z: ent.z || 0,
-      width: Number.isFinite(ent.width) ? ent.width : 4.0,
-      height: Number.isFinite(ent.height) ? ent.height : 4.0,
+      width: Number.isFinite(ent.width) ? ent.width : dw,
+      height: Number.isFinite(ent.height) ? ent.height : dh,
       yaw: ent.yaw || 0,
     };
   }
@@ -603,17 +864,75 @@ function holderEntityId263(s, holder) {
     }
     return emitLeashKnot263(s, knot);
   }
+  const live = resolveLiveHolderEntity263(s, holder);
+  if (live && live.kind !== 'player' && live.id) return live.id | 0;
+  if (Number.isFinite(holder.id) && (holder.id | 0) > 0) return holder.id | 0;
   return 0;
+}
+
+/**
+ * Real 26.3 Entity.notifyLeashHolder hook. HappyGhast sets leashHolderTime
+ * to 5 when holding a quad-leash entity and exposes IS_LEASH_HOLDER metadata.
+ */
+export function notifyLeashHolder263(s, holder, target) {
+  const live = resolveLiveHolderEntity263(s, holder);
+  if (!live || live.kind !== 'mob' || !live.entity) return false;
+  const ent = live.entity;
+  const name = mobNameOf263(ent) || bare(live.name || holder && holder.name || '');
+  if (name !== 'happy_ghast' || !supportQuadLeash263(target)) return false;
+  ent.leashHolderTime = 5;
+  if (ent.isLeashHolder263 !== true) {
+    ent.isLeashHolder263 = true;
+    try { sendMobMeta263(s, ent, { fields: ['is_leash_holder'] }); } catch {}
+  }
+  return true;
+}
+
+/** HappyGhast.tick: decrement leashHolderTime and sync IS_LEASH_HOLDER. */
+export function tickHappyGhastLeashHolder263(s) {
+  if (!s || !s.mobs || !s.mobs.list) return 0;
+  let n = 0;
+  for (const m of s.mobs.list.values()) {
+    if (!m || (m.type | 0) !== 135) continue;
+    if ((m.leashHolderTime | 0) > 0) m.leashHolderTime = (m.leashHolderTime | 0) - 1;
+    const flag = (m.leashHolderTime | 0) > 0;
+    const prev = m.isLeashHolder263 === undefined ? false : !!m.isLeashHolder263;
+    if (prev !== flag) {
+      m.isLeashHolder263 = flag;
+      try { sendMobMeta263(s, m, { fields: ['is_leash_holder'] }); } catch {}
+      n++;
+    }
+  }
+  return n;
 }
 
 /** Attach (or keep) a target on the given holder. Does not check distance. */
 export function setLeashHolder263(s, target, holder, { emit = true } = {}) {
   const t = asLeashTarget263(s, target);
   if (!t || !holder) return false;
-  t.entity.leashHolder = holder;
-  if (emit) sendLink263(s, t.id, holderEntityId263(s, holder));
+  const h = normalizeLeashHolder263(holder, s);
+  if (!h) return false;
+  if (h.id !== undefined && h.type !== 'player' && h.type !== 'fence' && h.id === t.id) return false;
+  t.entity.leashHolder = h;
+  t.entity.leashUnresolvedTicks = 0;
+  const holderId = holderEntityId263(s, h);
+  if (emit && holderId > 0) sendLink263(s, t.id, holderId);
   try { s.markDirty && s.markDirty(); } catch {}
   return true;
+}
+
+/** True when a target can attach to holder: real Leashable.canHaveALeashAttachedTo. */
+export function canHaveALeashAttachedTo263(s, target, holder) {
+  if (!s || !target || !holder) return false;
+  const t = asLeashTarget263(s, target);
+  if (!t) return false;
+  const h = normalizeLeashHolder263(holder, s);
+  if (!h) return false;
+  if (h.type !== 'player' && h.type !== 'fence' && h.id !== undefined && h.id === t.id) return false;
+  const tc = centerOfTarget263(t);
+  const hc = holderCenter263(s, h);
+  if (!hc) return false;
+  return dist263(tc, hc) <= leashSnapDistance263(t);
 }
 
 /** Remove a leash and optionally drop one lead at the entity. */
@@ -621,6 +940,7 @@ export function clearLeash263(s, target, { dropLead = true, sound = true } = {})
   const t = asLeashTarget263(s, target);
   if (!t || !t.entity.leashHolder) return false;
   t.entity.leashHolder = null;
+  t.entity.leashUnresolvedTicks = 0;
   sendLink263(s, t.id, 0);
   const c = centerOfTarget263(t);
   if (sound) playSound263(s, 'item.lead.untied', c.x, c.y, c.z, 1, 1, t.id);
@@ -632,13 +952,39 @@ export function clearLeash263(s, target, { dropLead = true, sound = true } = {})
 /**
  * Use a lead on a mob or boat. Returns { handled, action }:
  *   action 'leashed' when it is now tied to the player, 'released' when it
- *   was tied to the player and is now free.
+ *   was tied to the player, 'leashed_to_entity' when sneak-use tied the
+ *   player's other leashed entities to the target entity.
  */
 export function useLeadOnTarget263(s, target, stack) {
   if (!isLead263(stack)) return { handled: false, action: 'none' };
   const t = asLeashTarget263(s, target);
   if (!t) return { handled: false, action: 'none' };
-  const holder = t.entity.leashHolder;
+  // Entity.interact: sneak-use on a leashable mob/boat binds the player's
+  // currently leashed entities in the 32-block cube to that entity (26.3
+  // entity-to-entity leashing). Ghastlings cannot hold leashes.
+  if (s.sneaking) {
+    const canHold = t.kind === 'boat' || (mobCanBeLeashed263(t.entity, s) && (t.entity.health | 0) > 0 && !(t.entity.baby | 0));
+    if (canHold) {
+      const tc = centerOfTarget263(t);
+      const holder = normalizeLeashHolder263(t, s);
+      const half = LEASH263.bindRange / 2;
+      const held = playerLeashedTargets263(s).filter((x) => {
+        if (x.id === t.id && x.kind === t.kind) return false;
+        const c = centerOfTarget263(x);
+        return Math.abs(c.x - tc.x) <= half && Math.abs(c.y - tc.y) <= half && Math.abs(c.z - tc.z) <= half;
+      });
+      let tied = 0;
+      for (const x of held) {
+        if (!canHaveALeashAttachedTo263(s, x, holder)) continue;
+        if (setLeashHolder263(s, x, holder)) tied++;
+      }
+      if (tied > 0) {
+        playSound263(s, 'item.lead.tied', tc.x, tc.y, tc.z, 1, 1, t.kind === 'mob' ? t.id : undefined);
+        return { handled: true, action: 'leashed_to_entity', count: tied };
+      }
+    }
+  }
+  const holder = normalizeLeashHolder263(t.entity.leashHolder, s);
   if (holder && holder.type === 'player') {
     clearLeash263(s, t, { dropLead: true, sound: false });
     playSound263(s, 'item.lead.untied', centerOfTarget263(t).x, centerOfTarget263(t).y, centerOfTarget263(t).z, 1, 1, t.id);
@@ -687,7 +1033,7 @@ export function bindPlayerMobs263(s, x, y, z) {
   const center = { x: bx + 0.5, y: by + 0.5, z: bz + 0.5 };
   const half = LEASH263.bindRange / 2;
   const victims = playerLeashedTargets263(s).filter((t) => {
-    if (t.kind === 'mob' && !mobCanBeLeashed263(t.entity)) return false;
+    if (t.kind === 'mob' && !mobCanBeLeashed263(t.entity, s)) return false;
     const c = centerOfTarget263(t);
     return Math.abs(c.x - center.x) <= half && Math.abs(c.y - center.y) <= half && Math.abs(c.z - center.z) <= half;
   });
@@ -741,34 +1087,66 @@ export function cutLeash263(s, target, stack) {
     return cut;
   }
   const t = asLeashTarget263(s, target);
-  if (t && t.entity.leashHolder) {
-    clearLeash263(s, t, { dropLead: true, sound: true });
-    cut = 1;
+  if (t) {
+    if (t.entity.leashHolder) {
+      clearLeash263(s, t, { dropLead: true, sound: true });
+      cut++;
+    }
+    // Entity.shearOffAllLeashConnections: shears on a holder also cut every
+    // leash pointing at that entity.
+    for (const x of allTrackedLeashTargets263(s)) {
+      if (x === t || !x.entity.leashHolder) continue;
+      const h = normalizeLeashHolder263(x.entity.leashHolder, s);
+      if (!h) continue;
+      const live = resolveLiveHolderEntity263(s, h);
+      const same = live && live.entity && live.entity === t.entity
+        || (h.id !== undefined && h.id === t.id && (h.type === 'mob' || h.type === 'happy_ghast' || h.type === 'entity') === (t.kind === 'mob'));
+      if (!same) continue;
+      clearLeash263(s, x, { dropLead: true, sound: false });
+      cut++;
+    }
   }
   return cut;
 }
 
+function entityHolderMove263(s, holder, live, prevMap, nextPrev) {
+  if (!live || !live.entity) return [0, 0, 0];
+  const key = leashHolderKey263(holder);
+  const c = holderCenter263(s, holder);
+  if (!c) return [0, 0, 0];
+  const prev = prevMap.get(key);
+  nextPrev.set(key, { x: c.x, y: c.y, z: c.z });
+  return prev ? [c.x - prev.x, c.y - prev.y, c.z - prev.z] : [0, 0, 0];
+}
+
 /**
- * Tick every leash: snap past 12 blocks (drop the lead, sound item.lead.break),
- * drop leashes whose fence is gone, and remove empty knots.
- * Returns { checked, snapped, released, knotsRemoved }.
+ * Tick every leash: snap past the holder's snap distance (12, HappyGhast 16;
+ * drop the lead, sound item.lead.break), drop leashes whose holder is gone,
+ * apply real spring physics for player, entity and fence holders, and remove
+ * empty knots. Returns { checked, snapped, released, knotsRemoved, pulled }.
  */
 export function tickLeash263(s) {
   const stats = { checked: 0, snapped: 0, released: 0, knotsRemoved: 0, pulled: 0 };
   if (!s) return stats;
+  tickHappyGhastLeashHolder263(s);
   // Player getKnownMovement(): track the player's per-tick position delta.
   let playerMove = [0, 0, 0];
   if (s.pos && s._leashPrevPos) {
     playerMove = [(s.pos.x || 0) - s._leashPrevPos.x, (s.pos.y || 0) - s._leashPrevPos.y, (s.pos.z || 0) - s._leashPrevPos.z];
   }
+  const prevMap = s._leashHolderPrev instanceof Map ? s._leashHolderPrev : new Map();
+  const nextPrev = new Map();
   const targets = allTrackedLeashTargets263(s);
   for (const t of targets) {
-    const holder = t.entity.leashHolder;
+    let holder = normalizeLeashHolder263(t.entity.leashHolder, s);
     if (!holder) continue;
+    if (holder !== t.entity.leashHolder) t.entity.leashHolder = holder;
     stats.checked++;
     const c = centerOfTarget263(t);
     let holderAt = null;
     let snapped = false;
+    let holderMove = [0, 0, 0];
+    let holderEntityId;
     if (holder.type === 'fence') {
       const knot = fenceKnotAt263(s, holder.x, holder.y, holder.z);
       if (!knot || !isFenceAt263(s, holder.x, holder.y, holder.z)) {
@@ -786,8 +1164,44 @@ export function tickLeash263(s) {
       }
     } else if (holder.type === 'player') {
       holderAt = holderCenter263(s, holder);
+      holderMove = playerMove;
       if (dist263(c, holderAt) > leashSnapDistance263(t)) {
         playSound263(s, 'item.lead.break', holderAt.x, holderAt.y, holderAt.z, 1, 1);
+        clearLeash263(s, t, { dropLead: true, sound: false });
+        stats.snapped++;
+        snapped = true;
+      }
+    } else {
+      // Entity holder (mob, boat, happy ghast). The real saved form is a UUID;
+      // a holder that has not loaded yet retries until tickCount passes 100,
+      // then drops its lead (Leashable.restoreLeashFromSave).
+      const live = resolveLiveHolderEntity263(s, holder);
+      if (!live || !live.entity) {
+        const wait = ((t.entity.leashUnresolvedTicks | 0) + 1);
+        t.entity.leashUnresolvedTicks = wait;
+        if (wait > 100) {
+          const drop = !(s.rules && s.rules.doEntityDrops === false);
+          clearLeash263(s, t, { dropLead: drop, sound: false });
+          stats.released++;
+        }
+        continue;
+      }
+      t.entity.leashUnresolvedTicks = 0;
+      const he = live.entity;
+      if ((Number.isFinite(he.health) && (he.health | 0) <= 0) || he.removed || he.dead) {
+        const drop = !(s.rules && s.rules.doEntityDrops === false);
+        clearLeash263(s, t, { dropLead: drop, sound: false });
+        stats.released++;
+        continue;
+      }
+      holderEntityId = live.id || undefined;
+      // Keep the persisted snapshot in step with the live holder.
+      for (const k of ['x', 'y', 'z', 'width', 'height', 'yaw']) if (Number.isFinite(he[k])) holder[k] = he[k];
+      holderAt = holderCenter263(s, holder);
+      holderMove = entityHolderMove263(s, holder, live, prevMap, nextPrev);
+      notifyLeashHolder263(s, holder, t);
+      if (dist263(c, holderAt) > leashSnapDistance263(t)) {
+        playSound263(s, 'item.lead.break', holderAt.x, holderAt.y, holderAt.z, 1, 1, holderEntityId);
         clearLeash263(s, t, { dropLead: true, sound: false });
         stats.snapped++;
         snapped = true;
@@ -802,8 +1216,7 @@ export function tickLeash263(s) {
       const elasticTrigger = leashElasticDistance263(t) - widthSum;
       const centerDistance = dist263(c, holderAt);
       if (centerDistance > elasticTrigger) {
-        const move = holder.type === 'player' ? playerMove : [0, 0, 0];
-        const spring = applyLeashSpring263(s, t, holder, move);
+        const spring = applyLeashSpring263(s, t, holder, holderMove);
         if (spring.applied) stats.pulled++;
       }
       const e = t.entity;
@@ -816,6 +1229,7 @@ export function tickLeash263(s) {
       e.leashAngularMomentum = momentum * angularFriction263(s, t);
     }
   }
+  s._leashHolderPrev = nextPrev;
   if (s.pos) s._leashPrevPos = { x: s.pos.x || 0, y: s.pos.y || 0, z: s.pos.z || 0 };
   // A knot with no leashed entities is removed (LeashFenceKnotEntity discards
   // when its last leashee detaches).
@@ -836,9 +1250,10 @@ export function spawnLeashKnots263(s) {
   let n = 0;
   for (const knot of ensureLeashState263(s).values()) { emitLeashKnot263(s, knot, { resend: true }); n++; }
   for (const t of allTrackedLeashTargets263(s)) {
-    const holder = t.entity.leashHolder;
+    const holder = normalizeLeashHolder263(t.entity.leashHolder, s);
     if (!holder) continue;
-    sendLink263(s, t.id, holderEntityId263(s, holder));
+    const eid = holderEntityId263(s, holder);
+    if (eid > 0) sendLink263(s, t.id, eid);
   }
   return n;
 }
@@ -847,9 +1262,11 @@ export function spawnLeashKnots263(s) {
 export function spawnLeashLinks263(s) {
   let n = 0;
   for (const t of allTrackedLeashTargets263(s)) {
-    const holder = t.entity.leashHolder;
+    const holder = normalizeLeashHolder263(t.entity.leashHolder, s);
     if (!holder) continue;
-    sendLink263(s, t.id, holderEntityId263(s, holder));
+    const eid = holderEntityId263(s, holder);
+    if (eid <= 0) continue;
+    sendLink263(s, t.id, eid);
     n++;
   }
   return n;
@@ -876,12 +1293,17 @@ export function loadLeashKnots263(s, rows) {
 /**
  * Pack the leash holder on every mob and boat: [{ kind, id, holder }].
  * Mobs also keep leashHolder inside mobs.packMob; this list restores boats
- * and any mob that was saved outside the mob list.
+ * and any mob that was saved outside the mob list. Every holder kind is
+ * stored: player, fence knot, and entity holders (mob/boat/happy ghast) with
+ * id, UUID and geometry so a restore can resolve the live holder.
  */
 export function packLeashLinks263(s) {
   const out = [];
   for (const t of allTrackedLeashTargets263(s)) {
-    if (t.entity.leashHolder) out.push({ kind: t.kind, id: t.id, holder: { ...t.entity.leashHolder } });
+    if (!t.entity.leashHolder) continue;
+    const holder = normalizeLeashHolder263(t.entity.leashHolder, s);
+    if (!holder) continue;
+    out.push({ kind: t.kind, id: t.id, holder });
   }
   return out;
 }
@@ -896,9 +1318,10 @@ export function loadLeashLinks263(s, rows) {
     if (r.kind === 'boat' && s.boats instanceof Map) e = s.boats.get(id);
     else if (s.mobs && s.mobs.list) e = s.mobs.list.get(id);
     if (!e) continue;
-    if (r.holder.type === 'fence') e.leashHolder = { type: 'fence', x: r.holder.x | 0, y: r.holder.y | 0, z: r.holder.z | 0 };
-    else if (r.holder.type === 'player') e.leashHolder = { type: 'player' };
-    else continue;
+    const holder = normalizeLeashHolder263(r.holder, s);
+    if (!holder) continue;
+    e.leashHolder = holder;
+    e.leashUnresolvedTicks = 0;
     n++;
   }
   return n;
@@ -919,6 +1342,9 @@ const api = {
   SHARED_QUAD_ATTACHMENT_POINTS263, mobNameOf263, mobCanBeLeashed263,
   canBeLeashed263, supportQuadLeash263, getQuadLeashOffsets263,
   supportQuadLeashAsHolder263, getQuadLeashHolderOffsets263,
+  isMobControlled263, isAggravated263, isAngry263,
+  normalizeLeashHolder263, restoreLeashHolder263, leashHolderKey263,
+  notifyLeashHolder263, tickHappyGhastLeashHolder263, canHaveALeashAttachedTo263,
   leashSnapDistance263, leashElasticDistance263,
   leashKnotEntity263, isLead263, leadInfo263, isShears263,
   ensureLeashState263, knotKey263, fenceKnotAt263, isFenceAt263,

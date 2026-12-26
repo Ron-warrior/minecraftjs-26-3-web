@@ -255,6 +255,21 @@ node tests/test-ocean-monument263.mjs || exit 1
 echo '== 26.3 item 13: exact template/fossil feature path for remaining JS template features =='
 node tests/test-template-features263.mjs || exit 1
 
+echo '== 26.3 item 14: Rust template/fossil features supported and JS parity =='
+node tests/test-item14-rust263.mjs || exit 1
+
+echo '== 26.3 item 14: 26.3 map-data packet wire layout in legacy and proto-modern codecs =='
+node tests/test-map-packets263.mjs || exit 1
+
+echo '== 26.3 item 14: sign editing over the network with side byte in 26.3 packet =='
+node tests/test-sign-edit263.mjs || exit 1
+
+echo '== 26.3 item 14: minecart Entity.move AABB collision and furnace propulsion =='
+node tests/test-minecart-physics263.mjs || exit 1
+
+echo '== 26.3 item 14: fishing gameplay/fishing RandomSequence per world roll =='
+node tests/test-fishing-randomsequence263.mjs || exit 1
+
 echo '== 26.3 item 13: real hanging-sign models (ceiling, wall, chains) and front/back editor =='
 node tests/test-hanging-signs263.mjs || exit 1
 
@@ -275,6 +290,10 @@ node tests/test-worlddata.mjs
 node tests/test-save-complete.mjs
 node tests/test-vanilla26.mjs
 node tests/test-lan.mjs
+node tests/test-lan-relay263.mjs || exit 1
+
+echo '== 26.3 item 15: settings search, Fuzzy Leaves, lily pads, use completion, cauldron tint =='
+node tests/test-item15-gameplay263.mjs || exit 1
 
 echo '== glow outline post pass =='
 node tests/test-glow-outline.mjs

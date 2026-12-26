@@ -239,14 +239,15 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   ok('powered rail starts from rest via west redstone conductor', near(c.x, x0, 1e-12) && near(c.vx, 0.02, 1e-12) && near(c.y, 64.35, 1e-12), `x=${c.x} vx=${c.vx}`);
   cartMove263(s, 1500, c);
   ok('powered rail moves on the next tick and snaps y/yaw', c.x > x0 && near(c.y, 64.35, 1e-12) && Math.abs(c.vy) < 1e-9 && Math.abs(c.yaw) === 90, `x=${c.x} vx=${c.vx} yaw=${c.yaw}`);
-  let maxSpeed = 0;
+  let maxStep = 0;
   for (let i = 0; i < 30; i++) {
     s.tickN++;
     s.setBlock(Math.floor(c.x), 64, 5, (27 << 4) | 8 | 1);
+    const px = c.x, pz = c.z;
     cartMove263(s, 1500, c);
-    maxSpeed = Math.max(maxSpeed, Math.hypot(c.vx, c.vz));
+    maxStep = Math.max(maxStep, Math.hypot(c.x - px, c.z - pz));
   }
-  ok('cart speed stays under 0.4 cap', maxSpeed <= 0.4 + 1e-9 && maxSpeed > 0.1, String(maxSpeed));
+  ok('cart moves at most 0.4 per tick on a powered rail', maxStep <= 0.4 + 1e-9 && maxStep > 0.1, String(maxStep));
   ok('cart turn progress teleport packets', s.sent.some((p) => p.name === 'entity_teleport' && p.entityId === 1500));
   // off the rails: derails and rests on solid floor
   const d = makeCart263(cartInfoForType(0), 30.5, 70.35, 30.5, { vx: 0.1 });
@@ -254,9 +255,9 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   cartDerailed263(s, 1501, d);
   ok('derailed cart falls and keeps state finite', Number.isFinite(d.x) && Number.isFinite(d.y) && Number.isFinite(d.z) && d.vy <= 0);
   s.setBlock(30, 69, 30, 1 << 4);
-  d.y = 69.9; d.vy = -0.1;
+  d.y = 70.1; d.vy = -0.2;
   cartDerailed263(s, 1501, d);
-  ok('derailed cart rests on the floor', Math.abs(d.y - 70) < 1e-6 && d.vy === 0, JSON.stringify({ y: d.y, vy: d.vy }));
+  ok('derailed cart rests on the floor', Math.abs(d.y - 70) < 1e-6 && d.vy === 0 && d.onGround === true, JSON.stringify({ y: d.y, vy: d.vy }));
 
   // TNT cart ignites on powered activator rail
   s.carts.clear(); s.sent.length = 0;
@@ -519,7 +520,9 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   fuelCart263(s, fid);
   ok('furnace cart +1 coal adds 3,600 fuel', fc.fuel === 3600, String(fc.fuel));
   ok('furnace cart consumes one coal', s.sinv.main[0] && s.sinv.main[0].count === 2);
-  ok('furnace cart is pushed away from the player', fc.vx > 0 && fc.vz > 0 && Math.hypot(fc.vx, fc.vz) <= 0.4001);
+  ok('furnace cart addFuel stores real horizontal push away from the player (no instant velocity)',
+    near(fc.push.x, 4, 1e-9) && near(fc.push.z, 4, 1e-9) && fc.vx === 0 && fc.vz === 0,
+    JSON.stringify({ push: fc.push, vx: fc.vx, vz: fc.vz }));
   s.sinv.main[0] = item(263, 1);
   fc.fuel = 32000;
   fuelCart263(s, fid);
@@ -527,11 +530,12 @@ ok('cartInfoForStack rejects spawner cart and unknown', cartInfoForStack({ name:
   s.sinv.main[0] = item(1, 1);
   fuelCart263(s, fid);
   ok('furnace cart ignores non-fuel', fc.fuel === 32000 && s.sinv.main[0].count === 1);
-  // furnace cart burns one fuel per rail tick and self-propels
+  // furnace cart burns one fuel per rail tick; applyNaturalSlowdown adds real push
   s.setBlock(5, 64, 5, (27 << 4) | 8 | 1);
-  fc.vx = 0; fc.vz = 0; fc.x = 5.5; fc.z = 5.5; fc.y = 64.35; fc.fuel = 10;
+  fc.vx = 0.1; fc.vz = 0; fc.x = 5.5; fc.z = 5.5; fc.y = 64.35; fc.fuel = 10;
+  fc.push = { x: 0.5, y: 0, z: 0 };
   cartMove263(s, fid, fc);
-  ok('furnace cart burns fuel and propels itself', fc.fuel === 9 && fc.vx > 0);
+  ok('furnace cart burns fuel and applyNaturalSlowdown adds push', fc.fuel === 9 && fc.vx > 0.5, JSON.stringify({ fuel: fc.fuel, vx: fc.vx }));
 
   // spawner cart: empty SpawnData (26.3 BaseSpawner), 4 spawned once configured
   s.carts.clear();

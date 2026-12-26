@@ -432,8 +432,9 @@ function fakeCartServer() {
   rs4.setBlock(5, 63, 5, 66); // rail below
   rs4.setBlock(5, 64, 5, 8 << 4); // water in cart cell
   const wat = makeCart263(CART_TYPES263[0], 5.5, 64.35, 5.5, { vx: 0.4, vz: 0 });
+  const wx0 = wat.x;
   cartMove263(rs4, 103, wat);
-  ok('cart in water is capped at 0.2 max speed', Math.hypot(wat.vx, wat.vz) <= 0.2 + 1e-9, String(wat.vx));
+  ok('cart in water moves at most 0.2 per tick', Math.abs(wat.x - wx0) <= 0.2 + 1e-9, String(wat.x - wx0));
 }
 
 // ---- 5. Conduit real nautilus particle id 85 ------------------------------
@@ -459,12 +460,17 @@ function fakeCartServer() {
   const total = puffs.reduce((n, p) => n + p.particles, 0);
   ok('cloud tick emits uncapped ceil(pi*r^2) particles (51 at r=4, not capped at 24)',
     expected === 51 && total === expected && total > 24, String(total));
+  ok('cloud tick sends one exact random-disc point per local packet at the cloud y',
+    puffs.length === expected && puffs.every((p) => p.particles === 1 && p.offsetX === 0 && p.offsetY === 0 && p.offsetZ === 0 &&
+      p.y === 64.5 && Math.hypot(p.x - 0.5, p.z - 0.5) <= 4 + 1e-6),
+    JSON.stringify({ n: puffs.length, first: puffs[0] }));
   const s2 = { sent: [], send(p) { this.sent.push(p); } };
   lingeredPuff263(s2, cloud, 29);
   const counts = s2.sent.map((p) => p.particles);
-  ok('lingeredPuff263 keeps the exact particle total across ring packets',
-    counts.length === 6 && counts.reduce((a, b) => a + b, 0) === 29 && counts.filter((n) => n === 5).length === 5,
-    JSON.stringify(counts));
+  ok('lingeredPuff263 emits 29 one-point packets with the exact particle total and random disc positions',
+    counts.length === 29 && counts.every((n) => n === 1) && counts.reduce((a, b) => a + b, 0) === 29 &&
+    new Set(s2.sent.map((p) => Math.hypot(p.x - 0.5, p.z - 0.5).toFixed(6))).size > 6,
+    JSON.stringify(counts.slice(0, 8)));
 }
 
 // ---- 6. Display base Entity NBT (Silent etc.) + exact silence --------------

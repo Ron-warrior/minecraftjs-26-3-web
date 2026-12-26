@@ -27,6 +27,7 @@ import { Atlas } from '../app/js/render/atlas.js';
 import { decodePng } from '../app/js/util/png.js';
 import { SignEditScreen } from '../app/js/gui/screens/sign.js';
 import { C } from '../app/js/protocol/packets.js';
+import { unframedSignUpdate, SIGN_TEXT_SLOT263 } from '../app/js/protocol/proto-modern.js';
 import { decodeServerbound } from '../app/js/local/transport.js';
 
 const root = process.cwd() + '/';
@@ -446,15 +447,22 @@ function makeRenderer(world) {
 // 4. update_sign side wire + SignEditScreen front/back editing
 // ===========================================================================
 {
+  // Old 1.8 clients keep the legacy four-JSON-string update_sign packet
+  // (0x12), with no trailing local side byte. Real 26.3 sign edits use
+  // sign_update 0x3E with Position, four plain strings and SignTextSlot.
   const frontBytes = C.updateSign(1, 64, 2, ['A', 'B', '', 'D']);
   const frontP = decodeServerbound(frontBytes);
-  ok('front update_sign keeps legacy packet shape', frontP.name === 'update_sign' && frontP.lines.join('/') === 'A/B//D' && !('side' in frontP));
-  const backBytes = C.updateSign(1, 64, 2, ['A', 'B', '', 'D'], 'back');
-  eq('back update_sign appends one side byte', backBytes.length, frontBytes.length + 1);
+  ok('front update_sign keeps legacy packet shape', frontP.name === 'update_sign' && frontP.lines.join('/') === 'A/B//D' && !('side' in frontP) && frontP.legacy === true);
+  const backLegacy = C.updateSign(1, 64, 2, ['A', 'B', '', 'D'], 'back');
+  eq('legacy update_sign has no trailing side byte', backLegacy.length, frontBytes.length);
+  const legacyP = decodeServerbound(backLegacy);
+  ok('legacy packet stays front-only (old clients)', legacyP.name === 'update_sign' && !('side' in legacyP) && legacyP.lines.join('/') === 'A/B//D');
+  const backBytes = unframedSignUpdate(1, 64, 2, ['A', 'B', '', 'D'], 'back');
   const backP = decodeServerbound(backBytes);
-  ok('back update_sign decodes side=back', backP.name === 'update_sign' && backP.side === 'back' && backP.lines.join('/') === 'A/B//D');
-  const frontSideBytes = C.updateSign(1, 64, 2, ['A', 'B', '', 'D'], 'front');
-  ok('explicit front update_sign is byte-identical to legacy', Buffer.from(frontSideBytes).equals(Buffer.from(frontBytes)));
+  ok('26.3 sign_update carries side=back in SignTextSlot', backP.name === 'update_sign' && backP.protocol263 === true && backP.side === 'back' && backP.slot === SIGN_TEXT_SLOT263.BACK && backP.lines.join('/') === 'A/B//D');
+  const front263 = unframedSignUpdate(1, 64, 2, ['A', 'B', '', 'D'], 'front');
+  const front263P = decodeServerbound(front263);
+  ok('26.3 sign_update carries side=front in SignTextSlot', front263P.protocol263 === true && front263P.side === 'front' && front263P.slot === SIGN_TEXT_SLOT263.FRONT);
 
   const key = '1,64,0';
   const hangingData = createHangingSignData263({
@@ -488,6 +496,7 @@ function makeRenderer(world) {
   const game = {
     gui, tileRenderer,
     send(bytes) { sentBytes.push(bytes); },
+    sendUpdateSign(x, y, z, lines, side) { sentBytes.push(unframedSignUpdate(x, y, z, lines, side)); },
     screens: { open() {}, close() {} },
   };
 
@@ -549,13 +558,13 @@ function makeRenderer(world) {
   eq('local tile back lines updated', tileRenderer.tiles.get(key).hangingData.back.lines[0], 'Back One');
   eq('local tile front lines untouched', tileRenderer.tiles.get(key).hangingData.front.lines[0], 'F1');
 
-  // Front editor still sends no side byte and updates front only.
+  // Front editor sends the 26.3 packet with SignTextSlot FRONT and updates front only.
   const hf2 = new SignEditScreen(game, { x: 1, y: 64, z: 0 });
   hf2.lines = ['Front New', '', '', ''];
   sentBytes.length = 0; tileRenderer.setSignCalls.length = 0;
   hf2.onClose();
   const decodedFront = decodeServerbound(sentBytes[0]);
-  ok('front editor packet has no side byte', decodedFront.name === 'update_sign' && !('side' in decodedFront) && decodedFront.lines[0] === 'Front New');
+  ok('front editor packet carries SignTextSlot FRONT', decodedFront.name === 'update_sign' && decodedFront.protocol263 === true && decodedFront.side === 'front' && decodedFront.lines[0] === 'Front New');
   eq('front editor updates local tile front side', tileRenderer.setSignCalls[0]?.side, 'front');
   eq('local tile front updated, back kept', tileRenderer.tiles.get(key).hangingData.front.lines[0] + '/' + tileRenderer.tiles.get(key).hangingData.back.lines[0], 'Front New/Back One');
 
@@ -648,7 +657,8 @@ function makeRenderer(world) {
   ok('server sends side on open_sign_entity', /name: 'open_sign_entity', location: \{ x, y, z \}, side: editSide/.test(ssrc));
   ok('server right-click computes facing side', /hangingSignPlayerSide263\(clickedName263, hangProps/.test(ssrc));
   const transport = fs.readFileSync(root + 'app/js/local/transport.js', 'utf8');
-  ok('transport decodes optional update_sign side byte', /r\.remaining\(\) > 0\).*p\.side = r\.u8\(\) === 1 \? 'back' : 'front'/.test(transport));
+  ok('transport decodes real 26.3 sign_update (0x3E) with SignTextSlot', /decodeSignUpdate263/.test(transport) && /id === 0x3e/.test(transport));
+  ok('transport legacy update_sign no longer has a trailing side byte', !/r\.remaining\(\) > 0\).*p\.side = r\.u8\(\) === 1/.test(transport));
 }
 
 console.log(`\nhanging-signs263: ${passed} passed, ${failed} failed`);

@@ -384,6 +384,7 @@ export class WasmMesh263 {
       }
       if (name === 'vine') return [3, 0xffffff];
       if (name === 'lily_pad') return [4, 0x208030];
+      if (name === 'water_cauldron') return [5, 0xffffff];
       if (name === 'pumpkin_stem' || name === 'melon_stem'
         || name === 'attached_pumpkin_stem' || name === 'attached_melon_stem') {
         const age = Math.max(0, Math.min(7, Number(info.combo.age || 0)));
@@ -452,7 +453,7 @@ export class WasmMesh263 {
       fluidSource[state] = info.water || info.lava ? 1 : 0;
       opaqueLight[state] = mesher.opaqueLight[state];
       const b = blockForState(state);
-      sameStateCull[state] = b && SAME_STATE_CULL.has(b.name) ? 1 : 0;
+      sameStateCull[state] = (b && SAME_STATE_CULL.has(b.name) ? 1 : 0) | (b && b.name.endsWith('_leaves') ? 2 : 0);
       const [tk, tc] = tintKindColor(state);
       tintKind[state] = tk;
       tintColor[state] = tc >>> 0;
@@ -713,6 +714,7 @@ export class WasmMesh263 {
       u32.set(foliage, m.foliagePtr >> 2);
       u32.set(dry, m.dryPtr >> 2);
       u32.set(water, m.waterPtr >> 2);
+      if (typeof this.ex.mesher26_set_fancy === 'function') this.ex.mesher26_set_fancy(mesher.options.fancy === false ? 0 : 1);
       const rc = this.ex.mesher26_chunk(m.statesPtr, m.lightPtr, m.biomesPtr,
         m.grassPtr, m.foliagePtr, m.dryPtr, m.waterPtr,
         sl.ox, sl.oy, sl.oz,

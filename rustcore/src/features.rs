@@ -111,6 +111,39 @@ pub(crate) static mut T_BIOME_TEMPS: usize = 0;
 pub(crate) static mut T_BIOME_FROZEN: usize = 0;
 static mut T_PLACED_ARR: [PlacedEntry; MAX_PLACED] = [PlacedEntry { feature: -1, mod_off: 0, mod_count: 0, flags: 0 }; MAX_PLACED];
 
+// Block-entity records emitted by Rust template/fossil features (for example
+// the desert well's suspicious sand loot). The JS bridge reads the array
+// after each features26_chunk call and forwards each record to the feature
+// world.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct FeatureRecord {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub block_str: i32,
+    pub nbt_kind: i32,
+    pub loot_str: i32,
+    pub seed_lo: u32,
+    pub seed_hi: u32,
+}
+const MAX_FEATURE_RECORDS: usize = 64;
+static mut FEATURE_RECORDS: [FeatureRecord; MAX_FEATURE_RECORDS] = [FeatureRecord {
+    x: 0, y: 0, z: 0, block_str: -1, nbt_kind: 0, loot_str: -1, seed_lo: 0, seed_hi: 0,
+}; MAX_FEATURE_RECORDS];
+static mut FEATURE_RECORD_N: i32 = 0;
+
+pub(crate) unsafe fn feature_record_clear() {
+    FEATURE_RECORD_N = 0;
+}
+
+pub(crate) unsafe fn feature_record_push(rec: FeatureRecord) {
+    if FEATURE_RECORD_N < MAX_FEATURE_RECORDS as i32 {
+        FEATURE_RECORDS[FEATURE_RECORD_N as usize] = rec;
+        FEATURE_RECORD_N += 1;
+    }
+}
+
 static mut SCALARS: [i32; 16] = [0; 16];
 static mut STR_OFF: [usize; MAX_STRINGS] = [0; MAX_STRINGS];
 static mut STR_LEN: [u32; MAX_STRINGS] = [0; MAX_STRINGS];
@@ -585,7 +618,7 @@ pub(crate) unsafe fn str_bytes(i: i32) -> &'static [u8] {
 pub(crate) unsafe fn str_is(i: i32, s: &str) -> bool {
     str_bytes(i) == s.as_bytes()
 }
-unsafe fn find_str(s: &str) -> i32 {
+pub(crate) unsafe fn find_str(s: &str) -> i32 {
     let mut i = 0;
     while i < NSTR {
         if str_bytes(i as i32) == s.as_bytes() {
@@ -6164,19 +6197,23 @@ pub extern "C" fn features26_setup(
         T_BIOME_ROWS = q;
         let rows_bytes = nrows * (T_NBIOME_WORDS as usize) * 4;
         let after_rows = q + rows_bytes;
+        let mut after_temps = 0usize;
         if after_rows + 4 <= p + len {
             let nt = ld_u32(after_rows) as usize;
             T_NBIOME_TEMPS = nt as i32;
             T_BIOME_TEMPS = after_rows + 4;
             T_BIOME_FROZEN = after_rows + 4 + nt * 8;
+            after_temps = after_rows + 4 + nt * 9;
         } else {
             T_NBIOME_TEMPS = 0;
             T_BIOME_TEMPS = 0;
             T_BIOME_FROZEN = 0;
         }
+        let _ = crate::features_tpl::ftpl_setup(after_temps, p + len);
 
         W_BLOCKS = as_ptr(blocks);
         W_BIOMES = as_ptr(biomes);
+
         W_DIRTY = as_ptr(dirty);
         W_ZOOM_LO = zoom_lo;
         W_ZOOM_HI = zoom_hi;
@@ -6319,7 +6356,19 @@ pub extern "C" fn features26_begin() {
         }
         MISS_MASK = 0;
         WRITES = 0;
+        feature_record_clear();
     }
+}
+
+/// Block-entity records pushed by the last features26_chunk call.
+#[no_mangle]
+pub extern "C" fn features26_record_count() -> i32 {
+    unsafe { FEATURE_RECORD_N }
+}
+
+#[no_mangle]
+pub extern "C" fn features26_records_ptr() -> i32 {
+    unsafe { FEATURE_RECORDS.as_ptr() as i32 }
 }
 
 /// Accepted block writes since features26_begin (profiling only; the JS
@@ -6394,6 +6443,7 @@ pub extern "C" fn features26_chunk(
         W_CZ = cz;
         CUR_PLACED = placed_idx;
         MISS_MASK = 0;
+        feature_record_clear();
         place_with_feature(placed_idx, Pos { x: ox, y: oy, z: oz });
         0
     }

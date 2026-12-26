@@ -8,6 +8,7 @@
 import { LocalServer } from './server.js';
 import { LanHost, LanGuest } from '../net/lan-session.js';
 import { installHostSync, installGuestSync, wrapGuestAttack, meleeDamage, applyProfile, uninstallHostSoundForwarding } from './lan-sync.js';
+import { LanAccess, cleanLanName } from '../net/lan-access.js';
 
 // Another player, drawn with the client's own player model (skin, cape,
 // armour, held item, name tag all come from the existing entity renderer).
@@ -65,6 +66,41 @@ export function removeRemotePlayer(game, id) {
 const GUEST_ID = 'guest';
 const MAX_REACH = 8; // survival reach plus a little slack for lag
 
+// Close every LAN/relay object attached to a game when it leaves the world.
+// This wraps leaveWorld once so all entry points (pause menu, kick, host-left,
+// singleplayer stop) unpublish relay rooms and close guest sockets.
+export function cleanupLanGame(game) {
+  if (!game || game.__lanCleaningUp) return;
+  game.__lanCleaningUp = true;
+  try {
+    const relayHost = game.lanRelayHost;
+    const relayGuest = game.lanRelayGuest;
+    const hostBridge = game.lanHost;
+    const guestBridge = game.lanGuest;
+    game.lanRelayHost = null;
+    game.lanRelayGuest = null;
+    game.lanHost = null;
+    game.lanGuest = null;
+    try { if (relayHost && typeof relayHost._closeUi === 'function') relayHost._closeUi(); } catch {}
+    try { if (relayHost && !relayHost.closed) relayHost.close(); } catch {}
+    try { if (hostBridge && typeof hostBridge.stopHosting === 'function') hostBridge.stopHosting(); } catch {}
+    try { if (guestBridge && typeof guestBridge.close === 'function') guestBridge.close('left'); } catch {}
+    try { if (relayGuest && !relayGuest.closed) relayGuest.close(); } catch {}
+  } finally {
+    game.__lanCleaningUp = false;
+  }
+}
+
+export function installLanCleanup(game) {
+  if (!game || typeof game.leaveWorld !== 'function' || game.__lanCleanupInstalled) return;
+  const orig = game.leaveWorld;
+  game.__lanCleanupInstalled = true;
+  game.leaveWorld = function (...args) {
+    try { cleanupLanGame(this); } catch {}
+    return orig.apply(this, args);
+  };
+}
+
 function flattered(s) {
   return String(s == null ? '' : s);
 }
@@ -88,12 +124,16 @@ export function editsOf(server, dim = 0) {
 }
 
 export class LanHostBridge {
-  constructor(game, transport) {
+  constructor(game, transport, opts = {}) {
     this.game = game;
     this.server = game.localServer;
     this.transport = transport;
     this.guestName = 'Guest';
     this.timers = [];
+    this.access = opts.access instanceof LanAccess ? opts.access : LanAccess.fromJSON(opts.access || {});
+    this.autoAccept = !!opts.autoAccept;
+    this.pendingGuest = null;
+    this.askHandler = null;
     // one world object for the life of the host: a re-armed session uses it too
     this.world = {
       snapshot: () => this.snapshot(),
@@ -104,8 +144,12 @@ export class LanHostBridge {
       onPeerAttached: (peer, prev) => this.onPeerAttached(peer, prev),
       onPeerDropped: (reason) => this.onPeerDropped(reason),
       onClose: () => this.onPeerGone(),
+      onJoinRequest: (peer) => this.onJoinRequest(peer),
+      onJoinPending: (peer) => this.onJoinPending(peer),
+      onJoinAnswered: (peer, accepted, reason) => this.onJoinAnswered(peer, accepted, reason),
     };
     this.stopped = false;
+    installLanCleanup(game);
     this.openSession(transport);
     this.meleeDamage = (mobType) => meleeDamage(heldId(this.game), heldEnch(this.game, this.server), mobType);
   }
@@ -120,10 +164,57 @@ export class LanHostBridge {
       gameMode: this.game.gameMode === 1 ? 'creative' : 'survival',
       x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0,
       hostName: flattered(this.game.username) || 'Host',
+      guestName: this.guestName,
       edits: editsOf(S, 0),
       players: [{ id: 'host', name: flattered(this.game.username) || 'Host' }],
+      maxPlayers: 2,
+      access: this.access.summary(),
     };
   }
+
+  // Join policy for the LAN whitelist, Ask to Join and the lock. The relay
+  // lobby already applied the policy before it paired the guest, so a relay
+  // channel skips the second ask.
+  onJoinRequest(peer) {
+    if (this.autoAccept) return { action: 'accept' };
+    if (this.session && this.session.peer && this.session.peer.id !== peer.id) {
+      return { action: 'deny', reason: 'This world already has its guest. Try again when it is free.' };
+    }
+    const d = this.access.decide(peer.name);
+    if (d.action === 'deny') return d;
+    if (d.action === 'accept') return d;
+    this.pendingGuest = peer;
+    return d;
+  }
+
+  onJoinPending(peer) {
+    this.pendingGuest = peer;
+    if (this.world.onAskToJoin) { try { this.world.onAskToJoin(peer); } catch {} }
+    if (this.askHandler) { try { this.askHandler(peer); } catch {} }
+  }
+
+  onJoinAnswered(peer, accepted, reason) {
+    if (this.pendingGuest && this.pendingGuest.id === peer.id) this.pendingGuest = null;
+    if (this.world.onAskAnswered) { try { this.world.onAskAnswered(peer, accepted, reason); } catch {} }
+  }
+
+  setAccess(patch = {}) {
+    if (Object.prototype.hasOwnProperty.call(patch, 'locked')) this.access.setLocked(patch.locked);
+    if (Object.prototype.hasOwnProperty.call(patch, 'askToJoin')) this.access.setAskToJoin(patch.askToJoin);
+    if (Object.prototype.hasOwnProperty.call(patch, 'whitelist')) this.access.setWhitelist(patch.whitelist);
+    // A pending Ask to Join request must follow the current policy.
+    const pending = this.pendingGuest;
+    if (pending) {
+      const d = this.access.decide(pending.name);
+      if (d.action === 'deny') { this.pendingGuest = null; this.denyJoin(pending.id, d.reason || 'The host refused the join.'); }
+      else if (d.action === 'accept') { this.pendingGuest = null; this.acceptJoin(pending.id); }
+    }
+    if (this.world.onAccessChanged) { try { this.world.onAccessChanged(this.access.summary()); } catch {} }
+    return this.access.summary();
+  }
+
+  acceptJoin(id) { return this.session && this.session.acceptJoin ? this.session.acceptJoin(id) : false; }
+  denyJoin(id, reason) { return this.session && this.session.denyJoin ? this.session.denyJoin(id, reason) : false; }
 
   start() {
     const S = this.server;
@@ -197,6 +288,7 @@ export class LanHostBridge {
     if (prev && prev.id !== peer.id) this.clearGuest('replaced');
     this.guestId = peer.id;
     this.guestSeenAt = Date.now();
+    if (peer && peer.name) this.guestName = peer.name;
   }
 
   // the guest went away: the session and the room stay open
@@ -208,6 +300,7 @@ export class LanHostBridge {
     const S = this.server;
     this.guestPos = null;
     this.guestSeenAt = 0;
+    this.guestJoined = false;
     removeRemotePlayer(this.game, GUEST_ID);
     if (S && S.remotePlayers) S.remotePlayers.delete(GUEST_ID);
     if (S) {
@@ -224,6 +317,7 @@ export class LanHostBridge {
     try { this.session && this.session.close('host stopped'); } catch {}
     try { this.transport && this.transport.close(); } catch {}
     this.stop();
+    if (this.game && this.game.lanHost === this) this.game.lanHost = null;
   }
 
   onPeerGone() {
@@ -256,6 +350,9 @@ export class LanGuestBridge {
     this.pending = new Map(); // block changes for chunks not generated yet
     this.timers = [];
     this.welcome = null;
+    this.guestName = cleanLanName(this.game && this.game.username, 'Guest');
+    this._closing = false;
+    installLanCleanup(this.game);
     this.session = new LanGuest(transport, {
       onWelcome: (m) => this.onWelcome(m),
       onEdits: (rows) => { for (const r of rows) this.applyBlock(r[0], r[1], r[2], r[3]); },
@@ -270,8 +367,10 @@ export class LanGuestBridge {
       },
       onTime: (m) => this.onTime(m),
       onPlayers: () => {},
+      onJoinWait: () => { if (this.onJoinWait) { try { this.onJoinWait(); } catch {} } },
+      onJoinDenied: (reason) => { if (this.onJoinDenied) { try { this.onJoinDenied(reason); } catch {} } },
       onClose: (reason) => this.onPeerGone(reason),
-    });
+    }, { name: this.guestName });
     this.meleeDamage = (mobType) => meleeDamage(heldId(this.game), heldEnch(this.game, this.server), mobType);
     installGuestSync(this);
   }
@@ -358,26 +457,36 @@ export class LanGuestBridge {
     });
   }
 
-  onPeerGone(reason) {
+  _teardown(reason) {
+    if (this._closing) return;
+    this._closing = true;
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     for (const t of [this.invTimer, this.shotTimer]) { if (t) clearInterval(t); }
     this.invTimer = null; this.shotTimer = null;
+    try { this.session && this.session.close(reason || 'left'); } catch {}
+    if (this.game) {
+      if (this.game.lanGuest === this) this.game.lanGuest = null;
+      const relay = this.game.lanRelayGuest;
+      if (relay) {
+        this.game.lanRelayGuest = null;
+        try { if (!relay.closed) relay.close(); } catch {}
+      }
+    }
+  }
+
+  onPeerGone(reason) {
+    if (this._closing) return;
     // do not leave the guest in a frozen world on a dead link: close the
     // session and go back to the join screen
-    try { this.session && this.session.close('link closed'); } catch {}
+    this._teardown('link closed');
     const S = this.server;
     if (S) { try { S.chat('§cDisconnected from the host' + (reason ? ': ' + reason : '')); } catch {} }
-    this.game.lanGuest = null;
     try { this.game.disconnect('Disconnected from the host' + (reason ? ': ' + reason : '')); } catch {}
   }
 
   close() {
-    for (const t of this.timers) clearInterval(t);
-    this.timers = [];
-    for (const t of [this.invTimer, this.shotTimer]) { if (t) clearInterval(t); }
-    this.invTimer = null; this.shotTimer = null;
-    try { this.session.close('left'); } catch {}
+    this._teardown('left');
   }
 }
 

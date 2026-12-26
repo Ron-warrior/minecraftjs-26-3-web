@@ -16,7 +16,11 @@ import {
   supportQuadLeashAsHolder263, getQuadLeashHolderOffsets263,
   leashSnapDistance263, leashElasticDistance263,
   applyLeashSpring263, leashAttachmentInfo263,
+  normalizeLeashHolder263, restoreLeashHolder263, leashHolderKey263,
+  notifyLeashHolder263, tickHappyGhastLeashHolder263, canHaveALeashAttachedTo263,
+  isMobControlled263, isAggravated263,
 } from '../app/js/local/vanilla26/leash263.js';
+import { mobMetaIndex263 } from '../app/js/local/vanilla26/mob-meta263.js';
 import { initEntities263, getEntity263ByName } from '../app/js/world/entities263.js';
 import { initItems263 } from '../app/js/world/items263.js';
 import { initBlocks263 } from '../app/js/world/blocks263.js';
@@ -423,6 +427,190 @@ ok('leashable mob allow list is non-empty', LEASHABLE_LEGACY_TYPES.has(90) && LE
   const sp = applyLeashSpring263(sPlayer, { kind: 'mob', id: 8, entity: ent2 }, { type: 'player' }, [0, 0, 0]);
   ok('player holder stays single-point (no quad)', sp.applied && sp.quad === false && sp.appliedPoints === 1,
     JSON.stringify({ quad: sp.quad, pts: sp.appliedPoints }));
+}
+
+// ---- 11. persisted holder types: player, fence, mob, boat, happy ghast ----
+{
+  const s = makeServer();
+  const pig = addMob(s, 4001, 90, 1, 64, 1);
+  const cow = addMob(s, 4002, 92, 2, 64, 1);
+  const sheep = addMob(s, 4003, 91, 3, 64, 1);
+  const ghast = addMob(s, 4004, 135, 8, 64, 1, { width: 4, height: 4, health: 20, uuid: ['ghast-uuid-a', 'ghast-uuid-b'] });
+  const boat = addBoat(s, 5001, 4, 64, 1, { entityName: 'oak_boat' });
+
+  const nPlayer = normalizeLeashHolder263({ type: 'player' }, s);
+  const nFence = normalizeLeashHolder263({ type: 'fence', x: 1.9, y: 64.2, z: 3.7 }, s);
+  const nMob = normalizeLeashHolder263({ type: 'mob', id: 4002 }, s);
+  const nGhast = normalizeLeashHolder263(ghast, s);
+  const nBoat = normalizeLeashHolder263({ type: 'boat', id: 5001 }, s);
+  ok('normalizeLeashHolder keeps player/fence forms exact', nPlayer.type === 'player' && JSON.stringify(nFence) === JSON.stringify({ type: 'fence', x: 1, y: 64, z: 3 }));
+  ok('normalizeLeashHolder resolves live mob/boat/happy ghast holders with id, kind, name, UUID and geometry',
+    nMob.type === 'mob' && nMob.kind === 'mob' && nMob.id === 4002 && nMob.name === 'cow' && nMob.x === 2 &&
+    nBoat.type === 'boat' && nBoat.kind === 'boat' && nBoat.id === 5001 && nBoat.name === 'oak_boat' &&
+    nGhast.type === 'happy_ghast' && nGhast.kind === 'mob' && nGhast.id === 4004 && nGhast.name === 'happy_ghast' &&
+    Array.isArray(nGhast.uuid) && nGhast.uuid[0] === 'ghast-uuid-a' && nGhast.width === 4 && nGhast.height === 4,
+    JSON.stringify({ nMob, nBoat, nGhast }));
+
+  ok('setLeashHolder263 attaches a mob holder and sends its real holder entity id', (() => {
+    s.sent.length = 0;
+    const okSet = setLeashHolder263(s, pig, cow);
+    const link = s.sent.find((p) => p.name === 'attach_entity' && p.leash && p.entityId === 4001);
+    return okSet && pig.leashHolder?.type === 'mob' && pig.leashHolder.id === 4002 && link && link.vehicleId === 4002;
+  })());
+  ok('setLeashHolder263 attaches a happy ghast holder and boat target', (() => {
+    s.sent.length = 0;
+    const sh = setLeashHolder263(s, sheep, ghast);
+    const sb = setLeashHolder263(s, { kind: 'boat', id: 5001, entity: boat }, ghast);
+    const sheepLink = s.sent.find((p) => p.name === 'attach_entity' && p.leash && p.entityId === 4003);
+    const boatLink = s.sent.find((p) => p.name === 'attach_entity' && p.leash && p.entityId === 5001);
+    return sh && sb && sheep.leashHolder?.type === 'happy_ghast' && sheep.leashHolder.id === 4004 &&
+      boat.leashHolder?.type === 'happy_ghast' && boat.leashHolder.id === 4004 &&
+      sheepLink && sheepLink.vehicleId === 4004 && boatLink && boatLink.vehicleId === 4004;
+  })());
+  ok('leashHolderKey differs for player, fence and entity holders',
+    leashHolderKey263({ type: 'player' }) !== leashHolderKey263({ type: 'mob', id: 4002 }) &&
+    leashHolderKey263({ type: 'mob', id: 4002 }) === leashHolderKey263({ type: 'mob', id: 4002 }) &&
+    leashHolderKey263({ type: 'fence', x: 1, y: 64, z: 3 }) === 'f1,64,3');
+
+  const packed = JSON.parse(JSON.stringify(packLeashLinks263(s)));
+  const byId = new Map(packed.map((r) => [r.kind + ':' + r.id, r]));
+  ok('packLeashLinks263 stores mob, boat and happy ghast holders with persisted fields',
+    byId.get('mob:4001')?.holder.type === 'mob' && byId.get('mob:4001').holder.id === 4002 &&
+    byId.get('mob:4003')?.holder.type === 'happy_ghast' && byId.get('mob:4003').holder.id === 4004 &&
+    byId.get('boat:5001')?.holder.type === 'happy_ghast' && byId.get('boat:5001').holder.id === 4004 &&
+    Array.isArray(byId.get('mob:4003').holder.uuid), JSON.stringify(packed));
+  pig.leashHolder = null; sheep.leashHolder = null; boat.leashHolder = null;
+  const applied = loadLeashLinks263(s, packed);
+  ok('loadLeashLinks263 restores every holder type and resolves live holder snapshots',
+    applied === 3 && pig.leashHolder.type === 'mob' && pig.leashHolder.id === 4002 &&
+    sheep.leashHolder.type === 'happy_ghast' && sheep.leashHolder.id === 4004 &&
+    boat.leashHolder.type === 'happy_ghast' && boat.leashHolder.id === 4004,
+    JSON.stringify({ applied, pig: pig.leashHolder, sheep: sheep.leashHolder, boat: boat.leashHolder }));
+  const restoredGhast = restoreLeashHolder263({ type: 'happy_ghast', kind: 'mob', id: 4004, uuid: ['ghast-uuid-a', 'ghast-uuid-b'] }, s);
+  ok('restoreLeashHolder263 resolves a happy ghast holder from its persisted UUID when the id changes',
+    restoredGhast && restoredGhast.type === 'happy_ghast' && restoredGhast.id === 4004 && restoredGhast.width === 4,
+    JSON.stringify(restoredGhast));
+}
+
+// ---- 12. happy ghast holder metadata, spring and release rules -------------
+{
+  const s = makeServer();
+  const horse = addMob(s, 9001, 100, 0, 64, 0, { width: 1.3964844, height: 1.6, health: 10, vx: 0, vy: 0, vz: 0 });
+  const ghast = addMob(s, 9002, 135, 8, 64, 0, { width: 4, height: 4, health: 20 });
+  setLeashHolder263(s, horse, ghast);
+  s.sent.length = 0;
+  const st = tickLeash263(s);
+  const metaIdx = mobMetaIndex263(ghast, 'is_leash_holder');
+  const metaPkt = s.sent.filter((p) => p.name === 'entity_metadata' && p.entityId === ghast.id).pop();
+  ok('tickLeash calls HappyGhast.notifyLeashHolder -> leashHolderTime 5 and IS_LEASH_HOLDER metadata',
+    metaIdx >= 0 && ghast.leashHolderTime === 5 && ghast.isLeashHolder263 === true &&
+    !!metaPkt && metaPkt.metadata[metaIdx] === true, JSON.stringify({ metaIdx, t: ghast.leashHolderTime, meta: metaPkt && metaPkt.metadata }));
+  ok('happy ghast holder uses the quad spring and reports pulled', st.checked === 1 && st.pulled === 1 && st.snapped === 0, JSON.stringify(st));
+  // 15 blocks > snap 12 but <= happy ghast snap 16 for a horse leashed to a
+  // happy ghast holder? Snap distance belongs to the leashed entity here, so
+  // use a HappyGhast target to check its own 16-block snap distance.
+  const s2 = makeServer();
+  const targetGhast = addMob(s2, 9010, 135, 0, 64, 0, { width: 4, height: 4, health: 20 });
+  const holderCow = addMob(s2, 9011, 92, 15, 64, 0, { width: 0.9, height: 1.4 });
+  setLeashHolder263(s2, targetGhast, holderCow);
+  const st2 = tickLeash263(s2);
+  ok('HappyGhast target keeps a 15-block entity leash (snap 16, not 12)', st2.snapped === 0 && targetGhast.leashHolder?.id === 9011, JSON.stringify(st2));
+  holderCow.x = 25;
+  const st3 = tickLeash263(s2);
+  ok('HappyGhast target snaps past 16 blocks and drops a lead', st3.snapped === 1 && targetGhast.leashHolder === null && s2.drops.length === 1, JSON.stringify(st3));
+
+  const sT = makeServer();
+  const horseT = addMob(sT, 9020, 100, 0, 64, 0, { width: 1.3964844, height: 1.6, health: 10 });
+  const ghastT = addMob(sT, 9021, 135, 2, 64, 0, { width: 4, height: 4, health: 20 });
+  setLeashHolder263(sT, horseT, ghastT);
+  tickLeash263(sT);
+  clearLeash263(sT, horseT, { dropLead: false, sound: false });
+  for (let i = 0; i < 5; i++) tickLeash263(sT);
+  const metaIdxT = mobMetaIndex263(ghastT, 'is_leash_holder');
+  const lastMeta = sT.sent.filter((p) => p.name === 'entity_metadata' && p.entityId === ghastT.id).pop();
+  ok('HappyGhast.tick clears IS_LEASH_HOLDER after the 5-tick holder window',
+    ghastT.leashHolderTime === 0 && ghastT.isLeashHolder263 === false && lastMeta && lastMeta.metadata[metaIdxT] === false,
+    JSON.stringify({ t: ghastT.leashHolderTime, flag: ghastT.isLeashHolder263, meta: lastMeta && lastMeta.metadata }));
+  setLeashHolder263(sT, horseT, ghastT);
+  ghastT.health = 0;
+  sT.drops.length = 0;
+  tickLeash263(sT);
+  ok('a removed/dead entity holder drops the leashed entity\'s lead', horseT.leashHolder === null && sT.drops.length === 1, JSON.stringify({ h: horseT.leashHolder, drops: sT.drops.length }));
+}
+
+// ---- 13. delayed entity holder resolution and sneak entity-to-entity leash -
+{
+  const s = makeServer();
+  const horse = addMob(s, 9101, 100, 0, 64, 0, { width: 1.3964844, height: 1.6 });
+  const rows = [{ kind: 'mob', id: 9101, holder: { type: 'happy_ghast', kind: 'mob', id: 9199, uuid: ['u', 'v'], name: 'happy_ghast', x: 0, y: 64, z: 0, width: 4, height: 4 } }];
+  ok('loadLeashLinks263 keeps an unresolved entity holder descriptor for later resolution',
+    loadLeashLinks263(s, rows) === 1 && horse.leashHolder?.type === 'happy_ghast' && horse.leashHolder.id === 9199 && horse.leashHolder.uuid[1] === 'v');
+  const st = tickLeash263(s);
+  ok('unresolved holder waits instead of snapping immediately', st.checked === 1 && st.snapped === 0 && horse.leashHolder?.id === 9199 && horse.leashUnresolvedTicks === 1, JSON.stringify(st));
+  const ghast = addMob(s, 9199, 135, 0, 64, 0, { width: 4, height: 4, health: 20 });
+  s.sent.length = 0;
+  const stResolved = tickLeash263(s);
+  ok('delayed holder resolves when the entity loads and clears the resolution counter',
+    horse.leashUnresolvedTicks === 0 && horse.leashHolder?.id === 9199 && stResolved.checked === 1 && ghast.isLeashHolder263 === true, JSON.stringify(stResolved));
+
+  // Unresolved holder past 100 ticks drops its lead (Leashable.restoreLeashFromSave).
+  const s2 = makeServer();
+  const pig2 = addMob(s2, 9110, 90, 0, 64, 0);
+  loadLeashLinks263(s2, [{ kind: 'mob', id: 9110, holder: { type: 'mob', kind: 'mob', id: 9999, name: 'cow' } }]);
+  for (let i = 0; i < 101; i++) tickLeash263(s2);
+  ok('unresolved entity holder drops a lead after 100 ticks', pig2.leashHolder === null && s2.drops.length === 1, JSON.stringify({ h: pig2.leashHolder, drops: s2.drops.length }));
+
+  const s3 = makeServer();
+  const pig3 = addMob(s3, 9201, 90, 10.5, 64, 0.5, { leashHolder: { type: 'player' } });
+  const sheep3 = addMob(s3, 9202, 91, 9.5, 64, 0.5, { leashHolder: { type: 'player' } });
+  const cow3 = addMob(s3, 9203, 92, 10, 64, 0.5);
+  s3.sneaking = true;
+  s3.sent.length = 0;
+  const r = useLeadOnTarget263(s3, cow3, LEAD_STACK);
+  const links = s3.sent.filter((p) => p.name === 'attach_entity' && p.leash);
+  ok('sneak-use lead on a mob binds the player\'s leashed entities within 32 blocks to that mob',
+    r.handled && r.action === 'leashed_to_entity' && r.count === 2 &&
+    pig3.leashHolder?.type === 'mob' && pig3.leashHolder.id === 9203 && sheep3.leashHolder?.type === 'mob' && sheep3.leashHolder.id === 9203 &&
+    links.length === 2 && links.every((l) => l.vehicleId === 9203), JSON.stringify({ r, p: pig3.leashHolder, s: sheep3.leashHolder, links }));
+  ok('canHaveALeashAttachedTo263 enforces snap distance and rejects self',
+    canHaveALeashAttachedTo263(s3, pig3, cow3) && !canHaveALeashAttachedTo263(s3, pig3, pig3));
+}
+
+// ---- 14. real component state for isMobControlled / isAggravated -----------
+{
+  const s = makeServer();
+  addMob(s, 9301, 54, 0, 64, 0);
+  ok('isMobControlled is firstPassenger instanceof Mob (player/boat/null are not Mob)',
+    isMobControlled263({ firstPassenger: { type: 54 } }) &&
+    isMobControlled263({ firstPassenger: { mob: true } }) &&
+    !isMobControlled263({ firstPassenger: { kind: 'player' } }) &&
+    !isMobControlled263({ firstPassenger: { kind: 'boat', entityName: 'oak_boat' } }) &&
+    !isMobControlled263({ firstPassenger: null }));
+  ok('live mob jockey rider id resolves through mobs.list; a missing rider id is not a Mob',
+    isMobControlled263({ id: 9302, type: 118, rider: 9301 }, s) &&
+    !isMobControlled263({ id: 9303, type: 118, rider: 99999 }, s) &&
+    isMobControlled263({ id: 9304, type: 118, rider: 9301 }));
+  ok('ZombieHorse.canBeLeashed = isTamed() || !isMobControlled() from real rider state',
+    !mobCanBeLeashed263({ type: 118, health: 10, rider: 9301 }, s) &&
+    mobCanBeLeashed263({ type: 118, health: 10, tame: true, rider: 9301 }, s) &&
+    mobCanBeLeashed263({ type: 118, health: 10, firstPassenger: { kind: 'player' } }));
+  ok('CamelHusk.canBeLeashed = !isMobControlled() from first passenger Mob check',
+    !mobCanBeLeashed263({ type: 128, health: 10, firstPassenger: { type: 54 } }) &&
+    mobCanBeLeashed263({ type: 128, health: 10, firstPassenger: { kind: 'player' } }));
+  ok('ZombieNautilus.isAggravated reads real ANGRY_AT/ATTACK_TARGET memory state',
+    isAggravated263({ memories: { ANGRY_AT: 'uuid-a' } }) &&
+    isAggravated263({ memories: new Map([['ATTACK_TARGET', 55]]) }) &&
+    isAggravated263({ brain: { hasMemoryValue: (k) => k === 'ANGRY_AT' } }) &&
+    !isAggravated263({ memories: {}, angry: true, target: 55 }) &&
+    !isAggravated263({ memories: new Map(), angry: true }));
+  ok('legacy anger/target fields are used when no brain memory store exists',
+    isAggravated263({ angry: true }) && isAggravated263({ anger: 400 }) && isAggravated263({ attackTarget: 55 }) &&
+    isAggravated263({ target: 55 }) && !isAggravated263({}));
+  ok('ZombieNautilus.canBeLeashed refuses aggravated or mob-controlled state',
+    !mobCanBeLeashed263({ type: 158, health: 10, memories: { ANGRY_AT: 'u' } }) &&
+    mobCanBeLeashed263({ type: 158, health: 10, memories: {} }) &&
+    !mobCanBeLeashed263({ type: 158, health: 10, memories: {}, firstPassenger: { type: 54 } }) &&
+    mobCanBeLeashed263({ type: 158, health: 10, memories: {}, firstPassenger: { kind: 'player' } }));
 }
 
 console.log(`leash263: ${passed} passed, ${failed} failed`);

@@ -257,7 +257,7 @@ eq("template paint templates", paintHeader.templateCount, templateFiles);
 eq("template paint blocks", paintHeader.blockCount, 1170664);
 eq("template paint orientation rows", paintHeader.rowCount, 1725);
 eq("template paint palette records", paintHeader.paletteRecords, 1651);
-eq("wasm core size", wasmSize, 1585301);
+eq("wasm core size", wasmSize, 1618848);
 eq("entity loot tables", entityLootN, 109);
 eq("mc loot tables total", mcLootKeys.length, entityLootN + 1);
 eq("added mobs live", addedMobsLive, 39);
@@ -313,23 +313,7 @@ has(PA, "item 12 adds the real 22-song registry (`jukeboxSongs263.js`)");
 has(PA, "item 12 closes the exact-tag gaps: 20 registries / 883 tags, exact `requiresCorrectToolForDrops` for 470 blocks");
 has(PA, "item 12 removes inline `defaults` from all rows of `app/data/items.json`");
 has(PA, "item 12 rebuilds recipes from the real 26.3 jar and expands the 236 real item tags");
-has(PA, "Item 13 replaces the bounded waterlogging neighbour pass with the real scheduled fluid tick queue");
-has(PA, "Item 13 also replaces the procedural monument shell with the exact 26.3 `OceanMonumentPieces` generator");
-has(PA, "the Rust structures facade delegates monument starts, painting and entity records to this shared exact JS generator");
-has(PA, "exact 26.3 `TemplateFeature` and `FossilFeature` behaviour on the JS path");
-has(PA, "pacing cap (150 entries / 8 ms per server tick, deferred cells run next");
-has(PA, "test-ocean-monument263` 78");
-has(PA, "test-template-features263` 68");
-has(PA, "test-hanging-signs263` 328");
-has(PA, "test-chiseled-bookshelf263` 297");
-has(PA, "test-fluid-tick-queue263` 44");
-has(PA, "test-piglin-rust-nbt263` 102");
-has(PA, "test-remaining-gaps263` 67");
-has(PA, "test-minecarts263` 294");
-has(PA, "test-leash263` 102");
-has(PA, "test-fishing263` 612");
-has(PA, "test-conduit263` 99");
-has(PA, "test-displays263` 127");
+has(PA, "The 373 placed entries now run in the Rust kernel, including all 16 template/fossil entries (`features_tpl.rs`)");
 has(PA, "12-check jar-absent fallback");
 has(PA, "OldMinecartBehavior` 10-shape/6-shape rail exit table");
 has(PA, "real 26.3 `canBeLeashed` rules");
@@ -359,7 +343,7 @@ has(PA, `| Block / item / entity / enchantment / damage tags | ${fmt(tagTotal)} 
 has(PA, `\`cooking_fuel\` ${fuelN} items, \`food\` ${foodN} items`);
 has(PA, `| Biome tags | ${biomeTagN} | ${biomeTagN} in \`app/data/gen263.json\``);
 has(PA, `| Biomes | ${biomeFiles} | ${biomeFiles} in \`app/data/gen263.json\``);
-has(PA, `| Features / placed features | ${featureFiles} / ${placedFiles} placed feature files | ${featureFiles} / ${placedFiles}; the feature table has ${fmt(ft.placedCount)} placed entries (${placedFiles} registry + ${ft.placedCount - placedFiles} inline children): ${fmt(ft.supported)} Rust-supported + ${ft.jsOnly} template/fossil on the JS fallback`);
+has(PA, `| Features / placed features | ${featureFiles} / ${placedFiles} placed feature files | ${featureFiles} / ${placedFiles}; the feature table has ${fmt(ft.placedCount)} placed entries (${placedFiles} registry + ${ft.placedCount - placedFiles} inline children): ${fmt(ft.supported)} Rust-supported, including all 16 template/fossil entries; ${ft.jsOnly} JS-only placed entries`);
 has(PA, `| Structures | ${structureFiles} structure types / ${structureSetFiles} structure sets | ${structureFiles} / ${structureSetFiles};`);
 has(PA, `| Structure templates | ${fmt(templateFiles)} \`.nbt\` templates, ${poolFiles} template pools, ${processorFiles} processor lists, ${structureFiles} structure definitions, ${structureSetFiles} structure sets |`);
 has(PA, `packed in \`structure-templates.bin\` (${fmt(templateBinSize)} bytes); all ${fmt(templateFiles)} load with 0 errors`);
@@ -379,12 +363,11 @@ has(PA, `wasm \`mcjs_core.wasm\` ${fmt(wasmSize)} bytes`);
 has(PA, "parity 4,553 checks");
 has(PA, "1. **Structure template leftovers (S).**");
 has(PA, "item 10 gates: `test-template-engine263` 210; `test-jigsaw-engine263` 237;");
-has(PA, "Item 13 is complete in this tree");
+has(PA, "Item 14 is complete in this tree");
 has(PA, "required_ocean_monument_surrounding");
 has(PA, "carries that drop NBT through Rust `EV_SPAWN_DROP`");
 has(PA, "tag numeric ids are not stored");
 has(PA, "reuses the JS exact generator");
-has(PA, "The 16 template/fossil placed entries now use exact 26.3 `TemplateFeature` and `FossilFeature` behaviour on the JS path");
 has(PA, "`test-biome-gate263` 677; `test-loot-integration263` 154;");
 has(PA, "`test-pot-loot263` 50;");
 has(PA, "decorated pots roll their real `pots/trial_chambers/*` table (1 slot) into the single-slot `chestLoot` map");
@@ -396,9 +379,9 @@ has(PA, "Closed since the 2026-12-18 audit (item 10):");
 
 // content-gap.md
 has(CG, "That skipped 64 placed entries: 44 registry entries and 20 inline children");
-has(CG, `now has ${fmt(ft.placedCount)} placed entries (${placedFiles} placed-feature JSON files plus ${ft.placedCount - placedFiles} inline children): Rust supports ${ft.supported} and keeps ${ft.jsOnly} template/fossil placed features on the JS fallback`);
+has(CG, `now has ${fmt(ft.placedCount)} placed entries (${placedFiles} placed-feature JSON files plus ${ft.placedCount - placedFiles} inline children): Rust supports all ${ft.placedCount} placed entries, including all 16 template/fossil entries (${ft.jsOnly} JS-only placed entries)`);
 has(CG, `The ${fmt(templateFiles)} structure templates, ${poolFiles} pools, ${processorFiles} processor lists, ${structureFiles} structure JSON and ${structureSetFiles} structure-set JSON files are shipped under`);
-has(CG, `240 features, ${placedFiles} placed feature files, ${fmt(ft.placedCount)} placed entries (${placedFiles} registry + ${ft.placedCount - placedFiles} inline children; ${ft.supported} Rust-supported, ${ft.jsOnly} template/fossil JS-only), ${biomeFiles} biomes, ${biomeTagN} biome tags, ${structureFiles} structure types, ${structureSetFiles} structure sets, ${fmt(templateFiles)} structure templates, ${poolFiles} template pools, ${processorFiles} processor lists, ${fmt(blocks263.length)} blocks / ${fmt(stateCount)} states, ${fmt(items263.length)} items, ${fmt(recipeTotal)} recipes, ${fmt(blockLootN)} block loot tables, ${entityLootN} entity loot tables (+${fishingN} fishing tables), ${mobs.length}/${mobs.length} mobs, ${fmt(tagTotal)} tags, ${fmt(eventN)} sound events, ${enchantN} enchantments, ${damageN} damage types, ${fmt(blockstateFiles)} blockstate files, ${paintings} paintings, ${serializerN} serializers / ${classN} classes / ${metaEntityN} entity names.`);
+has(CG, `240 features, ${placedFiles} placed feature files, ${fmt(ft.placedCount)} placed entries (${placedFiles} registry + ${ft.placedCount - placedFiles} inline children; ${ft.supported} Rust-supported including all 16 template/fossil entries, ${ft.jsOnly} JS-only), ${biomeFiles} biomes, ${biomeTagN} biome tags, ${structureFiles} structure types, ${structureSetFiles} structure sets, ${fmt(templateFiles)} structure templates, ${poolFiles} template pools, ${processorFiles} processor lists, ${fmt(blocks263.length)} blocks / ${fmt(stateCount)} states, ${fmt(items263.length)} items, ${fmt(recipeTotal)} recipes, ${fmt(blockLootN)} block loot tables, ${entityLootN} entity loot tables (+${fishingN} fishing tables), ${mobs.length}/${mobs.length} mobs, ${fmt(tagTotal)} tags, ${fmt(eventN)} sound events, ${enchantN} enchantments, ${damageN} damage types, ${fmt(blockstateFiles)} blockstate files, ${paintings} paintings, ${serializerN} serializers / ${classN} classes / ${metaEntityN} entity names.`);
 has(CG, "Audit item 9 closed the added-mob AI gap");
 has(CG, "Legacy `shulker` 69 has peek/bullet/teleport/dye AI");
 has(CG, "bogged arrows carry poison and added-mob AI state survives");
@@ -417,23 +400,37 @@ has(CG, `a ${fmt(paintPackSize)}-byte Rust template paint pack, a ${fmt(wasmSize
 has(CG, "1. Structure template leftovers (S)");
 has(CG, "Item 12 adds 9 new gate files");
 has(CG, "Item 13 adds 7 new gate files");
+has(CG, "Item 14 adds 5 new gate files");
 has(CG, "tests/test-piglin-rust-nbt263.mjs` 102");
-has(CG, "tests/test-spawn-overrides263.mjs` (198)");
+has(CG, "tests/test-spawn-overrides263.mjs` (337)");
 has(CG, "`ChunkGenerator.findNearestMapStructure`");
 has(CG, "`NaturalSpawner.spawnCategoryForPosition` group");
-has(CG, "tests/test-remaining-gaps263.mjs` 67");
+has(CG, "tests/test-remaining-gaps263.mjs` 68");
 has(CG, "tests/test-minecarts263.mjs` (294)");
-has(CG, "tests/test-hanging-signs263.mjs` (328");
+has(CG, "tests/test-hanging-signs263.mjs` (330");
 has(CG, "tests/test-fishing263.mjs` (612)");
-has(CG, "tests/test-leash263.mjs` (102)");
+has(CG, "tests/test-leash263.mjs` (129)");
 has(CG, "tests/test-conduit263.mjs` (99)");
-has(CG, "tests/test-displays263.mjs` (127)");
+has(CG, "tests/test-displays263.mjs` (136)");
+has(CG, "tests/test-area-cloud263.mjs` (145)");
+has(CG, "tests/test-map-packets263.mjs` 44");
+has(CG, "test-lan-relay263` 92");
+has(CG, "690,343");
+has(CG, "tests/test-sign-edit263.mjs` 96");
+has(CG, "tests/test-minecart-physics263.mjs` 37");
+has(CG, "tests/test-fishing-randomsequence263.mjs` 35");
+has(CG, "tests/test-item14-rust263.mjs` 90");
+has(CG, "tests/test-template-features263.mjs` 106");
+has(CG, "tests/test-fluid-tick-queue263.mjs` 55");
+has(CG, "the 150-entry / 8 ms cap is removed");
+has(CG, "Rust supports all 373 placed entries, including all 16 template/fossil entries (0 JS-only placed entries)");
+has(CG, "all 373 placed entries run in the Rust kernel");
 has(CG, "saves the server structure block-entity maps with the world");
 has(CG, "ports the real `OceanMonumentPieces` generator");
-has(CG, "exact 26.3 `TemplateFeature`/`FossilFeature` behaviour on the JS path");
+has(CG, "All 16 template/fossil placed entries run in Rust (`features_tpl.rs`)");
 has(CG, "all 39 added mobs tick");
 has(CG, "Structure template update (item 10)");
-has(CG, "11. Template and fossil features on the JS path (S)");
+has(CG, "11. Template and fossil features (S) - closed in item 14");
 has(CG, "Remaining limits with plain reasons");
 has(CG, "Item 13 also adds real other-entity physics/interpolation");
 
@@ -444,12 +441,23 @@ has(PT, "all 39 added mobs tick");
 has(PT, "in Rust (`ADDED_MOB_RUST_READY` true for all 39)");
 has(PT, "bounded waterlogging neighbour pass with the real scheduled fluid tick queue");
 has(PT, "exact 26.3 `OceanMonumentPieces` generator");
-has(PT, "The 16 template/fossil entries now use exact 26.3 `TemplateFeature`/`FossilFeature` behaviour on the JS path");
+has(PT, "The 373 placed entries, including all 16 template/fossil entries, now run in the Rust kernel (`features_tpl.rs`)");
+has(PA, "The 373 placed entries now run in the Rust kernel, including all 16 template/fossil entries (`features_tpl.rs`)");
 has(PT, "carries piglin barter NBT through Rust `EV_SPAWN_DROP`");
 has(PT, "tag numeric ids are not stored");
 has(PT, "ChunkGenerator.findNearestMapStructure");
 has(PT, "NaturalSpawner.spawnCategoryForPosition");
-has(PT, "328-check gate");
+has(PT, "330-check gate");
+has(PT, "the 150-entry / 8 ms cap is removed");
+has(PT, "arbitrary hex display text colours render exactly");
+has(PT, "vanilla random-disc particle positions");
+has(PT, "real 26.3 `sign_update` 0x3E packet with the side slot");
+has(PT, "test-map-packets263` 44");
+has(PT, "690,343");
+has(PT, "test-sign-edit263` 96");
+has(PT, "test-minecart-physics263` 37");
+has(PT, "test-fishing-randomsequence263` 35");
+has(PT, "test-item14-rust263` 90");
 has(PT, "`gameplay/piglin_bartering` table");
 has(PT, "All 39 have per-mob 26.3 AI goals, one stats table");
 has(PT, "Gap 1 closed in audit item 9");
@@ -469,7 +477,7 @@ has(PT, `| Crafting | Partly ★ | M | 2x2 and 3x3 crafting work with the 1.8 re
 has(PT, `1,286 blocks / 35,723 states live (1,360 rows: 341 legacy + 1,019 new); 1,658 items live (1,737 rows: 475 legacy + 1,262 mapped)`);
 has(PT, `${fmt(eventN)} events, ${fmt(soundDefN)} \`sounds.json\` definitions, 9 categories, 8,389 sample refs, ${fmt(leafFiles.size)} referenced oggs, 0 missing; \`entity.\` ${entitySoundN} events; 172 entity entries and 90 legacy mob mappings.`);
 has(PT, `${fmt(tagTotal)} tags (block ${tagBlocks}, item ${tagItems}, entity_type ${tagEntities}, enchantment ${tagEnchants}, damage_type ${tagDamage}), ${enchantN} enchantments, ${damageN} damage types, ${fuelN} fuel items, ${foodN} foods, 0 unresolved refs; ${biomeTagN} biome tags.`);
-has(PT, `${featureFiles} features / ${placedFiles} placed feature files, ${ft.placedCount} placed entries (${ft.supported} Rust + ${ft.jsOnly} template/fossil on the JS fallback), ${biomeFiles} biomes, ${structureFiles} structure types, ${structureSetFiles} structure sets, ${fmt(templateFiles)} real templates, ${poolFiles} pools, ${processorFiles} processor lists.`);
+has(PT, `${featureFiles} features / ${placedFiles} placed feature files, ${ft.placedCount} placed entries (${ft.supported} Rust-supported, including all 16 template/fossil entries; ${ft.jsOnly} JS-only), ${biomeFiles} biomes, ${structureFiles} structure types, ${structureSetFiles} structure sets, ${fmt(templateFiles)} real templates, ${poolFiles} pools, ${processorFiles} processor lists.`);
 has(PT, `${sherds} sherd items and 4 faces live`);
 has(PT, "Item 10 made jigsaw assembly (JigsawPlacement port)");
 has(PT, `jigsaw assembly is a full \`JigsawPlacement\` port`);
@@ -493,7 +501,7 @@ has(FA, `| Sounds | ${fmt(eventN)} events; ${fmt(leafFiles.size)} referenced ogg
 has(FA, `| Biomes | ${biomeFiles} | ${biomeFiles} | 0 |`);
 has(FA, `| Biome tags | ${biomeTagN} | ${biomeTagN} | 0 |`);
 has(FA, `| Features | ${featureFiles} | ${featureFiles} | 0 |`);
-has(FA, `| Placed features | ${placedFiles} files (${ft.placedCount} placed entries with inline children) | ${ft.placedCount} placed entries: ${ft.supported} Rust-supported + ${ft.jsOnly} template/fossil on the JS fallback | 0 data gaps |`);
+has(FA, `| Placed features | ${placedFiles} files (${ft.placedCount} placed entries with inline children) | ${ft.placedCount} placed entries: ${ft.supported} Rust-supported, including all 16 template/fossil entries; ${ft.jsOnly} JS-only placed entries | 0 data gaps |`);
 has(FA, `| Structures | ${structureFiles} types, ${structureSetFiles} sets | ${structureFiles} / ${structureSetFiles}; real 26.3 JSON defs and sets from item 10 (jigsaw and non-jigsaw layouts, biome gates, spawn overrides, template records) | 0 |`);
 has(FA, `| Structure templates | ${fmt(templateFiles)} \`.nbt\` | ${fmt(templateFiles)}, all load; \`structure-templates.bin\` ${fmt(templateBinSize)} bytes; 1,170,664 blocks incl. 607,252 air and 4,272 jigsaw blocks; paint pack \`structure-templates-paint.bin\` ${fmt(paintPackSize)} bytes | 0 |`);
 has(FA, `| Structure loot tables | ${structureLootN} non-block, non-entity 26.3 tables | ${structureLootN} real tables in \`app/data/mc263-structure-loot.json\` (${fmt(structureLootBytes)} bytes); 0 unsupported features, 0 unmapped names; \`structureChests\` records roll from them; decorated pots roll \`pots/trial_chambers/*\` (1 slot) through the same path | 0 |`);
@@ -503,25 +511,38 @@ has(FA, "Structure template fidelity (item 10):");
 has(FA, `Item 10 gates: \`test-template-engine263\` 210`);
 has(FA, `\`test-biome-gate263\` 677, \`test-loot-integration263\` 154,`);
 has(FA, "`test-pot-loot263` 50.");
-has(FA, "with item 13 complete");
+has(FA, "with item 14 complete");
 has(FA, "test-ocean-monument263` 78");
 has(FA, "test-piglin-rust-nbt263` 102");
-has(FA, "test-remaining-gaps263` 67");
-has(FA, "test-hanging-signs263` 328");
+has(FA, "test-remaining-gaps263` 68");
+has(FA, "test-hanging-signs263` 330");
 has(FA, "test-minecarts263` 294");
+has(FA, "test-template-features263` 106");
+has(FA, "test-fluid-tick-queue263` 55");
+has(FA, "test-leash263` 129");
+has(FA, "test-displays263` 136");
+has(FA, "test-area-cloud263` 145");
+has(FA, "test-map-packets263` 44");
+has(FA, "690,343");
+has(FA, "test-sign-edit263` 96");
+has(FA, "test-minecart-physics263` 37");
+has(FA, "test-fishing-randomsequence263` 35");
+has(FA, "test-item14-rust263` 90");
+has(FA, "the 150-entry / 8 ms cap is removed");
+has(FA, "features_tpl.rs");
 has(FA, "guarded against double-draw");
 has(FA, "Rust piglin barter NBT through `EV_SPAWN_DROP`");
 has(FA, "`ChunkGenerator.findNearestMapStructure` locator");
 has(FA, "target `MapItemSavedData` decoration");
 has(FA, "`NaturalSpawner.spawnCategoryForPosition`");
-has(FA, "test-spawn-overrides263` 198");
+has(FA, "test-spawn-overrides263` 337");
 has(FA, `| Template pools / processor lists | ${poolFiles} / ${processorFiles} | ${poolFiles} / ${processorFiles} | 0 |`);
 has(FA, `| Blockstate files | ${fmt(blockstateFiles)} | ${fmt(blockstateFiles)}; 0 missing models/textures; 2,599 models and 1,288 textures referenced by blockstates | 0 |`);
 has(FA, `| Pack assets | - | ${fmt(modelFiles)} models, ${fmt(textureFiles)} textures, ${fmt(itemDefFiles)} item definitions, ${fmt(recipeFiles)} recipe files, ${fmt(oggFiles)} oggs, ${tagBlocks} block tag files | 0 |`);
 has(FA, `| Paintings | ${paintings} | ${paintings} | 0 |`);
 has(FA, `| Entity metadata | ${serializerN} serializers, ${classN} classes, ${metaEntityN} entity names | ${serializerN} / ${classN} / ${metaEntityN} | 0 known index/type gaps |`);
 has(FA, `${mobs.length}/${mobs.length} mobs live: 90 legacy mob type mappings (${legacyMobs} legacy mobs + ${nonMobLegacy} non-mob types + ${addedMobsLive} added mobs, ids 121..159). 0 mobs missing.`);
-has(FA, `${ft.placedCount} placed entries; ${ft.supported} Rust-supported; ${ft.jsOnly} template/fossil entries use the JS fallback.`);
+has(FA, `${ft.placedCount} placed entries; ${ft.supported} Rust-supported, including all 16 template/fossil entries; ${ft.jsOnly} JS-only.`);
 has(FA, "per-mob 26.3 AI goals for all 39");
 has(FA, "Added-mob AI details (item 9");
 has(FA, "`shulker` 69 has peek/bullet/teleport/dye AI in JS and Rust");
@@ -541,16 +562,28 @@ has(VG, "258-check gate `tests/test-bookshelf-signs263.mjs`");
 has(VG, "ports the real 26.3 `OceanMonumentPieces` generator");
 has(VG, "all 12 piece IDs, all fitters, N/E/S/W orientation order");
 has(VG, "`tests/test-ocean-monument263.mjs` 78");
-has(VG, "`tests/test-template-features263.mjs` 68");
-has(VG, "`tests/test-fluid-tick-queue263.mjs` 44");
+has(VG, "`tests/test-template-features263.mjs` 106");
+has(VG, "`tests/test-fluid-tick-queue263.mjs` 55");
 has(VG, "`tests/test-piglin-rust-nbt263.mjs` 102");
-has(VG, "`tests/test-spawn-overrides263.mjs` 198");
+has(VG, "`tests/test-spawn-overrides263.mjs` 337");
 has(VG, "`ChunkGenerator.findNearestMapStructure`");
 has(VG, "`NaturalSpawner.spawnCategoryForPosition`");
-has(VG, "`tests/test-remaining-gaps263.mjs` 67");
+has(VG, "`tests/test-remaining-gaps263.mjs` 68");
+has(VG, "`tests/test-map-packets263.mjs` 44");
+has(VG, "690,343");
+has(VG, "`tests/test-sign-edit263.mjs` 96");
+has(VG, "`tests/test-minecart-physics263.mjs` 37");
+has(VG, "`tests/test-fishing-randomsequence263.mjs` 35");
+has(VG, "`tests/test-item14-rust263.mjs` 90");
+has(VG, "`tests/test-area-cloud263.mjs` 145");
+has(VG, "`tests/test-leash263.mjs` 129");
+has(VG, "`tests/test-displays263.mjs` 136");
+has(VG, "373 placed entries now run in the Rust kernel");
+has(VG, "the 150-entry / 8 ms cap is removed");
+has(VG, "real `sign_update` 0x3E packet with the side slot");
 has(VG, "tests/test-item12-part9-263.mjs` 50");
 has(VG, "297-check `tests/test-chiseled-bookshelf263.mjs`");
-has(VG, "328-check `tests/test-hanging-signs263.mjs`");
+has(VG, "330-check `tests/test-hanging-signs263.mjs`");
 has(VG, "tests/test-fishing263.mjs` 612");
 has(VG, "tests/test-conduit263.mjs` 99");
 has(VG, "tests/test-minecarts263.mjs` 294");
@@ -571,7 +604,7 @@ has(VG, `${structureLootN} real 26.3 loot`);
 
 // operator-notes.md
 has(ON, `${fmt(blockstateFiles)} blockstates, ${fmt(modelFiles)} models, ${fmt(textureFiles)} textures`);
-has(ON, "## Current audit (2026-12-21)");
+has(ON, "## Current audit (2026-12-25)");
 has(ON, "Legacy `shulker` 69 has peek/bullet/teleport/dye AI in JS");
 has(ON, "Item 9 has 40 per-mob test files in `tests/mobs263/`");
 has(ON, "Item 10 adds 13 gate tests to `tests/test-263-all.sh`");
@@ -579,20 +612,30 @@ has(ON, "Item 13 completes the carryovers");
 has(ON, "waterlogging runs on the real scheduled fluid tick queue in `template263.js`");
 has(ON, "is the exact 26.3 `OceanMonumentPieces` port");
 has(ON, "test-ocean-monument263` 78");
-has(ON, "test-template-features263` 68");
-has(ON, "test-hanging-signs263` 328");
+has(ON, "test-template-features263` 106");
+has(ON, "test-hanging-signs263` 330");
 has(ON, "test-chiseled-bookshelf263` 297");
-has(ON, "test-fluid-tick-queue263` 44");
+has(ON, "test-fluid-tick-queue263` 55");
 has(ON, "test-piglin-rust-nbt263` 102");
-has(ON, "test-spawn-overrides263` 198");
+has(ON, "test-spawn-overrides263` 337");
 has(ON, "`ChunkGenerator.findNearestMapStructure`");
 has(ON, "`NaturalSpawner.spawnCategoryForPosition`");
-has(ON, "test-remaining-gaps263` 67");
+has(ON, "test-remaining-gaps263` 68");
 has(ON, "test-minecarts263` 294");
-has(ON, "test-leash263` 102");
+has(ON, "test-leash263` 129");
 has(ON, "test-fishing263` 612");
 has(ON, "test-conduit263` 99");
-has(ON, "test-displays263` 127");
+has(ON, "test-displays263` 136");
+has(ON, "Item 14 closes the item 13 limits");
+has(ON, "test-map-packets263` 44");
+has(ON, "test-sign-edit263` 96");
+has(ON, "test-minecart-physics263` 37");
+has(ON, "test-fishing-randomsequence263` 35");
+has(ON, "test-item14-rust263` 90");
+has(ON, "test-area-cloud263` 145");
+has(ON, "the 150-entry / 8 ms cap is removed");
+has(ON, "373 placed entries now run in Rust (`features_tpl.rs`)");
+has(ON, "1,618,848");
 has(ON, "30 with the jar and 12 without it");
 has(ON, "Rust piglin barter carries NBT through");
 has(ON, "tag numeric ids are not stored");
@@ -627,6 +670,39 @@ const STALE = [
   "`item.minecraft.*`) is not in this build",
   "section 2, 30 rows",
   "The 279 `recipes/brewing/*.json` definitions are still missing",
+  "the 150-entry / 8 ms tick pacing cap stays",
+  "pacing cap (150 entries / 8 ms per server tick",
+  "legacy 1.8 binary/proto-modern map packet decoders lack the full 26.3 map-data wire layout",
+  "legacy 1.8 binary map-packet decoder and minimal proto-modern decoder do not implement the full 26.3 map-data wire layout",
+  "spawn group placement uses the vanilla default max cluster/group size 4",
+  "spawn group placement uses the default max cluster/group size 4",
+  "minecart collision uses the server's simple solid-cell checks",
+  "minecart collision still uses the server's simple solid-cell checks",
+  "minecart collision uses simple solid-cell checks",
+  "furnace-cart propulsion retains the 0.0075 rail push",
+  "furnace-cart propulsion keeps the 0.0075 rail push",
+  "furnace propulsion keeps the 0.0075 push",
+  "each catch gets a fresh JavaRandom seed",
+  "the live fishing call uses a fresh JavaRandom seed",
+  "the live fishing call does not pass a world `RandomSequence` seed",
+  "persisted holder descriptors only create player and fence holders",
+  "persisted holder descriptors still create only player/fence holders",
+  "persisted holders only create player/fence holders",
+  "arbitrary hex display text colours map to the nearest legacy colour code",
+  "hex display text colours map to the nearest legacy colour code",
+  "local area-cloud packet format sends 6 ring clusters per tick",
+  "local area-cloud packet shape sends 6 ring clusters per tick",
+  "browser full-cube classification uses a tag/name heuristic",
+  "multi-palette selection uses the caller-supplied placement random",
+  "browser full-cube heuristic and caller-supplied multi-palette random",
+  "Rust feature table still keeps 16 template/fossil placed features unsupported",
+  "Rust kernel still marks `template`/`fossil` unsupported",
+  "Rust kernel still marks `template` and `fossil` placed features unsupported",
+  "Rust kernel still marks them unsupported",
+  "16 template/fossil on the JS fallback",
+  "16 template/fossil JS-only",
+  "16 template/fossil entries use the JS fallback",
+  "Template and fossil features run on the JS path",
   "Item 10 adds 12 gate tests",
   "12 new test files",
   "14,993 checks, 0 failed",
@@ -681,6 +757,12 @@ const STALE = [
   "test-piglin-rust-nbt263` 77",
   "test-piglin-rust-nbt263.mjs` 77",
   "test-spawn-overrides263` 191",
+  "test-spawn-overrides263` 324",
+  "tests/test-spawn-overrides263.mjs` (324)",
+  "test-map-packets263` 36",
+  "tests/test-map-packets263.mjs` 36",
+  "test-lan-relay263` 68",
+  "690,172 reported checks",
   "tests/test-spawn-overrides263.mjs` (191)",
 ];
 for (const f of DOC_FILES) for (const s of STALE) stale(f, s);
