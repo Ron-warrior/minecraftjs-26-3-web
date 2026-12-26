@@ -342,9 +342,6 @@ export function isIds263Ready() { return ready; }
 export function blockName263(id, meta = 0) {
   const bid = id | 0;
   const m = meta & 15;
-  // Legacy water-filled cauldron metadata is 1..3; 26.3 names those states
-  // water_cauldron (level=1..3), while meta 0 is the empty cauldron.
-  if (bid === 118 && m >= 1 && m <= 3 && hasBlock263('water_cauldron')) return 'water_cauldron';
   const s = blockStateFor(bid, m);
   if (s) {
     const name = bare(s.name);
@@ -365,12 +362,6 @@ export function blockState263FromCell(cell) {
   const hit = stateCache.get(c);
   if (hit !== undefined) return hit;
   const id = c >> 4, meta = c & 15;
-  if (id === 118 && meta >= 1 && meta <= 3) {
-    let st = 0;
-    try { st = safeStateWith263('water_cauldron', { level: String(meta) }); } catch { st = 0; }
-    stateCache.set(c, st);
-    return st;
-  }
   const name = blockName263(id, meta);
   if (!name) { stateCache.set(c, 0); return 0; }
   let state = 0;

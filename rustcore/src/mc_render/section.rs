@@ -176,7 +176,7 @@ pub fn build_section(input: &SectionInput, out: &mut Outputs) -> [usize; 5] {
                 // 1 cutout (buffer 2 in the 26.3 five-layer order), 2 translucent.
                 match q.layer {
                     0 => 0,
-                    1 => if fast_leaves { 0 } else { 2 },
+                    1 => 2,
                     _ => 3,
                 }
             } else if b.render_layer == 4 {

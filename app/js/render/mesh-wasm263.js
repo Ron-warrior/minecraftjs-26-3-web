@@ -56,7 +56,6 @@ function tintKindFor(name) {
   }
   if (name === 'vine') return 2;
   if (name === 'lily_pad') return 5;
-  if (name === 'water_cauldron') return 12;
   if (name === 'pumpkin_stem' || name === 'melon_stem'
     || name === 'attached_pumpkin_stem' || name === 'attached_melon_stem') return 7;
   if (name === 'redstone_wire') return 8;
@@ -246,9 +245,6 @@ export class WasmSection263 {
       const info = mesher.info(state);
       const name = info.name;
       const b = blockForState(state);
-      // NOTE: per-state props are built once; the fancy leaf flag is sent on
-      // every k_section_build via k_section_options, so k_section_build sees
-      // s.fancy from the last options call regardless of table build order.
       const base = state * PROPS_STRIDE;
       const opaqueLight = state !== 0 && mesher.opaqueLight[state] ? 1 : 0;
       const isWaterOrLava = !!(info.water || info.lava);
@@ -429,7 +425,7 @@ export class WasmSection263 {
       E.k_section_blend_radius(1);
       const opts = mesher.options || {};
       const smooth = lod ? 0 : (opts.smooth ? 1 : 0);
-      E.k_section_options(smooth, opts.fancy === false ? 0 : 1, lod ? 1 : 0, 0);
+      E.k_section_options(smooth, 1, lod ? 1 : 0, 0);
       const uvs = [mesher.waterStill, mesher.waterFlow, mesher.lavaStill, mesher.lavaFlow];
       for (let i = 0; i < 4; i++) {
         const uv = uvs[i] || [0, 0, 1, 1];

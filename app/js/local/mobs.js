@@ -13,7 +13,7 @@ import { isBreedFood263 } from './vanilla26/item-tags263.js';
 import { smeltsLootEnchant263 } from './vanilla26/enchant263.js';
 import { enchantment263 } from './vanilla26/tags263.js';
 import { NATURAL_SPAWNS263_BY_ID, SPAWN_RULES263, spawnRule263 } from './vanilla26/mob-spawn-data263.js';
-import { mobSpawnOverridesAt263, repoMobTypeForName263, naturalSpawnGroupPlacement263, spawnPlacementValid263, maxSpawnClusterFor263, blockCollisionBoxesAtRest263 } from './vanilla26/spawn-overrides263.js';
+import { mobSpawnOverridesAt263, repoMobTypeForName263, naturalSpawnGroupPlacement263 } from './vanilla26/spawn-overrides263.js';
 import { MOB_STATS263, mobStats263 } from './vanilla26/mob-stats263.js';
 import { MOB_AI263, mobAI263 } from './vanilla26/ai263.js';
 import { mobMetadata263, sendMobMeta263, mobMetaForFields263, recordMobMeta263, mobMetaIndex263, mobEntityName263, ownerUuidFor263 } from './vanilla26/mob-meta263.js';
@@ -387,17 +387,6 @@ export class Mobs {
     return d.boundingBox === 'block';
   }
 
-  // Exact block collision hook for spawn placement and other mob checks.
-  // Uses real 26.3 per-state collision shapes when available, then the
-  // extracted legacy/26.3 shapes, with the solidAt fallback kept below.
-  blockCollisionBoxes263(x, y, z) {
-    try { return blockCollisionBoxesAtRest263(this, x, y, z); } catch { return []; }
-  }
-
-  blockHasCollision263(x, y, z) {
-    try { return this.blockCollisionBoxes263(x, y, z).length > 0; } catch { return false; }
-  }
-
   groundY(x, z, fromY) {
     for (let y = Math.min(319, Math.floor(fromY)); y >= -64; y--) {
       if (this.solidAt(x, y, z)) return y + 1;
@@ -512,54 +501,6 @@ export class Mobs {
       }
     }
     return false;
-  }
-
-  // Max block-light level at a cell (same bounded Dijkstra as blockLitAbove).
-  blockLightAt(bx, by, bz) {
-    const EMIT = { 10: 15, 11: 15, 39: 1, 40: 1, 50: 14, 51: 15, 62: 13, 74: 9, 76: 7, 89: 15, 90: 11, 91: 15, 117: 1, 119: 15, 120: 1, 122: 1, 124: 15, 130: 7, 138: 15, 150: 9, 169: 15 };
-    const s = this.s;
-    const seen = new Map();
-    const buckets = [];
-    const push = (dx, dy, dz, c) => {
-      if (dx < -16 || dx > 16 || dy < -16 || dy > 16 || dz < -16 || dz > 16) return;
-      const k = ((dx + 16) * 64 + (dy + 16)) * 64 + (dz + 16);
-      const prev = seen.get(k);
-      if (prev !== undefined && prev <= c) return;
-      seen.set(k, c);
-      (buckets[c] = buckets[c] || []).push(dx, dy, dz);
-    };
-    push(0, 0, 0, 0);
-    let best = 0;
-    for (let c = 0; c <= 15; c++) {
-      const b = buckets[c];
-      if (!b) continue;
-      for (let n = 0; n < b.length; n += 3) {
-        const dx = b[n], dy = b[n + 1], dz = b[n + 2];
-        const k = ((dx + 16) * 64 + (dy + 16)) * 64 + (dz + 16);
-        if (seen.get(k) !== c) continue;
-        const y = by + dy;
-        if (y < -64 || y > 319) continue;
-        const id = (s.getBlock(bx + dx, y, bz + dz) >> 4);
-        const lv = (EMIT[id] || 0) - c;
-        if (lv > best) best = lv;
-        if (c >= 15) continue;
-        const nc = c + Math.max(1, this.lightOpacityOf(id));
-        if (nc > 15) continue;
-        push(dx + 1, dy, dz, nc); push(dx - 1, dy, dz, nc);
-        push(dx, dy + 1, dz, nc); push(dx, dy - 1, dz, nc);
-        push(dx, dy, dz + 1, nc); push(dx, dy, dz - 1, nc);
-      }
-    }
-    return Math.max(0, best);
-  }
-  getSkyBrightness263(bx, by, bz) {
-    return Math.max(0, this.skyRawAt(Math.floor(bx), Math.floor(by), Math.floor(bz)) - this.skySub());
-  }
-  getBlockBrightness263(bx, by, bz) {
-    return this.blockLightAt(Math.floor(bx), Math.floor(by), Math.floor(bz));
-  }
-  rawBrightness263(bx, by, bz, ambient = 0) {
-    return Math.max(this.getSkyBrightness263(bx, by, bz), this.getBlockBrightness263(bx, by, bz), ambient);
   }
 
   spawnLightOk(bx, by, bz) {
@@ -4540,100 +4481,25 @@ export class Mobs {
     if (!ovs || typeof ovs.at !== 'function') return null;
     try { return ovs.at(category, this.rnd); } catch { return null; }
   }
-  // NaturalSpawner pre-pick/post-pick placement gate for ordinary natural
-  // spawns: loaded chunk, >24 blocks from the player/respawn point, then the
-  // real SpawnPlacements/collision check once the weighted pick names a mob.
-  _naturalSpawnSpot263(px, py, pz, typeName) {
-    const s = this.s;
-    // The start chunk was already checked by trySpawn/trySpawnNether; the
-    // random walk stays within a few blocks of it and must not consume the
-    // caller's one-chunk-per-ray gate.
-    let distSq = Infinity;
-    try {
-      if (s.pos) {
-        const dx = (Math.floor(px) + 0.5) - s.pos.x;
-        const dy = py - s.pos.y;
-        const dz = (Math.floor(pz) + 0.5) - s.pos.z;
-        distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq <= 576) return { ok: false, distSq };
-      }
-    } catch { /* keep the position */ }
-    try {
-      if (s.dim === 0 && s.spawn && Number.isFinite(s.spawn.x)) {
-        const dx = px - s.spawn.x, dy = py - s.spawn.y, dz = pz - s.spawn.z;
-        if (dx * dx + dy * dy + dz * dz < 576) return { ok: false, distSq };
-      }
-    } catch { /* keep the position */ }
-    if (typeName === undefined) return { ok: true, distSq };
-    let ok = false;
-    try { ok = spawnPlacementValid263(typeName, this, px, py, pz, { rng: this.rnd, distanceSq: distSq }); } catch { ok = false; }
-    return { ok, distSq };
-  }
-
-  // Ordinary 26.3 natural pack helper: same group placement walk and real
-  // per-mob cluster caps as the structure-override path, with SpawnPlacements
-  // validity checked per member.
-  _spawnNaturalPack263(cands, x, y, z, cap, opts = {}) {
-    if (!Array.isArray(cands) || !cands.length || !(cap > 0)) return 0;
-    const spawns = cands.map((e) => ({
-      type: e.mob || e.type,
-      weight: e.weight,
-      minCount: e.min !== undefined ? e.min : (e.minCount !== undefined ? e.minCount : 1),
-      maxCount: e.max !== undefined ? e.max : (e.maxCount !== undefined ? e.maxCount : 1),
-    })).filter((e) => e.type);
-    if (!spawns.length) return 0;
-    return naturalSpawnGroupPlacement263({
-      startX: x, startY: Math.floor(y), startZ: z, spawns, rng: this.rnd, cap, groupAttempts: 1,
-      validSpawn: (px, py, pz, typeName) => this._naturalSpawnSpot263(px, py, pz, typeName).ok,
-      onSpawn: (name, px, py, pz, entry) => {
-        const type = repoMobTypeForName263(name);
-        if (type < 0) return false;
-        const sp = this.spawn(type, px, py, pz);
-        if (sp && typeof opts.onSpawn === 'function') {
-          try { opts.onSpawn(sp, px, py, pz, name, entry); } catch { /* variant hook */ }
-        }
-        return !!sp;
-      },
-    });
-  }
-
   // Real NaturalSpawner.spawnCategoryForPosition group placement for a spawn
   // override list (three group attempts, random walk offsets, weighted pick
   // and count sample per group, cluster/group limits).
   _spawnOverridePack263(ov, category, x, y, z, cap) {
     if (!ov || ov.empty || !Array.isArray(ov.spawns) || !ov.spawns.length || cap <= 0) return 0;
     const s = this.s;
-    const validSpawn = (px, py, pz, typeName) => {
-      // NaturalSpawner.isRightDistanceToPlayerAndSpawnPoint: >24 blocks from
-      // the nearest player (3D distanceToSqr), not within 24 of the respawn
-      // point, and the chunk equals the start chunk or is spawnable/loaded.
-      const cx = Math.floor(px / 16), cz = Math.floor(pz / 16);
+    const validSpawn = (px, py, pz) => {
       try {
+        const cx = Math.floor(px / 16), cz = Math.floor(pz / 16);
         if (s.chunks && typeof s.chunks.has === 'function' && !s.chunks.has(s.key(cx, cz))) return false;
       } catch { /* keep the position */ }
-      let distSq = Infinity;
       try {
-        if (s.pos) {
-          const dx = (Math.floor(px) + 0.5) - s.pos.x;
-          const dy = py - s.pos.y;
-          const dz = (Math.floor(pz) + 0.5) - s.pos.z;
-          distSq = dx * dx + dy * dy + dz * dz;
-          if (distSq <= 576) return false;
-        }
+        if (s.pos && Math.hypot(px - s.pos.x, pz - s.pos.z) <= 24) return false;
       } catch { /* keep the position */ }
-      try {
-        if (s.dim === 0 && s.spawn && Number.isFinite(s.spawn.x)) {
-          const dx = px - s.spawn.x, dy = py - s.spawn.y, dz = pz - s.spawn.z;
-          if (dx * dx + dy * dy + dz * dz < 576) return false;
-        }
-      } catch { /* keep the position */ }
-      if (typeName === undefined) return true; // pre-pick gate (no type yet)
-      // Real SpawnPlacements: placement type/block/fluid/heightmap, spawn
-      // predicate (block tags, light) and entity AABB collision.
-      return spawnPlacementValid263(typeName, this, px, py, pz, { rng: this.rnd, distanceSq: distSq });
+      return true;
     };
     return naturalSpawnGroupPlacement263({
       startX: x, startY: y, startZ: z, spawns: ov.spawns, rng: this.rnd, cap,
+      maxClusterSize: 4, maxGroupSize: 4,
       validSpawn,
       onSpawn: (name, px, py, pz) => {
         const type = repoMobTypeForName263(name);
@@ -4717,6 +4583,26 @@ export class Mobs {
             else if (e.t === 51 && SNOWY.has(b) && this.rnd.nextInt(100) < 80) this.spawn(111, px, gy, pz);
             else this.spawn(e.t, px, gy, pz);
             hostile++;
+          }
+        }
+        // 26.3 biome monster packs (parched, bogged, hoglin/piglin, zombie
+        // villager) with fixture weights/counts; light level 0 is already
+        // checked above. Bounded chance keeps phone spawn cost low.
+        if (nat && Array.isArray(nat.monster) && hostile < 70 && !ovMonster) {
+          const cands = nat.monster.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, gy, z); });
+          let total = 0;
+          for (const e of cands) total += e.weight || 0;
+          if (total > 0 && this.rnd.nextInt(100) < Math.min(50, 8 + total)) {
+            const ne = this.pickNatural263(cands);
+            const nt = ne && NAT263_TYPE[ne.mob];
+            if (nt) {
+              const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 70 - hostile);
+              for (let k = 0; k < n; k++) {
+                const nx = x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), nz = z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
+                this.spawn(nt, nx, gy, nz);
+                hostile++;
+              }
+            }
           }
         }
         // swamp moonlit slimes (vanilla EntitySlime swamp branch:
@@ -4851,44 +4737,41 @@ export class Mobs {
       }
       // ---- 26.3 natural spawns (biome/height/light/block rules) ----
       if (bio263 >= 0 && nat) {
-        // 26.3 surface monster packs (parched, bogged, zombie villager).
-        // SpawnPlacements decides surface sky + light rolls, so this does not
-        // sit behind the legacy light-0 gate.
-        if (night && hostile < 70 && !inWater && !oceanBio && !ovMonster && Array.isArray(nat.monster)) {
-          const cands = nat.monster.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, gy, z); });
-          let total = 0;
-          for (const e of cands) total += e.weight || 0;
-          if (total > 0 && this.rnd.nextInt(100) < Math.min(50, 8 + total)) {
-            hostile += this._spawnNaturalPack263(cands, x, gy, z, 70 - hostile);
-          }
-        }
         // day land creatures: camel (desert), armadillo, fox, frog, goat, panda
         if (!night && !inWater && passive < 10 && !oceanBio && !ovCreature && Array.isArray(nat.creature) &&
             (surfId === 2 || surfId === 3 || surfId === 12 || surfId === 13 || surfId === 82 || surfId === 110 ||
              surfId === 78 || surfId === 80 || surfId === 1 || surfId === 79 || surfId === 24 || surfId === 172)) {
-          const cands = nat.creature.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, gy, z); });
+          const cands = nat.creature.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, gy, z); });
           let total = 0;
           for (const e of cands) total += e.weight || 0;
           if (total > 0 && this.rnd.nextInt(100) < Math.min(50, 8 + total)) {
-            passive += this._spawnNaturalPack263(cands, x, gy, z, 10 - passive, {
-              onSpawn: (sp, px, py, pz) => {
-                if (sp.type === 134) {
-                  sp.frogVariant = this.frogVariantForBiome263(this.biomeName263At(px, py - 1, pz));
-                  sendMobMeta263(s, sp, { force: true });
-                }
-              },
-            });
+            const ne = this.pickNatural263(cands);
+            const nt = ne && NAT263_TYPE[ne.mob];
+            if (nt) {
+              const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
+              for (let k = 0; k < n; k++) {
+                const nx = x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), nz = z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0);
+                const sp = this.spawn(nt, nx, gy, nz);
+                if (nt === 134) { sp.frogVariant = this.frogVariantForBiome263(this.biomeName263At(nx, gy - 1, nz)); sendMobMeta263(s, sp, { force: true }); }
+                passive++;
+              }
+            }
           }
         }
         // water creature: nautilus in the 9 ocean biomes (mid-column)
         if (inWater && passive < 10 && Array.isArray(nat.water_creature)) {
           const solGy = this.groundY(x, z, gy);
-          const wy = solGy + Math.max(0, Math.floor((gy - solGy - 1) / 2));
-          const cands = nat.water_creature.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, wy, z); });
+          const wy = solGy + Math.max(1, Math.floor((gy - solGy - 1) / 2));
+          const cands = nat.water_creature.filter((e) => { const r = spawnRule263(e.mob); return r && this._ruleOk263(r, x, wy, z); });
           let total = 0;
           for (const e of cands) total += e.weight || 0;
           if (total > 0 && this.rnd.nextInt(100) < Math.min(50, 8 + total)) {
-            passive += this._spawnNaturalPack263(cands, x, wy, z, 10 - passive);
+            const ne = this.pickNatural263(cands);
+            const nt = ne && NAT263_TYPE[ne.mob];
+            if (nt) {
+              const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
+              for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? 1 : 0), wy, z); passive++; }
+            }
           }
         }
         // underground cave biomes: glow squid (underground water), axolotl
@@ -4898,18 +4781,30 @@ export class Mobs {
           const unat = ub >= 0 ? NATURAL_SPAWNS263_BY_ID[ub] : null;
           if (unat) {
             if (Array.isArray(unat.axolotls) && passive < 10 && this.waterNear(x, gy, z, 3) && this.rnd.nextInt(100) < 25) {
-              const wy = Math.max(-63, Math.min(gy - 1, this.groundY(x, z, gy)));
-              const cands = unat.axolotls.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, wy, z); });
-              passive += this._spawnNaturalPack263(cands, x, wy, z, 10 - passive);
+              const wy = Math.max(gy, gy - 1);
+              const ne = this._pickNaturalRule263(unat.axolotls, x, wy, z);
+              const nt = ne && NAT263_TYPE[ne.mob];
+              if (nt) {
+                const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
+                for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), wy, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); passive++; }
+              }
             }
             if (Array.isArray(unat.underground_water_creature) && passive < 10 && this.waterNear(x, gy, z, 2) && this.rnd.nextInt(100) < 15) {
               const gwy = Math.max(gy - 1, -63);
-              const cands = unat.underground_water_creature.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, gwy, z); });
-              passive += this._spawnNaturalPack263(cands, x, gwy, z, 10 - passive);
+              const ne = this._pickNaturalRule263(unat.underground_water_creature, x, gwy, z);
+              const nt = ne && NAT263_TYPE[ne.mob];
+              if (nt) {
+                const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 10 - passive);
+                for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), gwy, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); passive++; }
+              }
             }
             if (Array.isArray(unat.monster) && hostile < 70 && this.spawnLightOk(Math.floor(x), Math.floor(gy), Math.floor(z)) && this.rnd.nextInt(100) < 20) {
-              const cands = unat.monster.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, gy, z); });
-              hostile += this._spawnNaturalPack263(cands, x, gy, z, 70 - hostile);
+              const ne = this._pickNaturalRule263(unat.monster, x, gy, z);
+              const nt = ne && NAT263_TYPE[ne.mob];
+              if (nt) {
+                const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 70 - hostile);
+                for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); hostile++; }
+              }
             }
           }
         }
@@ -4986,15 +4881,26 @@ export class Mobs {
           let ly = -1;
           for (let yy = Math.floor(gy) - 4; yy <= Math.floor(gy) + 2; yy++) {
             const sid = s.getBlock(Math.floor(x), yy, Math.floor(z)) >> 4;
-            if (sid === 10 || sid === 11) { ly = yy; break; }
+            if (sid === 10 || sid === 11) { ly = yy + 1; break; }
           }
           const y0 = ly >= 0 ? ly : gy;
-          const cands = nnat.creature.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, y0, z); });
-          this._spawnNaturalPack263(cands, x, y0, z, 10);
+          const ne = this._pickNaturalRule263(nnat.creature, x, y0, z);
+          const nt = ne && NAT263_TYPE[ne.mob];
+          if (nt) {
+            const n = ne.min + this.rnd.nextInt(ne.max - ne.min + 1);
+            for (let k = 0; k < n; k++) { this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0), y0, z + (k ? (this.rnd.nextFloat() - 0.5) * 3 : 0)); }
+          }
         }
         if (!ovMonsterN && Array.isArray(nnat.monster) && hostile < 70 && this.rnd.nextInt(100) < 25) {
-          const cands = nnat.monster.filter((e) => { const r = spawnRule263(e.mob); return r && r.natural && this._ruleOk263(r, x, gy, z); });
-          hostile += this._spawnNaturalPack263(cands, x, gy, z, 70 - hostile);
+          const ne = this._pickNaturalRule263(nnat.monster, x, gy, z);
+          const nt = ne && NAT263_TYPE[ne.mob];
+          if (nt) {
+            const n = Math.min(ne.min + this.rnd.nextInt(ne.max - ne.min + 1), 70 - hostile);
+            for (let k = 0; k < n; k++) {
+              this.spawn(nt, x + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0), gy, z + (k ? (this.rnd.nextFloat() - 0.5) * 4 : 0));
+              hostile++;
+            }
+          }
         }
       }
     }

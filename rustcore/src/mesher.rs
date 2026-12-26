@@ -92,7 +92,6 @@ struct Tables {
     lava_still: *const f32,
     lava_flow: *const f32,
     mode18: bool,
-    fancy: bool,
     water_visual: u16,
     grass_y: *const u32,
     foliage_y: *const u32,
@@ -127,7 +126,6 @@ const NULL_TABLES: Tables = Tables {
     lava_still: core::ptr::null(),
     lava_flow: core::ptr::null(),
     mode18: false,
-    fancy: true,
     water_visual: 0,
     grass_y: core::ptr::null(),
     foliage_y: core::ptr::null(),
@@ -252,7 +250,6 @@ unsafe fn tint_for(
     grass: *const u32,
     foliage: *const u32,
     dry: *const u32,
-    water: *const u32,
 ) -> u32 {
     if tint < 0 {
         return 0xffffff;
@@ -268,7 +265,6 @@ unsafe fn tint_for(
             if t.mode18 && !t.foliage_y.is_null() { tint_blend_y(f, ox, oy, oz, x, y, z) } else { tint_blend(f, ox, oz, x, z) }
         }
         4 => *t.tint_color.add(state),
-        5 => tint_blend(water, ox, oz, x, z),
         _ => 0xffffff,
     }
 }
@@ -294,15 +290,10 @@ unsafe fn offset_for(t: &Tables, state: usize, x: i32, y: i32, z: i32) -> [f64; 
 
 #[inline(always)]
 unsafe fn should_render_face(t: &Tables, state: usize, neighbor: usize, dir: usize) -> bool {
-    let flags = *t.same_state_cull.add(neighbor);
-    // Bit 2 marks leaves: fast leaves cull all touching faces like opaque cubes.
-    if !t.fancy && (flags & 2) != 0 {
-        return false;
-    }
     if (*t.face_mask.add(neighbor) & (1u8 << (dir ^ 1))) != 0 {
         return false;
     }
-    if neighbor == state && (flags & 1) != 0 {
+    if neighbor == state && *t.same_state_cull.add(state) != 0 {
         return false;
     }
     true
@@ -455,8 +446,7 @@ unsafe fn compute_visibility(t: &Tables, blocks: *const u16) -> [u8; 6] {
     let mut opaque = 0usize;
     for i in 0..SECTION_VOLUME {
         let s = *blocks.add(i) as usize;
-        let leaf = (*t.same_state_cull.add(s) & 2) != 0;
-        if (!t.fancy && leaf) || (*t.face_mask.add(s) == 63 && !(t.fancy && leaf)) {
+        if *t.face_mask.add(s) == 63 {
             seen[i] = 1;
             opaque += 1;
         }
@@ -1025,7 +1015,6 @@ pub extern "C" fn mesher26_setup(
             lava_still,
             lava_flow,
             mode18: false,
-            fancy: true,
             water_visual: 0,
             grass_y: core::ptr::null(),
             foliage_y: core::ptr::null(),
@@ -1271,10 +1260,9 @@ unsafe fn chunk_impl(
                 if cull >= 0 && visible[cull as usize] == 0 {
                     continue;
                 }
-                let fast_leaves = !t.fancy && (*t.same_state_cull.add(state) & 2) != 0;
                 let (buf, cap, n) = if layer == 2 {
                     (trans, trans_cap, &mut trans_n)
-                } else if layer == 1 && !fast_leaves {
+                } else if layer == 1 {
                     (cutout, cutout_cap, &mut cutout_n)
                 } else {
                     (solid, solid_cap, &mut solid_n)
@@ -1295,12 +1283,12 @@ unsafe fn chunk_impl(
                 } else if (tint as usize) < 16 {
                     let ti = tint as usize;
                     if tint_valid[ti] == 0 {
-                        tint_cache[ti] = tint_for(t, state, tint, x, y, z, ox, oy, oz, grass, foliage, dry, water);
+                        tint_cache[ti] = tint_for(t, state, tint, x, y, z, ox, oy, oz, grass, foliage, dry);
                         tint_valid[ti] = 1;
                     }
                     tint_cache[ti]
                 } else {
-                    tint_for(t, state, tint, x, y, z, ox, oy, oz, grass, foliage, dry, water)
+                    tint_for(t, state, tint, x, y, z, ox, oy, oz, grass, foliage, dry)
                 };
                 let tr = ((tint_color >> 16) & 255) as f64 / 255.0;
                 let tg = ((tint_color >> 8) & 255) as f64 / 255.0;
@@ -1454,14 +1442,6 @@ pub extern "C" fn mesher26_model_stride() -> u32 {
 #[no_mangle]
 pub extern "C" fn mesher26_variant_stride() -> u32 {
     VARIANT_STRIDE as u32
-}
-
-#[no_mangle]
-pub extern "C" fn mesher26_set_fancy(fancy: u32) -> i32 {
-    unsafe {
-        TABLES.fancy = fancy != 0;
-    }
-    0
 }
 
 #[no_mangle]

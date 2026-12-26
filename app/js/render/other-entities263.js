@@ -404,11 +404,10 @@ const MC_COLOR_CODES = Object.freeze({
   gold: '6', gray: '7', dark_gray: '8', blue: '9', green: 'a', aqua: 'b', red: 'c',
   light_purple: 'd', yellow: 'e', white: 'f',
 });
-// Exact 26.3 hex text colour marker consumed by FontRenderer._layout:
-// §#RRGGBB is zero-width style state, not glyph text. Named colours keep
-// their legacy code; arbitrary #RRGGBB colours keep the exact RGB values.
-const DISPLAY_HEX_COLOR_RE = /^#([0-9a-f]{6})$/i;
-const DISPLAY_CODE_RE = /§#[0-9a-f]{6}|§[0-9a-fk-or]/gi;
+const MC_CODE_RGB = Object.freeze([
+  0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa,
+  0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff,
+]);
 
 // Display item context -> the matching ItemTransforms entry. Left-hand contexts
 // fall back to the right-hand transform like ItemTransforms.Deserializer.
@@ -425,12 +424,26 @@ export function displayItemContextTransform263(data, modelDisplay) {
   return t || null;
 }
 
+function nearestLegacyColorCode(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  let best = 0, bestDist = Infinity;
+  for (let i = 0; i < MC_CODE_RGB.length; i++) {
+    const c = MC_CODE_RGB[i];
+    const dr = r - ((c >> 16) & 255), dg = g - ((c >> 8) & 255), db = b - (c & 255);
+    const d = dr * dr + dg * dg + db * db;
+    if (d < bestDist) { bestDist = d; best = i; }
+  }
+  return '0123456789abcdef'[best];
+}
+
 function displayColorCode(color) {
   if (typeof color !== 'string') return null;
   const c = color.trim().toLowerCase();
   if (MC_COLOR_CODES[c]) return MC_COLOR_CODES[c];
-  const m = DISPLAY_HEX_COLOR_RE.exec(c);
-  if (m) return '#' + m[1];
+  if (c.startsWith('#')) return nearestLegacyColorCode(c);
   return null;
 }
 
@@ -560,21 +573,19 @@ export function displayTextString(data) {
 
 /** Greedy word wrap using a width function (font.width). Keeps explicit \n and
  * carries active section-sign styles to following wrapped lines. */
-export function wrapDisplayText(data, measureFn = (s) => String(s).replace(/§#[0-9a-f]{6}|§./gi, '').length * 6) {
+export function wrapDisplayText(data, measureFn = (s) => String(s).replace(/§./g, '').length * 6) {
   const maxWidth = Math.max(1, (data && (data.line_width | 0)) || 200);
   const text = displayTextFormattedString(data);
   const lines = [];
   const measure = (s) => {
     try { return Math.max(0, Number(measureFn(s)) || 0); }
-    catch { return String(s).replace(/§#[0-9a-f]{6}|§./gi, '').length * 6; }
+    catch { return String(s).replace(/§./g, '').length * 6; }
   };
   const activeCodes = (value) => {
     let active = '';
-    for (const match of String(value).matchAll(DISPLAY_CODE_RE)) {
+    for (const match of String(value).matchAll(/§[0-9a-fk-or]/gi)) {
       const code = match[0].toLowerCase();
-      if (code === '§r') active = '';
-      else if (/^§(#|[0-9a-f])/.test(code)) active = code;
-      else active = active + code;
+      active = /§[0-9a-fr]/.test(code) ? code : active + code;
     }
     return active;
   };
@@ -598,11 +609,7 @@ export function wrapDisplayText(data, measureFn = (s) => String(s).replace(/§#[
       // a single word is wider than the line: split it by code-safe units
       const units = [];
       for (let i = 0; i < word.length;) {
-        if (word[i] === '§' && i + 1 < word.length) {
-          const hm = i + 8 <= word.length ? /^#([0-9a-f]{6})/i.exec(word.slice(i + 1, i + 8)) : null;
-          const len = hm ? 8 : 2;
-          units.push(word.slice(i, i + len)); i += len; continue;
-        }
+        if (word[i] === '§' && i + 1 < word.length) { units.push(word.slice(i, i + 2)); i += 2; continue; }
         const cp = word.codePointAt(i); const ch = String.fromCodePoint(cp); units.push(ch); i += ch.length;
       }
       let chunk = carry;

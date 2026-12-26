@@ -360,7 +360,7 @@ const SPECIFIC = {
     trusted_id_1: (m) => null,
   },
   frog: { variant: (m) => frogVariantSent263(m), tongue_target: (m) => (Number.isFinite(m.tongueTarget) ? m.tongueTarget | 0 : null) },
-  happy_ghast: { is_leash_holder: (m) => !!m.isLeashHolder263 || (m.leashHolderTime | 0) > 0, stays_still: (m) => !!m.staysStill || (m.stillTimeout | 0) > 0 || (m.serverStillTimeout | 0) > 0 },
+  happy_ghast: { is_leash_holder: (m) => !!m.leashHolder, stays_still: (m) => !!m.staysStill },
   glow_squid: { dark_ticks_remaining: (m) => int263(m.darkTicks) },
   goat: { is_screaming_goat: (m) => !!m.screaming, has_left_horn: (m) => m.hasLeftHorn !== false, has_right_horn: (m) => m.hasRightHorn !== false },
   hoglin: { immune_to_zombification: (m) => !!m.immune },

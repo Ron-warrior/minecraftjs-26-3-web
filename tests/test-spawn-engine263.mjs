@@ -71,11 +71,9 @@ function makeServer(opts = {}) {
   };
   s.getBlock = (x, y, z) => {
     y = Math.floor(y);
-    if (wet && y >= floorY && y < floorY + (opts.waterDepth || 1)) return 8 << 4;
     if (y === floorY) return (wet ? 8 : surfaceId) << 4;
     if (opts.lavaY !== undefined && y === opts.lavaY) return 10 << 4;
-    if (opts.lavaY !== undefined && y === opts.lavaY + 1) return 0;
-    if (y < floorY) return (opts.bottomId ?? 1) << 4;
+    if (y < floorY) return 1 << 4;
     if (opts.ceiling !== undefined && y === opts.ceiling) return 1 << 4;
     if (opts.torch && Math.floor(x) === Math.floor(opts.torch.x) && y === Math.floor(opts.torch.y) && Math.floor(z) === Math.floor(opts.torch.z)) return 50 << 4;
     return 0;
@@ -151,7 +149,7 @@ ok('sniffer rule is egg-only (never natural)', spawnRule263('sniffer').natural =
 
 // ---- 4. axolotl: lush caves water below y=0 -----------------------------
 {
-  const under = collect({ biome: 'lush_caves', floorY: -20, posY: -18.8, water: true, bottomId: 82, ceiling: 100, legacyBiome: 1 }, 1600);
+  const under = collect({ biome: 'lush_caves', floorY: -20, posY: -18.8, water: true, ceiling: 100, legacyBiome: 1 }, 1600);
   ok('lush_caves below y=0 water spawns axolotl', under.seen.has(123), JSON.stringify([...under.seen]));
   const ax = under.mobs.filter((m) => m.type === 123);
   ok('axolotl spawn y is below 0', ax.length > 0 && ax.every((m) => m.y <= 0), JSON.stringify(ax.map((m) => m.y)));
@@ -180,12 +178,9 @@ ok('sniffer rule is egg-only (never natural)', spawnRule263('sniffer').natural =
   ok('crimson_forest spawns hoglin', crab.seen.has(138), JSON.stringify([...crab.seen]));
   ok('crimson_forest spawns piglin', crab.seen.has(144), JSON.stringify([...crab.seen]));
   ok('crimson_forest lava spawns strider', crab.seen.has(150), JSON.stringify([...crab.seen]));
-  const hoglinSizes = crab.groups.filter((g) => g.includes(138)).map((g) => g.filter((t) => t === 138).length);
-  const piglinSizes = crab.groups.filter((g) => g.includes(144)).map((g) => g.filter((t) => t === 144).length);
-  const striderSizes = crab.groups.filter((g) => g.includes(150)).map((g) => g.filter((t) => t === 150).length);
-  ok('hoglin groups stay within 1..4 and include 3..4', hoglinSizes.every((n) => n >= 1 && n <= 4) && hoglinSizes.some((n) => n >= 3), JSON.stringify(hoglinSizes.slice(0, 20)));
-  ok('piglin groups stay within 1..4 and include 3..4', piglinSizes.every((n) => n >= 1 && n <= 4) && piglinSizes.some((n) => n >= 3), JSON.stringify(piglinSizes.slice(0, 20)));
-  ok('strider groups are 1..2', striderSizes.length > 0 && striderSizes.every((n) => n >= 1 && n <= 2), JSON.stringify(striderSizes.slice(0, 20)));
+  ok('hoglin groups are 3..4', crab.groups.filter((g) => g.includes(138)).every((g) => { const n = g.filter((t) => t === 138).length; return n >= 3 && n <= 4; }));
+  ok('piglin groups are 3..4', crab.groups.filter((g) => g.includes(144)).every((g) => { const n = g.filter((t) => t === 144).length; return n >= 3 && n <= 4; }));
+  ok('strider groups are 1..2', crab.groups.filter((g) => g.includes(150)).every((g) => { const n = g.filter((t) => t === 150).length; return n >= 1 && n <= 2; }));
   const noLava = collect({ biome: 'crimson_forest', dim: -1, floorY: 32, posY: 33.2, surfaceId: 87, legacyBiome: 1 }, 3000, true);
   ok('strider needs lava (IN_LAVA predicate)', !noLava.seen.has(150), JSON.stringify([...noLava.seen]));
   const basaltWrong = collect({ biome: 'crimson_forest', dim: -1, floorY: 32, posY: 33.2, surfaceId: 2, lavaY: 30, legacyBiome: 1 }, 3000, true);
@@ -194,15 +189,14 @@ ok('sniffer rule is egg-only (never natural)', spawnRule263('sniffer').natural =
 
 // ---- 7. light 0 monster rules (parched / bogged) ------------------------
 {
-  const desert = collect({ biome: 'desert', surfaceId: 12, legacyBiome: 2, time: 18000 }, 2000);
+  const desert = collect({ biome: 'desert', surfaceId: 12, legacyBiome: 2, time: 18000, ceiling: 100 }, 2000);
   ok('dark desert night spawns parched', desert.seen.has(143), JSON.stringify([...desert.seen]));
-  const parchedSizes = desert.groups.filter((g) => g.includes(143)).map((g) => g.filter((t) => t === 143).length);
-  ok('parched groups stay within 1..4 and include a full group', parchedSizes.every((n) => n >= 1 && n <= 4) && parchedSizes.some((n) => n === 4), JSON.stringify(parchedSizes.slice(0, 20)));
+  ok('parched groups are 4', desert.groups.filter((g) => g.includes(143)).every((g) => g.filter((t) => t === 143).length === 4));
   const parchedDark = makeServer({ biome: 'desert', surfaceId: 12, floorY: 63 });
   const parchedLit = makeServer({ biome: 'desert', surfaceId: 12, floorY: 63, torch: { x: 10, y: 65, z: 10 } });
   ok('parched light 0 predicate passes dark cell', parchedDark.mobs._ruleLightOk263(spawnRule263('parched'), 10, 64, 10) === true);
   ok('parched light 0 predicate rejects torch-lit cell', parchedLit.mobs._ruleLightOk263(spawnRule263('parched'), 10, 64, 10) === false);
-  const swamp = collect({ biome: 'swamp', surfaceId: 2, legacyBiome: 6, time: 18000 }, 2000);
+  const swamp = collect({ biome: 'swamp', surfaceId: 2, legacyBiome: 6, time: 18000, ceiling: 100 }, 2000);
   ok('dark swamp night spawns bogged', swamp.seen.has(125), JSON.stringify([...swamp.seen]));
 }
 
@@ -210,15 +204,14 @@ ok('sniffer rule is egg-only (never natural)', spawnRule263('sniffer').natural =
 {
   const cave = collect({ biome: 'sulfur_caves', floorY: 20, posY: 21.2, ceiling: 100, surfaceId: 1, legacyBiome: 1 }, 1400);
   ok('sulfur_caves dark floor spawns sulfur_cube', cave.seen.has(151), JSON.stringify([...cave.seen]));
-  const sulfurSizes = cave.groups.filter((g) => g.includes(151)).map((g) => g.filter((t) => t === 151).length);
-  ok('sulfur_cube groups stay within 1..4 and include 2..4', sulfurSizes.every((n) => n >= 1 && n <= 4) && sulfurSizes.some((n) => n >= 2), JSON.stringify(sulfurSizes.slice(0, 20)));
+  ok('sulfur_cube groups are 2..4', cave.groups.filter((g) => g.includes(151)).every((g) => { const n = g.filter((t) => t === 151).length; return n >= 2 && n <= 4; }));
   const tooHigh = collect({ biome: 'sulfur_caves', floorY: 40, posY: 41.2, ceiling: 100, surfaceId: 1, legacyBiome: 1 }, 900);
   ok('sulfur_cube height max 30 rejects y>30', !tooHigh.seen.has(151), JSON.stringify([...tooHigh.seen]));
 }
 
 // ---- 9. nautilus water rule / group size 1 ------------------------------
 {
-  const ocean = collect({ biome: 'ocean', water: true, waterDepth: 4, floorY: 55, posY: 60.2, legacyBiome: 0 }, 1400);
+  const ocean = collect({ biome: 'ocean', water: true, floorY: 55, posY: 60.2, legacyBiome: 0 }, 1400);
   ok('ocean water spawns nautilus', ocean.seen.has(141), JSON.stringify([...ocean.seen]));
   ok('nautilus spawns alone (1..1)', ocean.groups.filter((g) => g.includes(141)).every((g) => g.filter((t) => t === 141).length === 1));
   const oceanDry = collect({ biome: 'ocean', water: false, floorY: 55, posY: 60.2, surfaceId: 12, legacyBiome: 0 }, 600);
@@ -247,8 +240,7 @@ ok('sniffer rule is egg-only (never natural)', spawnRule263('sniffer').natural =
   const r = collect({ biome: 'savanna', surfaceId: 2, legacyBiome: 35 }, 4000);
   const armadillos = r.mobs.filter((m) => m.type === 122).length;
   const armGroups = r.groups.filter((g) => g.includes(122));
-  const armSizes = armGroups.map((g) => g.filter((t) => t === 122).length);
-  ok('savanna spawns armadillo packs up to 2..3 (fixture group size)', armadillos > 0 && armSizes.every((n) => n >= 1 && n <= 3) && armSizes.some((n) => n >= 2), `groups=${armGroups.length} sizes=${JSON.stringify(armSizes.slice(0, 20))}`);
+  ok('savanna spawns armadillo packs 2..3 (fixture group size)', armadillos > 0 && armGroups.every((g) => { const n = g.filter((t) => t === 122).length; return n >= 2 && n <= 3; }), `groups=${armGroups.length}`);
 }
 
 console.log(`spawn-engine263: ${passed} passed, ${failed} failed`);

@@ -3,35 +3,6 @@
 // mirrors the C encoders in net/packets.js.
 import { Reader, copy } from '../modules/shared.js';
 
-// Real 26.3 sign_update (0x3E): modern Position i64 + four plain UTF-8 lines
-// (fixedSizeList(4), max 384) + SignTextSlot VarInt (0=back, 1=front). Kept
-// local so the module bundle graph still reaches protocol code via shared.js.
-const SIGN_LINE_MAX_263 = 384;
-function decodeSignUpdate263(bytes) {
-  const r = new Reader(bytes);
-  const id = r.varint();
-  if (id !== 0x3e) throw new Error('not a 26.3 sign_update packet');
-  const v = r.i64();
-  const location = {
-    x: Number(BigInt.asIntN(26, v >> 38n)),
-    y: Number(BigInt.asIntN(12, v & 0xfffn)),
-    z: Number(BigInt.asIntN(26, (v >> 12n) & 0x3ffffffn)),
-  };
-  const lines = [];
-  for (let i = 0; i < 4; i++) {
-    const line = r.string();
-    if (line.length > SIGN_LINE_MAX_263) throw new Error('sign line exceeds 384 chars');
-    lines.push(line);
-  }
-  const slot = r.varint();
-  if (slot !== 0 && slot !== 1) throw new Error('bad sign text slot ' + slot);
-  if (r.remaining() !== 0) throw new Error('Trailing sign_update data');
-  return {
-    name: 'update_sign', id, protocol263: true, slot, location, lines,
-    side: slot === 0 ? 'back' : 'front',
-  };
-}
-
 const decoders = {
   0x00: (r) => ({ name: 'keep_alive', keepAliveId: r.varint() }),
   0x01: (r) => ({ name: 'chat', message: r.string() }),
@@ -55,10 +26,11 @@ const decoders = {
   0x0f: (r) => ({ name: 'transaction', windowId: r.i8(), action: r.i16(), accepted: r.bool() }),
   0x10: (r) => ({ name: 'creative_slot', slot: r.i16(), item: r.slot() }),
   0x11: (r) => ({ name: 'enchant_item', windowId: r.u8(), enchantment: r.u8() }),
-  // Legacy 1.8 update_sign (old clients): four chat-JSON strings, front only.
   0x12: (r) => {
-    const p = { name: 'update_sign', location: r.position(), lines: [], legacy: true };
+    const p = { name: 'update_sign', location: r.position(), lines: [] };
     for (let i = 0; i < 4; i++) { try { p.lines.push(JSON.parse(r.string()).text || ''); } catch { p.lines.push(''); } }
+    // Optional trailing side byte for a 26.3 hanging-sign back-face edit.
+    if (r.remaining() > 0) p.side = r.u8() === 1 ? 'back' : 'front';
     return p;
   },
   0x13: (r) => ({ name: 'abilities', flags: r.i8(), flySpeed: r.f32(), walkSpeed: r.f32() }),
@@ -77,13 +49,6 @@ const decoders = {
 export function decodeServerbound(bytes) {
   const r = new Reader(bytes);
   const id = r.varint();
-  // Local singleplayer accepts the real 26.3 sign_update packet (0x3E) next
-  // to the legacy 1.8 table. It carries Position + four plain strings + the
-  // SignTextSlot VarInt (BACK=0, FRONT=1) instead of a local trailing byte.
-  if (id === 0x3e) {
-    try { return decodeSignUpdate263(bytes); }
-    catch (e) { return { name: 'malformed', id, error: String((e && e.message) || e) }; }
-  }
   const dec = decoders[id];
   if (!dec) return { name: 'unknown', id };
   try {
@@ -101,8 +66,6 @@ export function decodeServerbound(bytes) {
 export class FakeConn {
   constructor() {
     this.handlers = {};
-    // LocalSP accepts the real 26.3 sign_update packet (0x3E) for sign edits.
-    this.supportsSignUpdate263 = true;
     this.state = 'login';
     this.bytesIn = 0;
     this.bytesOut = 0;

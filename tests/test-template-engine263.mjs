@@ -712,23 +712,11 @@ const blockOf = (x, y, z, state, extra = {}) => ({ x, y, z, state, name: B(state
   const pal0 = processTemplate('shipwreck/with_mast', { origin: { x: 0, y: 0, z: 0 }, palette: 0 });
   const planks0 = new Set(pal0.blocks.map((b) => B(b.state)).filter((n) => /_planks$/.test(n)));
   ok(planks0.has('oak_planks') && planks0.has('spruce_planks'), 'palette 0 shipwreck uses the first wood palette');
-  // StructurePlaceSettings.getRandom(position): settings.random when present,
-  // otherwise a positional JavaRandom(Mth.getSeed(position)). SinglePoolElement
-  // leaves settings.random null, so the placement `random` alone must not pick
-  // the palette; an explicit settingsRandom does.
   const rpal = fakeRandom(1);
-  const pal1 = processTemplate('shipwreck/with_mast', { origin: { x: 0, y: 0, z: 0 }, settingsRandom: rpal });
+  const pal1 = processTemplate('shipwreck/with_mast', { origin: { x: 0, y: 0, z: 0 }, random: rpal });
   const planks1 = new Set(pal1.blocks.map((b) => B(b.state)).filter((n) => /_planks$/.test(n)));
-  ok(planks1.has('jungle_planks') && !planks1.has('oak_planks'), 'settings.random picks the shipwreck palette via nextInt(palettes)');
-  ok(rpal.calls[0] === mastInfo.palettes.length, 'palette selection asks settingsRandom.nextInt(palettes.length)');
-  const rpositional = fakeRandom(6);
-  const palPos = processTemplate('shipwreck/with_mast', { origin: { x: 0, y: 0, z: 0 }, random: rpositional });
-  const posPlanks = new Set(palPos.blocks.map((b) => B(b.state)).filter((n) => /_planks$/.test(n)));
-  const posRng = new (await import('../app/js/util/jrandom.js')).JavaRandom(mthGetSeed(0, 0, 0));
-  const posIdx = posRng.nextInt(mastInfo.palettes.length);
-  const wantNames = new Set(mastInfo.palettes[posIdx].paletteNames.filter((n) => /_planks$/.test(n)));
-  ok(posIdx !== 6 && [...posPlanks].every((n) => wantNames.has(n)), 'placement random does not pick the palette; positional Mth.getSeed does (palette ' + posIdx + ')');
-  ok(rpositional.calls.length === 0, 'positional palette draw leaves the caller-supplied placement random untouched');
+  ok(planks1.has('jungle_planks') && !planks1.has('oak_planks'), 'with a random source the shipwreck palette is chosen by nextInt(palettes)');
+  ok(rpal.calls[0] === mastInfo.palettes.length, 'palette selection asks random.nextInt(palettes.length)');
 
   // Block entities: village desert house chest.
   const houseId = 'village/desert/houses/desert_medium_house_1';

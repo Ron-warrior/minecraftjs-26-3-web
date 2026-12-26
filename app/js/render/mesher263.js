@@ -63,14 +63,12 @@ const visSeen = new Uint8Array(4096);
 
 // Port of vanilla VisGraph using 26.3 occlusion: a state is opaque to vision
 // when its occlusion shape covers all six faces.
-export function computeVisibility263(blocksArr, fancy = true) {
+export function computeVisibility263(blocksArr) {
   visSeen.fill(0);
   const mask = faceMaskTable263();
   let opaqueCount = 0;
   for (let i = 0; i < 4096; i++) {
-    const st = blocksArr[i];
-    const leaf = !!blockForState(st)?.name.endsWith('_leaves');
-    if ((!fancy && leaf) || (mask[st] === 63 && !(fancy && leaf))) { visSeen[i] = 1; opaqueCount++; }
+    if (mask[blocksArr[i]] === 63) { visSeen[i] = 1; opaqueCount++; }
   }
   if (opaqueCount < 256) return ALL_VISIBLE.slice();
   const vis = new Uint8Array(6);
@@ -207,11 +205,6 @@ export class Mesher263 {
     this.stateModels = new Array(stateCount).fill(undefined);
     this.infoCache = new Array(stateCount).fill(undefined);
     this.fluidCache = new Uint8Array(stateCount).fill(255);
-    this.isLeafState = new Uint8Array(stateCount);
-    for (let s = 1; s < stateCount; s++) {
-      const b = blockForState(s);
-      if (b && b.name.endsWith('_leaves')) this.isLeafState[s] = 1;
-    }
     // solidRender && full face occlusion: the mesher's smooth-light opacity.
     this.opaqueLight = new Uint8Array(stateCount);
     for (let s = 1; s < stateCount; s++) {
@@ -330,7 +323,6 @@ export class Mesher263 {
     }
     if (name === 'vine') return this._biomeBlend(x, y, z, (id) => foliageColor263(id));
     if (name === 'lily_pad') return 0x208030;
-    if (name === 'water_cauldron') return this._biomeBlend(x, y, z, (id) => waterColor263(id));
     if (name === 'pumpkin_stem' || name === 'melon_stem' ||
         name === 'attached_pumpkin_stem' || name === 'attached_melon_stem') {
       const age = Math.max(0, Math.min(7, Number(combo.age || 0)));
@@ -586,14 +578,9 @@ export class Mesher263 {
       if (info.offset) { const o = this.offsetFor(state, x, y, z); ox = o[0]; oy = o[1]; oz = o[2]; }
       const useAO = this.options.smooth && model.ao && emission263(state) === 0;
       const visible = this._visible;
-      const fastLeaves = !this.options.fancy && this.isLeafState[state] === 1;
       for (let d = 0; d < 6; d++) {
         const o = DIRS[d];
-        const ns = world.getState(x + o[0], y + o[1], z + o[2]);
-        let show = shouldRenderFace263(state, ns, d);
-        // Fast/fuzzy-off leaves are opaque cubes: no face between two leaves.
-        if (show && !this.options.fancy && ns < this.isLeafState.length && this.isLeafState[ns]) show = false;
-        visible[d] = show ? 1 : 0;
+        visible[d] = shouldRenderFace263(state, world.getState(x + o[0], y + o[1], z + o[2]), d) ? 1 : 0;
       }
       this._cornerValid.fill(0);
       const ownLight = this.lightAt(x, y, z);
@@ -603,7 +590,7 @@ export class Mesher263 {
         const q = quads[qi];
         if (q.cull >= 0 && !visible[q.cull]) continue;
         const layer = q.layer ?? (q.alpha ? 1 : 0);
-        const buf = layer === 2 ? trans : layer === 1 && !fastLeaves ? cutout : solid;
+        const buf = layer === 2 ? trans : layer === 1 ? cutout : solid;
         let tint = q.tint < 0 ? 0xffffff : tintCache[q.tint];
         if (tint === undefined) tint = tintCache[q.tint] = this.tintFor(state, q.tint, x, y, z);
         const tr = ((tint >> 16) & 255) / 255, tg = ((tint >> 8) & 255) / 255, tb = (tint & 255) / 255;
@@ -651,7 +638,7 @@ export class Mesher263 {
     if (!anyQuad) return empty;
     return {
       solid: solid.result(), cutout: cutout.result(), translucent: trans.result(),
-      vis: computeVisibility263(blocksArr, this.options.fancy), lod: !!this.options.lod,
+      vis: computeVisibility263(blocksArr), lod: !!this.options.lod,
     };
   }
 }

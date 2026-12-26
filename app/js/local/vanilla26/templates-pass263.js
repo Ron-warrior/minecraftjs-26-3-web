@@ -486,10 +486,7 @@ function paintOnePiece(piece, world, clip, firstFree, bucket, stats, dim, worldS
       const origin = { x: (base.x | 0) + (off[0] | 0), y: (base.y | 0) + (off[1] | 0), z: (base.z | 0) + (off[2] | 0) };
       const seed = pieceRandomSeed(piece, ci, worldSeedNum);
       const palN = templatePaletteCount(c.templateId);
-      // SinglePoolElement leaves StructurePlaceSettings.random null, so
-      // getRandomPalette uses RandomSource.create(Mth.getSeed(position)).
-      // position is the piece template origin (base + component offset).
-      const palette = new JavaRandom(mthGetSeed(origin.x, origin.y, origin.z)).nextInt(palN) >>> 0;
+      const palette = palN > 1 ? (new JavaRandom(seed).nextInt(palN) >>> 0) : 0;
       const res = rustTemplatePaint(c.templateId, { origin, rotation, mirror, clip, palette });
       if (!res || res.fallback) { failed = true; break; }
       const legacy = legacyByComp[ci];
@@ -512,7 +509,7 @@ function paintOnePiece(piece, world, clip, firstFree, bucket, stats, dim, worldS
         try {
           processTemplate(c.templateId, {
             origin, rotation, mirror, processors: componentSpec(c, piece), projection: 'rigid',
-            palette, random: rng, rng, clip,
+            random: rng, rng, clip,
             onBlockEntity: (x, y, z, nbt, info) => handleBlockEntityEmit(bucket, world, x, y, z, nbt, info, seed),
             onEntity: (x, y, z, nbt) => addEntityRecord(bucket, x, y, z, nbt),
           });

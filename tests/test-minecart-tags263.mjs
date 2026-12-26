@@ -74,8 +74,7 @@ function cart(s) {
   fuelCart263(s, fid);
   ok('coal (id 263) adds 3,600 fuel', fc.fuel === 3600, String(fc.fuel));
   ok('coal is consumed once', s.sinv.main[0] && s.sinv.main[0].count === 2);
-  ok('furnace cart stores push away from the player for the next tick',
-    !!fc.push && fc.push.x > 0 && fc.push.z > 0 && fc.push.y === 0);
+  ok('furnace cart is pushed away from the player', fc.vx > 0 && fc.vz > 0 && Math.hypot(fc.vx, fc.vz) <= 0.4001);
 }
 
 // ---- 26.3 charcoal row 6044 -------------------------------------------------

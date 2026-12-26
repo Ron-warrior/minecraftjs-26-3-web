@@ -14,8 +14,7 @@
 // Run: node tests/test-template-features263.mjs
 import fs from 'node:fs';
 import {
-  tryLoadDefaultPackNode, getTemplate, placeTemplate, processTemplate, transformPosition, mthGetSeed,
-  setTemplateShapeTable263, templateBlockIsFullCube263,
+  tryLoadDefaultPackNode, getTemplate, placeTemplate, transformPosition, mthGetSeed,
 } from '../app/js/local/vanilla26/template263.js';
 import {
   initBlocks263, stateWith263, defaultState263,
@@ -93,7 +92,7 @@ function cellsFromStates(entries) {
   return m;
 }
 
-// ---- 1. The 16 placed template/fossil entries and support table -----------
+// ---- 1. The 16 placed entries still on the JS template/fossil path -------
 {
   const b = fs.readFileSync(root + 'app/data/mc263-features.bin');
   let o = 4;
@@ -122,14 +121,13 @@ function cellsFromStates(entries) {
     if (!u32()) unsupported.push(i);
   }
   eq(placedCount, 373, 'feature table has 373 placed entries');
-  const topExpect = ['minecraft:desert_well', 'minecraft:fossil_lower', 'minecraft:fossil_upper', 'minecraft:rooted_sulfur_spring'];
-  eq(topExpect.filter((k) => placedKeys.includes(k)).length, 4,
-    'the four top-level template/fossil entries are desert_well, fossil_lower, fossil_upper and rooted_sulfur_spring');
-  eq(unsupported.length, 0, 'Rust feature table marks all placed entries supported (including template/fossil)');
-  const templateConfigs = [gen.features['minecraft:sulfur_spring'].features.length,
-    gen.features['minecraft:fossil_coal'].fossil_structures.length,
-    gen.features['minecraft:fossil_diamonds'].fossil_structures.length];
-  ok(templateConfigs.every((n) => n > 0), 'template/fossil feature data is present for the JS exact path');
+  eq(unsupported.length, 16, '16 template/fossil placed entries are JS-only');
+  const top = unsupported.filter((i) => i < placedKeys.length).map((i) => placedKeys[i]);
+  eq(JSON.stringify(top),
+    JSON.stringify(['minecraft:desert_well', 'minecraft:fossil_lower', 'minecraft:fossil_upper', 'minecraft:rooted_sulfur_spring']),
+    'the four top-level JS-only entries are desert_well, fossil_lower, fossil_upper and rooted_sulfur_spring');
+  eq(unsupported.filter((i) => i >= placedKeys.length).length, 12,
+    'the other 12 JS-only entries are the inline desert-well/sulfur-spring children');
 }
 
 // ---- 2. Real templates referenced by the 16 features ---------------------
@@ -478,141 +476,6 @@ const sulfur = gen.features['minecraft:sulfur_spring'];
   eq(recs[0].nbt.LootTable, 'minecraft:archaeology/desert_well', 'record keeps the real archaeology loot table');
   const idx = (5 & 15) + ((5 & 15) << 4) + ((64 + 64) << 8);
   eq(chunk.blocks[idx], stateWith263('suspicious_sand'), 'FeatureWorld263 block volume holds suspicious_sand');
-}
-
-// ---- 8. Exact StructureTemplate full-cube classification -----------------
-// Vanilla StructureTemplate.addToLists: NBT -> block entities; else
-// !hasDynamicShape() && isCollisionShapeFullBlock(EmptyBlockGetter) -> full;
-// else other. The browser gets mc263-shapes.json through setTemplateShapeTable263.
-{
-  const shapes = JSON.parse(fs.readFileSync(root + 'app/data/mc263-shapes.json', 'utf8'));
-  setTemplateShapeTable263(shapes);
-  const dyn = new Set(['bamboo', 'scaffolding', 'moving_piston', 'powder_snow', 'pointed_dripstone',
-    'shulker_box', 'white_shulker_box', 'orange_shulker_box', 'magenta_shulker_box',
-    'light_blue_shulker_box', 'yellow_shulker_box', 'lime_shulker_box', 'pink_shulker_box',
-    'gray_shulker_box', 'light_gray_shulker_box', 'cyan_shulker_box', 'purple_shulker_box',
-    'blue_shulker_box', 'brown_shulker_box', 'green_shulker_box', 'red_shulker_box', 'black_shulker_box']);
-  const blocksJson = JSON.parse(fs.readFileSync(root + 'app/data/mc263-blocks.json', 'utf8'));
-  const blockRows = new Map(blocksJson.blocks.map((b) => [b.name, b]));
-  let mismatch = 0, fullStates = 0, checked = 0;
-  for (let st = 0; st < 35723; st++) {
-    const b = blockForState(st);
-    if (!b) continue;
-    const row = blockRows.get(b.name);
-    const raw = shapes.blocks[b.name];
-    const local = st - row.minStateId;
-    const sid = Array.isArray(raw) ? raw[local] : raw;
-    const boxes = sid == null ? [] : (shapes.shapes[sid] || []);
-    const shapeFull = boxes.length === 1 && boxes[0].length === 6 &&
-      boxes[0][0] === 0 && boxes[0][1] === 0 && boxes[0][2] === 0 &&
-      boxes[0][3] === 1 && boxes[0][4] === 1 && boxes[0][5] === 1;
-    const want = !dyn.has(b.name) && shapeFull;
-    const got = templateBlockIsFullCube263(st);
-    if (!!got !== want) mismatch++;
-    if (want) fullStates++;
-    checked++;
-  }
-  eq(checked, 35723, 'full-cube classification checked every 26.3 state');
-  eq(mismatch, 0, 'all 35,723 states match real collision shapes with dynamic-shape blocks excluded');
-  eq(fullStates, 3348, '3,348 states are full cubes under vanilla addToLists');
-
-  // Real block tag #minecraft:slabs + the type property.
-  const slabBottom = stateWith263('oak_slab', { type: 'bottom', waterlogged: false });
-  const slabTop = stateWith263('oak_slab', { type: 'top', waterlogged: true });
-  const slabDouble = stateWith263('oak_slab', { type: 'double', waterlogged: false });
-  ok(templateBlockIsFullCube263(slabDouble), '#minecraft:slabs type=double is a full cube');
-  ok(!templateBlockIsFullCube263(slabBottom), '#minecraft:slabs type=bottom is not full');
-  ok(!templateBlockIsFullCube263(slabTop), '#minecraft:slabs type=top is not full');
-  // PistonBaseBlock extended property: retracted is full, extended is not.
-  const pistonRetracted = stateWith263('piston', { extended: 'false', facing: 'north' });
-  const pistonExtended = stateWith263('piston', { extended: 'true', facing: 'north' });
-  ok(templateBlockIsFullCube263(pistonRetracted), 'retracted piston base is a full cube');
-  ok(!templateBlockIsFullCube263(pistonExtended), 'extended piston base is not full');
-  // hasDynamicShape excludes shulker boxes even though their shape is 1x1x1.
-  ok(!templateBlockIsFullCube263(stateWith263('shulker_box', { facing: 'north' })), 'shulker box has dynamic shape and is not full');
-  ok(!templateBlockIsFullCube263(stateWith263('red_shulker_box', { facing: 'up' })), 'dyed shulker box has dynamic shape and is not full');
-  ok(!templateBlockIsFullCube263(stateWith263('oak_stairs', { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: false })), 'stairs tag member is not full');
-  ok(!templateBlockIsFullCube263(stateWith263('oak_fence', { north: 'true', east: 'false', south: 'false', west: 'false', waterlogged: false })), 'fence tag member is not full');
-  ok(!templateBlockIsFullCube263(stateWith263('oak_door', { facing: 'north', half: 'lower', hinge: 'left', open: 'false', powered: 'false' })), 'door tag member is not full');
-  ok(!templateBlockIsFullCube263(stateWith263('farmland', { moisture: '0' })), '15/16-high farmland is not full');
-  ok(templateBlockIsFullCube263(STONE), 'stone is full');
-  ok(templateBlockIsFullCube263(stateWith263('glass')), 'glass collision box is full');
-  ok(!templateBlockIsFullCube263(stateWith263('snow', { layers: '8' })), '8-layer snow (14/16 collision) is not full');
-  ok(!templateBlockIsFullCube263(stateWith263('snow', { layers: '7' })), '7-layer snow is not full');
-
-  // No block-name regexes remain; ordering uses the exact state predicate.
-  const tsrc = fs.readFileSync(root + 'app/js/local/vanilla26/template263.js', 'utf8');
-  ok(!/NON_FULL_RE/.test(tsrc), 'template263 has no block-name regex heuristic');
-  ok(/classifyFullBlock\(b\.state, b\.name\)/.test(tsrc), 'template ordering classifies by block state, not block name only');
-  ok(/getBlockTag\('slabs'\)/.test(tsrc) && /valueOfState263\(state, 'extended'\)/.test(tsrc),
-    'slab/piston classification uses the real block tag and state properties');
-  ok(/setTemplateShapeTable263/.test(fs.readFileSync(root + 'app/js/local/gen263.js', 'utf8')),
-    'gen263 passes the real shape table into the template engine');
-
-  // Without a shape table, the fallback still uses real tags and properties.
-  setTemplateShapeTable263(null);
-  ok(templateBlockIsFullCube263(slabDouble), 'fallback: #minecraft:slabs + type=double is full');
-  ok(!templateBlockIsFullCube263(slabBottom), 'fallback: #minecraft:slabs + type=bottom is not full');
-  ok(templateBlockIsFullCube263(pistonRetracted) && !templateBlockIsFullCube263(pistonExtended),
-    'fallback: piston extended property is checked');
-  ok(!templateBlockIsFullCube263(stateWith263('oak_stairs', { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: false })) &&
-    !templateBlockIsFullCube263(stateWith263('red_shulker_box', { facing: 'up' })),
-    'fallback: real stairs/shulker tags and dynamic-shape checks exclude non-full blocks');
-  setTemplateShapeTable263(shapes);
-}
-
-// ---- 9. Vanilla random for palette selection ------------------------------
-// StructurePlaceSettings.getRandom(position): settings.random when set, else
-// a positional JavaRandom(Mth.getSeed(position)). getRandomPalette always
-// draws nextInt(palettes.size()) (also for one palette). TemplateFeature and
-// FossilFeature call settings.setRandom(random); SinglePoolElement leaves it
-// null, so jigsaw pieces use the positional random and not the caller random.
-{
-  const mast = getTemplate('shipwreck/with_mast');
-  const origin = { x: 11, y: 64, z: -7 };
-  const expectedIdx = new JavaRandom(mthGetSeed(origin.x, origin.y, origin.z)).nextInt(mast.palettes.length);
-  const caller = new ScriptRng([(expectedIdx + 1) % mast.palettes.length]);
-  const res = processTemplate('shipwreck/with_mast', { origin, random: caller });
-  const planks = new Set(res.blocks.map((b) => blockForState(b.state)?.name).filter((n) => /_planks$/.test(n)));
-  const wantNames = new Set(mast.palettes[expectedIdx].paletteNames.filter((n) => /_planks$/.test(n)));
-  ok(planks.size > 0 && [...planks].every((n) => wantNames.has(n)),
-    'jigsaw/default palette comes from Mth.getSeed(position), not caller placement random (palette ' + expectedIdx + ')');
-  eq(caller.intLog.length, 0, 'caller placement random is not drawn for the default palette selection');
-
-  const one = new ScriptRng([0]);
-  processTemplate('desert_well/well', { origin: { x: 0, y: 64, z: 0 }, settingsRandom: one });
-  eq(one.intLog.join(','), '1', 'settings.random still draws nextInt(1) for a single-palette template');
-  const multi = new ScriptRng([3]);
-  const forced = processTemplate('shipwreck/with_mast', { origin, settingsRandom: multi });
-  eq(multi.intLog.join(','), String(mast.palettes.length), 'settings.random draws nextInt(palettes.length) when set');
-  const forcedPlanks = new Set(forced.blocks.map((b) => blockForState(b.state)?.name).filter((n) => /_planks$/.test(n)));
-  const want3 = new Set(mast.palettes[3].paletteNames.filter((n) => /_planks$/.test(n)));
-  ok(forcedPlanks.size > 0 && [...forcedPlanks].every((n) => want3.has(n)), 'settings.random=3 selects palette 3');
-
-  // FossilFeature draw order: rotation, index, targetY, base palette, base
-  // block_rot floats (37), overlay palette, overlay block_rot floats (37).
-  const ev = [];
-  let ints = [0, 0, 0, 0, 0];
-  let lastIntIndex = -1;
-  const intAt = [];
-  const erng = {
-    nextInt(n) { ev.push('i' + n); ints.shift(); intAt.push(lastIntIndex = ev.length - 1); return 0; },
-    nextFloat() { ev.push('f'); return 0.05; },
-    nextDouble() { return 0.05; },
-    nextLong() { return 0n; },
-    nextBoolean() { return false; },
-  };
-  ok(makeGapG4(fossilCoal, {}).place({ world: fakeWorld() }, erng, { x: 0, y: 64, z: 0 }),
-    'fossil_coal places with the draw-order logger');
-  eq(ev.slice(0, 3).join(','), 'i4,i8,i10', 'fossil draws rotation(4), index(8), targetY(10) first');
-  eq(ev[3], 'i1', 'base palette draw comes after targetY and before base processors');
-  eq(ev.slice(4, 41).every((x) => x === 'f'), true, 'base block_rot consumes 37 nextFloat draws after base palette');
-  eq(ev[41], 'i1', 'overlay palette draw comes after all 37 base block_rot draws');
-  eq(ev.slice(42).every((x) => x === 'f') && ev.length === 79, true, 'overlay block_rot consumes the final 37 nextFloat draws');
-
-  const tsrc = fs.readFileSync(root + 'app/js/local/vanilla26/templates-pass263.js', 'utf8');
-  ok(/new JavaRandom\(mthGetSeed\(origin\.x, origin\.y, origin\.z\)\)\.nextInt\(palN\)/.test(tsrc),
-    'Rust template painter picks palettes from positional Mth.getSeed(origin)');
 }
 
 console.log('template features 263: ' + checks + ' checks, ' + fails + ' failed');

@@ -1,10 +1,8 @@
 // DOM panel for the LAN handshake. The codes are long, so they live in a real
 // textarea (select, copy, paste) instead of the game canvas.
-export function lanPanel({ title, lines = [], code = '', codeLabel = 'Code', input = '', inputLabel = '', fields = [], buttons = [], onClose = null }) {
+export function lanPanel({ title, lines = [], code = '', codeLabel = 'Code', input = '', inputLabel = '', buttons = [] }) {
   const old = document.getElementById('lan-panel');
   if (old) old.remove();
-  let closed = false;
-  const finish = () => { if (closed) return; closed = true; try { onClose && onClose(); } catch {} };
   const host = document.createElement('div');
   host.id = 'lan-panel';
   host.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font:14px monospace;';
@@ -47,25 +45,6 @@ export function lanPanel({ title, lines = [], code = '', codeLabel = 'Code', inp
     };
     box.appendChild(copy);
   }
-  const fieldAreas = {};
-  for (const f of Array.isArray(fields) ? fields : []) {
-    if (!f || !f.key) continue;
-    const l = document.createElement('div');
-    l.textContent = f.label || f.key;
-    l.style.cssText = 'margin-top:10px;color:#ccc;';
-    box.appendChild(l);
-    const area = document.createElement(f.multiline ? 'textarea' : 'input');
-    if (!f.multiline) area.type = f.type || 'text';
-    if (f.multiline) area.rows = f.rows || 3;
-    area.value = f.value == null ? '' : String(f.value);
-    if (f.placeholder) area.placeholder = f.placeholder;
-    area.style.cssText = f.multiline
-      ? 'width:100%;box-sizing:border-box;height:' + ((f.rows || 3) * 18) + 'px;background:#0b0b0b;color:#9fe;border:1px solid #444;font:12px monospace;margin-top:4px;'
-      : 'width:100%;box-sizing:border-box;background:#0b0b0b;color:#9fe;border:1px solid #444;font:13px monospace;padding:5px;margin-top:4px;';
-    area.onkeydown = (e) => { e.stopPropagation && e.stopPropagation(); };
-    box.appendChild(area);
-    fieldAreas[f.key] = area;
-  }
   let inputArea = null;
   if (input !== null && inputLabel !== undefined) {
     const l = document.createElement('div');
@@ -84,14 +63,10 @@ export function lanPanel({ title, lines = [], code = '', codeLabel = 'Code', inp
   document.body.appendChild(host);
 
   const api = {
-    close() { finish(); host.remove(); },
-    hide() { host.remove(); },
-    isOpen() { return !closed && host.isConnected; },
+    close() { host.remove(); },
     setStatus(text, color) { status.textContent = text || ''; if (color) status.style.color = color; },
     setCode(text) { if (codeArea) codeArea.value = text; },
     getInput() { return inputArea ? inputArea.value : ''; },
-    getField(key) { return fieldAreas[key] ? fieldAreas[key].value : ''; },
-    setField(key, value) { if (fieldAreas[key]) fieldAreas[key].value = value == null ? '' : String(value); },
     addButton(label, onClick) {
       const b = document.createElement('button');
       b.textContent = label;

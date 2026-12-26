@@ -35,11 +35,7 @@ const { table: stateTable263 } = buildStateTable(blocks263, blocks18);
 // paint. Water and the biome shell are included only where they are inside the
 // piece box and part of that set's setting. Stone (id 1) is never allowed.
 const CASES = [
-  // Shipwreck uses StructurePlaceSettings.getRandom(position): seed 42 places
-  // shipwreck/rightsideup_fronthalf_degraded at (20,55,2076), whose positional
-  // draw picks palette 7 (birch). That vanilla palette has birch_stairs and no
-  // spruce_stairs; all other palettes have spruce_stairs.
-  { setId: 'minecraft:shipwreck', cx: 1, cz: 130, palette: ['birch_stairs', 'planks', 'water'] },
+  { setId: 'minecraft:shipwreck', cx: 1, cz: 130, palette: ['spruce_stairs', 'planks', 'water'] },
   { setId: 'minecraft:buried_treasure', cx: 7, cz: 61, palette: ['sandstone', 'sand', 'chest'] },
   { setId: 'minecraft:swamp_hut', cx: 197, cz: 333, palette: ['log', 'planks', 'vine'] },
   // Real 26.3 picks underwater_ruin/brick_4 here (stone bricks + chest; no

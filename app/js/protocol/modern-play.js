@@ -18,8 +18,7 @@ import {
   decodePlayLogin, decodePlayPosition, decodeBlockUpdate,
   decodeSectionBlocksUpdate, decodeLevelChunkWithLight, parseLevelChunkSections,
   decodeSystemChat, nbtToText, decodeSetTime, decodeSetHealth,
-  decodeGameEvent, decodeSpawnPosition, decodeRespawn, decodeOpenSignEditor,
-  decodeMapItemData,
+  decodeGameEvent, decodeSpawnPosition, decodeRespawn,
 } from "../protocol/proto-modern.js";
 import { decode as decodeState } from "./mc-states.js";
 
@@ -192,17 +191,6 @@ export function decodeModernGamePacket(packetId, bytes, ctx) {
       case PLAY_CLIENT_IDS.RESPAWN: {
         const p = decodeRespawn(r);
         events.push({ name: "respawn", dimension: DIM_ID[p.spawn.dimension] ?? 0, difficulty: 1, gamemode: p.spawn.gameType, levelType: p.spawn.flat ? "flat" : "default" });
-        break;
-      }
-      case PLAY_CLIENT_IDS.OPEN_SIGN_EDITOR: {
-        const p = decodeOpenSignEditor(r);
-        events.push({ name: "open_sign_entity", location: p.location, side: p.side, slot: p.slot, protocol263: true });
-        break;
-      }
-      case PLAY_CLIENT_IDS.MAP_ITEM_DATA: {
-        // Exact 26.3 map-data layout -> local map event (target decorations +
-        // color patch + locked flag).
-        events.push(decodeMapItemData(r));
         break;
       }
       case PLAY_CLIENT_IDS.DISCONNECT:

@@ -21,11 +21,9 @@ absent. Language files are gzip and decoded lazily; sounds stay loose `.ogg`.
 Current audit and test log: `docs/parity-audit-26.3.md`.
 `docs/CURRENT_TASK.md` holds the 2026-12-05 Iris shader phase-1 record.
 
-## Current audit (2026-12-25)
-- Tree: base main `7d965f37` (item 13 applied), item 14 (closes the item 13
-  limits) and item 15 (friend-repo features: LAN relay sharing with lock,
-  whitelist and Ask to Join, settings search, Fuzzy Leaves, boat lily-pad
-  break, server-completed eating/drinking, biome-tinted water cauldrons) in this worktree; it is not pushed and not applied to main beyond
+## Current audit (2026-12-21)
+- Tree: base main `dfab2eb8` (item 12 applied), item 13 (complete fidelity
+  pass) in this worktree; it is not pushed and not applied to main beyond
   the base. All audit docs were rebuilt;
   `docs/parity-audit-26.3.md` is the current headline table, the open list
   with sizes and owner files, and the check log.
@@ -58,17 +56,15 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   and `server.js` (5-tick source delay, one hop per scheduled tick, `wl`
   flags across `rebaseQueue` and dimension packing, JS fallback for
   waterlog-relevant Rust batches, template `APPLY_WATERLOGGING`; the
-  150-entry / 8 ms cap is removed with an opt-in overload safety net);
-  `app/js/local/vanilla26/ocean-monument263.js` is the exact 26.3
-  `OceanMonumentPieces` port (full room-definition graph and RNG order, all
-  12 piece IDs, fitters, N/E/S/W order, `postProcess` block/write order,
-  sea-level handling, gold core, wet-sponge clusters and three elder guardian
-  spawns), the Rust facade reuses this JS generator and the deterministic
-  shell stays only as the exception fallback; the 16 template/fossil placed
-  entries now also run in Rust (`rustcore/src/features_tpl.rs`, 28 real `.nbt`
-  templates and 20 orientation rows; 373 placed entries now run in the Rust
-  kernel, `mc263-features.bin` 373/373 supported), with the exact JS path as
-  fallback. Hanging signs use real 26.3
+  150-entry / 8 ms pacing cap stays); `app/js/local/vanilla26/ocean-monument263.js`
+  is the exact 26.3 `OceanMonumentPieces` port (full room-definition graph
+  and RNG order, all 12 piece IDs, fitters, N/E/S/W order, `postProcess`
+  block/write order, sea-level handling, gold core, wet-sponge clusters and
+  three elder guardian spawns), the Rust facade reuses this JS generator and
+  the deterministic shell stays only as the exception fallback; the 16
+  template/fossil placed entries use exact 26.3 `TemplateFeature` and
+  `FossilFeature` algorithms on the JS path (28 real `.nbt` templates), while
+  the Rust kernel still marks them unsupported. Hanging signs use real 26.3
   blockstate models (wall, ceiling, chains) with front/back four-line editing,
   and the chiseled bookshelf renders five per-item spine variants with atlas
   sprites generated from real 26.3 item palettes. Item 13 completes the
@@ -89,35 +85,25 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   display base NBT/interpolation use real 26.3 behaviour, and display silence
   is exact (26.3 has zero display sound events). Remaining limits with plain
   reasons: tag numeric ids are not stored (no numeric tag-id report in the
-  26.3 client jar; `TagNetworkSerialization.NetworkPayload` maps tag names to
-  registry entry ids, not tag ids, so resource-name tags with resolved
-  members are the closest real form); Rust leaves the ocean monument room
-  graph as a measured JS delegation (seed-42 5x5 native window paints
-  identical 13,774 blocks in 12,450 ms auto vs 11,518 ms JS, +932 ms/+8.1%);
-  the fishing sequence persists in browser-JSON save (`fishingRandomSequence263`)
-  rather than vanilla `random_sequences.dat` (plain reason: world saves are
-  browser JSON, not DataStorage files; closest real alternative: exact sequence
-  state and draw order survive in the JSON); chunk-entity NBT has no leash tag
-  writer (plain reason: chunk NBT writes fields the live loader reads, while
-  holder links use the JSON/dimension save path; closest real alternative:
-  holder descriptors persist there and restore all 26.3 holder types).
-  Jar-dependent data tools need the client jar; no browser visual
-  check was run for the new hanging-sign, bookshelf, display hex-text,
-  area-cloud or vehicle rendering. Item 14 closes the item 13 limits: the
-  legacy 1.8 binary map-packet decoder and minimal proto-modern decoder now
-  decode and encode the exact 26.3 map-data layout with target decorations;
-  natural spawning uses per-mob cluster/group sizes and weights with real
-  `SpawnPlacements`/collision checks; structure cube checks use real block
-  tag/property checks and vanilla positional palette random; minecart
-  collision uses full `Entity.move` AABB resolution and
-  `MinecartFurnace.applyNaturalSlowdown`; the live fishing call uses the
-  persistent world `gameplay/fishing` RandomSequence; leash holders persist
-  for every 26.3 holder type including HappyGhast and controlled/aggravated
-  state uses real component state; arbitrary hex display text colours render
-  exactly; area-cloud packets send vanilla random-disc particle positions,
-  one point per packet; the 150-entry / 8 ms cap is removed; sign edits use
-  the real `sign_update` 0x3E packet with the side slot and a legacy 1.8
-  fallback; 373 placed entries now run in Rust (`features_tpl.rs`).
+  26.3 client jar; `TagNetworkSerialization` keys tags by resource location
+  while its numeric lists are registry entry ids, so resource-name tags with
+  resolved members are the closest real form); concentric-ring strongholds
+  use the separate eye-of-ender locator rather than exploration-map scanning;
+  legacy binary/proto-modern map packet decoders lack the full 26.3 map-data
+  wire layout; spawn group placement uses the default max cluster/group size 4
+  and checks loaded chunks/player distance rather than full
+  `SpawnPlacements`/collision checks; minecart collision uses simple solid-cell
+  checks and furnace-cart propulsion keeps the 0.0075 rail push; the live fishing call uses a fresh
+  JavaRandom seed instead of a world `gameplay/fishing` sequence; leash
+  controlled/aggravation state uses legacy mob fields and persisted holder
+  descriptors only create player/fence holders; arbitrary hex display text
+  colours map to the nearest legacy colour code; the local area-cloud packet
+  shape sends 6 ring clusters per tick rather than vanilla random disc
+  positions (count/cadence exact). Minecart rail curves/exits/slopes/conductor,
+  fishing loot rolls/enchantments, per-entity `canBeLeashed`/quad-leash,
+  conduit's real nautilus sprite and flight, display item-context transforms/
+  shadows/text and exact area-cloud counts are real. No browser visual check
+  was run for the new hanging-sign, bookshelf, vehicle or display rendering.
   Item 11 also makes the webcraft-derived ore, sculk and
   aquifer behaviour real in JS and Rust: `scattered_ore` offsets/`RuleTest`/
   `isAir()` adjacency (JS prefix bug fixed, `cave_air`/`void_air` accepted),
@@ -175,10 +161,10 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   loot tables (plus 4 fishing tables); 87/87 mobs live (90 legacy mob
   mappings: 48 legacy mobs + 3 non-mob + 39 added mobs); 643 tags; 1,991 sound
   events; 1,286 blockstate files; 51 paintings; 44 serializers / 187 classes /
-  161 entity names; 373 placed feature entries (373 Rust + 0 JS fallback); 52
+  161 entity names; 373 placed feature entries (357 Rust + 16 JS fallback); 52
   structure types / 21 sets from 1,511 real `.nbt` templates; 30 parity lock
   files with 1,184 checks. Item 10 adds 137 structure loot tables (1,201 block
-  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,618,848-byte
+  tables stay), a 1,507,116-byte Rust template paint pack, and a 1,585,301-byte
   wasm core. Item 12 adds the exact-tag table, real item component defaults,
   sound loop data, pot behaviour and bookshelf/sign block-entity tests, and
   the 9 new gate files; item 12 full gate suite: exit 0, 196 sections, 209
@@ -186,13 +172,13 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   oracle/GATE runs), 0 failed; log audit 63,117 on `N checks` lines + 625,254
   on `N passed` lines = 688,371 reported checks, 0 failed.
   Item 13 adds 7 new gate files (`test-ocean-monument263` 78,
-  `test-template-features263` 106, `test-hanging-signs263` 330,
-  `test-chiseled-bookshelf263` 297, `test-fluid-tick-queue263` 55,
-  `test-piglin-rust-nbt263` 102, `test-remaining-gaps263` 68) and updates
+  `test-template-features263` 68, `test-hanging-signs263` 328,
+  `test-chiseled-bookshelf263` 297, `test-fluid-tick-queue263` 44,
+  `test-piglin-rust-nbt263` 102, `test-remaining-gaps263` 67) and updates
   `test-item12-part9-263` to 50 checks; updated related gates are
-  `test-spawn-overrides263` 337,
-  `test-minecarts263` 294, `test-leash263` 129, `test-fishing263` 612,
-  `test-conduit263` 99 and `test-displays263` 136 (plus `test-recipes-tags263`
+  `test-spawn-overrides263` 198,
+  `test-minecarts263` 294, `test-leash263` 102, `test-fishing263` 612,
+  `test-conduit263` 99 and `test-displays263` 127 (plus `test-recipes-tags263`
   30 with the jar and 12 without it); item 13 full gate suite: exit 0 after
   1,313 s, 203 sections, 216 direct `node tests/...` gates (219 invocations
   including 3 env-prefixed oracle/GATE runs), 0 failed; log audit 63,185 on
@@ -203,36 +189,6 @@ Current audit and test log: `docs/parity-audit-26.3.md`.
   `test-tags-exact263`, `test-sound-data263`,
   `test-entity-metadata-data263`, `test-structure-loot-server263`,
   `test-mob-stats263`, `test-mob-spawn-rules263`).
-- Item 14 closes the item 13 limits: map packets, natural spawn groups,
-  structure tags/palette random, minecart AABB/furnace slowdown, persistent
-  fishing RandomSequence, all leash holders, hex display text, random-disc
-  area-cloud particles, uncapped waterlogging, real 26.3 sign-edit packets
-  and Rust template/fossil support (373 placed entries now run in Rust,
-  `features_tpl.rs`). New gates: `test-map-packets263` 44,
-  `test-sign-edit263` 96, `test-minecart-physics263` 37,
-  `test-fishing-randomsequence263` 35, `test-item14-rust263` 90. Updated
-  counts: `test-spawn-overrides263` 337, `test-fluid-tick-queue263` 55,
-  `test-template-features263` 106, `test-hanging-signs263` 330,
-  `test-area-cloud263` 145, `test-leash263` 129, `test-displays263` 136,
-  `test-remaining-gaps263` 68. The 150-entry / 8 ms cap is removed. Wasm is
-  1,618,848 bytes, 330 exports (items 14 and 15 build).
-- Item 15 adds `app/js/net/lan-access.js`, `app/js/net/lan-relay.js`,
-  `tools/lan-relay-server.mjs`, `app/js/gui/setting-search.js`, the LAN relay
-  UI/session/bridge wiring, settings search on Video/Controls/Extras, the
-  `fuzzyLeaves` option with JS and Rust fast-leaf culling, boat lily-pad
-  breaking, server-completed eating/drinking, and biome-tinted water
-  cauldrons. Gates: `test-lan-relay263` 92 and `test-item15-gameplay263` 36.
-  The final combined build is gen-bundle 4,528,561 bytes (sha256
-  `2097bcd2916538f6728d5a0da108f603e4f3484b557c12de01dbb3e178c3deec`) and
-  `dist/play.html` 18,673,828 bytes (sha256
-  `f5dac392a4cad59465e09d4914309f68a12f77bb1aa66bbc2f9f8dc5bef9a19d`).
-  The fresh combined item 14 + item 15 full gate suite passed at
-  2026-12-26T03:07:28Z: exit 0, 211 sections, 223 direct `node tests/...` gate
-  lines (226 invocations including 3 env-prefixed oracle/GATE runs) plus 10
-  rustcore/tools/tools gates, 40/40 mob AI tests, 30 parity tests, 0 failed;
-  log audit 63,151 checks on `N checks` lines + 627,192 on `N passed` lines =
-  690,343 reported checks. Both item 15 gates ran (`test-lan-relay263` 92,
-  `test-item15-gameplay263` 36).
 - `tests/test-doc-numbers263.mjs` (wired in `tests/test-263-all.sh`) fails when
   a doc number disagrees with the data.
 - Open gaps with sizes and owners: `docs/parity-audit-26.3.md`.

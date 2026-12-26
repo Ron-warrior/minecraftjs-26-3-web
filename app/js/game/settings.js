@@ -27,7 +27,6 @@ const DEFAULTS = {
   viewBobbing: true,
   clouds: 2, // 0 off, 1 fast, 2 fancy
   fancyGraphics: true,
-  fuzzyLeaves: true, // Leaf cutout/culling toggle: off draws opaque fast leaves (no inner faces).
   smoothLighting: 2, // ambient occlusion: 0 off, 1 minimum, 2 maximum
   enableVsync: true,
   mipmapLevels: 4,
@@ -124,7 +123,7 @@ export class Settings {
     // later changes made in the options screen are kept.
     if ((saved.graphicsPresetVersion | 0) < GRAPHICS_PRESET_VERSION) {
       Object.assign(this, {
-        renderDistance: 32, gamma: 1, fancyGraphics: true, fuzzyLeaves: true, clouds: 2, smoothLighting: 2,
+        renderDistance: 32, gamma: 1, fancyGraphics: true, clouds: 2, smoothLighting: 2,
         particles: 0, mipmapLevels: 4, entityShadows: true, viewBobbing: true,
         maxFps: 0, enableVsync: true, blockAlternatives: true, useVbo: true,
         dynamicLights: true, dynamicLightsOthers: true, fullBright: true,

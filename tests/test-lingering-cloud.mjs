@@ -109,11 +109,8 @@ function tick(s, n) { for (let i = 0; i < n; i++) { s.tickN++; s.lingeredTick();
   const puffs = s.sent.filter((p) => p.name === 'world_particles' && p.particleId === 28);
   assert(puffs.length > 0, 'the cloud sends coloured potion particles (mobSpell)');
   const c = cloud.color;
-  assert(puffs.every((p) => p.particle263 && (p.particle263.color === (c >>> 0) || p.particle263.color === 0xffffffff)) &&
-    puffs.some((p) => p.particle263.color === (c >>> 0)),
-    'the particle colour is the potion colour (waiting clouds mix the default -1 colour)');
-  assert(puffs.every((p) => p.particles === 1 && p.offsetX === 0 && p.offsetY === 0 && p.offsetZ === 0),
-    'each cloud particle is one exact local point packet (no 6-point ring packets)');
+  assert(puffs[0].offsetX === ((c >> 16) & 255) / 255 && puffs[0].offsetY === ((c >> 8) & 255) / 255,
+    'the particle colour is the potion colour');
 }
 
 // ---- 3. the cloud affects a mob inside and re-applies while it stays -------

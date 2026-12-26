@@ -523,46 +523,13 @@ export function orientStateFor(state, rotation, mirror) {
 
 // ---- template parsing -------------------------------------------------
 
-// ---- StructureTemplate.addToLists classification ------------------------
-// 26.3:
-//   nbt != null -> block entity list
-//   else if (!block.hasDynamicShape() && state.isCollisionShapeFullBlock(
-//            EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) -> full-block list
-//   else -> other-block list
-// The exact per-state collision shapes come from app/data/mc263-shapes.json
-// (Node auto-load; browser callers pass the same asset table through
-// setTemplateShapeTable263 / gen263). Slab and piston states are checked
-// with the real block tag and state property; the fallback without a shape
-// table uses real block tags and properties instead of block-name regexes.
-const DYNAMIC_SHAPE_BLOCKS263 = new Set([
-  'bamboo', 'scaffolding', 'moving_piston', 'powder_snow', 'pointed_dripstone',
-  // Blocks.shulkerBoxProperties: all 17 shulker boxes call dynamicShape();
-  // their collision shape is a full cube but vanilla excludes them from the
-  // full-block list because hasDynamicShape() is true.
-  'shulker_box', 'white_shulker_box', 'orange_shulker_box', 'magenta_shulker_box',
-  'light_blue_shulker_box', 'yellow_shulker_box', 'lime_shulker_box', 'pink_shulker_box',
-  'gray_shulker_box', 'light_gray_shulker_box', 'cyan_shulker_box', 'purple_shulker_box',
-  'blue_shulker_box', 'brown_shulker_box', 'green_shulker_box', 'red_shulker_box',
-  'black_shulker_box',
-]);
-
-let shapeTable = null;
-let shapeTableSet = false;
-let nodeShapeTried = false;
-
-/** Supply mc263-shapes.json for exact full-cube classification in any runtime. */
-export function setTemplateShapeTable263(data) {
-  shapeTable = data && data.blocks && data.shapes ? data : null;
-  shapeTableSet = true;
-  templateCache.clear();
-  rawTemplateCache.clear();
-}
-
-function getShapeTable() {
-  if (shapeTable) return shapeTable;
-  if (shapeTableSet) return null;
-  if (nodeShapeTried) return null;
-  nodeShapeTried = true;
+let fullCubeNames = null;
+let shapesAvailable = false;
+function getFullCubeNames() {
+  if (fullCubeNames) return fullCubeNames;
+  fullCubeNames = new Set();
+  shapesAvailable = false;
+  let loaded = false;
   if (typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
     const fs = process.getBuiltinModule('node:fs');
     const path = process.getBuiltinModule('node:path');
@@ -572,69 +539,50 @@ function getShapeTable() {
         if (!fs.existsSync(p)) continue;
         try {
           const j = JSON.parse(fs.readFileSync(p, 'utf8'));
-          if (j && j.blocks && j.shapes) { shapeTable = j; return shapeTable; }
-        } catch { /* keep tag/property fallback */ }
+          const shapes = j.shapes || {};
+          const blocks = j.blocks || {};
+          for (const [name, idx] of Object.entries(blocks)) {
+            const boxes = shapes[String(idx)];
+            if (Array.isArray(boxes) && boxes.length === 1) {
+              const b = boxes[0];
+              if (b && b[0] === 0 && b[1] === 0 && b[2] === 0 && b[3] === 1 && b[4] === 1 && b[5] === 1) fullCubeNames.add(name);
+            }
+          }
+          loaded = true;
+          shapesAvailable = true;
+        } catch { /* fall through to heuristic */ }
+        if (loaded) break;
       }
     }
   }
-  return null;
+  return fullCubeNames;
 }
+
+const NON_FULL_RE = /(air$|^air$|^cave_air$|^void_air$|_torch$|_lantern$|_chain$|_pane$|_bars$|_sign$|_banner$|_button$|_pressure_plate$|_carpet$|_bed$|_candle$|_candles$|_sapling$|_flower$|_tulip$|_orchid$|_daisy$|_rose$|_lily$|_grass$|_fern$|_vine$|_vines$|_seagrass$|_kelp$|_sugar_cane$|_bamboo$|_crop$|crop$|_wart$|_lily_pad$|_cactus$|_bush$|_roots$|_sprouts?$|_bulb$|_bud$|_cluster$|_dripleaf$|_potted|_pot$|_web$|_snow$|_ladder$|_chest$|_barrel$|_furnace$|_smoker$|_table$|_lectern$|_composter$|_cauldron$|_anvil$|_grindstone$|_stonecutter$|_hopper$|_brewing_stand$|_bell$|_campfire$|_conduit$|_beacon$|_spawner$|_shrieker$|_sensor$|_cocoa$|_cave_vines|_chorus_flower$|_frame$|_mushroom$|_mushroom_block$|_head$|_skull$|_portal$|_fire$|_rail$|_coral$|_fan$|_pickle$|_egg$|_frogspawn$|_turtle_egg$|_sniffer_egg$)/;
 
 let nonFullTagBlocks = null;
 function getNonFullTagBlocks() {
   if (nonFullTagBlocks) return nonFullTagBlocks;
   nonFullTagBlocks = new Set();
-  // Real 26.3 block tags whose members never have a full-block collision box
-  // (slabs and pistons are state-dependent and handled separately above).
-  for (const tag of ['air', 'stairs', 'walls', 'fences', 'fence_gates', 'doors', 'trapdoors',
-    'standing_signs', 'wall_signs', 'ceiling_hanging_signs', 'wall_hanging_signs',
-    'all_signs', 'all_hanging_signs', 'banners', 'buttons', 'pressure_plates',
-    'wool_carpets', 'beds', 'candles', 'candle_cakes', 'rails', 'saplings', 'flowers',
-    'small_flowers', 'crops', 'corals', 'wall_corals', 'chains', 'lanterns', 'bars',
-    'cauldrons', 'flower_pots', 'anvil', 'shulker_boxes', 'skulls', 'campfires',
-    'copper_golem_statues']) {
+  for (const tag of ['stairs', 'slabs', 'walls', 'fences', 'fence_gates', 'doors', 'trapdoors',
+    'standing_signs', 'wall_signs', 'banners', 'wall_banners', 'buttons', 'pressure_plates',
+    'wool_carpets', 'carpets', 'beds', 'candles', 'rails', 'saplings', 'flowers', 'small_flowers',
+    'tall_flowers', 'crops', 'corals', 'wall_corals', 'replaceable_plants']) {
     const s = getBlockTag(tag);
     for (const n of s) nonFullTagBlocks.add(n);
   }
   return nonFullTagBlocks;
 }
 
-/** Exact BlockState.isCollisionShapeFullBlock for a 26.3 state. */
-export function templateBlockIsFullCube263(state) {
-  ensureBlocksReady();
-  const b = blockForState(state);
-  if (!b) return false;
-  if (DYNAMIC_SHAPE_BLOCKS263.has(b.name)) return false;
-  // #minecraft:slabs + type property: only the double slab is a full cube.
-  if (getBlockTag('slabs').has(b.name)) return valueOfState263(state, 'type') === 'double';
-  // PistonBaseBlock: the retracted piston base is a full cube; the extended
-  // base (with the arm cut-out) is not.
-  if (b.name === 'piston' || b.name === 'sticky_piston') {
-    return valueOfState263(state, 'extended') !== 'true';
-  }
-  const st = getShapeTable();
-  if (st) {
-    const raw = st.blocks && st.blocks[b.name];
-    if (raw !== undefined) {
-      const local = state - b.minStateId;
-      const sid = Array.isArray(raw) ? raw[local] : raw;
-      const boxes = sid == null ? [] : ((st.shapes && st.shapes[sid]) || []);
-      if (boxes.length !== 1) return false;
-      const box = boxes[0];
-      return Array.isArray(box) && box.length === 6
-        && box[0] === 0 && box[1] === 0 && box[2] === 0
-        && box[3] === 1 && box[4] === 1 && box[5] === 1;
-    }
-  }
-  // Fallback without the shape report: real tag + property checks only.
-  if (b.boundingBox === 'empty') return false;
-  if (getNonFullTagBlocks().has(b.name)) return false;
-  return true;
-}
-
-function classifyFullBlock(state, name) {
-  void name; // kept in the call signature for diagnostics
-  return templateBlockIsFullCube263(state);
+function classifyFullBlock(name) {
+  const full = getFullCubeNames();
+  if (shapesAvailable) return full.has(name);
+  // Browser fallback without the shape report: approximate collision-full
+  // blocks by boundingBox + block tags + name families.
+  const b = getBlock263ByName(name);
+  if (!b || b.boundingBox === 'empty') return false;
+  if (getNonFullTagBlocks().has(name)) return false;
+  return !NON_FULL_RE.test(name);
 }
 
 function parseEntityRef(e) {
@@ -661,7 +609,7 @@ function orderTemplateBlocks(blocks) {
   const full = [], other = [], bes = [];
   for (const b of blocks) {
     if (b.nbt != null) bes.push(b);
-    else if (classifyFullBlock(b.state, b.name)) full.push(b);
+    else if (classifyFullBlock(b.name)) full.push(b);
     else other.push(b);
   }
   full.sort(cmpPos); other.sort(cmpPos); bes.sort(cmpPos);
@@ -1357,7 +1305,9 @@ function sameBlockInfo(a, b) {
 function bigintReplacer(k, v) { return typeof v === 'bigint' ? v.toString() + 'n' : v; }
 
 function isFullShapeState(state) {
-  return templateBlockIsFullCube263(state);
+  const b = blockForState(state);
+  if (!b) return false;
+  return classifyFullBlock(b.name);
 }
 
 function intProviderMax(provider) {
@@ -1585,20 +1535,17 @@ function runTemplate(templateIdOrObj, optsIn, collector) {
   const palettes = Array.isArray(template.palettes) && template.palettes.length
     ? template.palettes
     : [{ blocks: template.blocks || [], palette: template.palette, paletteNames: template.paletteNames }];
-  // StructurePlaceSettings.getRandomPalette(palettes, position):
-  //   palettes.get(settings.getRandom(position).nextInt(palettes.size()))
-  // settings.getRandom(pos) returns settings.random when set, otherwise a
-  // fresh positional JavaRandom seeded with Mth.getSeed(pos). Single-palette
-  // templates still make the nextInt(1) draw. `opts.palette` is only an
-  // explicit override for callers that already made the draw (for example
-  // the compiled Rust template painter).
+  // Vanilla getRandomPalette uses settings.random when set (else a
+  // position-seeded random). Keep an explicit palette override for callers;
+  // without a random source the primary palette is used (legacy direct API).
   let paletteIdx = 0;
   if (opts.palette !== undefined) paletteIdx = (Number(opts.palette) | 0) >>> 0;
-  else {
-    const settingsRandom = normalizeRandom(opts.settingsRandom || null);
-    const paletteRandom = settingsRandom || positionalRandomAt(targetPosition.x, targetPosition.y, targetPosition.z);
-    paletteIdx = paletteRandom.nextInt(palettes.length) >>> 0;
-  }
+  // A single palette must not draw from the placement random. Vanilla picks
+  // the palette with settings.getRandom(position); when settings.random is
+  // unset that is a fresh per-position source, so the placement random (used
+  // for LootTableSeed) is untouched. Multi-palette templates keep using the
+  // supplied random for the nextInt(palettes.length) choice.
+  else if (random && palettes.length > 1) paletteIdx = random.nextInt(palettes.length) >>> 0;
   const paletteBlocks = (palettes[paletteIdx % palettes.length] || palettes[0]).blocks || [];
 
   const settings = {
@@ -1803,7 +1750,7 @@ export const TEMPLATE_INTERNALS = {
   clearCaches() {
     templateCache.clear(); rawTemplateCache.clear(); poolCache.clear(); processorCache.clear();
     structureCache.clear(); structureSetCache.clear(); tagCache.clear(); tagSetCache.clear();
-    blockTagRawCache = null; shapeTable = null; shapeTableSet = false; nodeShapeTried = false; nonFullTagBlocks = null;
+    blockTagRawCache = null; fullCubeNames = null; shapesAvailable = false; nonFullTagBlocks = null;
   },
 };
 
@@ -1813,5 +1760,4 @@ export default {
   getProcessorList, getStructureDef, getStructureSet, transformPosition,
   transformVec3Position, transformedSize, orientStateFor, mirrorName, mirrorCode,
   mthGetSeed, applyProcessors, processTemplate, placeTemplate, templateBoundingBox,
-  setTemplateShapeTable263, templateBlockIsFullCube263,
 };

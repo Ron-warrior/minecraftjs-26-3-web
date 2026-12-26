@@ -397,9 +397,9 @@ function makeFossil(config, api) {
         else if (world && typeof world.recordFeatureBlockEntity === 'function') world.recordFeatureBlockEntity(x, y, z, blk, nbt);
       };
       const placeOne = (id, tmpl, processors) => {
-        // StructurePlaceSettings.setRandom(random).getRandomPalette draws
-        // nextInt(paletteCount) inside placeTemplate, in vanilla block order
-        // (base palette, base processors, overlay palette, overlay processors).
+        const palettes = tmpl.palettes;
+        // getRandomPalette draws nextInt(paletteCount) from settings.random.
+        const palette = rng.nextInt(palettes.length);
         const zero = zeroShiftForSize(tmpl.size, rotation);
         const jsOrigin = {
           x: targetPos.x - zero[0], y: targetPos.y, z: targetPos.z - zero[2],
@@ -410,7 +410,7 @@ function makeFossil(config, api) {
           referencePos: targetPos,
           rotation,
           mirror: 'NONE',
-          settingsRandom: rng,
+          palette,
           processors,
           clip,
           world,

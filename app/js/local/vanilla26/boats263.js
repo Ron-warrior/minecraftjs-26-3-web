@@ -159,61 +159,6 @@ function cellId(s, x, y, z) {
   return (s.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) >> 4) & 0xfff;
 }
 
-// Vanilla AbstractBoat breaks the lily pad it touches. The legacy cell is
-// waterlily (111); a native chunk may report lily_pad directly.
-function isLilyPad263(s, x, y, z, id) {
-  if (id === 111 || id === 661) return true;
-  if (s && typeof s.nativeBlock263At === 'function') {
-    try {
-      const nb = s.nativeBlock263At(x, y, z);
-      const n = nb && !nb.air ? String(nb.name || '').replace(/^minecraft:/, '') : '';
-      if (n === 'lily_pad') return true;
-    } catch {}
-  }
-  return false;
-}
-
-function breakLilyPads263(s, b, W, H) {
-  if (!s || typeof s.getBlock !== 'function') return 0;
-  const x0 = Math.floor(b.x - W / 2), x1 = Math.floor(b.x + W / 2);
-  const z0 = Math.floor(b.z - W / 2), z1 = Math.floor(b.z + W / 2);
-  const ys = [];
-  const y0 = Math.floor(b.y), y1 = Math.floor(b.y + H - 1e-6);
-  for (let y = y0; y <= y1; y++) ys.push(y);
-  if (H > 0) ys.push(Math.floor(b.y - 0.25));
-  const seen = new Set();
-  let broken = 0;
-  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const y of [...new Set(ys)]) {
-    const key = x + ',' + y + ',' + z;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    let cell = 0;
-    try { cell = s.getBlock(x, y, z) | 0; } catch { cell = 0; }
-    const id = (cell >> 4) & 0xfff;
-    if (!isLilyPad263(s, x, y, z, id)) continue;
-    let native = null;
-    if (typeof s.nativeBlock263At === 'function') { try { native = s.nativeBlock263At(x, y, z); } catch {} }
-    // 26.3 has only the block.lily_pad.place event; vanilla's lily-pad sound
-    // type uses it for breaking too (pitch 0.8).
-    if (typeof s.playSoundEvent263 === 'function') {
-      try { s.playSoundEvent263('block.lily_pad.place', x + 0.5, y + 0.5, z + 0.5, 1, 0.8 + Math.random() * 0.1); } catch {}
-    } else if (typeof s.blockSoundAt263 === 'function') {
-      try { s.blockSoundAt263('break', x, y, z, id === 661 ? 111 : id, cell & 15); } catch {}
-    }
-    if (typeof s.setBlock === 'function') s.setBlock(x, y, z, 0, { noGravity: true });
-    if (typeof s.dropForBlock === 'function') {
-      try { s.dropForBlock(111, 0, x, y, z, null, native); } catch {}
-    } else if (typeof s.spawnDrop === 'function') {
-      const dropId = typeof s.itemId263ForDrop === 'function' ? s.itemId263ForDrop('lily_pad') : 111;
-      if (dropId !== null && dropId !== undefined) {
-        try { s.spawnDrop(x + 0.5, y + 0.5, z + 0.5, { id: dropId, count: 1, damage: 0, nbt: null }); } catch {}
-      }
-    }
-    broken++;
-  }
-  return broken;
-}
-
 function isWaterId(id) { return id === 8 || id === 9 || id === 279; } // water, flowing water, bubble column
 
 // Real 26.3 fluid height at a block cell (water source/infinite water 8/9).
@@ -473,7 +418,6 @@ export function boatsTick263(s) {
       b.outOfControlTicks = (b.outOfControlTicks || 0) + 1;
       if (riding && b.outOfControlTicks >= 60) dismountBoat263(s);
     } else b.outOfControlTicks = 0;
-    breakLilyPads263(s, b, W, H);
     let st = boatStatus263(s, b, info);
     b.boatStatus = st.status;
     b.waterLevel = st.waterLevel;
@@ -591,7 +535,6 @@ export function boatsTick263(s) {
       b.yaw = (((b.yaw + Math.max(-20, Math.min(20, d))) + 540) % 360) - 180;
     }
     b.lastYd = oy - b.y;
-    breakLilyPads263(s, b, W, H);
 
     // Paddle animation positions and real paddle sound phase (PI/8 per tick,
     // crossing PI/4 plays entity.boat.paddle_water/paddle_land at 1.0/0.8+0.4r).

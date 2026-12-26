@@ -1,6 +1,6 @@
 # Rust core 26.3 (`rustcore/`): what runs in Rust now
 
-Updated 2026-12-25 (items 14 and 15). This page says what the Rust core is, how to build it,
+Updated 2026-12-16. This page says what the Rust core is, how to build it,
 which parts of the live game run in Rust, which parts are harness/snapshot
 only, what is still JavaScript, and where the code came from.
 
@@ -8,10 +8,10 @@ only, what is still JavaScript, and where the code came from.
 
 - Source modules in `rustcore/src/`: `lib.rs` (protocol framing, random, seed
   pipeline, 1.8 noise kernels, palette unpack, lights), `d263.rs` (26.3 density
-  tree, climate grid, multi-noise biome search and `d263_fuzz`),   `aquifer.rs`,
+  tree, climate grid, multi-noise biome search and `d263_fuzz`), `aquifer.rs`,
   `surface.rs`, `carver.rs` and `terrain.rs` (the 26.3 terrain stage and its
-  standalone stages), `features.rs`, `features_tpl.rs` and `features_gap*.rs`
-  (the decoration stage), `structures.rs` and `structures2.rs` (structure stages), `convert.rs`
+  standalone stages), `features.rs` and `features_gap*.rs` (the decoration
+  stage), `structures.rs` and `structures2.rs` (structure stages), `convert.rs`
   (block-state conversion), `nether.rs`, `nether_cave.rs` and `end.rs` (live
   native 26.3 Nether/End stages), `fluids.rs`, `ticks.rs`,
   `redstone.rs`, `physics.rs`, `entity.rs`, `mesher.rs`, `light.rs`, `simd.rs`
@@ -25,7 +25,7 @@ only, what is still JavaScript, and where the code came from.
   `wasm32-unknown-unknown`), then runs
   `cargo build --release --target wasm32-unknown-unknown` in `rustcore/`.
   No toolchain is committed.
-- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,618,848 bytes, 330 exports). The
+- Output: `app/mcrs/pkg/mcjs_core.wasm` (1,585,301 bytes, 327 exports). The
   hand-written WAT fallback `app/mcrs/pkg/mcrs_core.wasm` is 20,212 bytes with
   50 exports. The crate is a plain `cdylib` with `extern "C"` exports and no
   `wasm-bindgen`, so the page instantiates it with a bare
@@ -83,15 +83,12 @@ their JS paths.
   JS count rises, while `wasm.terrain` reports false with
   `terrainError: "js path selected"`.
 - `features26_*` — the decoration stage. The table from
-  `tools/build-feature-tables.mjs` covers all 373 placed entries; all 373 are
-  supported in Rust (0 JS-only), including the 16 template/fossil entries in
-  `features_tpl.rs` (28 real `.nbt` templates and 20 orientation rows). The
-  bridge `features-wasm263.js` keeps the JS driver walking placed features in
-  order and runs each supported feature in Rust on a shared 5x5 chunk volume
-  (lazy slots, miss mask, dirty-slot copy-back, up to 40 retries) and forwards
-  Rust block-entity records through `features26_record_count`/
-  `features26_records_ptr`. `?features=js` forces the JS path; a failed Rust
-  call falls back per feature.
+  `tools/build-feature-tables.mjs` covers all 323 placed entries; 259 have real
+  Rust behaviour and 64 map to no-ops matching the JS skip list. The bridge
+  `features-wasm263.js` keeps the JS driver walking placed features in order
+  and runs each supported feature in Rust on a shared 5x5 chunk volume (lazy
+  slots, miss mask, dirty-slot copy-back, up to 40 retries). `?features=js`
+  forces the JS path; a failed Rust call falls back per feature.
 - `structures26_*` — all 14 structure sets / 44 entries in `structures263.js`
   (mineshafts, buried treasure, pyramids, temples, igloos, swamp huts, ocean
   monuments, ocean ruins, shipwrecks, ruined portals, outposts, villages,
@@ -139,16 +136,12 @@ their JS paths.
   sampling: the Rust structures facade delegates monument starts, painting
   and entity records to that shared JS generator
   (`structures-wasm263.js`, `rustcore/src/structures.rs`), and the
-  deterministic shell stays only as the exception fallback. Measured seed-42
-  delegation: 9 `placeStructureStep` calls in a 3x3 decorated region; the 5x5
-  native window paints identical 13,774 blocks in 12,450 ms auto vs 11,518 ms
-  JS (+932 ms, +8.1%), and one decorated chunk takes 6,889 ms vs 5,726 ms
-  (+1,164 ms, +20.3%). Item 14 removes the 150-entry / 8 ms waterlogging cap
-  (deferred cells remain only behind the opt-in overload safety net). All 373
-  placed entries now run in the Rust kernel (`mc263-features.bin` 373/373
-  supported); `rustcore/src/features_tpl.rs` implements exact 26.3
-  `TemplateFeature`/`FossilFeature` for the 16 template/fossil entries, with
-  the exact JS path as fallback. Rust piglin barter now
+  deterministic shell stays only as the exception fallback. Item 13 also runs
+  waterlogging on the real scheduled fluid tick queue (with JS fallback for
+  waterlog-relevant Rust fluid batches; the 150-entry / 8 ms pacing cap
+  stays). The 16 template/fossil placed entries now use exact 26.3
+  `TemplateFeature`/`FossilFeature` behaviour on the JS path, while the Rust
+  kernel still marks `template`/`fossil` unsupported. Rust piglin barter now
   carries NBT through `EV_SPAWN_DROP` fields 8-11 (`kind`, enchant id, level,
   key): enchanted books decode to `StoredEnchantments` and iron boots to
   `ench` for soul speed 1..maxLevel, matching the JS roll. Gap-1 loot/spawn
@@ -482,10 +475,8 @@ Run the harnesses in `rustcore/tools/` directly (`node rustcore/tools/<name>.mjs
 | `mesh-diff.mjs` | 0 vertex/quad/visibility/light diffs; 87 light chunks; 1.8 mesher 1,669 real + 5,476 sweep sections, 0 diffs |
 
 The harnesses above ran against the checked-in `app/mcrs/pkg/mcjs_core.wasm`
-(1,618,848 bytes, 330 exports). The numbers above are harness comparison
-counts, not live world counts. Item 15 adds `mesher26_set_fancy` and fast-leaf
-culling/visibility so the Fuzzy Leaves option uses the Rust mesher; water
-cauldrons use biome water tint (JS tint kind 12 / mesher tint kind 5).
+(1,585,301 bytes, 327 exports). The numbers above are harness comparison
+counts, not live world counts.
 
 ## Terrain sharing across the pool
 

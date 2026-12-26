@@ -23,7 +23,7 @@
 //   * TNT cart fuse is 80 ticks; explosion power 4 unless NBT explosion_power
 //     is set.
 import { getEntity263ByName } from '../../world/entities263.js';
-import { ContainerWindow, isIds263Ready, itemName263, describeState263, isSolidRender263, staticCollisionBoxes } from '../../modules/shared.js';
+import { ContainerWindow, isIds263Ready, itemName263, describeState263, isSolidRender263 } from '../../modules/shared.js';
 import { hasTag263, tag263 } from './tags263.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 import { playSound263 } from './sounds263.js';
@@ -196,9 +196,8 @@ export function makeCart263(info, x, y, z, extra = {}) {
     x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
     type: def.type, kind: def.kind,
     entityName: def.entityName, entityId: def.entityId,
-    fuel: 0, push: { x: 0, y: 0, z: 0 },
-    slots: def.slots ? new Array(def.slots).fill(null) : null,
-    hp: 2, age: 0, railDet: null, onGround: false,
+    fuel: 0, slots: def.slots ? new Array(def.slots).fill(null) : null,
+    hp: 2, age: 0, railDet: null,
     hurtTime: 0, hurtDir: 1, damageFloat: 0,
     displayBlockState: null, displayOffset: 6,
   };
@@ -227,10 +226,6 @@ function normalizeCart263(c) {
   c.entityName = def.entityName;
   c.entityId = def.entityId;
   if (!Number.isFinite(c.fuel)) c.fuel = 0;
-  const px = c.push && Number.isFinite(c.push.x) ? c.push.x : 0;
-  const pz = c.push && Number.isFinite(c.push.z) ? c.push.z : 0;
-  c.push = { x: px, y: 0, z: pz };
-  c.onGround = !!c.onGround;
   if (c.hp === undefined) c.hp = 2;
   if (c.age === undefined) c.age = 0;
   if (c.hurtTime === undefined) c.hurtTime = 0;
@@ -341,7 +336,6 @@ export function placeCart263(s, tx, ty, tz, itemOrStack) {
   if (!s.carts) s.carts = new Map();
   const id = s.nextEid++;
   const cart = makeCart263(info, tx + 0.5, ry + 0.35, tz + 0.5);
-  cart.onRails = true;
   s.carts.set(id, cart);
   s.send(cartSpawnPacket(id, cart));
   if (cart.type === 6) syncCartMeta263(s, cart);
@@ -494,10 +488,8 @@ export function fuelCart263(s, id) {
   if (!c) return;
   const held = s.sinv && s.sinv.main && s.game ? s.sinv.main[s.game.heldSlot] : null;
   if (!fuelStack263(s, held)) return;
-  let added = false;
   if ((c.fuel | 0) + 3600 <= 32000) {
     c.fuel = (c.fuel | 0) + 3600;
-    added = true;
     if (!isCreative(s)) {
       held.count--;
       if (held.count <= 0) s.sinv.main[s.game.heldSlot] = null;
@@ -505,11 +497,13 @@ export function fuelCart263(s, id) {
     }
   }
   syncCartMeta263(s, c);
-  if (added && c.fuel > 0) {
-    playSound263(s, 'entity.minecart.riding', c.x, c.y, c.z, 0.45, 1, { entityId: id });
-    // MinecartFurnace.addFuel: push = cart position - player position, horizontal.
-    // The push is applied next tick by applyNaturalSlowdown, not as instant speed.
-    if (s.pos) c.push = { x: c.x - s.pos.x, y: 0, z: c.z - s.pos.z };
+  if (c.fuel > 0) playSound263(s, 'entity.minecart.riding', c.x, c.y, c.z, 0.45, 1, { entityId: id });
+  if (c.fuel > 0 && s.pos) {
+    let dx = c.x - s.pos.x, dz = c.z - s.pos.z;
+    const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    c.vx += dx * 0.1; c.vz += dz * 0.1;
+    const sp = Math.hypot(c.vx, c.vz);
+    if (sp > 0.4) { c.vx *= 0.4 / sp; c.vz *= 0.4 / sp; }
   }
   s.markDirty();
 }
@@ -721,167 +715,14 @@ export function railPos263(s, x, y, z) {
   return { x: px, y: py, z: pz };
 }
 
-// ---- real Entity.move AABB collision for carts -----------------------------
-// Minecart dimensions are 0.98 x 0.7. These helpers port Entity.collide /
-// collideBoundingBox / collideWithShapes (Y first, then X/Z order chosen by
-// |dx| < |dz|) over the exact block collision shapes from staticCollisionBoxes.
-const CART_HALF_WIDTH263 = 0.49;
-const CART_HEIGHT263 = 0.7;
-const CART_COLLISION_EPS263 = 1e-7;
-const CART_EQUAL_EPS263 = 1e-5;
-
-const LEGACY_FLUID_IDS263 = new Set([8, 9, 10, 11, 255, 279]);
-
-function blockCollisionBoxes263(s, bx, by, bz) {
-  let cell = 0;
-  try { cell = s.getBlock(bx, by, bz) | 0; } catch { return []; }
-  const id = cellId(cell), meta = cellMeta(cell);
-  if (!id || LEGACY_FLUID_IDS263.has(id)) return [];
-  let boxes = null;
-  try { boxes = staticCollisionBoxes(id, meta); } catch { boxes = null; }
-  if (Array.isArray(boxes) && boxes.length) return boxes;
+function solidCellAt(s, x, y, z) {
+  const id = cellId(s.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
+  if (id === 0) return false;
   if (typeof s.blockDef === 'function') {
     const d = s.blockDef(id);
-    if (d && (d.isLiquid || d.name === 'water' || d.name === 'flowing_water' || d.name === 'lava' || d.name === 'flowing_lava')) return [];
-    if (d && Array.isArray(d.shapeBoxes) && d.shapeBoxes.length) return d.shapeBoxes;
-    if (d && d.boundingBox === 'block') return [[0, 0, 0, 1, 1, 1]];
+    return !!(d && d.boundingBox === 'block');
   }
-  return [];
-}
-
-function collectCartCollisionBoxes263(s, minX, minY, minZ, maxX, maxY, maxZ) {
-  const boxes = [];
-  const eps = CART_COLLISION_EPS263;
-  const x0 = Math.floor(minX) - 1, x1 = Math.floor(maxX) + 1;
-  const y0 = Math.floor(minY) - 1, y1 = Math.floor(maxY) + 1;
-  const z0 = Math.floor(minZ) - 1, z1 = Math.floor(maxZ) + 1;
-  for (let x = x0; x <= x1; x++) {
-    for (let y = y0; y <= y1; y++) {
-      for (let z = z0; z <= z1; z++) {
-        const local = blockCollisionBoxes263(s, x, y, z);
-        for (const b of local) {
-          const w = [x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]];
-          if (w[3] > minX && w[0] < maxX && w[4] > minY && w[1] < maxY && w[5] > minZ && w[2] < maxZ) boxes.push(w);
-        }
-      }
-    }
-  }
-  return boxes;
-}
-
-// Shapes.collide(axis, movingBox, shapes, distance) for a list of boxes.
-function collideCartAxis263(axis, box, boxes, distance) {
-  if (Math.abs(distance) < CART_COLLISION_EPS263) return 0;
-  const idx = axis === 'x' ? 0 : (axis === 'y' ? 1 : 2);
-  const other = axis === 'x' ? [1, 2] : (axis === 'y' ? [0, 2] : [0, 1]);
-  const eps = CART_COLLISION_EPS263;
-  for (const b of boxes) {
-    if (Math.abs(distance) < eps) return 0;
-    let overlap = true;
-    for (const o of other) {
-      if (!(b[o + 3] > box[o] + eps && b[o] < box[o + 3] - eps)) { overlap = false; break; }
-    }
-    if (!overlap) continue;
-    if (distance > 0) {
-      const gap = b[idx] - box[idx + 3];
-      if (gap >= -eps) distance = Math.min(distance, gap);
-    } else {
-      const gap = b[idx + 3] - box[idx];
-      if (gap <= eps) distance = Math.max(distance, gap);
-    }
-  }
-  return Math.abs(distance) < eps ? 0 : distance;
-}
-
-/**
- * Real Entity.move collision step for a cart (width 0.98, height 0.7) at
- * bottom-centre position (x, y, z). Resolves Y first, then X/Z in
- * Direction.axisStepOrder (YZX when |dx| < |dz|, else YXZ), against exact
- * block collision shapes. Returns the new position, resolved movement, and
- * collision flags (restitution 0 for carts, so callers zero hit velocity).
- */
-export function cartMoveAabb263(s, x, y, z, dx, dy, dz) {
-  const hw = CART_HALF_WIDTH263, h = CART_HEIGHT263;
-  const base = [x - hw, y, z - hw, x + hw, y + h, z + hw];
-  const minX = base[0] + Math.min(0, dx), maxX = base[3] + Math.max(0, dx);
-  const minY = base[1] + Math.min(0, dy), maxY = base[4] + Math.max(0, dy);
-  const minZ = base[2] + Math.min(0, dz), maxZ = base[5] + Math.max(0, dz);
-  const boxes = collectCartCollisionBoxes263(s, minX, minY, minZ, maxX, maxY, maxZ);
-  const order = Math.abs(dx) < Math.abs(dz) ? ['y', 'z', 'x'] : ['y', 'x', 'z'];
-  const resolved = { x: 0, y: 0, z: 0 };
-  for (const axis of order) {
-    const amount = axis === 'x' ? dx : (axis === 'y' ? dy : dz);
-    if (amount === 0) continue;
-    const moving = [base[0] + resolved.x, base[1] + resolved.y, base[2] + resolved.z,
-      base[3] + resolved.x, base[4] + resolved.y, base[5] + resolved.z];
-    resolved[axis] = collideCartAxis263(axis, moving, boxes, amount);
-  }
-  const collisionX = Math.abs(dx - resolved.x) > CART_EQUAL_EPS263;
-  const collisionY = Math.abs(dy - resolved.y) > CART_EQUAL_EPS263;
-  const collisionZ = Math.abs(dz - resolved.z) > CART_EQUAL_EPS263;
-  return {
-    x: x + resolved.x, y: y + resolved.y, z: z + resolved.z,
-    dx: resolved.x, dy: resolved.y, dz: resolved.z,
-    collisionX, collisionY, collisionZ,
-    onGround: collisionY && dy < 0,
-  };
-}
-
-function cartInWater263(s, c) {
-  const y = Number.isFinite(c.y) ? c.y : 0;
-  return isWaterCell263(s, Math.floor(c.x), Math.floor(y), Math.floor(c.z));
-}
-
-/** AbstractMinecart/MinecartFurnace getMaxSpeed (26.3). */
-export function cartMaxSpeed263(c, inWater = false) {
-  const base = inWater ? 0.2 : 0.4;
-  if (c && c.type === 2) return base * (inWater ? 0.75 : 0.5);
-  return base;
-}
-
-/** AbstractMinecart.applyNaturalSlowdown with MinecartFurnace override. */
-export function applyNaturalSlowdown263(s, id, c, delta, inWater = null) {
-  if (inWater === null || inWater === undefined) inWater = cartInWater263(s, c);
-  let x = Number.isFinite(delta && delta.x) ? delta.x : 0;
-  let z = Number.isFinite(delta && delta.z) ? delta.z : 0;
-  if (c && c.type === 2) {
-    const push = c.push && Number.isFinite(c.push.x) && Number.isFinite(c.push.z)
-      ? { x: c.push.x, y: 0, z: c.push.z } : { x: 0, y: 0, z: 0 };
-    const pushLenSqr = push.x * push.x + push.z * push.z;
-    if (pushLenSqr > 1e-7) {
-      const movementLenSqr = x * x + z * z;
-      let newPush = push;
-      if (pushLenSqr > 1e-4 && movementLenSqr > 0.001) {
-        const dot = push.x * x + push.z * z;
-        const projX = x * dot / movementLenSqr;
-        const projZ = z * dot / movementLenSqr;
-        const projLen = Math.sqrt(projX * projX + projZ * projZ);
-        const normX = projLen < 1e-5 ? 0 : projX / projLen;
-        const normZ = projLen < 1e-5 ? 0 : projZ / projLen;
-        const pushLen = Math.sqrt(pushLenSqr);
-        newPush = { x: normX * pushLen, y: 0, z: normZ * pushLen };
-      }
-      c.push = newPush;
-      x = x * 0.8 + newPush.x;
-      z = z * 0.8 + newPush.z;
-      if (inWater) { x *= 0.1; z *= 0.1; }
-    } else {
-      c.push = push;
-      x *= 0.98; z *= 0.98;
-    }
-  }
-  const factor = c && id === s.ridingCart ? 0.997 : 0.96;
-  x *= factor; z *= factor;
-  if (inWater) { x *= 0.95; z *= 0.95; }
-  return { x, y: 0, z };
-}
-
-function tickFurnaceCart263(s, _id, c) {
-  if (!c || c.type !== 2) return;
-  const hadFuel = (c.fuel | 0) > 0;
-  if ((c.fuel | 0) > 0) c.fuel = (c.fuel | 0) - 1;
-  if ((c.fuel | 0) <= 0) { c.fuel = 0; c.push = { x: 0, y: 0, z: 0 }; }
-  if (hadFuel !== ((c.fuel | 0) > 0)) syncCartMeta263(s, c);
+  return true;
 }
 
 function isRedstoneConductorAt263(s, x, y, z) {
@@ -910,18 +751,7 @@ function isRedstoneConductorAt263(s, x, y, z) {
 
 export function cartMove263(s, id, c) {
   const info = currentRail263(s, c.x, c.y, c.z);
-  if (!info) {
-    // OldMinecartBehavior.tick applies gravity before comeOffTrack. A cart
-    // leaving a rail converts its engine-only +0.2875 rail render offset back
-    // to the real vanilla entity Y before the AABB move.
-    if (c.onRails) { c.y -= CART_RAIL_Y_OFFSET; c.onRails = false; }
-    const inWater = cartInWater263(s, c);
-    c.vy = (Number.isFinite(c.vy) ? c.vy : 0) - (inWater ? 0.005 : 0.04);
-    cartDerailed263(s, id, c);
-    tickFurnaceCart263(s, id, c);
-    return;
-  }
-  c.onRails = true;
+  if (!info) { cartDerailed263(s, id, c); return; } // off the rails
   const pos = info;
   const shape = info.shape || 'north_south';
   const exits = railExits263(shape);
@@ -971,18 +801,17 @@ export function cartMove263(s, id, c) {
   c.x = x0 + segX * progress;
   c.z = z0 + segZ * progress;
 
-  // OldMinecartBehavior.getMaxSpeed: 0.2 in water, 0.4 on land; furnace carts
-  // use 0.75x in water and 0.5x on land; riding is a 0.75 movement scale.
-  const maxSpeed = cartMaxSpeed263(c, inWater);
+  // OldMinecartBehavior.getMaxSpeed: 0.2 in water, 0.4 on land; riding is a
+  // 0.75 movement scale. Movement is clamped per axis in MoverType.SELF.
+  const maxSpeed = inWater ? 0.2 : 0.4;
   const moveScale = id === s.ridingCart ? 0.75 : 1.0;
-  const moveDx = Math.max(-maxSpeed, Math.min(maxSpeed, moveScale * c.vx));
-  const moveDz = Math.max(-maxSpeed, Math.min(maxSpeed, moveScale * c.vz));
-  // Entity.move(MoverType.SELF, delta) with the cart's 0.98 x 0.7 AABB at the
-  // vanilla position (block base y, or y++ on a slope).
-  const moved = cartMoveAabb263(s, c.x, simY, c.z, moveDx, 0, moveDz);
-  c.x = moved.x; c.z = moved.z;
-  if (moved.collisionX) c.vx = 0;
-  if (moved.collisionZ) c.vz = 0;
+  let mx = c.x + Math.max(-maxSpeed, Math.min(maxSpeed, moveScale * c.vx));
+  let mz = c.z + Math.max(-maxSpeed, Math.min(maxSpeed, moveScale * c.vz));
+  let bump = false;
+  if (solidCellAt(s, mx, simY + 0.1, c.z) || solidCellAt(s, mx, simY + 0.65, c.z)) { mx = c.x; bump = true; }
+  if (solidCellAt(s, mx, simY + 0.1, mz) || solidCellAt(s, mx, simY + 0.65, mz)) { mz = c.z; bump = true; }
+  if (bump) { c.vx = 0; c.vz = 0; }
+  c.x = mx; c.z = mz;
 
   // Slope exit height: crossing into an exit with a non-zero Y moves the cart.
   if (exit0[1] !== 0 && Math.floor(c.x) - pos.x === exit0[0] && Math.floor(c.z) - pos.z === exit0[2]) {
@@ -991,10 +820,9 @@ export function cartMove263(s, id, c) {
     simY += exit1[1];
   }
 
-  // AbstractMinecart.applyNaturalSlowdown (MinecartFurnace overrides it with
-  // push projection + 0.8 decay / water 0.1 scale).
-  const slowed = applyNaturalSlowdown263(s, id, c, { x: c.vx, y: 0, z: c.vz }, inWater);
-  c.vx = slowed.x; c.vz = slowed.z;
+  // AbstractMinecart.applyNaturalSlowdown: ridden 0.997, empty 0.96, x0.95 in water.
+  const slow = (id === s.ridingCart ? 0.997 : 0.96) * (inWater ? 0.95 : 1);
+  c.vx *= slow; c.vz *= slow;
 
   // Rail height velocity adjustment after moving, and redirect when crossing
   // into a new block (OldMinecartBehavior.moveAlongTrack).
@@ -1030,6 +858,19 @@ export function cartMove263(s, id, c) {
     }
   }
 
+  if (c.type === 2 && c.fuel > 0) { // furnace cart burns on or off rail
+    c.fuel--;
+    let fx = c.vx, fz = c.vz; const fs = Math.hypot(fx, fz);
+    if (fs < 0.01) { fx = xD / length; fz = zD / length; } else { fx /= fs; fz /= fs; }
+    c.vx += fx * 0.0075; c.vz += fz * 0.0075;
+    if (c.fuel === 0) syncCartMeta263(s, c);
+  }
+
+  // Keep the existing real max-speed clamp after natural slowdown.
+  const moveLimit = maxSpeed * (id === s.ridingCart ? 0.75 : 1.0);
+  const cap = Math.hypot(c.vx, c.vz);
+  if (cap > moveLimit) { c.vx *= moveLimit / cap; c.vz *= moveLimit / cap; }
+
   if (info.kind === 'activator_rail') {
     const powered = info.powered;
     // MinecartHopper.activateMinecart: powered disables suction, unpowered enables it.
@@ -1050,39 +891,22 @@ export function cartMove263(s, id, c) {
 
   c.y = simY + CART_RAIL_Y_OFFSET;
   c.vy = 0;
-  tickFurnaceCart263(s, id, c);
   if (Math.hypot(c.vx, c.vz) > 0.02) c.yaw = Math.atan2(-c.vx, c.vz) * 180 / Math.PI;
   if (id === s.ridingCart && s.pos) { s.pos.x = c.x; s.pos.y = c.y - 0.35; s.pos.z = c.z; }
   if ((s.tickN + id) % 3 === 0) s.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: true });
 }
 
-// AbstractMinecart.comeOffTrack: clamp X/Z to getMaxSpeed, half velocity when
-// already on ground, full Entity.move AABB resolution, then 0.95 air drag when
-// still airborne. Entity.move restitution 0 zeroes each hit velocity axis.
 export function cartDerailed263(s, id, c) {
   c.railDet = null;
-  c.onRails = false;
-  const inWater = cartInWater263(s, c);
-  const maxSpeed = cartMaxSpeed263(c, inWater);
-  c.vx = Math.max(-maxSpeed, Math.min(maxSpeed, Number.isFinite(c.vx) ? c.vx : 0));
-  c.vy = Number.isFinite(c.vy) ? c.vy : 0;
-  c.vz = Math.max(-maxSpeed, Math.min(maxSpeed, Number.isFinite(c.vz) ? c.vz : 0));
-  if (c.onGround) {
-    c.vx *= 0.5; c.vy *= 0.5; c.vz *= 0.5;
-  }
-  const moved = cartMoveAabb263(s, c.x, c.y, c.z, c.vx, c.vy, c.vz);
-  c.x = moved.x; c.y = moved.y; c.z = moved.z;
-  if (moved.collisionX) c.vx = 0;
-  if (moved.collisionY) c.vy = 0;
-  if (moved.collisionZ) c.vz = 0;
-  c.onGround = moved.onGround;
-  if (!c.onGround) {
-    c.vx *= 0.95; c.vy *= 0.95; c.vz *= 0.95;
-  }
+  c.vy = Math.max(-0.5, (c.vy || 0) - 0.04);
+  c.x += c.vx; c.z += c.vz; c.y += c.vy;
+  if (c.vy <= 0 && solidCellAt(s, c.x, Math.floor(c.y - 0.001), c.z)) {
+    c.y = Math.floor(c.y - 0.001) + 1; c.vy = 0; c.vx *= 0.5; c.vz *= 0.5;
+  } else { c.vx *= 0.95; c.vz *= 0.95; }
   if (Math.abs(c.vx) < 0.001) c.vx = 0;
   if (Math.abs(c.vz) < 0.001) c.vz = 0;
   if (id === s.ridingCart && s.pos) { s.pos.x = c.x; s.pos.y = c.y - 0.35; s.pos.z = c.z; }
-  if ((s.tickN + id) % 3 === 0) s.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: !!c.onGround });
+  if ((s.tickN + id) % 3 === 0) s.send({ name: 'entity_teleport', entityId: id, x: c.x, y: c.y, z: c.z, yaw: c.yaw || 0, pitch: 0, onGround: false });
 }
 
 // ---- spawner cart ----------------------------------------------------------
@@ -1220,11 +1044,7 @@ export function cartNbt263(c) {
     out.Items = [];
     for (let i = 0; i < c.slots.length; i++) if (c.slots[i]) out.Items.push({ Slot: i, item: { ...c.slots[i] } });
   }
-  if (c.type === 2) {
-    out.Fuel = c.fuel | 0;
-    out.PushX = c.push && Number.isFinite(c.push.x) ? c.push.x : 0;
-    out.PushZ = c.push && Number.isFinite(c.push.z) ? c.push.z : 0;
-  }
+  if (c.type === 2) out.Fuel = c.fuel | 0;
   if (c.type === 3) out.fuse = c.fuse ?? -1;
   if (c.type === 5) out.Enabled = c.enabled !== false;
   if (c.type === 4) {
@@ -1249,8 +1069,7 @@ export default {
   spawnCarts263, spawnCmdCart263, summonCart263, placeCart263,
   useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263,
   fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263,
-  cartDropItemName263, cartMove263, cartDerailed263, cartMoveAabb263,
-  cartMaxSpeed263, applyNaturalSlowdown263, spawnerCartTick263,
+  cartDropItemName263, cartMove263, cartDerailed263, spawnerCartTick263,
   railInfoAt263, railPos263,
   cartsTick263, packCarts263, loadCarts263, cartNbt263,
 };
