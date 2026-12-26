@@ -263,6 +263,7 @@ self.onmessage = async (e) => {
         structure2Tables: m.structure2Tables || null,
         templatePack: m.templatePack || null,
         templatePaintPack: m.templatePaintPack || null,
+        shapes263: m.shapes263 || null,
         convertPath: m.convertPath || 'auto',
         terrainShare: SHARE,
         takeRemoteTerrain: SHARE ? takeRemoteTerrain : null,

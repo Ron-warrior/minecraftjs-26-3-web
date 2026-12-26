@@ -43,7 +43,7 @@
 //     1.8 block; the native path preserves them exactly.
 import { createGenerator263 } from './vanilla26/generator263.js';
 import { normalizeNoiseSettings } from './vanilla26/noise-settings.js';
-import { setTemplatePack, tryLoadDefaultPackNode, hasTemplatePack } from './vanilla26/template263.js';
+import { setTemplatePack, tryLoadDefaultPackNode, hasTemplatePack, setTemplateShapeTable263 } from './vanilla26/template263.js';
 import { createWasmConvert263 } from './vanilla26/convert-wasm263.js';
 import {
   normalizeWorldType263, variantNoiseSettings263, resolveFixedBiome263,
@@ -405,7 +405,7 @@ export function createGenerator263Adapter(opts) {
     structuresPath = null, structureTables = null,
     structures2Path = null, structure2Tables = null,
     convertPath = null, convertTables = null,
-    carvePath = null, templatePack = null,
+    carvePath = null, templatePack = null, shapes263 = null,
     takeRemoteTerrain = null, terrainShare = false,
   } = opts || {};
   let terrainBin = terrainTables;
@@ -447,6 +447,7 @@ export function createGenerator263Adapter(opts) {
   // Browser callers pass the fetched pack bytes; Node tests auto-load from
   // app/assets/minecraft/structure-templates.bin via process.getBuiltinModule.
   applyTemplatePack(templatePack || (data && data.templatePack) || null);
+  if (shapes263) setTemplateShapeTable263(shapes263);
 
   initBiomes263(biomes263);
   initBlocks263(blocks263);

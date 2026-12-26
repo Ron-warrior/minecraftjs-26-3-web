@@ -164,11 +164,11 @@ import { state263At as gameplayState263At, block263At as gameplayBlock263At, blo
 import { boatInfoForStack, boatInfoByName, boatSpawnPacket, placeBoat263, spawnBoats263, boatsTick263, tryBoardBoat263, dismountBoat263, boatUse263, openBoatChest263, syncBoatWindows263, boatBreakHit263, boatBreak263, packBoats263, loadBoats263, boatSaveNbt263 } from './vanilla26/boats263.js';
 import { cartInfoForStack, cartTypeOf263, cartItemOf263, spawnCarts263, spawnCmdCart263, summonCart263, placeCart263, useCart263, openCartChest263, syncCartWindows263, cartSlotsAt263, suckCart263, fuelCart263, tryBoardCart263, dismountCart263, cartPunch263, cartBreak263, cartMove263, cartDerailed263, cartsTick263, packCarts263, loadCarts263, cartNbt263, cartSpawnPacket, cartMetaValues263, syncCartMeta263 } from './vanilla26/minecarts263.js';
 import { isPaintingStack, paintingAt263, paintingLoc263, paintingVariants263, paintingVariant263, paintingSpawnPacket263, paintingFoot263, paintingFits263, placePainting263, breakPainting263, popPaintings263, spawnPaintings263, packPaintings263, loadPaintings263, paintingNbt263, frameAt263, frameMeta263, frameKindForName, frameSpawnPacket263, spawnFrames263, placeFrame263, frameUse263, frameHit263, popFrames263, packFrames263, loadFrames263, frameNbt263, frameInfoForStack } from './vanilla26/frames-paintings263.js';
-import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263, sendBobberMeta263, stepFishingHook263 } from './vanilla26/fishing263.js';
+import { fishingLuck263, fishingLureSpeed263, fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263, rollFishingLoot263, fishingStackToLive263, fishingOpenWater263, fishingBiomeAt263, fishingBobberPacket263, fishingReelDamage263, sendBobberMeta263, stepFishingHook263, createFishingSequence263, FISHING_RANDOM_SEQUENCE_KEY } from './vanilla26/fishing263.js';
 import { rollStructureLoot } from './vanilla26/loot-structure263.js';
 import { baseEntityValues263, baseLivingValues263, metaSnapshot263, metaPatch263, sendMetaDiff263, spawnMeta263, simpleStack263 } from './vanilla26/other-meta263.js';
 import { sendMobMeta263 } from './vanilla26/mob-meta263.js';
-import { isLead263, isShears263, leashKnotSpawnPacket263, fenceKnotAt263, useLeadOnTarget263, useLeadOnFence263, cutLeash263, bindPlayerMobs263, tickLeash263, spawnLeashKnots263, spawnLeashLinks263, leashableTargets263, packLeashKnots263, loadLeashKnots263, packLeashLinks263, loadLeashLinks263, leashKnotNbt263 } from './vanilla26/leash263.js';
+import { isLead263, isShears263, leashKnotSpawnPacket263, fenceKnotAt263, useLeadOnTarget263, useLeadOnFence263, cutLeash263, bindPlayerMobs263, tickLeash263, spawnLeashKnots263, spawnLeashLinks263, leashableTargets263, packLeashKnots263, loadLeashKnots263, packLeashLinks263, loadLeashLinks263, leashKnotNbt263, normalizeLeashHolder263, restoreLeashHolder263, leashHolderKey263 } from './vanilla26/leash263.js';
 import { lingeringDuration263, spawnLingeringCloud263, spawnCloud263, lingeredPuff263, lingeredTick263, packClouds263, loadClouds263, spawnClouds263, cloudNbt263 } from './vanilla26/area-cloud263.js';
 import { createDisplay263, displayTick263, spawnDisplays263, packDisplays263, loadDisplays263, displayNbt263 } from './vanilla26/display263.js';
 import { conduitFrameCount263, conduitsTick263, packConduits263, loadConduits263 } from './vanilla26/conduit263.js';
@@ -1491,6 +1491,8 @@ export class LocalServer {
       rules: { ...n.rules },
     };
     this.seed = seedString(this.meta.seed); // full signed 64-bit seed as string (was |0 truncated)
+    // 26.3 RandomSequences: one persisted gameplay/fishing RandomSequence per world.
+    this.fishingRandomSequence263 = createFishingSequence263(this.seed, FISHING_RANDOM_SEQUENCE_KEY);
     this.gameMode = n.gameMode;
     this.allowCheats = n.allowCheats;
     this.generateStructures = n.generateStructures;
@@ -5267,6 +5269,11 @@ export class LocalServer {
     if (typeof saved.name === 'string' && saved.name.length) this.meta.name = saved.name;
     this.time = saved.time ?? 1000;
     this.age = saved.age ?? 0;
+    if (saved.fishingRandomSequence263) {
+      try { this.fishingRandomSequence263 = createFishingSequence263(this.seed, FISHING_RANDOM_SEQUENCE_KEY, saved.fishingRandomSequence263); } catch {}
+    } else {
+      this.fishingRandomSequence263 = createFishingSequence263(this.seed, FISHING_RANDOM_SEQUENCE_KEY);
+    }
     if (saved.hardcore !== undefined) this.hardcore = !!saved.hardcore;
     this.deadHardcore = !!saved.deadHardcore;
     // gameMode protocol ids 0..3 survive the round trip (old saves only held
@@ -5828,6 +5835,7 @@ export class LocalServer {
       experiments: Array.isArray(this.experiments) ? this.experiments.slice() : [],
       dataPacks: Array.isArray(this.dataPacks) ? this.dataPacks.slice() : ['vanilla'],
       time: Math.floor(this.time), age: Math.floor(this.age), spawn: this.spawn,
+      fishingRandomSequence263: this.fishingRandomSequence263 ? this.fishingRandomSequence263.state() : undefined,
       generator: this.generator || 'legacy',
       dim: this.dim, returnPos: this.returnPos, saveN: this.saveN, savedAt: Date.now(),
      rules: { ...this.rules }, wb: { ...this.wb },
@@ -6266,36 +6274,32 @@ export class LocalServer {
     try { return this.chunkExtrasNow(chunk, true); } finally { for (const k of keys) this[k] = saved[k]; }
   }
 
-  // Restore packed boat leash holders (fence knots / player) after a load.
+  // Restore packed boat leash holders (player, fence knot, and every entity
+  // holder: mob, boat, happy ghast) after a load.
   applyBoatLeashRows(s, rows) {
     if (!s || !(s.boats instanceof Map) || !Array.isArray(rows)) return;
     for (const row of rows) {
       if (!row || !row.leashHolder) continue;
       const b = s.boats.get(row.id | 0);
-      const h = row.leashHolder;
-      if (!b || !h) continue;
-      if (h.type === 'fence') b.leashHolder = { type: 'fence', x: h.x | 0, y: h.y | 0, z: h.z | 0 };
-      else if (h.type === 'player') b.leashHolder = { type: 'player' };
+      if (!b) continue;
+      const h = restoreLeashHolder263(row.leashHolder, s);
+      if (h) b.leashHolder = h;
     }
   }
 
-  // Re-send attach_entity leash links for saved player/fence-leashed mobs and
-  // boats once they come back (boot, dimension travel, or a saved mob
-  // restored when its chunk streams in). Emits only when the set changes.
+  // Re-send attach_entity leash links for every saved leashed mob and boat
+  // once they come back (boot, dimension travel, or a saved mob restored when
+  // its chunk streams in). Emits only when the set changes.
   syncLeashLinks(emit = true) {
     if (!(this._leashSent instanceof Set)) this._leashSent = new Set();
     const sent = this._leashSent;
     const alive = new Set();
     let fresh = false;
     for (const t of leashableTargets263(this)) {
-      let h = t.entity.leashHolder;
+      const h = normalizeLeashHolder263(t.entity.leashHolder, this);
       if (!h) continue;
-      if (typeof h === 'number') {
-        if (h === 1) { h = { type: 'player' }; t.entity.leashHolder = h; }
-        else continue;
-      }
-      if (!h.type) continue;
-      const key = t.kind + ':' + t.id + ':' + (h.type === 'fence' ? ('f' + (h.x | 0) + ',' + (h.y | 0) + ',' + (h.z | 0)) : 'p');
+      if (h !== t.entity.leashHolder) t.entity.leashHolder = h;
+      const key = t.kind + ':' + t.id + ':' + leashHolderKey263(h);
       alive.add(key);
       if (!sent.has(key)) { sent.add(key); fresh = true; }
     }
@@ -7735,6 +7739,7 @@ export class LocalServer {
         structure2Tables: pack.structure2Tables,
         templatePack: pack.templatePack || this.gen263TemplatePack || null,
         templatePaintPack: pack.templatePaintPack || this.gen263TemplatePaintPack || null,
+        shapes263: pack.shapes263 || this.game.assets.data['mc263-shapes'] || null,
         convertPath: this.gen263ConvertPath(),
         blocks263: pack.blocks263, biomes263: pack.biomes263,
         blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -7905,6 +7910,7 @@ export class LocalServer {
           structure2Tables: pack.structure2Tables,
           templatePack: pack.templatePack || this.gen263TemplatePack || null,
           templatePaintPack: pack.templatePaintPack || this.gen263TemplatePaintPack || null,
+          shapes263: pack.shapes263 || this.game.assets.data['mc263-shapes'] || null,
           convertPath: this.gen263ConvertPath(),
           data: pack.data, blocks263: pack.blocks263, biomes263: pack.biomes263,
           blocks18: this.blocks, biomes18: this.game.assets.data.biomes,
@@ -8646,6 +8652,7 @@ export class LocalServer {
         structure2Tables: structure2TablesData,
         templatePack: templatePackData || null,
         templatePaintPack: templatePaintPackData || null,
+        shapes263: this.game.assets.data['mc263-shapes'] || null,
         convertPath: this.gen263ConvertPath(),
       });
       this.gen263Biomes18 = this.game.assets.data.biomes;
@@ -17742,6 +17749,30 @@ export class LocalServer {
 
   fluidTick() {
     if (!this.rsFluid) return;
+    // Vanilla drains the scheduled fluid queue fully in one tick. The old
+    // fixed count / wall-clock pacing cap is gone; `fluidTickOverload263` is an
+    // opt-in overload safety net only (tests set e.g. { maxEntries: 2 } to
+    // exercise the deferred-next-tick path). With no guard every due cell runs
+    // now, and a new cell keeps its real 5-tick delay for the next tick.
+    const safety = this.fluidTickOverload263;
+    if (safety && (Number.isFinite(safety.maxEntries) || Number.isFinite(safety.maxMs))) {
+      const maxEntries = Number.isFinite(safety.maxEntries) && safety.maxEntries > 0 ? Math.floor(safety.maxEntries) : 0;
+      const maxMs = Number.isFinite(safety.maxMs) && safety.maxMs > 0 ? Number(safety.maxMs) : 0;
+      const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      const t0 = maxMs > 0 ? clock() : 0;
+      let n = 0;
+      for (const [k, q] of this.rsFluid) {
+        if (maxEntries > 0 && n >= maxEntries) break;
+        if (maxMs > 0 && n > 0 && clock() - t0 >= maxMs) break;
+        if (this.tickN >= q.until) {
+          this.rsFluid.delete(k);
+          n++;
+          try { this.updateFluid(q.x, q.y, q.z); } catch {}
+        }
+      }
+      if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
+      return;
+    }
     if (this.simFluidOn && this.rsFluid instanceof SimQueue) {
       // Fast path: resident queue + resident grid in one wasm call. The queue
       // op log is flushed, due entries pop in insertion order, and the grid
@@ -17749,7 +17780,7 @@ export class LocalServer {
       if (this.sim && this.sim.ready && typeof this.sim.popDueResident === 'function' &&
           typeof this.sim.fluidTickGridRaw === 'function' && this.rsFluid.map.size <= 8192 &&
           (this.rsFluid.map.size || this.rsFluid.opN)) {
-        const rr = this.sim.popDueResident(this.rsFluid.qid, this.tickN, 150, this.rsFluid.opBuf, this.rsFluid.opN);
+        const rr = this.sim.popDueResident(this.rsFluid.qid, this.tickN, 0, this.rsFluid.opBuf, this.rsFluid.opN);
         if (rr) {
           this.rsFluid.opN = 0;
           const ro = rr.o, rn = rr.n;
@@ -17819,7 +17850,7 @@ export class LocalServer {
           }
         }
       }
-      const due = this.rsFluid.dueBatch(this.tickN, 150);
+      const due = this.rsFluid.dueBatch(this.tickN, 0);
       if (due) {
         let needsJs = false;
         for (let i = 0; i < due.length && !needsJs; i++) {
@@ -17863,22 +17894,14 @@ export class LocalServer {
         if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
         return;
       }
-      this.rsFluid.runDueRust(this.tickN, 150, (k, q) => {
+      this.rsFluid.runDueRust(this.tickN, 0, (k, q) => {
         try { this.updateFluid(q.x, q.y, q.z); } catch {}
       });
       if (!this.rsFluid || !this.rsFluid.size) this.rsFluid = null;
       return;
     }
-    let n = 0;
-    // Count budget (~150/tick) plus a wall-clock cap (~8ms): per-cell cost
-    // varies wildly (a waterfall cell popping fragile blocks + notifying
-    // redstone costs 100x a still check), so count alone still admitted
-    // 50ms+ spikes during flight. Same eventual outcome, vanilla-like
-    // pacing — deferred cells run on the next tick.
-    const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    // Plain Map path (sim off or oversized queue): drain every due cell now.
     for (const [k, q] of this.rsFluid) {
-      if (++n > 150) break; // per-tick budget; rest next tick
-      if ((n & 15) === 0 && ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) > 8) break;
       if (this.tickN >= q.until) {
         this.rsFluid.delete(k);
         try { this.updateFluid(q.x, q.y, q.z); } catch {}
@@ -20244,6 +20267,7 @@ export class LocalServer {
         rod, luck,
         inOpenWater: fishingOpenWater263(this, f.x, f.y, f.z),
         biome: fishingBiomeAt263(this, f.x, f.z),
+        rng: this.fishingRandomSequence263 || (this.fishingRandomSequence263 = createFishingSequence263(this.seed || 0, FISHING_RANDOM_SEQUENCE_KEY)),
       });
       if (loot) {
         const stack = fishingStackToLive263(loot.item, (n) => this.itemId263ForDrop(n));
@@ -20276,6 +20300,7 @@ export class LocalServer {
       rod, luck: fishingLuck263(rod, fxLuck),
       inOpenWater: this.fish ? fishingOpenWater263(this, this.fish.x, this.fish.y, this.fish.z) : true,
       biome: this.fish ? fishingBiomeAt263(this, this.fish.x, this.fish.z) : '',
+      rng: this.fishingRandomSequence263 || (this.fishingRandomSequence263 = createFishingSequence263(this.seed || 0, FISHING_RANDOM_SEQUENCE_KEY)),
     });
     if (!loot) return { id: 349, count: 1, damage: 0, nbt: null };
     const stack = fishingStackToLive263(loot.item, (n) => this.itemId263ForDrop(n));

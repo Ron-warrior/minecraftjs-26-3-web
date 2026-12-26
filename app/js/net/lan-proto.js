@@ -14,7 +14,9 @@ export const T = {
   CHAT: 'chat',         // both ways: a chat line with a name
   TIME: 'time',         // host -> guest: world time, weather
   HIT: 'hit',           // both ways: one player hits another
-  HELLO: 'hello',       // guest -> host: "I am here, send the world"
+  HELLO: 'hello',       // guest -> host: "I am here, send the world" (id, name)
+  JOIN_WAIT: 'join_wait', // host -> guest: Ask to Join, waiting for the host
+  JOIN_DENY: 'join_deny', // host -> guest: the host refused the join
   MOBS: 'mobs',         // host -> guest: [id, type, x, y, z, yaw, health] rows
   MOBHIT: 'mobhit',     // guest -> host: damage one mob
   DMG: 'dmg',           // host -> guest: damage the guest's own player
@@ -187,8 +189,16 @@ export function decode(text) {
       if (!isInt(m.byte2) || m.byte2 < 0 || m.byte2 > 255) return null;
       return { t: m.t, location, byte1: m.byte1, byte2: m.byte2, blockId: m.blockId };
     }
-    case T.HELLO:
+    case T.HELLO: {
+      const out = { t: m.t };
+      if (typeof m.id === 'string' && m.id.trim()) out.id = m.id.trim().slice(0, 64);
+      if (typeof m.name === 'string' && m.name.trim()) out.name = m.name.replace(/§./g, '').trim().slice(0, 32);
+      return out;
+    }
+    case T.JOIN_WAIT:
       return { t: m.t };
+    case T.JOIN_DENY:
+      return { t: m.t, reason: String(m.reason || 'The host refused the join.').slice(0, 160) };
     case T.BYE:
       return { t: m.t, reason: String(m.reason || '') };
     default:

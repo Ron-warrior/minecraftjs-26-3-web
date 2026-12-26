@@ -30,6 +30,7 @@
 // Node kinds are listed in rustcore/src/features.rs (same order).
 import fs from 'node:fs';
 import path from 'node:path';
+import * as tm from '../app/js/local/vanilla26/template263.js';
 
 const ROOT = path.resolve(new URL('../', import.meta.url).pathname);
 const read = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
@@ -43,6 +44,132 @@ const placed = new Map(Object.entries(gen.placed));
 const providers = new Map(Object.entries(gen.providers || {}));
 const rawTags = new Map(Object.entries(gen.featureTags || {}));
 const biomeFeatures = gen.featureOrder.biomeFeatures;
+
+// ---- template / fossil feature support (Rust) --------------------------
+// TemplateFeature and FossilFeature configs reference real .nbt templates
+// and processor lists. The Rust kernel needs the template blocks in NBT
+// order plus the 12 precomputed state orientations, and processor holders
+// resolved to inline JSON so it can run block_rot / rule / protected_blocks.
+if (!tm.tryLoadDefaultPackNode()) {
+  throw new Error('feature tables: structure template pack not found');
+}
+const FEATURE_TEMPLATE_IDS = new Set();
+const FEATURE_PROCESSOR_OUTPUTS = new Set();
+
+function bareType(t) {
+  return String(t ?? '').replace(/^minecraft:/, '');
+}
+
+function normalizeProcessorHolder(spec) {
+  if (spec === undefined || spec === null) return undefined;
+  if (typeof spec === 'string') {
+    const id = spec.startsWith('minecraft:') ? spec : 'minecraft:' + spec;
+    const j = tm.getProcessorList(id);
+    if (!j) throw new Error('feature tables: processor list missing ' + spec);
+    return normalizeProcessorHolder(j);
+  }
+  const normOne = (p) => {
+    if (!p || typeof p === 'object') {
+      const out = { ...(p || {}) };
+      if (out.delegate !== undefined) {
+        const h = normalizeProcessorHolder(out.delegate);
+        out.delegate = h && h.processors && h.processors.length === 1 ? h.processors[0] : h;
+      }
+      return out;
+    }
+    return p;
+  };
+  if (Array.isArray(spec)) return { processors: spec.map(normOne) };
+  if (typeof spec === 'object') {
+    if (Array.isArray(spec.processors)) return { processors: spec.processors.map(normOne) };
+    if (spec.processor_type || spec.type) return { processors: [normOne(spec)] };
+    if (typeof spec.id === 'string') return normalizeProcessorHolder(spec.id);
+  }
+  throw new Error('feature tables: bad processor holder ' + JSON.stringify(spec));
+}
+
+function noteOutputState(v) {
+  if (typeof v === 'string') {
+    try { FEATURE_PROCESSOR_OUTPUTS.add(tm.parseBlockStateString(v) | 0); } catch { /* not a state */ }
+  } else if (v && typeof v === 'object') {
+    try { FEATURE_PROCESSOR_OUTPUTS.add(tm.parseBlockStateString(v) | 0); } catch { /* not a state */ }
+  }
+}
+
+function noteProcessorOutputs(holder) {
+  if (!holder || !Array.isArray(holder.processors)) return;
+  const walkProc = (p) => {
+    if (!p || typeof p !== 'object') return;
+    if (p.output_state !== undefined) noteOutputState(p.output_state);
+    if (Array.isArray(p.rules)) for (const r of p.rules) {
+      if (r) noteOutputState(r.output_state);
+    }
+    if (p.delegate) {
+      if (Array.isArray(p.delegate.processors)) noteProcessorOutputs(p.delegate);
+      else walkProc(p.delegate);
+    }
+  };
+  for (const p of holder.processors) walkProc(p);
+}
+
+function templateChoiceList(config) {
+  let raw = config.templates;
+  if (raw === undefined) raw = config.template;
+  if (raw === undefined && config.feature && typeof config.feature === 'object') {
+    raw = config.feature.templates ?? config.feature.template;
+  }
+  if (raw === undefined) return [];
+  return Array.isArray(raw) ? raw : [raw];
+}
+
+function collectTemplateFeatureData() {
+  const seen = new WeakSet();
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { for (const v of node) visit(v); return; }
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (typeof node.type === 'string') {
+      const ty = bareType(node.type);
+      if (ty === 'template') {
+        for (const e of templateChoiceList(node)) {
+          let id = null;
+          if (typeof e === 'string') id = e;
+          else if (e && typeof e === 'object') {
+            const d = e.data !== undefined ? e.data : e;
+            if (typeof d === 'string') id = d;
+            else if (d && typeof d === 'object') id = d.id ?? d.template ?? d.location ?? null;
+          }
+          if (id) FEATURE_TEMPLATE_IDS.add(String(id).replace(/^minecraft:/, ''));
+        }
+        if (node.processors !== undefined) noteProcessorOutputs(normalizeProcessorHolder(node.processors));
+      } else if (ty === 'fossil') {
+        for (const key of ['fossil_structures', 'overlay_structures']) {
+          for (const id of (Array.isArray(node[key]) ? node[key] : [])) {
+            if (id) FEATURE_TEMPLATE_IDS.add(String(id).replace(/^minecraft:/, ''));
+          }
+        }
+        if (node.fossil_processors !== undefined) noteProcessorOutputs(normalizeProcessorHolder(node.fossil_processors));
+        if (node.overlay_processors !== undefined) noteProcessorOutputs(normalizeProcessorHolder(node.overlay_processors));
+      }
+    }
+    for (const v of Object.values(node)) visit(v);
+  };
+  visit(gen.features);
+  visit(gen.placed);
+}
+collectTemplateFeatureData();
+
+function resolvedTemplatePayload(config) {
+  const out = { ...config };
+  if (bareType(config.type) === 'template') {
+    if (out.processors !== undefined) out.processors = normalizeProcessorHolder(out.processors);
+  } else if (bareType(config.type) === 'fossil') {
+    if (out.fossil_processors !== undefined) out.fossil_processors = normalizeProcessorHolder(out.fossil_processors);
+    if (out.overlay_processors !== undefined) out.overlay_processors = normalizeProcessorHolder(out.overlay_processors);
+  }
+  return out;
+}
 
 // ---- string table ------------------------------------------------------
 const strings = [];
@@ -650,7 +777,9 @@ function compileFeature(config) {
     case 'minecraft:no_op': return N(K.F_NOOP);
     default:
       if (GAP_FEATURES.has(config.type)) {
-        return N(K.F_GAP, S(config.type), compileJson(config));
+        const payload = (bareType(config.type) === 'template' || bareType(config.type) === 'fossil')
+          ? resolvedTemplatePayload(config) : config;
+        return N(K.F_GAP, S(config.type), compileJson(payload));
       }
       // The JS decoration path skips feature types it has no implementation
       // for (makeImpl returns null). The Rust stage runs the same no-op, so
@@ -886,7 +1015,7 @@ for (let i = 0; i < placedEntries.length; i++) {
 // no implementation for (template/fossil are placed by the JS fallback with
 // the real NBT templates). This covers inline placed refs inside the JSON
 // config of gap features (e.g. desert_well overlay -> inline template).
-const JS_ONLY_GAP = new Set(['minecraft:template', 'minecraft:fossil']);
+const JS_ONLY_GAP = new Set(); // template and fossil are implemented in Rust
 function nodeNeedsJs(node, seen) {
   if (node < 0) return false;
   const base = node * 12;
@@ -1027,6 +1156,9 @@ for (let ti = 0; ti < tagList.length; ti++) {
 
 // tag name string indices (after every tag is registered)
 const tagNameIdxs = tagList.map((t) => S(t));
+// Template ids are stored in the appended feature-template section; register
+// them before the string table is serialized.
+for (const id of [...FEATURE_TEMPLATE_IDS].sort()) S(id);
 
 // ---- scalars -----------------------------------------------------------
 const scalars = [
@@ -1098,6 +1230,62 @@ u32(biomeTemps.length);
 for (const v of biomeTemps) f64(v);
 for (const v of biomeFrozen) u8(v);
 
+// Appended feature-template section (read by Rust TemplateFeature/FossilFeature).
+//   u32 nTemplates
+//     per template: u32 idStrIdx, u16 sx, u16 sy, u16 sz, u16 paletteCount
+//       per palette: u32 blockCount, blockCount x (u16 x, u16 y, u16 z, u16 state, u8 nbtKind)
+//   u32 nOrient
+//     per state (sorted ascending): u16 state, u16[12] oriented states
+//       (rotation 0..3 x mirror NONE/LEFT_RIGHT/FRONT_BACK; Rust uses mirror NONE)
+const featureTemplateIds = [...FEATURE_TEMPLATE_IDS].sort();
+const featureTemplates = [];
+const featureOrientStates = new Set(FEATURE_PROCESSOR_OUTPUTS);
+const MIRROR_NAMES = ['NONE', 'LEFT_RIGHT', 'FRONT_BACK'];
+for (const id of featureTemplateIds) {
+  const t = tm.getTemplate(id);
+  const size = t.size || [0, 0, 0];
+  const palettes = [];
+  for (const pal of (t.palettes || [])) {
+    const blocks = [];
+    for (const b of (pal.blocks || [])) {
+      let nbtKind = 0;
+      if (b.nbt !== undefined && b.nbt !== null) {
+        const nid = String(b.nbt.id ?? b.nbt.Id ?? '').replace(/^minecraft:/, '');
+        if (nid !== 'brushable_block') {
+          throw new Error('feature template ' + id + ': unsupported raw block-entity NBT for ' + (b.name || b.state));
+        }
+        nbtKind = 1;
+      }
+      const st = b.state | 0;
+      featureOrientStates.add(st);
+      blocks.push({ x: b.x | 0, y: b.y | 0, z: b.z | 0, state: st, nbtKind });
+    }
+    palettes.push(blocks);
+  }
+  featureTemplates.push({ id, sx: size[0] | 0, sy: size[1] | 0, sz: size[2] | 0, palettes });
+}
+const featureOrientSorted = [...featureOrientStates].sort((a, b) => a - b);
+const featureOrientRows = featureOrientSorted.map((st) => {
+  const row = [];
+  for (let rot = 0; rot < 4; rot++) {
+    for (let m = 0; m < 3; m++) row.push(tm.orientStateFor(st, rot, MIRROR_NAMES[m]) | 0);
+  }
+  return row;
+});
+u32(featureTemplates.length);
+for (const t of featureTemplates) {
+  u32(S(t.id)); u16(t.sx); u16(t.sy); u16(t.sz); u16(t.palettes.length);
+  for (const blocks of t.palettes) {
+    u32(blocks.length);
+    for (const b of blocks) { u16(b.x); u16(b.y); u16(b.z); u16(b.state); u8(b.nbtKind); }
+  }
+}
+u32(featureOrientRows.length);
+for (let i = 0; i < featureOrientRows.length; i++) {
+  u16(featureOrientSorted[i]);
+  for (const v of featureOrientRows[i]) u16(v);
+}
+
 const bin = Buffer.concat(chunks);
 const outPath = path.join(ROOT, 'app/data/mc263-features.bin');
 fs.writeFileSync(outPath, bin);
@@ -1115,7 +1303,8 @@ for (const e of placedEntries) {
 console.log('tags: ' + tagList.map((t, i) => i + '=' + t).join(' '));
 console.log(`feature tables: ${bin.length} bytes, ${strings.length} strings, ${stateCount} states, ` +
   `${tagList.length} tags (${tagWords} word(s)), ${nodes.length / 12} nodes, ${placedEntries.length} placed ` +
-  `(${supported} in Rust), ${rows.length} biome rows`);
+  `(${supported} in Rust), ${rows.length} biome rows, ${featureTemplates.length} templates, ` +
+  `${featureOrientRows.length} orientations`);
 if (unsupported.size) {
   console.log('unsupported feature types (kept on the JS path): ' +
     [...unsupported.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} x${n}`).join(', '));

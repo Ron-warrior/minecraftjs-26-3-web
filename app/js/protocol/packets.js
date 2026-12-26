@@ -1,5 +1,42 @@
 // Minecraft 1.8.x (protocol 47) play-state packet codec.
 import { Reader, Writer } from './buffer.js';
+import {
+  decodeMapItemDataBody263, decodeLegacyMapItemDataBody18, encodeMapItemDataBody263,
+} from './map-packet263.js';
+
+export {
+  MAP_DECORATION_TYPES263, MAP_DECORATION_TYPE_BY_ID263, MAP_DECORATION_TYPE_BY_NAME263,
+  mapDecorationType263, mapDecorationTypeId263, writeMapDecoration263, readMapDecoration263,
+  encodeMapDecoration263, decodeMapDecoration263,
+  encodeMapItemDataBody263, decodeMapItemDataBody263, decodeMapItemData263,
+  decodeLegacyMapItemDataBody18,
+} from './map-packet263.js';
+export { decodeMapItemData263 as decodeMapBody263 } from './map-packet263.js';
+
+// 26.3 map-data layout first (exact protocol-777 field order). Old 1.8 packet
+// bytes with icons are still accepted through the legacy reader; an icon-free
+// 1.8 packet is byte-identical to the 26.3 locked=false/decorations=absent form.
+function decodeMapPacketBody263(r) {
+  const start = r.offset;
+  let firstErr = null, parsed263 = false;
+  try {
+    decodeMapItemDataBody263(r);
+    parsed263 = true;
+    if (r.remaining() === 0) {
+      r.offset = start;
+      return decodeMapItemDataBody263(r);
+    }
+  } catch (e) { firstErr = e; }
+  r.offset = start;
+  try {
+    const legacy = decodeLegacyMapItemDataBody18(r);
+    if (r.remaining() === 0) { legacy.legacy18 = true; return legacy; }
+  } catch {}
+  r.offset = start;
+  if (parsed263) return decodeMapItemDataBody263(r);
+  try { return decodeLegacyMapItemDataBody18(r); } catch {}
+  throw firstErr || new Error('Invalid map packet');
+}
 
 const vec3i16 = (r) => ({ x: r.i16(), y: r.i16(), z: r.i16() });
 
@@ -150,20 +187,7 @@ const decoders = {
   0x31: (r) => ({ name: 'craft_progress_bar', windowId: r.u8(), property: r.i16(), value: r.i16() }),
   0x32: (r) => ({ name: 'transaction', windowId: r.i8(), action: r.i16(), accepted: r.bool() }),
   0x33: (r) => ({ name: 'update_sign', location: r.position(), lines: [r.string(), r.string(), r.string(), r.string()] }),
-  0x34: (r) => {
-    const p = { name: 'map', itemDamage: r.varint(), scale: r.i8(), icons: [] };
-    const n = r.varint();
-    for (let i = 0; i < n; i++) {
-      const dt = r.i8();
-      p.icons.push({ type: (dt >> 4) & 15, direction: dt & 15, x: r.i8(), z: r.i8() });
-    }
-    p.columns = r.u8();
-    if (p.columns > 0) {
-      p.rows = r.u8(); p.x = r.u8(); p.y = r.u8();
-      p.data = r.bytesN(r.varint());
-    }
-    return p;
-  },
+  0x34: (r) => decodeMapPacketBody263(r),
   0x35: (r) => ({ name: 'tile_entity_data', location: r.position(), action: r.u8(), nbtData: r.optionalNbt() }),
   0x36: (r) => ({ name: 'open_sign_entity', location: r.position() }),
   0x37: (r) => {
@@ -316,12 +340,13 @@ export const C = {
   transaction: (windowId, action, accepted) => pkt(0x0f).i8(windowId).i16(action).bool(accepted).build(),
   creativeSlot: (slot, item) => pkt(0x10).i16(slot).slot(item).build(),
   enchantItem: (windowId, enchantment) => pkt(0x11).i8(windowId).i8(enchantment).build(),
-  updateSign: (x, y, z, lines, side) => {
+  // Legacy 1.8 C17PacketCustomPayload-style update_sign (0x12): four chat-JSON
+  // strings and no side field. Old clients stay on this exact packet; hanging
+  // sign back-face edits use the real 26.3 sign_update packet (0x3E, see
+  // unframedSignUpdate in proto-modern.js) with SignTextSlot BACK=0/FRONT=1.
+  updateSign: (x, y, z, lines) => {
     const w = pkt(0x12).position(x, y, z);
     for (let i = 0; i < 4; i++) w.string(JSON.stringify({ text: lines[i] || '' }));
-    // Hanging-sign back-face edits carry one trailing side byte. Front edits
-    // keep the exact 1.8 packet so vanilla servers see unchanged bytes.
-    if (String(side || '').toLowerCase() === 'back') w.u8(1);
     return w.build();
   },
   abilities: (flags, flySpeed, walkSpeed) => pkt(0x13).i8(flags).f32(flySpeed).f32(walkSpeed).build(),
@@ -342,3 +367,32 @@ export const C = {
 export function mcStringBytes(s) {
   return new Writer().string(s).build();
 }
+
+// 26.3 map-data body and full (packet id 0x34 + body) clientbound encoders.
+export function encodeMapBody263(pkt) {
+  return encodeMapItemDataBody263(pkt);
+}
+export function encodeMapPacket263(pkt) {
+  return new Writer().varint(0x34).raw(encodeMapItemDataBody263(pkt)).build();
+}
+export const encodeMapData263 = encodeMapBody263;
+export const encodeMap263 = encodeMapPacket263;
+export const encodeMapDataPacket263 = encodeMapPacket263;
+export const E = { map: encodeMapPacket263 };
+
+// Generic unframed clientbound encoder for the packets implemented here
+// (the map packet uses the exact 26.3 wire layout above).
+export function encodePacket263(pkt) {
+  if (pkt && pkt.name === 'map') return encodeMapPacket263(pkt);
+  throw new Error('No clientbound 26.3 encoder for packet ' + (pkt && pkt.name));
+}
+export const encodePacket = encodePacket263;
+
+// Decode a full unframed 0x34 packet (packet id + 26.3 map body).
+export function decodeMapPacket263(bytes) {
+  const r = new Reader(bytes);
+  const id = r.varint();
+  if (id !== 0x34) throw new Error('Expected map packet id 0x34, got ' + id);
+  return decodeMapPacketBody263(r);
+}
+export const decodeMapData263 = decodeMapPacket263;

@@ -74,7 +74,12 @@ export class SignEditScreen extends Screen {
   }
 
   onClose() {
-    this.game.send(C.updateSign(this.pos.x, this.pos.y, this.pos.z, this.lines, this.side));
+    if (typeof this.game.sendUpdateSign === 'function') {
+      this.game.sendUpdateSign(this.pos.x, this.pos.y, this.pos.z, this.lines, this.side);
+    } else {
+      // Old-client fallback: legacy 1.8 update_sign (front only, four JSON lines).
+      this.game.send(C.updateSign(this.pos.x, this.pos.y, this.pos.z, this.lines));
+    }
     if (this.game.tileRenderer) this.game.tileRenderer.setSign(this.pos, this.lines.slice(), this.side);
   }
 

@@ -286,5 +286,76 @@ const floor = (s, x0, x1, z0, z1) => { for (let x = x0; x <= x1; x++) for (let z
   ok(prop(dbl.stateAt(5, 64, 5), 'waterlogged') === 'false', 'template APPLY_WATERLOGGING leaves a double slab dry');
 }
 
+// ---------------------------------------------------------------------------
+// 6. No artificial 150-entry / 8 ms cap: the scheduled queue drains fully in
+//    one server tick on both the JS Map path and the Rust resident queue.
+// ---------------------------------------------------------------------------
+{
+  const s = makeServer();
+  s.simFluidOn = false;
+  s.rsFluid = new Map();
+  const calls = [];
+  s.updateFluid = (x, y, z) => { calls.push([x, y, z]); };
+  const dueAt = 60;
+  for (let i = 0; i < 220; i++) s.rsFluid.set((100 + i) + ',64,0', { x: 100 + i, y: 64, z: 0, until: dueAt });
+  s.tickN = dueAt;
+  s.fluidTick();
+  ok(calls.length === 220, 'JS fluid queue drains all 220 due entries in one tick (no 150-entry cap)', 'processed=' + calls.length);
+  ok(!s.rsFluid || s.rsFluid.size === 0, 'JS fluid queue is empty after the one-tick drain', 'size=' + (s.rsFluid && s.rsFluid.size));
+}
+{
+  const s = makeServer();
+  await s.initSimCore();
+  ok(!!(s.sim && s.sim.ready && s.simFluidOn), 'Rust fluid simulation ready for the full-drain test');
+  const N = 220;
+  floor(s, 0, N + 2, 0, 2);
+  for (let x = 1; x <= N; x++) setNative(s, x, 64, 0, water);
+  for (let x = 1; x <= N; x++) s.schedFluid(x, 64, 0);
+  ok(s.rsFluid && s.rsFluid.size === N, 'Rust fluid queue holds 220 scheduled water cells', 'size=' + (s.rsFluid && s.rsFluid.size));
+  const dueAt = 6;
+  s.tickN = dueAt;
+  s.fluidTick();
+  let leftDue = 0;
+  let origStillDue = 0;
+  if (s.rsFluid) for (const [k, q] of s.rsFluid) {
+    if (q.until <= dueAt) leftDue++;
+    if (/^(?:[1-9]\d*),64,0$/.test(k) && Number(k.split(',')[0]) <= N && q.until <= dueAt) origStillDue++;
+  }
+  ok(origStillDue === 0, 'Rust resident queue pops all 220 original due entries in one tick (no 150 cap)', 'left=' + origStillDue);
+  ok(leftDue === 0, 'no due entries are deferred to the next tick by default', 'leftDue=' + leftDue);
+  ok(s.rsFluid && [...s.rsFluid].every(([k, q]) => q.until > dueAt), 'all follow-up entries created by the drain wait for their real 5-tick delay', 'until>6 required');
+}
+
+// ---------------------------------------------------------------------------
+// 7. Deferred path remains only as an opt-in overload safety net tests can use.
+// ---------------------------------------------------------------------------
+{
+  const s = makeServer();
+  s.simFluidOn = false;
+  s.rsFluid = new Map();
+  const calls = [];
+  s.updateFluid = (x, y, z) => { calls.push([x, y, z]); };
+  for (let i = 0; i < 5; i++) s.rsFluid.set(i + ',64,0', { x: i, y: 64, z: 0, until: 70 });
+  s.tickN = 70;
+  s.fluidTickOverload263 = { maxEntries: 2 };
+  s.fluidTick();
+  ok(calls.length === 2 && s.rsFluid && s.rsFluid.size === 3, 'overload guard {maxEntries:2} defers 3 due cells to the next tick', `calls=${calls.length}`);
+  s.fluidTick();
+  ok(calls.length === 4 && s.rsFluid && s.rsFluid.size === 1, 'second guarded tick drains 2 more and defers 1', `calls=${calls.length}`);
+  s.fluidTick();
+  ok(calls.length === 5 && (!s.rsFluid || s.rsFluid.size === 0), 'third guarded tick drains the last deferred cell', `calls=${calls.length}`);
+  // Guard is opt-in only: clearing it restores full drain.
+  const s2 = makeServer();
+  s2.simFluidOn = false;
+  s2.rsFluid = new Map();
+  let n2 = 0;
+  s2.updateFluid = () => { n2++; };
+  for (let i = 0; i < 7; i++) s2.rsFluid.set(i + ',64,0', { x: i, y: 64, z: 0, until: 70 });
+  s2.tickN = 70;
+  s2.fluidTickOverload263 = null;
+  s2.fluidTick();
+  ok(n2 === 7, 'clearing fluidTickOverload263 restores the default full one-tick drain', 'processed=' + n2);
+}
+
 console.log(`fluid tick queue 263: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

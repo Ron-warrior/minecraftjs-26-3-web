@@ -409,6 +409,8 @@ export class Interaction {
   onSlotChanged() {
     if (this.isHitting) this.resetBreaking();
     this.player.usingItem = false;
+    this.useTicks = 0;
+    this.consumeSnapshot = null;
   }
 
   swing() {
@@ -435,16 +437,23 @@ export class Interaction {
 
     if (this.player.usingItem) {
       this.useTicks++;
-      if (!useDown) this.stopUsingItem();
-      const held = g.inventory.held();
-      const dur = g.items.useDuration(held);
-      if (held && dur > 0 && dur < 72000 && this.useTicks >= dur) {
-        // Server finishes eating; stop locally
-        this.player.usingItem = false;
-        this.useTicks = 0;
-      }
-      if (held && (g.items.useAction(held) === 'eat' || g.items.useAction(held) === 'drink') && this.useTicks > 4 && this.useTicks % 4 === 0) {
-        consumeEffect(g,held);
+      if (!useDown) {
+        this.stopUsingItem();
+      } else {
+        const held = g.inventory.held();
+        const snap = this.consumeSnapshot;
+        // Eating and drinking finish only when the server completes the use:
+        // entity status 9 (game.js) or the server consuming/changing the held
+        // stack. Do not stop at the local use duration.
+        const serverFinished = !!snap && (!held || held.id !== snap.id ||
+          (held.damage | 0) !== (snap.damage | 0) || ((held.count | 0) < (snap.count | 0)));
+        if (serverFinished) {
+          this.finishItemUse();
+          this.player.usingItem = false;
+          this.useTicks = 0;
+        } else if (snap && this.useTicks > 4 && this.useTicks % 4 === 0) {
+          consumeEffect(g, held || snap);
+        }
       }
     } else {
       for (const code of presses) {
@@ -1133,6 +1142,7 @@ export class Interaction {
   // The server's completion status also emits the final use effect locally.
   finishItemUse() {
     const item=this.consumeSnapshot;this.consumeSnapshot=null;
+    this.useTicks = 0;
     if(item)consumeEffect(this.game,item,16);
   }
 
@@ -1141,6 +1151,7 @@ export class Interaction {
     g.sendBlockDig(5, 0, 0, 0, 0);
     this.player.usingItem = false;
     this.useTicks = 0;
+    this.consumeSnapshot = null;
   }
 
   middleClick() {

@@ -11,8 +11,9 @@ import {
   canBeAffected263, createCloud263, lingeringCloud263, lingeringDuration263,
   cloudSpawnPacket263, lingeredPuff263, spawnCloud263, spawnLingeringCloud263,
   lingeredTick263, cloudEffects263, packClouds263, loadClouds263, spawnClouds263,
-  cloudNbt263, UNDEAD_TYPES263,
+  cloudNbt263, UNDEAD_TYPES263, cloudParticlePoints263,
 } from '../app/js/local/vanilla26/area-cloud263.js';
+import { JavaRandom } from '../app/js/util/jrandom.js';
 
 const root = process.cwd() + '/';
 const readJson = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -159,9 +160,17 @@ function payloadFor(dmg, extra = {}) {
   const snd = s.sent.find((q) => q.name === 'named_sound_effect');
   check('lingering cloud break uses the 26.3 sound event', snd && snd.soundName === 'entity.splash_potion.break' && snd.volume === 1 && snd.pitch === 1, JSON.stringify(snd));
   const puffs = s.sent.filter((q) => q.name === 'world_particles');
-  check('spawn emits coloured potion particles', puffs.length > 0 && puffs.every((q) => q.particleId === 28 && q.particleId263 === 28) &&
-    puffs[0].offsetX === ((p.color >> 16) & 255) / 255 && puffs[0].offsetY === ((p.color >> 8) & 255) / 255 && puffs[0].offsetZ === (p.color & 255) / 255,
+  check('spawn emits real entity_effect particles, one exact point per local packet (no ring clustering)',
+    puffs.length === 24 && puffs.every((q) => q.particleId === 28 && q.particleId263 === 28 &&
+      q.particles === 1 && q.offsetX === 0 && q.offsetY === 0 && q.offsetZ === 0 &&
+      q.particle263 && q.particle263.kind === 'color' &&
+      (q.particle263.color === p.color || q.particle263.color === 0xffffffff)),
     JSON.stringify(puffs[0]));
+  check('waiting spawn puff mixes the potion colour and default (-1) entity_effect colour from the cloud random',
+    puffs.some((q) => q.particle263.color === p.color) &&
+    puffs.some((q) => q.particle263.color === 0xffffffff));
+  check('waiting spawn particles sit on the 0.2-radius disc at the exact cloud y',
+    puffs.every((q) => Math.hypot(q.x - cloud.x, q.z - cloud.z) <= 0.2 + 1e-6 && q.y === cloud.y));
   const total = puffs.reduce((n, q) => n + q.particles, 0);
   check('initial cloud puff is 24 particles', total === 24, String(total));
 
@@ -191,7 +200,13 @@ function payloadFor(dmg, extra = {}) {
   check('cloud stays waiting and keeps radius 3', cloud.waiting === true && cloud.r === 3 && cloud.age === 9);
   check('no radius metadata while waiting', !s.sent.some((q) => q.name === 'entity_metadata'));
   const waitPuffs = s.sent.filter((q) => q.name === 'world_particles');
-  check('waiting clouds emit sparse coloured particles', waitPuffs.length > 0 && waitPuffs.every((q) => q.particleId === 28 && q.offsetX === (((p.color >> 16) & 255) / 255)));
+  check('waiting clouds emit sparse entity_effect particles from the cloud random gate',
+    waitPuffs.length > 0 && waitPuffs.every((q) => q.particleId === 28 && q.particles === 1 &&
+      q.offsetX === 0 && q.offsetY === 0 && q.offsetZ === 0 && q.particle263 &&
+      (q.particle263.color === p.color || q.particle263.color === 0xffffffff)),
+    JSON.stringify(waitPuffs[0]));
+  check('waiting tick particles use radius 0.2 and the exact cloud y',
+    waitPuffs.every((q) => Math.hypot(q.x - cloud.x, q.z - cloud.z) <= 0.2 + 1e-6 && q.y === cloud.y));
   tick(s, 1);
   check('effect starts when age reaches waitTime (10)', pig.effects.has(19) && s.mobs.addEffectCalls.length === 1);
   check('poison applied at quarter duration (225 ticks)', pig.effects.get(19).duration === 225 && s.mobs.addEffectCalls[0].dur === 225, JSON.stringify(pig.effects.get(19)));
@@ -590,10 +605,62 @@ function payloadFor(dmg, extra = {}) {
   s.sent.length = 0;
   lingeredPuff263(s, c, 12);
   const puffs = s.sent;
-  check('lingeredPuff263 splits particles across up to 6 ring packets', puffs.length === 6 && puffs.every((q) => q.name === 'world_particles' && q.particleId === 28));
+  check('lingeredPuff263 emits one local world_particles packet per particle (not 6 ring clusters)',
+    puffs.length === 12 && puffs.every((q) => q.name === 'world_particles' && q.particleId === 28 &&
+      q.particles === 1 && q.offsetX === 0 && q.offsetY === 0 && q.offsetZ === 0 && q.particleData === 0));
   check('lingeredPuff263 particle count matches the request', puffs.reduce((n, q) => n + q.particles, 0) === 12);
-  check('lingeredPuff263 uses the cloud position and colour', puffs.every((q) => q.x >= 10 - 3 && q.x <= 10 + 3 && q.z >= 20 - 3 && q.z <= 20 + 3 && Math.abs(q.y - 65.05) < 1e-9) &&
-    puffs[0].offsetX === ((c.color >> 16) & 255) / 255);
+  check('lingeredPuff263 emits random disc positions on the cloud y plane within radius',
+    puffs.every((q) => Math.hypot(q.x - 10, q.z - 20) <= 3 + 1e-6 && q.y === 65 && q.particle263.color === (c.color >>> 0) &&
+      q.x >= 10 - 3 && q.x <= 10 + 3 && q.z >= 20 - 3 && q.z <= 20 + 3));
+  const radii = new Set(puffs.map((q) => Math.hypot(q.x - 10, q.z - 20).toFixed(6)));
+  check('lingeredPuff263 positions are not clustered on rings (many distinct radii/angles)',
+    radii.size > 6, String(radii.size));
+
+  // Exact clientTick formula with a seeded RandomSource: angle = nextFloat()*2pi,
+  // distance = sqrt(nextFloat())*radius; one point per call.
+  const s2 = mkServer();
+  const c2 = createCloud263({ x: 10, y: 65, z: 20, radius: 4, waitTime: 0, color: 0x336699, seed: 1234 });
+  c2.waiting = false; c2.id = 77;
+  const c3 = createCloud263({ x: 10, y: 65, z: 20, radius: 4, waitTime: 0, color: 0x336699, seed: 1234 });
+  c3.waiting = false; c3.id = 77;
+  const rng = new JavaRandom(1234);
+  const twoPi = Math.fround(Math.PI * 2);
+  const pts = cloudParticlePoints263(c2, 5);
+  lingeredPuff263(s2, c3, 5);
+  let formulaBad = 0;
+  for (let i = 0; i < 5; i++) {
+    const angle = Math.fround(rng.nextFloat() * twoPi);
+    const distance = Math.fround(Math.sqrt(rng.nextFloat()) * 4);
+    const ex = 10 + Math.cos(angle) * distance;
+    const ez = 20 + Math.sin(angle) * distance;
+    if (!near(pts[i].x, ex, 1e-12) || !near(pts[i].z, ez, 1e-12) || pts[i].y !== 65 ||
+        !near(s2.sent[i].x, ex, 1e-12) || !near(s2.sent[i].z, ez, 1e-12)) formulaBad++;
+  }
+  check('cloudParticlePoints263 follows the exact 26.3 random disc draw order/formula', formulaBad === 0, String(formulaBad));
+  check('seeded cloud random stream is repeatable and per-cloud stateful',
+    near(pts[0].x, cloudParticlePoints263(createCloud263({ x: 10, y: 65, z: 20, radius: 4, waitTime: 0, color: 0x336699, seed: 1234 }), 1)[0].x, 1e-12) &&
+    cloudParticlePoints263(c2, 1)[0].x !== pts[0].x);
+
+  // Waiting clouds: count 2 calls use radius 0.2 and may pick DEFAULT_PARTICLE
+  // (colour -1) after the angle/distance draws (clientTick lines 160-178).
+  const wc = createCloud263({ x: 0, y: 64, z: 0, radius: 3, waitTime: 10, age: 0, color: 0x123456, seed: 7 });
+  wc.waiting = true; wc.id = 88;
+  const wpts = cloudParticlePoints263(wc, 40);
+  check('waiting disc points use radius 0.2 and exact y',
+    wpts.every((p) => Math.hypot(p.x, p.z) <= 0.2 + 1e-6 && p.y === 64 && p.distance <= 0.2 + 1e-6));
+  check('waiting entity_effect picks cloud colour or DEFAULT_PARTICLE colour -1',
+    wpts.every((p) => p.particle.color === 0x123456 || p.particle.color === 0xffffffff) &&
+    wpts.some((p) => p.particle.color === 0xffffffff) && wpts.some((p) => p.particle.color === 0x123456));
+
+  // Active tick default count: ceil(pi*r^2) points, each its own packet.
+  const sTick = mkServer();
+  const ac = spawnCloud263(sTick, { x: 0.5, y: 64.5, z: 0.5, radius: 4, duration: 1000, waitTime: 0, effects: [], puff: false });
+  ac.age = 9; ac.waiting = false; sTick.sent.length = 0;
+  lingeredTick263(sTick);
+  const tp = sTick.sent.filter((q) => q.name === 'world_particles');
+  check('active cloud tick emits ceil(pi*r^2) points, one local packet each',
+    tp.length === Math.ceil(Math.PI * 4 * 4) && tp.every((q) => q.particles === 1 && q.offsetX === 0 && q.offsetY === 0 && q.offsetZ === 0),
+    String(tp.length));
 }
 
 console.log(`area-cloud263: ${passed} passed, ${failed} failed`);

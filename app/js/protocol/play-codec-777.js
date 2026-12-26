@@ -306,6 +306,11 @@ export const PLAY_FIELDS_777 = {
   keep_alive: ["i64"],
   // ping: i32 id
   ping: ["i32"],
+  // open_sign_editor (0x3D): Position pos + SignTextSlot VarInt (0=back, 1=front)
+  open_sign_editor: [["container", [
+    { name: "pos", type: "position" },
+    { name: "slot", type: "varint" },
+  ]]],
   // set_entity_data (0x65): entityId varint + SynchedEntityData.DataValue list + 0xff
   set_entity_data: [["container", [
     { name: "entityId", type: "varint" },

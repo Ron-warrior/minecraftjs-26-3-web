@@ -32,11 +32,10 @@ pub fn all_visible() -> [u8; 6] {
 /// connects to face `b`, in `DIR_OFFSETS` order (down, up, north, south, west,
 /// east).
 pub fn compute_visibility(blocks: &[u16], props: &[BlockProps], fancy_leaves: bool) -> [u8; 6] {
-    // `b && b.opaque && !(fancyLeaves && b.name.endsWith('_leaves'))`
-    // `computeVisibility263`: a state blocks vision when faceMask === 63.
-    let _ = fancy_leaves;
+    // Fancy leaves do not block vision. Fast leaves are opaque cubes and do.
     compute_visibility_with(blocks, |state| match props.get(state as usize) {
-        Some(p) => p.face_mask == 63,
+        Some(p) => (!fancy_leaves && p.is_leaves)
+            || (p.face_mask == 63 && !(fancy_leaves && p.is_leaves)),
         None => false,
     })
 }

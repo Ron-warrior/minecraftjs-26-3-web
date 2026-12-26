@@ -477,9 +477,8 @@ function templateFeature(config, api) {
       const vanillaPos = {
         x: (origin.x | 0) + ox, y: (origin.y | 0), z: (origin.z | 0) + oz,
       };
-      // StructurePlaceSettings.getRandomPalette draws nextInt(paletteCount)
-      // from settings.random even for one palette.
-      const palette = rng.nextInt(template.palettes.length);
+      // StructurePlaceSettings.setRandom(random).getRandomPalette draws
+      // nextInt(paletteCount) from the feature RNG even for one palette.
       const recordBe = (x, y, z, nbt, info) => {
         const blk = info && info.name ? info.name : '';
         if (api && typeof api.recordBlockEntity === 'function') {
@@ -497,7 +496,7 @@ function templateFeature(config, api) {
           referencePos: vanillaPos,
           rotation,
           mirror: 'NONE',
-          palette,
+          settingsRandom: rng,
           processors: config.processors,
           world: ctx.world,
           random: rng,

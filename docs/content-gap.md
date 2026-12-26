@@ -1,6 +1,6 @@
 # 26.3 feature content gap: skipped placed features
 
-Updated 2026-12-21 (tree at main `dfab2eb8`, with item 13 complete). The old table compiler
+Updated 2026-12-25 (tree at main `7d965f37`, with items 14 and 15 complete). The old table compiler
 (`tools/build-feature-tables.mjs`) knew only the feature types that the
 JavaScript `makeImpl` switch could run. It compiled every other placed entry
 to a no-op node (`K_F_NOOP`). That skipped 64 placed entries: 44 registry
@@ -12,9 +12,9 @@ runs them through the JSON feature evaluator in `rustcore/src/features_gap.rs`
 and `rustcore/src/features_gap_g1.rs` .. `features_gap_g4.rs`. The JavaScript
 path in `app/js/local/vanilla26/features-gap*.js` is the fallback. The table
 now has 373 placed entries (273 placed-feature JSON files plus 100 inline
-children): Rust supports 357 and keeps 16 template/fossil placed features on
-the JS fallback, where exact 26.3 `TemplateFeature`/`FossilFeature` behaviour
-places the real 26.3 NBT templates. The 1,511 structure templates, 245 pools, 40 processor lists, 52
+children): Rust supports all 373 placed entries, including all 16 template/fossil
+entries (0 JS-only placed entries); all 373 placed entries run in the Rust kernel (`features_tpl.rs`)
+on the exact JS-equivalent algorithm, with the JS exact path as fallback. The 1,511 structure templates, 245 pools, 40 processor lists, 52
 structure JSON and 21 structure-set JSON files are shipped under
 `app/assets/minecraft/` and compiled to
 `app/assets/minecraft/structure-templates.bin`.
@@ -25,10 +25,10 @@ Every entry below had a feature type that was missing from the JavaScript
 `makeImpl` switch, so the compiler wrote `K_F_NOOP`. The "now" column says
 what the entry does after this change.
 
-All 64 entries now run. The template-backed entries place real 26.3 `.nbt`
-templates on the JS path with exact 26.3 `TemplateFeature`/`FossilFeature`
-algorithms; the Rust table still marks `template` and `fossil` placed
-features unsupported.
+All 64 entries now run in Rust. The template-backed entries place real 26.3
+`.nbt` templates in Rust (`features_tpl.rs`) and on the JS fallback with exact
+26.3 `TemplateFeature`/`FossilFeature` algorithms; all 373 placed entries are
+supported in the table.
 
 | # | Placed feature | Feature type | Owner (inline entries) | Was skipped because | Now |
 |---:|---|---|---|---|---|
@@ -42,15 +42,15 @@ features unsupported.
 | 26 | `minecraft:chorus_plant` | `minecraft:chorus_plant` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 29 | `minecraft:crimson_fungi` | `minecraft:huge_fungus` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 33 | `minecraft:delta` | `minecraft:delta_feature` | | no JS/Rust feature type | works (Rust, JS fallback) |
-| 34 | `minecraft:desert_well` | `minecraft:overlay` | | no JS/Rust feature type | works on the JS path: exact `TemplateFeature` with real `desert_well/*` NBT templates |
+| 34 | `minecraft:desert_well` | `minecraft:overlay` | | no JS/Rust feature type | works in Rust and JS: exact `TemplateFeature` with real `desert_well/*` NBT templates |
 | 39 | `minecraft:dripstone_cluster` | `minecraft:speleothem_cluster` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 40 | `minecraft:end_gateway_return` | `minecraft:end_gateway` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 41 | `minecraft:end_island_decorated` | `minecraft:end_island` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 42 | `minecraft:end_platform` | `minecraft:end_platform` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 43 | `minecraft:end_spike` | `minecraft:end_spike` | | no JS/Rust feature type | no-op: the config has `spikes: []`, so no spikes are placed |
 | 66 | `minecraft:forest_rock` | `minecraft:block_blob` | | no JS/Rust feature type | works (Rust, JS fallback) |
-| 67 | `minecraft:fossil_lower` | `minecraft:fossil` | | no JS/Rust feature type | works on the JS path: exact `FossilFeature` with real `fossil/*` templates and fossil/overlay processors |
-| 68 | `minecraft:fossil_upper` | `minecraft:fossil` | | no JS/Rust feature type | works on the JS path: exact `FossilFeature` with real `fossil/*` templates and fossil/overlay processors |
+| 67 | `minecraft:fossil_lower` | `minecraft:fossil` | | no JS/Rust feature type | works in Rust and JS: exact `FossilFeature` with real `fossil/*` templates and fossil/overlay processors |
+| 68 | `minecraft:fossil_upper` | `minecraft:fossil` | | no JS/Rust feature type | works in Rust and JS: exact `FossilFeature` with real `fossil/*` templates and fossil/overlay processors |
 | 69 | `minecraft:freeze_top_layer` | `minecraft:freeze_top_layer` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 71 | `minecraft:glowstone` | `minecraft:random_neighbor_spread` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 72 | `minecraft:glowstone_extra` | `minecraft:random_neighbor_spread` | | no JS/Rust feature type | works (Rust, JS fallback) |
@@ -66,7 +66,7 @@ features unsupported.
 | 194 | `minecraft:pile_pumpkin` | `minecraft:block_pile` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 195 | `minecraft:pile_snow` | `minecraft:block_pile` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 207 | `minecraft:rooted_azalea_tree` | `minecraft:root_system` | | no JS/Rust feature type | works (Rust, JS fallback) |
-| 208 | `minecraft:rooted_sulfur_spring` | `minecraft:root_system` | | no JS/Rust feature type | root system works; the JS path places the real `spring/sulfur_spring_*` templates with exact `TemplateFeature` behaviour |
+| 208 | `minecraft:rooted_sulfur_spring` | `minecraft:root_system` | | no JS/Rust feature type | root system works; Rust and JS place the real `spring/sulfur_spring_*` templates with exact `TemplateFeature` behaviour |
 | 235 | `minecraft:sulfur_spike_cluster` | `minecraft:speleothem_cluster` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 264 | `minecraft:void_start_platform` | `minecraft:void_start_platform` | | no JS/Rust feature type | works (Rust, JS fallback) |
 | 267 | `minecraft:warped_fungi` | `minecraft:huge_fungus` | | no JS/Rust feature type | works (Rust, JS fallback) |
@@ -210,8 +210,8 @@ lead, rod; 26.3 boat box; pick radii; detach cleanup) and
 `painting-variants263-data.js` and accepts optional `MCJS_BUILD_METAFILE`.
 Tests: `tests/test-boats263.mjs` (441 checks), `test-minecarts263.mjs` (294),
 `test-frames-paintings263.mjs` (134), `test-fishing263.mjs` (612),
-`test-leash263.mjs` (102), `test-area-cloud263.mjs` (136),
-`test-displays263.mjs` (127), `test-conduit263.mjs` (99), the umbrella
+`test-leash263.mjs` (129), `test-area-cloud263.mjs` (145),
+`test-displays263.mjs` (136), `test-conduit263.mjs` (99), the umbrella
 `test-other-entities263.mjs` (107), the real `LocalServer` end-to-end and save
 test `test-other-entities263-server.mjs` (116), `test-other-entities-client263.mjs`
 (333), `test-other-entities-render263.mjs` (116),
@@ -222,27 +222,35 @@ test `test-other-entities263-server.mjs` (116), `test-other-entities-client263.m
 `test-other-entities-render-assets263.mjs` (66) and the updated
 `test-lingering-cloud.mjs`; all 18 item-3 tests are wired in
 `tests/test-263-all.sh`.
-Item-13 limits with plain reasons: minecart collision still uses the server's
-simple solid-cell checks rather than full `Entity.move` AABB resolution, and
-furnace-cart propulsion retains the 0.0075 rail push formula; the live fishing
-call does not pass a world `RandomSequence` seed, so each catch gets a fresh
-JavaRandom seed rather than the world's `gameplay/fishing` sequence (seeded
-calls reproduce exact LootTable draw order); leash `isMobControlled` and
-aggravation use the available legacy mob fields rather than full brain and
-passenger components, and persisted holder descriptors only create player and
-fence holders (a HappyGhast quad holder can be passed directly to the leash
-helpers); arbitrary hex display text colours map to the nearest legacy colour
-code because the font mesh path uses legacy colour codes; the local
-area-cloud packet format sends 6 ring clusters per tick rather than vanilla
-random disc positions (particle count and cadence are exact, one point per
-packet). Existing item-3 limits that remain: boat hulls use the real 26.3 jar
-models with 26.3 boat and chest-boat textures but the paddles do not animate;
-a command-cart edit screen needs a server hook; chunk entity NBT is written
-but not read back into live item-3 entities on chunk load (per-dimension
-pack/unpack is authoritative); hopper minecarts push only to the container
-directly below; creative breaks drop nothing; the 4 non-placeable paintings
-(earth, fire, water, wind) load and spawn only when named; the non-waiting
-area-cloud packet shape differs as above.
+Item-14 closure: map packets decode and encode the real 26.3 wire layout in
+both the legacy 1.8 binary and minimal proto-modern codecs with target
+decorations; natural spawning uses per-mob cluster/group sizes and weights
+with real `SpawnPlacements`/collision checks; structure features use real
+block tag/property checks and vanilla positional palette random; minecart
+collision uses full `Entity.move` AABB resolution and
+`MinecartFurnace.applyNaturalSlowdown`; the live fishing call uses the
+persistent world `gameplay/fishing` RandomSequence; leash holders persist for
+every 26.3 holder type including HappyGhast and `isMobControlled`/aggravation
+read real component state where present; display hex text colours are exact in
+the font mesh; area-cloud packets send vanilla random-disc positions, one
+point per packet; the 150-entry / 8 ms waterlogging cap is removed (opt-in
+overload safety net only); sign edits use the real 26.3 `sign_update` 0x3E
+side slot with a legacy 1.8 fallback. Existing item-3 limits that remain: boat
+hulls use the real 26.3 jar models with 26.3 boat and chest-boat textures but
+the paddles do not animate; a command-cart edit screen needs a server hook;
+chunk entity NBT is written but not read back into live item-3 entities on
+chunk load (per-dimension pack/unpack is authoritative); hopper minecarts push
+only to the container directly below; creative breaks drop nothing; the 4
+non-placeable paintings (earth, fire, water, wind) load and spawn only when
+named; the fishing sequence persists in browser-JSON save
+(`fishingRandomSequence263`) rather than a vanilla `random_sequences.dat` (plain
+reason: saves are browser JSON, not DataStorage files; closest real alternative:
+exact sequence state and draw order are preserved in the JSON), and chunk-entity
+NBT has no leash tag writer (plain reason: chunk NBT writes fields the live
+loader reads, while holder links use the JSON/dimension save path; closest real
+alternative: holder descriptors persist there and restore all 26.3 holder
+types). Jar-dependent data tools need the client jar; generated data is checked
+in.
 
 ## Entity metadata update (item 4)
 
@@ -514,7 +522,7 @@ block is cleared, and the stronghold set keeps its `preferred_biomes`. The
 Rust template painter (`rustcore/src/
 templates.rs`, `tools/build-template-paint263.mjs`) uses the precompiled
 `app/assets/minecraft/structure-templates-paint.bin` pack (1,507,116 bytes,
-wasm 1,585,301 bytes) and records every JS fallback in `templateInfo`/stats;
+wasm 1,618,848 bytes) and records every JS fallback in `templateInfo`/stats;
 its parity test passes 4,553 checks. Item 11 replaces the terrain-adaptation
 post-pass with a real Beardifier density pass in the JS and Rust terrain
 paths: `final_density`'s `minecraft:beardifier` node is evaluated with
@@ -550,7 +558,8 @@ across `rebaseQueue` and dimension state packing, fall back to JS for
 waterlog-relevant Rust fluid batches, and template placement follows
 `StructureTemplate.APPLY_WATERLOGGING` (`template263.js`,
 `templates-pass263.js`, `server.js`; `tests/test-fluid-tick-queue263.mjs`
-44; the 150-entry / 8 ms tick pacing cap stays). Item 13 also ports the real
+55; the 150-entry / 8 ms cap is removed, and the deferred path stays only as
+the opt-in `fluidTickOverload263` safety net). Item 13 also ports the real
 `OceanMonumentPieces` generator (`app/js/local/vanilla26/ocean-monument263.js`):
 full room-definition graph and RNG order, all 12 piece IDs, all fitters,
 N/E/S/W orientation order, every `postProcess` block/write order, sea-level
@@ -563,9 +572,10 @@ level and checks `has_structure/ocean_monument` at the real
 guardian structure entities, and the Rust structures facade delegates
 monument starts, painting and entity records to the shared JS generator
 (`tests/test-ocean-monument263.mjs` 78; the deterministic shell stays only as
-the exception fallback). The 16 template/fossil placed entries now run exact
-26.3 `TemplateFeature`/`FossilFeature` behaviour on the JS path
-(`tests/test-template-features263.mjs` 68): weighted pick order, rotation
+the exception fallback). All 16 template/fossil placed entries run in Rust
+(`features_tpl.rs`) and on the exact JS fallback
+(`tests/test-template-features263.mjs` 106, `tests/test-item14-rust263.mjs`
+90): weighted pick order, rotation
 lists, half-size centring, palette RNG draw, processor handling and
 block-entity callback; fossil base/overlay index, `OCEAN_FLOOR_WG` height
 scan, `targetY`, corner gate, shared `targetPos`, 3x3-chunk clip and
@@ -587,14 +597,14 @@ carries NBT through `EV_SPAWN_DROP` fields 8-11 so enchanted books use
 `StoredEnchantments` and iron boots use `ench` at the rolled soul speed
 level, matching the JS roll (`tests/test-piglin-rust-nbt263.mjs` 102).
 Remaining limits with plain reasons: tag numeric ids are not stored because
-the 26.3 client jar has no numeric tag-id report (`registries.json`) and
-`TagNetworkSerialization` keys tags by resource location while its numeric
-lists are registry entry ids; concentric-ring strongholds use the separate
-eye-of-ender locator rather than exploration-map scanning; legacy
-binary/proto-modern map packet decoders lack the full 26.3 map-data wire
-layout; spawn group placement uses the default max cluster/group size 4 and
-checks loaded chunks/player distance rather than full `SpawnPlacements`/
-collision checks; the Rust kernel still marks `template`/`fossil` unsupported. Item 13 also adds real other-entity
+the 26.3 client jar has no numeric tag-id report (`registries.json`/`reports/`)
+and `TagNetworkSerialization.NetworkPayload` maps tag names to registry entry
+ids, not tag ids; concentric-ring strongholds use the separate eye-of-ender
+locator rather than exploration-map scanning; Rust does not duplicate the
+ocean monument room graph (its facade delegates one `placeStructureStep` call
+per decorated chunk to the shared exact JS generator; measured seed-42 5x5
+native window paints identical 13,774 blocks in 12,450 ms auto vs 11,518 ms
+JS (+932 ms, +8.1%), and 9 calls cover a 3x3 decorated region). Item 13 also adds real other-entity
 physics/interpolation (leash spring, fishing hook, boats, minecarts, conduit
 nautilus particle id, display base NBT and exact display silence); remaining
 limits are listed in the open list below and `docs/parity-audit-26.3.md` gap
@@ -607,7 +617,7 @@ Focused item 10 tests: `tests/test-template-engine263.mjs` (210),
 `tests/test-template-rust263.mjs` (4,553),
 `tests/test-structure-loot-server263.mjs` (439), `tests/test-terrain-fit263.mjs`
 (113, rewritten for real Beardifier semantics in item 11),
-`tests/test-spawn-overrides263.mjs` (198),
+`tests/test-spawn-overrides263.mjs` (337),
 `tests/test-processor-lists263.mjs` (240), `tests/test-worker-template263.mjs`
 (46), `tests/test-biome-gate263.mjs` (677),
 `tests/test-loot-integration263.mjs` (154) and `tests/test-pot-loot263.mjs`
@@ -623,18 +633,32 @@ structure-placement behaviour from the webcraft patches).
 
 ## Remaining limits
 
-- **Template and fossil features run on the JS path with exact 26.3
-  behaviour.** The 26.3 templates for `desert_well/*`, `fossil/*` and
-  `spring/sulfur_spring_*` are shipped in `app/assets/minecraft/` and packed
-  for runtime. `features-gap-g3-263.js` and `features-gap-g4-263.js` now
-  implement the decompiled 26.3 `TemplateFeature` and `FossilFeature`
-  algorithms (weighted pick order, per-entry rotation lists, half-size
-  centring, palette RNG draw, processor handling, block-entity callback;
-  fossil base/overlay selection, height scan, targetY, corner gate, 3x3-chunk
-  clip, processors). All 28 referenced `.nbt` templates load. The Rust feature
-  table still keeps 16 template/fossil placed features unsupported and marks
-  those entries JS-only; the Rust kernel does not duplicate the room-graph or
-  template-feature code (the monument facade reuses the JS generator).
+- **Template and fossil features (closed in item 14).** All 373 placed
+  entries, including the 16 template/fossil entries, now run in the Rust
+  kernel (`mc263-features.bin` has 373/373 supported). The 26.3 templates for
+  `desert_well/*`, `fossil/*` and `spring/sulfur_spring_*` are shipped in
+  `app/assets/minecraft/` and packed for runtime. `rustcore/src/features_tpl.rs`
+  implements the exact 26.3 `TemplateFeature` and `FossilFeature` algorithms
+  (weighted pick order, per-entry rotation lists, half-size centring, palette
+  RNG draw, processor handling, block-entity callback; fossil base/overlay
+  selection, height scan, targetY, corner gate, 3x3-chunk clip, processors);
+  `features-gap-g3-263.js` and `features-gap-g4-263.js` remain the exact JS
+  fallback. All 28 referenced `.nbt` templates load. The Rust ocean monument
+  facade still delegates to the shared exact JS room-graph generator (measured
+  seed-42 5x5 native window: same 13,774 blocks, auto 12,450 ms vs JS
+  11,518 ms, +932 ms/+8.1%). Remaining limits: tag numeric ids are not stored
+  because the 26.3 client jar has no numeric tag-id report (`registries.json`),
+  and `TagNetworkSerialization.NetworkPayload` maps tag names to registry
+  entry ids; resource-name tags with resolved members are the closest real
+  alternative. The fishing RandomSequence persists in browser-JSON save
+  (`fishingRandomSequence263`), not a vanilla `random_sequences.dat` (plain
+  reason: world saves are browser JSON, not DataStorage files; closest real
+  alternative: exact sequence state and draw order survive in the JSON); chunk
+  entity NBT has no leash tag writer (plain reason: chunk NBT writes fields the
+  live loader reads, while holder links use the JSON/dimension save path;
+  closest real alternative: holder descriptors persist there and restore all
+  26.3 holder types). Jar-dependent data tools still need the client jar; no
+  browser visual check was run for the new rendering.
 - **Empty end spike list.** `minecraft:end_spike` in the 26.3 data has
   `"spikes": []`. Both paths draw no spike and write no block, which matches
   the empty config.
@@ -656,9 +680,10 @@ structure-placement behaviour from the webcraft patches).
   new feature biomes, and checks a real Java 26.3 oracle chunk.
 - `GATE=1 node tests/test-features263.mjs` compares the full generator output
   on seed 42 chunk (0,0) with the real Java 26.3 server capture.
-- `tests/test-template-features263.mjs` (68 checks) covers all 16
+- `tests/test-template-features263.mjs` (106 checks) covers all 16
   template/fossil entries, their 28 `.nbt` templates, rotation/palette RNG,
-  processor lists and block-entity records.
+  processor lists and block-entity records; `tests/test-item14-rust263.mjs`
+  (90 checks) covers the Rust support flags and Rust-vs-JS parity.
 - `tests/test-ocean-monument263.mjs` (78 checks) covers the exact
   `OceanMonumentPieces` generator, piece types/fitters, gold core, wet sponge,
   elder guardian spawns, Rust-facade vs JS parity and the real 29-block
@@ -668,16 +693,35 @@ structure-placement behaviour from the webcraft patches).
   `set_damage`, slot shuffle/split, `LootPool` conditions, exploration-map
   allocation, the nearest-structure locator, map target decorations and
   spawn-override pack chance/RNG order/group placement.
-- `tests/test-remaining-gaps263.mjs` (67 checks) covers leash spring physics
+- `tests/test-remaining-gaps263.mjs` (68 checks) covers leash spring physics
   and `canBeLeashed`/quad-leash rules, fishing hook physics/state and exact
   fishing loot rolls, boat status/physics/paddle/bubbles, minecart rail
   exit/getPos/slopes/conductor plus slowdown/powered/hurt, conduit particle
   id 85 with the real nautilus sprite/flight, display NBT/transforms/shadows/
   text/silence and exact area-cloud particle counts.
 - Updated related gates: `tests/test-minecarts263.mjs` (294),
-  `tests/test-leash263.mjs` (102), `tests/test-fishing263.mjs` (612),
-  `tests/test-conduit263.mjs` (99), `tests/test-displays263.mjs` (127),
-  `tests/test-hanging-signs263.mjs` (328, including the no-double-draw guard).
+  `tests/test-leash263.mjs` (129), `tests/test-fishing263.mjs` (612),
+  `tests/test-conduit263.mjs` (99), `tests/test-displays263.mjs` (136),
+  `tests/test-hanging-signs263.mjs` (330, including the no-double-draw guard),
+  `tests/test-area-cloud263.mjs` (145), `tests/test-spawn-overrides263.mjs`
+  (337), `tests/test-fluid-tick-queue263.mjs` (55) and
+  `tests/test-template-features263.mjs` (106).
+- Item 14 new gates: `tests/test-map-packets263.mjs` 44,
+  `tests/test-sign-edit263.mjs` 96, `tests/test-minecart-physics263.mjs` 37,
+  `tests/test-fishing-randomsequence263.mjs` 35 and
+  `tests/test-item14-rust263.mjs` 90.
+- Item 15 adds LAN relay world sharing with lock, whitelist and Ask to Join
+  (`test-lan-relay263` 92), settings search, the Fuzzy Leaves toggle (JS and
+  Rust fast-leaf culling), boats breaking lily pads, eating/drinking finishing
+  on server completion, and biome-tinted water cauldrons
+  (`test-item15-gameplay263` 36).
+- Fresh combined item 14 + item 15 full gate suite (2026-12-26T03:07:28Z):
+  `bash tests/test-263-all.sh` exit 0; 211 sections, 223 direct
+  `node tests/...` gate lines plus 3 env-prefixed oracle/GATE runs (226
+  invocations) and 10 rustcore/tools/tools gates, 40/40 mob AI tests, 30
+  parity tests, 0 failed. Log audit: 63,151 checks on `N checks` lines and
+  627,192 on `N passed` lines (690,343 reported checks), 0 failed. Both item
+  15 gates ran (`test-lan-relay263` 92, `test-item15-gameplay263` 36).
 - Jar-dependent gates keep their no-jar fallback: `tests/test-tags-data263.mjs`
   and `tests/test-recipes-tags263.mjs` skip the jar-vs-data checks with a
   clear note when `external/vanilla263/client.jar` is absent, and still check
@@ -686,8 +730,8 @@ structure-placement behaviour from the webcraft patches).
 ## Current counts and open list (2026-12-21)
 
 Counts re-run on this tree (main `dfab2eb8`, item 13 complete): 240 features, 273 placed
-feature files, 373 placed entries (273 registry + 100 inline children; 357
-Rust-supported, 16 template/fossil JS-only), 67 biomes, 86 biome tags, 52
+feature files, 373 placed entries (273 registry + 100 inline children; 373
+Rust-supported including all 16 template/fossil entries, 0 JS-only), 67 biomes, 86 biome tags, 52
 structure types, 21 structure sets, 1,511 structure templates, 245 template
 pools, 40 processor lists, 1,286 blocks / 35,723 states, 1,658 items, 2,042
 recipes, 1,201 block loot tables, 109 entity loot tables (+4 fishing tables),
@@ -695,7 +739,7 @@ recipes, 1,201 block loot tables, 109 entity loot tables (+4 fishing tables),
 1,286 blockstate files, 51 paintings, 44 serializers / 187 classes / 161
 entity names. Item 10 adds 137 structure loot tables (1,201 block loot tables
 plus 137 structure tables), a 1,507,116-byte Rust template paint pack, a
-1,585,301-byte wasm core, 1,170,664 template blocks (607,252 air, 4,272
+1,618,848-byte wasm core, 1,170,664 template blocks (607,252 air, 4,272
 jigsaw) and 13 new test files (including `tests/test-pot-loot263.mjs` for
 decorated pot loot, block entity cleanup and stronghold preferred biomes).
 Item 12 adds 9 new gate files (`tests/test-entity-approx263.mjs`,
@@ -712,7 +756,19 @@ new gate files (`tests/test-ocean-monument263.mjs` 78,
 waterlogging pass, procedural monument shell, template/fossil
 approximations, hanging-sign/bookshelf visuals, gap-1 loot/spawn details and
 other-entity physics/interpolation with the implementations above; updated
-`tests/test-item12-part9-263.mjs` has 50 checks. Item 13 full gate suite
+`tests/test-item12-part9-263.mjs` has 50 checks. Item 14 adds 5 new gate files
+(`tests/test-map-packets263.mjs` 44, `tests/test-sign-edit263.mjs` 96,
+`tests/test-minecart-physics263.mjs` 37,
+`tests/test-fishing-randomsequence263.mjs` 35, `tests/test-item14-rust263.mjs`
+90) and updates counts: `tests/test-spawn-overrides263.mjs` (337),
+`tests/test-fluid-tick-queue263.mjs` (55),
+`tests/test-template-features263.mjs` (106), `tests/test-hanging-signs263.mjs`
+(330), `tests/test-leash263.mjs` (129), `tests/test-displays263.mjs` (136),
+`tests/test-area-cloud263.mjs` (145), `tests/test-minecarts263.mjs` (294),
+`tests/test-fishing263.mjs` (612), `tests/test-remaining-gaps263.mjs` 68.
+Item 14 closes all item 13 limits except tag numeric ids (no jar source), the
+measured Rust monument delegation, the browser-JSON save nuance,
+jar-dependent data tools and no browser visual check. Item 13 full gate suite
 (2026-12-21): `bash tests/test-263-all.sh` exit 0 after 1,313 s (~21 min
 53 s, resumable chunks); 203 sections, 216 direct `node tests/...` gates
 (plus 3 env-prefixed oracle/GATE runs = 219 invocations), 0 failed. Log audit:
@@ -793,8 +849,9 @@ L = 1-2 weeks, XL = a month or more):
     `tools/build-live-items263.mjs`, `tools/build-loot-tables.mjs`,
     `tools/build-tags263.mjs`, `tools/build-sound-events263.mjs`,
     `tools/build-entity-metadata263.mjs`, `tools/enrich-legacy-items263.mjs`.
-11. Template and fossil features on the JS path (S) — all 16 entries use
-    exact 26.3 `TemplateFeature`/`FossilFeature` behaviour; the Rust kernel
-    still marks them unsupported. `tools/build-feature-tables.mjs`,
-    `app/js/local/vanilla26/features-gap-g3-263.js`, `features-gap-g4-263.js`,
-    `template263.js`, `features263.js`, `rustcore/src/features.rs`.
+11. Template and fossil features (S) - closed in item 14 — all 373 placed
+    entries run in the Rust kernel (`rustcore/src/features_tpl.rs`, 373/373
+    supported in `mc263-features.bin`) on the exact JS-equivalent algorithm;
+    the JS `features-gap-g3-263.js`/`features-gap-g4-263.js` path remains the
+    exact fallback. `tools/build-feature-tables.mjs`, `template263.js`,
+    `features263.js`, `rustcore/src/features.rs`, `features_gap.rs`.

@@ -33,6 +33,7 @@ import { playSound263 } from './sounds263.js';
 import { addEffect as addEffectToMap } from '../vanilla/effects.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 import { entityEffectParticle263 } from '../../world/particles263.js';
+import { JavaRandom } from '../../util/jrandom.js';
 
 export const AREA_CLOUD263_ID = 3;
 export const AREA_CLOUD263_NAME = 'area_effect_cloud';
@@ -154,6 +155,10 @@ export function createCloud263(opts = {}) {
     effects: normalizeEffects(opts.effects),
     victims: new Map(),
   };
+  if (typeof opts.seed === 'number' && Number.isFinite(opts.seed)) c.randomSeed = opts.seed | 0;
+  else if (typeof opts.randomSeed === 'number' && Number.isFinite(opts.randomSeed)) c.randomSeed = opts.randomSeed | 0;
+  if (opts.random && typeof opts.random.nextFloat === 'function') c.rng = opts.random;
+  else if (opts.rng && typeof opts.rng.nextFloat === 'function') c.rng = opts.rng;
   return c;
 }
 
@@ -226,26 +231,65 @@ function send(s, pkt) {
   if (s && typeof s.send === 'function') s.send(pkt);
 }
 
+// Per-cloud RandomSource (Entity.random in 26.3). A supplied random/seed makes
+// local tests deterministic; otherwise the stream is derived from the cloud id
+// and position so repeated local runs are stable.
+function cloudSeed263(c) {
+  if (typeof c.randomSeed === 'number' && Number.isFinite(c.randomSeed)) return c.randomSeed | 0;
+  const id = Number.isFinite(c.id) ? (c.id | 0) : 0;
+  const x = Math.round((Number(c.x) || 0) * 8) | 0;
+  const z = Math.round((Number(c.z) || 0) * 8) | 0;
+  return (Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(x + 1, 0x85ebca6b) ^ Math.imul(z + 1, 0xc2b2ae35)) | 0;
+}
+
+export function cloudRandom263(c) {
+  if (c.rng && typeof c.rng.nextFloat === 'function' && typeof c.rng.nextBoolean === 'function') return c.rng;
+  if (c.random && typeof c.random.nextFloat === 'function' && typeof c.random.nextBoolean === 'function') return c.random;
+  if (!c.rng) c.rng = new JavaRandom(cloudSeed263(c));
+  return c.rng;
+}
+
+/**
+ * AreaEffectCloud.clientTick particle positions (26.3): one point per particle
+ * on a uniform random disc: angle = random.nextFloat() * 2pi, distance =
+ * Mth.sqrt(random.nextFloat()) * radius. Waiting clouds use radius 0.2 and may
+ * pick DEFAULT_PARTICLE (colour -1) after the angle/distance draws.
+ */
+export function cloudParticlePoints263(c, count) {
+  const n = Math.max(0, count | 0);
+  const rng = cloudRandom263(c);
+  const waiting = !!c.waiting;
+  const particleRadius = waiting ? 0.2 : num(c.r, num(c.radius, AREA_CLOUD_DEFAULTS263.radius));
+  const baseParticle = entityEffectParticle263(c.color | 0);
+  const defaultParticle = entityEffectParticle263(-1);
+  const twoPi = Math.fround(Math.PI * 2);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const angle = Math.fround(rng.nextFloat() * twoPi);
+    const distance = Math.fround(Math.sqrt(rng.nextFloat()) * particleRadius);
+    const x = (Number(c.x) || 0) + Math.cos(angle) * distance;
+    const y = Number(c.y) || 0;
+    const z = (Number(c.z) || 0) + Math.sin(angle) * distance;
+    let particle = baseParticle;
+    if (waiting && rng.nextBoolean()) particle = defaultParticle;
+    out.push({ x, y, z, particle, distance, angle });
+  }
+  return out;
+}
+
 // Coloured potion swirls at the cloud (real 26.3 entity_effect particle id 28).
+// Each point is one local world_particles packet (the vanilla client adds one
+// particle per addAlwaysVisibleParticle call; no 6-point ring clustering).
 export function lingeredPuff263(s, c, count) {
-  const color = c.color | 0;
-  const r = ((color >> 16) & 255) / 255, g = ((color >> 8) & 255) / 255, b = (color & 255) / 255;
-  const n = Math.max(1, count | 0);
-  const inner = c.waiting ? 0.2 : Math.max(0.1, c.r * 0.6);
-  const ring = Math.min(1, Math.max(0, inner));
-  const points = Math.min(6, n);
-  // Distribute the exact clientTick particle count (Mth.ceil(pi * radius^2))
-  // across the local ring packets without rounding the total up or down.
-  const base = Math.floor(n / points), extra = n % points;
-  const phase = (c.age || 0) * 0.05;
-  const particle = entityEffectParticle263(color);
-  for (let i = 0; i < points; i++) {
-    const a = (i / points) * Math.PI * 2 + phase;
+  const points = cloudParticlePoints263(c, count);
+  for (const pt of points) {
+    const particle = pt.particle;
     send(s, {
       name: 'world_particles', particleId: particle.id, particleId263: particle.id,
-      particle263: particle, particles: base + (i < extra ? 1 : 0),
-      x: c.x + Math.cos(a) * ring, y: c.y + 0.05, z: c.z + Math.sin(a) * ring,
-      offsetX: r, offsetY: g, offsetZ: b, particleData: 0.15, data: [], color: particle.color,
+      particle263: particle, particles: 1,
+      x: pt.x, y: pt.y, z: pt.z,
+      offsetX: 0, offsetY: 0, offsetZ: 0, particleData: 0,
+      data: [], color: particle.color,
     });
   }
 }
@@ -407,8 +451,9 @@ function tickOneCloud263(s, id, c) {
   c.waiting = shouldWait;
   sendMetaDiff263(s, c, 'area_effect_cloud', cloudMetaValues263(c));
   if (shouldWait) {
-    // clientTick: waiting clouds emit 2 particles every other tick
-    if (Math.random() < 0.5) lingeredPuff263(s, c, 2);
+    // clientTick: `if (!isWaiting || random.nextBoolean())` then 2 particles
+    // at radius 0.2; draw from the same cloud RandomSource.
+    if (cloudRandom263(c).nextBoolean()) lingeredPuff263(s, c, 2);
     return;
   }
   let radius = c.r;
@@ -559,6 +604,7 @@ const api = {
   AREA_CLOUD263_ID, AREA_CLOUD263_NAME, AREA_CLOUD_DEFAULTS263, LINGERING_CLOUD263,
   DEFAULT_POTION_COLOR263, CLOUD_BREAK_SOUND263, CLOUD_THROW_SOUND263, UNDEAD_TYPES263,
   cloudEntity263, isUndeadMob263, withScaledDuration263, canBeAffected263,
+  cloudRandom263, cloudParticlePoints263,
   createCloud263, lingeringCloud263, lingeringDuration263, lingeringDuration,
   cloudSpawnPacket263, cloudMetaValues263, lingeringCloudPacket263, lingeredPuff263,
   spawnCloud263, spawnLingeringCloud263, lingeredTick263, cloudEffects263,

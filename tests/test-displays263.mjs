@@ -38,6 +38,8 @@ import {
 } from '../app/js/render/other-entities263.js';
 import { applyTransform } from '../app/js/render/item-renderer.js';
 import { Node } from '../app/js/gfx/scene.js';
+import { FontRenderer, hexColorAt, stripFontCodes } from '../app/js/gui/font.js';
+import { buildTextMeshes } from '../app/js/render/text-mesh.js';
 
 const root = process.cwd() + '/';
 const load = (p) => JSON.parse(fs.readFileSync(root + p, 'utf8'));
@@ -367,7 +369,7 @@ function makeServer() {
     JSON.stringify([node.position.x, node.position.y, node.position.z, node.scale.x]));
   const fmt = displayTextFormattedString({ text: { text: 'Hi', color: 'red', bold: true,
     extra: [{ text: '!', color: '#0000ff', italic: true }] } });
-  ok('text component keeps colour and style codes', fmt === '§c§lHi§r§1§l§o!', fmt);
+  ok('text component keeps exact hex colour and style codes', fmt === '§c§lHi§r§#0000ff§l§o!', fmt);
   ok('text component translate substitutes with arguments and styles', (() => {
     const t = displayTextFormattedString({ text: { translate: '%1$s of %2$s', color: 'green', with: [{ text: 'A', bold: true }, { text: 'B' }] } });
     return t.includes('A') && t.includes(' of ') && t.includes('B') && t.includes('§a');
@@ -379,7 +381,48 @@ function makeServer() {
   const wrapped = wrapDisplayText({ text: { text: 'aa bb', color: 'red' }, line_width: 12 }, (s) => s.replace(/§./g, '').length * 6);
   ok('wrapped lines carry the active colour style to the next line',
     wrapped.length === 2 && wrapped.every((l) => l.includes('§c')) && wrapped.every((l) => l.replace(/§./g, '').length <= 2), JSON.stringify(wrapped));
+
+  // Exact arbitrary hex colours in the font mesh path: §#RRGGBB is zero-width
+  // style state; glyph colours (and vanilla shadow colour >> 2) stay exact.
+  ok('hex colour helper parses only full 6-digit markers',
+    hexColorAt('§#123456A', 0)?.rgb === 0x123456 && hexColorAt('§#123456A', 0)?.len === 8 &&
+    hexColorAt('§#12345G', 0) === null && hexColorAt('§#12345', 0) === null && hexColorAt('x§#ABCDEF', 1)?.rgb === 0xabcdef);
+  ok('stripFontCodes removes hex and legacy codes', stripFontCodes('§#123456Hi§c!§r') === 'Hi!');
+  ok('exact hex component text emits §#RRGGBB without nearest legacy code',
+    displayTextFormattedString({ text: { text: 'Hex', color: '#123456' } }) === '§#123456Hex' &&
+    !displayTextFormattedString({ text: { text: 'Hex', color: '#123456' } }).includes('§1'));
+  const fakeImg = { width: 128, height: 128, data: new Uint8Array(128 * 128 * 4).fill(255) };
+  const fakeTex = { width: 128, height: 128 };
+  const fontAssets = { version: 1, image: (p) => (p === 'font/ascii.png' ? fakeImg : null), texture: (p) => (p === 'font/ascii.png' ? fakeTex : null), glyphSizes: new Uint8Array(65536) };
+  const font = new FontRenderer({ assets: fontAssets });
+  ok('font width treats §#RRGGBB as zero-width', font.width('§#123456A') === font.width('A') && font.width('§#123456Hi') === font.width('Hi'));
+  const hexLayout = font.layout('§#123456A', 0, 0, 0xffffff, true, 1);
+  const shadowRgb = (0x123456 & 0xfcfcfc) >> 2;
+  const rgbOf = (c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+  const normalQuads = hexLayout.quads.filter((q) => near(q.color[0], 0x12 / 255, 1e-6) && near(q.color[1], 0x34 / 255, 1e-6) && near(q.color[2], 0x56 / 255, 1e-6));
+  const shadowQuads = hexLayout.quads.filter((q) => near(q.color[0], ((shadowRgb >> 16) & 255) / 255, 1e-6) && near(q.color[1], ((shadowRgb >> 8) & 255) / 255, 1e-6) && near(q.color[2], (shadowRgb & 255) / 255, 1e-6));
+  ok('font layout emits exact #123456 glyph colour (not nearest legacy colour)', normalQuads.length === 1 && hexLayout.quads.length === 2, JSON.stringify(hexLayout.quads.map((q) => q.color)));
+  ok('font layout keeps vanilla shadow colour (colour & 0xFCFCFC) >> 2', shadowQuads.length === 1 && rgbOf(shadowRgb).join(',') === '4,13,21', String(shadowRgb));
+  let meshData = null;
+  const fakeDevice = { createMesh(_format, data) { meshData = data; return { data }; } };
+  const meshList = buildTextMeshes(fakeDevice, font, [{ text: '§#123456A', x: 0, y: 0, color: 0xffffff, shadow: true, alpha: 1 }], [], 0);
+  let meshNormal = 0, meshShadow = 0;
+  for (let i = 0; meshData && i + 8 < meshData.length; i += 9) {
+    const r = meshData[i + 5], g = meshData[i + 6], b = meshData[i + 7];
+    if (near(r, 0x12 / 255, 1e-5) && near(g, 0x34 / 255, 1e-5) && near(b, 0x56 / 255, 1e-5)) meshNormal++;
+    if (near(r, ((shadowRgb >> 16) & 255) / 255, 1e-5) && near(g, ((shadowRgb >> 8) & 255) / 255, 1e-5) && near(b, (shadowRgb & 255) / 255, 1e-5)) meshShadow++;
+  }
+  ok('buildTextMeshes carries exact hex colours and shadow vertices', meshList.length === 1 && meshNormal === 4 && meshShadow === 4, JSON.stringify({ n: meshNormal, s: meshShadow }));
+  const hexWrap = wrapDisplayText({ text: { text: 'ab cd', color: '#123456' }, line_width: 20 }, (s) => font.width(s));
+  ok('wrapped hex-colour lines keep the exact §#RRGGBB marker on both lines',
+    hexWrap.length === 2 && hexWrap.every((l) => l.startsWith('§#123456')), JSON.stringify(hexWrap));
   const rendererSrc = fs.readFileSync(root + 'app/js/render/entity-renderer.js', 'utf8');
+  const fontSrc = fs.readFileSync(root + 'app/js/gui/font.js', 'utf8');
+  const otherSrc = fs.readFileSync(root + 'app/js/render/other-entities263.js', 'utf8');
+  ok('display font mesh path has no nearest-legacy hex mapping',
+    !otherSrc.includes('nearestLegacyColorCode') && fontSrc.includes('hexColorAt') &&
+    rendererSrc.includes('const lineH = 10;') && rendererSrc.includes('holder.rotation.set(0, Math.PI, 0)') &&
+    rendererSrc.includes('holder.scale.set(-0.025, -0.025, -0.025)'));
   ok('renderer uses the real context transform, Y flip and shadow radius/strength',
     rendererSrc.includes('OTHER.displayItemContextTransform263(data, io.model && io.model.display)') &&
     rendererSrc.includes('holder.rotation.set(0, Math.PI, 0)') &&

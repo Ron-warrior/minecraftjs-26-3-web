@@ -14,6 +14,14 @@
 
 import { Reader, Writer } from "./buffer.js";
 import { LATEST_VERSION, MC_VERSIONS } from "../../adapter/mc-versions.js";
+import { decodeMapItemDataBody263, encodeMapItemDataBody263 } from "./map-packet263.js";
+
+export {
+  MAP_DECORATION_TYPES263, MAP_DECORATION_TYPE_BY_ID263, MAP_DECORATION_TYPE_BY_NAME263,
+  mapDecorationType263, mapDecorationTypeId263, writeMapDecoration263, readMapDecoration263,
+  encodeMapDecoration263, decodeMapDecoration263,
+  decodeMapItemDataBody263, encodeMapItemDataBody263,
+} from "./map-packet263.js";
 
 export const MODERN_PROTOCOL = MC_VERSIONS[LATEST_VERSION].protocol; // 777
 
@@ -59,9 +67,8 @@ export const PLAY_CLIENT_IDS = {                                       // toClie
   EXPLODE: 0x24, FORGET_LEVEL_CHUNK: 0x26, GAME_EVENT: 0x27,
   KEEP_ALIVE: 0x2d, LEVEL_CHUNK_WITH_LIGHT: 0x2e, LEVEL_EVENT: 0x2f,
   LEVEL_PARTICLES: 0x30, LIGHT_UPDATE: 0x31, LOGIN: 0x32,
-  MAP_ITEM_DATA: 0x34, MOVE_ENTITY_POS: 0x36, MOVE_ENTITY_POS_ROT: 0x37,
-  MOVE_ENTITY_ROT: 0x39, MOVE_VEHICLE: 0x3a, OPEN_SCREEN: 0x3c,
-  PING: 0x3e, PLAYER_ABILITIES: 0x41, PLAYER_CHAT: 0x42,
+  MAP_ITEM_DATA: 0x34, MOVE_ENTITY_POS: 0x36,   MOVE_ENTITY_POS_ROT: 0x37, MOVE_ENTITY_ROT: 0x39, MOVE_VEHICLE: 0x3a, OPEN_SCREEN: 0x3c,
+  OPEN_SIGN_EDITOR: 0x3d, PING: 0x3e, PLAYER_ABILITIES: 0x41, PLAYER_CHAT: 0x42,
   PLAYER_INFO_REMOVE: 0x46, PLAYER_INFO_UPDATE: 0x47, PLAYER_LOOK_AT: 0x48,
   PLAYER_POSITION: 0x49, PLAYER_ROTATION: 0x4a, REMOVE_ENTITIES: 0x4e,
   RESOURCE_PACK_POP: 0x51, RESOURCE_PACK_PUSH: 0x52, RESPAWN: 0x54,
@@ -92,8 +99,17 @@ export const PLAY_SERVER_IDS = {                                       // toServ
   PLAYER_ABILITIES: 0x28, PLAYER_ACTION: 0x29, PLAYER_COMMAND: 0x2a,
   PLAYER_INPUT: 0x2b, PLAYER_LOADED: 0x2c, PONG: 0x2d, PUNCH: 0x2e,
   RESOURCE_PACK: 0x32, SET_CARRIED_ITEM: 0x36, SET_CREATIVE_MODE_SLOT: 0x39,
-  USE_ITEM_ON: 0x42, USE_ITEM: 0x43,
+  SIGN_UPDATE: 0x3e, USE_ITEM_ON: 0x42, USE_ITEM: 0x43,
 };
+
+// 26.3 SignTextSlot enum: BACK id 0, FRONT id 1 (VarInt idMapper).
+export const SIGN_TEXT_SLOT263 = Object.freeze({ BACK: 0, FRONT: 1 });
+export function signTextSlot263(side) {
+  if (side === 0 || side === SIGN_TEXT_SLOT263.BACK) return SIGN_TEXT_SLOT263.BACK;
+  if (typeof side === 'string' && side.toLowerCase() === 'back') return SIGN_TEXT_SLOT263.BACK;
+  return SIGN_TEXT_SLOT263.FRONT;
+}
+export function signTextSide263(slot) { return (slot | 0) === SIGN_TEXT_SLOT263.BACK ? 'back' : 'front'; }
 
 export function verifyNote() {
   return "play-state IDs exact for protocol 777 (Horizon ids.rs)";
@@ -208,6 +224,69 @@ export function unframedSetCarriedItem(slot) {
   return new Writer().varint(PLAY_SERVER_IDS.SET_CARRIED_ITEM).i16((slot | 0) & 0xffff).build();
 }
 
+// ServerboundSignUpdatePacket (26.3 0x3E): Position pos, four UTF-8 strings
+// (max 384 chars each, fixedSizeList(4), plain text, not chat JSON), then
+// SignTextSlot VarInt (0 = BACK, 1 = FRONT). This is the real 26.3 packet;
+// old 1.8 clients keep the legacy C.updateSign packet (four JSON strings).
+const SIGN_LINE_MAX_263 = 384;
+export function unframedSignUpdate(x, y, z, lines, slotOrSide = 'front') {
+  const arr = Array.isArray(lines) ? lines : [];
+  const w = new Writer();
+  writeModernBlockPos(w.varint(PLAY_SERVER_IDS.SIGN_UPDATE), x, y, z);
+  for (let i = 0; i < 4; i++) {
+    let s = String(arr[i] ?? '');
+    if (s.length > SIGN_LINE_MAX_263) s = s.slice(0, SIGN_LINE_MAX_263);
+    w.string(s);
+  }
+  w.varint(signTextSlot263(slotOrSide));
+  return w.build();
+}
+
+// ClientboundOpenSignEditorPacket (26.3 0x3D): Position pos + SignTextSlot.
+export function unframedOpenSignEditor(x, y, z, slotOrSide = 'front') {
+  const w = new Writer();
+  writeModernBlockPos(w.varint(PLAY_CLIENT_IDS.OPEN_SIGN_EDITOR), x, y, z);
+  w.varint(signTextSlot263(slotOrSide));
+  return w.build();
+}
+
+// Decode a length-stripped 26.3 serverbound sign_update packet (id + body).
+export function decodeSignUpdate263(bytes) {
+  const r = new Reader(bytes);
+  const id = r.varint();
+  if (id !== PLAY_SERVER_IDS.SIGN_UPDATE) throw new Error('not a 26.3 sign_update packet: 0x' + (id >>> 0).toString(16));
+  const loc = readBlockPos(r);
+  const lines = [];
+  for (let i = 0; i < 4; i++) {
+    const line = r.string();
+    if (line.length > SIGN_LINE_MAX_263) throw new Error('sign line exceeds 384 chars');
+    lines.push(line);
+  }
+  const slot = r.varint();
+  if (slot !== SIGN_TEXT_SLOT263.BACK && slot !== SIGN_TEXT_SLOT263.FRONT) throw new Error('bad sign text slot ' + slot);
+  if (r.remaining() !== 0) throw new Error('Trailing sign_update data');
+  return {
+    name: 'update_sign', id, protocol263: true, slot,
+    location: { x: loc[0], y: loc[1], z: loc[2] },
+    lines, side: signTextSide263(slot),
+  };
+}
+
+// Decode a length-stripped 26.3 clientbound open_sign_editor packet.
+export function decodeOpenSignEditor263(bytes) {
+  const r = new Reader(bytes);
+  const id = r.varint();
+  if (id !== PLAY_CLIENT_IDS.OPEN_SIGN_EDITOR) throw new Error('not a 26.3 open_sign_editor packet: 0x' + (id >>> 0).toString(16));
+  const loc = readBlockPos(r);
+  const slot = r.varint();
+  if (slot !== SIGN_TEXT_SLOT263.BACK && slot !== SIGN_TEXT_SLOT263.FRONT) throw new Error('bad sign text slot ' + slot);
+  if (r.remaining() !== 0) throw new Error('Trailing open_sign_editor data');
+  return {
+    name: 'open_sign_entity', id, protocol263: true, slot,
+    location: { x: loc[0], y: loc[1], z: loc[2] }, side: signTextSide263(slot),
+  };
+}
+
 // ServerboundSetCreativeModeSlot: slot u16, then a 26.3 data-component item
 // stack (count VarInt; 0 = empty; item registry id VarInt; to_add 0; to_remove 0).
 export function unframedSetCreativeSlot(slot, itemId263 = null, count = 1) {
@@ -291,6 +370,33 @@ export function decodeSectionBlocksUpdate(r) {
     return { y: n & 15, z: (n >> 4) & 15, x: (n >> 8) & 15, state: Number(v >> 12n) };
   });
   return { name: "section_blocks_update", section, changes };
+}
+
+// ClientboundMapItemDataPacket (0x34), exact 26.3 order: mapId VarInt, scale
+// i8, locked bool, optional decorations list, optional MapPatch. The returned
+// object uses the local `map` packet shape (name: 'map') plus the raw fields.
+export function decodeMapItemData(r) {
+  const rr = r instanceof Reader ? r : new Reader(r);
+  return decodeMapItemDataBody263(rr);
+}
+
+// 26.3 map-data body, unframed (id 0x34 + body) and framed encoders.
+export function encodeMapItemData263(pkt) {
+  return encodeMapItemDataBody263(pkt);
+}
+export function unframedMapItemData263(pkt) {
+  return new Writer().varint(PLAY_CLIENT_IDS.MAP_ITEM_DATA)
+    .raw(encodeMapItemDataBody263(pkt)).build();
+}
+export function framedMapItemData263(pkt) {
+  return framePacket(PLAY_CLIENT_IDS.MAP_ITEM_DATA, encodeMapItemDataBody263(pkt));
+}
+export const decodeMapData263 = decodeMapItemData;
+export const encodeMapItemDataPacket263 = unframedMapItemData263;
+export const encodeMapDataPacket263 = unframedMapItemData263;
+export function encodeModernPlay(packetId, pkt) {
+  if (packetId === PLAY_CLIENT_IDS.MAP_ITEM_DATA) return unframedMapItemData263(pkt);
+  throw new Error('No 26.3 modern play encoder for packet id ' + packetId);
 }
 
 function readLongArray(r) {
@@ -406,6 +512,15 @@ export function decodePlayDisconnect(r) {
   return { name: "disconnect", reason: readNbt(r) };
 }
 
+export function decodeOpenSignEditor(r) {
+  const loc = readBlockPos(r);
+  const slot = r.varint();
+  return {
+    name: "open_sign_entity", protocol263: true, slot,
+    location: { x: loc[0], y: loc[1], z: loc[2] }, side: signTextSide263(slot),
+  };
+}
+
 // Dispatch one length-stripped modern play packet (id + body reader).
 export function decodeModernPlay(packetId, bytes) {
   const r = new Reader(bytes);
@@ -416,6 +531,8 @@ export function decodeModernPlay(packetId, bytes) {
     case PLAY_CLIENT_IDS.BLOCK_UPDATE: return decodeBlockUpdate(r);
     case PLAY_CLIENT_IDS.SECTION_BLOCKS_UPDATE: return decodeSectionBlocksUpdate(r);
     case PLAY_CLIENT_IDS.LEVEL_CHUNK_WITH_LIGHT: return decodeLevelChunkWithLight(r);
+    case PLAY_CLIENT_IDS.OPEN_SIGN_EDITOR: return decodeOpenSignEditor(r);
+    case PLAY_CLIENT_IDS.MAP_ITEM_DATA: return decodeMapItemData(r);
     case PLAY_CLIENT_IDS.DISCONNECT: return decodePlayDisconnect(r);
     case PLAY_CLIENT_IDS.FORGET_LEVEL_CHUNK: {
       const pos = readChunkPos(r);

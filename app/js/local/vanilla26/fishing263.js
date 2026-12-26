@@ -38,6 +38,7 @@
 
 import LOOT_DATA from './structure-loot-data263.js';
 import { JavaRandom } from '../../util/jrandom.js';
+import { Xoroshiro263, mixStafford13, seed128FromHash } from './noise263.js';
 import { baseEntityValues263, spawnMeta263, sendMetaDiff263 } from './other-meta263.js';
 import { playSound263 as emitSound263 } from './sounds263.js';
 import { enchantmentsInTag263, enchantmentSupports263 } from './tags263.js';
@@ -145,6 +146,83 @@ function rngFn(rng) {
   if (rng && typeof rng.nextFloat === 'function') return () => rng.nextFloat();
   if (rng && typeof rng.random === 'function') return () => rng.random();
   return Math.random;
+}
+
+// ---- 26.3 RandomSequence (RandomSequences + Xoroshiro128++) --------------
+// Vanilla 26.3 builds the gameplay/fishing sequence from the world seed:
+//   seed = worldSeed ^ salt (RandomSequences defaults: salt 0, includeWorldSeed
+//   = true, includeSequenceId = true)
+//   RandomSequence(seed, key) = XoroshiroRandomSource(
+//     (upgradeSeedTo128bitUnmixed(seed) ^ seedFromHashOf(key)).mixed())
+// `LootTable.getRandomItems` uses this persisted RandomSource for the
+// top-level gameplay/fishing table; nested loot_table entries reuse the same
+// LootContext/RandomSource, so every catch advances one world sequence.
+export const FISHING_RANDOM_SEQUENCE_KEY = 'minecraft:gameplay/fishing';
+const RANDOM_SEQUENCE_GOLDEN_64 = 0x9E3779B97F4A7C15n;
+const RANDOM_SEQUENCE_SILVER_64 = 0x6A09E667F3BCC909n;
+const RANDOM_SEQUENCE_MASK64 = (1n << 64n) - 1n;
+
+/** Real 26.3 RandomSequence.seedForKey / upgradeSeedTo128bitUnmixed mix. */
+export function randomSequenceSeed128263(worldSeed, key = FISHING_RANDOM_SEQUENCE_KEY) {
+  const seed = BigInt.asUintN(64, BigInt(worldSeed || 0));
+  const low = seed ^ RANDOM_SEQUENCE_SILVER_64;
+  const high = (low + RANDOM_SEQUENCE_GOLDEN_64) & RANDOM_SEQUENCE_MASK64;
+  const hash = seed128FromHash(String(key));
+  return {
+    lo: mixStafford13(low ^ hash.lo),
+    hi: mixStafford13(high ^ hash.hi),
+  };
+}
+
+// Exact 26.3 RandomSource over Xoroshiro128++ for a saved world sequence.
+export class FishingRandomSequence263 {
+  constructor(worldSeed = 0, key = FISHING_RANDOM_SEQUENCE_KEY, state = null) {
+    this.key = String(key || FISHING_RANDOM_SEQUENCE_KEY);
+    const s = randomSequenceSeed128263(worldSeed, this.key);
+    this.source = new Xoroshiro263(s.lo, s.hi);
+    if (state) this.restore(state);
+  }
+
+  nextLong() { return this.source.nextLong(); }
+  nextInt(bound) {
+    if (bound === undefined) return this.source.nextInt();
+    return this.source.nextIntBound(bound);
+  }
+  nextFloat() { return Math.fround(this.source.nextFloat()); }
+  nextDouble() { return this.source.nextDouble(); }
+  nextBoolean() { return (this.source.nextLong() & 1n) !== 0n; }
+
+  /** Plain JSON-safe Xoroshiro state (16 hex digits per 64-bit limb). */
+  state() {
+    return {
+      key: this.key,
+      lo: '0x' + this.source.lo.toString(16).padStart(16, '0'),
+      hi: '0x' + this.source.hi.toString(16).padStart(16, '0'),
+    };
+  }
+
+  restore(state) {
+    if (!state || typeof state !== 'object') return this;
+    const parse = (v) => {
+      if (typeof v === 'bigint') return BigInt.asUintN(64, v);
+      if (typeof v === 'number' && Number.isFinite(v)) return BigInt.asUintN(64, BigInt(Math.trunc(v)));
+      if (typeof v === 'string' && /^(0x[0-9a-f]+|-?[0-9]+)$/i.test(v)) {
+        try { return BigInt.asUintN(64, BigInt(v)); } catch { return null; }
+      }
+      return null;
+    };
+    const lo = parse(state.lo), hi = parse(state.hi);
+    if (lo !== null && hi !== null && !(lo === 0n && hi === 0n)) {
+      this.source.lo = lo;
+      this.source.hi = hi;
+    }
+    return this;
+  }
+}
+
+/** Create the persisted gameplay/fishing RandomSequence for a world. */
+export function createFishingSequence263(worldSeed = 0, key = FISHING_RANDOM_SEQUENCE_KEY, state = null) {
+  return new FishingRandomSequence263(worldSeed, key, state);
 }
 
 /** Deterministic 32-bit LCG RNG returning floats in [0, 1). */
@@ -1193,7 +1271,8 @@ export function stepFishingHook263(s, f, opts = {}) {
 const api = {
   FISHING263, FISHING_TABLE_NAMES, JUNGLE_BIOMES, FISH_HOOK_TIMING,
   FISHING_MAX_DURABILITY, FISHING_ENCHANTS263,
-  makeFishingRng, effectiveWeight263, fishingLuck263, fishingLureSpeed263,
+  FISHING_RANDOM_SEQUENCE_KEY, randomSequenceSeed128263, FishingRandomSequence263,
+  createFishingSequence263, makeFishingRng, effectiveWeight263, fishingLuck263, fishingLureSpeed263,
   fishingWaitTicks263, fishingHookedTicks263, fishingNibbleTicks263,
   fishingSpeed263, pickWeighted263, rollFishingCategory263,
   rollFishingEnchants263, fishingStackForEntry263, rollFishingLoot263,
